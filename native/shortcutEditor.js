@@ -98,12 +98,15 @@
     // modifier is held, '' for a key the player cannot bind.
     function keyFromEvent(event) {
         const key = event.key || '', code = event.code || '';
-        if (MODIFIER_KEYS.has(key)) return null;
         const named = keyNames?.[code]?.[event.shiftKey ? 1 : 0];
+        // A dead key (Option+E on a Mac) is a key the player names, not a modifier.
+        if (MODIFIER_KEYS.has(key) && !(key === 'Dead' && named)) return null;
         let base = '';
         if (/^Numpad\d$/.test(code) && /^\d$/.test(key)) base = `KP${key}`;
         else if (code === 'NumpadDecimal' && (key === '.' || key === ',')) base = 'KP_DEC';
         else if (code === 'NumpadEnter') base = 'KP_ENTER';
+        // Option+Space types a no-break space on the Mac.
+        else if (keyNames && code === 'Space') base = 'SPACE';
         else if (EVENT_KEYS[key]) base = EVENT_KEYS[key];
         else if (/^F([1-9]|1\d|2[0-4])$/.test(key)) base = key;
         else if (typeof named === 'string' && named) base = named;
@@ -168,6 +171,15 @@
         if (!state || !Array.isArray(state.actions)) return null;
         keyNames = state.keyNames && typeof state.keyNames === 'object' ? state.keyNames : null;
         return state;
+    }
+
+    // The names follow the keyboard layout, which can change while the page is
+    // open: ask again when a key is about to be recorded.
+    function refreshKeyNames(player) {
+        if (!keyNames) return;
+        Promise.resolve().then(() => player.shortcutState()).then(state => {
+            if (state?.keyNames && typeof state.keyNames === 'object') keyNames = state.keyNames;
+        }).catch(() => {});
     }
 
     function defaultSave(json) {
@@ -290,6 +302,7 @@
 
         function startRecording(id) {
             stopRecording();
+            refreshKeyNames(player);
             messages.delete(id);
             renderRow(id);
             const fresh = rows.get(id).querySelector('.tsc-add');

@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 
 #include <QtTest/QtTest>
+#include <QKeyEvent>
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QScopeGuard>
@@ -14,12 +16,37 @@ class TestMacosPause : public QObject
   Q_OBJECT
 private slots:
   void keyNames();
+  void qtKeyNames();
   void nativeWindowPause_data();
   void nativeWindowPause();
 };
 
+namespace
+{
+// Whether the layout macOS keeps for shortcuts is ABC or U.S.: the checks
+// that name a key's character expect the ones printed on those keyboards.
+bool asciiLayoutIsUs()
+{
+  TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+  if (!source)
+    return false;
+  NSString* identifier = (__bridge NSString*)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+  const bool us = [identifier isEqualToString:@"com.apple.keylayout.ABC"] ||
+                  [identifier isEqualToString:@"com.apple.keylayout.US"];
+  CFRelease(source);
+  return us;
+}
+
+QString keyNameOf(const char* code, bool shift)
+{
+  return MpvVideoItem::macKeyNames().value(code).toStringList().value(shift ? 1 : 0);
+}
+}
+
 // The names the shortcut editor gets for the character keys: one printable
-// character each, the same the key bridge sends for that key.
+// character each, the same the key bridge sends for that key. An input source
+// that types no ASCII on a key (Pinyin's full-width comma, its …… on Shift+6)
+// leaves the key the ASCII-capable layout's character.
 void TestMacosPause::keyNames()
 {
   const QVariantMap names = MpvVideoItem::macKeyNames();
@@ -27,21 +54,61 @@ void TestMacosPause::keyNames()
   for (auto entry = names.cbegin(); entry != names.cend(); ++entry) {
     const QStringList pair = entry.value().toStringList();
     QCOMPARE(pair.size(), 2);
-    for (const QString& name : pair)
-      QVERIFY2(name.isEmpty() || (name.toUcs4().size() == 1 && QChar::isPrint(name.toUcs4().front())),
+    for (const QString& name : pair) {
+      const auto characters = name.toUcs4();
+      QVERIFY2(name.isEmpty() || (characters.size() == 1 && QChar::isPrint(characters.front())),
                qPrintable(entry.key() + ": " + name));
+      // Latin letters and symbols only: nothing full-width, no CJK, no Bopomofo.
+      QVERIFY2(name.isEmpty() || characters.front() < 0x250, qPrintable(entry.key() + ": " + name));
+    }
   }
   for (const char* code : {"KeyA", "KeyZ", "Digit1", "Comma", "Slash"})
-    QVERIFY2(!names.value(code).toStringList().value(0).isEmpty(), code);
-  // An input source that types no ASCII on a key (Pinyin's full-width comma)
-  // leaves the key the ASCII-capable layout's character; with ABC or U.S. as
-  // that layout the punctuation is the one printed on the key.
-  if (names.value("KeyQ").toStringList() == QStringList{"q", "Q"} &&
-      names.value("Digit1").toStringList().value(0) == "1") {
-    QCOMPARE(names.value("Comma").toStringList(), (QStringList{",", "<"}));
-    QCOMPARE(names.value("Period").toStringList(), (QStringList{".", ">"}));
-    QCOMPARE(names.value("Digit1").toStringList(), (QStringList{"1", "!"}));
-    QCOMPARE(names.value("Backquote").toStringList(), (QStringList{"`", "~"}));
+    QVERIFY2(!keyNameOf(code, false).isEmpty(), code);
+  if (!asciiLayoutIsUs())
+    QSKIP("The ASCII-capable keyboard layout is not ABC or U.S.");
+  const QList<QPair<const char*, QStringList>> expected = {
+      {"KeyQ", {"q", "Q"}}, {"Digit1", {"1", "!"}}, {"Digit6", {"6", "^"}}, {"Minus", {"-", "_"}},
+      {"Comma", {",", "<"}}, {"Period", {".", ">"}}, {"Slash", {"/", "?"}}, {"Backquote", {"`", "~"}},
+      {"Quote", {"'", "\""}}, {"Backslash", {"\\", "|"}}};
+  for (const auto& entry : expected)
+    QCOMPARE(names.value(entry.first).toStringList(), entry.second);
+}
+
+// The libmpv render mode: the keys reach the Qt item, and get the same names.
+// Qt's text is Option's character and its Control is the Command key.
+void TestMacosPause::qtKeyNames()
+{
+  // A key press as Cocoa delivers it through Qt: key, modifiers, the Mac's
+  // key code, its modifier flags, the text.
+  const auto name = [](int key, Qt::KeyboardModifiers modifiers, quint32 keyCode, const QString& text) {
+    QKeyEvent event(QEvent::KeyPress, key, modifiers, 0, keyCode, 0x100, text);
+    return MpvVideoItem::keyName(&event);
+  };
+  QCOMPARE(name(Qt::Key_1, Qt::AltModifier, kVK_ANSI_1, QStringLiteral("\u00a1")), "Alt+" + keyNameOf("Digit1", false));
+  QCOMPARE(name(Qt::Key_Comma, Qt::AltModifier, kVK_ANSI_Comma, QStringLiteral("\u2264")), "Alt+" + keyNameOf("Comma", false));
+  QCOMPARE(name(Qt::Key_Less, Qt::ShiftModifier, kVK_ANSI_Comma, QStringLiteral("<")), keyNameOf("Comma", true));
+  // A full-width comma from the Pinyin layout, whatever layout runs the test.
+  QCOMPARE(name(0xff0c, Qt::NoModifier, kVK_ANSI_Comma, QStringLiteral("\uff0c")), keyNameOf("Comma", false));
+  // The A key of a layout without Latin letters; its key code is 0.
+  QCOMPARE(name(0x0444, Qt::NoModifier, kVK_ANSI_A, QStringLiteral("\u0444")), keyNameOf("KeyA", false));
+  // The Control key is Qt's Meta, the Command key its Control.
+  QCOMPARE(name(Qt::Key_K, Qt::MetaModifier, kVK_ANSI_K, QStringLiteral("\u000b")), QStringLiteral("Ctrl+k"));
+  QCOMPARE(name(Qt::Key_K, Qt::ControlModifier, kVK_ANSI_K, QStringLiteral("k")), QStringLiteral("Meta+k"));
+  QCOMPARE(name(Qt::Key_J, Qt::MetaModifier | Qt::ShiftModifier, kVK_ANSI_J, QString()), QStringLiteral("Ctrl+J"));
+  // Keys with names of their own are not character keys.
+  QCOMPARE(name(Qt::Key_Space, Qt::AltModifier, kVK_Space, QStringLiteral("\u00a0")), QStringLiteral("Alt+SPACE"));
+  QCOMPARE(name(Qt::Key_5, Qt::KeypadModifier, kVK_ANSI_Keypad5, QStringLiteral("5")), QStringLiteral("KP5"));
+  QCOMPARE(name(Qt::Key_F2, Qt::NoModifier, kVK_F2, QString()), QStringLiteral("F2"));
+  QCOMPARE(name(Qt::Key_Left, Qt::ShiftModifier, kVK_LeftArrow, QString()), QStringLiteral("Shift+LEFT"));
+  // An event made in code carries no key code (0 is the A key's): its text names it.
+  QKeyEvent period(QEvent::KeyPress, Qt::Key_Period, Qt::NoModifier, QStringLiteral("."));
+  QCOMPARE(MpvVideoItem::keyName(&period), QStringLiteral("."));
+  QKeyEvent slash(QEvent::KeyPress, Qt::Key_Slash, Qt::AltModifier, QStringLiteral("/"));
+  QCOMPARE(MpvVideoItem::keyName(&slash), QStringLiteral("Alt+/"));
+  if (asciiLayoutIsUs()) {
+    QCOMPARE(name(Qt::Key_1, Qt::AltModifier, kVK_ANSI_1, QStringLiteral("\u00a1")), QStringLiteral("Alt+1"));
+    QCOMPARE(name(0xff0c, Qt::NoModifier, kVK_ANSI_Comma, QStringLiteral("\uff0c")), QStringLiteral(","));
+    QCOMPARE(name(0x0444, Qt::NoModifier, kVK_ANSI_A, QStringLiteral("\u0444")), QStringLiteral("a"));
   }
 }
 
@@ -85,7 +152,7 @@ void TestMacosPause::nativeWindowPause()
   customBindings.write("\nCtrl+k repeatable add volume 1\nCtrl+K set volume 39\n"
                        "Alt+1 set volume 47\nMeta+k set volume 58\n"
                        "! set volume 63\nF5 set volume 64\nKP1 set volume 65\n"
-                       ", set volume 66\n< set volume 67\n");
+                       ", set volume 66\n< set volume 67\n^ set volume 68\n");
   if (spaceOverride)
     customBindings.write("SPACE set volume 29\n");
   customBindings.close();
@@ -245,13 +312,15 @@ void TestMacosPause::nativeWindowPause()
   press(83, @"1", NSEventModifierFlagNumericPad);
   QCOMPARE(item.getProperty("volume").toInt(), 65);
   // The Pinyin layout types a full-width comma and 《 on the comma key; the
-  // key is still the one bound as "," and "<" (where the ASCII-capable
-  // layout has the comma there).
-  if (MpvVideoItem::macKeyNames().value("Comma").toStringList() == QStringList{",", "<"}) {
+  // key is still the one bound as "," and "<".
+  if (asciiLayoutIsUs()) {
     press(43, @"\uFF0C");
     QCOMPARE(item.getProperty("volume").toInt(), 66);
     press(43, @"\u300A", NSEventModifierFlagShift);
     QCOMPARE(item.getProperty("volume").toInt(), 67);
+    // Shift+6 types two characters there (……).
+    press(22, @"\u2026\u2026", NSEventModifierFlagShift);
+    QCOMPARE(item.getProperty("volume").toInt(), 68);
   }
 
   // Releasing a modifier before its key must release the ORIGINAL chord.

@@ -567,7 +567,7 @@ QString MpvVideoItem::mouseButtonName(Qt::MouseButton button) const
     }
 }
 
-QString MpvVideoItem::keyName(QKeyEvent* event) const
+QString MpvVideoItem::keyName(QKeyEvent* event)
 {
     QString base;
     switch (event->key()) {

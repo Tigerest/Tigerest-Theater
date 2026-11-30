@@ -75,6 +75,12 @@ test('on the Mac the player names the character keys', async () => {
     assert.equal(keyFromEvent(press('·', 'Backquote')), '`');
     assert.equal(keyFromEvent(press('！', 'Digit1', {shiftKey: true})), '!');
     assert.equal(keyFromEvent(press('#', 'Digit3', {shiftKey: true})), 'SHARP');
+    // Option+E starts an accent: the page may call the key "Dead".
+    assert.equal(keyFromEvent(press('Dead', 'KeyD', {altKey: true})), 'Alt+d');
+    assert.equal(keyFromEvent(press('Dead', 'Backquote', {altKey: true})), 'Alt+`');
+    assert.equal(keyFromEvent(press('Dead', 'Quote', {altKey: true})), null, 'a dead key the player did not name');
+    // Option+Space types a no-break space.
+    assert.equal(keyFromEvent(press('\u00a0', 'Space', {altKey: true})), 'Alt+SPACE');
     // The layout's letter, not the position's (QWERTZ has z where y is printed).
     assert.equal(keyFromEvent(press('z', 'KeyY')), 'z');
     assert.equal(keyFromEvent(press('\u000a', 'KeyD', {ctrlKey: true})), 'Ctrl+d');
@@ -88,6 +94,8 @@ test('on the Mac the player names the character keys', async () => {
     assert.equal(keyFromEvent(press('Alt', 'AltLeft', {altKey: true})), null);
     // Windows sends no key names and keeps its own reading of the event.
     await loadState({shortcutState: async () => ({platform: 'windows', actions: []})});
+    assert.equal(keyFromEvent(press('Dead', 'KeyD', {altKey: true})), null);
+    assert.equal(keyFromEvent(press('\u00a0', 'Space', {altKey: true})), '');
     assert.equal(keyFromEvent(press('¡', 'Digit1', {altKey: true})), 'Alt+¡');
     assert.equal(keyFromEvent(press('1', 'Digit1', {altKey: true})), 'Alt+1');
 });

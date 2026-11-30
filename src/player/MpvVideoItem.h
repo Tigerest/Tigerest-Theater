@@ -89,6 +89,7 @@ protected:
 
 private:
     friend class RifePlayerPlayback;
+    friend class TestMacosPause;
 #if defined(Q_OS_MAC)
     void installMacInputMonitor();
     void removeMacInputMonitor();
@@ -121,7 +122,7 @@ private:
     void sendMousePosition(const QPointF& position);
     void togglePause();
     QString mouseButtonName(Qt::MouseButton button) const;
-    QString keyName(QKeyEvent* event) const;
+    static QString keyName(QKeyEvent* event);
     QString shortcutAction(const QString& key) const;
     bool runLocalShortcut(const QString& actionId);
 

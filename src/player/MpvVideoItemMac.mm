@@ -37,11 +37,12 @@ QString layoutCharacter(TISInputSourceRef source, unsigned short keyCode, bool s
 // Bindings are written in ASCII and a key must keep its name when the input
 // source changes, so such a key takes its character from the ASCII-capable
 // layout that macOS itself uses for shortcuts. A Latin layout's own
-// characters (ö, é) stay as they are.
+// characters (ö, é) stay as they are. Pinyin types two characters on some
+// keys (…… with Shift+6, —— with Shift+minus); those are named the same way.
 QString keyCharacter(unsigned short keyCode, bool shift, const QString& typed)
 {
     const auto characters = typed.toUcs4();
-    if (characters.size() != 1 || characters.front() < 0x7f)
+    if (characters.size() == 1 && characters.front() < 0x7f)
         return typed;
     TISInputSourceRef ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
     const QString name = layoutCharacter(ascii, keyCode, shift);
@@ -257,10 +258,12 @@ QString MpvVideoItem::macKeyName(const QKeyEvent* event)
 {
     // Character keys only: Qt's codes for the others start at 0x01000000,
     // and the keypad has names of its own. An event made in code has no
-    // native key code; 0 is also the code of the A key.
+    // native data at all; 0 alone is the code of the A key (which gets here
+    // when the layout types no Latin letter on it).
     const quint32 keyCode = event->nativeVirtualKey();
+    const bool madeInCode = keyCode == 0 && event->nativeModifiers() == 0 && !event->spontaneous();
     if (event->key() <= Qt::Key_Space || event->key() >= 0x01000000 || (event->modifiers() & Qt::KeypadModifier) ||
-        keyCode > 0x7f || (keyCode == 0 && event->key() != Qt::Key_A))
+        keyCode > 0x7f || madeInCode)
         return {};
     const bool shift = event->modifiers() & Qt::ShiftModifier;
     TISInputSourceRef current = TISCopyCurrentKeyboardLayoutInputSource();
