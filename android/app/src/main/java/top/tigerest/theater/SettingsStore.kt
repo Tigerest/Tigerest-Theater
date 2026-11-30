@@ -1,13 +1,18 @@
 package top.tigerest.theater
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
-class SettingsStore(context: Context) {
-    private val prefs = context.getSharedPreferences("client-settings", Context.MODE_PRIVATE)
-    private val source = JSONArray(context.assets.open("shared/settings_description.json").bufferedReader().use { it.readText() })
+/** The client settings: [description] is the shared settings_description.json, [prefs] keeps what the user changed. */
+class SettingsStore(private val prefs: SharedPreferences, description: String) {
+    constructor(context: Context) : this(context.getSharedPreferences("client-settings", Context.MODE_PRIVATE),
+        context.assets.open("shared/settings_description.json").bufferedReader().use { it.readText() })
+    private val source = JSONArray(description)
     private val defaults = JSONObject()
+    // The settings each page shows: the ones Android has that the description does not hide.
+    private val shown = mutableMapOf<String, MutableSet<String>>()
     val values = JSONObject()
     val descriptions = JSONObject()
     val sections = JSONArray()
@@ -38,6 +43,7 @@ class SettingsStore(context: Context) {
                 if (name == "subtitles" && key == "font") default = "sans-serif"
                 raw.put(key, default)
                 if (key !in (supported[name] ?: emptySet()) || entry.optBoolean("hidden")) continue
+                shown.getOrPut(name) { mutableSetOf() }.add(key)
                 val description = JSONObject().put("key", key).put("displayName", entry.optString("display_name", key)).put("help", entry.optString("help"))
                 val androidHelp = mapOf("hardwareDecoding" to "使用安卓 MediaCodec 解码；遇到异常可选择复制模式或关闭硬件解码。", "sync_mode" to "选择音视频同步时钟。弹幕始终按实际播放时间独立渲染。", "enableDanmaku" to "按播放器时间显示弹幕，可在播放页搜索、导入、屏蔽来源或调整偏移。", "cache" to "网络视频缓存上限，单位 MB。", "audio_delay.normal" to "正值延迟音频，负值提前音频，单位毫秒。")
                 androidHelp[key]?.let { description.put("help",it) }
@@ -89,9 +95,14 @@ class SettingsStore(context: Context) {
         if (notify) changed(section,JSONObject(values.getJSONObject(section).toString()))
         return true
     }
+    /**
+     * 恢复本页默认值 resets what the page shows. Hidden entries stay, as on the desktop:
+     * the server address and the remembered servers, whether the usage tour was seen,
+     * the home's library layout, the audio delay.
+     */
     @Synchronized fun reset(section: String): Boolean {
         require(supported.containsKey(section))
-        for (key in supported[section]!!) values.getJSONObject(section).put(key,defaults.getJSONObject(section).get(key))
+        for (key in shown[section].orEmpty()) values.getJSONObject(section).put(key,defaults.getJSONObject(section).get(key))
         prefs.edit().putString("values",values.toString()).apply(); changed(section,JSONObject(values.getJSONObject(section).toString())); return true
     }
     fun get(section: String, key: String): Any = values.getJSONObject(section).get(key)

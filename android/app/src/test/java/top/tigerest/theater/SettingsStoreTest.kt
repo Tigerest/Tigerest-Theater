@@ -1,0 +1,101 @@
+package top.tigerest.theater
+import android.content.SharedPreferences
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+class SettingsStoreTest {
+ /** Preferences kept in memory; the store saves one JSON document under "values". */
+ private class Prefs : SharedPreferences, SharedPreferences.Editor {
+  val saved = mutableMapOf<String, Any?>()
+  override fun getAll(): MutableMap<String, *> = saved
+  override fun getString(key: String?, fallback: String?): String? = saved[key] as String? ?: fallback
+  override fun getStringSet(key: String?, fallback: MutableSet<String>?): MutableSet<String>? = fallback
+  override fun getInt(key: String?, fallback: Int) = fallback
+  override fun getLong(key: String?, fallback: Long) = fallback
+  override fun getFloat(key: String?, fallback: Float) = fallback
+  override fun getBoolean(key: String?, fallback: Boolean) = fallback
+  override fun contains(key: String?) = saved.containsKey(key)
+  override fun edit(): SharedPreferences.Editor = this
+  override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+  override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+  override fun putString(key: String?, value: String?): SharedPreferences.Editor { saved[key!!] = value; return this }
+  override fun putStringSet(key: String?, value: MutableSet<String>?): SharedPreferences.Editor = this
+  override fun putInt(key: String?, value: Int): SharedPreferences.Editor = this
+  override fun putLong(key: String?, value: Long): SharedPreferences.Editor = this
+  override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = this
+  override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = this
+  override fun remove(key: String?): SharedPreferences.Editor { saved.remove(key); return this }
+  override fun clear(): SharedPreferences.Editor { saved.clear(); return this }
+  override fun commit() = true
+  override fun apply() {}
+ }
+ private val description = File("../../resources/settings/settings_description.json").readText()
+ private val servers = """{"servers":[{"address":"https://media.example/","mode":"custom"}]}"""
+ private fun configured(prefs: Prefs) = SettingsStore(prefs, description).apply {
+  set("main", "userWebClient", "https://media.example/"); set("main", "serverConnectionMode", "custom")
+  set("main", "knownServers", servers); set("main", "onboardingTour", "done")
+ }
+
+ @Test fun restoringTheClientPageKeepsTheServerAndTheTour() {
+  val prefs = Prefs(); val store = configured(prefs)
+  store.set("main", "checkForUpdates", false); store.set("main", "allowBrowserZoom", false); store.set("main", "enableMPV", false)
+  val heard = mutableListOf<Pair<String, JSONObject>>(); store.changed = { section, values -> heard += section to values }
+  assertTrue(store.reset("main"))
+  for (key in listOf("checkForUpdates", "allowBrowserZoom", "enableMPV")) assertEquals(key, true, store.get("main", key))
+  assertEquals("https://media.example/", store.string("main", "userWebClient"))
+  assertEquals("custom", store.string("main", "serverConnectionMode"))
+  assertEquals(servers, store.string("main", "knownServers"))
+  assertEquals("done", store.string("main", "onboardingTour"))
+  // The page hears the section once, with the server still in it.
+  assertEquals(listOf("main"), heard.map { it.first })
+  assertEquals("https://media.example/", heard.single().second.getString("userWebClient"))
+  assertEquals(true, heard.single().second.getBoolean("checkForUpdates"))
+  // The next start reads the same: the server is not asked for again, the tour does not come back.
+  val restarted = SettingsStore(prefs, description)
+  assertEquals("https://media.example/", restarted.string("main", "userWebClient"))
+  assertEquals("custom", restarted.string("main", "serverConnectionMode"))
+  assertEquals(servers, restarted.string("main", "knownServers"))
+  assertEquals("done", restarted.string("main", "onboardingTour"))
+  assertEquals(true, restarted.get("main", "checkForUpdates"))
+ }
+ @Test fun restoringAPageLeavesItsOtherHiddenSettings() {
+  val prefs = Prefs(); val store = configured(prefs)
+  val layout = """{"server/user":[{"id":"a","hidden":true}]}"""
+  store.set("home", "libraryLayout", layout); store.set("home", "displayOrder", "recent")
+  store.set("video", "audio_delay.normal", 120); store.set("video", "cache", 150)
+  store.reset("home"); store.reset("video")
+  assertEquals("resume", store.string("home", "displayOrder")); assertEquals(layout, store.string("home", "libraryLayout"))
+  assertEquals(75, store.get("video", "cache")); assertEquals(120, store.get("video", "audio_delay.normal"))
+  // Another page's reset does not touch the client page.
+  assertEquals("https://media.example/", store.string("main", "userWebClient"))
+ }
+ @Test fun aPageResetsEverySettingItShows() {
+  val store = SettingsStore(Prefs(), description)
+  for (i in 0 until store.sections.length()) {
+   val section = store.sections.getJSONObject(i).getString("key"); val page = store.descriptions.getJSONArray(section)
+   val before = JSONObject(store.values.getJSONObject(section).toString())
+   // Change what can be changed without knowing the setting: a switch flips, a choice moves to its last option.
+   val changed = mutableListOf<String>()
+   for (j in 0 until page.length()) {
+    val entry = page.getJSONObject(j); val key = entry.getString("key"); val current = before.get(key)
+    val options = entry.optJSONArray("options")
+    val next = when {
+     current is Boolean -> !current
+     options != null && options.length() > 1 -> (0 until options.length()).map { options.getJSONObject(it).get("value") }.last { it.toString() != current.toString() }
+     else -> null
+    } ?: continue
+    store.set(section, key, next); changed += key
+   }
+   assertTrue("$section has settings to change", changed.isNotEmpty())
+   store.reset(section)
+   for (key in changed) assertEquals("$section.$key", before.get(key).toString(), store.get(section, key).toString())
+  }
+ }
+ @Test fun aNewInstallStartsTheTourAndAnUpgradeIsToldSo() {
+  assertEquals("new", SettingsStore(Prefs(), description).string("main", "onboardingTour"))
+  val upgraded = Prefs().apply { putString("values", """{"main":{"checkForUpdates":false}}""") }
+  val store = SettingsStore(upgraded, description)
+  assertEquals("upgrade", store.string("main", "onboardingTour")); assertEquals(false, store.get("main", "checkForUpdates"))
+ }
+}
