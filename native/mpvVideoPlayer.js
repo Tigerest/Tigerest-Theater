@@ -381,6 +381,8 @@
 
             this.onDuration = (duration) => {
                 this._duration = duration;
+                // mpv knows the duration once it has opened the file.
+                if (Number(duration) > 0) this._mediaOpened = true;
             };
         }
 
@@ -402,6 +404,7 @@
             this._bufferedRanges = [];
             this._bufferingPercent = 0;
             this._bufferingProgressAt = null;
+            this._mediaOpened = false;
             this._sessionActive = true;
             this._sessionId += 1;
             this._nativeStopRequested = false;
@@ -453,8 +456,13 @@
                 this._startupCheckId === startupCheckId && this._sessionActive && !this._started;
             const fail = () => {
                 if (!isCurrent()) return;
+                const waited = `播放器启动超时（${Math.round((Date.now() - startedAt) / 1000)} 秒）`;
+                // Still opening: the file's header (an MKV with many embedded
+                // fonts can need megabytes of it) has not arrived yet.
                 const message = preparing ? 'RIFE 准备超时，请重试播放'
-                    : `播放器启动超时（${Math.round((Date.now() - startedAt) / 1000)} 秒）`;
+                    : this._mediaOpened ? waited
+                        : `${waited}：视频文件一直没有打开，服务器传来的数据太慢。${window.api?.system?.isAndroid
+                            ? '可以稍后再试' : '可以在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试'}`;
                 window.TigerestFaultReports?.record({kind: 'startup-timeout', message, nativeDelayMs,
                     elapsedMs: Date.now() - startedAt});
                 this.onError(message);

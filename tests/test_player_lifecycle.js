@@ -416,7 +416,9 @@ async function main() {
     assert.strictEqual(nativeStops, stopsBeforeFrozen + 1, 'the grace period never ends');
     assert.strictEqual(faults.length, 1, 'a startup timeout was not reported');
     assert.strictEqual(faults[0].kind, 'startup-timeout');
-    assert.strictEqual(faults[0].message, '播放器启动超时（114 秒）', 'the timeout message must state the real wait');
+    // No duration arrived for this load: mpv never opened the file.
+    assert.strictEqual(faults[0].message, '播放器启动超时（114 秒）：视频文件一直没有打开，服务器传来的数据太慢。可以在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试',
+        'the timeout message must state the real wait and that the file never opened');
     assert.ok(faults[0].nativeDelayMs >= 29000, 'the report omits how long the native side was silent');
     player.rifeExtensionStatus = () => new Promise(resolve => { finishStatus = resolve; });
     await preparationInstance.play(options);
