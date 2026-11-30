@@ -33,6 +33,7 @@ class SystemLoad;
 #include "ComponentManager.h"
 #include "QtHelper.h"
 #include "MpvConfDocument.h"
+#include "PlaybackShortcuts.h"
 
 #include <mpv/client.h>
 
@@ -236,6 +237,12 @@ public:
   Q_INVOKABLE QVariantMap proSetShaders(const QStringList& shaders);
   Q_INVOKABLE bool proApplyProfile(const QString& profile);
   Q_INVOKABLE void proTogglePause();
+  // Playback keyboard shortcuts for the settings page and professional mode:
+  // {actions, groups, reserved}; see PlaybackShortcuts::describe. The page
+  // changes them through the setting shortcuts.bindings.
+  Q_INVOKABLE QVariantMap shortcutState() const;
+  // The action bound to a key (mpv's name, any spelling), or an empty string.
+  QString shortcutAction(const QString& key) const;
 #ifdef Q_OS_MAC
   // The playback window was fullscreen when the mode began (the page's
   // window takes it over), and mpv's own fullscreen once the mode ends.
@@ -433,6 +440,8 @@ private:
   void logAudioVideoSync();
   void publishProfileMenu();
   void storeMpvOptionTable();
+  // (Re)defines the forced input section from shortcuts.bindings.
+  void applyPlaybackShortcuts();
 
 private:
   friend class RifePlayerPlayback;
@@ -678,6 +687,10 @@ private:
   uint32_t m_profileBatchSerial = 0;
   uint32_t m_profileRequestSerial = 0;
   bool m_proMode = false;
+  // key -> action, and which scripts this run loaded (decided at startup).
+  // The default keys until initializeMpv() has read the saved ones.
+  QHash<QString, QString> m_shortcutKeys = PlaybackShortcuts::keyMap(QString());
+  PlaybackShortcuts::Features m_shortcutFeatures;
 #ifdef Q_OS_MAC
   class SystemLoad* m_proLoadSampler = nullptr;
   bool m_mpvFullscreen = false;

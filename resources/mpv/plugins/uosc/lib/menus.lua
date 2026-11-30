@@ -714,7 +714,8 @@ function get_keybinds_items()
 	-- Convert to menu items
 	for _, bind in pairs(binds_dump) do
 		local id = bind.key .. '<>' .. bind.cmd
-		if not ids[id] then
+		-- Keys the shortcut settings took away from an action do nothing.
+		if not ids[id] and bind.cmd ~= 'ignore' then
 			ids[id] = true
 			items[#items + 1] = {title = command_label(bind.cmd), hint = keybind_to_human(bind.key) or bind.key, value = bind.cmd}
 		end

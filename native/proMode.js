@@ -109,7 +109,8 @@ const PRO_TABS = [
             {key: 'video-rotate', kind: 'choice', title: '旋转', save: null,
                 choices: [['0', '不旋转'], ['90', '90°'], ['180', '180°'], ['270', '270°']]}
         ]}
-    ]}
+    ]},
+    {id: 'shortcuts', title: '快捷键', groups: [{custom: 'shortcuts'}]}
 ];
 
 // Danmaku style: the plugin's own names and ranges. A change applies at once
@@ -380,6 +381,11 @@ function createProMode(player) {
     const openStages = new Set();
     let tab = 'quality';
     let inerted = [];
+    // The shortcut editor of the 「快捷键」 tab, and key -> action for the keys
+    // this page handles itself (professional mode, pause) while it has the
+    // keyboard; the defaults until the player has said otherwise.
+    let shortcutEditor = null;
+    let shortcutKeys = new Map([['F2', 'pro-mode'], ['SPACE', 'pause'], ['p', 'pause']]);
 
     // ---- layout ---------------------------------------------------------
     const bar = el('div', 'bar');
@@ -388,6 +394,11 @@ function createProMode(player) {
     const compareBaseline = el('button', 'tool', '按住对比改动前');
     const compareRaw = el('button', 'tool', '按住看原始画面');
     const leave = el('button', 'tool', '退出专业模式 F2');
+    const showShortcuts = (map, platform) => {
+        shortcutKeys = map;
+        const key = [...map].find(([, id]) => id === 'pro-mode')?.[0];
+        leave.textContent = key ? `退出专业模式 ${window.TigerestShortcuts.displayKey(key, platform)}` : '退出专业模式';
+    };
     compareBaseline.title = '按住时画面回到这些改动之前的参数，松开恢复当前改动。';
     compareRaw.title = '按住时卸下全部着色器，关闭去色带和画面调整，缩放改用双线性；色彩管理保持不变。松开恢复。';
     bar.append(el('span', 'badge', '专业模式'), name, chips, el('span', 'spring'), compareBaseline, compareRaw, leave);
@@ -1316,11 +1327,21 @@ function createProMode(player) {
             return group;
         },
         audio: () => { const group = el('div', 'group'); group.append(el('h3', '', '当前音频'), audioRows); return group; },
+        shortcuts: () => {
+            const group = el('div', 'group');
+            group.appendChild(el('h3', '', '播放快捷键'));
+            shortcutEditor = window.TigerestShortcuts?.createEditor({player, notify, compact: true, showResetAll: true,
+                onChange: showShortcuts});
+            group.appendChild(shortcutEditor ? shortcutEditor.node : el('p', 'note', '这个版本的播放器不支持修改快捷键。'));
+            return group;
+        },
         danmaku: () => { const group = el('div', 'group'); group.append(el('h3', '', '弹幕'), danmakuBox); buildDanmaku(); return group; }
     };
 
     function buildTabs() {
         closeSheet?.();
+        shortcutEditor?.dispose();
+        shortcutEditor = null;
         tabs.replaceChildren();
         controls.clear();
         definitions.clear();
@@ -2023,6 +2044,9 @@ function createProMode(player) {
         if (!active) return;
         ready = true;
         buildTabs();
+        window.TigerestShortcuts?.loadState(player).then(state => {
+            if (state && active) showShortcuts(window.TigerestShortcuts.keyMapOf(state), state.platform);
+        }).catch(() => {});
         player.proWatch(watchList());
         if (latestOptions) applyOptions(latestOptions);
     }
@@ -2033,6 +2057,8 @@ function createProMode(player) {
         ready = false;
         endHold();
         closeSheet?.();
+        shortcutEditor?.dispose();
+        shortcutEditor = null;
         stageObserver.disconnect();
         window.removeEventListener('resize', reportStage);
         for (const node of inerted) node.inert = false;
@@ -2052,14 +2078,19 @@ function createProMode(player) {
     const onKey = event => {
         if (!active) return;
         event.stopImmediatePropagation();
+        // A key being recorded for a shortcut goes to the editor only.
+        if (shortcutEditor?.isRecording()) { shortcutEditor.handleKey(event); return; }
         const target = event.composedPath()[0];
         const inside = target instanceof Node && shadow.contains(target);
         if (event.type !== 'keydown') { if (!inside) event.preventDefault(); return; }
-        if (event.key === 'F2' || event.key === 'Escape') {
+        const keyName = window.TigerestShortcuts ? window.TigerestShortcuts.keyFromEvent(event)
+            : {F2: 'F2', ' ': 'SPACE'}[event.key];
+        const bound = shortcutKeys.get(keyName || '') || '';
+        if (event.key === 'Escape' || bound === 'pro-mode') {
             event.preventDefault();
             if (closeSheet) closeSheet();
             else player.setProMode(false);
-        } else if (event.key === ' ' && !(inside && target.matches('input, select, button'))) {
+        } else if (bound === 'pause' && !(inside && target.matches('input, select, button'))) {
             event.preventDefault();
             player.proTogglePause();
         } else if (!inside) {

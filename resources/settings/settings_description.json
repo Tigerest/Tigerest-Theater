@@ -1225,6 +1225,20 @@
     ]
   },
   {
+    "section": "shortcuts",
+    "order": 7,
+    "platforms": [ "windows", "osx" ],
+    "values": [
+      {
+        "value": "bindings",
+        "display_name": "播放快捷键",
+        "help": "播放时的键盘快捷键，由「设置 → 快捷键」和专业模式的「快捷键」页修改；只记录和默认不同的动作。",
+        "hidden": true,
+        "default": ""
+      }
+    ]
+  },
+  {
     "section": "path",
     "hidden": true,
     "values": [

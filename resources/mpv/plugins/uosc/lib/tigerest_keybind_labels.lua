@@ -14,6 +14,10 @@ local exact = {
     ['screenshot'] = '截图（含字幕）', ['screenshot video'] = '截图（仅视频）',
     ['screenshot window'] = '截图（整个播放窗口）', ['screenshot each-frame'] = '开启 / 停止逐帧截图',
     ['show-text ${playlist}'] = '显示播放列表', ['show-text ${track-list}'] = '显示音视频与字幕轨道',
+    ['script-message tigerest-apply-profile tigerest-default'] = '切换到默认画质',
+    ['script-message tigerest-apply-profile tigerest-liveaction'] = '切换到真人画质',
+    ['script-message tigerest-apply-profile tigerest-aggressive-test'] = '切换到激进测试画质',
+    ['script-message tigerest-pro-toggle'] = '开关专业模式',
 }
 
 local properties = {

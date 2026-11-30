@@ -636,15 +636,13 @@ void PlayerComponent::initializeMpv()
 
   // Host-critical keys are forced in both backends. In native gpu-next the
   // child window receives keyboard input directly, so QML cannot provide
-  // these fallbacks itself.
-  QString hostBindings = QStringLiteral(
-      "F11 cycle fullscreen\n"
-      "Ctrl+j script-binding stats/display-stats-toggle\n"
-      "Ctrl+Shift+j script-binding stats/display-page-2");
+  // these fallbacks itself. The keys a user can rebind (F11, Ctrl+J, Esc and
+  // q stopping playback) are in the section "tigerest-shortcuts" below.
+  QString hostBindings = QStringLiteral("# Tigerest Theater host keys\n");
 #ifdef Q_OS_WIN
-  hostBindings.prepend(QStringLiteral(
+  hostBindings += QStringLiteral(
       "Alt+F4 script-message tigerest-application-quit\n"
-      "CLOSE_WIN script-message tigerest-application-quit\n"));
+      "CLOSE_WIN script-message tigerest-application-quit\n");
 #endif
 #if defined(Q_OS_MAC)
   if (m_nativeVideoOutput)
@@ -653,11 +651,7 @@ void PlayerComponent::initializeMpv()
     // default maps it to quit, which destroys the libmpv core owned by the
     // application. Stop only the current file so the native window closes,
     // Emby receives a cancellation, and the same core can be reused.
-    hostBindings.prepend(QStringLiteral(
-        "CLOSE_WIN stop\n"
-        "ESC stop\n"
-        "q stop\n"
-        "Q stop\n"));
+    hostBindings += QStringLiteral("CLOSE_WIN stop\n");
   }
 #endif
   m_mpv->command(QStringList()
@@ -667,6 +661,16 @@ void PlayerComponent::initializeMpv()
   // cursor hiding. These bindings are keys only; without the flag mpv keeps
   // the cursor visible over native Mac playback, where cursor-autohide is mpv's.
   m_mpv->command(QStringList() << "enable-section" << "tigerest-host" << "allow-hide-cursor");
+
+  // Scripts are loaded once, from the settings at startup.
+  m_shortcutFeatures.uosc = SettingsComponent::Get().value(SETTINGS_SECTION_MPV, "enableUosc").toBool();
+  m_shortcutFeatures.danmaku = SettingsComponent::Get().value(SETTINGS_SECTION_MPV, "enableDanmaku").toBool();
+  applyPlaybackShortcuts();
+  // Enabled once, right after the host keys: an open uosc menu or stats page
+  // enables its own section later and stays above this one.
+  m_mpv->command(QStringList() << "enable-section" << "tigerest-shortcuts" << "allow-hide-cursor");
+  if (auto* s = SettingsComponent::Get().getSection(SETTINGS_SECTION_SHORTCUTS))
+    connect(s, &SettingsSection::valuesUpdated, this, [this] { applyPlaybackShortcuts(); });
 
   if (auto* s = SettingsComponent::Get().getSection(SETTINGS_SECTION_AUDIO))
     connect(s, &SettingsSection::valuesUpdated, this, &PlayerComponent::updateAudioConfiguration);
@@ -682,6 +686,37 @@ void PlayerComponent::initializeMpv()
 
   connect(this, &PlayerComponent::onMpvEvents, this, &PlayerComponent::handleMpvEvents, Qt::QueuedConnection);
   emit onMpvEvents();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::applyPlaybackShortcuts()
+{
+  const QString json = SettingsComponent::Get().value(SETTINGS_SECTION_SHORTCUTS, "bindings").toString();
+  m_shortcutKeys = PlaybackShortcuts::keyMap(json);
+  if (!m_mpv)
+    return;
+  // Redefining keeps the section's place among the enabled ones. Asynchronous:
+  // the page saves while mpv may be busy opening a file.
+  m_mpv->commandAsync(QStringList{QStringLiteral("define-section"), QStringLiteral("tigerest-shortcuts"),
+                                  PlaybackShortcuts::sectionContents(json, m_shortcutFeatures),
+                                  QStringLiteral("force")});
+}
+
+QVariantMap PlayerComponent::shortcutState() const
+{
+  QVariantMap state = PlaybackShortcuts::describe(
+      SettingsComponent::Get().value(SETTINGS_SECTION_SHORTCUTS, "bindings").toString(), m_shortcutFeatures);
+#ifdef Q_OS_MAC
+  state.insert(QStringLiteral("platform"), QStringLiteral("mac"));
+#else
+  state.insert(QStringLiteral("platform"), QStringLiteral("windows"));
+#endif
+  return state;
+}
+
+QString PlayerComponent::shortcutAction(const QString& key) const
+{
+  return m_shortcutKeys.value(PlaybackShortcuts::normalizeKey(key));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

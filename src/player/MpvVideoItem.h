@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QPointF>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <Qt>
@@ -109,14 +110,14 @@ private:
     void togglePause();
     QString mouseButtonName(Qt::MouseButton button) const;
     QString keyName(QKeyEvent* event) const;
+    QString shortcutAction(const QString& key) const;
+    bool runLocalShortcut(const QString& actionId);
 
     PlayerComponent* m_player = nullptr;
-    bool m_escapeHandledLocally = false;
-    bool m_spaceHandledLocally = false;
     bool m_leftDoubleClickHandledLocally = false;
-    bool m_fullscreenHandledLocally = false;
-    bool m_statsHandledLocally = false;
-    bool m_profileHandledLocally = false;
+    // Qt key codes whose press ran a shortcut here; their release is not
+    // forwarded to mpv either.
+    QSet<int> m_localKeys;
     bool m_nativeGpuNext = false;
     bool m_nativeHostUpdatePending = false;
     QWindow* m_nativeHostWindow = nullptr;

@@ -876,6 +876,11 @@ function getTigerestSettingsCategories() {
             title: '弹幕样式',
             icon: '&#xe0b7;', // chat
             subtitle: '弹幕服务地址与内置 uosc_danmaku 的长期默认外观'
+        },
+        shortcuts: {
+            title: '快捷键',
+            icon: '&#xe312;', // keyboard
+            subtitle: '播放视频时的键盘快捷键'
         }
     };
     if (window.tigerestAndroidApi || window.tigerestIPadApi) {
@@ -918,7 +923,7 @@ function tigerestDanmakuApiServers(text) {
 // Settings categories that configure the player. Emby's drawer only knows
 // the app and user groups, so these rows get a group of their own and the
 // app group becomes the library group.
-const TIGEREST_PLAYER_SETTINGS = ['main', 'video', 'audio', 'subtitles', 'mpv', 'danmaku'];
+const TIGEREST_PLAYER_SETTINGS = ['main', 'video', 'audio', 'subtitles', 'mpv', 'danmaku', 'shortcuts'];
 const TIGEREST_LIBRARY_SETTINGS_TITLE = '媒体库设置';
 const TIGEREST_PLAYER_SETTINGS_TITLE = '播放器设置';
 
@@ -1438,7 +1443,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     });
 
     const settingControls = new Map();
-    let rifeExtensionPanel = null, homeLibraries = null;
+    let rifeExtensionPanel = null, homeLibraries = null, shortcutEditor = null;
     const saveSetting = (section, key, value) => {
         jmpInfo.settings[section][key] = value;
         if (section === 'video' && key === 'aiRife') updateRifeStatus();
@@ -1597,6 +1602,11 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             const note = section === 'mpv' && desktopMpvEditor
                 ? '只恢复本页的开关和渲染后端；mpv.conf 不会改动，要还原它请用下方编辑器里的「恢复默认配置」。'
                 : '';
+            if (section === 'shortcuts') {
+                // The bindings are one hidden setting, which the generic reset keeps.
+                if (await confirmInPage('把全部快捷键恢复为默认按键？', '', '恢复默认')) shortcutEditor?.resetAll();
+                return;
+            }
             if (!(await confirmInPage(`恢复“${meta.title}”的默认设置？`, note, '恢复默认'))) return;
             reset.disabled = true;
             await window.api.settings.resetToDefault(section);
@@ -1706,6 +1716,14 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             group.appendChild(mpvConfEditor.node);
         }
 
+        if (section === 'shortcuts') {
+            shortcutEditor = window.TigerestShortcuts?.createEditor({player: window.api.player,
+                save: json => saveSetting('shortcuts', 'bindings', json), notify: showSaved,
+                rowClass: 'tgs-setting', searchPrefix: meta.title});
+            group.appendChild(shortcutEditor ? shortcutEditor.node
+                : element('div', 'tgs-callout', '这个版本的播放器不支持修改快捷键。'));
+        }
+
         if (section === 'home') {
             homeLibraries = createHomeLibraryControl({element, apiProvider: options.apiProvider,
                 save: text => saveSetting('home', 'libraryLayout', text), notify: showSaved});
@@ -1790,6 +1808,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         window.api.player?.mpvConfMessage?.disconnect?.(showMpvConfMessage);
         rifeExtensionPanel?.dispose();
         homeLibraries?.dispose();
+        shortcutEditor?.dispose();
+        shortcutEditor = null;
         document.removeEventListener('keydown', onKeyDown);
         if (!host) document.body.style.overflow = priorBodyOverflow;
         overlay.remove();

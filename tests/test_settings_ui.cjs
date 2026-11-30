@@ -30,16 +30,22 @@ withBrowser({
  const defaults=${JSON.stringify(defaults)};
  window.jmpInfo={sections:${JSON.stringify(sections.map(s=>({key:s.section,order:s.order})))},settingsDescriptions:${JSON.stringify(descriptions)},settings:{},mpvConfigMode:'embedded',mpvConfigDir:'内置配置'};
  for(const section of Object.keys(defaults))jmpInfo.settings[section]=new Proxy({...defaults[section]},{set(target,key,value){saves.push([section,key,value]);target[key]=value;return true}});
- window.api={player:{mpvDiagnostics:async()=>({renderBackend:'gpu-next-native',rife:{runtimeAvailable:true,state:0,status:'可用'}})},settings:{resetToDefault:async section=>{resets.push(section);Object.assign(jmpInfo.settings[section],defaults[section]);}}};
+ const shortcut=(id,group,title,defaults,more)=>({id,group,title,help:'',command:id,defaults,keys:[...defaults],custom:false,requires:'',available:true,...more});
+ window.shortcutState={platform:'windows',reserved:['Alt+F4'],groups:[{id:'playback',title:'播放'},{id:'seek',title:'跳转'},{id:'audio',title:'声音'},{id:'interface',title:'界面'}],
+  actions:[shortcut('pause','playback','暂停 / 继续',['SPACE','p']),shortcut('stop','playback','停止并返回媒体库',['ESC','q','Q'],{help:'播放器菜单打开时，Esc 先关闭菜单。'}),
+   shortcut('mute','audio','静音',['m']),shortcut('audio-next','audio','切换音轨',['SHARP']),
+   shortcut('menu','interface','打开播放器菜单',[],{requires:'uosc',available:false})]};
+ window.api={player:{mpvDiagnostics:async()=>({renderBackend:'gpu-next-native',rife:{runtimeAvailable:true,state:0,status:'可用'}}),shortcutState:async()=>shortcutState},settings:{resetToDefault:async section=>{resets.push(section);Object.assign(jmpInfo.settings[section],defaults[section]);}}};
  window.tigerestOpenOfflineLibrary=()=>{};
  });
- </script><script src="/settings.js"></script></body>`},
+ </script><script src="/shortcutEditor.js"></script><script src="/settings.js"></script></body>`},
  '/settings.js':{body:renderer},
+ '/shortcutEditor.js':{path:path.resolve(__dirname,'../native/shortcutEditor.js')},
  '/homeData.js':{path:path.resolve(__dirname,'../native/homeData.js')}
 },async({evaluate,call})=>{
  const assertDrawerAlignment = async layout => {
   const positions=await evaluate(`(()=>{const position=row=>({icon:row.querySelector('.navDrawerListItemIcon').getBoundingClientRect().left,text:row.querySelector('.listItemBodyText').getBoundingClientRect().left});return {native:position(document.querySelector('.mainDrawer .navMenuOption')),categories:[...document.querySelectorAll('.mainDrawer [data-settings-category]')].map(row=>({category:row.dataset.settingsCategory,...position(row)}))}})()`);
-  assert.equal(positions.categories.length,7);
+  assert.equal(positions.categories.length,8);
   for(const category of positions.categories){
    assert.ok(Math.abs(category.icon-positions.native.icon)<1,`${layout}: ${category.category} icon must align with native General (${JSON.stringify(positions)})`);
    assert.ok(Math.abs(category.text-positions.native.text)<1,`${layout}: ${category.category} text must align with native General (${JSON.stringify(positions)})`);
@@ -92,12 +98,12 @@ withBrowser({
  assert.equal(await evaluate('document.querySelectorAll("#tigerest-settings-inline .tgs-tabs, #tigerest-settings-inline [role=tablist]").length'),0,
   'content has no duplicate category navigation');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer [data-settings-category]")].map(row=>row.dataset.settingsCategory)'),
-  ['home','main','video','audio','subtitles','mpv','danmaku'],'all supported categories are in Emby left navigation');
+  ['home','main','video','audio','subtitles','mpv','danmaku','shortcuts'],'all supported categories are in Emby left navigation');
  // Emby's app group becomes the library group; player categories get their own.
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer .navMenuHeader")].map(node=>node.textContent)'),
   ['媒体库设置','播放器设置'],'settings drawer groups library and player settings');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer .tigerest-player-settings [data-settings-category]")].map(row=>row.dataset.settingsCategory)'),
-  ['main','video','audio','subtitles','mpv','danmaku'],'player settings group holds the player categories in order');
+  ['main','video','audio','subtitles','mpv','danmaku','shortcuts'],'player settings group holds the player categories in order');
  // Emby collapses .collapseContent unless it has an explicit height.
  assert.equal(await evaluate('document.querySelector(".mainDrawer .tigerest-player-settings-items").style.height'),'auto','player group starts expanded');
  await evaluate('document.querySelector(".mainDrawer .tigerest-player-settings .navDrawerCollapseButton").click()');
@@ -111,7 +117,7 @@ withBrowser({
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dynamicRoutes .navMenuHeader h3")].map(node=>node.textContent)'),
   ['媒体库设置','播放器设置'],'settings page groups library and player settings');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dynamicRoutes .tigerest-player-settings-page [data-settings-category]")].map(row=>row.dataset.settingsCategory)'),
-  ['main','video','audio','subtitles','mpv','danmaku'],'settings page player group holds the player categories in order');
+  ['main','video','audio','subtitles','mpv','danmaku','shortcuts'],'settings page player group holds the player categories in order');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dynamicRoutes .listItemBodyText")].filter(node=>node.offsetParent).map(node=>node.textContent).slice(0,2)'),
   ['General','首页设置'],'settings page library group keeps the library categories');
  await evaluate('document.querySelector(".dynamicRoutes .tigerest-player-settings-page [data-settings-category=video]").click()');
@@ -121,9 +127,9 @@ withBrowser({
  await evaluate('openSettingsCategory("audio")');
  const playbackCategoryTitle=await evaluate('window.tigerestAndroidApi ? "播放器" : "MPV 画质与插件"');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer .listItemBodyText")].filter(node=>node.offsetParent).map(node=>node.textContent)'),
-  ['General','首页设置','客户端','视频','音频','字幕',playbackCategoryTitle,'弹幕样式'],'native menu has categories without a redundant parent entry');
+  ['General','首页设置','客户端','视频','音频','字幕',playbackCategoryTitle,'弹幕样式','快捷键'],'native menu has categories without a redundant parent entry');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer [data-settings-category] .md-icon")].map(node=>node.textContent.codePointAt(0))'),
-  [0xe88a,0xe30c,0xe04b,0xe050,0xe01c,0xe024,0xe0b7],'native rows render each semantic category icon instead of arrows');
+  [0xe88a,0xe30c,0xe04b,0xe050,0xe01c,0xe024,0xe0b7,0xe312],'native rows render each semantic category icon instead of arrows');
  await assertDrawerAlignment('desktop');
  await evaluate(`document.querySelectorAll('.mainDrawer .listItem-content').forEach(node=>node.classList.replace('navMenuOption-listItem-content','navMenuOption-listItem-content-reduceleftpadding'))`);
  await assertDrawerAlignment('TV wrapper');
@@ -164,11 +170,76 @@ withBrowser({
  await typeApiServer('  ');
  assert.deepEqual(await evaluate('saves.at(-1)'),['danmaku','apiServer',''],'clearing returns to our service');
  assert.equal(await evaluate(`${apiServer}.hasAttribute('aria-invalid')`),false);
+ // 快捷键: the shared editor saves only the actions whose keys differ from the defaults.
+ await evaluate('openSettingsCategory("shortcuts")');
+ for(let i=0;i<40&&!(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-row').length===5`));i++)await new Promise(r=>setTimeout(r,25));
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-group > h3')].map(node=>node.textContent)`),['播放','声音','界面'],
+  'groups without actions are left out');
+ const keysOf=id=>evaluate(`[...document.querySelectorAll('.tsc-row[data-action="${id}"] kbd')].map(node=>node.textContent)`);
+ const rowText=id=>evaluate(`document.querySelector('.tsc-row[data-action="${id}"]').textContent`);
+ const bindings=()=>evaluate(`saves.filter(save=>save[0]==='shortcuts').at(-1)?.[2]`);
+ const shortcutSaves=()=>evaluate(`saves.filter(save=>save[0]==='shortcuts').length`);
+ // Pressed on the focused button, so the settings page's own Esc handler would see it too.
+ const pressKey=(key,code,modifiers={})=>evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},code:${JSON.stringify(code)},bubbles:true,cancelable:true,...${JSON.stringify(modifiers)}}))`);
+ const record=async(id,key,code,modifiers)=>{
+  await evaluate(`document.querySelector('.tsc-row[data-action="${id}"] .tsc-add').click()`);
+  assert.equal(await evaluate('document.activeElement.textContent'),'按下新按键…');
+  await pressKey(key,code,modifiers);
+ };
+ assert.deepEqual(await keysOf('pause'),['空格','P']);
+ assert.match(await rowText('menu'),/未设置/);
+ assert.match(await rowText('menu'),/启用 uosc 界面/,'an action whose script is off says so');
+ await record('mute','k','KeyK');
+ assert.deepEqual(await keysOf('mute'),['M','K']);
+ assert.equal(await bindings(),JSON.stringify({version:1,actions:{mute:['m','k']}}),'a new key is saved at once');
+ assert.match(await evaluate('document.querySelector(".tgs-status").textContent'),/「静音」加上 K/);
+ await record('mute',' ','Space');
+ assert.match(await rowText('mute'),/空格 已用于「暂停 \/ 继续」/,'a key another action has is only moved when asked');
+ assert.equal(await shortcutSaves(),1);
+ await evaluate(`[...document.querySelectorAll('.tsc-row[data-action="mute"] button')].find(b=>b.textContent==='改给这一项').click()`);
+ assert.deepEqual(await keysOf('pause'),['P']);
+ assert.deepEqual(await keysOf('mute'),['M','K','空格']);
+ assert.equal(await bindings(),JSON.stringify({version:1,actions:{pause:['p'],mute:['m','k','SPACE']}}));
+ await record('stop','Escape','Escape');
+ assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-inline .tgs-section.active[data-section=shortcuts]")'),true,
+  'Esc pressed while recording is the key being recorded, not the page closing');
+ assert.match(await rowText('stop'),/Esc 已经是这一项的按键/);
+ await record('pause','F4','F4',{altKey:true});
+ assert.match(await rowText('pause'),/Alt \+ F4 留给关闭窗口/);
+ await record('pause','Shift','ShiftLeft',{shiftKey:true});
+ assert.equal(await evaluate('document.activeElement.textContent'),'按下新按键…','a modifier alone keeps waiting');
+ await evaluate('document.activeElement.blur()');
+ assert.equal(await evaluate(`document.querySelector('.tsc-row[data-action="pause"] .tsc-add').textContent`),'＋ 按键','leaving the button stops recording');
+ assert.equal(await shortcutSaves(),2,'refused and cancelled keys save nothing');
+ await evaluate(`document.querySelector('[aria-label="「静音」去掉 K"]').click()`);
+ assert.deepEqual(await keysOf('mute'),['M','空格']);
+ await evaluate(`document.querySelector('.tsc-row[data-action="pause"] [aria-label^="「暂停 / 继续」恢复默认"]').click()`);
+ assert.deepEqual(await keysOf('pause'),['空格','P']);
+ assert.deepEqual(await keysOf('mute'),['M'],'restoring a default takes its key back');
+ assert.equal(await bindings(),'','nothing differs from the defaults any more');
+ assert.equal(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-changed').length`),0);
+ await evaluate(`(()=>{const search=document.querySelector('.tgs-search');search.value='静音';search.dispatchEvent(new Event('input'))})()`);
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-row')].filter(row=>row.offsetHeight>0).map(row=>row.dataset.action)`),['mute'],
+  'the page search finds shortcuts');
+ await evaluate(`(()=>{const search=document.querySelector('.tgs-search');search.value='';search.dispatchEvent(new Event('input'))})()`);
+ await record('audio-next','a','KeyA');
+ assert.equal(await bindings(),JSON.stringify({version:1,actions:{'audio-next':['SHARP','a']}}));
+ await evaluate(`document.querySelector('[data-section="shortcuts"] .tgs-reset').click();new Promise(resolve=>setTimeout(resolve,50))`);
+ assert.match(await evaluate('document.querySelector(".tgs-confirm-modal")?.textContent||""'),/把全部快捷键恢复为默认按键/);
+ await evaluate(`[...document.querySelectorAll('.tgs-confirm-modal button')].find(b=>b.textContent==='恢复默认').click();new Promise(resolve=>setTimeout(resolve,50))`);
+ assert.equal(await bindings(),'','the page reset clears the hidden bindings setting');
+ assert.deepEqual(await keysOf('audio-next'),['#']);
+ assert.deepEqual(await evaluate('resets'),['danmaku'],'the generic reset, which keeps hidden settings, is not used');
+ if(process.env.TIGEREST_SETTINGS_SCREENSHOTS){
+  fs.mkdirSync(process.env.TIGEREST_SETTINGS_SCREENSHOTS,{recursive:true});
+  fs.writeFileSync(path.join(process.env.TIGEREST_SETTINGS_SCREENSHOTS,'settings-shortcuts.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ }
+ await evaluate('openSettingsCategory("danmaku")');
  await evaluate('renderSettingsDrawer();new Promise(resolve=>setTimeout(resolve,20))');
- assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),7,'rerender does not duplicate native menu entries');
+ assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),8,'rerender does not duplicate native menu entries');
  assert.equal(await evaluate('document.querySelector(".mainDrawer [aria-current=page]").dataset.settingsCategory'),'danmaku','reset/rerender preserve selected category');
  await evaluate(`(()=>{const container=document.querySelector('.navDrawerItemsContainer');const rowItems=new Map([...container.children].map((row,index)=>[row,container.items[index]]));container.getItemFromElement=row=>rowItems.get(row);container.items=null;container.getItem=()=>null;for(const row of container.children){delete row.dataset.index;row.querySelector('.listItemBodyText').textContent=rowItems.get(row).Name;}window.virtualRowItems=rowItems;})()`);
- assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),7,'virtualized native rows resolve through getItemFromElement');
+ assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),8,'virtualized native rows resolve through getItemFromElement');
  await call('Emulation.setDeviceMetricsOverride',{width:360,height:740,deviceScaleFactor:1,mobile:true});
  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'phone has no document overflow');
@@ -213,8 +284,8 @@ withBrowser({
    items:[...nav.querySelectorAll('.tgs-nav-item')].map(node=>node.dataset.section),current:nav.querySelector('[aria-current=page]')?.dataset.section,
    options:[...select.querySelectorAll('optgroup')].map(group=>group.label+':'+[...group.children].map(option=>option.value).join(',')),
    title:document.getElementById('tgs-settings-title').textContent,active:document.querySelector('.tgs-section.active').dataset.section};})()`);
- assert.deepEqual(await standaloneNav(),{nav:true,select:false,groups:['播放器设置','媒体库设置'],items:['main','video','audio','subtitles','mpv','danmaku','home'],
-  current:'danmaku',options:['播放器设置:main,video,audio,subtitles,mpv,danmaku','媒体库设置:home'],title:'播放器设置',active:'danmaku'},'desktop dialog groups its categories beside the page');
+ assert.deepEqual(await standaloneNav(),{nav:true,select:false,groups:['播放器设置','媒体库设置'],items:['main','video','audio','subtitles','mpv','danmaku','shortcuts','home'],
+  current:'danmaku',options:['播放器设置:main,video,audio,subtitles,mpv,danmaku,shortcuts','媒体库设置:home'],title:'播放器设置',active:'danmaku'},'desktop dialog groups its categories beside the page');
  await evaluate(`document.querySelector('.tgs-nav-item[data-section="home"]').click()`);
  assert.deepEqual(await standaloneNav().then(({current,title,active})=>({current,title,active})),{current:'home',title:'媒体库设置',active:'home'},'side menu opens a category');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});

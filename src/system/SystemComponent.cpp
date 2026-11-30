@@ -1192,6 +1192,7 @@ QString SystemComponent::getNativeShellScript()
     ":/web-client/extension/connectivityHelper.js",
     ":/web-client/extension/serverHistory.js",
     ":/web-client/extension/mpvConfEditor.js",
+    ":/web-client/extension/shortcutEditor.js",
     ":/web-client/extension/nativeshell.js",
     ":/web-client/extension/proMode.js",
     ":/web-client/extension/offline.js",

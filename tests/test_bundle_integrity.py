@@ -582,8 +582,10 @@ def test_native_player_composition() -> None:
             "single media load does not distinguish active replacement from idle/EOF startup")
     require("Rejected MPV profile attempt to leave the Render API" in player_component,
             "libmpv compatibility-backend protection is missing")
+    shortcuts = read("src/player/PlaybackShortcuts.cpp")
     require('"CLOSE_WIN stop\\n"' in player_component and
-            '"ESC stop\\n"' in player_component and
+            '"tigerest-shortcuts"' in player_component and
+            'add("stop", "playback", QStringLiteral("停止并返回媒体库"), "stop", keys({"ESC", "q", "Q"})' in shortcuts and
             'm_mpv->setProperty("fullscreen", true)' in player_component and
             "if (m_nativeVideoOutput)" in player_component and
             "m_mpv->commandAsync(args);" in player_component and
@@ -598,12 +600,20 @@ def test_native_player_composition() -> None:
             "m_window->setVisibility(restoreVisibility)" in window_manager and
             "m_window->requestActivate()" in window_manager,
             "Emby window is not hidden and restored around macOS native playback")
-    require("fullscreenRequested" in mpv_item and "Qt::Key_F11" in mpv_item and
-            "onFullscreenRequested" in qml,
+    require("fullscreenRequested" in mpv_item and 'keys({"F11"}), "fullscreen"' in shortcuts and
+            "runLocalShortcut(shortcutAction(key))" in mpv_item and "onFullscreenRequested" in qml,
             "uosc/native fullscreen routing is incomplete")
-    require("tigerest-default" in mpv_item and "tigerest-aggressive-test" in mpv_item and
+    require("tigerest-apply-profile tigerest-default\", keys({\"Alt+1\"}), \"quality\"" in shortcuts and
+            "tigerest-aggressive-test\", keys({\"Alt+3\"}), \"quality\"" in shortcuts and
             "m_player->applyQualityProfile" in mpv_item,
             "Alt+1/2/3 must switch through the client's profile application")
+    require("PlaybackShortcuts.cpp" in read("src/player/CMakeLists.txt") and
+            '":/web-client/extension/shortcutEditor.js"' in read("src/system/SystemComponent.cpp") and
+            '"section": "shortcuts"' in read("resources/settings/settings_description.json") and
+            "{id: 'shortcuts', title: '快捷键'" in read("native/proMode.js") and
+            "'danmaku', 'shortcuts'" in read("native/nativeshell.js") and
+            "'danmaku', 'shortcuts', 'other'" in read("native/embycompat.js"),
+            "playback shortcuts are not wired: catalog, editor script, setting, settings page or professional mode")
     require('<< "change-list" << "glsl-shaders" << "clr"' in player_component and
             "MpvConf::shaderCount(steps)" in player_component and
             "滤镜切换失败" in player_component,

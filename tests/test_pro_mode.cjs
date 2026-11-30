@@ -614,7 +614,8 @@ async function until(check, label, limit = 150) {
             await shot('4-saved');
 
             // ---- save: back into the profile in use --------------------------
-            assert.equal(await evaluate('window.proTest.button("删除").disabled'), false, 'a profile made here can be deleted');
+            // The button follows the profile list, which the page reads after the switch.
+            await until(() => evaluate('window.proTest.button("删除").disabled === false'), 'a profile made here can be deleted');
             await evaluate('window.proTest.tab("color")');
             await evaluate('window.proTest.slide("saturation", 12, true)');
             await evaluate('window.proTest.tab("quality")');
@@ -791,6 +792,53 @@ async function until(check, label, limit = 150) {
             await evaluate('window.proTest.row("bold").querySelector("input").click()');
             await until(async () => (await property('user-data/uosc_danmaku/style')).bold === !style.bold, 'bold in the plugin');
             assert.deepEqual(await evaluate('window.tigerestProMode.changes()'), [], 'danmaku style is not part of the picture changes');
+            await evaluate('window.proTest.tab("quality")');
+
+            // ---- shortcuts: a key recorded here is bound in mpv at once ---------
+            await evaluate('window.proTest.tab("shortcuts")');
+            await until(() => evaluate('window.proTest.root().querySelectorAll(".tsc-row").length > 10'), 'the shortcut list from the player');
+            const shortcutRow = id => `window.proTest.root().querySelector('.tsc-row[data-action="${id}"]')`;
+            const boundTo = async key => ((await property('input-bindings')) || [])
+                .filter(binding => binding.section === 'tigerest-shortcuts' && binding.key === key).map(binding => binding.cmd);
+            assert.deepEqual(await boundTo('F2'), ['script-message tigerest-pro-toggle'], 'the default key is in the player\'s section');
+            assert.deepEqual(await evaluate('[...window.proTest.root().querySelectorAll(".tabs button")].filter(button => button.scrollWidth > button.clientWidth).map(button => button.textContent)'),
+                [], 'every tab name fits beside the others');
+            await shot('5-shortcuts');
+            const savedBindings = () => evaluate('JSON.parse(jmpInfo.settings.shortcuts.bindings || "{}").actions || {}');
+            await evaluate(shortcutRow('pro-mode') + '.querySelector(".tsc-add").click()');
+            assert.equal(await evaluate(shortcutRow('pro-mode') + '.querySelector(".tsc-add").textContent'), '按下新按键…');
+            // Escape while recording is the key being recorded, not leaving the mode.
+            await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", code: "Escape", bubbles: true, cancelable: true}))');
+            assert.equal(await evaluate('window.tigerestProMode.isActive()'), true, 'Esc while recording keeps the mode');
+            assert.match(await evaluate(shortcutRow('pro-mode') + '.textContent'), /Esc 已用于「停止并返回媒体库」/);
+            await evaluate(`[...${shortcutRow('pro-mode')}.querySelectorAll('button')].find(button => button.textContent === '不改').click()`);
+            await evaluate(shortcutRow('pro-mode') + '.querySelector(".tsc-add").click()');
+            await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", {key: "F8", code: "F8", bubbles: true, cancelable: true}))');
+            await until(async () => JSON.stringify((await savedBindings())['pro-mode']) === '["F2","F8"]', 'the new key saved');
+            await until(async () => (await boundTo('F8')).includes('script-message tigerest-pro-toggle'), 'the new key bound in mpv');
+            assert.equal(await evaluate('window.tigerestProMode.isActive()'), true, 'recording the key does not use it');
+            // Taking F2 away: the leave button names the key that is left, and
+            // the default key no longer does anything inside mpv.
+            await evaluate('window.proTest.root().querySelector(\'[aria-label="「专业模式」去掉 F2"]\').click()');
+            await until(async () => JSON.stringify((await savedBindings())['pro-mode']) === '["F8"]', 'F2 taken away');
+            await until(async () => JSON.stringify(await boundTo('F2')) === '["ignore"]', 'F2 ignored inside mpv');
+            await until(() => evaluate('[...window.proTest.root().querySelectorAll(".bar button")].some(button => button.textContent === "退出专业模式 F8")'),
+                'the leave button names the new key');
+            await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", {key: "F2", code: "F2", bubbles: true, cancelable: true}))');
+            await delay(200);
+            assert.equal(await evaluate('window.tigerestProMode.isActive()'), true, 'the old key no longer leaves the mode');
+            await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", {key: "F8", code: "F8", bubbles: true, cancelable: true}))');
+            await until(async () => !await evaluate('window.tigerestProMode.isActive()'), 'the new key leaves the mode');
+            await command('script-message', 'tigerest-pro-toggle');
+            await until(() => evaluate(`window.tigerestProMode.isActive() && Boolean(window.proTest.root().querySelector('.tabs button[data-tab="shortcuts"]'))`), 'the mode again');
+            await evaluate('window.proTest.tab("shortcuts")');
+            await until(() => evaluate('Boolean(window.proTest.button("全部恢复默认")) && !window.proTest.button("全部恢复默认").disabled'), 'the reset button');
+            await evaluate('window.proTest.button("全部恢复默认").click()');
+            await until(() => evaluate('jmpInfo.settings.shortcuts.bindings === ""'), 'the defaults back');
+            await until(async () => JSON.stringify(await boundTo('F2')) === '["script-message tigerest-pro-toggle"]' && (await boundTo('F8')).length === 0,
+                'mpv has the default keys again');
+            await until(() => evaluate('[...window.proTest.root().querySelectorAll(".bar button")].some(button => button.textContent === "退出专业模式 F2")'),
+                'the leave button names F2 again');
             await evaluate('window.proTest.tab("quality")');
 
             // ---- leaving ------------------------------------------------------

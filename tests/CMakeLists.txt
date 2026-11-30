@@ -139,6 +139,12 @@ target_include_directories(test_playback_identity PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_playback_identity PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_playback_identity COMMAND test_playback_identity)
 
+add_executable(test_playback_shortcuts test_playback_shortcuts.cpp)
+target_link_libraries(test_playback_shortcuts jmp_core Qt6::Test)
+target_include_directories(test_playback_shortcuts PRIVATE ${TEST_INCLUDE_DIRS})
+target_compile_definitions(test_playback_shortcuts PRIVATE ${TEST_COMPILE_DEFS})
+add_test(NAME test_playback_shortcuts COMMAND test_playback_shortcuts)
+
 add_executable(test_danmaku_metadata test_danmaku_metadata.cpp)
 target_link_libraries(test_danmaku_metadata jmp_core Qt6::Test)
 target_include_directories(test_danmaku_metadata PRIVATE ${TEST_INCLUDE_DIRS})
@@ -761,6 +767,8 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_rife_windows_settings.js)
   add_test(NAME test_native_settings_registration
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_native_settings_registration.js)
+  add_test(NAME test_shortcut_editor
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_shortcut_editor.cjs)
   add_test(NAME test_emby_apphost
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_emby_apphost.js)
   add_test(NAME test_jellyfin_compat

@@ -1,5 +1,6 @@
 #include "MpvVideoItem.h"
 #include "PlayerComponent.h"
+#include "PlaybackShortcuts.h"
 #include "settings/SettingsComponent.h"
 #include <MpvController>
 #include <QDebug>
@@ -585,14 +586,33 @@ QString MpvVideoItem::keyName(QKeyEvent* event) const
     case Qt::Key_PageDown: base = QStringLiteral("PGDWN"); break;
     case Qt::Key_Delete: base = QStringLiteral("DEL"); break;
     case Qt::Key_Insert: base = QStringLiteral("INS"); break;
+    case Qt::Key_MediaPlay: base = QStringLiteral("PLAY"); break;
+    case Qt::Key_MediaPause: base = QStringLiteral("PAUSE"); break;
+    case Qt::Key_MediaTogglePlayPause: base = QStringLiteral("PLAYPAUSE"); break;
+    case Qt::Key_MediaStop: base = QStringLiteral("STOP"); break;
+    case Qt::Key_MediaNext: base = QStringLiteral("NEXT"); break;
+    case Qt::Key_MediaPrevious: base = QStringLiteral("PREV"); break;
+    case Qt::Key_VolumeUp: base = QStringLiteral("VOLUME_UP"); break;
+    case Qt::Key_VolumeDown: base = QStringLiteral("VOLUME_DOWN"); break;
+    case Qt::Key_VolumeMute: base = QStringLiteral("MUTE"); break;
     default:
         if (event->key() >= Qt::Key_F1 && event->key() <= Qt::Key_F35) {
             base = QStringLiteral("F%1").arg(event->key() - Qt::Key_F1 + 1);
         } else if (event->key() >= Qt::Key_A && event->key() <= Qt::Key_Z) {
             const QChar letter('a' + event->key() - Qt::Key_A);
             base = (event->modifiers() & Qt::ShiftModifier) ? letter.toUpper() : letter;
+        } else if ((event->modifiers() & Qt::KeypadModifier) &&
+                   event->key() >= Qt::Key_0 && event->key() <= Qt::Key_9) {
+            base = QStringLiteral("KP%1").arg(event->key() - Qt::Key_0);
+        } else if ((event->modifiers() & Qt::KeypadModifier) &&
+                   (event->key() == Qt::Key_Period || event->key() == Qt::Key_Comma)) {
+            base = QStringLiteral("KP_DEC");
         } else if (!event->text().isEmpty() && event->text().front().isPrint()) {
             base = event->text().front();
+        } else if (event->key() > Qt::Key_Space && event->key() <= Qt::Key_AsciiTilde) {
+            // With Ctrl held the text is a control character or empty; the
+            // key code of a digit or punctuation key is its character.
+            base = QChar(event->key());
         }
         break;
     }
@@ -726,65 +746,73 @@ void MpvVideoItem::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    // Alt+1..3 select the three bundled quality profiles. The player applies
-    // them from the current mpv.conf, as the uosc menu and the settings page do.
-    if (event->modifiers() == Qt::AltModifier &&
-        event->key() >= Qt::Key_1 && event->key() <= Qt::Key_3) {
-        static const QStringList profiles = {QStringLiteral("tigerest-default"),
-                                             QStringLiteral("tigerest-liveaction"),
-                                             QStringLiteral("tigerest-aggressive-test")};
-        if (m_player)
-            m_player->applyQualityProfile(profiles.at(event->key() - Qt::Key_1), true);
-        m_profileHandledLocally = true;
+    // Shortcuts the host runs itself (pause with RIFE preparation intent,
+    // fullscreen, stop, the stats pages, quality profiles) are looked up in
+    // the user's bindings; every other key goes to mpv, where the section
+    // tigerest-shortcuts binds the rest. libmpv disables its built-in key
+    // table in some embedding modes, so these do not rely on it.
+    const QString raw = keyName(event);
+    const QString key = PlaybackShortcuts::normalizeKey(raw);
+    if (!key.isEmpty() && runLocalShortcut(shortcutAction(key))) {
+        m_localKeys.insert(event->key());
         event->accept();
         return;
     }
 
-    if (event->key() == Qt::Key_F11 && event->modifiers() == Qt::NoModifier) {
-        const bool fullscreen = window() && window()->visibility() == QWindow::FullScreen;
-        m_fullscreenHandledLocally = true;
-        Q_EMIT fullscreenRequested(!fullscreen);
-        event->accept();
-        return;
-    }
-
-    if (event->key() == Qt::Key_J &&
-        (event->modifiers() & Qt::ControlModifier) &&
-        !(event->modifiers() & (Qt::AltModifier | Qt::MetaModifier))) {
-        m_statsHandledLocally = true;
-        const bool fullPipeline = event->modifiers() & Qt::ShiftModifier;
-        commandAsync({QStringLiteral("script-binding"),
-                      fullPipeline ? QStringLiteral("stats/display-page-2")
-                                   : QStringLiteral("stats/display-stats-toggle")});
-        event->accept();
-        return;
-    }
-
-    if (event->key() == Qt::Key_Escape) {
-        const QString menuType = getProperty(QStringLiteral("user-data/uosc/menu/type")).toString();
-        const bool uoscMenuOpen = !menuType.isEmpty() && menuType != QStringLiteral("undefined");
-        if (!uoscMenuOpen) {
-            m_escapeHandledLocally = true;
-            commandAsync({QStringLiteral("stop")});
-            event->accept();
-            return;
-        }
-    }
-
-    // libmpv disables its built-in key table in some embedding modes.  Keep
-    // the conventional pause key available without changing any explicit
-    // bindings from the user's input.conf.
-    if (event->key() == Qt::Key_Space && event->modifiers() == Qt::NoModifier) {
-        m_spaceHandledLocally = true;
-        togglePause();
-        event->accept();
-        return;
-    }
-
-    const QString key = keyName(event);
-    if (!key.isEmpty())
-        commandAsync({QStringLiteral("keydown"), key});
+    const QString name = key.isEmpty() ? raw : key;
+    if (!name.isEmpty())
+        commandAsync({QStringLiteral("keydown"), name});
     event->accept();
+}
+
+QString MpvVideoItem::shortcutAction(const QString& key) const
+{
+    if (m_player)
+        return m_player->shortcutAction(key);
+    static const QHash<QString, QString> defaults = PlaybackShortcuts::keyMap(QString());
+    return defaults.value(key);
+}
+
+bool MpvVideoItem::runLocalShortcut(const QString& actionId)
+{
+    const PlaybackShortcuts::Action* action = PlaybackShortcuts::action(actionId);
+    if (!action || action->local.isEmpty())
+        return false;
+    const QString& local = action->local;
+    if (local == QStringLiteral("pause")) {
+        togglePause();
+        return true;
+    }
+    if (local == QStringLiteral("stop")) {
+        // An open uosc menu takes the key: Esc closes the menu first.
+        const QString menuType = getProperty(QStringLiteral("user-data/uosc/menu/type")).toString();
+        if (!menuType.isEmpty() && menuType != QStringLiteral("undefined"))
+            return false;
+        commandAsync({QStringLiteral("stop")});
+        return true;
+    }
+    if (local == QStringLiteral("fullscreen")) {
+        const bool fullscreen = window() && window()->visibility() == QWindow::FullScreen;
+        Q_EMIT fullscreenRequested(!fullscreen);
+        return true;
+    }
+    if (local == QStringLiteral("stats") || local == QStringLiteral("stats-frames")) {
+        commandAsync({QStringLiteral("script-binding"),
+                      local == QStringLiteral("stats") ? QStringLiteral("stats/display-stats-toggle")
+                                                       : QStringLiteral("stats/display-page-2")});
+        return true;
+    }
+    if (local == QStringLiteral("quality")) {
+        // The player applies the profile from the current mpv.conf, as the
+        // uosc menu and the settings page do.
+        const QString profile = action->command.section(QLatin1Char(' '), -1);
+        if (m_player)
+            m_player->applyQualityProfile(profile, true);
+        else
+            commandAsync(action->command.split(QLatin1Char(' ')));
+        return true;
+    }
+    return false;
 }
 
 void MpvVideoItem::togglePause()
@@ -801,33 +829,14 @@ void MpvVideoItem::keyReleaseEvent(QKeyEvent* event)
         event->accept();
         return;
     }
-    if (event->key() == Qt::Key_Escape && m_escapeHandledLocally) {
-        m_escapeHandledLocally = false;
+    if (m_localKeys.remove(event->key())) {
         event->accept();
         return;
     }
-    if (event->key() == Qt::Key_Space && m_spaceHandledLocally) {
-        m_spaceHandledLocally = false;
-        event->accept();
-        return;
-    }
-    if (event->key() >= Qt::Key_1 && event->key() <= Qt::Key_3 && m_profileHandledLocally) {
-        m_profileHandledLocally = false;
-        event->accept();
-        return;
-    }
-    if (event->key() == Qt::Key_F11 && m_fullscreenHandledLocally) {
-        m_fullscreenHandledLocally = false;
-        event->accept();
-        return;
-    }
-    if (event->key() == Qt::Key_J && m_statsHandledLocally) {
-        m_statsHandledLocally = false;
-        event->accept();
-        return;
-    }
-    const QString key = keyName(event);
-    if (!key.isEmpty())
-        commandAsync({QStringLiteral("keyup"), key});
+    const QString raw = keyName(event);
+    const QString key = PlaybackShortcuts::normalizeKey(raw);
+    const QString name = key.isEmpty() ? raw : key;
+    if (!name.isEmpty())
+        commandAsync({QStringLiteral("keyup"), name});
     event->accept();
 }

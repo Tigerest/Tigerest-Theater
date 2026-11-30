@@ -827,7 +827,6 @@ end
 function find_active_keybindings(key)
 	local bindings = mp.get_property_native('input-bindings', {})
 	local active_map = {} -- map: key-name -> bind-info
-	local active_table = {}
 	for _, bind in pairs(bindings) do
 		if bind.owner ~= 'uosc' and bind.priority >= 0 and (not key or bind.key == key) and (
 				not active_map[bind.key]
@@ -835,11 +834,15 @@ function find_active_keybindings(key)
 				or (bind.is_weak == active_map[bind.key].is_weak and bind.priority > active_map[bind.key].priority)
 			)
 		then
-			active_table[#active_table + 1] = bind
 			active_map[bind.key] = bind
 		end
 	end
-	return key and active_map[key] or active_table
+	if key then return active_map[key] end
+	-- Only the binding that wins for each key: a key rebound in the player's
+	-- shortcut settings no longer lists its old command as well.
+	local active_table = {}
+	for _, bind in pairs(active_map) do active_table[#active_table + 1] = bind end
+	return active_table
 end
 
 do
