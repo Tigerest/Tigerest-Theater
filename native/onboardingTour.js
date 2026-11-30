@@ -141,7 +141,8 @@
         const env = {platform, touch: android || ios, windowControls: !android && !ios && window.jmpInfo?.capabilities?.desktopWindowControls !== false,
             interpolation: false, rtx: false, vfg: false};
         if (debug.environment) return Object.assign(env, debug.environment);
-        if (platform === 'ios') env.interpolation = !!window.jmpInfo?.capabilities?.rife;
+        // iPhone and iPad: RIFE or Apple-native interpolation, whichever the build has.
+        if (platform === 'ios') env.interpolation = !!(window.jmpInfo?.capabilities?.rife || window.jmpInfo?.capabilities?.nativeInterpolation);
         if (platform !== 'windows' && platform !== 'mac') return env;
         let diagnostics = null;
         try { diagnostics = await Promise.race([api.player.mpvDiagnostics(), sleep(1500).then(() => null)]); } catch (error) { /* unknown */ }
@@ -204,7 +205,7 @@
                 body: '评论收到的回复、你上报问题的处理结果都会出现在这里；有新消息时，按钮上会显示数量。'},
             {id: 'player', title: '播放器', art: touch ? null : 'player',
                 body: env.platform === 'android' ? gestures + '其他设置在控制栏的「更多」里。'
-                    : env.platform === 'ios' ? gestures
+                    : env.platform === 'ios' ? gestures + '想再看一遍，点播放器右上角的手势图标。'
                     : '播放时把鼠标移到画面下方，会出现控制栏：字幕、音轨、画质、弹幕、倍速和选集都在上面。右键打开完整菜单；空格暂停，↑ ↓ 调音量。',
                 artBody: '播放时把鼠标移到画面下方，会出现控制栏：① 字幕、画质、专业模式和弹幕，② 倍速，③ 上一集、选集和下一集。右键打开完整菜单；空格暂停，↑ ↓ 调音量。'},
             (env.platform === 'windows' || env.platform === 'mac') && {id: 'pro', title: '专业模式', art: 'pro',

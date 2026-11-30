@@ -8,15 +8,25 @@ import AppleCore
         false
         #endif
     }
+    /// Apple-native interpolation (the tigerest-vtfi filter) is built in.
+    static var nativeInterpolationAvailable: Bool {
+        #if NATIVE_VTFI
+        true
+        #else
+        false
+        #endif
+    }
     private let file: URL
     private let policy: SettingsPolicy
     private(set) var values: [String: [String: JSONValue]] = [:]
     private(set) var descriptions: [String: JSONValue] = [:]
     private(set) var sections: [JSONValue] = []
+    /// Entries no settings page shows: the server address and history, the usage tour's progress.
+    private var hidden: [String: Set<String>] = [:]
     var changed: ((String, JSONValue) -> Void)?
     private var supported: [String: Set<String>] = [
         "home": ["displayOrder", "libraryLayout"],
-        "main": ["checkForUpdates", "enableMPV", "allowBrowserZoom", "userWebClient", "serverConnectionMode", "knownServers"],
+        "main": ["checkForUpdates", "enableMPV", "allowBrowserZoom", "userWebClient", "serverConnectionMode", "knownServers", "onboardingTour"],
         "audio": ["channels", "normalize"],
         "video": ["aiRife", "nativeInterpolation", "nativeInterpolationTarget", "hardwareDecoding", "deinterlace", "cache", "aspect", "sync_mode", "default_playback_speed", "audio_delay.normal", "force_transcode_hevc", "force_transcode_4k", "force_transcode_av1", "force_transcode_hdr", "force_transcode_hi10p", "force_transcode_dovi", "always_force_transcode", "allow_transcode_to_hevc", "prefer_transcode_to_h265"],
         "mpv": ["shaderPreset", "enableDanmaku", "audioLanguage", "subtitleLanguage", "cachePause", "deband", "toneMapping", "targetColorspaceHint",
@@ -52,6 +62,7 @@ import AppleCore
                 // The bundled Source Han Sans has one weight; bold would be synthesized.
                 if name == "subtitles" && key == "bold" { value = .bool(false) }
                 raw[key] = value
+                if entry["hidden"].bool == true { hidden[name, default: []].insert(key) }
                 guard supported[name]?.contains(key) == true, entry["hidden"].bool != true else { continue }
                 var description: [String: JSONValue] = ["key": .string(key), "displayName": entry["display_name"], "help": entry["help"]]
                 if name == "video" && key == "aiRife" {
@@ -103,11 +114,24 @@ import AppleCore
         // Migrate the earlier iPad-only picker once. Thereafter the shared key
         // is authoritative, including reset and profile switching.
         let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: [String: JSONValue]].self, from: $0) }
+        var decided = false
         if saved?["mpv"]?["shaderPreset"] == nil {
             let legacy = QualitySelection.read(directory)
             values["mpv"]?["shaderPreset"] = .string(QualitySelection.setting(for: legacy.preset))
-            try JSONEncoder().encode(values).write(to: file, options: .atomic)
+            decided = true
         }
+        // The first-run usage tour (onboardingTour.js) cannot be skipped on a new
+        // install or profile; settings an earlier version saved belong to an
+        // upgraded user. UI tests keep the tour off unless one asks for it
+        // (-TigerestOnboardingTour new); what a profile has saved stays.
+        if let tour = OnboardingTourProgress.decide(
+            settings: saved, fileExists: FileManager.default.fileExists(atPath: file.path),
+            testing: ProcessInfo.processInfo.arguments.contains("--ui-testing"),
+            requested: UserDefaults.standard.string(forKey: "TigerestOnboardingTour")) {
+            values["main"]?["onboardingTour"] = .string(tour)
+            decided = true
+        }
+        if decided { try JSONEncoder().encode(values).write(to: file, options: .atomic) }
     }
     func get(_ section: String, _ key: String) -> JSONValue { values[section]?[key] ?? .null }
     func set(_ section: String, _ key: String, _ value: JSONValue) throws {
@@ -133,8 +157,10 @@ import AppleCore
         try JSONEncoder().encode(next).write(to: file, options: .atomic)
         values = next; changed?("main", .object(next["main"] ?? [:]))
     }
+    /// 恢复本页默认值 resets what the page shows; hidden entries stay, as on the desktop.
     func reset(_ section: String) throws {
-        guard let defaults = policy.defaults[section] else { throw CoreError.invalidSetting }
+        guard var defaults = policy.defaults[section] else { throw CoreError.invalidSetting }
+        for key in hidden[section] ?? [] { if let kept = values[section]?[key] { defaults[key] = kept } }
         var next = values; next[section] = defaults
         try JSONEncoder().encode(next).write(to: file, options: .atomic)
         values = next; changed?(section, .object(defaults))

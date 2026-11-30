@@ -136,7 +136,7 @@ import AppleCore
                 "buildNumber": .string(AppVersion.buildNumber(Bundle.main.infoDictionary, revision: manifest["revision"].string)),
                 "userAgent": .string(view.customUserAgent!), "scriptPath": .string("tigerest://bundle"), "mpvConfigMode": .string("embedded"), "mpvConfigDir": .string(UIDevice.current.model + " 应用内配置"),
                 "settings": .object(settings.mapValues(JSONValue.object)), "sections": .array(model.settings.sections), "settingsDescriptions": .object(model.settings.descriptions),
-                "capabilities": .object(["downloads": .bool(true), "nativePlayback": .bool(true), "desktopWindowControls": .bool(false), "selfUpdate": .bool(false), "updateCheck": .bool(true), "rife": .bool(SettingsStore.nativeRifeAvailable)])
+                "capabilities": .object(["downloads": .bool(true), "nativePlayback": .bool(true), "desktopWindowControls": .bool(false), "selfUpdate": .bool(false), "updateCheck": .bool(true), "rife": .bool(SettingsStore.nativeRifeAvailable), "nativeInterpolation": .bool(SettingsStore.nativeInterpolationAvailable)])
             ])
             let json = String(decoding: try JSONEncoder().encode(bootstrap), as: UTF8.self)
             var script = "(()=>{if(window!==window.top || location.origin!==\(String(decoding: try JSONEncoder().encode(address.origin), as: UTF8.self)))return;window.__tigerestBootstrap=\(json);\n"
