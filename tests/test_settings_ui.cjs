@@ -300,8 +300,9 @@ withBrowser({
  for(const flag of ['tigerestAndroidApi','tigerestIPadApi']){
   await evaluate(`window.${flag}={};mountTigerestSettings(null,"audio").then(value=>window.mount=value)`);
   assert.deepEqual(await evaluate(`(()=>{const dialog=document.querySelector('#tigerest-settings-overlay [role=dialog]');
-   return {dialog:document.activeElement===dialog,search:document.activeElement.classList.contains('tgs-search'),tab:dialog.tabIndex};})()`),
-   {dialog:true,search:false,tab:-1},flag+' opens the settings without the keyboard');
+   return {dialog:document.activeElement===dialog,search:document.activeElement.classList.contains('tgs-search'),tab:dialog.tabIndex,
+    ring:dialog.matches(':focus-visible')?getComputedStyle(dialog).outlineStyle:'no focus ring to hide'};})()`),
+   {dialog:true,search:false,tab:-1,ring:'none'},flag+' opens the settings without the keyboard or a ring around the page');
   await evaluate(`window.mount.dispose();delete window.${flag}`);
   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
  }

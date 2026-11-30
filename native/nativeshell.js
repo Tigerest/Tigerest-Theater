@@ -1181,6 +1181,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             border: 0; border-radius: 0; overflow: hidden; font: inherit;
         }
         #tigerest-settings-overlay .tgs-dialog { color: #eee; }
+        /* A phone or tablet focuses the dialog itself when it opens; a ring around the whole page says nothing. */
+        .tgs-dialog:focus { outline: none; }
         .tgs-header {
             display: flex; align-items: center; gap: 24px; padding: 24px clamp(20px, 4vw, 56px);
             border-bottom: 1px solid rgba(255,255,255,.09);
