@@ -161,6 +161,8 @@
 
     function buildSteps(env, mode) {
         const touch = env.touch, command = env.platform === 'mac' ? '⌘' : 'Ctrl+';
+        // The top row of a Mac's own keyboard changes brightness and volume unless fn is held.
+        const proKey = env.platform === 'mac' ? 'F2（Mac 自带的键盘要同时按住 fn）' : 'F2';
         const leave = touch ? '随时可以点 × 退出' : '随时可以按 Esc 或点 × 退出';
         const header = ['bottom', 'left', 'right', 'top'];
         let interpolation = null;
@@ -206,8 +208,8 @@
                     : '播放时把鼠标移到画面下方，会出现控制栏：字幕、音轨、画质、弹幕、倍速和选集都在上面。右键打开完整菜单；空格暂停，↑ ↓ 调音量。',
                 artBody: '播放时把鼠标移到画面下方，会出现控制栏：① 字幕、画质、专业模式和弹幕，② 倍速，③ 上一集、选集和下一集。右键打开完整菜单；空格暂停，↑ ↓ 调音量。'},
             (env.platform === 'windows' || env.platform === 'mac') && {id: 'pro', title: '专业模式', art: 'pro',
-                body: '播放时按 F2，或点控制栏上的面板图标：画面缩到左上，右边实时调画质、补帧、色彩、字幕和弹幕，下面显示帧率和负载统计。再按一次 F2 返回。',
-                artBody: '播放时按 F2，或点控制栏上的面板图标：① 画面缩到左上，② 右边实时调画质、补帧、色彩、字幕和弹幕，③ 下面显示帧率和负载统计。再按一次 F2 返回。'},
+                body: `播放时按 ${proKey}，或点控制栏上的面板图标：画面缩到左上，右边实时调画质、补帧、色彩、字幕和弹幕，下面显示帧率和负载统计。再按一次 F2 返回。`,
+                artBody: `播放时按 ${proKey}，或点控制栏上的面板图标：① 画面缩到左上，② 右边实时调画质、补帧、色彩、字幕和弹幕，③ 下面显示帧率和负载统计。再按一次 F2 返回。`},
             interpolation,
             {id: 'end', target: '#tigerest-mpv-settings-button', optionalTarget: true, placement: header, title: '引导结束',
                 body: '想再看一遍：点「客户端 → 客户端设置」里的「重新打开引导」。祝观影愉快！'}
