@@ -92,10 +92,13 @@ QString mpvKeyName(NSEvent* event)
     case kVK_F20: key = "F20"; break;
     case kVK_ANSI_KeypadEnter: key = "KP_ENTER"; break;
     case kVK_ANSI_KeypadDecimal: key = "KP_DEC"; break;
-    case kVK_ANSI_KeypadPlus: key = "KP_ADD"; break;
-    case kVK_ANSI_KeypadMinus: key = "KP_SUBTRACT"; break;
-    case kVK_ANSI_KeypadMultiply: key = "KP_MULTIPLY"; break;
-    case kVK_ANSI_KeypadDivide: key = "KP_DIVIDE"; break;
+    // The keypad's operators are named by their characters, as the Qt item
+    // (MpvVideoItem::keyName) and the shortcut editor name them: mpv does not
+    // fall back from KP_ADD to a binding of "+".
+    case kVK_ANSI_KeypadPlus: key = "+"; break;
+    case kVK_ANSI_KeypadMinus: key = "-"; break;
+    case kVK_ANSI_KeypadMultiply: key = "*"; break;
+    case kVK_ANSI_KeypadDivide: key = "/"; break;
     case kVK_ANSI_Keypad0: key = "KP0"; break;
     case kVK_ANSI_Keypad1: key = "KP1"; break;
     case kVK_ANSI_Keypad2: key = "KP2"; break;

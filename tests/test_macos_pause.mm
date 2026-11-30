@@ -98,6 +98,10 @@ void TestMacosPause::qtKeyNames()
   // Keys with names of their own are not character keys.
   QCOMPARE(name(Qt::Key_Space, Qt::AltModifier, kVK_Space, QStringLiteral("\u00a0")), QStringLiteral("Alt+SPACE"));
   QCOMPARE(name(Qt::Key_5, Qt::KeypadModifier, kVK_ANSI_Keypad5, QStringLiteral("5")), QStringLiteral("KP5"));
+  // The keypad's operators are the characters; the key bridge names them the same way.
+  QCOMPARE(name(Qt::Key_Plus, Qt::KeypadModifier, kVK_ANSI_KeypadPlus, QStringLiteral("+")), QStringLiteral("+"));
+  QCOMPARE(name(Qt::Key_Slash, Qt::KeypadModifier | Qt::MetaModifier, kVK_ANSI_KeypadDivide, QStringLiteral("/")),
+           QStringLiteral("Ctrl+/"));
   QCOMPARE(name(Qt::Key_F2, Qt::NoModifier, kVK_F2, QString()), QStringLiteral("F2"));
   QCOMPARE(name(Qt::Key_Left, Qt::ShiftModifier, kVK_LeftArrow, QString()), QStringLiteral("Shift+LEFT"));
   // An event made in code carries no key code (0 is the A key's): its text names it.
@@ -152,7 +156,9 @@ void TestMacosPause::nativeWindowPause()
   customBindings.write("\nCtrl+k repeatable add volume 1\nCtrl+K set volume 39\n"
                        "Alt+1 set volume 47\nMeta+k set volume 58\n"
                        "! set volume 63\nF5 set volume 64\nKP1 set volume 65\n"
-                       ", set volume 66\n< set volume 67\n^ set volume 68\n");
+                       ", set volume 66\n< set volume 67\n^ set volume 68\n"
+                       "+ set volume 69\n- set volume 70\n* set volume 71\n/ set volume 72\n"
+                       "Ctrl+- set volume 73\n");
   if (spaceOverride)
     customBindings.write("SPACE set volume 29\n");
   customBindings.close();
@@ -322,6 +328,18 @@ void TestMacosPause::nativeWindowPause()
     press(22, @"\u2026\u2026", NSEventModifierFlagShift);
     QCOMPARE(item.getProperty("volume").toInt(), 68);
   }
+  // The keypad's + - * / are the keys bound as "+", "-", "*" and "/": the
+  // names the shortcut editor records for them.
+  press(kVK_ANSI_KeypadPlus, @"+", NSEventModifierFlagNumericPad);
+  QCOMPARE(item.getProperty("volume").toInt(), 69);
+  press(kVK_ANSI_KeypadMinus, @"-", NSEventModifierFlagNumericPad);
+  QCOMPARE(item.getProperty("volume").toInt(), 70);
+  press(kVK_ANSI_KeypadMultiply, @"*", NSEventModifierFlagNumericPad);
+  QCOMPARE(item.getProperty("volume").toInt(), 71);
+  press(kVK_ANSI_KeypadDivide, @"/", NSEventModifierFlagNumericPad);
+  QCOMPARE(item.getProperty("volume").toInt(), 72);
+  press(kVK_ANSI_KeypadMinus, @"-", NSEventModifierFlagNumericPad | NSEventModifierFlagControl);
+  QCOMPARE(item.getProperty("volume").toInt(), 73);
 
   // Releasing a modifier before its key must release the ORIGINAL chord.
   item.setPropertyBlocking("input-ar-delay", 100);
