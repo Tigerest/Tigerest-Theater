@@ -7,13 +7,13 @@
 | Windows 安装版 | [3.1.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
 | Windows 便携版 | [3.1.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-x64.zip) | 同上；完整解压后运行 |
 | Android | [3.1.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.0/TigerestTheater-3.1.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
-| Apple Silicon Mac | [3.0.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-arm64.dmg) | macOS 26+，M 系列芯片 |
-| iPad / iPhone | [3.0.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
-| Apple TV | [3.0.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+| Apple Silicon Mac | [3.1.1 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.1.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.1.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
-Windows 更新到 3.1.1。Android 仍是 3.1.0；Mac、iPhone／iPad 与 Apple TV 仍是 3.0.0。
+Windows、Mac、iPhone／iPad 与 Apple TV 更新到 3.1.1，Android 仍是 3.1.0。Mac、iPhone／iPad 与 Apple TV 的上一个安装包是 3.0.0：3.1.0 的首次使用引导从这一版起也在这三个平台上，Mac 还带上 3.1.0 的第三方弹幕服务。
 
-**自定义快捷键（Windows）**
+**自定义快捷键（Windows 与 Mac）**
 
 - 「设置 → 播放器设置」新增「快捷键」页，专业模式右侧栏最后也多了「快捷键」页，两处是同一份设置。播放、跳转、逐帧与倍速、声音、字幕与弹幕、画质与截图、界面七组共 39 个动作，每个动作列出它的按键。
 - 点动作右边的「＋ 按键」，按下新的键或组合键就加上了：立即保存，正在播放的视频马上用新键，不用重启。点键上的 × 去掉这个键（去掉的默认键按了不再有反应），↺ 恢复这一项的默认键，页面的「恢复默认」恢复全部。设置页的搜索框也能按动作名称找到快捷键。
@@ -21,7 +21,8 @@ Windows 更新到 3.1.1。Android 仍是 3.1.0；Mac、iPhone／iPad 与 Apple T
 - 后退／前进 90 秒、切换字幕、字幕提前／推后 0.1 秒和打开播放器菜单这 6 个动作原来没有快捷键，现在可以自己分配。
 - 需要 uosc 播放界面或弹幕插件的动作，插件关着时写明要在「设置 → MPV 画质与插件」里启用什么。uosc 菜单里的按键提示跟着改，去掉的默认键不再列出；切换画质档位和开关专业模式的按键在菜单里显示中文名称。
 - 专业模式里录键时，按下的键只交给编辑器，不会退出专业模式或暂停；改了进出专业模式的键，右上角的退出按钮写出新的键。
-- 只保存和默认不同的动作，以后版本调整默认键时，没改过的动作跟着新的默认键走。Mac 等下一个 Mac 安装包。
+- 只保存和默认不同的动作，以后版本调整默认键时，没改过的动作跟着新的默认键走。
+- **Mac：** 修饰键写成 ⌃ ⌥ ⇧ ⌘；⌘Q、⌘W 这些菜单和窗口已经占用的组合键不能设为快捷键。按键按键盘上的键记名：⌥1 记成 ⌥1（不是它打出的「¡」），换成中文输入法也还是同一个键，小键盘的 + - * / 和主键盘上的同名键是同一个键。Mac 自带键盘的顶排默认是亮度和音量，进出专业模式的 F2 要同时按住 fn。
 
 **自动故障报告（Windows）**
 
@@ -34,6 +35,26 @@ Windows 更新到 3.1.1。Android 仍是 3.1.0；Mac、iPhone／iPad 与 Apple T
 **播放启动超时的提示（Windows）**
 
 - 后台有一份启动超时的报告：等了 75 秒，视频文件的开头还没有从服务器传完（例如内嵌大量字体的 MKV，文件头有几 MB）。这种情况的提示现在写明「视频文件一直没有打开，服务器传来的数据太慢」，建议在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试。文件已经打开、卡在别处时，提示和以前一样。
+
+**首次使用引导（Mac、iPhone／iPad 与 Apple TV）**
+
+- 3.1.0 在 Windows 和 Android 上加入的引导，这一版起 Mac、iPhone／iPad 和 Apple TV 也有。新安装或新建配置后自动开始，要看完；从 3.0.0 或更早的版本升级后也会出现一次，可以跳过。Mac 和 iPhone／iPad 上，开始播放或离开页面会中断引导，下次回到首页时重新开始。
+- **Mac：** 步骤和 Windows 相同，「播放器」「专业模式」两步配有截图（截图取自 Windows 客户端，编号和说明对得上）。专业模式一步写明 Mac 自带的键盘按 F2 要同时按住 fn。「客户端 → 客户端设置 → 重新打开引导」随时再看一遍。
+- **iPhone／iPad：** 介绍媒体库、推荐海报、作品列表、作品页、一起看、评论区、客户端菜单、消息和播放器手势，设备能补帧时多一步「补帧」。新安装时从屏幕左边右滑是回到上一步；升级后点 × 或「跳过」退出。竖屏的 iPhone 上气泡横排在屏幕上方或下方。同样在「客户端 → 客户端设置 → 重新打开引导」再看一遍。
+- **Apple TV：** 原生的 8 张卡片：欢迎、顶栏、媒体库、推荐海报、作品列表、作品页、遥控器播放和结束。讲到的部分保持亮着，卡片在它旁边。遥控器左右翻页，按下触控板继续；新安装时返回键回到上一张，升级后返回键或「跳过」退出。「播放设置 → 重新打开引导」再看一遍。
+
+**Mac**
+
+Mac 上一个安装包是 3.0.0。除了上面的快捷键和引导，这个安装包还带上：
+
+- **第三方弹幕服务（3.1.0，#44）：** 「设置 → 弹幕样式 → 弹幕服务地址」可以填写兼容弹弹play API 的第三方弹幕服务，用法和 Windows 相同。
+- **中文输入法下的标点键：** 简体拼音这类输入法下，逗号、句号、`<`、`>` 这些键打出的是全角标点，播放窗口以前把它们原样交给播放内核，上一帧、下一帧、上一集、下一集按了没有反应。现在按键盘上的键取名，换输入法不影响快捷键。
+- **播放启动超时的提示**和 Windows 相同。诊断日志写满后不再每写一行都重写整个文件；自动故障报告仍只在 Windows 上。
+
+**iPhone／iPad**
+
+- 设置页打开时不再自动选中搜索框。以前 iPhone 上屏幕键盘会立刻弹出来，盖住下半页。
+- 「恢复本页默认值」只恢复这一页列出的设置。以前在「客户端」页点它，服务器地址和记住的服务器会一起被清掉。
 
 ## v3.1.0 — 2026-11-24
 

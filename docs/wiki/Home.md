@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows 的 3.1.1、Android 的 3.1.0，以及 Mac、iPhone／iPad 与 Apple TV 的 3.0.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Mac、iPhone／iPad 与 Apple TV 的 3.1.1，以及 Android 的 3.1.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -30,11 +30,14 @@
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
 
-## 3.1.1 更新了什么（Windows）
+## 3.1.1 更新了什么
 
-- **自定义快捷键：** 「设置 → 播放器设置」新增「快捷键」页，专业模式右侧也多了「快捷键」页。39 个播放动作分组列出，可以加键、去掉键、恢复默认，改动立即对正在播放的视频生效；按下的键已经属于别的动作时，问过才移过来。见[修改快捷键](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#修改快捷键windows-311-起)。
-- **自动故障报告：** 诊断日志写满后不再每写一行都重写整个文件；卡住或启动超时的报告先读日志再发送，附不上日志时写明原因，日志上传失败时再试一次。见[自动故障报告](https://github.com/Tigerest/Tigerest-Theater/wiki/Messages-and-Reports#自动故障报告windows)。
-- **启动超时提示：** 视频文件一直没有打开时，提示写明是服务器传数据太慢，并建议在播放菜单的「流媒体品质」里选低一些的码率。见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting#播放器启动超时)。
+- **自定义快捷键（Windows 与 Mac）：** 「设置 → 播放器设置」新增「快捷键」页，专业模式右侧也多了「快捷键」页。39 个播放动作分组列出，可以加键、去掉键、恢复默认，改动立即对正在播放的视频生效；按下的键已经属于别的动作时，问过才移过来。Mac 上修饰键写成 ⌃ ⌥ ⇧ ⌘。见[修改快捷键](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#修改快捷键windows-与-mac-311-起)。
+- **首次使用引导（Mac、iPhone／iPad 与 Apple TV）：** 3.1.0 在 Windows 和 Android 上加入的引导，这一版起这三个平台也有。Mac 的步骤和 Windows 相同；iPhone／iPad 介绍首页、作品页、客户端菜单、消息和播放器手势；Apple TV 是原生的 8 张卡片，遥控器左右翻页。新安装要看完，升级后可以跳过。Mac 与 iPhone／iPad 在「客户端 → 客户端设置 → 重新打开引导」、Apple TV 在「播放设置 → 重新打开引导」再看一遍。
+- **Mac：** 上一个安装包是 3.0.0，这一版带上 3.1.0 的第三方弹幕服务（见[使用第三方弹幕服务](https://github.com/Tigerest/Tigerest-Theater/wiki/Danmaku#使用第三方弹幕服务)）；中文输入法下，逗号、句号、`<`、`>` 这些标点键的快捷键（上一帧、下一帧、上一集、下一集）不再没有反应。
+- **iPhone／iPad：** 设置页打开时不再自动弹出屏幕键盘；「恢复本页默认值」只恢复这一页列出的设置，不再把服务器地址和记住的服务器一起清掉。
+- **自动故障报告（Windows）：** 诊断日志写满后不再每写一行都重写整个文件；卡住或启动超时的报告先读日志再发送，附不上日志时写明原因，日志上传失败时再试一次。见[自动故障报告](https://github.com/Tigerest/Tigerest-Theater/wiki/Messages-and-Reports#自动故障报告windows)。
+- **启动超时提示（Windows 与 Mac）：** 视频文件一直没有打开时，提示写明是服务器传数据太慢，并建议在播放菜单的「流媒体品质」里选低一些的码率。见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting#播放器启动超时)。
 
 ## 3.1.0 更新了什么（Windows、Android）
 
