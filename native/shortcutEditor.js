@@ -110,8 +110,14 @@
         else if (EVENT_KEYS[key]) base = EVENT_KEYS[key];
         else if (/^F([1-9]|1\d|2[0-4])$/.test(key)) base = key;
         else if (typeof named === 'string' && named) base = named;
-        else if (/^Key[A-Z]$/.test(code)) {
-            // The physical letter: with Ctrl or Alt the character can be anything.
+        else if (/^[a-zA-Z]$/.test(key)) {
+            // The letter this keyboard layout types: Qt names the key by the
+            // layout too (the key next to T is "z" on a German keyboard), and
+            // Caps Lock does not make it a capital there.
+            base = event.shiftKey ? key.toUpperCase() : key.toLowerCase();
+        } else if (/^Key[A-Z]$/.test(code) && (!/^[!-~]$/.test(key) || (event.ctrlKey && event.altKey))) {
+            // No character to go by (Ctrl's control code, AltGr's symbol, a
+            // Cyrillic letter): the physical letter.
             const letter = code[3].toLowerCase();
             base = event.shiftKey ? letter.toUpperCase() : letter;
         } else if (key.length === 1) base = key;

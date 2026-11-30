@@ -32,6 +32,22 @@ test('a key press names the key the player sees for it', () => {
     // With Ctrl the character can be a control code; the physical letter counts.
     assert.equal(keyFromEvent(press('\u000a', 'KeyJ', {ctrlKey: true})), 'Ctrl+j');
     assert.equal(keyFromEvent(press('J', 'KeyJ', {ctrlKey: true, shiftKey: true})), 'Ctrl+J');
+    // The letter is the one the layout types, as Qt names it for the player:
+    // German QWERTZ has "z" where the US layout has "y", French AZERTY has "a"
+    // on the Q key, "m" beside L and a comma on the US layout's M key.
+    assert.equal(keyFromEvent(press('z', 'KeyY')), 'z');
+    assert.equal(keyFromEvent(press('z', 'KeyY', {ctrlKey: true})), 'Ctrl+z');
+    assert.equal(keyFromEvent(press('A', 'KeyQ', {shiftKey: true})), 'A');
+    assert.equal(keyFromEvent(press('m', 'Semicolon')), 'm');
+    assert.equal(keyFromEvent(press(',', 'KeyM')), ',');
+    assert.equal(keyFromEvent(press(',', 'KeyM', {ctrlKey: true})), 'Ctrl+,');
+    // Caps Lock types a capital; the player still hears the plain letter.
+    assert.equal(keyFromEvent(press('M', 'KeyM')), 'm');
+    assert.equal(keyFromEvent(press('M', 'Semicolon')), 'm');
+    assert.equal(keyFromEvent(press('m', 'KeyM', {shiftKey: true})), 'M');
+    // A Cyrillic letter or AltGr's symbol names no key of the player's: the physical letter.
+    assert.equal(keyFromEvent(press('я', 'KeyZ')), 'z');
+    assert.equal(keyFromEvent(press('@', 'KeyQ', {ctrlKey: true, altKey: true})), 'Ctrl+Alt+q');
     // macOS Option turns the letter into another character.
     assert.equal(keyFromEvent(press('∂', 'KeyD', {altKey: true})), 'Alt+d');
     assert.equal(keyFromEvent(press('1', 'Digit1', {altKey: true})), 'Alt+1');
