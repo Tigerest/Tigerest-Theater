@@ -217,3 +217,74 @@ Apple TV 没有网页，要用 SwiftUI 另写一个外观相同的引导。步�
   - 编译、166 个单元测试（2 个跳过）和 lint 在 2026-11-20 通过。
   - 之后只改了共用脚本：`test_android_shared_scripts.cjs` 通过，APK 没有重新编译。
   - 测试手机没连上，真机走查还没做。
+
+## 7. Mac 那边的完成情况（2026-11-30）
+
+第 4、5 节已经做完，在分支 `claude/apple-3.1.1` 上（接在 3.1.1 的 Windows 提交和 Mac 的三个快捷键提交之后）。下面只写和上面的建议不一样的地方、顺带改掉的问题和测试结果。
+
+### 7.1 iPhone / iPad
+
+| 项 | 做法 |
+| --- | --- |
+| 4.1 同步清单 | 照做：homeMotion → onboardingTour → embycompat |
+| 4.2 新老用户 | 规则放进 `AppleCore` 的 `OnboardingTourProgress.decide`，`SettingsStore.swift` 只调用它。**按 `settings.json` 是否存在判断**，不按能否解码：文件读不出来的老用户不会被当成新用户。和 shaderPreset 的迁移合成一次写文件 |
+| 4.3 测试开关 | `-TigerestOnboardingTour <值>` **只代替还没存过值的配置档的判断**，不是每次启动都覆盖。这样保留配置档重启后读到的是上一次存下的 `done`，才能测「不再出现」。不带参数是 `off`；`auto` 表示按正式规则判断 |
+| 4.4 手势文案 | 和 `PlayerView.swift` 的「播放手势」一致。iOS 多一句「想再看一遍，点播放器右上角的手势图标。」 |
+| 4.4 补帧一步 | `WebHost` 的 capabilities 加了 `nativeInterpolation`，脚本里 iOS 那行改成 `caps.rife \|\| caps.nativeInterpolation` |
+| 4.4 返回手势、位置、测试 | 都做了，见 7.4 |
+
+顺带改掉的两处：
+
+- **设置页一打开就弹键盘（`native/nativeshell.js`，只影响 iPhone/iPad）。** 设置页打开时会聚焦搜索框，iPhone 上屏幕键盘随即弹出，盖住下半页，「重新打开引导」那一排按钮要先收起键盘才看得到。现在 `window.tigerestIPadApi` 存在时把焦点放在对话框本身，不聚焦搜索框；Shift+Tab 从对话框本身出发时也留在设置页里。桌面和 Android 走原来的分支。**Android 没有改也没有测**，如果手机上同样弹键盘，可以照这个改。
+- **「恢复本页默认值」会让引导再弹一次，还会清掉服务器（`apple/App/SettingsStore.swift`）。** iOS 的 `reset` 原来把整节换成默认值，隐藏项也一起清空：`onboardingTour` 变回空字符串（脚本当成升级用户，引导重新开始），`userWebClient`、`knownServers` 也没了。现在隐藏项保留，和 Qt 版的 `resetValues(true)` 一致。**Android 的 `SettingsStore.kt` 的 `reset` 是同样的写法（按 `supported` 逐项恢复，包括这三项），请 PC 那边核实。**
+
+### 7.2 Apple TV
+
+| 文件 | 内容 |
+| --- | --- |
+| `apple/Core/Sources/AppleCore/OnboardingTour.swift` | `TVTour`：8 步的文案、哪一步亮什么、缺目标时跳过并重算总数、遥控器各键做什么。纯逻辑 |
+| `apple/TV/TVTourStore.swift` | `tv.onboardingTour` 的存取和新老用户判断 |
+| `apple/TV/TVTourView.swift` | 界面：遮罩挖洞、金色描边、气泡和指向亮区的小箭头，颜色用 5.1 的表 |
+| `TVRootView.swift`、`TVHomeView.swift`、`TVQualitySettings.swift`、`TVAppModel.swift` | 报告各部分的位置、开始和打断的条件、「重新打开引导」、回首页的 `goHome()` |
+
+和第 5 节不一样的地方：
+
+- **盖在首页上的方式。** 没有用 `overlayPreferenceValue` 在同一棵视图里盖一层，而是一层透明的全屏覆盖（`fullScreenCover` 加 `presentationBackground(.clear)`）。同一棵视图里盖一层挡不住焦点，遥控器会移到底下的按钮上；要挡住只能把首页设成 disabled，亮出的按钮就成了灰的。各部分的位置用屏幕坐标报给根视图，再传进覆盖层。
+- **卡片上只有一个能聚焦的东西。** 两个按钮并排时，系统会把左右键用来在两个按钮之间移动，没法再切换步骤。所以卡片里只有一个看不见的焦点宿主，哪个按钮「聚焦」由引导自己记：左右切换步骤，上下在按钮之间移动，按下触控板按当前那个（默认「下一步」）。
+- **欢迎卡的文案。** 能跳过时写「返回键随时退出，以后在「播放设置」里可以重新打开。」，比设计文档多了后半句。
+- **什么时候开始。** 首页空闲并且焦点 1 秒没动才开始；首页的排序对话框开着、播放器或「播放提示」在屏幕上时不开始。
+- **夹具的进度。** 存在夹具自己的一份偏好里，不碰正式的偏好；每次启动清空，带 `--tv-fixture-keep-tour` 时保留，用来测重启后不再出现。
+- **`tv.servers` 标识已经有了**，没有再补。
+
+### 7.3 共用文件的改动（请在 Windows 上重新编译并跑 CTest）
+
+- `native/onboardingTour.js`：只动了 `platform === 'ios'` 的两处（补帧的判断、播放器一步的文案）。
+- `native/nativeshell.js`：设置页打开时的聚焦和 Shift+Tab，见 7.1。
+- `resources/`、`src/`、`android/` 没有改。
+
+### 7.4 测试结果（2026-11-30，Xcode 27.2 beta，模拟器）
+
+| 范围 | 结果 |
+| --- | --- |
+| `AppleCore`（`swift test`） | 全部通过，其中引导 7 项 |
+| Apple TV 模型和进度（`run_tv_home_model_tests.py`） | 42 项通过，其中引导进度 4 项、`goHome` 1 项 |
+| iPhone 18 Pro 模拟器，`OnboardingTourTests` | 4 项通过：新配置档走完 12 步、不能跳过、右滑退回上一步、重启后不再出现；升级配置档用 ×、「跳过」、右滑退出，恢复默认值后不重弹，从客户端设置重新打开时不弹键盘；不带参数时关闭；`auto` 判断为新用户 |
+| iPad Pro 11 寸模拟器，`OnboardingTourTests` | 同样 4 项通过，新配置档一项横屏跑 |
+| Apple TV 4K 模拟器，`TVOnboardingTourTests` | 3 项通过：新用户 8 步、返回键退回上一步、上下选按钮、重启后不再出现；升级用户返回键退出、从作品墙进「播放设置」重新打开并跳过；夹具默认关闭 |
+| Apple TV 全部界面测试 | 13 项里 11 项通过，2 项要真实服务器所以跳过 |
+| Mac 的 Qt 版 CTest（串行 104 项） | 103 项通过，失败的是已知的 `test_mpvconf_editor_webengine`；`test_onboarding_tour_webengine` 通过 |
+
+截图逐张看过：iPhone 竖屏的气泡贴在屏幕上方或下方并让开安全区；iPad 竖屏和横屏的气泡在目标旁边；Apple TV 的亮区、描边和气泡位置对得上。
+
+走查中发现并改掉的两个问题：
+
+- **Apple TV 的气泡没有画出来。** 第一版用 preference 量气泡大小，量不到，气泡一直是透明的；无障碍元素都在，所以只查元素的测试全部通过，是看截图才发现的。改用 `onGeometryChange`，并让测试从截图里取色：主按钮必须是金色，「顶栏」一步的按钮必须比被遮住时亮。把气泡故意隐藏后这项测试会失败。
+- **iPhone 上点不到「重新打开引导」。** 就是 7.1 的弹键盘问题。
+
+### 7.5 还没做的
+
+- **真实服务器和真机。** 以上都在模拟器和夹具页上跑。连真实服务器、在真的 iPhone、iPad、Apple TV 上走一遍还没做，要用户本人登录。
+- **iPad 模拟器上原有的 8 项 `WebHostTests` 失败**（切换服务器、记住的服务器、播放手势、下载）。撤掉这次的改动后同样失败，不是这次引起的，没有处理。
+- **Apple TV 新用户的第一张卡吞掉返回键。** 按设计，新用户在第一张卡上按返回键没有反应，也退不出应用（长按电视键仍然可以）。如果以后上架 App Store，这一点可能被审核提出。
+- **Apple TV 引导被打断后重来**（引导中途开始播放或离开首页）只有代码，没有测试：引导开着时遥控器被它接住，测试里触发不了。
+- **发布。** iPhone/iPad 和 Apple TV 的安装包没有重打，版本号没有动。
