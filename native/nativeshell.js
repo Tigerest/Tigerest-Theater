@@ -1834,7 +1834,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             const focusable = [...dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')]
                 .filter(node => node.tabIndex >= 0 && node.getClientRects().length);
             const first = focusable[0], last = focusable[focusable.length - 1];
-            // The dialog itself has the focus when it opens on iPhone and iPad.
+            // The dialog itself has the focus when it opens on a phone or tablet.
             if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last?.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
         }
@@ -1850,9 +1850,9 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     if (signal?.aborted) { close(); return; }
     activate(activeSection);
     if (!host) {
-        // iPhone and iPad: a focused search field raises the on-screen keyboard
+        // Phones and tablets: a focused search field raises the on-screen keyboard
         // over the lower half of the settings, its buttons included.
-        if (window.tigerestIPadApi) { dialog.tabIndex = -1; dialog.focus({preventScroll: true}); }
+        if (window.tigerestIPadApi || window.tigerestAndroidApi) { dialog.tabIndex = -1; dialog.focus({preventScroll: true}); }
         else search.focus();
     }
     return {dispose: close, activate};
