@@ -1,5 +1,40 @@
 # 更新记录
 
+## v3.1.1 — 2026-11-30
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.1.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.1.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.1.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.0/TigerestTheater-3.1.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.0.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.0.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.0.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows 更新到 3.1.1。Android 仍是 3.1.0；Mac、iPhone／iPad 与 Apple TV 仍是 3.0.0。
+
+**自定义快捷键（Windows）**
+
+- 「设置 → 播放器设置」新增「快捷键」页，专业模式右侧栏最后也多了「快捷键」页，两处是同一份设置。播放、跳转、逐帧与倍速、声音、字幕与弹幕、画质与截图、界面七组共 39 个动作，每个动作列出它的按键。
+- 点动作右边的「＋ 按键」，按下新的键或组合键就加上了：立即保存，正在播放的视频马上用新键，不用重启。点键上的 × 去掉这个键（去掉的默认键按了不再有反应），↺ 恢复这一项的默认键，页面的「恢复默认」恢复全部。设置页的搜索框也能按动作名称找到快捷键。
+- 一个键只属于一个动作：按下的键已经属于别的动作时，写出是哪一个，点「改给这一项」才移过来。Alt+F4 留给关闭窗口，不能设为快捷键；只按 Ctrl、Shift 这些修饰键会继续等下一个键，点到别处就取消。
+- 后退／前进 90 秒、切换字幕、字幕提前／推后 0.1 秒和打开播放器菜单这 6 个动作原来没有快捷键，现在可以自己分配。
+- 需要 uosc 播放界面或弹幕插件的动作，插件关着时写明要在「设置 → MPV 画质与插件」里启用什么。uosc 菜单里的按键提示跟着改，去掉的默认键不再列出；切换画质档位和开关专业模式的按键在菜单里显示中文名称。
+- 专业模式里录键时，按下的键只交给编辑器，不会退出专业模式或暂停；改了进出专业模式的键，右上角的退出按钮写出新的键。
+- 只保存和默认不同的动作，以后版本调整默认键时，没改过的动作跟着新的默认键走。Mac 等下一个 Mac 安装包。
+
+**自动故障报告（Windows）**
+
+后台有两份「主线程卡住」的自动报告写着附带了线程调用栈，实际却没有日志。这一版改了三处：
+
+- 客户端自己的诊断日志写满 2 MB 后，以前每写一行日志都要把整个文件重写一遍（约 1.4 毫秒，期间其他线程写日志都要等）。现在写满时一次删到 1.25 MB，之后照常追加。
+- 自动报告等客户端交出日志的时间从 5 秒放宽到 20 秒；日志上传遇到网络错误、限流或服务器错误时，等几秒再试一次。
+- 报告先读日志再发送，文字照实写：附上了日志才写「附带线程调用栈」；没附上时写明原因，例如「客户端 20 秒内没有交出日志」「最近 10 分钟没有日志」。
+
+**播放启动超时的提示（Windows）**
+
+- 后台有一份启动超时的报告：等了 75 秒，视频文件的开头还没有从服务器传完（例如内嵌大量字体的 MKV，文件头有几 MB）。这种情况的提示现在写明「视频文件一直没有打开，服务器传来的数据太慢」，建议在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试。文件已经打开、卡在别处时，提示和以前一样。
+
 ## v3.1.0 — 2026-11-24
 
 | 平台 | 安装包 | 系统要求 |
