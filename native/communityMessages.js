@@ -17,14 +17,15 @@
     const body=comment=>comment?.state==='visible'?(comment.body||''):comment?.state==='pending_review'?(comment.body??'内容待审核'):'评论已删除';
     const categories={playback_error:'播放错误',subtitle_missing:'字幕缺失',subtitle_error:'字幕错误',other:'其他问题'};
     const unavailableDiagnostics=Symbol('unavailable diagnostics bridge');
+    const AUTO_COLLECT_MS=20000,AUTO_UPLOAD_RETRY_MS=5000;
     // Qt invokes callbacks; Android may also return a Promise. Consume the first
     // delivery only and fail closed when a bridge is unavailable or unresponsive.
-    function systemCall(system,name,args=[]){
+    function systemCall(system,name,args=[],timeoutMs=5000){
         if(typeof system?.[name]!=='function')return Promise.resolve(unavailableDiagnostics);
         return new Promise(resolve=>{
             let settled=false;
             const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
-            const timer=setTimeout(()=>finish(unavailableDiagnostics),5000);
+            const timer=setTimeout(()=>finish(unavailableDiagnostics),timeoutMs);
             try{
                 const result=system[name](...args,finish);
                 if(result?.then)result.then(finish,()=>finish(unavailableDiagnostics));
@@ -445,26 +446,47 @@
         // Silent report for faults the client detected itself. A separate client
         // keeps its request state and cooldowns apart from the report form.
         // Returns 'unavailable' while no private account session exists yet.
+        // description is the text, or a function of {attached, missing}: the
+        // log is read before the report is sent, so the text can say whether
+        // one comes with it and, if not, why.
         async autoReport({itemId,description,context={},snapshot=null,collect=false}){
             this.sync();
             const session=this.session();
             if(this.client.public||!this.client.context||!Client.supported(session))return 'unavailable';
             const client=new Client();
             if(!client.setSession(session))return 'unavailable';
-            let diagnostics=null;
+            let diagnostics=null,missing='';
             try{
                 let data=snapshot;
                 if(collect){
                     const scopeReady=await this.diagnosticsReady;
-                    data=scopeReady===unavailableDiagnostics||scopeReady===false?null:await systemCall(this.diagnosticsSystem,'collectReportDiagnostics');
+                    if(scopeReady===unavailableDiagnostics||scopeReady===false){data=null;missing='scope';}
+                    else if(typeof this.diagnosticsSystem?.collectReportDiagnostics!=='function'){data=null;missing='unsupported';}
+                    else{
+                        // Nobody waits for an automatic report; a client that has
+                        // just come out of a stall may take a while to answer.
+                        data=await systemCall(this.diagnosticsSystem,'collectReportDiagnostics',[],AUTO_COLLECT_MS);
+                        if(data===unavailableDiagnostics){data=null;missing='timeout';}
+                        else if(!data?.logText){data=null;missing='empty';}
+                    }
                 }
-                if(data&&data!==unavailableDiagnostics)diagnostics=client.createReportDiagnostics(data);
-            }catch(_){diagnostics=null;}
-            const result=await client.sendReport(itemId,'playback_error',description,{platform:reportPlatform(),clientVersion:window.jmpInfo?.version,...context});
+                if(data)diagnostics=client.createReportDiagnostics(data);
+            }catch(_){diagnostics=null;missing='invalid';}
+            const text=typeof description==='function'?description({attached:Boolean(diagnostics),missing}):description;
+            const result=await client.sendReport(itemId,'playback_error',text,{platform:reportPlatform(),clientVersion:window.jmpInfo?.version,...context});
             const reportId=result?.report?.id;
             if(diagnostics&&reportId){
-                try{await client.uploadReportDiagnostics(reportId,diagnostics);}
-                catch(error){console.warn('[Fault] Diagnostics attachment failed:',error?.status||'',error?.message||error);}
+                // One more try after a network or server failure: the report
+                // itself already says that a log comes with it.
+                for(let attempt=0;attempt<2;attempt++){
+                    try{await client.uploadReportDiagnostics(reportId,diagnostics);break;}
+                    catch(error){
+                        console.warn('[Fault] Diagnostics attachment failed:',error?.status||'',error?.message||error);
+                        const retryable=!error?.status||error.status===429||error.status>=500;
+                        if(!retryable||attempt)break;
+                        await new Promise(resolve=>setTimeout(resolve,Math.min(60000,Math.max(AUTO_UPLOAD_RETRY_MS,(Number(error?.retryAfter)||0)*1000))));
+                    }
+                }
             }
             return 'sent';
         }

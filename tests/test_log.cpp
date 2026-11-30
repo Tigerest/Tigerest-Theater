@@ -4,6 +4,7 @@
 #include "core/ProfileManager.h"
 #include <QTemporaryDir>
 #include <QScopeGuard>
+#include <QElapsedTimer>
 
 class TestLog : public QObject
 {
@@ -41,6 +42,31 @@ private slots:
     QVERIFY(Log::CollectReportDiagnostics().value("logText").toString().contains("after rotation fixture"));
     Log::SetReportDiagnosticsScope(""); QVERIFY(Log::CollectReportDiagnostics().isEmpty());
     Log::Cleanup();
+  }
+  void reportLogKeepsAWholeReportWhenFull()
+  {
+    QTemporaryDir root; QVERIFY(root.isValid());
+    Paths::setConfigDir(root.path()); Paths::setCacheDir(root.filePath("cache"));
+    ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("Reports full"));
+    Log::Init();
+    const auto cleanup = qScopeGuard([] { Log::Cleanup(); });
+    Log::SetReportDiagnosticsScope("private-full-account");
+    const QString filler(200, QLatin1Char('x'));
+    QElapsedTimer timer; timer.start();
+    // About 3.4 MB: past the report log's 2 MB cap more than once.
+    for (int i = 0; i < 15000; ++i)
+      qWarning().noquote() << QStringLiteral("report fill %1 ").arg(i, 5, 10, QLatin1Char('0')) + filler;
+    qWarning("NEWEST_REPORT_RECORD");
+    qInfo() << "15000 records past the cap took" << timer.elapsed() << "ms";
+    const auto report = Log::CollectReportDiagnostics();
+    const auto text = report.value("logText").toString();
+    QVERIFY(text.contains("NEWEST_REPORT_RECORD"));
+    QVERIFY(text.contains("report fill 14999"));
+    QVERIFY(!text.contains("report fill 00000"));
+    QVERIFY(report.value("truncated").toBool());
+    // A report still gets close to its full megabyte of the newest records.
+    QVERIFY2(text.toUtf8().size() > 1000000, qPrintable(QString::number(text.toUtf8().size())));
+    QVERIFY(text.toUtf8().size() <= 1048576);
   }
   void cleanupDetachesNativeMessageHandler(){
     QTemporaryDir root;QVERIFY(root.isValid());

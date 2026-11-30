@@ -66,8 +66,12 @@ static void appendReportRecord(QtMsgType type, const QMessageLogContext& context
   if(formatted.size() > ReportDiagnostics::MaxRecordChars) reportLogTruncated = true;
   if(reportLogFile->size() + bytes.size() > ReportDiagnostics::MaxReadBytes)
   {
-    const auto keep = ReportDiagnostics::MaxReadBytes - bytes.size();
-    reportLogFile->seek(qMax(qint64(0), reportLogFile->size() - keep));
+    // Drop down to TrimKeepBytes at once. Making room for only this record
+    // rewrote the whole 2 MB file for every record once it was full: about
+    // 1.4 ms per log line under the log mutex, which every thread that logs
+    // waits on.
+    const auto keep = qMin(reportLogFile->size(), ReportDiagnostics::TrimKeepBytes);
+    reportLogFile->seek(reportLogFile->size() - keep);
     auto tail = reportLogFile->read(keep);
     const auto newline = tail.indexOf('\n');
     tail = newline < 0 ? QByteArray() : tail.mid(newline + 1);

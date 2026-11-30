@@ -55,13 +55,24 @@ function playbackFor(time) {
 
 const seconds = ms => (Math.max(0, Number(ms) || 0) / 1000).toFixed(1);
 
-function describe(fault) {
+// Why a report came without its log (communityMessages autoReport).
+const MISSING_LOG = {
+    scope: '账户的日志记录还没有准备好',
+    unsupported: '这个客户端不能读取日志',
+    timeout: '客户端 20 秒内没有交出日志',
+    empty: '最近 10 分钟没有日志',
+    invalid: '日志没有通过格式检查'
+};
+
+// log: {attached, missing}, known before the report is sent.
+function describe(fault, log = {}) {
     const version = window.jmpInfo?.version ? `客户端 ${window.jmpInfo.version}。` : '';
+    const noLog = `没有附上诊断日志（${MISSING_LOG[log.missing] || '原因不明'}）。`;
     if (fault.kind === 'main-thread-stall' && fault.unrecovered)
-        return `自动故障报告：上次运行时客户端主线程卡住至少 ${seconds(fault.durationMs)} 秒，没有恢复（窗口未响应，可能被强制结束）。附带卡住时的线程调用栈。${fault.appVersion ? `出错版本 ${fault.appVersion}。` : version}`;
+        return `自动故障报告：上次运行时客户端主线程卡住至少 ${seconds(fault.durationMs)} 秒，没有恢复（窗口未响应，可能被强制结束）。${log.attached ? '附带卡住时的线程调用栈。' : '没有保存到线程调用栈。'}${fault.appVersion ? `出错版本 ${fault.appVersion}。` : version}`;
     if (fault.kind === 'main-thread-stall')
-        return `自动故障报告：客户端主线程卡住 ${seconds(fault.durationMs)} 秒后恢复（期间窗口未响应）。诊断日志含卡住时的线程调用栈。${version}`;
-    return `自动故障报告：${fault.message || '播放器启动超时'}，已等待 ${seconds(fault.elapsedMs)} 秒。${fault.nativeDelayMs > 1500 ? `原生端 ${seconds(fault.nativeDelayMs)} 秒未响应。` : ''}${version}`;
+        return `自动故障报告：客户端主线程卡住 ${seconds(fault.durationMs)} 秒后恢复（期间窗口未响应）。${log.attached ? '诊断日志含卡住时的线程调用栈。' : noLog}${version}`;
+    return `自动故障报告：${fault.message || '播放器启动超时'}，已等待 ${seconds(fault.elapsedMs)} 秒。${fault.nativeDelayMs > 1500 ? `原生端 ${seconds(fault.nativeDelayMs)} 秒未响应。` : ''}${log.attached ? '' : noLog}${version}`;
 }
 
 // A process that never recovered left only its stacks; its log belonged to an
@@ -93,7 +104,7 @@ async function deliver(entry) {
     if (context.mediaSourceId) details.mediaSourceId = context.mediaSourceId;
     const result = await messages.autoReport({
         itemId: context.itemId,
-        description: describe(fault),
+        description: log => describe(fault, log),
         context: details,
         snapshot: fault.unrecovered ? stackSnapshot(fault) : null,
         collect: !fault.unrecovered
