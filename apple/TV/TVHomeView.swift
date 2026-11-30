@@ -6,6 +6,9 @@ private let homeGold = Color(red: 0.94, green: 0.78, blue: 0.47)
 /// The native counterpart of homeGallery.js: library preview, featured work, portrait rail.
 struct TVHomeView: View {
     @ObservedObject var model: TVAppModel
+    /// Called when the remote moves the focus or the order dialog opens or
+    /// closes; the usage tour waits until the home page is at rest.
+    var onActivity: (_ dialogOpen: Bool) -> Void = { _ in }
     @FocusState private var focused: String?
     @State private var choosingOrder = false
 
@@ -31,7 +34,9 @@ struct TVHomeView: View {
         }
         .onAppear { focused = model.focusTarget ?? model.homeLibraryID.map { "tv.library." + $0 } }
         .onChange(of: model.focusTarget) { _, target in focused = target }
+        .onChange(of: choosingOrder) { _, open in onActivity(open) }
         .onChange(of: focused) { _, target in
+            onActivity(choosingOrder)
             guard let target else { return }
             if target.hasPrefix("tv.library.") { model.previewLibrary(String(target.dropFirst("tv.library.".count))) }
             if target.hasPrefix("tv.item.") { model.selectHomeCard(String(target.dropFirst("tv.item.".count))) }
@@ -69,6 +74,7 @@ struct TVHomeView: View {
                 .padding(4)
             }
             .scrollClipDisabled()
+            .tvTourTarget("tv.home.libraries")
         }
         .focusSection()
     }
@@ -137,6 +143,7 @@ struct TVHomeView: View {
                 .accessibilityIdentifier("tv.home.hero")
                 .accessibilityLabel("查看作品：" + TVMedia.title(card.item))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.home.hero" ? homeGold : .clear, lineWidth: 3))
+                .tvTourTarget("tv.home.hero")
             } else {
                 VStack(spacing: 24) {
                     if model.homeLoading { ProgressView(); Text("正在载入作品…") }
@@ -169,12 +176,14 @@ struct TVHomeView: View {
                 .font(.system(size: 18)).buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
                 .foregroundStyle(focused == "tv.home.order" ? .white : homeGold)
                 .focused($focused, equals: "tv.home.order").accessibilityIdentifier("tv.home.order")
+                .tvTourTarget("tv.home.order")
                 Spacer()
                 Button {
                     if let library = model.selectedHomeLibrary { Task { await model.open(library) } }
                 } label: { Text("查看更多 →") }
                 .font(.system(size: 18)).buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled().foregroundStyle(focused == "tv.home.more" ? .white : homeGold)
                 .focused($focused, equals: "tv.home.more").accessibilityIdentifier("tv.home.more")
+                .tvTourTarget("tv.home.more")
                 Text(counter).font(.system(size: 15, design: .monospaced)).foregroundStyle(.secondary).padding(.leading, 10)
             }
             ScrollViewReader { proxy in

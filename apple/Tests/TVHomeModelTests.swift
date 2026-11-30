@@ -265,6 +265,29 @@ import XCTest
         XCTAssertFalse(model.busy)
         XCTAssertFalse(model.isAuthenticated)
     }
+    /// 重新打开引导 in 播放设置 returns to the home page from any depth.
+    func testGoHomeLeavesEveryPageAndRestoresTheHomeFocus() async throws {
+        let model = try await model()
+        model.goHome()
+        XCTAssertFalse(model.canGoBack)
+        // From a work opened on the home page: its details and the library wall under it.
+        await model.openHomeWork(HomeFixtureProtocol.movie("movie80"))
+        XCTAssertNotNil(model.selectedItem)
+        XCTAssertEqual(model.pages.count, 1)
+        model.goHome()
+        XCTAssertNil(model.selectedItem)
+        XCTAssertTrue(model.pages.isEmpty)
+        XCTAssertFalse(model.busy, "Nothing is left loading for a page that was closed")
+        XCTAssertEqual(model.focusTarget, "tv.library.library")
+        try await eventually { !model.homeLoading && model.homeCards.count == 2 }
+        // From a library's wall and a work on it.
+        await model.open(try XCTUnwrap(model.selectedHomeLibrary))
+        await model.open(HomeFixtureProtocol.movie("new"))
+        model.goHome()
+        XCTAssertFalse(model.canGoBack)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.focusTarget, "tv.library.library")
+    }
 }
 
 private final class HomeFixtureProtocol: URLProtocol, @unchecked Sendable {

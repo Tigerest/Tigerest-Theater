@@ -30,9 +30,12 @@ struct TVQualitySettings: View {
     @ObservedObject private var settings: TVPlaybackSettings
     @State private var choosing: TVSettingDefinition?
     @Environment(\.dismiss) private var dismiss
-    init(player: TVPlaybackController) {
+    /// Starts the usage tour again from the home page.
+    private let replayTour: () -> Void
+    init(player: TVPlaybackController, replayTour: @escaping () -> Void) {
         self.player = player
         settings = player.settings
+        self.replayTour = replayTour
     }
     var body: some View {
         ScrollView {
@@ -70,6 +73,9 @@ struct TVQualitySettings: View {
                 Text("这些设置在下次打开视频时生效，只保存在这台 Apple TV 上。").foregroundStyle(.secondary).padding(.top, 24)
                 Button("恢复默认播放设置") { settings.reset() }
                     .disabled(settings.isDefault).accessibilityIdentifier("tv.settings.reset")
+                Text("使用引导").font(.title2.bold()).padding(.top, 24)
+                Button("重新打开引导") { replayTour() }.accessibilityIdentifier("tv.settings.tour")
+                Text("回到首页，从第一步再看一遍顶栏、媒体库和遥控器的用法。").foregroundStyle(.secondary)
             }
             .padding(70)
         }

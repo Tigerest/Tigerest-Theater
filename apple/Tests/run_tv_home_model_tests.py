@@ -14,10 +14,12 @@ with tempfile.TemporaryDirectory(prefix="tv-home-model-package-") as directory:
     tests.mkdir(parents=True)
     (sources / "TVAppModel.swift").symlink_to(ROOT / "TV/TVAppModel.swift")
     (sources / "ServerPresets.swift").symlink_to(ROOT / "App/ServerPresets.swift")
+    (sources / "TVTourStore.swift").symlink_to(ROOT / "TV/TVTourStore.swift")
     (sources / "TVHomeModelBoundaries.swift").symlink_to(ROOT / "Tests/TVHomeModelBoundaries.swift")
     (tests / "TVHomeModelTests.swift").symlink_to(ROOT / "Tests/TVHomeModelTests.swift")
     (tests / "TVEpisodeModelTests.swift").symlink_to(ROOT / "Tests/TVEpisodeModelTests.swift")
     (tests / "TVServerHistoryTests.swift").symlink_to(ROOT / "Tests/TVServerHistoryTests.swift")
+    (tests / "TVTourStoreTests.swift").symlink_to(ROOT / "Tests/TVTourStoreTests.swift")
     (package / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "TVHomeModelTests", platforms: [.macOS("26.0")],

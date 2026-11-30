@@ -470,6 +470,9 @@ final class TVAppModel: ObservableObject {
         }
     }
 
+    /// Back to the home page from any page under it (the usage tour starts there).
+    func goHome() { while canGoBack { goBack() } }
+
     func loadMore() async { await loadPage(append: true) }
 
     /// A response that arrives after backgrounding must not open a new player.

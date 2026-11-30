@@ -8,7 +8,7 @@ private struct TVRootContainer: View {
     @ObservedObject var player: TVPlaybackController
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
-        TVRootView(model: model)
+        TVRootView(model: model, playing: player.active || player.error != nil)
             .preferredColorScheme(.dark)
             .task { await model.start() }
             .fullScreenCover(isPresented: Binding(get: { player.active }, set: { if !$0 { player.stop() } })) {

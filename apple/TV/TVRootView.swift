@@ -7,6 +7,13 @@ struct TVRootView: View {
     @State private var showQuality = false
     @State private var choosingSort = false
     @State private var searchText = ""
+    /// The player or its 播放提示 is on screen (the usage tour waits for the home page).
+    var playing = false
+    @StateObject private var tourStore = TVTourStore()
+    @State private var tour: TVTour?
+    @State private var tourFrames: [String: CGRect] = [:]
+    @State private var homeDialog = false
+    @State private var homeActivity = 0
     private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: 32, alignment: .top)]
 
     var body: some View {
@@ -26,7 +33,7 @@ struct TVRootView: View {
                     } else if let page = model.currentPage, ["Series", "Season"].contains(page.item["Type"].string ?? "") {
                         TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore)
                     } else if model.currentPage == nil {
-                        TVHomeView(model: model)
+                        TVHomeView(model: model) { dialogOpen in homeDialog = dialogOpen; homeActivity += 1 }
                     } else {
                         browsing
                     }
@@ -42,8 +49,54 @@ struct TVRootView: View {
             model.handleExit(from: exitContext)
         })
         .fullScreenCover(isPresented: $model.showServerPicker, onDismiss: { model.closeServerSettings() }) { TVServerPickerView(model: model) }
-        .fullScreenCover(isPresented: $showQuality) { TVQualitySettings(player: model.player) }
+        .fullScreenCover(isPresented: $showQuality) {
+            TVQualitySettings(player: model.player) {
+                // 重新打开引导: it starts once the home page is back and at rest.
+                tourStore.set("replay"); showQuality = false; model.goHome()
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { tour != nil }, set: { if !$0 { tour = nil } })) {
+            if let tour {
+                TVTourView(tour: tour, frames: tourFrames) { change in changeTour(change) }
+                    .presentationBackground(.clear)
+            }
+        }
+        .onPreferenceChange(TVTourFrames.self) { tourFrames = $0 }
         .onChange(of: model.focusTarget) { _, target in focused = target }
+        // The usage tour starts on the home page once its works are loaded and
+        // nothing has changed for a second, the focus included: a press meant
+        // for the home page must not land on the tour's first card.
+        .task(id: TVTourTrigger(idle: homeIdle, progress: tourStore.progress, library: model.homeLibraryID, header: focused, activity: homeActivity)) {
+            guard homeIdle, tour == nil, tourStore.mode != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, homeIdle, tour == nil, let mode = tourStore.mode else { return }
+            let screen = UIScreen.main.bounds
+            let onScreen = tourFrames.filter { $0.value.width > 1 && $0.value.height > 1 && $0.value.intersects(screen) }
+            presentTour(TVTour(mode: mode, available: Set(onScreen.keys)))
+        }
+        // Playback or another page interrupts the tour without saving anything:
+        // it starts again on the next visit to the home page.
+        .onChange(of: onHome) { _, home in if !home, tour != nil { presentTour(nil) } }
+    }
+
+    /// The tour's clear cover comes and goes without the system's transition.
+    private func presentTour(_ next: TVTour?) {
+        var instantly = Transaction(); instantly.disablesAnimations = true
+        withTransaction(instantly) { tour = next }
+    }
+
+    /// The home page is showing and nothing covers it.
+    private var onHome: Bool {
+        model.isAuthenticated && model.currentPage == nil && model.selectedItem == nil
+            && !playing && !showQuality && !model.showServerPicker && !homeDialog
+    }
+    private var homeIdle: Bool {
+        onHome && !model.libraries.isEmpty && !model.homeLoading && !model.busy && model.error == nil && model.homeError == nil
+    }
+    private func changeTour(_ change: (inout TVTour) -> Void) {
+        guard var next = tour else { return }
+        change(&next)
+        if let result = next.result { tourStore.set(result); presentTour(nil) } else { tour = next }
     }
 
     private var header: some View {
@@ -64,6 +117,7 @@ struct TVRootView: View {
             if model.fixtureMode {
                 Label("隔离测试", systemImage: "testtube.2")
                     .font(.callout).foregroundStyle(.orange)
+                    .accessibilityIdentifier("tv.fixture").accessibilityValue("引导 " + tourStore.progress)
             }
             if model.busy {
                 ProgressView().accessibilityLabel("正在加载")
@@ -71,18 +125,22 @@ struct TVRootView: View {
             if model.isAuthenticated {
                 Button { model.openServerSettings() } label: { Label("服务器", systemImage: "server.rack") }
                     .accessibilityIdentifier("tv.servers").focused($focused, equals: "tv.servers")
+                    .tvTourTarget("tv.servers")
                 Button { showQuality = true } label: { Label("播放设置", systemImage: "slider.horizontal.3") }
                     .accessibilityIdentifier("tv.quality")
                     .focused($focused, equals: "tv.quality")
+                    .tvTourTarget("tv.quality")
                 if !model.canGoBack {
                     Button { Task { await model.refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
                         .disabled(model.busy)
                         .accessibilityIdentifier("tv.refresh")
                         .focused($focused, equals: "tv.refresh")
+                        .tvTourTarget("tv.refresh")
                 }
                 Button { Task { await model.logout() } } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
                     .accessibilityIdentifier("tv.logout")
                     .focused($focused, equals: "tv.logout")
+                    .tvTourTarget("tv.logout")
             }
         }
     }
@@ -390,6 +448,16 @@ struct TVArtwork: View {
         }
         .accessibilityHidden(true)
     }
+}
+
+/// What the usage tour waits on before it starts by itself.
+private struct TVTourTrigger: Equatable {
+    let idle: Bool
+    let progress: String
+    let library: String?
+    /// The focused header button, and a count of focus moves on the home page.
+    let header: String?
+    let activity: Int
 }
 
 private struct TVExitHandler: ViewModifier {
