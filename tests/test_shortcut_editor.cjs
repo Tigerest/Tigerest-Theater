@@ -53,6 +53,45 @@ test('a key press names the key the player sees for it', () => {
     assert.equal(keyFromEvent(press('F30', 'F30')), '');
 });
 
+test('on the Mac the player names the character keys', async () => {
+    const {keyFromEvent, loadState} = load();
+    // What a Mac's page hears before the player has named the keys: Option's
+    // character, which the playback window never sends.
+    assert.equal(keyFromEvent(press('¡', 'Digit1', {altKey: true})), 'Alt+¡');
+    const keyNames = {KeyD: ['d', 'D'], KeyY: ['z', 'Z'], Digit1: ['1', '!'], Digit3: ['3', '#'], Comma: [',', '<'],
+        Minus: ['-', '_'], Backquote: ['`', '~'], Quote: ['', '']};
+    const state = await loadState({shortcutState: async () => ({platform: 'mac', actions: [], keyNames})});
+    assert.equal(state.platform, 'mac');
+    // Option turns the key into another character on the page only.
+    assert.equal(keyFromEvent(press('¡', 'Digit1', {altKey: true})), 'Alt+1');
+    assert.equal(keyFromEvent(press('⁄', 'Digit1', {altKey: true, shiftKey: true})), 'Alt+!');
+    assert.equal(keyFromEvent(press('≤', 'Comma', {altKey: true})), 'Alt+,');
+    assert.equal(keyFromEvent(press('–', 'Minus', {altKey: true})), 'Alt+-');
+    assert.equal(keyFromEvent(press('∂', 'KeyD', {altKey: true})), 'Alt+d');
+    assert.equal(keyFromEvent(press('Î', 'KeyD', {altKey: true, shiftKey: true})), 'Alt+D');
+    // A Chinese input source types full-width punctuation on the same keys.
+    assert.equal(keyFromEvent(press('，', 'Comma')), ',');
+    assert.equal(keyFromEvent(press('《', 'Comma', {shiftKey: true})), '<');
+    assert.equal(keyFromEvent(press('·', 'Backquote')), '`');
+    assert.equal(keyFromEvent(press('！', 'Digit1', {shiftKey: true})), '!');
+    assert.equal(keyFromEvent(press('#', 'Digit3', {shiftKey: true})), 'SHARP');
+    // The layout's letter, not the position's (QWERTZ has z where y is printed).
+    assert.equal(keyFromEvent(press('z', 'KeyY')), 'z');
+    assert.equal(keyFromEvent(press('\u000a', 'KeyD', {ctrlKey: true})), 'Ctrl+d');
+    assert.equal(keyFromEvent(press('d', 'KeyD', {metaKey: true})), 'Meta+d');
+    // Keys the player did not name, and keys with names of their own, are unchanged.
+    assert.equal(keyFromEvent(press("'", 'Quote')), "'");
+    assert.equal(keyFromEvent(press(' ', 'Space')), 'SPACE');
+    assert.equal(keyFromEvent(press('5', 'Numpad5')), 'KP5');
+    assert.equal(keyFromEvent(press('F2', 'F2')), 'F2');
+    assert.equal(keyFromEvent(press('ArrowLeft', 'ArrowLeft', {altKey: true})), 'Alt+LEFT');
+    assert.equal(keyFromEvent(press('Alt', 'AltLeft', {altKey: true})), null);
+    // Windows sends no key names and keeps its own reading of the event.
+    await loadState({shortcutState: async () => ({platform: 'windows', actions: []})});
+    assert.equal(keyFromEvent(press('¡', 'Digit1', {altKey: true})), 'Alt+¡');
+    assert.equal(keyFromEvent(press('1', 'Digit1', {altKey: true})), 'Alt+1');
+});
+
 test('keys are shown the way a keyboard labels them', () => {
     const {displayKey} = load();
     assert.equal(displayKey('SPACE'), '空格');

@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QWindow>
 #include <QWheelEvent>
+#include <utility>
 #if defined(Q_OS_WIN)
 #include <qt_windows.h>
 #endif
@@ -607,6 +608,10 @@ QString MpvVideoItem::keyName(QKeyEvent* event) const
         } else if ((event->modifiers() & Qt::KeypadModifier) &&
                    (event->key() == Qt::Key_Period || event->key() == Qt::Key_Comma)) {
             base = QStringLiteral("KP_DEC");
+#if defined(Q_OS_MAC)
+        } else if (const QString named = macKeyName(event); !named.isEmpty()) {
+            base = named;
+#endif
         } else if (!event->text().isEmpty() && event->text().front().isPrint()) {
             base = event->text().front();
         } else if (event->key() > Qt::Key_Space && event->key() <= Qt::Key_AsciiTilde) {
@@ -620,10 +625,18 @@ QString MpvVideoItem::keyName(QKeyEvent* event) const
     if (base.isEmpty())
         return base;
 
+    Qt::KeyboardModifier control = Qt::ControlModifier, meta = Qt::MetaModifier;
+#if defined(Q_OS_MAC)
+    // Qt calls the Command key Control and the Control key Meta on the Mac.
+    // mpv's names, the playback window's key bridge and the shortcut settings
+    // mean the keys themselves.
+    if (!QCoreApplication::testAttribute(Qt::AA_MacDontSwapCtrlAndMeta))
+        std::swap(control, meta);
+#endif
     QStringList modifiers;
-    if (event->modifiers() & Qt::ControlModifier) modifiers << QStringLiteral("Ctrl");
+    if (event->modifiers() & control) modifiers << QStringLiteral("Ctrl");
     if (event->modifiers() & Qt::AltModifier) modifiers << QStringLiteral("Alt");
-    if (event->modifiers() & Qt::MetaModifier) modifiers << QStringLiteral("Meta");
+    if (event->modifiers() & meta) modifiers << QStringLiteral("Meta");
     const bool shiftAlreadyEncoded = base.size() == 1 && base.front().isPrint();
     if ((event->modifiers() & Qt::ShiftModifier) && !shiftAlreadyEncoded)
         modifiers << QStringLiteral("Shift");

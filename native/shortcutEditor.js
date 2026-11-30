@@ -87,17 +87,26 @@
     const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'OS', 'Super', 'Hyper',
         'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'Dead', 'Process', 'Compose']);
 
+    // The Mac player's own names of the letter, digit and punctuation keys
+    // (shortcutState().keyNames: KeyboardEvent.code -> [alone, with Shift]).
+    // There the page's character is not the playback window's: Option turns
+    // "1" into "¡" and "," into "≤", and a Chinese input source types a
+    // full-width comma, while the playback window hears "1" and ",".
+    let keyNames = null;
+
     // The key a keydown names, as the player sees it; null while only a
     // modifier is held, '' for a key the player cannot bind.
     function keyFromEvent(event) {
         const key = event.key || '', code = event.code || '';
         if (MODIFIER_KEYS.has(key)) return null;
+        const named = keyNames?.[code]?.[event.shiftKey ? 1 : 0];
         let base = '';
         if (/^Numpad\d$/.test(code) && /^\d$/.test(key)) base = `KP${key}`;
         else if (code === 'NumpadDecimal' && (key === '.' || key === ',')) base = 'KP_DEC';
         else if (code === 'NumpadEnter') base = 'KP_ENTER';
         else if (EVENT_KEYS[key]) base = EVENT_KEYS[key];
         else if (/^F([1-9]|1\d|2[0-4])$/.test(key)) base = key;
+        else if (typeof named === 'string' && named) base = named;
         else if (/^Key[A-Z]$/.test(code)) {
             // The physical letter: with Ctrl or Alt the character can be anything.
             const letter = code[3].toLowerCase();
@@ -156,7 +165,9 @@
     async function loadState(player) {
         if (!player || typeof player.shortcutState !== 'function') return null;
         const state = await player.shortcutState();
-        return state && Array.isArray(state.actions) ? state : null;
+        if (!state || !Array.isArray(state.actions)) return null;
+        keyNames = state.keyNames && typeof state.keyNames === 'object' ? state.keyNames : null;
+        return state;
     }
 
     function defaultSave(json) {
@@ -451,7 +462,9 @@
             const toolbar = el('div', 'tsc-toolbar');
             toolbar.appendChild(el('p', 'tsc-note', options.compact
                 ? '改动立即生效，并保存到「设置 → 快捷键」。点「＋ 按键」后按下新按键，按的时候把鼠标留在这一栏。'
-                : '播放视频时的键盘快捷键，改动立即生效。点「＋ 按键」后按下新按键（可以带 Ctrl、Alt、Shift），点 × 去掉。一个按键只能给一项；Alt+F4 留给关闭窗口。'));
+                : platform === 'mac'
+                    ? '播放视频时的键盘快捷键，改动立即生效。点「＋ 按键」后按下新按键（可以带 ⌃、⌥、⇧、⌘），点 × 去掉。一个按键只能给一项；⌘Q、⌘W 这些菜单和窗口已经占用的组合键不能设为快捷键。'
+                    : '播放视频时的键盘快捷键，改动立即生效。点「＋ 按键」后按下新按键（可以带 Ctrl、Alt、Shift），点 × 去掉。一个按键只能给一项；Alt+F4 留给关闭窗口。'));
             if (options.showResetAll) {
                 resetAllButton = el('button', 'tsc-button', '全部恢复默认');
                 resetAllButton.type = 'button';

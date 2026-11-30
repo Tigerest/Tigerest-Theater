@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QVariantMap>
 #include <QTimer>
 #include <Qt>
 
@@ -57,6 +58,17 @@ public:
     // stays attached after professional mode ends until the page has left
     // fullscreen.
     static bool macPlaybackWindowAttached();
+    // The names the playback window's key bridge gives the letter, digit and
+    // punctuation keys, for the page's shortcut editor: KeyboardEvent.code ->
+    // [the key alone, with Shift]. The page cannot tell them itself: Option
+    // turns a key into another character there, and a Chinese input source
+    // types full-width punctuation.
+    static QVariantMap macKeyNames();
+    // The same name for a key press that reaches this item instead (the
+    // libmpv render mode, where the video is part of the page's window): Qt's
+    // text is Option's character there. Empty for a key that is not a letter,
+    // digit or punctuation key, and for an event without a native key code.
+    static QString macKeyName(const QKeyEvent* event);
 #endif
 
 Q_SIGNALS:

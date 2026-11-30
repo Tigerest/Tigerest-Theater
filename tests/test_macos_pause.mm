@@ -13,9 +13,37 @@ class TestMacosPause : public QObject
 {
   Q_OBJECT
 private slots:
+  void keyNames();
   void nativeWindowPause_data();
   void nativeWindowPause();
 };
+
+// The names the shortcut editor gets for the character keys: one printable
+// character each, the same the key bridge sends for that key.
+void TestMacosPause::keyNames()
+{
+  const QVariantMap names = MpvVideoItem::macKeyNames();
+  QCOMPARE(names.size(), 47);
+  for (auto entry = names.cbegin(); entry != names.cend(); ++entry) {
+    const QStringList pair = entry.value().toStringList();
+    QCOMPARE(pair.size(), 2);
+    for (const QString& name : pair)
+      QVERIFY2(name.isEmpty() || (name.toUcs4().size() == 1 && QChar::isPrint(name.toUcs4().front())),
+               qPrintable(entry.key() + ": " + name));
+  }
+  for (const char* code : {"KeyA", "KeyZ", "Digit1", "Comma", "Slash"})
+    QVERIFY2(!names.value(code).toStringList().value(0).isEmpty(), code);
+  // An input source that types no ASCII on a key (Pinyin's full-width comma)
+  // leaves the key the ASCII-capable layout's character; with ABC or U.S. as
+  // that layout the punctuation is the one printed on the key.
+  if (names.value("KeyQ").toStringList() == QStringList{"q", "Q"} &&
+      names.value("Digit1").toStringList().value(0) == "1") {
+    QCOMPARE(names.value("Comma").toStringList(), (QStringList{",", "<"}));
+    QCOMPARE(names.value("Period").toStringList(), (QStringList{".", ">"}));
+    QCOMPARE(names.value("Digit1").toStringList(), (QStringList{"1", "!"}));
+    QCOMPARE(names.value("Backquote").toStringList(), (QStringList{"`", "~"}));
+  }
+}
 
 void TestMacosPause::nativeWindowPause_data()
 {
@@ -56,7 +84,8 @@ void TestMacosPause::nativeWindowPause()
   QVERIFY(customBindings.open(QIODevice::Append));
   customBindings.write("\nCtrl+k repeatable add volume 1\nCtrl+K set volume 39\n"
                        "Alt+1 set volume 47\nMeta+k set volume 58\n"
-                       "! set volume 63\nF5 set volume 64\nKP1 set volume 65\n");
+                       "! set volume 63\nF5 set volume 64\nKP1 set volume 65\n"
+                       ", set volume 66\n< set volume 67\n");
   if (spaceOverride)
     customBindings.write("SPACE set volume 29\n");
   customBindings.close();
@@ -215,6 +244,15 @@ void TestMacosPause::nativeWindowPause()
   QCOMPARE(item.getProperty("volume").toInt(), 64);
   press(83, @"1", NSEventModifierFlagNumericPad);
   QCOMPARE(item.getProperty("volume").toInt(), 65);
+  // The Pinyin layout types a full-width comma and 《 on the comma key; the
+  // key is still the one bound as "," and "<" (where the ASCII-capable
+  // layout has the comma there).
+  if (MpvVideoItem::macKeyNames().value("Comma").toStringList() == QStringList{",", "<"}) {
+    press(43, @"\uFF0C");
+    QCOMPARE(item.getProperty("volume").toInt(), 66);
+    press(43, @"\u300A", NSEventModifierFlagShift);
+    QCOMPARE(item.getProperty("volume").toInt(), 67);
+  }
 
   // Releasing a modifier before its key must release the ORIGINAL chord.
   item.setPropertyBlocking("input-ar-delay", 100);

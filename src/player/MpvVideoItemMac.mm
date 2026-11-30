@@ -1,6 +1,7 @@
 #include "MpvVideoItem.h"
 
 #include <QDebug>
+#include <QKeyEvent>
 #include <QQuickWindow>
 #include <QWindow>
 
@@ -11,6 +12,44 @@
 
 namespace
 {
+// The character a key types on a keyboard layout, with or without Shift.
+QString layoutCharacter(TISInputSourceRef source, unsigned short keyCode, bool shift)
+{
+    if (!source)
+        return {};
+    const auto data = static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData));
+    if (!data)
+        return {};
+    const auto* layout = reinterpret_cast<const UCKeyboardLayout*>(CFDataGetBytePtr(data));
+    UInt32 deadKeys = 0;
+    UniChar text[4];
+    UniCharCount length = 0;
+    if (UCKeyTranslate(layout, keyCode, kUCKeyActionDown, shift ? (shiftKey >> 8) : 0, LMGetKbdType(),
+                       kUCKeyTranslateNoDeadKeysMask, &deadKeys, 4, &length, text) != noErr)
+        return {};
+    return QString::fromUtf16(reinterpret_cast<const char16_t*>(text), length);
+}
+
+// The character that names a key for mpv, given what the current layout types
+// on it. A Chinese, Japanese or Korean input source, or a layout without
+// ASCII, types something else than the key's ASCII character: the Pinyin
+// layout gives a full-width comma, Zhuyin gives Bopomofo for letters.
+// Bindings are written in ASCII and a key must keep its name when the input
+// source changes, so such a key takes its character from the ASCII-capable
+// layout that macOS itself uses for shortcuts. A Latin layout's own
+// characters (ö, é) stay as they are.
+QString keyCharacter(unsigned short keyCode, bool shift, const QString& typed)
+{
+    const auto characters = typed.toUcs4();
+    if (characters.size() != 1 || characters.front() < 0x7f)
+        return typed;
+    TISInputSourceRef ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    const QString name = layoutCharacter(ascii, keyCode, shift);
+    if (ascii)
+        CFRelease(ascii);
+    return name.size() == 1 && name.front().unicode() > 0x20 && name.front().unicode() < 0x7f ? name : typed;
+}
+
 QString mpvKeyName(NSEvent* event)
 {
     QString key;
@@ -69,7 +108,8 @@ QString mpvKeyName(NSEvent* event)
     default:
         // Cocoa preserves Shift here, but removes Ctrl/Option/Command. Use the
         // resulting Unicode character so layout, case and punctuation survive.
-        key = QString::fromNSString(event.charactersIgnoringModifiers);
+        key = keyCharacter(event.keyCode, event.modifierFlags & NSEventModifierFlagShift,
+                           QString::fromNSString(event.charactersIgnoringModifiers));
         const auto characters = key.toUcs4();
         if (characters.size() != 1 || !QChar::isPrint(characters.front()))
             return {};
@@ -179,6 +219,56 @@ bool MpvVideoItem::macPlaybackWindowAttached()
 {
     NSWindow* window = playbackWindow();
     return window && window.parentWindow != nil;
+}
+
+QVariantMap MpvVideoItem::macKeyNames()
+{
+    static const struct { const char* code; unsigned short key; } keys[] = {
+        {"KeyA", kVK_ANSI_A}, {"KeyB", kVK_ANSI_B}, {"KeyC", kVK_ANSI_C}, {"KeyD", kVK_ANSI_D}, {"KeyE", kVK_ANSI_E},
+        {"KeyF", kVK_ANSI_F}, {"KeyG", kVK_ANSI_G}, {"KeyH", kVK_ANSI_H}, {"KeyI", kVK_ANSI_I}, {"KeyJ", kVK_ANSI_J},
+        {"KeyK", kVK_ANSI_K}, {"KeyL", kVK_ANSI_L}, {"KeyM", kVK_ANSI_M}, {"KeyN", kVK_ANSI_N}, {"KeyO", kVK_ANSI_O},
+        {"KeyP", kVK_ANSI_P}, {"KeyQ", kVK_ANSI_Q}, {"KeyR", kVK_ANSI_R}, {"KeyS", kVK_ANSI_S}, {"KeyT", kVK_ANSI_T},
+        {"KeyU", kVK_ANSI_U}, {"KeyV", kVK_ANSI_V}, {"KeyW", kVK_ANSI_W}, {"KeyX", kVK_ANSI_X}, {"KeyY", kVK_ANSI_Y},
+        {"KeyZ", kVK_ANSI_Z},
+        {"Digit0", kVK_ANSI_0}, {"Digit1", kVK_ANSI_1}, {"Digit2", kVK_ANSI_2}, {"Digit3", kVK_ANSI_3},
+        {"Digit4", kVK_ANSI_4}, {"Digit5", kVK_ANSI_5}, {"Digit6", kVK_ANSI_6}, {"Digit7", kVK_ANSI_7},
+        {"Digit8", kVK_ANSI_8}, {"Digit9", kVK_ANSI_9},
+        {"Minus", kVK_ANSI_Minus}, {"Equal", kVK_ANSI_Equal}, {"BracketLeft", kVK_ANSI_LeftBracket},
+        {"BracketRight", kVK_ANSI_RightBracket}, {"Backslash", kVK_ANSI_Backslash},
+        {"Semicolon", kVK_ANSI_Semicolon}, {"Quote", kVK_ANSI_Quote}, {"Backquote", kVK_ANSI_Grave},
+        {"Comma", kVK_ANSI_Comma}, {"Period", kVK_ANSI_Period}, {"Slash", kVK_ANSI_Slash}};
+    TISInputSourceRef current = TISCopyCurrentKeyboardLayoutInputSource();
+    QVariantMap names;
+    for (const auto& entry : keys) {
+        QStringList pair;
+        for (const bool shift : {false, true}) {
+            const QString name = keyCharacter(entry.key, shift, layoutCharacter(current, entry.key, shift));
+            const auto characters = name.toUcs4();
+            pair << (characters.size() == 1 && QChar::isPrint(characters.front()) ? name : QString());
+        }
+        names.insert(QString::fromLatin1(entry.code), pair);
+    }
+    if (current)
+        CFRelease(current);
+    return names;
+}
+
+QString MpvVideoItem::macKeyName(const QKeyEvent* event)
+{
+    // Character keys only: Qt's codes for the others start at 0x01000000,
+    // and the keypad has names of its own. An event made in code has no
+    // native key code; 0 is also the code of the A key.
+    const quint32 keyCode = event->nativeVirtualKey();
+    if (event->key() <= Qt::Key_Space || event->key() >= 0x01000000 || (event->modifiers() & Qt::KeypadModifier) ||
+        keyCode > 0x7f || (keyCode == 0 && event->key() != Qt::Key_A))
+        return {};
+    const bool shift = event->modifiers() & Qt::ShiftModifier;
+    TISInputSourceRef current = TISCopyCurrentKeyboardLayoutInputSource();
+    const QString name = keyCharacter(keyCode, shift, layoutCharacter(current, keyCode, shift));
+    if (current)
+        CFRelease(current);
+    const auto characters = name.toUcs4();
+    return characters.size() == 1 && characters.front() > 0x20 && QChar::isPrint(characters.front()) ? name : QString();
 }
 
 bool MpvVideoItem::macPlaybackWindowFullScreen() const

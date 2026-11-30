@@ -708,6 +708,8 @@ QVariantMap PlayerComponent::shortcutState() const
       SettingsComponent::Get().value(SETTINGS_SECTION_SHORTCUTS, "bindings").toString(), m_shortcutFeatures);
 #ifdef Q_OS_MAC
   state.insert(QStringLiteral("platform"), QStringLiteral("mac"));
+  // The editor names a pressed key as the playback window will.
+  state.insert(QStringLiteral("keyNames"), MpvVideoItem::macKeyNames());
 #else
   state.insert(QStringLiteral("platform"), QStringLiteral("windows"));
 #endif
