@@ -893,6 +893,18 @@ function testDrawerUsesGlassAndSubtleSelection() {
         'the navigation drawer is missing the 28px glass blur');
     assert.ok(/\.navDrawerListItem:hover[\s\S]*?translateX\(6px\)/.test(css),
         'drawer items do not have the requested lateral hover motion');
+    // Emby 4.10: `.drawer-docked:not(.mainDrawer-mini) .drawer-search{display:none!important}` under
+    // (pointer:fine), with a search box (`.navDrawerSearchForm`) in its place.
+    assert.ok(/\.mainDrawer \.navDrawerSearchForm\s*\{\s*display:\s*none\s*!important/.test(css),
+        "the open drawer still shows Emby's search box and its completion list");
+    assert.ok(/@media \(pointer: fine\) and \(min-width: 50em\)\s*\{\s*\.mainDrawer\.drawer-docked:not\(\.mainDrawer-mini\) \.drawer-search\s*\{\s*display:\s*flex\s*!important/.test(css),
+        'the open drawer has no Search entry to open the search page with');
+    // Emby 4.10, from 60em: `.drawer-docked:not(.mainDrawer-mini)~.page .searchInputContainer{display:none!important}`
+    // and no space below `.searchFields`, because its drawer box stood in for the page's.
+    assert.ok(/@media \(min-width: 60em\)\s*\{\s*\.mainDrawer\.drawer-docked:not\(\.mainDrawer-mini\) ~ \.page \.searchInputContainer\s*\{\s*display:\s*flex\s*!important/.test(css),
+        'with the drawer open the search page has no search box');
+    assert.ok(/\.mainDrawer\.drawer-docked:not\(\.mainDrawer-mini\) ~ \.page \.searchFields\s*\{\s*margin-bottom:\s*\.5em\s*!important;\s*padding-bottom:\s*1em\s*!important/.test(css),
+        "the search page's box sits on the results when the drawer is open");
 }
 
 function buildTabbedPage(document) {

@@ -462,6 +462,33 @@ function mountTigerestAppearanceStyles() {
                 box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
             }
 
+            /* Emby heads its open side menu with a search box that completes
+               what is typed in a drop-down list; there it hides the menu's
+               Search entry and the search page's own box. The client keeps
+               both, as with the collapsed menu: the entry opens the search
+               page, and the box is on that page. */
+            .mainDrawer .navDrawerSearchForm {
+                display: none !important;
+            }
+
+            @media (pointer: fine) and (min-width: 50em) {
+                .mainDrawer.drawer-docked:not(.mainDrawer-mini) .drawer-search {
+                    display: flex !important;
+                }
+            }
+
+            @media (min-width: 60em) {
+                .mainDrawer.drawer-docked:not(.mainDrawer-mini) ~ .page .searchInputContainer {
+                    display: flex !important;
+                }
+
+                /* The spacing Emby gives the box when it shows it. */
+                .mainDrawer.drawer-docked:not(.mainDrawer-mini) ~ .page .searchFields {
+                    margin-bottom: .5em !important;
+                    padding-bottom: 1em !important;
+                }
+            }
+
             .raised,
             .button-submit,
             .fab {
