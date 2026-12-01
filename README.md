@@ -116,7 +116,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，按版本号分文件夹，文件与发行页的附件相同。小版本（如 2.9.5.8）放在前三位版本号的文件夹（`2.9.5`）里，并替换上一个小版本；被替换的版本和 Mac、iPad 与 Apple TV 的安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹，文件与发行页的附件相同。小版本（如 2.9.5.8）放在前三位版本号的文件夹（`2.9.5`）里，并替换上一个小版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
 Windows、Mac、iPhone／iPad 与 Apple TV 使用 [3.1.1 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.1/TigerestTheater-3.1.1-SHA256SUMS.txt)，Android 使用 [3.1.0 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.1.0/TigerestTheater-3.1.0-SHA256SUMS.txt)。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
