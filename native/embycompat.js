@@ -23,6 +23,7 @@
         'tigerest/session-navigation.js',
         'tigerest/community.js',
         'tigerest/watch.js',
+        'tigerest/search.js',
         'tigerest/settings.js'
     ];
 
@@ -385,6 +386,16 @@
                 constructor() {
                     if (WatchPlugin) this.watch = new WatchPlugin({connectionManager: moduleValue(connectionManager), events: moduleValue(events),
                         playbackManager: moduleValue(playbackManager), appRouter: moduleValue(appRouter)});
+                }
+            };
+        });
+
+        // Emby's own search requests go through the ApiClient this follows.
+        defineModule('tigerest/search.js', ['connectionManager', 'events'], function (connectionManager, events) {
+            const LibrarySearch = window._librarySearchPlugin;
+            return class TigerestSearchPlugin {
+                constructor() {
+                    if (LibrarySearch) this.search = new LibrarySearch({connectionManager: moduleValue(connectionManager), events: moduleValue(events)});
                 }
             };
         });

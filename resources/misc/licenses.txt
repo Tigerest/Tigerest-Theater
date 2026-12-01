@@ -77,4 +77,9 @@ Others:
 - libsdl2: zlib license (http://www.libsdl.org/license.php)
 - zlib: zlib license (http://www.zlib.net/zlib_license.html)
 - ICE: ICU license (http://source.icu-project.org/repos/icu/icu/trunk/license.html)
+- Unicode Han Database (Unihan), the Mandarin readings in the title search's
+  character table: Unicode License v3 (https://www.unicode.org/license.txt)
+  Copyright (c) 1991-2026 Unicode, Inc. All rights reserved.
+- OpenCC character tables, traditional and Japanese forms in the title search's
+  character table: Apache License 2.0 (https://github.com/BYVoid/OpenCC/blob/master/LICENSE)
 

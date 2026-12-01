@@ -27,3 +27,8 @@ individual copyright/license headers; these notices do not replace them.
 This local deliverable contains the client source in its Git branch and a pinned
 upstream source/build reference. Public redistribution should accompany the
 complete corresponding native source and resolved dependency revisions.
+
+The title search's character table (assets/shared/librarySearchData.js) is derived
+from the Unicode Han Database (Unihan), Copyright (c) 1991-2026 Unicode, Inc.,
+Unicode License v3 (https://www.unicode.org/license.txt), and from OpenCC's
+character tables, Apache License 2.0 (https://github.com/BYVoid/OpenCC).

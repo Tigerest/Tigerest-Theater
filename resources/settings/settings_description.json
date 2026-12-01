@@ -135,6 +135,12 @@
         "default": true
       },
       {
+        "value": "localSearch",
+        "display_name": "增强媒体库搜索",
+        "help": "在本机保存一份你能看到的电影、剧集、合集的片名，搜索时用它补充服务器的结果：片名中间的字、繁体和简体、拼音全拼和首字母都能搜到。只对 Emby 服务器生效；关闭后只用服务器自带的搜索。",
+        "default": true
+      },
+      {
         "value": "enableInputRepeat",
         "display_name": "允许按键连发",
         "help": "按住方向键等控制键时连续触发对应操作。",

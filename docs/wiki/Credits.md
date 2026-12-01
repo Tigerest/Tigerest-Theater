@@ -17,6 +17,7 @@ Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直
 | [Qt](https://www.qt.io/) 与 QtWebEngine | 桌面界面和网页层；Windows 与 Mac 使用打过补丁的 QtWebEngine，让网页动画跟随显示器刷新率 | LGPL v3（QtWebEngine 另可选 GPL v2 或更高版本） |
 | [Emby](https://emby.media/) 与 [Jellyfin](https://jellyfin.org/) 网页端 | Windows、Mac、Android 和 iPad 的媒体库页面就是所连接服务器自带的网页端 | 随服务器 |
 | [jellyfin-web](https://github.com/jellyfin/jellyfin-web) | 桌面部分界面文字的翻译 | GPL v2 |
+| [Unicode 汉字数据库（Unihan）](https://www.unicode.org/reports/tr38/)、[OpenCC](https://github.com/BYVoid/OpenCC) | 媒体库搜索用的字表：汉字的普通话读音，繁体字和日文汉字对应的简体字 | Unicode License v3；Apache 2.0 |
 
 ## 播放核心
 
