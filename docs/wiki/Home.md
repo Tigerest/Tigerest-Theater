@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows、Mac、iPhone／iPad 与 Apple TV 的 3.1.1，以及 Android 的 3.1.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac、iPhone／iPad 与 Apple TV 的 3.2.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -20,7 +20,7 @@
 | [公共评论与头像](https://github.com/Tigerest/Tigerest-Theater/wiki/Community) | 注册、修改昵称和密码、发言与回复、头像同步 |
 | [消息与私人报错](https://github.com/Tigerest/Tigerest-Theater/wiki/Messages-and-Reports) | 回复、我的发言、报错、日志附件、修复通知与已读状态 |
 | [弹幕匹配与纠正](https://github.com/Tigerest/Tigerest-Theater/wiki/Danmaku) | 自动匹配、手动选集、共享校准、来源屏蔽与偏移 |
-| [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback) | 设置入口、首页媒体夹、声音、画质、专业模式、快捷键、Android 与 iPad／iPhone 手势 |
+| [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback) | 设置入口、首页媒体夹、媒体库搜索、声音、画质、专业模式、快捷键、Android 与 iPad／iPhone 手势 |
 | [字幕](https://github.com/Tigerest/Tigerest-Theater/wiki/Subtitles) | 选轨、外置字幕、时间偏移、样式与 ASS 特效 |
 | [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE) | Windows 扩展、NVIDIA VFG、Mac 与 iPad 内置补帧、目标帧率、性能检查 |
 | [下载与离线媒体](https://github.com/Tigerest/Tigerest-Theater/wiki/Downloads) | 下载任务、离线播放、数据保留与权限 |
@@ -29,6 +29,13 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.2.0 更新了什么
+
+- **媒体库搜索增强（连接 Emby 时）：** 客户端自己记一份片库里的片名，在 Emby 的搜索页里输入时用它来找：片名中间的字（「巨人」找到《进击的巨人》）、全拼、只打了一半的最后一个音节和首字母（`jinjidejuren`、`jinj`、`jjdjr`）、繁体／简体／日文汉字（「长安」和「長安」搜到同一批）、读音相同的字（「鲁鲁修」找到《反叛的鲁路修》），用空格分开的几个词顺序不限。界面仍是 Emby 自己的搜索页；「设置 → 客户端 → 增强媒体库搜索」默认打开，关掉后和原来完全一样。Jellyfin 不受影响。见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
+- **侧边栏的「搜索」入口（Windows、Mac 与 iPad）：** Emby 在展开的侧边栏顶部放的搜索框换成了「搜索」入口，和侧边栏收起时一样，点它进搜索页，搜索框在搜索页上。
+- **Android：** 上一个安装包是 3.1.0。设置页打开时不再自动弹出屏幕键盘；「客户端」页的「恢复本页默认值」只恢复这一页列出的设置，不再把服务器地址、记住的服务器和引导的进度一起清掉。3.1.1 的启动超时提示也带上：视频文件一直没有打开时，提示写明是服务器传来的数据太慢。3.1.1 的自定义快捷键是给键盘用的，Android 上没有这一页。
+- TODO-APPLE：Mac、iPhone／iPad、Apple TV 这一版各自的条目
 
 ## 3.1.1 更新了什么
 
@@ -169,7 +176,7 @@
 
 2.6.1 起 Windows 网页界面按屏幕刷新率运行，并新增 iPad 客户端；2.7.0 起首页「继续观看」按观看记录排序，兼容 Emby 4.8–4.10 和 .strm 媒体库，并补充了 Apple TV 首版。完整记录见[更新记录](https://github.com/Tigerest/Tigerest-Theater/blob/main/CHANGELOG.md)。
 
-**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.1.1 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.2.0 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 ## 各平台功能范围
 

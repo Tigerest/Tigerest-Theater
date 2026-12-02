@@ -1,5 +1,44 @@
 # 更新记录
 
+## v3.2.0 — 2026-12-03
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.2.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.2.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.2.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.2.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows、Android、Mac、iPhone／iPad 与 Apple TV 一起更新到 3.2.0。Android 的上一个安装包是 3.1.0，其余平台是 3.1.1。
+
+**媒体库搜索增强（连接 Emby 时）**
+
+- Emby 自己的搜索只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字。这一版起，客户端自己记一份片库里的片名（电影、剧集、合集和视频），在 Emby 的搜索页里输入时用它来找：
+  - 片名中间的字（「巨人」找到《进击的巨人》），作品的原名同样能搜；
+  - 拼音：全拼、最后一个音节只打了一半、首字母（`jjdjr`），多音字的每个读音都算；
+  - 繁体、简体和日文汉字写法当成同一个字（「长安」和「長安」）；
+  - 谐音：读音相同、字不一样也能找到（「鲁鲁修」找到《反叛的鲁路修》）；
+  - 用空格分开的几个词可以分别出现在片名的不同位置。
+- 界面仍是 Emby 自己的搜索页，海报墙、类型标签和近期搜索都没有变。媒体库内的搜索和「一起看」选片页的搜索同样生效。
+- 结果的顺序：片名里直接含有所输入文字的排在最前，接着是服务器自己搜到的其他结果（单集、人物等），最后是靠拼音或谐音找到的。
+- 片名列表在登录后自动下载并存在本机，之后只读取变化的部分；退出登录时删除。「设置 → 客户端 → 增强媒体库搜索」默认打开，关掉以后和 Emby 原来的搜索完全一样。
+- 只在连接 Emby 时启用；单集的名字、人物和音乐仍按 Emby 的规则搜。
+- **侧边栏（Windows、Mac 与 iPad）：** Emby 放在展开的侧边栏顶部的搜索框换成了「搜索」入口，和侧边栏收起时一样点它进搜索页，搜索框在搜索页上。
+
+TODO-APPLE：Apple TV 的「搜索这个媒体库」（Mac 端补写）。
+
+**Android**
+
+Android 上一个安装包是 3.1.0。除了上面的搜索，这个安装包还带上：
+
+- 设置页打开时不再自动选中搜索框。以前屏幕键盘会立刻弹出来，盖住下半页。
+- 「恢复本页默认值」只恢复这一页列出的设置。以前在「客户端」页点它，服务器地址、记住的服务器和引导的进度会一起被清掉。
+- 3.1.1 的播放启动超时提示：视频文件的开头 75 秒还没有从服务器传完时，写明「视频文件一直没有打开，服务器传来的数据太慢」。
+
+TODO-APPLE：Mac、iPhone／iPad、Apple TV 各自的条目（Mac 端补写）。
+
 ## v3.1.1 — 2026-12-01
 
 | 平台 | 安装包 | 系统要求 |
