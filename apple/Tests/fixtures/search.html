@@ -1,0 +1,89 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>搜索夹具</title>
+<!-- The library search (native/librarySearch.js) in the app's own web view, with
+     the connection an Emby page would hand it and a server that matches a title
+     only from its start (apple/tools/fixture_server.py, /search/). The lines
+     below read back what the search knows, what it asked the server for, and
+     what the web view keeps of it between launches. -->
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:calc(20px + env(safe-area-inset-top)) 20px 20px;background:#101216;color:#eee;font:16px system-ui}
+p{margin:10px 0}button,input{font:inherit;color:inherit}
+input{display:block;width:100%;box-sizing:border-box;height:44px;padding:0 12px;border:1px solid #59697e;border-radius:8px;background:#1b1e24}
+button{min-height:44px;margin:6px 8px 6px 0;padding:0 14px;border:1px solid #59697e;border-radius:8px;background:#1b1e24}
+</style>
+<p id="search-state">片名列表 读取中</p>
+<p id="search-first">首次请求前 —</p>
+<p id="search-requests">列表请求 0 次</p>
+<p id="search-stored">本机记录 读取中</p>
+<input id="search-box" aria-label="搜索片名" placeholder="搜索片名" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+<p id="search-result">结果 —</p>
+<button id="search-settings">打开客户端设置</button><button id="search-signout">退出登录</button><button id="search-clear">清空搜索</button>
+<script>
+// In a function: the desktop clients have globals of their own, among them `api`.
+(()=>{
+const base=location.pathname.replace(/web\/index\.html.*$/,'');
+const line=id=>document.getElementById(id), show=(id,text)=>{if(line(id).textContent!==text)line(id).textContent=text;};
+let signedIn=true,listRequests=0,fullReads=0,first=null;
+const realFetch=window.fetch.bind(window),handlers={};
+const search=()=>window.TigerestLibrarySearch&&window.TigerestLibrarySearch.instance;
+// The list requests are the search's own; the page only counts them.
+window.fetch=(address,init)=>{
+ const text=String(address);
+ if(text.includes('Fields=OriginalTitle')){
+  if(!listRequests){const known=search()&&search().state().titles;first=known===null||known===undefined?'未读取':known+' 部';}
+  listRequests++;
+  if(text.includes('Limit=2000')&&!text.includes('MinDateLastSaved'))fullReads++;
+ }
+ return realFetch(address,init);
+};
+const emby={
+ serverId:()=>'search-fixture',getCurrentUserId:()=>signedIn?'user':'',accessToken:()=>signedIn?'token':'',
+ getUrl:(name,params)=>base+'emby/'+name+'?'+new URLSearchParams(Object.entries(params||{}).map(([key,value])=>[key,String(value)])),
+ getItems(user,options){return realFetch(this.getUrl('Users/'+user+'/Items',options)).then(response=>response.json());},
+ getItemTypes(){return Promise.resolve({Items:[],TotalRecordCount:0});}
+};
+const starting=setInterval(()=>{
+ if(!window._librarySearchPlugin||!window.TigerestSearchData)return;
+ clearInterval(starting);
+ new window._librarySearchPlugin({connectionManager:{currentApiClient:()=>emby},events:{on(target,name,handler){handlers[name]=handler;}}});
+},100);
+// How many records the web view keeps in the search's database.
+function stored(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open('tigerest-library-search',1);
+  request.onupgradeneeded=()=>request.result.createObjectStore('titles');
+  request.onerror=()=>reject(request.error);
+  request.onsuccess=()=>{
+   const database=request.result,count=database.transaction('titles','readonly').objectStore('titles').count();
+   count.onsuccess=()=>{database.close();resolve(count.result);};
+   count.onerror=()=>{database.close();reject(count.error);};
+  };
+ });
+}
+setInterval(()=>{
+ const state=search()&&search().state();
+ show('search-state','片名列表 '+(!window._librarySearchPlugin?'没有搜索脚本':!state?'读取中':!state.enabled?'已关闭':state.titles===null?'未读取':state.titles+' 部'));
+ show('search-first','首次请求前 '+(first||'—'));
+ show('search-requests','列表请求 '+listRequests+' 次，整份 '+fullReads+' 次');
+ stored().then(count=>show('search-stored','本机记录 '+count+' 条'),()=>show('search-stored','本机记录 读取失败'));
+},400);
+// Every change of the box searches, as Emby's search page does: also the
+// letters an input method shows before they become characters.
+let asked=0;
+const box=line('search-box');
+function find(){
+ const term=box.value,mine=++asked;
+ if(!term.trim()){show('search-result','结果 —');return;}
+ emby.getItems('user',{SearchTerm:term,Recursive:true,Limit:16}).then(result=>{
+  if(mine!==asked)return;
+  const names=(result.Items||[]).map(item=>item.Name);
+  show('search-result','结果 '+(names.length?names.join('、'):'无'));
+ },error=>{if(mine===asked)show('search-result','结果 出错 '+error.message);});
+}
+box.addEventListener('input',find);
+for(const name of['compositionstart','compositionupdate','compositionend'])box.addEventListener(name,find);
+line('search-clear').addEventListener('click',()=>{box.value='';find();});
+line('search-settings').addEventListener('click',()=>window.tigerestOpenMpvSettings('main'));
+line('search-signout').addEventListener('click',()=>{signedIn=false;if(handlers.localusersignedout)handlers.localusersignedout();});
+})();
+</script>

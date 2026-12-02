@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated fixtures; loopback by default, optional LAN binding for device tests."""
-import argparse,http.server,json,threading,time
+import argparse,http.server,json,threading,time,urllib.parse
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18768);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--media',type=Path,required=True);args=parser.parse_args()
@@ -8,6 +8,9 @@ lifecycle_started=threading.Event()
 # Prefixes that accept connections and never answer: an address that does not
 # respond, like the home network's address away from home (issue #42).
 silent=set()
+SEARCH_WORKS=[{'Id':id,'Type':kind,'Name':name,**({'OriginalTitle':original} if original else {})} for id,kind,name,original in [
+    ('1','Series','进击的巨人','進撃の巨人'),('2','Movie','进击的巨人 剧场版 前篇',''),('3','Movie','长安三万里',''),
+    ('4','Series','長安十二時辰',''),('9','Movie','巨人',''),('17','Series','反叛的鲁路修','')]]
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith(('/silence/','/unsilence/')):
@@ -42,6 +45,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/tour/web/index.html'):
             # The home and item pages the first-run usage tour explains.
             data=(ROOT/'Tests/fixtures/tour.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/search/System/Info/Public'):
+            data=json.dumps({'Id':'search-fixture','Version':'4.10.2.0'}).encode();mime='application/json'
+        elif self.path.startswith('/search/web/index.html'):
+            # The library search with the connection an Emby page would hand it.
+            data=(ROOT/'Tests/fixtures/search.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/search/emby/Users/user/Items'):
+            # Emby as far as the search needs it: a title is found from its start only.
+            query={name:values[-1] for name,values in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+            works=SEARCH_WORKS
+            if query.get('Ids'):works=[work for id in query['Ids'].split(',') for work in SEARCH_WORKS if work['Id']==id]
+            if query.get('IncludeItemTypes'):works=[work for work in works if work['Type'] in query['IncludeItemTypes'].split(',')]
+            if query.get('SearchTerm'):works=[work for work in works if work['Name'].startswith(query['SearchTerm'])]
+            if query.get('MinDateLastSaved'):works=[]
+            start=int(query.get('StartIndex','0'));limit=int(query.get('Limit','100'))
+            data=json.dumps({'Items':works[start:start+limit],'TotalRecordCount':len(works)},ensure_ascii=False).encode();mime='application/json'
         elif self.path.startswith('/sub/System/Info/Public'):
             data=json.dumps({'Id':'fixture','Version':'4.9'}).encode();mime='application/json'
         elif self.path.startswith('/sub/web/index.html'):
