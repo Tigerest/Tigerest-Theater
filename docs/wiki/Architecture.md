@@ -51,6 +51,8 @@ flowchart TB
 
 Windows、Mac、Android 和 iPad／iPhone 的媒体库界面就是服务器自带的网页端：连接 Emby 时是 Emby 网页，连接 Jellyfin 时是 Jellyfin 网页。客户端打开服务器的 `web/index.html`，在页面自己的脚本运行之前注入本项目的扩展脚本。所以浏览、搜索、详情这些页面跟随服务器版本（Emby 兼容 4.8–4.10，Jellyfin 兼容 10.9–12.2，包括 12.2 的 Modern 与 Legacy 两种布局），而沉浸式首页、评论区、一起看、「播放器设置」分组和更新提示是扩展脚本加上去的。
 
+3.2.0 的媒体库搜索增强（只在连接 Emby 时启用）也是扩展脚本做的，不改服务器：`native/librarySearch.js` 登录后用用户自己的登录分页读取他能看到的电影、剧集、合集和视频的片名与原名，整理好后存在网页的 IndexedDB 里，每个「服务器 + 用户」一条，退出登录时删除；之后按 `MinDateLastSaved` 只读变化，再核对总数，对不上时整份重读。片名和搜索词都先「折叠」再比较：去掉标点和空格、全角转半角、转小写，繁体字和日文汉字换成简体；拼音和多音字也在本机比对。字表在 `native/librarySearchData.js`，由 `tools/generate_search_tables.py` 从 Unihan 的读音数据和 OpenCC 的繁简、日文新字体表生成，随客户端发布，不联网。脚本只包住当前连接的 `getItems` 和 `getItemTypes`：带搜索词的请求先在本机匹配，再用 `Ids=` 向服务器取找到的片（图片和观看状态由服务器给），和服务器自己的搜索结果合并排序；带其他筛选条件（比如在某个媒体库里搜）时先让服务器按同样的条件筛一遍，所以筛选、权限和搜索页本身仍是 Emby 的，Emby 的页面一行不改。本机没找到或取片失败时，请求原样交给服务器。Apple TV 是原生界面，用 Swift 把同一套匹配、片名列表和合并顺序移植到了 `apple/Core/Sources/AppleCore/Search/`，接在海报墙的「搜索这个媒体库」上。
+
 Windows 2.9.5.5 起，连接 Emby 4.8–4.10 时，客户端在解析网页的过程中去掉服务器额外写进 `index.html` 的脚本和样式表（例如 emby-crx）。这些版本的原版网页只有内联 importmap 和 `apploader.js` 两个脚本，其余模块由 `apploader.js` 在解析完成后加载，所以不受影响。其他版本和 Jellyfin 的网页不做改动。
 
 两种网页加载扩展的方式不同：Emby 把功能注册成 AMD 模块（`embycompat.js`），Jellyfin 通过自己的 NativeShell 插件接口创建插件（`jellyfinPlugin.js`），并按地址里的 hash 而不是 Emby 的页面管理器切换视图。扩展脚本据此分别接入首页、转场和播放器；同一份播放器插件在两边都注册为 MPV 播放器。
