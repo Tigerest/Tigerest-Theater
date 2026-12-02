@@ -47,6 +47,12 @@ report. Publish the source revision and SHA-256 alongside the IPA.
 (cd apple/Core && swift test)
 ```
 
+A library's search also finds what a list of the user's titles kept on the device matches (any part of a title, either script, pinyin, a like sound). The matching in `Core/Sources/AppleCore/Search` is a port of `native/librarySearch.js` and must answer as that script does: `LibrarySearchTests` compares it with `Fixtures/library-search-cases.json`. After changing the script's matching or the tables in `native/librarySearchData.js`, write that file again and commit it:
+
+```sh
+node apple/tools/library_search_cases.cjs
+```
+
 For isolated UI/playback/subtitle checks, generate a local 45-second 720p/24 H.264/AAC fixture with a Chinese mov_text subtitle track (requires ffmpeg), then opt it into the project:
 
 ```sh

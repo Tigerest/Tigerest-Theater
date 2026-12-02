@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory(prefix="tv-home-model-package-") as directory:
     (tests / "TVEpisodeModelTests.swift").symlink_to(ROOT / "Tests/TVEpisodeModelTests.swift")
     (tests / "TVServerHistoryTests.swift").symlink_to(ROOT / "Tests/TVServerHistoryTests.swift")
     (tests / "TVTourStoreTests.swift").symlink_to(ROOT / "Tests/TVTourStoreTests.swift")
+    (tests / "TVLibrarySearchTests.swift").symlink_to(ROOT / "Tests/TVLibrarySearchTests.swift")
     (package / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "TVHomeModelTests", platforms: [.macOS("26.0")],

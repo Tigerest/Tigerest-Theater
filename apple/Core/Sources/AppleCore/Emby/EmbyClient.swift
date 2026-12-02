@@ -104,7 +104,7 @@ private final class EmbyNoRedirectDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
-public actor EmbyClient: EmbyHomeAPI {
+public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     private nonisolated let session: EmbySession
     private nonisolated let server: ServerAddress
     private let urlSession: URLSession
@@ -196,8 +196,11 @@ public actor EmbyClient: EmbyHomeAPI {
 
     /// A library opens as a work catalogue, independent of its disk-folder layout.
     /// Series and seasons still use children(of:) for their ordered navigation.
-    public func libraryItems(in library: JSONValue, startIndex: Int = 0, limit: Int = 80,
-                             sort: EmbyLibrarySort = .name, search: String = "") async throws -> EmbyItemPage {
+    ///
+    /// With `titles`, a search also finds what the list of titles kept on the
+    /// device matches: any part of a title, either script, pinyin and sound.
+    public func libraryItems(in library: JSONValue, startIndex: Int = 0, limit: Int = 80, sort: EmbyLibrarySort = .name,
+                             search: String = "", titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
         let id = try Self.identifier(library["Id"].string)
         let types: String
         switch library["CollectionType"].string {
@@ -220,7 +223,38 @@ public actor EmbyClient: EmbyHomeAPI {
         ]
         let term = String(search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         if !term.isEmpty { query["SearchTerm"] = term }
+        if let titles, query["SearchTerm"] != nil, let page = await titles.items(query: query) { return page }
         return try await items(query: query)
+    }
+
+    /// One page of the bare list of titles the search is built from. Unlike
+    /// the poster-wall queries it may ask for thousands of items at a time,
+    /// each with nothing but its name.
+    public func titles(query: [String: String]) async throws -> LibraryTitlePage {
+        struct Page: Decodable {
+            struct Entry: Decodable { let Id: String?, `Type`: String?, Name: String?, OriginalTitle: String? }
+            let Items: [Entry]?, TotalRecordCount: Double?
+        }
+        let route = userRoute(emby: "Items", jellyfin: "Items", query: query)
+        let values = session.kind == .jellyfin ? Self.jellyfinQuery(route.query, version: session.serverVersion) : route.query
+        let (data, response) = try await Self.fetch(url: Self.url(server.endpoint(route.path), query: values), deviceID: session.deviceID,
+                                                    token: session.accessToken, kind: session.kind, urlSession: urlSession)
+        guard let page = try? JSONDecoder().decode(Page.self, from: data) else { throw EmbyClientError.invalidResponse }
+        let entries = page.Items ?? []
+        let count = page.TotalRecordCount.flatMap { $0.isFinite && $0 >= 0 && $0 <= 9_007_199_254_740_991 ? Int($0) : nil }
+        return LibraryTitlePage(items: entries.compactMap { entry in
+            guard let id = try? Self.identifier(entry.Id) else { return nil }
+            return TitleIndex.Item(id: id, type: entry.Type ?? "", name: entry.Name ?? "", originalTitle: entry.OriginalTitle ?? "")
+        }, received: entries.count, totalRecordCount: count, date: response.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate))
+    }
+
+    /// An HTTP date, as a server's Date header gives it.
+    static func httpDate(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: text)
     }
 
     private func itemPage(_ path: String, query: [String: String]) async throws -> EmbyItemPage {
@@ -471,6 +505,15 @@ public actor EmbyClient: EmbyHomeAPI {
     private static func send(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                              token: String? = nil, kind: MediaServerKind = .emby, urlSession: URLSession,
                              allowEmpty: Bool = false) async throws -> JSONValue {
+        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession).0
+        if data.isEmpty && allowEmpty { return .null }
+        do { return try JSONDecoder().decode(JSONValue.self, from: data) }
+        catch { throw EmbyClientError.invalidResponse }
+    }
+
+    private static func fetch(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
+                              token: String? = nil, kind: MediaServerKind = .emby,
+                              urlSession: URLSession) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
@@ -500,9 +543,7 @@ public actor EmbyClient: EmbyHomeAPI {
             guard data.count < maxResponseBytes else { throw EmbyClientError.responseTooLarge }
             data.append(byte)
         }
-        if data.isEmpty && allowEmpty { return .null }
-        do { return try JSONDecoder().decode(JSONValue.self, from: data) }
-        catch { throw EmbyClientError.invalidResponse }
+        return (data, response)
     }
 
     private static func identifier(_ value: String?) throws -> String {

@@ -76,15 +76,29 @@ final class TVAppModel: ObservableObject {
     private var episodeSeasonOffset = 0
     private var episodeAdjacent: [JSONValue] = []
     private var localEpisodeUserData: [String: JSONValue] = [:]
+    // Emby's own search matches a title only from its start. The titles the
+    // signed-in user can see are kept on the device, one list for each user
+    // of each server, and a library's search adds what it finds in them.
+    private let searchTables: SearchTables?
+    private let searchRoot: URL
+    private var titles: LibraryTitles?
+    private var titlesTask: Task<Void, Never>?
+    private var titlesScope: String?
+    /// The character tables every client matches titles with.
+    nonisolated static let bundledSearchTables = Bundle.main.resourceURL
+        .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
 
     private enum RetryAction {
         case home, page, more, detail(JSONValue), playback(JSONValue, Bool)
     }
 
     init(fixtureMode: Bool = ProcessInfo.processInfo.arguments.contains("--tv-fixture"),
-         store: TVSessionStore = TVSessionStore()) {
+         store: TVSessionStore = TVSessionStore(), searchTables: SearchTables? = TVAppModel.bundledSearchTables,
+         searchRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/LibrarySearch")) {
         self.fixtureMode = fixtureMode
         self.store = store
+        self.searchTables = searchTables
+        self.searchRoot = searchRoot
         if !fixtureMode { savedServers = (try? store.loadState()) ?? ServerSessionHistory() }
         homeOrder = fixtureMode ? .resume : EmbyHomeOrder(rawValue: UserDefaults.standard.string(forKey: "tv.home.displayOrder") ?? "") ?? .resume
         librarySort = fixtureMode ? .name : EmbyLibrarySort(rawValue: UserDefaults.standard.string(forKey: "tv.library.sort") ?? "") ?? .name
@@ -201,8 +215,11 @@ final class TVAppModel: ObservableObject {
     }
     func forgetServer(_ key: String) {
         invalidateRequest()
-        do { try store.forget(key); savedServers = try store.loadState(); error = nil }
-        catch { self.error = error.localizedDescription }
+        let forgotten = savedServers.cached(key: key)
+        do {
+            try store.forget(key); savedServers = try store.loadState(); error = nil
+            if let forgotten, !fixtureMode { LibraryTitles.remove(root: searchRoot, session: forgotten) }
+        } catch { self.error = error.localizedDescription }
     }
     func connectRememberedServer(_ record: ServerHistory.Record) async {
         invalidateRequest(); serverMode = nil; editingServerKey = nil; connectingServerKey = record.key
@@ -244,10 +261,26 @@ final class TVAppModel: ObservableObject {
         libraries = EmbyHomeData.libraries(loaded, serverID: candidate.serverID)
         busy = false; error = nil; serverMode = nil; showServerPicker = false
         editingServerKey = nil; connectingServerKey = nil; focusTarget = nil
+        followLibraryTitles()
         if let first = libraries.first {
             previewLibrary(TVMedia.id(first), refresh: true)
             focusTarget = "tv.library." + TVMedia.id(first)
         }
+    }
+
+    /// Keeps the list of titles of the signed-in user: read from the device,
+    /// then brought up to date in the background. Only for a server known to
+    /// be Emby; Jellyfin's own search already matches inside a title.
+    private func followLibraryTitles() {
+        let scope = session.flatMap { !fixtureMode && searchTables != nil && $0.serverKind == .emby ? $0.serverURL + "|" + $0.userID : nil }
+        guard scope != titlesScope else { return }
+        titlesTask?.cancel()
+        if let old = titles { Task { await old.close() } }
+        titles = nil; titlesTask = nil; titlesScope = scope
+        guard scope != nil, let session, let client, let searchTables else { return }
+        let list = LibraryTitles(api: client, tables: searchTables, file: LibraryTitles.file(root: searchRoot, session: session))
+        titles = list
+        titlesTask = Task { await list.start() }
     }
 
     func logout() async {
@@ -257,6 +290,8 @@ final class TVAppModel: ObservableObject {
         clearEpisodeContext(); detailReturnItemID = nil; localEpisodeUserData = [:]
         do {
             if !fixtureMode { try store.clear(); savedServers = try store.loadState() }
+            let list = titles, signedOut = session
+            titlesTask?.cancel(); titlesTask = nil; titles = nil; titlesScope = nil
             session = nil
             client = nil
             fixtureActive = false
@@ -270,6 +305,9 @@ final class TVAppModel: ObservableObject {
             serverURL = ""
             error = nil
             focusTarget = nil
+            // Signing out removes the user's list of titles from the device.
+            if let list { await list.close(remove: true) }
+            else if let signedOut, !fixtureMode { LibraryTitles.remove(root: searchRoot, session: signedOut) }
         } catch {
             self.error = error.localizedDescription
         }
@@ -300,6 +338,7 @@ final class TVAppModel: ObservableObject {
                 self.client = client
             }
             guard isCurrent(id) else { return }
+            followLibraryTitles()
             let newLibraries = try await client.libraries()
             guard isCurrent(id) else { return }
             libraries = EmbyHomeData.libraries(newLibraries, serverID: session?.serverID)
@@ -581,7 +620,7 @@ final class TVAppModel: ObservableObject {
                     result = Array(all.dropFirst(append ? page.items.count : 0).prefix(batchSize))
                 } else if libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
                     let works = try await client.libraryItems(in: page.item, startIndex: append ? page.items.count : 0, limit: batchSize,
-                                                              sort: librarySort, search: page.search)
+                                                              sort: librarySort, search: page.search, titles: titles)
                     result = works.items
                     totalCount = works.totalRecordCount
                 } else {

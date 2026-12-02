@@ -15,6 +15,9 @@ def generate(fixture_media=None):
     port=re.search(r'DEFAULT_LOCAL_SERVER_IP}:(\d+)/',text).group(1)
     (web/'server_defaults.json').write_text(json.dumps({'remote':remote,'local':f'http://{local_ip}:{port}/','localIP':local_ip},indent=2)+'\n')
     shutil.copyfile(ROOT/'Resources/cacert.pem',web/'cacert.pem')
+    # The title search reads the character tables the other clients' page script loads.
+    tables=(ROOT.parent/'native/librarySearchData.js').read_text(encoding='utf-8')
+    (web/'library_search_tables.json').write_text(json.dumps({name:re.search(rf"\b{name}: '([^']*)'",tables).group(1) for name in ('fold','pinyin')},ensure_ascii=False)+'\n',encoding='utf-8')
     sync_quality(ROOT.parent, web, {'files': {}})
     # Television-only tier: preserve desktop profile bytes and color settings.
     catalog=web/'quality_presets.json';presets=json.loads(catalog.read_text())

@@ -261,6 +261,58 @@ private func session() -> EmbySession {
         }
     }
 
+    @Test func theTitleListAsksForBareNamesInLargePagesAndReadsTheServersClock() async throws {
+        let transport = EmbyFixtureProtocol.install { request in
+            #expect(request.url!.path == "/proxy/emby/Users/user1/Items")
+            #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == "private-token")
+            let values = query(request.url!)
+            #expect(values["Limit"] == "2000", "not bounded like a poster wall")
+            #expect(values["Fields"] == "OriginalTitle")
+            var answer = reply(#"{"Items":[{"Id":"1","Type":"Series","Name":"进击的巨人","OriginalTitle":"進撃の巨人"},{"Id":"2","Type":"Movie","Name":"巨人"},{"Name":"no id"},{"Id":"bad id","Name":"x"}],"TotalRecordCount":4}"#)
+            answer.headers = ["Date": "Tue, 01 Dec 2026 08:30:05 GMT"]
+            return answer
+        }
+        let client = try EmbyClient(session: session(), urlSession: transport)
+        let page = try await client.titles(query: ["Limit": "2000", "Fields": "OriginalTitle"])
+        #expect(page.items == [TitleIndex.Item(id: "1", type: "Series", name: "进击的巨人", originalTitle: "進撃の巨人"), TitleIndex.Item(id: "2", type: "Movie", name: "巨人")])
+        #expect(page.received == 4, "a short page ends the list by what the server sent")
+        #expect(page.totalRecordCount == 4)
+        #expect(page.date == ISO8601DateFormatter().date(from: "2026-12-01T08:30:05Z"))
+        transport.invalidateAndCancel()
+    }
+
+    @Test func aLibrarySearchAddsTheTitlesTheListOnTheDeviceFinds() async throws {
+        // An Emby server: its search matches 进击 from the start of a title and nothing for 巨人 or jjdjr.
+        let works = [("1", "Series", "进击的巨人"), ("9", "Series", "巨人"), ("5", "Series", "乾隆王朝")]
+        let transport = EmbyFixtureProtocol.install { request in
+            let values = query(request.url!)
+            var list = works
+            if let ids = values["Ids"] { list = ids.split(separator: ",").compactMap { id in works.first { $0.0 == id } } }
+            if let term = values["SearchTerm"] { list = list.filter { $0.2.hasPrefix(term) } }
+            if values["MinDateLastSaved"] != nil { list = [] }
+            if values["Limit"] == "0" { list = [] }
+            let items = list.map { #"{"Id":"\#($0.0)","Type":"\#($0.1)","Name":"\#($0.2)"}"# }.joined(separator: ",")
+            return reply(#"{"Items":[\#(items)],"TotalRecordCount":\#(list.count)}"#)
+        }
+        let client = try EmbyClient(session: session(), urlSession: transport)
+        let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../native/librarySearchData.js").standardizedFileURL
+        let titles = LibraryTitles(api: client, tables: try SearchTables(script: String(contentsOf: script, encoding: .utf8)), file: nil)
+        let library = try JSONValue(any: ["Id": "library", "CollectionType": "tvshows"])
+        func search(_ term: String, with list: LibraryTitles?) async throws -> [String] {
+            try await client.libraryItems(in: library, search: term, titles: list).items.map { $0["Id"].string ?? "" }
+        }
+        // Until the list has been read, the server's answer is all there is.
+        #expect(try await search("巨人", with: titles) == ["9"])
+        #expect(await titles.sync())
+        #expect(await titles.count == 3)
+        #expect(try await search("巨人", with: titles) == ["9", "1"])
+        #expect(try await search("jjdjr", with: titles) == ["1"])
+        #expect(try await search("qianlong", with: titles) == ["5"])
+        #expect(try await search("jjdjr", with: nil) == [])
+        #expect(try await search("", with: titles) == ["1", "9", "5"])
+        transport.invalidateAndCancel()
+    }
+
     @Test func resumeNamesPlayableVideoTypesForEmby48Through410() async throws {
         let transport = EmbyFixtureProtocol.install { request in
             #expect(request.url?.path == "/proxy/emby/Users/user1/Items/Resume")
