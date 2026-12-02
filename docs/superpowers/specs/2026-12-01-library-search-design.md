@@ -185,16 +185,16 @@ python tools/generate_search_tables.py --unihan <Unihan_Readings.txt 所在目�
 
 **走过的弯路：** 第一轮验证只测了 `/search`（TV 布局的搜索页），没有测桌面布局实际用的 `list/list.html?type=search`，也没有注意到侧边栏展开时的搜索框。试用时侧边栏的下拉补全因此被增强结果塞成了一长列。第二轮补测了这两处，让下拉保持原样；但服务器没有结果时它会弹出一个空的小窗。第三轮按用户的意思把这个框换成「搜索」入口，这时才发现 Emby 在侧边栏展开时还藏了搜索页自己的框，一并恢复。
 
-**Mac、iPhone／iPad 和 Apple TV（2026-12-02，在 Mac 上做的）：** 都没有连真实的 Emby，细节和原因见 [交给 Mac 那边的那份](../plans/2026-12-01-library-search-apple-handoff.md) 第 6 节。
+**Mac、iPhone／iPad 和 Apple TV（2026-12-02，在 Mac 上做的）：** 细节见 [交给 Mac 那边的那份](../plans/2026-12-01-library-search-apple-handoff.md) 第 6 节。
 
-- Mac 的 Qt 版：编译通过，`test_library_search` 通过；整套 CTest 105 项里 103 项通过，两项失败都和搜索无关。真实客户端（隔离配置）在夹具页上走通了下载、存入 IndexedDB、六种搜索、再次读出、开关和退出登录。
+- Mac 的 Qt 版：编译通过，`test_library_search` 通过；整套 CTest 105 项里 103 项通过，两项失败都和搜索无关。真实客户端（隔离配置）在夹具页上走通了下载、存入 IndexedDB、六种搜索、再次读出、开关和退出登录。之后连了用户自己的 Emby 4.10.2.0（只读，2961 部片名）：从片库里现取的 15 个搜索（片名中间的字、繁体、全拼、首字母、谐音）都搜到，在 Emby 的搜索页上都排在海报墙第一张，服务器自己一个也搜不到；关掉设置后和服务器的结果相同。
 - iPhone／iPad：模拟器上的界面测试 `LibrarySearchTests` 在 iPhone 18 Pro 和 iPad Pro 11 英寸上通过：WKWebView 里的片名列表在应用关掉重开后还在，设置项能看到并切换，退出登录后清除。
 - Apple TV：AppleCore 测试 158＋3 项、界面模型测试 45 项通过，模拟器界面测试 13 项里 11 项通过、2 项按设计跳过。
 
 没有验证的：
 
 - Emby 4.8 和 4.9 的搜索页（只读了 4.10.2.0 的脚本；接管点是 `getItems`，这两个版本的搜索也走它）。
-- Mac、iPhone／iPad、Apple TV 连真实 Emby 的搜索，以及这三个平台的真机。Mac 上没有看过 Emby 自己的搜索页和侧边栏的「搜索」入口。
+- iPhone／iPad、Apple TV 连真实 Emby 的搜索，以及 Mac、iPhone／iPad、Apple TV 的真机。Mac 上打开搜索页后光标在不在搜索框里没有确认。
 - iPhone 屏幕键盘打拼音、字母还没上屏时的搜索。
 - Android 上的实际运行。脚本清单和设置项已经加上，但没有编译和操作。
 - 大河服务器：自动检查全程没有连接它（它是 Emby 4.10.2.0，和临时服务器同一个版本）；试用版由用户自己登录试过。
