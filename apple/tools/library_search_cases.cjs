@@ -122,6 +122,10 @@ const makers = [
     work => sounding(work.Name, 4),
     work => piece(work.Name, 1, 3) + pick([' ', '  ', '　', '\t']) + piece(work.Name, 1, 3),
     work => pinyin(piece(work.Name, 2, 3), 'whole') + ' ' + piece(work.Name, 1, 2),
+    // As an input method sends what it has not yet turned into characters: a space after every syllable.
+    work => Array.from(fold(piece(work.Name, 2, 5)), char => { const list = readingsOf(char); return list ? pick(list)[0] : char; }).join(' '),
+    work => Array.from(fold(piece(work.Name, 2, 4)), char => { const list = readingsOf(char); return list ? pick(list) : char; }).join(' '),
+    work => Array.from(fold(piece(work.Name, 2, 4)), (char, at) => { const list = readingsOf(char); return list ? (at % 2 ? pick(list)[0] : pick(list)) : char; }).join(' '),
     work => sounding(piece(work.Name, 2, 3), 1) + ' ' + sounding(piece(work.Name, 2, 3), 1),
     work => piece(work.Name, 1, 2) + piece(pick(works).Name, 1, 2),
     work => piece(work.Name, 2, 4).toUpperCase(),

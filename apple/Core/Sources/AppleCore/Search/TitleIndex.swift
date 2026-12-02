@@ -165,7 +165,8 @@ public struct TitleIndex: Sendable {
     }
 
     /// Positions of the items that match, best first. Words separated by
-    /// spaces may also match apart from each other, in any order.
+    /// spaces may also match apart from each other, in any order, unless
+    /// one of them is a single letter.
     public func search(_ term: String?, types: [String]? = nil, limit: Int = 200) -> [Int] {
         match(term, types: types, limit: limit).positions
     }
@@ -177,7 +178,10 @@ public struct TitleIndex: Sendable {
         let allowed = types.map { Set($0.map(Self.code).filter { $0 != 0 }) }
         if words.isEmpty || count == 0 || allowed?.isEmpty == true { return Match(positions: [], typed: 0) }
         var ranks = scan(words.flatMap { $0 })
-        if words.count > 1 {
+        // A letter alone is no word of its own: nearly every title holds it somewhere. It is a
+        // syllable an input method has still to finish, which sends the letters it has not yet
+        // turned into characters with spaces between them (x r h h on the way to 夏日幻魂).
+        if words.count > 1, !words.contains(where: { $0.count == 1 && $0[0] >= 97 && $0[0] <= 122 }) {
             let each = words.map(scan)
             for item in 0..<ranks.count where ranks[item] == Self.none {
                 var worst: UInt8 = 0

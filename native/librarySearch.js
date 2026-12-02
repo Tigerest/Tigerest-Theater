@@ -183,7 +183,8 @@
         }
 
         // Positions of the items that match, best first. Words separated by
-        // spaces may also match apart from each other, in any order.
+        // spaces may also match apart from each other, in any order, unless
+        // one of them is a single letter.
         search(term, options) { return this.match(term, options).positions; }
         // The same, with how many of them hold the search as it was typed.
         match(term, {types = null, limit = 200} = {}) {
@@ -191,7 +192,10 @@
             const allowed = types && new Set(types.map(name => TYPE_CODES[name]).filter(Boolean)), found = [];
             if (!words.length || !this.count || (allowed && !allowed.size)) return {positions: [], typed: 0};
             const ranks = this.scan(words.join(''));
-            if (words.length > 1) {
+            // A letter alone is no word of its own: nearly every title holds it somewhere. It is a
+            // syllable an input method has still to finish, which sends the letters it has not yet
+            // turned into characters with spaces between them (x r h h on the way to 夏日幻魂).
+            if (words.length > 1 && !words.some(word => /^[a-z]$/.test(word))) {
                 const each = words.map(word => this.scan(word));
                 for (let item = 0; item < ranks.length; item++) {
                     if (ranks[item] !== NONE) continue;

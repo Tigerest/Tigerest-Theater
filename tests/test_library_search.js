@@ -123,6 +123,16 @@ test('a search matches anywhere in a title, across scripts, by pinyin and by ini
     assert.deepEqual(found('knight dark'), ['The Dark Knight']);
     assert.deepEqual(found('巨人  剧场'), ['进击的巨人 剧场版 前篇']);
     assert.deepEqual(found('jinji qianpian'), ['进击的巨人 剧场版 前篇']);
+    // An input method sends the letters it has not yet turned into characters with spaces between
+    // its syllables. A letter alone is such a syllable, not a word: the search is read as one.
+    assert.deepEqual(found('j j d j r'), ['进击的巨人', '进击的巨人 剧场版 前篇']);
+    assert.deepEqual(found('jin ji de ju ren'), ['进击的巨人', '进击的巨人 剧场版 前篇']);
+    assert.deepEqual(found('jin j d ju r'), ['进击的巨人', '进击的巨人 剧场版 前篇']);
+    assert.deepEqual(found('h h w'), ['航海王']);
+    // Without that, every title holding a d and a k would be found.
+    assert.deepEqual(found('d k'), []);
+    // A digit alone still is a word.
+    assert.deepEqual(found('剧场版 3'), ['女神异闻录3 剧场版']);
     // A match never runs from one title into the next, or from a title into its original title.
     assert.deepEqual(found('巨人进击'), []);
     assert.deepEqual(found('里长安'), []);
