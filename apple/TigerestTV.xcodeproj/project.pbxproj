@@ -967,6 +967,24 @@
 			<key>fileRef</key>
 			<string>607D2E83A0DE4209D6D96353</string>
 		</dict>
+		<key>524547BD5039F3964BC8A8C6</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TVUITests/TVSignedInSearchTests.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>4A1AE29CF2EB46F1B935F711</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>524547BD5039F3964BC8A8C6</string>
+		</dict>
 		<key>B90E2A20B08668660823941B</key>
 		<dict>
 			<key>isa</key>
@@ -1180,6 +1198,7 @@
 			<array>
 				<string>C828527544ACF1E215C3BC8D</string>
 				<string>22BF870A2E521934442805DF</string>
+				<string>4A1AE29CF2EB46F1B935F711</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<integer>0</integer>
@@ -1263,6 +1282,7 @@
 				<string>47BA0F7CDAFC13F6069E5813</string>
 				<string>DBCF258C0E434F3DFBDA5648</string>
 				<string>607D2E83A0DE4209D6D96353</string>
+				<string>524547BD5039F3964BC8A8C6</string>
 				<string>79BBD3B852F40BDCEA1D0F8D</string>
 			</array>
 			<key>sourceTree</key>

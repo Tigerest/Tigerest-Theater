@@ -1178,6 +1178,24 @@
 			<key>fileRef</key>
 			<string>B8BD42B6C7B245B11D7EE4D1</string>
 		</dict>
+		<key>A52BB37C39C24983ADD434FD</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>UITests/SignedInSearchTests.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>A3836F88389C0347AB3163C7</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>A52BB37C39C24983ADD434FD</string>
+		</dict>
 		<key>E3C3E8FB911DB112998F819A</key>
 		<dict>
 			<key>isa</key>
@@ -1475,6 +1493,7 @@
 				<string>CBE854A5644DA875FD281682</string>
 				<string>B933A962B5EDFE88A4359271</string>
 				<string>BFDAF04B8FDCD3CE0DB88AFD</string>
+				<string>A3836F88389C0347AB3163C7</string>
 				<string>179A5352D02788DA66205050</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
@@ -1609,6 +1628,7 @@
 				<string>50FBADD80A6C77D235D8812D</string>
 				<string>003649948865E6EFE67E93E4</string>
 				<string>B8BD42B6C7B245B11D7EE4D1</string>
+				<string>A52BB37C39C24983ADD434FD</string>
 				<string>E3C3E8FB911DB112998F819A</string>
 				<string>91DE35C6EEF4CDE2A1A6432E</string>
 				<string>EDA46B2626E48A558095C2ED</string>
