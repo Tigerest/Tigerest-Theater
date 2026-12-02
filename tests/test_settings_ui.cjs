@@ -275,6 +275,7 @@ withBrowser({
  assert.equal(await evaluate('document.querySelectorAll("#tigerest-settings-style").length'),0);
  await evaluate('document.querySelector("#origin").focus();mountTigerestSettings(null,"audio").then(value=>window.mount=value)');
  assert.equal(await evaluate('document.querySelector("#tigerest-settings-overlay [role=dialog]")?.getAttribute("aria-modal")'),'true');
+ assert.equal(await evaluate('document.activeElement.classList.contains("tgs-search")'),true,'the desktop dialog opens with its search field focused');
  await evaluate(`(()=>{const select=document.querySelector('.tgs-category-select');select.value='danmaku';select.dispatchEvent(new Event('change'))})()`);
  assert.equal(await evaluate('document.querySelector(".tgs-section.active").dataset.section'),'danmaku','standalone fallback can still select a category');
  // Without a server menu (offline, Jellyfin) the desktop dialog lists the
@@ -294,6 +295,17 @@ withBrowser({
  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
  assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
  assert.equal(await evaluate('document.activeElement.id'),'origin','fallback closes and restores focus');
+ // A phone or tablet opens the settings with the dialog focused: a focused search
+ // field would raise the on-screen keyboard over the lower half of the page.
+ for(const flag of ['tigerestAndroidApi','tigerestIPadApi']){
+  await evaluate(`window.${flag}={};mountTigerestSettings(null,"audio").then(value=>window.mount=value)`);
+  assert.deepEqual(await evaluate(`(()=>{const dialog=document.querySelector('#tigerest-settings-overlay [role=dialog]');
+   return {dialog:document.activeElement===dialog,search:document.activeElement.classList.contains('tgs-search'),tab:dialog.tabIndex,
+    ring:dialog.matches(':focus-visible')?getComputedStyle(dialog).outlineStyle:'no focus ring to hide'};})()`),
+   {dialog:true,search:false,tab:-1,ring:'none'},flag+' opens the settings without the keyboard or a ring around the page');
+  await evaluate(`window.mount.dispose();delete window.${flag}`);
+  assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
+ }
  // Jellyfin has no Emby settings route: its user menu opens the overlay, which
  // reads the account from the connection manager the Jellyfin plugin received.
  await evaluate(fs.readFileSync(path.resolve(__dirname,'../native/jellyfinPlugin.js'),'utf8'));
