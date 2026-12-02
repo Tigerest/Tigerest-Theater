@@ -10,7 +10,9 @@ lifecycle_started=threading.Event()
 silent=set()
 SEARCH_WORKS=[{'Id':id,'Type':kind,'Name':name,**({'OriginalTitle':original} if original else {})} for id,kind,name,original in [
     ('1','Series','进击的巨人','進撃の巨人'),('2','Movie','进击的巨人 剧场版 前篇',''),('3','Movie','长安三万里',''),
-    ('4','Series','長安十二時辰',''),('9','Movie','巨人',''),('17','Series','反叛的鲁路修','')]]
+    ('4','Series','長安十二時辰',''),('9','Movie','巨人',''),('17','Series','反叛的鲁路修',''),
+    # Holds a j, a d and an r: found by letters searched one by one, which they must not be.
+    ('20','Movie','Jurassic World Dominion','')]]
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith(('/silence/','/unsilence/')):
