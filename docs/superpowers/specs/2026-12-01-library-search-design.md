@@ -21,10 +21,9 @@ Emby 自带的搜索对中文不好用。在 Emby 4.10.2.0 上实测（本机临
 
 不改服务器。客户端在本机保存一份「当前用户能看到的片名」，搜索时自己匹配，再把找到的片加进服务器的结果里。
 
-- **谁在用：** Windows、Mac、Android、iPhone／iPad，连接 Emby 服务器时。这四个平台加载同一批网页脚本，新增两个：`native/librarySearch.js`（索引、匹配、接管搜索）和 `native/librarySearchData.js`（字表，由工具生成）。大河服务器和自建 Emby 一样能用。
+- **谁在用：** Windows、Mac、Android、iPhone／iPad，连接 Emby 服务器时。这四个平台加载同一批网页脚本，新增两个：`native/librarySearch.js`（索引、匹配、接管搜索）和 `native/librarySearchData.js`（字表，由工具生成）。大河服务器和自建 Emby 一样能用。Apple TV 是原生界面，用 Swift 把同一套匹配移植了一遍，接在它的「搜索这个媒体库」上，见本节第 4 点。
 - **不在范围内：**
   - Jellyfin。它自带的搜索本来就能匹配片名中间的字，网页端发请求的方式也不同，这次没有接入。
-  - Apple TV。它是原生界面，要用 Swift 另写，见第七节。
   - 别名（搜「海贼王」找到「航海王」）。这要靠后端提供别名表，见第七节。
   - 单集、人物、音乐。片名列表只收电影、剧集、合集和「视频」类型，其余的照旧由服务器搜。
 - **开关：** 「设置 → 客户端 → 增强媒体库搜索」（`main.localSearch`），默认开，改了两秒内生效。关掉后不下载片名、不接管搜索，本机已经存的片名列表也一起删除。
@@ -85,6 +84,28 @@ Emby 4.10 有三处会搜索：
 - **服务器已经删掉的片：** `Ids=` 取不回来的，从这次结果和片名列表里去掉。
 - **带其他筛选条件的搜索**（比如在某个媒体库里搜，`ParentId`）：片名列表不知道一部片属于哪个库，所以先用一个不带图片的 `Ids=` 请求让服务器按同样的条件筛一遍，留下的才显示。这种情况下取不回来的片不会被当成已删除。
 - 取片失败时退回服务器自己的结果，搜索不会因为这个功能出错。
+
+### 4. Apple TV（原生界面，2026-12-02 加）
+
+Apple TV 没有 Emby 的搜索页，只有媒体库海报墙上的「搜索这个媒体库」（输入后提交才搜）。匹配、片名列表和合并顺序都照 `native/librarySearch.js` 移植到 `apple/Core/Sources/AppleCore/Search/`：
+
+| 文件 | 对应 JS 里的 |
+| --- | --- |
+| `SearchTables.swift` | `searchTables`、`fold`、`walk`、`soundsLike` |
+| `TitleIndex.swift` | `TitleIndex`（`scan`、`match`、`merged`、`without`） |
+| `LibraryTitles.swift` | `LibrarySearch` 里片名列表的下载、只读变化、保存，以及 `items()`、`settle()`、`fill()` 的合并和翻页 |
+
+- **字表：** 不用系统的拼音转换。`apple/tools/generate_tv_project.py` 把 `native/librarySearchData.js` 里的两段字符串抽成 `Web/library_search_tables.json` 放进包里，`SearchTables(json:)` 读它；测试用 `SearchTables(script:)` 直接读仓库里的 JS 文件。
+- **和 JS 结果一致靠两层测试**（`apple/Core/Tests/AppleCoreTests/LibrarySearchTests.swift`）：`tests/test_library_search.js` 的前六项（字表、折叠、任意位置和拼音、谐音、排序、增删改）用同样的输入和期望结果搬了过来；另有一份对照数据 `Fixtures/library-search-cases.json`，由 `node apple/tools/library_search_cases.cjs` 用 JS 的实现算出（415 部随机片名、320 次搜索、567 个折叠字符串），Swift 逐条比对。**改了 `native/librarySearch.js` 的匹配或换了字表以后要重新生成这份文件**，否则这项测试会因为字表版本对不上而失败。
+- **折叠里和手写规则不一样的一处：** 小写用 `lowercased(with: Locale(identifier: "en_US_POSIX"))`。Swift 自带的 `lowercased()` 把词尾的希腊字母 Σ 变成 σ，JavaScript 变成 ς；对照数据里只有这一种差异，换了以后全部一致。
+- **片名列表：** 请求参数、只读变化和整份重读的规则同第 1 点。存在 `Caches/TigerestTV/LibrarySearch/<服务器地址 + 用户的 SHA-256>/titles.json`（和弹幕缓存同一种命名），记录的字段和 IndexedDB 里的一样。登录或切换服务器后 1.5 秒开始首次下载；已有列表时 5 秒后查变化，之后每次搜索时距上次检查超过 15 分钟再查。**退出登录时删除**当前账号的列表；在服务器列表里忘记一台服务器时，它的列表也删除。
+- **只对已经确认是 Emby 的服务器启用**（会话里 `serverKind == .emby`）。Jellyfin 和还没有识别出类型的旧会话照旧只用服务器的搜索。
+- **接进搜索：** `EmbyClient.libraryItems(in:…search:titles:)` 多了一个可选的 `titles`。有搜索词而且片名列表可用时，按这个库的类型在本机找出最多 200 部，用不带图片的 `Ids=` 加这个库的 `ParentId` 让服务器筛掉不属于这个库的，再按「照输入的字直接匹配到的 → 服务器自己的结果 → 靠拼音或谐音找到的」排好，每批 80 部，翻页时顺序不变。本机没找到、列表还没读到、或任何一步失败时，原样用服务器的搜索。
+- **和网页脚本有意不同的三处：**
+  - 排序方式算进了搜索的缓存键。海报墙可以换排序，服务器自己那一段结果的顺序跟着排序走；Emby 的搜索页没有排序可选。
+  - 返回的总数：服务器的结果还没读完时至少比已经显示的多 1，读完后才是准确数。海报墙只用它判断还有没有下一批。
+  - 没有开关。Apple TV 的播放设置里没有「增强媒体库搜索」这一项，一直是开的。
+- **速度**（这台 Mac，发布构建，和 JS 的结果仍逐条一致）：6 千部建索引 20 毫秒、一次搜索 0.17 毫秒；3 万部 98 毫秒、0.8 毫秒；10 万部 326 毫秒、2.5 毫秒。Apple TV 真机上没有测。
 
 ## 三、字表
 
@@ -164,10 +185,18 @@ python tools/generate_search_tables.py --unihan <Unihan_Readings.txt 所在目�
 
 **走过的弯路：** 第一轮验证只测了 `/search`（TV 布局的搜索页），没有测桌面布局实际用的 `list/list.html?type=search`，也没有注意到侧边栏展开时的搜索框。试用时侧边栏的下拉补全因此被增强结果塞成了一长列。第二轮补测了这两处，让下拉保持原样；但服务器没有结果时它会弹出一个空的小窗。第三轮按用户的意思把这个框换成「搜索」入口，这时才发现 Emby 在侧边栏展开时还藏了搜索页自己的框，一并恢复。
 
+**Mac、iPhone／iPad 和 Apple TV（2026-12-02，在 Mac 上做的）：** 都没有连真实的 Emby，细节和原因见 [交给 Mac 那边的那份](../plans/2026-12-01-library-search-apple-handoff.md) 第 6 节。
+
+- Mac 的 Qt 版：编译通过，`test_library_search` 通过；整套 CTest 105 项里 103 项通过，两项失败都和搜索无关。真实客户端（隔离配置）在夹具页上走通了下载、存入 IndexedDB、六种搜索、再次读出、开关和退出登录。
+- iPhone／iPad：模拟器上的界面测试 `LibrarySearchTests` 在 iPhone 18 Pro 和 iPad Pro 11 英寸上通过：WKWebView 里的片名列表在应用关掉重开后还在，设置项能看到并切换，退出登录后清除。
+- Apple TV：AppleCore 测试 158＋3 项、界面模型测试 45 项通过，模拟器界面测试 13 项里 11 项通过、2 项按设计跳过。
+
 没有验证的：
 
 - Emby 4.8 和 4.9 的搜索页（只读了 4.10.2.0 的脚本；接管点是 `getItems`，这两个版本的搜索也走它）。
-- Mac、Android、iPhone／iPad 上的实际运行。脚本清单和设置项已经加上，但没有在这三个平台上编译和操作。
+- Mac、iPhone／iPad、Apple TV 连真实 Emby 的搜索，以及这三个平台的真机。Mac 上没有看过 Emby 自己的搜索页和侧边栏的「搜索」入口。
+- iPhone 屏幕键盘打拼音、字母还没上屏时的搜索。
+- Android 上的实际运行。脚本清单和设置项已经加上，但没有编译和操作。
 - 大河服务器：自动检查全程没有连接它（它是 Emby 4.10.2.0，和临时服务器同一个版本）；试用版由用户自己登录试过。
 - 手机、电视盒子上的速度；几万部以上的真实片库。
 
@@ -182,6 +211,6 @@ python tools/generate_search_tables.py --unihan <Unihan_Readings.txt 所在目�
 
 ## 七、后续
 
-- **Apple TV：** 现在只有「搜索这个媒体库」（`EmbyClient.libraryItems(search:)`，提交后才搜）。要做同样的效果，需要在 AppleCore 里用 Swift 写一遍折叠、拼音和谐音匹配（字表可以直接读 `librarySearchData.js` 里那两段字符串，结果才能和其他平台一致），片名列表按「服务器 + 用户」存在 Caches 目录，命中的片用 `Ids=` 加 `ParentId` 取回。这部分要在 Mac 上写和测，这次没有动。
+- **Apple TV：** 「搜索这个媒体库」已经接上（第二节第 4 点）。还可以做的：一个不限媒体库的搜索入口（`LibraryTitles.items(query:)` 不带 `ParentId` 时已经按网页脚本的做法处理，包括把服务器删掉的片从列表里去掉，但没有界面用它）；播放设置里的开关。
 - **别名：** 见 [后端别名表提议](../../backend-search-aliases.md)。后端提供后，客户端把别名当成额外的「原名」并入片名列表即可。
 - **Jellyfin：** 如果要加拼音和简繁，需要在请求层接管（Jellyfin 网页端不经过 `ApiClient.getItems`）。

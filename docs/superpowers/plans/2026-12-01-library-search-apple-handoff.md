@@ -60,3 +60,55 @@ Apple TV 现在只有「搜索这个媒体库」：`TVRootView` 里的输入框�
 ## 5. 版本和文档
 
 版本号、CHANGELOG、发布说明和 Wiki 的用户说明都还没有动，等确定随哪个版本发布再写。Wiki 里只改了「引用来源与鸣谢」（加了 Unihan 和 OpenCC）。
+
+## 6. Mac 那边做了什么（2026-12-02）
+
+在 Mac（macOS 27.2，Xcode 27 的 SDK）上做的，改动提交在 `claude/library-search`。**三个平台都没有连真实的 Emby，也没有上真机**：这台 Mac 上没有 Emby 服务器，临时装一台要下载 Emby 的 Mac 包（`embyserver-osx-arm64-4.10.2.0.zip`，约 130 MB），下载要用户同意；正式服务器要用户本人登录。下面每一项都写明是在什么上面验证的。
+
+### 第 2 节：Mac 的 Qt 版
+
+- **编译和 CTest：** 编译通过。`test_library_search` 通过。整套串行 CTest 105 项里 103 项通过（470 秒）。失败的两项都和搜索无关：`test_mpvconf_editor_webengine` 是 Mac 上早就有的失败（239 对 240 行，3.1.1 的发布说明里记过）；`test_appupdater` 的 `repeatedPrefixesDoNotRefillRetryBudget(weak-etag)` 这次读到的重试次数是 2 不是 3，单独重跑两次都通过。
+- **真实客户端 + 夹具页**（隔离配置；不是真实 Emby）：页面是 `apple/Tests/fixtures/search.html`，由 `apple/tools/fixture_server.py` 提供，它给搜索脚本一个和 Emby 页面一样的连接，服务器只会从片名开头匹配。走通了：
+  1. 首次登录下载 6 部片名（一次整份读取，加一次「认不认 `MinDateLastSaved`」的试探），IndexedDB 里有一条记录，页面控制台有一行 `library search knows 6 titles`。
+  2. `jjdjr`、`巨人`、`changan`、`長安`、`鲁鲁修` 都搜到对应的片，`没有这部` 没有结果。
+  3. 同一个连接上再建一个搜索（相当于重启后）：从 IndexedDB 读出 6 部，没有发请求。
+  4. 关掉「增强媒体库搜索」（`api.settings.setValue`）：`jjdjr` 没有结果，`进击` 和服务器一样，IndexedDB 里的记录被删；再打开，重新下载并存回。
+  5. 退出登录后记录被删。
+- **没有做的：** 第 2 步里 Emby 自己的搜索页（侧边栏的「搜索」入口、搜索框和光标、海报墙和类型标签）、第 4 步用网页检查器看 IndexedDB、设置页里点那个开关。这几样都要真实的 Emby 网页。有了本机临时 Emby 以后，`dev/windows/library-search/` 的两个检查脚本用的是 `tests/community_browser.cjs`，在 Mac 上应该能原样跑（把客户端路径换成 `build/src/Tigerest Theater.app/Contents/MacOS/Tigerest Theater`），没有试过。
+- **顺带看到的两件事**（都没有深究）：这次运行的客户端日志文件里没有网页控制台的输出，所以第 2 节说的那行日志是在页面控制台里确认的，不是在日志文件里；用调试端口的 `Page.navigate` 连续跳转时，每隔一个文档的页面脚本不执行（页面元素都在，`<script>` 不在 DOM 里），所以检查脚本没有用「重新载入」那一步。
+
+### 第 3 节：iPhone／iPad
+
+- **第 1 步：** `python3 apple/tools/generate_project.py` 之后，`apple/Generated/Web/manifest.json` 的 `scripts` 里 `librarySearchData.js`（第 28 个）、`librarySearch.js`（第 29 个）排在 `embycompat.js`（第 30 个）前面。
+- **模拟器上的界面测试**（新加的 `apple/UITests/LibrarySearchTests.swift`，同一个夹具页；iPhone 18 Pro 和 iPad Pro 11 英寸，iOS 27.2，都通过）：
+  - **WKWebView 里的 IndexedDB 可用。** 首次登录下载并存了一条记录；把应用关掉重开（保留配置）后，片名列表在发任何列表请求之前就有 6 部，马上能搜；随后只发了「变化」和「总数」两个请求，没有整份重下。
+  - **设置页里能看到并切换「增强媒体库搜索」**（在「客户端」分类里，排在「启动时检查更新」后面）。关掉后片名列表和本机记录都没有了，搜索回到服务器自己的结果；再打开，重新下载。
+  - 在搜索框里打 `jjdjr`、`巨人`、`changan`、`鲁鲁修` 都搜到对应的片。退出登录后本机记录被删。
+- **整套界面测试**（iPhone 18 Pro 模拟器，共 28 项）：见本节最后的「模拟器整套测试」。
+- **没有验证的：**
+  - 真机，和真实 Emby 的搜索页。
+  - **第 3 步，屏幕键盘打拼音。** 界面测试是直接把文字打进输入框，驱动不了输入法「字母还没上屏」的状态。夹具页在 `compositionstart`／`compositionupdate`／`compositionend` 时也会搜，但没有真的用拼音键盘打过。这一条要有人在真机上打一次。
+
+### 第 4 节：Apple TV
+
+已经做了，做法和与网页脚本不同的地方写在[设计文档](../specs/2026-12-01-library-search-design.md)第二节第 4 点。这里只列和上面第 4 节的建议不一样、或者要注意的：
+
+- 字表、匹配、测试都照建议做了。除了点名的四项，`tests/test_library_search.js` 的前两项（字表、折叠）也搬了；另外加了一份由 JS 算出的对照数据，Swift 逐条比对（320 次搜索、567 个折叠字符串），还单独跑过 6 千、3 万、10 万部片名的大样本，全部一致。**以后改 `native/librarySearch.js` 的匹配或者重新生成字表，要跑一次 `node apple/tools/library_search_cases.cjs` 并把生成的文件一起提交**，不然 AppleCore 的这项测试会失败。
+- 折叠的小写没有用 `lowercased()`：它和 JavaScript 在希腊字母词尾的 Σ 上结果不同，改用了不带语言规则的 `lowercased(with:)`。
+- 片名列表按建议存在 Caches、退出登录时删除、登录后在后台下载。多做了一点：在服务器列表里忘记一台服务器时也删它的列表。
+- 只对会话里已经确认是 Emby 的服务器启用。
+- 接在 `libraryItems(in:…search:titles:)` 上，`TVAppModel` 把当前账号的片名列表传进去。顺序、每批 80 部和翻页都照 `items()`、`fill()`；海报墙换排序时服务器自己那一段会按新的排序重读。
+- **没有做的：** 不限媒体库的搜索入口；播放设置里的开关（Apple TV 上这个功能一直是开的）。
+- **测试：** AppleCore 158＋3 项通过（原来 142＋3）；`python3 apple/Tests/run_tv_home_model_tests.py` 45 项通过（原来 42），新加的 `TVLibrarySearchTests` 用真的 `TVAppModel` 和 `EmbyClient` 对着一个只会从开头匹配的假服务器，搜 `巨人`、`jjdjr`、`長安`、`changan`、`鲁鲁修` 都得到对应的片，退出登录后列表文件被删，Jellyfin 和没有识别出类型的会话不请求片名列表。Apple TV 4K 模拟器上的界面测试 13 项里 11 项通过、2 项按设计跳过（和改动前一样）；模拟器构建的包里有 `Web/library_search_tables.json`。
+- **没有验证的：** 真实的 Emby（模拟器的界面测试跑的是夹具模式，不连服务器，也就不走片名列表）；Apple TV 真机；真机上的速度。
+
+### 模拟器整套测试
+
+iPhone 18 Pro 模拟器上把 28 项界面测试整套跑了两遍，看共用脚本的改动有没有碰到别的功能。每一遍里新加的搜索测试、引导的 4 项和其余大多数都通过，2 项按设计跳过，离线下载那一项照旧不通过（未签名的模拟器构建写不了钥匙串，3.1.1 时就是这样）。另外有播放相关的测试没等到应用「动画结束」的通知，每次操作白等 60 秒，12 秒的片段早就播完了：
+
+| | 因此不通过的 | 因此变慢但通过的 |
+| --- | --- | --- |
+| 第一遍 | `testTouchLockRequiresLongPressToUnlock` | `testQueueSelectionUsesWebPlaylistId`（801 秒） |
+| 第二遍 | `testSpacePausesAfterOSDAutoHideWithoutReloading` | `testBundledArtSettingsDanmakuAndReturnTransition`（138 秒） |
+
+这四项单独重跑都按正常时间通过（其中空格那一项单独重跑时先失败过一次，之后两次通过）。每一遍出问题的不是同一项；3.1.1 的 iPad 整套测试里出现过同样的等待超时，当时的 iPhone 整套里没有。原因没有查明，不能确定和这条分支有没有关系：两遍跑的时候这台 Mac 都很忙（测试自己的负载之外，系统的 `fseventsd` 和 `cloudd` 一直占着一个多核）。iPad 模拟器上只跑了新加的搜索测试，没有跑整套。
