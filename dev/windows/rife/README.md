@@ -154,6 +154,20 @@ Shader），全程 Active，没有性能回退。lite 和 heavy 稳态 0 掉帧�
 首次编译 2.5 秒，四个 Legacy C4F32 4.6–5.7 秒）；其他着色器和旧内核测的相差在机器负载的范围内
 （ArtCNN C4F32 从约 104 秒变成约 109 秒，这次测量时机器更忙）。
 
+3.2.0.1 起两个 DLL 角色换成加了 RTX HDR 色彩补丁的同一份普通 x64 内核（宿主源码 a64903e，CI 47067212039，
+归档 `Tigerest-mpv-rife-x64-a64903e.zip` 附在 v3.2.0.1 发行页；3.1.0–3.2.0 用的是上面的 a9f213f
+内核）。2026-12-03 在同一台 RTX 4090、4K 240 Hz 上按上面的方法验收：真实 EOF/色彩及 tiny TRT
+流式测试连续 10 轮通过，Player 生命周期、启动、mpv 早/晚激活、VSScript 和 TRT 帧图测试也都通过；
+同一 1080p 23.976 fps 片源三个模型各完成 600 秒默认 4K 输出（2.5×、audio 同步、默认 3 个
+Shader），全程 Active，没有性能回退。4.25 和 heavy 稳态 0 掉帧；lite 第一次稳态掉 28 帧（0.08%），
+都在前 90 秒的三次突发里，同样条件下用旧内核 5d462dc9 和新内核各再跑一次 lite 都是 0 掉帧，
+所以突发来自机器，不是内核。音画偏差最大 1.17–1.18 ms，旧内核这次也是 1.17 ms（11-24 时是
+0.04–0.09 ms，差别在机器）。测试宿主仍在报告写完、`QGuiApplication` 析构时崩在 `qwindows.dll`。
+开着 RTX Video HDR 在客户端里播放 `promo3_paper.mp4`，同一帧深字与纸白的亮度比从 0.405 变成
+0.118（原片 0.065），彩色像素的饱和度从 0.256 变成 0.575（原片 0.662）；RTX 超分辨率、关掉 RTX、
+以及没有 ICC 的有限范围 BT.709 片源开 RTX Video HDR，新旧内核截图的差别和同一内核两次截图的
+差别一样大。
+
 发布打包通过 `mpv-runtime-lock.json` 固定实际验收的内核 SHA、大小及 CI 来源，
 不从开发机的 import library 目录恢复 stock DLL。准备独立目录后设置
 `TIGEREST_MPV_RUNTIME_DIR` 再执行 `dev/windows/bundle.bat`：

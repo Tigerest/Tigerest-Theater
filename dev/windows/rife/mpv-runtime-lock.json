@@ -1,25 +1,25 @@
 {
   "schemaVersion": 1,
   "archive": {
-    "releaseTag": "v3.1.0",
-    "assetName": "Tigerest-mpv-rife-x64-a9f213f.zip",
-    "size": 55839406,
-    "sha256": "5079b147e17e64b470af6738043e020a80f6dc1fc11dae2db8d8504af364b8ad"
+    "releaseTag": "v3.2.0.1",
+    "assetName": "Tigerest-mpv-rife-x64-a64903e.zip",
+    "size": 55839225,
+    "sha256": "17e640144db56ee8fa842c7994b3072dbbe368093758fea4887b42aed981da3e"
   },
   "primary": {
     "architecture": "x86-64",
     "size": 136926222,
-    "sha256": "5d462dc9d2d6d834b310379908c3516e7f057fc0a0c1792eeb6e2d17ccbacc91",
-    "hostSourceSha": "a9f213f96e87d9e2dd209212ec133c518d07dffc",
-    "buildRunId": 45292956863,
-    "artifactId": 14878074603
+    "sha256": "4b7e43f1c5cfd2988e898a279055dc32189a1e92e8c7320c3f64a9c2973a4748",
+    "hostSourceSha": "a64903ede115ea06796c7f89f783e72d25dc7c01",
+    "buildRunId": 47067212039,
+    "artifactId": 15703219018
   },
   "fallback": {
     "architecture": "x86-64",
     "size": 136926222,
-    "sha256": "5d462dc9d2d6d834b310379908c3516e7f057fc0a0c1792eeb6e2d17ccbacc91",
-    "hostSourceSha": "a9f213f96e87d9e2dd209212ec133c518d07dffc",
-    "buildRunId": 45292956863,
-    "artifactId": 14878074603
+    "sha256": "4b7e43f1c5cfd2988e898a279055dc32189a1e92e8c7320c3f64a9c2973a4748",
+    "hostSourceSha": "a64903ede115ea06796c7f89f783e72d25dc7c01",
+    "buildRunId": 47067212039,
+    "artifactId": 15703219018
   }
 }
