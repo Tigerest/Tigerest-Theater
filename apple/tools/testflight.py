@@ -16,7 +16,9 @@ PLATFORMS = {
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--platform', choices=PLATFORMS, default='ios')
 parser.add_argument('--team', help='Developer Program team ID (default: DEVELOPMENT_TEAM in apple/Local.xcconfig)')
-parser.add_argument('--bundle-id', help='override the bundle identifier registered in App Store Connect')
+# iPhone/iPad and Apple TV share one App Store record, so both upload under one bundle
+# identifier. GitHub IPAs keep top.tigerest.theater.universal / .tv and can stay installed beside it.
+parser.add_argument('--bundle-id', default='top.tigerest.theater', help='bundle identifier registered in App Store Connect (default: %(default)s)')
 parser.add_argument('--upload', action='store_true', help='upload to App Store Connect instead of exporting an IPA')
 parser.add_argument('--api-key-path', help='App Store Connect API key (.p8); default is the Xcode account')
 parser.add_argument('--api-key-id')
@@ -44,8 +46,7 @@ output = ROOT/'DerivedDataTestFlight'/'Archives'/f'{args.platform}-{build}'
 output.mkdir(parents=True, exist_ok=True)
 archive = output/f'{scheme}.xcarchive'
 settings = ['TIGEREST_DISTRIBUTION=testflight', f'CURRENT_PROJECT_VERSION={build}', f'DEVELOPMENT_TEAM={team}', 'CODE_SIGN_STYLE=Automatic']
-if args.bundle_id:
-    settings.append(f'PRODUCT_BUNDLE_IDENTIFIER={args.bundle_id}')
+settings.append(f'PRODUCT_BUNDLE_IDENTIFIER={args.bundle_id}')
 run(['xcodebuild', '-project', str(ROOT/project), '-scheme', scheme, '-configuration', 'Release',
      '-destination', destination, '-derivedDataPath', str(ROOT/'DerivedDataTestFlight'),
      '-archivePath', str(archive), '-allowProvisioningUpdates', *settings, 'archive'],
@@ -59,5 +60,7 @@ authentication = ['-authenticationKeyPath', args.api_key_path, '-authenticationK
                   '-authenticationKeyIssuerID', args.api_issuer] if args.api_key_path else []
 run(['xcodebuild', '-exportArchive', '-archivePath', str(archive), '-exportPath', str(output/'export'),
      '-exportOptionsPlist', str(options), '-allowProvisioningUpdates', *authentication],
-    f'Archive 已生成（{archive}），但导出失败。免费的个人团队没有分发证书，需要已开通 Apple Developer Program 的团队 ID；其他原因见上方 xcodebuild 输出。')
+    f'Archive 已生成（{archive}），但导出失败，原因见上方 xcodebuild 输出。'
+    f'网络超时等临时错误可只重跑导出：xcodebuild -exportArchive -archivePath "{archive}" -exportPath "{output/"export"}" '
+    f'-exportOptionsPlist "{options}" -allowProvisioningUpdates。免费的个人团队没有分发证书，需要已开通 Apple Developer Program 的团队。')
 print(f'{version} ({build}) ' + ('已上传到 App Store Connect，处理完成后会出现在 TestFlight。' if args.upload else f'已导出：{output/"export"}'))
