@@ -152,6 +152,7 @@ NVIDIA VFG 帧生成是 Windows 3.0.0 起的功能，要求见 [NVIDIA VFG 帧�
 - **「显卡或驱动没有接受 RTX 超分辨率」或「显卡或驱动不支持 RTX Video HDR」：** 需要 RTX 20 系或更新的 NVIDIA 显卡。
 - **两项都不起作用、专业模式也打不开：** 「视频渲染后端」选了「libmpv Render API 兼容模式」。RTX 视频增强和专业模式都要用默认的 GPU-Next 渲染，改回后重启。
 - **开了 RTX Video HDR，画面发灰、颜色变淡：** 3.2.0 及更早的版本播放内嵌 ICC 色彩配置文件的视频时会这样（暗部发亮、白色变暗），升级到 3.2.0.1。
+- **开了 RTX Video HDR，中间调偏亮、红蓝等颜色偏淡：** 3.2.0.1 及更早的版本会在 RTX 转换之后再做一次色调映射，升级到 3.2.0.2。
 
 详见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#nvidia-rtx-视频增强windows-300-起)。
 

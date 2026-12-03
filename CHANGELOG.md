@@ -1,5 +1,24 @@
 # 更新记录
 
+## v3.2.0.2 — 2026-12-03
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.2.0.2 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0.2/TigerestTheater-3.2.0.2-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.2.0.2 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0.2/TigerestTheater-3.2.0.2-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.2.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.2.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+只发布 Windows（安装版和便携版）；Android、Mac、iPhone／iPad 与 Apple TV 仍是 3.2.0，检查更新不会提示这一版。
+
+**RTX Video HDR 中间调偏亮、颜色偏淡**
+
+- 开着「NVIDIA RTX Video HDR」时，中间调偏亮、整体发白，红、蓝、品红这类饱和的颜色偏淡。RTX 已经按屏幕峰值把画面转换成了 HDR，播放器测到的峰值和屏幕一样高，又用 BT.2446A 做了一次色调映射。现在 RTX Video HDR 转换画面时「HDR 色调映射」暂时固定为「直接裁切高光」，关掉后恢复原来的设置；专业模式里这一项这时不能改，并写明原因。
+- 开发机上用逐像素生成的测试卡截取实际送给屏幕的画面：灰阶 128 从 74 尼特回到 51 尼特（应为 51），红、蓝、品红的色度偏差从 0.021、0.025、0.012 降到 0.0022、0.0061、0.0055。HDR 片源、RTX 超分辨率和关掉 RTX 时的画面不变；播放内核和 3.2.0.1 相同。
+- 只在开发机（RTX 4090，峰值 560 尼特的 HDR 显示器）上实测，峰值更高的显示器和其他显卡没有验证。
+
 ## v3.2.0.1 — 2026-12-03
 
 | 平台 | 安装包 | 系统要求 |
