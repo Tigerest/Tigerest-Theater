@@ -742,6 +742,11 @@ private:
   bool m_rtxRetryPending = false;
   uint32_t m_rtxSerial = 0;
   uint64_t m_rtxAddReply = 0;
+  // While RTX Video HDR converts the picture, tone mapping is clip; the value
+  // it had (or a profile set since) comes back when the conversion stops.
+  bool m_rtxToneOverride = false;
+  QString m_rtxToneRestore;
+  void syncRtxToneMapping();
   void readRtxSettings(bool force);
   QString rtxFilterText(QString* vsrReason, QString* hdrReason, double* scale) const;
   uint64_t sendRtxCommand(const QStringList& command);

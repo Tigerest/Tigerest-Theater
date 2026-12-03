@@ -1166,8 +1166,28 @@ function createProMode(player) {
                 : `超分辨率：放大 ${Number(rtx.scale).toFixed(2)} 倍${stats?.video?.w ? `（${stats.video.w}×${stats.video.h} → ${Math.round(stats.video.w * rtx.scale)}×${Math.round(stats.video.h * rtx.scale)}）` : ''}`);
         }
         if (rtx.hdr) lines.push(rtx.hdrReason ? `HDR 没有生效：${rtx.hdrReason}` : 'HDR：SDR 画面由显卡转换成 HDR 输出');
+        if (rtx.toneOverride) lines.push(`「HDR 色调映射」暂时固定为「${toneTitle('clip')}」：显卡已经按屏幕亮度映射过，再映射一次会让颜色变淡、中间调变亮。关闭 RTX Video HDR 后恢复为「${toneTitle(rtx.toneRestore)}」。`);
         if (rtx.filter && filter?.enabled === false) lines.push('mpv 没能启动 d3d11vpp 滤镜，详情见客户端日志。');
         rtxStatus.textContent = !rtx.available ? '需要客户端的原生视频输出（D3D11）。' : lines.join('\n') || '未开启。';
+        renderToneHold();
+    }
+    // The choice the player keeps while RTX converts: not editable here, and
+    // what counts (and is saved) is the value that comes back afterwards.
+    const toneTitle = value => (definitions.get('tone-mapping')?.choices || []).find(choice => choice[0] === value)?.[1] || value || '默认';
+    function renderToneHold() {
+        const control = controls.get('tone-mapping');
+        if (!control) return;
+        const held = Boolean(rtx?.toneOverride);
+        const select = control.row.querySelector('select');
+        if (select) select.disabled = held || Boolean(conf?.analysis?.blocked?.['tone-mapping']);
+        const undo = control.value.querySelector('.undo');
+        if (undo) undo.disabled = held;
+        let hint = control.row.querySelector('.hint.rtx-held');
+        if (held && !hint) control.row.appendChild(hint = el('div', 'hint rtx-held'));
+        if (hint) {
+            hint.hidden = !held;
+            hint.textContent = held ? `RTX Video HDR 开着时固定为「${toneTitle('clip')}」，关闭后恢复为「${toneTitle(rtx.toneRestore)}」。` : '';
+        }
     }
     async function refreshRtx() {
         const before = JSON.stringify(rtx);
@@ -1366,7 +1386,7 @@ function createProMode(player) {
         }
         body.scrollTop = 0;
         for (const key of controls.keys()) syncControl(key);
-        renderFlow(); renderProfiles(); renderShaders(); renderRife(); refreshChanges();
+        renderFlow(); renderProfiles(); renderShaders(); renderRife(); renderToneHold(); refreshChanges();
     }
 
     // ---- changes --------------------------------------------------------
@@ -1377,7 +1397,8 @@ function createProMode(player) {
         for (const key of touched) {
             const def = definitions.get(key);
             if (!def || !mirror.has(key) || !baseline.values.has(key)) continue;
-            const before = baseline.values.get(key), now = mirror.get(key);
+            const before = baseline.values.get(key);
+            const now = key === 'tone-mapping' && rtx?.toneOverride ? rtx.toneRestore : mirror.get(key);
             if (!proSame(before, now)) list.push({key, def, before, now});
         }
         if (icc && !icc.overridden && iccChoice !== null && iccChoice !== icc.setting) {
@@ -1591,6 +1612,8 @@ function createProMode(player) {
         if (hold || !ready) return;
         hold = {kind, button, values: new Map(), shaders: enabledShaders(), restoreShaders: false};
         const put = (key, text) => {
+            // The player keeps clip while RTX converts: holding it does nothing.
+            if (key === 'tone-mapping' && rtx?.toneOverride) return;
             if (!mirror.has(key) || proSame(mirror.get(key), text)) return;
             hold.values.set(key, mirror.get(key));
             player.proSet(key, text);

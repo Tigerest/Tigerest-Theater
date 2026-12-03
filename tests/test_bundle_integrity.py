@@ -887,6 +887,11 @@ def test_nvidia_video_features() -> None:
     # RTX video: the d3d11vpp filter, its two settings and the panel's switches.
     require('QStringLiteral("@tigerest-rtx:")' in player and "scaling-mode=nvidia" in player and "nvidia-true-hdr=yes" in player,
             "the RTX video filter is not built by the player")
+    # RTX Video HDR has mapped the picture to the screen's peak: mpv must not
+    # tone-map it again (3.2.0.2), and the value before comes back afterwards.
+    require("void PlayerComponent::syncRtxToneMapping()" in player and 'm_rtxFilter.contains(QLatin1String("nvidia-true-hdr=yes"))' in player
+            and "m_rtxToneRestore = m_rangeToneMapping;" in player and '{QStringLiteral("toneOverride"), m_rtxToneOverride}' in player,
+            "tone mapping is not held at clip while RTX Video HDR converts")
     settings = json.loads(read("resources/settings/settings_description.json"))
     video = {item["value"]: item for item in next(item for item in settings if item.get("section") == "video")["values"]}
     for key in ("vfg", "vfgFactor", "rtxVsr", "rtxHdr"):

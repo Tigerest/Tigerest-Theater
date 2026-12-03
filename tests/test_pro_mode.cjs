@@ -739,6 +739,7 @@ async function until(check, label, limit = 150) {
             await until(async () => (await property('vf')).some(entry => entry.label === 'probe') && await lastFilter() === 'tigerest-rtx', 'the RTX filter last again');
             await command('vf', 'remove', '@probe');
             // RTX Video HDR where Windows HDR is on; elsewhere the panel says why not.
+            const toneBefore = await property('tone-mapping');
             await evaluate('window.proTest.row("rtx-hdr").querySelector("input").click()');
             await until(async () => (await rtxState()).hdr === true, 'the HDR choice');
             await until(async () => {
@@ -746,6 +747,27 @@ async function until(check, label, limit = 150) {
                 return colour.managed === 'hdr' ? state.filter.includes(':nvidia-true-hdr=yes') && !state.hdrReason
                     : !state.filter.includes('nvidia-true-hdr') && state.hdrReason.includes('Windows HDR');
             }, colour.managed === 'hdr' ? 'HDR in the filter' : 'why HDR is not used');
+            if (colour.managed === 'hdr') {
+                // The driver maps to the screen's peak already: no second tone mapping while it converts.
+                await until(async () => await property('tone-mapping') === 'clip', 'tone mapping clip while RTX converts');
+                const held = await rtxState();
+                assert.ok(held.toneOverride === true && held.toneRestore === toneBefore, 'what comes back: ' + JSON.stringify(held));
+                await until(() => evaluate('window.proTest.root().textContent.includes("暂时固定为")'), 'the panel says why');
+                // A profile or another client setting it meanwhile: that value comes back, the picture keeps clip.
+                await command('set_property', 'tone-mapping', 'spline');
+                await until(async () => (await rtxState()).toneRestore === 'spline' && await property('tone-mapping') === 'clip',
+                    'a value set meanwhile is what comes back');
+                await evaluate('window.proTest.tab("color")');
+                await until(() => evaluate('Boolean(window.proTest.row("tone-mapping"))'), 'the tone-mapping row');
+                assert.equal(await evaluate('window.proTest.row("tone-mapping").querySelector("select").disabled'), true, 'not editable while held');
+                assert.match(await evaluate('window.proTest.row("tone-mapping").querySelector(".hint.rtx-held").textContent'), /RTX Video HDR/);
+                assert.deepEqual(await evaluate('window.tigerestProMode.changes()').then(list => list.map(change => change.key)), ['rtx-vsr', 'rtx-hdr'],
+                    'the held value is not a change');
+                await evaluate('window.proTest.tab("quality")');
+                await until(() => evaluate('Boolean(window.proTest.row("rtx-hdr"))'), 'the RTX switches again');
+            } else {
+                assert.equal((await rtxState()).toneOverride, false, 'nothing held without the conversion');
+            }
             await shot('10-rtx');
             await evaluate('window.proTest.button("保存").click()');
             await until(() => evaluate('Boolean(window.proTest.confirm())'), 'the save dialog');
@@ -759,6 +781,11 @@ async function until(check, label, limit = 150) {
                 const state = await rtxState();
                 return !state.vsr && !state.hdr && state.filter === '' && !(await property('vf')).some(entry => entry.label === 'tigerest-rtx');
             }, 'the RTX filter removed');
+            if (colour.managed === 'hdr') {
+                await until(async () => await property('tone-mapping') === 'spline' && (await rtxState()).toneOverride === false, 'tone mapping back');
+                await command('set_property', 'tone-mapping', toneBefore);
+                await until(async () => await property('tone-mapping') === toneBefore, 'the value from before');
+            }
             await evaluate('window.proTest.button("保存").click()');
             await until(() => evaluate('Boolean(window.proTest.confirm())'), 'the save dialog');
             await evaluate('window.proTest.confirm().click()');
@@ -876,6 +903,8 @@ async function until(check, label, limit = 150) {
             const errors = log().split('\n').filter(line => /Lua error|stack traceback/i.test(line));
             assert.deepEqual(errors, [], 'scripts reported errors');
             result = {fullWindow: full, inMode: small, renderSteps: stats.passes.fresh.length, load, pausedCompare: paused, savedProfile: saved, keyboard,
+                rtxHdrToneHold: colour.managed === 'hdr' ? log().split('\n').filter(line => line.includes('RTX video HDR: tone-mapping')).map(line => line.replace(/^.*RTX video HDR: /, ''))
+                    : 'not checked: Windows HDR is off on this display',
                 clip: clip ? path.basename(clip) : 'generated Y4M'};
         } catch (error) {
             console.error(log().split('\n').slice(-40).join('\n'));

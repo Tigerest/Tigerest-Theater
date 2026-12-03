@@ -1596,6 +1596,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         m_mpv->commandAsync(QStringList{QStringLiteral("vf"), QStringLiteral("remove"), QStringLiteral("@tigerest-rtx")},
                             int(RtxReply | (++m_rtxSerial & 0xffffff)));
       }
+      syncRtxToneMapping();
 #endif
       m_rangeReported = false; m_rangeSource.clear(); m_rangeTarget.clear(); m_rangeDolbyVisionProfile = 0;
 #ifdef Q_OS_WIN
@@ -1772,7 +1773,18 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         else if (strcmp(prop->name, "current-tracks/video/dolby-vision-profile") == 0)
           m_rangeDolbyVisionProfile = prop->format == MPV_FORMAT_INT64 ? *static_cast<int64_t*>(prop->data) : 0;
         else if (strcmp(prop->name, "tone-mapping") == 0 && prop->format == MPV_FORMAT_STRING)
+        {
           m_rangeToneMapping = QString::fromUtf8(*static_cast<char**>(prop->data));
+#ifdef Q_OS_WIN
+          // A profile switch or the panel while RTX converts: that value is
+          // what comes back later; the picture keeps clip.
+          if (m_rtxToneOverride && m_rangeToneMapping != QLatin1String("clip"))
+          {
+            m_rtxToneRestore = m_rangeToneMapping;
+            m_mpv->setPropertyAsync(QStringLiteral("tone-mapping"), QStringLiteral("clip"));
+          }
+#endif
+        }
         else if (strcmp(prop->name, "osd-dimensions") == 0 && prop->format == MPV_FORMAT_NODE)
         {
           const QVariantMap size = mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)).toMap();
@@ -5322,18 +5334,54 @@ void PlayerComponent::updateRtx()
     filter.clear();
   }
   if (filter == m_rtxFilter)
+  {
+    syncRtxToneMapping(); // a refused filter was cleared before this call
     return;
+  }
   if (!m_rtxFilter.isEmpty())
     sendRtxCommand({QStringLiteral("vf"), QStringLiteral("remove"), QStringLiteral("@tigerest-rtx")});
   m_rtxFilter = filter;
   if (!filter.isEmpty())
     m_rtxAddReply = sendRtxCommand({QStringLiteral("vf"), QStringLiteral("add"), QStringLiteral("@tigerest-rtx:") + filter});
+  syncRtxToneMapping();
   QStringList notes;
   if (m_rtxVsr && !m_rtxVsrReason.isEmpty())
     notes << QStringLiteral("super resolution: ") + m_rtxVsrReason;
   if (m_rtxHdr && !m_rtxHdrReason.isEmpty())
     notes << QStringLiteral("HDR: ") + m_rtxHdrReason;
   qInfo().noquote() << "RTX video:" << (filter.isEmpty() ? QStringLiteral("off") : filter) << notes.join(QStringLiteral("; "));
+}
+
+// RTX Video HDR maps the SDR picture to the display's peak itself, and mpv's
+// peak detection then measures that peak or a little more than the display
+// reports. A tone-mapping curve would map the picture a second time: bt.2446a
+// lifts the mid tones by about 1.45x and, as it scales intensity only, washes
+// out saturated colours (red at 0.581 instead of 0.614 x, measured 2026-12-03).
+// clip leaves the driver's picture as it is. The value before, or one a
+// profile switch sets meanwhile, comes back once RTX stops converting.
+void PlayerComponent::syncRtxToneMapping()
+{
+  if (m_shuttingDown || !m_mpv)
+    return;
+  const bool want = m_rtxFilter.contains(QLatin1String("nvidia-true-hdr=yes"));
+  if (want == m_rtxToneOverride)
+    return;
+  const QString clip = QStringLiteral("clip");
+  const QString current = m_mpv->getProperty(QStringLiteral("tone-mapping")).toString();
+  m_rtxToneOverride = want;
+  if (want)
+  {
+    m_rtxToneRestore = current;
+    if (current != clip)
+      m_mpv->setPropertyAsync(QStringLiteral("tone-mapping"), clip);
+    qInfo().noquote() << "RTX video HDR: tone-mapping clip while the driver converts, was" << current;
+  }
+  else
+  {
+    if (!m_rtxToneRestore.isEmpty() && m_rtxToneRestore != current)
+      m_mpv->setPropertyAsync(QStringLiteral("tone-mapping"), m_rtxToneRestore);
+    qInfo().noquote() << "RTX video HDR: tone-mapping back to" << (m_rtxToneRestore.isEmpty() ? current : m_rtxToneRestore);
+  }
 }
 
 // An interpolating filter must never see the RTX filter's output. It would
@@ -5419,6 +5467,7 @@ QVariantMap PlayerComponent::proRtxState()
   return {{QStringLiteral("vsr"), m_rtxVsr}, {QStringLiteral("hdr"), m_rtxHdr}, {QStringLiteral("filter"), m_rtxFilter},
           {QStringLiteral("scale"), m_rtxScale}, {QStringLiteral("vsrReason"), vsrReason}, {QStringLiteral("hdrReason"), hdrReason},
           {QStringLiteral("settingVsr"), bool(settings & 1)}, {QStringLiteral("settingHdr"), bool(settings & 2)},
+          {QStringLiteral("toneOverride"), m_rtxToneOverride}, {QStringLiteral("toneRestore"), m_rtxToneRestore},
           {QStringLiteral("available"), m_nativeVideoOutput}};
 }
 
