@@ -40,6 +40,12 @@ node dev/windows/library-search/check_title_list.cjs "build/output/Tigerest Thea
 - `check_search_page.cjs`：在侧边栏放大镜打开的那个搜索页（`list/list.html?type=search`，海报墙加类型标签）里输入 15 个词（片名中间的字、拼音、首字母、繁简、原名、谐音、搜不到的词），核对最前面的结果。之前先核对侧边栏：展开和收起时都没有搜索框、都有「搜索」入口，点它打开搜索页，页面上的搜索框两种状态下都在；还会用脚本往藏起来的那个框里输入一次，核对它的补全只问了服务器。加 `--setting=off` 时核对关掉开关后和 Emby 原生结果一样，而且不请求片名列表。加 `--page=tv` 时改测 TV 布局的搜索页（`/search`）。
 - `check_title_list.cjs`：片名列表的首次下载、重新载入后从本机读取、服务器上改名／新增／删除后的更新、媒体库内搜索、翻页、退出登录后清除。它会在片库目录里临时加一部片再删掉，并给「霸王别姬」改名。
 
+Android 手机上的同一类检查（调试版经 `adb reverse` 连这台临时 Emby，在搜索页里搜 9 个词，再核对关掉开关和退出登录；它会让调试版登录再退出，同样不要指向正式服务器）：
+
+```
+ADB=<adb.exe> ANDROID_SERIAL=<序列号> node android/tests/check_library_search.cjs <会话文件.json>
+```
+
 客户端用隔离的临时配置，结束后自动删除。测试窗口是隐藏的，页面第一次搜索要几秒，脚本会等。
 
 ## 收尾
