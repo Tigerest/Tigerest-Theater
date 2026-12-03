@@ -151,6 +151,7 @@ NVIDIA VFG 帧生成是 Windows 3.0.0 起的功能，要求见 [NVIDIA VFG 帧�
 - **「片源本身就是 HDR，不需要转换」：** RTX Video HDR 只转换 SDR 视频。
 - **「显卡或驱动没有接受 RTX 超分辨率」或「显卡或驱动不支持 RTX Video HDR」：** 需要 RTX 20 系或更新的 NVIDIA 显卡。
 - **两项都不起作用、专业模式也打不开：** 「视频渲染后端」选了「libmpv Render API 兼容模式」。RTX 视频增强和专业模式都要用默认的 GPU-Next 渲染，改回后重启。
+- **开了 RTX Video HDR，画面发灰、颜色变淡：** 3.2.0 及更早的版本播放内嵌 ICC 色彩配置文件的视频时会这样（暗部发亮、白色变暗），升级到 3.2.0.1。
 
 详见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#nvidia-rtx-视频增强windows-300-起)。
 

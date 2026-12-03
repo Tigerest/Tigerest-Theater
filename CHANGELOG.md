@@ -1,5 +1,25 @@
 # 更新记录
 
+## v3.2.0.1 — 2026-12-03
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.2.0.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0.1/TigerestTheater-3.2.0.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.2.0.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0.1/TigerestTheater-3.2.0.1-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.2.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.2.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+只发布 Windows（安装版和便携版）；Android、Mac、iPhone／iPad 与 Apple TV 仍是 3.2.0，检查更新不会提示这一版。
+
+**RTX Video HDR 画面发灰**
+
+- 开着「NVIDIA RTX Video HDR」播放内嵌 ICC 色彩配置文件的 SDR 视频时，整个画面发灰：暗部被抬亮，白色变暗，颜色淡了一半左右。播放内核把视频里说明「按 sRGB 编码」的配置文件带到了 RTX 输出的 HDR10 画面上，渲染器于是按 sRGB 曲线去读 HDR 的数值。现在 RTX Video HDR 改变了画面的编码时，播放内核丢掉这份配置文件。
+- 全范围 BT.601 矩阵的高清视频交给显卡时被当成 BT.709 矩阵，颜色略偏；现在先按矩阵选显卡的色彩空间。
+- 没有内嵌 ICC、有限范围的普通视频（大多数番剧和电影）画面不变，RTX 超分辨率也不受影响。新播放内核的原始构建产物 `Tigerest-mpv-rife-x64-a64903e.zip` 在 3.2.0.1 发行页。
+- 颜色修正只在开发机（RTX 4090）上用一段内嵌 sRGB ICC 的视频实测过，其他显卡和内嵌其他配置文件的视频没有验证。
+
 ## v3.2.0 — 2026-12-03
 
 | 平台 | 安装包 | 系统要求 |
