@@ -26,8 +26,13 @@ parser.add_argument('--api-issuer')
 args = parser.parse_args()
 if bool(args.api_key_path) != bool(args.api_key_id) or bool(args.api_key_id) != bool(args.api_issuer):
     parser.error('--api-key-path, --api-key-id and --api-issuer go together')
-if not subprocess.check_output(['xcodebuild', '-version'], text=True).startswith('Xcode 27.'):
-    raise SystemExit('请将 DEVELOPER_DIR 指向 Xcode 27 beta')
+xcode = subprocess.check_output(['xcodebuild', '-version'], text=True)
+if not xcode.startswith('Xcode 27.'):
+    raise SystemExit('请将 DEVELOPER_DIR 指向 Xcode 27')
+# App Store Connect rejects uploads from beta Xcode builds (build versions such as
+# 27B5028f end in a letter); released and RC builds (27A242) do not.
+if re.search(r'Build version \w+[a-z]\s*$', xcode):
+    raise SystemExit('App Store Connect 不接受 beta 版 Xcode 编译的上传：请将 DEVELOPER_DIR 指向正式版或 RC 版 Xcode 27')
 team = args.team or (re.search(r'^DEVELOPMENT_TEAM\s*=\s*(\w+)', (ROOT/'Local.xcconfig').read_text(), re.M) or [None, None])[1]
 if not team:
     raise SystemExit('缺少开发者团队 ID：传入 --team，或写入 apple/Local.xcconfig')
