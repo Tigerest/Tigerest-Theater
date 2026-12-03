@@ -1,0 +1,44 @@
+diff --git a/video/filter/vf_d3d11vpp.c b/video/filter/vf_d3d11vpp.c
+index 0b5ca24..c6462db 100644
+--- a/video/filter/vf_d3d11vpp.c
++++ b/video/filter/vf_d3d11vpp.c
+@@ -550,6 +550,16 @@ static struct mp_image *render(struct mp_filter *vf)
+     mp_image_copy_attributes(out, in);
+     // TODO: sanitize out_params based the processing enabled.
+     out->params = p->out_params;
++    // An embedded ICC profile describes how the input is encoded. When the
++    // video processor writes another transfer or gamut (NVIDIA RTX Video HDR
++    // writes PQ BT.2020), the profile no longer applies to the output, and a
++    // VO that honours it would decode the PQ values through the input's curve.
++    if (out->icc_profile &&
++        (out->params.color.transfer != p->params.color.transfer ||
++         out->params.color.primaries != p->params.color.primaries))
++    {
++        av_buffer_unref(&out->icc_profile);
++    }
+ 
+     D3D11_VIDEO_FRAME_FORMAT d3d_frame_format;
+     if (!mp_refqueue_should_deint(p->queue)) {
+diff --git a/video/out/gpu/d3d11_helpers.c b/video/out/gpu/d3d11_helpers.c
+index 93510d7..7d17d32 100644
+--- a/video/out/gpu/d3d11_helpers.c
++++ b/video/out/gpu/d3d11_helpers.c
+@@ -1257,7 +1257,17 @@ DXGI_COLOR_SPACE_TYPE mp_params_to_dxgi_colorspace(struct mp_log *log,
+         }
+         return DXGI_COLOR_SPACE_YCBCR_STUDIO_G24_LEFT_P709;
+     default:
+-        if (p601) {
++        // A DXGI YCbCr entry fixes the matrix together with the primaries.
++        // Go by the matrix first: decoding with the wrong one shifts hues
++        // more than the small gap between BT.601 and BT.709 primaries.
++        if (params->repr.sys == PL_COLOR_SYSTEM_BT_601) {
++            // Full-range BT.601 matrix with BT.709 primaries, as in JPEG.
++            if (full && !p601 && !p2020)
++                return DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601;
++            return full ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601
++                        : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601;
++        }
++        if (p601 && params->repr.sys != PL_COLOR_SYSTEM_BT_709) {
+             return full ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601
+                         : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601;
+         }

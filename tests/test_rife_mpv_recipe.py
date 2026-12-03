@@ -83,6 +83,33 @@ class PinnedRecipeTests(unittest.TestCase):
             self.assertEqual(applied.returncode, 0, applied.stderr)
             self.assertIn('static int cbv_register(', target.read_text(encoding='utf-8'))
 
+    @unittest.skipUnless(os.environ.get('RIFE_TEST_MPV_RECIPE') and os.environ.get('RIFE_TEST_MPV_SOURCE'),
+                         'requires pinned recipe and mpv source')
+    def test_mpv_recipe_applies_every_private_patch_in_one_step(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            recipe = base / 'recipe'
+            shutil.copytree(os.environ['RIFE_TEST_MPV_RECIPE'], recipe, ignore=shutil.ignore_patterns('.git'))
+            sha = json.loads((ROOT / 'dev/windows/rife/mpv-source-lock.json').read_text(encoding='utf-8'))[
+                'sources']['packages/mpv.cmake']['sourceSha']
+            lock = base / 'lock.json'
+            lock.write_text(json.dumps({'sources': {'packages/mpv.cmake': {'sourceSha': sha}},
+                                        'rustToolchain': 'nightly-2026-08-08'}))
+            run = subprocess.run([sys.executable, '-B', '-X', 'utf8', str(PREPARE), '--recipe', str(recipe), '--lock', str(lock)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            text = (recipe / 'packages/mpv.cmake').read_text(encoding='utf-8')
+            names = ['eof-aware', 'private-vs-core', 'win64-hwdec-pointer', 'win64-queue-pointer',
+                     'win32-precise-flip', 'd3d11vpp-rtx-hdr-color']
+            self.assertIn('    PATCH_COMMAND git apply ' + ' '.join(
+                '${CMAKE_SOURCE_DIR}/tigerest-mpv-' + name + '.patch' for name in names) + '\n    UPDATE_COMMAND ""\n', text)
+            self.assertEqual(text.count('PATCH_COMMAND'), 1)
+            # The copied patches apply together to the pinned source.
+            patches = [str(recipe / ('tigerest-mpv-' + name + '.patch')) for name in names]
+            checked = subprocess.run(['git', '-C', os.environ['RIFE_TEST_MPV_SOURCE'], 'apply', '--check', *patches],
+                                     capture_output=True, text=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+
     @unittest.skipUnless(os.environ.get('RIFE_TEST_MPV_RECIPE') and os.environ.get('RIFE_TEST_CURL_SOURCE_FILE'),
                          'requires pinned recipe and frozen curl source')
     def test_curl_openssl_target_keeps_transitive_static_compression_dependencies(self):

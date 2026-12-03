@@ -126,7 +126,19 @@ RGB、YCbCr 共 5 个内置着色器）因此把 UBO 放到 b14 以后，D3DComp
 跑 `test_rife_mpv_build.py`，检查补丁能应用、槽位分配正确。配方改动了 libplacebo，
 7a2b62d 的媒体缓存基线从此不再匹配，不会拿没打补丁的 libplacebo 去复用。
 
-3.1.0 起两个 DLL 角色换成加了这个补丁的同一份普通 x64 内核（宿主源码 a9f213f，CI 45292956863，
+`mpv-d3d11vpp-rtx-hdr-color.patch` 修 mpv dd5d17d 的 d3d11vpp 在 RTX Video HDR 下的两处色彩。
+一是 ICC：滤镜把输入帧的属性整份复制到输出帧，连片源内嵌的 ICC 配置文件也带过去，而
+RTX Video HDR 写出的是 PQ BT.2020；libplacebo 见到帧上有 ICC 就按 ICC 解码，把 PQ 数值当成
+sRGB 曲线来读，暗部抬高、高光压暗、饱和度掉一半（Remotion 渲染的 `promo3_paper.mp4`
+内嵌 sRGB v4 配置文件，深字与纸白的亮度比从 0.11 变成 0.38）。补丁在输出的传递函数或
+原色和输入不同时丢掉这份 ICC；只做缩放（RTX 超分辨率）时色彩不变，ICC 照旧保留。
+二是矩阵：DXGI 的 YCbCr 色彩空间同时规定矩阵和原色，mpv 按原色选，全范围 BT.601 矩阵的
+高清片（原色按分辨率猜成 BT.709）因此被当成 BT.709 矩阵解码。补丁先按矩阵选，全范围
+BT.601 + BT.709 原色用 `YCBCR_FULL_G22_NONE_P709_X601`（JPEG 那一项）。只有 d3d11vpp
+调用这个映射，其他输出路径不变。上游 master 到 2026-12-03 两处都没有改。CI 冻结阶段用
+锁定的 mpv 源码跑 `test_rife_mpv_build.py`，编译补丁后的这两段代码检查行为。
+
+3.1.0 起两个 DLL 角色换成加了 libplacebo 槽位补丁的同一份普通 x64 内核（宿主源码 a9f213f，CI 45292956863，
 归档 `Tigerest-mpv-rife-x64-a9f213f.zip` 附在 v3.1.0 发行页；2.9.5.1–3.0.0 用的是上面的 5122104
 内核）。2026-11-24 在同一台 RTX 4090、4K 240 Hz 上按上面的方法验收：真实 EOF/色彩及 tiny TRT
 流式测试连续 10 轮通过，Player 生命周期、mpv 早/晚激活、VSScript 和 TRT 帧图测试也都通过；

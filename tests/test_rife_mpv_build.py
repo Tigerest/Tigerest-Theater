@@ -563,6 +563,134 @@ int main(void) {
             executed = subprocess.run([str(executable)], capture_output=True)
             self.assertEqual(executed.returncode, 0, executed.stderr)
 
+    def compile_patched_unit(self, name, relative, patch, make_unit):
+        # Apply one patch to a copy of a pinned mpv file, build the unit that
+        # make_unit writes from the patched source against stubs, and run it.
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            target = base / relative
+            target.parent.mkdir(parents=True)
+            target.write_bytes((Path(os.environ['RIFE_TEST_MPV_SOURCE']) / relative).read_bytes())
+            applied = subprocess.run(['git', '-C', str(base), 'apply', '--include=' + relative, str(patch)], capture_output=True)
+            self.assertEqual(applied.returncode, 0, applied.stderr.decode('utf-8', errors='replace'))
+            unit = base / (name + '.c')
+            unit.write_text(make_unit(target.read_text(encoding='utf-8')), encoding='utf-8')
+            executable = base / (name + '.exe' if os.name == 'nt' else name)
+            compiler = os.environ.get('RIFE_TEST_C_COMPILER', 'cl' if os.name == 'nt' else 'cc')
+            flags = ['/nologo', '/TC', '/Fe:' + str(executable), '/Fo:' + str(base / (name + '.obj'))] if os.name == 'nt' else ['-std=c11', '-O2', '-o', str(executable)]
+            compiled = subprocess.run([compiler, *flags, str(unit)], capture_output=True)
+            self.assertEqual(compiled.returncode, 0, (compiled.stdout + compiled.stderr).decode('utf-8', errors='replace'))
+            executed = subprocess.run([str(executable)], capture_output=True)
+            self.assertEqual(executed.returncode, 0, executed.stderr)
+
+    @unittest.skipUnless(os.environ.get('RIFE_TEST_MPV_SOURCE'), 'requires pinned source checkout')
+    def test_rtx_hdr_patch_drops_the_input_icc_profile_once_the_colors_change(self):
+        # A Remotion render carries an sRGB ICC profile. RTX Video HDR writes
+        # PQ BT.2020, and libplacebo decoded that through the copied profile's
+        # sRGB curve: lifted blacks, dim whites, half the saturation.
+        def unit(source):
+            render = re.search(r'static struct mp_image \*render\(struct mp_filter \*vf\)\n\{.*?\n\}', source, re.S).group()
+            block = re.search(r'    mp_image_copy_attributes\(out, in\);\n.*?    out->params = p->out_params;\n(.*?)\n\n'
+                              r'    D3D11_VIDEO_FRAME_FORMAT d3d_frame_format;', render, re.S)
+            self.assertIsNotNone(block, 'the profile must be settled right after the output params, before processing')
+            self.assertIn('av_buffer_unref(&out->icc_profile)', block.group(1))
+            return '''#include <assert.h>
+#include <stddef.h>
+enum pl_color_primaries { PL_COLOR_PRIM_UNKNOWN, PL_COLOR_PRIM_BT_709, PL_COLOR_PRIM_BT_2020 };
+enum pl_color_transfer { PL_COLOR_TRC_UNKNOWN, PL_COLOR_TRC_SRGB, PL_COLOR_TRC_PQ };
+struct AVBufferRef { int refs; };
+static int unrefs;
+static void av_buffer_unref(struct AVBufferRef **buffer) { if (*buffer) { unrefs++; (*buffer)->refs--; *buffer = NULL; } }
+struct mp_image_params { struct { enum pl_color_primaries primaries; enum pl_color_transfer transfer; float max_luma; } color; int w, h; };
+struct mp_image { struct mp_image_params params; struct AVBufferRef *icc_profile; };
+struct priv { struct mp_image_params params, out_params; };
+static void settle(struct priv *p, struct mp_image *out) {
+    out->params = p->out_params;
+''' + block.group(1) + '''
+}
+int main(void) {
+    struct mp_image_params sdr = {{PL_COLOR_PRIM_BT_709, PL_COLOR_TRC_SRGB, 0}, 1920, 1080};
+    struct mp_image_params hdr = {{PL_COLOR_PRIM_BT_2020, PL_COLOR_TRC_PQ, 1000}, 1920, 1080};
+    struct AVBufferRef icc = {1};
+    // RTX Video HDR: the profile no longer describes the output.
+    struct priv rtx = {sdr, hdr};
+    struct mp_image out = {sdr, &icc};
+    settle(&rtx, &out);
+    assert(!out.icc_profile && unrefs == 1 && icc.refs == 0);
+    // Only the transfer or only the gamut changes: dropped as well.
+    struct priv pq_only = {sdr, sdr}; pq_only.out_params.color.transfer = PL_COLOR_TRC_PQ;
+    icc.refs = 1; out.icc_profile = &icc; settle(&pq_only, &out); assert(!out.icc_profile && unrefs == 2);
+    struct priv gamut_only = {sdr, sdr}; gamut_only.out_params.color.primaries = PL_COLOR_PRIM_BT_2020;
+    icc.refs = 1; out.icc_profile = &icc; settle(&gamut_only, &out); assert(!out.icc_profile && unrefs == 3);
+    // Scaling alone (RTX Super Resolution) keeps the colors and the profile.
+    struct priv vsr = {sdr, sdr}; vsr.out_params.w = 3840; vsr.out_params.h = 2160;
+    icc.refs = 1; out.icc_profile = &icc; settle(&vsr, &out);
+    assert(out.icc_profile == &icc && icc.refs == 1 && unrefs == 3 && out.params.w == 3840);
+    // No profile: nothing to drop.
+    out.icc_profile = NULL; settle(&rtx, &out); assert(!out.icc_profile && unrefs == 3);
+    return 0;
+}
+'''
+        self.compile_patched_unit('vpp_icc', 'video/filter/vf_d3d11vpp.c',
+                                  ROOT / 'dev/windows/rife/mpv-d3d11vpp-rtx-hdr-color.patch', unit)
+
+    @unittest.skipUnless(os.environ.get('RIFE_TEST_MPV_SOURCE'), 'requires pinned source checkout')
+    def test_rtx_hdr_patch_maps_ycbcr_to_dxgi_by_matrix(self):
+        # DXGI YCbCr entries fix matrix and primaries together. mpv chose by
+        # primaries, so full-range BT.601 HD video (guessed BT.709 primaries)
+        # went into the video processor as BT.709 YCbCr.
+        def unit(source):
+            function = re.search(r'DXGI_COLOR_SPACE_TYPE mp_params_to_dxgi_colorspace\(struct mp_log \*log,\n'
+                                 r'.*?\n\}', source, re.S).group()
+            names = sorted(set(re.findall(r'DXGI_COLOR_SPACE_[A-Z0-9_]+', function)) - {'DXGI_COLOR_SPACE_TYPE'})
+            return '''#include <assert.h>
+#include <stdbool.h>
+typedef enum { DXGI_COLOR_SPACE_NONE_FIXTURE, ''' + ', '.join(names) + ''' } DXGI_COLOR_SPACE_TYPE;
+struct mp_log;
+enum pl_color_system { PL_COLOR_SYSTEM_UNKNOWN, PL_COLOR_SYSTEM_BT_601, PL_COLOR_SYSTEM_BT_709, PL_COLOR_SYSTEM_BT_2020_NC, PL_COLOR_SYSTEM_RGB };
+enum pl_color_levels { PL_COLOR_LEVELS_UNKNOWN, PL_COLOR_LEVELS_LIMITED, PL_COLOR_LEVELS_FULL };
+enum pl_chroma_location { PL_CHROMA_UNKNOWN, PL_CHROMA_LEFT, PL_CHROMA_CENTER, PL_CHROMA_TOP_LEFT };
+enum pl_color_primaries { PL_COLOR_PRIM_UNKNOWN, PL_COLOR_PRIM_BT_601_525, PL_COLOR_PRIM_BT_601_625, PL_COLOR_PRIM_BT_709, PL_COLOR_PRIM_BT_2020 };
+enum pl_color_transfer { PL_COLOR_TRC_UNKNOWN, PL_COLOR_TRC_BT_1886, PL_COLOR_TRC_SRGB, PL_COLOR_TRC_GAMMA24, PL_COLOR_TRC_PQ, PL_COLOR_TRC_HLG, PL_COLOR_TRC_SCRGB };
+struct mp_image_params {
+    struct { enum pl_color_system sys; enum pl_color_levels levels; } repr;
+    struct { enum pl_color_primaries primaries; enum pl_color_transfer transfer; } color;
+    enum pl_chroma_location chroma_location;
+};
+static int warnings;
+#define mp_warn(log, ...) ((void)(log), warnings++)
+#define MP_FALLTHROUGH
+''' + function + '''
+static DXGI_COLOR_SPACE_TYPE map(enum pl_color_system sys, enum pl_color_levels levels,
+                                 enum pl_color_primaries primaries, enum pl_color_transfer transfer) {
+    struct mp_image_params params = {{sys, levels}, {primaries, transfer}, PL_CHROMA_LEFT};
+    return mp_params_to_dxgi_colorspace(0, &params);
+}
+int main(void) {
+    // promo3_paper.mp4: bt.601/bt.709/srgb/full, the JPEG entry.
+    assert(map(PL_COLOR_SYSTEM_BT_601, PL_COLOR_LEVELS_FULL, PL_COLOR_PRIM_BT_709, PL_COLOR_TRC_SRGB) == DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601);
+    // Limited BT.601 matrix with BT.709 primaries: no exact entry, keep the matrix.
+    assert(map(PL_COLOR_SYSTEM_BT_601, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_709, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601);
+    // SD video as before.
+    assert(map(PL_COLOR_SYSTEM_BT_601, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_601_625, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601);
+    assert(map(PL_COLOR_SYSTEM_BT_601, PL_COLOR_LEVELS_FULL, PL_COLOR_PRIM_BT_601_525, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601);
+    assert(map(PL_COLOR_SYSTEM_UNKNOWN, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_601_525, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601);
+    // A BT.709 matrix stays BT.709, even with BT.601 primaries.
+    assert(map(PL_COLOR_SYSTEM_BT_709, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_601_525, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+    // Common HD, UHD SDR and HDR entries are unchanged.
+    assert(map(PL_COLOR_SYSTEM_BT_709, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_709, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+    assert(map(PL_COLOR_SYSTEM_BT_709, PL_COLOR_LEVELS_FULL, PL_COLOR_PRIM_BT_709, PL_COLOR_TRC_SRGB) == DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709);
+    assert(map(PL_COLOR_SYSTEM_BT_2020_NC, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_2020, PL_COLOR_TRC_BT_1886) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P2020);
+    assert(map(PL_COLOR_SYSTEM_BT_2020_NC, PL_COLOR_LEVELS_LIMITED, PL_COLOR_PRIM_BT_2020, PL_COLOR_TRC_PQ) == DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_LEFT_P2020);
+    // The RTX Video HDR output.
+    assert(map(PL_COLOR_SYSTEM_RGB, PL_COLOR_LEVELS_FULL, PL_COLOR_PRIM_BT_2020, PL_COLOR_TRC_PQ) == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+    assert(!warnings);
+    return 0;
+}
+'''
+        self.compile_patched_unit('dxgi_csp', 'video/out/gpu/d3d11_helpers.c',
+                                  ROOT / 'dev/windows/rife/mpv-d3d11vpp-rtx-hdr-color.patch', unit)
+
     def run_check(self, source):
         with tempfile.TemporaryDirectory() as temp:
             report = Path(temp) / "report.json"
@@ -592,6 +720,7 @@ int main(void) {
         self.assertTrue(report["eofPatchApplicable"])
         self.assertTrue(report['privateCorePatchApplicable'])
         self.assertTrue(report['flipPatchApplicable'])
+        self.assertTrue(report['rtxHdrPatchApplicable'])
         self.assertEqual(subprocess.run(["git", "-C", str(source), "diff", "--quiet"]).returncode, 0)
 
 

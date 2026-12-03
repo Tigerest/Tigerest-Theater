@@ -30,7 +30,8 @@ def prepare(recipe, lock):
                                 '${CMAKE_SOURCE_DIR}/tigerest-mpv-private-vs-core.patch '
                                 '${CMAKE_SOURCE_DIR}/tigerest-mpv-win64-hwdec-pointer.patch '
                                 '${CMAKE_SOURCE_DIR}/tigerest-mpv-win64-queue-pointer.patch '
-                                '${CMAKE_SOURCE_DIR}/tigerest-mpv-win32-precise-flip.patch', 1)
+                                '${CMAKE_SOURCE_DIR}/tigerest-mpv-win32-precise-flip.patch '
+                                '${CMAKE_SOURCE_DIR}/tigerest-mpv-d3d11vpp-rtx-hdr-color.patch', 1)
         if relative == 'packages/libplacebo.cmake':
             # D3D11 passes with 14+ textures put their UBO past the last
             # constant buffer slot (FSRCNNX_x2_56, ArtCNN *_YCbCr / Legacy).
@@ -60,6 +61,7 @@ def prepare(recipe, lock):
     shutil.copyfile(HERE / 'mpv-win64-hwdec-pointer.patch', recipe / 'tigerest-mpv-win64-hwdec-pointer.patch')
     shutil.copyfile(HERE / 'mpv-win64-queue-pointer.patch', recipe / 'tigerest-mpv-win64-queue-pointer.patch')
     shutil.copyfile(HERE / 'mpv-win32-precise-flip.patch', recipe / 'tigerest-mpv-win32-precise-flip.patch')
+    shutil.copyfile(HERE / 'mpv-d3d11vpp-rtx-hdr-color.patch', recipe / 'tigerest-mpv-d3d11vpp-rtx-hdr-color.patch')
     shutil.copyfile(HERE / 'libplacebo-d3d11-cbv-slots.patch', recipe / 'tigerest-libplacebo-d3d11-cbv-slots.patch')
     shutil.copyfile(HERE / 'ngtcp2-static-openssl.patch', recipe / 'tigerest-ngtcp2-static-openssl.patch')
     shutil.copyfile(HERE / 'curl-static-openssl.patch', recipe / 'tigerest-curl-static-openssl.patch')
@@ -122,7 +124,8 @@ def verify_media_baseline(recipe, lock, baseline):
         text = text.replace('        set(reset "")', '        set(reset "${git_tag}")', 1)
         cleanup.write_text(text, encoding='utf-8')
         allowed = {'packages/mpv.cmake', 'tigerest-mpv-win64-hwdec-pointer.patch',
-                   'tigerest-mpv-win64-queue-pointer.patch', 'tigerest-mpv-win32-precise-flip.patch'}
+                   'tigerest-mpv-win64-queue-pointer.patch', 'tigerest-mpv-win32-precise-flip.patch',
+                   'tigerest-mpv-d3d11vpp-rtx-hdr-color.patch'}
         names = {path.relative_to(tree) for tree in (previous, current) for path in tree.rglob('*') if path.is_file()}
         for name in names:
             if name.as_posix() in allowed:
