@@ -60,6 +60,8 @@ def generate(fixture_media=None):
         for path in [ROOT/'NativeInterpolation/vf_tigerest_vtfi.c',ROOT/'NativeInterpolation/TigerestVTInterpolator.m',ROOT/'Generated/NativeFilters/user_filters_tv.c']:
             relative=str(path.relative_to(ROOT));ref=g.file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref)
             sources.append(g.obj(relative+'tvbuild','PBXBuildFile',fileRef=ref))
+    ref=g.file('Config/TV/PrivacyInfo.xcprivacy','text.xml');files.append(ref)
+    resources.append(g.obj('tvprivacyres','PBXBuildFile',fileRef=ref))
     if fixture_media:
         fixture=ROOT/'Generated/TV/tv-fixture.mp4';shutil.copyfile(fixture_media,fixture)
         ref=g.file('Generated/TV/tv-fixture.mp4','file');files.append(ref);resources.append(g.obj('tvfixtureres','PBXBuildFile',fileRef=ref))
@@ -68,7 +70,7 @@ def generate(fixture_media=None):
     mpv=g.obj('tvmpv','XCRemoteSwiftPackageReference',repositoryURL='https://github.com/mpvkit/MPVKit.git',requirement={'kind':'revision','revision':'d9194243bdc68b87d8989376ab52aee7da6c8e0b'})
     mpvlib=g.obj('tvmpvlib','XCSwiftPackageProductDependency',productName='MPVKit',package=mpv)
     product=g.obj('tvproduct','PBXFileReference',explicitFileType='wrapper.application',path='TigerestTV.app',sourceTree='BUILT_PRODUCTS_DIR')
-    settings={'PRODUCT_NAME':'TigerestTV','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.tv','INFOPLIST_FILE':'Config/TVInfo.plist','SWIFT_VERSION':'5.0','TVOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'3','CODE_SIGN_STYLE':'Automatic','SDKROOT':'appletvos','SUPPORTED_PLATFORMS':'appletvos appletvsimulator','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
+    settings={'PRODUCT_NAME':'TigerestTV','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.tv','INFOPLIST_FILE':'Config/TVInfo.plist','SWIFT_VERSION':'5.0','TVOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'3','TIGEREST_DISTRIBUTION':'github','CURRENT_PROJECT_VERSION':g.build_number('Config/TVInfo.plist'),'CODE_SIGN_STYLE':'Automatic','SDKROOT':'appletvos','SUPPORTED_PLATFORMS':'appletvos appletvsimulator','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
     if native_filters:
         include=['$(inherited)','$(SRCROOT)/Generated/NativeFilters','$(SRCROOT)/Generated/NativeFilters/mpv','$(SRCROOT)/Generated/NativeFilters/mpv/filters','$(SRCROOT)/NativeInterpolation']
         settings.update({'HEADER_SEARCH_PATHS':include,'HEADER_SEARCH_PATHS[sdk=appletvos*]':include+['$(SRCROOT)/Generated/NativeFilters/tvos'],'HEADER_SEARCH_PATHS[sdk=appletvsimulator*]':include+['$(SRCROOT)/Generated/NativeFilters/tvsimulator'],'CLANG_ENABLE_OBJC_ARC':'YES','GCC_C_LANGUAGE_STANDARD':'gnu11','OTHER_LDFLAGS':'$(inherited) -framework VideoToolbox -framework CoreMedia -framework CoreVideo','SWIFT_ACTIVE_COMPILATION_CONDITIONS':'$(inherited) NATIVE_VTFI'})
