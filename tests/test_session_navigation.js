@@ -95,6 +95,92 @@ async function verifyLogoutSurvivesHistoryReplacementFailure(Plugin) {
     instance.destroy();
 }
 
+// Signed out, Back runs out of sign-in pages onto the client's server list:
+// it must not stop on the sign-in page. Every Back is a history traversal.
+async function verifyBackLeavesSignInForServerList(Plugin, context) {
+    let loggedIn = false, canGoBack = true, startup = true;
+    const events = [], listeners = new Set();
+    context.window.tigerestSwitchServer = () => { events.push('server-list'); return Promise.resolve('server-list'); };
+    context.window.navigation = {
+        currentEntry: {index: 2},
+        addEventListener(type, listener) { if (type === 'navigate') listeners.add(listener); },
+        removeEventListener(type, listener) { if (type === 'navigate') listeners.delete(listener); },
+    };
+    const routes = {
+        '/INDEX.HTML': {}, '/HOME': {}, '/ITEM': {},
+        '/STARTUP/LOGIN.HTML': {anonymous: true}, '/STARTUP/MANUALLOGIN.HTML': {anonymous: true},
+        '/STARTUP/SELECTSERVER.HTML': {anonymous: true}, '/STARTUP/MANUALSERVER.HTML': {anonymous: true},
+    };
+    const pageJs = {
+        handleRoute() { return Promise.resolve('route'); },
+        getRoute(path) { return routes[path.split('?')[0].toUpperCase()]; },
+    };
+    const appRouter = {
+        back() { events.push('emby-back'); return 'emby-back'; },
+        canGoBack() { return canGoBack; },
+        beginConnectionWizard() { return Promise.resolve('sign-in'); },
+    };
+    const originalBack = appRouter.back;
+    const instance = new Plugin({
+        pageJs, appRouter,
+        connectionManager: {currentApiClient() { return {isLoggedIn() { return loggedIn; }}; }},
+        viewManager: {currentViewInfo() { return {startup}; }, disableRestoreOnCurrentViews() { events.push('no-restore'); }},
+    });
+    const base = 'http://server.invalid:8096/web/index.html';
+    const traverse = (target, destination = {}) => {
+        for (const listener of listeners) listener({navigationType: 'traverse', destination: {url: base + target, index: 1, sameDocument: true, ...destination}});
+        return new Promise(resolve => setImmediate(resolve));
+    };
+    const take = () => events.splice(0);
+
+    // Back from the sign-in page to the server's start page before it.
+    await traverse('#!/index.html');
+    assert.deepStrictEqual(take(), ['no-restore', 'server-list'], 'Back stopped on the sign-in page');
+    // Back from the sign-in page after signing out: past the signed-in pages
+    // or onto Emby's own server pages.
+    await traverse('#!/item?id=1&serverId=s');
+    assert.deepStrictEqual(take(), ['no-restore', 'server-list']);
+    await traverse('#!/startup/selectserver.html');
+    assert.deepStrictEqual(take(), ['no-restore', 'server-list'], "Emby's server page stood in for the client's list");
+    await traverse('#!/startup/manualserver.html');
+    assert.deepStrictEqual(take(), ['no-restore', 'server-list']);
+    // Back between sign-in steps, and to downloads, stays on the server.
+    await traverse('#!/startup/login.html?serverId=s');
+    await traverse('#!/startup/manuallogin.html?serverId=s');
+    await traverse('#!/item?id=local-1');
+    assert.deepStrictEqual(take(), [], 'Back between sign-in pages left the server');
+    // Forward, other navigations, another document and other pages are Emby's.
+    await traverse('#!/index.html', {index: 3});
+    await traverse('#!/index.html', {sameDocument: false});
+    for (const listener of listeners) listener({navigationType: 'push', destination: {url: base + '#!/home', sameDocument: true}});
+    startup = false;
+    await traverse('#!/index.html');
+    startup = true; loggedIn = true;
+    await traverse('#!/index.html');
+    assert.deepStrictEqual(take(), [], 'a Back that was not leaving the sign-in pages was redirected');
+    loggedIn = false;
+
+    // Emby's Back with nothing behind the sign-in page did nothing.
+    canGoBack = false;
+    assert.strictEqual(await appRouter.back(), 'server-list');
+    assert.deepStrictEqual(take(), ['no-restore', 'server-list']);
+    canGoBack = true;
+    assert.strictEqual(appRouter.back(), 'emby-back');
+    assert.deepStrictEqual(take(), ['emby-back'], 'Back with sign-in pages behind it skipped them');
+    // Only on the sign-in pages: other pages and a signed-in user keep Emby's Back.
+    canGoBack = false; startup = false;
+    appRouter.back();
+    startup = true; loggedIn = true;
+    appRouter.back();
+    assert.deepStrictEqual(take(), ['emby-back', 'emby-back']);
+
+    instance.destroy();
+    assert.strictEqual(appRouter.back, originalBack, 'Back hook was not restored when the plugin was destroyed');
+    assert.strictEqual(listeners.size, 0, 'navigation listener was not removed when the plugin was destroyed');
+    delete context.window.tigerestSwitchServer;
+    delete context.window.navigation;
+}
+
 async function main() {
     const calls = [];
     let loggedIn = false;
@@ -143,7 +229,7 @@ async function main() {
         warn() {},
         error: console.error.bind(console),
     };
-    const context = {console: pluginConsole, Promise, window: {}};
+    const context = {console: pluginConsole, Promise, URL, URLSearchParams, setImmediate, window: {}};
     vm.createContext(context);
     const source = fs.readFileSync(
         path.join(__dirname, '..', 'native', 'sessionNavigationPlugin.js'),
@@ -153,6 +239,7 @@ async function main() {
     const Plugin = context.window._sessionNavigationPlugin;
     verifyCompatibilityRegistration(Plugin);
     await verifyLogoutSurvivesHistoryReplacementFailure(Plugin);
+    await verifyBackLeavesSignInForServerList(Plugin, context);
     const originalLogout = appRouter.logout;
     const originalHandleRoute = pageJs.handleRoute;
     const instance = new Plugin({pageJs, appRouter, connectionManager, viewManager});
