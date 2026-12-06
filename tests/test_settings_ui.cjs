@@ -69,6 +69,10 @@ withBrowser({
  await evaluate(`document.querySelector('[data-setting="home.startupFullscreen"] input').click()`);
  assert.deepEqual(await evaluate('saves.at(-1)'),['home','startupFullscreen',true],'home startup toggle persists its independent preference');
  assert.match(await evaluate('document.querySelector("#tigerest-settings-inline .tgs-status").textContent'),/已保存；此项将在重启后生效。/,'startup preference confirms next-launch application');
+ // Emby's theme songs follow this switch; it starts on, as Emby's own default.
+ assert.equal(await evaluate(`document.querySelector('[data-setting="home.themeSongs"] input')?.checked`),true,'theme songs default to on');
+ await evaluate(`document.querySelector('[data-setting="home.themeSongs"] input').click()`);
+ assert.deepEqual(await evaluate('saves.at(-1)'),['home','themeSongs',false],'the theme song switch is saved');
  // Home media folders: shown or hidden, and their order, for this server and account.
  const libraryRows=`[...document.querySelectorAll('.tgs-library-row')].map(row=>(row.querySelector('input').checked?'':'!')+row.querySelector('.tgs-library-name').textContent)`;
  const savedLayout=`JSON.parse(saves.filter(save=>save[1]==='libraryLayout').at(-1)[2])['fixture-server/fixture-user']`;

@@ -18,7 +18,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
     val sections = JSONArray()
     var changed: (String, JSONObject) -> Unit = { _, _ -> }
     private val supported = mapOf(
-        "home" to setOf("displayOrder","libraryLayout"),
+        "home" to setOf("displayOrder","themeSongs","libraryLayout"),
         "main" to setOf("enableMPV","allowBrowserZoom","userWebClient","serverConnectionMode","knownServers","checkForUpdates","onboardingTour","localSearch"),
         "audio" to setOf("channels","normalize"),
         "video" to setOf("hardwareDecoding","deinterlace","cache","aspect","sync_mode","default_playback_speed","audio_delay.normal","force_transcode_hevc","force_transcode_4k","force_transcode_av1","force_transcode_hdr","force_transcode_hi10p","force_transcode_dovi","always_force_transcode","allow_transcode_to_hevc","prefer_transcode_to_h265"),

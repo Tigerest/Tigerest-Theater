@@ -229,6 +229,12 @@
         "possible_values": [["resume", "继续观看"], ["recent", "最近入库"], ["release", "发行时间"], ["rating", "评分"]]
       },
       {
+        "value": "themeSongs",
+        "default": true,
+        "display_name": "播放主题曲",
+        "help": "打开带主题曲的剧集或电影详情页时，在后台播放它的主题曲。只对 Emby 服务器生效；Jellyfin 的主题曲在它自己的显示设置里开关。"
+      },
+      {
         "value": "libraryLayout",
         "default": "",
         "hidden": true,

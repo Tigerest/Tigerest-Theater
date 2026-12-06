@@ -15,6 +15,35 @@
     if (globalThis.document?.head) hideServerSkinLoadingCover();
     else globalThis.document?.addEventListener('DOMContentLoaded', hideServerSkinLoadingCover, {once: true});
 
+    // Emby's theme-song player asks its own switch on every item page (on by
+    // default): appSettings from 4.10 on, the signed-in user's userSettings
+    // before (stored on this device in both). The client's 播放主题曲 setting
+    // decides it instead, written again just before each item page reads it,
+    // so a sign-in or another user does not bring Emby's own value back.
+    let themeSongStores = null;
+    function applyThemeSongSetting() {
+        const wanted = globalThis.jmpInfo?.settings?.home?.themeSongs;
+        if (typeof wanted !== 'boolean' || !themeSongStores) return;
+        const {appSettings, userSettings} = themeSongStores;
+        const store = typeof appSettings?.enableThemeSongs === 'function' ? appSettings
+            : typeof userSettings?.enableThemeSongs === 'function' ? userSettings : null;
+        try {
+            if (store && store.enableThemeSongs() !== wanted) store.enableThemeSongs(wanted);
+        } catch (error) {
+            console.warn('Tigerest Theater: theme song setting not applied', error);
+        }
+    }
+    function followThemeSongSetting(stores) {
+        const listening = themeSongStores !== null;
+        themeSongStores = stores;
+        applyThemeSongSetting();
+        if (listening) return;
+        // A capture listener on window runs before Emby's own on document.
+        globalThis.addEventListener?.('itemshow', applyThemeSongSetting, true);
+        const updates = globalThis.jmpInfo?.settingsUpdate;
+        if (Array.isArray(updates)) updates.push(section => { if (section === 'home') applyThemeSongSetting(); });
+    }
+
     const existingStartInfo = globalThis.appStartInfo || {};
     const nativePluginIds = [
         'tigerest/mpv-video.js',
@@ -324,8 +353,8 @@
         });
 
         defineModule('tigerest/mpv-audio.js', [
-            'events', 'apphost', 'appSettings', 'toast', 'connectionManager'
-        ], function (events, appHost, appSettings, toast, connectionManager) {
+            'events', 'apphost', 'appSettings', 'toast', 'connectionManager', 'userSettings'
+        ], function (events, appHost, appSettings, toast, connectionManager, userSettings) {
             const NativeAudioPlayer = window._mpvAudioPlayer;
             return class TigerestMpvAudioPlayer extends NativeAudioPlayer {
                 constructor() {
@@ -337,6 +366,7 @@
                         connectionManager: moduleValue(connectionManager)
                     });
                     this.name = 'Tigerest MPV Audio Player';
+                    followThemeSongSetting({appSettings: moduleValue(appSettings), userSettings: moduleValue(userSettings)});
                 }
             };
         });

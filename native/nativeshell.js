@@ -89,6 +89,9 @@ window.NativeShell = {
     }
 };
 
+// mpv plays all of these; Emby sends them untouched and transcodes anything else to mp3.
+const EMBY_DIRECT_AUDIO_CONTAINERS = 'mp3,flac,aac,m4a,m4b,mp4,alac,ogg,oga,opus,webma,webm,wav,aif,aiff,wma,asf,ape,wv,tta,mpc,mka,dsf,dff,ac3,eac3,dts,mp2';
+
 function getDeviceProfile() {
     const CodecProfiles = [];
 
@@ -188,7 +191,13 @@ function getDeviceProfile() {
         });
     }
 
-    const DirectPlayProfiles = [{ 'Type': 'Audio' }, { 'Type': 'Photo' }];
+    // Emby plays every audio item (music, theme songs) through Audio/<id>/universal
+    // and lists the containers it may send as they are, so it needs them named.
+    // A Container-less profile direct plays everything on Jellyfin; it stays there.
+    const DirectPlayProfiles = [
+        window.TigerestServer?.isJellyfin?.() ? { 'Type': 'Audio' } : { 'Type': 'Audio', 'Container': EMBY_DIRECT_AUDIO_CONTAINERS },
+        { 'Type': 'Photo' }
+    ];
 
     if (!jmpInfo.settings.video.always_force_transcode) {
         DirectPlayProfiles.push({ 'Type': 'Video' });
@@ -200,7 +209,9 @@ function getDeviceProfile() {
         'MusicStreamingTranscodingBitrate': 1280000,
         'TimelineOffsetSeconds': 5,
         'TranscodingProfiles': [
-            { 'Type': 'Audio' },
+            // Emby reads the Audio + Streaming entry's container for every audio
+            // item; without it a series page with a theme song fails to play.
+            { 'Type': 'Audio', 'Context': 'Streaming', 'Container': 'mp3', 'AudioCodec': 'mp3', 'Protocol': 'http' },
             {
                 'Container': 'ts',
                 'Type': 'Video',
@@ -850,7 +861,7 @@ function getTigerestSettingsCategories() {
         home: {
             title: '首页设置',
             icon: '&#xe88a;', // home
-            subtitle: '启动全屏、展示顺序与继续观看'
+            subtitle: '启动全屏、展示顺序、继续观看与主题曲'
         },
         audio: {
             title: '音频',
