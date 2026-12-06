@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows 3.2.0.2，以及 Android、Mac、iPhone／iPad 与 Apple TV 的 3.2.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac 与 iPhone／iPad 的 3.2.1，以及 Apple TV 的 3.2.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -29,6 +29,15 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.2.1 更新了什么
+
+- **海报落点（Emby 4.9）：** 竖屏或窄窗口里从媒体库点开剧集或电影，海报不再飞到详情页顶部的背景图上，而是落在详情页的海报上。
+- **剧集页的主题曲（Emby）：** Emby 4.8 不再弹「播放错误」，主题曲能正常播放；「设置 → 首页」新增「播放主题曲」开关。
+- **退出登录后返回：** 在登录页按返回会打开服务器列表，不再停在登录页。
+- **「打开本地视频」点了没反应（Windows）：** 部分 Windows 11 上不弹出选择文件的窗口，现在选择窗口在主线程里打开（[#50](https://github.com/Tigerest/Tigerest-Theater/issues/50)）。
+- **播放时整个窗口「未响应」（Windows）：** 播放内核卡住时界面不再跟着卡住。内核本身卡住的原因还在查，见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting#视频卡顿花屏或只有声音)。
+- Apple TV 不用网页脚本，这些修复不涉及它，仍是 3.2.0。
 
 ## 3.2.0.2 更新了什么（Windows）
 
@@ -184,7 +193,7 @@
 
 2.6.1 起 Windows 网页界面按屏幕刷新率运行，并新增 iPad 客户端；2.7.0 起首页「继续观看」按观看记录排序，兼容 Emby 4.8–4.10 和 .strm 媒体库，并补充了 Apple TV 首版。完整记录见[更新记录](https://github.com/Tigerest/Tigerest-Theater/blob/main/CHANGELOG.md)。
 
-**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.2.0.2 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.2.1 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 ## 各平台功能范围
 

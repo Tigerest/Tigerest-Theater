@@ -1,5 +1,26 @@
 # 更新记录
 
+## v3.2.1 — 2026-12-07
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.2.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.1/TigerestTheater-3.2.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.2.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.1/TigerestTheater-3.2.1-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.2.1 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.1/TigerestTheater-3.2.1-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.2.1 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.1/TigerestTheater-3.2.1-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.2.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.1/TigerestTheater-3.2.1-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.2.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.0/TigerestTheater-3.2.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows、Android、Mac 与 iPhone／iPad 一起更新到 3.2.1（Windows 的上一版是 3.2.0.2，其余是 3.2.0）。Apple TV 不用网页脚本，这些修复不涉及它，仍是 3.2.0。
+
+**海报落点、主题曲、打开本地视频等修复**
+
+- 连接 Emby 4.9 时，竖屏或窄窗口里从媒体库点开剧集或电影，海报飞到了详情页顶部的背景图上：Emby 4.9 先显示背景图、约 0.1 秒后才放海报，客户端在海报出来之前就定了落点。现在等海报出来再落（只有单集这种图被 Emby 藏起来的页面才落在背景图上）。
+- 连接 Emby 时剧集页的主题曲又能播放了（4.8 不再弹「播放错误」），flac、m4a 等主题曲不转码；「设置 → 首页」新增「播放主题曲」开关，默认打开。
+- 退出登录后在登录页按返回，现在会打开客户端的服务器列表，不再一直停在登录页。
+- Windows：部分 Windows 11 上点「打开本地视频」或按 `Ctrl+O` 没有反应（[#50](https://github.com/Tigerest/Tigerest-Theater/issues/50)）：Qt 在另一个线程里打开系统的选择文件窗口，被系统拒绝。现在选择窗口（包括导入 RIFE 扩展包）在主线程里打开。
+- Windows：播放时整个窗口「未响应」几秒到几分钟：任务栏代码每次播放位置变化都同步向播放内核问片长，内核卡住时界面跟着等。现在改用内核主动报告的片长。内核本身卡住（开着 RTX 视频增强、显示器切到 23.976 Hz 时）的原因还没查清，列为已知问题。
+
 ## v3.2.0.2 — 2026-12-03
 
 | 平台 | 安装包 | 系统要求 |
