@@ -40,6 +40,7 @@ private:
   QWinThumbnailToolButton* m_prev;
   QWinThumbnailToolButton* m_next;
 
+  qint64 m_duration = 0;
   bool m_initialized;
   EventRegistrationToken m_buttonPressedToken;
   Microsoft::WRL::ComPtr<ABI::Windows::Media::ISystemMediaTransportControls> m_systemControls;

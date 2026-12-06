@@ -65,6 +65,7 @@ void TaskbarComponentWin::setWindow(QQuickWindow* window)
   }
 
   connect(&PlayerComponent::Get(), &PlayerComponent::positionUpdate, this, &TaskbarComponentWin::setProgress);
+  connect(&PlayerComponent::Get(), &PlayerComponent::updateDuration, this, [this](qint64 duration) { m_duration = duration; });
   connect(&PlayerComponent::Get(), &PlayerComponent::playing, this, &TaskbarComponentWin::playing);
   connect(&PlayerComponent::Get(), &PlayerComponent::paused, this, &TaskbarComponentWin::paused);
   connect(&PlayerComponent::Get(), &PlayerComponent::stopped, this, &TaskbarComponentWin::stopped);
@@ -112,6 +113,7 @@ void TaskbarComponentWin::paused()
 /////////////////////////////////////////////////////////////////////////////////////////
 void TaskbarComponentWin::stopped()
 {
+  m_duration = 0;
   setControlsVisible(false);
 }
 
@@ -137,11 +139,13 @@ void TaskbarComponentWin::setControlsVisible(bool value)
 /////////////////////////////////////////////////////////////////////////////////////////
 void TaskbarComponentWin::setProgress(quint64 value)
 {
+  // Position reports arrive many times a second on the GUI thread. Reading the
+  // duration from mpv here waited for its core thread: when that thread was
+  // stuck behind the video output, the whole window stopped responding.
   if (m_button) {
-    qint64 duration = PlayerComponent::Get().getDuration();
     int progress = 0;
-    if (duration != 0) {
-      progress = (int) (value / duration / 10);
+    if (m_duration > 0) {
+      progress = int(qBound<quint64>(0, value * 100 / quint64(m_duration), 100));
     }
     m_button->progress()->setValue(progress);
   }
