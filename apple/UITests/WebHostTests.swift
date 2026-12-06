@@ -324,6 +324,28 @@ extension WebHostTests {
         XCTAssertTrue(statusBarContent.waitForExistence(timeout: 5), "退出播放器后应恢复系统顶栏")
     }
 
+    /// Emby plays a series page's theme song behind the page (3.2.1): the page
+    /// stays in front and takes taps; the next video opens the player as before.
+    @MainActor func testThemeSongPlaysBehindThePage() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        XCTAssertTrue(statusBarContent.waitForExistence(timeout: 5))
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        app.buttons["播放主题曲"].tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "主题曲播放中", "主题曲失败")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15), "主题曲播放时网页不能被播放界面盖住")
+        XCTAssertFalse(app.buttons["退出播放"].exists, "主题曲不打开播放界面")
+        XCTAssertTrue(statusBarContent.exists, "主题曲不隐藏系统顶栏")
+        XCTAssertEqual(result.label, "主题曲播放中")
+        app.buttons["离开剧集页"].tap()
+        XCTAssertTrue(app.staticTexts["主题曲之后的单集"].waitForExistence(timeout: 10), "之后的视频照常打开播放界面")
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(app.staticTexts["主题曲已停止"].waitForExistence(timeout: 5))
+    }
+
     // iPadOS retains empty status-bar containers in SpringBoard even when hidden.
     // Assert its actual clock/battery content rather than the container's existence.
     @MainActor private var statusBarContent: XCUIElement {

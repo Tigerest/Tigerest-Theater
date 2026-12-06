@@ -18,6 +18,9 @@ import AppleCore
     private var interruptionIntent: UInt64?
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
     @Published var active = false
+    /// The player covers the page: while a video plays. Music (an Emby series
+    /// page's theme song too) plays behind the page, which has its own controls.
+    @Published private(set) var presented = false
     @Published var paused = true
     @Published var buffering = false
     @Published var locked = false
@@ -82,11 +85,11 @@ import AppleCore
         case "load":
             guard let url = arg(0).string else { throw CoreError.invalidAddress }; try validateMedia(url)
             stop(notify: false)
-            metadata = arg(2); title = metadata["title"].string ?? metadata["metadata"]["Name"].string ?? "正在播放"
+            metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? metadata["metadata"]["Name"].string ?? "正在播放"
             let session = AVAudioSession.sharedInstance()
             // Playback already permits AirPlay/A2DP. Their explicit options are for
             // playAndRecord and produce paramErr (-50) on physical iPads.
-            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setCategory(.playback, mode: video ? .moviePlayback : .default)
             // Without this every route reports two channels and mpv downmixes
             // 5.1/7.1 to stereo. Spatial-capable routes (AirPods Pro/Max) then
             // present multichannel output, which the system spatializes.
@@ -99,12 +102,13 @@ import AppleCore
                 // Apple-native interpolation takes the item where it is on; RIFE otherwise.
                 var interpolation: String?
                 #if NATIVE_VTFI
-                interpolation = nativeInterpolationFilter()
+                if video { interpolation = nativeInterpolationFilter() }
                 if let interpolation { try next.command(["vf", "add", interpolation]) }
                 #endif
                 #if RIFE_NATIVE
-                if interpolation == nil, model.settings.get("video", "aiRife").bool == true { try next.command(["vf", "add", "@tigerest-rife:tigerest-rife"]) }
+                if video, interpolation == nil, model.settings.get("video", "aiRife").bool == true { try next.command(["vf", "add", "@tigerest-rife:tigerest-rife"]) }
                 #endif
+                if !video { try next.set("vid", "no") } // Cover art is not a video.
                 try next.set("volume", String(preferredVolume))
                 try next.set("mute", preferredMuted ? "yes" : "no")
                 audio = arg(3); subtitle = arg(4)
@@ -120,10 +124,11 @@ import AppleCore
                 try next.command(["loadfile", url, "replace"])
             } catch { next.close(); engine = nil; throw error }
             backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
-            model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
-            UIApplication.shared.isIdleTimerDisabled = true
+            model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
+            UIApplication.shared.isIdleTimerDisabled = video
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
-            model.danmaku.autoMatch(metadata["metadata"],mediaURL:URL(string:url)); emit("windowVisible", [.bool(true)]); emit("onMetaData", [metadata, .string(url)])
+            if video { model.danmaku.autoMatch(metadata["metadata"],mediaURL:URL(string:url)) }
+            emit("windowVisible", [.bool(video)]); emit("onMetaData", [metadata, .string(url)])
         case "showMessage":
             guard let text = arg(0).string, text.utf8.count <= 8192 else { throw CoreError.invalidRequest }
             // Argument-array command: room/member text cannot become an mpv command.
@@ -265,13 +270,14 @@ import AppleCore
         guard state.finish(generation: generation) else { return }
         stop(notify: false); emit("finished"); emit("stopped")
     }
-    private func fail(_ message: String) { stop(notify: false); emit("error", [.string(message)]); emit("stopped"); model.error = message }
+    /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
+    private func fail(_ message: String) { let video = presented; stop(notify: false); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         model.diagnostics.record("info", "Player stop; notify=" + String(notify))
         if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:position); model.offlinePlayback=nil }
         let wasActive = state.finish(generation: state.generation)
         danmakuEpoch &+= 1; model.danmaku.clear(); timer?.invalidate(); timer = nil; temporary = TemporarySpeed()
-        engine?.close(); engine = nil; active = false; loaded = false
+        engine?.close(); engine = nil; active = false; presented = false; loaded = false
         backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
         interactionRevision &+= 1
         UIApplication.shared.isIdleTimerDisabled = false

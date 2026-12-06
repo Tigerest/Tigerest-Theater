@@ -10,6 +10,8 @@ public struct PlaybackState: Sendable {
     public func mayResume(interruptedAt: UInt64) -> Bool { active && interruptedAt == pauseIntent }
 }
 public enum PlaybackContract {
+    /// The shared page loads music, theme songs included, as `music`; as on Android, anything else is a video.
+    public static func isVideo(_ type: String?) -> Bool { !["audio", "music"].contains((type ?? "").lowercased()) }
     public static func track(_ value: String) -> String { let clean = value.hasPrefix("#") ? String(value.dropFirst()) : value; return (Int(clean).map { $0 >= 0 } == true) ? clean : "no" }
     public static func rate(_ value: Double) throws -> Double { let rate = value / 1000; guard rate.isFinite, (0.25...4).contains(rate) else { throw CoreError.invalidRequest }; return rate }
     public static func seconds(_ milliseconds: Double) throws -> Double { guard milliseconds.isFinite else { throw CoreError.invalidRequest }; return max(0, milliseconds / 1000) }

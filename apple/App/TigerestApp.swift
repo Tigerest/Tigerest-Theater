@@ -35,7 +35,7 @@ struct RootView: View {
         .alert("操作未完成", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("好") { model.error = nil } } message: { Text(model.error ?? "") }
         .overlay { PlayerPresentation(player: model.player) }
         .statusBarHidden(playbackActive)
-        .onReceive(model.player.$active.removeDuplicates()) { playbackActive = $0 }
+        .onReceive(model.player.$presented.removeDuplicates()) { playbackActive = $0 }
         .onAppear {
             model.start()
             #if DEBUG
@@ -102,13 +102,13 @@ struct LibraryPresentation: View {
     let host: WebHost
     @ObservedObject var player: PlaybackController
     var body: some View {
-        WebView(host: host).id(ObjectIdentifier(host)).allowsHitTesting(!player.active).accessibilityHidden(player.active)
+        WebView(host: host).id(ObjectIdentifier(host)).allowsHitTesting(!player.presented).accessibilityHidden(player.presented)
     }
 }
 
 struct PlayerPresentation: View {
     @ObservedObject var player: PlaybackController
-    var body: some View { if player.active { PlayerView(player: player) } }
+    var body: some View { if player.presented { PlayerView(player: player) } }
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {

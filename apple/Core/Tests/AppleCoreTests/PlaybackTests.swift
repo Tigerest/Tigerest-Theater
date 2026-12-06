@@ -19,6 +19,10 @@ import Testing
     #expect(try PlaybackContract.seconds(3600)==3.6)
     #expect(throws:(any Error).self) { try PlaybackContract.rate(5000) }
 }
+@Test func onlyMusicPlaysWithoutAPicture() {
+    #expect(!PlaybackContract.isVideo("music")); #expect(!PlaybackContract.isVideo("Audio"))
+    #expect(PlaybackContract.isVideo("video")); #expect(PlaybackContract.isVideo("")); #expect(PlaybackContract.isVideo(nil))
+}
 @Test func temporaryRateRestoresExactlyOnce() {
     var speed=TemporarySpeed()
     let a=speed.begin(current:1.25), b=speed.begin(current:2), c=speed.end(), d=speed.end()
