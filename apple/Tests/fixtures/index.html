@@ -3,7 +3,7 @@
 <button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
-<button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button>
+<button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
 <script>
 let keyboardLoads=0;
 async function startKeyboard(){keyboardLoads++;await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:2000},{type:'video',title:'键盘暂停验证'},1,-1);status.textContent='键盘播放次数 '+keyboardLoads;}
@@ -79,6 +79,18 @@ async function leaveThemeSong(){try{
   await api.player.load(location.origin+'/fixture.mp4',{autoplay:false},{type:'video',title:'主题曲之后的单集'},1,-1);
   status.textContent='主题曲已停止';
  }catch(e){status.textContent='主题曲失败 '+e.message}}
+// Emby's sign-in page after signing out, the server's start page behind it, with the production navigation plugin.
+function signedOutPage(){try{
+  history.replaceState(null,'','#!/index.html');const start=navigation.currentEntry.index;
+  history.pushState(null,'','#!/startup/login.html');
+  const connectionManager={currentApiClient:()=>({isLoggedIn:()=>false})};
+  const appRouter={back:()=>history.back(),canGoBack:()=>navigation.currentEntry.index>start,logout(){},beginConnectionWizard(){}};
+  window.TigerestLibrarySearch.instance={connectionManager};
+  window.Emby={Page:appRouter};
+  new _sessionNavigationPlugin({appRouter,connectionManager,pageJs:{handleRoute(){},getRoute:path=>({anonymous:path.startsWith('/startup/')})},
+   viewManager:{currentViewInfo:()=>({startup:true}),disableRestoreOnCurrentViews(){}}});
+  status.textContent='登录页就绪';
+ }catch(e){status.textContent='登录页失败 '+e.message}}
 async function verifyAssets(){try{await Promise.all(['anime','movies','series','favorites'].map(name=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>img.naturalWidth>100?resolve():reject(Error('尺寸异常'));img.onerror=()=>reject(Error(name+'图片失败'));img.src='tigerest://bundle/home-art/'+name+'.png'})));status.textContent='四张首页图片加载通过'}catch(e){status.textContent='首页图片失败 '+e.message}}
 async function verifyQuality(){try{const setting=jmpInfo.settingsDescriptions.mpv.find(x=>x.key==='shaderPreset');if(!setting||setting.options.length!==4)throw Error('主设置缺少选项');await api.settings.setValue('mpv','shaderPreset','liveaction');if((await api.player.mpvDiagnostics()).qualityPreset!=='tigerest-liveaction')throw Error('选择未应用');await api.settings.resetToDefault('mpv');if((await api.player.mpvDiagnostics()).qualityPreset!=='native')throw Error('恢复无效');status.textContent='主设置画质校验通过'}catch(e){status.textContent='主设置画质失败 '+e.message}}
 async function verifyDanmaku(){try{await api.settings.setValue('danmaku','apiServer',location.origin);await api.settings.setValue('mpv','enableDanmaku',false);await api.player.load(location.origin+'/fixture.mp4',{autoplay:false,startMilliseconds:4000},{type:'video',title:'弹幕验收',metadata:{Id:'danmaku-fixture',SeriesName:'弹幕验收作品',ParentIndexNumber:'1',IndexNumber:'1',Name:'开始'}},1,-1);await api.danmaku.setEnabled(true);await until(async()=>{const sources=await api.danmaku.sources();return sources.length===1&&sources[0].count===3});await api.danmaku.setSource(location.origin+'/1230001',false,1.5);let sources=await api.danmaku.sources();if(sources[0].enabled||sources[0].delay!==1.5)throw Error('来源设置无效');await api.danmaku.setSource(location.origin+'/1230001',true,0);status.textContent='弹幕匹配开关与偏移通过'}catch(e){await api.player.stop();status.textContent='弹幕失败 '+e.message}}

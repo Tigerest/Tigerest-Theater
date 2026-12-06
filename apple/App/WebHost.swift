@@ -64,13 +64,16 @@ import AppleCore
     /// Page-owned back first (server choice, client menu, the poster flight back),
     /// then an open dialog, then Emby's router, which stops at the home page;
     /// the page's raw history was the app's own start page behind home.
+    /// Signed out, the router's Back opens the server list once nothing is left
+    /// behind the sign-in page (sessionNavigationPlugin.js), so it is asked then too.
     private static let backScript = """
     (() => {
         if (window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || window.TigerestHomeMotion?.handleNativeBack()) return true;
         if (document.querySelector('.dialogContainer .dialog')) { history.back(); return true; }
         const router = window.Emby?.Page;
         if (typeof router?.canGoBack !== 'function') return false;
-        if (router.canGoBack()) router.back();
+        const manager = window.TigerestLibrarySearch?.instance?.connectionManager;
+        if (router.canGoBack() || (manager && !manager.currentApiClient?.()?.isLoggedIn?.())) router.back();
         return true;
     })()
     """

@@ -346,6 +346,30 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["主题曲已停止"].waitForExistence(timeout: 5))
     }
 
+    /// Signed out, a swipe back from the sign-in page opens the server list (3.2.1),
+    /// also once nothing is left behind the page.
+    @MainActor func testSwipeBackFromSignInOpensServerList() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let signedOut = app.buttons["退出登录后的登录页"]
+        for _ in 0..<4 where !signedOut.isHittable { app.webViews.firstMatch.swipeUp() }
+        signedOut.tap()
+        let ready = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "登录页")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 5)); XCTAssertEqual(ready.label, "登录页就绪")
+        for step in ["后面是服务器的起始页", "后面没有页面"] {
+            Thread.sleep(forTimeInterval: 0.8) // Let the previous sheet finish dismissing.
+            let web = app.webViews.firstMatch, edge = web.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 6, dy: 0))
+            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 220, dy: 0)))
+            XCTAssertTrue(app.staticTexts["已连接的服务器"].waitForExistence(timeout: 5), "登录页左滑返回应打开服务器列表：" + step)
+            app.buttons["取消"].tap()
+            XCTAssertTrue(app.staticTexts["已连接的服务器"].waitForNonExistence(timeout: 5))
+        }
+    }
+
     // iPadOS retains empty status-bar containers in SpringBoard even when hidden.
     // Assert its actual clock/battery content rather than the container's existence.
     @MainActor private var statusBarContent: XCUIElement {
