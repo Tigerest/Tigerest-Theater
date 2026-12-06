@@ -251,8 +251,12 @@
             // Emby keeps a hidden side-poster before the visible main poster in DOM order.
             // Jellyfin draws its detail poster as a card background. Below 50em Emby
             // hides an episode's 16:9 image and shows it only as the top backdrop.
+            // Emby 4.9 shows the backdrop about 100 ms before it puts the card
+            // in the main image, and a narrow window's poster landed on the
+            // backdrop: take it only once that card is there and hidden.
             for (const selector of ['.detailImageContainer-main img.cardImage','.detailImageContainer img','.detailImageContainer .primaryImage',
                 '.detailImageContainer .cardImageContainer','.detailImageContainer','.itemDetailImage','.itemBackdropContainer > .itemBackdrop']) {
+                if (selector.startsWith('.itemBackdropContainer') && Array.from(root.querySelectorAll('.detailImageContainer-main')).some(main => !main.querySelector('.card'))) return null;
                 const visible = Array.from(root.querySelectorAll(selector)).find(node => {
                     const rect = node.getBoundingClientRect();
                     return rect.width > 1 && rect.height > 1 && getComputedStyle(node).visibility !== 'hidden';

@@ -68,5 +68,21 @@ withBrowser(routes,async({evaluate,call})=>{
   leaks:document.querySelectorAll('.tigerest-motion-layer,.tigerest-motion-poster,[data-tigerest-poster-held]').length,id:fixture.state.params.id})`);
  assert.equal(back.id,'series');assert.equal(back.leaks,0);
  assert.ok(back.metric.kind==='poster'&&!back.metric.fallback&&near(back.flight.last,back.pressed)<2,'the backdrop still flies back to its card: '+JSON.stringify(back.metric));
- console.log('episode motion fixture:',JSON.stringify({opened:opened.metric.landingErrorPx,returned:returned.metric.landingErrorPx,compact:compact.metric.landingErrorPx,compactReturn:back.metric.landingErrorPx}));
+ // Emby 4.9 shows the backdrop about 100 ms before it puts the card in the
+ // main image. The poster waits for that card instead of taking the backdrop.
+ await evaluate(`(()=>{const episode=document.querySelector('#episode');
+  episode.innerHTML='<div class="itemBackdropContainer" style="position:relative;height:300px"><div class="itemBackdrop" style="position:absolute;inset:60px 0 0;background:url(/thumb.svg) center/cover"></div></div>'
+   +'<div class="detailImageContainer detailImageContainer-main" style="width:auto;height:auto"></div><h1>第 1 集</h1>';
+  const observer=new MutationObserver(()=>{if(episode.classList.contains('hide'))return;observer.disconnect();
+   setTimeout(()=>episode.querySelector('.detailImageContainer-main').innerHTML='<div class="card"><img class="cardImage" src="/thumb.svg" style="width:240px;height:135px"></div>',150);});
+  observer.observe(episode,{attributes:true,attributeFilter:['class']});
+  const image=document.querySelector('#season [data-id="ep1"] img');image.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));window.opening=router.showItem({Id:'ep1',Type:'Episode'});return true;})()`);
+ await evaluate('opening');
+ const late=await evaluate(`({metric:TigerestHomeTransitions.last,flight:flights.at(-1),target:document.querySelector('#episode .detailImageContainer-main img').getBoundingClientRect().toJSON(),
+  backdrop:document.querySelector('#episode .itemBackdrop').getBoundingClientRect().toJSON(),id:fixture.state.params.id})`);
+ assert.equal(late.id,'ep1');
+ assert.ok(late.metric.kind==='poster'&&!late.metric.fallback&&late.metric.landingErrorPx<2,'the thumbnail waits for the late main image: '+JSON.stringify(late.metric));
+ assert.ok(near(late.flight.last,late.target)<2&&near(late.flight.last,late.backdrop)>20,'last poster frame covers the main image, not the backdrop: '+JSON.stringify({last:late.flight.last,target:late.target}));
+ await evaluate('router.back()');
+ console.log('episode motion fixture:',JSON.stringify({opened:opened.metric.landingErrorPx,returned:returned.metric.landingErrorPx,compact:compact.metric.landingErrorPx,compactReturn:back.metric.landingErrorPx,lateMain:late.metric.landingErrorPx}));
 },{gpu:true,visible:true}).catch(error=>{console.error(error);process.exitCode=1;});
