@@ -40,6 +40,7 @@
 #include "ReleaseFeed.h"
 #include "CommunityBridge.h"
 #include "LocalMedia.h"
+#include "NativeFileDialog.h"
 #include "MainThreadWatchdog.h"
 #include "player/PlayerComponent.h"
 #include "Version.h"
@@ -246,7 +247,7 @@ bool SystemComponent::chooseLocalFiles()
   connect(dialog, &QFileDialog::filesSelected, this, [this](const QStringList& selected) {
     openLocalFiles(LocalMedia::filesFromArguments(selected, QDir::currentPath()));
   });
-  dialog->open();
+  showFileDialog(dialog);
   return true;
 }
 

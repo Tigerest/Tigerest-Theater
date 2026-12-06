@@ -40,6 +40,7 @@
 #include "interpolation/windows/RifePreparationOverlay.h"
 #include "interpolation/windows/RifeExtensionManager.h"
 #include <QFileDialog>
+#include "system/NativeFileDialog.h"
 #include "Version.h"
 #include "display/win/WindowsHdr.h"
 #include "utils/win/SystemLoad.h"
@@ -296,7 +297,7 @@ bool PlayerComponent::importRifeExtension()
     const auto files=dialog->selectedFiles();
     if(!files.isEmpty()&&!m_rifeExtension->status()["busy"].toBool())m_rifeExtension->importPackage(files.first());
   });
-  dialog->open();return true;
+  showFileDialog(dialog);return true;
 }
 void PlayerComponent::cancelRifeExtensionOperation(){if(m_rifeExtension)m_rifeExtension->cancel();}
 bool PlayerComponent::removeRifeExtension()
