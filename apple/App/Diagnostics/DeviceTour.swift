@@ -86,6 +86,9 @@ extension Notification.Name {
             if action == "toggle" { model.player.orientation.toggle() }
             return .string(model.player.orientation.status)
         }
+        if let change = command["setting"].array, change.count == 3 {
+            try model.settings.set(change[0].string ?? "", change[1].string ?? "", change[2]); try model.player.applySettings(); return .null
+        }
         if command["profile"].bool == true { return .string(model.profiles.directory.path) }
         #if NATIVE_PIP
         if let action = command["pip"].string {
