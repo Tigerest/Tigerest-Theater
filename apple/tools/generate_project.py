@@ -60,17 +60,23 @@ def generate():
         for path in [ROOT/'NativeInterpolation/vf_tigerest_vtfi.c',ROOT/'NativeInterpolation/TigerestVTInterpolator.m',registry]:
             relative=os.path.relpath(path,ROOT)
             ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
+    # Picture in picture: our copy of mpv's vo.c links before the archive's.
+    native_pip=(ROOT/'Generated/NativeFilters/mpv/video/out/vo_tigerest.c').exists()
+    if native_pip:
+        for path in [ROOT/'NativePictureInPicture/TigerestPictureInPicture.m',ROOT/'NativePictureInPicture/TigerestSubtitleBlend.c',ROOT/'Generated/NativeFilters/mpv/video/out/vo_tigerest.c']:
+            relative=os.path.relpath(path,ROOT)
+            ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
     phases=[obj('srcphase' ,'PBXSourcesBuildPhase',buildActionMask=2147483647,files=sources,runOnlyForDeploymentPostprocessing=0),obj('resphase','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resources,runOnlyForDeploymentPostprocessing=0),obj('frameworkphase','PBXFrameworksBuildPhase',buildActionMask=2147483647,files=[obj(x+'link','PBXBuildFile',productRef=x) for x in libs],runOnlyForDeploymentPostprocessing=0)]
     settings={'PRODUCT_NAME':'TigerestTheater','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.universal','INFOPLIST_FILE':'Config/Info.plist','SWIFT_VERSION':'5.0','IPHONEOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'1,2','CODE_SIGN_STYLE':'Automatic','SDKROOT':'iphoneos','SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','SUPPORTS_MACCATALYST':'NO','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
     if native_rife or native_filters:
         # Both filters compile against the same private mpv headers.
         generated='Generated/NativeFilters' if native_filters else 'Generated/NativeRIFE'
         include=['$(inherited)',f'$(SRCROOT)/{generated}',f'$(SRCROOT)/{generated}/mpv',f'$(SRCROOT)/{generated}/mpv/filters']
-        include+=(['$(SRCROOT)/NativeRIFE','$(SRCROOT)/../src/player/interpolation'] if native_rife else [])+(['$(SRCROOT)/NativeInterpolation'] if native_filters else [])
-        conditions=' '.join((['RIFE_NATIVE'] if native_rife else [])+(['NATIVE_VTFI'] if native_filters else []))
+        include+=(['$(SRCROOT)/NativeRIFE','$(SRCROOT)/../src/player/interpolation'] if native_rife else [])+(['$(SRCROOT)/NativeInterpolation'] if native_filters else [])+(['$(SRCROOT)/NativePictureInPicture'] if native_pip else [])
+        conditions=' '.join((['RIFE_NATIVE'] if native_rife else [])+(['NATIVE_VTFI'] if native_filters else [])+(['NATIVE_PIP'] if native_pip else []))
         frameworks=(' -framework CoreML -framework Metal' if native_rife else '')+(' -framework VideoToolbox -framework CoreMedia -framework CoreVideo' if native_filters else '')
         settings.update({'HEADER_SEARCH_PATHS':include,'HEADER_SEARCH_PATHS[sdk=iphoneos*]':include+[f'$(SRCROOT)/{generated}/device'],'HEADER_SEARCH_PATHS[sdk=iphonesimulator*]':include+[f'$(SRCROOT)/{generated}/simulator'],'CLANG_CXX_LANGUAGE_STANDARD':'c++17','CLANG_ENABLE_OBJC_ARC':'YES','GCC_C_LANGUAGE_STANDARD':'gnu11','OTHER_LDFLAGS':'$(inherited)'+frameworks,'SWIFT_ACTIVE_COMPILATION_CONDITIONS':'$(inherited) '+conditions})
-    target=obj('app' ,'PBXNativeTarget',name='TigerestTheater',productName='TigerestTheater',productReference=product,productType='com.apple.product-type.application',buildConfigurationList=configurations('app',{**settings,'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon'}),buildPhases=phases,buildRules=[],dependencies=[],packageProductDependencies=libs)
+    target=obj('app' ,'PBXNativeTarget',name='TigerestTheater',productName='TigerestTheater',productReference=product,productType='com.apple.product-type.application',buildConfigurationList=configurations('app',{**settings,'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon',**({'SWIFT_OBJC_BRIDGING_HEADER':'NativePictureInPicture/TigerestPictureInPicture.h'} if native_pip else {})}),buildPhases=phases,buildRules=[],dependencies=[],packageProductDependencies=libs)
     testFiles=[]
     for path in sorted((ROOT/'UITests').glob('*.swift')):
         relative=str(path.relative_to(ROOT));ref=file(relative,'sourcecode.swift');files.append(ref);testFiles.append(obj(relative+'build','PBXBuildFile',fileRef=ref))

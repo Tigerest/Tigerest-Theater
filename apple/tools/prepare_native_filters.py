@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Prepare the private mpv headers and filter registries for the Apple-native
-interpolation filter (apple/NativeInterpolation) in the iOS and tvOS apps.
+"""Prepare the private mpv headers, filter registries and video output for the
+Apple-native interpolation filter (apple/NativeInterpolation) in the iOS and
+tvOS apps and for picture in picture (apple/NativePictureInPicture) on iOS.
 
 MPVKit ships mpv as a static archive. Like prepare_native_rife.py, this writes
 a copy of mpv's filters/user_filters.c whose list starts with our filters; the
 apps compile it, so it links before the archive and every built-in filter
 stays. Three registries: the iOS app with and without the iPad RIFE filter,
-and the tvOS app (interpolation only). Headers come from the pinned mpv source
+and the tvOS app (interpolation only). The iOS app compiles its own copy of
+mpv's video/out/vo.c the same way: each frame first asks picture in picture
+where it goes. Headers come from the pinned mpv source
 (a checkout at REVISION, or the verified copy prepare_native_rife.py made) and
 from the exact MPVKit artifacts the Swift packages resolved. Nothing installed
 is modified; the output is ignored by git (apple/Generated).
@@ -22,7 +25,9 @@ REVISION = '41f6a645068483470267271e1d09966ca3b9f413'
 MPVKIT = 'd9194243bdc68b87d8989376ab52aee7da6c8e0b'
 CONFIG = ('#define HAVE_POSIX 1\n#define HAVE_VULKAN 1\n#define HAVE_GL 1\n#define HAVE_EGL 0\n#define HAVE_ZIMG 0\n'
           '#define HAVE_VAPOURSYNTH 0\n#define HAVE_RUBBERBAND 0\n#define HAVE_VDPAU 0\n#define HAVE_VAAPI 0\n'
-          '#define HAVE_D3D_HWACCEL 0\n#define HAVE_GPL 0\n')
+          '#define HAVE_D3D_HWACCEL 0\n#define HAVE_GPL 0\n'
+          # As MPVKit configures it for Darwin (its feature list is in the archive).
+          '#define HAVE_DARWIN 1\n#define HAVE_MAC_THREAD_NAME 1\n')
 SLICES = [('device', 'ios-arm64'), ('simulator', 'ios-arm64_x86_64-simulator'),
           ('tvos', 'tvos-arm64_arm64e'), ('tvsimulator', 'tvos-arm64_x86_64-simulator')]
 
@@ -49,6 +54,36 @@ def registry(text, entries):
     return text.replace(anchor, externs + anchor + listed)
 
 
+def video_output(text):
+    """mpv's video/out/vo.c with apple/NativePictureInPicture asked about every frame."""
+    def edit(old, new):
+        nonlocal text
+        assert text.count(old) == 1, 'mpv video/out/vo.c changed shape: ' + old
+        text = text.replace(old, new)
+    edit('extern const struct vo_driver video_out_mediacodec_embed;\n',
+         '#include "TigerestPictureInPicture.h"\n\nextern const struct vo_driver video_out_mediacodec_embed;\n')
+    edit('    struct stats_ctx *stats;\n};\n', '    struct stats_ctx *stats;\n\n    struct tigerest_pip *pip; // VO thread only\n};\n')
+    edit('    read_opts(vo);\n    update_display_fps(vo);\n    vo_event(vo, VO_EVENT_WIN_STATE);\n',
+         '    in->pip = tigerest_pip_create(vo);\n    read_opts(vo);\n    update_display_fps(vo);\n    vo_event(vo, VO_EVENT_WIN_STATE);\n')
+    edit('    in->current_frame = NULL;\n    vo->driver->uninit(vo);\n',
+         '    in->current_frame = NULL;\n    tigerest_pip_destroy(in->pip);\n    vo->driver->uninit(vo);\n')
+    edit('        in->visible = vo->driver->draw_frame(vo, frame);\n',
+         '        int to = tigerest_pip_begin(in->pip, frame);\n'
+         '        in->visible = to & TIGEREST_PIP_DRAW_GPU ? vo->driver->draw_frame(vo, frame) : true;\n')
+    edit('        stats_time_start(in->stats, "video-flip");\n\n        vo->driver->flip_page(vo);\n',
+         '        stats_time_start(in->stats, "video-flip");\n\n'
+         '        if (to & TIGEREST_PIP_DRAW_LAYER)\n            tigerest_pip_show(in->pip);\n'
+         '        if (to & TIGEREST_PIP_DRAW_GPU)\n            vo->driver->flip_page(vo);\n')
+    edit('        if (vo->driver->get_vsync)\n            vo->driver->get_vsync(vo, &vsync);\n',
+         '        if (vo->driver->get_vsync && (to & TIGEREST_PIP_DRAW_GPU))\n            vo->driver->get_vsync(vo, &vsync);\n')
+    edit('    vo->driver->draw_frame(vo, frame);\n    vo->driver->flip_page(vo);\n\n    if (frame != &dummy',
+         '    int to = tigerest_pip_begin(in->pip, frame);\n'
+         '    if (to & TIGEREST_PIP_DRAW_GPU)\n        vo->driver->draw_frame(vo, frame);\n'
+         '    if (to & TIGEREST_PIP_DRAW_LAYER)\n        tigerest_pip_show(in->pip);\n'
+         '    if (to & TIGEREST_PIP_DRAW_GPU)\n        vo->driver->flip_page(vo);\n\n    if (frame != &dummy')
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mpv-source', type=Path)
@@ -62,6 +97,8 @@ def main():
     (out / 'user_filters_ios.c').write_text(registry(filters, ['vf_tigerest_vtfi']))
     (out / 'user_filters_ios_rife.c').write_text(registry(filters, ['vf_tigerest_rife', 'vf_tigerest_vtfi']))
     (out / 'user_filters_tv.c').write_text(registry(filters, ['vf_tigerest_vtfi']))
+    # In its own folder: it includes its neighbours.
+    (out / 'mpv/video/out/vo_tigerest.c').write_text(video_output((source / 'video/out/vo.c').read_text()))
     artifacts = ROOT / 'apple/DerivedData/SourcePackages/artifacts/mpvkit'
     for variant, slice_name in SLICES:
         headers = out / variant

@@ -94,6 +94,9 @@ struct PlayerView: View {
             GestureVideoView(player: player, tapped: { if player.locked { revealUnlock() } else { controls.toggle(); scheduleHide() } }, feedback: gestureFeedback)
                 .accessibilityIdentifier("playerVideo").accessibilityLabel("视频画面")
             DanmakuOverlay(repository:player.model.danmaku,player:player).allowsHitTesting(false)
+            #if NATIVE_PIP
+            PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
+            #endif
             if player.buffering { ProgressView().controlSize(.large) }
             if !dynamicRangeNotice.isEmpty {
                 Text(dynamicRangeNotice).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
@@ -115,6 +118,9 @@ struct PlayerView: View {
                         if !player.locked { Button { act("stop") } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
                         Spacer()
                         Button { presentTutorial() } label: { Image(systemName: "hand.draw") }.accessibilityLabel("手势教程")
+                        #if NATIVE_PIP
+                        PictureInPictureButton(pictureInPicture: player.pictureInPicture)
+                        #endif
                         Button { player.setTouchLocked(true); controls = false } label: { Image(systemName: "lock.open") }.accessibilityLabel("锁定")
                     }
                     Spacer()

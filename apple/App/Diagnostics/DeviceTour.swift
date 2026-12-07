@@ -1,6 +1,8 @@
 #if DEBUG
 import Foundation
 import WebKit
+import Metal
+import UIKit
 import AppleCore
 
 extension Notification.Name {
@@ -28,6 +30,13 @@ extension Notification.Name {
     }
     private var commandURL: URL { URL.cachesDirectory.appending(path: "tour-command.json") }
 
+    /// Whether the app may use the GPU now: the outcome of one empty blit.
+    private static func submitGPUWork() -> String {
+        guard let device = MTLCreateSystemDefaultDevice(), let buffer = device.makeBuffer(length: 4096),
+              let commands = device.makeCommandQueue()?.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { return "unavailable" }
+        blit.fill(buffer: buffer, range: 0..<4096, value: 1); blit.endEncoding(); commands.commit(); commands.waitUntilCompleted()
+        return commands.error.map { "error: \($0)" } ?? "completed"
+    }
     private func poll() async {
         guard !running, let data = try? Data(contentsOf: commandURL),
               let command = try? JSONDecoder().decode(JSONValue.self, from: data),
@@ -65,6 +74,30 @@ extension Notification.Name {
         if let args = command["mpvCommand"].array, let engine = model.player.engine {
             try engine.command(args.compactMap(\.string)); return .null
         }
+        // A file copied into the profile folder, or a URL, without the page: {"load": address, "start": ms}.
+        if let address = command["load"].string {
+            let url = address.contains("://") ? address : model.profiles.directory.appending(path: address).absoluteString
+            return try model.player.dispatch("load", [.string(url), .object(["autoplay": .bool(true), "startMilliseconds": command["start"]]),
+                                                      .object(["type": .string("video"), "title": .string(address)]), .number(1), command["sub"] == .null ? .number(-1) : command["sub"]])
+        }
+        if let call = command["player"].array, let method = call.first?.string { return try model.player.dispatch(method, Array(call.dropFirst())) }
+        if command["profile"].bool == true { return .string(model.profiles.directory.path) }
+        #if NATIVE_PIP
+        if let action = command["pip"].string {
+            let pip = model.player.pictureInPicture
+            switch action {
+            case "start": pip.start()
+            case "stop": pip.stop()
+            case "automatic": pip.automatic = command["on"].bool == true
+            case "reset": _ = tigerest_pip_get_stats(true)
+            default: break
+            }
+            var status = pip.status
+            status["applicationState"] = .number(Double(UIApplication.shared.applicationState.rawValue))
+            status["gpuCommand"] = .string(Self.submitGPUWork())
+            return .object(status)
+        }
+        #endif
         if command["surface"].bool == true {
             let surface = model.player.surface
             return .string("bounds=\(surface.bounds) drawable=\(surface.metal.drawableSize) frame=\(surface.frame)")

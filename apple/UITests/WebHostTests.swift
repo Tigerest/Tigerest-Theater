@@ -448,6 +448,30 @@ extension WebHostTests {
         app.buttons["退出播放"].tap()
         XCTAssertTrue(app.buttons["验证播放手势"].exists)
     }
+    /// 小窗播放 (issue #46): the window opens from its button, stays while another
+    /// app is in front, and gives the picture back to the player.
+    @MainActor func testPictureInPictureOpensAndReturnsToThePlayer() throws {
+        let app = openGestureFixture()
+        let enter = app.buttons["小窗播放"], back = app.buttons["回到播放器"]
+        guard enter.waitForExistence(timeout: 3) else { throw XCTSkip("此模拟器不支持画中画") }
+        enter.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "小窗打开后播放界面应提示正在小窗播放")
+        XCTAssertFalse(enter.exists, "小窗打开时不再显示小窗按钮")
+        XCUIDevice.shared.press(.home)
+        // XCTest reports an app with an open window as still in front.
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").icons.firstMatch.waitForExistence(timeout: 10), "回到主屏幕")
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "自己打开的小窗，回到应用后仍保留")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 10), "画面应回到播放器")
+        XCTAssertEqual(app.staticTexts["playbackTime"].label, "0:00 / 0:12")
+        app.buttons["播放"].tap()
+        let moving = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != '0:00 / 0:12'"), object: app.staticTexts["playbackTime"])
+        XCTAssertEqual(XCTWaiter.wait(for: [moving], timeout: 5), .completed, "回到播放器后能继续播放")
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(app.buttons["验证播放手势"].waitForExistence(timeout: 5))
+    }
     @MainActor func testStationaryHoldRestoresPlaybackSpeed() {
         let app = openGestureFixture()
         app.buttons["播放"].tap()

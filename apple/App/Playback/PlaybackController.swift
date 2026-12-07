@@ -6,6 +6,9 @@ import AppleCore
     unowned let model: AppModel
     let surface = MetalSurface(frame: .zero)
     let systemVolume = SystemMediaVolume()
+    #if NATIVE_PIP
+    private(set) lazy var pictureInPicture = PictureInPicture(player: self)
+    #endif
     @Published private(set) var interactionRevision: UInt64 = 0
     private(set) var engine: MPVEngine?
     private(set) var danmakuEpoch: UInt64 = 0
@@ -99,15 +102,8 @@ import AppleCore
             let next = try MPVEngine(layer: surface.metal); engine = next
             do {
                 try applySettings()
-                // Apple-native interpolation takes the item where it is on; RIFE otherwise.
-                var interpolation: String?
-                #if NATIVE_VTFI
-                if video { interpolation = nativeInterpolationFilter() }
-                if let interpolation { try next.command(["vf", "add", interpolation]) }
-                #endif
-                #if RIFE_NATIVE
-                if video, interpolation == nil, model.settings.get("video", "aiRife").bool == true { try next.command(["vf", "add", "@tigerest-rife:tigerest-rife"]) }
-                #endif
+                interpolationSuspended = video && showingPictureInPicture
+                if video, !interpolationSuspended { try addInterpolation(next) }
                 if !video { try next.set("vid", "no") } // Cover art is not a video.
                 try next.set("volume", String(preferredVolume))
                 try next.set("mute", preferredMuted ? "yes" : "no")
@@ -127,6 +123,7 @@ import AppleCore
             model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
             UIApplication.shared.isIdleTimerDisabled = video
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+            refreshPictureInPicture()
             if video { model.danmaku.autoMatch(metadata["metadata"],mediaURL:URL(string:url)) }
             emit("windowVisible", [.bool(video)]); emit("onMetaData", [metadata, .string(url)])
         case "showMessage":
@@ -222,6 +219,9 @@ import AppleCore
         if loaded { pollRifePerformance(engine); pollNativeInterpolation(engine) }
         if watchdog.stalled(position: position, now: ProcessInfo.processInfo.systemUptime, paused: paused) { fail("播放超过 30 秒没有进展，请检查网络后重试"); return }
         updateNowPlaying()
+        #if NATIVE_PIP
+        pictureInPicture.update()
+        #endif
     }
     /// Once a second, the desktop CoreML guard over the filter's counters. Like
     /// the desktop, a sustained shortfall only shows a hint: a presentation
@@ -268,23 +268,28 @@ import AppleCore
     private func finish(_ generation: UInt64) {
         model.diagnostics.record("info", "Player reached end of file")
         guard state.finish(generation: generation) else { return }
-        stop(notify: false); emit("finished"); emit("stopped")
+        stop(notify: false)
+        #if NATIVE_PIP
+        pictureInPicture.playbackEnded()
+        #endif
+        emit("finished"); emit("stopped")
     }
     /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
-    private func fail(_ message: String) { let video = presented; stop(notify: false); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
+    private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         model.diagnostics.record("info", "Player stop; notify=" + String(notify))
         if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:position); model.offlinePlayback=nil }
         let wasActive = state.finish(generation: state.generation)
         danmakuEpoch &+= 1; model.danmaku.clear(); timer?.invalidate(); timer = nil; temporary = TemporarySpeed()
         engine?.close(); engine = nil; active = false; presented = false; loaded = false
-        backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
+        backgroundVideoTrack = nil; foregroundCheckTask?.cancel(); refreshPictureInPicture()
         interactionRevision &+= 1
         UIApplication.shared.isIdleTimerDisabled = false
         restoreBrightness()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         emit("windowVisible", [.bool(false)])
+        if notify { closePictureInPicture() }
         if notify && wasActive { emit("canceled"); emit("stopped") }
     }
     @discardableResult func beginTemporarySpeed() -> Bool {
@@ -321,6 +326,13 @@ import AppleCore
     private var foregroundCheckTask: Task<Void, Never>?
     @objc private func applicationBackgrounded() {
         emit("backgrounded")
+        #if NATIVE_PIP
+        // The floating window goes on showing the video.
+        if pictureInPicture.phase != .off { return }
+        #endif
+        stopBackgroundVideo()
+    }
+    private func stopBackgroundVideo() {
         guard active, let engine, backgroundVideoTrack == nil else { return }
         let track = engine.string("vid")
         guard !track.isEmpty, track != "no" else { return }
@@ -328,16 +340,35 @@ import AppleCore
         do { try engine.set("vid", "no"); backgroundVideoTrack = track; model.diagnostics.record("info", "Background: video decoding stopped") }
         catch { model.diagnostics.record("warning", "Background: video decoding could not be stopped") }
     }
-    @objc private func applicationEnteringForeground() { restoreVideoAfterBackground() }
-    @objc private func applicationForegrounded() { emit("foregrounded"); restoreVideoAfterBackground() }
+    @objc private func applicationEnteringForeground() {
+        restoreVideoAfterBackground()
+        #if NATIVE_PIP
+        pictureInPicture.applicationForegrounding()
+        #endif
+    }
+    @objc private func applicationForegrounded() {
+        emit("foregrounded"); restoreVideoAfterBackground()
+        #if NATIVE_PIP
+        pictureInPicture.applicationForegrounded()
+        #endif
+    }
     private func restoreVideoAfterBackground() {
         guard let track = backgroundVideoTrack else { return }
         backgroundVideoTrack = nil
         guard active, let engine else { return }
-        do { try engine.set("vid", track); model.diagnostics.record("info", "Foreground: video track " + track + " restored") }
+        // Paused meanwhile, the picture would come back where the sound was read
+        // ahead to and wait there for seconds after "play": start both again here.
+        let position = engine.flag("pause") ? engine.number("time-pos") : nil
+        do {
+            try engine.set("vid", track); model.diagnostics.record("info", "Foreground: video track " + track + " restored")
+            if let position { try engine.command(["seek", String(position), "absolute+exact"]) }
+        }
         catch { model.diagnostics.record("warning", "Foreground: video track could not be restored") }
-        // The output can come back at the size it had in the background; check
-        // until frames flow again and the drawable has settled.
+        resumeInterpolation(); checkOutputAfterReturn()
+    }
+    /// The output can come back at the size it had in the background; check
+    /// until frames flow again and the drawable has settled.
+    private func checkOutputAfterReturn() {
         foregroundCheckTask?.cancel()
         foregroundCheckTask = Task { @MainActor [weak self] in
             for _ in 0..<10 {
@@ -350,6 +381,60 @@ import AppleCore
             }
         }
     }
+    /// Apple-native interpolation takes the item where it is on; RIFE otherwise.
+    private func addInterpolation(_ engine: MPVEngine) throws {
+        var interpolation: String?
+        #if NATIVE_VTFI
+        interpolation = nativeInterpolationFilter()
+        if let interpolation { try engine.command(["vf", "add", interpolation]) }
+        #endif
+        #if RIFE_NATIVE
+        if interpolation == nil, model.settings.get("video", "aiRife").bool == true { try engine.command(["vf", "add", "@tigerest-rife:tigerest-rife"]) }
+        #endif
+    }
+    /// Taken out for the floating window; back once the player shows the video.
+    private var interpolationSuspended = false
+    private func resumeInterpolation() {
+        guard interpolationSuspended, active, presented, backgroundVideoTrack == nil, let engine else { return }
+        interpolationSuspended = false
+        do { try addInterpolation(engine) } catch { model.diagnostics.record("warning", "Interpolation could not be resumed") }
+    }
+    private var showingPictureInPicture: Bool {
+        #if NATIVE_PIP
+        pictureInPicture.phase == .on
+        #else
+        false
+        #endif
+    }
+    private func closePictureInPicture() {
+        #if NATIVE_PIP
+        pictureInPicture.stop()
+        #endif
+    }
+    private func refreshPictureInPicture() {
+        #if NATIVE_PIP
+        pictureInPicture.refresh()
+        #endif
+    }
+    #if NATIVE_PIP
+    /// The picture moved to the floating window or came back. Interpolation is
+    /// taken out meanwhile: the app may not use the GPU in the background.
+    func setPictureInPicture(_ on: Bool) {
+        guard let engine, active else { return }
+        if on {
+            let labels = (engine.json("vf").array ?? []).compactMap { $0["label"].string }
+            for label in labels where [NativeInterpolation.label, "tigerest-rife"].contains(label) {
+                interpolationSuspended = true; try? engine.command(["vf", "remove", "@" + label])
+            }
+        } else if UIApplication.shared.applicationState != .background { resumeInterpolation(); checkOutputAfterReturn() }
+    }
+    /// The window was closed. Back in the app the player goes on; with the app
+    /// in the background nothing is left to watch: pause, and stop decoding.
+    func pictureInPictureStopped() {
+        guard UIApplication.shared.applicationState == .background else { return }
+        _ = try? dispatch("pause", []); stopBackgroundVideo()
+    }
+    #endif
     @objc private func suspendInteraction() {
         endTemporarySpeed(); restoreBrightness(); interactionRevision &+= 1
     }
@@ -399,7 +484,7 @@ import AppleCore
             try? await Task.sleep(for: .milliseconds(300))
             // The drawable can still be settling after the first try; check and try again.
             for _ in 0..<3 {
-                guard !Task.isCancelled, let self, self.active, let engine = self.engine, self.outputMismatched(engine) else { return }
+                guard !Task.isCancelled, let self, self.active, !self.showingPictureInPicture, let engine = self.engine, self.outputMismatched(engine) else { return }
                 await self.reconfigureVideoOutput(engine)
                 try? await Task.sleep(for: .milliseconds(700))
             }
