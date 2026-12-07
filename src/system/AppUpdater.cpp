@@ -1,12 +1,17 @@
 #include "AppUpdater.h"
 #include "ReleaseFeed.h"
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QFuture>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPromise>
+#include <QRegularExpression>
 #include <QSaveFile>
+#include <QThreadPool>
 #include <QTimer>
 
 using AppUpdatePolicy::Package;
@@ -51,6 +56,8 @@ AppUpdater::AppUpdater(const QString& version, Package package, const QString& c
   m_retryTimer.setSingleShot(true);
   connect(&m_retryTimer, &QTimer::timeout, this, &AppUpdater::beginDownloadRequest);
   m_folders = new NetdiskFolder(network, this);
+  // Quitting waits for the thread pool; a check still running must not hold it up.
+  if (qApp) connect(qApp, &QCoreApplication::aboutToQuit, this, &AppUpdater::stopVerifying);
 }
 
 AppUpdater::~AppUpdater()
@@ -80,6 +87,7 @@ void AppUpdater::publish(const QString& status, const QString& error)
 void AppUpdater::clearTransfer(bool discard)
 {
   m_retryTimer.stop();
+  stopVerifying();
   m_silentRefresh = false;
   m_feedRequest = false;
   if (m_reply)
@@ -123,6 +131,10 @@ void AppUpdater::check(bool manual, bool enabled)
   {
     if (m_automaticAttempted) return;
     m_automaticAttempted = true;
+    // Once per launch, also with update checks off: the package this version was installed from is not needed any more.
+    restoreCandidate();
+    removeOldPackages();
+    m_candidate = {};
     if (!enabled) return;
   }
   // A manual check can race the document's startup hook. It already satisfies
@@ -280,6 +292,32 @@ void AppUpdater::refreshCachedProgress()
   m_metadataPath.clear(); m_etag.clear();
 }
 
+void AppUpdater::removeOldPackages()
+{
+  if (m_package == Package::Unsupported || !plainPath(m_cacheDirectory)) return;
+  static const QRegularExpression packageName("\\A[0-9a-f]{64}\\z");
+  const QString keep = m_candidate.valid() ? QString::fromLatin1(m_candidate.sha256.toHex()) : QString();
+  int removed = 0;
+  qint64 bytes = 0;
+  for (const auto& directory : QDir(m_cacheDirectory).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+  {
+    if (directory.fileName() == keep || !packageName.match(directory.fileName()).hasMatch() || !plainPath(directory.filePath())) continue;
+    const QString lockPath = directory.filePath() + "/download.lock";
+    if (!plainPath(lockPath)) continue;
+    // Another window may still be downloading this package.
+    QLockFile lock(lockPath);
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(0)) continue;
+    // Only the files themselves: nothing inside is followed, and a directory holding anything else stays.
+    for (const auto& file : QDir(directory.filePath()).entryInfoList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoSymLinks))
+      if (file.filePath() != lockPath && QFile::remove(file.filePath())) bytes += file.size();
+    lock.unlock();
+    // An installer that is still running cannot be deleted on Windows; the next check or launch tries again.
+    if (QDir().rmdir(directory.filePath())) ++removed;
+  }
+  if (removed) qInfo() << "Removed" << removed << "old update packages," << bytes / (1024 * 1024) << "MB";
+}
+
 bool AppUpdater::acceptDownloadHeaders(QNetworkReply* reply)
 {
   if (m_headersAccepted) return true;
@@ -385,35 +423,80 @@ bool AppUpdater::skipProxy(const QString& message)
   return true;
 }
 
-void AppUpdater::completeDownload()
+void AppUpdater::verify(const QString& path, std::function<void(bool)> done)
 {
-  const bool flushed = m_file.flush();
-  m_file.close();
-  if (!flushed || !AppUpdatePolicy::verifyFile(m_file.fileName(), m_candidate))
-  {
-    // Bytes from an accelerator do not match GitHub's digest: download once more from the release URL alone.
-    if (flushed && !m_directOnly && m_file.open(QIODevice::ReadWrite) && m_file.resize(0))
-    {
-      m_directOnly = true; m_source = AppUpdatePolicy::DownloadProxyCount;
-      m_etag.clear(); QFile::remove(m_metadataPath);
-      m_retryCount = 0; m_progressHighWater = 0; m_restartedFresh = false;
-      m_state["received"] = qint64(0);
-      beginDownloadRequest();
-      return;
-    }
-    fail("更新文件长度或 SHA-256 校验失败，请重新下载。", true);
-    return;
-  }
-  m_readyPath = m_downloadDirectory + "/" + m_candidate.fileName;
-  if (!plainPath(m_readyPath) || (QFile::exists(m_readyPath) && !QFile::remove(m_readyPath)) ||
-      !QFile::rename(m_file.fileName(), m_readyPath))
-  { fail("无法保存已校验的更新文件。"); return; }
-  QFile::remove(m_metadataPath);
+  stopVerifying();
+  const auto stop = std::make_shared<std::atomic_bool>(false);
+  m_verifying = stop;
+  const auto promise = std::make_shared<QPromise<bool>>();
+  promise->future().then(this, [this, stop, done = std::move(done)](bool valid) {
+    if (m_verifying != stop) return;
+    m_verifying.reset();
+    done(valid);
+  });
+  QThreadPool::globalInstance()->start([promise, path, stop, candidate = m_candidate] {
+    promise->start();
+    promise->addResult(AppUpdatePolicy::verifyFile(path, candidate, stop.get()));
+    promise->finish();
+  });
+}
+
+void AppUpdater::stopVerifying()
+{
+  if (m_verifying) *m_verifying = true;
+  m_verifying.reset();
+}
+
+bool AppUpdater::hasPackage() const
+{
+  const QFileInfo info(m_readyPath);
+  return info.isFile() && info.size() == m_candidate.size;
+}
+
+void AppUpdater::packageReady()
+{
   m_state["received"] = m_candidate.size;
   m_state["retrying"] = false;
   m_state["resumable"] = false;
   m_state["speed"] = qint64(0);
   publish("ready");
+}
+
+void AppUpdater::completeDownload()
+{
+  const bool flushed = m_file.flush();
+  m_file.close();
+  if (!flushed) { fail("无法保存更新进度。", true); return; }
+  // The page shows a complete download as being checked.
+  m_state["received"] = m_candidate.size;
+  m_state["retrying"] = false;
+  m_state["resumable"] = strongEtag(m_etag);
+  m_state["speed"] = qint64(0);
+  verify(m_file.fileName(), [this](bool valid) {
+    if (!valid)
+    {
+      // Bytes from an accelerator do not match GitHub's digest: download once more from the release URL alone.
+      if (!m_directOnly && m_file.open(QIODevice::ReadWrite) && m_file.resize(0))
+      {
+        m_directOnly = true; m_source = AppUpdatePolicy::DownloadProxyCount;
+        m_etag.clear(); QFile::remove(m_metadataPath);
+        m_retryCount = 0; m_progressHighWater = 0; m_restartedFresh = false;
+        m_state["received"] = qint64(0);
+        beginDownloadRequest();
+        return;
+      }
+      fail("更新文件长度或 SHA-256 校验失败，请重新下载。", true);
+      return;
+    }
+    m_readyPath = m_downloadDirectory + "/" + m_candidate.fileName;
+    if (!plainPath(m_readyPath) || (QFile::exists(m_readyPath) && !QFile::remove(m_readyPath)) ||
+        !QFile::rename(m_file.fileName(), m_readyPath))
+    { fail("无法保存已校验的更新文件。"); return; }
+    QFile::remove(m_metadataPath);
+    packageReady();
+  });
+  // Last: a listener may cancel right here.
+  publish("downloading");
 }
 
 void AppUpdater::finish(QNetworkReply* reply, bool metadata, int redirects)
@@ -479,6 +562,7 @@ void AppUpdater::finish(QNetworkReply* reply, bool metadata, int redirects)
       m_candidate.version == preferences().value("skippedVersion").toString();
     if (skipped) m_candidate = {};
     rememberCandidate(*releases);
+    removeOldPackages();
     if (skipped)
     {
       publish("idle");
@@ -541,6 +625,8 @@ void AppUpdater::download()
     return;
   }
   QFile::setPermissions(m_cacheDirectory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+  // A remembered release can be downloaded before the release list arrives.
+  removeOldPackages();
   m_downloadDirectory = candidateDirectory(m_cacheDirectory, m_candidate);
   if (!plainPath(m_downloadDirectory) || !QDir().mkpath(m_downloadDirectory)) { fail("无法创建更新缓存目录。"); return; }
   QFile::setPermissions(m_downloadDirectory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
@@ -552,13 +638,25 @@ void AppUpdater::download()
     if (!plainPath(path)) { fail("更新缓存包含不安全的文件链接。"); return; }
   // A completed package is immutable and may be verified/read by another
   // window while its original downloader still owns the writer lock.
-  if (AppUpdatePolicy::verifyFile(m_readyPath, m_candidate))
-  { m_state["received"] = m_candidate.size; m_state["resumable"] = false; publish("ready"); return; }
-  m_cacheLock = std::make_unique<QLockFile>(lockPath);
+  if (!hasPackage()) { startDownload(true); return; }
+  m_state["received"] = m_candidate.size;
+  verify(m_readyPath, [this](bool valid) { if (valid) packageReady(); else startDownload(false); });
+  publish("downloading");
+}
+
+void AppUpdater::startDownload(bool recheck)
+{
+  m_cacheLock = std::make_unique<QLockFile>(m_downloadDirectory + "/download.lock");
   m_cacheLock->setStaleLockTime(0);
   if (!m_cacheLock->tryLock(0)) { m_cacheLock.reset(); fail("另一个窗口正在下载此更新。"); return; }
-  if (AppUpdatePolicy::verifyFile(m_readyPath, m_candidate))
-  { m_state["received"] = m_candidate.size; m_state["resumable"] = false; publish("ready"); return; }
+  if (!recheck || !hasPackage()) { openPartial(); return; }
+  m_state["received"] = m_candidate.size;
+  verify(m_readyPath, [this](bool valid) { if (valid) packageReady(); else openPartial(); });
+  publish("downloading");
+}
+
+void AppUpdater::openPartial()
+{
   if (!m_file.open(QIODevice::ReadWrite)) { fail("无法创建更新下载文件。"); return; }
   m_file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
   const bool resume = restoreDownloadMetadata() && m_file.size() > 0 && m_file.size() <= m_candidate.size;
@@ -575,12 +673,16 @@ void AppUpdater::install(bool automatic)
   if (automatic && !m_state.value("installAfterDownload").toBool()) return;
   if (m_state.value("status") != "ready") return;
   m_state["installAfterDownload"] = false;
-  if (!AppUpdatePolicy::verifyFile(m_readyPath, m_candidate))
-  {
-    fail("更新文件已被修改或丢失，请重新下载。", true);
-    return;
-  }
+  // The package may have been changed since it was downloaded: only one that passes again is opened.
+  verify(m_readyPath, [this](bool valid) {
+    if (valid) launchPackage();
+    else fail("更新文件已被修改或丢失，请重新下载。", true);
+  });
   publish("installing");
+}
+
+void AppUpdater::launchPackage()
+{
   if (!m_launcher || !m_launcher(m_readyPath, m_package))
   {
     // Keep the verified download available if UAC or the OS opener is canceled.

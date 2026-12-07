@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QLockFile>
+#include <atomic>
 #include <memory>
 #include <functional>
 
@@ -57,8 +58,21 @@ private:
   bool saveDownloadMetadata();
   bool restoreDownloadMetadata();
   void refreshCachedProgress();
+  // Deletes every downloaded package except the offered release's.
+  void removeOldPackages();
+  // Checks the package's size and SHA-256 on a worker thread. done runs on this thread, and not at all
+  // once the transfer was cleared or the updater is gone.
+  void verify(const QString& path, std::function<void(bool)> done);
+  void stopVerifying();
+  // A finished package of the offered size; only verify() tells whether it is the right one.
+  bool hasPackage() const;
+  // Takes the writer lock and downloads; recheck looks again for a package another window just finished.
+  void startDownload(bool recheck);
+  void openPartial();
+  void packageReady();
   void beginDownloadRequest();
   void completeDownload();
+  void launchPackage();
   void retryDownload(const QString& message, bool switchSource = false);
   void restartDownload();
   // Retries on the next source when an accelerator misbehaves; false on the release URL itself.
@@ -89,6 +103,8 @@ private:
   QString m_metadataPath;
   QByteArray m_etag;
   std::unique_ptr<QLockFile> m_cacheLock;
+  // Set while a package is being checked; stops that check when true.
+  std::shared_ptr<std::atomic_bool> m_verifying;
   QTimer m_retryTimer;
   QElapsedTimer m_transferClock;
   QElapsedTimer m_progressClock;

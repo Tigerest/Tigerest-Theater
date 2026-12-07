@@ -215,7 +215,7 @@ private slots:
     first.check(true, true); QTRY_COMPARE(first.state().value("status").toString(), "available"); first.download();
     QTRY_COMPARE(first.state().value("status").toString(), "ready");
     second.check(true, true); QTRY_COMPARE(second.state().value("status").toString(), "available"); second.download();
-    QCOMPARE(second.state().value("status").toString(), "ready"); QCOMPARE(secondNetwork.requests.size(), 1);
+    QTRY_COMPARE(second.state().value("status").toString(), "ready"); QCOMPARE(secondNetwork.requests.size(), 1);
   }
   void retryBudgetStopsAfterConsecutiveAttemptsWithoutProgress()
   {
@@ -252,8 +252,138 @@ private slots:
     network.responses = {{metadata()}};
     AppUpdater restarted("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network, {});
     restarted.check(true, true); QTRY_COMPARE(restarted.state().value("status").toString(), "available");
-    restarted.download(); QCOMPARE(restarted.state().value("status").toString(), "ready");
+    restarted.download(); QTRY_COMPARE(restarted.state().value("status").toString(), "ready");
     QCOMPARE(network.requests.size(), 3);
+  }
+  // Reading a 400 MB package takes seconds; the window must stay usable and quitting must not wait for it.
+  void packageIsCheckedInTheBackground()
+  {
+    QTemporaryDir dir; FixtureNetwork network; network.responses = {{metadata()}, {"abc"}, {metadata()}, {metadata()}};
+    int launches = 0;
+    const auto launcher = [&](const QString&, AppUpdatePolicy::Package) { ++launches; return true; };
+    {
+      AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network, launcher);
+      updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+      QStringList shown;
+      connect(&updater, &AppUpdater::changed, &updater, [&](const QVariantMap& state) {
+        if (state.value("received") == state.value("size")) shown << state.value("status").toString(); });
+      updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+      // The page words a complete download that is not ready yet as being checked.
+      QVERIFY(shown.size() >= 2); QCOMPARE(shown.last(), "ready"); QCOMPARE(shown.at(shown.size() - 2), "downloading");
+    }
+    {
+      AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network, launcher);
+      updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+      updater.download(); QCOMPARE(updater.state().value("status").toString(), "downloading");
+      QCOMPARE(updater.state().value("received").toLongLong(), 3);
+      // A canceled check reports nothing.
+      updater.cancel(); QTest::qWait(100); QCOMPARE(updater.state().value("status").toString(), "available");
+      updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+      QCOMPARE(network.requests.size(), 3);
+      updater.install(); QCOMPARE(updater.state().value("status").toString(), "installing"); QCOMPARE(launches, 0);
+      // Closed before the check ended: nothing is launched.
+    }
+    QTest::qWait(100); QCOMPARE(launches, 0);
+    // A package of the right size and the wrong content is downloaded again.
+    QFile file(offeredPackage(dir.filePath("cache")) + "/TigerestTheater-2.0.0-x64.exe");
+    QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write("xyz"), 3); file.close();
+    network.responses = {{metadata()}, {"abc"}};
+    AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network, launcher);
+    updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+    QCOMPARE(network.requests.size(), 5);
+    QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), "abc");
+  }
+  // A package directory as an earlier version left it: named after the package's digest, with a lock nobody holds.
+  static QString oldPackage(const QString& cache, char digit, const QString& name)
+  {
+    const QString directory = cache + "/" + QString(64, QLatin1Char(digit));
+    if (!QDir().mkpath(directory)) qFatal("no package directory");
+    for (const auto& path : {directory + "/" + name, directory + "/download.json"})
+    { QFile file(path); if (!file.open(QIODevice::WriteOnly) || file.write("old") != 3) qFatal("no package file"); }
+    return directory;
+  }
+  static QString offeredPackage(const QString& cache)
+  { return cache + "/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; }
+  void releaseListRemovesEveryPackageButTheOfferedOne()
+  {
+    QTemporaryDir dir; FixtureNetwork network; const QString cache = dir.filePath("cache");
+    network.responses = {{metadata()}, {"abc"}};
+    {
+      AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+      updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+      updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+    }
+    const QString first = oldPackage(cache, '1', "TigerestTheater-0.8.0-x64.exe");
+    const QString second = oldPackage(cache, '2', "TigerestTheater-0.9.0-x64.exe.part");
+    // Nothing the updater did not create is touched.
+    const QString other = cache + "/keep"; QVERIFY(QDir().mkpath(other));
+    const QString nested = oldPackage(cache, '3', "TigerestTheater-0.7.0-x64.exe"); QVERIFY(QDir().mkpath(nested + "/folder"));
+    QFile loose(cache + "/" + QString(64, '4')); QVERIFY(loose.open(QIODevice::WriteOnly)); loose.close();
+    network.responses = {{metadata()}};
+    AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+    updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    QVERIFY(!QFileInfo::exists(first)); QVERIFY(!QFileInfo::exists(second));
+    QVERIFY(QFileInfo(other).isDir()); QVERIFY(QFileInfo(nested + "/folder").isDir()); QVERIFY(loose.exists());
+    // The offered package is still the verified one: no new download.
+    updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready"); QCOMPARE(network.requests.size(), 3);
+  }
+  void launchAfterInstallingRemovesThePackage_data()
+  {
+    QTest::addColumn<bool>("enabled");
+    QTest::newRow("checks on, offline") << true;
+    QTest::newRow("checks off") << false;
+  }
+  void launchAfterInstallingRemovesThePackage()
+  {
+    QFETCH(bool, enabled);
+    QTemporaryDir dir; FixtureNetwork network; const QString cache = dir.filePath("cache");
+    network.responses = {{metadata()}, {"abc"}};
+    {
+      AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+      updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+      updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+    }
+    const QString old = oldPackage(cache, '1', "TigerestTheater-0.9.0-x64.exe");
+    {
+      // Not installed yet: the downloaded release stays, everything before it goes.
+      AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+      updater.check(false, enabled);
+      QVERIFY(!QFileInfo::exists(old)); QVERIFY(QFileInfo::exists(offeredPackage(cache) + "/TigerestTheater-2.0.0-x64.exe"));
+      QCOMPARE(updater.state().value("status").toString(), enabled ? "available" : "idle");
+    }
+    AppUpdater installed("2.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+    installed.check(false, enabled);
+    QVERIFY(!QFileInfo::exists(offeredPackage(cache)));
+    QCOMPARE(installed.state().value("status").toString(), enabled ? "checking" : "idle");
+    QCOMPARE(installed.state().value("version").toString(), "");
+  }
+  void rememberedReleaseDownloadRemovesOldPackages()
+  {
+    QTemporaryDir dir; FixtureNetwork network; const QString cache = dir.filePath("cache");
+    network.responses = {{metadata()}};
+    {
+      AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+      updater.check(false, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    }
+    network.responses = {{metadata(), 200, {}, true}, {"abc"}};
+    AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+    updater.check(false, true); QCOMPARE(updater.state().value("status").toString(), "available");
+    const QString old = oldPackage(cache, '1', "TigerestTheater-0.9.0-x64.exe");
+    updater.download(); QVERIFY(!QFileInfo::exists(old));
+    QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+  }
+  void packageAnotherWindowIsDownloadingStays()
+  {
+    QTemporaryDir dir; FixtureNetwork network; const QString cache = dir.filePath("cache"); network.responses = {{metadata()}, {metadata()}};
+    const QString busy = oldPackage(cache, '1', "TigerestTheater-0.9.0-x64.exe.part");
+    QLockFile owner(busy + "/download.lock"); owner.setStaleLockTime(0); QVERIFY(owner.tryLock(0));
+    AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, cache, dir.filePath("prefs.json"), &network, {});
+    updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    QVERIFY(QFileInfo::exists(busy + "/TigerestTheater-0.9.0-x64.exe.part"));
+    owner.unlock();
+    updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    QVERIFY(!QFileInfo::exists(busy));
   }
   void interruptedTransferResumesExactRangeAndVerifies()
   {
@@ -517,16 +647,17 @@ private slots:
     QVERIFY(updater.state().value("installAfterDownload").toBool()); // Survives a web document replacement.
     QCOMPARE(updater.state().value("received").toLongLong(), 3);
     QVERIFY(updater.state().value("autoRestart").toBool());
-    updater.install(true); QCOMPARE(updater.state().value("status").toString(), "installing"); QVERIFY(QFile::exists(launched));
+    updater.install(true); QCOMPARE(updater.state().value("status").toString(), "installing");
+    QTRY_COMPARE(launches, 1); QVERIFY(QFile::exists(launched));
     QVERIFY(!updater.state().value("installAfterDownload").toBool());
-    updater.install(true); updater.install(); QCOMPARE(launches, 1); // Nothing relaunches the running installer.
+    updater.install(true); updater.install(); QTest::qWait(100); QCOMPARE(launches, 1); // Nothing relaunches the running installer.
     updater.installerReturned("安装已取消"); // e.g. its UAC prompt was declined
     QCOMPARE(updater.state().value("status").toString(), "ready"); QCOMPARE(updater.state().value("error").toString(), "安装已取消");
-    updater.install(); QCOMPARE(launches, 2);
+    updater.install(); QTRY_COMPARE(launches, 2);
     updater.installerReturned({});
     QFile file(launched); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("abd"); file.close();
-    launched.clear(); updater.install(); QVERIFY(launched.isEmpty()); QCOMPARE(launches, 2);
-    QCOMPARE(updater.state().value("status").toString(), "error");
+    launched.clear(); updater.install(); QTRY_COMPARE(updater.state().value("status").toString(), "error");
+    QVERIFY(launched.isEmpty()); QCOMPARE(launches, 2);
   }
   void rejectsDamagedDownloadThenAllowsRetry()
   {
@@ -599,7 +730,7 @@ private slots:
     // Mutating the completed package must never reach the OS launcher.
     QDirIterator files(dir.filePath("cache"), {"*.exe"}, QDir::Files, QDirIterator::Subdirectories);
     QVERIFY(files.hasNext()); QFile file(files.next()); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("xyz"); file.close();
-    updater.install(); QCOMPARE(updater.state().value("status").toString(), "error"); QVERIFY(!launched);
+    updater.install(); QTRY_COMPARE(updater.state().value("status").toString(), "error"); QVERIFY(!launched);
   }
 };
 QTEST_GUILESS_MAIN(TestAppUpdater)

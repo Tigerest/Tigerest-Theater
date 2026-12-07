@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QCryptographicHash>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QFile>
@@ -133,6 +134,15 @@ private slots:
     QVERIFY(file.open(QIODevice::WriteOnly)); file.write("abd"); file.close();
     QVERIFY(!verifyFile(path, c));
     QVERIFY(file.open(QIODevice::WriteOnly)); file.write("abcd"); file.close();
+    QVERIFY(!verifyFile(path, c));
+    // Read in parts; the updater can stop it in between.
+    QByteArray bytes(5 * 1024 * 1024 / 2, 'x'); bytes[bytes.size() - 1] = 'y';
+    QVERIFY(file.open(QIODevice::WriteOnly)); file.write(bytes); file.close();
+    c.size = bytes.size(); c.sha256 = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+    QVERIFY(verifyFile(path, c));
+    std::atomic_bool stop = false; QVERIFY(verifyFile(path, c, &stop));
+    stop = true; QVERIFY(!verifyFile(path, c, &stop));
+    bytes[bytes.size() - 1] = 'z'; QVERIFY(file.open(QIODevice::WriteOnly)); file.write(bytes); file.close();
     QVERIFY(!verifyFile(path, c));
   }
 };

@@ -6,6 +6,7 @@
 #include <QList>
 #include <QString>
 #include <QUrl>
+#include <atomic>
 #include "shared/DownloadProxies.h"
 
 namespace AppUpdatePolicy
@@ -37,5 +38,6 @@ QList<QUrl> downloadSources(const Candidate& candidate);
 Candidate select(const QJsonArray& releases, const QString& currentVersion, Package package);
 // The selected release, reduced to what select() reads, for showing it again on the next launch.
 QJsonObject cachedRelease(const QJsonArray& releases, const Candidate& candidate);
-bool verifyFile(const QString& path, const Candidate& candidate);
+// Reads the whole package, seconds for a full one; the updater runs it off the GUI thread. stop ends it early, as not verified.
+bool verifyFile(const QString& path, const Candidate& candidate, const std::atomic_bool* stop = nullptr);
 }

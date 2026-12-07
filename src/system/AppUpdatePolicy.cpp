@@ -95,13 +95,22 @@ QJsonObject cachedRelease(const QJsonArray& releases, const Candidate& candidate
   return {};
 }
 
-bool verifyFile(const QString& path, const Candidate& candidate)
+bool verifyFile(const QString& path, const Candidate& candidate, const std::atomic_bool* stop)
 {
   if (!candidate.valid() || candidate.sha256.size() != 32 || candidate.size <= 0 ||
       candidate.size > MaximumPackageBytes || QFileInfo(path).isSymLink()) return false;
   QFile file(path);
-  if (!file.open(QIODevice::ReadOnly) || file.size() != candidate.size) return false;
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || file.size() != candidate.size) return false;
   QCryptographicHash hash(QCryptographicHash::Sha256);
-  return hash.addData(&file) && hash.result() == candidate.sha256;
+  QByteArray chunk(1024 * 1024, Qt::Uninitialized);
+  for (qint64 left = candidate.size; left > 0;)
+  {
+    if (stop && stop->load(std::memory_order_relaxed)) return false;
+    const qint64 count = file.read(chunk.data(), qMin<qint64>(left, chunk.size()));
+    if (count <= 0) return false;
+    hash.addData(QByteArrayView(chunk.constData(), count));
+    left -= count;
+  }
+  return hash.result() == candidate.sha256;
 }
 }
