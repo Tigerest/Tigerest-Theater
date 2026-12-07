@@ -352,6 +352,24 @@
 			<key>fileRef</key>
 			<string>5B8AEDB78AC5863C73B7B3CF</string>
 		</dict>
+		<key>EB78C245A99B5B2FF881DE51</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/Playback/PlayerOrientation.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>BA1F24BA374FDF3AA7426B61</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>EB78C245A99B5B2FF881DE51</string>
+		</dict>
 		<key>F899441FA4DA687A76B19558</key>
 		<dict>
 			<key>isa</key>
@@ -897,6 +915,7 @@
 				<string>D4C949874401738C97A177D8</string>
 				<string>7872592D7F15604A66201D66</string>
 				<string>DAB1BC4EB5486139CFECA740</string>
+				<string>BA1F24BA374FDF3AA7426B61</string>
 				<string>56C7666253D33DED3DE617BE</string>
 				<string>CFAB690FBFEDB01F175F75D1</string>
 				<string>D70AC1CAFF891EC05F90EA92</string>
@@ -1695,6 +1714,7 @@
 				<string>DA5DE3FB0E8B2F206E4A3F0D</string>
 				<string>84D0F82359E836610BE997B8</string>
 				<string>5B8AEDB78AC5863C73B7B3CF</string>
+				<string>EB78C245A99B5B2FF881DE51</string>
 				<string>F899441FA4DA687A76B19558</string>
 				<string>43A0510670D1271895546F76</string>
 				<string>339C3C77D4AEE813549FB71A</string>

@@ -64,6 +64,8 @@ struct PictureInPictureButton: View {
     /// window by itself when the app is left.
     var automatic = false { didSet { if automatic != oldValue { refresh() } } }
     private var requested = false, endTask: Task<Void, Never>?
+    /// Subtitles fit a picture about 340 points wide; a smaller window enlarges them.
+    private(set) var subtitleScale = 1.0
     static var supported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     /// Dolby Vision profile 5 has no ordinary picture underneath: only the
     /// player's GPU output turns it into colours the window could show.
@@ -230,6 +232,8 @@ extension PictureInPicture: @MainActor AVPictureInPictureSampleBufferPlaybackDel
     func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { player.paused }
     func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
         note("render size \(newRenderSize.width)x\(newRenderSize.height)")
+        let scale = newRenderSize.width > 0 ? min(2, max(1, 340 / Double(newRenderSize.width))) : 1
+        if scale != subtitleScale { subtitleScale = scale; if phase == .on { player.pictureInPictureResized() } }
     }
     func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
         note("skip \(skipInterval.seconds)")

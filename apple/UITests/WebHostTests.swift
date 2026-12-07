@@ -436,8 +436,9 @@ extension WebHostTests {
         let app = openGestureFixture()
         let video = app.otherElements["playerVideo"]
         XCTAssertTrue(video.exists)
-        let start = video.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.32))
-        let end = video.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.32))
+        let row = emptyRow(app)
+        let start = video.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: row))
+        let end = video.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: row))
         start.press(forDuration: 0.1, thenDragTo: end)
         let position = app.staticTexts["playbackTime"]
         XCTAssertTrue(position.wait(for: \.label, toEqual: "0:02 / 0:12", timeout: 3) || position.label == "0:03 / 0:12", position.label)
@@ -472,11 +473,36 @@ extension WebHostTests {
         app.buttons["退出播放"].tap()
         XCTAssertTrue(app.buttons["验证播放手势"].waitForExistence(timeout: 5))
     }
+    /// Between the top bar and the transport row, which is higher up on a landscape phone.
+    @MainActor private func emptyRow(_ app: XCUIApplication) -> CGFloat { app.frame.height < 500 ? 0.24 : 0.32 }
+    /// A phone plays in landscape and turns back afterwards; the button shows
+    /// the video in portrait, which turning the phone does not change.
+    @MainActor func testPhonePlaysInLandscapeAndTheButtonTurnsThePicture() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("只有手机自动横屏") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let app = openGestureFixture(), rotate = app.buttons["player.rotate"]
+        func landscape(_ expected: Bool, _ message: String) {
+            let turned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in (app.frame.width > app.frame.height) == expected }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [turned], timeout: 5), .completed, message)
+        }
+        landscape(true, "手机上开始播放应自动横屏")
+        XCTAssertEqual(rotate.label, "切换到竖屏")
+        rotate.tap(); landscape(false, "按钮应切到竖屏")
+        XCTAssertEqual(rotate.label, "切换到横屏")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5); landscape(false, "转动手机不切换横竖屏")
+        XCUIDevice.shared.orientation = .portrait
+        app.buttons["player.rotate"].tap(); landscape(true, "按钮应切回横屏")
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(app.buttons["验证播放手势"].waitForExistence(timeout: 5))
+        landscape(false, "退出播放后恢复竖屏")
+    }
     @MainActor func testStationaryHoldRestoresPlaybackSpeed() {
         let app = openGestureFixture()
         app.buttons["播放"].tap()
         let video = app.otherElements["playerVideo"]
-        video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 0.9)
+        video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: emptyRow(app))).press(forDuration: 0.9)
         app.buttons["退出播放"].tap()
         XCTAssertTrue(app.staticTexts["长按倍速及恢复通过"].waitForExistence(timeout: 4))
     }

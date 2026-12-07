@@ -81,6 +81,11 @@ extension Notification.Name {
                                                       .object(["type": .string("video"), "title": .string(address)]), .number(1), command["sub"] == .null ? .number(-1) : command["sub"]])
         }
         if let call = command["player"].array, let method = call.first?.string { return try model.player.dispatch(method, Array(call.dropFirst())) }
+        if let address = command["server"].string { try await model.connect(address, mode: "custom"); return .null }
+        if let action = command["orientation"].string {
+            if action == "toggle" { model.player.orientation.toggle() }
+            return .string(model.player.orientation.status)
+        }
         if command["profile"].bool == true { return .string(model.profiles.directory.path) }
         #if NATIVE_PIP
         if let action = command["pip"].string {

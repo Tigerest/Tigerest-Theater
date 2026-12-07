@@ -6,6 +6,7 @@ import AppleCore
     unowned let model: AppModel
     let surface = MetalSurface(frame: .zero)
     let systemVolume = SystemMediaVolume()
+    private(set) lazy var orientation = PlayerOrientation { [weak self] in self?.model.diagnostics.record("warning", $0) }
     #if NATIVE_PIP
     private(set) lazy var pictureInPicture = PictureInPicture(player: self)
     #endif
@@ -124,6 +125,7 @@ import AppleCore
             UIApplication.shared.isIdleTimerDisabled = video
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
             refreshPictureInPicture()
+            if video { orientation.begin() }
             if video { model.danmaku.autoMatch(metadata["metadata"],mediaURL:URL(string:url)) }
             emit("windowVisible", [.bool(video)]); emit("onMetaData", [metadata, .string(url)])
         case "showMessage":
@@ -182,6 +184,8 @@ import AppleCore
             switch event {
             case .loaded:
                 loaded = true; model.diagnostics.record("info", "Player file loaded")
+                func demux(_ name: String) -> Double { engine.number("current-tracks/video/demux-" + name) }
+                orientation.fit(width: demux("w"), height: demux("h"), rotation: demux("rotation"))
                 do {
                     if startSeconds > 0 { try engine.command(["seek", String(startSeconds), "absolute+exact"]) }
                     try track("aid", audio); try track("sid", subtitle)
@@ -285,7 +289,7 @@ import AppleCore
         backgroundVideoTrack = nil; foregroundCheckTask?.cancel(); refreshPictureInPicture()
         interactionRevision &+= 1
         UIApplication.shared.isIdleTimerDisabled = false
-        restoreBrightness()
+        restoreBrightness(); orientation.end()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         emit("windowVisible", [.bool(false)])
@@ -405,6 +409,14 @@ import AppleCore
         false
         #endif
     }
+    /// Subtitles keep a readable size in points, however small the floating window is.
+    private var pictureInPictureSubtitleScale: Double {
+        #if NATIVE_PIP
+        showingPictureInPicture ? pictureInPicture.subtitleScale : 1
+        #else
+        1
+        #endif
+    }
     private func closePictureInPicture() {
         #if NATIVE_PIP
         pictureInPicture.stop()
@@ -422,6 +434,7 @@ import AppleCore
     func setPictureInPicture(_ on: Bool) {
         emit("pictureInPictureChanged", [.bool(on)])
         guard let engine, active else { return }
+        try? applySubtitles()
         if on {
             let labels = (engine.json("vf").array ?? []).compactMap { $0["label"].string }
             for label in labels where [NativeInterpolation.label, "tigerest-rife"].contains(label) {
@@ -429,6 +442,7 @@ import AppleCore
             }
         } else if UIApplication.shared.applicationState != .background { resumeInterpolation(); checkOutputAfterReturn() }
     }
+    func pictureInPictureResized() { try? applySubtitles() }
     /// The window was closed. Back in the app the player goes on; with the app
     /// in the background nothing is left to watch: pause, and stop decoding.
     func pictureInPictureStopped() {
@@ -640,7 +654,8 @@ import AppleCore
         guard let engine else { return }
         func value(_ key: String) -> JSONValue { model.settings.get("subtitles", key) }
         let size = value("size").number ?? -1, border = value("border_size").number ?? -1
-        try engine.setting("sub-scale", size >= 0 ? String(size / 32) : nil)
+        let enlarged = pictureInPictureSubtitleScale
+        try engine.setting("sub-scale", size >= 0 || enlarged != 1 ? String((size >= 0 ? size / 32 : 1) * enlarged) : nil)
         try engine.setting("sub-border-size", border >= 0 ? String(border) : nil)
         try engine.setting("sub-ass-style-overrides", value("ass_scale_border_and_shadow").bool == true ? "ScaledBorderAndShadow=yes" : "ScaledBorderAndShadow=no")
         for (key, property) in [("color", "sub-color"), ("border_color", "sub-border-color")] {
