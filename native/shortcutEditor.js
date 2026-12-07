@@ -5,9 +5,9 @@
 // The player owns the catalog (src/player/PlaybackShortcuts.cpp): the
 // actions, their default keys and the mpv input section built from the
 // user's choices. player.shortcutState() describes it; the editor writes the
-// setting shortcuts.bindings, a JSON object {"version":1,"actions":{id:[keys]}}
-// listing only the actions whose keys differ from the defaults, and the
-// player applies it at once. Key names are mpv's, in the one spelling
+// setting shortcuts.bindings, a JSON object {"version":1,"actions":{id:[keys]},
+// "seek":{id:{seconds,exact}}} listing only what differs from the defaults,
+// and the player applies it at once. Key names are mpv's, in the one spelling
 // normalizeKey gives (the same function as PlaybackShortcuts::normalizeKey):
 // "Ctrl+Alt+Meta+Shift+BASE", a letter typed with Shift is its capital, '#'
 // is SHARP.
@@ -164,6 +164,15 @@
         return b.every(key => set.has(key));
     }
 
+    // A seek action is named by its step, as PlaybackShortcuts.cpp words it.
+    const seekTitle = (seek, step) => `${seek.back ? '后退' : '前进'} ${step.seconds} 秒${step.exact ? '（精确）' : ''}`;
+
+    // The step typed into the field, to a tenth of a second; null when the player would not take it.
+    function seekSeconds(text, seek) {
+        const value = Math.round(Number(String(text).trim().replace(/[，。,]/, '.') || NaN) * 10) / 10;
+        return value >= seek.minimum && value <= seek.maximum ? value : null;
+    }
+
     // key -> action id, from shortcutState().
     function keyMapOf(state) {
         const map = new Map();
@@ -210,6 +219,15 @@
 .tsc-root .tsc-row.tsc-changed .tsc-title > span::before { content: ''; display: inline-block; width: 6px; height: 6px;
     margin-right: 6px; border-radius: 50%; background: var(--tsc-accent); vertical-align: 2px; }
 .tsc-root .tsc-row.tsc-off .tsc-title > span, .tsc-root .tsc-row.tsc-off .tsc-keys { opacity: .55; }
+.tsc-root .tsc-step { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; vertical-align: middle; color-scheme: dark; }
+.tsc-root .tsc-step input[type=text] { box-sizing: border-box; width: 5em; min-height: 26px; margin: 0; padding: 0 6px;
+    border: 1px solid #4a4a4e; border-radius: 4px; background: #232326; color: #e8e6e1; font: inherit; text-align: right; }
+.tsc-root .tsc-step input[type=text][aria-invalid=true] { border-color: #ff8b84; }
+.tsc-root .tsc-step label { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--tsc-muted);
+    font-size: .93em; cursor: pointer; }
+.tsc-root .tsc-step .tsc-amount { gap: 6px; margin-left: 0; color: inherit; font-size: inherit; cursor: auto; }
+.tsc-root .tsc-step input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--tsc-accent); cursor: pointer; }
+.tsc-root .tsc-step input:focus-visible { outline: 2px solid var(--tsc-accent); outline-offset: 1px; }
 .tsc-root .tsc-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; }
 .tsc-root.tsc-compact .tsc-keys { justify-content: flex-start; }
 .tsc-root .tsc-key { display: inline-flex; align-items: center; gap: 1px; min-height: 26px; padding: 0 1px 0 8px;
@@ -263,6 +281,7 @@
 
         let state = null, platform = 'windows';
         let current = new Map();     // action id -> keys
+        let steps = new Map();       // seek action id -> {seconds, exact}
         const rows = new Map();      // action id -> row
         const messages = new Map();  // action id -> {text, error, confirm}
         let recording = null;        // {id, button}
@@ -275,12 +294,22 @@
             return '';
         };
         const show = key => displayKey(key, platform);
-        const changed = action => !sameKeys(current.get(action.id) || [], action.defaults || []);
+        const titleOf = action => steps.has(action.id) ? seekTitle(action.seek, steps.get(action.id)) : action.title;
+        const keysChanged = action => !sameKeys(current.get(action.id) || [], action.defaults || []);
+        const stepChanged = action => {
+            const step = steps.get(action.id);
+            return Boolean(step) && (step.seconds !== action.seek.defaultSeconds || step.exact !== action.seek.defaultExact);
+        };
+        const changed = action => keysChanged(action) || stepChanged(action);
 
         function serialize() {
-            const actions = {};
-            for (const action of state.actions) if (changed(action)) actions[action.id] = [...current.get(action.id)];
-            return Object.keys(actions).length ? JSON.stringify({version: 1, actions}) : '';
+            const actions = {}, seek = {};
+            for (const action of state.actions) {
+                if (keysChanged(action)) actions[action.id] = [...current.get(action.id)];
+                if (stepChanged(action)) seek[action.id] = {...steps.get(action.id)};
+            }
+            if (!Object.keys(actions).length && !Object.keys(seek).length) return '';
+            return JSON.stringify(Object.keys(seek).length ? {version: 1, actions, seek} : {version: 1, actions});
         }
 
         function commit(ids, message) {
@@ -314,7 +343,7 @@
             const fresh = rows.get(id).querySelector('.tsc-add');
             fresh.classList.add('tsc-recording');
             fresh.textContent = '按下新按键…';
-            fresh.setAttribute('aria-label', `为「${actionById(id).title}」按下新按键；点别处取消`);
+            fresh.setAttribute('aria-label', `为「${titleOf(actionById(id))}」按下新按键；点别处取消`);
             const onBlur = () => { stopRecording(); renderRow(id); };
             recording = {id, button: fresh, onBlur};
             fresh.focus();
@@ -351,7 +380,7 @@
             }
             const owner = ownerOf(key);
             if (owner) {
-                messages.set(id, {text: `${show(key)} 已用于「${actionById(owner).title}」。`, confirm: {key, owner}});
+                messages.set(id, {text: `${show(key)} 已用于「${titleOf(actionById(owner))}」。`, confirm: {key, owner}});
                 renderRow(id, true);
                 return true;
             }
@@ -370,16 +399,69 @@
             messages.delete(id);
             const action = actionById(id);
             commit(touched, owner && owner !== id
-                ? `${show(key)} 改给「${action.title}」，「${actionById(owner).title}」不再用它。`
-                : `「${action.title}」加上 ${show(key)}。`);
+                ? `${show(key)} 改给「${titleOf(action)}」，「${titleOf(actionById(owner))}」不再用它。`
+                : `「${titleOf(action)}」加上 ${show(key)}。`);
             rows.get(id)?.querySelector('.tsc-add')?.focus();
         }
 
         function remove(id, key) {
             current.set(id, current.get(id).filter(item => item !== key));
             messages.delete(id);
-            commit([id], `「${actionById(id).title}」去掉 ${show(key)}。`);
+            commit([id], `「${titleOf(actionById(id))}」去掉 ${show(key)}。`);
             rows.get(id)?.querySelector('.tsc-add')?.focus();
+        }
+
+        // A changed step renders the row again after the click or Tab that left the
+        // field has moved the focus, so the control it moved to keeps it.
+        function setStep(id, step) {
+            const before = titleOf(actionById(id));
+            steps.set(id, step);
+            messages.delete(id);
+            const title = titleOf(actionById(id));
+            setTimeout(() => {
+                if (disposed || !rows.has(id)) return;
+                const focused = document.activeElement?.shadowRoot?.activeElement || document.activeElement;
+                const control = rows.get(id).contains(focused) ? focused.dataset.control : '';
+                commit([id], title === before ? '' : `「${before}」改为「${title}」。`);
+                if (control) rows.get(id).querySelector(`[data-control="${control}"]`)?.focus();
+            });
+        }
+
+        function stepControls(action) {
+            const step = steps.get(action.id), range = `${action.seek.minimum} 到 ${action.seek.maximum}`;
+            const box = el('span', 'tsc-step');
+            const field = el('input');
+            field.type = 'text';
+            field.inputMode = 'decimal';
+            field.value = String(step.seconds);
+            field.dataset.control = 'seconds';
+            field.setAttribute('aria-label', `「${titleOf(action)}」的秒数，${range}`);
+            field.addEventListener('input', () => {
+                if (seekSeconds(field.value, action.seek) === null) field.setAttribute('aria-invalid', 'true');
+                else field.removeAttribute('aria-invalid');
+            });
+            field.addEventListener('keydown', event => { if (event.key === 'Enter') field.blur(); });
+            field.addEventListener('change', () => {
+                const seconds = seekSeconds(field.value, action.seek);
+                if (seconds === null) {
+                    field.value = String(steps.get(action.id).seconds);
+                    field.removeAttribute('aria-invalid');
+                    notify(`跳转的秒数要在 ${range} 之间，没有修改。`, true);
+                } else if (seconds !== steps.get(action.id).seconds) setStep(action.id, {...steps.get(action.id), seconds});
+                else field.value = String(seconds);
+            });
+            const label = el('label');
+            const exact = el('input');
+            exact.type = 'checkbox';
+            exact.checked = step.exact;
+            exact.dataset.control = 'exact';
+            exact.addEventListener('change', () => setStep(action.id, {...steps.get(action.id), exact: exact.checked}));
+            label.title = '勾选：准确跳到这个时间。不勾选：跳到附近的关键帧，更快，但秒数会有出入。';
+            label.append(exact, '精确');
+            const amount = el('label', 'tsc-amount');
+            amount.append(action.seek.back ? '后退' : '前进', field, '秒');
+            box.append(amount, label);
+            return box;
         }
 
         function restore(id) {
@@ -394,15 +476,24 @@
                 }
             }
             current.set(id, [...action.defaults]);
+            const step = stepChanged(action);
+            resetStep(action);
             messages.delete(id);
-            commit(touched, `「${action.title}」恢复默认按键${moved.length ? `；${moved.join('、')}` : ''}。`);
+            commit(touched, `「${titleOf(action)}」恢复默认${step ? '' : '按键'}${moved.length ? `；${moved.join('、')}` : ''}。`);
+        }
+
+        function resetStep(action) {
+            if (action.seek) steps.set(action.id, {seconds: action.seek.defaultSeconds, exact: action.seek.defaultExact});
         }
 
         function resetAll() {
             if (!state) return;
             stopRecording();
             messages.clear();
-            for (const action of state.actions) current.set(action.id, [...action.defaults]);
+            for (const action of state.actions) {
+                current.set(action.id, [...action.defaults]);
+                resetStep(action);
+            }
             commit(state.actions.map(action => action.id), '快捷键已全部恢复默认。');
         }
 
@@ -416,7 +507,9 @@
             const keys = current.get(id) || [];
 
             const title = el('div', 'tsc-title');
-            title.appendChild(el('span', '', action.title));
+            const name = el('span', '', action.seek ? undefined : action.title);
+            if (action.seek) name.appendChild(stepControls(action));
+            title.appendChild(name);
             const help = [action.help, action.available === false ? REQUIRES[action.requires] : ''].filter(Boolean).join(' ');
             if (help) title.appendChild(el('small', '', help));
 
@@ -428,21 +521,23 @@
                 const drop = el('button', 'tsc-icon', '×');
                 drop.type = 'button';
                 drop.title = `去掉 ${show(key)}`;
-                drop.setAttribute('aria-label', `「${action.title}」去掉 ${show(key)}`);
+                drop.setAttribute('aria-label', `「${titleOf(action)}」去掉 ${show(key)}`);
                 drop.addEventListener('click', () => remove(id, key));
                 chip.appendChild(drop);
                 box.appendChild(chip);
             }
             const add = el('button', 'tsc-add', '＋ 按键');
             add.type = 'button';
-            add.setAttribute('aria-label', `为「${action.title}」添加按键`);
+            add.dataset.control = 'add';
+            add.setAttribute('aria-label', `为「${titleOf(action)}」添加按键`);
             add.addEventListener('click', () => startRecording(id));
             box.appendChild(add);
             if (changed(action)) {
                 const back = el('button', 'tsc-icon', '↺');
                 back.type = 'button';
-                back.title = `恢复默认：${action.defaults.length ? action.defaults.map(show).join('、') : '不设按键'}`;
-                back.setAttribute('aria-label', `「${action.title}」${back.title}`);
+                back.title = `恢复默认：${[action.seek ? seekTitle(action.seek, {seconds: action.seek.defaultSeconds, exact: action.seek.defaultExact}) : '',
+                    action.defaults.length ? action.defaults.map(show).join('、') : '不设按键'].filter(Boolean).join('，')}`;
+                back.setAttribute('aria-label', `「${titleOf(action)}」${back.title}`);
                 back.addEventListener('click', () => restore(id));
                 box.appendChild(back);
             }
@@ -464,7 +559,7 @@
                 }
                 row.appendChild(line);
             }
-            row.dataset.search = [options.searchPrefix || '', action.title, action.help || '', ...keys.map(show), id]
+            row.dataset.search = [options.searchPrefix || '', titleOf(action), action.seek ? '跳转 步长 秒数' : '', action.help || '', ...keys.map(show), id]
                 .join(' ').toLowerCase();
             if (old) {
                 row.style.display = old.style.display;
@@ -511,6 +606,8 @@
             state = loaded;
             platform = state.platform || 'windows';
             current = new Map(state.actions.map(action => [action.id, [...(action.keys || [])]]));
+            steps = new Map(state.actions.filter(action => action.seek).map(action => [action.id,
+                {seconds: action.seek.seconds, exact: action.seek.exact}]));
             render();
             options.onChange?.(keyMap(), platform);
         }).catch(error => {
@@ -531,5 +628,5 @@
         };
     }
 
-    window.TigerestShortcuts = {normalizeKey, keyFromEvent, displayKey, keyMapOf, loadState, createEditor};
+    window.TigerestShortcuts = {normalizeKey, keyFromEvent, displayKey, seekTitle, seekSeconds, keyMapOf, loadState, createEditor};
 })();

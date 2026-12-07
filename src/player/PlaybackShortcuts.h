@@ -22,11 +22,22 @@
 //
 // Keys use mpv's names in one canonical spelling (see normalizeKey), shared
 // with native/shortcutEditor.js. The setting shortcuts.bindings holds a JSON
-// object {"version":1,"actions":{"<id>":["KEY",...]}} with only the actions
-// whose keys differ from the defaults; a listed action owns its keys, so they
-// leave any action that has them by default.
+// object {"version":1,"actions":{"<id>":["KEY",...]},
+// "seek":{"<id>":{"seconds":3,"exact":true}}} with only what differs from the
+// defaults; a listed action owns its keys, so they leave any action that has
+// them by default. Versions before 3.2.2 ignore "seek".
 namespace PlaybackShortcuts
 {
+  // How far a seek action jumps: backwards when negative, 0 for every other
+  // action. Without "exact" mpv lands on a keyframe near the target.
+  struct Seek
+  {
+    double seconds = 0;
+    bool exact = false;
+    bool operator==(const Seek& other) const { return seconds == other.seconds && exact == other.exact; }
+  };
+  constexpr double MinimumSeek = 0.1, MaximumSeek = 3600;
+
   struct Action
   {
     QString id;
@@ -40,6 +51,7 @@ namespace PlaybackShortcuts
     // The script the command needs: "uosc", "danmaku" or empty.
     QString requires;
     QString help;
+    Seek seek;
   };
 
   struct Features
@@ -66,6 +78,9 @@ namespace PlaybackShortcuts
   QHash<QString, QStringList> effective(const QString& json);
   // key -> action id for every bound key.
   QHash<QString, QString> keyMap(const QString& json);
+
+  // Every seek action's step after the user's choices.
+  QHash<QString, Seek> seekSteps(const QString& json);
 
   // Contents of the forced input section.
   QString sectionContents(const QString& json, const Features& features);

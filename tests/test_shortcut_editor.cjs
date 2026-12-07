@@ -134,6 +134,16 @@ test('keys are shown the way a keyboard labels them', () => {
     assert.equal(displayKey('F2', 'mac'), 'F2');
 });
 
+test('a seek step is worded like the player and kept in its range', () => {
+    const {seekTitle, seekSeconds} = load(), range = {minimum: 0.1, maximum: 3600};
+    assert.equal(seekTitle({back: true}, {seconds: 3, exact: true}), '后退 3 秒（精确）');
+    assert.equal(seekTitle({back: false}, {seconds: 2.5, exact: false}), '前进 2.5 秒');
+    for (const [text, seconds] of [['2', 2], [' 3 ', 3], ['0.5', 0.5], ['2,5', 2.5], ['2。5', 2.5], ['85.04', 85], ['3600', 3600],
+        ['', null], ['0', null], ['0.04', null], ['-3', null], ['3601', null], ['3 exact', null], ['abc', null]]) {
+        assert.equal(seekSeconds(text, range), seconds, JSON.stringify(text));
+    }
+});
+
 test('the key map lists every bound key once', () => {
     const {keyMapOf} = load();
     const map = keyMapOf({actions: [{id: 'pause', keys: ['SPACE', 'p']}, {id: 'stop', keys: ['ESC']}, {id: 'menu', keys: []}]});

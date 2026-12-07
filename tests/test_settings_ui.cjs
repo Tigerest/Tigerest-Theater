@@ -33,6 +33,7 @@ withBrowser({
  const shortcut=(id,group,title,defaults,more)=>({id,group,title,help:'',command:id,defaults,keys:[...defaults],custom:false,requires:'',available:true,...more});
  window.shortcutState={platform:'windows',reserved:['Alt+F4'],groups:[{id:'playback',title:'播放'},{id:'seek',title:'跳转'},{id:'audio',title:'声音'},{id:'interface',title:'界面'}],
   actions:[shortcut('pause','playback','暂停 / 继续',['SPACE','p']),shortcut('stop','playback','停止并返回媒体库',['ESC','q','Q'],{help:'播放器菜单打开时，Esc 先关闭菜单。'}),
+   shortcut('seek-back','seek','后退 5 秒',['LEFT'],{seek:{back:true,seconds:5,exact:false,defaultSeconds:5,defaultExact:false,minimum:0.1,maximum:3600}}),
    shortcut('mute','audio','静音',['m']),shortcut('audio-next','audio','切换音轨',['SHARP']),
    shortcut('menu','interface','打开播放器菜单',[],{requires:'uosc',available:false})]};
  window.api={player:{mpvDiagnostics:async()=>({renderBackend:'gpu-next-native',rife:{runtimeAvailable:true,state:0,status:'可用'}}),shortcutState:async()=>shortcutState},settings:{resetToDefault:async section=>{resets.push(section);Object.assign(jmpInfo.settings[section],defaults[section]);}}};
@@ -176,8 +177,8 @@ withBrowser({
  assert.equal(await evaluate(`${apiServer}.hasAttribute('aria-invalid')`),false);
  // 快捷键: the shared editor saves only the actions whose keys differ from the defaults.
  await evaluate('openSettingsCategory("shortcuts")');
- for(let i=0;i<40&&!(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-row').length===5`));i++)await new Promise(r=>setTimeout(r,25));
- assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-group > h3')].map(node=>node.textContent)`),['播放','声音','界面'],
+ for(let i=0;i<40&&!(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-row').length===6`));i++)await new Promise(r=>setTimeout(r,25));
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-group > h3')].map(node=>node.textContent)`),['播放','跳转','声音','界面'],
   'groups without actions are left out');
  const keysOf=id=>evaluate(`[...document.querySelectorAll('.tsc-row[data-action="${id}"] kbd')].map(node=>node.textContent)`);
  const rowText=id=>evaluate(`document.querySelector('.tsc-row[data-action="${id}"]').textContent`);
@@ -226,6 +227,28 @@ withBrowser({
  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-row')].filter(row=>row.offsetHeight>0).map(row=>row.dataset.action)`),['mute'],
   'the page search finds shortcuts');
  await evaluate(`(()=>{const search=document.querySelector('.tgs-search');search.value='';search.dispatchEvent(new Event('input'))})()`);
+ // A seek action's step: seconds and exactness, saved beside the keys.
+ const stepField=`document.querySelector('.tsc-row[data-action="seek-back"] [data-control=seconds]')`;
+ const stepExact=`document.querySelector('.tsc-row[data-action="seek-back"] [data-control=exact]')`;
+ const typeStep=value=>evaluate(`(()=>{const field=${stepField};field.focus();field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}))})();new Promise(resolve=>setTimeout(resolve,20))`);
+ assert.equal(await evaluate(`${stepField}.value`),'5');
+ const stepSaves=await shortcutSaves();
+ await typeStep('0');
+ assert.equal(await evaluate(`${stepField}.value`),'5','a step the player cannot take is put back');
+ assert.match(await evaluate('document.querySelector(".tgs-status").textContent'),/0\.1 到 3600/);
+ assert.equal(await shortcutSaves(),stepSaves,'and saves nothing');
+ await typeStep('3');
+ assert.equal(await bindings(),JSON.stringify({version:1,actions:{},seek:{'seek-back':{seconds:3,exact:false}}}));
+ assert.match(await evaluate('document.querySelector(".tgs-status").textContent'),/「后退 5 秒」改为「后退 3 秒」/);
+ assert.equal(await evaluate(`document.activeElement===${stepField}`),true,'the field keeps the focus when its row is drawn again');
+ await evaluate(`${stepExact}.click();new Promise(resolve=>setTimeout(resolve,20))`);
+ assert.equal(await bindings(),JSON.stringify({version:1,actions:{},seek:{'seek-back':{seconds:3,exact:true}}}));
+ await record('mute','ArrowLeft','ArrowLeft');
+ assert.match(await rowText('mute'),/← 已用于「后退 3 秒（精确）」/,'other rows name the action by its step');
+ await evaluate(`[...document.querySelectorAll('.tsc-row[data-action="mute"] button')].find(b=>b.textContent==='不改').click()`);
+ await evaluate(`document.querySelector('.tsc-row[data-action="seek-back"] [title^="恢复默认：后退 5 秒，←"]').click()`);
+ assert.equal(await bindings(),'','restoring a row restores its step');
+ assert.equal(await evaluate(`${stepField}.value+${stepExact}.checked`),'5false');
  await record('audio-next','a','KeyA');
  assert.equal(await bindings(),JSON.stringify({version:1,actions:{'audio-next':['SHARP','a']}}));
  await evaluate(`document.querySelector('[data-section="shortcuts"] .tgs-reset').click();new Promise(resolve=>setTimeout(resolve,50))`);

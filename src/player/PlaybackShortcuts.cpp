@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QVariantMap>
+#include <cmath>
 
 namespace PlaybackShortcuts
 {
@@ -18,6 +19,31 @@ QStringList keys(std::initializer_list<const char*> list)
   return result;
 }
 
+// "5", "2.5": steps are kept to a tenth of a second.
+QString secondsText(double seconds)
+{
+  QString text = QString::number(std::abs(seconds), 'f', 1);
+  return text.endsWith(QStringLiteral(".0")) ? text.chopped(2) : text;
+}
+
+// The wording and the command of a seek action follow its step; the editor
+// (seekTitle in native/shortcutEditor.js) words it the same way.
+QString titleOf(const Action& entry, const Seek& seek)
+{
+  if (!entry.seek.seconds)
+    return entry.title;
+  return QStringLiteral("%1 %2 秒%3").arg(seek.seconds < 0 ? QStringLiteral("后退") : QStringLiteral("前进"),
+                                         secondsText(seek.seconds), seek.exact ? QStringLiteral("（精确）") : QString());
+}
+
+QString commandOf(const Action& entry, const Seek& seek)
+{
+  if (!entry.seek.seconds)
+    return entry.command;
+  return entry.command + (seek.seconds < 0 ? QStringLiteral(" -") : QStringLiteral(" ")) + secondsText(seek.seconds) +
+         (seek.exact ? QStringLiteral(" exact") : QString());
+}
+
 QList<Action> buildActions()
 {
   const QString uosc = QStringLiteral("uosc"), danmaku = QStringLiteral("danmaku");
@@ -26,7 +52,14 @@ QList<Action> buildActions()
                      const QStringList& defaults, const char* local = "", const QString& requires = QString(),
                      const QString& help = QString()) {
     list << Action{QString::fromLatin1(id), QString::fromLatin1(group), title, QString::fromLatin1(command),
-                   defaults, QString::fromLatin1(local), requires, help};
+                   defaults, QString::fromLatin1(local), requires, help, Seek{}};
+  };
+  auto addSeek = [&list](const char* id, double seconds, bool exact, const char* command, const QStringList& defaults,
+                         const QString& help = QString()) {
+    Action entry{QString::fromLatin1(id), QStringLiteral("seek"), QString(), QString::fromLatin1(command),
+                 defaults, QString(), QString(), help, Seek{seconds, exact}};
+    entry.title = titleOf(entry, entry.seek);
+    list << entry;
   };
 
   add("pause", "playback", QStringLiteral("暂停 / 继续"), "cycle pause", keys({"SPACE", "p"}), "pause", QString(),
@@ -39,12 +72,12 @@ QList<Action> buildActions()
   add("next-episode", "playback", QStringLiteral("下一集"), "script-binding uosc/next", keys({">"}), "", uosc,
       QStringLiteral("按 Emby 播放队列切换。"));
 
-  add("seek-back", "seek", QStringLiteral("后退 5 秒"), "seek -5", keys({"LEFT"}));
-  add("seek-forward", "seek", QStringLiteral("前进 5 秒"), "seek 5", keys({"RIGHT"}));
-  add("seek-back-exact", "seek", QStringLiteral("后退 1 秒（精确）"), "no-osd seek -1 exact", keys({"Shift+LEFT"}));
-  add("seek-forward-exact", "seek", QStringLiteral("前进 1 秒（精确）"), "no-osd seek 1 exact", keys({"Shift+RIGHT"}));
-  add("seek-back-long", "seek", QStringLiteral("后退 90 秒"), "seek -90", {});
-  add("seek-forward-long", "seek", QStringLiteral("前进 90 秒（跳过片头）"), "seek 90", {});
+  addSeek("seek-back", -5, false, "seek", keys({"LEFT"}));
+  addSeek("seek-forward", 5, false, "seek", keys({"RIGHT"}));
+  addSeek("seek-back-exact", -1, true, "no-osd seek", keys({"Shift+LEFT"}));
+  addSeek("seek-forward-exact", 1, true, "no-osd seek", keys({"Shift+RIGHT"}));
+  addSeek("seek-back-long", -90, false, "seek", {});
+  addSeek("seek-forward-long", 90, false, "seek", {}, QStringLiteral("可以用来跳过片头。"));
   add("chapter-prev", "seek", QStringLiteral("上一章节"), "add chapter -1", keys({"PGDWN"}));
   add("chapter-next", "seek", QStringLiteral("下一章节"), "add chapter 1", keys({"PGUP"}));
 
@@ -293,6 +326,25 @@ QHash<QString, QStringList> effective(const QString& json)
   return result;
 }
 
+QHash<QString, Seek> seekSteps(const QString& json)
+{
+  const QJsonObject chosen = QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("seek")).toObject();
+  QHash<QString, Seek> result;
+  for (const Action& entry : actions())
+  {
+    if (!entry.seek.seconds)
+      continue;
+    Seek seek = entry.seek;
+    const QJsonObject step = chosen.value(entry.id).toObject();
+    const double seconds = std::round(step.value(QStringLiteral("seconds")).toDouble() * 10) / 10;
+    if (seconds >= MinimumSeek && seconds <= MaximumSeek)
+      seek.seconds = entry.seek.seconds < 0 ? -seconds : seconds;
+    seek.exact = step.value(QStringLiteral("exact")).toBool(entry.seek.exact);
+    result.insert(entry.id, seek);
+  }
+  return result;
+}
+
 QHash<QString, QString> keyMap(const QString& json)
 {
   const QHash<QString, QStringList> bound = effective(json);
@@ -333,6 +385,7 @@ QStringList spellings(const QString& key)
 QString sectionContents(const QString& json, const Features& features)
 {
   const QHash<QString, QStringList> bound = effective(json);
+  const QHash<QString, Seek> steps = seekSteps(json);
   QSet<QString> boundKeys;
   for (const QStringList& list : bound)
     for (const QString& key : list)
@@ -347,7 +400,7 @@ QString sectionContents(const QString& json, const Features& features)
       continue;
     for (const QString& key : bound.value(entry.id))
       for (const QString& spelling : spellings(key))
-        lines << spelling + ' ' + entry.command;
+        lines << spelling + ' ' + commandOf(entry, steps.value(entry.id));
   }
   // A default key the user took away does nothing, rather than falling back
   // to whatever mpv or a script binds to it.
@@ -370,22 +423,33 @@ QVariantMap describe(const QString& json, const Features& features)
 {
   const QHash<QString, QStringList> bound = effective(json);
   const QHash<QString, QStringList> user = parseUser(json);
+  const QHash<QString, Seek> steps = seekSteps(json);
   QVariantList list;
   for (const Action& entry : actions())
   {
     QStringList defaults;
     for (const QString& key : entry.defaults)
       defaults << normalizeKey(key);
-    list << QVariantMap{{QStringLiteral("id"), entry.id},
-                        {QStringLiteral("group"), entry.group},
-                        {QStringLiteral("title"), entry.title},
-                        {QStringLiteral("help"), entry.help},
-                        {QStringLiteral("command"), entry.command},
-                        {QStringLiteral("defaults"), defaults},
-                        {QStringLiteral("keys"), bound.value(entry.id)},
-                        {QStringLiteral("custom"), user.contains(entry.id)},
-                        {QStringLiteral("requires"), entry.requires},
-                        {QStringLiteral("available"), available(entry, features)}};
+    const Seek seek = steps.value(entry.id);
+    QVariantMap item{{QStringLiteral("id"), entry.id},
+                     {QStringLiteral("group"), entry.group},
+                     {QStringLiteral("title"), titleOf(entry, seek)},
+                     {QStringLiteral("help"), entry.help},
+                     {QStringLiteral("command"), commandOf(entry, seek)},
+                     {QStringLiteral("defaults"), defaults},
+                     {QStringLiteral("keys"), bound.value(entry.id)},
+                     {QStringLiteral("custom"), user.contains(entry.id) || !(seek == entry.seek)},
+                     {QStringLiteral("requires"), entry.requires},
+                     {QStringLiteral("available"), available(entry, features)}};
+    if (entry.seek.seconds)
+      item.insert(QStringLiteral("seek"), QVariantMap{{QStringLiteral("back"), entry.seek.seconds < 0},
+                                                      {QStringLiteral("seconds"), std::abs(seek.seconds)},
+                                                      {QStringLiteral("exact"), seek.exact},
+                                                      {QStringLiteral("defaultSeconds"), std::abs(entry.seek.seconds)},
+                                                      {QStringLiteral("defaultExact"), entry.seek.exact},
+                                                      {QStringLiteral("minimum"), MinimumSeek},
+                                                      {QStringLiteral("maximum"), MaximumSeek}});
+    list << item;
   }
   QVariantList groupList;
   for (const auto& group : groups())

@@ -21,6 +21,8 @@ private slots:
   void unavailableScriptsAreLeftOut();
   void shiftedLetterIsBoundInBothSpellings();
   void describeReportsChoices();
+  void seekStepsFollowTheUser();
+  void badSeekStepsKeepTheDefault();
 };
 
 namespace
@@ -218,6 +220,64 @@ void TestPlaybackShortcuts::describeReportsChoices()
     }
   }
   QVERIFY(sawMute && sawPause);
+}
+
+void TestPlaybackShortcuts::seekStepsFollowTheUser()
+{
+  // The defaults are the commands the player always had.
+  const QStringList defaults = sectionLines(QString());
+  for (const char* line : {"LEFT seek -5", "RIGHT seek 5", "Shift+LEFT no-osd seek -1 exact", "Shift+RIGHT no-osd seek 1 exact"})
+    QVERIFY2(defaults.contains(QString::fromLatin1(line)), line);
+
+  const QString json = QStringLiteral(R"({"version":1,"actions":{"seek-forward-long":["k"]},"seek":{
+    "seek-forward":{"seconds":2,"exact":false},"seek-back":{"seconds":3,"exact":true},
+    "seek-back-exact":{"seconds":0.5},"seek-forward-long":{"seconds":85.04,"exact":true},"mute":{"seconds":4}}})");
+  const QStringList lines = sectionLines(json);
+  QVERIFY(lines.contains("RIGHT seek 2"));
+  QVERIFY(lines.contains("LEFT seek -3 exact"));
+  QVERIFY(lines.contains("Shift+LEFT no-osd seek -0.5 exact"));
+  QVERIFY(lines.contains("Shift+RIGHT no-osd seek 1 exact"));
+  QVERIFY(lines.contains("k seek 85 exact"));
+  QVERIFY(lines.contains("m cycle mute"));
+  // Only the step changed, so the keys are still the defaults.
+  QVERIFY(!PlaybackShortcuts::parseUser(json).contains("seek-forward"));
+
+  int seen = 0;
+  for (const QVariant& value : PlaybackShortcuts::describe(json, {}).value("actions").toList())
+  {
+    const QVariantMap action = value.toMap(), seek = action.value("seek").toMap();
+    QCOMPARE(action.contains("seek"), action.value("id").toString().startsWith("seek-"));
+    if (action.value("id") == "seek-back")
+    {
+      ++seen;
+      QCOMPARE(action.value("title").toString(), QStringLiteral("后退 3 秒（精确）"));
+      QCOMPARE(action.value("command").toString(), QStringLiteral("seek -3 exact"));
+      QVERIFY(action.value("custom").toBool());
+      QVERIFY(seek.value("back").toBool() && seek.value("exact").toBool() && !seek.value("defaultExact").toBool());
+      QCOMPARE(seek.value("seconds").toDouble(), 3.0);
+      QCOMPARE(seek.value("defaultSeconds").toDouble(), 5.0);
+    }
+    if (action.value("id") == "seek-forward-exact")
+    {
+      ++seen;
+      QCOMPARE(action.value("title").toString(), QStringLiteral("前进 1 秒（精确）"));
+      QVERIFY(!action.value("custom").toBool());
+    }
+  }
+  QCOMPARE(seen, 2);
+}
+
+void TestPlaybackShortcuts::badSeekStepsKeepTheDefault()
+{
+  for (const char* step : {"0", "-4", "0.04", "3601", "1e300", "\"7\"", "null", "[3]"})
+  {
+    const QString json = QStringLiteral(R"({"version":1,"seek":{"seek-forward":{"seconds":%1,"exact":"yes"}}})").arg(step);
+    QVERIFY2(sectionLines(json).contains("RIGHT seek 5"), step);
+  }
+  QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":{"seek-forward":7}})")).contains("RIGHT seek 5"));
+  QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":[]})")).contains("RIGHT seek 5"));
+  QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":{"seek-forward":{"seconds":3600}}})")).contains("RIGHT seek 3600"));
+  QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":{"seek-forward":{"exact":true}}})")).contains("RIGHT seek 5 exact"));
 }
 
 QTEST_GUILESS_MAIN(TestPlaybackShortcuts)
