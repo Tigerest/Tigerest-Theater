@@ -28,7 +28,7 @@ import AppleCore
         "home": ["displayOrder", "themeSongs", "libraryLayout"],
         "main": ["checkForUpdates", "localSearch", "enableMPV", "allowBrowserZoom", "userWebClient", "serverConnectionMode", "knownServers", "onboardingTour"],
         "audio": ["channels", "normalize"],
-        "video": ["aiRife", "nativeInterpolation", "nativeInterpolationTarget", "hardwareDecoding", "deinterlace", "cache", "aspect", "sync_mode", "default_playback_speed", "audio_delay.normal", "force_transcode_hevc", "force_transcode_4k", "force_transcode_av1", "force_transcode_hdr", "force_transcode_hi10p", "force_transcode_dovi", "always_force_transcode", "allow_transcode_to_hevc", "prefer_transcode_to_h265"],
+        "video": ["aiRife", "nativeInterpolation", "nativeInterpolationTarget", "autoPictureInPicture", "hardwareDecoding", "deinterlace", "cache", "aspect", "sync_mode", "default_playback_speed", "audio_delay.normal", "force_transcode_hevc", "force_transcode_4k", "force_transcode_av1", "force_transcode_hdr", "force_transcode_hi10p", "force_transcode_dovi", "always_force_transcode", "allow_transcode_to_hevc", "prefer_transcode_to_h265"],
         "mpv": ["shaderPreset", "enableDanmaku", "audioLanguage", "subtitleLanguage", "cachePause", "deband", "toneMapping", "targetColorspaceHint",
                 // The desktop's quality parameters: they override the preset only with advancedProfileOverrides on.
                 "advancedProfileOverrides", "scale", "cscale", "dscale", "interpolation", "tscale", "debandIterations", "debandThreshold", "debandRange", "debandGrain",
@@ -44,6 +44,9 @@ import AppleCore
         #endif
         #if !NATIVE_VTFI
         supported["video"]?.subtract(["nativeInterpolation", "nativeInterpolationTarget"])
+        #endif
+        #if !NATIVE_PIP
+        supported["video"]?.remove("autoPictureInPicture")
         #endif
         let source = Bundle.main.url(forResource: "settings_description", withExtension: "json", subdirectory: "Web")!
         let groups = try JSONDecoder().decode([JSONValue].self, from: Data(contentsOf: source))

@@ -88,7 +88,7 @@ extension Notification.Name {
             switch action {
             case "start": pip.start()
             case "stop": pip.stop()
-            case "automatic": pip.automatic = command["on"].bool == true
+            case "automatic": try model.settings.set("video", "autoPictureInPicture", .bool(command["on"].bool == true)); try model.player.applySettings()
             case "reset": _ = tigerest_pip_get_stats(true)
             default: break
             }

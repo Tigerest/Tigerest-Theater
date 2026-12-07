@@ -5,8 +5,17 @@ import AppleCore
 
 /// The layer the system's floating window shows, behind the player's picture.
 final class PictureInPictureView: UIView {
-    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
-    var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+    private final class Screen: UIView { override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self } }
+    private var screen = Screen()
+    var display: AVSampleBufferDisplayLayer { screen.layer as! AVSampleBufferDisplayLayer }
+    override init(frame: CGRect) { super.init(frame: frame); renew() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    func renew() {
+        screen.removeFromSuperview(); screen = Screen(frame: bounds)
+        screen.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        display.videoGravity = .resizeAspect
+        addSubview(screen)
+    }
 }
 struct PictureInPictureSurface: UIViewRepresentable {
     let view: PictureInPictureView
@@ -33,7 +42,7 @@ struct PictureInPictureNotice: View {
 struct PictureInPictureButton: View {
     @ObservedObject var pictureInPicture: PictureInPicture
     var body: some View {
-        if PictureInPicture.supported, pictureInPicture.phase == .off {
+        if pictureInPicture.offered, pictureInPicture.phase == .off {
             Button { pictureInPicture.start() } label: { Image(systemName: "pip.enter") }.accessibilityLabel("小窗播放").accessibilityIdentifier("pip.enter")
         }
     }
@@ -53,9 +62,15 @@ struct PictureInPictureButton: View {
     private(set) var events: [String] = []
     /// Keeps the layer fed behind the picture so that the system can start the
     /// window by itself when the app is left.
-    var automatic = false { didSet { refresh() } }
+    var automatic = false { didSet { if automatic != oldValue { refresh() } } }
     private var requested = false, endTask: Task<Void, Never>?
     static var supported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+    /// Dolby Vision profile 5 has no ordinary picture underneath: only the
+    /// player's GPU output turns it into colours the window could show.
+    var offered: Bool {
+        Self.supported && player.presented &&
+            !player.tracks.contains { $0["type"].string == "video" && $0["selected"].bool == true && $0["dolby-vision-profile"].number == 5 }
+    }
 
     init(player: PlaybackController) {
         self.player = player
@@ -65,7 +80,6 @@ struct PictureInPictureButton: View {
         super.init()
         view.backgroundColor = .clear
         view.isUserInteractionEnabled = false
-        view.display.videoGravity = .resizeAspect
         view.display.controlTimebase = timebase
     }
     private func note(_ text: String) {
@@ -76,8 +90,10 @@ struct PictureInPictureButton: View {
     private func prepare() {
         guard Self.supported else { return }
         if let controller {
-            if controller.contentSource == nil { controller.contentSource = .init(sampleBufferDisplayLayer: view.display, playbackDelegate: self) }
-            return
+            if controller.contentSource != nil { return }
+            // Its content was taken away (see stop): a window opened again with
+            // the same layer stays black, also with a new controller.
+            view.renew(); view.display.controlTimebase = timebase; route()
         }
         let made = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: view.display, playbackDelegate: self))
         made.delegate = self
@@ -91,7 +107,7 @@ struct PictureInPictureButton: View {
         switch phase {
         case .on: mode = TIGEREST_PIP_ONLY.rawValue
         case .starting, .stopping: mode = (both ? TIGEREST_PIP_BOTH : TIGEREST_PIP_ONLY).rawValue
-        case .off: mode = (automatic && player.presented && both ? TIGEREST_PIP_BOTH : TIGEREST_PIP_OFF).rawValue
+        case .off: mode = (automatic && offered && both ? TIGEREST_PIP_BOTH : TIGEREST_PIP_OFF).rawValue
         }
         tigerest_pip_set_output(Unmanaged.passUnretained(view.display).toOpaque(), Int32(mode))
     }
@@ -104,7 +120,7 @@ struct PictureInPictureButton: View {
     }
     func start() {
         prepare()
-        guard let controller, phase == .off, player.presented else { return }
+        guard let controller, phase == .off, offered else { return }
         let before = tigerest_pip_get_stats(false).shown
         note("start requested"); requested = true; enter(.starting)
         Task { @MainActor in
@@ -129,7 +145,7 @@ struct PictureInPictureButton: View {
     /// A video began or ended, or the automatic setting changed.
     func refresh() {
         if player.presented { endTask?.cancel(); if automatic { prepare() } }
-        controller?.canStartPictureInPictureAutomaticallyFromInline = automatic && player.presented
+        controller?.canStartPictureInPictureAutomaticallyFromInline = automatic && offered
         route()
     }
     /// The video ended by itself. The page may start the next episode, which
@@ -175,7 +191,8 @@ struct PictureInPictureButton: View {
     }
 }
 
-extension PictureInPicture: AVPictureInPictureControllerDelegate {
+// AVKit calls both delegates on the main thread.
+extension PictureInPicture: @MainActor AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
         note("will start, state \(UIApplication.shared.applicationState.rawValue)"); enter(.on)
     }
@@ -202,7 +219,7 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
         player.pictureInPictureStopped(); enter(.off)
     }
 }
-extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
+extension PictureInPicture: @MainActor AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
         note(playing ? "play" : "pause"); _ = try? player.dispatch(playing ? "play" : "pause", [])
     }

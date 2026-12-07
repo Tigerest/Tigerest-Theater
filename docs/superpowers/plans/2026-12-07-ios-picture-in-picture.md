@@ -1,6 +1,8 @@
 # iPhone / iPad 小窗播放（画中画）实施计划（2026-12-07，目标 3.2.2）
 
-来源：[#46](https://github.com/Tigerest/Tigerest-Theater/issues/46)。状态：只有方案，代码一行没写。Swift 部分要在 Mac 上编译，画中画要在真机上试（模拟器不算数）。
+来源：[#46](https://github.com/Tigerest/Tigerest-Theater/issues/46)。
+
+状态（2026-12-07）：代码已写在分支 `claude/ios-pip` 上，做法和最初的方案不同（第三节）。**只在 iPad 模拟器（iOS 27.2）上跑过，真机一项都没测**，所以探针 2–4 和第六节验收都还没完成。
 
 ## 一、要做成什么
 
@@ -19,47 +21,56 @@
 
 ## 三、做法
 
-平时播放不变，仍是 `gpu-next`。进小窗时把 mpv 的视频输出换成一个往 `AVSampleBufferDisplayLayer` 送帧的输出，出小窗再换回来。
+平时播放不变，仍是 `gpu-next`。小窗期间 mpv 的输出、解码和声音都不动，只改每一帧送到哪里：`gpu-next`、小窗的 `AVSampleBufferDisplayLayer`，或者两边都送。
 
-**为什么能换：** mpv 的 `vo` 选项带 `UPDATE_VO`，播放中改它会关掉旧输出、重建视频链，再在原位置精确定位一次（钉住的版本 `41f6a645`，`player/command.c` 第 7952 行起）。`wid` 也带这个标记，先后改两个会重建两次，所以显示图层的地址不走 `wid`，用新输出自己的选项传。
+**最初的方案是切换 mpv 的 `vo`，没有采用。** `vo` 选项带 `UPDATE_VO`，改它会销毁解码器，再精确定位一次（钉住的版本 `41f6a645`，`player/command.c` 第 7952 行起）。进出小窗各来一次，声音会断，硬解也要在进后台的瞬间重建。streamyfin、Drvolks 和 lumtub 的补丁都属于这种做法，一行也没有用到，没有新增第三方代码，libmpv 也不用重编。
 
-**新输出从哪来：** 上游 mpv 没有。现成的实现有三份，都是公开代码：
+**怎么编进来：** `prepare_native_filters.py` 取 mpv 的 `video/out/vo.c`，在固定位置加几处调用，写成 `vo_tigerest.c` 编进应用，链接时盖过静态库里的 `vo.o`（和 `user_filters.c` 同一个办法）。位置对不上就报错，不会悄悄编出别的东西。
 
-| 来源 | 内容 | 字幕怎么进画面 |
+**三种送法**（`NativePictureInPicture/TigerestPictureInPicture.h`）：
+
+| 模式 | 帧送到哪里 | 什么时候用 |
 | --- | --- | --- |
-| [streamyfin/MPVKit](https://github.com/streamyfin/MPVKit) 的 `0004-avfoundation-video-output.patch`（LGPL 2.1+） | 完整的 `vo_avfoundation`，硬解帧零拷贝送显，支持 P010 | Core Image 合成，用 GPU |
-| [Drvolks/MPVKit](https://github.com/Drvolks/MPVKit) 的 `vo_pixelbuffer` 和 `0008` 补丁 | 把帧用回调交给 Swift | mpv 自己的 `mp_draw_sub` 画，用 CPU |
-| [lumtub #161](https://github.com/0x696c757a696f/lumtub/pull/161) | 把第一份移到 mpv 0.41，加了画中画控制的 Swift 代码 | 同第一份。作者写明没在真机上试过 |
+| `OFF` | 只送 `gpu-next`，走 mpv 原来的路 | 平时 |
+| `BOTH` | 两边都送，小窗图层不带字幕 | 打开、关闭的过渡；「自动小窗」打开且正在播放时 |
+| `ONLY` | 只送小窗图层，带字幕，不用 GPU | 小窗开着 |
 
-以第一份为底，保留版权声明和来源。字幕合成按第四节探针 3 的结果选。
+- **时间：** 每一帧都标成「立即显示」，仍由 mpv 决定何时出帧。图层的 `controlTimebase` 只管小窗的进度条。
+- **字幕：** SRT、ASS 和图形字幕由 mpv 画好，再用 CPU 混进一份最宽 1920 的拷贝。后台不许用 GPU，所以不用 Core Image。没有字幕的硬解帧直接送显，不拷贝。
+- **颜色：** 帧上标它自己的颜色。杜比视界要注意：mpv 报的是映射之后的 PQ，而映射只有 `gpu-next` 会做，帧本身仍是底下那层 HDR10、HLG 或 SDR，要按底层标。杜比视界 5 没有普通底层，放这种片源时不提供小窗。
 
-**怎么编进来：** 先用项目现有的办法。`prepare_native_filters.py` 把改过的 `filters/user_filters.c` 编进应用，链接时盖过静态库里的那份。对 `video/out/vo.c` 做同样的事：驱动列表里加上新输出，连同 `vo_avfoundation.m` 一起编进应用。前提是复制的 `vo.c` 导出的符号和库里那份一致，`config.h` 里影响驱动列表的 `HAVE_*` 也一致，否则会重复定义或少掉输出。走不通再按 lumtub 的 `build_libmpv.sh` 重编 libmpv。
+## 四、探针
 
-## 四、先做探针
+| 探针 | 模拟器 | 真机 |
+| --- | --- | --- |
+| 1. `vo.c` 覆盖链接 | 通过。导出和引用的符号与库里的 `vo.o` 相同，真机和模拟器架构都能链接 | 平时播放、HDR、RIFE、系统补帧是否不变：未测 |
+| 2. 进出小窗 | 输出和解码器都不重建，画面回到播放器 | 声音是否断、画面尺寸，各 10 次：未测 |
+| 3. 后台继续播放 | 画面和三种字幕继续。4K HDR 带字幕约 6–11 毫秒一帧 | 后台硬解、GPU 限制、HDR 颜色：未测 |
+| 4. 自动进小窗 | 图层一直有画面（`BOTH`）加 `canStartPictureInPictureAutomaticallyFromInline`，离开应用就自动打开 | 是否同样可靠、多耗多少电：未测 |
 
-放在 `apple/Probes`，真机上跑，四个问题都有答案再写正式代码：
+在模拟器里遇到、已经处理的系统行为：
 
-1. `vo.c` 的覆盖链接能不能成。平时的 `gpu-next` 播放、HDR、RIFE、系统补帧都不能变。
-2. 播放中从 `gpu-next` 换到新输出再换回来：各花多久，声音断不断，换回来画面尺寸对不对（`outputMismatched` 那段处理的老问题）。
-3. 小窗开着、应用在后台时：
-   - VideoToolbox 能不能继续硬解。进后台的瞬间会话可能失效，`allowDecoderRestart` 已有放宽软解回退的办法，可以照用。
-   - Core Image 合成字幕会不会因为后台不许用 GPU 而黑屏。会的话改用 `mp_draw_sub`，只在有字幕时拷贝帧。
-   - HDR 片源（P010，带 PQ／HLG 标记）颜色对不对。
-4. 自动进小窗。系统要求离开应用的那一刻，画中画用的图层正在应用里显示内容（`canStartPictureInPictureAutomaticallyFromInline`），而平时显示的是 Metal 图层。依次试：
-   - a. 收到 `willResignActive` 时换输出并调用 `startPictureInPicture()`。最省事，系统可能不允许，或来不及出第一帧。
-   - b. 开关打开且正在播放时，一直给垫在 Metal 图层下面的显示图层送同一批硬解帧。零拷贝，被盖住不参与合成。量 1080p 和 4K 各播 30 分钟多耗多少电。
-   - c. 两种都不行：先只做按钮，自动进小窗留到以后，回复里说明原因。
+- `startPictureInPicture()` 在图层显示出画面之前调用没有反应。等到有帧再调，每 250 毫秒重试，最多 2 秒。
+- 应用在后台时 `stopPictureInPicture()` 无效。去掉控制器的 `contentSource` 才能关掉小窗。
+- 这样关过一次之后，用同一个图层再打开小窗是黑的，换新控制器也没用。再次打开前要连图层一起换新。
+- 从小窗回到应用时，系统依次回调 will stop、restore、did stop。
+
+模拟器里 HLG 画面偶尔偏红，同样的帧、同样的标记，有时正常有时不正常。真机上要多开几次看。
 
 ## 五、正式代码
 
-- **`MPVEngine.swift`**：`enterPictureInPicture(layer:)` / `leavePictureInPicture()`。进：去掉 RIFE 和系统补帧滤镜，换 `vo`；出：换回 `gpu-next`，按设置恢复滤镜和画质档位。
-- **新文件 `PictureInPicture.swift`**：持有显示图层和 `AVPictureInPictureController`（`ContentSource(sampleBufferDisplayLayer:playbackDelegate:)`）。图层的 `controlTimebase` 跟 `time-pos`、`speed`、暂停状态走，小窗的进度条靠它。暂停、时长、倍速变化时调用 `invalidatePlaybackState()`。
-- **小窗按钮**：播放／暂停、快进／快退全部走 `PlaybackController.dispatch`，这样进度上报、一起看同步和控制栏操作完全一样。
-- **进后台**：小窗开着时不设 `vid=no`。小窗在后台被关掉（点 ×）就暂停，并补做 `vid=no`。没开小窗的行为不变。
-- **回到全屏**：`restoreUserInterface…` 里先换回 `gpu-next`，等新输出有画面再调完成回调，免得闪黑。
-- **播完、切集、退出播放、出错**：先关小窗再动引擎。自动连播下一集时小窗要保留，因为每次 `load` 都新建 `MPVEngine`，显示图层和控制器必须放在引擎外面，新引擎直接用新输出启动。
-- **`PlayerView.swift`**：顶栏锁定按钮旁边加「小窗」（`pip.enter`），设备不支持、锁定中、放音乐时不显示。小窗开着时，播放器里显示「正在小窗播放」和返回按钮。
-- **设置**：`settings_description.json` 的 `video` 组加 `autoPictureInPicture`「离开应用时自动小窗播放」，只在 `SettingsStore.swift` 的支持列表里放开。桌面和 Android 不显示，它们各有自己的支持判断，改完跑 `tests/test_settings_ui.cjs`。默认值：探针 4b 量出的耗电可以忽略就默认开，否则默认关。
+- **`PictureInPicture.swift`**：持有显示图层和 `AVPictureInPictureController`，放在引擎外面。图层垫在 `RootView` 最底下，自动连播下一集时小窗不断。播完 8 秒内没有下一集就关掉。
+- **小窗按钮**：播放／暂停、快进／快退都走 `PlaybackController.dispatch`，进度上报和控制栏操作一样。
+- **补帧**：小窗期间去掉 RIFE 和系统补帧滤镜，回到播放器再加回来。
+- **进后台**：小窗开着时不设 `vid=no`。小窗在后台被关掉就暂停，并补做 `vid=no`。没开小窗的行为不变。
+- **一起看**：小窗开着时页面不把自己标成「离开」，继续和房间同步（`pictureInPictureChanged`）。小窗在后台关掉后按原来的方式处理。
+- **回到应用**：系统自动开的小窗自动收回；自己按按钮开的保留，播放器里显示「正在小窗播放」和「回到播放器」。
+- **`PlayerView.swift`**：锁定按钮旁边加「小窗播放」（`pip.enter`）。设备不支持、锁定中、杜比视界 5 时不显示；放音乐时没有播放界面。
+- **设置**：`video.autoPictureInPicture`「离开应用时自动小窗播放」，只有 iPhone 和 iPad 显示。现在默认关；真机量出的耗电可以忽略再改成默认开。
+
+顺带修了一个没有小窗也会出现的问题：在后台暂停、回到应用再播放，声音先走，画面约 3.5 秒后才动。现在暂停时回来会先精确定位到声音的位置。
+
+还不确定的：应用在后台时，页面脚本能不能一直运行。自动播放下一集、进度上报和一起看都靠它，要在真机上看。
 
 ## 六、验收
 
@@ -70,6 +81,9 @@
 - 小窗里暂停、继续、快退、快进，服务器上的进度跟着变。
 - 锁屏再解锁、来电打断、拔耳机。
 - SRT、ASS、图形字幕各一个片源，小窗里看得到字幕。
+- 小窗在后台关掉（点 ×、播完没有下一集）之后再打开，有画面，不是黑的。
+- HLG 片源连开 5 次小窗，颜色每次都正常。
+- 一起看房间里开小窗回到桌面，仍显示正在观看；小窗里暂停，房间跟着暂停。
 - SDR 1080p、HDR10 4K、杜比视界各一个片源，回全屏后仍是硬解（`hwdec-current`），HDR 提示和补帧恢复。
 - 自动播放下一集时小窗不断。
 - 没进过小窗的普通播放，帧率、丢帧和 3.2.1 对比没有变差。

@@ -119,7 +119,7 @@ struct PlayerView: View {
                         Spacer()
                         Button { presentTutorial() } label: { Image(systemName: "hand.draw") }.accessibilityLabel("手势教程")
                         #if NATIVE_PIP
-                        PictureInPictureButton(pictureInPicture: player.pictureInPicture)
+                        if !player.locked { PictureInPictureButton(pictureInPicture: player.pictureInPicture) }
                         #endif
                         Button { player.setTouchLocked(true); controls = false } label: { Image(systemName: "lock.open") }.accessibilityLabel("锁定")
                     }

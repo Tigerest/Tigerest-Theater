@@ -222,11 +222,11 @@ static CVPixelBufferRef copy_hardware(struct tigerest_pip *p, CVPixelBufferRef s
     return out;
 }
 
-static CVPixelBufferRef copy_software(struct tigerest_pip *p, struct mp_image *image)
+static CVPixelBufferRef copy_software(struct tigerest_pip *p, struct mp_image *image, const struct mp_image_params *params)
 {
     size_t w = image->w, h = image->h;
     copy_size(&w, &h);
-    bool ten = image->fmt.comps[0].size > 8 || pl_color_transfer_is_hdr(image->params.color.transfer);
+    bool ten = image->fmt.comps[0].size > 8 || pl_color_transfer_is_hdr(params->color.transfer);
     CVPixelBufferRef out = new_copy(p, w, h, ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
                                                  : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     if (!out)
@@ -237,20 +237,21 @@ static CVPixelBufferRef copy_software(struct tigerest_pip *p, struct mp_image *i
         mp_sws_enable_cmdline_opts(p->sws, p->vo->global);
     }
     CVPixelBufferLockBaseAddress(out, 0);
-    struct mp_image dst = {0};
+    struct mp_image src = *image, dst = {0};
+    src.params = *params;
     mp_image_setfmt(&dst, ten ? IMGFMT_P010 : IMGFMT_NV12);
     mp_image_set_size(&dst, (int)w, (int)h);
-    dst.params.color = image->params.color;
-    dst.params.repr = image->params.repr;
+    dst.params.color = params->color;
+    dst.params.repr = params->repr;
     if (dst.params.repr.sys == PL_COLOR_SYSTEM_RGB || dst.params.repr.sys == PL_COLOR_SYSTEM_UNKNOWN)
         dst.params.repr.sys = PL_COLOR_SYSTEM_BT_709;
     dst.params.repr.levels = PL_COLOR_LEVELS_LIMITED;
-    dst.params.chroma_location = image->params.chroma_location;
+    dst.params.chroma_location = params->chroma_location;
     for (int plane = 0; plane < 2; plane++) {
         dst.planes[plane] = CVPixelBufferGetBaseAddressOfPlane(out, plane);
         dst.stride[plane] = (int)CVPixelBufferGetBytesPerRowOfPlane(out, plane);
     }
-    bool done = mp_sws_scale(p->sws, &dst, image) >= 0;
+    bool done = mp_sws_scale(p->sws, &dst, &src) >= 0;
     CVPixelBufferUnlockBaseAddress(out, 0);
     if (!done) {
         CVPixelBufferRelease(out);
@@ -363,6 +364,11 @@ static CMSampleBufferRef make_sample(struct tigerest_pip *p, struct mp_image *im
                                      bool *subtitled, bool *hardware)
 {
     CVPixelBufferRef buffer = NULL, source = NULL;
+    // mpv names the colours Dolby Vision ends up with after its mapping, which
+    // only gpu-next does. The frame itself is the HDR10, HLG or SDR picture
+    // underneath. (Profile 5 has none; the app does not open the window for it.)
+    struct mp_image_params params = image->params;
+    mp_image_params_restore_dovi_mapping(&params);
     *hardware = image->imgfmt == IMGFMT_VIDEOTOOLBOX;
     if (*hardware)
         source = (CVPixelBufferRef)image->planes[3];
@@ -382,7 +388,7 @@ static CMSampleBufferRef make_sample(struct tigerest_pip *p, struct mp_image *im
             TA_FREEP(&list);
     }
     if (!source)
-        buffer = copy_software(p, image);
+        buffer = copy_software(p, image, &params);
     else if (list)
         buffer = copy_hardware(p, source);
     if (buffer && source)
@@ -391,11 +397,11 @@ static CMSampleBufferRef make_sample(struct tigerest_pip *p, struct mp_image *im
     if (!buffer && source)
         buffer = CVPixelBufferRetain(source);
     if (buffer && buffer != source && list)
-        *subtitled = draw_subtitles(p, buffer, &image->params, list);
+        *subtitled = draw_subtitles(p, buffer, &params, list);
     talloc_free(list);
     if (!buffer)
         return NULL;
-    describe(buffer, &image->params, coded_w, coded_h);
+    describe(buffer, &params, coded_w, coded_h);
 
     CMSampleBufferRef sample = NULL;
     if (!p->format || !CMVideoFormatDescriptionMatchesImageBuffer(p->format, buffer)) {

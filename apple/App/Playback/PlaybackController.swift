@@ -205,7 +205,7 @@ import AppleCore
         let nextTracks = engine.json("track-list").array ?? []
         if nextPosition != position { position = nextPosition }
         if nextBuffering != buffering { buffering = nextBuffering }
-        if nextTracks != tracks { tracks = nextTracks }
+        if nextTracks != tracks { tracks = nextTracks; refreshPictureInPicture() }
         emit("positionUpdate", [.number(position * 1000)]); emit("buffering", [.number(buffering ? 0 : 100)])
         if loaded, !dynamicRangeReported {
             let video = nextTracks.first { $0["type"].string == "video" && $0["selected"].bool == true }
@@ -325,12 +325,11 @@ import AppleCore
     private var backgroundVideoTrack: String?
     private var foregroundCheckTask: Task<Void, Never>?
     @objc private func applicationBackgrounded() {
-        emit("backgrounded")
         #if NATIVE_PIP
-        // The floating window goes on showing the video.
+        // The floating window goes on showing the video, also in a watch-together room.
         if pictureInPicture.phase != .off { return }
         #endif
-        stopBackgroundVideo()
+        emit("backgrounded"); stopBackgroundVideo()
     }
     private func stopBackgroundVideo() {
         guard active, let engine, backgroundVideoTrack == nil else { return }
@@ -413,6 +412,7 @@ import AppleCore
     }
     private func refreshPictureInPicture() {
         #if NATIVE_PIP
+        pictureInPicture.automatic = model.settings.get("video", "autoPictureInPicture").bool == true
         pictureInPicture.refresh()
         #endif
     }
@@ -420,6 +420,7 @@ import AppleCore
     /// The picture moved to the floating window or came back. Interpolation is
     /// taken out meanwhile: the app may not use the GPU in the background.
     func setPictureInPicture(_ on: Bool) {
+        emit("pictureInPictureChanged", [.bool(on)])
         guard let engine, active else { return }
         if on {
             let labels = (engine.json("vf").array ?? []).compactMap { $0["label"].string }
@@ -432,6 +433,8 @@ import AppleCore
     /// in the background nothing is left to watch: pause, and stop decoding.
     func pictureInPictureStopped() {
         guard UIApplication.shared.applicationState == .background else { return }
+        // First, or a room would take the pause for the member's own.
+        emit("pictureInPictureChanged", [.bool(false)]); emit("backgrounded")
         _ = try? dispatch("pause", []); stopBackgroundVideo()
     }
     #endif
@@ -579,6 +582,7 @@ import AppleCore
     #endif
     func diagnostics() -> JSONValue { .object(["nativeRife": engine?.json("vf-metadata/tigerest-rife") ?? .null, "nativeInterpolation": engine?.json("vf-metadata/" + NativeInterpolation.label) ?? .null,"qualityPreset": .string(qualitySelection.preset), "shaderPaths": engine?.json("glsl-shaders") ?? .array([]), "renderPasses": engine?.json("vo-passes") ?? .null, "brightness": .number(brightness), "systemVolume": .number(systemVolume.value), "version": .string(engine?.string("mpv-version") ?? ""), "renderBackend": .string("Metal / Vulkan (MoltenVK)"), "currentVo": .string(engine?.string("current-vo") ?? ""), "audioOutput": .object(["driver": .string(engine?.string("current-ao") ?? ""), "sampleRate": .number(engine?.number("audio-out-params/samplerate") ?? 0), "normalizeDownmix": .bool(engine?.flag("audio-normalize-downmix") ?? false), "channels": .string(engine?.string("audio-out-params/channels") ?? ""), "sourceChannels": .string(engine?.string("audio-params/channels") ?? ""), "sessionOutputChannels": .number(Double(AVAudioSession.sharedInstance().outputNumberOfChannels)), "sessionMaximumOutputChannels": .number(Double(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels)), "supportsMultichannel": .bool(AVAudioSession.sharedInstance().supportsMultichannelContent), "route": .array(AVAudioSession.sharedInstance().currentRoute.outputs.map { .object(["type": .string($0.portType.rawValue), "channels": .number(Double($0.channels?.count ?? 0)), "spatialAudio": .bool($0.isSpatialAudioEnabled)]) })]), "hwdec": .string(engine?.string("hwdec-current") ?? ""), "voDrops": .number(engine?.number("frame-drop-count") ?? 0), "decoderDrops": .number(engine?.number("decoder-frame-drop-count") ?? 0), "tracks": .array(tracks), "subtitleSettings": .object(Dictionary(uniqueKeysWithValues: ["sub-scale", "sub-border-size", "sub-align-x", "sub-pos", "sub-font", "sub-fonts-dir"].map { ($0, JSONValue.string(engine?.string($0) ?? "")) })), "videoParams": engine?.json("video-params") ?? .null, "videoOutParams": engine?.json("video-out-params") ?? .null, "edrHeadroom": .object(["current": .number(Double(surface.window?.screen.currentEDRHeadroom ?? 0)), "potential": .number(Double(surface.window?.screen.potentialEDRHeadroom ?? 0)), "brightness": .number(Double(surface.window?.screen.brightness ?? -1))]), "colorOutput": .object(Dictionary(uniqueKeysWithValues: ["target-colorspace-hint", "tone-mapping", "target-trc", "target-prim", "target-peak"].map { ($0, JSONValue.string(engine?.string($0) ?? "")) })), "sourceWidth": .number(engine?.number("video-params/w") ?? 0), "sourceHeight": .number(engine?.number("video-params/h") ?? 0)]) }
     func applySettings() throws {
+        refreshPictureInPicture()
         guard let engine else { return }
         try engine.resetQuality()
         let settings = model.settings
