@@ -37,6 +37,17 @@ class SettingsStoreTest {
   set("main", "knownServers", servers); set("main", "onboardingTour", "done")
  }
 
+ @Test fun leavingDuringAVideoShrinksItUnlessSwitchedOff() {
+  val store = SettingsStore(Prefs(), description)
+  assertTrue(store.bool("video", "autoPictureInPicture"))
+  val video = store.descriptions.getJSONArray("video")
+  val entry = (0 until video.length()).map { video.getJSONObject(it) }.single { it.getString("key") == "autoPictureInPicture" }
+  // The shared text is the iPhone's, where the sound goes on.
+  assertFalse(entry.getString("help").contains("iPhone")); assertTrue(entry.getString("help").contains("会暂停"))
+  store.set("video", "autoPictureInPicture", false)
+  assertFalse(store.bool("video", "autoPictureInPicture"))
+ }
+
  @Test fun restoringTheClientPageKeepsTheServerAndTheTour() {
   val prefs = Prefs(); val store = configured(prefs)
   store.set("main", "checkForUpdates", false); store.set("main", "allowBrowserZoom", false); store.set("main", "enableMPV", false)

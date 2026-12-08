@@ -1,15 +1,26 @@
 package top.tigerest.theater
 
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.PictureInPictureUiState
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Rational
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -39,8 +50,11 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     private lateinit var bridge: BridgeDispatcher
     private lateinit var root: FrameLayout
     private lateinit var video: FrameLayout
+    private lateinit var surface: MpvSurface
     private lateinit var overlay: DanmakuOverlay
     private lateinit var controls: VideoControls
+    private lateinit var subtitles: SubtitleOverlay
+    private lateinit var range: TextView
     private lateinit var progress: ProgressBar
     private var webFileCallback: ValueCallback<Array<Uri>>? = null
     private var serverAddressDialog: android.app.AlertDialog? = null
@@ -57,6 +71,26 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     private val rotationObserver = object: ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { syncSystemRotation() }
     }
+    private val rotationHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    // A theme song can start right after a video: music leaves the screen to the system.
+    private val videoPlaying get() = model.player.state.active && model.player.isVideo()
+    private val showSurface = Runnable { surface.visibility = View.VISIBLE }
+    private val releaseOrientation = Runnable { if(!videoPlaying) { model.orientation.end(); syncSystemRotation() } }
+    val smallWindowSupported by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    /** The player is a small window, from the moment the system starts shrinking it. */
+    private var small = false
+    private data class SmallParams(val aspect: PlaybackContract.Size,val hint: Rect?,val automatic: Boolean,val paused: Boolean)
+    private var smallParams: SmallParams? = null
+    private val releaseSurface = Runnable { if(!small) surface.frozen = null }
+    // The last episode ended, or the next one did not come: the small window closes instead of showing the page.
+    private val closeSmallWindow = Runnable { if(small && !videoPlaying) { video.visibility = View.GONE; moveTaskToBack(true) } }
+    private val smallWindowActions = object: BroadcastReceiver() { override fun onReceive(context: Context,intent: Intent) {
+        if(videoPlaying) when(intent.action) {
+            SMALL_BACK -> controls.skip(-10000)
+            SMALL_FORWARD -> controls.skip(10000)
+            SMALL_PAUSE -> model.player.dispatch(if(model.player.state.paused) "play" else "pause",JSONArray())
+        }
+    } }
     private val webFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uris = result.data?.let { data -> data.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } } ?: data.data?.let { arrayOf(it) } }
         webFileCallback?.onReceiveValue(uris); webFileCallback = null
@@ -68,8 +102,10 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     } } }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(!videoPlaying) model.orientation.end()
         syncSystemRotation()
         contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),false,rotationObserver)
+        registerReceiver(smallWindowActions,IntentFilter().apply { addAction(SMALL_BACK); addAction(SMALL_PAUSE); addAction(SMALL_FORWARD) },Context.RECEIVER_NOT_EXPORTED)
         window.setDecorFitsSystemWindows(false)
         window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
         window.isNavigationBarContrastEnforced = false
@@ -78,11 +114,11 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }; setContentView(root)
             val web = WebView(this); root.addView(web,FrameLayout.LayoutParams(-1,-1))
             video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
-            val surface = MpvSurface(this,model.player); video.addView(surface,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+            surface = MpvSurface(this,model.player); video.addView(surface,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
             overlay = DanmakuOverlay(this,model.settings,model.player,danmaku); video.addView(overlay,FrameLayout.LayoutParams(-1,-1))
-            val subtitles = SubtitleOverlay(this,model.settings); video.addView(subtitles,FrameLayout.LayoutParams(-1,-1))
+            subtitles = SubtitleOverlay(this,model.settings); video.addView(subtitles,FrameLayout.LayoutParams(-1,-1))
             model.player.subtitleText = { text -> subtitles.text = text }
-            val range = TextView(this).apply {
+            range = TextView(this).apply {
                 setTextColor(Color.WHITE); textSize = 13f; fontFeatureSettings = "tnum"; visibility = View.GONE
                 val density = resources.displayMetrics.density; setPadding((14*density).toInt(),(10*density).toInt(),(14*density).toInt(),(10*density).toInt())
                 background = GradientDrawable().apply { setColor(Color.argb(158,0,0,0)); cornerRadius = 12*density }
@@ -90,7 +126,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             video.addView(range,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START))
             var videoAspect = 0.0
             val hideRange = Runnable { range.animate().alpha(0f).setDuration(400).withEndAction { range.visibility = View.GONE } }
-            model.player.dynamicRange = { text ->
+            model.player.dynamicRange = dynamicRange@ { text ->
+                if(small) return@dynamicRange
                 // Like the iPad: top left, clear of the top bar, inside the picture when it is letterboxed.
                 val density = resources.displayMetrics.density; val box = PlaybackContract.fit(video.width,video.height,videoAspect)
                 range.layoutParams = (range.layoutParams as FrameLayout.LayoutParams).apply {
@@ -111,9 +148,17 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             model.player.message = { text -> notify(text) }
             model.player.notice = { text,ms -> controls.showNotice(text,ms) }
             model.player.introSkipChanged = { controls.refreshIntroSkip() }
+            model.player.pictureShape = { portrait -> model.orientation.picture(portrait); syncSystemRotation() }
+            model.player.smallWindowChanged = { updateSmallWindow() }
             model.player.visible = { shown ->
-                video.visibility = if(shown) View.VISIBLE else View.GONE
-                setPlaybackScreenAwake(shown); setFullscreen(shown)
+                rotationHandler.removeCallbacks(closeSmallWindow)
+                if(shown) { rotationHandler.removeCallbacks(releaseOrientation); model.orientation.begin(); syncSystemRotation(); awaitTurn() }
+                else if(!videoPlaying) releaseOrientationSoon()
+                // A small window stays black until the next episode; the page behind it is no use at that size.
+                val waiting = !shown && small && !videoPlaying
+                if(waiting) rotationHandler.postDelayed(closeSmallWindow,if(controls.hasNextEpisode()) NEXT_IN_SMALL_WINDOW_MS else NEXT_VIDEO_MS)
+                video.visibility = if(shown || waiting) View.VISIBLE else View.GONE
+                setPlaybackScreenAwake(shown); setFullscreen(shown); updateSmallWindow()
                 if(shown) controls.showControls()
                 if(!shown) { controls.playbackHidden(); range.removeCallbacks(hideRange); range.visibility = View.GONE }
                 if(!shown && !model.player.state.active) { danmaku.clear(); beforePlaybackFullscreen = null; controls.unlockTouch() }
@@ -124,11 +169,11 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 controls.showControls(); danmaku.autoMatch(item)
                 controls.playbackStarted()
             }
-            model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread { model.player.applySettings(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings() } }
+            model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread { model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings() } }
             danmaku.changed = { runOnUiThread { overlay.rebuild(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
             danmaku.status = { text -> runOnUiThread { if(!controls.showDanmakuStatus(text)) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
             root.setOnApplyWindowInsetsListener { _,insets -> currentInsets = insets; updateWindowMetrics(); insets }
-            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics() }
+            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics(); thawSurface() }
             lifecycleScope.launch { WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
                 val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull { it.isSeparating }
                 hinge = if(fold == null) JSONObject() else JSONObject().put("left",fold.bounds.left).put("top",fold.bounds.top).put("right",fold.bounds.right).put("bottom",fold.bounds.bottom)
@@ -137,7 +182,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             getSystemService(DisplayManager::class.java).registerDisplayListener(this,android.os.Handler(mainLooper))
             onBackPressedDispatcher.addCallback(this,object: OnBackPressedCallback(true) { override fun handleOnBackPressed() {
                 if(video.visibility == View.VISIBLE && playbackTouchLocked) { controls.showUnlock(); return }
-                if(video.visibility == View.VISIBLE) { model.player.dispatch("stop",JSONArray(),"system back"); endPlaybackSession() }
+                if(video.visibility == View.VISIBLE) leavePlayer("system back")
                 else if(model.player.state.active && model.player.isVideo()) { video.visibility = View.VISIBLE; setPlaybackScreenAwake(true); setFullscreen(true); controls.showControls() }
                 else if(webHost.rollbackSelection(false)) return
                 else web.evaluateJavascript("Boolean(window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || (window.TigerestHomeMotion && window.TigerestHomeMotion.handleNativeBack()))") { handled ->
@@ -154,6 +199,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 controls.setTitle(listOf(item.optString("SeriesName"),episode,item.optString("Name")).filter { it.isNotBlank() }.joinToString(" · "))
                 controls.showControls()
             }
+            // The system recreates the activity inside a small window, too, when the font size changes.
+            if(isInPictureInPictureMode) shrink()
         } catch(error: Exception) {
             DiagnosticsLog.app.record("error","Activity initialization failed: ${error.javaClass.simpleName}")
             setContentView(TextView(this).apply { setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(16,16,16)); textSize = 18f; gravity = Gravity.CENTER; text = "客户端初始化失败\n${error.message}" })
@@ -169,6 +216,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         .put("danmakuMotionFrames",overlay.motionFrames).put("danmakuPosition",overlay.renderedPosition)
         .put("windowBrightness",controls.windowBrightness()).put("effectiveBrightness",controls.effectiveBrightness()).put("mediaVolume",controls.mediaVolume())
         .put("fullscreen",fullscreen).put("pane",bounds(currentPane)).put("safeContent",bounds(safeContent)).put("videoBounds",bounds(Pane(video.left,video.top,video.right,video.bottom))).put("controls",controls.diagnostics(video.left,video.top))
+        .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown))
         .put("requestedOrientation",requestedOrientation).put("displayRotation",display?.rotation ?: 0).put("automaticRotation",Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0)
     fun loading(active: Boolean) { if(::progress.isInitialized) progress.visibility = if(active) View.VISIBLE else View.GONE }
     fun webError(message: String) { loading(false); notify(message) }
@@ -214,14 +262,100 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun setPlaybackScreenAwake(active: Boolean) { if(active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     fun beginPlaybackSession() { if(beforePlaybackFullscreen == null) beforePlaybackFullscreen = false; setPlaybackScreenAwake(true); setFullscreen(true) }
     fun endPlaybackSession() { beforePlaybackFullscreen?.let { setFullscreen(it) }; beforePlaybackFullscreen = null; setPlaybackScreenAwake(false); if(::controls.isInitialized) controls.unlockTouch() }
+    /** The viewer leaves the player: the screen turns back at once. */
+    fun leavePlayer(source: String) {
+        model.player.dispatch("stop",JSONArray(),source); endPlaybackSession()
+        rotationHandler.removeCallbacks(releaseOrientation); releaseOrientation.run()
+    }
+    // Between two episodes the page stops one and then asks the server for the next: the screen waits for it instead of turning twice.
+    private fun releaseOrientationSoon() { rotationHandler.removeCallbacks(releaseOrientation); rotationHandler.postDelayed(releaseOrientation,NEXT_VIDEO_MS) }
+    // The surface, and with it the load (VideoSurfaceGate), waits until the screen has turned: a surface that changes its size
+    // right after the start would rebuild the output and the decoder.
+    private fun awaitTurn() {
+        rotationHandler.removeCallbacks(showSurface)
+        if(video.visibility == View.VISIBLE || isInMultiWindowMode || turned()) { showSurface.run(); return }
+        surface.visibility = View.GONE; rotationHandler.postDelayed(showSurface,TURN_MS)
+    }
+    private fun turned() = model.orientation.requested(resources.configuration.smallestScreenWidthDp)?.let { (it == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) == landscape } ?: true
+    val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    /** The player's 横屏／竖屏 button. Split screen and floating windows do not turn. */
+    fun turnPlayback() { model.orientation.turn(!landscape); syncSystemRotation() }
+    /** The player's 小窗 button. */
+    fun enterSmallWindow() {
+        updateSmallWindow()
+        if(!enterPictureInPictureMode(smallWindowParams(smallParams ?: return))) notify("系统没有允许小窗播放，请在系统设置的应用信息里打开画中画")
+    }
+    // What the system needs to know beforehand: it shrinks the app by itself when the viewer leaves during a video.
+    private fun updateSmallWindow() {
+        if(!smallWindowSupported || isDestroyed) return
+        val playing = videoPlaying && !model.player.state.paused
+        // On HDR output the surface itself has the picture's shape (MpvSurface.aspect) and is never rebuilt: it just follows the window.
+        val hdr = surface.aspect > 0
+        val picture = if(!videoPlaying) null else if(hdr) PlaybackContract.Size((surface.aspect*1000).toInt(),1000) else model.player.picture()
+        if(small) {
+            setPlaybackScreenAwake(playing)
+            surface.frozen = if(hdr) null else surface.frozen?.let { if(picture == null) it else it.copy(picture = picture) }
+        }
+        // The picture on the full screen: the system shrinks exactly this, and grows back into it.
+        val hint = if(small) smallParams?.hint else if(picture == null || video.visibility != View.VISIBLE) null else {
+            val width = if(hdr) surface.width else picture.width; val height = if(hdr) surface.height else picture.height
+            val left = video.left+surface.left+(surface.width-width)/2; val top = video.top+surface.top+(surface.height-height)/2
+            Rect(left,top,left+width,top+height)
+        }
+        // Until the next episode has a picture the window keeps its shape.
+        val shape = picture?.let(SmallWindow::aspect) ?: smallParams?.aspect ?: PlaybackContract.Size(16,9)
+        val next = SmallParams(shape,hint,playing && video.visibility == View.VISIBLE && model.settings.bool("video","autoPictureInPicture"),!playing)
+        if(next != smallParams) { smallParams = next; setPictureInPictureParams(smallWindowParams(next)) }
+    }
+    private fun smallWindowParams(value: SmallParams): PictureInPictureParams {
+        fun action(name: String,icon: Int,title: String) = RemoteAction(Icon.createWithResource(this,icon),title,title,PendingIntent.getBroadcast(this,0,Intent(name).setPackage(packageName),PendingIntent.FLAG_IMMUTABLE))
+        return PictureInPictureParams.Builder().setAspectRatio(Rational(value.aspect.width,value.aspect.height)).setSourceRectHint(value.hint).setAutoEnterEnabled(value.automatic)
+            .setActions(listOf(action(SMALL_BACK,R.drawable.small_back,"后退 10 秒"),if(value.paused) action(SMALL_PAUSE,R.drawable.small_play,"播放") else action(SMALL_PAUSE,R.drawable.small_pause,"暂停"),action(SMALL_FORWARD,R.drawable.small_forward,"快进 10 秒"))).build()
+    }
+    private fun shrink() {
+        if(small) return
+        updateSmallWindow(); small = true
+        DiagnosticsLog.app.record("info","Small window")
+        rotationHandler.removeCallbacks(releaseSurface)
+        val size = PlaybackContract.Size(surface.holder.surfaceFrame.width(),surface.holder.surfaceFrame.height())
+        if(size.width > 0 && surface.aspect <= 0) surface.frozen = SmallWindow.Frozen(size,model.player.picture() ?: size)
+        controls.cancelGesture(); controls.playbackHidden(); controls.closeMenus(); for(view in listOf(controls,overlay,range)) view.visibility = View.GONE
+        updateWindowMetrics()
+    }
+    private fun grow() {
+        if(!small) return
+        small = false
+        DiagnosticsLog.app.record("info","Small window ended")
+        rotationHandler.removeCallbacks(closeSmallWindow)
+        if(!videoPlaying) video.visibility = View.GONE
+        controls.visibility = View.VISIBLE; overlay.visibility = View.VISIBLE
+        setPlaybackScreenAwake(videoPlaying); if(videoPlaying) controls.showControls()
+        // thawSurface() comes first unless the player returns in another size.
+        rotationHandler.postDelayed(releaseSurface,TURN_MS); windowChanged()
+    }
+    // Back on the full screen the window is still small for a moment, and a surface that follows it rebuilds the output twice.
+    // It is released once the player has the size the surface kept: nothing changes for mpv then.
+    private fun thawSurface() {
+        val size = surface.frozen?.surface ?: return
+        if(!small && video.width == size.width && video.height == size.height) { rotationHandler.removeCallbacks(releaseSurface); rotationHandler.post(releaseSurface) }
+    }
+    override fun onPictureInPictureUiStateChanged(state: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(state)
+        if(state.isTransitioningToPip) shrink() else if(!isInPictureInPictureMode) grow()
+    }
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean,newConfig: Configuration) { super.onPictureInPictureModeChanged(isInPictureInPictureMode,newConfig); if(isInPictureInPictureMode) shrink() else grow() }
     private fun syncSystemRotation() {
+        // A small window's own shape and size say nothing about the screen.
+        if(small || isInPictureInPictureMode) return
         val automatic = Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0
         val rotation = display?.rotation ?: 0
         val reverse = rotation >= 2
-        val direction = if(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        val playback = model.orientation.requested(resources.configuration.smallestScreenWidthDp)
+        val direction = if(playback != null) null else if(landscape) {
             if(reverse) ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         } else if(reverse) ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        val requested = model.rotation.update(automatic,direction)
+        val system = model.rotation.update(automatic,direction)
+        val requested = playback ?: system
         if(requestedOrientation != requested) requestedOrientation = requested
     }
     fun setFullscreen(enabled: Boolean) {
@@ -233,6 +367,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     }
     fun updateWindowMetrics() {
         if(!::webHost.isInitialized) return
+        model.player.subtitleLayout(root.height > root.width,small); subtitles.scale = if(small) SmallWindow.SUBTITLE_SCALE else 1.0
+        // The page keeps its size behind a small window: it would lay itself out again for nothing.
+        if(small) { val old = video.layoutParams as FrameLayout.LayoutParams; if(old.width != -1 || old.height != -1 || old.leftMargin != 0 || old.topMargin != 0) video.layoutParams = FrameLayout.LayoutParams(-1,-1); return }
         val width = root.width
         val height = root.height
         val fold = if(hinge.has("left")) Pane(hinge.getInt("left"),hinge.getInt("top"),hinge.getInt("right"),hinge.getInt("bottom")) else null
@@ -260,7 +397,12 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         val js = "window.tigerestWindowMetrics=$value;if(document.documentElement)document.documentElement.dataset.tigerestWindow=window.innerWidth<600?'compact':window.innerWidth<840?'medium':'expanded';window.dispatchEvent(new CustomEvent('tigerest-window-changed',{detail:window.tigerestWindowMetrics}));"
         webHost.view.evaluateJavascript(js,null)
     }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); syncSystemRotation(); root.requestApplyInsets(); updateWindowMetrics(); if(::overlay.isInitialized) overlay.rebuild(); if(::controls.isInitialized) controls.refreshMetrics() }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if(small) updateWindowMetrics() else windowChanged() }
+    private fun windowChanged() {
+        syncSystemRotation()
+        if(::surface.isInitialized && surface.visibility != View.VISIBLE && turned()) { rotationHandler.removeCallbacks(showSurface); showSurface.run() }
+        root.requestApplyInsets(); updateWindowMetrics(); if(::overlay.isInitialized) overlay.rebuild(); if(::controls.isInitialized) controls.refreshMetrics()
+    }
     override fun onDisplayAdded(displayId: Int) { updateWindowMetrics() }
     override fun onDisplayRemoved(displayId: Int) { updateWindowMetrics() }
     override fun onDisplayChanged(displayId: Int) { syncSystemRotation(); updateWindowMetrics() }
@@ -268,5 +410,11 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onPause() { DiagnosticsLog.app.record("info","Activity paused"); if(::controls.isInitialized) controls.cancelGesture(); updates.paused(this); super.onPause() }
     override fun onStop() { super.onStop(); DiagnosticsLog.app.record("info","Activity stopped"); if(::webHost.isInitialized) { controls.playbackHidden();if(!isChangingConfigurations) model.player.background() } }
     override fun onSaveInstanceState(outState: Bundle) { if(::webHost.isInitialized) webHost.view.saveState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy() }
+    override fun onDestroy() { rotationHandler.removeCallbacksAndMessages(null); serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); unregisterReceiver(smallWindowActions); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy() }
+    private companion object {
+        const val NEXT_VIDEO_MS = 3000L; const val TURN_MS = 1000L
+        /** How long a small window waits for the next episode of the queue: a slow server can take its time. */
+        const val NEXT_IN_SMALL_WINDOW_MS = 15000L
+        const val SMALL_BACK = "top.tigerest.theater.SMALL_BACK"; const val SMALL_PAUSE = "top.tigerest.theater.SMALL_PAUSE"; const val SMALL_FORWARD = "top.tigerest.theater.SMALL_FORWARD"
+    }
 }

@@ -7,6 +7,7 @@ class ClientModel(application: Application): AndroidViewModel(application) {
     val danmaku = DanmakuRepository(application,settings)
     val updates = AppUpdateController(application,settings) { player.state.active }
     val rotation = SystemRotationPolicy()
+    val orientation = PlaybackOrientation()
     var playbackTouchLocked = false
     override fun onCleared() { updates.close(); danmaku.close(); player.destroy() }
 }

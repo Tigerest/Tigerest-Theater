@@ -22,5 +22,12 @@ async function connect(){
  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
  return {call,evaluate,onEvent:listener=>listeners.add(listener),close:()=>socket.close(),page};
 }
-module.exports={connect,run,delay,adb,serial};
+// Every video asks the danmaku gateway, whose daily budget all users share: a test points the client at its own server first.
+// Returns the function that puts the setting back; it takes the connection, which a test may have renewed.
+async function ownDanmakuServer(c,url){
+ const key="'danmaku','apiServer'",old=await c.evaluate(`api.settings.value(${key})`),original=/^http:\/\/127\.0\.0\.1/.test(old||'')?'':old||'';
+ await c.evaluate(`api.settings.setValue(${key},${JSON.stringify(url)})`);
+ return c=>c.evaluate(`api.settings.setValue(${key},${JSON.stringify(original)})`).catch(()=>{});
+}
+module.exports={connect,run,delay,adb,serial,ownDanmakuServer};
 if(require.main===module)(async()=>{const c=await connect();try{console.log(JSON.stringify(await c.evaluate(process.argv[2] || '({url:location.href,title:document.title,body:document.body?.innerText,api:!!window.api,bootstrap:!!window.jmpInfo})'),null,2));}finally{c.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

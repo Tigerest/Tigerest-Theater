@@ -8,9 +8,10 @@ class SystemRotationPolicy {
     private var lastAutomaticDirection = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var lockedDirection = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-    fun update(automatic: Boolean, currentDirection: Int): Int {
+    /** [currentDirection] is null while the player turns the screen itself: locking then keeps the direction from before the video. */
+    fun update(automatic: Boolean, currentDirection: Int?): Int {
         if(automatic) {
-            lastAutomaticDirection = currentDirection
+            if(currentDirection != null) lastAutomaticDirection = currentDirection
             lockedDirection = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         } else if(autoRotate == true) {
             lockedDirection = lastAutomaticDirection

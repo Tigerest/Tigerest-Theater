@@ -31,7 +31,9 @@ require('./media_fixture.cjs')(async({c,url,wait,tap,shot})=>{
    }
    assert.ok(!/showing=true/.test(run('shell','dumpsys','window','policy')),'unlock the cover continuation screen before UI verification');
    run('shell','wm','user-rotation','lock',String(rotate));await delay(600);
-   const info=await c.evaluate('api.system.debugInformation()');
+   let info=await c.evaluate('api.system.debugInformation()');
+   // The folded phone plays in landscape whatever the system says; its button turns it.
+   if((info.width>info.height)!==(rotate===1)){if(!info.controlsVisible){run('shell','input','tap',String(Math.round(info.width/2)),String(Math.round(info.height/2)));await delay(400);}await tap(rotate===1?'横屏':'竖屏');await delay(1300);info=await c.evaluate('api.system.debugInformation()');}
    if(!info.controlsVisible){run('shell','input','tap',String(Math.round(info.width/2)),String(Math.round(info.height/2)));await wait('api.system.debugInformation().then(d=>d.controlsVisible)');}
    const d=await c.evaluate('api.system.debugInformation()');snapshots.push({name,...d});fs.writeFileSync(path.resolve(__dirname,'../test-artifacts/player-layout-results.json'),JSON.stringify({passed:false,snapshots},null,2));shot('player-layout-'+name);
    assert.deepEqual(d.videoBounds,d.pane,'video surface fills the complete pane');assert.ok(d.controls.buttons.length>=6,'controls are actually visible');

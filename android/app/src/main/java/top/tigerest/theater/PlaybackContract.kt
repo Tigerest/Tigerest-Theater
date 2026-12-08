@@ -47,6 +47,8 @@ object PlaybackContract {
     fun subtitleBackground(color: String, alpha: String) = "#" + alpha + color.removePrefix("#")
     /** Bitmap subtitles have no text for the HDR output's native subtitle layer. */
     fun isImageSubtitle(codec: String) = codec.lowercase() in setOf("hdmv_pgs_subtitle","dvd_subtitle","dvb_subtitle","xsub")
+    /** A video filmed upright: its aspect, and the quarter turn a phone's clip carries (mpv's `video-params/rotate`). */
+    fun isPortrait(aspect: Double, rotate: Int) = aspect > 0 && (if(rotate % 180 == 0) aspect else 1/aspect) < 1
     data class Size(val width: Int, val height: Int)
     /** The largest box of the given aspect inside the pane. */
     fun fit(width: Int, height: Int, aspect: Double): Size =

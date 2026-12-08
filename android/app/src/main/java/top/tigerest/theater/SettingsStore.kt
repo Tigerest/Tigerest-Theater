@@ -21,7 +21,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
         "home" to setOf("displayOrder","themeSongs","libraryLayout"),
         "main" to setOf("enableMPV","allowBrowserZoom","userWebClient","serverConnectionMode","knownServers","checkForUpdates","onboardingTour","localSearch"),
         "audio" to setOf("channels","normalize"),
-        "video" to setOf("hardwareDecoding","deinterlace","cache","aspect","sync_mode","default_playback_speed","audio_delay.normal","force_transcode_hevc","force_transcode_4k","force_transcode_av1","force_transcode_hdr","force_transcode_hi10p","force_transcode_dovi","always_force_transcode","allow_transcode_to_hevc","prefer_transcode_to_h265"),
+        "video" to setOf("hardwareDecoding","autoPictureInPicture","deinterlace","cache","aspect","sync_mode","default_playback_speed","audio_delay.normal","force_transcode_hevc","force_transcode_4k","force_transcode_av1","force_transcode_hdr","force_transcode_hi10p","force_transcode_dovi","always_force_transcode","allow_transcode_to_hevc","prefer_transcode_to_h265"),
         "mpv" to setOf("enableDanmaku","audioLanguage","subtitleLanguage","cachePause","deband","toneMapping"),
         "subtitles" to setOf("ass_scale_border_and_shadow","ass_style_override","vertical_position","placement","color","border_color","border_size","background_color","background_transparency","size","font","bold"),
         "danmaku" to setOf("bold","fontsize","outline","shadow","scrolltime","opacity","displayarea","apiServer")
@@ -40,12 +40,14 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
                 if (name == "audio" && key == "channels") default = "auto"
                 if (name == "mpv" && key == "configMode") default = "embedded"
                 if (name == "video" && key == "hardwareDecoding") default = "enabled"
+                // The small window costs Android nothing: the same decoder goes on drawing.
+                if (name == "video" && key == "autoPictureInPicture") default = true
                 if (name == "subtitles" && key == "font") default = "sans-serif"
                 raw.put(key, default)
                 if (key !in (supported[name] ?: emptySet()) || entry.optBoolean("hidden")) continue
                 shown.getOrPut(name) { mutableSetOf() }.add(key)
                 val description = JSONObject().put("key", key).put("displayName", entry.optString("display_name", key)).put("help", entry.optString("help"))
-                val androidHelp = mapOf("hardwareDecoding" to "使用安卓 MediaCodec 解码；遇到异常可选择复制模式或关闭硬件解码。", "sync_mode" to "选择音视频同步时钟。弹幕始终按实际播放时间独立渲染。", "enableDanmaku" to "按播放器时间显示弹幕，可在播放页搜索、导入、屏蔽来源或调整偏移。", "cache" to "网络视频缓存上限，单位 MB。", "audio_delay.normal" to "正值延迟音频，负值提前音频，单位毫秒。")
+                val androidHelp = mapOf("hardwareDecoding" to "使用安卓 MediaCodec 解码；遇到异常可选择复制模式或关闭硬件解码。", "sync_mode" to "选择音视频同步时钟。弹幕始终按实际播放时间独立渲染。", "enableDanmaku" to "按播放器时间显示弹幕，可在播放页搜索、导入、屏蔽来源或调整偏移。", "cache" to "网络视频缓存上限，单位 MB。", "autoPictureInPicture" to "播放视频时回到桌面或切到别的应用，画面自动缩成系统小窗继续播放，字幕也在小窗里，弹幕不显示。关闭后离开应用会暂停，仍可用播放器上的「小窗」按钮。", "audio_delay.normal" to "正值延迟音频，负值提前音频，单位毫秒。")
                 androidHelp[key]?.let { description.put("help",it) }
                 if(name == "danmaku" && key == "bold") description.put("help","切换滚动与固定弹幕的粗体显示，立即应用。")
                 // Android reads one provider; the desktop and iPad take an ordered list.

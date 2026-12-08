@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
-const {connect,run,delay}=require('./cdp.cjs');
+const {connect,run,delay,ownDanmakuServer}=require('./cdp.cjs');
 const media=path.resolve(__dirname,'../test-artifacts/playback-fixture.mp4');
 module.exports=async function(work,handler=()=>false,{tutorial=false}={}){
  const requests=[];
@@ -12,10 +12,11 @@ module.exports=async function(work,handler=()=>false,{tutorial=false}={}){
   }
   res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#101010;color:white"><h1>安卓验收</h1><textarea id="draft" placeholder="评论草稿"></textarea></body>');
  });
- await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;let c;
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;let c,restoreDanmaku;
  try{
   run('reverse','tcp:'+port,'tcp:'+port);run('shell','am','force-stop','top.tigerest.theater.debug');if(!tutorial)require('./tutorial_fixture.cjs')();run('shell','am','start','--windowingMode','1','-n','top.tigerest.theater.debug/top.tigerest.theater.MainActivity','--es','url','http://127.0.0.1:'+port);
   c=await connect();for(let i=0;i<150;i++){if(await c.evaluate('!!window.api&&document.readyState==="complete"'))break;await delay(100);}
+  restoreDanmaku=await ownDanmakuServer(c,'http://127.0.0.1:'+port);
   const wait=async(expression,message=expression)=>{for(let i=0;i<160;i++){if(await c.evaluate(expression))return;await delay(100);}throw Error(message);};
   const tap=async text=>{
    for(let attempt=0;attempt<4;attempt++){
@@ -31,7 +32,7 @@ module.exports=async function(work,handler=()=>false,{tutorial=false}={}){
   const shot=name=>{const displays=run('shell','dumpsys','display');const display=/DisplayViewport\{[^}]*displayId=0,\s*uniqueId='local:(\d+)'/.exec(displays)?.[1];if(!display)throw Error('Active physical display not found for screenshot');run('shell','screencap','-p','-d',display,'/sdcard/tigerest-proof.png');run('pull','/sdcard/tigerest-proof.png',path.resolve(__dirname,'../test-artifacts/'+name+'.png'));};
   await work({c,url:'http://127.0.0.1:'+port,wait,tap,shot,requests,server});
  }finally{
-  c?.close();
+  if(c)await restoreDanmaku?.(c);c?.close();
   try{run('reverse','--remove','tcp:'+port);}
   finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
  }

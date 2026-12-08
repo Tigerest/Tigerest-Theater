@@ -37,6 +37,9 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         contentDescription = "长按解除防误触锁"
         setOnLongClickListener { unlockTouch(); true }
     }
+    // Names the way it turns the screen to.
+    private val turn = button("竖屏") { activity.turnPlayback() }
+    private val smallWindow = button("小窗") { activity.enterSmallWindow() }.apply { contentDescription = "小窗播放"; visibility = if(activity.smallWindowSupported) View.VISIBLE else View.GONE }
     private val loadingLabel = TextView(activity).apply {
         setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
     }
@@ -137,8 +140,12 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     fun windowBrightness() = gestures.brightness()
     fun effectiveBrightness() = gestures.effectiveBrightness()
     fun mediaVolume() = gestures.volume()
+    private fun refreshTurn() {
+        turn.visibility = if(activity.isInMultiWindowMode) View.GONE else View.VISIBLE
+        turn.text = if(activity.landscape) "竖屏" else "横屏"; turn.contentDescription = "切换到${turn.text}播放"
+    }
     fun refreshMetrics() {
-        gestures.cancelTouch()
+        gestures.cancelTouch(); refreshTurn()
         applySafeInsets(safeInsets)
         seek.minimumHeight = dp(48)
         seek.layoutParams = seek.layoutParams.apply { height = dp(48) }
@@ -149,10 +156,12 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     }
     fun applySafeInsets(value: EdgeInsets) {
         safeInsets = value
-        header.layoutParams = (header.layoutParams as LayoutParams).apply { height = dp(64)+value.top }
+        // Every layout comes through here. Asking for another one without a change would go on for as long as the controls are shown.
+        val headerHeight = dp(64)+value.top
+        if(header.layoutParams.height != headerHeight) header.layoutParams = header.layoutParams.apply { height = headerHeight }
         header.setPadding(value.left+dp(8),value.top+dp(8),value.right+dp(8),dp(8))
         controls.setPadding(value.left+dp(12),dp(8),value.right+dp(12),value.bottom+dp(8))
-        if(unlock.parent != null) unlock.layoutParams = (unlock.layoutParams as LayoutParams).apply { leftMargin=value.left+dp(8); topMargin=value.top; bottomMargin=value.bottom }
+        (unlock.layoutParams as? LayoutParams)?.let { if(it.leftMargin != value.left+dp(8) || it.topMargin != value.top || it.bottomMargin != value.bottom) unlock.layoutParams = it.apply { leftMargin=value.left+dp(8); topMargin=value.top; bottomMargin=value.bottom } }
         placeSkipIntro()
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -195,8 +204,9 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         isClickable = true
         setOnClickListener { if(activity.playbackTouchLocked) showUnlock() else if(controls.visibility == View.VISIBLE) { handler.removeCallbacks(hide); setControlsVisible(false) } else showControls() }
         header = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL; background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xd0101010.toInt(),0x10101010)) }
-        header.addView(button("返回") { player.dispatch("stop",JSONArray(),"player back button"); activity.endPlaybackSession() })
+        header.addView(button("返回") { activity.leavePlayer("player back button") })
         header.addView(title,LinearLayout.LayoutParams(0,LayoutParams.MATCH_PARENT,1f))
+        header.addView(smallWindow); header.addView(turn); refreshTurn()
         header.addView(button("防误触") { lockTouch() })
         addView(header,LayoutParams(LayoutParams.MATCH_PARENT,dp(64),Gravity.TOP))
         controls.addView(time); controls.addView(seek,LinearLayout.LayoutParams(-1,dp(48)))
@@ -229,15 +239,20 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         showUnlock()
         applySafeInsets(safeInsets)
     }
-    private fun skip(delta: Long) { val duration = player.dispatch("getDuration",JSONArray()) as Long; player.dispatch("seekTo",JSONArray().put((player.state.positionMs+delta).coerceIn(0,duration.coerceAtLeast(0)))) }
-    private fun speedMenu() { val values = doubleArrayOf(.5,.75,1.0,1.25,1.5,1.75,2.0,2.5,3.0,4.0); AlertDialog.Builder(activity).setTitle("播放速度").setSingleChoiceItems(values.map { "$it×" }.toTypedArray(),values.indexOfFirst { kotlin.math.abs(it-player.state.speed)<.01 }) { dialog,index -> player.dispatch("setPlaybackRate",JSONArray().put(values[index]*1000)); dialog.dismiss() }.show() }
+    fun hasNextEpisode() = episodeQueue().nextId != null
+    fun skip(delta: Long) { val duration = player.dispatch("getDuration",JSONArray()) as Long; player.dispatch("seekTo",JSONArray().put((player.state.positionMs+delta).coerceIn(0,duration.coerceAtLeast(0)))) }
+    // The player's menus, newest last: the small window would show one that is open.
+    private val menus = mutableListOf<AlertDialog>()
+    private fun AlertDialog.Builder.open() { if(visibility != View.VISIBLE) return; menus.removeAll { !it.isShowing }; menus += show() }
+    fun closeMenus() { menus.forEach { it.dismiss() }; menus.clear() }
+    private fun speedMenu() { val values = doubleArrayOf(.5,.75,1.0,1.25,1.5,1.75,2.0,2.5,3.0,4.0); AlertDialog.Builder(activity).setTitle("播放速度").setSingleChoiceItems(values.map { "$it×" }.toTypedArray(),values.indexOfFirst { kotlin.math.abs(it-player.state.speed)<.01 }) { dialog,index -> player.dispatch("setPlaybackRate",JSONArray().put(values[index]*1000)); dialog.dismiss() }.open() }
     private fun moreMenu() {
         AlertDialog.Builder(activity).setTitle("播放选项").setItems(arrayOf("音轨","字幕","字幕偏移","画质","播放器设置","手势教程")) { _,index -> when(index) {
             0 -> tracks("audio"); 1 -> tracks("sub"); 2 -> subtitleOffset()
-            3 -> { val rates = longArrayOf(0,4000000,8000000,15000000,25000000,40000000); AlertDialog.Builder(activity).setTitle("播放画质").setItems(arrayOf("自动","4 Mbps","8 Mbps","15 Mbps","25 Mbps","40 Mbps")) { _,choice -> activity.bitrate(rates[choice]) }.show() }
+            3 -> { val rates = longArrayOf(0,4000000,8000000,15000000,25000000,40000000); AlertDialog.Builder(activity).setTitle("播放画质").setItems(arrayOf("自动","4 Mbps","8 Mbps","15 Mbps","25 Mbps","40 Mbps")) { _,choice -> activity.bitrate(rates[choice]) }.open() }
             4 -> { player.dispatch("pause",JSONArray()); activity.showWebSettings() }
             5 -> gestures.showTutorial()
-        } }.show()
+        } }.open()
     }
     private fun episodeQueue() = EpisodeQueue.from(player.dispatch("getWebPlaylist",JSONArray()) as JSONArray,player.dispatch("getCurrentWebPlaylistItemId",JSONArray()) as String)
     private fun episodeMenu() {
@@ -247,7 +262,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         AlertDialog.Builder(activity).setTitle("选集").setSingleChoiceItems(queue.items.map { it.label }.toTypedArray(),queue.currentIndex) { dialog,index ->
             if(queue.items[index].id != episodeQueue().items.getOrNull(episodeQueue().currentIndex)?.id) activity.selectPlaylistItem(queue.items[index].id)
             dialog.dismiss()
-        }.setNegativeButton("取消",null).create().apply { setOnDismissListener { menuOpen=false; scheduleHide() }; show() }
+        }.setNegativeButton("取消",null).create().apply { setOnDismissListener { menuOpen=false; scheduleHide() }; menus += this; show() }
     }
     private fun dp(value: Int) = (value*resources.displayMetrics.density).toInt()
     private fun button(label: String,action: () -> Unit) = Button(activity).apply {
@@ -272,7 +287,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
             val streams = player.dispatch("getSubtitleStreams",JSONArray()) as JSONArray
             if(streams.length() > 0) {
                 val labels = arrayOf("关闭字幕") + (0 until streams.length()).map { streams.getJSONObject(it).optString("title","字幕") }.toTypedArray()
-                AlertDialog.Builder(activity).setTitle("字幕").setItems(labels) { _,index -> activity.subtitle(if(index == 0) -1 else streams.getJSONObject(index-1).getInt("index")) }.show()
+                AlertDialog.Builder(activity).setTitle("字幕").setItems(labels) { _,index -> activity.subtitle(if(index == 0) -1 else streams.getJSONObject(index-1).getInt("index")) }.open()
                 return
             }
         }
@@ -283,7 +298,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         AlertDialog.Builder(activity).setTitle(if(type == "audio") "音轨" else "字幕").setItems(labels.toTypedArray()) { _,index ->
             val id = if(type == "sub" && index == 0) -1 else tracks[index-if(type == "sub") 1 else 0].getInt("id")
             player.dispatch(if(type == "audio") "setAudioStream" else "setSubtitleStream",JSONArray().put(id))
-        }.show()
+        }.open()
     }
     private fun subtitleOffset() {
         val info = player.dispatch("mpvDiagnostics",JSONArray()) as org.json.JSONObject
@@ -291,13 +306,13 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         AlertDialog.Builder(activity).setTitle("字幕偏移（秒，正值延后）").setView(input).setPositiveButton("保存") { _,_ ->
             val seconds = input.text.toString().toDoubleOrNull()
             if(seconds != null && seconds.isFinite() && seconds in -600.0..600.0) player.dispatch("setSubtitleDelay",JSONArray().put(seconds*1000)) else activity.notify("请输入 -600 到 600 秒")
-        }.setNeutralButton("重置") { _,_ -> player.dispatch("setSubtitleDelay",JSONArray().put(0)) }.setNegativeButton("取消",null).show()
+        }.setNeutralButton("重置") { _,_ -> player.dispatch("setSubtitleDelay",JSONArray().put(0)) }.setNegativeButton("取消",null).open()
     }
     private fun danmakuMenu() {
         AlertDialog.Builder(activity).setTitle("弹幕").setItems(arrayOf("开启／关闭弹幕","搜索弹幕","来源、屏蔽与时间偏移","导入 XML / JSON / ASS","弹幕样式","添加视频网站来源")) { _,index -> when(index) {
             0 -> activity.toggleDanmaku(); 1 -> searchDialog(); 2 -> sourceDialog(); 3 -> activity.chooseDanmakuFile(); 4 -> { player.dispatch("pause",JSONArray()); activity.showWebSettings("danmaku") }
-            5 -> { val url = EditText(activity).apply { hint = "HTTP(S) 视频页面网址"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }; AlertDialog.Builder(activity).setTitle("添加弹幕来源").setView(url).setPositiveButton("加载") { _,_ -> network { repository.loadUrl(url.text.toString()) } }.setNegativeButton("取消",null).show() }
-        } }.show()
+            5 -> { val url = EditText(activity).apply { hint = "HTTP(S) 视频页面网址"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }; AlertDialog.Builder(activity).setTitle("添加弹幕来源").setView(url).setPositiveButton("加载") { _,_ -> network { repository.loadUrl(url.text.toString()) } }.setNegativeButton("取消",null).open() }
+        } }.open()
     }
     private fun searchDialog() {
         val token = repository.currentToken()
@@ -313,12 +328,12 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
                     network { repository.selectEpisode(id,selected.get("episodeId").toString(),selected.optString("episodeTitle"),token) }
                 } } }
             } }
-        } }.setNegativeButton("取消",null).show()
+        } }.setNegativeButton("取消",null).open()
     }
     private fun selectArray(title: String,array: JSONArray,key: String,selected: (Int) -> Unit) {
         if(array.length() == 0) { activity.notify("没有搜索结果"); return }
         if(activity.isFinishing) return
-        AlertDialog.Builder(activity).setTitle(title).setItems((0 until array.length()).map { array.getJSONObject(it).optString(key,"未命名") }.toTypedArray()) { _,index -> selected(index) }.show()
+        AlertDialog.Builder(activity).setTitle(title).setItems((0 until array.length()).map { array.getJSONObject(it).optString(key,"未命名") }.toTypedArray()) { _,index -> selected(index) }.open()
     }
     private fun sourceDialog() {
         val sources = repository.sources
@@ -326,8 +341,8 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         AlertDialog.Builder(activity).setTitle("弹幕来源").setItems(sources.map { "${if(it.enabled) "显示" else "屏蔽"} · ${it.title} · 偏移 ${it.delay}s" }.toTypedArray()) { _,index ->
             val source = sources[index]; val input = EditText(activity).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED; setText(source.delay.toString()) }
             AlertDialog.Builder(activity).setTitle("时间偏移（秒）").setView(input).setPositiveButton("保存") { _,_ -> runCatching { repository.sourceSetting(source.id,source.enabled,input.text.toString().toDouble()) }.onFailure { activity.notify("请输入 -3600 到 3600 秒") } }
-                .setNeutralButton(if(source.enabled) "屏蔽此源" else "显示此源") { _,_ -> repository.sourceSetting(source.id,!source.enabled,source.delay) }.setNegativeButton("取消",null).show()
-        }.show()
+                .setNeutralButton(if(source.enabled) "屏蔽此源" else "显示此源") { _,_ -> repository.sourceSetting(source.id,!source.enabled,source.delay) }.setNegativeButton("取消",null).open()
+        }.open()
     }
     private fun network(action: () -> Unit) { thread { runCatching(action).onFailure { activity.runOnUiThread { activity.notify(it.message ?: "弹幕服务暂不可用") } } } }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); handler.post(update) }

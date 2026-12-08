@@ -25,6 +25,10 @@ class SubtitleOverlay(context: Context, private val settings: SettingsStore): Vi
     var aspect = 0.0
         set(value) { if (field != value) { field = value; invalidate() } }
 
+    /** 1, or larger in the small window. */
+    var scale = 1.0
+        set(value) { if (field != value) { field = value; invalidate() } }
+
     private fun setting(key: String, fallback: String) = settings.string("subtitles", key).let { if (it.isBlank() || it == "-1") fallback else it }
     private fun color(value: String, fallback: Int) = runCatching { Color.parseColor(value) }.getOrDefault(fallback)
 
@@ -33,7 +37,7 @@ class SubtitleOverlay(context: Context, private val settings: SettingsStore): Vi
         val video = PlaybackContract.fit(width, height, aspect)
         val left = (width - video.width) / 2f; val videoTop = (height - video.height) / 2f
         val style = PlaybackContract.SubtitleStyle(video.height,
-            setting("size", "55").toDoubleOrNull() ?: 55.0, setting("border_size", "3").toDoubleOrNull() ?: 3.0)
+            (setting("size", "55").toDoubleOrNull() ?: 55.0) * scale, (setting("border_size", "3").toDoubleOrNull() ?: 3.0) * scale)
         val font = setting("font", "")
         val bold = settings.bool("subtitles", "bold")
         val typeface = if (font.isEmpty()) (if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT) else Typeface.create(font, if (bold) Typeface.BOLD else Typeface.NORMAL)

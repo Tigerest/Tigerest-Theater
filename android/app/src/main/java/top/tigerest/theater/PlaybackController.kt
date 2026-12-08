@@ -97,6 +97,10 @@ class PlaybackController(private val context: Context, private val settings: Set
     private var rangeReported = false
     /** Video aspect for native layers; embedded is true while MediaCodec draws to the whole surface. */
     var videoLayout: (aspect: Double, embedded: Boolean) -> Unit = { _, _ -> }
+    /** The video is taller than wide, once mpv knows its size. */
+    var pictureShape: (portrait: Boolean) -> Unit = {}
+    /** Playing, paused, ended, or the picture has another size on the surface: what the small window shows. */
+    var smallWindowChanged: () -> Unit = {}
     private var videoAspect = 0.0
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val mediaSession = MediaSession(context,"Tigerest MPV")
@@ -130,7 +134,7 @@ class PlaybackController(private val context: Context, private val settings: Set
         MPVLib.init(); MPVLib.addObserver(this); MPVLib.addLogObserver(this)
         for (property in listOf("time-pos","duration","speed","volume","cache-buffering-state","video-params/aspect")) MPVLib.observeProperty(property,MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         for (property in listOf("pause","paused-for-cache","eof-reached")) MPVLib.observeProperty(property,MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-        MPVLib.observeProperty("track-list",MPVLib.MpvFormat.MPV_FORMAT_NONE)
+        for (property in listOf("track-list","osd-dimensions")) MPVLib.observeProperty(property,MPVLib.MpvFormat.MPV_FORMAT_NONE)
         for (property in listOf("sub-text","current-tracks/sub/codec")) MPVLib.observeProperty(property,MPVLib.MpvFormat.MPV_FORMAT_STRING)
         applySettings()
         context.registerReceiver(noisyReceiver,IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),Context.RECEIVER_NOT_EXPORTED)
@@ -177,6 +181,26 @@ class PlaybackController(private val context: Context, private val settings: Set
         state.speed,clockEpoch)
     fun tracks(): JSONArray = runCatching { JSONArray(MPVLib.getPropertyString("track-list") ?: "[]") }.getOrDefault(JSONArray())
     fun isVideo() = video
+    /** The picture on mpv's surface without its black bars; null before the video is there, and on HDR output, whose surface has no bars. */
+    fun picture() = if(hdrOutput) null else pictureSize
+    private var pictureSize: PlaybackContract.Size? = null
+    private fun measurePicture() {
+        fun value(name: String) = MPVLib.getPropertyInt("osd-dimensions/$name") ?: 0
+        // Without a video mpv's window is all picture.
+        pictureSize = if(MPVLib.getPropertyInt("dwidth") == null) null else SmallWindow.picture(value("w"),value("h"),value("ml"),value("mt"),value("mr"),value("mb"))
+        smallWindowChanged()
+    }
+    private var subtitleLayout = false to false
+    /**
+     * Upright and in the small window, subtitles sit in the picture and scale with it, as the HDR overlay's always do.
+     * mpv would size them by the whole upright screen and put them into the black bar, which the small window cuts off.
+     */
+    fun subtitleLayout(upright: Boolean,small: Boolean) {
+        if(destroyed || subtitleLayout == upright to small) return
+        subtitleLayout = upright to small
+        for(option in listOf("sub-use-margins","sub-scale-with-window")) MPVLib.setPropertyBoolean(option,!upright && !small)
+        MPVLib.setPropertyDouble("sub-scale",if(small) SmallWindow.SUBTITLE_SCALE else 1.0)
+    }
     fun currentItem(): JSONObject = metadata.optJSONObject("metadata") ?: JSONObject()
     private fun emit(name: String,vararg args: Any?) {
         val generation = state.generation
@@ -398,6 +422,7 @@ class PlaybackController(private val context: Context, private val settings: Set
         MPVLib.setPropertyDouble("panscan",if(aspect == "zoom") 1.0 else 0.0)
     }
     private fun updateMediaSession() {
+        main.post { if(!destroyed) smallWindowChanged() }
         val status = if(!state.active) android.media.session.PlaybackState.STATE_STOPPED else if(state.paused) android.media.session.PlaybackState.STATE_PAUSED else android.media.session.PlaybackState.STATE_PLAYING
         mediaSession.setPlaybackState(android.media.session.PlaybackState.Builder().setActions(android.media.session.PlaybackState.ACTION_PLAY_PAUSE or android.media.session.PlaybackState.ACTION_SEEK_TO or android.media.session.PlaybackState.ACTION_STOP).setState(status,state.positionMs,state.speed.toFloat()).build())
     }
@@ -456,7 +481,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             "duration" -> { durationMs = (value*1000).toLong(); emit("updateDuration",durationMs) }
             "cache-buffering-state" -> emit("buffering",value.toInt())
             "speed" -> { state.update(state.generation,positionSeconds(),isPaused(),value); emit("playbackRateChanged",value) }
-            "video-params/aspect" -> { videoAspect = value; videoLayout(value,hdrOutput) }
+            "video-params/aspect" -> { videoAspect = value; videoLayout(value,hdrOutput); pictureShape(PlaybackContract.isPortrait(value,MPVLib.getPropertyInt("video-params/rotate") ?: 0)) }
         }
     } }
     override fun eventProperty(property: String, value: Boolean) { val generation = eventGeneration; main.post {
@@ -480,6 +505,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     } }
     override fun eventProperty(property: String) {
         if(property == "track-list") emit("onVideoRecangleChanged")
+        if(property == "osd-dimensions") main.post { if(!destroyed) measurePicture() }
         if(property == "sub-text") main.post { subtitleText("") }
     }
     private fun colorParams(prefix: String) = PlaybackContract.ColorParams(MPVLib.getPropertyInt("$prefix/w") ?: 0,MPVLib.getPropertyInt("$prefix/h") ?: 0,

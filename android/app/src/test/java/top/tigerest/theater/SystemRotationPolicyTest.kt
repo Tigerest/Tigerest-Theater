@@ -27,4 +27,12 @@ class SystemRotationPolicyTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
             policy.update(false, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT))
     }
+    @Test fun lockingDuringAVideoThePlayerTurnedKeepsTheDirectionFromBeforeIt() {
+        val policy = SystemRotationPolicy()
+        policy.update(true, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        policy.update(true, null)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, policy.update(false, null))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            policy.update(false, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE))
+    }
 }
