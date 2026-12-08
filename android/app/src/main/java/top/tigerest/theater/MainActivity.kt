@@ -137,7 +137,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 range.postDelayed(hideRange,4000)
             }
             model.player.displayHdr = { display?.isHdr == true }
-            model.player.videoLayout = { aspect,embedded -> surface.aspect = if(embedded) aspect else 0.0; subtitles.aspect = aspect; videoAspect = aspect }
+            model.player.videoLayout = { aspect,embedded -> surface.aspect = if(embedded) aspect else 0.0; subtitles.aspect = aspect; videoAspect = aspect; updateSmallWindow() }
             controls = VideoControls(this,model.player,danmaku); video.addView(controls,FrameLayout.LayoutParams(-1,-1)); root.addView(video,FrameLayout.LayoutParams(-1,-1))
             progress = ProgressBar(this).apply { visibility = View.GONE }; root.addView(progress,FrameLayout.LayoutParams(64,64,Gravity.CENTER))
             bridge = BridgeDispatcher(this,model.settings,model.player); webHost = WebHost(this,web,model.settings,bridge); webHost.applySettings()
@@ -173,7 +173,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             danmaku.changed = { runOnUiThread { overlay.rebuild(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
             danmaku.status = { text -> runOnUiThread { if(!controls.showDanmakuStatus(text)) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
             root.setOnApplyWindowInsetsListener { _,insets -> currentInsets = insets; updateWindowMetrics(); insets }
-            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics(); thawSurface() }
+            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics(); thawSurface(); if(!small) updateSmallWindow() }
             lifecycleScope.launch { WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
                 val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull { it.isSeparating }
                 hinge = if(fold == null) JSONObject() else JSONObject().put("left",fold.bounds.left).put("top",fold.bounds.top).put("right",fold.bounds.right).put("bottom",fold.bounds.bottom)
@@ -216,7 +216,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         .put("danmakuMotionFrames",overlay.motionFrames).put("danmakuPosition",overlay.renderedPosition)
         .put("windowBrightness",controls.windowBrightness()).put("effectiveBrightness",controls.effectiveBrightness()).put("mediaVolume",controls.mediaVolume())
         .put("fullscreen",fullscreen).put("pane",bounds(currentPane)).put("safeContent",bounds(safeContent)).put("videoBounds",bounds(Pane(video.left,video.top,video.right,video.bottom))).put("controls",controls.diagnostics(video.left,video.top))
-        .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown))
+        .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown).put("hint",smallParams?.hint?.let { bounds(Pane(it.left,it.top,it.right,it.bottom)) } ?: JSONObject.NULL))
         .put("requestedOrientation",requestedOrientation).put("displayRotation",display?.rotation ?: 0).put("automaticRotation",Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0)
     fun loading(active: Boolean) { if(::progress.isInitialized) progress.visibility = if(active) View.VISIBLE else View.GONE }
     fun webError(message: String) { loading(false); notify(message) }

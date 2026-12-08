@@ -11,6 +11,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Surface
 import `is`.xyz.mpv.MPVLib
 import org.json.JSONArray
@@ -104,6 +105,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     private var videoAspect = 0.0
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val mediaSession = MediaSession(context,"Tigerest MPV")
+    private val sessionClock = SessionClock()
     private var pausedByFocus = false
     private val noisyReceiver = object: BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -264,7 +266,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     private fun announceStart(generation: Long) {
         val paused = MPVLib.getPropertyBoolean("pause") == true
         state.update(generation,positionSeconds(),paused,MPVLib.getPropertyDouble("speed") ?: 1.0)
-        emit(if (paused) "paused" else "playing"); emit("videoPlaybackActive",!paused)
+        emit(if (paused) "paused" else "playing"); emit("videoPlaybackActive",!paused); updateMediaSession()
     }
     /** What belongs to one item: its pending subtitle and hold, its intro marker. */
     private fun resetItem() {
@@ -333,7 +335,7 @@ class PlaybackController(private val context: Context, private val settings: Set
                 if(!surfaceGate.load(generation,url,video)) MPVLib.command(arrayOf("stop"))
                 return true
             }
-            "stop" -> { if(state.active) recordEnd("info","stop requested by $source"); endTemporarySpeed(); resetItem(); surfaceGate.cancel(); val generation = state.generation; val active = state.end(generation); MPVLib.command(arrayOf("stop")); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false; main.post { if(!state.active && generation == state.generation) visible(false) }; emit("windowVisible",false); if(active){emit("canceled");emit("stopped")}; return true }
+            "stop" -> { if(state.active) recordEnd("info","stop requested by $source"); endTemporarySpeed(); resetItem(); surfaceGate.cancel(); val generation = state.generation; val active = state.end(generation); MPVLib.command(arrayOf("stop")); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false; main.post { if(!state.active && generation == state.generation) visible(false) }; emit("windowVisible",false); if(active){emit("canceled");emit("stopped")}; updateMediaSession(); return true }
             "pause" -> { endTemporarySpeed();pauseIntent++;pausedByFocus=false;setPaused(true) }
             "play" -> setPaused(false)
             // [text] or [text, ms]: watch-together notices last 1.5–16 s. Drawn natively, so HDR output shows them too.
@@ -421,9 +423,12 @@ class PlaybackController(private val context: Context, private val settings: Set
         MPVLib.setPropertyString("video-unscaled",if(aspect == "noscaling") "yes" else "no")
         MPVLib.setPropertyDouble("panscan",if(aspect == "zoom") 1.0 else 0.0)
     }
-    private fun updateMediaSession() {
-        main.post { if(!destroyed) smallWindowChanged() }
+    // Always on the main thread: two threads could report in the wrong order, and no next frame would correct that.
+    private fun updateMediaSession() { main.post { if(!destroyed) { smallWindowChanged(); reportToSession() } } }
+    // Called on every frame, too; SessionClock decides what the system hears.
+    private fun reportToSession() {
         val status = if(!state.active) android.media.session.PlaybackState.STATE_STOPPED else if(state.paused) android.media.session.PlaybackState.STATE_PAUSED else android.media.session.PlaybackState.STATE_PLAYING
+        if(!sessionClock.news(SessionClock.Report(status,state.positionMs,state.speed),status == android.media.session.PlaybackState.STATE_PLAYING,SystemClock.elapsedRealtime())) return
         mediaSession.setPlaybackState(android.media.session.PlaybackState.Builder().setActions(android.media.session.PlaybackState.ACTION_PLAY_PAUSE or android.media.session.PlaybackState.ACTION_SEEK_TO or android.media.session.PlaybackState.ACTION_STOP).setState(status,state.positionMs,state.speed.toFloat()).build())
     }
     private fun finish(generation: Long, cause: String) {
@@ -458,7 +463,7 @@ class PlaybackController(private val context: Context, private val settings: Set
                 if(held != null && held.generation == generation && externalSubtitles.pending(generation)) {
                     // As the desktop's on_preloaded hold: the page hears of the start when it ends.
                     DiagnosticsLog.app.record("info","Player waits up to 10 s for its external subtitle")
-                    state.hold(generation,true); state.update(generation,positionSeconds(),!held.play,MPVLib.getPropertyDouble("speed") ?: 1.0)
+                    state.hold(generation,true); state.update(generation,positionSeconds(),!held.play,MPVLib.getPropertyDouble("speed") ?: 1.0); updateMediaSession()
                     main.removeCallbacks(holdTimeout); main.postDelayed(holdTimeout,HOLD_MS)
                 } else if(held != null) releaseHold() else announceStart(generation)
             }
@@ -475,12 +480,12 @@ class PlaybackController(private val context: Context, private val settings: Set
                 state.update(state.generation,value,isPaused(),MPVLib.getPropertyDouble("speed") ?: 1.0)
                 // A video waiting for its subtitle has not started for the page (see releaseHold).
                 if(hold == null) emit("positionUpdate",state.positionMs)
-                updateMediaSession(); if(video && !rangeReported) reportDynamicRange()
+                reportToSession(); if(video && !rangeReported) reportDynamicRange()
                 if(loadedGeneration == generation) introDecision { introSkip.decide(value) }
             }
             "duration" -> { durationMs = (value*1000).toLong(); emit("updateDuration",durationMs) }
             "cache-buffering-state" -> emit("buffering",value.toInt())
-            "speed" -> { state.update(state.generation,positionSeconds(),isPaused(),value); emit("playbackRateChanged",value) }
+            "speed" -> { state.update(state.generation,positionSeconds(),isPaused(),value); emit("playbackRateChanged",value); updateMediaSession() }
             "video-params/aspect" -> { videoAspect = value; videoLayout(value,hdrOutput); pictureShape(PlaybackContract.isPortrait(value,MPVLib.getPropertyInt("video-params/rotate") ?: 0)) }
         }
     } }

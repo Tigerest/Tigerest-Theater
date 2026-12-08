@@ -47,10 +47,15 @@ const app='top.tigerest.theater.debug',activity=app+'/top.tigerest.theater.MainA
    run('shell','input','tap',String((b.left+b.right)/2|0),String((b.top+b.bottom)/2|0));
   };
   const diagnostics=()=>c.evaluate('api.player.mpvDiagnostics()');
+  // The system shrinks exactly the picture, wherever it is on the screen by now.
+  const hinted=async(ratio,message)=>{
+   const {hint:h,surface:s}=(await info()).smallWindow;assert.ok(h,message+': a picture to shrink');const width=h.right-h.left,height=h.bottom-h.top;
+   assert.ok(Math.abs(width/height-ratio)<.01&&Math.abs(h.left+h.right-s.left-s.right)<=2&&Math.abs(h.top+h.bottom-s.top-s.bottom)<=2&&(Math.abs(width-s.right+s.left)<=2||Math.abs(height-s.bottom+s.top)<=2),`${message}: ${JSON.stringify({h,s})}`);
+  };
 
   // Leaving during a video: it goes on in the small window, on the same surface.
   await load('wide.mp4');let d=await wait(x=>playing(x)&&x.smallWindow.automatic,'the video plays');await delay(1500);
-  const before=await diagnostics(),screen=await info();home();
+  await hinted(16/9,'landscape');const before=await diagnostics(),screen=await info();home();
   d=await wait(small,'leaving shrinks the player');assert.equal(d.paused,false);assert.equal(d.smallWindow.danmaku,false,'no danmaku in the small window');
   assert.ok(Math.abs(d.width/d.height-16/9)<.03,'the window has the shape of the picture');
   const s=d.smallWindow.surface,scale=(s.right-s.left)/+before.surfaceSize.split('x')[0];
@@ -72,8 +77,8 @@ const app='top.tigerest.theater.debug',activity=app+'/top.tigerest.theater.MainA
   const outputs=()=>(run('shell','logcat','-d','-s','mpv:V').match(/Set property: vo=/g)||[]).length;
   run('shell','logcat','-c');open();d=await wait(x=>full(x)&&playing(x)&&x.controlsVisible,'back on the full screen');await wait(x=>x.width===screen.width&&x.height===screen.height&&x.smallWindow.surface.right-x.smallWindow.surface.left===x.width,'the surface is the whole screen again');
   assert.equal((await info()).requestedOrientation,screen.requestedOrientation);await advances('on the full screen');assert.equal(outputs(),0,'the output is not rebuilt');results.fullScreen=true;
-  await button('竖屏');d=await wait(x=>x.height>x.width&&!x.smallWindow.active,'portrait');await delay(2500);run('shell','logcat','-c');home();await wait(small,'small from portrait');await delay(1500);
-  open();await wait(x=>full(x)&&x.height>x.width,'back in portrait');await delay(1500);assert.equal(outputs(),0,'nor from portrait');await button('横屏');await wait(x=>x.width>x.height,'landscape');await delay(1500);results.portrait=true;
+  await button('竖屏');d=await wait(x=>x.height>x.width&&!x.smallWindow.active,'portrait');await delay(2500);await hinted(4/3,'portrait');run('shell','logcat','-c');home();await wait(small,'small from portrait');await delay(1500);
+  open();await wait(x=>full(x)&&x.height>x.width,'back in portrait');await delay(1500);assert.equal(outputs(),0,'nor from portrait');await hinted(4/3,'portrait again');await button('横屏');await wait(x=>x.width>x.height,'landscape');await delay(1500);await hinted(4/3,'landscape again');results.portrait=true;
 
   // The last episode ends: the window closes, the app shows the page next time.
   home();await wait(small,'small again');await delay(800);await c.evaluate('api.player.stop()');
