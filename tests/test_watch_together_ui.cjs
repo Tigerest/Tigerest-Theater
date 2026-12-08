@@ -25,7 +25,7 @@ const fixture = `(() => {
     window.addEventListener('unhandledrejection', event => log.errors.push(String(event.reason?.stack || event.reason)));
     const signal = () => { const set = new Set(); return {connect: f => set.add(f), disconnect: f => set.delete(f), emit: (...a) => set.forEach(f => f(...a))}; };
     const player = window.api = {player: {}};
-    for (const name of ['playing', 'paused', 'positionUpdate', 'finished', 'canceled', 'playbackRateChanged', 'keyframeSeekLanded']) api.player[name] = signal();
+    for (const name of ['playing', 'paused', 'positionUpdate', 'finished', 'canceled', 'playbackRateChanged', 'keyframeSeekLanded', 'pictureInPictureChanged']) api.player[name] = signal();
     for (const name of ['pause', 'play', 'seekTo', 'seekToKeyframe', 'setPlaybackRate', 'userCommand', 'setRoomTimeline']) api.player[name] = (...args) => log.player.push(name + ':' + args.join(','));
     const episodes = [1, 2, 3].map(n => ({Id: 'ep' + n, Type: 'Episode', Name: '第 ' + n + ' 集', IndexNumber: n, ParentIndexNumber: 1, SeriesId: 'series', SeasonId: 'season1',
         SeriesName: '兽王武神', MediaSources: [{Id: 'src-ep' + n, Name: '1080p'}], UserData: {PlaybackPositionTicks: 0}}));
@@ -294,6 +294,16 @@ withBrowser(routes, async ({evaluate}) => {
     assert.equal(await evaluate(`plugin.sync.rateCorrection`), true, 'native interpolation off retains fine speed correction');
     await evaluate(`delete api.player.userCommand; api.player.showMessage = text => log.player.push('showMessage:' + text); plugin.notify('朋友 跳转了')`);
     assert.equal(await evaluate(`log.player.at(-1)`), 'showMessage:朋友 跳转了', 'native iPad overlay receives room actions');
+
+    // With the video in the iPad's floating window the member goes on watching
+    // in the background; without it the app leaves the room's playback alone.
+    await evaluate(`Object.defineProperty(document, 'hidden', {configurable: true, value: true}); api.player.pictureInPictureChanged.emit(true);
+        document.dispatchEvent(new Event('visibilitychange'))`);
+    assert.equal(await evaluate(`plugin.sync.suspended`), false, 'still in step in the floating window');
+    await evaluate(`api.player.pictureInPictureChanged.emit(false)`);
+    assert.equal(await evaluate(`plugin.sync.suspended`), true, 'away once the window is closed in the background');
+    await evaluate(`delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))`);
+    assert.equal(await evaluate(`plugin.sync.suspended`), false, 'back in the app');
 
     // "Next episode" in the player: Emby stops the item, which mpv reports as
     // cancelled, and says what follows. The whole room moves to it.

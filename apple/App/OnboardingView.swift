@@ -97,7 +97,9 @@ struct OnboardingView: View {
                 else { try await model.connect(submittedAddress, mode: "custom", replacing: submittedReplacement) }
             } catch {
                 guard !Task.isCancelled else { return }
-                failure = "无法连接服务器，请检查地址、端口和当前网络后重试。"
+                failure = (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection
+                    ? "系统拦截了不加密的 HTTP 连接，请改用 https:// 开头的地址。"
+                    : "无法连接服务器，请检查地址、端口和当前网络后重试。"
             }
             if !Task.isCancelled { connecting = false }
         }

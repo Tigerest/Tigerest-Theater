@@ -148,6 +148,10 @@ final class MetalSurface: UIView {
     var metal: CAMetalLayer { layer as! CAMetalLayer }
     /// Called after the drawable size changes (rotation, split view, presentation).
     var onDrawableSizeChange: ((CGSize) -> Void)?
+    /// The size this view last asked for. The layer's own value cannot tell: after a turn
+    /// MoltenVK may already have set the new one while rebuilding its swapchain, and mpv
+    /// would never be told.
+    private var laidOutSize = CGSize.zero
     override init(frame: CGRect) {
         super.init(frame: frame); backgroundColor = .black
         metal.device = MTLCreateSystemDefaultDevice(); metal.framebufferOnly = true
@@ -158,8 +162,9 @@ final class MetalSurface: UIView {
         let scale = window?.screen.scale ?? traitCollection.displayScale
         metal.contentsScale = scale
         let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
-        guard metal.drawableSize != size else { return }
-        metal.drawableSize = size
+        if metal.drawableSize != size { metal.drawableSize = size }
+        guard laidOutSize != size else { return }
+        laidOutSize = size
         onDrawableSizeChange?(size)
     }
 }

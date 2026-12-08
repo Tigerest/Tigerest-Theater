@@ -225,6 +225,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME test_ipad_rife_scheduler COMMAND "${Python3_EXECUTABLE}" -B -X utf8
       "${CMAKE_SOURCE_DIR}/apple/Tests/test_native_rife_scheduler.py")
     set_tests_properties(test_ipad_rife_scheduler PROPERTIES TIMEOUT 60)
+    # Subtitles drawn into the frames of the iPhone/iPad floating window.
+    add_test(NAME test_ios_subtitle_blend COMMAND "${Python3_EXECUTABLE}" -B -X utf8
+      "${CMAKE_SOURCE_DIR}/apple/Tests/test_subtitle_blend.py")
+    set_tests_properties(test_ios_subtitle_blend PROPERTIES TIMEOUT 60)
   endif()
   if(APPLE)
     add_executable(test_native_interpolation_policy test_native_interpolation_policy.cpp)

@@ -27,6 +27,13 @@ struct GestureVideoView: View {
         }.onDisappear { gestures.detach() }
     }
 }
+struct PlayerRotateButton: View {
+    @ObservedObject var orientation: PlayerOrientation
+    var body: some View {
+        Button { orientation.toggle() } label: { Image(systemName: orientation.landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate") }
+            .accessibilityLabel(orientation.landscape ? "切换到竖屏" : "切换到横屏").accessibilityIdentifier("player.rotate")
+    }
+}
 struct PlayerView: View {
     @ObservedObject var player: PlaybackController
     @State private var controls = true
@@ -52,6 +59,8 @@ struct PlayerView: View {
     @Environment(\.verticalSizeClass) private var heightClass
     /// A portrait phone: rows that fit a landscape screen have to be split or tightened.
     private var narrow: Bool { widthClass == .compact && heightClass == .regular }
+    /// A landscape phone has its camera in the middle of one side.
+    private var sideMargin: CGFloat { narrow ? 16 : heightClass == .compact ? 62 : 28 }
     private func act(_ method: String, _ args: [JSONValue] = []) { do { try player.dispatch(method, args) } catch { player.notice = "播放操作未完成" } }
     private var playbackTime: some View {
         Text("\(time(player.position)) / \(time(player.duration))").monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).accessibilityIdentifier("playbackTime")
@@ -94,6 +103,9 @@ struct PlayerView: View {
             GestureVideoView(player: player, tapped: { if player.locked { revealUnlock() } else { controls.toggle(); scheduleHide() } }, feedback: gestureFeedback)
                 .accessibilityIdentifier("playerVideo").accessibilityLabel("视频画面")
             DanmakuOverlay(repository:player.model.danmaku,player:player).allowsHitTesting(false)
+            #if NATIVE_PIP
+            PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
+            #endif
             if player.buffering { ProgressView().controlSize(.large) }
             if !dynamicRangeNotice.isEmpty {
                 Text(dynamicRangeNotice).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
@@ -112,9 +124,13 @@ struct PlayerView: View {
                 LinearGradient(colors: [.black.opacity(0.6), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
                 VStack(spacing: 20) {
                     HStack {
-                        if !player.locked { Button { act("stop") } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
+                        if !player.locked { Button { act("stop"); player.orientation.end(now: true) } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
                         Spacer()
                         Button { presentTutorial() } label: { Image(systemName: "hand.draw") }.accessibilityLabel("手势教程")
+                        #if NATIVE_PIP
+                        if !player.locked { PictureInPictureButton(pictureInPicture: player.pictureInPicture) }
+                        #endif
+                        if PlayerOrientation.offered, !player.locked { PlayerRotateButton(orientation: player.orientation) }
                         Button { player.setTouchLocked(true); controls = false } label: { Image(systemName: "lock.open") }.accessibilityLabel("锁定")
                     }
                     Spacer()
@@ -143,7 +159,7 @@ struct PlayerView: View {
                         if !player.notice.isEmpty { Text(player.notice).font(.caption) }
                         DanmakuPlaybackStatus(repository: player.model.danmaku)
                     }
-                }.buttonStyle(PlayerTouchButtonStyle()).padding(narrow ? 16 : 28)
+                }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow ? 16 : 28).padding(.horizontal, sideMargin)
             }
             if player.locked && unlockVisible {
                 HStack {
@@ -155,7 +171,7 @@ struct PlayerView: View {
                         .accessibilityLabel("长按解除防误触锁")
                         .accessibilityAction(named: Text("解除防误触锁")) { unlock() }
                     Spacer()
-                }.padding(28)
+                }.padding(.vertical, 28).padding(.horizontal, max(28, sideMargin))
             }
         }.ignoresSafeArea().foregroundStyle(.white)
             .onAppear { if !tutorialSeen { presentTutorial() }; scheduleHide() }

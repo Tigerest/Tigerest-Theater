@@ -973,6 +973,18 @@ def test_macos_reproducibility_contract() -> None:
             "bundled Qt frameworks are not validated before dependency fixup")
 
 
+def test_apple_clients_allow_http_servers() -> None:
+    # Since iOS 10 any of the narrower keys makes the system ignore
+    # NSAllowsArbitraryLoads: an own server on a plain HTTP domain is then
+    # refused (-1022) while one on a LAN address works (issue #52).
+    import plistlib
+    for path in ("apple/Config/Info.plist", "apple/Config/TVInfo.plist"):
+        security = plistlib.loads(read(path).encode()).get("NSAppTransportSecurity", {})
+        require(security.get("NSAllowsArbitraryLoads") is True, f"{path} refuses HTTP servers")
+        narrower = {"NSAllowsArbitraryLoadsInWebContent", "NSAllowsArbitraryLoadsForMedia", "NSAllowsLocalNetworking"} & security.keys()
+        require(not narrower, f"{path}: {', '.join(sorted(narrower))} switches NSAllowsArbitraryLoads off")
+
+
 def test_no_embedded_tokens() -> None:
     token = re.compile(
         rb"(?i)(?:api_key=|X-(?:MediaBrowser|Emby)-Token(?:=|%3D)|"
@@ -1049,6 +1061,7 @@ def main() -> int:
         test_windows_packages_bundle_runtime_locally,
         test_windows_portable_runtime_bundle_contract,
         test_macos_reproducibility_contract,
+        test_apple_clients_allow_http_servers,
         test_no_embedded_tokens,
     ]
     for test in tests:

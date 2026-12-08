@@ -13,6 +13,10 @@ struct RootView: View {
     @State private var playbackActive = false
     var body: some View {
         ZStack(alignment: .top) {
+            #if NATIVE_PIP
+            // Behind everything: the floating window needs its layer in the app's window, also between two episodes.
+            PictureInPictureSurface(view: model.player.pictureInPicture.view).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            #endif
             Color(red: 0.035, green: 0.045, blue: 0.065).ignoresSafeArea()
             if model.server != nil { LibraryPresentation(host: model.web, player: model.player).id(model.profiles.currentID).ignoresSafeArea(edges: .bottom) }
             if model.server == nil { OnboardingView(model: model) }
@@ -112,6 +116,7 @@ struct PlayerPresentation: View {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { PlayerOrientation.allowed }
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
         DownloadCoordinator.backgroundCompletions[identifier]=completionHandler
         if let id=identifier.split(separator:".").last.flatMap({UUID(uuidString:String($0))}), let model=AppModel.shared, model.profiles.profiles.contains(where:{$0.id==id}) { _ = model.coordinator(for:id) }

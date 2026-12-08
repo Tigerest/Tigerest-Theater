@@ -202,7 +202,8 @@
             events?.on(playbackManager, 'playbackstart', this.onStart);
             events?.on(playbackManager, 'playbackstop', this.onStop);
             this.onVisibility = () => {
-                if (['Android', 'iPadOS', 'iOS'].includes(platform())) this.sync?.suspend(document.hidden);
+                // An iPhone or iPad with the video in its floating window is still watching.
+                if (['Android', 'iPadOS', 'iOS'].includes(platform())) this.sync?.suspend(document.hidden && !this.floating);
                 if (!document.hidden) { this.connection?.wake(); this.checkSession(); }
             };
             document.addEventListener('visibilitychange', this.onVisibility);
@@ -375,6 +376,7 @@
             player.canceled?.connect(() => { this.canceledAt = performance.now(); });
             player.playbackRateChanged?.connect(rate => this.rateChanged(Number(rate)));
             player.backgrounded?.connect(() => sync.suspend(true));
+            player.pictureInPictureChanged?.connect(on => { this.floating = on === true; this.onVisibility(); });
             player.foregrounded?.connect(() => { sync.suspend(false); this.connection?.wake(); });
             return sync;
         }

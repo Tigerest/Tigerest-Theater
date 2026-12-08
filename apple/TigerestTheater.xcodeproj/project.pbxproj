@@ -298,6 +298,24 @@
 			<key>fileRef</key>
 			<string>626B60F0A60A0AD76EF234D3</string>
 		</dict>
+		<key>DA5DE3FB0E8B2F206E4A3F0D</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/Playback/PictureInPicture.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>D4C949874401738C97A177D8</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>DA5DE3FB0E8B2F206E4A3F0D</string>
+		</dict>
 		<key>84D0F82359E836610BE997B8</key>
 		<dict>
 			<key>isa</key>
@@ -333,6 +351,24 @@
 			<string>PBXBuildFile</string>
 			<key>fileRef</key>
 			<string>5B8AEDB78AC5863C73B7B3CF</string>
+		</dict>
+		<key>EB78C245A99B5B2FF881DE51</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/Playback/PlayerOrientation.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>BA1F24BA374FDF3AA7426B61</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>EB78C245A99B5B2FF881DE51</string>
 		</dict>
 		<key>F899441FA4DA687A76B19558</key>
 		<dict>
@@ -798,6 +834,60 @@
 			<key>fileRef</key>
 			<string>F753FB1721C0B16CA2F67948</string>
 		</dict>
+		<key>02BFCDCBDC3688A5618F453C</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.objc</string>
+			<key>path</key>
+			<string>NativePictureInPicture/TigerestPictureInPicture.m</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>F3FFC67A5E9257B39DC77D2F</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>02BFCDCBDC3688A5618F453C</string>
+		</dict>
+		<key>9BC62AAE58B9A8635370DDCF</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.c</string>
+			<key>path</key>
+			<string>NativePictureInPicture/TigerestSubtitleBlend.c</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>5F957C1E7FE9FE5CCE913681</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>9BC62AAE58B9A8635370DDCF</string>
+		</dict>
+		<key>C6E8BC90E309B5CA4E00D99C</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.c</string>
+			<key>path</key>
+			<string>Generated/NativeFilters/mpv/video/out/vo_tigerest.c</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>DBC5626EC7787EB723993C2A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>C6E8BC90E309B5CA4E00D99C</string>
+		</dict>
 		<key>05C78377BDB0B6342769023E</key>
 		<dict>
 			<key>isa</key>
@@ -822,8 +912,10 @@
 				<string>B917CCA8550BC49AB748A685</string>
 				<string>63C0321580E3E722F9581EC6</string>
 				<string>450776072C75D11BC119C1C5</string>
+				<string>D4C949874401738C97A177D8</string>
 				<string>7872592D7F15604A66201D66</string>
 				<string>DAB1BC4EB5486139CFECA740</string>
+				<string>BA1F24BA374FDF3AA7426B61</string>
 				<string>56C7666253D33DED3DE617BE</string>
 				<string>CFAB690FBFEDB01F175F75D1</string>
 				<string>D70AC1CAFF891EC05F90EA92</string>
@@ -843,6 +935,9 @@
 				<string>8D8E11DD7709963576B2DF07</string>
 				<string>6BA9919BA55B69F5A26605A8</string>
 				<string>D401224F86682FB90F341410</string>
+				<string>F3FFC67A5E9257B39DC77D2F</string>
+				<string>5F957C1E7FE9FE5CCE913681</string>
+				<string>DBC5626EC7787EB723993C2A</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<integer>0</integer>
@@ -949,6 +1044,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -959,6 +1055,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -970,6 +1067,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -981,9 +1079,11 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI DEBUG</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP DEBUG</string>
 				<key>ASSETCATALOG_COMPILER_APPICON_NAME</key>
 				<string>AppIcon</string>
+				<key>SWIFT_OBJC_BRIDGING_HEADER</key>
+				<string>NativePictureInPicture/TigerestPictureInPicture.h</string>
 				<key>ONLY_ACTIVE_ARCH</key>
 				<string>YES</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
@@ -1039,6 +1139,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1049,6 +1150,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1060,6 +1162,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1071,9 +1174,11 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP</string>
 				<key>ASSETCATALOG_COMPILER_APPICON_NAME</key>
 				<string>AppIcon</string>
+				<key>SWIFT_OBJC_BRIDGING_HEADER</key>
+				<string>NativePictureInPicture/TigerestPictureInPicture.h</string>
 				<key>ONLY_ACTIVE_ARCH</key>
 				<string>NO</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
@@ -1339,6 +1444,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1349,6 +1455,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1360,6 +1467,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1371,7 +1479,7 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI DEBUG</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP DEBUG</string>
 				<key>TEST_TARGET_NAME</key>
 				<string>TigerestTheater</string>
 				<key>ONLY_ACTIVE_ARCH</key>
@@ -1427,6 +1535,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1437,6 +1546,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1448,6 +1558,7 @@
 					<string>$(SRCROOT)/NativeRIFE</string>
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
+					<string>$(SRCROOT)/NativePictureInPicture</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1459,7 +1570,7 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP</string>
 				<key>TEST_TARGET_NAME</key>
 				<string>TigerestTheater</string>
 				<key>ONLY_ACTIVE_ARCH</key>
@@ -1600,8 +1711,10 @@
 				<string>FEBCCAF54B192F13D350332A</string>
 				<string>D6AEB21F842D664D51957399</string>
 				<string>626B60F0A60A0AD76EF234D3</string>
+				<string>DA5DE3FB0E8B2F206E4A3F0D</string>
 				<string>84D0F82359E836610BE997B8</string>
 				<string>5B8AEDB78AC5863C73B7B3CF</string>
+				<string>EB78C245A99B5B2FF881DE51</string>
 				<string>F899441FA4DA687A76B19558</string>
 				<string>43A0510670D1271895546F76</string>
 				<string>339C3C77D4AEE813549FB71A</string>
@@ -1625,6 +1738,9 @@
 				<string>97C7B7EF1D526370E2A21846</string>
 				<string>40E1B8C4265F6BE626998CBF</string>
 				<string>F753FB1721C0B16CA2F67948</string>
+				<string>02BFCDCBDC3688A5618F453C</string>
+				<string>9BC62AAE58B9A8635370DDCF</string>
+				<string>C6E8BC90E309B5CA4E00D99C</string>
 				<string>50FBADD80A6C77D235D8812D</string>
 				<string>003649948865E6EFE67E93E4</string>
 				<string>B8BD42B6C7B245B11D7EE4D1</string>
