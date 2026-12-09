@@ -648,7 +648,7 @@ public struct AnimeIndex: Sendable {
     // MARK: What a card shows
 
     /// A score to one decimal, a half rounded up, the same on every platform.
-    static func one(_ value: Double) -> String {
+    public static func one(_ value: Double) -> String {
         let tenths = AnimeDays.round(value * 10)
         guard tenths.isFinite, abs(tenths) < 1e9 else { return "0.0" }
         let whole = Int(abs(tenths))

@@ -23,6 +23,8 @@ struct TVAnimeOption: Identifiable, Equatable {
 struct TVAnimeFilterGroup: Identifiable, Equatable {
     let id: String
     var title: String
+    /// One option at a time (the score): choosing another lets go of the first.
+    var single = false
     var options: [TVAnimeOption]
 }
 
@@ -135,6 +137,8 @@ enum TVAnimeScheduleState: Equatable {
     case off
     /// Not in the library; listed only with 展示全部当季新番.
     case absent
+    /// The index's own words for where this week's episode stands.
+    case words(String)
 }
 
 struct TVAnimeScheduleEntry: Identifiable, Equatable {
@@ -171,6 +175,17 @@ struct TVAnimeSchedulePage: Equatable {
     /// Finished this quarter, and not yet started: under the table, out of the columns.
     var ended: [TVAnimeScheduleEntry] = []
     var upcoming: [TVAnimeScheduleEntry] = []
+    /// The backend lists the quarter, so the shows the library does not hold can be shown too.
+    var canShowEverything = false
+    /// 「这一季在播 42 部 · 片库里有 18 部 · 我在追 6 部」.
+    var summary = ""
+}
+
+/// Whether the source has a library to answer from yet.
+enum TVAnimeWallLoad: Equatable {
+    case ready, loading
+    /// The library could not be read; the page then shows the plain poster wall.
+    case failed(String)
 }
 
 /// A card for the view to move the focus to. Asking for the same card twice is two requests.
@@ -188,6 +203,32 @@ struct TVAnimeFocusRequest: Equatable {
     var scheduleTitle: String? { get }
     func arrange(_ query: TVAnimeQuery) -> TVAnimeArrangement
     func schedule(_ query: TVAnimeScheduleQuery) -> TVAnimeSchedulePage
+    /// Called when the library the source answers from is newer: every answer is then asked for again.
+    var changed: (() -> Void)? { get set }
+    var load: TVAnimeWallLoad { get }
+    /// Beside the count while the library is still being read: 「正在读取集数」.
+    var note: String? { get }
+    var searchHint: String { get }
+    /// The order a search starts in (by how well a title matches), where the source has one.
+    var searchSort: String? { get }
+    /// The query a preset turns a query into; nil where a preset is a list of its own (`TVAnimeQuery.preset`).
+    func applying(preset id: String, to query: TVAnimeQuery) -> TVAnimeQuery?
+    /// What the schedule needs from elsewhere, asked for when it opens.
+    func prepareSchedule() async
+    /// The episode a card's 「继续看」 names; nil opens the work instead.
+    func nextItem(for cardID: String) async -> JSONValue?
+    /// The wall is on screen again.
+    func revisit()
+}
+extension TVAnimeWallSource {
+    var load: TVAnimeWallLoad { .ready }
+    var note: String? { nil }
+    var searchHint: String { "搜索片名、原名" }
+    var searchSort: String? { nil }
+    func applying(preset id: String, to query: TVAnimeQuery) -> TVAnimeQuery? { nil }
+    func prepareSchedule() async {}
+    func nextItem(for cardID: String) async -> JSONValue? { nil }
+    func revisit() {}
 }
 
 /// One library's wall: what is chosen, what is shown, and which card the info bar is about.
@@ -214,6 +255,12 @@ struct TVAnimeFocusRequest: Equatable {
     @Published private(set) var scheduleQuery = TVAnimeScheduleQuery()
     @Published private(set) var schedulePage = TVAnimeSchedulePage()
     @Published private(set) var scheduleSelectedID: String?
+    @Published private(set) var load = TVAnimeWallLoad.ready
+    @Published private(set) var note: String?
+    /// The library could not be read and there is nothing to show: the page goes back to the plain poster wall.
+    var failed: (() -> Void)?
+    /// The order chosen before a search put its own in its place.
+    private var sortBeforeSearch: String?
     private let pick: (Int) -> Int
 
     /// `pick`: chooses among so many cards, for 随机一部.
@@ -221,9 +268,21 @@ struct TVAnimeFocusRequest: Equatable {
         self.source = source
         self.pick = pick
         arrangement = source.arrange(query)
+        load = source.load; note = source.note
         // The first groups are open; the long ones open when asked.
         expanded = Set(arrangement.groups.prefix(3).map(\.id))
         selectedID = cards.first?.id
+        source.changed = { [weak self] in self?.sourceChanged() }
+    }
+
+    /// The library behind the wall is newer: the same questions, asked again.
+    private func sourceChanged() {
+        let first = arrangement.groups.isEmpty
+        load = source.load; note = source.note
+        rearrange()
+        if first { expanded = Set(arrangement.groups.prefix(3).map(\.id)) }
+        if screen == .schedule { reschedule() }
+        if case .failed = load { failed?() }
     }
 
     var cards: [TVAnimeCard] { arrangement.sections.flatMap(\.cards) }
@@ -243,12 +302,21 @@ struct TVAnimeFocusRequest: Equatable {
     }
 
     func toggle(filter id: String) {
-        if query.filters.contains(id) { query.filters.remove(id) } else { query.filters.insert(id) }
+        if query.filters.contains(id) {
+            query.filters.remove(id)
+        } else {
+            if let group = arrangement.groups.first(where: { group in group.single && group.options.contains { $0.id == id } }) {
+                for option in group.options { query.filters.remove(option.id) }
+            }
+            query.filters.insert(id)
+        }
+        // A choice made by hand is no longer the preset's.
         rearrange()
     }
     func clearFilters() {
         guard !query.filters.isEmpty || query.preset != nil || !query.search.isEmpty else { return }
-        query.filters = []; query.preset = nil; query.search = ""
+        query.filters = []; query.preset = nil
+        setSearchText("")
         rearrange()
     }
     /// The cross on one of the conditions listed above the cards.
@@ -264,7 +332,7 @@ struct TVAnimeFocusRequest: Equatable {
             selectedID = card.id; requestFocus(card.id)
             return
         }
-        query.preset = query.preset == id ? nil : id
+        if let applied = source.applying(preset: id, to: query) { query = applied } else { query.preset = query.preset == id ? nil : id }
         rearrange()
     }
     func setSort(_ id: String) {
@@ -275,8 +343,16 @@ struct TVAnimeFocusRequest: Equatable {
     func search(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.search != text else { return }
-        query.search = text
+        setSearchText(text)
         rearrange()
+    }
+    /// A search begins in the order of the matches and gives the earlier order back when it ends.
+    private func setSearchText(_ text: String) {
+        if let match = source.searchSort {
+            if query.search.isEmpty, !text.isEmpty, query.sort != match { sortBeforeSearch = query.sort; query.sort = match }
+            else if text.isEmpty, query.sort == match { query.sort = sortBeforeSearch }
+        }
+        query.search = text
     }
     func setLayout(_ layout: Layout) { self.layout = layout }
     func toggleGroup(_ id: String) {
@@ -294,8 +370,11 @@ struct TVAnimeFocusRequest: Equatable {
     func openSchedule() {
         guard source.scheduleTitle != nil else { return }
         schedulePage = source.schedule(scheduleQuery)
-        if scheduleSelected == nil { scheduleSelectedID = (schedulePage.days.first(where: \.today) ?? schedulePage.days.first)?.entries.first?.id }
+        // Today's first show, or the first of the week on a day nothing airs.
+        if scheduleSelected == nil { scheduleSelectedID = (schedulePage.days.first(where: \.today)?.entries.first ?? scheduleEntries.first)?.id }
         screen = .schedule
+        // What the table needs from elsewhere arrives after it is up; the source then says it has changed.
+        Task { await source.prepareSchedule() }
     }
     func closeSchedule() { screen = .wall }
     private func reschedule() {

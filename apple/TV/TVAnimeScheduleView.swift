@@ -14,6 +14,10 @@ struct TVAnimeScheduleView: View {
         let page = wall.schedulePage
         VStack(alignment: .leading, spacing: 16) {
             toolbar(page).focusSection()
+            if !page.summary.isEmpty {
+                Text(page.summary).font(.system(size: 19)).foregroundStyle(.secondary).padding(.horizontal, 8)
+                    .accessibilityIdentifier("tv.anime.schedule.summary")
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     if page.days.contains(where: { !$0.entries.isEmpty }) {
@@ -71,7 +75,7 @@ struct TVAnimeScheduleView: View {
             }
             toggle("只看我在追的", on: wall.scheduleQuery.following, id: "tv.anime.schedule.following") { wall.setScheduleFollowing(!wall.scheduleQuery.following) }
             // Only the backend knows of this quarter's works that the library does not hold.
-            if page.quarters.count > 1 {
+            if page.canShowEverything {
                 toggle("展示全部当季新番", on: wall.scheduleQuery.everything, id: "tv.anime.schedule.everything") { wall.setScheduleEverything(!wall.scheduleQuery.everything) }
             }
             Button { wall.closeSchedule() } label: { Label("海报墙", systemImage: "square.grid.3x2") }
@@ -159,6 +163,7 @@ struct TVAnimeScheduleView: View {
         case .later: "还没播出"
         case .off: "这周停播"
         case .absent: "片库里没有"
+        case .words(let text): text
         }
     }
     private func note(_ entry: TVAnimeScheduleEntry) -> String {

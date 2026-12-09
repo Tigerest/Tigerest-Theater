@@ -36,7 +36,10 @@ struct TVAnimeWallView: View {
             .onAppear {
                 searchText = wall.query.search
                 focused = (wall.focusRequest?.id ?? wall.selectedID).map { "tv.anime.card." + $0 }
+                wall.source.revisit()
             }
+            // A preset clears the search, and so does 清除全部.
+            .onChange(of: wall.query.search) { _, text in if searchText != text { searchText = text } }
             .onChange(of: focused) { _, target in
                 if let target, target.hasPrefix("tv.anime.card.") { wall.select(String(target.dropFirst("tv.anime.card.".count))) }
             }
@@ -54,9 +57,9 @@ struct TVAnimeWallView: View {
         HStack(spacing: 18) {
             Rectangle().fill(animeGold).frame(width: 4, height: 34)
             Text(wall.source.libraryName).font(.system(size: 34, weight: .bold)).lineLimit(1)
-            Text(wall.countText).font(.system(size: 21)).foregroundStyle(.secondary)
+            Text(wall.countText + (wall.note.map { " · " + $0 } ?? "")).font(.system(size: 21)).foregroundStyle(.secondary)
                 .accessibilityIdentifier("tv.anime.count")
-            TextField("搜索片名、原名", text: $searchText)
+            TextField(wall.source.searchHint, text: $searchText)
                 .frame(width: 400)
                 .onSubmit { wall.search(searchText) }
                 .focused($focused, equals: "tv.anime.search").accessibilityIdentifier("tv.anime.search")
@@ -176,10 +179,18 @@ struct TVAnimeWallView: View {
     private var results: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                if wall.cards.isEmpty {
+                if wall.cards.isEmpty, wall.load == .loading {
+                    // The first visit reads the library; the wall is up as soon as the works are known.
+                    VStack(spacing: 18) {
+                        ProgressView()
+                        Text("正在读取片库…").font(.title3).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 320)
+                    .accessibilityIdentifier("tv.anime.loading")
+                } else if wall.cards.isEmpty {
                     VStack(spacing: 18) {
                         Image(systemName: "sparkle.magnifyingglass").font(.system(size: 60)).foregroundStyle(.secondary)
-                        Text("没有符合这些条件的作品").font(.title3).foregroundStyle(.secondary)
+                        Text(wall.arrangement.total == 0 ? "这个片库里还没有作品。" : "没有符合这些条件的作品").font(.title3).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: 320)
                     .accessibilityIdentifier("tv.anime.empty")
@@ -250,19 +261,24 @@ struct TVAnimeWallView: View {
             .id(card.id)
             // What the info bar names is offered here: the focus cannot leave the cards for the bar.
             .contextMenu {
-                if let next = card.next { Button(next) { open(card) } }
+                if let next = card.next { Button(next) { open(card, next: true) } }
                 ForEach(card.links) { group in
-                    ForEach(group.links) { link in
+                    // An entry that is no filter (a genre the library has no group for) is only shown.
+                    ForEach(group.links.filter { !$0.id.isEmpty }) { link in
                         Button("只看" + group.title + "：" + link.title) { wall.toggle(filter: link.id) }
                     }
                 }
             }
     }
 
-    private func open(_ card: TVAnimeCard) {
+    /// next: the episode 「继续看」 names rather than the work, where the library can tell which.
+    private func open(_ card: TVAnimeCard, next: Bool = false) {
         guard card.item != .null else { return }
         wall.opening(card.id)
-        Task { await app.open(card.item) }
+        Task {
+            let episode = next ? await wall.source.nextItem(for: card.id) : nil
+            await app.open(episode ?? card.item)
+        }
     }
 }
 

@@ -12,6 +12,7 @@ import Foundation
     let kind: AnimeLibraryKind
     /// With 获取番剧资料 off the wall has Emby's data alone (design, section 10).
     let backend: Bool
+    var changed: (() -> Void)?
     private let works: [Work]
     private let absent: [Work]
 
@@ -93,7 +94,7 @@ import Foundation
 
         var result = TVAnimeArrangement(total: works.count)
         result.groups = shownGroups().map { group in
-            TVAnimeFilterGroup(id: group.id, title: group.title, options: group.options.map { key, title in
+            TVAnimeFilterGroup(id: group.id, title: group.title, single: Self.single.contains(group.id), options: group.options.map { key, title in
                 let id = group.id + "." + key
                 let others = group.id == "tag" ? shown : found.filter { matches($0, filters, without: group.id) }
                 return TVAnimeOption(id: id, title: title, count: others.filter { $0.facets.contains(id) }.count, selected: filters.contains(id))
@@ -145,6 +146,7 @@ import Foundation
         let quarters = backend ? [("2026 秋", "2026 秋"), ("2026 夏", "2026 夏")] : [("2026 秋", "2026 秋")]
         let quarter = quarters.contains { $0.0 == query.quarter } ? query.quarter! : "2026 秋"
         var page = TVAnimeSchedulePage(quarters: quarters.map { TVAnimeOption(id: $0.0, title: $0.1, selected: $0.0 == quarter) })
+        page.canShowEverything = backend
         let listed = (works + (query.everything ? absent : [])).filter { $0.card.quarter == quarter && (!query.following || $0.following) }
         func entry(_ work: Work) -> TVAnimeScheduleEntry {
             TVAnimeScheduleEntry(card: work.card, time: backend ? work.time : nil, episode: work.episode,

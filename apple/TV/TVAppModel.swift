@@ -22,6 +22,11 @@ struct TVBrowsePage: Identifiable {
     var title: String { TVMedia.title(item) }
 }
 
+/// Self-reported build details for the comment, danmaku and anime services.
+enum TVClient {
+    static let headers = ClientIdentity.headers(platform: "tvOS", version: AppVersion.current)
+}
+
 @MainActor
 final class TVAppModel: ObservableObject {
     @Published private(set) var session: EmbySession?
@@ -96,9 +101,14 @@ final class TVAppModel: ObservableObject {
     private let defaults: UserDefaults
     /// Where the anime wall keeps what it has read, one folder for each user of each server.
     private let animeRoot: URL
-    /// Until the index is ported the anime wall is a skeleton on invented
-    /// works: only a fixture started with --tv-anime-wall shows it.
+    /// In the fixture the anime wall is drawn on invented works, and only
+    /// when started with --tv-anime-wall: the other fixture tests are of the
+    /// plain poster wall.
     private let animeWallPreview: Bool
+    /// What the backend answered for the signed-in user, shared by that user's walls.
+    private var animeBackend: (scope: String, backend: AnimeBackend)?
+    /// Pages whose library could not be read for a wall: they stay the plain poster wall.
+    private var animeWallFailed: Set<UUID> = []
     /// The character tables every client matches titles with.
     nonisolated static let bundledSearchTables = Bundle.main.resourceURL
         .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
@@ -452,17 +462,53 @@ final class TVAppModel: ObservableObject {
     /// A wall for each open page of a series or film library while 新海报墙 is on;
     /// a wall goes with its page, and all of them when the setting is turned off.
     private func followAnimeWalls(rebuild: Bool = false) {
-        guard animeWallPreview else { return }
+        guard animeWallPreview || !animeWalls.isEmpty || animeIndex != nil else { return }
         var walls = rebuild ? [:] : animeWalls.filter { id, _ in pages.contains { $0.id == id } }
-        if animeWall, fixtureActive {
-            for page in pages where walls[page.id] == nil && EmbyHomeData.summary(page.item) == nil
+        // A wall that goes stops reading its library.
+        for (id, wall) in animeWalls where walls[id] == nil { (wall.source as? TVAnimeIndexSource)?.stop() }
+        animeWallFailed = rebuild ? [] : animeWallFailed.filter { id in pages.contains { $0.id == id } }
+        if animeWall {
+            for page in pages where walls[page.id] == nil && !animeWallFailed.contains(page.id) && EmbyHomeData.summary(page.item) == nil
                 && libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
                 guard let kind = AnimeLibraryKind(collectionType: page.item["CollectionType"].string) else { continue }
-                let opens = kind == .series ? TVFixtures.children(of: page.item).first : TVFixtures.movie
-                walls[page.id] = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null))
+                if fixtureActive {
+                    guard animeWallPreview else { continue }
+                    let opens = kind == .series ? TVFixtures.children(of: page.item).first : TVFixtures.movie
+                    walls[page.id] = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null))
+                } else if let source = animeSource(for: page, kind) {
+                    let wall = TVAnimeWallModel(source: source), id = page.id
+                    wall.failed = { [weak self] in self?.dropAnimeWall(id) }
+                    walls[id] = wall
+                    source.start()
+                }
             }
         }
         if rebuild || Set(walls.keys) != Set(animeWalls.keys) { animeWalls = walls }
+    }
+
+    /// The wall of a library on the signed-in Emby: read through the session's
+    /// own client, kept in the user's folder, and with the backend's details
+    /// only while 获取番剧资料 is on.
+    private func animeSource(for page: TVBrowsePage, _ kind: AnimeLibraryKind) -> TVAnimeIndexSource? {
+        guard let store = animeIndex, let session, let client else { return nil }
+        let scope = session.serverURL + "|" + session.userID
+        if !animeBackendAllowed { animeBackend = nil }
+        else if animeBackend?.scope != scope {
+            animeBackend = (scope, AnimeBackend(client: AnimeMetadataClient(embyAddress: session.serverURL, clientHeaders: TVClient.headers), store: store))
+        }
+        let view = AnimeShelf.View(id: TVMedia.id(page.item), name: page.title, type: page.item["CollectionType"].string ?? "")
+        guard let shelf = AnimeShelf(view: view, reader: AnimeLibraryReader(api: client), store: store, backend: animeBackend?.backend) else { return nil }
+        return TVAnimeIndexSource(name: page.title, kind: kind, shelf: shelf, backend: animeBackend?.backend, tables: searchTables) { id, tag, width in
+            client.imageURL(itemID: id, type: "Primary", tag: tag, maxWidth: width)
+        }
+    }
+
+    /// The library could not be read for a wall: its page shows the plain poster wall it already loaded.
+    private func dropAnimeWall(_ id: UUID) {
+        guard let wall = animeWalls[id] else { return }
+        (wall.source as? TVAnimeIndexSource)?.stop()
+        animeWallFailed.insert(id)
+        animeWalls[id] = nil
     }
 
     /// The index of the signed-in user, for the anime wall to read and fill.
@@ -480,6 +526,7 @@ final class TVAppModel: ObservableObject {
     func setAnimeWall(_ on: Bool) {
         guard animeWall != on else { return }
         animeWall = on
+        if !on { animeBackend = nil }
         followAnimeWalls(rebuild: true)
         guard !fixtureMode else { return }
         defaults.set(on, forKey: "tv.library.animeWall")
@@ -491,6 +538,7 @@ final class TVAppModel: ObservableObject {
     func setAnimeMetadata(_ on: Bool) {
         guard animeMetadata != on else { return }
         animeMetadata = on
+        animeBackend = nil
         followAnimeWalls(rebuild: true)
         guard !fixtureMode else { return }
         defaults.set(on, forKey: "tv.library.animeMetadata")

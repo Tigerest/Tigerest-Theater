@@ -3,11 +3,6 @@ import AppleCore
 import CryptoKit
 import Security
 
-/// Self-reported build details for the comment and danmaku services.
-enum TVClient {
-    static let headers = ClientIdentity.headers(platform: "tvOS", version: AppVersion.current)
-}
-
 actor TVCommentTokenStore: CommunityTokenStore {
     private let account: String
     init(session: EmbySession) {

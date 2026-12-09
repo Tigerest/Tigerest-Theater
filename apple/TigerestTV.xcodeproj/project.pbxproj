@@ -10,6 +10,24 @@
 	<string>56</string>
 	<key>objects</key>
 	<dict>
+		<key>049E54158C353D8C85EA0599</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVAnimeIndexSource.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>9E34B6D85A664DB5DBEE4F6A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>049E54158C353D8C85EA0599</string>
+		</dict>
 		<key>DD1C17B92FA37DF090E6C42B</key>
 		<dict>
 			<key>isa</key>
@@ -897,6 +915,7 @@
 			<integer>2147483647</integer>
 			<key>files</key>
 			<array>
+				<string>9E34B6D85A664DB5DBEE4F6A</string>
 				<string>BCFB086028BBA9D4B80B5A20</string>
 				<string>E1E099B3F48E1BF9D56E9493</string>
 				<string>684023D36EEF7FF8BA526319</string>
@@ -1343,6 +1362,7 @@
 			<string>PBXGroup</string>
 			<key>children</key>
 			<array>
+				<string>049E54158C353D8C85EA0599</string>
 				<string>DD1C17B92FA37DF090E6C42B</string>
 				<string>B36B03CE00F5AA3A58B2C0C0</string>
 				<string>AE5519249DAEA8216FE8507D</string>

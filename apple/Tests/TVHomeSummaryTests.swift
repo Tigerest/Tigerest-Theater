@@ -170,6 +170,71 @@ import XCTest
         XCTAssertEqual(defaults.object(forKey: "tv.library.animeWall") as? Bool, true)
     }
 
+    private func library(_ model: TVAppModel, _ id: String) throws -> JSONValue {
+        try XCTUnwrap(model.libraries.first { TVMedia.id($0) == id })
+    }
+
+    func testALibraryOfEmbyOpensItsAnimeWallReadThroughTheSession() async throws {
+        let model = try await model(choices())
+        await model.open(try library(model, "films"))
+        let wall = try XCTUnwrap(model.currentAnimeWall, "a film library on Emby has a wall")
+        XCTAssertEqual(wall.source.libraryName, "Films")
+        XCTAssertNil(wall.source.scheduleTitle, "films have no schedule")
+        try await eventually { wall.load == .ready && wall.cards.count == 2 }
+        XCTAssertEqual(Set(wall.cards.map(\.id)), ["film-a", "film-b"])
+        XCTAssertEqual(wall.cards.first?.item["Type"].string, "Movie")
+        let asked = SummaryFixtureProtocol.requests().filter { $0["Limit"] == "5000" }
+        XCTAssertTrue(asked.contains { $0["ParentId"] == "films" && $0["IncludeItemTypes"] == "Movie" && $0["Recursive"] == "true" })
+        // What was read is kept in this user's folder, to open the wall at once the next time.
+        let store = try XCTUnwrap(model.animeIndex)
+        try await eventually { store.read(AnimeShelfRecord.self, .library("films")) != nil }
+        XCTAssertEqual(store.read(AnimeShelfRecord.self, .library("films"))?.record.movies.count, 2)
+
+        // The wall goes with its page, and a library with nothing in it still has one.
+        model.goBack()
+        XCTAssertTrue(model.animeWalls.isEmpty)
+        await model.open(try library(model, "tv"))
+        let empty = try XCTUnwrap(model.currentAnimeWall)
+        try await eventually { empty.load == .ready }
+        XCTAssertEqual(empty.countText, "0 部")
+        XCTAssertNotNil(empty.source.scheduleTitle)
+
+        // Turned off, the page is the plain poster wall again and nothing is kept.
+        model.setAnimeWall(false)
+        XCTAssertNil(model.currentAnimeWall)
+        XCTAssertNotNil(model.currentPage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
+    func testALibraryThatCannotBeReadForAWallStaysThePlainPosterWall() async throws {
+        let model = try await model(choices())
+        SummaryFixtureProtocol.breakWall(true)
+        defer { SummaryFixtureProtocol.breakWall(false) }
+        await model.open(try library(model, "films"))
+        try await eventually { model.currentAnimeWall == nil && model.currentPage?.items.count == 2 }
+        XCTAssertEqual(model.currentPage?.items.map(TVMedia.id), ["film-a", "film-b"], "the page had loaded its own posters")
+        XCTAssertTrue(model.animeWalls.isEmpty)
+        // Opened again it is tried again.
+        SummaryFixtureProtocol.breakWall(false)
+        model.goBack()
+        await model.open(try library(model, "films"))
+        let wall = try XCTUnwrap(model.currentAnimeWall)
+        try await eventually { wall.cards.count == 2 }
+    }
+
+    func testWhileTheSettingIsOffALibraryHasNoWallAndNothingIsRead() async throws {
+        let off = try await model(choices(["tv.library.animeWall": false]))
+        SummaryFixtureProtocol.reset()
+        await off.open(try library(off, "films"))
+        XCTAssertNil(off.currentAnimeWall)
+        XCTAssertEqual(off.currentPage?.items.count, 2)
+        XCTAssertFalse(SummaryFixtureProtocol.requests().contains { $0["Limit"] == "5000" }, "the wall's whole-library reads are not sent")
+        // Turned on with the page open, the page becomes the wall.
+        off.setAnimeWall(true)
+        let wall = try XCTUnwrap(off.currentAnimeWall)
+        try await eventually { wall.cards.count == 2 }
+    }
+
     func testSigningOutRemovesThatUsersAnimeIndex() async throws {
         let model = try await model(choices())
         let index = try XCTUnwrap(model.animeIndex), other = AnimeIndexStore(root: root, session: session(user: "other"))
@@ -224,7 +289,10 @@ import XCTest
 private final class SummaryFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var seen: [[String: String]] = []
+    private static var broken = false
     static func reset() { lock.withLock { seen = [] } }
+    /// The anime wall's own reads (whole lists, 5000 at a time) fail; everything else answers.
+    static func breakWall(_ on: Bool) { lock.withLock { broken = on } }
     static func requests() -> [[String: String]] { lock.withLock { seen } }
     static func movie(_ id: String, rating: Double = 0, user: [String: JSONValue] = ["Played": .bool(false)]) -> JSONValue {
         .object(["Id": .string(id), "Name": .string(id), "Type": .string("Movie"), "DateCreated": .string("2026-01-01T00:00:00Z"),
@@ -240,6 +308,10 @@ private final class SummaryFixtureProtocol: URLProtocol, @unchecked Sendable {
         let watched: JSONValue = .object(["Id": .string("a-1"), "Type": .string("Episode"), "Name": .string("Episode 1"), "SeriesId": .string("show-a"), "SeriesName": .string("Show A"),
                                            "DateCreated": .string("2026-01-01T00:00:00Z"), "UserData": .object(["Played": .bool(true), "LastPlayedDate": .string("2026-10-10T00:00:00Z")])])
         let everywhere = query["ParentId"] == nil
+        if query["Limit"] == "5000", Self.lock.withLock({ Self.broken }) {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 500, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self); return
+        }
         let value: JSONValue
         if path.hasSuffix("/Views") {
             value = page([.object(["Id": .string("films"), "Name": .string("Films"), "Type": .string("CollectionFolder"), "CollectionType": .string("movies")]),
