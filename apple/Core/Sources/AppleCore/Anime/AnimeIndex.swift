@@ -466,7 +466,11 @@ public struct AnimeIndex: Sendable {
         let number = AnimeText.number(AnimeText.slice(clock.today, 0, 4)), thisYear = number.isFinite ? Int(number) : 0
         var buckets: [Bucket] = []
         for year in stride(from: thisYear, to: thisYear - 8, by: -1) { buckets.append(Bucket(value: String(year), label: String(year), from: Double(year), to: Double(year))) }
-        for to in stride(from: thisYear - 8, through: 2000, by: -5) { buckets.append(Bucket(value: "\(to - 4)-\(to)", label: "\(to - 4)–\(to)", from: Double(to - 4), to: Double(to))) }
+        // The last of these starts at 2000, so that "older" is the same years whatever year it is (inBucket).
+        for to in stride(from: thisYear - 8, through: 2000, by: -5) {
+            let from = max(2000, to - 4)
+            buckets.append(Bucket(value: "\(from)-\(to)", label: from == to ? String(to) : "\(from)–\(to)", from: Double(from), to: Double(to)))
+        }
         let last = buckets.last?.from ?? 0
         buckets.append(Bucket(value: "older", label: "\(Int(last) - 1) 以前", from: 0, to: last - 1))
         return buckets
