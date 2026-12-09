@@ -1,0 +1,660 @@
+(function () {
+    'use strict';
+
+    // The poster wall's own picture of a library. Emby keeps a show as a
+    // series, its seasons and their episodes, and knows what the signed-in
+    // user has watched; the backend adds what Bangumi knows about each season
+    // (docs/backend-anime-metadata.md). This file turns the two into cards and
+    // does every filter, count and sort, and the weekly schedule, on the device.
+    //
+    // This part only computes: no network, no storage, no page. The Apple TV
+    // client carries the same rules in Swift and is checked against cases
+    // generated from here (apple/tools/anime_index_cases.cjs), so a change of
+    // a rule needs those cases generated again and committed with it;
+    // tests/test_anime_index.js fails until they are.
+    //
+    // Texts are compared by their UTF-16 code units (JavaScript's < on
+    // strings) everywhere but in the order by name, and every sort below has
+    // a last key that leaves no two items equal, so the results do not depend
+    // on the platform's sort.
+
+    const DAY = 86400e3, HOUR = 3600e3;
+    const SEASON_NAMES = {1: '冬', 4: '春', 7: '夏', 10: '秋'};
+    const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+    const DAY_STARTS = 5;                   // the schedule's day runs 05:00 to 05:00
+    const AIRING_WINDOW = 21;               // days since the newest episode aired
+    const RUNNING_WINDOW = 200;             // days a broadcast without an end date is taken to run
+    const FOLLOWING_WINDOW = 90;            // days since the user last watched it
+    const NEW_WINDOW = 14;                  // days an unwatched episode counts as new
+    const VOTES = 50;                       // a Bangumi score with fewer votes is not shown
+    const MATCHED_SHARE = 0.2;              // a series library with a smaller share of matched shows is shown from Emby alone
+
+    const pad = number => String(number).padStart(2, '0');
+    const text = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+    const whole = value => Number.isInteger(value);
+
+    // ---- days and clocks -----------------------------------------------------
+
+    // A day is the text 'YYYY-MM-DD' and days are compared as texts. Arithmetic
+    // on them goes through UTC, so no time zone and no change of clocks moves one.
+    const dayAt = day => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)));
+    const dayText = ms => new Date(ms).toISOString().slice(0, 10);
+    const daysBetween = (later, earlier) => Math.round((dayAt(later) - dayAt(earlier)) / DAY);
+    const weekdayOf = day => new Date(dayAt(day)).getUTCDay();
+    const addDays = (day, count) => dayText(dayAt(day) + count * DAY);
+    const maxOf = (list, pick) => list.reduce((best, item) => { const value = pick(item); return value > best ? value : best; }, '');
+
+    // Emby writes an air date as midnight UTC or as the server's own midnight
+    // (16:00 the day before, for UTC+8). Half a day on, both fall on the day meant.
+    const day = value => { const ms = Date.parse(value || ''); return Number.isFinite(ms) ? dayText(ms + 12 * HOUR) : ''; };
+    const minute = value => value ? String(value).slice(0, 16) : '';
+
+    // What a moment is on this device's clock. Tests and the cross-check with
+    // Swift pass zoneTime(name) instead, so their results hold on any machine.
+    const deviceTime = ms => {
+        const at = new Date(ms);
+        return {year: at.getFullYear(), month: at.getMonth() + 1, date: at.getDate(), hours: at.getHours(), minutes: at.getMinutes(), weekday: at.getDay()};
+    };
+    const zoneTime = zone => {
+        const format = new Intl.DateTimeFormat('en-US', {timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short'});
+        const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        return ms => {
+            const parts = Object.fromEntries(format.formatToParts(new Date(ms)).map(part => [part.type, part.value]));
+            return {year: Number(parts.year), month: Number(parts.month), date: Number(parts.day), hours: Number(parts.hour) % 24, minutes: Number(parts.minute), weekday: days.indexOf(parts.weekday)};
+        };
+    };
+    const localDay = at => at.year + '-' + pad(at.month) + '-' + pad(at.date);
+    const clockAt = (now = Date.now(), local = deviceTime) => ({now, today: localDay(local(now)), local});
+
+    // A show that starts in the last days of March, June, September or
+    // December belongs to the quarter that follows.
+    function quarterOf(day) {
+        let year = Number(day.slice(0, 4));
+        const month = Number(day.slice(5, 7)), date = Number(day.slice(8, 10));
+        let start = Math.floor((month - 1) / 3) * 3 + 1;
+        if (month % 3 === 0 && date >= 20) { start += 3; if (start > 12) { start = 1; year++; } }
+        return {key: year + '-' + pad(start), year, month: start, label: year + ' ' + SEASON_NAMES[start]};
+    }
+
+    // When a weekly broadcast falls on this device: the weekday of the day it
+    // belongs to (01:30 belongs to the day before) and its clock time. label
+    // counts the hour on from that day, 25:30 for 01:30. near: a moment; the
+    // broadcast of the week around it is the one read, so that where clocks
+    // change in spring and autumn the time is this week's and not the first
+    // episode's.
+    function slotOf(start, local = deviceTime, near = null) {
+        const began = Date.parse(start || '');
+        if (!Number.isFinite(began)) return null;
+        const ms = near === null ? began : began + Math.round((near - began) / (7 * DAY)) * 7 * DAY;
+        const at = local(ms), late = at.hours < DAY_STARTS;
+        return {weekday: local(ms - DAY_STARTS * HOUR).weekday, minutes: (late ? 1440 : 0) + at.hours * 60 + at.minutes,
+            time: pad(at.hours) + ':' + pad(at.minutes), label: pad(at.hours + (late ? 24 : 0)) + ':' + pad(at.minutes), late};
+    }
+
+    // ---- from Emby's lists to a library ---------------------------------------
+
+    // What the index keeps of an item. An episode is
+    // [number, air day, minute it entered the library, watched, minute last watched, last number it covers].
+    const tmdbOf = item => String(item.ProviderIds?.Tmdb || item.ProviderIds?.tmdb || '');
+    const userData = data => data ? {played: data.Played ? 1 : 0, unplayed: whole(data.UnplayedItemCount) ? data.UnplayedItemCount : null,
+        fav: data.IsFavorite ? 1 : 0, last: minute(data.LastPlayedDate)} : null;
+    const work = item => ({id: String(item.Id), n: item.Name || '', o: item.OriginalTitle || '', s: item.SortName || '', y: item.ProductionYear || 0, p: day(item.PremiereDate),
+        r: Number(item.CommunityRating) || 0, tmdb: tmdbOf(item), dc: minute(item.DateCreated), img: item.ImageTags?.Primary || '', bd: item.BackdropImageTags?.[0] || '', ud: userData(item.UserData)});
+    const rows = {
+        series: item => ({...work(item), e: day(item.EndDate), la: minute(item.DateLastMediaAdded)}),
+        season: item => ({id: String(item.Id), sid: String(item.SeriesId || ''), sn: item.SeriesName || '', i: whole(item.IndexNumber) ? item.IndexNumber : -1, p: day(item.PremiereDate), img: item.ImageTags?.Primary || ''}),
+        episode: item => ({id: String(item.Id), sid: String(item.SeriesId || ''), sn: item.SeriesName || '', season: String(item.SeasonId || ''), si: whole(item.ParentIndexNumber) ? item.ParentIndexNumber : -1,
+            v: [whole(item.IndexNumber) ? item.IndexNumber : -1, day(item.PremiereDate), minute(item.DateCreated), item.UserData?.Played ? 1 : 0, minute(item.UserData?.LastPlayedDate), whole(item.IndexNumberEnd) ? item.IndexNumberEnd : 0]}),
+        movie: item => ({...work(item), min: Math.round((item.RunTimeTicks || 0) / 6e8), g: item.Genres || [], studios: (item.Studios || []).map(studio => studio.Name).filter(Boolean),
+            directors: (item.People || []).filter(person => person.Type === 'Director').map(person => person.Name).filter(Boolean)}),
+    };
+
+    // One show can be several Series items on the server (one for each
+    // folder). The library's list shows one of them, while seasons and
+    // episodes keep the id of the item they sit under. These are the ids the
+    // list does not show; their TMDB ids are then asked for, to find the
+    // listed item each belongs to.
+    function strays({series = [], seasons = [], episodes = []}) {
+        const listed = new Set(series.map(row => row.id)), out = new Set();
+        for (const row of seasons) if (row.sid && !listed.has(row.sid)) out.add(row.sid);
+        for (const row of episodes) if (row.sid && !listed.has(row.sid)) out.add(row.sid);
+        return [...out].sort();
+    }
+
+    // The library as the wall uses it: every listed series with its seasons,
+    // the seasons of its other Series items filed under it (by TMDB id, then
+    // by name), seasons of one number merged, and an episode that is in two
+    // folders counted once: watched if either was, in the library since the
+    // earlier one. Rows are taken in the order of their ids, so the result
+    // does not depend on the order the server answered in.
+    //
+    // complete: false while the episodes are still being read (the first time
+    // a library is opened): seasons are then kept without their episodes, and
+    // what is counted from episodes is left out further on.
+    function assemble(view, {series = [], seasons = [], episodes = [], movies = [], strayTmdb = {}, complete = true} = {}) {
+        const order = (a, b) => text(a.id, b.id);
+        if (view.type !== 'tvshows') return {id: view.id, name: view.name, type: view.type, complete: true, movies: [...movies].sort(order)};
+        const listed = [...series].sort(order), known = new Set(listed.map(row => row.id)), byTmdb = new Map(), byName = new Map(), hidden = {};
+        for (const row of listed) {
+            if (row.tmdb && !byTmdb.has(row.tmdb)) byTmdb.set(row.tmdb, row.id);
+            if (row.n && !byName.has(row.n)) byName.set(row.n, row.id);
+        }
+        const home = (sid, name) => {
+            if (known.has(sid)) return sid;
+            if (hidden[sid]) return hidden[sid];
+            const found = byTmdb.get(strayTmdb[sid] || '') || byName.get(name || '') || '';
+            if (found) hidden[sid] = found;
+            return found;
+        };
+        const shows = new Map(listed.map(row => [row.id, new Map()])), seasonRows = new Map([...seasons].sort(order).map(row => [row.id, row]));
+        const merged = (sid, number) => {
+            const of = shows.get(sid);
+            if (!of.has(number)) of.set(number, {i: number, id: '', p: '', img: '', eps: new Map(), loose: []});
+            return of.get(number);
+        };
+        for (const row of seasonRows.values()) {
+            const sid = home(row.sid, row.sn);
+            if (!sid) continue;
+            const season = merged(sid, row.i);
+            if (!season.id || (!season.img && row.img)) { season.id = row.id; season.img = row.img; }
+            if (row.p && (!season.p || row.p < season.p)) season.p = row.p;
+        }
+        let unfiled = 0;
+        for (const row of [...episodes].sort(order)) {
+            const under = seasonRows.get(row.season);
+            const sid = (under && home(under.sid, under.sn)) || home(row.sid, row.sn);
+            if (!sid) { unfiled++; continue; }
+            const season = merged(sid, under ? under.i : row.si), one = row.v;
+            if (one[0] < 0) { season.loose.push(one.slice()); continue; }
+            const had = season.eps.get(one[0]);
+            if (!had) { season.eps.set(one[0], one.slice()); continue; }
+            had[3] = had[3] || one[3];
+            if (one[4] > had[4]) had[4] = one[4];
+            if (one[2] && (!had[2] || one[2] < had[2])) had[2] = one[2];
+            if (one[1] && (!had[1] || one[1] < had[1])) had[1] = one[1];
+            if (one[5] > had[5]) had[5] = one[5];
+        }
+        return {id: view.id, name: view.name, type: view.type, complete, hidden, unfiled, series: listed.map(row => ({...row,
+            seasons: [...shows.get(row.id).values()].sort((a, b) => a.i - b.i)
+                .map(season => ({i: season.i, id: season.id, p: season.p, img: season.img, eps: season.loose.concat([...season.eps.values()].sort((a, b) => a[0] - b[0]))}))
+                .filter(season => season.eps.length || !complete)}))};
+    }
+
+    // ---- cards ----------------------------------------------------------------
+
+    const span = episode => episode[5] > episode[0] ? episode[5] - episode[0] + 1 : 1;
+
+    function buildSeason(series, season, works, clock, whole) {
+        const numbered = season.eps.filter(episode => episode[0] > 0);
+        const aired = numbered.filter(episode => episode[1] && episode[1] <= clock.today);
+        const matches = (works?.tv?.[series.tmdb]?.seasons?.[season.i] || [])
+            .map(match => ({id: String(match.subject), range: match.episodes || [1, 0], match: match.match, data: works.subjects?.[match.subject]}))
+            .filter(match => match.data && match.match !== 'low');
+        const firstOwn = numbered.find(episode => episode[1])?.[1] || season.p || '';
+        // A season in two cours is two Bangumi subjects, each with its own start.
+        const parts = matches.length > 1
+            ? matches.map(match => ({first: numbered.find(episode => episode[0] >= match.range[0] && episode[1])?.[1] || match.data.date || firstOwn, subject: match}))
+            : [{first: firstOwn || matches[0]?.data.date || '', subject: matches[0] || null}];
+        const count = numbered.reduce((sum, episode) => sum + span(episode), 0);
+        const maxIndex = numbered.reduce((max, episode) => Math.max(max, episode[5] || episode[0]), 0);
+        const lastAired = maxOf(aired, episode => episode[1]);
+        const latest = matches.length ? matches[matches.length - 1] : null;
+        const expected = matches.length && matches.every(match => match.data.eps) ? matches.reduce((sum, match) => sum + match.data.eps, 0) : 0;
+        const recently = Boolean(lastAired) && daysBetween(clock.today, lastAired) <= AIRING_WINDOW;
+        const upcoming = Boolean(firstOwn) && firstOwn > clock.today && !aired.length;
+        const lastNumber = latest?.data.eps ? latest.range[0] - 1 + latest.data.eps : 0;
+        let airing = recently;
+        if (latest && !upcoming) {
+            const data = latest.data, began = data.broadcast ? Date.parse(data.broadcast.start) : NaN;
+            const ended = Boolean(data.end) && Date.parse(data.end) < clock.now - 2 * DAY;
+            const complete = lastNumber > 0 && maxIndex >= lastNumber && !numbered.some(episode => episode[1] > clock.today);
+            const running = began <= clock.now && !data.end && began >= clock.now - RUNNING_WINDOW * DAY;
+            airing = !ended && !complete && (recently || running);
+        }
+        const slot = latest?.data.broadcast ? slotOf(latest.data.broadcast.start, clock.local, clock.now) : null;
+        let weekday = slot ? slot.weekday : null;
+        if (weekday === null) {
+            // Without a broadcast time: the weekday the last three episodes share.
+            const days = aired.slice(-3).map(episode => weekdayOf(episode[1]));
+            if (days.length === 3 && days.every(one => one === days[0])) weekday = days[0];
+        }
+        const scored = [...matches].reverse().find(match => match.data.score) || null;
+        const watched = numbered.reduce((sum, episode) => sum + (episode[3] ? 1 : 0), 0);
+        return {
+            i: season.i, id: season.id, img: season.img, first: parts[0].first, parts, quarters: parts.filter(part => part.first).map(part => quarterOf(part.first)),
+            count, files: numbered.length, maxIndex, lastAired, lastCreated: maxOf(season.eps, episode => episode[2]), lastPlayed: maxOf(season.eps, episode => episode[4]),
+            watched, unwatched: numbered.length - watched, expected, lastNumber, missing: whole && !airing && !upcoming && expected > count ? expected - count : 0,
+            airing, upcoming, weekday, time: slot?.label || '', clock: slot?.time || '', late: Boolean(slot?.late), minutes: slot ? slot.minutes : null,
+            subject: latest?.data || null, subjectId: latest?.id || '', matches, score: scored?.data.score || 0, rank: scored?.data.rank || 0, votes: scored?.data.votes || 0, eps: season.eps,
+        };
+    }
+
+    // The values the subjects of a show share most: the commonest first, then
+    // the one that stands earlier in its subject's list, then the one met first.
+    function gather(subjects, pick, limit) {
+        const seen = new Map();
+        subjects.forEach(subject => (pick(subject) || []).forEach((value, at) => {
+            const entry = seen.get(value) || {value, count: 0, at, met: seen.size};
+            entry.count++;
+            seen.set(value, entry);
+        }));
+        return [...seen.values()].sort((a, b) => b.count - a.count || a.at - b.at || a.met - b.met).slice(0, limit).map(entry => entry.value);
+    }
+    const namesOf = subject => [subject.name, subject.nameCn, ...(subject.aliases || [])].filter(Boolean);
+
+    // The first episode not watched after the last one that was.
+    function nextEpisode(seasons) {
+        const all = seasons.flatMap(season => season.eps.filter(episode => episode[0] > 0).map(episode => ({season: season.i, episode})));
+        let last = -1;
+        all.forEach((entry, at) => { if (entry.episode[3]) last = at; });
+        const next = all.slice(last + 1).find(entry => !entry.episode[3]);
+        return next ? {s: next.season, e: next.episode[0], started: last >= 0} : null;
+    }
+
+    // whole: the library's episodes are all read. Until then a card knows its
+    // seasons and what aired lately, but not what the user has watched.
+    function seriesCard(series, works, clock, library, whole) {
+        const all = series.seasons.map(season => buildSeason(series, season, works, clock, whole));
+        const seasons = all.filter(season => season.i > 0 && (season.files || !whole));
+        const specials = all.filter(season => season.i <= 0).reduce((sum, season) => sum + season.eps.length, 0);
+        const subjects = seasons.flatMap(season => season.matches.map(match => match.data));
+        const watched = seasons.reduce((sum, season) => sum + season.watched, 0), unwatched = seasons.reduce((sum, season) => sum + season.unwatched, 0);
+        const lastPlayed = maxOf(all, season => season.lastPlayed), airing = seasons.some(season => season.airing);
+        // Watched in part comes in three kinds; "new" can hold together with "following".
+        const partly = watched > 0 && unwatched > 0;
+        const following = partly && (airing || (Boolean(lastPlayed) && daysBetween(clock.today, lastPlayed) <= FOLLOWING_WINDOW));
+        const fresh = partly && seasons.some(season => season.eps.some(episode => episode[0] > 0 && !episode[3] && episode[2] && daysBetween(clock.today, episode[2]) <= NEW_WINDOW));
+        const scored = [...seasons].reverse().find(season => season.score) || null;
+        const my = [];
+        if (whole) {
+            if (following) my.push('following');
+            if (fresh) my.push('new');
+            if (partly && !following) my.push('shelved');
+            if (!watched) my.push('unseen');
+            if (watched && !unwatched) my.push('done');
+        } else if (series.ud?.played) my.push('done');
+        if (series.ud?.fav) my.push('fav');
+        return {
+            kind: 'series', id: series.id, library, name: series.n, original: series.o, sortName: series.s || series.n, year: series.y, img: series.img, backdrop: series.bd,
+            tmdb: series.tmdb, tmdbRating: series.r || 0, created: series.dc, fav: Boolean(series.ud?.fav), genres: [], minutes: 0, premiere: series.p,
+            seasons, specials, latest: seasons[seasons.length - 1] || null, count: seasons.reduce((sum, season) => sum + season.count, 0), files: watched + unwatched, watched, unwatched,
+            lastPlayed, lastAdded: (!whole && series.la) || maxOf(all, season => season.lastCreated) || series.dc, lastAired: maxOf(seasons, season => season.lastAired), airing, my,
+            score: scored?.score || 0, rank: scored?.rank || 0, votes: scored?.votes || 0, collects: subjects.reduce((max, subject) => Math.max(max, subject.collects || 0), 0),
+            tags: gather(subjects, subject => subject.tags, 8), studios: gather(subjects, subject => subject.studios, 3), directors: gather(subjects, subject => subject.directors, 3),
+            source: subjects.find(subject => subject.source)?.source || '', nameCn: subjects[0]?.nameCn || '', aliases: gather(subjects, namesOf, 16),
+            summary: subjects[subjects.length - 1]?.summary || '', next: whole && unwatched ? nextEpisode(seasons) : null, matched: subjects.length > 0,
+        };
+    }
+
+    function movieCard(movie, works, clock, library) {
+        const subject = works?.subjects?.[works.movie?.[movie.tmdb]?.subject] || null, played = Boolean(movie.ud?.played);
+        return {
+            kind: 'movie', id: movie.id, library, name: movie.n, original: movie.o, sortName: movie.s || movie.n, year: movie.y, img: movie.img, backdrop: movie.bd,
+            tmdb: movie.tmdb, tmdbRating: movie.r || 0, created: movie.dc, fav: Boolean(movie.ud?.fav), genres: movie.g || [], minutes: movie.min || 0, premiere: movie.p,
+            seasons: [], specials: 0, latest: null, count: 1, files: 1, watched: played ? 1 : 0, unwatched: played ? 0 : 1,
+            lastPlayed: movie.ud?.last || '', lastAdded: movie.dc, lastAired: movie.p, airing: false, my: [played ? 'done' : 'unseen', ...(movie.ud?.fav ? ['fav'] : [])],
+            score: subject?.score || 0, rank: subject?.rank || 0, votes: subject?.votes || 0, collects: subject?.collects || 0,
+            tags: subject?.tags?.slice(0, 8) || [], studios: subject?.studios?.length ? subject.studios.slice(0, 3) : (movie.studios || []).slice(0, 3),
+            directors: subject?.directors?.length ? subject.directors.slice(0, 3) : (movie.directors || []).slice(0, 3), source: subject?.source || '', nameCn: subject?.nameCn || '',
+            aliases: subject ? namesOf(subject) : [], summary: subject?.summary || '', next: null, matched: Boolean(subject),
+        };
+    }
+
+    // ---- what can be filtered by --------------------------------------------
+
+    const MY = [['following', '在追'], ['new', '有新集'], ['shelved', '搁置'], ['unseen', '没看过'], ['done', '看完'], ['fav', '收藏']];
+    const SOURCES = ['漫画', '轻小说', '原创', '游戏', '小说'];
+
+    function yearBuckets(clock) {
+        const thisYear = Number(clock.today.slice(0, 4)), buckets = [];
+        for (let year = thisYear; year > thisYear - 8; year--) buckets.push({value: String(year), label: String(year), from: year, to: year});
+        for (let to = thisYear - 8; to >= 2000; to -= 5) buckets.push({value: (to - 4) + '-' + to, label: (to - 4) + '–' + to, from: to - 4, to});
+        const last = buckets[buckets.length - 1];
+        buckets.push({value: 'older', label: (last.from - 1) + ' 以前', from: 0, to: last.from - 1});
+        return buckets;
+    }
+    const lengthOf = total => total <= 6 ? 'short' : total <= 13 ? 'one' : total <= 26 ? 'two' : 'long';
+    // A Bangumi score counts once enough people voted; without Bangumi, TMDB's.
+    const scoreOf = (card, enriched) => enriched && card.score ? (card.votes >= VOTES ? card.score : 0) : card.tmdbRating;
+
+    // Each group of options, and for a card (or one of its seasons) which of
+    // them it has: as bits for the small groups, as lists of option numbers
+    // for the open-ended ones (tags, studios, people).
+    function describe(cards, {type, enriched, clock, complete}) {
+        const facets = [], series = type === 'tvshows';
+        const add = (facet, values) => {
+            facet.index = new Map(facet.options.map((option, at) => [option.value, at]));
+            facet.values = values;
+            facets.push(facet);
+        };
+        add({key: 'my', label: '我的状态', level: 'card', options: MY.filter(([value]) => series || ['unseen', 'done', 'fav'].includes(value)).map(([value, label]) => ({value, label}))}, card => card.my);
+        if (series) {
+            const air = [{value: 'airing', label: '放送中'}, {value: 'finished', label: '已完结'}];
+            if (cards.some(card => card.seasons.some(season => season.upcoming))) air.push({value: 'upcoming', label: '即将开播'});
+            add({key: 'air', label: '放送', level: 'season', options: air}, season => [season.upcoming ? 'upcoming' : season.airing ? 'airing' : 'finished']);
+        }
+        const years = yearBuckets(clock), bucketOf = year => years.find(bucket => year >= bucket.from && year <= bucket.to)?.value;
+        if (series) {
+            add({key: 'year', label: '年份', level: 'season', options: years, columns: 4}, season => season.quarters.map(quarter => bucketOf(quarter.year)));
+            add({key: 'quarter', label: '季度', level: 'season', columns: 4, options: [1, 4, 7, 10].map(month => ({value: String(month), label: month + ' 月', hint: SEASON_NAMES[month]}))},
+                season => season.quarters.map(quarter => String(quarter.month)));
+            add({key: 'weekday', label: '每周几', level: 'season', columns: 7, note: '放送中的', options: WEEK_ORDER.map(one => ({value: String(one), label: WEEKDAYS[one].slice(1)}))},
+                season => season.airing && season.weekday !== null ? [String(season.weekday)] : []);
+        } else {
+            add({key: 'year', label: '年份', level: 'card', options: years, columns: 4}, card => [bucketOf(card.year)]);
+        }
+        const open = (key, label, pick, more) => {
+            const counts = new Map();
+            for (const card of cards) for (const value of pick(card)) counts.set(value, (counts.get(value) || 0) + 1);
+            const options = [...counts.entries()].sort((a, b) => b[1] - a[1] || text(a[0], b[0])).map(([value]) => ({value, label: value}));
+            if (options.length) add({key, label, level: 'card', open: true, shown: 12, options, ...more}, pick);
+        };
+        if (enriched) {
+            open('tag', '标签', card => card.tags, {all: true, note: '同时满足'});
+            const sources = SOURCES.filter(source => cards.some(card => card.source === source));
+            if (sources.length) add({key: 'source', label: '原作', level: 'card', options: sources.map(value => ({value, label: value}))}, card => card.source ? [card.source] : []);
+        } else if (!series) {
+            open('tag', '类型', card => card.genres, {});
+        }
+        if (enriched || !series) {
+            open('studio', series ? '动画制作' : '制作公司', card => card.studios, {});
+            open('director', series ? '监督' : '导演', card => card.directors, {shown: 8});
+        }
+        add({key: 'score', label: enriched ? '评分' : '评分（TMDB）', level: 'card', single: true, options: [{value: '8', label: '8 分以上'}, {value: '7', label: '7 分以上'}, {value: '6', label: '6 分以上'}]},
+            card => ['8', '7', '6'].filter(value => scoreOf(card, enriched) >= Number(value)));
+        if (series && complete) {
+            add({key: 'length', label: '集数', level: 'season', options: [{value: 'short', label: '短篇', hint: '≤ 6'}, {value: 'one', label: '1 季度', hint: '≤ 13'}, {value: 'two', label: '2 季度', hint: '≤ 26'}, {value: 'long', label: '长篇', hint: '> 26'}]},
+                season => [lengthOf(Math.max(season.expected, season.count))]);
+            if (enriched) add({key: 'gap', label: '片库', level: 'season', options: [{value: 'gap', label: '缺集'}]}, season => season.missing ? ['gap'] : []);
+        }
+        const numbers = (facet, of) => facet.values(of).map(value => facet.index.get(value)).filter(at => at !== undefined);
+        const bits = list => list.reduce((sum, at) => sum | (1 << at), 0);
+        for (const card of cards) {
+            card.bits = {};
+            card.lists = {};
+            for (const facet of facets) {
+                if (facet.level === 'season') continue;
+                if (facet.open) card.lists[facet.key] = numbers(facet, card); else card.bits[facet.key] = bits(numbers(facet, card));
+            }
+            for (const season of card.seasons) {
+                season.bits = {};
+                for (const facet of facets) if (facet.level === 'season') season.bits[facet.key] = bits(numbers(facet, season));
+            }
+        }
+        return facets;
+    }
+
+    // library: what assemble() returns. works: the backend's answer for it
+    // (tv, movie, subjects, names), or null to go by Emby alone. A series
+    // library the backend knows almost nothing of (live action) is shown from
+    // Emby alone as well.
+    function build(library, works, clock) {
+        const series = library.type === 'tvshows', complete = library.complete !== false;
+        const make = from => series ? library.series.map(one => seriesCard(one, from, clock, library.id, complete)).filter(card => card.seasons.length || card.specials)
+            : library.movies.map(one => movieCard(one, from, clock, library.id));
+        let cards = make(works), enriched = Boolean(works);
+        if (enriched && series && cards.filter(card => card.matched).length < cards.length * MATCHED_SHARE) { enriched = false; cards = make(null); }
+        const index = {cards, type: library.type, library: library.id, enriched, complete, clock, names: enriched ? works.names || {} : {}, byId: new Map(cards.map(card => [card.id, card]))};
+        index.facets = describe(cards, index);
+        return index;
+    }
+
+    // selection: {group key: [values]}. allowed: null, or a set (or map) of the
+    // card ids a search found. Returns the cards that pass, each with the
+    // season that made it pass when a season-level group is in use, and for
+    // every option how many cards there would be with it chosen. Season-level
+    // choices have to hold for one and the same season.
+    function query(index, selection = {}, allowed = null) {
+        const {cards, facets} = index;
+        const cardFacets = facets.filter(facet => facet.level !== 'season'), seasonFacets = facets.filter(facet => facet.level === 'season');
+        const chosen = new Map();
+        for (const facet of facets) {
+            const numbers = (selection[facet.key] || []).map(value => facet.index.get(value)).filter(at => at !== undefined);
+            if (numbers.length) chosen.set(facet.key, facet.open ? numbers : numbers.reduce((bits, at) => bits | (1 << at), 0));
+        }
+        const counts = new Map(facets.map(facet => [facet.key, new Uint32Array(facet.options.length)]));
+        const activeSeason = seasonFacets.filter(facet => chosen.has(facet.key));
+        const passes = (facet, card) => {
+            const want = chosen.get(facet.key);
+            if (want === undefined) return true;
+            if (!facet.open) return (card.bits[facet.key] & want) !== 0;
+            const has = card.lists[facet.key];
+            return facet.all ? want.every(at => has.includes(at)) : want.some(at => has.includes(at));
+        };
+        const list = [];
+        for (const card of cards) {
+            if (allowed && !allowed.has(card.id)) continue;
+            let failed = null, failures = 0;
+            for (const facet of cardFacets) if (!passes(facet, card)) { failed = facet; if (++failures > 1) break; }
+            if (failures > 1) continue;
+            // Seasons: which pass every season-level choice, and which fail just one.
+            let shown = null, seasonOk = !activeSeason.length;
+            const nearly = [];                 // [season, the one group it fails]
+            if (seasonFacets.length && card.seasons.length) {
+                for (let at = card.seasons.length - 1; at >= 0; at--) {
+                    const season = card.seasons[at];
+                    let miss = null, misses = 0;
+                    for (const facet of activeSeason) if (!(season.bits[facet.key] & chosen.get(facet.key))) { miss = facet; misses++; }
+                    if (!misses) { seasonOk = true; if (!shown) shown = season; nearly.push([season, null]); } else if (misses === 1) nearly.push([season, miss]);
+                }
+            }
+            if (failures === 0 && seasonOk) list.push({card, season: activeSeason.length ? shown : null});
+            if (failures === 0) {
+                for (const facet of seasonFacets) {
+                    let bits = 0;
+                    for (const [season, miss] of nearly) if (!miss || miss === facet) bits |= season.bits[facet.key];
+                    if (!activeSeason.length) for (const season of card.seasons) bits |= season.bits[facet.key];
+                    const row = counts.get(facet.key);
+                    for (let at = 0; bits; at++, bits >>>= 1) if (bits & 1) row[at]++;
+                }
+            }
+            if (!seasonOk) continue;
+            for (const facet of cardFacets) {
+                if (failed && failed !== facet) continue;
+                const row = counts.get(facet.key);
+                if (facet.open) {
+                    const has = card.lists[facet.key], want = chosen.get(facet.key);
+                    // With "all of these", a further option only counts for cards that hold the chosen ones.
+                    if (facet.all && want && !want.every(at => has.includes(at))) continue;
+                    for (const at of has) row[at]++;
+                } else {
+                    for (let at = 0, bits = card.bits[facet.key]; bits; at++, bits >>>= 1) if (bits & 1) row[at]++;
+                }
+            }
+        }
+        return {list, counts};
+    }
+
+    // ---- order ----------------------------------------------------------------
+
+    const inBucket = (year, value) => {
+        if (/^\d{4}$/.test(value)) return year === Number(value);
+        const range = /^(\d{4})-(\d{4})$/.exec(value);
+        return range ? year >= Number(range[1]) && year <= Number(range[2]) : value === 'older' ? year < 2000 : true;
+    };
+    // A season in two cours sits in two quarters: the one that was asked for.
+    function quarterShown(season, selection = {}) {
+        const years = selection.year || [], months = selection.quarter || [];
+        if (season.quarters.length > 1 && (years.length || months.length)) {
+            const hit = season.quarters.find(quarter => (!months.length || months.includes(String(quarter.month))) && (!years.length || years.some(value => inBucket(quarter.year, value))));
+            if (hit) return hit;
+        }
+        return season.quarters[0] || null;
+    }
+    // The day an entry started airing, for the order by start and its groups.
+    function premiereOf(entry, selection = {}) {
+        const season = entry.season || entry.card.latest;
+        if (!season) return entry.card.premiere || (entry.card.year ? String(entry.card.year) : '');
+        const quarter = quarterShown(season, selection);
+        return season.parts.find(part => part.first && quarterOf(part.first).key === quarter?.key)?.first || season.first || '';
+    }
+    const groupOf = premiere => premiere.length >= 10 ? quarterOf(premiere).label : premiere.slice(0, 4) || '时间不明';
+
+    const SORTS = [
+        {value: 'recent', label: '最近更新', key: entry => entry.card.lastAdded, descending: true},
+        {value: 'premiere', label: '开播时间', descending: true, grouped: true},
+        {value: 'rank', label: 'Bangumi 排名', key: entry => (entry.season?.rank || entry.card.rank) || 1e9, enriched: true},
+        {value: 'score', label: '评分', descending: true},
+        {value: 'collects', label: '收藏人数', key: entry => entry.card.collects, descending: true, enriched: true},
+        {value: 'played', label: '最近观看', key: entry => entry.card.lastPlayed, descending: true},
+        {value: 'added', label: '入库时间', key: entry => entry.card.created, descending: true},
+        {value: 'name', label: '片名', key: entry => entry.card.sortName, text: true},
+    ];
+    // Too few votes sorts below every counted score and above none at all.
+    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : 0.01;
+
+    // Equal keys fall back to the sort name and then the id, so the order is
+    // the same everywhere. Only the order by name depends on the platform:
+    // it uses the platform's own Chinese collation.
+    function sort(list, value, {enriched = false, selection = {}} = {}) {
+        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0];
+        const key = rule.value === 'premiere' ? entry => (entry.premiere = premiereOf(entry, selection)) : rule.value === 'score' ? entry => sortScore(entry, enriched) : rule.key;
+        const keyed = list.map(entry => [key(entry), entry]);
+        const collator = rule.text && typeof Intl !== 'undefined' ? new Intl.Collator('zh-CN') : null;
+        keyed.sort((a, b) => {
+            const order = collator ? collator.compare(a[0], b[0]) : text(a[0], b[0]);
+            return (rule.descending ? -order : order) || text(a[1].card.sortName, b[1].card.sortName) || text(a[1].card.id, b[1].card.id);
+        });
+        return keyed.map(pair => pair[1]);
+    }
+
+    // The shortcuts above the wall, each with how many cards it leaves.
+    function presets(index) {
+        const list = [], today = index.clock.today, series = index.type === 'tvshows';
+        if (series) {
+            const month = Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1;
+            list.push({key: 'new', label: '追番更新', selection: {my: ['new']}, sort: 'recent'});
+            list.push({key: 'quarter', label: '本季新番', selection: {year: [today.slice(0, 4)], quarter: [String(month)]}, sort: 'recent'});
+            list.push({key: 'following', label: '在追', selection: {my: ['following']}, sort: 'played'});
+            list.push({key: 'partly', label: '没看完的', selection: {my: ['following', 'shelved']}, sort: 'played'});
+        }
+        list.push({key: 'unseen', label: '没看过的高分', selection: {my: ['unseen'], score: ['7']}, sort: 'score'});
+        for (const preset of list) preset.count = query(index, preset.selection, null).list.length;
+        list.push({key: 'added', label: '最近入库', selection: {}, sort: 'added'});
+        list.push({key: 'random', label: '随机一部', random: true});
+        return list;
+    }
+
+    // ---- what a card shows ------------------------------------------------------
+
+    // A score to one decimal, a half rounded up, the same on every platform.
+    const one = value => (Math.round(value * 10) / 10).toFixed(1);
+
+    // The image of a card: its season's own poster when a season was asked
+    // for and has one, else the show's. The platform makes the address.
+    const posterOf = (card, season) => season?.img && season.id ? {id: season.id, tag: season.img} : card.img ? {id: card.id, tag: card.img} : null;
+
+    // entry: {card, season} from query(). The texts and marks of its card.
+    // complete: false leaves out what is counted from episodes (see assemble).
+    function view(entry, {enriched = false, selection = {}, complete = true} = {}) {
+        const card = entry.card, season = entry.season || card.latest;
+        const out = {title: card.name, score: null, ribbon: '', kind: '', unwatched: 0, fresh: false, progress: 0, meta: '', tags: '', done: card.watched > 0 && !card.unwatched, poster: posterOf(card, entry.season)};
+        // A Bangumi score needs its votes to be shown; a card Bangumi does not know falls back to TMDB.
+        const picked = enriched && entry.season?.score ? entry.season : card;
+        if (enriched && card.matched) { if (picked.score && picked.votes >= VOTES) out.score = {text: one(picked.score), tmdb: false, top: picked.score >= 8}; }
+        else if (card.tmdbRating) out.score = {text: one(card.tmdbRating), tmdb: true, top: false};
+        if (!complete) out.done = card.my.includes('done');
+        else if (card.watched && card.unwatched) { out.unwatched = card.unwatched; out.fresh = card.my.includes('new'); out.progress = card.watched / card.files; }
+        if (card.kind === 'movie') {
+            out.meta = [card.year || '', card.minutes ? card.minutes + ' 分钟' : ''].filter(Boolean).join(' · ');
+        } else if (season) {
+            const many = card.seasons.length > 1, lead = entry.season || (season.airing && many) ? `第 ${season.i} 季 · ` : '';
+            if (season.upcoming) { out.ribbon = lead + season.first.slice(5).replace('-', '/') + ' 开播'; out.kind = 'soon'; }
+            else if (season.airing) { out.ribbon = lead + '更新至 ' + pad(season.maxIndex) + (season.lastNumber >= season.maxIndex ? ' / ' + season.lastNumber : ''); out.kind = 'airing'; }
+            else if (!complete) out.ribbon = many && !entry.season ? `${card.seasons.length} 季` : entry.season ? `第 ${season.i} 季` : '';
+            else if (season.missing && (entry.season || !many)) { out.ribbon = lead + `片库 ${season.count} / ${season.expected} 集`; out.kind = 'gap'; }
+            else if (many && !entry.season) out.ribbon = `${card.seasons.length} 季 · ${card.count} 集`;
+            else out.ribbon = lead + `全 ${season.count} 集`;
+            const quarter = quarterShown(season, selection);
+            if (season.airing) out.meta = [quarter?.label, season.weekday !== null ? WEEKDAYS[season.weekday] + (season.time ? ' ' + season.time : '') : ''].filter(Boolean).join(' · ');
+            else if (many && !entry.season) {
+                const first = card.seasons[0].quarters[0]?.year, last = card.latest.quarters[card.latest.quarters.length - 1]?.year;
+                out.meta = first && last && first !== last ? first + '–' + last : String(first || card.year || '');
+            } else out.meta = quarter?.label || String(card.year || '');
+        }
+        out.tags = enriched ? (card.tags.slice(0, 2).join(' · ') || card.studios[0] || '') : '';
+        return out;
+    }
+
+    // ---- the weekly schedule ----------------------------------------------------
+
+    // Seven days from Monday, a day running 05:00 to 05:00 on this device.
+    function weekOf(clock) {
+        const at = clock.local(clock.now - DAY_STARTS * HOUR), today = localDay(at), monday = addDays(today, -((at.weekday + 6) % 7));
+        return WEEK_ORDER.map((weekday, offset) => {
+            const day = addDays(monday, offset);
+            return {weekday, day, today: day === today, past: day < today, items: []};
+        });
+    }
+
+    function libraryState(card, season, episode, aired, day, label) {
+        if (episode) {
+            if (episode[3]) return ['in', '已入库 · 看过了'];
+            return card.watched ? ['new', `已入库 · 还有 ${season.unwatched} 集没看`] : ['in', '已入库'];
+        }
+        if (aired) return ['wait', '已播出 · 等待入库'];
+        return day.today && label ? ['wait', `今天 ${label} 播出`] : ['', '还没播出'];
+    }
+
+    // schedule: the backend's answer for the quarter ({quarter, items}), or
+    // null when there is only Emby to go by. mine: only what the user follows.
+    // all: also this quarter's shows the library does not have.
+    function schedule(index, answer, {mine = false, all = false} = {}) {
+        const clock = index.clock, week = weekOf(clock), days = new Map(week.map(one => [one.weekday, one])), entries = [], finished = [], later = [];
+        const totals = {all: 0, library: 0, mine: 0};
+        const following = card => card.my.includes('following') || card.my.includes('new');
+        const shown = (card, isMine) => (all || Boolean(card)) && (!mine || isMine);
+        const put = (day, entry) => {
+            totals.all++;
+            if (entry.card) totals.library++;
+            if (entry.mine) totals.mine++;
+            if (!shown(entry.card, entry.mine)) return;
+            entry.at = entries.length;
+            entries.push(entry);
+            day.items.push(entry);
+        };
+        // Minutes counted from one fixed day, to tell whether this week's broadcast has gone out.
+        const nowAt = clock.local(clock.now), nowMinutes = dayAt(localDay(nowAt)) / 6e4 + nowAt.hours * 60 + nowAt.minutes;
+        if (answer) {
+            const owner = new Map();
+            for (const card of index.cards) for (const season of card.seasons) for (const match of season.matches) if (!owner.has(match.id)) owner.set(match.id, {card, season, match});
+            for (const item of answer.items || []) {
+                const slot = slotOf(item.broadcast?.start, clock.local, clock.now);
+                if (!slot) continue;
+                const day = days.get(slot.weekday), found = owner.get(String(item.subject)) || null;
+                const dated = (item.episodes || []).filter(episode => episode.airdate);
+                const title = found?.card.name || item.nameCn || item.name || '';
+                // Bangumi dates a late-night episode by either of its two days.
+                const place = dated.map((episode, at) => ({at, off: Math.abs(daysBetween(episode.airdate, day.day))})).filter(one => one.off <= 1).sort((a, b) => a.off - b.off || a.at - b.at)[0];
+                if (!place) {
+                    const listed = shown(found?.card, Boolean(found) && following(found.card));
+                    if (dated.length && dated[dated.length - 1].airdate < week[0].day) { if (listed) finished.push(title); continue; }
+                    if (dated.length && dated[0].airdate > week[6].day) { if (listed) later.push(title + ' ' + dated[0].airdate.slice(5).replace('-', '/')); continue; }
+                }
+                const aired = Boolean(place) && dayAt(day.day) / 6e4 + slot.minutes <= nowMinutes;
+                // Bangumi numbers on across seasons; Emby's number is counted from where the match starts.
+                const number = place ? (found ? found.match.range[0] + place.at : dated[place.at].sort) : 0;
+                const episode = found && number ? found.season.eps.find(one => one[0] === number || (one[5] && one[0] <= number && one[5] >= number)) || null : null;
+                const state = !place ? ['', '这周停播'] : found ? libraryState(found.card, found.season, episode, aired, day, slot.label) : ['', '片库里没有'];
+                put(day, {title, minutes: slot.minutes, time: slot.label, timeTitle: slot.late ? `次日 ${slot.time}` : '', number, state,
+                    card: found?.card || null, season: found?.season || null, mine: Boolean(found) && following(found.card), carried: Boolean(item.carried),
+                    poster: found ? posterOf(found.card, found.season) : null, image: found ? '' : item.image || '', subjectId: String(item.subject)});
+            }
+        } else {
+            // Emby alone: what is airing in the library, on the weekday its last three episodes share.
+            for (const card of index.cards) for (const season of card.seasons) {
+                if (!season.airing || season.weekday === null) continue;
+                const day = days.get(season.weekday), episode = season.eps.find(one => one[0] > 0 && one[1] === day.day) || null, due = day.past || day.today;
+                const state = episode ? libraryState(card, season, episode, true, day, '') : [due ? 'wait' : '', due ? '这周的还没入库' : `更新至第 ${season.maxIndex} 集`];
+                put(day, {title: card.name, minutes: 0, time: '', timeTitle: '', number: episode ? episode[0] : 0, state, card, season, mine: following(card), carried: false,
+                    poster: posterOf(card, season), image: '', subjectId: ''});
+            }
+        }
+        for (const one of week) one.items.sort((a, b) => a.minutes - b.minutes || text(a.title, b.title) || text(a.subjectId, b.subjectId) || text(a.card?.id || '', b.card?.id || '') || (a.season?.i || 0) - (b.season?.i || 0));
+        return {week, entries, finished, later, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
+    }
+
+    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
+        clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS};
+})();
