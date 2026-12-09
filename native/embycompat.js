@@ -49,6 +49,7 @@
         'tigerest/mpv-video.js',
         'tigerest/mpv-audio.js',
         'tigerest/input.js',
+        'tigerest/wall.js',
         'tigerest/session-navigation.js',
         'tigerest/community.js',
         'tigerest/watch.js',
@@ -428,6 +429,59 @@
                     if (LibrarySearch) this.search = new LibrarySearch({connectionManager: moduleValue(connectionManager), events: moduleValue(events)});
                 }
             };
+        });
+
+        // The poster wall: the client's own page for a library of shows or
+        // films. The plugin reads and keeps the libraries (animeIndex.js), and
+        // has the page take the place of Emby's library page wherever a library
+        // is opened (animeWall.js).
+        let wallFrame = null;
+        defineModule('tigerest/wall.js', ['connectionManager', 'events', 'appRouter', 'playbackManager'], function (connectionManager, events, appRouter, playbackManager) {
+            const Store = window._animeIndexPlugin, wall = window.TigerestAnimeWall;
+            return class TigerestWallPlugin {
+                constructor() {
+                    this.id = wall?.PLUGIN || 'tigerest-anime-wall';
+                    const manager = moduleValue(connectionManager);
+                    if (Store) this.store = new Store({connectionManager: manager, events: moduleValue(events)});
+                    wall?.attach({router: moduleValue(appRouter), manager, playback: moduleValue(playbackManager)});
+                }
+                getRoutes() {
+                    if (!wall || !this.store) return [];
+                    // The page's frame is made here: Emby 4.9 would replace the
+                    // route's content with a file beside the plugin, and there is none.
+                    const route = {path: 'wall.html', controller: 'tigerest/wall-view.js', autoFocus: false};
+                    return [Object.defineProperty(route, 'contentPath', {configurable: true, enumerable: true,
+                        get: () => wallFrame ||= URL.createObjectURL(new Blob(['<div class="view"></div>'], {type: 'text/html'})) + '#',
+                        set: () => {}})];
+                }
+            };
+        });
+        defineModule('tigerest/wall-view.js', ['modules/viewmanager/baseview.js'], function (baseView) {
+            const BaseView = moduleValue(baseView);
+            function WallView(view, params) {
+                BaseView.apply(this, arguments);
+                this.wallParams = params || {};
+                this.wall = window.TigerestAnimeWall.create(view);
+                // Emby tells the view, not its controller, whether it is reached by going back.
+                view.addEventListener('viewbeforeshow', event => { this.cameBack = event.detail?.isBack; });
+            }
+            Object.assign(WallView.prototype, BaseView.prototype);
+            WallView.prototype.onResume = function (options) {
+                BaseView.prototype.onResume.apply(this, arguments);
+                this.wall.resume(this.wallParams, {refresh: options?.refresh, back: this.cameBack});
+            };
+            WallView.prototype.onPause = function () {
+                this.wall.pause();
+                BaseView.prototype.onPause.apply(this, arguments);
+            };
+            WallView.prototype.destroy = function () {
+                this.wall.destroy();
+                BaseView.prototype.destroy.apply(this, arguments);
+            };
+            WallView.prototype.enableFocusPreview = function () { return false; };
+            // The page keeps the focus itself: Emby's choice of a first element is its Back button.
+            WallView.prototype.autoFocus = function () { return null; };
+            return WallView;
         });
 
         console.info('Tigerest Theater: Emby native modules registered');

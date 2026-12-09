@@ -1206,6 +1206,8 @@ QString SystemComponent::getNativeShellScript()
     ":/web-client/extension/onboardingTour.js",
     ":/web-client/extension/librarySearchData.js",
     ":/web-client/extension/librarySearch.js",
+    ":/web-client/extension/animeIndex.js",
+    ":/web-client/extension/animeWall.js",
     ":/web-client/extension/embycompat.js",
     // After embycompat.js: its first-run request tells this the server version.
     ":/web-client/extension/serverSkinFilter.js"

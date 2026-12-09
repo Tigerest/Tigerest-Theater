@@ -716,7 +716,7 @@
     class Shelf {
         constructor(store, account, view) {
             Object.assign(this, {store, account, view: {id: String(view.id), name: view.name || '', type: view.type}, rows: null, complete: false, meta: null, index: null,
-                error: '', busy: false, listeners: new Set(), started: null, refreshing: null, learning: null, checked: 0, stored: 0});
+                hidden: {}, error: '', busy: false, listeners: new Set(), started: null, refreshing: null, learning: null, checked: 0, stored: 0});
         }
         get key() { return this.account.key + '|' + this.view.id; }
         live() { return this.store.account === this.account && this.store.shelves.get(this.view.id) === this; }
@@ -775,9 +775,25 @@
         rebuild() {
             const from = this.rows;
             const lists = {series: [...from.series.values()], seasons: [...from.seasons.values()], episodes: [...from.episodes.values()], movies: [...from.movies.values()], strayTmdb: from.strayTmdb, complete: this.complete};
-            this.index = build(assemble(this.view, lists), this.store.worksFor(), clockAt(this.store.now(), this.store.local));
+            const library = assemble(this.view, lists);
+            this.hidden = library.hidden;
+            this.index = build(library, this.store.worksFor(), clockAt(this.store.now(), this.store.local));
             this.error = '';
             this.emit();
+        }
+        // The Emby id of one episode of a card, for playing it: the copy not
+        // watched yet when the library holds the episode twice.
+        episodeId(card, season, number) {
+            const rows = this.rows, hidden = this.hidden || {}, owner = id => hidden[id] || id;
+            let seen = '';
+            for (const row of rows?.episodes.values() || []) {
+                if (row.v[0] !== number) continue;
+                const under = rows.seasons.get(row.season);
+                if ((under ? under.i : row.si) !== season || (owner(under?.sid || row.sid) !== card && owner(row.sid) !== card)) continue;
+                if (!row.v[3]) return row.id;
+                seen ||= row.id;
+            }
+            return seen;
         }
 
         // From the device's record when there is one, else from the server.

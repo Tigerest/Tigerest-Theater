@@ -563,6 +563,28 @@ function testWebViewKeepsNativeShellOnceAtDocumentCreationInMainWorld() {
     assert.strictEqual(nativeShells[0].worldId, 'MainWorld');
 }
 
+function testLeavesPagesThatBringThemselvesInAlone() {
+    const {document, runTimers} = runAppearance();
+    // The poster wall: hidden for the entrance it would lose the keyboard focus,
+    // and its own entrance would play under this one.
+    const wall = new FakeElement('div', ['view', 'page', 'tigerest-wall-view']);
+    document.dispatchEvent({type: 'viewshow', target: wall});
+    assert.ok(!wall.classList.contains('tigerest-page-pending'), 'the poster wall was hidden for the entrance of Emby pages');
+    runTimers();
+    assert.ok(!wall.classList.contains('tigerest-page-enter') && !wall.classList.contains('tigerest-page-pending'),
+        'the poster wall was given the entrance of Emby pages');
+
+    // Emby can put the view in the document before the wall has marked it.
+    const late = new FakeElement('div', ['view', 'page']);
+    document.dispatchEvent({type: 'viewshow', target: late});
+    assert.ok(late.classList.contains('tigerest-page-pending'));
+    late.classList.add('tigerest-wall-view');
+    late.classList.remove('tigerest-page-pending');
+    runTimers();
+    assert.ok(!late.classList.contains('tigerest-page-enter') && !late.classList.contains('tigerest-page-pending'),
+        'a page marked after it was scheduled still got the entrance of Emby pages');
+}
+
 function testAnimatesVisiblePagesOnce() {
     const {document, runTimers} = runAppearance();
     const page = new FakeElement('div', ['mainAnimatedPage']);
@@ -1025,6 +1047,7 @@ testUsesOwnedStyleWithoutTakingOverAConflictingServerStyle();
 testRestoresDeletedOwnedStyleWithoutRemovingAnonymousServerStyles();
 testKeepsOwnedStyleLastAfterServerAddsAStylesheetWithoutObserverLoop();
 testAnimatesVisiblePagesOnce();
+testLeavesPagesThatBringThemselvesInAlone();
 testDoesNotAnimateWhenCardsLoadInsideCurrentPage();
 testOnlyAnimatesPageVisibilityChanges();
 testNestedViewShowDoesNotReplayTheWholePage();

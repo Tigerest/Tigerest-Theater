@@ -453,3 +453,58 @@ test('the community client names the service for any Emby address', () => {
     assert.match(away, /^https:\/\/[a-z.]+:\d+\/community\/v1$/);
     assert.deepEqual([Client.baseFor(''), Client.baseFor(undefined), Client.baseFor('not an address')], [away, away, away], 'the public one unless Emby is reached on the home network');
 });
+
+test('the wall can name the episode to go on with', async () => {
+    const server = world(), page = server.page(), shelf = await page.open(0);
+    const going = shelf.index.cards.filter(one => one.next);
+    assert.ok(going.length > 5, 'shows with something left to watch: ' + going.length);
+    for (const one of going) {
+        const item = server.items.find(item => item.Id === shelf.episodeId(one.id, one.next.s, one.next.e));
+        assert.ok(item, one.name + ' ' + JSON.stringify(one.next));
+        assert.deepEqual([item.Type, item.IndexNumber, Boolean(item.UserData?.Played)], ['Episode', one.next.e, false], one.name);
+        assert.ok(item.SeriesId === one.id || shelf.hidden[item.SeriesId] === one.id, one.name + ': an episode of this card');
+    }
+    // A show kept in two folders is one card; the episode may be in the folder that is not shown.
+    const sword = card(shelf, '剑岛'), second = server.items.find(item => item.Id === shelf.episodeId(sword.id, 2, 1));
+    assert.ok(second && second.SeriesId !== sword.id && shelf.hidden[second.SeriesId] === sword.id, 'the second folder\'s episode: ' + JSON.stringify(second && [second.Id, second.SeriesId]));
+    // Two folders can hold the same episode: the copy not watched yet is the one named.
+    const first = server.items.find(item => item.Id === shelf.episodeId(sword.id, 1, 1)), copies = server.items.filter(item => item.Type === 'Episode' && item.ParentIndexNumber === 1 && item.IndexNumber === 1
+        && (item.SeriesId === sword.id || shelf.hidden[item.SeriesId] === sword.id));
+    assert.deepEqual([copies.length, copies.filter(item => !item.UserData?.Played).map(item => item.Id)], [2, [first.Id]]);
+    // One that was watched is still named when there is no other.
+    const only = server.items.find(item => item.Type === 'Episode' && item.UserData?.Played && item.SeriesName === '星海旅团');
+    assert.equal(shelf.episodeId(only.SeriesId, only.ParentIndexNumber, only.IndexNumber), only.Id);
+    assert.deepEqual([shelf.episodeId(sword.id, 1, 99), shelf.episodeId(sword.id, 7, 1), shelf.episodeId('no such card', 1, 1)], ['', '', '']);
+    // A library of films has no episodes to name.
+    const films = await page.open(1);
+    assert.equal(films.episodeId(films.index.cards[0].id, 1, 1), '');
+});
+
+test('every client loads the wall after the index it draws from, and shows its two settings', () => {
+    const root = path.join(__dirname, '..'), read = file => fs.readFileSync(path.join(root, file), 'utf8');
+    const desktop = read('src/system/SystemComponent.cpp').match(/extension\/(\w+)\.js/g).map(name => name.slice(10, -3));
+    const phone = JSON.parse('[' + /val nativeFiles = listOf\(([^)]*)\)/.exec(read('android/app/src/main/java/top/tigerest/theater/WebHost.kt'))[1] + ']').map(name => name.replace(/\.js$/, ''));
+    const pad = /SCRIPTS = '([^']+)'/.exec(read('apple/tools/sync_resources.py'))[1].split(' ');
+    for (const [client, list] of Object.entries({desktop, android: phone, apple: pad})) {
+        const at = name => list.indexOf(name);
+        // The wall searches with the library search's tables, and embycompat.js registers its page.
+        assert.ok(at('librarySearch') >= 0 && at('librarySearch') < at('animeIndex') && at('animeIndex') < at('animeWall') && at('animeWall') < at('embycompat'), client + ': ' + list.join(' '));
+        assert.ok(at('homeTransitions') >= 0 && at('homeMotion') >= 0, client + ': the poster flight knows the wall\'s cards');
+    }
+    const main = JSON.parse(read('resources/settings/settings_description.json')).find(section => section.section === 'main').values;
+    const android = /"main" to setOf\(([^)]*)\)/.exec(read('android/app/src/main/java/top/tigerest/theater/SettingsStore.kt'))[1], apple = /"main": \[([^\]]*)\]/.exec(read('apple/App/SettingsStore.swift'))[1];
+    for (const name of ['animeWall', 'animeMetadata']) {
+        const entry = main.find(value => value.value === name);
+        assert.ok(entry, name);
+        assert.equal(entry.default, true, name);
+        assert.ok(entry.display_name && entry.help && !entry.hidden && !entry.platforms, name);
+        assert.ok(android.includes('"' + name + '"'), name + ' on Android: ' + android);
+        assert.ok(apple.includes('"' + name + '"'), name + ' on iPhone and iPad: ' + apple);
+    }
+    // What the help says the wall sends is what the store sends: no account, no watch state.
+    assert.match(main.find(value => value.value === 'animeMetadata').help, /TMDB 编号和季号/);
+    // The page and its route are registered with Emby's loader, before the plugin that wires the home's motion.
+    const compat = read('native/embycompat.js'), ids = /nativePluginIds = \[([^\]]*)\]/.exec(compat)[1];
+    assert.ok(ids.indexOf('tigerest/wall.js') >= 0 && ids.indexOf('tigerest/wall.js') < ids.indexOf('tigerest/session-navigation.js'), ids);
+    assert.match(compat, /defineModule\('tigerest\/wall-view\.js', \['modules\/viewmanager\/baseview\.js'\]/);
+});

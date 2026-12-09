@@ -596,6 +596,12 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_motion_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_home_motion_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+  # The poster wall around a made-up Emby and backend: every way in, filters,
+  # search, keys, playback, the way back, the schedule, and the poster flight.
+  add_test(NAME test_anime_wall_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_wall_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_anime_wall_webengine PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   # Android's deferred poster route, simulated in the client's WebEngine.
   add_test(NAME test_android_poster_route_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_android_poster_route_ui.cjs
