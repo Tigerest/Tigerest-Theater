@@ -15,6 +15,8 @@
     // so a transition cover never waits on it forever.
     const settle = result => bindings?.settle ? bindings.settle(result) : result;
     const libraryUrl = library => {
+        // Continue Watching has no page of its own; no route is ever at this path.
+        if (library.kind === 'continue') return 'tigerest:no-page';
         if (bindings.libraryUrl) return bindings.libraryUrl(library);
         if (library.kind === 'favorites') return '/home?tab=favorites';
         const route = bindings.router.getRouteUrl({...library, ServerId: bindings.manager.currentApiClient().serverId()});

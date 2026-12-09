@@ -53,8 +53,8 @@
 
 用户 2026-12-09 加的：首页左侧最后那一项「收藏」改成可以选，默认变成「继续观看」，汇总所有媒体夹里看了一部分的作品。规则在设计文档第十六节。
 
-- PC 这边改 `native/homeData.js`、`native/homeGallery.js`、设置项 `home.summaryEntry` 和测试，推上来后通知。Mac 的 Qt 版和 iPhone／iPad 跟着共用脚本就有了，验证时看一眼：默认是继续观看、设置里能改回收藏、改完首页跟着变、「首页媒体夹」里这一项的位置和勾选不丢。
-- **Apple TV 要自己做：** `EmbyHomeData.swift` 里现在是固定加一项 `favorites`，照 PC 推上来的 `homeData.js` 改成按设置出「继续观看」或「收藏」，`TVHomeView.swift`、`TVAppModel.swift` 里按 `kind == "favorites"` 判断的几处跟着改，设置页加这一项。等 `homeData.js` 的改动推上来再照着做，筛选和排序的结果要和它一致。
+- **PC 这边已经做了**（2026-12-09）：`native/homeData.js`（`summaryEntry()`、`load()` 里 `kind === 'continue'` 的分支、`history()` 的 `counts`、`arrange()` 里两种编号当同一项）、`native/homeGallery.js`、`native/homeMotion.js`、`native/nativeshell.js`（设置页的媒体夹列表跟着选项变）、`native/onboardingTour.js`（引导里按当前名字称呼这一项）、设置项 `home.summaryEntry`（`continue`／`favorites`，默认 `continue`，显示名「汇总栏目」）、Android 和 `apple/App/SettingsStore.swift` 的清单。测试在 `tests/test_home_continue.js`（8 项），另外改了 `test_home_data.js`、`test_home_orders.js`、`test_home_gallery_ui.cjs`、`test_settings_ui.cjs`。验证到哪一步：Node 单元测试通过；两个界面测试在 Edge 里用仓库里的脚本跑通过；**还没有重新编译客户端，没有在真实客户端和真实服务器上看过。**Mac 的 Qt 版和 iPhone／iPad 跟着共用脚本就有了，验证时看一眼：默认是继续观看、设置里能改回收藏、改完首页跟着变、「首页媒体夹」里这一项的位置和勾选不丢。
+- **Apple TV 要自己做：** `EmbyHomeData.swift` 里现在是固定加一项 `favorites`，照 PC 推上来的 `homeData.js` 改成按设置出「继续观看」或「收藏」，`TVHomeView.swift`、`TVAppModel.swift` 里按 `kind == "favorites"` 判断的几处跟着改，设置页加这一项，引导里提到「收藏」的地方按当前名字写。筛选和排序的结果要和 `homeData.js` 一致，`tests/test_home_continue.js` 里的用例可以原样搬到 Swift 测试。
 
 ## 7. Mac 那边做了什么
 

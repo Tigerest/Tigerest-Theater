@@ -177,13 +177,15 @@
         } else if (env.platform === 'ios' && env.interpolation) {
             interpolation = {id: 'interpolation', title: '补帧', body: '在「设置 → 视频」里打开补帧，可以把 24 帧的动画补到更高帧率。'};
         }
+        // The home's summary entry, by the name it has on this device (home.summaryEntry).
+        const gathered = window.TigerestHomeData?.summaryEntry?.().Name || '继续观看';
         const gestures = '第一次播放时会先教你手势：双击暂停，横着滑快进快退，左右两侧上下滑调亮度和音量，长按画面临时两倍速。';
         return [
             {id: 'welcome', title: '欢迎使用大河影院', welcome: true,
                 body: '用一分钟认识首页、作品页和播放器。' + (mode === 'new' ? '' : leave + '，以后在「客户端 → 客户端设置」里重新打开。')},
             {id: 'libraries', context: 'home', target: '.tg-home-nav', placement: ['right', 'bottom', 'left', 'top'], title: '媒体库',
-                body: touch ? '你的媒体库和收藏都在这里。点一下预览它的作品，再点一下进入整个媒体库。'
-                    : '你的媒体库和收藏都在这里。鼠标停在上面（或用方向键选中），右边就换成它的作品；点一下进入整个媒体库。'},
+                body: touch ? '你的媒体库都在这里，另有一项「' + gathered + '」。点一下预览它的作品，再点一下进入整个媒体库。'
+                    : '你的媒体库都在这里，另有一项「' + gathered + '」。鼠标停在上面（或用方向键选中），右边就换成它的作品；点一下进入整个媒体库。'},
             {id: 'hero', context: 'home', target: '.tg-home-stage', placement: ['bottom', 'left', 'top', 'right'], title: '推荐海报',
                 body: '轮播当前媒体库的作品，默认继续观看的排在前面。点海报或「查看作品」打开作品页。'},
             {id: 'rail', context: 'home', target: '.tg-home-rail', placement: ['top', 'left', 'right', 'bottom'], title: '作品列表',
