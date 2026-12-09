@@ -50,7 +50,7 @@ struct TVRootView: View {
         })
         .fullScreenCover(isPresented: $model.showServerPicker, onDismiss: { model.closeServerSettings() }) { TVServerPickerView(model: model) }
         .fullScreenCover(isPresented: $showQuality) {
-            TVQualitySettings(player: model.player) {
+            TVQualitySettings(model: model) {
                 // 重新打开引导: it starts once the home page is back and at rest.
                 tourStore.set("replay"); showQuality = false; model.goHome()
             }
@@ -72,7 +72,7 @@ struct TVRootView: View {
             guard !Task.isCancelled, homeIdle, tour == nil, let mode = tourStore.mode else { return }
             let screen = UIScreen.main.bounds
             let onScreen = tourFrames.filter { $0.value.width > 1 && $0.value.height > 1 && $0.value.intersects(screen) }
-            presentTour(TVTour(mode: mode, available: Set(onScreen.keys)))
+            presentTour(TVTour(mode: mode, available: Set(onScreen.keys), summary: model.homeSummary))
         }
         // Playback or another page interrupts the tour without saving anything:
         // it starts again on the next visit to the home page.

@@ -57,7 +57,12 @@ struct TVHomeView: View {
                 VStack(spacing: 14) {
                     ForEach(Array(model.libraries.enumerated()), id: \.offset) { index, library in
                         let id = TVMedia.id(library)
-                        Button { Task { await model.open(library) } } label: {
+                        Button {
+                            // Continue Watching has no page to open: a press goes to its works.
+                            if EmbyHomeData.summary(library) == .continue {
+                                if model.homeLibraryID == id, let card = model.selectedHomeCard { focused = "tv.item." + card.id }
+                            } else { Task { await model.open(library) } }
+                        } label: {
                             libraryCard(library, index: index, selected: model.homeLibraryID == id)
                                 .frame(height: min(245, max(138, (height - 80) / 4)))
                         }
@@ -86,7 +91,7 @@ struct TVHomeView: View {
                 .overlay(LinearGradient(colors: [.black.opacity(0.65), .black.opacity(0.1)], startPoint: .leading, endPoint: .trailing))
             VStack(alignment: .leading, spacing: 12) {
                 Text(TVMedia.title(library)).font(.system(size: 31, weight: .bold)).lineLimit(2)
-                Text(library["kind"].string == "favorites" ? "FAVORITES" : String(format: "LIBRARY %02d", index + 1))
+                Text(EmbyHomeData.summary(library).map { $0 == .favorites ? "FAVORITES" : "CONTINUE" } ?? String(format: "LIBRARY %02d", index + 1))
                     .font(.system(size: 12, weight: .medium)).tracking(2)
                     .foregroundStyle(selected ? homeGold : .white.opacity(0.6))
             }
@@ -109,7 +114,7 @@ struct TVHomeView: View {
                             LinearGradient(colors: [.clear, Color(red: 0.043, green: 0.051, blue: 0.071).opacity(0.8), Color(red: 0.043, green: 0.051, blue: 0.071)], startPoint: .top, endPoint: .bottom)
                             HStack(alignment: .bottom, spacing: 45) {
                                 VStack(alignment: .leading, spacing: 14) {
-                                    Text((model.selectedHomeLibrary.map(TVMedia.title) ?? "") + " / " + model.homeOrder.title)
+                                    Text(namesItsOrder ? model.homeOrder.title : (model.selectedHomeLibrary.map(TVMedia.title) ?? "") + " / " + model.homeOrder.title)
                                         .font(.system(size: 15, weight: .medium)).tracking(2).foregroundStyle(homeGold)
                                     Text(TVMedia.title(card.item))
                                         .font(.system(size: min(62, geometry.size.width * 0.055), weight: .bold)).lineLimit(2)
@@ -152,7 +157,7 @@ struct TVHomeView: View {
                         Button("重试") { if let id = model.homeLibraryID { model.previewLibrary(id, refresh: true) } }
                             .focused($focused, equals: "tv.home.retry").accessibilityIdentifier("tv.home.retry")
                     } else {
-                        Text(model.selectedHomeLibrary?["kind"].string == "favorites" ? "还没有收藏作品。" : "这个媒体库还没有可展示的作品。")
+                        Text(emptyText)
                     }
                 }
                 .font(.title3).foregroundStyle(.secondary)
@@ -163,13 +168,27 @@ struct TVHomeView: View {
         .focusSection()
     }
 
+    /// Continue Watching gathers works from every library and has no page of its own.
+    private var gathered: Bool { model.selectedHomeLibrary.flatMap(EmbyHomeData.summary) == .continue }
+    /// Continue Watching in its own order needs no second name.
+    private var namesItsOrder: Bool { gathered && model.homeOrder == .resume }
+    private var emptyText: String {
+        switch model.selectedHomeLibrary.flatMap(EmbyHomeData.summary) {
+        case .favorites: "还没有收藏作品。"
+        case .continue: "还没有看了一半的作品。"
+        case nil: "这个媒体库还没有可展示的作品。"
+        }
+    }
+
     private var rail: some View {
         VStack(alignment: .leading, spacing: 15) {
             Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
             HStack(spacing: 16) {
-                Text(model.selectedHomeLibrary.map(TVMedia.title) ?? "媒体库")
-                    .font(.system(size: 19, weight: .semibold)).lineLimit(1)
-                Text("/").foregroundStyle(.secondary)
+                if !namesItsOrder {
+                    Text(model.selectedHomeLibrary.map(TVMedia.title) ?? "媒体库")
+                        .font(.system(size: 19, weight: .semibold)).lineLimit(1)
+                    Text("/").foregroundStyle(.secondary)
+                }
                 Button { choosingOrder = true } label: {
                     HStack(spacing: 8) { Text(model.homeOrder.title); Image(systemName: "chevron.down").font(.caption2) }
                 }
@@ -184,6 +203,8 @@ struct TVHomeView: View {
                 .font(.system(size: 18)).buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled().foregroundStyle(focused == "tv.home.more" ? .white : homeGold)
                 .focused($focused, equals: "tv.home.more").accessibilityIdentifier("tv.home.more")
                 .tvTourTarget("tv.home.more")
+                // It keeps its place, unseen and out of the remote's reach, where there is no page to open.
+                .opacity(gathered ? 0 : 1).disabled(gathered)
                 Text(counter).font(.system(size: 15, design: .monospaced)).foregroundStyle(.secondary).padding(.leading, 10)
             }
             ScrollViewReader { proxy in

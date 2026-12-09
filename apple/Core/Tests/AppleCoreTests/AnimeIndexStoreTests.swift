@@ -106,4 +106,24 @@ private func names(_ directory: URL) -> [String] {
         AnimeIndexStore.remove(root: root, session: session())
         mine.removeAll()
     }
+
+    @Test func theTwoSettingsRemoveFromEveryUsersIndex() throws {
+        let root = temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let stores = [AnimeIndexStore(root: root, session: session()), AnimeIndexStore(root: root, session: session(user: "user2"))]
+        for store in stores {
+            try store.write(Sample(titles: [], count: 1), .library("lib1"))
+            try store.write(Sample(titles: [], count: 1), .userState("lib1"))
+            try store.write(Sample(titles: [], count: 1), .metadata)
+            try store.write(Sample(titles: [], count: 1), .schedule("2026-10"))
+        }
+        // 获取番剧资料 off: what the backend sent goes, what Emby sent stays.
+        AnimeIndexStore.removeMetadata(root: root)
+        for store in stores { #expect(names(store.directory) == ["library-lib1.json", "state-lib1.json"]) }
+        // 新海报墙 off: nothing is kept.
+        AnimeIndexStore.removeAll(root: root)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+        // With nothing stored, neither is an error.
+        AnimeIndexStore.removeMetadata(root: root)
+        AnimeIndexStore.removeAll(root: root)
+    }
 }

@@ -62,13 +62,14 @@ public struct TVTour: Equatable, Sendable {
     /// `done` or `skipped` once the tour has ended.
     public private(set) var result: String?
 
-    public static func steps(mode: Mode) -> [Step] {
+    /// `summary`: the home's entry after the libraries, by the name it has on this device.
+    public static func steps(mode: Mode, summary: EmbyHomeSummary = .continue) -> [Step] {
         [
             Step("welcome", "欢迎使用大河影院",
                  "用遥控器左右切换，按下触控板继续。" + (mode.skippable ? "返回键随时退出，以后在「播放设置」里可以重新打开。" : "")),
             Step("header", "顶栏", "切换服务器、播放设置、刷新和退出登录都在这里。",
                  targets: ["tv.servers", "tv.quality", "tv.refresh", "tv.logout"]),
-            Step("libraries", "媒体库", "选中一个媒体库，右边换成它的作品；按下进入整个媒体库。", targets: ["tv.home.libraries"]),
+            Step("libraries", "媒体库", "你的媒体库都在这里，另有一项「" + summary.title + "」。选中一个，右边换成它的作品；按下进入整个媒体库。", targets: ["tv.home.libraries"]),
             Step("hero", "推荐海报", "按下打开作品页。", targets: ["tv.home.hero"]),
             Step("rail", "作品列表", "这里可以换展示顺序；「查看更多」打开整个媒体库。", targets: ["tv.home.order", "tv.home.more"]),
             Step("detail", "作品页", "打开作品后，「继续播放」「播放」和「评论」在最上面一行，季和集排在下面。"),
@@ -78,9 +79,9 @@ public struct TVTour: Equatable, Sendable {
     }
 
     /// `available`: the identifiers on screen when the tour starts.
-    public init(mode: Mode, available: Set<String>) {
+    public init(mode: Mode, available: Set<String>, summary: EmbyHomeSummary = .continue) {
         self.mode = mode
-        steps = Self.steps(mode: mode).filter { step in
+        steps = Self.steps(mode: mode, summary: summary).filter { step in
             step.targets.isEmpty || step.optionalTarget || step.targets.contains(where: available.contains)
         }
     }

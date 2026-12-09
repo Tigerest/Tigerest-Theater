@@ -25,6 +25,19 @@ public enum EmbyLibrarySort: String, CaseIterable, Codable, Sendable {
     var sortOrder: String { self == .name ? "Ascending" : "Descending" }
 }
 
+/// The home's last entry gathers works from every library: the ones watched
+/// in part, or the favorites, as the viewer chose (the other clients'
+/// home.summaryEntry).
+public enum EmbyHomeSummary: String, CaseIterable, Codable, Sendable {
+    case `continue`, favorites
+    /// An unknown or missing choice is the default, Continue Watching.
+    public init(setting: String?) { self = setting.flatMap(Self.init(rawValue:)) ?? .continue }
+    public var title: String { self == .continue ? "继续观看" : "收藏" }
+    public var library: JSONValue {
+        .object(["Id": .string(self == .continue ? "tigerest-continue" : "tigerest-favorites"), "Name": .string(title), "kind": .string(rawValue)])
+    }
+}
+
 public struct EmbyHomeWatchState: Sendable, Equatable {
     public var unwatched: Bool?
     public var played: Int?
@@ -87,20 +100,46 @@ public struct EmbyHomeArtwork: Sendable, Equatable {
 public struct EmbyHomeData: Sendable {
     public let api: any EmbyHomeAPI
     public init(api: any EmbyHomeAPI) { self.api = api }
-    public static let favorites: JSONValue = .object(["Id": .string("tigerest-favorites"), "Name": .string("收藏"), "kind": .string("favorites")])
+    public static let favorites = EmbyHomeSummary.favorites.library
+    public static let continueWatching = EmbyHomeSummary.continue.library
     private static let fields = "DateCreated,Overview,Genres,PrimaryImageAspectRatio,PremiereDate,CommunityRating,PresentationUniqueKey,UserDataLastPlayedDate"
     private static let images = ["EnableUserData": "true", "EnableImageTypes": "Primary,Backdrop,Thumb", "ImageTypeLimit": "1"]
     private static let types = ["music": "MusicAlbum", "books": "Book,AudioBook", "audiobooks": "MusicAlbum,AudioBook", "musicvideos": "MusicVideo", "games": "Game", "playlists": "Playlist", "photos": "Photo,PhotoAlbum"]
     private static func favorite(_ library: JSONValue) -> Bool { library["kind"].string == "favorites" }
+    private static func continuing(_ library: JSONValue) -> Bool { library["kind"].string == "continue" }
+    /// The summary entries are read across the libraries.
+    private static func everywhere(_ library: JSONValue) -> Bool { favorite(library) || continuing(library) }
+    /// Whether a home entry is one of the two summary entries, which no library page stands behind by id.
+    public static func summary(_ library: JSONValue) -> EmbyHomeSummary? { library["kind"].string.flatMap(EmbyHomeSummary.init(rawValue:)) }
     private static func playable(_ library: JSONValue) -> String {
-        types[library["CollectionType"].string ?? ""] ?? "Episode,Movie,Video,MusicVideo,MusicAlbum,Book,AudioBook,PhotoAlbum,Game"
+        if continuing(library) { return "Episode,Movie,Video" }
+        return types[library["CollectionType"].string ?? ""] ?? "Episode,Movie,Video,MusicVideo,MusicAlbum,Book,AudioBook,PhotoAlbum,Game"
     }
-    public static func libraries(_ items: [JSONValue], serverID: String?) -> [JSONValue] {
+    /// Watched in part: a film or video stopped midway, a series with episodes
+    /// still unwatched. A series whose own state could not be read is kept.
+    private static func unfinished(_ card: EmbyHomeCard) -> Bool {
+        card.item["Type"].string == "Series" ? card.item["UserData"]["Played"].bool != true || card.newEpisode != nil || card.resumeItem != nil
+            : card.resumeItem != nil
+    }
+    /// What the orders other than Continue Watching sort by, newest or highest first.
+    private static func rank(_ order: EmbyHomeOrder) -> (@Sendable (EmbyHomeCard) -> Double)? {
+        switch order {
+        case .resume: nil
+        case .recent: { stamp($0.addedAt) }
+        case .release: { card in
+            let year = card.item["ProductionYear"].number.map { String(Int(min(9999, max(0, $0)))) + "-01-01" }
+            return stamp(card.item["PremiereDate"].string ?? year)
+        }
+        case .rating: { $0.item["CommunityRating"].number ?? 0 }
+        }
+    }
+    public static func libraries(_ items: [JSONValue], serverID: String?, summary: EmbyHomeSummary = .continue) -> [JSONValue] {
         let accessible = items.filter { !($0["Id"].string ?? "").isEmpty }
-        return (serverID == "62526c3bf747439c99327ddec5fed4a8" ? Array(accessible.prefix(3)) : accessible) + [favorites]
+        return (serverID == "62526c3bf747439c99327ddec5fed4a8" ? Array(accessible.prefix(3)) : accessible) + [summary.library]
     }
     public static func libraryArtwork(_ library: JSONValue) -> String {
-        if favorite(library) { return "favorites" }
+        // Continue Watching borrows the favorites picture until it has one of its own.
+        if everywhere(library) { return "favorites" }
         if (library["Name"].string ?? "").range(of: "动漫|动画|[阿啊]你妹|anime|アニメ", options: .caseInsensitive.union(.regularExpression)) != nil { return "anime" }
         return library["CollectionType"].string == "movies" ? "movies" : "series"
     }
@@ -111,11 +150,13 @@ public struct EmbyHomeData: Sendable {
 
     public func load(library: JSONValue, order: EmbyHomeOrder = .resume) async throws -> [EmbyHomeCard] {
         try Task.checkCancellation()
-        if order != .resume { return try await ordered(library: library, order: order) }
+        // What was watched in part is found the same way whatever the order.
+        let continuing = Self.continuing(library)
+        if order != .resume, !continuing { return try await ordered(library: library, order: order) }
         let favoriteScan = Self.favorite(library) ? try await collect(library: library, order: .recent, limit: .max) : nil
         let allowed = favoriteScan.map { Set($0.cards.map(\.id)) }
         async let resumedResult = history(library: library, resume: true, allowed: allowed)
-        async let playedResult = history(library: library, resume: false, allowed: allowed)
+        async let playedResult = history(library: library, resume: false, allowed: allowed, counts: continuing ? Self.unfinished : nil)
         let recent: Scan
         if let favoriteScan { recent = favoriteScan }
         else { recent = try await collect(library: library, order: .recent, limit: 24) }
@@ -178,13 +219,20 @@ public struct EmbyHomeData: Sendable {
                 }
             }
         }
-        let continuing = Self.sorted(insertion.compactMap { cards[$0] }) { max($0.lastPlayed, Self.stamp($0.newEpisode?["DateCreated"].string)) }
-        var visible = continuing.map { value in
+        let activity: (EmbyHomeCard) -> Double = { max($0.lastPlayed, Self.stamp($0.newEpisode?["DateCreated"].string)) }
+        let watchedWorks = Self.sorted(insertion.compactMap { cards[$0] }, score: activity)
+        var visible = watchedWorks.map { value in
             var card = value
             if let episode = card.newEpisode { card.latestEpisode = episode; card.addedAt = episode["DateCreated"].string ?? card.addedAt }
             return card
         }
         visible = try await hydrate(visible)
+        if continuing {
+            // Nothing fills this row up: a work never played is not being continued.
+            var partly = Self.sorted(Self.uniqueWorks(visible).filter(Self.unfinished), score: activity)
+            if let rank = Self.rank(order) { partly = Self.sorted(partly, score: rank) }
+            return Self.withWatchState(Array(partly.prefix(24)))
+        }
         visible += recent.cards.filter { cards[$0.id] == nil }
         let combined = Self.uniqueWorks(visible)
         let watched = Self.sorted(combined.filter(\.hasPlaybackHistory)) { max($0.lastPlayed, Self.stamp($0.newEpisode?["DateCreated"].string)) }
@@ -196,9 +244,10 @@ public struct EmbyHomeData: Sendable {
         Self.withWatchState(Array(Self.uniqueWorks(try await collect(library: library, order: order, limit: limit).cards).prefix(max(0, limit))))
     }
 
-    private func history(library: JSONValue, resume: Bool, allowed: Set<String>?) async throws -> History {
+    /// `counts` says which works go toward the 24 the row needs before reading stops.
+    private func history(library: JSONValue, resume: Bool, allowed: Set<String>?, counts: (@Sendable (EmbyHomeCard) -> Bool)? = nil) async throws -> History {
         var query = Self.images.merging(["Recursive": "true", "SortBy": "DatePlayed,SortName", "SortOrder": "Descending", "Limit": "100", "Fields": Self.fields, "IncludeItemTypes": Self.playable(library)]) { _, new in new }
-        if !Self.favorite(library) { query["ParentId"] = library["Id"].string }
+        if !Self.everywhere(library) { query["ParentId"] = library["Id"].string }
         if !resume { query["IsPlayed"] = "true" }
         var records: [String: Record] = [:], insertion: [String] = [], pages = Set<String>()
         var complete = false, oldest: TimeInterval = 0
@@ -227,7 +276,7 @@ public struct EmbyHomeData: Sendable {
                 if records.count >= 24 {
                     let hydrated = try await hydrate(insertion.compactMap { records[$0]?.card })
                     for card in hydrated { records[card.id]?.card = card }
-                    if Self.uniqueWorks(hydrated).count >= 24 { break }
+                    if Self.uniqueWorks(hydrated).filter({ counts?($0) ?? true }).count >= 24 { break }
                 }
             }
         } catch { try Task.checkCancellation(); complete = true }
@@ -239,10 +288,10 @@ public struct EmbyHomeData: Sendable {
         let sort = order == .release ? "PremiereDate" : order == .rating ? "CommunityRating" : "DateCreated"
         var query = Self.images.merging(["Recursive": "true", "SortBy": sort + ",SortName", "SortOrder": "Descending", "Limit": "100", "Fields": Self.fields,
             "IncludeItemTypes": favorites ? "Series,Movie,Episode,Video,MusicVideo,MusicAlbum,Book,AudioBook,PhotoAlbum,Game" : Self.playable(library)]) { _, new in new }
-        if order != .recent, !favorites {
+        if order != .recent, !Self.everywhere(library) {
             query["IncludeItemTypes"] = library["CollectionType"].string == "tvshows" ? "Series" : Self.types[library["CollectionType"].string ?? ""] ?? "Series,Movie,Video,MusicVideo,MusicAlbum,Book,AudioBook,PhotoAlbum,Game"
         }
-        if favorites { query["IsFavorite"] = "true" } else { query["ParentId"] = library["Id"].string }
+        if favorites { query["IsFavorite"] = "true" } else if !Self.everywhere(library) { query["ParentId"] = library["Id"].string }
         var cards: [String: EmbyHomeCard] = [:], insertion: [String] = [], pages = Set<String>()
         var complete = favorites, oldest: TimeInterval = 0, page = 0
         while true {
@@ -287,14 +336,7 @@ public struct EmbyHomeData: Sendable {
             }
         }
         try Task.checkCancellation()
-        return .init(cards: Self.sorted(result) { card in
-            if order == .rating { return card.item["CommunityRating"].number ?? 0 }
-            if order == .release {
-                let year = card.item["ProductionYear"].number.map { String(Int(min(9999, max(0, $0)))) + "-01-01" }
-                return Self.stamp(card.item["PremiereDate"].string ?? year)
-            }
-            return Self.stamp(card.addedAt)
-        }, complete: complete, oldest: oldest)
+        return .init(cards: Self.sorted(result, score: Self.rank(order) ?? { Self.stamp($0.addedAt) }), complete: complete, oldest: oldest)
     }
 
     private func hydrate(_ cards: [EmbyHomeCard]) async throws -> [EmbyHomeCard] {

@@ -61,6 +61,19 @@ public struct AnimeIndexStore: Sendable {
     public init(root: URL, session: EmbySession) {
         directory = root.appending(path: session.storageIdentity)
     }
+    private init(directory: URL) { self.directory = directory }
+
+    /// Turning 新海报墙 off removes the index of every user this device has kept one for.
+    public static func removeAll(root: URL) {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Turning 获取番剧资料 off removes what the backend sent, for every user, and keeps what Emby sent.
+    public static func removeMetadata(root: URL) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
+            AnimeIndexStore(directory: root.appending(path: name)).removeMetadata()
+        }
+    }
 
     /// Signing out, or forgetting the server, removes the index from the device.
     public static func remove(root: URL, session: EmbySession) {

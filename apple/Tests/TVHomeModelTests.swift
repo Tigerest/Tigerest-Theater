@@ -8,10 +8,12 @@ import XCTest
         _ = URLProtocol.registerClass(HomeFixtureProtocol.self)
         HomeFixtureProtocol.reset()
         let session = EmbySession(serverURL: "https://home-fixture.invalid", userID: "user", accessToken: "fixture", deviceID: "fixture", serverID: "fixture")
-        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session))
+        // The choices these tests make stay out of the machine's own defaults.
+        let suite = "tv-home-model-tests-" + UUID().uuidString
+        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session), defaults: UserDefaults(suiteName: suite)!)
         await model.start()
         try await eventually { model.homeCards.count == 2 }
-        addTeardownBlock { URLProtocol.unregisterClass(HomeFixtureProtocol.self) }
+        addTeardownBlock { URLProtocol.unregisterClass(HomeFixtureProtocol.self); UserDefaults.standard.removePersistentDomain(forName: suite) }
         return model
     }
     private func eventually(_ condition: () -> Bool) async throws {
@@ -230,6 +232,8 @@ import XCTest
     func testHomeFavoriteReturnsToFavoritesAndRestoresLaterPage() async throws {
         let model = try await model()
         HomeFixtureProtocol.enablePosterWall()
+        // The summary entry is Continue Watching until the viewer chooses the favorites.
+        model.setHomeSummary(.favorites)
         model.previewLibrary(TVMedia.id(EmbyHomeData.favorites))
         await model.openHomeWork(HomeFixtureProtocol.movie("movie80"))
         model.goBack()

@@ -24,17 +24,19 @@ struct TVQualityPreset: Decodable {
     }
 }
 /// 画质 and the playback settings shared with the desktop (TVPlaybackSettings),
-/// opened from the header outside playback.
+/// then what the home and the libraries show; opened from the header outside playback.
 struct TVQualitySettings: View {
+    @ObservedObject var model: TVAppModel
     @ObservedObject var player: TVPlaybackController
     @ObservedObject private var settings: TVPlaybackSettings
     @State private var choosing: TVSettingDefinition?
     @Environment(\.dismiss) private var dismiss
     /// Starts the usage tour again from the home page.
     private let replayTour: () -> Void
-    init(player: TVPlaybackController, replayTour: @escaping () -> Void) {
-        self.player = player
-        settings = player.settings
+    init(model: TVAppModel, replayTour: @escaping () -> Void) {
+        self.model = model
+        player = model.player
+        settings = model.player.settings
         self.replayTour = replayTour
     }
     var body: some View {
@@ -73,6 +75,25 @@ struct TVQualitySettings: View {
                 Text("这些设置在下次打开视频时生效，只保存在这台 Apple TV 上。").foregroundStyle(.secondary).padding(.top, 24)
                 Button("恢复默认播放设置") { settings.reset() }
                     .disabled(settings.isDefault).accessibilityIdentifier("tv.settings.reset")
+                Text("首页").font(.title2.bold()).padding(.top, 24)
+                Text("汇总栏目")
+                ForEach(EmbyHomeSummary.allCases, id: \.rawValue) { summary in
+                    Button { model.setHomeSummary(summary) } label: {
+                        Label(summary.title, systemImage: model.homeSummary == summary ? "checkmark.circle.fill" : "circle")
+                    }
+                    .accessibilityIdentifier("tv.setting.home.summary." + summary.rawValue)
+                    .accessibilityValue(model.homeSummary == summary ? "已选" : "")
+                }
+                Text("首页左侧媒体库之外的那一项。继续观看：汇总所有媒体库里看了一部分的作品；收藏：汇总你收藏的作品。")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text("媒体库").font(.title2.bold()).padding(.top, 24)
+                switchRow("新海报墙", on: model.animeWall, id: "tv.setting.library.animeWall") { model.setAnimeWall(!model.animeWall) }
+                Text("番剧媒体库按季展示，带放送状态、筛选和新番时间表。关掉后用原来的海报墙，这台 Apple TV 上存下的番剧索引一并删除。")
+                    .font(.callout).foregroundStyle(.secondary)
+                switchRow("获取番剧资料", on: model.animeMetadata, id: "tv.setting.library.animeMetadata") { model.setAnimeMetadata(!model.animeMetadata) }
+                Text("向大河后端发送片库里作品的 TMDB 编号和季号，取回中文标签、评分、制作和播出时间；不发送账号和观看记录。关掉后只用 Emby 的数据，已经存下的番剧资料一并删除。")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text("首页和媒体库的这几项选了就生效，只保存在这台 Apple TV 上。").foregroundStyle(.secondary).padding(.top, 24)
                 Text("使用引导").font(.title2.bold()).padding(.top, 24)
                 Button("重新打开引导") { replayTour() }.accessibilityIdentifier("tv.settings.tour")
                 Text("回到首页，从第一步再看一遍顶栏、媒体库和遥控器的用法。").foregroundStyle(.secondary)
@@ -82,6 +103,19 @@ struct TVQualitySettings: View {
         .background(Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea())
         .tint(Color(red: 0.82, green: 0.68, blue: 0.38)).onExitCommand { dismiss() }
         .fullScreenCover(item: $choosing) { definition in TVSettingChoices(definition: definition, settings: settings) }
+    }
+
+    /// A setting that is on or off; a press changes it.
+    private func switchRow(_ title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 24) {
+                Text(title)
+                Spacer(minLength: 24)
+                Text(on ? "开" : "关").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier(id).accessibilityValue(on ? "开" : "关")
     }
 }
 

@@ -34,7 +34,13 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var homeLoading = false
     @Published private(set) var homeError: String?
     @Published private(set) var homeOrder: EmbyHomeOrder
+    /// The home's last entry: the works watched in part, or the favorites.
+    @Published private(set) var homeSummary: EmbyHomeSummary
     @Published private(set) var librarySort: EmbyLibrarySort
+    /// 新海报墙: the anime wall stands in for the plain poster wall of an anime library.
+    @Published private(set) var animeWall: Bool
+    /// 获取番剧资料: the anime wall may ask the backend about the works of the library.
+    @Published private(set) var animeMetadata: Bool
     @Published var error: String?
     @Published private(set) var busy = false
     @Published private(set) var serverMode: TVServerMode?
@@ -84,6 +90,10 @@ final class TVAppModel: ObservableObject {
     private var titles: LibraryTitles?
     private var titlesTask: Task<Void, Never>?
     private var titlesScope: String?
+    /// These choices stay on this Apple TV; the fixture mode neither reads nor writes them.
+    private let defaults: UserDefaults
+    /// Where the anime wall keeps what it has read, one folder for each user of each server.
+    private let animeRoot: URL
     /// The character tables every client matches titles with.
     nonisolated static let bundledSearchTables = Bundle.main.resourceURL
         .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
@@ -94,14 +104,20 @@ final class TVAppModel: ObservableObject {
 
     init(fixtureMode: Bool = ProcessInfo.processInfo.arguments.contains("--tv-fixture"),
          store: TVSessionStore = TVSessionStore(), searchTables: SearchTables? = TVAppModel.bundledSearchTables,
-         searchRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/LibrarySearch")) {
+         searchRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/LibrarySearch"),
+         animeRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/AnimeIndex"), defaults: UserDefaults = .standard) {
         self.fixtureMode = fixtureMode
         self.store = store
         self.searchTables = searchTables
         self.searchRoot = searchRoot
+        self.animeRoot = animeRoot
+        self.defaults = defaults
         if !fixtureMode { savedServers = (try? store.loadState()) ?? ServerSessionHistory() }
-        homeOrder = fixtureMode ? .resume : EmbyHomeOrder(rawValue: UserDefaults.standard.string(forKey: "tv.home.displayOrder") ?? "") ?? .resume
-        librarySort = fixtureMode ? .name : EmbyLibrarySort(rawValue: UserDefaults.standard.string(forKey: "tv.library.sort") ?? "") ?? .name
+        homeOrder = fixtureMode ? .resume : EmbyHomeOrder(rawValue: defaults.string(forKey: "tv.home.displayOrder") ?? "") ?? .resume
+        homeSummary = EmbyHomeSummary(setting: fixtureMode ? nil : defaults.string(forKey: "tv.home.summaryEntry"))
+        librarySort = fixtureMode ? .name : EmbyLibrarySort(rawValue: defaults.string(forKey: "tv.library.sort") ?? "") ?? .name
+        animeWall = fixtureMode || defaults.object(forKey: "tv.library.animeWall") as? Bool ?? true
+        animeMetadata = fixtureMode || defaults.object(forKey: "tv.library.animeMetadata") as? Bool ?? true
         player.onStopped = { [weak self] item, position, duration in
             self?.updateProgress(item: item, position: position, duration: duration)
         }
@@ -218,7 +234,10 @@ final class TVAppModel: ObservableObject {
         let forgotten = savedServers.cached(key: key)
         do {
             try store.forget(key); savedServers = try store.loadState(); error = nil
-            if let forgotten, !fixtureMode { LibraryTitles.remove(root: searchRoot, session: forgotten) }
+            if let forgotten, !fixtureMode {
+                LibraryTitles.remove(root: searchRoot, session: forgotten)
+                AnimeIndexStore.remove(root: animeRoot, session: forgotten)
+            }
         } catch { self.error = error.localizedDescription }
     }
     func connectRememberedServer(_ record: ServerHistory.Record) async {
@@ -258,7 +277,7 @@ final class TVAppModel: ObservableObject {
         homeCache = [:]; homeError = nil; homeDirty = false; pendingStopReports = 0
         session = candidate; client = candidateClient; serverURL = candidate.serverURL
         savedServers = try store.loadState()
-        libraries = EmbyHomeData.libraries(loaded, serverID: candidate.serverID)
+        libraries = EmbyHomeData.libraries(loaded, serverID: candidate.serverID, summary: homeSummary)
         busy = false; error = nil; serverMode = nil; showServerPicker = false
         editingServerKey = nil; connectingServerKey = nil; focusTarget = nil
         followLibraryTitles()
@@ -305,7 +324,8 @@ final class TVAppModel: ObservableObject {
             serverURL = ""
             error = nil
             focusTarget = nil
-            // Signing out removes the user's list of titles from the device.
+            // Signing out removes the user's list of titles and anime index from the device.
+            if let signedOut, !fixtureMode { AnimeIndexStore.remove(root: animeRoot, session: signedOut) }
             if let list { await list.close(remove: true) }
             else if let signedOut, !fixtureMode { LibraryTitles.remove(root: searchRoot, session: signedOut) }
         } catch {
@@ -317,7 +337,7 @@ final class TVAppModel: ObservableObject {
         let id = beginRequest()
         retryAction = .home
         if fixtureActive {
-            libraries = EmbyHomeData.libraries(TVFixtures.libraries, serverID: nil)
+            libraries = EmbyHomeData.libraries(TVFixtures.libraries, serverID: nil, summary: homeSummary)
             resume = [TVFixtures.episode(1)]
             busy = false
             previewLibrary(homeLibraryID ?? TVMedia.id(libraries[0]), refresh: true)
@@ -341,7 +361,7 @@ final class TVAppModel: ObservableObject {
             followLibraryTitles()
             let newLibraries = try await client.libraries()
             guard isCurrent(id) else { return }
-            libraries = EmbyHomeData.libraries(newLibraries, serverID: session?.serverID)
+            libraries = EmbyHomeData.libraries(newLibraries, serverID: session?.serverID, summary: homeSummary)
             busy = false
             let selection = libraries.first { TVMedia.id($0) == homeLibraryID } ?? libraries.first
             if let selection {
@@ -404,8 +424,51 @@ final class TVAppModel: ObservableObject {
     func setHomeOrder(_ order: EmbyHomeOrder) {
         guard homeOrder != order else { return }
         homeOrder = order
-        if !fixtureMode { UserDefaults.standard.set(order.rawValue, forKey: "tv.home.displayOrder") }
+        if !fixtureMode { defaults.set(order.rawValue, forKey: "tv.home.displayOrder") }
         if let homeLibraryID { previewLibrary(homeLibraryID, refresh: true) }
+    }
+
+    /// 汇总栏目: the entry after the libraries changes at once, and with it the
+    /// row on the right when that entry was the one showing.
+    func setHomeSummary(_ summary: EmbyHomeSummary) {
+        guard homeSummary != summary else { return }
+        let old = TVMedia.id(homeSummary.library), new = TVMedia.id(summary.library)
+        homeSummary = summary
+        if !fixtureMode { defaults.set(summary.rawValue, forKey: "tv.home.summaryEntry") }
+        guard let index = libraries.firstIndex(where: { EmbyHomeData.summary($0) != nil }) else { return }
+        libraries[index] = summary.library
+        if focusTarget == "tv.library." + old { focusTarget = "tv.library." + new }
+        if homeLibraryID == old { previewLibrary(new, refresh: true) }
+    }
+
+    /// The index of the signed-in user, for the anime wall to read and fill.
+    /// None while 新海报墙 is off, and none for a server that is not Emby:
+    /// the wall is built on what Emby's own requests answer.
+    var animeIndex: AnimeIndexStore? {
+        guard !fixtureMode, animeWall, let session, session.serverKind == .emby else { return nil }
+        return AnimeIndexStore(root: animeRoot, session: session)
+    }
+    /// Whether the anime wall may send the library's TMDB ids to the backend.
+    var animeBackendAllowed: Bool { animeWall && animeMetadata }
+
+    /// 新海报墙. Off, the libraries open the plain poster wall and the device
+    /// keeps no anime index, of this user or of any other.
+    func setAnimeWall(_ on: Bool) {
+        guard animeWall != on else { return }
+        animeWall = on
+        guard !fixtureMode else { return }
+        defaults.set(on, forKey: "tv.library.animeWall")
+        if !on { AnimeIndexStore.removeAll(root: animeRoot) }
+    }
+
+    /// 获取番剧资料. Off, nothing is sent to the backend and what it answered
+    /// before is removed; what Emby answered stays.
+    func setAnimeMetadata(_ on: Bool) {
+        guard animeMetadata != on else { return }
+        animeMetadata = on
+        guard !fixtureMode else { return }
+        defaults.set(on, forKey: "tv.library.animeMetadata")
+        if !on { AnimeIndexStore.removeMetadata(root: animeRoot) }
     }
 
     /// The current page is a library's poster wall, which can be sorted and searched.
@@ -417,7 +480,7 @@ final class TVAppModel: ObservableObject {
     func setLibrarySort(_ sort: EmbyLibrarySort) async {
         guard librarySort != sort else { return }
         librarySort = sort
-        if !fixtureMode { UserDefaults.standard.set(sort.rawValue, forKey: "tv.library.sort") }
+        if !fixtureMode { defaults.set(sort.rawValue, forKey: "tv.library.sort") }
         await reloadLibraryPage()
     }
 
@@ -455,7 +518,8 @@ final class TVAppModel: ObservableObject {
         // A callback from the disappearing home view must not stack the library
         // again. Its catalogue is loaded on return so it cannot delay the detail.
         guard pages.isEmpty, selectedItem == nil else { return }
-        if let library = selectedHomeLibrary {
+        // Continue Watching has no page of its own; Back returns to the home row.
+        if let library = selectedHomeLibrary, EmbyHomeData.summary(library) != .continue {
             pages.append(TVBrowsePage(item: library, pendingFocusItemID: TVMedia.id(item)))
         }
         await open(item)
@@ -467,6 +531,8 @@ final class TVAppModel: ObservableObject {
     }
 
     func open(_ item: JSONValue) async {
+        // Continue Watching has no page to open: its works are the row on the home.
+        guard EmbyHomeData.summary(item) != .continue else { return }
         cancelHome()
         if let page = currentPage, page.pendingFocusItemID != nil,
            page.items.contains(where: { TVMedia.id($0) == TVMedia.id(item) }) {
@@ -491,7 +557,8 @@ final class TVAppModel: ObservableObject {
             self.selectedItem = nil
             clearEpisodeContext(); detailReturnItemID = nil
         } else if let page = pages.popLast() {
-            let id = TVMedia.id(page.item)
+            // The favorites page returns to the summary entry, whichever it is by now.
+            let id = TVMedia.id(EmbyHomeData.summary(page.item) == nil ? page.item : homeSummary.library)
             focusTarget = pages.isEmpty && libraries.contains(where: { TVMedia.id($0) == id }) ? "tv.library.\(id)" : "tv.item.\(id)"
         }
         if selectedItem == nil, let page = currentPage, page.pendingFocusItemID != nil {
