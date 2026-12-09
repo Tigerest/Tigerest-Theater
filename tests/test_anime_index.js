@@ -153,6 +153,18 @@ test('choices in season-level groups must hold for one and the same season', () 
     assert.equal(found(anime, {my: ['nothing'], nowhere: ['1']}).length, anime.cards.length, 'values and groups that do not exist choose nothing');
 });
 
+test('the years before 2000 are one option, in whatever year the wall is opened', () => {
+    const options = at => plain(A.build(libraryOf(0), data.works, A.clockAt(Date.parse(at), shanghai)).facets.find(facet => facet.key === 'year').options.map(option => [option.value, option.label]));
+    same(options('2026-12-09T12:40:00Z').slice(-5), [['2014-2018', '2014–2018'], ['2009-2013', '2009–2013'], ['2004-2008', '2004–2008'], ['2000-2003', '2000–2003'], ['older', '1999 以前']]);
+    same(options('2027-03-01T12:00:00Z').slice(-2), [['2000-2004', '2000–2004'], ['older', '1999 以前']]);
+    same(options('2028-03-01T12:00:00Z').slice(-2), [['2000-2000', '2000'], ['older', '1999 以前']]);
+    // A season in two cours across that line shows the quarter of the option that was chosen.
+    const season = {quarters: [{year: 1999, month: 10, key: '1999-10'}, {year: 2000, month: 1, key: '2000-1'}]};
+    assert.equal(A.quarterShown(season, {year: ['older']}).year, 1999);
+    assert.equal(A.quarterShown(season, {year: ['2000-2003']}).year, 2000);
+    assert.equal(A.quarterShown({quarters: [{year: 2000, month: 1, key: '2000-1'}, {year: 2000, month: 4, key: '2000-4'}]}, {year: ['older']}).month, 1, 'neither is before 2000: the first');
+});
+
 test('tags must all hold, the other groups any of them', () => {
     const tagged = (...tags) => names(found(anime, {tag: tags}));
     same(tagged('奇幻', '战斗').sort(), anime.cards.filter(one => one.tags.includes('奇幻') && one.tags.includes('战斗')).map(one => one.name).sort());
@@ -296,7 +308,7 @@ test('a library the backend hardly knows is shown from Emby alone', () => {
     assert.equal(anime.facets.find(facet => facet.key === 'score').label, '评分');
     assert.equal(live.facets.find(facet => facet.key === 'score').label, '评分（TMDB）');
     same(plain(anime.facets.find(facet => facet.key === 'year').options.map(option => option.label)),
-        ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2014–2018', '2009–2013', '2004–2008', '1999–2003', '1998 以前']);
+        ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2014–2018', '2009–2013', '2004–2008', '2000–2003', '1999 以前']);
     same(plain(anime.facets.find(facet => facet.key === 'air').options.map(option => option.value)), ['airing', 'finished', 'upcoming']);
     same(plain(live.facets.find(facet => facet.key === 'air').options.map(option => option.value)), ['airing', 'finished'], 'no "upcoming" where nothing is');
     // A film the backend does not know keeps Emby's studios and directors; one it knows takes Bangumi's when it has them.

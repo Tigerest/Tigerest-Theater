@@ -373,7 +373,11 @@
     function yearBuckets(clock) {
         const thisYear = Number(clock.today.slice(0, 4)), buckets = [];
         for (let year = thisYear; year > thisYear - 8; year--) buckets.push({value: String(year), label: String(year), from: year, to: year});
-        for (let to = thisYear - 8; to >= 2000; to -= 5) buckets.push({value: (to - 4) + '-' + to, label: (to - 4) + '–' + to, from: to - 4, to});
+        // The last of these starts at 2000, so that 'older' is the same years whatever year it is (inBucket).
+        for (let to = thisYear - 8; to >= 2000; to -= 5) {
+            const from = Math.max(2000, to - 4);
+            buckets.push({value: from + '-' + to, label: from === to ? String(to) : from + '–' + to, from, to});
+        }
         const last = buckets[buckets.length - 1];
         buckets.push({value: 'older', label: (last.from - 1) + ' 以前', from: 0, to: last.from - 1});
         return buckets;
