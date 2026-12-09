@@ -49,7 +49,9 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var savedServers = ServerSessionHistory()
     @Published private(set) var connectingServerKey: String?
     private var editingServerKey: String?
-    @Published private(set) var pages: [TVBrowsePage] = []
+    @Published private(set) var pages: [TVBrowsePage] = [] { didSet { followAnimeWalls() } }
+    /// The anime wall of each open library page that has one; the others are the plain poster wall.
+    @Published private(set) var animeWalls: [UUID: TVAnimeWallModel] = [:]
     @Published private(set) var selectedItem: JSONValue?
     @Published private(set) var focusTarget: String?
     @Published private(set) var episodeQueue: [JSONValue] = []
@@ -94,6 +96,9 @@ final class TVAppModel: ObservableObject {
     private let defaults: UserDefaults
     /// Where the anime wall keeps what it has read, one folder for each user of each server.
     private let animeRoot: URL
+    /// Until the index is ported the anime wall is a skeleton on invented
+    /// works: only a fixture started with --tv-anime-wall shows it.
+    private let animeWallPreview: Bool
     /// The character tables every client matches titles with.
     nonisolated static let bundledSearchTables = Bundle.main.resourceURL
         .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
@@ -105,8 +110,10 @@ final class TVAppModel: ObservableObject {
     init(fixtureMode: Bool = ProcessInfo.processInfo.arguments.contains("--tv-fixture"),
          store: TVSessionStore = TVSessionStore(), searchTables: SearchTables? = TVAppModel.bundledSearchTables,
          searchRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/LibrarySearch"),
-         animeRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/AnimeIndex"), defaults: UserDefaults = .standard) {
+         animeRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/AnimeIndex"), defaults: UserDefaults = .standard,
+         animeWallPreview: Bool = ProcessInfo.processInfo.arguments.contains("--tv-anime-wall")) {
         self.fixtureMode = fixtureMode
+        self.animeWallPreview = fixtureMode && animeWallPreview
         self.store = store
         self.searchTables = searchTables
         self.searchRoot = searchRoot
@@ -131,6 +138,7 @@ final class TVAppModel: ObservableObject {
     var isAuthenticated: Bool { session != nil || fixtureActive }
     var canGoBack: Bool { selectedItem != nil || !pages.isEmpty }
     var currentPage: TVBrowsePage? { pages.last }
+    var currentAnimeWall: TVAnimeWallModel? { currentPage.flatMap { animeWalls[$0.id] } }
     var selectedHomeLibrary: JSONValue? { libraries.first { TVMedia.id($0) == homeLibraryID } }
     var selectedHomeCard: EmbyHomeCard? { homeCards.first { $0.id == homeCardID } ?? homeCards.first }
     var navigationContext: String {
@@ -441,6 +449,22 @@ final class TVAppModel: ObservableObject {
         if homeLibraryID == old { previewLibrary(new, refresh: true) }
     }
 
+    /// A wall for each open page of a series or film library while 新海报墙 is on;
+    /// a wall goes with its page, and all of them when the setting is turned off.
+    private func followAnimeWalls(rebuild: Bool = false) {
+        guard animeWallPreview else { return }
+        var walls = rebuild ? [:] : animeWalls.filter { id, _ in pages.contains { $0.id == id } }
+        if animeWall, fixtureActive {
+            for page in pages where walls[page.id] == nil && EmbyHomeData.summary(page.item) == nil
+                && libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
+                guard let kind = AnimeLibraryKind(collectionType: page.item["CollectionType"].string) else { continue }
+                let opens = kind == .series ? TVFixtures.children(of: page.item).first : TVFixtures.movie
+                walls[page.id] = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null))
+            }
+        }
+        if rebuild || Set(walls.keys) != Set(animeWalls.keys) { animeWalls = walls }
+    }
+
     /// The index of the signed-in user, for the anime wall to read and fill.
     /// None while 新海报墙 is off, and none for a server that is not Emby:
     /// the wall is built on what Emby's own requests answer.
@@ -456,6 +480,7 @@ final class TVAppModel: ObservableObject {
     func setAnimeWall(_ on: Bool) {
         guard animeWall != on else { return }
         animeWall = on
+        followAnimeWalls(rebuild: true)
         guard !fixtureMode else { return }
         defaults.set(on, forKey: "tv.library.animeWall")
         if !on { AnimeIndexStore.removeAll(root: animeRoot) }
@@ -466,6 +491,7 @@ final class TVAppModel: ObservableObject {
     func setAnimeMetadata(_ on: Bool) {
         guard animeMetadata != on else { return }
         animeMetadata = on
+        followAnimeWalls(rebuild: true)
         guard !fixtureMode else { return }
         defaults.set(on, forKey: "tv.library.animeMetadata")
         if !on { AnimeIndexStore.removeMetadata(root: animeRoot) }

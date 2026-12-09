@@ -10,6 +10,78 @@
 	<string>56</string>
 	<key>objects</key>
 	<dict>
+		<key>DD1C17B92FA37DF090E6C42B</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVAnimeScheduleView.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>BCFB086028BBA9D4B80B5A20</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>DD1C17B92FA37DF090E6C42B</string>
+		</dict>
+		<key>B36B03CE00F5AA3A58B2C0C0</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVAnimeWallFixture.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>E1E099B3F48E1BF9D56E9493</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>B36B03CE00F5AA3A58B2C0C0</string>
+		</dict>
+		<key>AE5519249DAEA8216FE8507D</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVAnimeWallModel.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>684023D36EEF7FF8BA526319</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>AE5519249DAEA8216FE8507D</string>
+		</dict>
+		<key>E0F0E37887CEEDE674B363FA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVAnimeWallView.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>797177C79E761E769135625E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>E0F0E37887CEEDE674B363FA</string>
+		</dict>
 		<key>E9599726157571D7371D25CF</key>
 		<dict>
 			<key>isa</key>
@@ -825,6 +897,10 @@
 			<integer>2147483647</integer>
 			<key>files</key>
 			<array>
+				<string>BCFB086028BBA9D4B80B5A20</string>
+				<string>E1E099B3F48E1BF9D56E9493</string>
+				<string>684023D36EEF7FF8BA526319</string>
+				<string>797177C79E761E769135625E</string>
 				<string>B8A5B998DFDCBCE2DFB3A0B3</string>
 				<string>52E141D1881DB289BBF6D75C</string>
 				<string>F3E8E7C923E1875C942E17F2</string>
@@ -930,6 +1006,24 @@
 				<string>3B2BB1F568034DC33D1AC91A</string>
 				<string>4B3F24A497FE5CEDDCDA0F43</string>
 			</array>
+		</dict>
+		<key>DE2699957FA8FAA41ECB4E72</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TVUITests/TVAnimeWallTests.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>15337E357377ABB08C2F41AA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>DE2699957FA8FAA41ECB4E72</string>
 		</dict>
 		<key>DBCF258C0E434F3DFBDA5648</key>
 		<dict>
@@ -1196,6 +1290,7 @@
 			<integer>2147483647</integer>
 			<key>files</key>
 			<array>
+				<string>15337E357377ABB08C2F41AA</string>
 				<string>C828527544ACF1E215C3BC8D</string>
 				<string>22BF870A2E521934442805DF</string>
 				<string>4A1AE29CF2EB46F1B935F711</string>
@@ -1248,6 +1343,10 @@
 			<string>PBXGroup</string>
 			<key>children</key>
 			<array>
+				<string>DD1C17B92FA37DF090E6C42B</string>
+				<string>B36B03CE00F5AA3A58B2C0C0</string>
+				<string>AE5519249DAEA8216FE8507D</string>
+				<string>E0F0E37887CEEDE674B363FA</string>
 				<string>E9599726157571D7371D25CF</string>
 				<string>DD4126E4173A096EECFC8C1C</string>
 				<string>3357339EA3127682501E11F3</string>
@@ -1280,6 +1379,7 @@
 				<string>97C7B7EF1D526370E2A21846</string>
 				<string>40E1B8C4265F6BE626998CBF</string>
 				<string>47BA0F7CDAFC13F6069E5813</string>
+				<string>DE2699957FA8FAA41ECB4E72</string>
 				<string>DBCF258C0E434F3DFBDA5648</string>
 				<string>607D2E83A0DE4209D6D96353</string>
 				<string>524547BD5039F3964BC8A8C6</string>

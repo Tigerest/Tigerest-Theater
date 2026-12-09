@@ -34,6 +34,8 @@ struct TVRootView: View {
                         TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore)
                     } else if model.currentPage == nil {
                         TVHomeView(model: model) { dialogOpen in homeDialog = dialogOpen; homeActivity += 1 }
+                    } else if let wall = model.currentAnimeWall {
+                        TVAnimeWallView(app: model, wall: wall)
                     } else {
                         browsing
                     }
