@@ -33,10 +33,14 @@ for (const name of scripts) routes['/native/' + name] = native(name);
 for (const item of data.schedule.items) routes['/community/v1/anime/images/' + item.subject] = {type: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#556"/></svg>'};
 
-withBrowser(routes, async ({evaluate, call}) => {
+const run = async ({evaluate, call}) => {
     const size = (width, height) => call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
     const wait = async (expression, message, limit = 8000) => {
-        for (const until = Date.now() + limit; Date.now() < until;) { if (await evaluate(`Boolean(${expression})`)) return; await new Promise(done => setTimeout(done, 25)); }
+        for (const until = Date.now() + limit; Date.now() < until;) {
+            // TIGEREST_WALL_TRACE=1 prints how far the run got: a device that gives up says nothing itself.
+            if (await evaluate(`Boolean(${expression})`)) { if (process.env.TIGEREST_WALL_TRACE) console.log('reached: ' + message); return; }
+            await new Promise(done => setTimeout(done, 25));
+        }
         assert.fail(message + ': ' + expression + ' / ' + JSON.stringify(await evaluate('(() => { const p = fixture.page(); return p ? {error: p.shelf?.error, cards: p.shelf?.index?.cards.length, page: p.state?.page, app: p.app.textContent.slice(0, 120)} : fixture.stack.map(e => e.url); })()')));
     };
     // The wall has drawn again after what was just done to it.
@@ -62,6 +66,7 @@ withBrowser(routes, async ({evaluate, call}) => {
         drawn: document.querySelectorAll('.tw-card,.tw-line').length, top: wall ? Math.round(wall.scroll.scrollTop) : null, focus: wall ? p.shown[wall.focus]?.card.name : null, strip: document.querySelector('.tw-strip-title b')?.textContent || '',
         count: document.querySelector('.tw-count')?.textContent || '', brand: document.querySelector('.tw-brand')?.textContent.replace(/\\s+/g, ' ').trim() || '', entering: p.entrance.length}; })()`);
     const stillIn = process.env.TIGEREST_ANDROID_FIXTURE ? null : await withBrowser.softwareRenderer(evaluate);
+    await wait('fixture.store.enabled() && fixture.store.metadata()', 'both switches are on');
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
     await size(1440, 900);
     await evaluate(`fixture.router.show('/home')`);
@@ -88,11 +93,17 @@ withBrowser(routes, async ({evaluate, call}) => {
     await idle();
     const layout = await evaluate(`(() => { const box = node => { const r = document.querySelector(node).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
         return {active: document.body.classList.contains('tigerest-wall-active'), header: getComputedStyle(document.querySelector('.skinHeader')).display, drawer: getComputedStyle(document.querySelector('.mainDrawer')).display,
-            view: box('.view:not(.hide)'), root: box('.tgw'), rail: box('.tw-rail'), scroll: box('.tw-scroll'), strip: box('.tw-strip'), focused: document.activeElement?.className || document.activeElement?.tagName}; })()`);
+            view: box('.view:not(.hide)'), root: box('.tgw'), top: box('.tw-top'), rail: box('.tw-rail'), scroll: box('.tw-scroll'), strip: box('.tw-strip'),
+            // What a phone or a television keeps clear at the edges (the Android client's --tgs-safe-*); nothing on a desktop.
+            safe: (style => ['Top', 'Right', 'Bottom', 'Left'].map(side => Math.round(parseFloat(style['padding' + side]))))(getComputedStyle(document.querySelector('.tgw'))), focused: document.activeElement?.className || document.activeElement?.tagName}; })()`);
     assert.deepEqual([layout.active, layout.header, layout.drawer], [true, 'none', 'none'], 'the page takes the whole window: ' + JSON.stringify(layout));
     assert.deepEqual(layout.view, [0, 0, 1440, 900]);
     assert.deepEqual(layout.root, [0, 0, 1440, 900]);
-    assert.ok(layout.rail[2] === 264 && layout.scroll[0] === 264 && layout.strip[1] + layout.strip[3] === 900, 'filters on the left, the info strip at the bottom: ' + JSON.stringify(layout));
+    const [safeTop, safeRight, safeBottom, safeLeft] = layout.safe;
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) assert.deepEqual(layout.safe, [0, 0, 0, 0], 'a desktop window keeps nothing clear');
+    assert.ok(layout.top[1] === safeTop && layout.rail[0] === safeLeft && layout.rail[2] === 264 && layout.scroll[0] === safeLeft + 264
+        && layout.scroll[0] + layout.scroll[2] === 1440 - safeRight && layout.strip[1] + layout.strip[3] === 900 - safeBottom,
+        'filters on the left, the info strip at the bottom, inside what the device keeps clear: ' + JSON.stringify(layout));
     let seen = await view();
     assert.equal(seen.total, 34, 'one card for each show');
     assert.match(seen.brand, /^Library番剧34 部 · \d+ 集$/, 'the name of the library and what it holds: ' + seen.brand);
@@ -186,6 +197,15 @@ withBrowser(routes, async ({evaluate, call}) => {
     await key('ArrowLeft', 37); await key('ArrowUp', 38);
     assert.equal((await view()).focus, start);
     assert.equal(await evaluate(`document.querySelector('.tw-strip-summary').textContent.length > 0`), true, 'the strip tells what the work is about');
+    // Enter opens the card the strip is about, also with the focus on nothing (a wall made again holds it itself).
+    const chosen = await evaluate(`(() => { const p = fixture.page(); document.activeElement.blur(); return {id: p.shown[p.wall.focus].card.id, body: document.activeElement === document.body}; })()`);
+    assert.equal(chosen.body, true);
+    await key('Enter', 13);
+    await wait(`fixture.stack.at(-1).path === '/item'`, 'Enter opens the chosen card');
+    assert.equal(await evaluate('fixture.stack.at(-1).params.id'), chosen.id);
+    await evaluate('fixture.router.back()');
+    await wait('fixture.page()?.wall', 'and back');
+    assert.equal((await view()).focus, start, 'with the same card chosen');
     await key('/', 191);
     assert.equal(await evaluate(`document.activeElement === document.querySelector('.tw-search input')`), true, 'the slash goes to the search box');
     await key('Escape', 27);
@@ -285,6 +305,36 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.equal(await evaluate('fixture.stack.at(-1).params.id'), entry);
     await evaluate('fixture.dropHidden(); fixture.router.back()');
     await wait(`fixture.page()?.state?.page === 'schedule' && document.querySelectorAll('.sc-day').length === 7`, 'back on the schedule');
+    await key('Shift', 16);
+    // The strip turns to an entry the mouse rests on, and keeps it while the mouse crosses
+    // other entries on its way to the strip's buttons, however slowly.
+    const [one, two] = await evaluate(`(() => { const seen = new Set(), out = []; for (const node of document.querySelectorAll('.sc-item[data-id]')) if (!seen.has(node.dataset.id)) { seen.add(node.dataset.id); out.push({at: node.dataset.sc, id: node.dataset.id}); } return out; })()`);
+    assert.ok(one && two, 'two works of the library on the schedule');
+    const mouse = (type, at, {dy = 0, to = ''} = {}) => evaluate(`(() => { const node = document.querySelector('[data-sc="${at}"]'), box = node.getBoundingClientRect();
+        node.dispatchEvent(new PointerEvent(${JSON.stringify(type)}, {bubbles: true, pointerType: 'mouse', clientX: box.left + box.width / 2, clientY: box.top + 4 + ${dy}, relatedTarget: ${to ? `document.querySelector(${JSON.stringify(to)})` : 'null'}})); })()`);
+    const pause = ms => new Promise(done => setTimeout(done, ms));
+    const shownOnStrip = () => evaluate(`(() => { const p = fixture.page(), focus = document.querySelectorAll('.sc-item.focus'); return {id: p.peeked?.card.id, focus: focus.length === 1 ? focus[0].dataset.sc : focus.length, button: Boolean(document.querySelector('.tw-strip .tw-btn.primary'))}; })()`);
+    await mouse('pointerover', one.at);
+    await pause(120);
+    assert.notEqual((await shownOnStrip()).id, one.id, 'not at once');
+    await pause(320);
+    assert.deepEqual(await shownOnStrip(), {id: one.id, focus: one.at, button: true}, 'the entry the mouse rests on');
+    await mouse('pointerout', one.at, {to: `[data-sc="${two.at}"]`});
+    await mouse('pointerover', two.at);
+    await pause(90);
+    await mouse('pointerout', two.at, {to: '.tw-strip'});
+    await pause(420);
+    assert.equal((await shownOnStrip()).id, one.id, 'an entry the mouse only passed keeps the strip as it was');
+    await mouse('pointerover', two.at);
+    for (let step = 1; step <= 5; step++) { await pause(110); await mouse('pointermove', two.at, {dy: step * 11}); }
+    await mouse('pointerout', two.at, {to: '.tw-strip'});
+    await pause(420);
+    assert.equal((await shownOnStrip()).id, one.id, 'and so does one it crossed slowly');
+    await mouse('pointerover', two.at);
+    await pause(100);
+    await mouse('pointermove', two.at, {dy: 3});
+    await pause(330);
+    assert.deepEqual(await shownOnStrip(), {id: two.id, focus: two.at, button: true}, 'a hand that only trembles is at rest');
     assert.equal(await evaluate('TigerestAnimeWall.back()'), true);
     await wait(`fixture.page().wall`, 'and from there on the wall');
     await key('Shift', 16);
@@ -314,14 +364,20 @@ withBrowser(routes, async ({evaluate, call}) => {
 
     // ---- a phone ----
     await size(390, 780);
-    // The filters slide down into their sheet when the window becomes this narrow.
-    await new Promise(done => setTimeout(done, 450));
-    const phone = await evaluate(`(() => { const rail = document.querySelector('.tw-rail').getBoundingClientRect(), p = fixture.page(); return {columns: p.wall.columns, railTop: Math.round(rail.top), button: getComputedStyle(document.querySelector('.tw-filter-button')).display,
-        drawn: document.querySelectorAll('.tw-card').length, overflow: document.documentElement.scrollWidth}; })()`);
-    assert.ok(phone.columns === 3 && phone.railTop >= 780 && phone.button !== 'none' && phone.overflow <= 390, 'three columns and the filters in a sheet: ' + JSON.stringify(phone));
+    // A phone keeps a strip clear at the bottom for its gesture bar (the Android client says how much; elsewhere the test does).
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) await evaluate(`document.documentElement.style.setProperty('--tgs-safe-bottom', '24px')`);
+    // The filters slide down into their sheet when the window becomes this narrow (a slow device takes its time).
+    const sheet = `(() => { const rail = document.querySelector('.tw-rail').getBoundingClientRect(), p = fixture.page(); return {columns: p.wall.columns, railTop: Math.round(rail.top), railBottom: Math.round(rail.bottom), window: [innerWidth, innerHeight],
+        clear: Math.round(parseFloat(getComputedStyle(document.querySelector('.tgw')).paddingBottom)), padding: Math.round(parseFloat(getComputedStyle(document.querySelector('.tw-rail')).paddingBottom)),
+        button: getComputedStyle(document.querySelector('.tw-filter-button')).display, moving: document.querySelector('.tw-rail').getAnimations().length, drawn: document.querySelectorAll('.tw-card').length, overflow: document.documentElement.scrollWidth}; })()`;
+    await wait(`innerWidth === 390 && fixture.page().wall.columns === 3 && !document.querySelector('.tw-rail').getAnimations().length`, 'the window became a phone').catch(() => {});
+    const phone = await evaluate(sheet);
+    assert.ok(phone.columns === 3 && phone.railTop >= phone.window[1] && phone.button !== 'none' && phone.overflow <= 390, 'three columns and the filters in a sheet: ' + JSON.stringify(phone));
     await click('.tw-filter-button');
-    await new Promise(done => setTimeout(done, 400));
-    assert.ok(await evaluate(`document.querySelector('.tw-rail').getBoundingClientRect().top`) < 780, 'the sheet comes up');
+    await wait(`document.querySelector('.tw-rail.open') && !document.querySelector('.tw-rail').getAnimations().length`, 'the sheet comes up');
+    const raised = await evaluate(sheet);
+    assert.ok(raised.railTop < raised.window[1] && raised.railTop > 0 && raised.railBottom === raised.window[1] && raised.clear > 0 && raised.padding === 18 + raised.clear,
+        'and stands on the bottom edge, its own padding keeping the gesture bar clear: ' + JSON.stringify(raised));
     await shot('06-phone-filters');
     assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back closes the sheet first');
     assert.equal(await evaluate(`document.querySelector('.tw-rail').classList.contains('open')`), false);
@@ -334,13 +390,16 @@ withBrowser(routes, async ({evaluate, call}) => {
         return {total: p.shown.length, first, rows: wall.rows.length, after: document.querySelectorAll('.tw-card').length, last: Boolean(document.querySelector('.tw-card[data-at="' + (p.shown.length - 1) + '"]')), head: Boolean(document.querySelector('.tw-card[data-at="0"]'))}; })()`);
     assert.ok(virtual.first < virtual.total && virtual.last && !virtual.head, 'the wall draws the rows in view: ' + JSON.stringify(virtual));
     await shot('07-phone');
+    await evaluate(`document.documentElement.style.removeProperty('--tgs-safe-bottom')`);
     await size(1440, 900);
     await frames();
 
     // ---- the poster flies out of the wall and back to its card ----
     // Taking a picture holds the page's frames back for a second some moments later (seen
     // in headless Edge): a flight timed across that is cut short, so it is not timed then.
-    const untimed = stillIn ? 'on a software renderer (' + stillIn + ')' : shots ? 'while pictures are taken' : '';
+    // An emulator is slow enough for the work's page to come late, and the flight then gives way by design.
+    const emulator = Boolean(process.env.TIGEREST_ANDROID_FIXTURE) && /^emulator-/.test(process.env.ANDROID_SERIAL || '');
+    const untimed = stillIn ? 'on a software renderer (' + stillIn + ')' : shots ? 'while pictures are taken' : emulator ? 'on an emulator' : '';
     if (untimed) console.log('the poster flight is not checked ' + untimed);
     else {
         await evaluate('fixture.motion()');
@@ -372,7 +431,9 @@ withBrowser(routes, async ({evaluate, call}) => {
     }
 
     // ---- without the backend the wall goes by Emby alone ----
-    await evaluate(`jmpInfo.settings.main.animeMetadata = false; fixture.store.watch()`);
+    await evaluate(`jmpInfo.settings.main.animeMetadata = false`);
+    await wait('!fixture.store.metadata()', 'the backend is switched off');
+    await evaluate('fixture.store.watch()');
     await wait(`fixture.page().current?.index.enriched === false || fixture.page().shelf.index.enriched === false`, 'the index without the backend');
     await frames();
     assert.ok((await texts('.tw-facet h3')).every(text => !text.startsWith('标签')), 'no tags without the backend');
@@ -385,10 +446,13 @@ withBrowser(routes, async ({evaluate, call}) => {
     await key('Shift', 16);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-toggle')].map(node => node.textContent.trim())`), ['只看我在追的', '回海报墙'], 'nothing to show beyond the library');
     assert.equal(await evaluate('TigerestAnimeWall.back()'), true);
-    await evaluate(`jmpInfo.settings.main.animeMetadata = true; fixture.store.watch()`);
+    await evaluate(`jmpInfo.settings.main.animeMetadata = true`);
+    await wait('fixture.store.metadata()', 'and on again');
+    await evaluate('fixture.store.watch()');
 
     // ---- switched off, libraries open on Emby's own page again ----
     await evaluate(`jmpInfo.settings.main.animeWall = false`);
+    await wait('!fixture.store.enabled()', 'the wall is switched off');
     assert.equal(await evaluate('fixture.router.getRouteUrl(fixture.library(0))'), '/tv?serverId=S&parentId=11');
     await evaluate('fixture.fresh(0)');
     assert.equal(await evaluate('fixture.stack.at(-1).url'), '/tv?serverId=S&parentId=11');
@@ -400,4 +464,16 @@ withBrowser(routes, async ({evaluate, call}) => {
     for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length;) await new Promise(done => setTimeout(done, 100));
     assert.deepEqual(await keptKeys(), [], 'what was kept on the device is deleted');
     console.log('the poster wall: entry, filters, search, keys, playback, the way back, the schedule, films, a phone, both settings' + (untimed ? '' : ', the poster flight'));
+};
+// In the Android client a page's settings are the app's own: what it sets is kept, and arrives
+// a moment later. Both switches start on, and are put back as they were, also after a failure.
+withBrowser(routes, async tools => {
+    const switches = `({animeWall: jmpInfo.settings.main.animeWall, animeMetadata: jmpInfo.settings.main.animeMetadata})`, before = await tools.evaluate(switches);
+    const set = values => tools.evaluate(`Object.assign(jmpInfo.settings.main, ${JSON.stringify(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'boolean')))})`);
+    try {
+        await set({animeWall: true, animeMetadata: true});
+        await run(tools);
+    } finally {
+        await set(before).catch(() => {});
+    }
 }, {gpu: true}).catch(error => { console.error(error); process.exitCode = 1; });

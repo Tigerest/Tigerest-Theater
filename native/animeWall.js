@@ -7,6 +7,9 @@
 
     const PLUGIN = 'tigerest-anime-wall', PATH = '/plugins/' + PLUGIN + '/wall.html', TYPES = ['tvshows', 'movies'];
     const PREFS = 'tigerest-wall-prefs', SOFT = 'cubic-bezier(.2,.8,.2,1)';
+    // How long the pointer stays on a card or a schedule entry before the info strip turns to it,
+    // and how far it may drift meanwhile and still count as resting (the schedule's entries).
+    const REST_MS = 280, REST_DRIFT = 8;
     const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
     const pad = number => String(number).padStart(2, '0');
     const people = count => count >= 10000 ? (count / 10000).toFixed(1).replace(/[.]0$/, '') + ' 万' : String(count);
@@ -312,7 +315,8 @@
         .tgw .tw-brand b { font-size: 19px; }
         .tgw .tw-search { order: 3; flex-basis: 100%; max-width: none; }
         .tgw .tw-search kbd { display: none; }
-        .tgw .tw-rail { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; width: auto; max-height: 76%; padding: 0 14px calc(18px + var(--tgs-safe-bottom, 0px)); border: 0; border-top: 1px solid var(--line-2); border-radius: 16px 16px 0 0; background: var(--panel); transform: translateY(102%); transition: transform .26s var(--ease); }
+        /* The sheet stands on the real bottom edge, below what the page keeps clear for a gesture bar, and pads itself by as much. */
+        .tgw .tw-rail { position: absolute; z-index: 30; left: 0; right: 0; bottom: calc(0px - var(--tgs-safe-bottom, 0px)); width: auto; max-height: 76%; padding: 0 14px calc(18px + var(--tgs-safe-bottom, 0px)); border: 0; border-top: 1px solid var(--line-2); border-radius: 16px 16px 0 0; background: var(--panel); transform: translateY(102%); transition: transform .26s var(--ease); }
         .tgw .tw-rail.open { transform: none; box-shadow: 0 -20px 60px #000c; }
         .tgw .tw-rail-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -14px 12px; padding: 12px 14px 10px; background: var(--panel); border-bottom: 1px solid var(--line); font-weight: 600; }
         .tgw .tw-rail-head button { border: 0; background: linear-gradient(135deg, #f6d795, var(--gold-deep)); color: var(--gold-ink); border-radius: 6px; height: 30px; padding: 0 14px; font-weight: 600; }
@@ -494,7 +498,7 @@
                 const card = event.target.closest('[data-at]');
                 if (!card || event.pointerType === 'touch') return;
                 clearTimeout(this.hover);
-                this.hover = setTimeout(() => this.setFocus(Number(card.dataset.at), false), 280);
+                this.hover = setTimeout(() => this.setFocus(Number(card.dataset.at), false), REST_MS);
             });
             canvas.addEventListener('pointerout', () => clearTimeout(this.hover));
             canvas.addEventListener('focusin', event => { const card = event.target.closest('[data-at]'); if (card) this.setFocus(Number(card.dataset.at), false); });
@@ -736,17 +740,31 @@
             this.app = this.root.querySelector('.tw');
             this.layers = [...this.root.querySelectorAll('.tw-ambient i')];
             Object.assign(this, {state: null, library: null, shelf: null, unsubscribe: null, current: null, wall: null, context: null, shown: [], model: null, answer: null, entrance: [], dealt: false,
-                ambientAt: 0, ambientUrl: null, ambientTimer: 0, hoverTimer: 0, peeked: null, peekedHtml: null, overviews: new Map(), sortBeforeSearch: null, active: false,
+                ambientAt: 0, ambientUrl: null, ambientTimer: 0, hoverTimer: 0, resting: null, peeked: null, peekedHtml: null, overviews: new Map(), sortBeforeSearch: null, active: false,
                 left: null, restore: null, enterDue: false});
             this.root.addEventListener('click', event => this.click(event));
             this.root.addEventListener('keydown', event => this.keydown(event));
             this.root.addEventListener('input', event => { if (event.target.matches('.tw-search input')) this.typed(event.target.value); });
             this.root.addEventListener('change', event => { if (event.target.matches('.tw-sort')) { this.state.sort = event.target.value; this.remember(); this.refresh(); } });
+            // The schedule's strip follows the pointer only once it has come to rest on an
+            // entry, as the wall's does on a card. On its way down to the strip's buttons the
+            // pointer crosses other entries, slowly at times: the strip keeps what it showed.
+            const rest = (item, event) => {
+                clearTimeout(this.hoverTimer);
+                this.resting = {item, x: event.clientX, y: event.clientY};
+                this.hoverTimer = setTimeout(() => { this.resting = null; if (item.isConnected) this.peekSchedule(Number(item.dataset.sc)); }, REST_MS);
+            };
             this.root.addEventListener('pointerover', event => {
                 const item = event.target.closest('[data-sc]');
-                if (!item || event.pointerType === 'touch') return;
-                clearTimeout(this.hoverTimer);
-                this.hoverTimer = setTimeout(() => this.peekSchedule(Number(item.dataset.sc)), 200);
+                if (!item || event.pointerType === 'touch' || item === this.resting?.item || item.classList.contains('focus')) return;
+                rest(item, event);
+            });
+            this.root.addEventListener('pointermove', event => {
+                const resting = this.resting;
+                if (resting && Math.hypot(event.clientX - resting.x, event.clientY - resting.y) > REST_DRIFT) rest(resting.item, event);
+            });
+            this.root.addEventListener('pointerout', event => {
+                if (this.resting && !this.resting.item.contains(event.relatedTarget)) { clearTimeout(this.hoverTimer); this.resting = null; }
             });
             this.root.addEventListener('focusin', event => { const item = event.target.closest('[data-sc]'); if (item) this.peekSchedule(Number(item.dataset.sc)); });
             // A key, a press or the wheel ends the entrance there: it never holds the page back.
@@ -794,7 +812,7 @@
             this.pause();
             this.unsubscribe?.();
             this.wall?.destroy();
-            clearTimeout(this.ambientTimer); clearTimeout(this.hoverTimer);
+            clearTimeout(this.ambientTimer); clearTimeout(this.hoverTimer); this.resting = null;
             this.view.classList.remove('tigerest-wall-view');
             this.root.remove();
         }
@@ -1312,7 +1330,14 @@
             if (!onCard && !free) return;
             const moves = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
             if (moves[event.key]) { if (this.wall.move(...moves[event.key])) { event.preventDefault(); event.stopPropagation(); } }
-            else if ((event.key === 'Enter' || event.key === ' ') && onCard) { event.preventDefault(); event.stopPropagation(); this.openWork(this.shown[Number(onCard.dataset.at)]); }
+            // Enter opens the card the info strip is about, also when the page itself holds the focus
+            // (a wall made again on the way back); Space stays the page's to scroll with there.
+            else if (event.key === 'Enter' || (event.key === ' ' && onCard)) {
+                const entry = this.shown[onCard ? Number(onCard.dataset.at) : this.wall.focus];
+                if (!entry) return;
+                event.preventDefault(); event.stopPropagation();
+                this.openWork(entry);
+            }
         }
     }
     // ---- taking the place of Emby's library page --------------------------------------
