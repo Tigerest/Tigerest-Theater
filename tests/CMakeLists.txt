@@ -782,6 +782,8 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_library_search.js)
   add_test(NAME test_anime_index
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_index.js)
+  add_test(NAME test_anime_store
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_store.js)
   add_test(NAME test_jellyfin_compat
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_jellyfin_compat.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_jellyfin_motion.js)

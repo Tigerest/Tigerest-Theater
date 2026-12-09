@@ -28,7 +28,7 @@
     const FOLLOWING_WINDOW = 90;            // days since the user last watched it
     const NEW_WINDOW = 14;                  // days an unwatched episode counts as new
     const VOTES = 50;                       // a Bangumi score with fewer votes is not shown
-    const MATCHED_SHARE = 0.2;              // a series library with a smaller share of matched shows is shown from Emby alone
+    const MATCHED_SHARE = 0.2;              // a library with a smaller share of matched works is shown from Emby alone
 
     const pad = number => String(number).padStart(2, '0');
     const text = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -102,7 +102,7 @@
     const work = item => ({id: String(item.Id), n: item.Name || '', o: item.OriginalTitle || '', s: item.SortName || '', y: item.ProductionYear || 0, p: day(item.PremiereDate),
         r: Number(item.CommunityRating) || 0, tmdb: tmdbOf(item), dc: minute(item.DateCreated), img: item.ImageTags?.Primary || '', bd: item.BackdropImageTags?.[0] || '', ud: userData(item.UserData)});
     const rows = {
-        series: item => ({...work(item), e: day(item.EndDate), la: minute(item.DateLastMediaAdded)}),
+        series: item => ({...work(item), e: day(item.EndDate)}),
         season: item => ({id: String(item.Id), sid: String(item.SeriesId || ''), sn: item.SeriesName || '', i: whole(item.IndexNumber) ? item.IndexNumber : -1, p: day(item.PremiereDate), img: item.ImageTags?.Primary || ''}),
         episode: item => ({id: String(item.Id), sid: String(item.SeriesId || ''), sn: item.SeriesName || '', season: String(item.SeasonId || ''), si: whole(item.ParentIndexNumber) ? item.ParentIndexNumber : -1,
             v: [whole(item.IndexNumber) ? item.IndexNumber : -1, day(item.PremiereDate), minute(item.DateCreated), item.UserData?.Played ? 1 : 0, minute(item.UserData?.LastPlayedDate), whole(item.IndexNumberEnd) ? item.IndexNumberEnd : 0]}),
@@ -279,7 +279,7 @@
             kind: 'series', id: series.id, library, name: series.n, original: series.o, sortName: series.s || series.n, year: series.y, img: series.img, backdrop: series.bd,
             tmdb: series.tmdb, tmdbRating: series.r || 0, created: series.dc, fav: Boolean(series.ud?.fav), genres: [], minutes: 0, premiere: series.p,
             seasons, specials, latest: seasons[seasons.length - 1] || null, count: seasons.reduce((sum, season) => sum + season.count, 0), files: watched + unwatched, watched, unwatched,
-            lastPlayed, lastAdded: (!whole && series.la) || maxOf(all, season => season.lastCreated) || series.dc, lastAired: maxOf(seasons, season => season.lastAired), airing, my,
+            lastPlayed, lastAdded: maxOf(all, season => season.lastCreated) || series.dc, lastAired: maxOf(seasons, season => season.lastAired), airing, my,
             score: scored?.score || 0, rank: scored?.rank || 0, votes: scored?.votes || 0, collects: subjects.reduce((max, subject) => Math.max(max, subject.collects || 0), 0),
             tags: gather(subjects, subject => subject.tags, 8), studios: gather(subjects, subject => subject.studios, 3), directors: gather(subjects, subject => subject.directors, 3),
             source: subjects.find(subject => subject.source)?.source || '', nameCn: subjects[0]?.nameCn || '', aliases: gather(subjects, namesOf, 16),
@@ -288,7 +288,7 @@
     }
 
     function movieCard(movie, works, clock, library) {
-        const subject = works?.subjects?.[works.movie?.[movie.tmdb]?.subject] || null, played = Boolean(movie.ud?.played);
+        const found = works?.movie?.[movie.tmdb], subject = (found && found.match !== 'low' && works.subjects?.[found.subject]) || null, played = Boolean(movie.ud?.played);
         return {
             kind: 'movie', id: movie.id, library, name: movie.n, original: movie.o, sortName: movie.s || movie.n, year: movie.y, img: movie.img, backdrop: movie.bd,
             tmdb: movie.tmdb, tmdbRating: movie.r || 0, created: movie.dc, fav: Boolean(movie.ud?.fav), genres: movie.g || [], minutes: movie.min || 0, premiere: movie.p,
@@ -386,15 +386,15 @@
     }
 
     // library: what assemble() returns. works: the backend's answer for it
-    // (tv, movie, subjects, names), or null to go by Emby alone. A series
-    // library the backend knows almost nothing of (live action) is shown from
-    // Emby alone as well.
+    // (tv, movie, subjects, names), or null to go by Emby alone. A library the
+    // backend knows almost nothing of (live action, or before its first
+    // answer) is shown from Emby alone as well.
     function build(library, works, clock) {
         const series = library.type === 'tvshows', complete = library.complete !== false;
         const make = from => series ? library.series.map(one => seriesCard(one, from, clock, library.id, complete)).filter(card => card.seasons.length || card.specials)
             : library.movies.map(one => movieCard(one, from, clock, library.id));
         let cards = make(works), enriched = Boolean(works);
-        if (enriched && series && cards.filter(card => card.matched).length < cards.length * MATCHED_SHARE) { enriched = false; cards = make(null); }
+        if (enriched && cards.filter(card => card.matched).length < cards.length * MATCHED_SHARE) { enriched = false; cards = make(null); }
         const index = {cards, type: library.type, library: library.id, enriched, complete, clock, names: enriched ? works.names || {} : {}, byId: new Map(cards.map(card => [card.id, card]))};
         index.facets = describe(cards, index);
         return index;
@@ -655,6 +655,441 @@
         return {week, entries, finished, later, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
     }
 
+    // ---- reading and keeping -----------------------------------------------------
+    //
+    // From here on the script talks to the server and to the device: it reads
+    // a library's lists from Emby, keeps them in IndexedDB of the server's own
+    // origin for the signed-in user, afterwards reads only what changed, and
+    // asks the backend what it knows of the library's TMDB ids. The Apple TV
+    // client does this part its own way.
+
+    const MINUTE = 60e3, FORMAT = 1, PAGE = 5000, STRAYS = 40, BATCH = 500;
+    const RECENT = 120 * DAY;               // what aired this lately is read first, so the wall can open
+    const OVERLAP = 10 * MINUTE;            // changes are asked for from a little before the last check
+    const RENEW = 30 * DAY;                 // a library is read in full again this often
+    const REFRESH = 20e3;                   // two checks of one library are at least this far apart
+    const WORKS_TTL = 7 * DAY, AIRING_TTL = DAY, SCHEDULE_TTL = 6 * HOUR, FORGET = 30 * DAY;
+    const BACKEND_RETRY = 30 * MINUTE, BACKEND_TIMEOUT = 20e3;
+
+    const LISTS = {
+        Series: {IncludeItemTypes: 'Series', EnableUserData: true, ImageTypeLimit: 1, EnableImageTypes: 'Primary,Backdrop',
+            Fields: 'OriginalTitle,SortName,ProductionYear,PremiereDate,EndDate,CommunityRating,ProviderIds,DateCreated'},
+        Season: {IncludeItemTypes: 'Season', EnableUserData: false, ImageTypeLimit: 1, EnableImageTypes: 'Primary', Fields: 'PremiereDate'},
+        Episode: {IncludeItemTypes: 'Episode', EnableUserData: true, EnableImages: false, Fields: 'PremiereDate,DateCreated,UserDataLastPlayedDate'},
+        Movie: {IncludeItemTypes: 'Movie', EnableUserData: true, ImageTypeLimit: 1, EnableImageTypes: 'Primary,Backdrop',
+            Fields: 'OriginalTitle,SortName,ProductionYear,PremiereDate,CommunityRating,ProviderIds,DateCreated,Genres,Studios,People,UserDataLastPlayedDate'},
+    };
+    // Only what this user has watched or marked: no images, and of the fields
+    // the one without which Emby 4.10 leaves the time of watching out.
+    const STATE = {EnableUserData: true, EnableImages: false, Fields: 'UserDataLastPlayedDate'};
+    const SHELVES = {Series: ['series', 'series'], Season: ['season', 'seasons'], Episode: ['episode', 'episodes'], Movie: ['movie', 'movies']};
+    const TYPES = {tvshows: ['Series', 'Season', 'Episode'], movies: ['Movie']};
+    const emptyRows = () => ({series: new Map(), seasons: new Map(), episodes: new Map(), movies: new Map(), strayTmdb: {}});
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+    // One record for each library of each user of each server, and one for
+    // what the backend answered.
+    const browserStorage = {
+        async run(mode, work) {
+            const database = await new Promise((resolve, reject) => {
+                const request = indexedDB.open('tigerest-anime-index', 1);
+                request.onupgradeneeded = () => request.result.createObjectStore('records');
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            try {
+                return await new Promise((resolve, reject) => {
+                    const transaction = database.transaction('records', mode), request = work(transaction.objectStore('records'));
+                    transaction.oncomplete = () => resolve(request.result);
+                    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+                });
+            } finally { database.close(); }
+        },
+        read(key) { return this.run('readonly', store => store.get(key)); },
+        write(key, value) { return this.run('readwrite', store => store.put(value, key)); },
+        // Every record whose key starts with this.
+        clear(prefix) { return this.run('readwrite', store => store.delete(IDBKeyRange.bound(prefix, prefix + String.fromCharCode(0xffff)))); }
+    };
+
+    // One library of the signed-in user: its rows, the index built from them,
+    // and whoever wants to hear when the index changes.
+    class Shelf {
+        constructor(store, account, view) {
+            Object.assign(this, {store, account, view: {id: String(view.id), name: view.name || '', type: view.type}, rows: null, complete: false, meta: null, index: null,
+                error: '', busy: false, listeners: new Set(), started: null, refreshing: null, learning: null, checked: 0, stored: 0});
+        }
+        get key() { return this.account.key + '|' + this.view.id; }
+        live() { return this.store.account === this.account && this.store.shelves.get(this.view.id) === this; }
+        on(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
+        emit() {
+            for (const listener of [...this.listeners]) {
+                try { listener(this); } catch (error) { console.warn('Tigerest Theater: poster wall listener failed', String(error?.message || error)); }
+            }
+        }
+        fail(error) {
+            this.busy = false;
+            if (this.account.abort.signal.aborted) return;
+            this.error = String(error?.message || error);
+            console.warn('Tigerest Theater: the library was not read for the poster wall', this.error);
+            this.emit();
+        }
+
+        async request(query) {
+            const {api, user, abort} = this.account;
+            const response = await this.store.fetch(api.getUrl('Users/' + user + '/Items', query), {headers: {'X-Emby-Token': api.accessToken(), Accept: 'application/json'}, signal: abort.signal});
+            if (!response.ok) throw new Error('library list: HTTP ' + response.status);
+            const stamp = Date.parse(response.headers?.get?.('Date') || '');
+            return {data: await response.json(), at: Number.isFinite(stamp) ? stamp : this.store.now()};
+        }
+        // Every item of one type under this library. Returns the server's time of the first answer.
+        async pages(type, query, each) {
+            let at = 0;
+            for (let start = 0; ; start += PAGE) {
+                const page = await this.request({ParentId: this.view.id, Recursive: true, EnableTotalRecordCount: false, SortBy: 'SortName', SortOrder: 'Ascending', ...LISTS[type], ...query, StartIndex: start, Limit: PAGE});
+                if (!start) at = page.at;
+                const items = page.data.Items || [];
+                each(items);
+                if (items.length < PAGE) return at;
+            }
+        }
+        async total(type, query = {}) {
+            const page = await this.request({ParentId: this.view.id, Recursive: true, IncludeItemTypes: type, EnableImages: false, EnableUserData: false, ...query, EnableTotalRecordCount: true, Limit: 0});
+            return Number(page.data.TotalRecordCount) || 0;
+        }
+        take(into, type, items) {
+            const [kind, list] = SHELVES[type];
+            for (const item of items) into[list].set(String(item.Id), rows[kind](item));
+        }
+        // The TMDB ids of Series items that hold seasons or episodes without being listed.
+        async strays(into) {
+            const unknown = strays({series: [...into.series.values()], seasons: [...into.seasons.values()], episodes: [...into.episodes.values()]}).filter(id => !(id in into.strayTmdb));
+            for (let at = 0; at < unknown.length; at += STRAYS) {
+                const batch = unknown.slice(at, at + STRAYS);
+                const found = (await this.request({Ids: batch.join(','), EnableImages: false, EnableUserData: false, Fields: 'ProviderIds'})).data.Items || [];
+                // One that has no TMDB id is not asked about again: its name decides.
+                for (const id of batch) into.strayTmdb[id] = '';
+                for (const item of found) into.strayTmdb[String(item.Id)] = tmdbOf(item);
+            }
+        }
+
+        rebuild() {
+            const from = this.rows;
+            const lists = {series: [...from.series.values()], seasons: [...from.seasons.values()], episodes: [...from.episodes.values()], movies: [...from.movies.values()], strayTmdb: from.strayTmdb, complete: this.complete};
+            this.index = build(assemble(this.view, lists), this.store.worksFor(), clockAt(this.store.now(), this.store.local));
+            this.error = '';
+            this.emit();
+        }
+
+        // From the device's record when there is one, else from the server.
+        start() {
+            return this.started ||= (async () => {
+                const record = await Promise.resolve().then(() => this.store.storage.read(this.key)).catch(() => null);
+                if (!this.live()) return;
+                if (record?.format === FORMAT && record.type === this.view.type) {
+                    this.rows = {series: new Map(record.series.map(row => [row.id, row])), seasons: new Map(record.seasons.map(row => [row.id, row])),
+                        episodes: new Map(record.episodes.map(row => [row.id, row])), movies: new Map(record.movies.map(row => [row.id, row])), strayTmdb: record.strayTmdb || {}};
+                    this.meta = {full: record.full, synced: record.synced, delta: record.delta, userDelta: record.userDelta, skew: record.skew || TYPES[this.view.type].map(() => 0)};
+                    this.stored = record.synced;
+                    this.complete = true;
+                    this.rebuild();
+                    this.store.learn(this);
+                    await this.refresh(true);
+                } else await this.download();
+            })().catch(error => this.fail(error));
+        }
+
+        // All of it. The first time, what makes a wall comes first (the shows,
+        // their seasons, what aired lately) and every episode follows.
+        async download() {
+            const fresh = emptyRows(), first = !this.rows, types = TYPES[this.view.type];
+            this.busy = true;
+            let synced;
+            if (this.view.type === 'movies') synced = await this.pages('Movie', {}, items => this.take(fresh, 'Movie', items));
+            else {
+                const since = new Date(this.store.now() - RECENT).toISOString();
+                [synced] = await Promise.all([this.pages('Series', {}, items => this.take(fresh, 'Series', items)), this.pages('Season', {}, items => this.take(fresh, 'Season', items)),
+                    first ? this.pages('Episode', {MinPremiereDate: since}, items => this.take(fresh, 'Episode', items)) : 0]);
+                await this.strays(fresh);
+                if (!this.live()) return;
+                if (first) {
+                    Object.assign(this, {rows: fresh, complete: false});
+                    this.rebuild();
+                    this.store.learn(this);
+                }
+                const every = emptyRows();
+                await this.pages('Episode', {}, items => this.take(every, 'Episode', items));
+                fresh.episodes = every.episodes;
+                await this.strays(fresh);
+            }
+            // A server that ignores these two would answer every check with the whole list.
+            const ahead = new Date(synced + 365 * DAY).toISOString();
+            const delta = await this.total(types.join(','), {MinDateLastSaved: ahead}) === 0;
+            const userDelta = this.view.type === 'tvshows' && await this.total('Episode', {MinDateLastSavedForUser: ahead}) === 0;
+            // How far the server's own counts are from what its lists gave. Nothing, as a rule;
+            // a server where they differ is not read in full again at every check because of it.
+            const counts = await Promise.all(types.map(type => this.total(type)));
+            const skew = types.map((type, at) => counts[at] - fresh[SHELVES[type][1]].size);
+            if (!this.live()) return;
+            Object.assign(this, {rows: fresh, complete: true, busy: false, meta: {full: this.store.now(), synced, delta, userDelta, skew}});
+            this.rebuild();
+            this.store.learn(this);
+            console.info('Tigerest Theater: poster wall knows ' + (fresh.series.size || fresh.movies.size) + ' works of one library');
+            await this.save();
+        }
+
+        // What changed on the server since the last check, and what this user
+        // has watched or marked since. force: check now, even right after another.
+        refresh(force = false) {
+            if (!this.rows || !this.complete || !this.live()) return Promise.resolve(false);
+            if (this.refreshing) return this.refreshing;
+            if (!force && this.store.now() - this.checked < REFRESH) return Promise.resolve(false);
+            this.checked = this.store.now();
+            const work = (async () => {
+                const {meta, rows: held} = this, types = TYPES[this.view.type], series = this.view.type === 'tvshows';
+                if (this.store.now() - meta.full > RENEW) { await this.download(); return true; }
+                let changed = false, synced = meta.synced;
+                const put = (list, id, row) => { if (!same(held[list].get(id), row)) { held[list].set(id, row); changed = true; } };
+                if (meta.delta) {
+                    const since = new Date(meta.synced - OVERLAP).toISOString();
+                    const stamps = await Promise.all(types.map(type => this.pages(type, {MinDateLastSaved: since}, items => { for (const item of items) put(SHELVES[type][1], String(item.Id), rows[SHELVES[type][0]](item)); })));
+                    synced = stamps[0];
+                }
+                // Favourites, and for a film whether it was watched.
+                const marks = async type => this.pages(type, STATE, items => {
+                    for (const item of items) { const row = held[SHELVES[type][1]].get(String(item.Id)); if (row) put(SHELVES[type][1], row.id, {...row, ud: userData(item.UserData)}); }
+                });
+                const watched = async query => this.pages('Episode', {...STATE, ...query}, items => {
+                    for (const item of items) {
+                        const row = held.episodes.get(String(item.Id));
+                        if (row) put('episodes', row.id, {...row, v: [row.v[0], row.v[1], row.v[2], item.UserData?.Played ? 1 : 0, minute(item.UserData?.LastPlayedDate), row.v[5]]});
+                    }
+                });
+                if (!series) await marks('Movie');
+                else {
+                    const since = new Date(meta.synced - OVERLAP).toISOString();
+                    await Promise.all([marks('Series'), meta.userDelta ? watched({MinDateLastSavedForUser: since}) : null]);
+                    // The count of watched episodes tells whether that was all of it.
+                    const playedCount = () => { let count = 0; for (const row of held.episodes.values()) if (row.v[3]) count++; return count; };
+                    if (!meta.userDelta || await this.total('Episode', {IsPlayed: true}) !== playedCount()) {
+                        const seen = new Set();
+                        await this.pages('Episode', {...STATE, IsPlayed: true}, items => {
+                            for (const item of items) {
+                                const row = held.episodes.get(String(item.Id));
+                                seen.add(String(item.Id));
+                                if (row) put('episodes', row.id, {...row, v: [row.v[0], row.v[1], row.v[2], 1, minute(item.UserData?.LastPlayedDate), row.v[5]]});
+                            }
+                        });
+                        for (const row of [...held.episodes.values()]) if (row.v[3] && !seen.has(row.id)) put('episodes', row.id, {...row, v: [row.v[0], row.v[1], row.v[2], 0, row.v[4], row.v[5]]});
+                    }
+                }
+                // Items that are gone, or that the changes did not bring: the counts no longer agree.
+                const totals = await Promise.all(types.map(type => this.total(type)));
+                if (!this.live()) return false;
+                if (types.some((type, at) => totals[at] - held[SHELVES[type][1]].size !== meta.skew[at])) { await this.download(); return true; }
+                await this.strays(held);
+                if (!this.live()) return false;
+                this.meta = {...meta, synced};
+                if (changed) this.rebuild();
+                // An unchanged library is written again only to move its date along.
+                if (changed || synced - this.stored > DAY / 4) await this.save();
+                this.store.learn(this);
+                return changed;
+            })().catch(error => { this.fail(error); return false; }).finally(() => { if (this.refreshing === work) this.refreshing = null; });
+            return this.refreshing = work;
+        }
+
+        save() {
+            const {rows: held, meta} = this;
+            if (!held || !meta || !this.complete || !this.live()) return Promise.resolve();
+            return Promise.resolve().then(() => this.store.storage.write(this.key, {format: FORMAT, type: this.view.type, name: this.view.name, ...meta, series: [...held.series.values()], seasons: [...held.seasons.values()],
+                episodes: [...held.episodes.values()], movies: [...held.movies.values()], strayTmdb: held.strayTmdb})).then(() => { this.stored = meta.synced; }).catch(() => {});
+        }
+    }
+
+    class AnimeStore {
+        constructor({connectionManager, events, storage = browserStorage, fetch = (...args) => window.fetch(...args), now = Date.now, local = deviceTime, poll = 2000} = {}) {
+            Object.assign(this, {connectionManager, storage, fetch, now, local, account: null, shelves: new Map(), works: null, lastKey: '', dropped: '', backendRetry: 0, listeners: new Set()});
+            this.watch = this.watch.bind(this);
+            this.signedOut = () => {
+                const key = this.account?.key || this.lastKey;
+                this.leave();
+                this.lastKey = '';
+                if (key) this.drop(key + '|');
+            };
+            events?.on?.(connectionManager, 'localusersignedin', this.watch);
+            events?.on?.(connectionManager, 'localusersignedout', this.signedOut);
+            if (poll) this.timer = setInterval(this.watch, poll);
+            this.watch();
+        }
+        // The wall is for Emby; on Jellyfin its library pages stay as they are.
+        enabled() { return window.jmpInfo?.settings?.main?.animeWall !== false && !window.TigerestServer?.isJellyfin?.(); }
+        metadata() { return window.jmpInfo?.settings?.main?.animeMetadata !== false; }
+        drop(prefix) { Promise.resolve().then(() => this.storage.clear(prefix)).catch(() => {}); }
+        on(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
+
+        // Follow the signed-in user: what is kept belongs to one user of one server.
+        watch() {
+            const api = this.connectionManager?.currentApiClient?.();
+            const user = api && typeof api.getUrl === 'function' && api.accessToken?.() ? api.getCurrentUserId?.() : '';
+            const key = user ? api.serverId() + '|' + user : '';
+            if (key && !this.enabled()) {
+                // Switched off: nothing of it stays on the device either.
+                this.leave();
+                if (this.dropped !== key) this.drop((this.dropped = key) + '|');
+                return;
+            }
+            this.dropped = '';
+            if (key !== (this.account?.key || '') || (key && this.account.api !== api)) {
+                this.leave();
+                if (key) this.enter(api, String(user), key);
+            }
+            // The backend's part goes when its own setting is switched off, and comes back with it.
+            const account = this.account;
+            if (account?.works && this.metadata() !== account.asking) {
+                account.asking = this.metadata();
+                if (!account.asking) { this.works = null; this.drop(account.key + '|#works'); } else this.works = this.blank();
+                this.backendRetry = 0;
+                for (const shelf of this.shelves.values()) if (shelf.rows) { shelf.rebuild(); this.learn(shelf); }
+            }
+        }
+        leave() {
+            if (!this.account) return;
+            this.account.abort.abort();
+            this.lastKey = this.account.key;
+            clearTimeout(this.saveTimer);
+            Object.assign(this, {account: null, works: null, backendRetry: 0});
+            this.shelves.clear();
+            for (const listener of [...this.listeners]) listener();
+        }
+        enter(api, user, key) {
+            const account = this.account = {api, user, key, abort: new AbortController(), asking: this.metadata(), works: false};
+            account.ready = Promise.resolve().then(() => account.asking ? this.storage.read(key + '|#works') : null).catch(() => null).then(record => {
+                if (this.account !== account) return;
+                account.works = true;
+                this.works = !this.metadata() ? null : record?.format === FORMAT ? record : this.blank();
+            });
+        }
+        blank() { return {format: FORMAT, tv: {}, movie: {}, subjects: {}, names: {}, schedule: null}; }
+
+        // The library of one of the user's views: {id, name, type}, type being
+        // Emby's CollectionType. null when nobody is signed in, the wall is
+        // switched off, or the view is no library of shows or films.
+        open(view) {
+            this.watch();
+            const account = this.account;
+            if (!account || !TYPES[view?.type]) return null;
+            let shelf = this.shelves.get(String(view.id));
+            if (!shelf) this.shelves.set(String(view.id), shelf = new Shelf(this, account, view));
+            account.ready.then(() => shelf.start());
+            return shelf;
+        }
+
+        // ---- the backend ----
+
+        worksFor() { return this.metadata() ? this.works : null; }
+        // The community service's address: the one on the home network when the
+        // server itself is reached there, the public one otherwise.
+        base() { return window.TigerestCommunityClient?.baseFor?.(this.account?.api?.serverAddress?.()) || ''; }
+        imageUrl(subject) { const base = this.base(); return base && subject ? base + '/anime/images/' + encodeURIComponent(subject) : ''; }
+        async backend(path, options = {}) {
+            const base = this.base(), account = this.account;
+            if (!base || !account) throw new Error('no backend');
+            const controller = new AbortController(), stop = () => controller.abort(), timer = setTimeout(stop, BACKEND_TIMEOUT);
+            account.abort.signal.addEventListener('abort', stop, {once: true});
+            try {
+                // Nothing of the Emby session goes along: no token, no server id, no user id.
+                const response = await this.fetch(base + path, {...options, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal});
+                if (!response.ok) throw new Error('anime data: HTTP ' + response.status);
+                const body = await response.json();
+                return body?.data || body;
+            } finally {
+                clearTimeout(timer);
+                account.abort.signal.removeEventListener('abort', stop);
+            }
+        }
+        unreachable(error) {
+            this.backendRetry = this.now() + BACKEND_RETRY;
+            if (!this.account?.abort.signal.aborted) console.info('Tigerest Theater: no anime data from the backend for now', String(error?.message || error));
+        }
+        // Ask the backend about what this library holds and the device does not
+        // know yet, or has known for long enough. Only TMDB ids and season
+        // numbers are sent.
+        learn(shelf) {
+            const works = this.works, account = this.account;
+            if (!this.metadata() || !works || !shelf.index || this.now() < this.backendRetry) return Promise.resolve(false);
+            if (shelf.learning) return shelf.learning;
+            const now = this.now(), tv = [], movie = [];
+            for (const card of shelf.index.cards) {
+                if (!card.tmdb) continue;
+                if (card.kind === 'movie') { if (!works.movie[card.tmdb] || now - works.movie[card.tmdb].at > WORKS_TTL) movie.push(card.tmdb); continue; }
+                const seasons = card.seasons.map(season => season.i), known = works.tv[card.tmdb], current = card.airing || card.seasons.some(season => season.upcoming);
+                if (seasons.length && (!known || now - known.at > (current ? AIRING_TTL : WORKS_TTL) || seasons.some(number => !known.asked.includes(number)))) tv.push({id: card.tmdb, seasons});
+            }
+            if (!tv.length && !movie.length) return Promise.resolve(false);
+            const work = (async () => {
+                const asked = [...tv.map(one => ['tv', one]), ...movie.map(id => ['movie', id])];
+                for (let at = 0; at < asked.length; at += BATCH) {
+                    const batch = asked.slice(at, at + BATCH), body = {tv: batch.filter(one => one[0] === 'tv').map(one => one[1]), movie: batch.filter(one => one[0] === 'movie').map(one => one[1])};
+                    const answer = await this.backend('/anime/works', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+                    if (this.account !== account || this.works !== works) return false;
+                    // An id the backend has nothing for is remembered too, and not asked about again for a week.
+                    for (const one of body.tv) works.tv[one.id] = {at: now, asked: one.seasons, seasons: answer.tv?.[one.id]?.seasons || null};
+                    for (const id of body.movie) works.movie[id] = {at: now, ...(answer.movie?.[id] || {})};
+                    Object.assign(works.subjects, answer.subjects || {});
+                    Object.assign(works.names, answer.names || {});
+                }
+                for (const open of this.shelves.values()) if (open.rows) open.rebuild();
+                this.saveWorks();
+                return true;
+            })().catch(error => { this.unreachable(error); return false; }).finally(() => { if (shelf.learning === work) shelf.learning = null; });
+            // What the library came to hold while that was under way (the seasons only its episodes tell of).
+            work.then(answered => { if (answered && shelf.live()) this.learn(shelf); });
+            return shelf.learning = work;
+        }
+        // This quarter's broadcasts as the backend lists them, or null.
+        async schedule() {
+            const works = this.works;
+            if (!this.metadata() || !works) return null;
+            const today = clockAt(this.now(), this.local).today, quarter = today.slice(0, 4) + '-' + pad(Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1);
+            const kept = works.schedule?.quarter === quarter ? works.schedule : null;
+            if ((kept && this.now() - kept.at < SCHEDULE_TTL) || this.now() < this.backendRetry) return kept;
+            try {
+                const answer = await this.backend('/anime/schedule?quarter=' + quarter);
+                if (this.works !== works) return null;
+                works.schedule = {quarter, items: answer.items || [], at: this.now()};
+                this.saveWorks();
+                return works.schedule;
+            } catch (error) {
+                this.unreachable(error);
+                return kept;
+            }
+        }
+        saveWorks() {
+            clearTimeout(this.saveTimer);
+            this.saveTimer = setTimeout(() => {
+                const works = this.works, account = this.account, now = this.now();
+                if (!works || !account) return;
+                // What no library has asked about for a month goes, and with it the subjects only it used.
+                const used = new Set();
+                for (const [id, one] of Object.entries(works.tv)) {
+                    if (now - one.at > FORGET) { delete works.tv[id]; continue; }
+                    for (const matches of Object.values(one.seasons || {})) for (const match of matches) used.add(String(match.subject));
+                }
+                for (const [id, one] of Object.entries(works.movie)) { if (now - one.at > FORGET) delete works.movie[id]; else if (one.subject) used.add(String(one.subject)); }
+                for (const id of Object.keys(works.subjects)) if (!used.has(id)) delete works.subjects[id];
+                Promise.resolve().then(() => this.storage.write(account.key + '|#works', works)).catch(() => {});
+            }, 1500);
+        }
+        state() {
+            return {enabled: this.enabled(), metadata: this.metadata(), account: this.account?.key || '', libraries: [...this.shelves.values()].map(shelf => ({id: shelf.view.id, type: shelf.view.type,
+                works: shelf.index?.cards.length ?? null, complete: shelf.complete, enriched: shelf.index?.enriched ?? null, synced: shelf.meta?.synced ?? null, error: shelf.error})),
+                known: this.works ? Object.keys(this.works.tv).length + Object.keys(this.works.movie).length : null};
+        }
+    }
+
     window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
-        clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS};
+        clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS, AnimeStore, instance: null};
+    window._animeIndexPlugin = class extends AnimeStore {
+        constructor(options) { super(options); window.TigerestAnimeIndex.instance = this; }
+    };
 })();

@@ -21,8 +21,9 @@ const FILE = path.join(root, 'apple/Core/Tests/AppleCoreTests/Fixtures/anime-ind
 const NOW = Date.parse('2026-12-09T12:40:00Z');           // Wednesday 20:40 in Shanghai
 const ZONE = 'Asia/Shanghai', OTHER_ZONE = 'America/Los_Angeles';
 
-function load() {
-    const context = {};
+// more: what the page would give the script (the reading part needs a console, timers and so on).
+function load(more = {}) {
+    const context = {...more};
     context.window = context;
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(root, 'native/animeIndex.js'), 'utf8'), context, {filename: 'animeIndex.js'});
@@ -81,7 +82,7 @@ function fixture() {
         // season: {i, first, count, step, days, have, watched, played, added, local, pairs, loose, under, rowless, future}
         function show(spec) {
             const id = spec.id || String(++seriesId), first = spec.seasons.filter(season => season.i > 0)[0]?.first || spec.seasons[0].first;
-            let unplayed = 0, total = 0, newest = '';
+            let unplayed = 0, total = 0;
             for (const season of spec.seasons) {
                 const under = season.under || id, sid = String(++seasonId), step = season.step || 7;
                 if (!season.rowless) lists.seasons.push({Id: sid, SeriesId: under, SeriesName: spec.name, IndexNumber: season.i, PremiereDate: airDate(season.first, season.local),
@@ -94,7 +95,6 @@ function fixture() {
                     if (covered) continue;
                     const seen = Array.isArray(season.watched) ? season.watched.includes(number) : number <= (season.watched || 0);
                     const created = (season.added || day) + 'T15:20:00.0000000Z';
-                    if (created > newest) newest = created;
                     total++;
                     if (!seen) unplayed++;
                     lists.episodes.push({Id: String(++episodeId), SeriesId: under, SeriesName: spec.name, SeasonId: season.rowless ? undefined : sid, ParentIndexNumber: season.i, IndexNumber: number,
@@ -107,7 +107,7 @@ function fixture() {
             if (spec.stray) return id;
             lists.series.push({Id: id, Name: spec.name, OriginalTitle: spec.original || '', SortName: spec.sort || spec.name, ProductionYear: spec.year || Number(first.slice(0, 4)), PremiereDate: airDate(first, false),
                 EndDate: spec.ended ? airDate(spec.ended, false) : undefined, CommunityRating: spec.rating, ProviderIds: spec.tmdb ? {Tmdb: spec.tmdb, Tvdb: '1' + spec.tmdb} : {},
-                DateCreated: (spec.created || first) + 'T10:00:00.0000000Z', DateLastMediaAdded: newest || undefined, ImageTags: {Primary: image(id)}, BackdropImageTags: spec.plain ? [] : [image('b' + id)],
+                DateCreated: (spec.created || first) + 'T10:00:00.0000000Z', ImageTags: {Primary: image(id)}, BackdropImageTags: spec.plain ? [] : [image('b' + id)],
                 UserData: {Played: total > 0 && !unplayed, UnplayedItemCount: unplayed, IsFavorite: Boolean(spec.fav)}});
             return id;
         }
