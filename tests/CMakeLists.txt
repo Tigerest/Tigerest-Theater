@@ -580,6 +580,7 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_home_data.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_backdrop.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_orders.js
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test_home_continue.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_motion.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_registration.js)
   add_test(NAME test_offline_downloads

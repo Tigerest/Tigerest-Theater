@@ -848,7 +848,7 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
         }
     };
     load();
-    return {node, dispose: () => abort.abort()};
+    return {node, reload: load, dispose: () => abort.abort()};
 }
 
 function getTigerestSettingsCategories() {
@@ -861,7 +861,7 @@ function getTigerestSettingsCategories() {
         home: {
             title: '首页设置',
             icon: '&#xe88a;', // home
-            subtitle: '启动全屏、展示顺序、继续观看与主题曲'
+            subtitle: '启动全屏、展示顺序、汇总栏目与主题曲'
         },
         audio: {
             title: '音频',
@@ -1459,6 +1459,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     let rifeExtensionPanel = null, homeLibraries = null, shortcutEditor = null;
     const saveSetting = (section, key, value) => {
         jmpInfo.settings[section][key] = value;
+        // The list of home folders names the summary entry that was just chosen.
+        if (section === 'home' && key === 'summaryEntry') homeLibraries?.reload();
         if (section === 'video' && key === 'aiRife') updateRifeStatus();
         if (section === 'video' && (key === 'aiRifeModel' || key === 'aiRifeTarget')) {
             const control = settingControls.get(key);

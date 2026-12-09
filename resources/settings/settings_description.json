@@ -229,6 +229,13 @@
         "possible_values": [["resume", "继续观看"], ["recent", "最近入库"], ["release", "发行时间"], ["rating", "评分"]]
       },
       {
+        "value": "summaryEntry",
+        "default": "continue",
+        "display_name": "汇总栏目",
+        "help": "首页左侧媒体夹之外的那一项。继续观看：汇总所有媒体夹里看了一部分的作品；收藏：汇总你收藏的作品。",
+        "possible_values": [["continue", "继续观看"], ["favorites", "收藏"]]
+      },
+      {
         "value": "themeSongs",
         "default": true,
         "display_name": "播放主题曲",

@@ -22,6 +22,10 @@ withBrowser(routes,async({evaluate,call})=>{
   check(document.hasFocus(),'keyboard-focus fixture has an active page');
   const wait=async(fn)=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('condition timeout: '+JSON.stringify({visibility:document.visibilityState,animations:window.gallery?.animations.map(a=>({state:a.playState,time:a.currentTime}))}));};
   check(window.TigerestHomeGallery,'rebuilt gallery is available');
+  // These checks were written with Favorites as the summary entry. The default,
+  // Continue Watching, is checked after them (window.defaultSummary).
+  const chosen=TigerestHomeData.summaryEntry;TigerestHomeData.summaryEntry=()=>chosen('favorites');
+  window.defaultSummary=()=>{TigerestHomeData.summaryEntry=chosen;};
   // This fixture verifies the Gallery in isolation; actual navigation has its own fixture.
   window.TigerestHomeMotion=null;
   const opened=[],requests=[],fullscreen=[];let heldResolve,currentUser='one';
@@ -228,6 +232,18 @@ withBrowser(routes,async({evaluate,call})=>{
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  const spans=await evaluate('(async()=>{const host=document.getElementById("home"),widths={};for(const display of ["block","flex"]){host.style.display=display;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));widths[display]=[host.getBoundingClientRect().width,document.querySelector(".tg-home").getBoundingClientRect().width];}host.style.display="";return widths;})()');
  for(const [display,[host,home]] of Object.entries(spans))assert.ok(Math.abs(host-home)<=1,'the gallery spans a '+display+' host '+JSON.stringify(spans));
+ // Continue Watching, the default summary entry: named, last, without a page of its own.
+ const gathered=await evaluate(`(async()=>{
+  window.defaultSummary();gallery.stop();await gallery.start({});gallery.finishEntrance();
+  const wait=async fn=>{for(let i=0;i<300;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('Continue Watching did not load')};
+  const entry=gallery.libraryList.lastElementChild,opened=[];
+  gallery.options.router={showItem:item=>opened.push(item),showFavorites:()=>opened.push('favorites')};
+  entry.click();await wait(()=>gallery.selectedLibrary?.kind==='continue'&&!gallery.status.hidden&&gallery.status.textContent.includes('看了一半'));
+  entry.click();gallery.more.click();await new Promise(r=>setTimeout(r,60));
+  return {entries:gallery.libraryList.children.length,id:entry.dataset.libraryId,name:entry.querySelector('.tg-library-name').textContent,index:entry.querySelector('.tg-library-index').textContent,
+   title:gallery.railTitle.textContent,more:[gallery.more.disabled,getComputedStyle(gallery.more).visibility],status:gallery.status.textContent.replace(/重试$/,''),opened:opened.length,art:entry.querySelector('img').src.split('/').pop()};
+ })()`);
+ assert.deepEqual(gathered,{entries:8,id:'tigerest-continue',name:'继续观看',index:'CONTINUE',title:'继续观看',more:[true,'hidden'],status:'还没有看了一半的作品。',opened:0,art:'favorites.png'});
  if(process.env.TIGEREST_HOME_SCREENSHOTS){
   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await evaluate(`(async()=>{

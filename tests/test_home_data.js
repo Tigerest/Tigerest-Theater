@@ -4,10 +4,12 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 
-function dataSource(libraryLayout){
+// These checks describe the home with Favorites as its summary entry; the
+// default, Continue Watching, has its own file (test_home_continue.js).
+function dataSource(libraryLayout,summaryEntry='favorites'){
  const file=path.join(__dirname,'../native/homeData.js');
  assert.ok(fs.existsSync(file),'the rebuilt home has a shared server-independent data source');
- const context={URL,AbortController,Date,Promise,Map,Set,jmpInfo:{settings:{home:{libraryLayout}}}};context.window=context;
+ const context={URL,AbortController,Date,Promise,Map,Set,jmpInfo:{settings:{home:{libraryLayout,summaryEntry}}}};context.window=context;
  vm.runInNewContext(fs.readFileSync(file,'utf8'),context);
  // These original checks describe the explicit recent-ingestion mode.
  return class extends context.TigerestHomeData {load(library,signal,order='recent'){return super.load(library,signal,order);}};

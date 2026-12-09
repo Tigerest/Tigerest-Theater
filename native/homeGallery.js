@@ -314,7 +314,8 @@
             const button = event.target.closest('.tg-library'); if (!button || !this.valid()) return;
             const library = this.libraries.find(item => item.Id === button.dataset.libraryId);
             const selected = this.touchPress?.node === button ? this.touchPress.selected : library.Id === this.selectedLibrary?.Id;
-            if (this.isTouchClick(event, button) && !selected) { this.preview(library.Id); return; }
+            // Continue Watching has no page to open: a press shows its works.
+            if ((this.isTouchClick(event, button) || library.kind === 'continue') && !selected) { this.preview(library.Id); return; }
             this.openLibrary(library);
         });
         listen(this.hero, 'click', () => this.open(this.cards?.[this.index]));
@@ -371,10 +372,10 @@
             this.libraries.forEach((library, index) => {
                 const button = element('button', 'tg-library'); button.type = 'button'; button.dataset.libraryId = library.Id;
                 const name = library.Name || '媒体库 ' + (index + 1);
-                const art = library.kind === 'favorites' ? 'favorites' : /动漫|动画|[阿啊]你妹|anime|アニメ/i.test(name) ? 'anime' : library.CollectionType === 'movies' ? 'movies' : 'series';
+                const art = library.kind === 'favorites' || library.kind === 'continue' ? 'favorites' : /动漫|动画|[阿啊]你妹|anime|アニメ/i.test(name) ? 'anime' : library.CollectionType === 'movies' ? 'movies' : 'series';
                 const image = element('img', ''); image.src = artBase + '/' + art + '.png'; image.alt = ''; image.draggable = false;
                 const label = element('span', 'tg-library-label');
-                label.append(element('span', 'tg-library-name', name), element('span', 'tg-library-index', library.kind === 'favorites' ? 'FAVORITES' : 'LIBRARY ' + String(index + 1).padStart(2, '0')));
+                label.append(element('span', 'tg-library-name', name), element('span', 'tg-library-index', library.kind === 'favorites' ? 'FAVORITES' : library.kind === 'continue' ? 'CONTINUE' : 'LIBRARY ' + String(index + 1).padStart(2, '0')));
                 button.append(image, label); this.libraryList.append(button);
             });
             this.enter(generation);
@@ -456,14 +457,17 @@
         const generation = this.generation, signal = this.requestAbort.signal;
         this.selectedLibrary = library; this.clear();
         this.libraryList.querySelectorAll('.tg-library').forEach(button => { const selected = button.dataset.libraryId === id; button.classList.toggle('is-selected', selected); button.setAttribute('aria-current', selected ? 'true' : 'false'); });
-        this.railTitle.textContent = library.Name + ' / ' + window.TigerestHomeData.orders[this.order]; this.showStatus('正在载入作品…');
+        // Continue Watching in its own order needs no second name, and has no page of its own to open.
+        const gathered = library.kind === 'continue';
+        this.railTitle.textContent = gathered && this.order === 'resume' ? library.Name : library.Name + ' / ' + window.TigerestHomeData.orders[this.order]; this.showStatus('正在载入作品…');
         this.more.setAttribute('aria-label', '查看更多：' + library.Name);
+        this.more.disabled = gathered; this.more.style.visibility = gathered ? 'hidden' : '';
         try {
             const cached = this.cache.get(id);
             const cards = !refresh && cached && Date.now() - cached.at < 60000 ? cached.cards : await this.data.load(library, signal, this.order);
             if (!this.valid(generation) || signal.aborted) return;
             this.cache.set(id, { cards, at: Date.now() }); this.cards = cards;
-            if (!cards.length) { this.showStatus(library.kind === 'favorites' ? '还没有收藏作品。' : '这个媒体库还没有可展示的作品。'); return; }
+            if (!cards.length) { this.showStatus(library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品。' : '这个媒体库还没有可展示的作品。'); return; }
             this.coverList.replaceChildren(...cards.map((card, index) => {
                 const button = element('button', 'tg-cover'); button.type = 'button'; button.dataset.itemId = card.item.Id; button.dataset.index = index;
                 const url = this.data.artwork(card.item, 'poster');
@@ -563,7 +567,7 @@
         return Promise.resolve(result).catch(error => console.warn('Tigerest Theater: unable to open home work', error));
     };
     Gallery.prototype.openLibrary = function (library) {
-        if (!library || !this.valid() || window.TigerestHomeMotion?.busy) return;
+        if (!library || library.kind === 'continue' || !this.valid() || window.TigerestHomeMotion?.busy) return;
         const navigate = () => library.kind === 'favorites' ? (this.options.openFavorites || (() => this.options.router.showFavorites()))()
             : this.options.router.showItem({...library, ServerId: this.api.serverId()}, this.api.serverId());
         const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate}) : navigate();

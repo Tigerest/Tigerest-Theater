@@ -79,22 +79,37 @@ withBrowser({
  const savedLayout=`JSON.parse(saves.filter(save=>save[1]==='libraryLayout').at(-1)[2])['fixture-server/fixture-user']`;
  const libraryButton=(label)=>`document.querySelector('[aria-label="${label}"]')`;
  for(let i=0;i<40&&!(await evaluate(`document.querySelectorAll('.tgs-library-row').length===4`));i++)await new Promise(r=>setTimeout(r,25));
- assert.deepEqual(await evaluate(libraryRows),['电影','剧集','动漫','收藏'],'every candidate, in the server order, starts shown');
- assert.equal(await evaluate(`${libraryButton('上移：电影')}.disabled&&${libraryButton('下移：收藏')}.disabled`),true);
+ assert.deepEqual(await evaluate(libraryRows),['电影','剧集','动漫','继续观看'],'every candidate, in the server order, starts shown');
+ assert.equal(await evaluate(`${libraryButton('上移：电影')}.disabled&&${libraryButton('下移：继续观看')}.disabled`),true);
  await evaluate(`document.querySelectorAll('.tgs-library-row input')[1].click()`);
- assert.deepEqual(await evaluate(savedLayout),['movies','!shows','anime','tigerest-favorites'],'hiding a folder saves at once');
+ assert.deepEqual(await evaluate(savedLayout),['movies','!shows','anime','tigerest-continue'],'hiding a folder saves at once');
  await evaluate(`${libraryButton('上移：动漫')}.click()`);
- assert.deepEqual(await evaluate(libraryRows),['电影','动漫','!剧集','收藏']);
- assert.deepEqual(await evaluate(savedLayout),['movies','anime','!shows','tigerest-favorites']);
+ assert.deepEqual(await evaluate(libraryRows),['电影','动漫','!剧集','继续观看']);
+ assert.deepEqual(await evaluate(savedLayout),['movies','anime','!shows','tigerest-continue']);
  assert.equal(await evaluate(`document.activeElement.getAttribute('aria-label')`),'上移：动漫','the moved folder keeps the keyboard');
  await evaluate(`${libraryButton('上移：动漫')}.click()`);
  assert.equal(await evaluate(`document.activeElement.closest('.tgs-library-row').querySelector('.tgs-library-name').textContent`),'动漫','at the top, focus falls back to the folder itself');
  for(const index of [0,1,2,3])await evaluate(`(()=>{const box=document.querySelectorAll('.tgs-library-row input')[${index}];if(box.checked)box.click()})()`);
- assert.deepEqual(await evaluate(libraryRows),['!动漫','!电影','!剧集','收藏'],'the last shown folder cannot be hidden');
+ assert.deepEqual(await evaluate(libraryRows),['!动漫','!电影','!剧集','继续观看'],'the last shown folder cannot be hidden');
  assert.equal(await evaluate('document.querySelector("#tigerest-settings-inline .tgs-status").textContent'),'首页至少保留一个媒体夹。');
  await evaluate(`[...document.querySelectorAll('.tgs-home-libraries button')].find(b=>b.textContent==='恢复服务器默认顺序').click()`);
  assert.equal(await evaluate(`saves.filter(save=>save[1]==='libraryLayout').at(-1)[2]`),'','restoring clears this server layout');
- assert.deepEqual(await evaluate(libraryRows),['电影','剧集','动漫','收藏']);
+ assert.deepEqual(await evaluate(libraryRows),['电影','剧集','动漫','继续观看']);
+ // The summary entry is a choice (home.summaryEntry): the list names the one
+ // chosen at once, and it keeps the place and the tick the other one had.
+ const choose=value=>evaluate(`(()=>{const select=document.querySelector('[data-setting="home.summaryEntry"] select');select.value=String(jmpInfo.settingsDescriptions.home.find(s=>s.key==='summaryEntry').options.findIndex(o=>o.value==='${value}'));select.dispatchEvent(new Event('change'))})()`);
+ const named=async name=>{for(let i=0;i<40&&!(await evaluate(`${libraryRows}.some(row=>row.endsWith('${name}'))`));i++)await new Promise(r=>setTimeout(r,25));return evaluate(libraryRows);};
+ assert.equal(await evaluate(`document.querySelector('[data-setting="home.summaryEntry"] select').selectedOptions[0].textContent`),'继续观看','Continue Watching is the default');
+ await evaluate(`${libraryButton('上移：继续观看')}.click()`);
+ await evaluate(`document.querySelectorAll('.tgs-library-row input')[2].click()`);
+ assert.deepEqual(await evaluate(savedLayout),['movies','shows','!tigerest-continue','anime']);
+ await choose('favorites');
+ assert.deepEqual(await evaluate(`saves.filter(save=>save[1]==='summaryEntry').at(-1)`),['home','summaryEntry','favorites']);
+ assert.deepEqual(await named('收藏'),['电影','剧集','!收藏','动漫'],'Favorites takes the place and the tick Continue Watching had');
+ await choose('continue');
+ assert.deepEqual(await named('继续观看'),['电影','剧集','!继续观看','动漫']);
+ await evaluate(`[...document.querySelectorAll('.tgs-home-libraries button')].find(b=>b.textContent==='恢复服务器默认顺序').click()`);
+ assert.deepEqual(await evaluate(libraryRows),['电影','剧集','动漫','继续观看']);
  if(process.env.TIGEREST_SETTINGS_SCREENSHOTS){
   fs.mkdirSync(process.env.TIGEREST_SETTINGS_SCREENSHOTS,{recursive:true});
   fs.writeFileSync(path.join(process.env.TIGEREST_SETTINGS_SCREENSHOTS,'settings-home.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
@@ -355,8 +370,8 @@ withBrowser({
   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
   return shown;
  };
- assert.deepEqual(await overlayLibraries('alice'),{rows:['电影','剧集','收藏'],message:''},'Jellyfin overlay lists the signed-in account folders');
- assert.deepEqual(await overlayLibraries('bob'),{rows:['纪录片','收藏'],message:''},'a server or account switch shows the new account');
+ assert.deepEqual(await overlayLibraries('alice'),{rows:['电影','剧集','继续观看'],message:''},'Jellyfin overlay lists the signed-in account folders');
+ assert.deepEqual(await overlayLibraries('bob'),{rows:['纪录片','继续观看'],message:''},'a server or account switch shows the new account');
  assert.deepEqual(await overlayLibraries('signedOut'),{rows:[],message:'登录服务器后，可以在这里选择首页显示的媒体夹。'},'signed out keeps no old account');
  await evaluate('jellyfinPlugin.home.destroy()');
  console.log('settings UI: native category routes without redundant parent, desktop/TV/phone native alignment, single pane, search/reset/persistence, drawer rerender, keyboard activation, phone layout, cached route resume, fallback cleanup and Jellyfin overlay accounts passed');
