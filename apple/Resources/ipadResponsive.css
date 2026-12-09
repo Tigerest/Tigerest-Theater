@@ -4,6 +4,12 @@ body { overscroll-behavior:none; }
 .headerTop { padding-top:env(safe-area-inset-top); }
 #tigerest-settings-overlay .tgs-dialog { max-height:calc(100dvh - 32px); }
 button,input,select { touch-action:manipulation; }
+/* The anime wall (native/animeWall.js) keeps clear of the screen's edges by
+   --tgs-safe-*, which only the Android client tells its page; on a phone they
+   are set to 0px on <html>. This web view reaches the bottom edge of the screen
+   and the system says what lies over it, so the wall is told here: its info
+   strip ends above the home indicator and the filter sheet pads itself by as much. */
+.tgw { --tgs-safe-top:env(safe-area-inset-top,0px); --tgs-safe-right:env(safe-area-inset-right,0px); --tgs-safe-bottom:env(safe-area-inset-bottom,0px); --tgs-safe-left:env(safe-area-inset-left,0px); }
 @media(max-width:700px){ .tgs-layout{display:block!important} .tgs-sidebar{display:flex;overflow:auto;width:100%!important} .tgs-main{min-width:0} }
 
 /* Blur in CSS pixels at full resolution, without magnifying a thumbnail. */

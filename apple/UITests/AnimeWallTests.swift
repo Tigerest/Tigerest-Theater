@@ -1,0 +1,236 @@
+import XCTest
+
+/// The anime wall (native/animeWall.js) in the app's own web view, on the page
+/// of Tests/fixtures/wall.html around the shared test's made-up Emby: the wall
+/// opens from the app's own copies of the scripts, a phone has the filters in
+/// a sheet that stands on the bottom edge, a tap opens the work, the schedule
+/// opens, and the web view keeps the index between launches and drops it when
+/// the user signs out.
+final class AnimeWallTests: XCTestCase {
+    /// What the page's line at the top says of itself.
+    private struct Status {
+        var text = ""
+        var cards = 0, complete = false, columns = 0
+        var sheetOpen = false, railTop = 0, railBottom = 0
+        var width = 0, height = 0
+        /// What the wall keeps clear at the bottom, what the system says lies over that edge (env),
+        /// where the wall's root ends and where its info strip does.
+        var clear = -1, system = 0, rootBottom = 0, stripBottom = 0
+        var keptAtLoad = -1, kept = -1, wholeReads = 0
+        var page = "", strip = "", played = 0
+        /// Where the last press landed in the page, and whether a click came of it.
+        var touched = ""
+
+        init(_ text: String) {
+            self.text = text
+            func numbers(_ pattern: String) -> [Int] {
+                guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return [] }
+                return (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).flatMap { Int(text[$0]) } }
+            }
+            func word(_ pattern: String) -> String {
+                guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                      let range = Range(match.range(at: 1), in: text) else { return "" }
+                return String(text[range])
+            }
+            cards = numbers("墙 (\\d+) 部").first ?? 0; complete = text.contains("部 读完")
+            columns = numbers("· (\\d+) 列").first ?? 0
+            sheetOpen = text.contains("面板 展开")
+            let rail = numbers("面板 \\S+ (-?\\d+)-(-?\\d+)/(\\d+)")
+            if rail.count == 3 { railTop = rail[0]; railBottom = rail[1] }
+            let window = numbers("窗 (\\d+)x(\\d+)")
+            if window.count == 2 { width = window[0]; height = window[1] }
+            clear = numbers("留边 (\\d+)/").first ?? -1; system = numbers("留边 [^/]+/(\\d+)").first ?? 0
+            rootBottom = numbers("根 (\\d+)").first ?? 0; stripBottom = numbers("条 (\\d+)").first ?? 0
+            keptAtLoad = numbers("开页记录 (\\d+)").first ?? -1; kept = numbers("现有 (\\d+)").first ?? -1
+            wholeReads = numbers("整库读取 (\\d+)").first ?? 0
+            page = word("页 (\\S+)"); strip = word("资料条 (.+?) · 播放"); played = numbers("播放 (\\d+)").first ?? 0
+            touched = word("点 (.+)$")
+        }
+    }
+
+    @MainActor private var wallURL: String {
+        let fixture = ProcessInfo.processInfo.environment["TIGEREST_FIXTURE_URL"] ?? "http://127.0.0.1:18768/sub/"
+        return URL(string: fixture)!.deletingLastPathComponent().absoluteString + "wall"
+    }
+    @MainActor private func launch(keepProfile: Bool = false) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"] + (keepProfile ? ["--ui-testing-keep-profile"] : [])
+        app.launch()
+        return app
+    }
+    @MainActor private func connect(_ app: XCUIApplication) {
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap(); field.typeText(wallURL)
+        app.buttons["连接服务器"].tap()
+    }
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        _ = app
+    }
+    @MainActor private func status(_ app: XCUIApplication) -> Status {
+        let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '墙 '")).firstMatch
+        return Status(line.exists ? line.label : "")
+    }
+    /// The page's line, once it says what is waited for.
+    @MainActor @discardableResult private func wait(_ app: XCUIApplication, _ what: String, timeout: TimeInterval = 40, until done: (Status) -> Bool) -> Status {
+        let end = Date().addingTimeInterval(timeout)
+        var last = status(app)
+        while !done(last), Date() < end {
+            Thread.sleep(forTimeInterval: 0.3)
+            last = status(app)
+        }
+        XCTAssertTrue(done(last), what + "\n" + last.text)
+        return last
+    }
+    @MainActor private func open(_ app: XCUIApplication, library: String) -> Status {
+        wait(app, "The fixture page is up and the two settings are on", timeout: 60) { $0.text.hasPrefix("墙 未打开") }
+        app.webViews.buttons[library].tap()
+        return wait(app, "The library was read") { $0.complete && $0.columns > 0 }
+    }
+
+    /// A phone's wall is two or three posters wide with the filters in a sheet:
+    /// out of sight until asked for, then standing on the bottom edge of the
+    /// screen, also where a home indicator lies over that edge.
+    @MainActor func testTheWallOpensAndTheFiltersStandOnTheBottomEdge() throws {
+        let app = launch(); connect(app)
+        let opened = open(app, library: "打开剧集库")
+        XCTAssertGreaterThan(opened.cards, 10)
+        XCTAssertEqual(opened.page, "wall")
+        XCTAssertEqual(opened.rootBottom, opened.height, "the wall reaches the bottom of the web view")
+        // The web view reaches the bottom edge of the screen; the wall keeps clear of what the system has lying over it.
+        XCTAssertEqual(opened.clear, opened.system, "the wall keeps clear of the home indicator: " + opened.text)
+        // (The strip slides in from below when the wall opens.)
+        wait(app, "The info strip ends above the home indicator", timeout: 10) { $0.stripBottom == $0.height - $0.system }
+        keep(app, "anime-wall-opened")
+
+        let narrow = opened.width < 700
+        if narrow {
+            XCTAssertTrue((2...3).contains(opened.columns), opened.text)
+            XCTAssertFalse(opened.sheetOpen)
+            XCTAssertGreaterThanOrEqual(opened.railTop, opened.height, "the closed sheet does not show above the bottom edge: " + opened.text)
+            let filter = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '筛选'")).firstMatch
+            XCTAssertTrue(filter.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
+            filter.tap()
+            let raised = wait(app, "The sheet comes up and stands on the bottom edge") { $0.sheetOpen && $0.railBottom == $0.height }
+            XCTAssertLessThan(raised.railTop, raised.height / 2 + 200)
+            Thread.sleep(forTimeInterval: 0.6)
+            keep(app, "anime-wall-sheet-open")
+            // One filter, and the button that closes the sheet says how many are left.
+            let done = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '看 '")).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            done.tap()
+            let lowered = wait(app, "The sheet goes back under the bottom edge") { !$0.sheetOpen && $0.railTop >= $0.height }
+            XCTAssertEqual(lowered.cards, opened.cards)
+            Thread.sleep(forTimeInterval: 0.6)
+            keep(app, "anime-wall-sheet-closed")
+        } else {
+            // An iPad held upright has room for the filters and three posters; lying down, for more.
+            XCTAssertGreaterThanOrEqual(opened.columns, opened.width > 1100 ? 4 : 3, opened.text)
+            XCTAssertLessThan(opened.railTop, opened.height, "a wide window has the filters beside the wall")
+            XCTAssertLessThanOrEqual(opened.railBottom, opened.height - opened.system, "and they end above the home indicator: " + opened.text)
+        }
+
+        // A tap on a poster opens the work (the script chooses the card and opens it in one go), and going back gives the wall as it was.
+        // (Once the cards have been dealt: what a tap does while they still come in is testATapDuringTheEntranceIsNotLost's.)
+        Thread.sleep(forTimeInterval: 2)
+        let cards = app.webViews.links
+        XCTAssertGreaterThan(cards.count, 3, app.webViews.firstMatch.debugDescription)
+        cards.element(boundBy: 2).tap()
+        wait(app, "A tap opens the work") { $0.page == "/item" }
+        // (The poster flies to its place on the work's page first.)
+        Thread.sleep(forTimeInterval: 1.5)
+        keep(app, "anime-wall-tapped")
+        let back = app.webViews.buttons["返回"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        back.tap()
+        let returned = wait(app, "Back on the wall") { $0.page == "wall" && $0.columns > 0 }
+        XCTAssertEqual(returned.cards, opened.cards)
+        XCTAssertEqual(returned.wholeReads, opened.wholeReads, "coming back reads nothing of the library whole again: " + returned.text)
+    }
+
+    /// The table of the week opens from the wall and gives the wall back.
+    @MainActor func testTheScheduleOpensFromTheWallAndReturns() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "打开剧集库")
+        let link = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
+        link.tap()
+        wait(app, "The schedule is shown") { $0.page == "schedule" }
+        Thread.sleep(forTimeInterval: 0.8)
+        keep(app, "anime-wall-schedule")
+        // On a phone the days are side by side, one to a swipe.
+        Thread.sleep(forTimeInterval: 1)
+        app.webViews.firstMatch.swipeLeft()
+        Thread.sleep(forTimeInterval: 0.8)
+        keep(app, "anime-wall-schedule-swiped")
+        XCTAssertEqual(status(app).page, "schedule", "a swipe across the days does not leave the table")
+        // The first tap after a swipe counts like any other (a page script that took the swipe for a
+        // mouse drag used to swallow the click that followed it).
+        let back = app.webViews.buttons["回海报墙"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        wait(app, "The tap after a swipe goes back to the wall", timeout: 8) { $0.page == "wall" }
+    }
+
+    /// The entrance of a page never holds a tap back: the way out of the
+    /// schedule works from the moment it is shown.
+    @MainActor func testATapDuringTheEntranceIsNotLost() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "打开剧集库")
+        Thread.sleep(forTimeInterval: 2.5)
+        app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch.tap()
+        wait(app, "The schedule is shown", timeout: 8) { $0.page == "schedule" }
+        app.webViews.buttons["回海报墙"].firstMatch.tap()
+        wait(app, "A tap while the schedule is still coming in goes back to the wall", timeout: 5) { $0.page == "wall" }
+    }
+
+    /// A film library has a wall too, and no schedule.
+    @MainActor func testAFilmLibraryHasAWallAndNoSchedule() throws {
+        let app = launch(); connect(app)
+        let opened = open(app, library: "打开电影库")
+        XCTAssertGreaterThan(opened.cards, 0)
+        XCTAssertFalse(app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch.exists)
+        keep(app, "anime-wall-films")
+    }
+
+    /// What the wall read is in the web view's IndexedDB (tigerest-anime-index):
+    /// after the app was closed it is there before anything is asked, and the
+    /// wall opens from it without reading the library again.
+    @MainActor func testTheIndexIsKeptByTheWebViewBetweenLaunches() throws {
+        let app = launch(); connect(app)
+        let first = open(app, library: "打开剧集库")
+        XCTAssertEqual(first.keptAtLoad, 0, "a new profile has kept nothing: " + first.text)
+        XCTAssertGreaterThan(first.wholeReads, 0, "the first visit reads the library")
+        // The library's rows and the backend's answers: both are written before the app goes.
+        let stored = wait(app, "The index is written to the device") { $0.kept >= 2 }
+        Thread.sleep(forTimeInterval: 1)
+
+        app.terminate()
+        let again = launch(keepProfile: true)
+        let waiting = wait(again, "The page is up again", timeout: 60) { $0.text.hasPrefix("墙 未打开") }
+        XCTAssertEqual(waiting.keptAtLoad, stored.kept, "kept across the launch: " + waiting.text)
+        again.webViews.buttons["打开剧集库"].tap()
+        let reopened = wait(again, "The wall opens from what was kept") { $0.complete && $0.columns > 0 }
+        XCTAssertEqual(reopened.cards, first.cards)
+        XCTAssertEqual(reopened.wholeReads, 0, "nothing of the library is read whole again: " + reopened.text)
+        keep(again, "anime-wall-reopened")
+    }
+
+    /// Signing out takes what the wall kept of that user off the device.
+    @MainActor func testSigningOutDropsWhatWasKept() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "打开剧集库")
+        wait(app, "The index is written to the device") { $0.kept >= 2 }
+        let back = app.webViews.buttons["返回"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        back.tap()
+        wait(app, "Home again, with the index still kept") { $0.text.hasPrefix("墙 未打开") && $0.kept >= 2 }
+        app.webViews.buttons["退出登录"].tap()
+        let gone = wait(app, "Nothing of the user is kept") { $0.kept == 0 }
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(status(app).kept, 0, "and nothing is written back afterwards: " + gone.text)
+    }
+}

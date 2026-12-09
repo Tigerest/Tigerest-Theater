@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>海报墙夹具</title>
+<!-- The anime wall (native/animeWall.js, native/animeIndex.js) in the app's own
+     web view, around the made-up Emby of the shared test
+     (tests/fixtures/anime_wall_page.js, the libraries of
+     apple/tools/anime_index_cases.cjs). The scripts are the app's own copies;
+     apple/tools/fixture_server.py serves this page at /wall/. The line at the
+     top reads back what a UI test cannot see for itself: how many columns the
+     wall has, where the filter sheet stands, and what the web view kept of the
+     index between launches. The skeleton is that of tests/test_anime_wall_ui.cjs. -->
+<style>
+html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
+.skinHeader{position:fixed;top:0;left:0;right:0;height:56px;background:#223;z-index:5}
+.mainDrawer{position:fixed;top:0;bottom:0;left:0;width:238px;background:#1a1c22;z-index:4}
+.mainAnimatedPages{position:absolute;inset:0}
+.view{position:absolute;inset:0 0 0 238px;contain:strict;padding-top:56px;box-sizing:border-box}
+.hide{display:none!important}
+.detailImageContainer{width:240px;height:360px;margin:40px}.detailImageContainer img{width:100%;height:100%;object-fit:cover;display:block}
+/* A phone has no drawer beside its pages. */
+@media(max-width:700px){.mainDrawer{display:none}.view{inset:0}}
+#wall-status{position:fixed;z-index:2147483647;top:0;left:0;right:0;margin:0;padding:1px 6px;font:9px/11px system-ui;color:#9fb;background:#000a;pointer-events:none;white-space:nowrap;overflow:hidden}
+#wall-doors{position:fixed;z-index:2147483646;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#101216}
+#wall-doors.hide{display:none}
+#wall-doors button{min-width:220px;min-height:48px;padding:0 18px;border:1px solid #59697e;border-radius:8px;background:#1b1e24;color:inherit;font:16px system-ui}
+#wall-safe{position:fixed;left:0;bottom:0;width:1px;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden}
+</style>
+<div class="skinHeader"></div><div class="mainDrawer"></div><div class="mainAnimatedPages"></div>
+<p id="wall-status">墙 准备中</p><i id="wall-safe"></i>
+<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
+<script src="data.js"></script><script src="fixture.js"></script>
+<script>
+(() => {
+    const status = document.getElementById('wall-status'), doors = document.getElementById('wall-doors'), safe = document.getElementById('wall-safe');
+    const say = text => { if (status.textContent !== text) status.textContent = text; };
+    let keptAtLoad = '—', keptNow = '—', ready = false, touched = '—', failure = '';
+    // A script that threw, in the page or in a promise: the test says so instead of only timing out.
+    addEventListener('error', event => { failure = String(event.message || event.error).slice(0, 160); });
+    addEventListener('unhandledrejection', event => { failure = String(event.reason?.message || event.reason).slice(0, 160); });
+    // Where the last press landed and whether a click came of it: what a test's tap really reached.
+    const named = target => (target?.closest?.('button,[role="link"],[data-sc]') || target)?.className?.toString().split(' ')[0] || target?.tagName || '?';
+    addEventListener('pointerdown', event => { touched = named(event.target) + '@' + Math.round(event.clientX) + ',' + Math.round(event.clientY) + ' 按'; }, true);
+    addEventListener('click', event => { touched = named(event.target) + '@' + Math.round(event.clientX) + ',' + Math.round(event.clientY) + ' 点到'; }, true);
+    const count = async () => { try { return String((await fixture.keptKeys()).length); } catch (error) { return '读不到'; } };
+    // A read of the whole list of shows or films with the fields the index is made of: what the first visit
+    // does and a later one does not (that one asks what changed, and for the user's own marks, which are light).
+    const wholeReads = () => fixture.log.filter(query => /^(Series|Movie)$/.test(query.IncludeItemTypes || '') && query.Limit !== '0' && /ProviderIds/.test(query.Fields || '') && !query.MinDateLastSaved).length;
+    async function report() {
+        if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');
+        if (!ready) return say('墙 等设置 ' + [fixture.store.enabled(), fixture.store.metadata()].join('/'));
+        const page = fixture.page(), index = page?.shelf?.index, rail = document.querySelector('.tw-rail')?.getBoundingClientRect();
+        const root = document.querySelector('.tgw'), strip = document.querySelector('.tw-strip-title b')?.textContent || '—';
+        doors.classList.toggle('hide', Boolean(page) || fixture.stack.length > 1);
+        keptNow = await count();
+        say(['墙 ' + (index ? index.cards.length + ' 部 ' + (index.complete ? '读完' : '读取中') : '未打开'),
+            (page?.wall?.columns ?? 0) + ' 列',
+            '面板 ' + (document.querySelector('.tw-rail.open') ? '展开' : '收起') + ' ' + (rail ? Math.round(rail.top) + '-' + Math.round(rail.bottom) : '0-0') + '/' + innerHeight,
+            '窗 ' + innerWidth + 'x' + innerHeight,
+            // What the wall keeps clear at the bottom, what the system says lies over that edge, and where the wall's root ends.
+            '留边 ' + (root ? Math.round(parseFloat(getComputedStyle(root).paddingBottom) || 0) : '无') + '/' + Math.round(parseFloat(getComputedStyle(safe).paddingBottom) || 0) + ' 根 ' + (root ? Math.round(root.getBoundingClientRect().bottom) : 0)
+                + ' 条 ' + (document.querySelector('.tw-strip') ? Math.round(document.querySelector('.tw-strip').getBoundingClientRect().bottom) : 0),
+            '开页记录 ' + keptAtLoad + ' 现有 ' + keptNow,
+            '整库读取 ' + wholeReads(),
+            '页 ' + (page?.state?.page || fixture.stack[fixture.stack.length - 1]?.path || '—'),
+            '资料条 ' + strip,
+            '播放 ' + fixture.state.played.length,
+            '点 ' + touched + (failure ? ' · 错 ' + failure : '')].join(' · '));
+    }
+    async function start() {
+        if (!window.fixture) return;
+        // The app's settings reach the page a moment after it loads.
+        for (let tries = 0; tries < 200 && !(fixture.store.enabled() && fixture.store.metadata()); tries++) await new Promise(done => setTimeout(done, 50));
+        keptAtLoad = await count();
+        await fixture.router.show('/home');
+        ready = true;
+    }
+    document.getElementById('wall-open-shows').onclick = () => fixture.openLibrary(0);
+    document.getElementById('wall-open-films').onclick = () => fixture.openLibrary(1);
+    // The next unwatched episode of the first show that has one is watched on the server.
+    document.getElementById('wall-watch').onclick = () => {
+        const next = fixture.items.find(item => item.Type === 'Episode' && !item.UserData?.Played);
+        if (next) fixture.watch(next.Id);
+    };
+    document.getElementById('wall-signout').onclick = () => { fixture.state.signedOut = true; fixture.handlers.localusersignedout?.({}, {}); };
+    setInterval(report, 250);
+    start().then(report, error => say('墙 出错：' + (error && error.message || error)));
+})();
+</script>

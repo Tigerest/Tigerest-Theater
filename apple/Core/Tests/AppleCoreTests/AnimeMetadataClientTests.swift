@@ -295,4 +295,39 @@ private func worksExample() -> [String: Any] { [
         await #expect(throws: AnimeMetadataError.paused(seconds: AnimeMetadataClient.pause)) { try await backend.schedule() }
         #expect(sent.all.count == 1)
     }
+
+    /// The service itself, asked as the app asks it: the two works of the
+    /// backend proposal's example and this quarter's schedule, read only.
+    /// Run with TIGEREST_LIVE_ANIME=1; it tells whether what the service
+    /// really answers is what this client reads.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TIGEREST_LIVE_ANIME"] == "1"))
+    func theServiceAnswersWhatThisClientReads() async throws {
+        let backend = AnimeMetadataClient(embyAddress: "https://emby.invalid/")
+        var works = try await backend.works(AnimeWorksRequest(tv: [.init(id: "1429", seasons: [1, 2, 3, 4])], movie: ["568160"]))
+        // The service may still be finding out: it says how long, and is asked once more.
+        if let again = works.again, works.tv["1429"] == nil {
+            try await Task.sleep(for: .seconds(min(again, 180) + 5))
+            works = try await backend.works(AnimeWorksRequest(tv: [.init(id: "1429", seasons: [1, 2, 3, 4])], movie: ["568160"]))
+        }
+        let matches = works.tv["1429"] ?? []
+        print("live works: \(matches.count) parts over seasons \(Set(matches.map(\.season)).sorted()), \(works.others["1429"]?.count ?? 0) others, film \(works.movie["568160"]?.subject ?? "-"), "
+              + "\(works.subjects.count) subjects, \(works.names.count) names, again \(works.again.map { String($0) } ?? "-"), checked \(works.checkedAt ?? "-")")
+        #expect(Set(matches.map(\.season)).isSuperset(of: [1, 2, 3]))
+        // Every part names a subject that came with it, says how it was matched, and carries the days it aired.
+        for match in matches {
+            let subject = try #require(works.subjects[match.subject])
+            #expect(!(subject.name ?? "").isEmpty && (subject.score ?? 0) > 0 && !subject.tags.isEmpty)
+            #expect(["manual", "medium", "guess", "low"].contains(match.confidence ?? ""))
+            #expect(AnimeDays.day(match.firstAired).count == 10 && (match.firstEpisode ?? 0) >= 1)
+        }
+        #expect(works.movie["568160"].map { works.subjects[$0.subject] != nil } ?? false)
+
+        let schedule = try await backend.schedule()
+        let placed = schedule.items.filter { $0.tmdbID != nil }, covers = schedule.items.filter { backend.imageURL($0.image) != nil }
+        print("live schedule: quarter \(schedule.quarter), \(schedule.items.count) shows, \(placed.count) with a TMDB id, \(covers.count) with a cover, "
+              + "\(schedule.items.filter(\.carried).count) carried, \(schedule.items.filter { $0.details.broadcastStart != nil }.count) with a broadcast time")
+        #expect(AnimeMetadataClient.validQuarter(schedule.quarter) && schedule.items.count > 10)
+        #expect(placed.count * 2 > schedule.items.count && covers.count * 2 > schedule.items.count)
+        #expect(schedule.items.allSatisfy { !($0.details.name ?? "").isEmpty })
+    }
 }

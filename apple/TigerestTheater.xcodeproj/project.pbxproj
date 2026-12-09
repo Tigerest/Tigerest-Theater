@@ -1229,6 +1229,24 @@
 				<string>DF598413992CC64288533FF3</string>
 			</array>
 		</dict>
+		<key>D2BBEBF7DCF58FE69B1CA3EA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>UITests/AnimeWallTests.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>979F1B2F2681DA0731C4855F</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>D2BBEBF7DCF58FE69B1CA3EA</string>
+		</dict>
 		<key>50FBADD80A6C77D235D8812D</key>
 		<dict>
 			<key>isa</key>
@@ -1601,6 +1619,7 @@
 			<integer>2147483647</integer>
 			<key>files</key>
 			<array>
+				<string>979F1B2F2681DA0731C4855F</string>
 				<string>CBE854A5644DA875FD281682</string>
 				<string>B933A962B5EDFE88A4359271</string>
 				<string>BFDAF04B8FDCD3CE0DB88AFD</string>
@@ -1741,6 +1760,7 @@
 				<string>02BFCDCBDC3688A5618F453C</string>
 				<string>9BC62AAE58B9A8635370DDCF</string>
 				<string>C6E8BC90E309B5CA4E00D99C</string>
+				<string>D2BBEBF7DCF58FE69B1CA3EA</string>
 				<string>50FBADD80A6C77D235D8812D</string>
 				<string>003649948865E6EFE67E93E4</string>
 				<string>B8BD42B6C7B245B11D7EE4D1</string>

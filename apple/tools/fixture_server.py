@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated fixtures; loopback by default, optional LAN binding for device tests."""
-import argparse,http.server,json,threading,time,urllib.parse
+import argparse,http.server,json,subprocess,threading,time,urllib.parse
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18768);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--media',type=Path,required=True);args=parser.parse_args()
@@ -13,6 +13,13 @@ SEARCH_WORKS=[{'Id':id,'Type':kind,'Name':name,**({'OriginalTitle':original} if 
     ('4','Series','長安十二時辰',''),('9','Movie','巨人',''),('17','Series','反叛的鲁路修',''),
     # Holds a j, a d and an r: found by letters searched one by one, which they must not be.
     ('20','Movie','Jurassic World Dominion','')]]
+# The libraries of the anime index cases, made up by the script the shared wall test uses (needs node).
+wall_cache=[]
+def wall_data():
+    if not wall_cache:
+        script="const c=require(process.argv[1]);process.stdout.write('window.WALL_DATA='+JSON.stringify({...c.fixture(),zone:c.ZONE})+';')"
+        wall_cache.append(subprocess.run(['node','-e',script,str(ROOT/'tools/anime_index_cases.cjs')],check=True,capture_output=True).stdout)
+    return wall_cache[0]
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith(('/silence/','/unsilence/')):
@@ -62,6 +69,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if query.get('MinDateLastSaved'):works=[]
             start=int(query.get('StartIndex','0'));limit=int(query.get('Limit','100'))
             data=json.dumps({'Items':works[start:start+limit],'TotalRecordCount':len(works)},ensure_ascii=False).encode();mime='application/json'
+        elif self.path.startswith('/wall/System/Info/Public'):
+            data=json.dumps({'Id':'wall-fixture','Version':'4.10.2.0'}).encode();mime='application/json'
+        elif self.path.startswith('/wall/web/index.html'):
+            # The anime wall around the made-up Emby of tests/fixtures/anime_wall_page.js.
+            data=(ROOT/'Tests/fixtures/wall.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/wall/web/data.js'):
+            data=wall_data();mime='text/javascript; charset=utf-8'
+        elif self.path.startswith('/wall/web/fixture.js'):
+            data=(ROOT.parent/'tests/fixtures/anime_wall_page.js').read_bytes();mime='text/javascript; charset=utf-8'
+        elif self.path.startswith('/community/v1/anime/images/'):
+            # The cover of a show the library does not hold; the page asks its own address for it.
+            data=b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#556"/></svg>';mime='image/svg+xml'
         elif self.path.startswith('/sub/System/Info/Public'):
             data=json.dumps({'Id':'fixture','Version':'4.9'}).encode();mime='application/json'
         elif self.path.startswith('/sub/web/index.html'):
