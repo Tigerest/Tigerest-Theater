@@ -236,6 +236,89 @@ test('hash-only tab changes stop and resume the gallery without a polling tick',
     plugin.home.destroy();
 });
 
+// The Media Bar plugin's public object: its state and the pause behind the
+// banner's own pause button.
+function mediaBarPlugin() {
+    const slideshow = {isPaused: false}, toggles = [];
+    return {slideshow, toggles, api: {STATE: {slideshow}, SlideshowManager: {togglePause() { slideshow.isPaused = !slideshow.isPaused; toggles.push(slideshow.isPaused); }}}};
+}
+
+// A Jellyfin page whose gallery marks <body> while it is shown, as homeGallery.js does.
+function jellyfinPageWithBody() {
+    const page = jellyfinPage(), body = page.context.document.body = {classList: new ClassList()};
+    page.context.TigerestHomeGallery = class extends page.context.TigerestHomeGallery {
+        start() { super.start(); body.classList.add('tg-home-active'); }
+        stop() { super.stop(); body.classList.remove('tg-home-active'); }
+        destroy() { super.destroy(); body.classList.remove('tg-home-active'); }
+    };
+    return page;
+}
+
+test('the Media Bar banner is hidden and paused while the gallery covers the home', () => {
+    const page = jellyfinPageWithBody(), bar = mediaBarPlugin();
+    const plugin = new page.context._tigerestJellyfinPlugin({events:{on(){}}, appRouter:{}, ServerConnections:{}});
+    const style = page.context.document.head.children.find(node => node.id === 'tigerest-jellyfin-home-style');
+    assert.match(style.textContent, /body\.tg-home-active > #slides-container,\s+body\.tg-home-active > #page-loader\.bar-loading \{ display: none !important; \}/,
+        'the rule beats the display the plugin sets inline');
+
+    // The plugin's script may arrive after the gallery.
+    page.listeners.viewshow();
+    page.context.slideshowPure = bar.api;
+    page.listeners.viewshow();
+    assert.deepEqual(bar.toggles, [true]);
+    page.listeners.viewshow();
+    assert.deepEqual(bar.toggles, [true], 'a paused banner is not toggled again');
+
+    // Starting over, the plugin clears its pause.
+    bar.slideshow.isPaused = false;
+    page.listeners.viewshow();
+    assert.deepEqual(bar.toggles, [true, true]);
+
+    page.visible = false; page.routeChanged();
+    assert.deepEqual(bar.toggles, [true, true, false], 'away from the gallery the banner runs again');
+    page.visible = true; page.routeChanged();
+    assert.deepEqual(bar.toggles, [true, true, false, true]);
+    plugin.home.destroy();
+    assert.deepEqual(bar.toggles, [true, true, false, true, false], 'teardown gives the banner back');
+});
+
+test("a pause the user set on the Media Bar banner is not the gallery's to undo", () => {
+    const page = jellyfinPageWithBody(), bar = mediaBarPlugin();
+    bar.slideshow.isPaused = true;
+    page.context.slideshowPure = bar.api;
+    const plugin = new page.context._tigerestJellyfinPlugin({events:{on(){}}, appRouter:{}, ServerConnections:{}});
+    page.visible = false; page.routeChanged();
+    page.visible = true; page.routeChanged();
+    plugin.home.destroy();
+    assert.deepEqual(bar.toggles, []);
+    assert.equal(bar.slideshow.isPaused, true);
+
+    // The gallery's pause was already lifted by the plugin starting over.
+    const again = jellyfinPageWithBody(), other = mediaBarPlugin();
+    again.context.slideshowPure = other.api;
+    const second = new again.context._tigerestJellyfinPlugin({events:{on(){}}, appRouter:{}, ServerConnections:{}});
+    assert.deepEqual(other.toggles, [true]);
+    other.slideshow.isPaused = false;
+    again.visible = false; again.routeChanged();
+    assert.deepEqual(other.toggles, [true], 'a banner that runs is not paused by the gallery leaving');
+    second.home.destroy();
+});
+
+test('a Media Bar build without the pause, or one that throws, leaves the home working', () => {
+    const page = jellyfinPageWithBody(), warnings = [];
+    page.context.console.warn = (...args) => warnings.push(args);
+    page.context.slideshowPure = {STATE: {slideshow: {isPaused: false}}, SlideshowManager: {}};
+    const plugin = new page.context._tigerestJellyfinPlugin({events:{on(){}}, appRouter:{}, ServerConnections:{}});
+    assert.deepEqual(page.galleries[0].calls, ['start']);
+    assert.equal(page.context.slideshowPure.STATE.slideshow.isPaused, false);
+    page.context.slideshowPure = {STATE: {slideshow: {isPaused: false}}, SlideshowManager: {togglePause() { throw new Error('not ready'); }}};
+    page.listeners.viewshow();
+    assert.equal(warnings.length, 1);
+    page.visible = false; page.routeChanged();
+    assert.deepEqual(page.galleries[0].calls, ['start', 'stop']);
+    plugin.home.destroy();
+});
+
 test('Modern favorites changes the hash without starting a legacy navigation promise', async () => {
     const page = jellyfinPage(), shown = [];
     let legacyClicks = 0;

@@ -17,7 +17,34 @@
     body.tg-home-active .page.tg-jellyfin-home-page { padding-top: 0 !important; }
     body.tg-home-active #reactRoot .MuiAppBar-positionFixed:not(.skinHeader),
     body.tg-home-active #reactRoot .MuiAppBar-positionFixed:not(.skinHeader) + div[aria-hidden="true"]:not([class]) { display: none !important; }
+    /* The Media Bar plugin hangs its banner on <body>, as tall as the window
+       and over the place of the home sections, and its optional loading
+       screen above everything. The gallery is the home here, so neither
+       shows while it does. The plugin sets the banner's display inline. */
+    body.tg-home-active > #slides-container,
+    body.tg-home-active > #page-loader.bar-loading { display: none !important; }
     `;
+
+    // Hidden, the Media Bar banner would still change slides and start its
+    // trailers. Its own pause, the one behind the banner's pause button, stops
+    // both: it is taken while the gallery covers the home and given back when
+    // the gallery leaves. A pause the user set is left alone. The plugin
+    // clears the pause whenever it starts over, so every pass asks again.
+    const mediaBar = {
+        paused: false,
+        slideshow() {
+            const bar = window.slideshowPure, state = bar?.STATE?.slideshow;
+            return state && typeof bar.SlideshowManager?.togglePause === 'function' ? {state, manager: bar.SlideshowManager} : null;
+        },
+        follow() {
+            const covered = !!document.body?.classList.contains('tg-home-active'), bar = this.slideshow();
+            if (!bar) { this.paused = false; return; }
+            try {
+                if (covered && !bar.state.isPaused) { bar.manager.togglePause(); this.paused = true; }
+                else if (!covered && this.paused) { this.paused = false; if (bar.state.isPaused) bar.manager.togglePause(); }
+            } catch (error) { console.warn('Tigerest Theater: unable to pause the Media Bar banner', error); }
+        }
+    };
 
     const modernLayout = () => !!document.querySelector('#reactRoot .MuiAppBar-positionFixed:not(.skinHeader)');
     const visiblePage = () => Array.from(document.querySelectorAll('.page'))
@@ -336,9 +363,9 @@
         this.appRouter = appRouter;
         this.connections = connections;
         this.tab = null; this.page = null; this.host = null; this.gallery = null; this.shown = false;
-        this.sync = () => this.update();
+        this.sync = () => { this.update(); mediaBar.follow(); };
         this.routeSync = () => {
-            this.update();
+            this.sync();
             // React may commit its tab visibility after the hash event.
             if (window.requestAnimationFrame) {
                 cancelAnimationFrame(this.routeFrame);
@@ -348,7 +375,7 @@
         document.addEventListener('viewshow', this.sync);
         window.addEventListener?.('hashchange', this.routeSync);
         this.timer = setInterval(this.sync, 400);
-        this.update();
+        this.sync();
     }
     JellyfinHome.prototype.visibleTab = function () {
         const visible = tab => tab && tab.getClientRects().length && !tab.closest('.hide');
@@ -421,6 +448,7 @@
         window.removeEventListener?.('hashchange', this.routeSync);
         document.removeEventListener('viewshow', this.sync);
         this.unmount();
+        mediaBar.follow();
     };
 
     // Tigerest Theater styles Jellyfin's own theme, so a server's custom CSS

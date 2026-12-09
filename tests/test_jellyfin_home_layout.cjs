@@ -14,6 +14,8 @@ withBrowser({
       .MuiAppBar-positionFixed {position:fixed;top:0;left:0;right:0;display:flex;flex-direction:column;}
       .toolbar {height:48px;flex:none;} main {position:relative;flex:1;}
       .legacy .page {padding-top:7.5em;} .modern10 .page {padding-top:3.25rem;}
+      /* Where the Media Bar plugin puts its banner: on <body>, over the home. */
+      #slides-container {position:absolute;top:0;left:0;width:100%;height:100vh;}
       </style><link rel="stylesheet" href="/android.css">
       <script>window.jmpInfo={settings:{home:{}},capabilities:{desktopWindowControls:false}};</script>
       <script src="/home.js"></script><script src="/jellyfin.js"></script>
@@ -53,12 +55,24 @@ withBrowser({
                 style:document.getElementById('tigerest-jellyfin-home-style')?.textContent}));
             check(getComputedStyle(document.querySelector('.tg-home')).paddingTop === '42px', layout + ': gallery owns safe top once');
             check(header.getBoundingClientRect().height === 0, layout + ': original header hidden');
+            // The Media Bar plugin loads after the gallery: its banner hangs on
+            // <body> with an inline display, and it has a pause of its own.
+            const banner = document.createElement('div'), slideshow = {isPaused: false};
+            banner.id = 'slides-container'; banner.style.display = 'block';
+            document.body.append(banner);
+            window.slideshowPure = {STATE: {slideshow}, SlideshowManager: {togglePause() {slideshow.isPaused = !slideshow.isPaused;}}};
+            const onTop = () => document.elementFromPoint(innerWidth / 2, 240);
+            document.dispatchEvent(new Event('viewshow'));
+            await settle();
+            check(banner.getClientRects().length === 0 && !!onTop()?.closest('.tg-home'), layout + ': the Media Bar banner does not cover the home');
+            check(slideshow.isPaused, layout + ': the hidden banner is paused');
             document.getElementById('homeTab').classList.add('hide');
             document.getElementById('favorites').classList.remove('hide');
             document.dispatchEvent(new Event('viewshow'));
             await settle();
             check(header.getBoundingClientRect().height > 0, layout + ': favorites restores header');
             check(Math.abs(document.getElementById('favorites').getBoundingClientRect().top - originalTop) < 1, layout + ': favorites restores navigation space');
+            check(banner.getClientRects().length > 0 && !slideshow.isPaused, layout + ': away from the gallery the banner is the plugin\'s again');
             if (layout === 'modern12') {
                 check(header.querySelector('button').getBoundingClientRect().top >= 32, 'Modern controls clear Android status bar');
                 check(spacer.getBoundingClientRect().height === header.getBoundingClientRect().height, 'Modern spacer includes safe area');
@@ -68,6 +82,7 @@ withBrowser({
             document.dispatchEvent(new Event('viewshow'));
             await settle();
             check(Math.abs(document.querySelector('.tg-home').getBoundingClientRect().top) < 1, layout + ': return to home removes gap again');
+            check(banner.getClientRects().length === 0 && !!onTop()?.closest('.tg-home') && slideshow.isPaused, layout + ': returning home hides and pauses the banner again');
             // Jellyfin caches the old page after visiting user settings. A new
             // visible home can therefore share its ID with the hidden one.
             page.classList.add('hide');
@@ -85,6 +100,8 @@ withBrowser({
             check(!document.body.classList.contains('tg-home-active'), layout + ': teardown releases chrome');
             check(!page.classList.contains('tg-jellyfin-home-page'), layout + ': teardown releases shell');
             check(header.getBoundingClientRect().height > 0, layout + ': detail/teardown restores header');
+            check(banner.getClientRects().length > 0 && !slideshow.isPaused, layout + ': teardown gives the banner back');
+            banner.remove(); delete window.slideshowPure;
             results.push(layout + ' PASS');
         }
         return results.join(', ');
