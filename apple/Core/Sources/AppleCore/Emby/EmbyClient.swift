@@ -56,6 +56,20 @@ public struct EmbyItemPage: Sendable {
     }
 }
 
+/// One page of a long list, each item decoded into just the fields an index
+/// kept on the device needs.
+public struct EmbyEntryPage<Entry: Sendable>: Sendable {
+    /// Every item the server sent, in its order.
+    public let items: [Entry]
+    public let totalRecordCount: Int?
+    /// The server's clock, from the response's Date header.
+    public let date: Date?
+    public init(items: [Entry], totalRecordCount: Int? = nil, date: Date? = nil) {
+        self.items = items; self.totalRecordCount = totalRecordCount; self.date = date
+    }
+}
+private struct EmbyEntryList<Entry: Decodable>: Decodable { let Items: [Entry]?, TotalRecordCount: Double? }
+
 public protocol EmbyHomeAPI: Sendable {
     func items(query: [String: String]) async throws -> EmbyItemPage
     func resumableItems(query: [String: String]) async throws -> EmbyItemPage
@@ -231,21 +245,26 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     /// the poster-wall queries it may ask for thousands of items at a time,
     /// each with nothing but its name.
     public func titles(query: [String: String]) async throws -> LibraryTitlePage {
-        struct Page: Decodable {
-            struct Entry: Decodable { let Id: String?, `Type`: String?, Name: String?, OriginalTitle: String? }
-            let Items: [Entry]?, TotalRecordCount: Double?
-        }
+        struct Entry: Decodable, Sendable { let Id: String?, `Type`: String?, Name: String?, OriginalTitle: String? }
+        let page = try await entries(Entry.self, query: query)
+        return LibraryTitlePage(items: page.items.compactMap { entry in
+            guard let id = try? Self.identifier(entry.Id) else { return nil }
+            return TitleIndex.Item(id: id, type: entry.Type ?? "", name: entry.Name ?? "", originalTitle: entry.OriginalTitle ?? "")
+        }, received: page.items.count, totalRecordCount: page.totalRecordCount, date: page.date)
+    }
+
+    /// One page of the user's items, decoded as `Entry`. Unlike the
+    /// poster-wall queries it may ask for thousands of items at a time, so an
+    /// index can be read in a few requests; `Entry` names the few fields kept.
+    public func entries<Entry: Decodable & Sendable>(_ type: Entry.Type, query: [String: String]) async throws -> EmbyEntryPage<Entry> {
         let route = userRoute(emby: "Items", jellyfin: "Items", query: query)
         let values = session.kind == .jellyfin ? Self.jellyfinQuery(route.query, version: session.serverVersion) : route.query
         let (data, response) = try await Self.fetch(url: Self.url(server.endpoint(route.path), query: values), deviceID: session.deviceID,
                                                     token: session.accessToken, kind: session.kind, urlSession: urlSession)
-        guard let page = try? JSONDecoder().decode(Page.self, from: data) else { throw EmbyClientError.invalidResponse }
-        let entries = page.Items ?? []
+        guard let page = try? JSONDecoder().decode(EmbyEntryList<Entry>.self, from: data) else { throw EmbyClientError.invalidResponse }
         let count = page.TotalRecordCount.flatMap { $0.isFinite && $0 >= 0 && $0 <= 9_007_199_254_740_991 ? Int($0) : nil }
-        return LibraryTitlePage(items: entries.compactMap { entry in
-            guard let id = try? Self.identifier(entry.Id) else { return nil }
-            return TitleIndex.Item(id: id, type: entry.Type ?? "", name: entry.Name ?? "", originalTitle: entry.OriginalTitle ?? "")
-        }, received: entries.count, totalRecordCount: count, date: response.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate))
+        return EmbyEntryPage(items: page.Items ?? [], totalRecordCount: count,
+                             date: response.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate))
     }
 
     /// An HTTP date, as a server's Date header gives it.
@@ -546,7 +565,7 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         return (data, response)
     }
 
-    private static func identifier(_ value: String?) throws -> String {
+    static func identifier(_ value: String?) throws -> String {
         guard let value, !value.isEmpty, value.utf8.count <= 256,
               value.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_").contains($0) }) else { throw CoreError.invalidRequest }
         return value

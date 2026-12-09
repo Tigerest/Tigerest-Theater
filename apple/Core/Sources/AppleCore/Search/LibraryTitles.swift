@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One page of the titles the search list is built from.
@@ -77,9 +76,7 @@ public actor LibraryTitles {
 
     /// Where one user's list of one server is kept under `root`.
     public static func file(root: URL, session: EmbySession) -> URL {
-        let address = (try? ServerAddress(session.serverURL))?.baseURL.absoluteString ?? session.serverURL
-        let identity = SHA256.hash(data: Data((address + "|" + session.userID).utf8)).map { String(format: "%02x", $0) }.joined()
-        return root.appending(path: identity).appending(path: "titles.json")
+        root.appending(path: session.storageIdentity).appending(path: "titles.json")
     }
     /// Signing out removes the list from the device.
     public static func remove(root: URL, session: EmbySession) {
