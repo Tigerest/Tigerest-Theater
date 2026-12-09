@@ -96,7 +96,70 @@
 
 ## 7. Mac 那边做了什么
 
-（Mac 那边填。和上次一样，每一项写明是在什么上面验证的：夹具、模拟器、用户自己的服务器、真机；没验证的单独列出来。）
+（2026-12-10，Mac 端填。分支 `claude/3.3.0-apple`，已合入 PC 的 `f2c7a0c`。）
+
+### 7.1 提交
+
+| 提交 | 内容 |
+| --- | --- |
+| `c75016c` | Apple TV 用的 Emby 读取、本机存放和后端请求（`apple/Core/Sources/AppleCore/Anime/`） |
+| `c02c249` | Apple TV 首页的汇总栏目改成可选，默认「继续观看」；设置页加海报墙的两个开关（第 6 节） |
+| `d10bd52` | Apple TV 的海报墙和时间表界面（SwiftUI），先接一份虚构的片库 |
+| `2efb1dd` | `native/animeIndex.js` 的计算部分移植到 Swift，按 `anime-index-cases.json` 逐条对照 |
+| `73253a8` | `AnimeShelf`：第一次先出墙再补全集数，之后只读变化；`AnimeBackend`：按 TMDB 编号问后端并留在本机 |
+| `644e025` | Apple TV 上登录的 Emby 片库接到真实的索引（`TVAnimeIndexSource`），读不出来时退回普通海报页 |
+| `93754e1` | 第 9、10 节的三处：`partsOfShow` 的日期复核、只问纯数字编号和 0–999 的季号、`again` |
+| `d7b9f7e` | iPhone／iPad：海报墙让开屏幕底部的 Home 指示条；海报墙在应用自己的网页视图里的界面测试和夹具页面；连线上后端的可选测试 |
+
+### 7.2 每一项是在什么上面验证的
+
+「夹具」指虚构的片库和虚构的后端应答；「线上后端」指大河服务器上已经部署的番剧资料服务，只读；没有任何一项连过用户自己的 Emby，也没有装到真机。
+
+| 项目 | 夹具（单元、对照） | 模拟器（夹具） | 线上后端 | 用户自己的服务器 | 真机 |
+| --- | --- | --- | --- | --- | --- |
+| Swift 索引和脚本逐条一致（含 `parts` 18 条） | Core 217 项通过；把 21 天改成 20 天、「过半」改成「不少于一半」，对照测试报出 4 处差异 | — | — | 没有 | — |
+| Apple TV 读 Emby（请求参数、分页、只读变化、观看状态） | `AnimeLibraryReaderTests`、`AnimeShelfTests`，对着虚构的 Emby | — | — | **没有** | **没有** |
+| Apple TV 问后端（`works`、`schedule`、失败后安静半小时、`again` 最多再问三次） | `AnimeMetadataClientTests`、`AnimeShelfTests` | — | 问了后端说明里举例的两部公开作品和本季时间表，Swift 客户端都按格式读出来了（`TIGEREST_LIVE_ANIME=1` 才跑的一项测试） | 没有 | 没有 |
+| Apple TV 海报墙和时间表界面、遥控器操作、两个设置项 | 模型测试 73 项通过 | Apple TV 4K 模拟器（tvOS 27.2）界面测试 5 项通过 | — | **没有** | **没有** |
+| Apple TV 首页「继续观看」（第 6 节） | `TVHomeSummaryTests` | 上面 5 项里的 1 项 | — | 没有 | 没有 |
+| Mac 的 Qt 版 | 在 `f2c7a0c` 上重新编译，CTest 110 项全部通过（含 `test_anime_index`、`test_anime_store`、`test_anime_wall_webengine`） | — | — | **没有**（入口、筛选、时间表、「原版视图」、两个设置项、退出登录后本机记录被删，都没有在真实片库上走） | — |
+| iPhone／iPad：`manifest.json` 里有两个新脚本 | 重新生成工程后核对：34 个脚本，`animeIndex.js`、`animeWall.js` 排在 `librarySearch.js` 之后、`embycompat.js` 之前 | — | — | — | — |
+| iPhone／iPad：海报墙在应用自己的 WKWebView 里 | — | iPhone 18 Pro（iOS 27.2）6 项里 4 项通过，iPad Pro 11 英寸 M5（iPadOS 27.2）6 项里 5 项通过；不通过的是 7.5 的第 2、3 两项。通过的内容：手机三列、筛选面板从底边拉出并立在底边、iPad 竖屏筛选栏在左加三列、电影库、时间表（手机按天左右滑）、点海报打开作品再返回、杀掉应用重开后索引还在且不再整库读取、退出登录后本机记录清空 | — | **没有** | **没有** |
+
+### 7.3 没有验证的
+
+- **三个平台都没有连过真实的 Emby 片库。** Apple TV 的读取代码是新写的 Swift，只对着虚构的 Emby 测过；真实片库的规模（七百多部）下第一次读取要多久、内存占多少、遥控器滚动是否流畅，都不知道。
+- Apple TV 没有装到真机；iPhone、iPad 也没有。
+- 用户账号下的「在追／有新集／搁置」在真实观看记录上对不对，没有看过。
+- Mac 的 Qt 版没有打开客户端手动走海报墙，只有自动测试。
+- iPad 分屏、横竖屏切换、外接键盘没有试。
+- 没有量过耗电和发热。
+
+### 7.4 Apple TV 的实现
+
+- **读 Emby**（`AnimeLibraryReader`，和脚本发的请求一致）：`ParentId`、`Recursive=true`、`SortBy=SortName`，每页 5000。剧：`Fields=OriginalTitle,SortName,ProductionYear,PremiereDate,EndDate,CommunityRating,ProviderIds,DateCreated`，图片只要 `Primary,Backdrop` 各一张。季：`Fields=PremiereDate`。单集：`Fields=PremiereDate,DateCreated,UserDataLastPlayedDate`，不要图片。电影比剧多 `Genres,Studios,People,UserDataLastPlayedDate`。只读变化用 `MinDateLastSaved`（上次核对时间往前 10 分钟）和 `MinDateLastSavedForUser`；观看状态只取 `UserDataLastPlayedDate`；不在列表里的 `SeriesId` 用 `Ids=` 每批 40 个取 `ProviderIds`；计数用 `Limit=0`。
+- **放在哪：** `Caches/TigerestTV/AnimeIndex/` 下按「服务器地址 + 用户」的 SHA-256 分目录，里面是 `library-<媒体夹编号>.json`、`state-<媒体夹编号>.json`、`metadata.json`、`schedule-<季度>.json`。退出登录和忘记服务器时删除这个用户的目录，关掉「新海报墙」时全部删除，关掉「获取番剧资料」时删掉后端给的那两类文件；系统清掉缓存以后下次重新读。只对确认是 Emby 的服务器启用。
+- **设置项**（`UserDefaults`）：`tv.home.summaryEntry`（`continue`／`favorites`）、`tv.library.animeWall`、`tv.library.animeMetadata`，后两个默认开。
+- **和网页版不一样的地方：**
+  - 资料条只显示，不能把焦点移上去；「继续看」「打开作品」和相关条目放在长按海报出来的菜单里。
+  - 展开式的筛选组（标签、制作公司等）只列出最常见的若干项，没有「更多」。
+  - 排序和海报／列表两种视图不按媒体夹分别记住。
+  - 没有进场动画，焦点效果用系统的。
+- **读不出来的时候：** 片库读取失败，这个媒体夹退回原来的普通海报页；后端不回答，墙照样出，只是没有评分、标签和时间表里片库外的新番。
+
+### 7.5 在 iPhone 模拟器上查出来的问题
+
+1. **已在 `apple/` 里改：** iPhone 上 `--tgs-safe-*` 全是 `0px`（只有 Android 会把系统留边告诉页面），而网页视图伸到屏幕底边，系统报的底部留边是 34。海报墙的资料条和筛选面板的最后一段因此压在 Home 指示条下面。`apple/Resources/ipadResponsive.css` 里只对 `.tgw` 用 `env(safe-area-inset-*)` 赋值。改后实测：墙底留出 34，资料条停在指示条上方，筛选面板展开时仍立在真正的底边。首页等其它用到 `--tgs-safe-bottom` 的地方在 iPhone 上仍是 0，这次没有动。
+2. **要 PC 改共用脚本：** `native/nativeshell.js` 的 `installHorizontalShelfDragging()` 是给桌面鼠标拖货架用的，没有区分指针类型。手指横滑以后 `suppressNextClick` 一直留着，下一次点按被吞掉。手机上的时间表按天左右滑一下，再点「回海报墙」没反应，要点第二次。建议在 `pointerdown` 里跳过不是鼠标的指针。
+3. **要 PC 改共用脚本：** `native/animeWall.js` 在进场动画期间收到 `pointerdown` 会立刻结束动画。iOS 的 WebKit 里，这一下按压收不到 `click`。切换页面后立刻点（墙和时间表交替 8 次），时间表刚出来就点「回海报墙」4 次全部丢失；只在夹具页面里跳过这次结束动画，8 次全部成功。建议触摸的 `pointerdown` 不结束进场。
+   iPad 上同样复现，而且不限于时间表：海报墙刚打开的一秒左右（海报还在发牌）点海报，也只收到按下、作品不打开。
+4. **请 PC 定：** 触摸屏上点一下海报是直接打开作品，所以第 5 节说的「点一下出资料条」在手机上不成立，资料条只显示默认选中的那一部。
+5. **请 PC 看一眼：** iPad 竖屏（宽 834）走的是宽屏布局，时间表七列并排，每列只有 90 点左右，片名只剩两三个字。按天左右滑的布局现在只在 760 以下启用。
+6. 小处：`inBucket(year, 'older')` 写的是 `year < 2000`，而「以前」那一档按最后一个五年档算（今年是 1998 以前），1999 年同时落在两档里。Swift 照原样移植了。
+
+夹具页面的头部是空的，更新按钮因此退到右上角浮着，截图里它压住了搜索框和「回海报墙」的一角；真实的 Emby 页面里它在头部，海报墙打开时随头部一起隐藏，这一点没有在真实页面上确认。
+
+第 2、3 两项在 `apple/UITests/AnimeWallTests.swift` 里各有一项测试（`testTheScheduleOpensFromTheWallAndReturns`、`testATapDuringTheEntranceIsNotLost`），PC 改完以后应当通过。
 
 ## 8. 版本和文档
 
