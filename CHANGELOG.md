@@ -1,5 +1,28 @@
 # 更新记录
 
+## v3.2.2 — 2026-12-09
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.2.2 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.2/TigerestTheater-3.2.2-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.2.2 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.2/TigerestTheater-3.2.2-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.2.2 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.2/TigerestTheater-3.2.2-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.2.2 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.2/TigerestTheater-3.2.2-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.2.2 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.2/TigerestTheater-3.2.2-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.2.2 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.2.2/TigerestTheater-3.2.2-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+五个平台一起更新到 3.2.2（Apple TV 的上一版是 3.2.0，其余是 3.2.1）。
+
+**手机小窗播放、自动横屏，跳转秒数可调**
+
+- Android、iPhone／iPad 可以小窗播放（画中画，[#46](https://github.com/Tigerest/Tigerest-Theater/issues/46)）：播放器里有「小窗」按钮，小窗里有字幕，能播放／暂停、快退、快进，自动播放下一集时不关。离开应用时也能自动进小窗，Android 默认打开，iPhone／iPad 默认关闭。
+- 手机播放视频时自动横屏，不受系统旋转锁定影响；播放器里有横竖屏切换按钮。竖着拍的视频保持竖屏，平板不自动旋转。
+- iPhone／iPad 与 Apple TV 可以连接 `http://` 公网域名的自建服务器了（[#52](https://github.com/Tigerest/Tigerest-Theater/issues/52)）。
+- Windows 与 Mac：快捷键里的六个跳转动作可以各自设置秒数（0.1 到 3600）和是否精确跳转（[#47](https://github.com/Tigerest/Tigerest-Theater/issues/47)）。
+- Windows 与 Mac：更新后自动删除旧的安装包（开发机上攒了约 5.3 GB）；核对安装包时窗口不再卡住几秒。
+- Android：播放器显示控制栏时不再一直重复排版；播放状态只在变化时报告给系统，以前每帧一次。
+- iPhone／iPad：在后台暂停、回来再播放时，画面不再比声音晚约 3.5 秒；转屏后画面偶尔只露出一角的问题已修复。
+
 ## v3.2.1 — 2026-12-07
 
 | 平台 | 安装包 | 系统要求 |
