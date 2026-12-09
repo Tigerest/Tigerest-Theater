@@ -339,7 +339,7 @@ test('while the episodes are still being read, nothing counted from them is show
 
 test('the library\'s own air dates have the last word on which subjects a season is', () => {
     const all = cases.partCases(A);
-    assert.equal(all.length, 13);
+    assert.equal(all.length, 18);
     for (const one of all) same(one.seasons.map(([number, parts]) => [number, parts.map(found => found[1]).filter(Boolean)]), one.expect, one.name);
     // Two cours in one season are two parts, each with its own first day; a season nothing stands at is shown from Emby alone.
     const parts = name => plain(all.find(one => one.name.startsWith(name)).seasons);

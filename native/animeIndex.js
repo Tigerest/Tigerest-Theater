@@ -189,7 +189,10 @@
     // seasons and says the day each began (airs); it cannot see the library, so the library's own air
     // dates have the last word:
     //  - a part stands when its first episode in the library aired within three weeks of the day the
-    //    part began (or, where the library lacks the part's first episodes, no later than a weekly run would put it);
+    //    part began (or, where the library lacks the part's first episodes, no later than a weekly run would put it).
+    //    An episode shown ahead of the run, or one the server or Bangumi dates wrongly, does not unseat it: the
+    //    part also stands when most of its episodes in the library aired where the run puts them, or the last of
+    //    them within three weeks of the day the part ended;
     //  - a later part the library has no episode of does not: TMDB often counts a show's every cour in
     //    one season, where the library holds the first alone, or keeps the others as seasons of their own;
     //  - a season left with none takes whichever of the show's subjects began when it did, from those the
@@ -207,13 +210,19 @@
             const numbered = numberedOf(season), kept = [];
             (show?.seasons?.[season.i] || []).filter(known).forEach((match, at) => {
                 if (match.match === 'manual' || !whole) { kept.push(match); return; }
-                const from = match.episodes?.[0] || 1, held = numbered.filter(episode => (episode[5] || episode[0]) >= from), dated = held.find(episode => episode[1]);
+                const from = match.episodes?.[0] || 1, to = match.episodes?.[1] || 0, held = numbered.filter(episode => (episode[5] || episode[0]) >= from), dated = held.find(episode => episode[1]);
                 let fits = true;
                 if (at && !held.length) fits = false;
                 else if (match.airs?.[0] && dated) {
-                    // Days from the part's start to this episode: a weekly run puts episode n at (n - first) weeks, a release in one go at none.
-                    const after = daysBetween(dated[1], match.airs[0]);
-                    fits = after >= -PART_FITS && after <= PART_FITS + 7 * Math.max(0, dated[0] - from);
+                    // Days from the part's start to an episode: a weekly run puts episode n at (n - first) weeks, a release in one go at none.
+                    const begins = episode => { const after = daysBetween(episode[1], match.airs[0]); return after >= -PART_FITS && after <= PART_FITS + 7 * Math.max(0, episode[0] - from); };
+                    fits = begins(dated);
+                    if (!fits) {
+                        // Days from the last episode here to the part's end: none, or a week for each episode the library lacks after it.
+                        const own = held.filter(episode => episode[1] && (!to || episode[0] <= to)), last = own[own.length - 1];
+                        const before = last && match.airs[1] ? daysBetween(match.airs[1], last[1]) : null;
+                        fits = own.filter(begins).length * 2 > own.length || (before !== null && before >= -PART_FITS && before <= PART_FITS + 7 * Math.max(0, to - (last[5] || last[0])));
+                    }
                 } else if (!at && !dated) { const off = apart(match, season.p); fits = off === null || off <= PART_FITS; }
                 if (fits) kept.push(match); else free.push([season.i, match]);
             });
