@@ -121,7 +121,11 @@ function fixture() {
         }
         return {view: {id, name, type}, lists, show, movie};
     }
-    const match = (tmdb, season, id, range, grade = 'high') => { (((works.tv[tmdb] ||= {seasons: {}}).seasons)[season] ||= []).push({subject: id, episodes: range, match: grade}); };
+    // As the backend answers: with the days the subject began and ended, where it knows them.
+    const match = (tmdb, season, id, range, grade = 'high') => {
+        const began = works.subjects[id]?.date;
+        (((works.tv[tmdb] ||= {seasons: {}}).seasons)[season] ||= []).push({subject: id, episodes: range, ...(began ? {airs: [began, addDays(began, Math.max(0, range[1] - range[0]) * 7)]} : {}), match: grade});
+    };
 
     // ---- the anime library ----
     const anime = library('11', '番剧', 'tvshows');
@@ -281,6 +285,63 @@ function fixture() {
     return {now: NOW, today, works: plain(works), schedule: plain(schedule), libraries: [anime, films, live].map(one => ({view: one.view, items: plain(one.lists)}))};
 }
 
+// ---- which subjects a season is -----------------------------------------------
+
+// The backend lays a show's subjects out by TMDB's seasons; the library's own air dates have the last
+// word (partsOfShow in native/animeIndex.js). One show to a case: its seasons as the library holds them
+// ([number, premiere, [[episode, air day]…]]), what the backend answered for it, and the subjects each
+// season ends up with.
+const weekly = (first, from, to) => Array.from({length: to - from + 1}, (unused, at) => [from + at, addDays(first, at * 7)]);
+const sameDay = (day, from, to) => weekly(day, from, to).map(([number]) => [number, day]);
+const undated = (from, to) => weekly('2026-01-01', from, to).map(([number]) => [number, '']);
+const part = (subject, from, to, began, grade = 'medium') => ({subject, episodes: [from, to], ...(began ? {airs: [began, addDays(began, (to - from) * 7)]} : {}), match: grade});
+const listed = (subject, began) => ({subject, airs: [began, addDays(began, 77)]});
+const PART_CASES = [
+    {name: 'a part that began when its first episode aired stands',
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2026-01-07')]}}, expect: [[1, ['801']]]},
+    {name: 'three weeks apart still stands, a month does not',
+        seasons: [[1, '', weekly('2026-01-28', 1, 12)], [2, '', weekly('2026-08-10', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2026-01-07')], 2: [part('802', 1, 12, '2026-07-08')]}}, expect: [[1, ['801']], [2, []]]},
+    {name: 'where the library lacks the first episodes, a weekly run is allowed for, and so is a release in one go',
+        seasons: [[1, '', weekly('2026-02-11', 6, 12)], [2, '', sameDay('2026-07-08', 6, 12)], [3, '', weekly('2026-12-16', 6, 12)]],
+        answer: {seasons: {1: [part('801', 1, 12, '2026-01-07')], 2: [part('802', 1, 12, '2026-07-08')], 3: [part('803', 1, 12, '2026-10-07')]}}, expect: [[1, ['801']], [2, ['802']], [3, []]]},
+    {name: 'a later cour the library has no episode of is left out',
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2026-01-07'), part('802', 13, 24, '2026-07-08')]}}, expect: [[1, ['801']]]},
+    {name: 'two cours in one season, both in the library',
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12).concat(weekly('2026-07-09', 13, 24))]], answer: {seasons: {1: [part('801', 1, 12, '2026-01-07'), part('802', 13, 24, '2026-07-08')]}}, expect: [[1, ['801', '802']]]},
+    {name: 'each cour kept as a season of its own',
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12)], [2, '2026-07-09', weekly('2026-07-09', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2026-01-07'), part('802', 13, 24, '2026-07-08')]}}, expect: [[1, ['801']], [2, ['802']]]},
+    {name: 'a season TMDB does not count takes the nearest of the subjects listed on the show, and the specials take none from it',
+        seasons: [[0, '', [[1, '2026-01-09']]], [1, '', weekly('2025-01-09', 1, 12)], [2, '', weekly('2026-01-10', 1, 12)]],
+        answer: {seasons: {1: [part('801', 1, 12, '2025-01-08')]}, others: [listed('803', '2026-01-02'), listed('804', '2026-01-09')]}, expect: [[1, ['801']], [2, ['804']]]},
+    {name: 'one subject goes to one season',
+        seasons: [[1, '', weekly('2025-01-09', 1, 12)], [2, '', weekly('2026-01-10', 1, 12)], [3, '', weekly('2026-01-12', 1, 12)]],
+        answer: {seasons: {1: [part('801', 1, 12, '2025-01-08')]}, others: [listed('804', '2026-01-11')]}, expect: [[1, ['801']], [2, ['804']], [3, []]]},
+    {name: 'an administrator\'s match is not questioned',
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2020-04-01', 'manual')]}}, expect: [[1, ['801']]]},
+    {name: 'a guess stands like any other, and what is marked low never does',
+        seasons: [[1, '', weekly('2026-01-08', 1, 12)], [2, '', weekly('2026-07-09', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2026-01-07', 'guess')], 2: [part('802', 1, 12, '2026-07-08', 'low')]}}, expect: [[1, ['801']], [2, []]]},
+    {name: 'without air dates the season\'s premiere stands in; with neither, nothing is questioned',
+        seasons: [[1, '2026-01-08', undated(1, 12)], [2, '', undated(1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2024-04-03')], 2: [part('802', 1, 12, '2024-10-02')]}}, expect: [[1, []], [2, ['802']]]},
+    {name: 'a part the backend gives no start day for is not questioned',
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '')]}}, expect: [[1, ['801']]]},
+    {name: 'while the episodes are still being read, the backend\'s layout is taken as it is', complete: false,
+        seasons: [[1, '2026-01-08', weekly('2026-01-08', 1, 12)]], answer: {seasons: {1: [part('801', 1, 12, '2024-04-03'), part('802', 13, 24, '2024-10-02')]}}, expect: [[1, ['801', '802']]]},
+];
+function partCases(A) {
+    const clock = A.clockAt(NOW, A.zoneTime(ZONE));
+    const subjects = Object.fromEntries(['801', '802', '803', '804'].map((id, at) => [id, {name: '作品' + (at + 1) + ' JP', nameCn: '作品' + (at + 1), platform: 'TV', date: '', eps: 12, score: 7, rank: 1000, votes: 500, collects: 900, tags: [], source: '',
+        studios: [], directors: [], aliases: [], summary: ''}]));
+    return PART_CASES.map(one => {
+        // An episode is [number, air day, minute added, watched, minute last watched, last number it covers].
+        const library = {id: 'L', name: '', type: 'tvshows', complete: one.complete !== false, series: [{id: '1', n: '剧', o: '', s: '剧', y: 2026, p: '', r: 0, tmdb: '77', dc: '2026-01-01T00:00', img: '', bd: '', ud: null,
+            seasons: one.seasons.map(([i, p, episodes]) => ({i, id: 's' + i, p, img: '', eps: episodes.map(([number, day]) => [number, day, '2026-01-01T00:00', 0, '', 0])}))}]};
+        const works = {tv: {77: one.answer}, movie: {}, subjects, names: {}};
+        const built = A.build(library, works, clock).cards[0].seasons;
+        // seasons: as in the cards of the indexes below, [number, [[the part's first day, its subject or ''], …]].
+        return {name: one.name, library, works, expect: one.expect, seasons: built.map(season => [season.i, season.parts.map(found => [found.first, found.subject ? found.subject.id : ''])])};
+    });
+}
+
 // ---- the answers --------------------------------------------------------------
 
 const CARD = ['kind', 'id', 'library', 'name', 'original', 'sortName', 'year', 'img', 'backdrop', 'tmdb', 'tmdbRating', 'created', 'fav', 'genres', 'minutes', 'premiere', 'specials', 'count', 'files', 'watched', 'unwatched',
@@ -328,6 +389,7 @@ function make() {
     });
     cases.works = data.works;
     cases.schedule = data.schedule;
+    cases.parts = partCases(A);
 
     // [library, with the backend's data, time zone, choices drawn]
     const plans = [[0, true, ZONE, 44], [0, false, ZONE, 14], [1, true, ZONE, 16], [1, false, ZONE, 8], [2, true, ZONE, 4], [0, true, OTHER_ZONE, 6], [3, true, ZONE, 10]];
@@ -386,7 +448,7 @@ function serialize(cases) {
     return '{\n' + parts.join(',\n') + '\n}\n';
 }
 
-module.exports = {make, fixture, rowsOf, load, FILE, ZONE, OTHER_ZONE, NOW};
+module.exports = {make, fixture, rowsOf, load, partCases, FILE, ZONE, OTHER_ZONE, NOW};
 
 if (require.main === module) {
     const args = Object.fromEntries(process.argv.slice(2).map(arg => arg.replace(/^--/, '').split('=')));
