@@ -337,6 +337,21 @@ test('while the episodes are still being read, nothing counted from them is show
     same(names(found(early, {year: ['2025'], quarter: ['7']})), ['星之旅人'], 'quarters come from the seasons\' own dates');
 });
 
+test('the library\'s own air dates have the last word on which subjects a season is', () => {
+    const all = cases.partCases(A);
+    assert.equal(all.length, 18);
+    for (const one of all) same(one.seasons.map(([number, parts]) => [number, parts.map(found => found[1]).filter(Boolean)]), one.expect, one.name);
+    // Two cours in one season are two parts, each with its own first day; a season nothing stands at is shown from Emby alone.
+    const parts = name => plain(all.find(one => one.name.startsWith(name)).seasons);
+    same(parts('two cours in one season'), [[1, [['2026-01-08', '801'], ['2026-07-09', '802']]]]);
+    same(parts('three weeks apart'), [[1, [['2026-01-28', '801']]], [2, [['2026-08-10', '']]]]);
+    // The made-up library's answers carry the start days too, and every one of them stands.
+    const dated = Object.values(data.works.tv).flatMap(show => Object.values(show.seasons).flat()).filter(match => match.airs);
+    assert.ok(dated.length > 20);
+    same(anime.cards.flatMap(one => one.seasons.flatMap(season => season.matches.map(match => match.id))).sort(),
+        A.build(libraryOf(0, {complete: false}), data.works, clock).cards.flatMap(one => one.seasons.flatMap(season => season.matches.map(match => match.id))).sort(), 'the same subjects as when the layout is taken as it is');
+});
+
 test('the cases for the Swift port are the ones this script gives now', () => {
     assert.ok(fs.existsSync(cases.FILE), 'run: node apple/tools/anime_index_cases.cjs');
     same(JSON.parse(fs.readFileSync(cases.FILE, 'utf8')), cases.make(), 'a rule changed: run node apple/tools/anime_index_cases.cjs and commit the file');

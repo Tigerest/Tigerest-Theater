@@ -53,11 +53,12 @@ function world({delta = true, userDelta = true, skew = 0} = {}) {
             for (const one of asked.tv) {
                 const known = data.works.tv[one.id];
                 if (!known) continue;
-                tv[one.id] = {seasons: Object.fromEntries(Object.entries(known.seasons).filter(([number]) => one.seasons.includes(Number(number))))};
-                for (const matches of Object.values(tv[one.id].seasons)) for (const match of matches) subjects[match.subject] = data.works.subjects[match.subject];
+                tv[one.id] = {seasons: Object.fromEntries(Object.entries(known.seasons).filter(([number]) => one.seasons.includes(Number(number)))), ...(known.others ? {others: known.others} : {})};
+                for (const matches of Object.values(tv[one.id].seasons).concat([known.others || []])) for (const match of matches) subjects[match.subject] = data.works.subjects[match.subject];
             }
             for (const id of asked.movie) if (data.works.movie[id]) { movie[id] = data.works.movie[id]; subjects[movie[id].subject] = data.works.subjects[movie[id].subject]; }
-            return answer({data: {tv, movie, subjects, names: data.works.names, checkedAt: new Date(self.now).toISOString()}, requestId: 'r'});
+            // again: the backend is still finding out about what it did not answer, and says when to ask once more.
+            return answer({data: {tv, movie, subjects, names: data.works.names, checkedAt: new Date(self.now).toISOString(), ...(self.again ? {again: self.again} : {})}, requestId: 'r'});
         }
         assert.ok(['/emby/Users/U/Items', '/emby/Users/V/Items'].includes(url.pathname), url.pathname);
         assert.equal(options.headers['X-Emby-Token'], 'TOKEN');
@@ -296,6 +297,61 @@ test('films: one list, and what was watched since', async () => {
     await shelf.refresh(true);
     assert.deepEqual(plain(shelf.index.cards.find(one => one.id === film.Id).my.filter(state => state !== 'fav')), ['done']);
     assert.equal(page.store.open({id: '44', name: '音乐', type: 'music'}), null, 'other kinds of library have no wall');
+});
+
+test('an id that is no TMDB number is not sent, and what the backend lists beside a show\'s seasons is kept', async () => {
+    const server = world(), page = server.page();
+    // Whatever the library's owner typed into Emby's field.
+    server.find('Series', item => item.Name === '海猫亭').ProviderIds.Tmdb = '09011';
+    server.find('Series', item => item.Name === '星海旅团').ProviderIds.Tmdb = 'tt9001';
+    server.data.works.tv['9013'].others = [{subject: '799', airs: ['2025-10-01', '2025-12-17']}];
+    server.data.works.subjects['799'] = {...server.data.works.subjects['701'], name: 'ほしの旅人 外伝'};
+    const shelf = await page.open(0);
+    const ids = server.backend.filter(call => call.path === '/anime/works').flatMap(call => call.body.tv.map(one => one.id));
+    assert.deepEqual([ids.length, ids.includes('9013'), ids.some(id => id === '09011' || id === 'tt9001' || id === '9011' || id === '9001')], [29, true, false]);
+    assert.deepEqual([card(shelf, '海猫亭').matched, card(shelf, '星之旅人').matched], [false, true]);
+    const kept = server.kept.get('S|U|#works');
+    assert.deepEqual(plain(kept.tv['9013'].others), [{subject: '799', airs: ['2025-10-01', '2025-12-17']}]);
+    assert.equal(kept.subjects['799'].name, 'ほしの旅人 外伝', 'with its subject, which nothing else points at');
+});
+
+test('while the backend is still finding out about a show, it is asked again when it says, and not for ever', async () => {
+    const asks = server => server.backend.filter(call => call.path === '/anime/works' && call.body.tv.some(one => one.id === '9700')).length;
+    const server = world(), page = server.page();
+    server.again = 120;
+    const live = await page.open(2);
+    assert.equal(asks(server), 1);
+    assert.deepEqual(plain([server.kept.get('S|U|#works').tv['9700'].retry, server.kept.get('S|U|#works').tv['9700'].tries]), [server.now + 120e3, 1]);
+    // Not before the time it named.
+    server.now += 100e3;
+    await live.refresh(true);
+    await settle();
+    assert.equal(asks(server), 1);
+    for (let round = 0; round < 6; round++) { server.now += 121e3; await live.refresh(true); await settle(); await page.flush(); }
+    assert.equal(asks(server), 4, 'three more times; then it rests like anything the backend does not know');
+    assert.equal(server.kept.get('S|U|#works').tv['9700'].retry, undefined);
+    // What was answered is not marked, whatever else the backend is still looking up.
+    const anime = world();
+    anime.again = 120;
+    await anime.page().open(0);
+    const marked = Object.entries(anime.kept.get('S|U|#works').tv).filter(([, one]) => one.retry).map(([id]) => id);
+    assert.deepEqual([marked.includes('9001'), marked.includes('9104'), marked.length < 6], [false, true, true]);
+    // The store wakes itself for it, and takes the answer when it has come.
+    const other = world(), second = other.page();
+    other.again = 120;
+    const shelf = second.store.open(other.data.libraries[2].view);
+    await settle();
+    await shelf.started;
+    await settle();
+    assert.equal(asks(other), 1);
+    other.again = 0;
+    other.data.works.tv['9700'] = {seasons: {1: [{subject: '701', episodes: [1, 12], match: 'guess'}]}};
+    other.now += 121e3;
+    await second.flush();
+    await second.flush();
+    assert.equal(asks(other), 2);
+    const known = other.kept.get('S|U|#works').tv['9700'];
+    assert.deepEqual([known.seasons[1][0].subject, 'retry' in known, 'tries' in known], ['701', false, false]);
 });
 
 test('a library the backend does not know, or a backend that does not answer, leaves the wall on Emby alone', async () => {

@@ -185,12 +185,75 @@
 
     const span = episode => episode[5] > episode[0] ? episode[5] - episode[0] + 1 : 1;
 
-    function buildSeason(series, season, works, clock, whole) {
-        const numbered = season.eps.filter(episode => episode[0] > 0);
+    // Which Bangumi subjects each season of a show is. The backend lays a show's subjects out by TMDB's
+    // seasons and says the day each began (airs); it cannot see the library, so the library's own air
+    // dates have the last word:
+    //  - a part stands when its first episode in the library aired within three weeks of the day the
+    //    part began (or, where the library lacks the part's first episodes, no later than a weekly run would put it).
+    //    An episode shown ahead of the run, or one the server or Bangumi dates wrongly, does not unseat it: the
+    //    part also stands when most of its episodes in the library aired where the run puts them, or the last of
+    //    them within three weeks of the day the part ended;
+    //  - a later part the library has no episode of does not: TMDB often counts a show's every cour in
+    //    one season, where the library holds the first alone, or keeps the others as seasons of their own;
+    //  - a season left with none takes whichever of the show's subjects began when it did, from those the
+    //    backend put at no season (others) or at a season where they did not stand.
+    // An administrator's match is not questioned, and neither is one there is no date to hold against.
+    // While a library's episodes are still being read (whole is false) the dates are not all there, and
+    // the backend's layout is taken as it is.
+    const PART_FITS = 21, OTHER_FITS = 21, MOVED_FITS = 10;     // days
+    const numberedOf = season => season.eps.filter(episode => episode[0] > 0);
+    function partsOfShow(show, seasons, subjects, whole) {
+        const known = match => Boolean(match && subjects?.[match.subject]) && match.match !== 'low';
+        const apart = (match, day) => match.airs?.[0] && day ? Math.abs(daysBetween(match.airs[0], day)) : null;
+        const placed = new Map(), free = [];        // free: [season, part] that did not stand at that season
+        for (const season of seasons) {
+            const numbered = numberedOf(season), kept = [];
+            (show?.seasons?.[season.i] || []).filter(known).forEach((match, at) => {
+                if (match.match === 'manual' || !whole) { kept.push(match); return; }
+                const from = match.episodes?.[0] || 1, to = match.episodes?.[1] || 0, held = numbered.filter(episode => (episode[5] || episode[0]) >= from), dated = held.find(episode => episode[1]);
+                let fits = true;
+                if (at && !held.length) fits = false;
+                else if (match.airs?.[0] && dated) {
+                    // Days from the part's start to an episode: a weekly run puts episode n at (n - first) weeks, a release in one go at none.
+                    const begins = episode => { const after = daysBetween(episode[1], match.airs[0]); return after >= -PART_FITS && after <= PART_FITS + 7 * Math.max(0, episode[0] - from); };
+                    fits = begins(dated);
+                    if (!fits) {
+                        // Days from the last episode here to the part's end: none, or a week for each episode the library lacks after it.
+                        const own = held.filter(episode => episode[1] && (!to || episode[0] <= to)), last = own[own.length - 1];
+                        const before = last && match.airs[1] ? daysBetween(match.airs[1], last[1]) : null;
+                        fits = own.filter(begins).length * 2 > own.length || (before !== null && before >= -PART_FITS && before <= PART_FITS + 7 * Math.max(0, to - (last[5] || last[0])));
+                    }
+                } else if (!at && !dated) { const off = apart(match, season.p); fits = off === null || off <= PART_FITS; }
+                if (fits) kept.push(match); else free.push([season.i, match]);
+            });
+            placed.set(season.i, kept);
+        }
+        if (!whole) return placed;
+        const taken = new Set();
+        for (const season of seasons) {
+            if (season.i < 1 || placed.get(season.i).length) continue;
+            const numbered = numberedOf(season), day = numbered.find(episode => episode[1])?.[1] || season.p || '';
+            if (!day) continue;
+            let best = null;
+            const offer = (match, within) => {
+                const off = known(match) && match.match !== 'manual' && !taken.has(String(match.subject)) ? apart(match, day) : null;
+                if (off !== null && off <= within && (!best || off < best.off)) best = {off, match};
+            };
+            for (const match of show?.others || []) offer(match, OTHER_FITS);
+            for (const [from, match] of free) if (from !== season.i) offer(match, MOVED_FITS);
+            if (!best) continue;
+            taken.add(String(best.match.subject));
+            const last = numbered.reduce((max, episode) => Math.max(max, episode[5] || episode[0]), 0);
+            placed.set(season.i, [{subject: best.match.subject, episodes: [1, Math.max(last, 1)], airs: best.match.airs, match: 'medium'}]);
+        }
+        return placed;
+    }
+
+    function buildSeason(series, season, works, clock, whole, placed) {
+        const numbered = numberedOf(season);
         const aired = numbered.filter(episode => episode[1] && episode[1] <= clock.today);
-        const matches = (works?.tv?.[series.tmdb]?.seasons?.[season.i] || [])
-            .map(match => ({id: String(match.subject), range: match.episodes || [1, 0], match: match.match, data: works.subjects?.[match.subject]}))
-            .filter(match => match.data && match.match !== 'low');
+        const matches = (placed.get(season.i) || [])
+            .map(match => ({id: String(match.subject), range: match.episodes || [1, 0], match: match.match, data: works.subjects[match.subject]}));
         const firstOwn = numbered.find(episode => episode[1])?.[1] || season.p || '';
         // A season in two cours is two Bangumi subjects, each with its own start.
         const parts = matches.length > 1
@@ -255,7 +318,8 @@
     // whole: the library's episodes are all read. Until then a card knows its
     // seasons and what aired lately, but not what the user has watched.
     function seriesCard(series, works, clock, library, whole) {
-        const all = series.seasons.map(season => buildSeason(series, season, works, clock, whole));
+        const placed = partsOfShow(works?.tv?.[series.tmdb], series.seasons, works?.subjects, whole);
+        const all = series.seasons.map(season => buildSeason(series, season, works, clock, whole, placed));
         const seasons = all.filter(season => season.i > 0 && (season.files || !whole));
         const specials = all.filter(season => season.i <= 0).reduce((sum, season) => sum + season.eps.length, 0);
         const subjects = seasons.flatMap(season => season.matches.map(match => match.data));
@@ -663,7 +727,7 @@
     // asks the backend what it knows of the library's TMDB ids. The Apple TV
     // client does this part its own way.
 
-    const MINUTE = 60e3, FORMAT = 1, PAGE = 5000, STRAYS = 40, BATCH = 500;
+    const MINUTE = 60e3, FORMAT = 1, PAGE = 5000, STRAYS = 40, BATCH = 500, RETRIES = 3;
     const RECENT = 120 * DAY;               // what aired this lately is read first, so the wall can open
     const OVERLAP = 10 * MINUTE;            // changes are asked for from a little before the last check
     const RENEW = 30 * DAY;                 // a library is read in full again this often
@@ -1035,27 +1099,40 @@
             if (!this.metadata() || !works || !shelf.index || this.now() < this.backendRetry) return Promise.resolve(false);
             if (shelf.learning) return shelf.learning;
             const now = this.now(), tv = [], movie = [];
+            // "retry": the backend was still finding out about this one and said when to ask again.
+            const due = known => !known || Boolean(known.retry && now >= known.retry);
             for (const card of shelf.index.cards) {
-                if (!card.tmdb) continue;
-                if (card.kind === 'movie') { if (!works.movie[card.tmdb] || now - works.movie[card.tmdb].at > WORKS_TTL) movie.push(card.tmdb); continue; }
-                const seasons = card.seasons.map(season => season.i), known = works.tv[card.tmdb], current = card.airing || card.seasons.some(season => season.upcoming);
-                if (seasons.length && (!known || now - known.at > (current ? AIRING_TTL : WORKS_TTL) || seasons.some(number => !known.asked.includes(number)))) tv.push({id: card.tmdb, seasons});
+                // An id is whatever the library's owner typed into Emby; only a TMDB number is worth asking about.
+                if (!/^[1-9]\d{0,9}$/.test(card.tmdb || '')) continue;
+                if (card.kind === 'movie') { if (due(works.movie[card.tmdb]) || now - works.movie[card.tmdb].at > WORKS_TTL) movie.push(card.tmdb); continue; }
+                const seasons = card.seasons.map(season => season.i).filter(number => Number.isInteger(number) && number >= 0 && number <= 999);
+                const known = works.tv[card.tmdb], current = card.airing || card.seasons.some(season => season.upcoming);
+                if (seasons.length && (due(known) || now - known.at > (current ? AIRING_TTL : WORKS_TTL) || seasons.some(number => !known.asked.includes(number)))) tv.push({id: card.tmdb, seasons});
             }
             if (!tv.length && !movie.length) return Promise.resolve(false);
             const work = (async () => {
                 const asked = [...tv.map(one => ['tv', one]), ...movie.map(id => ['movie', id])];
+                let again = 0;
                 for (let at = 0; at < asked.length; at += BATCH) {
                     const batch = asked.slice(at, at + BATCH), body = {tv: batch.filter(one => one[0] === 'tv').map(one => one[1]), movie: batch.filter(one => one[0] === 'movie').map(one => one[1])};
                     const answer = await this.backend('/anime/works', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
                     if (this.account !== account || this.works !== works) return false;
-                    // An id the backend has nothing for is remembered too, and not asked about again for a week.
-                    for (const one of body.tv) works.tv[one.id] = {at: now, asked: one.seasons, seasons: answer.tv?.[one.id]?.seasons || null};
-                    for (const id of body.movie) works.movie[id] = {at: now, ...(answer.movie?.[id] || {})};
+                    // An id the backend has nothing for is remembered too, and not asked about again for a week,
+                    // unless the backend says it is still finding out ("again", in seconds): then once more after
+                    // that, and no more than three times over.
+                    const retry = Number(answer.again) > 0 ? now + Math.min(3600, Math.max(60, Number(answer.again))) * 1000 : 0;
+                    const marked = had => { const tries = (had?.tries || 0) + 1; if (!retry || tries > RETRIES) return {}; again = retry; return {retry, tries}; };
+                    for (const one of body.tv) {
+                        const got = answer.tv?.[one.id], lacks = one.seasons.some(number => number > 0 && !got?.seasons?.[number]);
+                        works.tv[one.id] = {at: now, asked: one.seasons, seasons: got?.seasons || null, others: got?.others || null, ...(lacks ? marked(works.tv[one.id]) : {})};
+                    }
+                    for (const id of body.movie) works.movie[id] = {at: now, ...(answer.movie?.[id] || marked(works.movie[id]))};
                     Object.assign(works.subjects, answer.subjects || {});
                     Object.assign(works.names, answer.names || {});
                 }
                 for (const open of this.shelves.values()) if (open.rows) open.rebuild();
                 this.saveWorks();
+                if (again) setTimeout(() => { if (shelf.live()) this.learn(shelf); }, again - now + 1000);
                 return true;
             })().catch(error => { this.unreachable(error); return false; }).finally(() => { if (shelf.learning === work) shelf.learning = null; });
             // What the library came to hold while that was under way (the seasons only its episodes tell of).
@@ -1090,6 +1167,7 @@
                 for (const [id, one] of Object.entries(works.tv)) {
                     if (now - one.at > FORGET) { delete works.tv[id]; continue; }
                     for (const matches of Object.values(one.seasons || {})) for (const match of matches) used.add(String(match.subject));
+                    for (const match of one.others || []) used.add(String(match.subject));
                 }
                 for (const [id, one] of Object.entries(works.movie)) { if (now - one.at > FORGET) delete works.movie[id]; else if (one.subject) used.add(String(one.subject)); }
                 for (const id of Object.keys(works.subjects)) if (!used.has(id)) delete works.subjects[id];
