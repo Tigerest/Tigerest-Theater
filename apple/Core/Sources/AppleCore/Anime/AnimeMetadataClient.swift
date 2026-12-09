@@ -174,8 +174,10 @@ private final class AnimeNoRedirect: NSObject, URLSessionTaskDelegate {
 /// showing what Emby holds, and after a failure the client stays quiet for a
 /// while instead of asking again for each batch.
 public actor AnimeMetadataClient {
-    /// How long nothing is asked after a failure that named no pause of its own.
-    public static let pause: TimeInterval = 5 * 60
+    /// How long nothing is asked after a failure that named no pause of its own,
+    /// and how long an answer is waited for: the shared script's BACKEND_RETRY and BACKEND_TIMEOUT.
+    public static let pause: TimeInterval = 30 * 60
+    static let timeout: TimeInterval = 20
     static let maxResponseBytes = 8 * 1024 * 1024
     static let imagePath = "/community/v1/anime/images/"
 
@@ -230,7 +232,7 @@ public actor AnimeMetadataClient {
         let wait = quietUntil.timeIntervalSince(now())
         guard wait <= 0 else { throw AnimeMetadataError.paused(seconds: wait.rounded(.up)) }
         guard let url = URL(string: origin + "/community/v1/anime" + path) else { throw AnimeMetadataError.invalidRequest }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
         request.httpMethod = body == nil ? "GET" : "POST"
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")

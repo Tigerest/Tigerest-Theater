@@ -151,16 +151,21 @@ public enum AnimeRows {
         default: 0
         }
     }
-    private static func user(_ data: JSONValue) -> AnimeUserRow? {
+    /// The work's TMDB id, the bridge to the backend's anime details.
+    static func tmdb(_ item: JSONValue) -> String {
+        let providers = item["ProviderIds"]
+        return name(truthy(providers["Tmdb"]) ? providers["Tmdb"] : providers["tmdb"])
+    }
+    /// What an item's UserData says of the user and a series or film.
+    public static func user(_ data: JSONValue) -> AnimeUserRow? {
         guard data.object != nil else { return nil }
         return AnimeUserRow(played: truthy(data["Played"]) ? 1 : 0, unplayed: whole(data["UnplayedItemCount"]), fav: truthy(data["IsFavorite"]) ? 1 : 0,
                             last: AnimeDays.minute(data["LastPlayedDate"].string))
     }
     private static func work(_ item: JSONValue) -> AnimeWorkRow {
-        let providers = item["ProviderIds"]
         return AnimeWorkRow(id: id(item["Id"]), n: name(item["Name"]), o: name(item["OriginalTitle"]), s: name(item["SortName"]), y: number(item["ProductionYear"]),
                             p: AnimeDays.day(item["PremiereDate"].string), r: number(item["CommunityRating"]),
-                            tmdb: name(truthy(providers["Tmdb"]) ? providers["Tmdb"] : providers["tmdb"]), dc: AnimeDays.minute(item["DateCreated"].string),
+                            tmdb: tmdb(item), dc: AnimeDays.minute(item["DateCreated"].string),
                             img: name(item["ImageTags"]["Primary"]), bd: name(item["BackdropImageTags"].array?.first ?? .null), ud: user(item["UserData"]))
     }
 
@@ -180,6 +185,10 @@ public enum AnimeRows {
     public static func season(_ item: JSONValue) -> AnimeSeasonRow {
         AnimeSeasonRow(id: id(item["Id"]), sid: name(item["SeriesId"]), sn: name(item["SeriesName"]), i: whole(item["IndexNumber"]) ?? -1,
                        p: AnimeDays.day(item["PremiereDate"].string), img: name(item["ImageTags"]["Primary"]))
+    }
+    /// Whether an episode's item says it was watched, and the minute it last was.
+    public static func watched(_ item: JSONValue) -> (played: Bool, last: String) {
+        (truthy(item["UserData"]["Played"]), AnimeDays.minute(item["UserData"]["LastPlayedDate"].string))
     }
     public static func episode(_ item: JSONValue) -> AnimeEpisodeRow {
         let data = item["UserData"]
