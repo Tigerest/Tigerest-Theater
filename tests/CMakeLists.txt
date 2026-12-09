@@ -685,6 +685,11 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_server_switch_entry_ui.cjs
                      $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_server_switch_entry_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  # A mouse drags a horizontal shelf; a finger's scroll must not cost the next tap.
+  add_test(NAME test_shelf_drag_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_shelf_drag_ui.cjs
+                     $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_shelf_drag_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
   add_test(NAME test_server_picker_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_server_picker_ui.cjs
                      $<TARGET_FILE:${MAIN_TARGET}> --webengine)

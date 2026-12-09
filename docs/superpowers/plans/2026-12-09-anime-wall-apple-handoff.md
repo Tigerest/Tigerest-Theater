@@ -85,7 +85,7 @@
 
 - **Apple TV：** 把计算部分移植到 `apple/Core/Sources/AppleCore/`，用对照数据逐条比对（做法照媒体库搜索的 `library_search_cases.cjs`）；搜索用已有的 `TitleIndex` 加别名。
 - **Mac 的 Qt 版：** 代码和 Windows 同一份。编译，跑 `test_anime_index`、`test_anime_store`、`test_anime_wall_webengine` 和整套 CTest，再连一台 Emby 走一遍入口、筛选、时间表、「原版视图」、两个设置项、退出登录后本机记录被删。
-- **iPhone／iPad：** 重新生成工程，确认 `manifest.json` 里有两个新脚本；模拟器上走一遍。要特别看的：WKWebView 里新的 IndexedDB 库（`tigerest-anime-index`）杀掉应用重开后还在；窄屏两到三列、筛选从底部拉出、时间表按天左右滑；触摸屏上没有悬停效果，点一下出资料条；进场动画期间能点能滚。
+- **iPhone／iPad：** 重新生成工程，确认 `manifest.json` 里有两个新脚本；模拟器上走一遍。要特别看的：WKWebView 里新的 IndexedDB 库（`tigerest-anime-index`）杀掉应用重开后还在；窄屏两到三列、筛选从底部拉出、时间表按天左右滑；触摸屏上没有悬停效果，点一下直接打开作品（资料条显示的是上次选中或打开的那一部）；进场动画期间能点能滚。
 
 ## 6. 首页的「继续观看」（同一个版本，和海报墙无关）
 
@@ -163,7 +163,7 @@
 
 ## 8. 版本和文档
 
-版本号、CHANGELOG、发布说明和 Wiki 都还没有动，发版时由 PC 这边统一写。
+2026-12-10：版本号已经提交（`f2c7a0c`，Windows、Android、iPhone／iPad 和 Apple TV 都是 3.3.0，Apple 两个平台的构建号是 330，RIFE 目录加了 3.3.0）。CHANGELOG、发布说明和 Wiki 发版时由 PC 这边统一写，Mac 那边不用动。
 
 ## 9. 2026-12-10：后端写出来以后，共用脚本跟着改的（`c9df1d5`）
 
@@ -186,3 +186,25 @@
 - 夹具 `anime-index-cases.json` 已重新生成，`parts` 一组从 13 个用例变成 18 个，新增的 5 个就是这两条规则的正反例（提前放送的头两集、日期写错的头两集、按末集采用、紧接着开播的续作不采用、刚好一半不算多数）。
 
 验证：`tests/test_anime_index.js`、`tests/test_anime_store.js`、`tests/test_anime_wall_ui.cjs` 通过；真实片库上改动前后对比，5 部作品改对，其余 923 季没有变化。
+
+## 11. 2026-12-10：发版安排
+
+用户当天说：「没问题就让Mac那边也继续干着，都搞完了就可以进发布流程了」。目标和 3.2.2 一样，五个平台一起发。
+
+- **PC 这边已经做的：** 后端两次部署都已上线（第二次修的是封面）；Windows 的 3.3.0 构建连用户自己的 Emby 和正式后端只读走过海报墙、时间表和首页「继续观看」，结果在[后端说明第九节末尾](../../backend-anime-metadata.md#实测2026-12-10)。
+- **Mac 那边：** 把 `claude/3.3.0` 合进 `claude/3.3.0-apple`（要包含 `f2c7a0c`），按第 9、10 节移植规则，做完第 4、5、6 节，在第 7 节写明每一项是在什么上验证的。然后推送分支，或者把 `3.3.0-apple-<提交>.bundle` 放进交接目录。
+- **安装包：** 和 3.2.2 一样放 `版本交接/3.3.0/Apple-安装包-<提交>/`，带 `APPLE-SHA256SUMS.txt` 和 `apple-manifest.json`；给发布说明用的四段中文（范围、iPhone／iPad 验证、Mac 验证、Apple TV 验证）写进 `3.3.0-Apple完成-<提交>.md`。Apple TV 赶不上这一版的话在这份说明里写明，PC 这边去问用户。
+- **PC 这边收到以后：** 合并、对比 DMG、写文档提交、打标签、发布。
+
+## 12. 2026-12-10：Mac 回报以后，共用脚本改的四处
+
+Mac 端在 iPhone、iPad 模拟器上查出的问题（交接目录里的 `3.3.0-Apple中途回报-e710429.md`），PC 这边改了：
+
+1. **手指横滑以后下一次点按被吞。** `native/nativeshell.js` 的 `installHorizontalShelfDragging()` 现在只认鼠标，手指和笔的横滑交给浏览器自己滚。另外，拖动结束时丢掉的那一次点击只在松开后 0.4 秒内有效：松在窗口外面、没有点击跟上时，不再吞掉后面的点击。新测试 `tests/test_shelf_drag_ui.cjs`（CTest 里叫 `test_shelf_drag_webengine`）。
+2. **进场动画期间的点按在 iOS 上丢失。** `native/animeWall.js` 里，手指和笔的 `pointerdown` 不再结束进场，`pointercancel`（这一下按压变成了滚动）才结束；鼠标按下、按键和滚轮照旧。`tests/test_anime_wall_ui.cjs` 加了对应的检查。
+3. **iPad 竖屏的时间表片名只剩两三个字。** 时间表每天一列最窄 160 像素，窗口放不下七列时横向滚动，打开时把今天滚进视野（原来只在 760 以下才这样）。宽 834 时能看到四列多。760 以下按天翻页的布局不变，1224 以上和原来一样。
+4. **年份分档。** `native/animeIndex.js` 的 `yearBuckets`：最后一个五年档从 2000 年起（今年是 `2000–2003`），「以前」固定是 1999 年及更早，和 `inBucket` 里的 `year < 2000` 对上。**Swift 的 `yearBuckets` 要跟着改**：`from = max(2000, to - 4)`，起止是同一年时标签只写这一年。`anime-index-cases.json` 已重新生成，变的 10 行都是 `1999-2003` 换成 `2000-2003`。
+
+没有改的：触摸屏上点海报直接打开作品，和 Emby 自己的海报一样，是有意留着的；资料条在触摸屏上显示上次选中或打开的那一部。第 5 节里「点一下出资料条」那句是写错了，已经改掉。
+
+验证：`test_anime_index`、`test_anime_store` 40 项通过。无头 Edge 里 `test_shelf_drag_ui.cjs` 通过；`test_anime_wall_ui.cjs` 走到海报飞行之前全部通过，飞行计时那一段当天在无头 Edge 里用改动前的代码也不过（连跑三次），和这次改动无关。这两处触摸问题是用构造的指针事件验证的，真实的手指要靠 Mac 那边的两条界面测试（`testTheScheduleOpensFromTheWallAndReturns`、`testATapDuringTheEntranceIsNotLost`）。Windows 客户端里的整套 CTest 和 Android 模拟器要等重新构建以后再跑。

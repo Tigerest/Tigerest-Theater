@@ -271,7 +271,8 @@
     .tgw .sc-summary { flex: none; padding: 12px 28px 10px; font-size: 13px; color: var(--dim); display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline; }
     .tgw .sc-summary b { color: var(--text); font-variant-numeric: tabular-nums; }
     .tgw .sc-summary small { font-size: 12px; color: var(--mute); }
-    .tgw .sc-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0 10px; overflow: auto; padding: 0 22px 18px; overscroll-behavior: contain; }
+    /* A day keeps room for a title: a window too narrow for seven of them (a tablet held upright) scrolls sideways. */
+    .tgw .sc-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(160px, 1fr)); gap: 0 10px; overflow: auto; padding: 0 22px 18px; overscroll-behavior: contain; }
     .tgw .sc-day { min-width: 0; display: flex; flex-direction: column; padding: 0 5px; border-radius: 8px 8px 0 0; }
     .tgw .sc-day h3 { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 8px; margin: 0 -5px 10px; padding: 10px 11px 9px; border-radius: 8px 8px 0 0; background: #0d0f15e6; backdrop-filter: blur(12px); border-bottom: 1px solid var(--line-2); font-size: 15px; font-weight: 700; }
     .tgw .sc-day h3 small { font-size: 11px; font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
@@ -768,7 +769,12 @@
             });
             this.root.addEventListener('focusin', event => { const item = event.target.closest('[data-sc]'); if (item) this.peekSchedule(Number(item.dataset.sc)); });
             // A key, a press or the wheel ends the entrance there: it never holds the page back.
-            for (const type of ['keydown', 'pointerdown', 'wheel']) this.root.addEventListener(type, () => { if (this.entrance.length) this.settle(); }, {capture: true, passive: true});
+            // Not the press of a finger or a pen: iOS gives no click for a press under which the
+            // page changed, and nothing of the entrance stands in the way of a tap. Their scroll
+            // ends it (the press is cancelled, and no click is to come).
+            for (const type of ['keydown', 'pointerdown', 'pointercancel', 'wheel']) this.root.addEventListener(type, event => {
+                if (this.entrance.length && !(type === 'pointerdown' && event.pointerType && event.pointerType !== 'mouse')) this.settle();
+            }, {capture: true, passive: true});
         }
 
         get api() { return services?.manager.currentApiClient?.() || null; }
@@ -1103,7 +1109,7 @@
                     + scheduleHtml(this.model, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
                 if (keep) { grid.scrollTop = top; grid.scrollLeft = left; }
-                else if (window.innerWidth <= 760) this.find('.sc-day.today')?.scrollIntoView({inline: 'center', block: 'nearest'});
+                else if (grid.scrollWidth > grid.clientWidth + 1) this.find('.sc-day.today')?.scrollIntoView({inline: 'center', block: 'nearest'});
             };
             this.wall?.destroy();
             this.wall = null;

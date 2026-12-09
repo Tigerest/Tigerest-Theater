@@ -90,6 +90,14 @@ const run = async ({evaluate, call}) => {
         [false, false, true], 'and is left alone afterwards');
     await key('Shift', 16);
     assert.equal(await evaluate('fixture.page().entrance.length'), 0, 'a key ends the entrance');
+    // So does the press of a mouse. Not the press of a finger or a pen: iOS gives no click for a
+    // press under which the page changed. Their scroll (the press is cancelled) ends it.
+    const pressed = await evaluate(`(() => { const p = fixture.page(), fire = (type, pointerType) => { p.root.dispatchEvent(new PointerEvent(type, {bubbles: true, pointerType, isPrimary: true, clientX: 300, clientY: 300})); return p.entrance.length; };
+        p.enter(); const begun = p.entrance.length, finger = fire('pointerdown', 'touch'), pen = fire('pointerdown', 'pen'), scrolled = fire('pointercancel', 'touch');
+        p.enter(); const again = p.entrance.length, mouse = fire('pointerdown', 'mouse');
+        return {begun, finger, pen, scrolled, again, mouse}; })()`);
+    if (!stillIn) assert.ok(pressed.begun > 10 && pressed.again > 10, 'the entrance can be played again: ' + JSON.stringify(pressed));
+    assert.deepEqual([pressed.finger, pressed.pen, pressed.scrolled, pressed.mouse], [pressed.begun, pressed.begun, 0, 0], "a finger's press leaves the entrance alone: " + JSON.stringify(pressed));
     await idle();
     const layout = await evaluate(`(() => { const box = node => { const r = document.querySelector(node).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
         return {active: document.body.classList.contains('tigerest-wall-active'), header: getComputedStyle(document.querySelector('.skinHeader')).display, drawer: getComputedStyle(document.querySelector('.mainDrawer')).display,
@@ -279,6 +287,22 @@ const run = async ({evaluate, call}) => {
     assert.match(week.today, /周三.*今天/, 'the day the cases are set on');
     assert.deepEqual([week.title, week.absent, week.toggles], ['新番时间表', 0, ['只看我在追的', '展示全部当季新番', '回海报墙']], 'only what the library holds, until asked: ' + JSON.stringify(week));
     await shot('04-schedule');
+    // A window too narrow for seven readable days (a tablet held upright) scrolls sideways, today in view.
+    await size(834, 1100);
+    await click('.tw-toggle[data-page="wall"]');
+    await wait('fixture.page()?.wall', 'the wall, in a narrower window');
+    await click('.tw-link[data-page="schedule"]');
+    await wait(`document.querySelectorAll('.sc-day').length === 7 && document.querySelectorAll('.sc-item').length > 0`, 'the schedule in a narrower window');
+    await key('Shift', 16);
+    const upright = await evaluate(`(() => { const grid = document.querySelector('.sc-grid'), today = document.querySelector('.sc-day.today').getBoundingClientRect(), name = document.querySelector('.sc-item b').getBoundingClientRect();
+        return {window: innerWidth, days: [...document.querySelectorAll('.sc-day')].map(node => Math.round(node.getBoundingClientRect().width)), sideways: grid.scrollWidth > grid.clientWidth, today: [Math.round(today.left), Math.round(today.right)],
+            name: Math.round(name.width), page: document.documentElement.scrollWidth}; })()`);
+    assert.ok(upright.days.every(width => width >= 160) && upright.sideways && upright.today[0] >= 0 && upright.today[1] <= upright.window && upright.name >= 60 && upright.page <= upright.window,
+        'seven days of a readable width, the page itself no wider than the window: ' + JSON.stringify(upright));
+    await shot('04-schedule-upright');
+    await size(1440, 900);
+    await frames();
+    assert.equal(await evaluate(`document.querySelector('.sc-grid').scrollWidth <= document.querySelector('.sc-grid').clientWidth`), true, 'and all seven side by side again in a wide one');
     await click('.tw-toggle[data-toggle="all"]');
     const all = await evaluate(`({items: document.querySelectorAll('.sc-item').length, absent: document.querySelectorAll('.sc-item.absent').length, pictures: [...document.querySelectorAll('.sc-item.absent img')].map(node => new URL(node.src).pathname).slice(0, 2)})`);
     assert.ok(all.absent > 0 && all.items > week.items, 'the whole quarter, greyed where the library has none: ' + JSON.stringify(all));

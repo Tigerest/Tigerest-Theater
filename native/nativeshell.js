@@ -1907,9 +1907,14 @@ window.tigerestOpenMpvSettings = openTigerestSettings;
 // starts an image drag when a desktop mouse drags an episode card. Convert a
 // deliberate horizontal pointer gesture into scrollLeft movement while still
 // allowing an ordinary click to select and play an episode.
+// A mouse drags a horizontal shelf along. A finger or a pen scrolls it by itself, and its
+// scroll ends in pointercancel with no click to follow: counted as a drag, that left the next
+// tap anywhere on the page swallowed.
 function installHorizontalShelfDragging() {
     let dragState = null;
-    let suppressNextClick = false;
+    // The click that ends a drag is not a click on the card under it. It comes right after the
+    // button is let go; one that never came (let go outside the window) must not cost a later click.
+    let suppressClickUntil = 0;
 
     const findHorizontalScroller = start => {
         let node = start instanceof Element ? start : start?.parentElement;
@@ -1927,6 +1932,7 @@ function installHorizontalShelfDragging() {
 
     document.addEventListener('pointerdown', event => {
         if (event.button !== 0 || event.isPrimary === false) return;
+        if (event.pointerType && event.pointerType !== 'mouse') return;
         const scroller = findHorizontalScroller(event.target);
         if (!scroller) return;
         dragState = {
@@ -1955,7 +1961,7 @@ function installHorizontalShelfDragging() {
 
     const finishDrag = event => {
         if (!dragState || dragState.pointerId !== event.pointerId) return;
-        suppressNextClick = dragState.dragging;
+        suppressClickUntil = dragState.dragging && event.type === 'pointerup' ? performance.now() + 400 : 0;
         dragState.scroller.classList.remove('tigerest-shelf-dragging');
         dragState = null;
     };
@@ -1967,8 +1973,9 @@ function installHorizontalShelfDragging() {
         }
     }, true);
     document.addEventListener('click', event => {
-        if (!suppressNextClick) return;
-        suppressNextClick = false;
+        const suppressed = performance.now() < suppressClickUntil;
+        suppressClickUntil = 0;
+        if (!suppressed) return;
         event.preventDefault();
         event.stopPropagation();
     }, true);
