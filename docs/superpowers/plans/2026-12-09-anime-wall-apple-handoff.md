@@ -25,10 +25,48 @@
 
 每一步推到 `claude/3.3.0` 以后在这里打勾并通知 Mac 那边。
 
-1. [ ] `native/animeIndex.js` 的计算部分，不碰网络和存储：把 Emby 的列表拼成片库记录（合并重复条目、日期加 12 小时）、每季的统计、卡片、筛选和计数、排序和按季度分组、时间表分组、合并后端资料。连同 `tests/test_anime_index.js` 和一份由它算出的对照数据（给 Swift 逐条比对用）。
-2. [ ] 索引的读取和存储：IndexedDB、分三步的首次读取、只读变化、每个人的状态、后端资料的缓存、退出登录和关掉设置时删除。
-3. [ ] `native/animeWall.js`（海报墙和时间表页面）、三份脚本清单、两个设置项。
-4. [ ] Windows 和 Android 上的验证。
+1. [x] `native/animeIndex.js` 的计算部分，不碰网络和存储：把 Emby 的列表拼成片库记录（合并重复条目、日期加 12 小时）、每季的统计、卡片、筛选和计数、排序和按季度分组、卡片上的文字、时间表、合并后端资料。连同 `tests/test_anime_index.js`（18 项，CTest 里叫 `test_anime_index`）和对照数据。**2026-12-09 完成。** 验证到哪一步：和演示的算法在真实片库快照上逐项对照没有差异（731 部剧、194 部电影、14 部真人剧，有后端资料和只有 Emby 各一遍，1688 组筛选的结果和计数、各种排序、时间表的四种开关）；合并重复条目和演示的合并结果只差上面设计文档里写的那一条（播出日期取早的）。脚本还没有接进任何客户端。
+2. [x] 索引的读取和存储，也在 `native/animeIndex.js` 里（`AnimeStore`，页面通过 `window.TigerestAnimeIndex.instance` 用它）：IndexedDB、分两步的首次读取（设计第六节）、只读变化、每个人的状态、后端资料的缓存、退出登录和关掉设置时删除。`tests/test_anime_store.js` 15 项通过；在真实片库上只读跑过（设计第六节的实测表）。**Apple TV 的读取要照着改两处：** 单集和电影的 `Fields` 里要有 `UserDataLastPlayedDate`，否则 Emby 4.10 不返回观看时间；剧没有 `DateLastMediaAdded` 这个字段，片库记录里的 `la` 已经删掉，对照数据重新生成过。后端还没有，客户端直接请求 `<社区服务地址>/community/v1/anime/…`，请求不到就只用 Emby 的数据（接口文档第五节开头）。
+3. [x] `native/animeWall.js`（海报墙和时间表页面）、三份脚本清单、两个设置项。推上来的内容：
+   - **新文件：** `native/animeWall.js`；`tests/test_anime_wall_ui.cjs` 和它的夹具 `tests/fixtures/anime_wall_page.js`（编出来的 Emby、后端、路由和页面管理，CTest `test_anime_wall_webengine`）。
+   - **改了的共用脚本：** `native/animeIndex.js`（`Shelf.episodeId` 和 `Shelf.hidden`，给「继续看」找单集用；计算规则没变，对照数据不用重新生成）、`native/embycompat.js`（插件 `tigerest/wall.js`、页面 `tigerest/wall-view.js`）、`native/homeMotion.js` 和 `native/homeTransitions.js`（海报转场认海报墙的卡片，首页飞进媒体库时等海报墙画好）、`native/webAppearance.js`（通用的页面进场跳过海报墙：它会把新页面先隐藏 180 毫秒，海报墙因此丢键盘焦点，两段进场还会叠在一起）。
+   - **清单和设置：** `SystemComponent.cpp`、`WebHost.kt`、`apple/tools/sync_resources.py` 三份清单都加了 `animeIndex`、`animeWall`（在 `librarySearch` 后面、`embycompat` 前面）；设置项 `animeWall`、`animeMetadata` 加进 `settings_description.json`、Android 的 `SettingsStore.kt` 和 `apple/App/SettingsStore.swift`（Apple 这两处是 PC 这边改的，没有在 Mac 上编译过）。
+   - **验证到哪一步：** 夹具页面在无头 Edge 和 Windows 客户端（QtWebEngine，独立配置）里全过：入口、筛选和计数、搜索、排序和视图、键盘、播放下一集、返回后恢复、时间表、电影库、窄屏、两个设置项、海报飞出和飞回。Node 单元测试 `test_anime_store` 18 项、`test_anime_index` 18 项。**还没验证：** 真实 Emby 上的入口和路由（插件路由用的是 Blob 地址，Emby 4.9 没试过）、Android 真机、Mac 和 iPhone／iPad。
+   - 界面测试可以存截图：设 `TIGEREST_WALL_SHOTS=<目录>`（这时不测海报飞行，截图会打乱帧节奏）。
+4. [x] Windows 和 Android 上的验证（Android 真机、真实 Emby 上的客户端本身还没做，见下）。
+   - **真实 Emby 4.10.2（大河服务器，只读）：** 在内置浏览器里已登录的 Emby 网页上把共用脚本原样带进去跑（不是客户端本身；`animeMetadata` 关着，不连后端；没点播放、收藏、已看）。插件注册成功，剧集库和电影库的入口都换成海报墙，别的类型的库不变。一个 731 部、14631 集的剧集库第一次打开 0.27 秒出首屏、1.2 秒读完，194 部的电影库 0.06 秒；筛选、搜索（拼音和中文）、换排序、换视图每次 6–16 毫秒，页面里 500 个左右的节点。进详情页再返回是同一个页面恢复，筛选、排序、选中的卡片、滚动位置都在，不重放进场；连开五层详情页以后 Emby 把海报墙的页面丢了，返回时重建，状态一样。时间表、「原版视图」再返回、回首页后顶栏恢复，都正常。核对完把那个页面里的索引库和偏好删了。
+   - **这次核对带出来的改动：** 重建出来的海报墙，焦点在页面上而不在卡片上，回车打不开资料条里那一部。现在回车打开资料条对应的卡片（空格在这种时候仍然留给页面滚动）。Emby 4.10 用 `page-hidden` 标隐藏的页面，不是 `hide`；海报墙自己不靠这个类，写核对脚本时要按实际显示来找当前页面。
+   - **整套 CTest（Windows，139 项）：** 138 项通过。没过的 `test_windowmanager` 是测试自己的毛病，和海报墙无关（3.2.2 里就有）：只接一台显示器时 `testForcedFullscreenScreen` 一行数据也没有，`QFETCH` 直接中止。改成这种情况下跳过，复跑通过。
+   - **Android：** `clean testDebugUnitTest assembleDebug` 通过（单元测试 187 项）。真机这次连不上，改在模拟器（Android 15、WebView 124，断网）里装调试包跑 `tests/test_anime_wall_ui.cjs`（`TIGEREST_ANDROID_FIXTURE=1`）：入口、筛选、搜索、按键、播放、返回、时间表、电影库、窄屏、两个设置项都过。海报飞行在模拟器上不计时（太慢，详情页来晚了会按设计走退路）。**没做的：** 真机上的窄屏、触摸和海报飞行。这台电脑上的模拟器进程这天会随机崩（同一个包有时跑完、有时中途死，和页面走到哪一步无关），所以用了会自动重启重试的脚本。
+   - **模拟器上带出来的改动：** 窄屏的筛选面板把底部安全边距（`--tgs-safe-bottom`）算了两次，收起时在屏幕底边露出一条，展开时底下留缝；现在面板立在真正的底边上，用自己的内边距让开手势条。iPhone 上如果也给这个变量，是同一个问题，请在带底部横条的模拟器上看一眼。测试原来假设设置一写就生效：Android 客户端里 `jmpInfo.settings` 是应用自己的设置，写入晚一拍才到，而且会保存下来。测试现在先把两个开关设好、等它生效、结束时还原。
+   - **用户 2026-12-09 看时间表后的反馈：** 鼠标从格子移到资料条上的按钮，路上会经过别的格子，资料条跟着换掉。现在鼠标要在同一格上停稳约 0.3 秒才换，路过和慢慢划过都留在上一格（设计第八节）。只改了鼠标；键盘、遥控器、触摸不变。
+   - **Emby 4.9.3：** 没有起服务器，只读了它网页文件里的路由代码。4.9 加载插件时无条件改写路由的 `contentPath`（4.10 是没有才补），`embycompat.js` 里那个只读属性挡得住；Blob 地址带 `://`，不会被拼上站点路径。真正跑一遍还没做。
+
+### 对照数据怎么用（给 Swift 的移植）
+
+`node apple/tools/anime_index_cases.cjs` 生成 `apple/Core/Tests/AppleCoreTests/Fixtures/anime-index-cases.json`（约 740 KB，一行一条）。片库是脚本里编的，没有任何真实数据。入口都在 `window.TigerestAnimeIndex` 上，文件里每一段对应一个函数：
+
+| 段 | 对应 | 内容 |
+| --- | --- | --- |
+| `days`、`minutes`、`quarters`、`daysBetween` | `day`、`minute`、`quarterOf`、`daysBetween` | `[输入…, 结果]` |
+| `slots` | `slotOf(start, zoneTime(zone), near)` | `[时区, 开播时间, near（毫秒或 null）, 结果或 null]` |
+| `rows` | `rows.series／season／episode／movie` | Emby 的条目 → 索引里留下的一行 |
+| `libraries` | `strays(lists)`、`assemble(view, lists)` | 四个片库：番剧、电影、真人剧、番剧（单集没读全，`lists.complete` 是 `false`）。`lists` 里的行是打乱的 |
+| `works`、`schedule` | 后端的两个回答 | 按接口文档第五节的格式 |
+| `indexes` | `build(library, works 或 null, clockAt(now, zoneTime(zone)))` | 七个：卡片的全部字段、每组筛选项、快捷入口和各自的数量 |
+| `queries` | `query`、`sort`、`view` | `index` 指第几个索引；`allowed` 是搜索命中的编号或 null；`list` 是 `[卡片编号, 季号或 null]`；`counts` 每组一个数组，顺序同筛选项；`sorts`、`views` 只有一部分条目带 |
+| `schedules` | `schedule(index, 后端回答或 null, {mine, all})` | 一周七天，每天的条目 |
+
+移植时容易出入的地方：
+
+- **时间：** `now` 是毫秒，「今天」和星期按 `zone` 这个时区算（不是 UTC，也不是测试机的时区）；第 6 个索引用的是美国西部时间，那边「今天」的栏目还停在前一天。Emby 的日期带 7 位小数秒（`2026-01-08T16:00:00.0000000Z`），`ISO8601DateFormatter` 默认解析不了。
+- **文字比较：** JS 的 `<` 按 UTF-16 编码单元比，Swift 的 `String <` 不是；编号、排序名、筛选项的先后都要按 `utf16` 比。
+- **排序：** 每个排序都写了最后一个键，照着写就不依赖排序稳不稳定。`sorts` 里没有按片名排序（它用系统的中文排序，两边本来就不保证一样）。
+- **评分文字：** `(value * 10).rounded(.toNearestOrAwayFromZero) / 10` 再保留一位，不要直接 `%.1f`。
+- **位运算：** 筛选项少的组用一个 32 位整数记每张卡有哪些项，一组最多 13 项。
+- 对不上的时候先看是哪一段：`libraries` 对不上就不用看后面的。JS 这边可以直接跑 `node -e` 调同一个函数看中间结果。
+
+规则改了我会重新生成这份文件并在消息里说；Swift 那边发现 JS 的规则本身有问题，写进第 7 节，我来改脚本，不要只在 Swift 里改。
 
 ## 4. Mac 那边现在就能做的
 
@@ -46,7 +84,7 @@
 ## 5. 等共用脚本推上来以后
 
 - **Apple TV：** 把计算部分移植到 `apple/Core/Sources/AppleCore/`，用对照数据逐条比对（做法照媒体库搜索的 `library_search_cases.cjs`）；搜索用已有的 `TitleIndex` 加别名。
-- **Mac 的 Qt 版：** 代码和 Windows 同一份。编译，跑 `test_anime_index` 和整套 CTest，再连一台 Emby 走一遍入口、筛选、时间表、「原版视图」、两个设置项、退出登录后本机记录被删。
+- **Mac 的 Qt 版：** 代码和 Windows 同一份。编译，跑 `test_anime_index`、`test_anime_store`、`test_anime_wall_webengine` 和整套 CTest，再连一台 Emby 走一遍入口、筛选、时间表、「原版视图」、两个设置项、退出登录后本机记录被删。
 - **iPhone／iPad：** 重新生成工程，确认 `manifest.json` 里有两个新脚本；模拟器上走一遍。要特别看的：WKWebView 里新的 IndexedDB 库（`tigerest-anime-index`）杀掉应用重开后还在；窄屏两到三列、筛选从底部拉出、时间表按天左右滑；触摸屏上没有悬停效果，点一下出资料条；进场动画期间能点能滚。
 
 ## 6. 首页的「继续观看」（同一个版本，和海报墙无关）

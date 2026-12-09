@@ -866,6 +866,17 @@
             const target=await wait(job,()=>{const n=page();return n && (n!==previous || (samePage && !gallery.active)) ? n : null;});
             job.metric.pageMs=performance.now()-job.start;
             const zoom=[{opacity:0,transform:'scale(.82)',offset:0},{opacity:1,transform:'scale(1.008)',offset:.82},{opacity:1,transform:'none',offset:1}],zoomTiming={duration:460,easing:'cubic-bezier(.16,.8,.22,1)'};
+            const wall=target&&!job.signal.aborted?window.TigerestAnimeWall?.pageIn(target):null;
+            if (wall) {
+                // The poster wall has an entrance of its own: its parts come in
+                // and its cards are dealt. The cover waits for the first rows,
+                // not for long; cards that come later are dealt when they do.
+                await Promise.race([wall.drawn(android()?Math.max(0,job.start+ARRIVE_BY_MS-performance.now()):900),sleep(job,1200)]);job.metric.loadedMs=performance.now()-job.start;
+                if (job.signal.aborted) return result;
+                cover.remove();wall.enter();
+                job.metric.incomingMs=performance.now()-job.start;job.metric.incoming='wall';
+                return result;
+            }
             if (target && !job.signal.aborted && android()) {
                 // Android brings the live page in and hands input back as it
                 // starts: copying a wall that was still loading, rastering the

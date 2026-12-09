@@ -337,6 +337,10 @@ void TestWindowManager::testForcedFullscreenScreen_data()
   QTest::addColumn<bool>("maximized");
   QTest::addColumn<bool>("changedWhileFullscreen");
   const int count = int(QGuiApplication::screens().size());
+  // With one display there is no route to try; one row lets the test say so
+  // (a test with columns and no rows stops at its first QFETCH).
+  if (count < 2)
+    QTest::newRow("one-display") << 0 << 0 << false << false;
   for (int home = 0; home < count && home < 2; ++home) {
     const int forced = (home + 1) % count;
     if (forced == home)

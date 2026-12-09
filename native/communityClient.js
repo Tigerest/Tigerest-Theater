@@ -89,6 +89,13 @@
             } catch (_) { return false; }
         }
         static setTrustedServer(id) { CommunityClient.trustedServerId=id; }
+        // The service's address for a session on this Emby address: the one on the home
+        // network when Emby itself is reached there, the public one otherwise.
+        static baseFor(address) {
+            let local = false;
+            try { local = new URL(address).hostname === '192.168.5.150'; } catch (_) {}
+            return (local ? 'http://192.168.5.150:18443' : 'https://nas.tigerest.top:18446') + '/community/v1';
+        }
         setSession(session) { return this.setContext(session); }
         setContext(session, itemId = null) {
             const next = CommunityClient.supported(session) ? {...session, itemId: itemId ? String(itemId) : null} : null;
@@ -97,8 +104,7 @@
                 this.clear();
                 this.contextKey = key;
                 this.context = next;
-                this.base = next ? (new URL(next.address).hostname === '192.168.5.150'
-                    ? 'http://192.168.5.150:18443' : 'https://nas.tigerest.top:18446') + '/community/v1' : null;
+                this.base = next ? CommunityClient.baseFor(next.address) : null;
             }
             return Boolean(this.context);
         }

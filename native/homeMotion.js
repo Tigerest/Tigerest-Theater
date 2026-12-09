@@ -23,6 +23,8 @@
         const base = bindings.router.baseUrl?.();
         return base ? route.replace(base, '') : route;
     };
+    // A library the client shows on its own poster wall: none of Emby's wall is read for it.
+    const ownWall = library => !!(library && window.TigerestAnimeWall?.enabled() && window.TigerestAnimeWall.isLibrary(library));
     const matchesEntry = () => entry && entry.account === account() && String(current().params?.id || '') === String(entry.itemId);
     const matchesLibrary = () => libraryContext && libraryContext.account === account() && path() === libraryContext.path;
     function itemFromCard(card) {
@@ -86,7 +88,7 @@
     }
     // Learn the query of the wall that is about to load.
     function learnWall(library) {
-        const api = library?.Id && library.kind !== 'favorites' ? wallApi() : null;
+        const api = library?.Id && library.kind !== 'favorites' && !ownWall(library) ? wallApi() : null;
         walls.learning = api ? {api, libraryId: library.Id, key: wallKey(api, library.Id), until: performance.now() + 3000} : null;
     }
     // Chunk starts of a virtual wall from item `from` to item `to`. A screen
@@ -129,7 +131,7 @@
             try {
                 for (const library of libraries) {
                     const key = wallKey(api, library.Id), index = walls.index.get(key);
-                    if (!queries[key] || (index && Date.now() - index.at < INDEX_MS)) continue;
+                    if (!queries[key] || ownWall(library) || (index && Date.now() - index.at < INDEX_MS)) continue;
                     // A transition keeps the network and main thread to itself.
                     while (motion.busy && !abort.signal.aborted) await new Promise(resolve => setTimeout(resolve, 500));
                     if (abort.signal.aborted || api !== bindings?.manager.currentApiClient?.()) break;
@@ -142,6 +144,9 @@
         const until = Date.now() + 1600;
         let lists = [];
         while (!signal.aborted && Date.now() < until) {
+            // The client's own wall brings the card into view itself, under the id it has there.
+            const own = window.TigerestAnimeWall?.pageIn(visibleRoot());
+            if (own) return await own.reveal(id, until - Date.now()) || undefined;
             lists = Array.from(visibleRoot().querySelectorAll('.virtualItemsContainer')).filter(list => list._itemSource?.length && list.fetchItems);
             if (lists.length) break;
             // Jellyfin renders the loaded page of cards without a virtual list.
@@ -288,6 +293,8 @@
             const router = options.router, originals = {back: router.back, goHome: router.goHome, showItem: router.showItem};
             const back = async function (...args) {
                 if (motion.busy) return;
+                // Inside the poster wall Back first leaves its schedule or its filter sheet.
+                if (window.TigerestAnimeWall?.back()) return;
                 if (entry && entry.account !== account()) motion.reset();
                 if (matchesEntry()) {
                     const ticket = ++revision;
@@ -353,7 +360,8 @@
                 return navigate();
             };
             const capture = event => {
-                const node = event.target.closest?.('.cardImageContainer,.cardOverlayContainer,img.cardImage,.listItemImage,.card .cardScalable > a[href]');
+                // The last three are the poster wall's own: a card's poster, a list row's and a schedule entry's picture.
+                const node = event.target.closest?.('.cardImageContainer,.cardOverlayContainer,img.cardImage,.listItemImage,.card .cardScalable > a[href],.tw-poster,.tw-line > img,.sc-item > img');
                 const card = node?.closest('.card,.listItem,[data-id]'), item = itemFromCard(card);
                 if (item && !motion.busy) pressedPoster = {id: String(item.Id), item, node: card.querySelector('img.cardImage') || card.querySelector('img') || card.querySelector('.cardImageContainer') || card.querySelector('.listItemImage') || node, at: Date.now()};
             };

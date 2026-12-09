@@ -1,0 +1,479 @@
+// The poster wall (native/animeWall.js) in a real web view, around a made-up
+// Emby (tests/fixtures/anime_wall_page.js): every way into a library leads to
+// it, it draws only the rows in view, filters, search and order work on the
+// device, the info strip follows the focus, a work opens and plays, the way
+// back finds the page as it was left, the schedule, both settings, and the
+// poster that flies out of the wall and back.
+//
+//   node tests/test_anime_wall_ui.cjs <browser or client> [--webengine]
+//   TIGEREST_WALL_SHOTS=<folder> keeps pictures of the page along the way.
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const withBrowser = require('./community_browser.cjs'), cases = require('../apple/tools/anime_index_cases.cjs');
+const root = path.resolve(__dirname, '..'), native = name => ({path: path.join(root, 'native', name)});
+// The client and the Android app bring their own copies of the scripts.
+const embedded = process.argv.includes('--webengine') || Boolean(process.env.TIGEREST_ANDROID_FIXTURE);
+const data = {...cases.fixture(), zone: cases.ZONE}, shots = process.env.TIGEREST_WALL_SHOTS || '';
+const scripts = ['librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'animeWall.js', 'homeTransitions.js', 'homeMotion.js'];
+const routes = {
+    '/': {type: 'text/html', body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
+.skinHeader{position:fixed;top:0;left:0;right:0;height:56px;background:#223;z-index:5}
+.mainDrawer{position:fixed;top:0;bottom:0;left:0;width:238px;background:#1a1c22;z-index:4}
+.mainAnimatedPages{position:absolute;inset:0}
+.view{position:absolute;inset:0 0 0 238px;contain:strict;padding-top:56px;box-sizing:border-box}
+.hide{display:none!important}
+.detailImageContainer{width:240px;height:360px;margin:40px}.detailImageContainer img{width:100%;height:100%;object-fit:cover;display:block}
+</style><div class="skinHeader"></div><div class="mainDrawer"></div><div class="mainAnimatedPages"></div>
+<script src="/data.js"></script>${embedded ? '' : scripts.map(name => `<script src="/native/${name}"></script>`).join('')}<script src="/fixture.js"></script>`},
+    '/data.js': {body: 'window.WALL_DATA=' + JSON.stringify(data) + ';'},
+    '/fixture.js': {path: path.join(__dirname, 'fixtures/anime_wall_page.js')},
+};
+for (const name of scripts) routes['/native/' + name] = native(name);
+// What the library does not hold shows the backend's picture of it.
+for (const item of data.schedule.items) routes['/community/v1/anime/images/' + item.subject] = {type: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#556"/></svg>'};
+
+const run = async ({evaluate, call}) => {
+    const size = (width, height) => call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    const wait = async (expression, message, limit = 8000) => {
+        for (const until = Date.now() + limit; Date.now() < until;) {
+            // TIGEREST_WALL_TRACE=1 prints how far the run got: a device that gives up says nothing itself.
+            if (await evaluate(`Boolean(${expression})`)) { if (process.env.TIGEREST_WALL_TRACE) console.log('reached: ' + message); return; }
+            await new Promise(done => setTimeout(done, 25));
+        }
+        assert.fail(message + ': ' + expression + ' / ' + JSON.stringify(await evaluate('(() => { const p = fixture.page(); return p ? {error: p.shelf?.error, cards: p.shelf?.index?.cards.length, page: p.state?.page, app: p.app.textContent.slice(0, 120)} : fixture.stack.map(e => e.url); })()')));
+    };
+    // The wall has drawn again after what was just done to it.
+    const frames = () => evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    const idle = async () => { assert.ok(await evaluate('fixture.idle()'), 'the library was read'); await frames(); };
+    const click = async selector => { assert.ok(await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (!node) return false; node.click(); return true; })()`), 'there is ' + selector); await frames(); };
+    const key = async (name, code = 0) => {
+        for (const type of ['rawKeyDown', 'keyUp']) await call('Input.dispatchKeyEvent', {type, key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code});
+        await frames();
+    };
+    const shot = async name => {
+        if (!shots) return;
+        fs.mkdirSync(shots, {recursive: true});
+        // Headless Edge can hand over stale tiles after the window changed size: the page is painted afresh first.
+        await evaluate(`document.documentElement.style.opacity = '.999'`);
+        await new Promise(done => setTimeout(done, 700));
+        await evaluate(`document.documentElement.style.opacity = ''`);
+        await frames();
+        fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await call('Page.captureScreenshot', {format: 'png'})).data, 'base64'));
+    };
+    const texts = selector => evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(node => node.textContent.trim())`);
+    const view = () => evaluate(`(() => { const p = fixture.page(), wall = p.wall; return {page: p.state.page, sort: p.state.sort, look: p.state.view, selection: p.state.selection, text: p.state.text, total: p.shown.length,
+        drawn: document.querySelectorAll('.tw-card,.tw-line').length, top: wall ? Math.round(wall.scroll.scrollTop) : null, focus: wall ? p.shown[wall.focus]?.card.name : null, strip: document.querySelector('.tw-strip-title b')?.textContent || '',
+        count: document.querySelector('.tw-count')?.textContent || '', brand: document.querySelector('.tw-brand')?.textContent.replace(/\\s+/g, ' ').trim() || '', entering: p.entrance.length}; })()`);
+    const stillIn = process.env.TIGEREST_ANDROID_FIXTURE ? null : await withBrowser.softwareRenderer(evaluate);
+    await wait('fixture.store.enabled() && fixture.store.metadata()', 'both switches are on');
+    await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
+    await size(1440, 900);
+    await evaluate(`fixture.router.show('/home')`);
+
+    // ---- every way into a library leads to the wall ----
+    assert.match(await evaluate('fixture.router.getRouteUrl(fixture.library(0))'), /^\/plugins\/tigerest-anime-wall\/wall\.html\?serverId=S&parentId=11&type=tvshows$/, 'a link to a library of shows is a link to the wall');
+    assert.match(await evaluate('fixture.router.getRouteUrl(fixture.library(1))'), /parentId=22&type=movies$/);
+    assert.equal(await evaluate(`fixture.router.getRouteUrl({Id: '9', Type: 'CollectionFolder', CollectionType: 'music'})`), '/tv?serverId=S&parentId=9', 'other libraries keep Emby\'s page');
+    assert.equal(await evaluate(`fixture.router.getRouteUrl({Id: '1001', Type: 'Series'})`), '/item?id=1001&serverId=S');
+    await evaluate('fixture.openLibrary(0)');
+    await wait('fixture.page()?.wall', 'the wall is drawn');
+    // A key ends the entrance where it is; so does a press or the wheel.
+    const entering = await evaluate('fixture.page().entrance.length');
+    if (!stillIn) assert.ok(entering > 10, 'the page makes an entrance: ' + entering);
+    // The client's entrance for Emby's pages (webAppearance.js) hides a new page for a moment and
+    // fades it in: not this one, which would lose the focus to it and come in twice.
+    assert.deepEqual(await evaluate(`(() => { const view = fixture.page().view; return [view.classList.contains('tigerest-page-pending'), view.classList.contains('tigerest-page-enter'), getComputedStyle(view).visibility, fixture.page().root === document.activeElement]; })()`),
+        [false, false, 'visible', true], 'the page is shown at once and has the keys');
+    await new Promise(done => setTimeout(done, 260));
+    assert.deepEqual(await evaluate(`(() => { const view = fixture.page().view; return [view.classList.contains('tigerest-page-pending'), view.classList.contains('tigerest-page-enter'), fixture.page().root.contains(document.activeElement)]; })()`),
+        [false, false, true], 'and is left alone afterwards');
+    await key('Shift', 16);
+    assert.equal(await evaluate('fixture.page().entrance.length'), 0, 'a key ends the entrance');
+    await idle();
+    const layout = await evaluate(`(() => { const box = node => { const r = document.querySelector(node).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+        return {active: document.body.classList.contains('tigerest-wall-active'), header: getComputedStyle(document.querySelector('.skinHeader')).display, drawer: getComputedStyle(document.querySelector('.mainDrawer')).display,
+            view: box('.view:not(.hide)'), root: box('.tgw'), top: box('.tw-top'), rail: box('.tw-rail'), scroll: box('.tw-scroll'), strip: box('.tw-strip'),
+            // What a phone or a television keeps clear at the edges (the Android client's --tgs-safe-*); nothing on a desktop.
+            safe: (style => ['Top', 'Right', 'Bottom', 'Left'].map(side => Math.round(parseFloat(style['padding' + side]))))(getComputedStyle(document.querySelector('.tgw'))), focused: document.activeElement?.className || document.activeElement?.tagName}; })()`);
+    assert.deepEqual([layout.active, layout.header, layout.drawer], [true, 'none', 'none'], 'the page takes the whole window: ' + JSON.stringify(layout));
+    assert.deepEqual(layout.view, [0, 0, 1440, 900]);
+    assert.deepEqual(layout.root, [0, 0, 1440, 900]);
+    const [safeTop, safeRight, safeBottom, safeLeft] = layout.safe;
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) assert.deepEqual(layout.safe, [0, 0, 0, 0], 'a desktop window keeps nothing clear');
+    assert.ok(layout.top[1] === safeTop && layout.rail[0] === safeLeft && layout.rail[2] === 264 && layout.scroll[0] === safeLeft + 264
+        && layout.scroll[0] + layout.scroll[2] === 1440 - safeRight && layout.strip[1] + layout.strip[3] === 900 - safeBottom,
+        'filters on the left, the info strip at the bottom, inside what the device keeps clear: ' + JSON.stringify(layout));
+    let seen = await view();
+    assert.equal(seen.total, 34, 'one card for each show');
+    assert.match(seen.brand, /^Library番剧34 部 · \d+ 集$/, 'the name of the library and what it holds: ' + seen.brand);
+    assert.equal(seen.count, '共 34 部');
+    assert.ok(seen.strip && seen.strip === seen.focus, 'the info strip is about the first card: ' + JSON.stringify(seen));
+    assert.deepEqual(await texts('.tw-preset'), ['追番更新' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'new').count`), '本季新番' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'quarter').count`),
+        '在追' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'following').count`), '没看完的' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'partly').count`),
+        '没看过的高分' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'unseen').count`), '最近入库', '随机一部']);
+    assert.equal(await evaluate('fixture.page().current.index.enriched'), true, 'the backend\'s answer is in');
+    assert.ok((await texts('.tw-facet h3')).some(text => text.startsWith('标签')), 'tags come from the backend');
+    assert.equal(await evaluate(`document.querySelectorAll('.tw-card img.in').length > 0`), true, 'posters are shown once they have loaded');
+    const keptKeys = async () => (await evaluate('fixture.keptKeys()')).sort();
+    for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length < 2;) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(await keptKeys(), ['S|U|#works', 'S|U|11'], 'the library and what the backend answered are kept on the device');
+    await shot('01-wall');
+
+    // ---- filters, shortcuts, order and view ----
+    const options = facet => evaluate(`[...document.querySelectorAll('.tw-opt[data-facet="${facet}"]')].map(node => [node.dataset.value, Number(node.querySelector('em').textContent), node.classList.contains('on')])`);
+    const tags = await options('tag'), first = tags[0];
+    await click(`.tw-opt[data-facet="tag"][data-value="${first[0]}"]`);
+    seen = await view();
+    assert.equal(seen.total, first[1], 'a tag leaves the cards it was counted for');
+    assert.deepEqual(seen.selection, {tag: [first[0]]});
+    assert.equal(seen.count, `${first[1]} / 34 部`);
+    assert.deepEqual(await texts('.tw-chip:not(.suggest)'), [first[0]], 'the choice shows above the wall');
+    // Tags narrow: a second one counts only what has both.
+    const second = (await options('tag')).find(option => !option[2] && option[1] > 0);
+    await click(`.tw-opt[data-facet="tag"][data-value="${second[0]}"]`);
+    assert.equal((await view()).total, second[1], 'the count beside an option is what choosing it leaves');
+    await click('.tw-chip[data-facet="tag"]');
+    assert.deepEqual((await view()).selection, {tag: [second[0]]}, 'a chip takes its filter away');
+    assert.equal((await view()).total, (await options('tag')).find(option => option[0] === second[0])[1]);
+    await click('.tw-reset');
+    assert.deepEqual([(await view()).total, (await view()).selection], [34, {}], 'everything is cleared at once');
+    // A shortcut sets filters and order, and lifts them when pressed again.
+    await click('.tw-preset[data-preset="following"]');
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.sort], [{my: ['following']}, 'played']);
+    assert.equal(seen.total, await evaluate(`fixture.page().current.presets.find(one => one.key === 'following').count`));
+    assert.equal(await evaluate(`document.querySelector('.tw-preset.on')?.dataset.preset`), 'following');
+    await click('.tw-preset[data-preset="following"]');
+    assert.deepEqual([(await view()).selection, (await view()).sort], [{}, 'recent']);
+    // Ordered by first broadcast the wall is in quarters.
+    await evaluate(`(() => { const sort = document.querySelector('.tw-sort'); sort.value = 'premiere'; sort.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+    await frames();
+    const heads = await texts('.tw-head b');
+    assert.ok(heads.length > 1 && heads.every(head => /^\d{4} [冬春夏秋]$/.test(head)), 'quarters head the rows: ' + heads.slice(0, 3).join(' | '));
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('tigerest-wall-prefs'))['S|U|11'].sort`), 'premiere', 'the order of a library is remembered');
+    await shot('02-quarters');
+    await click('.tw-seg [data-view="list"]');
+    seen = await view();
+    assert.equal(seen.look, 'list');
+    assert.equal(await evaluate(`document.querySelectorAll('.tw-line').length`) > 0 && await evaluate(`document.querySelectorAll('.tw-card').length`), 0, 'the list has rows and no cards');
+    assert.equal(await evaluate(`document.querySelector('.tw-listhead.on button.on')?.dataset.sort`), 'premiere');
+    await click('.tw-listhead button[data-sort="score"]');
+    assert.equal((await view()).sort, 'score', 'a column head orders the list');
+    const scores = await evaluate(`[...document.querySelectorAll('.tw-line .c-score')].map(node => Number(node.textContent) || 0).slice(0, 8)`);
+    assert.deepEqual(scores, [...scores].sort((a, b) => b - a), 'highest score first: ' + scores);
+    await shot('03-list');
+    await click('.tw-seg [data-view="poster"]');
+    await evaluate(`(() => { const sort = document.querySelector('.tw-sort'); sort.value = 'recent'; sort.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+
+    // ---- search on the device ----
+    const type = async text => { await evaluate(`(() => { const input = document.querySelector('.tw-search input'); input.focus(); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', {bubbles: true})); })()`); await frames(); };
+    await type('xinghai');
+    seen = await view();
+    assert.ok(seen.total >= 1 && seen.total < 34 && seen.focus === '星海旅团', 'pinyin finds a title: ' + JSON.stringify(seen));
+    assert.equal(seen.sort, 'match', 'what was typed is ordered by how well it matches');
+    await type('ほしうみ');
+    assert.equal((await view()).focus, '星海旅团', 'the original title finds it too');
+    const tagName = first[0];
+    await type(tagName);
+    assert.ok((await texts('.tw-chip.suggest')).some(text => text === '标签：' + tagName), 'a tag that was typed is offered as a filter');
+    await click('.tw-chip.suggest[data-facet="tag"]');
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.text, seen.sort], [{tag: [tagName]}, '', 'recent'], 'taking the offer turns the words into the filter');
+    assert.equal(await evaluate(`document.querySelector('.tw-search input').value`), '');
+    await click('.tw-reset');
+    await evaluate('document.activeElement.blur()');
+
+    // ---- keys walk the wall; the info strip follows ----
+    // Nothing has the focus here (the search box gave it up): the keys are the wall's all the same.
+    assert.equal(await evaluate('document.activeElement === document.body'), true);
+    const start = (await view()).focus, columns = await evaluate('fixture.page().wall.columns');
+    await key('ArrowRight', 39);
+    seen = await view();
+    assert.ok(seen.focus !== start && seen.strip === seen.focus, 'right moves to the next card and the strip with it: ' + JSON.stringify(seen));
+    assert.equal(await evaluate(`document.activeElement.classList.contains('tw-card') && document.activeElement.classList.contains('focus')`), true);
+    await key('ArrowDown', 40);
+    assert.equal(await evaluate('fixture.page().wall.focus'), 1 + columns, 'down keeps the column');
+    await key('ArrowLeft', 37); await key('ArrowUp', 38);
+    assert.equal((await view()).focus, start);
+    assert.equal(await evaluate(`document.querySelector('.tw-strip-summary').textContent.length > 0`), true, 'the strip tells what the work is about');
+    // Enter opens the card the strip is about, also with the focus on nothing (a wall made again holds it itself).
+    const chosen = await evaluate(`(() => { const p = fixture.page(); document.activeElement.blur(); return {id: p.shown[p.wall.focus].card.id, body: document.activeElement === document.body}; })()`);
+    assert.equal(chosen.body, true);
+    await key('Enter', 13);
+    await wait(`fixture.stack.at(-1).path === '/item'`, 'Enter opens the chosen card');
+    assert.equal(await evaluate('fixture.stack.at(-1).params.id'), chosen.id);
+    await evaluate('fixture.router.back()');
+    await wait('fixture.page()?.wall', 'and back');
+    assert.equal((await view()).focus, start, 'with the same card chosen');
+    await key('/', 191);
+    assert.equal(await evaluate(`document.activeElement === document.querySelector('.tw-search input')`), true, 'the slash goes to the search box');
+    await key('Escape', 27);
+    assert.equal(await evaluate(`document.activeElement !== document.querySelector('.tw-search input')`), true);
+
+    // ---- a work opens, and plays from where it was left ----
+    await click('.tw-preset[data-preset="following"]');
+    const following = await evaluate(`(() => { const p = fixture.page(), entry = p.shown[p.wall.focus], card = entry.card; return {id: card.id, name: card.name, next: card.next, unwatched: card.unwatched, button: document.querySelector('.tw-btn.primary').textContent}; })()`);
+    assert.match(following.button, /^继续看 (第 \d+ 季 )?第 \d+ 集$/, 'the strip offers the next episode: ' + following.button);
+    await evaluate(`fixture.state.positions = {}`);
+    await click('.tw-btn.primary');
+    await wait('fixture.state.played.length === 1', 'playback was asked for');
+    const played = await evaluate('fixture.state.played[0]'), episode = await evaluate(`(() => { const item = fixture.byId(${JSON.stringify(played.ids[0])}); return {series: item.SeriesId, number: item.IndexNumber, season: item.ParentIndexNumber, played: Boolean(item.UserData?.Played)}; })()`);
+    assert.deepEqual([played.serverId, played.fullscreen, episode.number, episode.played], ['S', true, following.next.e, false], 'the next episode not watched yet: ' + JSON.stringify([played, episode, following]));
+    // The top bar's count, filters and scroll survive a visit to the work's own page.
+    await evaluate(`fixture.page().wall.scroll.scrollTop = 0`);
+    await click('.tw-preset[data-preset="following"]');
+    await size(1440, 560);
+    await frames();
+    const far = await evaluate(`(() => { const p = fixture.page(), at = p.shown.length - 3; p.wall.setFocus(at, true); return {name: p.shown[at].card.name, id: p.shown[at].card.id, top: Math.round(p.wall.scroll.scrollTop)}; })()`);
+    assert.ok(far.top > 200, 'the wall scrolled to the card: ' + JSON.stringify(far));
+    const before = far.top;
+    await evaluate(`document.querySelector('.tw-card.focus').click()`);
+    await wait(`fixture.stack.at(-1).path === '/item'`, 'the card opens the work\'s own page');
+    assert.equal(await evaluate('fixture.stack.at(-1).params.id'), far.id);
+    assert.equal(await evaluate(`document.body.classList.contains('tigerest-wall-active')`), false, 'Emby\'s header is back on its own pages');
+    // The user watches an episode there; back on the wall only that is read again.
+    const watched = await evaluate(`(() => { const card = fixture.store.shelves.get('11').index.byId.get(${JSON.stringify(far.id)}); const episode = fixture.items.find(item => item.Type === 'Episode' && item.SeriesId === card.id && item.ParentIndexNumber > 0 && item.IndexNumber > 0 && !item.UserData?.Played);
+        if (episode) fixture.watch(episode.Id); return {had: card.unwatched, watched: card.watched, any: Boolean(episode), episode: episode && [episode.Id, episode.ParentIndexNumber, episode.IndexNumber, episode.PremiereDate]}; })()`);
+    const asked = await evaluate('fixture.log.length');
+    await evaluate(`fixture.state.now += 25e3`);
+    await evaluate('fixture.router.back()');
+    await idle();
+    seen = await view();
+    assert.deepEqual([seen.top, seen.focus, seen.entering], [before, far.name, 0], 'the wall is where it was left, without an entrance: ' + JSON.stringify(seen));
+    if (watched.any) assert.equal(await evaluate(`fixture.page().shelf.index.byId.get(${JSON.stringify(far.id)}).watched`), watched.watched + 1, 'what was watched meanwhile shows on the card: '
+        + JSON.stringify([watched, await evaluate(`[fixture.page().shelf.rows.episodes.get(${JSON.stringify(watched.episode[0])})?.v, fixture.page().shelf.meta, fixture.page().shelf.checked, fixture.state.now, fixture.log.slice(${asked})]`)]));
+    const reread = await evaluate(`fixture.log.slice(${asked}).map(query => query.IncludeItemTypes + (query.Limit === '0' ? ' count' : ''))`);
+    assert.ok(reread.length > 0 && reread.length <= 12, 'only what changed is read: ' + reread.join(', '));
+    // Emby drops pages that are far behind; the wall made again stands where it stood.
+    await click('.tw-preset[data-preset="partly"]');
+    const kept = await evaluate(`(() => { const p = fixture.page(), at = Math.min(p.shown.length - 1, 9); p.wall.setFocus(at, true); return {id: p.shown[at].card.id, name: p.shown[at].card.name, top: Math.round(p.wall.scroll.scrollTop), total: p.shown.length}; })()`);
+    await evaluate(`document.querySelector('.tw-card.focus').click()`);
+    await wait(`fixture.stack.at(-1).path === '/item'`, 'the second work opens');
+    await evaluate('fixture.dropHidden(); fixture.router.back()');
+    await wait('fixture.page()?.wall', 'the wall is made again');
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.sort, seen.total, seen.focus, seen.top, seen.entering], [{my: ['following', 'shelved']}, 'played', kept.total, kept.name, kept.top, 0], 'filters, order, place and focus come back: ' + JSON.stringify(seen));
+    // Opening the library afresh starts from its own view.
+    await evaluate('fixture.fresh(0)');
+    await wait('fixture.page()?.wall', 'the wall again');
+    await key('Shift', 16);
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.sort, seen.top], [{}, 'recent', 0], 'a new visit does not start in the old filters');
+    // The wall of the earlier visit was dropped behind this one.
+    assert.deepEqual(await evaluate(`[document.body.classList.contains('tigerest-wall-active'), getComputedStyle(document.querySelector('.skinHeader')).display, document.querySelectorAll('.tgw').length]`), [true, 'none', 1],
+        'a wall that is dropped later leaves the window to the one on show');
+    await size(1440, 900);
+    await frames();
+
+    // ---- the schedule ----
+    assert.deepEqual(await texts('.tw-link:not(.ghost)'), ['新番时间表']);
+    await click('.tw-link[data-page="schedule"]');
+    await wait(`document.querySelectorAll('.sc-day').length === 7`, 'seven days');
+    await wait(`fixture.backend.some(call => call.path.startsWith('/anime/schedule'))`, 'the backend\'s list for the quarter is asked for');
+    await wait(`document.querySelectorAll('.sc-item').length > 0 && document.querySelector('.tw-toggle[data-toggle="all"]')`, 'what airs this week, as the backend lists it');
+    await key('Shift', 16);
+    const week = await evaluate(`({days: [...document.querySelectorAll('.sc-day h3')].map(node => node.firstChild.textContent), today: document.querySelector('.sc-day.today h3')?.textContent, items: document.querySelectorAll('.sc-item').length,
+        absent: document.querySelectorAll('.sc-item.absent').length, mine: document.querySelectorAll('.sc-item.mine').length, title: document.querySelector('.tw-brand b').textContent, toggles: [...document.querySelectorAll('.tw-toggle')].map(node => node.textContent.trim())})`);
+    assert.deepEqual(week.days, ['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
+    assert.match(week.today, /周三.*今天/, 'the day the cases are set on');
+    assert.deepEqual([week.title, week.absent, week.toggles], ['新番时间表', 0, ['只看我在追的', '展示全部当季新番', '回海报墙']], 'only what the library holds, until asked: ' + JSON.stringify(week));
+    await shot('04-schedule');
+    await click('.tw-toggle[data-toggle="all"]');
+    const all = await evaluate(`({items: document.querySelectorAll('.sc-item').length, absent: document.querySelectorAll('.sc-item.absent').length, pictures: [...document.querySelectorAll('.sc-item.absent img')].map(node => new URL(node.src).pathname).slice(0, 2)})`);
+    assert.ok(all.absent > 0 && all.items > week.items, 'the whole quarter, greyed where the library has none: ' + JSON.stringify(all));
+    assert.ok(all.pictures.every(one => one.startsWith('/community/v1/anime/images/')), 'their pictures come through the backend: ' + all.pictures);
+    await evaluate(`document.querySelector('.sc-item.absent').click()`);
+    await frames();
+    assert.equal(await evaluate(`document.querySelector('.tw-strip-progress').textContent`), '片库里没有这部');
+    assert.equal(await evaluate(`fixture.stack.at(-1).path`), '/plugins/tigerest-anime-wall/wall.html', 'what the library does not hold opens nothing');
+    await click('.tw-toggle[data-toggle="mine"]');
+    assert.equal(await evaluate(`document.querySelectorAll('.sc-item:not(.mine)').length`), 0, 'only what is being followed');
+    // Back leaves the schedule before it leaves the library.
+    assert.equal(await evaluate('TigerestAnimeWall.back()'), true);
+    await wait(`fixture.page().state.page === 'wall' && fixture.page().wall`, 'back on the wall');
+    assert.equal(await evaluate('TigerestAnimeWall.back()'), false, 'on the wall Back is Emby\'s');
+    await key('Shift', 16);
+    // A schedule entry the library holds opens that work.
+    await evaluate('Object.assign(fixture.page().state, {mine: false, all: false})');
+    await click('.tw-link[data-page="schedule"]');
+    await wait(`document.querySelectorAll('.sc-item[data-id]').length > 0`, 'entries of the library');
+    await key('Shift', 16);
+    const entry = await evaluate(`document.querySelector('.sc-item[data-id]').dataset.id`);
+    await evaluate(`document.querySelector('.sc-item[data-id]').click()`);
+    await wait(`fixture.stack.at(-1).path === '/item'`, 'a schedule entry opens its work');
+    assert.equal(await evaluate('fixture.stack.at(-1).params.id'), entry);
+    await evaluate('fixture.dropHidden(); fixture.router.back()');
+    await wait(`fixture.page()?.state?.page === 'schedule' && document.querySelectorAll('.sc-day').length === 7`, 'back on the schedule');
+    await key('Shift', 16);
+    // The strip turns to an entry the mouse rests on, and keeps it while the mouse crosses
+    // other entries on its way to the strip's buttons, however slowly.
+    const [one, two] = await evaluate(`(() => { const seen = new Set(), out = []; for (const node of document.querySelectorAll('.sc-item[data-id]')) if (!seen.has(node.dataset.id)) { seen.add(node.dataset.id); out.push({at: node.dataset.sc, id: node.dataset.id}); } return out; })()`);
+    assert.ok(one && two, 'two works of the library on the schedule');
+    const mouse = (type, at, {dy = 0, to = ''} = {}) => evaluate(`(() => { const node = document.querySelector('[data-sc="${at}"]'), box = node.getBoundingClientRect();
+        node.dispatchEvent(new PointerEvent(${JSON.stringify(type)}, {bubbles: true, pointerType: 'mouse', clientX: box.left + box.width / 2, clientY: box.top + 4 + ${dy}, relatedTarget: ${to ? `document.querySelector(${JSON.stringify(to)})` : 'null'}})); })()`);
+    const pause = ms => new Promise(done => setTimeout(done, ms));
+    const shownOnStrip = () => evaluate(`(() => { const p = fixture.page(), focus = document.querySelectorAll('.sc-item.focus'); return {id: p.peeked?.card.id, focus: focus.length === 1 ? focus[0].dataset.sc : focus.length, button: Boolean(document.querySelector('.tw-strip .tw-btn.primary'))}; })()`);
+    await mouse('pointerover', one.at);
+    await pause(120);
+    assert.notEqual((await shownOnStrip()).id, one.id, 'not at once');
+    await pause(320);
+    assert.deepEqual(await shownOnStrip(), {id: one.id, focus: one.at, button: true}, 'the entry the mouse rests on');
+    await mouse('pointerout', one.at, {to: `[data-sc="${two.at}"]`});
+    await mouse('pointerover', two.at);
+    await pause(90);
+    await mouse('pointerout', two.at, {to: '.tw-strip'});
+    await pause(420);
+    assert.equal((await shownOnStrip()).id, one.id, 'an entry the mouse only passed keeps the strip as it was');
+    await mouse('pointerover', two.at);
+    for (let step = 1; step <= 5; step++) { await pause(110); await mouse('pointermove', two.at, {dy: step * 11}); }
+    await mouse('pointerout', two.at, {to: '.tw-strip'});
+    await pause(420);
+    assert.equal((await shownOnStrip()).id, one.id, 'and so does one it crossed slowly');
+    await mouse('pointerover', two.at);
+    await pause(100);
+    await mouse('pointermove', two.at, {dy: 3});
+    await pause(330);
+    assert.deepEqual(await shownOnStrip(), {id: two.id, focus: two.at, button: true}, 'a hand that only trembles is at rest');
+    assert.equal(await evaluate('TigerestAnimeWall.back()'), true);
+    await wait(`fixture.page().wall`, 'and from there on the wall');
+    await key('Shift', 16);
+
+    // ---- Emby's own page stays one press away ----
+    await click('.tw-link.ghost');
+    assert.equal(await evaluate('fixture.stack.at(-1).url'), '/tv?serverId=S&parentId=11', 'the original view is Emby\'s library page');
+    await evaluate('fixture.router.back()');
+    await wait('fixture.page()?.wall', 'back from the original view');
+
+    // ---- a library of films ----
+    await evaluate('fixture.fresh(1)');
+    await wait('fixture.page()?.wall', 'the wall of films');
+    await key('Shift', 16);
+    await idle();
+    seen = await view();
+    assert.equal(seen.total, 14);
+    assert.match(seen.brand, /^Library动画电影14 部$/, seen.brand);
+    assert.deepEqual(await texts('.tw-link:not(.ghost)'), [], 'films have no schedule');
+    assert.deepEqual(await texts('.tw-preset'), ['没看过的高分' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'unseen').count`), '最近入库', '随机一部']);
+    const film = await evaluate(`(() => { const p = fixture.page(), card = p.shown[p.wall.focus].card; return {id: card.id, button: document.querySelector('.tw-btn.primary').textContent, watched: card.watched}; })()`);
+    assert.equal(film.button, film.watched ? '再看一遍' : '播放');
+    await click('.tw-btn.primary');
+    await wait('fixture.state.played.length === 2', 'the film plays');
+    assert.deepEqual(await evaluate('fixture.state.played[1].ids'), [film.id]);
+    await shot('05-films');
+
+    // ---- a phone ----
+    await size(390, 780);
+    // A phone keeps a strip clear at the bottom for its gesture bar (the Android client says how much; elsewhere the test does).
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) await evaluate(`document.documentElement.style.setProperty('--tgs-safe-bottom', '24px')`);
+    // The filters slide down into their sheet when the window becomes this narrow (a slow device takes its time).
+    const sheet = `(() => { const rail = document.querySelector('.tw-rail').getBoundingClientRect(), p = fixture.page(); return {columns: p.wall.columns, railTop: Math.round(rail.top), railBottom: Math.round(rail.bottom), window: [innerWidth, innerHeight],
+        clear: Math.round(parseFloat(getComputedStyle(document.querySelector('.tgw')).paddingBottom)), padding: Math.round(parseFloat(getComputedStyle(document.querySelector('.tw-rail')).paddingBottom)),
+        button: getComputedStyle(document.querySelector('.tw-filter-button')).display, moving: document.querySelector('.tw-rail').getAnimations().length, drawn: document.querySelectorAll('.tw-card').length, overflow: document.documentElement.scrollWidth}; })()`;
+    await wait(`innerWidth === 390 && fixture.page().wall.columns === 3 && !document.querySelector('.tw-rail').getAnimations().length`, 'the window became a phone').catch(() => {});
+    const phone = await evaluate(sheet);
+    assert.ok(phone.columns === 3 && phone.railTop >= phone.window[1] && phone.button !== 'none' && phone.overflow <= 390, 'three columns and the filters in a sheet: ' + JSON.stringify(phone));
+    await click('.tw-filter-button');
+    await wait(`document.querySelector('.tw-rail.open') && !document.querySelector('.tw-rail').getAnimations().length`, 'the sheet comes up');
+    const raised = await evaluate(sheet);
+    assert.ok(raised.railTop < raised.window[1] && raised.railTop > 0 && raised.railBottom === raised.window[1] && raised.clear > 0 && raised.padding === 18 + raised.clear,
+        'and stands on the bottom edge, its own padding keeping the gesture bar clear: ' + JSON.stringify(raised));
+    await shot('06-phone-filters');
+    assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back closes the sheet first');
+    assert.equal(await evaluate(`document.querySelector('.tw-rail').classList.contains('open')`), false);
+    // Only the rows near the window are in the page.
+    await evaluate('fixture.fresh(0)');
+    await wait('fixture.page()?.wall', 'the wall on a phone');
+    await key('Shift', 16);
+    await idle();
+    const virtual = await evaluate(`(() => { const p = fixture.page(), wall = p.wall, first = document.querySelectorAll('.tw-card').length; wall.scroll.scrollTop = wall.scroll.scrollHeight; wall.draw();
+        return {total: p.shown.length, first, rows: wall.rows.length, after: document.querySelectorAll('.tw-card').length, last: Boolean(document.querySelector('.tw-card[data-at="' + (p.shown.length - 1) + '"]')), head: Boolean(document.querySelector('.tw-card[data-at="0"]'))}; })()`);
+    assert.ok(virtual.first < virtual.total && virtual.last && !virtual.head, 'the wall draws the rows in view: ' + JSON.stringify(virtual));
+    await shot('07-phone');
+    await evaluate(`document.documentElement.style.removeProperty('--tgs-safe-bottom')`);
+    await size(1440, 900);
+    await frames();
+
+    // ---- the poster flies out of the wall and back to its card ----
+    // Taking a picture holds the page's frames back for a second some moments later (seen
+    // in headless Edge): a flight timed across that is cut short, so it is not timed then.
+    // An emulator is slow enough for the work's page to come late, and the flight then gives way by design.
+    const emulator = Boolean(process.env.TIGEREST_ANDROID_FIXTURE) && /^emulator-/.test(process.env.ANDROID_SERIAL || '');
+    const untimed = stillIn ? 'on a software renderer (' + stillIn + ')' : shots ? 'while pictures are taken' : emulator ? 'on an emulator' : '';
+    if (untimed) console.log('the poster flight is not checked ' + untimed);
+    else {
+        await evaluate('fixture.motion()');
+        await evaluate(`fixture.page().wall.scroll.scrollTop = 0; fixture.page().wall.draw()`);
+        await frames();
+        const card = await evaluate(`(() => { const node = document.querySelector('.tw-card[data-at="3"]'), box = node.querySelector('.tw-poster').getBoundingClientRect(); return {id: node.dataset.id, x: box.left + box.width / 2, y: box.top + box.height / 2}; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x: card.x, y: card.y, button: 'left', clickCount: 1});
+        await wait(`fixture.stack.at(-1).path === '/item' && !TigerestHomeTransitions.busy`, 'the poster flew to the work\'s page', 6000);
+        const out = await evaluate('TigerestHomeTransitions.last');
+        assert.ok(out.kind === 'poster' && !out.fallback, 'a flight, not a plain change of page: ' + JSON.stringify(out));
+        assert.equal(await evaluate('TigerestHomeMotion.entry?.itemId'), card.id);
+        await evaluate('fixture.router.back()');
+        await wait(`fixture.page()?.wall && !TigerestHomeTransitions.busy`, 'the poster flew back', 6000);
+        const home = await evaluate('TigerestHomeTransitions.last');
+        assert.ok(home.kind === 'poster' && home.landingErrorPx < 3, 'it lands on its card: ' + JSON.stringify(home));
+        assert.equal(await evaluate(`document.querySelectorAll('.tigerest-motion-layer,[data-tigerest-poster-held]').length`), 0, 'nothing of the flight is left over');
+        // A wall that Emby dropped is made again with the card in view.
+        await evaluate(`(() => { const p = fixture.page(); p.wall.setFocus(p.shown.length - 2, true); })()`);
+        await frames();
+        const low = await evaluate(`(() => { const node = document.querySelector('.tw-card.focus'), box = node.querySelector('.tw-poster').getBoundingClientRect(); return {id: node.dataset.id, x: box.left + box.width / 2, y: box.top + 40}; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x: low.x, y: low.y, button: 'left', clickCount: 1});
+        await wait(`fixture.stack.at(-1).path === '/item' && !TigerestHomeTransitions.busy`, 'a card far down opens', 6000);
+        await evaluate('fixture.dropHidden(); fixture.router.back()');
+        await wait(`fixture.page()?.wall && !TigerestHomeTransitions.busy`, 'back on a wall made again', 6000);
+        const again = await evaluate(`({last: TigerestHomeTransitions.last, there: Boolean(document.querySelector('.tw-card[data-id="${low.id}"]')), entering: fixture.page().entrance.length})`);
+        assert.ok(again.there && again.last.kind === 'poster' && again.last.landingErrorPx < 3 && again.entering === 0, 'the card is there for the poster to land on: ' + JSON.stringify(again));
+        const figures = flight => ['firstFrameMs', 'targetMs', 'landedMs', 'aimErrorPx', 'landingErrorPx'].map(name => name + ' ' + Math.round(flight[name] * 10) / 10).join(', ') + (flight.fallback ? ', ' + flight.fallback : '');
+        for (const [name, flight] of [['out', out], ['back', home], ['back to a wall made again', again.last]]) console.log(name + ': ' + figures(flight));
+    }
+
+    // ---- without the backend the wall goes by Emby alone ----
+    await evaluate(`jmpInfo.settings.main.animeMetadata = false`);
+    await wait('!fixture.store.metadata()', 'the backend is switched off');
+    await evaluate('fixture.store.watch()');
+    await wait(`fixture.page().current?.index.enriched === false || fixture.page().shelf.index.enriched === false`, 'the index without the backend');
+    await frames();
+    assert.ok((await texts('.tw-facet h3')).every(text => !text.startsWith('标签')), 'no tags without the backend');
+    assert.deepEqual(await texts('.tw-link:not(.ghost)'), ['更新时间表']);
+    assert.equal(await evaluate(`document.querySelector('.tw-search input').placeholder`), '片名、拼音');
+    assert.ok(await evaluate(`[...document.querySelectorAll('.tw-score')].every(node => node.classList.contains('tmdb'))`), 'scores are TMDB\'s and say so');
+    await shot('08-emby-only');
+    await click('.tw-link[data-page="schedule"]');
+    await wait(`document.querySelectorAll('.sc-day').length === 7`, 'the schedule from Emby alone');
+    await key('Shift', 16);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-toggle')].map(node => node.textContent.trim())`), ['只看我在追的', '回海报墙'], 'nothing to show beyond the library');
+    assert.equal(await evaluate('TigerestAnimeWall.back()'), true);
+    await evaluate(`jmpInfo.settings.main.animeMetadata = true`);
+    await wait('fixture.store.metadata()', 'and on again');
+    await evaluate('fixture.store.watch()');
+
+    // ---- switched off, libraries open on Emby's own page again ----
+    await evaluate(`jmpInfo.settings.main.animeWall = false`);
+    await wait('!fixture.store.enabled()', 'the wall is switched off');
+    assert.equal(await evaluate('fixture.router.getRouteUrl(fixture.library(0))'), '/tv?serverId=S&parentId=11');
+    await evaluate('fixture.fresh(0)');
+    assert.equal(await evaluate('fixture.stack.at(-1).url'), '/tv?serverId=S&parentId=11');
+    // An address of the wall that is still about gives way to Emby's page.
+    const depth = await evaluate('fixture.stack.length');
+    await evaluate(`fixture.router.show(TigerestAnimeWall.PATH + '?serverId=S&parentId=11&type=tvshows')`);
+    await wait(`fixture.stack.length === ${depth + 1} && fixture.stack.at(-1).url === '/tv?serverId=S&parentId=11'`, 'the wall hands over, and does not stay behind in the history');
+    assert.equal(await evaluate(`document.body.classList.contains('tigerest-wall-active')`), false);
+    for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length;) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(await keptKeys(), [], 'what was kept on the device is deleted');
+    console.log('the poster wall: entry, filters, search, keys, playback, the way back, the schedule, films, a phone, both settings' + (untimed ? '' : ', the poster flight'));
+};
+// In the Android client a page's settings are the app's own: what it sets is kept, and arrives
+// a moment later. Both switches start on, and are put back as they were, also after a failure.
+withBrowser(routes, async tools => {
+    const switches = `({animeWall: jmpInfo.settings.main.animeWall, animeMetadata: jmpInfo.settings.main.animeMetadata})`, before = await tools.evaluate(switches);
+    const set = values => tools.evaluate(`Object.assign(jmpInfo.settings.main, ${JSON.stringify(Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'boolean')))})`);
+    try {
+        await set({animeWall: true, animeMetadata: true});
+        await run(tools);
+    } finally {
+        await set(before).catch(() => {});
+    }
+}, {gpu: true}).catch(error => { console.error(error); process.exitCode = 1; });

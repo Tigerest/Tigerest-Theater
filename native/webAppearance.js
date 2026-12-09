@@ -4,6 +4,10 @@ const TIGEREST_APPEARANCE_OWNER = 'web-appearance';
 const TIGEREST_PAGE_SELECTOR = '.mainAnimatedPage, .page';
 const TIGEREST_PAGE_ENTER_CLASS = 'tigerest-page-enter';
 const TIGEREST_PAGE_PENDING_CLASS = 'tigerest-page-pending';
+// The client's own pages that bring themselves in (the poster wall). Hiding one
+// for the entrance below would take the keyboard focus off it, and the two
+// entrances would play over each other.
+const TIGEREST_OWN_ENTRANCE_SELECTOR = '.tigerest-wall-view';
 const TIGEREST_TAB_BUTTON_SELECTOR = '.main-tab-button';
 const TIGEREST_TAB_CONTENT_SELECTOR = '.tabContent';
 const TIGEREST_ARTWORK_SELECTOR = '.detailImageContainer, .cardImageContainer, .primaryImage, img.cardImage, .backdropImage';
@@ -709,7 +713,8 @@ function animateTigerestPage(page) {
     page.classList.remove(TIGEREST_PAGE_PENDING_CLASS);
     if (tigerestSharedTransitionBusy() || tigerestMotionPreference.matches
         || Date.now() < tigerestSuppressPageAnimationUntil
-        || page.classList.contains(TIGEREST_PAGE_ENTER_CLASS)) return;
+        || page.classList.contains(TIGEREST_PAGE_ENTER_CLASS)
+        || page.matches(TIGEREST_OWN_ENTRANCE_SELECTOR)) return;
 
     page.classList.add(TIGEREST_PAGE_ENTER_CLASS);
     let cleanupTimer = 0;
@@ -731,7 +736,8 @@ function scheduleTigerestPageAnimation(page) {
     if (!page) return;
     if (tigerestSharedTransitionBusy() || tigerestMotionPreference.matches
         || Date.now() < tigerestSuppressPageAnimationUntil
-        || page.classList.contains(TIGEREST_PAGE_ENTER_CLASS)) {
+        || page.classList.contains(TIGEREST_PAGE_ENTER_CLASS)
+        || page.matches(TIGEREST_OWN_ENTRANCE_SELECTOR)) {
         page.classList.remove(TIGEREST_PAGE_PENDING_CLASS);
         return;
     }

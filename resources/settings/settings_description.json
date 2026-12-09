@@ -141,6 +141,18 @@
         "default": true
       },
       {
+        "value": "animeWall",
+        "display_name": "新海报墙",
+        "help": "打开剧集或电影媒体库时，进客户端自己的海报墙：按季度、观看状态、标签、制作筛选和排序，剧集库带每周更新时间表。片库的片名、集数和观看进度会在本机保存一份，退出登录时删除。只对 Emby 服务器生效；关闭后回到 Emby 自己的媒体库页面，本机保存的也一起删除。",
+        "default": true
+      },
+      {
+        "value": "animeMetadata",
+        "display_name": "获取番剧资料",
+        "help": "向大河后端发送片库里作品的 TMDB 编号和季号，取回中文标签、评分、制作和播出时间；不发送账号和观看记录。关闭后新海报墙只用 Emby 自己的资料。",
+        "default": true
+      },
+      {
         "value": "enableInputRepeat",
         "display_name": "允许按键连发",
         "help": "按住方向键等控制键时连续触发对应操作。",
