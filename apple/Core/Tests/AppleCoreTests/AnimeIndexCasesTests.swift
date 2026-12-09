@@ -242,6 +242,33 @@ private func report(_ problems: [String], of total: Int) {
         report(problems, of: all.count)
     }
 
+    /// The library's own air dates decide which Bangumi entries a season is (the script's partsOfShow).
+    @Test func whichEntriesASeasonIs() {
+        var problems: [String] = []
+        let all = root["parts"].array ?? []
+        let clock = AnimeClock(now: root["now"].number ?? 0, local: AnimeClock.zoneTime(TimeZone(identifier: root["zone"].string ?? "")!))
+        for (at, one) in all.enumerated() {
+            // The case gives the library as it is assembled: one show with its seasons.
+            let source = one["library"]
+            var library = AnimeLibrary(id: source["id"].string ?? "", name: source["name"].string ?? "", type: source["type"].string ?? "", lists: AnimeLists())
+            library.complete = source["complete"].bool ?? true
+            library.series = (source["series"].array ?? []).map { series in
+                AnimeLibrary.Series(row: decoded(series), seasons: (series["seasons"].array ?? []).map { season in
+                    AnimeLibrary.Season(i: Int(season["i"].number ?? 0), id: season["id"].string ?? "", p: season["p"].string ?? "", img: season["img"].string ?? "", eps: decoded(season["eps"]))
+                })
+            }
+            let seasons = AnimeIndex(library: library, works: AnimeMetadataClient.works(one["works"]), clock: clock).cards.first?.seasons ?? []
+            let name = "parts[\(at)] \(one["name"].string ?? "")"
+            let found: JSONValue = .array(seasons.map { season in .array([int(season.i), .array(season.parts.map { .array([.string($0.first), .string($0.subject)]) })]) })
+            if let where_ = difference(one["seasons"], found, name) { problems.append(where_) }
+            // And what the case states in so many words: the entries each season ends up with.
+            let stated: JSONValue = .array(seasons.map { season in .array([int(season.i), texts(season.matches.map(\.id))]) })
+            if let where_ = difference(one["expect"], stated, name + " (stated)") { problems.append(where_) }
+        }
+        #expect(all.count == 18)
+        report(problems, of: all.count)
+    }
+
     private func selection(_ value: JSONValue) -> AnimeIndex.Selection {
         (value.object ?? [:]).mapValues { ($0.array ?? []).compactMap(\.string) }
     }

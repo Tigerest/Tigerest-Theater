@@ -35,10 +35,17 @@ public struct AnimeWorksRecord: Codable, Sendable, Equatable {
         /// The seasons that were asked about.
         public var asked: [Int]
         public var matches: [AnimeSeasonMatch]
+        /// The show's entries the backend put at no season.
+        public var others: [AnimeSeasonMatch]?
+        /// The backend was still finding out and said when to ask again; how often that has been tried.
+        public var retry: Double?
+        public var tries: Int?
     }
     public struct Movie: Codable, Sendable, Equatable {
         public var at: Double
         public var match: AnimeMovieMatch?
+        public var retry: Double?
+        public var tries: Int?
     }
     public var tv: [String: Series] = [:]
     public var movie: [String: Movie] = [:]
@@ -50,6 +57,7 @@ public struct AnimeWorksRecord: Codable, Sendable, Equatable {
     public var works: AnimeWorks {
         var works = AnimeWorks()
         works.tv = tv.compactMapValues { $0.matches.isEmpty ? nil : $0.matches }
+        works.others = tv.compactMapValues { ($0.others ?? []).isEmpty ? nil : $0.others }
         works.movie = movie.compactMapValues(\.match)
         works.subjects = subjects; works.names = names
         return works
@@ -69,6 +77,8 @@ public actor AnimeBackend {
     /// How long an answer stands: a week, a day for what is airing or about
     /// to, six hours for the schedule. What no library asked about for a month is dropped.
     public static let worksTTL = 7 * AnimeDays.day, airingTTL = AnimeDays.day, scheduleTTL = 6 * AnimeDays.hour, forget = 30 * AnimeDays.day
+    /// How often an id the backend is still finding out about is asked again.
+    public static let retries = 3
 
     private let client: AnimeMetadataClient
     private let store: AnimeIndexStore?
@@ -102,14 +112,18 @@ public actor AnimeBackend {
         load()
         let asked = ms
         var tv: [AnimeWorksRequest.Series] = [], movie: [String] = []
-        for card in index.cards where !card.tmdb.isEmpty {
+        // The backend was still finding out about this one and said when to ask again.
+        func due(_ retry: Double?) -> Bool { retry.map { $0 > 0 && asked >= $0 } ?? false }
+        // An id is whatever the library's owner typed into Emby; only a TMDB number is worth asking about.
+        for card in index.cards where AnimeWorksRequest.validID(card.tmdb) {
             if card.kind == .movie {
-                if record.movie[card.tmdb].map({ asked - $0.at > Self.worksTTL }) ?? true { movie.append(card.tmdb) }
+                if record.movie[card.tmdb].map({ due($0.retry) || asked - $0.at > Self.worksTTL }) ?? true { movie.append(card.tmdb) }
                 continue
             }
-            let seasons = card.seasons.map(\.i), known = record.tv[card.tmdb], current = card.airing || card.seasons.contains(where: \.upcoming)
+            let seasons = card.seasons.map(\.i).filter(AnimeWorksRequest.seasons.contains)
+            let known = record.tv[card.tmdb], current = card.airing || card.seasons.contains(where: \.upcoming)
             guard !seasons.isEmpty else { continue }
-            if known.map({ asked - $0.at > (current ? Self.airingTTL : Self.worksTTL) || !seasons.allSatisfy($0.asked.contains) }) ?? true {
+            if known.map({ due($0.retry) || asked - $0.at > (current ? Self.airingTTL : Self.worksTTL) || !seasons.allSatisfy($0.asked.contains) }) ?? true {
                 tv.append(.init(id: card.tmdb, seasons: seasons))
             }
         }
@@ -118,9 +132,25 @@ public actor AnimeBackend {
         do {
             for batch in batches {
                 let answer = try await client.works(batch)
-                // An id the backend has nothing for is remembered too, and not asked about again for a week.
-                for one in batch.tv { record.tv[one.id] = .init(at: asked, asked: one.seasons, matches: answer.tv[one.id] ?? []) }
-                for id in batch.movie { record.movie[id] = .init(at: asked, match: answer.movie[id]) }
+                // An id the backend has nothing for is remembered too, and not asked about again for a week,
+                // unless the backend says it is still finding out (`again`, in seconds): then once more after
+                // that, and no more than three times over.
+                let retry = answer.again.map { asked + min(3600, max(60, $0)) * 1000 }
+                func marked(_ tries: Int?) -> (retry: Double?, tries: Int?) {
+                    let tries = (tries ?? 0) + 1
+                    guard let retry, tries <= Self.retries else { return (nil, nil) }
+                    return (retry, tries)
+                }
+                for one in batch.tv {
+                    let got = answer.tv[one.id] ?? [], lacks = one.seasons.contains { number in number > 0 && !got.contains { $0.season == number } }
+                    let mark: (retry: Double?, tries: Int?) = lacks ? marked(record.tv[one.id]?.tries) : (nil, nil)
+                    record.tv[one.id] = .init(at: asked, asked: one.seasons, matches: got, others: answer.others[one.id], retry: mark.retry, tries: mark.tries)
+                }
+                for id in batch.movie {
+                    let got = answer.movie[id]
+                    let mark: (retry: Double?, tries: Int?) = got == nil ? marked(record.movie[id]?.tries) : (nil, nil)
+                    record.movie[id] = .init(at: asked, match: got, retry: mark.retry, tries: mark.tries)
+                }
                 record.subjects.merge(answer.subjects) { _, new in new }
                 record.names.merge(answer.names) { _, new in new }
             }
@@ -129,6 +159,13 @@ public actor AnimeBackend {
         }
         save()
         return true
+    }
+
+    /// Seconds until the first of the ids the backend is still finding out about is worth asking again; nil when there is none.
+    public func retryDelay() -> TimeInterval? {
+        load()
+        let times = record.tv.values.compactMap(\.retry) + record.movie.values.compactMap(\.retry)
+        return times.min().map { max(0, ($0 - ms) / 1000) }
     }
 
     /// This quarter's broadcasts as the backend lists them; the kept answer
@@ -152,7 +189,7 @@ public actor AnimeBackend {
         record.tv = record.tv.filter { at - $0.value.at <= Self.forget }
         record.movie = record.movie.filter { at - $0.value.at <= Self.forget }
         var used = Set<String>()
-        for one in record.tv.values { for match in one.matches { used.insert(match.subject) } }
+        for one in record.tv.values { for match in one.matches + (one.others ?? []) { used.insert(match.subject) } }
         for one in record.movie.values { if let subject = one.match?.subject { used.insert(subject) } }
         record.subjects = record.subjects.filter { used.contains($0.key) }
         try? store?.write(record, .metadata, now: now())
@@ -232,6 +269,7 @@ public actor AnimeShelf {
     private var meta: Meta?
     private var stored = 0.0, checked = -Double.infinity
     private var started = false, refreshing = false, stopped = false
+    private var again: Task<Void, Never>?
     private var index: AnimeIndex?
     private var hidden: [String: String] = [:]
     private var busy = false, error = ""
@@ -269,6 +307,7 @@ public actor AnimeShelf {
     public func stop() {
         stopped = true
         learning?.cancel(); learning = nil
+        again?.cancel(); again = nil
         for listener in listeners.values { listener.finish() }
         listeners = [:]
     }
@@ -306,6 +345,17 @@ public actor AnimeShelf {
         guard answered, !stopped else { return }
         await rebuild()
         // What the library came to hold while that was under way (the seasons only its episodes tell of).
+        learn()
+        // What the backend was still finding out about is asked for once more when it said to.
+        if again == nil, let backend, let wait = await backend.retryDelay() {
+            again = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait + 1))
+                if !Task.isCancelled { await self?.askAgain() }
+            }
+        }
+    }
+    private func askAgain() {
+        again = nil
         learn()
     }
 

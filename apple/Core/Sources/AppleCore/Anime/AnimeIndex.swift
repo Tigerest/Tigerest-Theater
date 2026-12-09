@@ -52,11 +52,100 @@ public struct AnimeSeasonCard: Sendable {
     static let airingWindow = 21.0              // days since the newest episode aired
     static let runningWindow = 200.0            // days a broadcast without an end date is taken to run
 
-    init(series: AnimeWorkRow, season: AnimeLibrary.Season, works: AnimeWorks?, clock: AnimeClock, whole: Bool) {
+    static let partFits = 21.0, otherFits = 21.0, movedFits = 10.0      // days
+
+    /// Which Bangumi subjects each season of a show is (the script's
+    /// partsOfShow). The backend lays a show's subjects out by TMDB's seasons
+    /// and says the day each began and ended; it cannot see the library, so
+    /// the library's own air dates have the last word:
+    ///  - a part stands when its first episode in the library aired within
+    ///    three weeks of the day the part began (or, where the library lacks
+    ///    the part's first episodes, no later than a weekly run would put it).
+    ///    An episode shown ahead of the run, or one dated wrongly, does not
+    ///    unseat it: the part also stands when most of its episodes in the
+    ///    library aired where the run puts them, or the last of them within
+    ///    three weeks of the day the part ended;
+    ///  - a later part the library has no episode of does not;
+    ///  - a season left with none takes whichever of the show's subjects began
+    ///    when it did, from those the backend put at no season (`others`) or
+    ///    at a season where they did not stand.
+    /// An administrator's match is not questioned, and neither is one there
+    /// is no date to hold against. While the episodes are still being read
+    /// (`whole` is false) the backend's layout is taken as it is.
+    static func placed(matches: [AnimeSeasonMatch], others: [AnimeSeasonMatch], seasons: [AnimeLibrary.Season],
+                       subjects: [String: AnimeSubject], whole: Bool) -> [Int: [AnimeSeasonMatch]] {
+        func known(_ match: AnimeSeasonMatch) -> Bool { subjects[match.subject] != nil && match.confidence != "low" }
+        func apart(_ match: AnimeSeasonMatch, _ day: String) -> Double? {
+            guard let began = match.firstAired, !began.isEmpty, !day.isEmpty else { return nil }
+            return abs(AnimeDays.between(began, day))
+        }
+        func numbered(_ season: AnimeLibrary.Season) -> [AnimeEpisodeValue] { season.eps.filter { $0.number > 0 } }
+        func final(_ episode: AnimeEpisodeValue) -> Int { episode.end != 0 ? episode.end : episode.number }
+        var placed: [Int: [AnimeSeasonMatch]] = [:]
+        // Parts that did not stand at the season the backend put them at.
+        var free: [(season: Int, match: AnimeSeasonMatch)] = []
+        for season in seasons {
+            let own = numbered(season)
+            var kept: [AnimeSeasonMatch] = []
+            for (at, match) in matches.filter({ $0.season == season.i && known($0) }).enumerated() {
+                if match.confidence == "manual" || !whole { kept.append(match); continue }
+                let first = match.firstEpisode ?? 0, from = first != 0 ? first : 1, to = match.lastEpisode ?? 0
+                let held = own.filter { final($0) >= from }, dated = held.first { !$0.aired.isEmpty }
+                var fits = true
+                if at != 0, held.isEmpty {
+                    fits = false
+                } else if let began = match.firstAired, !began.isEmpty, let dated {
+                    // Days from the part's start to an episode: a weekly run puts episode n at (n - first) weeks, a release in one go at none.
+                    func begins(_ episode: AnimeEpisodeValue) -> Bool {
+                        let after = AnimeDays.between(episode.aired, began)
+                        return after >= -partFits && after <= partFits + 7 * Double(max(0, episode.number - from))
+                    }
+                    fits = begins(dated)
+                    if !fits {
+                        // Days from the last episode here to the part's end: none, or a week for each episode the library lacks after it.
+                        let run = held.filter { !$0.aired.isEmpty && (to == 0 || $0.number <= to) }
+                        var ends = false
+                        if let last = run.last, let ended = match.lastAired, !ended.isEmpty {
+                            let before = AnimeDays.between(ended, last.aired)
+                            ends = before >= -partFits && before <= partFits + 7 * Double(max(0, to - final(last)))
+                        }
+                        fits = run.filter(begins).count * 2 > run.count || ends
+                    }
+                } else if at == 0, dated == nil {
+                    fits = apart(match, season.p).map { $0 <= partFits } ?? true
+                }
+                if fits { kept.append(match) } else { free.append((season.i, match)) }
+            }
+            placed[season.i] = kept
+        }
+        guard whole else { return placed }
+        var taken = Set<String>()
+        for season in seasons where season.i >= 1 && (placed[season.i] ?? []).isEmpty {
+            let own = numbered(season), aired = own.first { !$0.aired.isEmpty }?.aired ?? ""
+            let day = !aired.isEmpty ? aired : season.p
+            guard !day.isEmpty else { continue }
+            var best: (off: Double, match: AnimeSeasonMatch)?
+            func offer(_ match: AnimeSeasonMatch, _ within: Double) {
+                guard known(match), match.confidence != "manual", !taken.contains(match.subject), let off = apart(match, day) else { return }
+                if off <= within, best.map({ off < $0.off }) ?? true { best = (off, match) }
+            }
+            for match in others { offer(match, otherFits) }
+            for (from, match) in free where from != season.i { offer(match, movedFits) }
+            guard let best else { continue }
+            taken.insert(best.match.subject)
+            let last = own.reduce(0) { max($0, final($1)) }
+            placed[season.i] = [AnimeSeasonMatch(season: season.i, subject: best.match.subject, firstEpisode: 1, lastEpisode: max(last, 1),
+                                                 firstAired: best.match.firstAired, lastAired: best.match.lastAired, confidence: "medium")]
+        }
+        return placed
+    }
+
+    /// placed: the subjects the season is, as `placed(matches:…)` decided.
+    init(series: AnimeWorkRow, season: AnimeLibrary.Season, works: AnimeWorks?, clock: AnimeClock, whole: Bool, placed: [AnimeSeasonMatch]) {
         let numbered = season.eps.filter { $0.number > 0 }
         let aired = numbered.filter { !$0.aired.isEmpty && !AnimeText.before(clock.today, $0.aired) }
-        let matches: [Match] = (works?.tv[series.tmdb] ?? []).filter { $0.season == season.i }.compactMap { match in
-            guard let data = works?.subjects[match.subject], match.confidence != "low" else { return nil }
+        let matches: [Match] = placed.compactMap { match in
+            guard let data = works?.subjects[match.subject] else { return nil }
             return Match(id: match.subject, first: match.firstEpisode ?? 1, match: match.confidence ?? "", data: data)
         }
         let firstOwn = numbered.first { !$0.aired.isEmpty }?.aired ?? season.p
@@ -185,7 +274,9 @@ public struct AnimeCard: Sendable, Identifiable {
     /// seasons and what aired lately, but not what the user has watched.
     init(series: AnimeLibrary.Series, works: AnimeWorks?, clock: AnimeClock, library: String, whole: Bool) {
         let row = series.row
-        let all = series.seasons.map { AnimeSeasonCard(series: row, season: $0, works: works, clock: clock, whole: whole) }
+        let placed = AnimeSeasonCard.placed(matches: works?.tv[row.tmdb] ?? [], others: works?.others[row.tmdb] ?? [], seasons: series.seasons,
+                                            subjects: works?.subjects ?? [:], whole: whole)
+        let all = series.seasons.map { AnimeSeasonCard(series: row, season: $0, works: works, clock: clock, whole: whole, placed: placed[$0.i] ?? []) }
         let seasons = all.filter { $0.i > 0 && ($0.files != 0 || !whole) }
         let subjects = seasons.flatMap { $0.matches.map(\.data) }
         let watched = seasons.reduce(0) { $0 + $1.watched }, unwatched = seasons.reduce(0) { $0 + $1.unwatched }

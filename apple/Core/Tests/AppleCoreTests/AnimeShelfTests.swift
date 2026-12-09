@@ -408,6 +408,52 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         #expect(await again.learn(index) == true && asked.all[2].body["tv"].array?.count == 2)
     }
 
+    @Test func whatTheBackendIsStillFindingOutIsAskedAgainWhenItSaysAndThreeTimesAtMost() async throws {
+        let world = World(), asked = Asked()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        // A show whose TMDB id is whatever its owner typed: nothing to ask the backend about.
+        world.emby.series("s3", "手填的编号", tmdb: "tt0123"); world.emby.season("a3", of: "s3", 1)
+        world.emby.episode("e3-1", of: "s3", season: "a3", 1, aired: "2025-04-03")
+        // 9001 is answered with an entry the backend put at no season; 9002 it is still finding out about.
+        let answer: @Sendable (String, JSONValue) throws -> [String: Any] = { _, _ in
+            ["tv": ["9001": ["seasons": ["1": [["subject": "701", "episodes": [1, 12], "airs": ["2026-10-07", "2026-12-23"], "match": "medium"]]],
+                             "others": [["subject": "702", "airs": ["2025-01-10", "2025-01-10"]]]]],
+             "subjects": ["701": ["name": "ほしうみ旅団", "eps": 12], "702": ["name": "ほしうみ旅団 OVA"]],
+             "again": 120]
+        }
+        let backend = world.backend(asked, answer), shelf = world.shelf(backend: backend)
+        await shelf.start()
+        let index = try #require(await wait(shelf) { $0.index?.enriched == true && $0.index?.complete == true }?.index)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(asked.all.count == 1)
+        #expect(asked.all[0].body["tv"].array?.compactMap { $0["id"].string } == ["9001", "9002"], "only TMDB numbers are sent")
+        let at = (world.clock.now.timeIntervalSince1970 * 1000).rounded()
+        var kept = try #require(world.store.read(AnimeWorksRecord.self, .metadata)?.record)
+        #expect(kept.tv["9001"]?.retry == nil && kept.tv["9001"]?.others?.map(\.subject) == ["702"] && kept.subjects["702"] != nil)
+        #expect(kept.tv["9002"]?.retry == at + 120_000 && kept.tv["9002"]?.tries == 1)
+        #expect(await backend.retryDelay() == 120)
+
+        // Not before the backend said, and then only what it was still finding out about.
+        world.clock.advance(119)
+        #expect(await backend.learn(index) == false && asked.all.count == 1)
+        for round in 2...3 {
+            world.clock.advance(121)
+            #expect(await backend.learn(index) == true)
+            #expect(asked.all.count == round && asked.all[round - 1].body["tv"].array?.compactMap { $0["id"].string } == ["9002"])
+            kept = try #require(world.store.read(AnimeWorksRecord.self, .metadata)?.record)
+            #expect(kept.tv["9002"]?.tries == round)
+        }
+        // The fourth answer without it ends the asking: the id waits its week like any other the backend has nothing for.
+        world.clock.advance(121)
+        #expect(await backend.learn(index) == true && asked.all.count == 4)
+        kept = try #require(world.store.read(AnimeWorksRecord.self, .metadata)?.record)
+        #expect(kept.tv["9002"]?.retry == nil && kept.tv["9002"]?.tries == nil)
+        #expect(await backend.retryDelay() == nil)
+        world.clock.advance(3600)
+        #expect(await backend.learn(index) == false && asked.all.count == 4)
+        await shelf.stop()
+    }
+
     @Test func withoutABackendTheWallShowsWhatEmbyHolds() async throws {
         let world = World(), asked = Asked()
         defer { try? FileManager.default.removeItem(at: world.root) }

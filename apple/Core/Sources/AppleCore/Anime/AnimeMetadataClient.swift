@@ -51,7 +51,8 @@ public struct AnimeSeasonMatch: Codable, Sendable, Equatable {
     /// The first and last air dates of the range, to check against the library's own episodes.
     public var firstAired: String?
     public var lastAired: String?
-    /// manual, high or medium.
+    /// How the match was made: manual (an administrator's), medium (bangumi-data),
+    /// guess (found through TMDB by name and date); low is never used.
     public var confidence: String?
 }
 
@@ -64,6 +65,9 @@ public struct AnimeMovieMatch: Codable, Sendable, Equatable {
 public struct AnimeWorks: Codable, Sendable, Equatable {
     /// By TMDB series id.
     public var tv: [String: [AnimeSeasonMatch]] = [:]
+    /// By TMDB series id: the entries bangumi-data names for the show that the
+    /// backend put at no season. Their `season` is -1 and they have no episodes.
+    public var others: [String: [AnimeSeasonMatch]] = [:]
     /// By TMDB film id.
     public var movie: [String: AnimeMovieMatch] = [:]
     /// By Bangumi entry id.
@@ -71,6 +75,8 @@ public struct AnimeWorks: Codable, Sendable, Equatable {
     /// Other spellings of the studios and people named in `subjects`, to search by.
     public var names: [String: [String]] = [:]
     public var checkedAt: String?
+    /// The backend is still finding out about some of what was asked: seconds until it is worth asking again.
+    public var again: Double?
     public init() {}
 }
 
@@ -120,7 +126,10 @@ public struct AnimeWorksRequest: Codable, Sendable, Equatable {
     // Room for the braces and keys around the lists.
     private static let overhead = 32
 
-    static func validID(_ id: String) -> Bool { id.range(of: "^[1-9][0-9]{0,17}$", options: .regularExpression) != nil }
+    /// An id is whatever the library's owner typed into Emby; only a TMDB number is worth asking about.
+    public static func validID(_ id: String) -> Bool { id.range(of: "^[1-9][0-9]{0,9}$", options: .regularExpression) != nil }
+    /// The season numbers the backend takes.
+    public static let seasons = 0...999
 
     /// The requests that ask about all of these works, each within the
     /// backend's limits. Ids that are not TMDB numbers and seasons out of
@@ -132,7 +141,7 @@ public struct AnimeWorksRequest: Codable, Sendable, Equatable {
         var seasons: [String: Set<Int>] = [:], order: [String] = []
         for series in tv where validID(series.id) {
             if seasons[series.id] == nil { order.append(series.id) }
-            seasons[series.id, default: []].formUnion(series.seasons.filter { (0...1000).contains($0) })
+            seasons[series.id, default: []].formUnion(series.seasons.filter(Self.seasons.contains))
         }
         for id in order {
             let list = seasons[id]!.sorted()
@@ -335,6 +344,14 @@ public actor AnimeMetadataClient {
                 }
             }
             if !matches.isEmpty { works.tv[tmdb] = matches }
+            let others: [AnimeSeasonMatch] = (entry["others"].array ?? []).prefix(24).compactMap { match in
+                guard let subject = id(match["subject"]) else { return nil }
+                let airs = match["airs"].array ?? []
+                return AnimeSeasonMatch(season: -1, subject: subject, firstEpisode: nil, lastEpisode: nil,
+                                        firstAired: airs.first.flatMap { text($0, 40) }, lastAired: airs.count > 1 ? text(airs[1], 40) : nil,
+                                        confidence: text(match["match"], 16))
+            }
+            if !others.isEmpty { works.others[tmdb] = others }
         }
         for (tmdb, entry) in data["movie"].object ?? [:] where AnimeWorksRequest.validID(tmdb) {
             if let subject = id(entry["subject"]) { works.movie[tmdb] = AnimeMovieMatch(subject: subject, confidence: text(entry["match"], 16)) }
@@ -347,6 +364,7 @@ public actor AnimeMetadataClient {
             if let name = text(.string(name), 80), !spellings.isEmpty { works.names[name] = spellings }
         }
         works.checkedAt = text(data["checkedAt"], 40)
+        works.again = data["again"].number.flatMap { $0 > 0 ? $0 : nil }
         return works
     }
 

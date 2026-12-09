@@ -67,7 +67,7 @@ private func worksExample() -> [String: Any] { [
             "1": [["subject": "55770", "episodes": [1, 25], "airs": ["2013-04-07", "2013-09-29"], "match": "high"]],
             "3": [["subject": "265708", "episodes": [13, 22], "airs": ["2019-04-29", "2019-07-01"], "match": "high"],
                   ["subject": "225604", "episodes": [1, 12], "airs": ["2018-07-23", "2018-10-15"], "match": "high"]],
-        ]]],
+        ], "others": [["subject": "115908", "airs": ["2015-01-10", "2015-01-10"]], ["airs": ["2016-01-01", "2016-01-01"]]]]],
         "movie": ["568160": ["subject": "211567", "match": "high"]],
         "subjects": ["55770": [
             "name": "進撃の巨人", "nameCn": "进击的巨人", "aliases": ["进击的巨人 第一季", "Attack on Titan"], "platform": "TV",
@@ -80,6 +80,7 @@ private func worksExample() -> [String: Any] { [
         ]],
         "names": ["WIT STUDIO": ["ウィットスタジオ"], "荒木哲郎": ["Tetsuro Araki"]],
         "checkedAt": "2026-12-04T06:00:00Z",
+        "again": 120,
     ],
     "requestId": "r1",
 ] }
@@ -110,6 +111,10 @@ private func worksExample() -> [String: Any] { [
             AnimeSeasonMatch(season: 3, subject: "265708", firstEpisode: 13, lastEpisode: 22, firstAired: "2019-04-29", lastAired: "2019-07-01", confidence: "high"),
             AnimeSeasonMatch(season: 3, subject: "225604", firstEpisode: 1, lastEpisode: 12, firstAired: "2018-07-23", lastAired: "2018-10-15", confidence: "high"),
         ])
+        // The show's entries the backend put at no season, for a season of the library that began when one of them did;
+        // and how long until what it is still finding out about is worth asking for again.
+        #expect(works.others["1429"] == [AnimeSeasonMatch(season: -1, subject: "115908", firstEpisode: nil, lastEpisode: nil, firstAired: "2015-01-10", lastAired: "2015-01-10", confidence: nil)])
+        #expect(works.again == 120)
         #expect(works.movie == ["568160": AnimeMovieMatch(subject: "211567", confidence: "high")])
         let subject = try #require(works.subjects["55770"])
         #expect(subject.name == "進撃の巨人" && subject.nameCn == "进击的巨人")
@@ -137,7 +142,7 @@ private func worksExample() -> [String: Any] { [
 
     @Test func worksAreAskedAboutInBatchesWithinTheBackendsLimits() {
         let series = (1...1200).map { AnimeWorksRequest.Series(id: String($0), seasons: [2, 1, 1]) }
-            + [.init(id: "7", seasons: [3, 5000, -1]), .init(id: "tt99", seasons: [1]), .init(id: "0", seasons: [1])]
+            + [.init(id: "7", seasons: [3, 5000, 1000, -1]), .init(id: "tt99", seasons: [1]), .init(id: "0", seasons: [1]), .init(id: "12345678901", seasons: [1])]
         let films = (1...300).map { String(900_000 + $0) } + ["900001", "", "abc"]
         let batches = AnimeWorksRequest.batches(tv: series, movie: films)
         #expect(batches.map { $0.tv.count + $0.movie.count } == [500, 500, 500])
@@ -146,6 +151,9 @@ private func worksExample() -> [String: Any] { [
         #expect(batches[0].tv[0] == .init(id: "1", seasons: [1, 2]))
         #expect(batches[0].tv[6] == .init(id: "7", seasons: [1, 2, 3]))
         #expect(batches.last?.movie.last == "900300")
+        // As the shared script asks: a number of up to ten digits, seasons 0 to 999.
+        #expect(AnimeWorksRequest.validID("1234567890") && !AnimeWorksRequest.validID("12345678901") && !AnimeWorksRequest.validID("0123"))
+        #expect(AnimeWorksRequest.batches(tv: [.init(id: "8", seasons: [0, 999, 1000])], movie: []).first?.tv == [.init(id: "8", seasons: [0, 999])])
         let encoder = JSONEncoder()
         #expect(batches.allSatisfy { (try? encoder.encode($0).count) ?? .max <= AnimeWorksRequest.maxBytes })
         #expect(AnimeWorksRequest.batches(tv: [], movie: []).isEmpty)
