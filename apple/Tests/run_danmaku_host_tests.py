@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="tv-danmaku-host-package-") as directory
     tests = package / "Tests/SharedDanmakuTests"
     sources.mkdir(parents=True)
     tests.mkdir(parents=True)
-    for source in [ROOT / "App/Danmaku/DanmakuHost.swift", ROOT / "App/Danmaku/DanmakuRepository.swift", ROOT / "TV/TVDanmakuHost.swift"]:
+    for source in [ROOT / "App/Danmaku/DanmakuHost.swift", ROOT / "App/Danmaku/DanmakuRepository.swift", ROOT / "TV/TVDanmakuHost.swift", ROOT / "TV/TVClient.swift"]:
         (sources / source.name).symlink_to(source)
     # The host reads the saved comment session: its store sits beside the comments view.
     store, separator, _ = (ROOT / "TV/TVCommentsView.swift").read_text().partition("\n@MainActor private final class TVCommentsModel")

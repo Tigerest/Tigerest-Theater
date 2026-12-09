@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix="tv-comments-model-package-") as directo
     source, separator, _ = (ROOT / "TV/TVCommentsView.swift").read_text().partition("\nstruct TVCommentsView: View {")
     if not separator:
         raise RuntimeError("Could not locate the comments model/view boundary")
+    (tests / "TVClient.swift").symlink_to(ROOT / "TV/TVClient.swift")
     (tests / "TVCommentsModelTests.swift").write_text(source + "\n" + (ROOT / "Tests/TVCommentsModelTests.swift").read_text())
     (package / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription

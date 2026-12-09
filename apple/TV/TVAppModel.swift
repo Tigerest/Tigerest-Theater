@@ -22,11 +22,6 @@ struct TVBrowsePage: Identifiable {
     var title: String { TVMedia.title(item) }
 }
 
-/// Self-reported build details for the comment, danmaku and anime services.
-enum TVClient {
-    static let headers = ClientIdentity.headers(platform: "tvOS", version: AppVersion.current)
-}
-
 @MainActor
 final class TVAppModel: ObservableObject {
     @Published private(set) var session: EmbySession?

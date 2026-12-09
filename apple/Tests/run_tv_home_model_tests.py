@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory(prefix="tv-home-model-package-") as directory:
     sources.mkdir(parents=True)
     tests.mkdir(parents=True)
     (sources / "TVAppModel.swift").symlink_to(ROOT / "TV/TVAppModel.swift")
+    (sources / "TVClient.swift").symlink_to(ROOT / "TV/TVClient.swift")
     (sources / "ServerPresets.swift").symlink_to(ROOT / "App/ServerPresets.swift")
     (sources / "TVTourStore.swift").symlink_to(ROOT / "TV/TVTourStore.swift")
     (sources / "TVAnimeWallModel.swift").symlink_to(ROOT / "TV/TVAnimeWallModel.swift")
