@@ -103,11 +103,12 @@ private func worksExample() -> [String: Any] { [
         let text = request.url!.absoluteString + String(decoding: body(request), as: UTF8.self) + (request.allHTTPHeaderFields ?? [:]).description
         for secret in ["private-token", "user1", "tv-device", "emby.test"] { #expect(!text.contains(secret)) }
 
-        // A season aired in two parts has two entries, in the order of their episodes.
+        // Seasons by number. A season aired in two parts has two entries, in the order the
+        // backend wrote them: the index (as native/animeIndex.js does) takes the last as the latest.
         #expect(works.tv["1429"] == [
             AnimeSeasonMatch(season: 1, subject: "55770", firstEpisode: 1, lastEpisode: 25, firstAired: "2013-04-07", lastAired: "2013-09-29", confidence: "high"),
-            AnimeSeasonMatch(season: 3, subject: "225604", firstEpisode: 1, lastEpisode: 12, firstAired: "2018-07-23", lastAired: "2018-10-15", confidence: "high"),
             AnimeSeasonMatch(season: 3, subject: "265708", firstEpisode: 13, lastEpisode: 22, firstAired: "2019-04-29", lastAired: "2019-07-01", confidence: "high"),
+            AnimeSeasonMatch(season: 3, subject: "225604", firstEpisode: 1, lastEpisode: 12, firstAired: "2018-07-23", lastAired: "2018-10-15", confidence: "high"),
         ])
         #expect(works.movie == ["568160": AnimeMovieMatch(subject: "211567", confidence: "high")])
         let subject = try #require(works.subjects["55770"])
@@ -197,7 +198,9 @@ private func worksExample() -> [String: Any] { [
         #expect(first.episodes == [.init(sort: 1, airdate: "2026-10-07"), .init(sort: 2, airdate: "2026-10-14")])
         #expect(first.tmdbType == "tv" && first.tmdbID == "134667" && first.tmdbSeason == 2 && first.firstEpisode == 1 && first.lastEpisode == 12)
         #expect(first.image == "/community/v1/anime/images/412008")
-        #expect(schedule.items[1].details.name == "オリジナル" && schedule.items[1].tmdbID == nil && schedule.items[1].image == nil)
+        #expect(schedule.items[1].details.name == "オリジナル" && schedule.items[1].tmdbID == nil)
+        // A cover is kept as written; only one of the backend's own gets an address.
+        #expect(schedule.items[1].image == "https://elsewhere.example/cover.jpg" && backend.imageURL(schedule.items[1].image) == nil)
         #expect(try JSONDecoder().decode(AnimeSchedule.self, from: JSONEncoder().encode(schedule)) == schedule)
 
         // Covers come from the backend only.

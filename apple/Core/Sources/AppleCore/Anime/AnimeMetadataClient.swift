@@ -89,7 +89,10 @@ public struct AnimeScheduleItem: Codable, Sendable, Equatable {
     public var firstEpisode: Int?
     public var lastEpisode: Int?
     /// The cover's path on the backend, for a show the library does not hold.
+    /// As the backend wrote it: `AnimeMetadataClient.imageURL` decides whether it is one of its covers.
     public var image: String?
+    /// Still airing from an earlier quarter.
+    public var carried = false
 }
 
 public struct AnimeSchedule: Codable, Sendable, Equatable {
@@ -317,8 +320,10 @@ public actor AnimeMetadataClient {
         var works = AnimeWorks()
         for (tmdb, entry) in data["tv"].object ?? [:] where AnimeWorksRequest.validID(tmdb) {
             var matches: [AnimeSeasonMatch] = []
-            for (number, list) in entry["seasons"].object ?? [:] {
-                guard let season = Int(number), (0...1000).contains(season) else { continue }
+            // A dictionary has no order: by season. The parts of a season stay in
+            // the order the backend wrote them; the index reads the last one as the latest.
+            let seasons = (entry["seasons"].object ?? [:]).compactMap { number, list in Int(number).flatMap { (0...1000).contains($0) ? ($0, list) : nil } }
+            for (season, list) in seasons.sorted(by: { $0.0 < $1.0 }) {
                 for match in (list.array ?? []).prefix(8) {
                     guard let subject = id(match["subject"]) else { continue }
                     let episodes = range(match["episodes"]), airs = match["airs"].array ?? []
@@ -327,8 +332,7 @@ public actor AnimeMetadataClient {
                                                     confidence: text(match["match"], 16)))
                 }
             }
-            // A dictionary has no order: by season, then by the first episode of each part.
-            if !matches.isEmpty { works.tv[tmdb] = matches.sorted { ($0.season, $0.firstEpisode ?? 0, $0.subject) < ($1.season, $1.firstEpisode ?? 0, $1.subject) } }
+            if !matches.isEmpty { works.tv[tmdb] = matches }
         }
         for (tmdb, entry) in data["movie"].object ?? [:] where AnimeWorksRequest.validID(tmdb) {
             if let subject = id(entry["subject"]) { works.movie[tmdb] = AnimeMovieMatch(subject: subject, confidence: text(entry["match"], 16)) }
@@ -350,9 +354,6 @@ public actor AnimeMetadataClient {
         for entry in entries.prefix(1000) {
             guard let subject = id(entry["subject"]) else { continue }
             let tmdb = entry["tmdb"], episodes = range(tmdb["episodes"])
-            let image = entry["image"].string.flatMap { path in
-                path.hasPrefix(imagePath) && path.dropFirst(imagePath.count).range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil ? path : nil
-            }
             schedule.items.append(AnimeScheduleItem(
                 subject: subject, details: Self.subject(entry),
                 episodes: Array((entry["episodes"].array ?? []).compactMap { episode in
@@ -360,7 +361,7 @@ public actor AnimeMetadataClient {
                     return AnimeScheduleItem.Episode(sort: sort, airdate: airdate)
                 }.prefix(2000)),
                 tmdbType: text(tmdb["type"], 8), tmdbID: id(tmdb["id"]).flatMap { AnimeWorksRequest.validID($0) ? $0 : nil },
-                tmdbSeason: int(tmdb["season"], 0...1000), firstEpisode: episodes.0, lastEpisode: episodes.1, image: image))
+                tmdbSeason: int(tmdb["season"], 0...1000), firstEpisode: episodes.0, lastEpisode: episodes.1, image: text(entry["image"], 200), carried: entry["carried"].bool ?? false))
         }
         return schedule
     }
