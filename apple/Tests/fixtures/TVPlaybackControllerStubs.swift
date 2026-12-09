@@ -52,6 +52,7 @@ let AVAudioSessionRouteChangeReasonKey = "AVAudioSessionRouteChangeReasonKey"
    })
   }
  }
+ func setting(_ key: String, _ value: String?) throws { try set(key, value ?? "") }
  func command(_ args: [String]) throws { actions.append(args[0]); commands.append(args); if failCommands.contains(args[0]) { throw CoreError.invalidRequest } }
  func close() { closed = true }
  func events() -> [Event] { defer { pendingEvents = [] }; return pendingEvents }

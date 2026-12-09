@@ -86,6 +86,8 @@ import AppleCore
     let serverHost: String? = "fixture.invalid"
     let cacheScope = "fixture"
     var mappingHeaders: [String: String] = [:]
+    let clientHeaders: [String: String] = [:]
+    func communityAccessToken() async -> String? { nil }
     var paths: [String] = []
     var authenticatedPaths: [String] = []
     var statusCode = 200

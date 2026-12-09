@@ -15,6 +15,11 @@ with tempfile.TemporaryDirectory(prefix="tv-danmaku-host-package-") as directory
     tests.mkdir(parents=True)
     for source in [ROOT / "App/Danmaku/DanmakuHost.swift", ROOT / "App/Danmaku/DanmakuRepository.swift", ROOT / "TV/TVDanmakuHost.swift"]:
         (sources / source.name).symlink_to(source)
+    # The host reads the saved comment session: its store sits beside the comments view.
+    store, separator, _ = (ROOT / "TV/TVCommentsView.swift").read_text().partition("\n@MainActor private final class TVCommentsModel")
+    if not separator:
+        raise RuntimeError("Could not locate the comment store/model boundary")
+    (sources / "TVCommentTokenStore.swift").write_text(store)
     (tests / "DanmakuHostTests.swift").symlink_to(ROOT / "Tests/DanmakuHostTests.swift")
     (package / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription

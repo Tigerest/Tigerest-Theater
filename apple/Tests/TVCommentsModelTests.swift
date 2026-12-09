@@ -77,6 +77,9 @@ private final class TVCommentsResponses: @unchecked Sendable {
         let item = try suppliedItem ?? JSONValue(any: ["Id": "episode", "Type": "Episode", "SeriesId": "series", "ParentIndexNumber": 1, "IndexNumber": 2])
         return (TVCommentsModel(item: item, client: emby, session: session, community: community), transport)
     }
+    /// New comments go to the public discussion. Only an item without a TMDB identity,
+    /// on a trusted server, still opens its old dedicated discussion, read-only.
+    private func unidentified() throws -> JSONValue { try JSONValue(any: ["Id": "movie", "Type": "Movie", "Name": "Fixture movie"]) }
     private func settled(_ model: TVCommentsModel) async throws {
         for _ in 0..<200 {
             if !model.busy { return }
@@ -85,7 +88,7 @@ private final class TVCommentsResponses: @unchecked Sendable {
         Issue.record("Comments operation did not finish")
     }
 
-    @Test func refreshRecoversDiscoveryAndPrivateDefault() async throws {
+    @Test func refreshRecoversDiscoveryAndPublicDefault() async throws {
         let fixture = TVCommentsResponses(); fixture.failFirstDiscovery = true
         let (model, transport) = try model(fixture)
         defer { model.close(); transport.invalidateAndCancel() }
@@ -94,11 +97,27 @@ private final class TVCommentsResponses: @unchecked Sendable {
         #expect(!model.privateAvailable)
         model.refresh(); try await settled(model)
         #expect(model.privateAvailable)
-        #expect(model.channel == .privateServer)
+        #expect(model.channel == .publicCommunity)
+        #expect(!model.readOnly)
         #expect(model.hasLoadedComments)
         #expect(model.comments.first?["id"].string == "first")
         #expect(fixture.count("/community/v2/capabilities") == 2)
+        #expect(fixture.count("/community/v2/topics/topic/comments") == 1)
+        #expect(fixture.count("/community/v1/topics/topic/comments") == 0)
+    }
+
+    @Test func anItemWithoutIdentityOpensItsDedicatedDiscussionReadOnly() async throws {
+        let fixture = TVCommentsResponses()
+        let (model, transport) = try model(fixture, item: try unidentified())
+        defer { model.close(); transport.invalidateAndCancel() }
+        model.start(); try await settled(model)
+        #expect(model.channel == .privateServer)
+        #expect(model.hasLoadedComments)
+        model.draft = "Cannot be sent"
+        #expect(model.readOnly)
+        #expect(!model.canSend)
         #expect(fixture.count("/community/v1/topics/topic/comments") == 1)
+        #expect(fixture.count("/community/v2/topics/topic/comments") == 0)
     }
 
     @Test func refreshRetriesFailedSeriesForPublicEpisode() async throws {
@@ -125,7 +144,7 @@ private final class TVCommentsResponses: @unchecked Sendable {
         let (model, transport) = try model(fixture)
         defer { model.close(); transport.invalidateAndCancel() }
         model.start(); try await settled(model)
-        model.draft = "Private draft"
+        model.draft = "Episode draft"
         model.select(channel: .publicCommunity, scope: "work"); try await settled(model)
         model.draft = "Public work draft"
         model.reply = .object(["id": .string("public-reply")])
@@ -140,7 +159,9 @@ private final class TVCommentsResponses: @unchecked Sendable {
         #expect(model.comments.compactMap { $0["id"].string } == ["first"])
         #expect(model.nextCursor == "next")
         model.select(channel: .privateServer, scope: "episode"); try await settled(model)
-        #expect(model.draft == "Private draft")
+        #expect(model.draft.isEmpty)
+        model.select(channel: .publicCommunity, scope: "episode"); try await settled(model)
+        #expect(model.draft == "Episode draft")
         model.select(channel: .publicCommunity, scope: "work"); try await settled(model)
         #expect(model.draft == "Public work draft")
         #expect(model.reply?["id"].string == "public-reply")
@@ -163,7 +184,7 @@ private final class TVCommentsResponses: @unchecked Sendable {
 
     @Test func recoveredPrivateDefaultPreservesPublicDraftInItsChannel() async throws {
         let fixture = TVCommentsResponses(); fixture.failFirstDiscovery = true
-        let (model, transport) = try model(fixture)
+        let (model, transport) = try model(fixture, item: try unidentified())
         defer { model.close(); transport.invalidateAndCancel() }
         model.start(); try await settled(model)
         model.draft = "Public draft before discovery recovers"
@@ -201,6 +222,6 @@ private final class TVCommentsResponses: @unchecked Sendable {
         try await settled(model)
         #expect(model.item["Id"].string == "episode")
         #expect(model.draft == "Episode A draft")
-        #expect(fixture.count("/community/v1/topics/topic/comments") == 1)
+        #expect(fixture.count("/community/v2/topics/topic/comments") == 1)
     }
 }
