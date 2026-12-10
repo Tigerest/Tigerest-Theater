@@ -3,9 +3,9 @@ import XCTest
 /// The anime wall (native/animeWall.js) in the app's own web view, on the page
 /// of Tests/fixtures/wall.html around the shared test's made-up Emby: the wall
 /// opens from the app's own copies of the scripts, a phone has the filters in
-/// a sheet that stands on the bottom edge, a tap opens the work, the schedule
-/// opens, and the web view keeps the index between launches and drops it when
-/// the user signs out.
+/// a sheet that stands on the bottom edge, a tap opens the work, a finger's
+/// long press opens nothing, the schedule opens, and the web view keeps the
+/// index between launches and drops it when the user signs out.
 final class AnimeWallTests: XCTestCase {
     /// What the page's line at the top says of itself.
     private struct Status {
@@ -18,6 +18,8 @@ final class AnimeWallTests: XCTestCase {
         var clear = -1, system = 0, rootBottom = 0, stripBottom = 0
         var keptAtLoad = -1, kept = -1, wholeReads = 0
         var page = "", strip = "", played = 0
+        /// Requests for a context menu the page saw, how often the wall asked Emby for its menu, and whether that is open.
+        var asked = 0, menus = 0, menuOpen = false
         /// Where the last press landed in the page, and whether a click came of it.
         var touched = ""
 
@@ -44,6 +46,9 @@ final class AnimeWallTests: XCTestCase {
             keptAtLoad = numbers("开页记录 (\\d+)").first ?? -1; kept = numbers("现有 (\\d+)").first ?? -1
             wholeReads = numbers("整库读取 (\\d+)").first ?? 0
             page = word("页 (\\S+)"); strip = word("资料条 (.+?) · 播放"); played = numbers("播放 (\\d+)").first ?? 0
+            let menu = numbers("菜单 (\\d+)/(\\d+)")
+            if menu.count == 2 { asked = menu[0]; menus = menu[1] }
+            menuOpen = text.contains(" 开 ")
             touched = word("点 (.+)$")
         }
     }
@@ -149,6 +154,34 @@ final class AnimeWallTests: XCTestCase {
         let returned = wait(app, "Back on the wall") { $0.page == "wall" && $0.columns > 0 }
         XCTAssertEqual(returned.cards, opened.cards)
         XCTAssertEqual(returned.wholeReads, opened.wholeReads, "coming back reads nothing of the library whole again: " + returned.text)
+    }
+
+    /// Emby's own menu for a work (3.3.1) opens when the web view reports a
+    /// request for a context menu on a card. A finger held on a poster is no such
+    /// request here: nothing opens, no menu is asked for, and the next tap opens
+    /// the work as before.
+    /// (A pointer's secondary click on an iPad opens no menu of Emby's either, as
+    /// XCUITest's rightClick() shows it in the simulator: on a poster the system
+    /// shows its own menu for the picture and the page hears nothing; elsewhere
+    /// the page hears of a context menu on the document, at no place, which names
+    /// no work. That is written down in the hand-off, not tested here.)
+    @MainActor func testAFingersLongPressOpensNoMenuAndTheNextTapOpensTheWork() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "打开剧集库")
+        Thread.sleep(forTimeInterval: 2)
+        let card = app.webViews.links.element(boundBy: 2)
+        XCTAssertTrue(card.exists, app.webViews.firstMatch.debugDescription)
+
+        card.press(forDuration: 1.2)
+        Thread.sleep(forTimeInterval: 1.2)
+        keep(app, "anime-wall-long-press")
+        let held = status(app)
+        XCTAssertEqual(held.asked, 0, "the web view reports no context menu for a finger's long press: " + held.text)
+        XCTAssertEqual(held.menus, 0, "and Emby is asked for no menu: " + held.text)
+        XCTAssertEqual(held.page, "wall", "nor is the work opened: " + held.text)
+
+        card.tap()
+        wait(app, "A tap opens the work as before") { $0.page == "/item" }
     }
 
     /// The table of the week opens from the wall and gives the wall back.

@@ -5,8 +5,10 @@
      apple/tools/anime_index_cases.cjs). The scripts are the app's own copies;
      apple/tools/fixture_server.py serves this page at /wall/. The line at the
      top reads back what a UI test cannot see for itself: how many columns the
-     wall has, where the filter sheet stands, and what the web view kept of the
-     index between launches. The skeleton is that of tests/test_anime_wall_ui.cjs. -->
+     wall has, where the filter sheet stands, what the web view kept of the
+     index between launches, and whether Emby's menu for a work was asked for
+     (the made-up Emby's menu is a sheet with one button, which closes it).
+     The skeleton is that of tests/test_anime_wall_ui.cjs. -->
 <style>
 html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
 .skinHeader{position:fixed;top:0;left:0;right:0;height:56px;background:#223;z-index:5}
@@ -21,24 +23,36 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
 #wall-doors{position:fixed;z-index:2147483646;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#101216}
 #wall-doors.hide{display:none}
 #wall-doors button{min-width:220px;min-height:48px;padding:0 18px;border:1px solid #59697e;border-radius:8px;background:#1b1e24;color:inherit;font:16px system-ui}
+#wall-menu{position:fixed;z-index:2147483645;left:50%;top:50%;transform:translate(-50%,-50%);padding:18px;border:1px solid #59697e;border-radius:10px;background:#1b1e24;box-shadow:0 12px 40px #000c}
+#wall-menu.hide{display:none}
+#wall-menu button{min-width:200px;min-height:48px;border:1px solid #59697e;border-radius:8px;background:#262a33;color:inherit;font:16px system-ui}
 #wall-safe{position:fixed;left:0;bottom:0;width:1px;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden}
 </style>
 <div class="skinHeader"></div><div class="mainDrawer"></div><div class="mainAnimatedPages"></div>
 <p id="wall-status">墙 准备中</p><i id="wall-safe"></i>
+<div id="wall-menu" class="hide"><button id="wall-menu-close">关闭菜单</button></div>
 <div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
 <script src="data.js"></script><script src="fixture.js"></script>
 <script>
 (() => {
     const status = document.getElementById('wall-status'), doors = document.getElementById('wall-doors'), safe = document.getElementById('wall-safe');
     const say = text => { if (status.textContent !== text) status.textContent = text; };
-    let keptAtLoad = '—', keptNow = '—', ready = false, touched = '—', failure = '';
+    let keptAtLoad = '—', keptNow = '—', ready = false, touched = '—', failure = '', asked = 0;
+    const menu = document.getElementById('wall-menu');
     // A script that threw, in the page or in a promise: the test says so instead of only timing out.
     addEventListener('error', event => { failure = String(event.message || event.error).slice(0, 160); });
     addEventListener('unhandledrejection', event => { failure = String(event.reason?.message || event.reason).slice(0, 160); });
     // Where the last press landed and whether a click came of it: what a test's tap really reached.
     const named = target => (target?.closest?.('button,[role="link"],[data-sc]') || target)?.className?.toString().split(' ')[0] || target?.tagName || '?';
-    addEventListener('pointerdown', event => { touched = named(event.target) + '@' + Math.round(event.clientX) + ',' + Math.round(event.clientY) + ' 按'; }, true);
+    // (A finger is touch/0; a mouse's or a trackpad's secondary button is mouse/2.)
+    addEventListener('pointerdown', event => { touched = named(event.target) + '@' + Math.round(event.clientX) + ',' + Math.round(event.clientY) + ' 按 ' + event.pointerType + '/' + event.button; }, true);
     addEventListener('click', event => { touched = named(event.target) + '@' + Math.round(event.clientX) + ',' + Math.round(event.clientY) + ' 点到'; }, true);
+    // What the web view reports as a request for a context menu, whoever answers it, and where it says the request is:
+    // on a card of the wall or not, and at which point (a request without a place is at -1,-1 on the document).
+    let askedAt = '—';
+    addEventListener('contextmenu', event => { asked++; askedAt = named(event.target) + (event.target.closest?.('.tw-canvas [data-at]') ? ' 卡' : ' 非卡') + '@' + Math.round(event.clientX) + ',' + Math.round(event.clientY); }, true);
+    // The wall says in a warning when Emby's menu did not open.
+    const warn = console.warn.bind(console); console.warn = (...parts) => { failure = parts.map(String).join(' ').slice(0, 160); warn(...parts); };
     const count = async () => { try { return String((await fixture.keptKeys()).length); } catch (error) { return '读不到'; } };
     // A read of the whole list of shows or films with the fields the index is made of: what the first visit
     // does and a later one does not (that one asks what changed, and for the user's own marks, which are light).
@@ -49,6 +63,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const page = fixture.page(), index = page?.shelf?.index, rail = document.querySelector('.tw-rail')?.getBoundingClientRect();
         const root = document.querySelector('.tgw'), strip = document.querySelector('.tw-strip-title b')?.textContent || '—';
         doors.classList.toggle('hide', Boolean(page) || fixture.stack.length > 1);
+        menu.classList.toggle('hide', !fixture.state.menu);
         keptNow = await count();
         say(['墙 ' + (index ? index.cards.length + ' 部 ' + (index.complete ? '读完' : '读取中') : '未打开'),
             (page?.wall?.columns ?? 0) + ' 列',
@@ -62,6 +77,8 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
             '页 ' + (page?.state?.page || fixture.stack[fixture.stack.length - 1]?.path || '—'),
             '资料条 ' + strip,
             '播放 ' + fixture.state.played.length,
+            // Requests for a context menu the page saw, how often the wall asked Emby for its menu, whether that is open, the work it was for, and where the last request was.
+            '菜单 ' + asked + '/' + fixture.state.menus.length + ' ' + (fixture.state.menu ? '开' : '关') + ' ' + (fixture.state.menus[fixture.state.menus.length - 1]?.ids[0] || '—') + ' [' + askedAt + ']',
             '点 ' + touched + (failure ? ' · 错 ' + failure : '')].join(' · '));
     }
     async function start() {
@@ -79,6 +96,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const next = fixture.items.find(item => item.Type === 'Episode' && !item.UserData?.Played);
         if (next) fixture.watch(next.Id);
     };
+    document.getElementById('wall-menu-close').onclick = () => fixture.state.menu?.close();
     document.getElementById('wall-signout').onclick = () => { fixture.state.signedOut = true; fixture.handlers.localusersignedout?.({}, {}); };
     setInterval(report, 250);
     start().then(report, error => say('墙 出错：' + (error && error.message || error)));
