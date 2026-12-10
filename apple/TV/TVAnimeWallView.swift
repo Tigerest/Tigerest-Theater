@@ -318,7 +318,6 @@ struct TVAnimePoster: View {
     var body: some View {
         ZStack {
             if card.poster != nil { TVArtwork(url: card.poster, symbol: "") } else { placeholder }
-            if card.finished { Color.black.opacity(0.32) }
             VStack(spacing: 0) {
                 Spacer()
                 if !card.ribbon.isEmpty {
