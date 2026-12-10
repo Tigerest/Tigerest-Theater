@@ -96,7 +96,7 @@
 
 ## 7. Mac 那边做了什么
 
-（2026-12-10，Mac 端填。分支 `claude/3.3.0-apple`，已合入 PC 的 `f2c7a0c`。）
+（2026-12-10，Mac 端填。分支 `claude/3.3.0-apple`，已合入 PC 的 `49238cd` 和 `97b286c`；安装包从 `11574b5` 构建，见 7.6。）
 
 ### 7.1 提交
 
@@ -110,6 +110,11 @@
 | `644e025` | Apple TV 上登录的 Emby 片库接到真实的索引（`TVAnimeIndexSource`），读不出来时退回普通海报页 |
 | `93754e1` | 第 9、10 节的三处：`partsOfShow` 的日期复核、只问纯数字编号和 0–999 的季号、`again` |
 | `d7b9f7e` | iPhone／iPad：海报墙让开屏幕底部的 Home 指示条；海报墙在应用自己的网页视图里的界面测试和夹具页面；连线上后端的可选测试 |
+| `2655c5a` | `644e025` 把 `TVClient` 挪进了 `TVAppModel.swift`，Apple TV 的评论和弹幕两组模型测试因此编译不过（应用本身不受影响）；现在它单独一个文件，三个测试包都带上 |
+| `f78289c` | 合入 PC 的 `49238cd`（第 12 节的四处） |
+| `54b0c71` | 第 12 节第 4 处：Swift 的 `yearBuckets` 最后一个五年档从 2000 年起 |
+| `536851e` | iPhone／iPad 的队列测试夹具先关掉弹幕再播放：这条测试以前每跑一次，会按虚构的片名向正式弹幕服务搜索最多 3 次 |
+| `11574b5` | 合入 PC 的 `97b286c`（`test_bundle_integrity` 的标记）；三个安装包从这个提交构建 |
 
 ### 7.2 每一项是在什么上面验证的
 
@@ -117,21 +122,22 @@
 
 | 项目 | 夹具（单元、对照） | 模拟器（夹具） | 线上后端 | 用户自己的服务器 | 真机 |
 | --- | --- | --- | --- | --- | --- |
-| Swift 索引和脚本逐条一致（含 `parts` 18 条） | Core 217 项通过；把 21 天改成 20 天、「过半」改成「不少于一半」，对照测试报出 4 处差异 | — | — | 没有 | — |
+| Swift 索引和脚本逐条一致（含 `parts` 18 条） | Core 223 项通过、1 项跳过（要开关才跑的连线测试）；把 21 天改成 20 天、「过半」改成「不少于一半」，对照测试报出 4 处差异；年份档用改动前的 Swift 跑新的对照数据，两条测试不过 | — | — | 没有 | — |
 | Apple TV 读 Emby（请求参数、分页、只读变化、观看状态） | `AnimeLibraryReaderTests`、`AnimeShelfTests`，对着虚构的 Emby | — | — | **没有** | **没有** |
 | Apple TV 问后端（`works`、`schedule`、失败后安静半小时、`again` 最多再问三次） | `AnimeMetadataClientTests`、`AnimeShelfTests` | — | 问了后端说明里举例的两部公开作品和本季时间表，Swift 客户端都按格式读出来了（`TIGEREST_LIVE_ANIME=1` 才跑的一项测试） | 没有 | 没有 |
-| Apple TV 海报墙和时间表界面、遥控器操作、两个设置项 | 模型测试 73 项通过 | Apple TV 4K 模拟器（tvOS 27.2）界面测试 5 项通过 | — | **没有** | **没有** |
+| Apple TV 海报墙和时间表界面、遥控器操作、两个设置项 | 模型测试 73 项通过（另有播放和字幕 36、评论 8、弹幕 5） | Apple TV 4K（第四代）模拟器（tvOS 27.2）整套 19 项界面测试：16 项通过、3 项跳过（需要 Jellyfin 测试账号或真实服务器），其中海报墙的 5 项全过 | — | **没有** | **没有** |
 | Apple TV 首页「继续观看」（第 6 节） | `TVHomeSummaryTests` | 上面 5 项里的 1 项 | — | 没有 | 没有 |
-| Mac 的 Qt 版 | 在 `f2c7a0c` 上重新编译，CTest 110 项全部通过（含 `test_anime_index`、`test_anime_store`、`test_anime_wall_webengine`） | — | — | **没有**（入口、筛选、时间表、「原版视图」、两个设置项、退出登录后本机记录被删，都没有在真实片库上走） | — |
+| Mac 的 Qt 版 | 在 `11574b5` 上重新编译，串行整套 CTest 111 项全部通过（含 `test_anime_index`、`test_anime_store`、`test_anime_wall_webengine`、`test_shelf_drag_webengine`）。`54b0c71` 上是 110 项：`test_bundle_integrity` 还在找 `49238cd` 改了名的变量，PC 的 `97b286c` 改了这条测试。又对 DMG 里的那份客户端跑了 `test_anime_wall_ui.cjs` 和 `test_shelf_drag_ui.cjs`，都通过 | — | — | **没有**（入口、筛选、时间表、「原版视图」、两个设置项、退出登录后本机记录被删，都没有在真实片库上走） | — |
 | iPhone／iPad：`manifest.json` 里有两个新脚本 | 重新生成工程后核对：34 个脚本，`animeIndex.js`、`animeWall.js` 排在 `librarySearch.js` 之后、`embycompat.js` 之前 | — | — | — | — |
-| iPhone／iPad：海报墙在应用自己的 WKWebView 里 | — | iPhone 18 Pro（iOS 27.2）6 项里 4 项通过，iPad Pro 11 英寸 M5（iPadOS 27.2）6 项里 5 项通过；不通过的是 7.5 的第 2、3 两项。通过的内容：手机三列、筛选面板从底边拉出并立在底边、iPad 竖屏筛选栏在左加三列、电影库、时间表（手机按天左右滑）、点海报打开作品再返回、杀掉应用重开后索引还在且不再整库读取、退出登录后本机记录清空 | — | **没有** | **没有** |
+| iPhone／iPad：海报墙在应用自己的 WKWebView 里 | — | 合入 `49238cd` 后，iPhone 18 Pro（iOS 27.2）和 iPad Pro 11 英寸 M5（iPadOS 27.2）上 6 项都通过（合入前是 4 项和 5 项，不过的是 7.5 的第 2、3 两项）。内容：手机三列、筛选面板从底边拉出并立在底边、iPad 竖屏筛选栏在左加三列、电影库、时间表（手机按天左右滑，iPad 竖屏横向滚动）、点海报打开作品再返回、杀掉应用重开后索引还在且不再整库读取、退出登录后本机记录清空。两台模拟器的整套界面测试各 41 项：iPhone 35 项通过、5 项跳过、1 项未通过（离线下载，未签名的构建写不了钥匙串，签名后重跑通过）；iPad 34 项通过、5 项跳过、2 项未通过（离线下载同上；左右滑动快进的手势测试遇到模拟器等界面空闲超时，单独重跑通过） | — | **没有** | **没有** |
 
 ### 7.3 没有验证的
 
 - **三个平台都没有连过真实的 Emby 片库。** Apple TV 的读取代码是新写的 Swift，只对着虚构的 Emby 测过；真实片库的规模（七百多部）下第一次读取要多久、内存占多少、遥控器滚动是否流畅，都不知道。
 - Apple TV 没有装到真机；iPhone、iPad 也没有。
 - 用户账号下的「在追／有新集／搁置」在真实观看记录上对不对，没有看过。
-- Mac 的 Qt 版没有打开客户端手动走海报墙，只有自动测试。
+- Mac 的 Qt 版没有打开客户端手动走海报墙，只有自动测试（`build/` 里的客户端和 DMG 里的那份各跑了一遍 `test_anime_wall_ui.cjs`，对着虚构的片库）。
+- 这一轮没有在 Mac 客户端里放视频（PC 转达的要求：不为测试加载视频）。播放内核、网页引擎和 Python 与 3.2.2 的 DMG 逐字节相同。
 - iPad 分屏、横竖屏切换、外接键盘没有试。
 - 没有量过耗电和发热。
 
@@ -159,7 +165,17 @@
 
 夹具页面的头部是空的，更新按钮因此退到右上角浮着，截图里它压住了搜索框和「回海报墙」的一角；真实的 Emby 页面里它在头部，海报墙打开时随头部一起隐藏，这一点没有在真实页面上确认。
 
-第 2、3 两项在 `apple/UITests/AnimeWallTests.swift` 里各有一项测试（`testTheScheduleOpensFromTheWallAndReturns`、`testATapDuringTheEntranceIsNotLost`），PC 改完以后应当通过。
+第 2、3 两项在 `apple/UITests/AnimeWallTests.swift` 里各有一项测试（`testTheScheduleOpensFromTheWallAndReturns`、`testATapDuringTheEntranceIsNotLost`）。
+
+**合入 `49238cd` 以后的复测（`54b0c71`）：** 这两项在 iPhone 18 Pro 和 iPad Pro 11 英寸模拟器上都通过，整组 6 项两边全过。第 5 项：iPad 竖屏的时间表每列约 145 点，片名完整，能横滑到周日，滑完一次就能点「回海报墙」（看了截图）。第 6 项已按第 12 节移植。第 4 项 PC 定为不改。验证用的是界面测试的点按，不是真机上的手指。
+
+### 7.6 安装包
+
+三个包都从 `11574b5` 构建，版本 3.3.0、构建号 330，做法和 3.2.2 相同。它们放在交接目录的 `Apple-安装包-11574b5/`，带 `APPLE-SHA256SUMS.txt` 和 `apple-manifest.json`；校验和、已知问题和给发布说明用的中文在同一目录的 `3.3.0-Apple完成-<这次文档提交>.md`。`11574b5` 之后只有这一次文档提交。
+
+- **Mac：** 和 3.2.2 的 DMG 逐文件比较，都是 2589 个文件、193 个链接，10 个不同（主程序、`Info.plist`、构建记录、签名清单、5 个 RIFE `coremldata.bin` 和模型 `manifest.json`）；libmpv、Qt、QtWebEngine、Python 逐字节相同。主程序 SDK 27.2、最低 macOS 26.0，本机临时签名，没有公证。
+- **iPhone／iPad 和 Apple TV：** 两个 IPA 没有签名，`package_ipa.py` 核对通过。解包核对：`animeWall.js`、`animeIndex.js`、`nativeshell.js` 和仓库里的逐字节相同，`ipadResponsive.css` 带着海报墙的留边规则，Apple TV 的程序里有三个新设置项。
+- **没有做的：** 三个包都没有装到真机，也没有连真实的 Emby。
 
 ## 8. 版本和文档
 
