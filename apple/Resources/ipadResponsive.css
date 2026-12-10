@@ -10,6 +10,13 @@ button,input,select { touch-action:manipulation; }
    and the system says what lies over it, so the wall is told here: its info
    strip ends above the home indicator and the filter sheet pads itself by as much. */
 .tgw { --tgs-safe-top:env(safe-area-inset-top,0px); --tgs-safe-right:env(safe-area-inset-right,0px); --tgs-safe-bottom:env(safe-area-inset-bottom,0px); --tgs-safe-left:env(safe-area-inset-left,0px); }
+/* A finger held on a work of the wall asks for Emby's menu (ipadResponsive.js makes the request). What the system
+   does by itself with a held finger is turned off on the works and on the wall's pictures: its own menu for the
+   picture (Share, Save to Photos, Copy), the lifting of a picture to drag it, and the selection of the lines
+   under a poster. The search box keeps what the system does in a text field. */
+.tgw .tw-canvas, .tgw [data-sc], .tgw img { -webkit-touch-callout:none; }
+.tgw img { -webkit-user-drag:none; }
+.tgw .tw-canvas, .tgw [data-sc] { -webkit-user-select:none; user-select:none; }
 @media(max-width:700px){ .tgs-layout{display:block!important} .tgs-sidebar{display:flex;overflow:auto;width:100%!important} .tgs-main{min-width:0} }
 
 /* Blur in CSS pixels at full resolution, without magnifying a thumbnail. */

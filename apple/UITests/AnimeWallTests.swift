@@ -3,9 +3,10 @@ import XCTest
 /// The anime wall (native/animeWall.js) in the app's own web view, on the page
 /// of Tests/fixtures/wall.html around the shared test's made-up Emby: the wall
 /// opens from the app's own copies of the scripts, a phone has the filters in
-/// a sheet that stands on the bottom edge, a tap opens the work, a finger's
-/// long press opens nothing, the schedule opens, and the web view keeps the
-/// index between launches and drops it when the user signs out.
+/// a sheet that stands on the bottom edge, a tap opens the work, a finger held
+/// on a work (and an iPad pointer's secondary click) opens Emby's menu for it,
+/// the schedule opens, and the web view keeps the index between launches and
+/// drops it when the user signs out.
 final class AnimeWallTests: XCTestCase {
     /// What the page's line at the top says of itself.
     private struct Status {
@@ -20,6 +21,8 @@ final class AnimeWallTests: XCTestCase {
         var page = "", strip = "", played = 0
         /// Requests for a context menu the page saw, how often the wall asked Emby for its menu, and whether that is open.
         var asked = 0, menus = 0, menuOpen = false
+        /// The work the last menu was for, and where the last request was: on a poster or a line of the wall or not, and at which place of the page.
+        var menuWork = "", askedOnWork = false, askedAt = CGPoint(x: -1, y: -1)
         /// Where the last press landed in the page, and whether a click came of it.
         var touched = ""
 
@@ -49,6 +52,10 @@ final class AnimeWallTests: XCTestCase {
             let menu = numbers("菜单 (\\d+)/(\\d+)")
             if menu.count == 2 { asked = menu[0]; menus = menu[1] }
             menuOpen = text.contains(" 开 ")
+            menuWork = word("菜单 \\d+/\\d+ \\S+ (\\S+) \\[")
+            askedOnWork = text.contains(" 卡@")
+            let place = numbers("卡@(-?\\d+),(-?\\d+)\\]")
+            if place.count == 2 { askedAt = CGPoint(x: place[0], y: place[1]) }
             touched = word("点 (.+)$")
         }
     }
@@ -156,32 +163,176 @@ final class AnimeWallTests: XCTestCase {
         XCTAssertEqual(returned.wholeReads, opened.wholeReads, "coming back reads nothing of the library whole again: " + returned.text)
     }
 
-    /// Emby's own menu for a work (3.3.1) opens when the web view reports a
-    /// request for a context menu on a card. A finger held on a poster is no such
-    /// request here: nothing opens, no menu is asked for, and the next tap opens
-    /// the work as before.
-    /// (A pointer's secondary click on an iPad opens no menu of Emby's either, as
-    /// XCUITest's rightClick() shows it in the simulator: on a poster the system
-    /// shows its own menu for the picture and the page hears nothing; elsewhere
-    /// the page hears of a context menu on the document, at no place, which names
-    /// no work. That is written down in the hand-off, not tested here.)
-    @MainActor func testAFingersLongPressOpensNoMenuAndTheNextTapOpensTheWork() throws {
+    /// The first work of the wall that is on the screen and is not the one the info strip already shows.
+    @MainActor private func work(_ app: XCUIApplication, from first: Int = 1) -> XCUIElement {
+        let links = app.webViews.links, shown = status(app).strip
+        for index in first..<min(links.count, first + 8) {
+            let one = links.element(boundBy: index)
+            if one.isHittable, shown.isEmpty || !one.label.contains(shown) { return one }
+        }
+        return links.element(boundBy: first)
+    }
+    /// Where an element is in the page: the page counts from the web view's corner, the test from the screen's.
+    @MainActor private func place(_ app: XCUIApplication, of element: XCUIElement) -> CGRect {
+        let web = app.webViews.firstMatch.frame
+        return element.frame.offsetBy(dx: -web.minX, dy: -web.minY).insetBy(dx: -2, dy: -2)
+    }
+    /// A finger rests on a work until Emby's menu is open, and what the page says of it then:
+    /// asked for once, for the work under the finger, at the finger, with nothing opened by the lifting.
+    @MainActor private func hold(_ app: XCUIApplication, on element: XCUIElement, _ name: String, menus: Int) -> Status {
+        let frame = place(app, of: element)
+        element.press(forDuration: 1.0)
+        wait(app, "Emby's menu is open for " + name, timeout: 15) { $0.menus == menus && $0.menuOpen }
+        // What the lifting of the finger might do has been done by now.
+        Thread.sleep(forTimeInterval: 1.2)
+        keep(app, "anime-wall-held-" + name)
+        let held = status(app)
+        XCTAssertEqual(held.menus, menus, "Emby is asked for its menu once: " + held.text)
+        XCTAssertTrue(held.menuOpen, "lifting the finger does not close the menu: " + held.text)
+        XCTAssertTrue(held.askedOnWork, "the request names a work: " + held.text)
+        XCTAssertTrue(frame.contains(held.askedAt), "at the finger, \(frame): " + held.text)
+        XCTAssertFalse(held.menuWork.isEmpty || held.menuWork == "—", held.text)
+        XCTAssertFalse(held.touched.hasSuffix("点到"), "no click came of the lifting: " + held.text)
+        // The system's own menu for a picture stays away.
+        for item in ["Save to Photos", "存储到照片", "Copy", "拷贝"] { XCTAssertFalse(app.buttons[item].exists, "the system's own menu is up: " + item) }
+        return held
+    }
+    @MainActor private func closeMenu(_ app: XCUIApplication) {
+        let close = app.webViews.buttons["关闭菜单"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        close.tap()
+        wait(app, "The menu is closed", timeout: 8) { !$0.menuOpen }
+    }
+
+    /// Emby's own menu for a work (3.3.1) opens when the wall hears a request for
+    /// a context menu on it. This web view makes none of a finger held still (it
+    /// showed the system's own menu for the picture instead), so the app's script
+    /// does (Resources/ipadResponsive.js): the menu is asked for once, for the
+    /// work under the finger, the wall is still there when the finger lifts, and
+    /// with the menu closed a tap opens the work as before.
+    @MainActor func testAFingerHeldOnAPosterOpensEmbysMenuForThatWork() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "打开剧集库")
+        Thread.sleep(forTimeInterval: 2)
+        let card = work(app, from: 2)
+        XCTAssertTrue(card.exists, app.webViews.firstMatch.debugDescription)
+        let title = card.label
+
+        let held = hold(app, on: card, "poster", menus: 1)
+        XCTAssertEqual(held.page, "wall", "the work is not opened: " + held.text)
+        XCTAssertTrue(title.contains(held.strip), "the wall chose the work under the finger (\(title)): " + held.text)
+        XCTAssertEqual(held.asked, 1, "one request reached the page: " + held.text)
+
+        closeMenu(app)
+        XCTAssertEqual(status(app).page, "wall")
+        card.tap()
+        let opened = wait(app, "With the menu closed a tap opens the work as before") { $0.page == "/item" }
+        XCTAssertEqual(opened.menus, 1, "and a tap asks for no menu: " + opened.text)
+    }
+
+    /// A finger that moves is scrolling the wall and asks for nothing, however
+    /// long it is down; the wall has scrolled, and no work was opened by it.
+    @MainActor func testAFingerThatMovesScrollsTheWallAndAsksForNoMenu() throws {
         let app = launch(); connect(app)
         _ = open(app, library: "打开剧集库")
         Thread.sleep(forTimeInterval: 2)
         let card = app.webViews.links.element(boundBy: 2)
         XCTAssertTrue(card.exists, app.webViews.firstMatch.debugDescription)
-
-        card.press(forDuration: 1.2)
+        let before = card.frame
+        let from = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        from.press(forDuration: 0.15, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -220)), withVelocity: .slow, thenHoldForDuration: 0.9)
         Thread.sleep(forTimeInterval: 1.2)
-        keep(app, "anime-wall-long-press")
-        let held = status(app)
-        XCTAssertEqual(held.asked, 0, "the web view reports no context menu for a finger's long press: " + held.text)
-        XCTAssertEqual(held.menus, 0, "and Emby is asked for no menu: " + held.text)
-        XCTAssertEqual(held.page, "wall", "nor is the work opened: " + held.text)
+        let moved = status(app)
+        keep(app, "anime-wall-dragged")
+        XCTAssertEqual(moved.asked, 0, "no request for a menu: " + moved.text)
+        XCTAssertEqual(moved.menus, 0, moved.text)
+        XCTAssertEqual(moved.page, "wall", "and no work opened: " + moved.text)
+        XCTAssertNotEqual(card.frame.minY, before.minY, "the wall scrolled under the finger")
+    }
 
+    /// The lines of the list and the entries of the schedule have the menu too,
+    /// and a filter has none.
+    @MainActor func testAFingerHeldOnAListLineAndOnAScheduleEntryOpensTheMenuAndAFilterHasNone() throws {
+        let app = launch(); connect(app)
+        let opened = open(app, library: "打开剧集库")
+        Thread.sleep(forTimeInterval: 2)
+        let list = app.webViews.buttons["列表"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
+        list.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        let line = work(app, from: 2)
+        XCTAssertTrue(line.exists, app.webViews.firstMatch.debugDescription)
+        let title = line.label
+        let onLine = hold(app, on: line, "list-line", menus: 1)
+        XCTAssertEqual(onLine.page, "wall", onLine.text)
+        XCTAssertTrue(title.contains(onLine.strip), "the wall chose the line under the finger (\(title)): " + onLine.text)
+        closeMenu(app)
+
+        // A filter is no work: a finger held on one asks Emby for nothing. (On a phone the filters are in the sheet.)
+        if opened.width < 700 {
+            app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '筛选'")).firstMatch.tap()
+            wait(app, "The sheet comes up") { $0.sheetOpen }
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        let filter = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '看完'")).firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        filter.press(forDuration: 1.0)
+        Thread.sleep(forTimeInterval: 1.2)
+        let onFilter = status(app)
+        XCTAssertEqual(onFilter.menus, 1, "no menu for a filter: " + onFilter.text)
+        XCTAssertFalse(onFilter.menuOpen, onFilter.text)
+        XCTAssertEqual(onFilter.page, "wall", onFilter.text)
+        if opened.width < 700 {
+            let done = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '看 '")).firstMatch
+            if done.waitForExistence(timeout: 5) { done.tap() }
+            wait(app, "The sheet goes back") { !$0.sheetOpen }
+        }
+
+        let link = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
+        link.tap()
+        wait(app, "The schedule is shown") { $0.page == "schedule" }
+        Thread.sleep(forTimeInterval: 1.5)
+        let entry = work(app, from: 0)
+        XCTAssertTrue(entry.exists && entry.isHittable, app.webViews.firstMatch.debugDescription)
+        let frame = place(app, of: entry)
+        entry.press(forDuration: 1.0)
+        wait(app, "Emby's menu is open for an entry of the schedule", timeout: 15) { $0.menus == 2 && $0.menuOpen }
+        Thread.sleep(forTimeInterval: 1.2)
+        keep(app, "anime-wall-held-schedule-entry")
+        let after = status(app)
+        XCTAssertTrue(after.menuOpen, "lifting the finger does not close the menu: " + after.text)
+        XCTAssertEqual(after.page, "schedule", "and opens no work: " + after.text)
+        XCTAssertTrue(frame.contains(after.askedAt), "at the finger, \(frame): " + after.text)
+        XCTAssertFalse(after.touched.hasSuffix("点到"), "no click came of the lifting: " + after.text)
+        closeMenu(app)
+    }
+
+    /// A pointer on an iPad (a mouse or a trackpad): its secondary click on a
+    /// work opens Emby's menu for it. The web view's own event names the document
+    /// and no place; the app's script gives it the pointer's. (XCUITest's
+    /// rightClick() in the simulator, not a hand on a trackpad.)
+    @MainActor func testAPointersSecondaryClickOpensEmbysMenuOnAnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "a pointer's secondary click is an iPad's")
+        let app = launch(); connect(app)
+        _ = open(app, library: "打开剧集库")
+        Thread.sleep(forTimeInterval: 2)
+        let card = work(app, from: 2)
+        XCTAssertTrue(card.exists, app.webViews.firstMatch.debugDescription)
+        let title = card.label, frame = place(app, of: card)
+        card.rightClick()
+        wait(app, "Emby's menu is open for the work under the pointer", timeout: 15) { $0.menus == 1 && $0.menuOpen }
+        Thread.sleep(forTimeInterval: 1.2)
+        keep(app, "anime-wall-secondary-click")
+        let after = status(app)
+        XCTAssertTrue(after.menuOpen, after.text)
+        XCTAssertEqual(after.page, "wall", "the work is not opened: " + after.text)
+        XCTAssertTrue(title.contains(after.strip), "the wall chose the work under the pointer (\(title)): " + after.text)
+        XCTAssertTrue(after.askedOnWork && frame.contains(after.askedAt), "at the pointer, \(frame): " + after.text)
+        for item in ["Save to Photos", "存储到照片", "Copy", "拷贝"] { XCTAssertFalse(app.buttons[item].exists, "the system's own menu is up: " + item) }
+        closeMenu(app)
         card.tap()
-        wait(app, "A tap opens the work as before") { $0.page == "/item" }
+        wait(app, "With the menu closed a tap opens the work as before") { $0.page == "/item" }
     }
 
     /// The table of the week opens from the wall and gives the wall back.
