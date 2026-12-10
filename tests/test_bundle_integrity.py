@@ -756,7 +756,7 @@ def test_settings_ui() -> None:
         require(marker in shell, f"persistent danmaku settings UI marker missing: {marker}")
     for marker in (
         "installHorizontalShelfDragging", "scrollLeft - dx",
-        "tigerest-shelf-dragging", "suppressNextClick",
+        "tigerest-shelf-dragging", "suppressClickUntil", "event.pointerType !== 'mouse'",
     ):
         require(marker in shell, f"desktop horizontal shelf dragging is missing: {marker}")
     system = read("src/system/SystemComponent.cpp")
