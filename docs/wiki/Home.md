@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac、iPhone／iPad 与 Apple TV 的 3.2.2。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac、iPhone／iPad 与 Apple TV 的 3.3.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -20,7 +20,7 @@
 | [公共评论与头像](https://github.com/Tigerest/Tigerest-Theater/wiki/Community) | 注册、修改昵称和密码、发言与回复、头像同步 |
 | [消息与私人报错](https://github.com/Tigerest/Tigerest-Theater/wiki/Messages-and-Reports) | 回复、我的发言、报错、日志附件、修复通知与已读状态 |
 | [弹幕匹配与纠正](https://github.com/Tigerest/Tigerest-Theater/wiki/Danmaku) | 自动匹配、手动选集、共享校准、来源屏蔽与偏移 |
-| [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback) | 设置入口、首页媒体夹、媒体库搜索、声音、画质、专业模式、快捷键、Android 与 iPad／iPhone 手势 |
+| [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback) | 设置入口、首页媒体夹、新海报墙与新番时间表、媒体库搜索、声音、画质、专业模式、快捷键、Android 与 iPad／iPhone 手势 |
 | [字幕](https://github.com/Tigerest/Tigerest-Theater/wiki/Subtitles) | 选轨、外置字幕、时间偏移、样式与 ASS 特效 |
 | [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE) | Windows 扩展、NVIDIA VFG、Mac 与 iPad 内置补帧、目标帧率、性能检查 |
 | [下载与离线媒体](https://github.com/Tigerest/Tigerest-Theater/wiki/Downloads) | 下载任务、离线播放、数据保留与权限 |
@@ -29,6 +29,14 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.3.0 更新了什么
+
+- **新海报墙（连接 Emby 时）：** 剧集和电影媒体库打开的是客户端自己的海报墙，可以按观看状态、放送、季度、每周几、标签、原作、动画制作、评分和集数筛选，支持拼音和别名搜索、八种排序、海报和列表两种视图。见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+- **新番时间表：** 剧集库里这一季在播的番按周一到周日排成七列，写着几点更新、这周第几集、片库里有没有。
+- **番剧资料：** 标签、Bangumi 评分、制作和播出时间由大河的社区服务提供，客户端只发送 TMDB 编号和季号，可以在设置里关。
+- **首页「继续观看」：** 首页最后一项可以在「收藏」和「继续观看」之间选，默认是继续观看，汇总所有媒体夹里看了一部分的作品。
+- **Jellyfin：** 装了 Media Bar 插件的服务器上，它的横幅不再盖住沉浸式首页（[#51](https://github.com/Tigerest/Tigerest-Theater/issues/51)）。
 
 ## 3.2.2 更新了什么
 
@@ -201,7 +209,7 @@
 
 2.6.1 起 Windows 网页界面按屏幕刷新率运行，并新增 iPad 客户端；2.7.0 起首页「继续观看」按观看记录排序，兼容 Emby 4.8–4.10 和 .strm 媒体库，并补充了 Apple TV 首版。完整记录见[更新记录](https://github.com/Tigerest/Tigerest-Theater/blob/main/CHANGELOG.md)。
 
-**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.2.2 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.0 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 ## 各平台功能范围
 

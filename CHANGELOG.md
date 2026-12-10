@@ -1,5 +1,27 @@
 # 更新记录
 
+## v3.3.0 — 2026-12-10
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.0/TigerestTheater-3.3.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.0/TigerestTheater-3.3.0-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.0/TigerestTheater-3.3.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.0/TigerestTheater-3.3.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.0/TigerestTheater-3.3.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.0/TigerestTheater-3.3.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+五个平台一起更新到 3.3.0。
+
+**新海报墙与新番时间表，首页可以放「继续观看」**
+
+- 连接 Emby 时，剧集和电影媒体库打开的是客户端自己的海报墙：按观看状态、放送、季度、每周几、标签、原作、动画制作、评分、集数筛选，选项后面带剩余部数；片名、拼音、谐音、别名搜索；八种排序；海报和列表两种视图；选中一部时底部显示资料和「继续看第 N 集」。右上角「原版视图」回 Emby 自己的页面，「设置 → 客户端 → 新海报墙」可以关。
+- 剧集库有「新番时间表」：这一季在播的番按周一到周日排成七列，写着几点更新、这周第几集、片库里有没有；可以只看在追的，也可以展示全部当季新番。
+- 标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB）。客户端只发送 TMDB 编号和季号；「设置 → 客户端 → 获取番剧资料」可以关，关掉后只用 Emby 的资料。
+- 首页最后一项原来固定是「收藏」，现在可以在「设置 → 首页 → 汇总栏目」里选，默认是「继续观看」：汇总所有媒体夹里看了一部分的作品。
+- Jellyfin：装了 Media Bar 插件的服务器上，它的横幅不再盖住沉浸式首页（[#51](https://github.com/Tigerest/Tigerest-Theater/issues/51)）。
+- 触摸屏：用手指横滑一排内容（首页的横排、新番时间表）之后，下一次点按不再没反应。
+
 ## v3.2.2 — 2026-12-09
 
 | 平台 | 安装包 | 系统要求 |

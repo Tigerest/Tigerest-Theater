@@ -39,6 +39,9 @@ Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直
 | [uosc_danmaku](https://github.com/Tony15246/uosc_danmaku)（Tony15246） | 桌面弹幕插件，本项目在它的基础上修改 | MIT |
 | [rkscv/danmaku](https://github.com/rkscv/danmaku)、[lua-inflate](https://github.com/TohruMKDM/lua-inflate)、[OpenCC](https://github.com/BYVoid/OpenCC) | uosc_danmaku 里的弹幕渲染与 MD5、ZIP 解压、简繁转换 | 见插件目录 |
 | [弹弹play](https://www.dandanplay.com/) | 弹幕搜索和下载沿用弹弹play 开放平台的接口格式 | — |
+| [Bangumi 番组计划](https://bgm.tv/)（[bangumi/Archive](https://github.com/bangumi/Archive)） | 新海报墙的番剧资料：条目、标签、评分、制作人员和每一集的播出日期，由大河的社区服务从它公开的每周数据包整理；时间表里片库没有的番的封面 | 见其使用说明 |
+| [bangumi-data](https://github.com/bangumi-data/bangumi-data) | 新番时间表里每季新番的播出时间 | 见其仓库 |
+| [TMDB](https://www.themoviedb.org/) | 把片库里的作品对到 Bangumi 条目时，用它的原名和开播日期核对。本产品使用 TMDB 的 API，但未经 TMDB 认可或认证 | 见其使用条款 |
 | mpv 自带的 stats.lua | 桌面播放器的统计信息面板 | GPL v2 |
 
 ## 画质着色器
