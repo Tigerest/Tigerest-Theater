@@ -1,5 +1,24 @@
 # 更新记录
 
+## v3.3.1 — 2026-12-10
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.1/TigerestTheater-3.3.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.1/TigerestTheater-3.3.1-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.1 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.1/TigerestTheater-3.3.1-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.1 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.1/TigerestTheater-3.3.1-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.1/TigerestTheater-3.3.1-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.1/TigerestTheater-3.3.1-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows、Android、Mac、iPhone／iPad 与 Apple TV 一起更新到 3.3.1，只改了新海报墙上的两处。完整说明见[发布说明](docs/releases/2026-12-10-v3.3.1.md)。
+
+- **海报墙上的右键菜单：** 在海报、列表视图的一行，或者新番时间表里片库有的条目上点右键（Mac 上按住 Control 点按也一样），弹出 Emby 网页自己的作品菜单（播放、添加到合集／播放列表／收藏、标记为已播放、编辑元数据、刷新元数据、删除等），和在 Emby 的媒体库页上点右键是同一个；有哪几项由 Emby 按服务器版本和账号权限决定。焦点在海报上时按键盘的菜单键也能打开。做完以后海报墙马上读一遍变化。Android 上长按海报弹出同一个菜单（在模拟器里用测试页面验证过）。iPhone／iPad 上，手指在海报、列表行或时间表条目上按住约半秒弹出，抬手不会打开作品；iPad 接鼠标或触控板点右键也弹出；以前长按海报出来的系统图片菜单（共享、存储到照片、拷贝）不再出现（只在模拟器里对着虚构的菜单验证过，没有在真机和真的触控板上试）。Apple TV 没有这个菜单，长按海报出来的仍是它自己的菜单。
+- **看完的作品不再变暗：** 3.3.0 把看完的作品的海报调暗、降低了饱和度，看起来像封面的颜色出了问题。现在只在右上角打勾。Apple TV 上盖在看完的作品上的那层黑色也去掉了，勾保留。
+- 片库里的作品，海报墙用的一直是 Emby 媒体库自己的封面，这一版没有改；Bangumi 的封面只用在新番时间表里片库没有的番上。
+
+**验证：** Windows 发布构建上的完整 CTest 140 项全部通过，便携版试运行的 5 个页面测试通过；发布构建连一台真实的 Emby 4.10 只读地核对了海报、列表和时间表上的右键、菜单键和 Esc，没有在真实服务器上选菜单里的任何一项。Android 的单元测试、模拟器上的海报墙测试（含真实触摸的长按）和从 3.3.0 的覆盖安装通过，没有在真机上试。Mac 的 111 项自动测试通过，右键和 Control 点按在虚构片库上用真实的鼠标输入验证过，并在一台真实的 Emby 上只读地看过一次。iPhone／iPad 的两台模拟器各跑了整套 45 项界面测试（未通过的几项单独重跑都通过），长按和 iPad 指针右键只在模拟器里对着虚构的菜单验证过。Apple TV 模拟器上 19 项界面测试 16 项通过、3 项跳过。iPhone／iPad 和 Apple TV 的安装包没有装到真机。
+
 ## v3.3.0 — 2026-12-10
 
 | 平台 | 安装包 | 系统要求 |
