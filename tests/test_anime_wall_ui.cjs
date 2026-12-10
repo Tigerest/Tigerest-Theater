@@ -466,6 +466,30 @@ const run = async ({evaluate, call}) => {
     await size(1440, 900);
     await frames();
 
+    // ---- a finger held on a poster (the Android client only: a real touch, on the device's own window) ----
+    // Android's web view reports a long press as a right click, so Emby's menu opens for the work under the finger,
+    // and the press is not a tap as well.
+    if (process.env.TIGEREST_ANDROID_FIXTURE) {
+        const adb = require('../android/tests/cdp.cjs').run;
+        await call('Emulation.clearDeviceMetricsOverride');
+        await wait(`innerWidth < 1440 && fixture.page().wall && !document.querySelector('.tw-rail').getAnimations().length`, 'the device has its own window again').catch(() => {});
+        await idle();
+        const held = await evaluate(`(() => { const p = fixture.page(); p.wall.scroll.scrollTop = 0; p.wall.draw();
+            const card = [...document.querySelectorAll('.tw-canvas .tw-card')].find(node => { const box = node.getBoundingClientRect(); return box.top > 100 && box.bottom < innerHeight - 120; });
+            const box = card.querySelector('.tw-poster').getBoundingClientRect();
+            return {id: card.dataset.id, x: Math.round((box.left + box.width / 2) * devicePixelRatio), y: Math.round((box.top + box.height / 2) * devicePixelRatio), menus: fixture.state.menus.length, path: fixture.stack.at(-1).path,
+                window: [innerWidth, innerHeight, devicePixelRatio]}; })()`);
+        console.log('a finger is held on a poster at ' + held.x + ',' + held.y + ' of a window ' + held.window.join(' x '));
+        adb('shell', 'input', 'swipe', String(held.x), String(held.y), String(held.x), String(held.y), '900');
+        await wait(`fixture.state.menus.length === ${held.menus + 1} && fixture.state.menu`, 'a held finger asks Emby for its menu', 6000);
+        assert.deepEqual(await evaluate('[fixture.state.menus.at(-1).ids[0], fixture.stack.at(-1).path]'), [held.id, held.path], 'the menu of the work under the finger, and the press opened nothing');
+        await evaluate('fixture.state.menu.close()');
+        await wait('!fixture.page().menuFor', 'that menu is closed');
+        await size(1440, 900);
+        await wait(`innerWidth === 1440 && !document.querySelector('.tw-rail').getAnimations().length`, 'the test has its window back').catch(() => {});
+        await idle();
+    }
+
     // ---- the poster flies out of the wall and back to its card ----
     // Taking a picture holds the page's frames back for a second some moments later (seen
     // in headless Edge): a flight timed across that is cut short, so it is not timed then.
