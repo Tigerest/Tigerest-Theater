@@ -15,6 +15,9 @@ async function playback(){let playing=0,lastError='';const played=()=>playing++,
 async function download(){try{const id=await api.system.startDownload({url:location.origin+'/fixture.mp4',title:'离线夹具',fileName:'fixture.mp4',itemId:'fixture'});await until(async()=>{const info=await api.system.downloadInfo(id);if(info.status==='error')throw Error(info.error);return info.status==='completed'},30000);status.textContent='下载完成并校验通过'}catch(e){status.textContent='下载失败 '+e.message}}
 async function verifyQueue(){
  try{
+  // These entries name an episode, which is what makes the app look for its danmaku: with the
+  // setting on, each of them asked the production danmaku service for a made-up title.
+  await api.settings.setValue('mpv','enableDanmaku',false);
   const playlist=[
    {PlaylistItemId:'queue-first',Id:'same-media',Name:'第一项',ParentIndexNumber:1,IndexNumber:1},
    {PlaylistItemId:'queue-repeat',Id:'same-media',Name:'重复媒体第二项',ParentIndexNumber:'1',IndexNumber:'2'},
