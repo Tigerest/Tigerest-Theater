@@ -219,6 +219,54 @@ const run = async ({evaluate, call}) => {
     await key('Escape', 27);
     assert.equal(await evaluate(`document.activeElement !== document.querySelector('.tw-search input')`), true);
 
+    // ---- Emby's own menu on a work: a right click, the menu key, a long press ----
+    const menuOn = await evaluate(`(() => { const p = fixture.page(), card = [...document.querySelectorAll('.tw-canvas .tw-card')].find(node => p.shown[Number(node.dataset.at)].card.unwatched > 0);
+        const box = card.getBoundingClientRect(), x = Math.round(box.left + 30), y = Math.round(box.top + 40), event = new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: x, clientY: y});
+        const focus = p.wall.focus; card.dispatchEvent(event);
+        return {id: card.dataset.id, at: Number(card.dataset.at), kept: event.defaultPrevented, x, y, focus, unwatched: p.shown[Number(card.dataset.at)].card.unwatched}; })()`);
+    assert.equal(menuOn.kept, true, 'the web view keeps its own menu to itself');
+    await wait('fixture.state.menu', 'Emby was asked for its menu');
+    assert.deepEqual(await evaluate('fixture.state.menus'), [{ids: [menuOn.id], type: 'Series', user: 'U', play: true, x: menuOn.x, y: menuOn.y, anchor: menuOn.id}], 'for the work of the card, where the pointer is');
+    assert.equal(await evaluate('fixture.page().wall.focus'), menuOn.at, 'the card is the chosen one');
+    // While it is open the keys are the menu's: Enter does not open the work underneath.
+    await evaluate('document.activeElement.blur()');
+    await key('Enter', 13);
+    assert.notEqual(await evaluate('fixture.stack.at(-1).path'), '/item');
+    // The user marks the show as watched there: the wall reads it from the server at once.
+    await evaluate(`(() => { const episodes = fixture.items.filter(item => item.Type === 'Episode' && item.SeriesId === ${JSON.stringify(menuOn.id)} && !item.UserData?.Played);
+        window.menuSaved = episodes.map(item => [item.Id, item.UserData]); fixture.state.now += 1000; fixture.watch(...episodes.map(item => item.Id)); fixture.state.menu.choose('markplayed'); })()`);
+    await wait(`fixture.page().shelf.index.byId.get(${JSON.stringify(menuOn.id)}).unwatched === 0`, 'what the menu did shows on the card');
+    await idle();
+    // Opened with the menu key it stands by the card; closed without a choice, nothing is read again.
+    const asks = await evaluate(`(() => { const count = fixture.log.length; document.querySelector('.tw-canvas .tw-card').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); return count; })()`);
+    await wait('fixture.state.menu', 'the menu once more');
+    assert.deepEqual(await evaluate('[fixture.state.menus.length, fixture.state.menus[1].x, fixture.state.menus[1].y, Boolean(fixture.state.menus[1].anchor)]'), [2, null, null, true]);
+    await evaluate('fixture.state.menu.close()');
+    await wait('!fixture.page().menuFor', 'the menu is closed');
+    await frames();
+    assert.equal(await evaluate('fixture.log.length'), asks, 'a menu closed without a choice reads nothing');
+    // The page is left under an open menu (Emby plays from it) and that menu never answers: back on the wall the keys are heard again,
+    // and when the old menu answers at last it does not take the hold of a newer one away.
+    const firstCard = "document.querySelector('.tw-canvas .tw-card').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))";
+    await evaluate(firstCard);
+    await wait('fixture.state.menus.length === 3 && fixture.state.menu', 'a menu that will be left open');
+    assert.equal(await evaluate('Boolean(fixture.page().menuFor)'), true);
+    await evaluate('(() => { window.menuLeft = fixture.state.menu; const entry = fixture.stack.at(-1); entry.controller.pause(); entry.controller.resume(entry.params, {refresh: false, back: true}); })()');
+    assert.equal(await evaluate('Boolean(fixture.page().menuFor)'), false, 'a page that was left does not wait for its menu');
+    await idle();
+    await evaluate(firstCard);
+    await wait('fixture.state.menus.length === 4 && fixture.state.menu', 'a newer menu');
+    await evaluate('(() => { window.menuNewer = fixture.state.menu; window.menuLeft.close(); })()');
+    await frames();
+    assert.equal(await evaluate('Boolean(fixture.page().menuFor)'), true, 'the newer menu keeps the keys');
+    await evaluate('window.menuNewer.close()');
+    await wait('!fixture.page().menuFor', 'the newer menu is closed');
+    await idle();
+    // The library is put back as it was for what follows.
+    await evaluate(`(() => { fixture.state.now += 1000; fixture.unwatch(window.menuSaved); const p = fixture.page(); p.wall.setFocus(${menuOn.focus}, false); return p.shelf.refresh(true); })()`);
+    await wait(`fixture.page().shelf.index.byId.get(${JSON.stringify(menuOn.id)}).unwatched === ${menuOn.unwatched}`, 'the show is unwatched again');
+    await idle();
+
     // ---- a work opens, and plays from where it was left ----
     await click('.tw-preset[data-preset="following"]');
     const following = await evaluate(`(() => { const p = fixture.page(), entry = p.shown[p.wall.focus], card = entry.card; return {id: card.id, name: card.name, next: card.next, unwatched: card.unwatched, button: document.querySelector('.tw-btn.primary').textContent}; })()`);
@@ -487,7 +535,7 @@ const run = async ({evaluate, call}) => {
     assert.equal(await evaluate(`document.body.classList.contains('tigerest-wall-active')`), false);
     for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length;) await new Promise(done => setTimeout(done, 100));
     assert.deepEqual(await keptKeys(), [], 'what was kept on the device is deleted');
-    console.log('the poster wall: entry, filters, search, keys, playback, the way back, the schedule, films, a phone, both settings' + (untimed ? '' : ', the poster flight'));
+    console.log('the poster wall: entry, filters, search, keys, the menu of Emby, playback, the way back, the schedule, films, a phone, both settings' + (untimed ? '' : ', the poster flight'));
 };
 // In the Android client a page's settings are the app's own: what it sets is kept, and arrives
 // a moment later. Both switches start on, and are put back as they were, also after a failure.

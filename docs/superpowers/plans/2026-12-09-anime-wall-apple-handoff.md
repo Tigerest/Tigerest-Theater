@@ -224,3 +224,18 @@ Mac 端在 iPhone、iPad 模拟器上查出的问题（交接目录里的 `3.3.0
 没有改的：触摸屏上点海报直接打开作品，和 Emby 自己的海报一样，是有意留着的；资料条在触摸屏上显示上次选中或打开的那一部。第 5 节里「点一下出资料条」那句是写错了，已经改掉。
 
 验证：`test_anime_index`、`test_anime_store` 40 项通过。无头 Edge 里 `test_shelf_drag_ui.cjs` 通过；`test_anime_wall_ui.cjs` 走到海报飞行之前全部通过，飞行计时那一段当天在无头 Edge 里用改动前的代码也不过（连跑三次），和这次改动无关。这两处触摸问题是用构造的指针事件验证的，真实的手指要靠 Mac 那边的两条界面测试（`testTheScheduleOpensFromTheWallAndReturns`、`testATapDuringTheEntranceIsNotLost`）。Windows 客户端里的整套 CTest 和 Android 模拟器要等重新构建以后再跑。
+
+## 13. 2026-12-10：3.3.1
+
+用户看了 3.3.0 以后提的两处改动，当天说「ok了就更新发布3.3.1，mac那边也同步推」。五个平台一起发。
+
+- **分支：** `claude/3.3.1`，从 `v3.3.0`（`696aef6`）起。Apple 这边照旧用 `claude/3.3.1-apple`。
+- **共用脚本改了什么：** 只有 `native/animeWall.js`（规格文档第十七节）。一是作品上的 Emby 菜单：右键或菜单键弹出 Emby 网页自己的作品菜单；二是看完的作品不再压暗，只留勾。`tests/test_anime_wall_ui.cjs` 和它的假 Emby 页面跟着加了检查。
+- **版本：** 版本提交把 Windows、Android、iPhone／iPad 和 Apple TV 都改成 3.3.1，Apple 两个平台的构建号 331，RIFE 目录加 3.3.1。
+- **Mac 那边要做的：**
+  1. 合并 `claude/3.3.1`。
+  2. Apple TV：`apple/TV/TVAnimeWallView.swift` 里看完的作品盖的那层黑色（`card.finished` 时的 `Color.black.opacity(0.32)`）去掉，勾留着，和网页一致。
+  3. Mac 版在真实媒体库上看一眼：海报上点右键出 Emby 的菜单，Esc 关掉以后还在海报墙上，方向键照常。只看不选，菜单里的每一项都会改服务器上的东西。
+  4. iPhone／iPad 模拟器：海报墙的检查照跑，确认点按、滚动没有受影响。手指长按在那里不报右键，所以没有这个菜单是预期的；iPad 接鼠标或触控板时点右键应该有，没验证过，能看就看一下。
+  5. 打 Mac、iPhone／iPad、Apple TV 三个包，和 3.3.0 一样放进交接目录的 `3.3.1` 文件夹（`Apple-安装包-<提交>`、`APPLE-SHA256SUMS.txt`、`apple-manifest.json`、`3.3.1-Apple完成-<提交>.md`），推 `claude/3.3.1-apple`；推不上去就放 bundle。
+- **文档：** CHANGELOG、发布说明、README 和 Wiki 由 PC 这边统一写，Mac 那边不用动；Apple 这边实测了什么写在完成回报里，PC 照着写进发布说明。

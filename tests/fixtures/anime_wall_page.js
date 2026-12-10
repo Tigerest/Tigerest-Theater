@@ -8,7 +8,7 @@
     const data = window.WALL_DATA, DAY = 86400e3, BACKEND = location.origin + '/community/v1';
     const plain = value => JSON.parse(JSON.stringify(value));
     const items = [], stamp = new Map(), userStamp = new Map(), log = [], backend = [];
-    const state = {now: data.now, backendStatus: 200, delay: 0, played: [], shown: []};
+    const state = {now: data.now, backendStatus: 200, delay: 0, played: [], shown: [], menus: [], menu: null};
     for (const {view, items: lists} of data.libraries) {
         for (const [list, Type] of [['series', 'Series'], ['seasons', 'Season'], ['episodes', 'Episode'], ['movies', 'Movie']]) {
             for (const item of lists[list]) {
@@ -76,6 +76,7 @@
             return {...plain(item), Overview: '这是《' + (item.Name || '') + '》的简介。', UserData: {...item.UserData, PlaybackPositionTicks: state.positions?.[item.Id] || 0}};
         },
         getImageUrl: id => poster(id),
+        getCurrentUser: async () => ({Id: 'U', Policy: {IsAdministrator: true}}),
     };
     const connectionManager = {currentApiClient: () => state.signedOut ? null : api};
     const handlers = {};
@@ -154,6 +155,14 @@
     const viewManager = {currentViewInfo: () => { const entry = top(); return entry ? {params: entry.params, contextPath: entry.url, path: entry.path} : {}; }, disableRestoreOnCurrentViews() {}};
     const pageJs = {replace: (url, unused, dispatch) => router.replaceState(url, dispatch), back: () => router.back()};
     const playback = {play: async options => { state.played.push(plain(options)); }};
+    // Emby's menu for an item, as its module loader hands it out. It stays open until the test chooses a
+    // command or closes it; closed without a choice it rejects with nothing, as Emby's does.
+    const itemMenu = {show: options => new Promise((done, fail) => {
+        state.menus.push({ids: options.items.map(item => item.Id), type: options.items[0]?.Type, user: options.user?.Id, play: options.play,
+            x: options.positionClientX ?? null, y: options.positionClientY ?? null, anchor: options.positionTo?.dataset?.id || ''});
+        state.menu = {choose: command => { state.menu = null; done({command, updated: true}); }, close: () => { state.menu = null; fail(); }};
+    })};
+    window.Emby = Object.assign(window.Emby || {}, {importModule: async name => { if (name === './modules/itemcontextmenu.js') return itemMenu; throw new Error('no module ' + name); }});
 
     window.jmpInfo ||= {settings: {main: {}}};
     window.jmpInfo.settings ||= {};
@@ -184,6 +193,8 @@
                 userStamp.set(item, state.now);
             }
         },
+        // What watch() changed is as it was: [[id, the user data it had], ...].
+        unwatch(saved) { for (const [id, userData] of saved) { const item = byId(id); item.UserData = userData; userStamp.set(item, state.now); } },
         // The keys of what the device keeps.
         keptKeys: () => new Promise((done, fail) => {
             const open = indexedDB.open('tigerest-anime-index');

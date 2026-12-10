@@ -10,6 +10,8 @@
     // How long the pointer stays on a card or a schedule entry before the info strip turns to it,
     // and how far it may drift meanwhile and still count as resting (the schedule's entries).
     const REST_MS = 280, REST_DRIFT = 8;
+    // After a command of Emby's menu that the server goes on working at (a refresh of the metadata), the library is read once more.
+    const MENU_AGAIN = 20e3;
     const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
     const pad = number => String(number).padStart(2, '0');
     const people = count => count >= 10000 ? (count / 10000).toFixed(1).replace(/[.]0$/, '') + ' 万' : String(count);
@@ -191,8 +193,6 @@
     .tgw .tw-card:hover .tw-poster, .tgw .tw-card:focus-visible .tw-poster { transform: perspective(820px) translateY(-8px) scale(1.12) rotateX(calc(var(--py, 0) * 10deg)) rotateY(calc(var(--px, 0) * -10deg)); box-shadow: 0 0 0 1px #ffffff47, calc(var(--px, 0) * -16px) calc(26px - var(--py, 0) * 12px) 46px #000000c2; transition: transform .16s ease-out, box-shadow .3s ease; }
     .tgw .tw-card.focus:hover .tw-poster, .tgw .tw-card.focus:focus-visible .tw-poster { box-shadow: 0 0 0 2px var(--gold), calc(var(--px, 0) * -16px) calc(26px - var(--py, 0) * 12px) 46px #000000c2, 0 0 38px #c7a56d4d; }
     .tgw .tw-card:hover .tw-poster img, .tgw .tw-card:focus-visible .tw-poster img { transform: scale(1.1) translate(calc(var(--px, 0) * -5px), calc(var(--py, 0) * -5px)); }
-    .tgw .tw-card.done .tw-poster img { filter: saturate(.68) brightness(.76); }
-    .tgw .tw-card.done:hover .tw-poster img, .tgw .tw-card.done.focus .tw-poster img { filter: none; }
     .tgw .tw-score { position: absolute; z-index: 2; top: 7px; left: 7px; display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 7px; border-radius: 5px; background: #0b0d12d1; box-shadow: inset 0 0 0 1px #ffffff17; color: var(--text); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .tgw .tw-score.top { color: var(--gold); box-shadow: inset 0 0 0 1px #e9bd6366; }
     .tgw .tw-score.tmdb { color: var(--dim); font-weight: 600; }
@@ -744,6 +744,8 @@
                 ambientAt: 0, ambientUrl: null, ambientTimer: 0, hoverTimer: 0, resting: null, peeked: null, peekedHtml: null, overviews: new Map(), sortBeforeSearch: null, active: false,
                 left: null, restore: null, enterDue: false});
             this.root.addEventListener('click', event => this.click(event));
+            // A right click, the menu key or a finger's long press on a work: Emby's own menu for it.
+            this.root.addEventListener('contextmenu', event => this.contextmenu(event));
             this.root.addEventListener('keydown', event => this.keydown(event));
             this.root.addEventListener('input', event => { if (event.target.matches('.tw-search input')) this.typed(event.target.value); });
             this.root.addEventListener('change', event => { if (event.target.matches('.tw-sort')) { this.state.sort = event.target.value; this.remember(); this.refresh(); } });
@@ -807,6 +809,8 @@
             this.settle();
             if (this.active) this.left = this.wall ? {top: this.wall.scroll.scrollTop} : null;
             this.active = false;
+            // A menu the page was left under (Emby plays from it) may never answer: the keys are the wall's again when it is back.
+            this.menuFor = null;
             this.find('.tw-rail')?.classList.remove('open');
             // Only the page on show gives the window back to Emby: one that is dropped
             // later, behind another library's wall, leaves that wall its whole window.
@@ -824,6 +828,8 @@
         }
         // Back, before it leaves the page: out of the filter sheet, and from the schedule to the wall.
         back() {
+            // Emby's menu is open over the page: Back closes that, and it is Emby's to do.
+            if (this.menuFor) return false;
             const rail = this.find('.tw-rail');
             if (rail?.classList.contains('open')) { rail.classList.remove('open'); return true; }
             if (this.state?.page !== 'schedule') return false;
@@ -1241,6 +1247,43 @@
         item(card) {
             return {Id: card.id, Name: card.name, Type: card.kind === 'movie' ? 'Movie' : 'Series', IsFolder: card.kind !== 'movie', ServerId: this.api?.serverId?.(), PrimaryImageAspectRatio: 2 / 3};
         }
+        // On a card, a line of the list or a work of the schedule that the library holds.
+        contextmenu(event) {
+            const card = event.target.closest?.('.tw-canvas [data-at]'), slot = card ? null : event.target.closest?.('[data-sc]');
+            const entry = card ? this.shown[Number(card.dataset.at)] : slot && !slot.dataset.facet ? this.model?.entries[Number(slot.dataset.sc)] : null;
+            if (!entry?.card || typeof window.Emby?.importModule !== 'function') return;
+            event.preventDefault();
+            if (card) this.wall?.setFocus(Number(card.dataset.at), false);
+            void this.menu(entry.card, card || slot, event);
+        }
+        // Emby's own menu for a work, the one a card of its library pages opens: play, mark as watched,
+        // favourite, edit the metadata and the pictures, identify, refresh, delete, whatever this server
+        // lets this user do. The item is read afresh, for the menu is made from what the server says of it.
+        async menu(card, anchor, event) {
+            const api = this.api, shelf = this.shelf;
+            if (!api || this.menuFor) return;
+            // The hold belongs to this menu alone: an older one that answers late does not lift it.
+            const mine = this.menuFor = {id: card.id};
+            let did = null;
+            try {
+                const [item, loaded, user] = await Promise.all([api.getItem(api.getCurrentUserId(), card.id), window.Emby.importModule('./modules/itemcontextmenu.js'),
+                    typeof api.getCurrentUser === 'function' ? api.getCurrentUser() : null]);
+                const menu = typeof loaded?.show === 'function' ? loaded : loaded?.default;
+                if (typeof menu?.show !== 'function' || !this.active || this.shelf !== shelf) return;
+                // Where the pointer is; the menu key gives no place, and the menu opens by the card.
+                const pointed = event && (event.clientX || event.clientY);
+                did = await menu.show({items: [item], play: true, queue: true, playAllFromHere: false, queueAllFromHere: false, user, programInfo: true, positionTo: anchor, positionY: 'bottom', positionX: 'after',
+                    ...(pointed ? {positionClientX: event.clientX, positionClientY: event.clientY} : {})});
+            } catch (error) {
+                // Closed without a choice: Emby rejects with nothing then. Anything else is worth a line.
+                if (error) console.warn('Tigerest Theater: the menu of Emby for a work did not open or did not finish', String(error?.message || error));
+            } finally { if (this.menuFor === mine) this.menuFor = null; }
+            if (!did || this.shelf !== shelf) return;
+            // Watched, favourite, new metadata, gone: what the command did is read from the server. A refresh of
+            // the metadata goes on over there after the command has returned, so that is looked at once more.
+            await shelf.refresh(true);
+            if (['refresh', 'identify', 'edit', 'editimages'].includes(did.command)) setTimeout(() => { if (this.shelf === shelf && shelf.live()) shelf.refresh(true); }, MENU_AGAIN);
+        }
         // Into the work's own page. What this page shows is kept, should Emby drop the page meanwhile.
         openWork(entry) {
             const router = services?.router;
@@ -1314,6 +1357,8 @@
         }
 
         keydown(event) {
+            // Emby's menu is open over the page and the keys are its own.
+            if (this.menuFor) return;
             const active = document.activeElement, typing = /^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName || '');
             if (event.key === 'Escape') {
                 const rail = this.find('.tw-rail');
