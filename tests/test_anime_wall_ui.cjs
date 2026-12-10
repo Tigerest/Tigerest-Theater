@@ -146,6 +146,16 @@ const run = async ({evaluate, call}) => {
     assert.equal((await view()).total, (await options('tag')).find(option => option[0] === second[0])[1]);
     await click('.tw-reset');
     assert.deepEqual([(await view()).total, (await view()).selection], [34, {}], 'everything is cleared at once');
+    // A year narrows a show to its season of that year. The card tells that season, under the poster of the show: the one
+    // Emby's library and the page the card opens show, not the season's own.
+    await click('.tw-opt[data-facet="year"][data-value="2024"]');
+    const told = await evaluate(`(() => { const p = fixture.page(), entry = p.shown.find(one => one.card.name === '花城物语'), node = entry && document.querySelector('.tw-card[data-id="' + entry.card.id + '"]');
+        return {season: entry?.season?.i, own: Boolean(entry?.season?.img), ribbon: node?.querySelector('.tw-ribbon')?.textContent || node?.textContent.trim().slice(0, 40), picture: node?.querySelector('.tw-poster img')?.getAttribute('src'),
+            ofShow: p.image({id: entry.card.id, tag: entry.card.img}, 300), ofSeason: p.image({id: entry.season.id, tag: entry.season.img}, 300)}; })()`);
+    assert.ok(told.season === 1 && told.own && told.ofShow !== told.ofSeason, 'the first season was asked for, and has a poster of its own: ' + JSON.stringify({season: told.season, own: told.own, ribbon: told.ribbon}));
+    assert.equal(told.picture, told.ofShow, 'a card that stands for one season keeps the poster of its show');
+    await click('.tw-reset');
+    assert.deepEqual([(await view()).total, (await view()).selection], [34, {}]);
     // A shortcut sets filters and order, and lifts them when pressed again.
     await click('.tw-preset[data-preset="following"]');
     seen = await view();

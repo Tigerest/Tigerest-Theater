@@ -237,7 +237,11 @@ test('what a card says', () => {
     same([shown(anime, '风花雪月').ribbon, shown(anime, '风花雪月').meta], ['3 季 · 37 集', '2019–2023']);
     assert.equal(shown(anime, '花城物语').ribbon, '第 2 季 · 更新至 09 / 12', 'the airing season of a show with several');
     const first = shown(anime, '花城物语', {year: ['2024']});
-    same([first.ribbon, first.meta, first.poster.id], ['第 1 季 · 全 12 集', '2024 春', card(anime, '花城物语').seasons[0].id], 'a season that was asked for is shown as itself');
+    same([first.ribbon, first.meta, first.poster.id], ['第 1 季 · 全 12 集', '2024 春', card(anime, '花城物语').id], 'a season that was asked for is told as itself, under the poster of its show: the one Emby\'s library and the page the card opens show');
+    assert.ok(card(anime, '花城物语').seasons[0].img && card(anime, '花城物语').seasons[0].id !== card(anime, '花城物语').id, 'that season has a poster of its own, which is not the one shown');
+    const asked = found(anime, {year: ['2024']}).find(entry => entry.card.name === '花城物语'), bare = {...asked, card: {...asked.card, img: ''}};
+    same(plain(A.view(bare, {enriched: true, selection: {year: ['2024']}, complete: true}).poster), {id: asked.season.id, tag: asked.season.img}, 'a show without a poster borrows the one of the season that was asked for');
+    assert.equal(A.view({...bare, season: null}, {enriched: true, complete: true}).poster, null, 'and has none when no season was asked for');
     same([shown(anime, '光之机关').ribbon, shown(anime, '光之机关').kind], ['01/08 开播', 'soon']);
     same([shown(anime, '海猫亭').ribbon, shown(anime, '海猫亭').done, shown(anime, '海猫亭').unwatched], ['全 12 集', true, 0]);
     assert.equal(shown(anime, '梦之岛').score, null, 'a score few voted on is not shown');

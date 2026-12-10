@@ -750,11 +750,14 @@ public struct AnimeIndex: Sendable {
         return (tenths < 0 ? "-" : "") + "\(whole / 10).\(whole % 10)"
     }
 
-    /// The image of a card: its season's own poster when a season was asked
-    /// for and has one, else the show's. The platform makes the address.
+    /// The image of a card: the show's own poster, the one Emby's library and
+    /// the page a card opens show, also when the card stands for one season.
+    /// A season's poster stands in only for a show that has none. The platform
+    /// makes the address.
     static func poster(_ card: AnimeCard, _ season: AnimeSeasonCard?) -> AnimeCardView.Poster? {
+        if !card.img.isEmpty { return .init(id: card.id, tag: card.img) }
         if let season, !season.img.isEmpty, !season.id.isEmpty { return .init(id: season.id, tag: season.img) }
-        return card.img.isEmpty ? nil : .init(id: card.id, tag: card.img)
+        return nil
     }
 
     /// The texts and marks of an entry's card. An index whose episodes are

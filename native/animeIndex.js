@@ -609,9 +609,11 @@
     // A score to one decimal, a half rounded up, the same on every platform.
     const one = value => (Math.round(value * 10) / 10).toFixed(1);
 
-    // The image of a card: its season's own poster when a season was asked
-    // for and has one, else the show's. The platform makes the address.
-    const posterOf = (card, season) => season?.img && season.id ? {id: season.id, tag: season.img} : card.img ? {id: card.id, tag: card.img} : null;
+    // The image of a card: the show's own poster, the one Emby's library and
+    // the page a card opens show, also when the card stands for one season.
+    // A season's poster stands in only for a show that has none. The platform
+    // makes the address.
+    const posterOf = (card, season) => card.img ? {id: card.id, tag: card.img} : season?.img && season.id ? {id: season.id, tag: season.img} : null;
 
     // entry: {card, season} from query(). The texts and marks of its card.
     // complete: false leaves out what is counted from episodes (see assemble).
