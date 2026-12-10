@@ -2,16 +2,16 @@
 
 ## 选择正确的包
 
-从[正式发行页](https://github.com/Tigerest/Tigerest-Theater/releases/latest)下载，基础包已经包含 MPV 与运行库。下面以当前正式包的文件名示例说明（五个平台都是 3.3.1）；安装步骤也适用于后续同类正式包。只给部分平台发的版本（如 3.2.1 没有 Apple TV，3.2.0.2 和 3.2.0.1 只有 Windows，3.1.1 没有 Android，3.1.0 只有 Windows 与 Android，2.9.5.9 只有 Mac，2.9.5.8、2.9.5.7、2.9.5.6、2.9.5.5 和 2.9.5.4 只有 Windows，2.9.5.3 和 2.9.5.2 只有 Windows 与 Mac）发行页里只有这些平台的包，其他平台的包在它们各自最新版本的发行页。
+从[正式发行页](https://github.com/Tigerest/Tigerest-Theater/releases/latest)下载，基础包已经包含 MPV 与运行库。下面以当前正式包的文件名示例说明（五个平台都是 3.3.2）；安装步骤也适用于后续同类正式包。只给部分平台发的版本（如 3.2.1 没有 Apple TV，3.2.0.2 和 3.2.0.1 只有 Windows，3.1.1 没有 Android，3.1.0 只有 Windows 与 Android，2.9.5.9 只有 Mac，2.9.5.8、2.9.5.7、2.9.5.6、2.9.5.5 和 2.9.5.4 只有 Windows，2.9.5.3 和 2.9.5.2 只有 Windows 与 Mac）发行页里只有这些平台的包，其他平台的包在它们各自最新版本的发行页。
 
 | 设备 | 包名 | 最低要求 |
 | --- | --- | --- |
-| Windows 安装版 | TigerestTheater-3.3.1-x64.exe | Windows 10 1903+ 或 Windows 11，x64 |
-| Windows 便携版 | TigerestTheater-3.3.1-x64.zip | 同上 |
-| Android | TigerestTheater-3.3.1-android.apk | Android 15+，arm64-v8a / x86_64 |
-| Apple Silicon Mac | TigerestTheater-3.3.1-arm64.dmg | macOS 26+，M 系列 |
-| iPad / iPhone | TigerestTheater-3.3.1-universal.ipa（2.9.3 及以前为 ipad.ipa） | iPadOS / iOS 26+，需要自行签名 |
-| Apple TV | TigerestTheater-3.3.1-tvos.ipa | tvOS 26+，需要自行签名 |
+| Windows 安装版 | TigerestTheater-3.3.2-x64.exe | Windows 10 1903+ 或 Windows 11，x64 |
+| Windows 便携版 | TigerestTheater-3.3.2-x64.zip | 同上 |
+| Android | TigerestTheater-3.3.2-android.apk | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | TigerestTheater-3.3.2-arm64.dmg | macOS 26+，M 系列 |
+| iPad / iPhone | TigerestTheater-3.3.2-universal.ipa（2.9.3 及以前为 ipad.ipa） | iPadOS / iOS 26+，需要自行签名 |
+| Apple TV | TigerestTheater-3.3.2-tvos.ipa | tvOS 26+，需要自行签名 |
 
 Windows 安装版适合日常使用，由安装器管理程序目录；便携版适合把程序与配置放在同一个文件夹。Mac 正式附件目前仅提供 Apple Silicon 版本。Android 的系统版本和处理器架构必须同时满足要求。iPad / iPhone 通用包和 Apple TV 的 IPA 是两个不同的设备包，不能互换。
 
@@ -104,13 +104,13 @@ Windows、Mac 和 Android 有新版本时，每次打开软件弹出一次更新
 Windows PowerShell 示例：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\TigerestTheater-3.3.1-x64.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\TigerestTheater-3.3.2-x64.exe'
 ```
 
 macOS 终端示例：
 
 ```sh
-shasum -a 256 ~/Downloads/TigerestTheater-3.3.1-arm64.dmg
+shasum -a 256 ~/Downloads/TigerestTheater-3.3.2-arm64.dmg
 ```
 
 摘要应完全相同，大小写不影响比较。如果不同，重新下载该文件；不要使用校验失败的包继续更新。

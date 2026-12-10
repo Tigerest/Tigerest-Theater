@@ -1,5 +1,22 @@
 # 更新记录
 
+## v3.3.2 — 2026-12-10
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.2 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.2 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.2 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.2 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.2 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.2 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows、Android、Mac、iPhone／iPad 与 Apple TV 一起更新到 3.3.2，只改了新海报墙上的一处。完整说明见[发布说明](docs/releases/2026-12-10-v3.3.2.md)。
+
+- **海报墙的封面和作品页一致：** 开着年份或季度筛选时（「本季新番」这类预设也算），3.3.0 和 3.3.1 的海报墙把一部作品的封面换成了 Emby 里那一季自己的海报，和 Emby 的媒体库、点进去的剧集页面不是同一张，只有一季的番也会这样。现在海报、列表行、下方的信息条和新番时间表里片库有的条目一律用整部剧的封面，开不开筛选都一样；整部剧没有封面时才用这一季的。卡片上的文字照旧写选中的那一季。Apple TV 的原生海报墙也有年份和季度筛选，用的是照着同一条规则改的 Swift 代码，这一版同样改用整部剧的封面（只由自动测试覆盖，没有在屏幕上看过）。
+
+**验证：** 这一版只跑了和这处改动有关的测试。Windows 发布构建上 14 项自动测试（海报墙、更新与版本、补帧扩展、安装包完整性）全部通过；发布构建连一台真实的 Emby 只读地看过：和反馈里同样的筛选下，画出来的 24 张卡片全部是整部剧的封面。Android 只做了构建和安装包核对（共用脚本与提交一致），没有在模拟器或真机上运行。Apple 这边对照数据的 11 项测试通过（Apple TV 的 Swift 实现和脚本一致），Mac 客户端对着虚构片库的海报墙测试通过，没有在模拟器、真机或真实片库上看过。完整的自动测试、便携版试运行和模拟器测试这一版都没有跑。
+
 ## v3.3.1 — 2026-12-10
 
 | 平台 | 安装包 | 系统要求 |
