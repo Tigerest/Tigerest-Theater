@@ -1,8 +1,10 @@
 # Tigerest Theater
 
-<p align="center"><img src="screenshots/pro-mode.webp" alt="Windows 专业模式：左边是正在播放的画面和弹幕，右边是画质面板，列出处理顺序、画质档位、着色器链和缩放参数，下方是信号、GPU 渲染耗时、帧率与节奏和各环节负载"></p>
+<p align="center"><img src="screenshots/library-wall.webp" alt="新海报墙：左边一栏按原作、动画制作、监督、评分和集数筛选，顶上一行是追番更新、本季新番、在追、没看完的等预设，中间的海报标着 Bangumi 评分、更新到第几集和还有几集没看，底部是选中作品的资料、简介和「从第 1 集开始」"></p>
 
-**3.0.0 新增 · 专业模式（Windows 与 Mac）：** 播放时按 `F2`，画面缩到左边，右边列出能调的画质、补帧、色彩、字幕和弹幕选项，改动立即作用到画面。按住按钮可以对比改动前的画面，或去掉所有着色器和调整后的原始画面。下方实时显示解码到输出的每一步、各阶段的渲染耗时、视频帧率与屏幕实际呈现的帧率、CPU／GPU 占用和丢帧。调好后保存回当前画质档位或另存为新档位，以后每次播放都生效。同一版还加入 NVIDIA VFG 帧生成补帧（RTX 40／50 系）、RTX 视频超分辨率（VSR）和 RTX Video HDR（Windows），以及 Mac、iPhone／iPad 与 Apple TV 的系统原生补帧（VideoToolbox，不用下载模型）。[详细介绍](#专业模式windows-与-mac)
+**3.3.0 新增 · 新海报墙与新番时间表（连接 Emby 时）：** 打开剧集或电影媒体库，进的是客户端自己的海报墙。左边一栏按我的状态、放送、季度、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；顶上一行是「追番更新」「本季新番」「没看完的」这类预设，点一下就是一组筛选加一种排序；片名、拼音、谐音和别名都能搜，也可以搜标签和制作公司。海报上标着 Bangumi 评分、更新到第几集和还有几集没看，选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」（下图）把这一季在播的番排成周一到周日七列，写着几点更新、这周第几集、片库里有没有。Windows、Mac、Android 与 iPhone／iPad 用同一套页面，Apple TV 是用遥控器操作的另一套界面。[详细介绍](#浏览与播放)
+
+<p align="center"><img src="screenshots/anime-schedule.webp" alt="新番时间表：2026 秋这一季在播的番按周一到周日排成七列，今天那一列高亮，每一条写着更新时间、这周第几集、是否已入库和还有几集没看，底部是选中作品的资料和简介"></p>
 
 https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
@@ -19,6 +21,10 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 客户端不包含影视资源。你需要已有的 Emby 或 Jellyfin 服务器地址和账号；媒体库、播放与下载权限由所连接的服务器提供。本项目是非官方客户端，与 Emby LLC 及 Jellyfin 项目无隶属关系。
 
 ## 项目特色
+
+<p align="center"><img src="screenshots/pro-mode.webp" alt="Windows 专业模式：左边是正在播放的画面和弹幕，右边是画质面板，列出处理顺序、画质档位、着色器链和缩放参数，下方是信号、GPU 渲染耗时、帧率与节奏和各环节负载"></p>
+
+**专业模式（Windows 与 Mac，3.0.0 起）：** 播放时按 `F2`，画面缩到左边，右边列出能调的画质、补帧、色彩、字幕和弹幕选项，改动立即作用到画面。按住按钮可以对比改动前的画面，或去掉所有着色器和调整后的原始画面。下方实时显示解码到输出的每一步、各阶段的渲染耗时、视频帧率与屏幕实际呈现的帧率、CPU／GPU 占用和丢帧。调好后保存回当前画质档位或另存为新档位，以后每次播放都生效。3.0.0 还加入了 NVIDIA VFG 帧生成补帧（RTX 40／50 系）、RTX 视频超分辨率（VSR）和 RTX Video HDR（Windows），以及 Mac、iPhone／iPad 与 Apple TV 的系统原生补帧（VideoToolbox，不用下载模型）。[详细介绍](#专业模式windows-与-mac)
 
 <table>
   <tr>
@@ -76,7 +82,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
   <tr>
     <td colspan="2">
       <b>手机、折叠屏和平板同样顺手</b><br>
-      Android 适配手机、折叠屏和平板的横竖屏与可变窗口；Android 与 iPad 支持横滑跳转、亮度／音量手势、长按倍速和锁定；Apple TV 用遥控器浏览海报墙和选集。<br><br>
+      Android 适配手机、折叠屏和平板的横竖屏与可变窗口；Android 与 iPad 支持横滑跳转、亮度／音量手势、长按倍速和锁定；Android 与 iPhone／iPad 可以小窗播放（画中画），手机播放视频时自动横屏；Apple TV 用遥控器浏览海报墙和选集。<br><br>
       <img src="screenshots/android-home.webp" width="32%" alt="Android 竖屏首页：媒体库入口、作品大图与继续观看">
       <img src="screenshots/android-watch-together.webp" width="32%" alt="Android 一起看房间">
       <img src="screenshots/android-messages.webp" width="32%" alt="Android 消息中心：收到的回复与原发言">
@@ -116,7 +122,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.2.2 在 `3.2.2` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.3.2 在 `3.3.2` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
 五个平台都使用同一份 [3.3.2 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
@@ -150,7 +156,7 @@ iPad／iPhone 应用内仅检查和提示更新，不自动替换安装；Apple 
 
 首页海报用红点标记尚有未观看内容的作品；剧集显示「观看进度：8/12」，表示已看 8 集、当前服务器共有 12 集。观看进度在首页显示后加载，播放返回时刷新。
 
-**新海报墙与新番时间表（连接 Emby 时，3.3.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉，海报墙右上角的「原版视图」进 Emby 自己的页面。3.3.1 起在海报上点右键，弹出的是 Emby 自己的作品菜单（标记为已播放、添加到合集或收藏、编辑元数据等）。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+**新海报墙与新番时间表（连接 Emby 时，3.3.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉，海报墙右上角的「原版视图」进 Emby 自己的页面。3.3.1 起在海报上点右键，弹出的是 Emby 自己的作品菜单（标记为已播放、添加到合集或收藏、编辑元数据等）。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
 **媒体库搜索（连接 Emby 时，3.2.0 起）：** Emby 自己的搜索只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字。客户端自己记一份片库里的片名，输入片名中间的字（「巨人」找到《进击的巨人》）、全拼或首字母（`jinjidejuren`、`jjdjr`）、繁体／简体／日文汉字（「长安」和「長安」搜到同一批），或者读音相同的字（「鲁鲁修」找到《反叛的鲁路修》）都能搜到。界面仍是 Emby 自己的搜索页，海报墙、类型标签和近期搜索都没有变。只在连接 Emby 时启用，Jellyfin 不受影响；「设置 → 客户端 → 增强媒体库搜索」默认打开，关掉后和 Emby 原来的搜索完全一样。详见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
 

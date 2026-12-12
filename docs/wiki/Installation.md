@@ -15,7 +15,7 @@
 
 Windows 安装版适合日常使用，由安装器管理程序目录；便携版适合把程序与配置放在同一个文件夹。Mac 正式附件目前仅提供 Apple Silicon 版本。Android 的系统版本和处理器架构必须同时满足要求。iPad / iPhone 通用包和 Apple TV 的 IPA 是两个不同的设备包，不能互换。
 
-无法访问 GitHub 时，可从固定的[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)分享文件夹下载 Windows／Android 安装包；3.1.1 起 Mac、iPhone／iPad 与 Apple TV 的安装包也放在里面（更早版本的这三种安装包网盘里不全，请从 GitHub 发行页下载）。按版本号分子文件夹（3.2.2 在 `3.2.2` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同，请用其中对应版本的 `SHA256SUMS.txt` 校验。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本在 GitHub 发行页。
+无法访问 GitHub 时，可从固定的[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)分享文件夹下载 Windows／Android 安装包；3.1.1 起 Mac、iPhone／iPad 与 Apple TV 的安装包也放在里面（更早版本的这三种安装包网盘里不全，请从 GitHub 发行页下载）。按版本号分子文件夹（3.3.2 在 `3.3.2` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同，请用其中对应版本的 `SHA256SUMS.txt` 校验。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本在 GitHub 发行页。
 
 ## Windows 安装版
 
