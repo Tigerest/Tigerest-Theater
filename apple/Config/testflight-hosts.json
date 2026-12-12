@@ -1,0 +1,25 @@
+{
+  "about": [
+    "Every host named in the code and web payload of the iPhone / iPad and Apple TV apps, and what the TestFlight variant does with it.",
+    "apple/tools/testflight_hosts.py reads this before an upload and stops when a host is missing here.",
+    "A new host is the owner's decision, not the uploader's: ask before adding one.",
+    "use: own = the project's own services, requested by every build;",
+    "     blocked = requested by GitHub builds only; each file naming it must check Distribution.testFlight;",
+    "     link = never requested by the app: a link the user opens, a URL shape it recognises, a namespace or a comment."
+  ],
+  "hosts": {
+    "nas.tigerest.top": { "use": "own", "note": "专属服务器的远程线路，以及自有服务（弹幕、评论、头像、番剧元数据）" },
+    "danmaku-api.152468.xyz": { "use": "link", "note": "弹幕服务用过的旧地址：只用来把旧设置改写到现用地址，不再请求" },
+    "api.so.360kan.com": { "use": "blocked", "note": "360 影视搜索：手动搜索弹幕时查作品" },
+    "api.web.360kan.com": { "use": "blocked", "note": "360 影视：作品的分集列表" },
+    "api.tmdb.org": { "use": "blocked", "note": "TMDB：手动搜索弹幕时查作品" },
+    "api.danmu.icu": { "use": "blocked", "note": "弹幕聚合接口：按优酷、腾讯视频等页面地址取弹幕" },
+    "api.github.com": { "use": "blocked", "note": "更新检查的后备来源；上架版由 TestFlight 更新" },
+    "github.com": { "use": "link", "note": "更新页里的项目链接和发布页地址" },
+    "space.bilibili.com": { "use": "link", "note": "更新页里的作者主页链接" },
+    "v.youku.com": { "use": "link", "note": "只用来识别优酷页面地址的格式" },
+    "dev.emby.media": { "use": "link", "note": "代码注释里的 Emby 接口文档地址" },
+    "www.w3.org": { "use": "link", "note": "SVG 命名空间" },
+    "www.apple.com": { "use": "link", "note": "plist 的 DTD 声明" }
+  }
+}

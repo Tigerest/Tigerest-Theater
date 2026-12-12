@@ -15,7 +15,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>3.3.2</string>
 	<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<string>$(TIGEREST_BUILD_NUMBER:default=332)</string>
 	<key>TigerestDistribution</key>
 	<string>$(TIGEREST_DISTRIBUTION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

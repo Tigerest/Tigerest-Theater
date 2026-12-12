@@ -33,3 +33,28 @@ the end, before the `tigerest-mirrors` marker. `--platforms` names what this ver
 ships; the tool looks up the other platforms' packages on GitHub. When another
 platform's package joins the same release page later, regenerate both tables so its
 row points at this version.
+
+# TestFlight
+
+iPhone / iPad and Apple TV also go to TestFlight, as the `testflight` variant of the
+release commit (`TIGEREST_DISTRIBUTION=testflight`: no dedicated server listed, no
+update checks, no third-party danmaku lookups). Once a release that ships either
+Apple package is published, the Mac session uploads it as part of that release, from
+the release commit with a clean tree, without waiting to be asked:
+
+    python3 apple/tools/testflight.py --upload
+
+The command skips a platform this commit has already uploaded, so it can be repeated;
+`--platform ios` or `--platform tvos` uploads one. A release with no iPhone / iPad or
+Apple TV package uploads nothing. Say in the release report what was uploaded, with
+the build number the command prints.
+
+The command stops when the apps name a host that `apple/Config/testflight-hosts.json`
+does not list. What the TestFlight variant may reach is the owner's decision: report
+the host and where it appears, and add it to the file only on their answer. Requests
+meant for GitHub builds only go behind `Distribution.testFlight`.
+
+Version bumps: `CFBundleVersion` in both Apple plists reads
+`$(TIGEREST_BUILD_NUMBER:default=332)`; change the number after `default=`.
+`CFBundleShortVersionString` keeps three numbers, since App Store Connect takes no
+more (a fix release names itself in `TigerestVersion`).
