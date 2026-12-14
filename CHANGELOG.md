@@ -1,5 +1,25 @@
 # 更新记录
 
+## v3.3.3 — 2026-12-14
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.3 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.3/TigerestTheater-3.3.3-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.3 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.3/TigerestTheater-3.3.3-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.3 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.3/TigerestTheater-3.3.3-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.3 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.3/TigerestTheater-3.3.3-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.3 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.3/TigerestTheater-3.3.3-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.2 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.2/TigerestTheater-3.3.2-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows、Android、Mac 与 iPhone／iPad 一起更新到 3.3.3；Apple TV 这一版没有改动，仍是 3.3.2。完整说明见[发布说明](docs/releases/2026-12-14-v3.3.3.md)。
+
+- **手机上，海报墙和新番时间表的顶部跟着滚动收起：** 窗口宽度不超过 760 像素时（手机竖屏，以及横过来仍不到这个宽度的手机），海报墙的标题栏、排序和视图、搜索、预设和筛选，以及时间表的标题栏和概况，往下滑时跟着内容移走，往回滑立刻回来，停在半截时按最后的方向收完或展开完；搜索框有焦点时不收，时间表的星期标题始终留在上面。390×780 的屏幕上海报墙多出约 285 像素，时间表约 245 像素。更宽的横屏、平板和桌面不变。
+- **海报墙不再把其余卡片变暗：** 鼠标指着一张卡片时，其余卡片不再一起暗下去；指着的卡片照旧抬起，上面有跟着鼠标走的高光。
+- **Android 弹幕菜单显示开关和状态：** 菜单最上面是「弹幕」开关，下面一行写着已开启还是已关闭、这个视频加载了多少条弹幕，或者为什么没有（正在匹配、没有匹配到、弹幕服务给出的原因）。视频开始后才打开弹幕时，立刻为正在放的视频匹配，不用等下一个视频。
+- **Mac 弹幕里的 emoji：** emoji 不再显示成方块，emoji 多的片段也不再因为反复查找字体而掉帧；内置单色的 Noto Emoji 字体来画。Windows 的画法不变，安装包里多了这份字体。
+
+**验证：** Windows 发布构建上完整的 CTest 141 项里 140 项通过；失败的一项是这一版新加的手机滚动检查，它用的合成手势在客户端自己的网页引擎里不会结束，改了测试（没有改页面脚本）以后通过。便携版试运行的五项页面测试通过；Windows 客户端实际播放 360 条带 emoji 的本机弹幕，显示正常、丢帧 0。Android 的单元测试没有失败；模拟器上覆盖安装、弹幕菜单和海报墙测试（含顶部随滚动收起）通过，其中海报墙那一项前 10 次因为模拟器自己退出没有跑完；没有在真机上运行。Mac 安装包里的客户端播放同样数量的本机弹幕，libass 回退失败 0 次、丢 13 帧（3.3.2 是 15569 次、2138 帧），海报墙测试两次通过。iPhone／iPad 在模拟器上跑了海报墙的界面测试，顶部随滚动收起在 iOS 27.2 和 26.0 上都看过。各平台都没有装到真机，也没有连真实的片库。
+
 ## v3.3.2 — 2026-12-10
 
 | 平台 | 安装包 | 系统要求 |

@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac、iPhone／iPad 与 Apple TV 的 3.3.2。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac 与 iPhone／iPad 的 3.3.3，以及 Apple TV 的 3.3.2。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -29,6 +29,14 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.3.3 更新了什么（Windows、Android、Mac、iPhone／iPad）
+
+- **手机上，顶部跟着滚动收起：** 海报墙的标题栏、搜索、预设和筛选，以及新番时间表的标题栏和概况，在手机上（窗口宽度不超过 760 像素）往下滑时跟着内容移走，往回滑立刻回来，给海报和节目留出更多地方。更宽的横屏、平板和桌面不变。见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+- **海报墙不再把其余卡片变暗：** 鼠标指着一张卡片时，其余卡片不再一起暗下去，只留跟着鼠标走的高光。
+- **Android 弹幕菜单显示开关和状态：** 菜单最上面是「弹幕」开关，下面一行写着开没开、这个视频加载了多少条弹幕，或者为什么没有。见[弹幕](https://github.com/Tigerest/Tigerest-Theater/wiki/Danmaku)。
+- **Mac 弹幕里的 emoji：** 不再显示成方块，emoji 多的片段也不再掉帧；emoji 是单色的。
+- Apple TV 这一版没有改动，仍是 3.3.2。
 
 ## 3.3.2 更新了什么
 
@@ -218,7 +226,7 @@
 
 2.6.1 起 Windows 网页界面按屏幕刷新率运行，并新增 iPad 客户端；2.7.0 起首页「继续观看」按观看记录排序，兼容 Emby 4.8–4.10 和 .strm 媒体库，并补充了 Apple TV 首版。完整记录见[更新记录](https://github.com/Tigerest/Tigerest-Theater/blob/main/CHANGELOG.md)。
 
-**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.2 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.3 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 ## 各平台功能范围
 

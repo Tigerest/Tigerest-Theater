@@ -105,6 +105,8 @@ Android 在「来源、屏蔽与时间偏移」中管理已有来源；「添加
 
 滚动时长越短，弹幕移动越快；透明度 0 表示完全透明，1 表示不透明。样式值不改变原视频或字幕。
 
+弹幕里的 emoji：Mac 上用内置的单色 Noto Emoji 字体画（3.3.3 起；之前显示成方块，emoji 多的片段还会掉帧），所以是单色的图形，比 Unicode 15 更新的 emoji 仍显示为方块。Windows 用系统的 Segoe UI Emoji，同样是单色。
+
 弹幕刷新受平台、同步方式、显示器和系统呈现影响。高刷弹幕不要求把视频 RIFE 补到同样的帧率；先按正常播放需求配置，再观察实际效果。Windows 用「显示器重采样」时弹幕每次屏幕刷新都移动；用音频时钟时（包括窗口补帧）跟着每一帧画面移动，补到 59.94 帧就是每秒约 60 次，见 [AI 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE#windows-的同步方式)。2.9.5.1 起 Windows 弹幕默认用微软雅黑。
 
 未解决的问题见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。
