@@ -1,5 +1,30 @@
 # 更新记录
 
+## v3.3.4 — 2026-12-15
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.4 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.4/TigerestTheater-3.3.4-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.4 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.4/TigerestTheater-3.3.4-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.4 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.4/TigerestTheater-3.3.4-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.4 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.4/TigerestTheater-3.3.4-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.4 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.4/TigerestTheater-3.3.4-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.4 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.4/TigerestTheater-3.3.4-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+五个平台一起更新到 3.3.4（Apple TV 从 3.3.2 跟上来）。完整说明见[发布说明](docs/releases/2026-12-15-v3.3.4.md)。
+
+- **海报墙顶栏有了全屏、消息和客户端更新按钮：** 海报墙和新番时间表打开时会藏起 Emby 的顶栏，这三个按钮原来就跟着不见了；现在它们放进了海报墙自己的顶栏，未读条数和更新红点照常显示。全屏只在 Windows 和 Mac 上有。
+- **弹幕里的反斜杠（Windows、Mac）：** 一道 `\` 不再显示成两道。只在反斜杠会被 libass 当成转义的地方（后面紧跟 N、n、h 或花括号）插一个看不见的字符，弹幕原文里的 `\N` 仍照原样显示，不会换行。
+- **海报墙：** 同一个 TMDB 编号在 Emby 里对应两个剧集时，不再反复向社区服务请求资料；第一次读片库中途失败时，显示「集数没有读完」和「重试」，回到海报墙时也会重新读，不再停在半截。五个平台都改了。
+- **安全：** 服务器网页不能再让 Windows 和 Mac 的播放器执行任意 mpv 命令（`player.userCommand` 不再对网页开放），交给系统打开的链接只接受 http 和 https；Windows、Mac、Android 和 iPhone／iPad 上，网页不能再修改客户端连接哪台服务器，只能给记住的服务器改名。
+- **离线下载：** 下载字幕时下载的是字幕本身，不再变成下载整部视频，Windows 和 Mac 上可以「打开所在文件夹」；离线记录只存文件名，Windows 便携版连同 `data` 搬到新文件夹后，离线文件跟着新位置走，删除也不会删到旧文件夹。
+- **Android：** 「弹幕来源」对话框开着时换了集，再点「屏蔽此源」或「显示此源」不再闪退。
+- **iPhone／iPad：** 离线视频看完后再播，不再从结尾开始、一闪就关。
+- **Apple TV：** 本机记下的旧进度不再盖掉服务器上的进度；在别的设备上看过之后，回到 Apple TV 显示服务器上的位置。
+- **音乐：** 音量调到 0 后，下一首不再变成 100。
+
+**验证：** Windows 发布构建上完整的 CTest 141 项全部通过，便携版试运行的六项页面测试通过。Android 的单元测试没有失败；模拟器上覆盖安装、弹幕测试和新写的弹幕来源对话框测试通过，把对话框的代码退回 3.3.3 时同一个测试复现了闪退；没有在真机上运行。Mac 整套自动测试 114 项里 111 项一次通过（两项单独重跑通过，一项是以前就有的已知问题），三个 Lua 弹幕测试（含反斜杠）通过。iPhone／iPad 在模拟器上验证了离线视频看完后从头播（换上 3.3.3 的代码就失败）和服务器管理；Apple TV 模拟器的界面测试没有失败，海报墙的两项新测试在 3.3.3 的代码上失败、在这一版上通过。各平台都没有装到真机，也没有连真实的 Emby 或 Jellyfin 服务器。
+
 ## v3.3.3 — 2026-12-14
 
 | 平台 | 安装包 | 系统要求 |
