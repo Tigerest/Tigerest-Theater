@@ -350,6 +350,20 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         #expect(failed.index == nil && !failed.busy && world.record() == nil)
     }
 
+    // Once the server answers again, the next look at the wall reads the library from the start,
+    // instead of staying where the first read stopped.
+    @Test func aFirstReadThatFailedIsReadAgainOnTheNextLook() async throws {
+        let world = World(), shelf = world.shelf()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        world.emby.failing = true
+        await shelf.start()
+        _ = try #require(await wait(shelf) { !$0.error.isEmpty })
+        world.emby.failing = false
+        #expect(await shelf.refresh() == true)
+        let read = try #require(await wait(shelf) { $0.index?.complete == true })
+        #expect(read.error.isEmpty && read.index?.cards.count == 2 && world.record() != nil)
+    }
+
     @Test func theEpisodeToPlayIsTheCopyNotWatchedYet() async throws {
         let world = World()
         defer { try? FileManager.default.removeItem(at: world.root) }
@@ -415,7 +429,11 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         defer { try? FileManager.default.removeItem(at: world.root) }
         world.emby.series("s4", "星海旅团 第二季", tmdb: "9001"); world.emby.season("a4", of: "s4", 2)
         world.emby.episode("e4-1", of: "s4", season: "a4", 1, aired: "2026-10-08")
-        let answer: @Sendable (String, JSONValue) throws -> [String: Any] = { _, _ in ["tv": [String: Any](), "subjects": [String: Any]()] }
+        // The show is answered for both seasons: with nothing matched the wall is shown from Emby alone and never enriched.
+        let answer: @Sendable (String, JSONValue) throws -> [String: Any] = { _, _ in
+            ["tv": ["9001": ["seasons": ["1": [["subject": "701", "episodes": [1, 12], "match": "high"]], "2": [["subject": "702", "episodes": [1, 12], "match": "high"]]]]],
+             "subjects": ["701": ["name": "ほしうみ旅団", "nameCn": "星海旅团", "eps": 12], "702": ["name": "ほしうみ旅団 2", "nameCn": "星海旅团 第二季", "eps": 12]]]
+        }
         let backend = world.backend(asked, answer), shelf = world.shelf(backend: backend)
         await shelf.start()
         let index = try #require(await wait(shelf) { $0.index?.enriched == true && $0.index?.complete == true }?.index)
@@ -426,6 +444,34 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         let kept = try #require(world.store.read(AnimeWorksRecord.self, .metadata)?.record)
         #expect(kept.tv["9001"]?.asked == [1, 2])
         #expect(await backend.learn(index) == false && asked.all.count == 1)
+    }
+
+    // The second card comes after the show was asked about for the first: the request names both seasons,
+    // once. Asked for the new season alone, its answer replaced the first one's and each look found the
+    // other season missing, back and forth without end (one request of both cards was already merged).
+    @Test func aShowThatGetsASecondCardLaterIsAskedAboutOnceForTheSeasonsOfBoth() async throws {
+        let world = World(), asked = Asked()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        let answer: @Sendable (String, JSONValue) throws -> [String: Any] = { _, _ in
+            ["tv": ["9001": ["seasons": ["1": [["subject": "701", "episodes": [1, 12], "match": "high"]], "2": [["subject": "702", "episodes": [1, 12], "match": "high"]]]]],
+             "subjects": ["701": ["name": "ほしうみ旅団", "nameCn": "星海旅团", "eps": 12], "702": ["name": "ほしうみ旅団 2", "nameCn": "星海旅团 第二季", "eps": 12]]]
+        }
+        let backend = world.backend(asked, answer), shelf = world.shelf(backend: backend)
+        await shelf.start()
+        _ = try #require(await wait(shelf) { $0.index?.enriched == true && $0.index?.complete == true })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(asked.all.count == 1 && world.store.read(AnimeWorksRecord.self, .metadata)?.record.tv["9001"]?.asked == [1])
+
+        world.clock.advance(3600)
+        world.emby.series("s4", "星海旅团 第二季", tmdb: "9001"); world.emby.season("a4", of: "s4", 2)
+        world.emby.episode("e4-1", of: "s4", season: "a4", 1, aired: "2026-10-08")
+        #expect(await shelf.refresh(force: true))
+        let index = try #require(await wait(shelf) { $0.index?.cards.count == 3 && $0.index?.enriched == true }?.index)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(asked.all.count == 2)
+        #expect(asked.all.dropFirst().first?.body["tv"] == .array([.object(["id": .string("9001"), "seasons": .array([.number(1), .number(2)])])]))
+        #expect(world.store.read(AnimeWorksRecord.self, .metadata)?.record.tv["9001"]?.asked == [1, 2])
+        #expect(await backend.learn(index) == false && asked.all.count == 2)
     }
 
     @Test func whatTheBackendIsStillFindingOutIsAskedAgainWhenItSaysAndThreeTimesAtMost() async throws {
