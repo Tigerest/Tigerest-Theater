@@ -180,13 +180,9 @@
        pointer's place on the poster from -1 to 1; without them (keys, or less
        motion asked for) the poster only lifts. The card the info strip is about
        keeps a gold ring after the pointer has left. */
-    .tgw .tw-card { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 8px; outline: 0; transition: opacity .3s ease .09s; }
+    .tgw .tw-card { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 8px; outline: 0; }
     .tgw .tw-card:hover, .tgw .tw-card:focus-visible { z-index: 2; }
     .tgw .tw-row:has(.tw-card:hover), .tgw .tw-row:has(.tw-card:focus-visible) { z-index: 3; }
-    /* The rest of the wall steps back at once and comes forward a moment late, so crossing a gap does not flicker.
-       Not during the entrance: a card whose animation ended would drop from 1 to .66 in one frame
-       when the pointer happens to rest on another. */
-    .tgw .tw-canvas:not(.entering):has(.tw-card:hover) .tw-card:not(:hover) { opacity: .66; transition-delay: 0s; }
     .tgw .tw-poster { position: relative; display: block; overflow: hidden; border-radius: 8px; background: var(--panel-2); box-shadow: 0 0 0 1px #ffffff12, 0 4px 14px #0000004d; transition: transform .36s var(--ease), box-shadow .3s ease; }
     /* A poster fades in when it has loaded, over the dark frame that held its place. */
     .tgw .tw-poster img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: transform .65s var(--ease), filter .35s ease, opacity .4s ease; }
@@ -348,9 +344,8 @@
         .tgw .sc-day { scroll-snap-align: center; padding: 0 12px; border-radius: 0; }
         .tgw .sc-day h3 { margin: 0 -12px 8px; padding: 8px 12px; border-radius: 0; }
     }
-    /* A finger has no pointer to rest on a card: nothing lifts and nothing steps back. */
+    /* A finger has no pointer to rest on a card: nothing lifts. */
     @media (hover: none) {
-        .tgw .tw-canvas:not(.entering):has(.tw-card:hover) .tw-card:not(:hover) { opacity: 1; }
         .tgw .tw-card:hover .tw-poster, .tgw .tw-card:hover .tw-poster img { transform: none; }
         .tgw .tw-poster::after { content: none; }
     }
@@ -556,12 +551,10 @@
                     animations.push(card.animate(listed ? LINE_IN : CARD_IN, {duration: listed ? 360 : 540, delay: 130 + line * (listed ? 26 : 62) + column * 30, fill: 'backwards'}));
                 });
             });
-            this.canvas.classList.add('entering');
             return animations;
         }
         entered() {
             this.entering = false;
-            this.canvas.classList.remove('entering');
         }
 
         // keep: the same wall with newer data: it stays where it is, on the card it was on.

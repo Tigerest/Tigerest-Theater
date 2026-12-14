@@ -123,6 +123,23 @@ const run = async ({evaluate, call}) => {
     assert.equal(await evaluate('fixture.page().current.index.enriched'), true, 'the backend\'s answer is in');
     assert.ok((await texts('.tw-facet h3')).some(text => text.startsWith('标签')), 'tags come from the backend');
     assert.equal(await evaluate(`document.querySelectorAll('.tw-card img.in').length > 0`), true, 'posters are shown once they have loaded');
+    // The pointer on a card lifts it and puts the light where the pointer is. The rest of the wall
+    // stays as bright as it was (until 3.3.3 it stepped back). The first card, which the info strip
+    // is about already: resting on another would move the strip to it.
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) {
+        const spot = await evaluate(`(() => { const box = document.querySelector('.tw-card').getBoundingClientRect(); return {x: Math.round(box.left + box.width * .75), y: Math.round(box.top + box.height * .25), still: matchMedia('(prefers-reduced-motion: reduce)').matches}; })()`);
+        await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: spot.x, y: spot.y});
+        await wait(`document.querySelector('.tw-card').matches(':hover')`, 'the pointer is on the first card');
+        await new Promise(done => setTimeout(done, 450));
+        const lit = await evaluate(`(() => { const cards = [...document.querySelectorAll('.tw-card')], poster = cards[0].firstElementChild;
+            return {cards: cards.length, dim: cards.filter(card => getComputedStyle(card).opacity !== '1').length, light: getComputedStyle(poster, '::after').opacity,
+                px: Number(poster.style.getPropertyValue('--px')), py: Number(poster.style.getPropertyValue('--py')), lifted: getComputedStyle(poster).transform !== 'none'}; })()`);
+        assert.ok(lit.cards > 6 && lit.dim === 0 && lit.light === '1' && lit.lifted, 'a card under the pointer is lit and lifted, and no other card steps back: ' + JSON.stringify(lit));
+        if (!spot.still) assert.ok(lit.px > .2 && lit.py < -.2, 'the light is where the pointer is: ' + JSON.stringify(lit));
+        await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 2, y: 2});
+        await wait(`!document.querySelector('.tw-card:hover')`, 'the pointer has left the wall');
+        assert.equal((await view()).focus, seen.focus, 'the info strip is about the same card');
+    }
     const keptKeys = async () => (await evaluate('fixture.keptKeys()')).sort();
     for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length < 2;) await new Promise(done => setTimeout(done, 100));
     assert.deepEqual(await keptKeys(), ['S|U|#works', 'S|U|11'], 'the library and what the backend answered are kept on the device');
