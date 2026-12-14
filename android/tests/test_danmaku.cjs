@@ -3,6 +3,8 @@ require('./media_fixture.cjs')(async({c,url,wait,tap,shot,requests})=>{
  const original=await c.evaluate('api.settings.value("danmaku","apiServer")');
  try{
  await c.evaluate(`api.settings.setValue('danmaku','apiServer','${url}')`);await c.evaluate('api.settings.setValue("mpv","enableDanmaku",true)');
+ // An emulator's own H.264 decoder hangs now and then and takes the bridge with it; the danmaku is what is checked here.
+ if(/^emulator-/.test(process.env.ANDROID_SERIAL||''))await c.evaluate(`api.settings.setValue('video','hardwareDecoding','disabled')`);
  const runId=Date.now();const item={Id:`danmaku-${runId}-ep3`,SeriesName:'验收作品',Name:'第三集',ParentIndexNumber:2,IndexNumber:3};
  await c.evaluate(`api.player.load('${url}/media.mp4',{autoplay:true,startMilliseconds:1000},{type:'video',metadata:${JSON.stringify(item)}},1,-1)`);
  await wait('api.danmaku.sources().then(s=>s.some(v=>v.id==="203"))','season 2 auto-match');assert.ok(!requests.some(r=>r.includes('/comment/103')));
