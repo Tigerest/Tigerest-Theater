@@ -535,6 +535,55 @@ const run = async ({evaluate, call}) => {
         return {total: p.shown.length, first, rows: wall.rows.length, after: document.querySelectorAll('.tw-card').length, last: Boolean(document.querySelector('.tw-card[data-at="' + (p.shown.length - 1) + '"]')), head: Boolean(document.querySelector('.tw-card[data-at="0"]'))}; })()`);
     assert.ok(virtual.first < virtual.total && virtual.last && !virtual.head, 'the wall draws the rows in view: ' + JSON.stringify(virtual));
     await shot('07-phone');
+    // The schedule on a phone: its bar and the week's summary go away with the days in the same way, and the days' names stay right below them.
+    await click('.tw-link[data-page="schedule"]');
+    const resting = `!document.querySelector('.tgw').getAnimations({subtree: true}).some(motion => motion.playState !== 'finished' && motion.effect?.getComputedTiming().endTime < Infinity)`;
+    await wait(`fixture.page().state.page === 'schedule' && document.querySelectorAll('.sc-day').length === 7 && document.querySelectorAll('.sc-item').length > 0 && ${resting}`, 'the schedule on a phone');
+    // A week with more on it than the window holds.
+    await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="test-long-week">.tgw .sc-day { min-height: 1800px; }</style>')`);
+    await frames();
+    const days = `(() => { const p = fixture.page(), grid = document.querySelector('.sc-grid'), port = grid.getBoundingClientRect(), today = document.querySelector('.sc-day.today').getBoundingClientRect();
+        return {inset: p.tuck.height, scrolled: Math.round(grid.scrollTop), app: Math.round(document.querySelector('.tw').getBoundingClientRect().top), grid: Math.round(port.top), top: Math.round(document.querySelector('.tw-top').getBoundingClientRect().top),
+            bottom: Math.round(document.querySelector('.sc-summary').getBoundingClientRect().bottom), names: [...new Set([...document.querySelectorAll('.sc-day h3')].map(name => Math.round(name.getBoundingClientRect().top)))],
+            middle: Math.round(today.left + today.width / 2 - port.left - grid.clientLeft - grid.clientWidth / 2), over: document.querySelector('.tw-top').classList.contains('tw-over')}; })()`;
+    const scrollDays = top => evaluate(`(() => { document.querySelector('.sc-grid').scrollTop = ${top}; fixture.page().tuck.scrolled(); return ${days}; })()`);
+    const opened = await evaluate(days);
+    assert.ok(opened.inset > 100 && opened.inset === opened.bottom - opened.app && opened.grid === opened.app && opened.top === opened.app && opened.scrolled === 0 && !opened.over
+        && opened.names.length === 1 && opened.names[0] === opened.bottom && Math.abs(opened.middle) <= 2,
+        'on a phone the days reach up under the bar and the summary and begin below them, today in the middle: ' + JSON.stringify(opened));
+    await shot('08-phone-schedule-top');
+    const down = await scrollDays(100);
+    assert.ok(down.top === opened.top - 100 && down.bottom === opened.bottom - 100 && down.names.length === 1 && down.names[0] === down.bottom,
+        'the bar and the summary go up with the days, the days\' names right below them: ' + JSON.stringify(down));
+    const away = await scrollDays(1200);
+    assert.ok(away.bottom <= away.app && away.names[0] === away.app, 'and out of sight once the days have gone that far, the names at the top: ' + JSON.stringify(away));
+    const pulled = await scrollDays(1160);
+    assert.ok(pulled.bottom === pulled.app + 40 && pulled.names[0] === pulled.bottom && pulled.over, 'scrolled back, they come back as far, the names below them: ' + JSON.stringify(pulled));
+    await evaluate('fixture.page().tuck.settle()');
+    await wait(`(() => { const d = ${days}; return d.top === d.app && d.names[0] === d.bottom && ${resting}; })()`, 'stopped on the way back, the bar and the summary come back all the way, the names with them');
+    await scrollDays(1300);
+    await evaluate('fixture.page().tuck.settle()');
+    await wait(`(() => { const d = ${days}; return d.bottom <= d.app && d.names[0] === d.app && ${resting}; })()`, 'stopped on the way down, they go all the way');
+    await shot('08-phone-schedule');
+    // A swipe to the next day leaves the top as it is.
+    const sideways = await evaluate(`(() => { const grid = document.querySelector('.sc-grid'), before = grid.scrollLeft; grid.scrollLeft += grid.clientWidth; fixture.page().tuck.scrolled(); return {moved: grid.scrollLeft !== before, hidden: fixture.page().tuck.hidden, ...${days}}; })()`);
+    assert.ok(sideways.moved && sideways.hidden === sideways.inset && sideways.names[0] === sideways.app, 'a swipe to another day leaves the top where it is: ' + JSON.stringify(sideways));
+    // A work opened from the schedule and back: the top as it was left when Emby kept the page; made again, the schedule begins at its top.
+    for (const dropped of [false, true]) {
+        const left = await evaluate(days);
+        await evaluate(`document.querySelector('.sc-item[data-id]').click()`);
+        await wait(`fixture.stack.at(-1).path === '/item'`, 'a work opens from the phone\'s schedule');
+        await frames();
+        await evaluate(`${dropped ? 'fixture.dropHidden(); ' : ''}fixture.router.back()`);
+        await wait(`fixture.page()?.state?.page === 'schedule' && fixture.stack.at(-1).path !== '/item' && document.querySelectorAll('.sc-day').length === 7 && ${resting}`, 'back on the phone\'s schedule');
+        await frames();
+        const again = await evaluate(days);
+        assert.ok(dropped ? again.top === again.app && again.scrolled === 0 && again.names[0] === again.bottom : again.top === left.top && again.scrolled === left.scrolled && again.names[0] === left.names[0],
+            `back from a work (the schedule ${dropped ? 'made again' : 'kept'}): ` + JSON.stringify({left, again}));
+    }
+    await evaluate(`document.getElementById('test-long-week').remove()`);
+    assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back leaves the phone\'s schedule');
+    await wait(`fixture.page().state.page === 'wall' && fixture.page().wall && ${resting}`, 'back on the phone\'s wall');
     await evaluate(`document.documentElement.style.removeProperty('--tgs-safe-bottom')`);
     await size(1440, 900);
     await frames();
@@ -568,6 +617,21 @@ const run = async ({evaluate, call}) => {
         await wait(`(e => e.scrolled > 200 && e.bottom <= e.app + 1 && e.still)(${edge})`, 'a finger drags the top away with the wall', 6000);
         adb('shell', 'input', 'swipe', x, y(.4), x, y(.48), '350');
         await wait(`(e => Math.abs(e.top - e.app) < 1 && e.scrolled > 0 && e.still)(${edge})`, 'a short pull back brings all of it back once the finger has let go', 6000);
+        // The same on the schedule: the bar and the week's summary go with the days, the days' names stay right below them.
+        await click('.tw-link[data-page="schedule"]');
+        await wait(`fixture.page().state.page === 'schedule' && document.querySelectorAll('.sc-day').length === 7 && ${resting}`, 'the schedule on the device');
+        await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="test-long-week">.tgw .sc-day { min-height: 1800px; }</style>')`);
+        await frames();
+        const names = `(() => { const app = document.querySelector('.tw').getBoundingClientRect().top, top = document.querySelector('.tw-top');
+            return {app, top: top.getBoundingClientRect().top, bottom: document.querySelector('.sc-summary').getBoundingClientRect().bottom, name: document.querySelector('.sc-day.today h3').getBoundingClientRect().top,
+                scrolled: document.querySelector('.sc-grid').scrollTop, still: !top.getAnimations().length}; })()`;
+        adb('shell', 'input', 'swipe', x, y(.7), x, y(.25), '400');
+        await wait(`(e => e.scrolled > 200 && e.bottom <= e.app + 1 && Math.abs(e.name - e.app) < 1 && e.still)(${names})`, 'a finger drags the schedule\'s top away, the days\' names left at the top', 6000);
+        adb('shell', 'input', 'swipe', x, y(.4), x, y(.48), '350');
+        await wait(`(e => Math.abs(e.top - e.app) < 1 && Math.abs(e.name - e.bottom) < 1 && e.scrolled > 0 && e.still)(${names})`, 'a short pull back brings it all back, the names below it', 6000);
+        await evaluate(`document.getElementById('test-long-week').remove()`);
+        assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back leaves the device\'s schedule');
+        await wait(`fixture.page().state.page === 'wall' && fixture.page().wall && ${resting}`, 'back on the device\'s wall');
         await size(1440, 900);
         await wait(`innerWidth === 1440 && !document.querySelector('.tw-rail').getAnimations().length`, 'the test has its window back').catch(() => {});
         await idle();

@@ -46,6 +46,7 @@
     .tgw ::-webkit-scrollbar { width: 10px; height: 10px; }
     .tgw ::-webkit-scrollbar-thumb { background: #ffffff1a; border-radius: 5px; border: 3px solid transparent; background-clip: content-box; }
     .tgw ::-webkit-scrollbar-thumb:hover { background: #ffffff3d; background-clip: content-box; }
+    .tgw ::-webkit-scrollbar-corner { background: transparent; }
     .tgw :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
     /* The poster that has the focus, far out of focus, behind the whole page.
@@ -318,10 +319,10 @@
         /* The top of the page, down to the wall, lies over the wall, which reaches up under it, and goes
            away with it (see Tuck). Over cards it has a ground of its own; gone, it stays out of the status bar. */
         .tgw .tw { clip-path: inset(0 -100vw -100vh); }
-        .tgw .tw-top, .tgw .tw-presets, .tgw .tw-chips, .tgw .tw-listhead.on { position: relative; z-index: 3; transition: background-color .2s, box-shadow .2s; }
+        .tgw .tw-top, .tgw .tw-presets, .tgw .tw-chips, .tgw .tw-listhead.on, .tgw .sc-summary { position: relative; z-index: 3; transition: background-color .2s, box-shadow .2s; }
         .tgw .tw-over { background-color: #0b0d12f2; box-shadow: 0 12px 18px -14px #000e; }
         .tgw .tw-tucking { transition: translate .22s var(--ease), background-color .2s, box-shadow .2s; }
-        .tgw .tw-scroll { isolation: isolate; }
+        .tgw .tw-scroll, .tgw .sc-grid { isolation: isolate; }
         .tgw .tw-brand small { display: none; }
         .tgw .tw-brand b { font-size: 19px; }
         .tgw .tw-search { order: 3; flex-basis: 100%; max-width: none; }
@@ -721,16 +722,19 @@
         }
     }
 
-    // On a phone the top of the page (its bar, the presets, the chips and the list's head) goes
-    // away with the wall as it scrolls down, at the wall's pace, and comes back as soon as it
-    // scrolls up, wherever the wall is. The scroller reaches up under the top and begins the wall
-    // below it, so the top covers only cards and only moves, which costs no layout. It never goes
-    // further than the wall has scrolled, which leaves no gap above the first row; stopped part of
-    // the way, it goes on the way the wall last went. While the search box has the focus it stays.
+    // On a phone the top of the page (its bar, the presets, the chips and the list's head; on the
+    // schedule its bar and the week's summary) goes away with the wall as it scrolls down, at the
+    // wall's pace, and comes back as soon as it scrolls up, wherever the wall is. The scroller reaches
+    // up under the top and begins the wall below it, so the top covers only cards and only moves,
+    // which costs no layout. It never goes further than the wall has scrolled, which leaves no gap
+    // above the first row; stopped part of the way, it goes on the way the wall last went. While the
+    // search box has the focus it stays.
     class Tuck {
         // parts: the top's pieces, from the top down. placed(height): the scroller now begins the wall that far down.
-        constructor(scroll, parts, placed) {
-            Object.assign(this, {scroll, parts, placed, height: 0, hidden: 0, over: false, last: scroll.scrollTop, drift: 0, rising: false, timer: 0, media: matchMedia(NARROW)});
+        // riders: what sticks to the top of the scroller's content (the days' names), which is where the top
+        // ends while it is all there; they go up with the top, so they stay right below it.
+        constructor(scroll, parts, placed = () => {}, riders = []) {
+            Object.assign(this, {scroll, parts, placed, riders: [...riders], height: 0, hidden: 0, over: false, last: scroll.scrollTop, drift: 0, rising: false, timer: 0, media: matchMedia(NARROW)});
             this.scrolled = this.scrolled.bind(this);
             this.settle = this.settle.bind(this);
             this.remeasure = () => this.measure(true);
@@ -794,9 +798,9 @@
             const over = this.height > 0 && this.scroll.scrollTop - hidden > 12;
             if (hidden === this.hidden && over === this.over && !smooth) return;
             Object.assign(this, {hidden, over});
-            for (const part of this.parts) {
+            for (const part of [...this.parts, ...this.riders]) {
                 part.classList.toggle('tw-tucking', smooth);
-                part.classList.toggle('tw-over', over);
+                if (this.parts.includes(part)) part.classList.toggle('tw-over', over);
                 part.style.translate = hidden ? `0 ${-hidden}px` : '';
             }
         }
@@ -890,8 +894,8 @@
             const id = String(params.parentId || '');
             if (options.refresh === false && this.library?.id === id && this.state && this.shelf?.live()) {
                 // Everything is as it was left: only what changed meanwhile is read.
-                const left = this.left, scroll = this.wall?.scroll;
-                if (left && scroll && Math.abs(scroll.scrollTop - left.top) > .5) { scroll.scrollTop = left.top; this.wall.draw(); }
+                const left = this.left, scroll = this.tuck?.scroll;
+                if (left && scroll && Math.abs(scroll.scrollTop - left.top) > .5) { scroll.scrollTop = left.top; this.wall?.draw(); }
                 if (left) this.tuck?.reset(left.tucked);
                 this.shelf.refresh();
                 this.hold();
@@ -901,7 +905,8 @@
         }
         pause() {
             this.settle();
-            if (this.active) this.left = this.wall ? {top: this.wall.scroll.scrollTop, tucked: this.tuck?.hidden} : null;
+            // The wall's scroller, or the schedule's: the top of the page goes with either (Tuck).
+            if (this.active) this.left = this.tuck ? {top: this.tuck.scroll.scrollTop, tucked: this.tuck.hidden} : null;
             this.active = false;
             // A menu the page was left under (Emby plays from it) may never answer: the keys are the wall's again when it is back.
             this.menuFor = null;
@@ -1200,7 +1205,10 @@
             const index = this.derive().index, state = this.state, store = this.store;
             const draw = () => {
                 if (this.state.page !== 'schedule' || this.current?.index !== index) return;
-                const top = keep ? this.find('.sc-grid')?.scrollTop || 0 : 0, left = keep ? this.find('.sc-grid')?.scrollLeft || 0 : null;
+                const old = this.find('.sc-grid'), top = keep ? old?.scrollTop || 0 : 0, left = keep ? old?.scrollLeft || 0 : null;
+                // The top of the page as the schedule had it (Tuck), and how far down the days began then.
+                const tucked = keep ? this.tuck?.hidden || 0 : 0, before = this.tuck?.height || 0;
+                this.tuck?.destroy();
                 const answer = index.enriched ? this.answer : null;
                 this.context = {index, selection: {}, expanded: {}, text: '', total: 0, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
                 this.model = A().schedule(index, answer, {mine: state.mine, all: state.all});
@@ -1213,12 +1221,18 @@
                     <button class="tw-toggle" data-page="wall">回海报墙</button></div></header>`
                     + scheduleHtml(this.model, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
-                if (keep) { grid.scrollTop = top; grid.scrollLeft = left; }
-                else if (grid.scrollWidth > grid.clientWidth + 1) this.find('.sc-day.today')?.scrollIntoView({inline: 'center', block: 'nearest'});
+                // On a phone the bar and the summary go away with the days, and the days' names stay right below them.
+                this.tuck = new Tuck(grid, [this.find('.tw-top'), this.find('.sc-summary')], undefined, grid.querySelectorAll('.sc-day h3'));
+                if (keep) { grid.scrollTop = top && top - before + this.tuck.height; grid.scrollLeft = left; }
+                else if (grid.scrollWidth > grid.clientWidth + 1) {
+                    // Today in the middle: sideways only, the days beginning where they are, below the top of the page.
+                    const day = this.find('.sc-day.today')?.getBoundingClientRect(), port = grid.getBoundingClientRect();
+                    if (day) grid.scrollLeft += day.left + day.width / 2 - port.left - grid.clientLeft - grid.clientWidth / 2;
+                }
+                this.tuck.reset(tucked);
             };
             this.wall?.destroy();
-            this.tuck?.destroy();
-            this.wall = this.tuck = null;
+            this.wall = null;
             draw();
             // The backend's list for this quarter, when there is one and it was not asked for yet.
             if (index.enriched && !this.answer) Promise.resolve(store.schedule()).then(answer => { if (answer && !this.answer) { this.answer = answer; keep = true; draw(); } }).catch(() => {});
