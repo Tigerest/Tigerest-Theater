@@ -471,6 +471,7 @@ Tigerest Theater 建立在许多开源项目之上。下面按用途列出直接
 **字体与其他**
 
 - [思源宋体](https://github.com/adobe-fonts/source-han-serif)与[思源黑体](https://github.com/adobe-fonts/source-han-sans)（Adobe）：桌面内置字体，以及 iPad 与 Apple TV 的默认字幕字体。
+- [Noto Emoji](https://github.com/googlefonts/emoji-bw)（Google）：Mac 桌面版弹幕里的 emoji。
 - Kotlin、AndroidX 与 [OkHttp](https://github.com/square/okhttp)：Android 客户端；[OpenSSL](https://www.openssl.org/)：Windows 的加密连接；[Inno Setup](https://jrsoftware.org/isinfo.php)：Windows 安装程序。
 
 感谢以上项目的作者和贡献者，也感谢 Emby 与 Jellyfin 社区。感谢在 GitHub Issue、B站和客户端「上报问题」里反馈问题的用户。上述名称和商标归各自所有者所有，本项目与它们没有隶属关系。

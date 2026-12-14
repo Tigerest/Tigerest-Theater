@@ -565,6 +565,8 @@ if(Python3_Interpreter_FOUND)
            COMMAND ${Python3_EXECUTABLE} -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_webengine_runtime_deployment.py")
   add_test(NAME test_bundle_integrity
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_bundle_integrity.py)
+  add_test(NAME test_danmaku_emoji_font
+           COMMAND ${Python3_EXECUTABLE} -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_emoji_font.py")
 endif()
 
 find_program(Node_EXECUTABLE node)
@@ -893,5 +895,8 @@ find_program(LUAJIT_EXECUTABLE luajit)
 if(LUAJIT_EXECUTABLE)
   add_test(NAME test_danmaku_bottom_scroll
            COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_bottom_scroll.lua
+                   ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc_danmaku)
+  add_test(NAME test_danmaku_emoji_runs
+           COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_emoji_font.lua
                    ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc_danmaku)
 endif()

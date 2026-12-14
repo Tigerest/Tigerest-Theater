@@ -346,6 +346,8 @@ def test_mpv_bundle() -> None:
         "resources/mpv/plugins/emby_quality.lua",
         "resources/mpv/plugins/profile_menu.lua",
         "resources/mpv/fonts/Source Han Serif SC-Bold.ttf",
+        "resources/mpv/fonts/NotoEmoji-Variable.ttf",
+        "resources/mpv/plugins/uosc_danmaku/modules/emoji.lua",
     ]
     for relative in required:
         require((ROOT / relative).is_file(), f"missing MPV bundle asset: {relative}")

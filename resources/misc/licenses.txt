@@ -82,4 +82,9 @@ Others:
   Copyright (c) 1991-2026 Unicode, Inc. All rights reserved.
 - OpenCC character tables, traditional and Japanese forms in the title search's
   character table: Apache License 2.0 (https://github.com/BYVoid/OpenCC/blob/master/LICENSE)
+- Noto Emoji 3.002 (mpv/fonts/NotoEmoji-Variable.ttf, unmodified
+  NotoEmoji[wght].ttf from https://github.com/google/fonts/tree/main/ofl/notoemoji,
+  SHA-256 de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551),
+  emoji in danmaku on macOS: SIL Open Font License 1.1, full text in
+  misc/NotoEmoji-OFL.txt. Copyright 2013 Google LLC.
 

@@ -2,6 +2,10 @@ local msg   = require 'mp.msg'
 local utils = require 'mp.utils'
 local s2t   = require("dicts/s2t_chars")
 local t2s   = require("dicts/t2s_chars")
+local Emoji = require("modules/emoji")
+
+-- libass on macOS cannot draw emoji from the system fonts; see modules/emoji.lua.
+local emoji_font = mp.get_property_native("platform") == "darwin"
 
 local function ass_escape(text)
     return text:gsub("\\", "\\\\")
@@ -753,6 +757,12 @@ function convert_danmaku_to_ass_events(force)
         end
 
         if style and effect then
+            if emoji_font then
+                -- Lanes were laid out from the plain text above; this only
+                -- names the font the emoji are drawn with.
+                text = Emoji.ass_text(clean_text, ass_escape, options.fontname or "sans-serif")
+                    :gsub("x(%d+)$", "{\\b1\\i1}x%1")
+            end
             text = effect .. color_text .. text
             local event = {
                 orig_time = ev.orig_time,
