@@ -114,17 +114,28 @@ public actor AnimeBackend {
         var tv: [AnimeWorksRequest.Series] = [], movie: [String] = []
         // The backend was still finding out about this one and said when to ask again.
         func due(_ retry: Double?) -> Bool { retry.map { $0 > 0 && asked >= $0 } ?? false }
+        // One TMDB id can be on two cards (Emby holds the show twice, each with seasons of its own):
+        // it is asked about once, for the seasons of both and those asked before, so that neither
+        // answer replaces the other and the next look finds nothing missing (it asked without end).
+        var shows: [String: (seasons: Set<Int>, current: Bool)] = [:], order: [String] = [], films = Set<String>()
         // An id is whatever the library's owner typed into Emby; only a TMDB number is worth asking about.
         for card in index.cards where AnimeWorksRequest.validID(card.tmdb) {
             if card.kind == .movie {
-                if record.movie[card.tmdb].map({ due($0.retry) || asked - $0.at > Self.worksTTL }) ?? true { movie.append(card.tmdb) }
+                if films.insert(card.tmdb).inserted,
+                   record.movie[card.tmdb].map({ due($0.retry) || asked - $0.at > Self.worksTTL }) ?? true { movie.append(card.tmdb) }
                 continue
             }
             let seasons = card.seasons.map(\.i).filter(AnimeWorksRequest.seasons.contains)
-            let known = record.tv[card.tmdb], current = card.airing || card.seasons.contains(where: \.upcoming)
             guard !seasons.isEmpty else { continue }
-            if known.map({ due($0.retry) || asked - $0.at > (current ? Self.airingTTL : Self.worksTTL) || !seasons.allSatisfy($0.asked.contains) }) ?? true {
-                tv.append(.init(id: card.tmdb, seasons: seasons))
+            if shows[card.tmdb] == nil { order.append(card.tmdb) }
+            shows[card.tmdb, default: ([], false)].seasons.formUnion(seasons)
+            if card.airing || card.seasons.contains(where: \.upcoming) { shows[card.tmdb]?.current = true }
+        }
+        for id in order {
+            guard let show = shows[id] else { continue }
+            let known = record.tv[id]
+            if known.map({ due($0.retry) || asked - $0.at > (show.current ? Self.airingTTL : Self.worksTTL) || !show.seasons.isSubset(of: Set($0.asked)) }) ?? true {
+                tv.append(.init(id: id, seasons: show.seasons.union(known?.asked ?? []).sorted()))
             }
         }
         let batches = AnimeWorksRequest.batches(tv: tv, movie: movie)
@@ -463,6 +474,12 @@ public actor AnimeShelf {
     /// has watched or marked since. force: check now, even right after another.
     /// true when the index was built again.
     @discardableResult public func refresh(force: Bool = false) async -> Bool {
+        // A first read that failed part way is read again, not left where it stopped.
+        if started, !complete, !error.isEmpty, !busy, !stopped, !refreshing {
+            started = false; error = ""; emit()
+            await start()
+            return complete
+        }
         guard rows != nil, complete, meta != nil, !stopped, !refreshing else { return false }
         if !force && ms - checked < Self.refreshGap { return false }
         checked = ms

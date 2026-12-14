@@ -6,6 +6,8 @@ const http = require('node:http');
 const zlib = require('node:zlib');
 const {setTimeout: delay} = require('node:timers/promises');
 const withBrowser = require('./community_browser.cjs');
+// load-script and the probe's messages need the raw mpv commands, which the client gives pages in automated tests only.
+process.env.TIGEREST_MPV_TEST_COMMANDS = '1';
 const frame = Buffer.alloc(64 * 36 * 3 / 2, 128);
 frame.fill(32, 0, 64 * 36);
 const video = Buffer.concat([Buffer.from('YUV4MPEG2 W64 H36 F24:1 Ip A1:1 C420jpeg\n'),

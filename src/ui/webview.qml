@@ -386,8 +386,8 @@ Window
       const pending = serverSelection;
       if (!pending) return;
       serverSelection = null;
-      components.settings.setValue("main", "userWebClient", pending.previousAddress);
-      components.settings.setValue("main", "serverConnectionMode", pending.previousMode);
+      hostSettings.setValue("main", "userWebClient", pending.previousAddress);
+      hostSettings.setValue("main", "serverConnectionMode", pending.previousMode);
       // With error pages disabled, failures before commit leave the chooser
       // document in place. Unlock it rather than going back past it.
       components.system.markServerSelectionError();
@@ -426,8 +426,9 @@ Window
           previousAddress: components.settings.value("main", "userWebClient"),
           previousMode: components.settings.value("main", "serverConnectionMode")
         };
-        components.settings.setValue("main", "userWebClient", server);
-        components.settings.setValue("main", "serverConnectionMode", mode);
+        // Pages may not write these (SettingsComponent::setValue); the client does, through hostSettings.
+        hostSettings.setValue("main", "userWebClient", server);
+        hostSettings.setValue("main", "serverConnectionMode", mode);
         web.url = target;
       })
 
@@ -474,7 +475,7 @@ Window
             loadingInfo.url.toString() === web.url.toString() && /^https?:/.test(web.url.toString())) {
           // Only a loaded server page becomes a remembered server.
           if (web.serverSelection.history)
-            components.settings.setValue("main", "knownServers", web.serverSelection.history);
+            hostSettings.setValue("main", "knownServers", web.serverSelection.history);
           web.serverSelection = null;
           web.history.clear();
         }

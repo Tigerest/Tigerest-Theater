@@ -81,6 +81,7 @@ signals:
 struct ReceiverSlot
 {
   std::function<void(void)> m_function;
+  std::function<void(const QString&)> m_functionWithArguments;
   QObject* m_receiver;
   QByteArray m_slot;
   bool m_hasArguments;
@@ -98,6 +99,8 @@ public:
 
   void registerHostCommand(const QString& command, QObject* receiver, const char* slot);
   void registerHostCommand(const QString& command, std::function<void(void)> function);
+  // For a command whose receiver is not to be a method pages can call.
+  void registerHostCommandWithArguments(const QString& command, std::function<void(const QString&)> function);
 
   // Called by web to actually execute pending actions. This is done in reaction
   // to hostInput(). The actions parameter contains a list of actions which

@@ -26,7 +26,8 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
         val generation = epoch
         activity.runOnUiThread { if(generation == epoch && proxy === target) target.postMessage(JSONObject().put("component",component).put("signal",signal).put("args",args).toString()) }
     }
-    fun request(text: String, reply: JavaScriptReplyProxy) {
+    /** [fromAssets]: the page is one of the app's own (the server chooser), not a server's. */
+    fun request(text: String, reply: JavaScriptReplyProxy, fromAssets: Boolean = false) {
         if(text.length > 1024*1024) return
         proxy = reply; val generation = epoch
         val request = runCatching { JSONObject(text) }.getOrNull() ?: return
@@ -37,7 +38,7 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
             if(generation != epoch) return@Runnable
             val id = request.optLong("id"); if(id <= 0) return@Runnable
             val response = JSONObject().put("id",id)
-            try { response.put("result",call(request.getString("component"),request.getString("method"),request.optJSONArray("args") ?: JSONArray()) ?: JSONObject.NULL) }
+            try { response.put("result",call(request.getString("component"),request.getString("method"),request.optJSONArray("args") ?: JSONArray(),fromAssets) ?: JSONObject.NULL) }
             catch(error: Exception) { DiagnosticsLog.app.record("error","Bridge operation failed: ${error.javaClass.simpleName}"); response.put("error",if(error is IllegalArgumentException || error is IllegalStateException) error.message?.take(180) ?: "操作无效" else "客户端操作失败，请重试") }
             // Preserve signal-before-reply ordering even when the operation ran
             // on main; callers may start a new session immediately after stop.
@@ -50,10 +51,10 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
             component == "system" && method in setOf("systemInformation","debugInformation","finishServerSelection","takeServerSelectionError")
         if(onUi) activity.runOnUiThread(operation) else executor.execute(operation)
     }
-    private fun call(component: String, method: String, args: JSONArray): Any? = when(component) {
+    private fun call(component: String, method: String, args: JSONArray, fromAssets: Boolean): Any? = when(component) {
         "player" -> player.dispatch(method,args)
         "settings" -> when(method) {
-            "setValue" -> settings.set(args.getString(0),args.getString(1),args.get(2))
+            "setValue" -> settings.setFromPage(args.getString(0),args.getString(1),args.get(2),fromAssets)
             "resetToDefault" -> settings.reset(args.getString(0))
             "value" -> settings.get(args.getString(0),args.getString(1))
             else -> throw IllegalArgumentException("设置操作无效")

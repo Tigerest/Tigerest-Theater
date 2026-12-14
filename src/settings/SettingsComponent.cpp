@@ -388,7 +388,63 @@ QVariant SettingsComponent::value(const QString& sectionID, const QString &key)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+bool SettingsComponent::isConnectionSetting(const QString& sectionID, const QString& key)
+{
+  if (sectionID == SETTINGS_SECTION_PATH)
+    return true;
+  return sectionID == SETTINGS_SECTION_MAIN &&
+         (key == "userWebClient" || key == "serverConnectionMode" || key == "knownServers" || key == "ignoreSSLErrors");
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool SettingsComponent::onlyNamesServers(const QString& before, const QString& after)
+{
+  if (before.isEmpty() || after.size() > 32768)
+    return false;
+  const QJsonDocument was = QJsonDocument::fromJson(before.toUtf8()), is = QJsonDocument::fromJson(after.toUtf8());
+  if (!was.isObject() || !is.isObject())
+    return false;
+  QJsonObject wasList = was.object(), isList = is.object();
+  const QJsonArray wasServers = wasList.take("servers").toArray(), isServers = isList.take("servers").toArray();
+  if (wasList != isList || wasServers.size() != isServers.size())
+    return false;
+  // Same servers at the same addresses, in the same order: only what they are called may change.
+  for (qsizetype i = 0; i < wasServers.size(); ++i)
+  {
+    QJsonObject a = wasServers.at(i).toObject(), b = isServers.at(i).toObject();
+    for (const char* shown : {"name", "kind", "serverId"})
+    {
+      a.remove(QLatin1String(shown));
+      b.remove(QLatin1String(shown));
+    }
+    if (a.isEmpty() || a != b)
+      return false;
+  }
+  return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool SettingsComponent::pageMayWrite(const QString& sectionID, const QString& key, const QVariant& next)
+{
+  if (!isConnectionSetting(sectionID, key) || (m_chooserPage && m_chooserPage()))
+    return true;
+  // nativeshell.js names the remembered server a page belongs to.
+  if (sectionID == SETTINGS_SECTION_MAIN && key == "knownServers" &&
+      onlyNamesServers(value(SETTINGS_SECTION_MAIN, key).toString(), next.toString()))
+    return true;
+  qWarning() << "A page may not change the setting" << qUtf8Printable(sectionID + "." + key);
+  return false;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void SettingsComponent::setValue(const QString& sectionID, const QString &key, const QVariant &value)
+{
+  if (pageMayWrite(sectionID, key, value))
+    setHostValue(sectionID, key, value);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void SettingsComponent::setHostValue(const QString& sectionID, const QString &key, const QVariant &value)
 {
   SettingsSection* section = getSection(sectionID);
   if (!section)
@@ -424,7 +480,14 @@ void SettingsComponent::setValues(const QVariantMap& options)
     if (values.isNull())
       section->resetValues();
     else
-      section->setValues(values);
+    {
+      // A refused value stays as it is (a key left out would be reset).
+      QVariantMap allowed = values.toMap();
+      for (auto it = allowed.begin(); it != allowed.end(); ++it)
+        if (!pageMayWrite(key, it.key(), it.value()))
+          it.value() = section->value(it.key());
+      section->setValues(allowed);
+    }
 
     saveSection(section);
   }

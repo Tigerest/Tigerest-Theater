@@ -209,6 +209,11 @@ void WindowManager::initializeWindow(QQuickWindow* window)
   {
     connect(m_webView, SIGNAL(zoomFactorChanged()), this, SLOT(onZoomFactorChanged()));
     enforceZoom();
+    // Of the pages, only the bundled server chooser may change which server the client opens.
+    QPointer<QQuickItem> view = m_webView;
+    SettingsComponent::Get().setChooserPageCheck([view] {
+      return view && view->property("url").toUrl().scheme() == QLatin1String("qrc");
+    });
   }
 
   m_infoTimer = new QTimer(this);

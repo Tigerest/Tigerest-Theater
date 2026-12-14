@@ -786,7 +786,7 @@
     class Shelf {
         constructor(store, account, view) {
             Object.assign(this, {store, account, view: {id: String(view.id), name: view.name || '', type: view.type}, rows: null, complete: false, meta: null, index: null,
-                hidden: {}, error: '', busy: false, listeners: new Set(), started: null, refreshing: null, learning: null, checked: 0, stored: 0});
+                hidden: {}, error: '', failed: false, unbuilt: false, busy: false, listeners: new Set(), started: null, refreshing: null, learning: null, checked: 0, stored: 0});
         }
         get key() { return this.account.key + '|' + this.view.id; }
         live() { return this.store.account === this.account && this.store.shelves.get(this.view.id) === this; }
@@ -799,6 +799,11 @@
         fail(error) {
             this.busy = false;
             if (this.account.abort.signal.aborted) return;
+            // Rows a check had already taken before the failure are shown: the next check finds them
+            // the same as the server's and would not build the index again.
+            if (this.unbuilt && this.rows && this.live()) this.rebuild();
+            // A library not read to the end stays so until it is read again (retry).
+            this.failed = !this.complete;
             this.error = String(error?.message || error);
             console.warn('Tigerest Theater: the library was not read for the poster wall', this.error);
             this.emit();
@@ -848,7 +853,10 @@
             const library = assemble(this.view, lists);
             this.hidden = library.hidden;
             this.index = build(library, this.store.worksFor(), clockAt(this.store.now(), this.store.local));
-            this.error = '';
+            this.unbuilt = false;
+            // An answer from the backend rebuilds the index too: a library still not read to the end keeps saying so.
+            if (this.complete) this.failed = false;
+            if (!this.failed) this.error = '';
             this.emit();
         }
         // The Emby id of one episode of a card, for playing it: the copy not
@@ -864,6 +872,14 @@
                 seen ||= row.id;
             }
             return seen;
+        }
+
+        // Once more from the start, after a first reading that failed part of the way.
+        retry() {
+            if (this.busy || !this.live()) return this.started || Promise.resolve();
+            Object.assign(this, {error: '', failed: false, started: null});
+            this.emit();
+            return this.start();
         }
 
         // From the device's record when there is one, else from the server.
@@ -926,6 +942,8 @@
         // What changed on the server since the last check, and what this user
         // has watched or marked since. force: check now, even right after another.
         refresh(force = false) {
+            // A first reading that failed is not checked for changes: it is read again.
+            if (this.failed && !this.busy && this.live()) return this.retry().then(() => true);
             if (!this.rows || !this.complete || !this.live()) return Promise.resolve(false);
             if (this.refreshing) return this.refreshing;
             if (!force && this.store.now() - this.checked < REFRESH) return Promise.resolve(false);
@@ -934,7 +952,7 @@
                 const {meta, rows: held} = this, types = TYPES[this.view.type], series = this.view.type === 'tvshows';
                 if (this.store.now() - meta.full > RENEW) { await this.download(); return true; }
                 let changed = false, synced = meta.synced;
-                const put = (list, id, row) => { if (!same(held[list].get(id), row)) { held[list].set(id, row); changed = true; } };
+                const put = (list, id, row) => { if (!same(held[list].get(id), row)) { held[list].set(id, row); changed = this.unbuilt = true; } };
                 if (meta.delta) {
                     const since = new Date(meta.synced - OVERLAP).toISOString();
                     const stamps = await Promise.all(types.map(type => this.pages(type, {MinDateLastSaved: since}, items => { for (const item of items) put(SHELVES[type][1], String(item.Id), rows[SHELVES[type][0]](item)); })));
@@ -975,7 +993,8 @@
                 await this.strays(held);
                 if (!this.live()) return false;
                 this.meta = {...meta, synced};
-                if (changed) this.rebuild();
+                this.error = '';
+                if (changed || this.unbuilt) this.rebuild();
                 // An unchanged library is written again only to move its date along.
                 if (changed || synced - this.stored > DAY / 4) await this.save();
                 this.store.learn(this);
@@ -1066,7 +1085,8 @@
             if (!account || !TYPES[view?.type]) return null;
             let shelf = this.shelves.get(String(view.id));
             if (!shelf) this.shelves.set(String(view.id), shelf = new Shelf(this, account, view));
-            account.ready.then(() => shelf.start());
+            // A library opened again in the same session is checked for what changed since (at most every REFRESH).
+            account.ready.then(() => shelf.started ? shelf.refresh() : shelf.start());
             return shelf;
         }
 
@@ -1107,13 +1127,25 @@
             const now = this.now(), tv = [], movie = [];
             // "retry": the backend was still finding out about this one and said when to ask again.
             const due = known => !known || Boolean(known.retry && now >= known.retry);
+            // Two cards can carry one TMDB id (a library that lists a later season as a show of its own),
+            // and other libraries keep theirs in the same record: one question per id, with every season
+            // any of them holds, so that an answer never drops what another card needs.
+            const shows = new Map(), films = new Set();
             for (const card of shelf.index.cards) {
                 // An id is whatever the library's owner typed into Emby; only a TMDB number is worth asking about.
                 if (!/^[1-9]\d{0,9}$/.test(card.tmdb || '')) continue;
-                if (card.kind === 'movie') { if (due(works.movie[card.tmdb]) || now - works.movie[card.tmdb].at > WORKS_TTL) movie.push(card.tmdb); continue; }
-                const seasons = card.seasons.map(season => season.i).filter(number => Number.isInteger(number) && number >= 0 && number <= 999);
-                const known = works.tv[card.tmdb], current = card.airing || card.seasons.some(season => season.upcoming);
-                if (seasons.length && (due(known) || now - known.at > (current ? AIRING_TTL : WORKS_TTL) || seasons.some(number => !known.asked.includes(number)))) tv.push({id: card.tmdb, seasons});
+                if (card.kind === 'movie') { films.add(card.tmdb); continue; }
+                const show = shows.get(card.tmdb) || {seasons: new Set(), current: false};
+                for (const season of card.seasons) if (Number.isInteger(season.i) && season.i >= 0 && season.i <= 999) show.seasons.add(season.i);
+                show.current ||= Boolean(card.airing || card.seasons.some(season => season.upcoming));
+                shows.set(card.tmdb, show);
+            }
+            for (const id of films) if (due(works.movie[id]) || now - works.movie[id].at > WORKS_TTL) movie.push(id);
+            for (const [id, show] of shows) {
+                const known = works.tv[id];
+                if (!show.seasons.size || !(due(known) || now - known.at > (show.current ? AIRING_TTL : WORKS_TTL) || [...show.seasons].some(number => !known.asked.includes(number)))) continue;
+                for (const number of known?.asked || []) show.seasons.add(number);
+                tv.push({id, seasons: [...show.seasons].sort((a, b) => a - b)});
             }
             if (!tv.length && !movie.length) return Promise.resolve(false);
             const work = (async () => {

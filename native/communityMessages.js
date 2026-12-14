@@ -7,6 +7,8 @@
         if(className)element.className=className;
         return element;
     };
+    // Copies of the entry on pages that hide Emby's header (the poster wall).
+    const entryCopies=()=>[...(document.querySelectorAll?.('[data-tigerest-messages]')||[])];
     const button=(label,action)=>{
         const element=node('button',label,'tm-button');element.type='button';
         element.addEventListener('click',action);return element;
@@ -128,12 +130,21 @@
                 style();this.entry=button('消息',()=>this.open());this.entry.id='tigerest-message-entry';
                 host.prepend(this.entry);this.badge();
             }
+            // Pages that hide Emby's header (the poster wall) carry a copy of the entry of their own.
+            for(const copy of entryCopies()){
+                if(!copy.tigerestMessages){copy.tigerestMessages=true;copy.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.opener=copy;this.open();});}
+                if(copy.hidden){copy.hidden=false;this.badge();}
+            }
             if(!document.hidden && Date.now()-this.lastSummary>=60000)this.refreshSummary();
         }
         badge(){
-            if(!this.entry)return;
-            this.entry.textContent='消息'+(this.unread>0?' · '+(this.unread>99?'99+':this.unread):'');
-            this.entry.setAttribute('aria-label','消息中心'+(this.unread>0?'，'+this.unread+' 条未读消息':''));
+            const text='消息'+(this.unread>0?' · '+(this.unread>99?'99+':this.unread):''),label='消息中心'+(this.unread>0?'，'+this.unread+' 条未读消息':'');
+            for(const entry of [this.entry,...entryCopies()]){
+                if(!entry)continue;
+                if(entry.textContent!==text)entry.textContent=text;
+                entry.setAttribute('aria-label',label);
+                entry.toggleAttribute('data-unread',this.unread>0);
+            }
         }
         async refreshSummary(){
             if(!this.client.context||this.state?.loading||this.state?.busy)return;
@@ -501,7 +512,8 @@
             this.closeReportDetails();
             const state=this.state;this.state=null;
             if(state){state.unsubscribeAvatars?.();clearTimeout(state.avatarRetryTimer);state.avatarView?.clear();this.client.cancelRequests();++this.summaryVersion;state.panel.close();state.panel.remove();}
-            this.entry?.focus();
+            const opener=this.opener?.isConnected&&!this.opener.hidden?this.opener:this.entry;this.opener=null;
+            opener?.focus();
         }
         reset(block=false){
             const session=this.session(),key=(this.account?!!session?.token:Client.supported(session))?JSON.stringify(session):'';
@@ -509,6 +521,7 @@
             systemCall(this.diagnosticsSystem,'setReportDiagnosticsScope',['']);
             this.diagnosticsSystem=null;this.diagnosticsScope=null;this.diagnosticsReady=null;
             this.entry?.remove();this.entry=null;this.sessionKey='';this.unread=0;this.lastSummary=0;
+            for(const copy of entryCopies())copy.hidden=true;
             this.blockedKey=block?key:null;
         }
         destroy(){this.unsubscribeAccount?.();this.unsubscribeProfile?.();this.reset();}

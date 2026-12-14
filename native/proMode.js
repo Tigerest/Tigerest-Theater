@@ -1219,7 +1219,8 @@ function createProMode(player) {
     };
 
     // Danmaku: the plugin's messages, not mpv options.
-    const danmakuCommand = (...words) => player.userCommand(words.join(' '));
+    // The client passes the words to the danmaku plugin as they are (script-message-to uosc_danmaku).
+    const danmakuCommand = (...words) => player.danmakuMessage(words.map(String));
     function buildDanmaku() {
         danmakuControls.clear();
         danmakuBox.replaceChildren();
@@ -1228,7 +1229,7 @@ function createProMode(player) {
             return;
         }
         const show = buildRow({key: 'show', kind: 'toggle', title: '显示弹幕', help: '本地视频不加载弹幕。'}, () => {
-            danmakuCommand('script-message', 'show_danmaku_keyboard');
+            danmakuCommand('show_danmaku_keyboard');
             // The plugin may decline (a local file): show what it reports.
             setTimeout(syncDanmaku, 800);
         });
@@ -1237,14 +1238,14 @@ function createProMode(player) {
         for (const [text, message] of [['搜索弹幕…', 'open_search_danmaku_menu'], ['添加弹幕源…', 'open_add_source_menu'], ['弹幕延迟…', 'open_source_delay_menu']]) {
             const button = el('button', 'tool', text);
             button.title = '在画面里打开对应的菜单';
-            button.addEventListener('click', () => { danmakuCommand('script-message', message); player.proFocus(true); });
+            button.addEventListener('click', () => { danmakuCommand(message); player.proFocus(true); });
             menus.appendChild(button);
         }
         danmakuBox.append(show.row, menus, el('p', 'note', '下面的样式立即生效，并保存到「设置 → 弹幕样式」。'));
         const stored = window.jmpInfo?.settings?.danmaku;
         for (const def of PRO_DANMAKU_STYLE) {
             const control = buildRow(def, (text, final) => {
-                throttled(PRO_DANMAKU + def.key, text, latest => danmakuCommand('script-message-to', 'uosc_danmaku', 'tigerest-style', def.key, latest));
+                throttled(PRO_DANMAKU + def.key, text, latest => danmakuCommand('tigerest-style', def.key, latest));
                 // The stored setting takes the value the slider is released at.
                 if (final && stored && def.key in stored) stored[def.key] = def.kind === 'toggle' ? text === 'yes' : Number(text);
             });

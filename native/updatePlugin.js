@@ -2,6 +2,7 @@
     'use strict';
     if (global.TigerestUpdate || (global.jmpInfo?.capabilities?.selfUpdate === false && global.jmpInfo?.capabilities?.updateCheck !== true)) return;
     let api, started, state = {}, dialog, style, title, details, notes, progress, actions, entry, entryDot, observer;
+    const ENTRY_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>';
     let disposed = false, autoInstall = false, installInFlight = false, detailsOpen = false, revision = 0;
     // The netdisk buttons stay folded under 备用下载 until asked for or a download fails.
     let backupOpen = false;
@@ -91,7 +92,7 @@
             entry=element('button'); entry.id='tigerest-update-button'; entry.type='button';
             entry.className='headerButton headerSectionItem paper-icon-button-light emby-button-focusscale';
             entry.setAttribute('aria-haspopup','dialog');
-            entry.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>';
+            entry.innerHTML=ENTRY_ICON;
             entryDot=element('span'); entryDot.dataset.updateDot=''; entryDot.setAttribute('aria-hidden','true'); entry.appendChild(entryDot);
             entry.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();open();});
         }
@@ -104,6 +105,19 @@
         const label=actionable() ? `客户端有新版本 ${state.version}，查看更新` : state.status==='downloading' ? '客户端更新正在下载，查看进度' : '客户端更新';
         entry.setAttribute('aria-label',label); entry.title=label;
         entry.setAttribute('aria-expanded',String(detailsOpen));
+        // Pages that hide Emby's header (the poster wall) carry a copy of the entry of their own.
+        for (const copy of document.querySelectorAll('[data-tigerest-update]')) {
+            if (!copy.tigerestUpdate) {
+                copy.tigerestUpdate=true; copy.innerHTML=ENTRY_ICON+'<span data-update-dot aria-hidden="true"></span>';
+                copy.setAttribute('aria-haspopup','dialog');
+                copy.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();open();});
+            }
+            copy.hidden=false;
+            const dot=copy.querySelector('[data-update-dot]');
+            if (dot) dot.hidden=!actionable();
+            copy.setAttribute('aria-label',label); copy.title=label;
+            copy.setAttribute('aria-expanded',String(detailsOpen));
+        }
     }
     function observeHeader() {
         if (disposed || observer || !document.documentElement) return;
@@ -255,7 +269,8 @@
     function destroy() {
         disposed=true;autoInstall=false;api?.system?.appUpdateChanged?.disconnect(receive);
         for (const type of touchEvents) document.removeEventListener(type,touched,true);
-        observer?.disconnect();entry?.remove();dialog?.remove();style?.remove();document.removeEventListener('DOMContentLoaded',render);
+        observer?.disconnect();entry?.remove();dialog?.remove();style?.remove();
+        for (const copy of document.querySelectorAll('[data-tigerest-update]')) copy.hidden=true;document.removeEventListener('DOMContentLoaded',render);
     }
     global.TigerestUpdate={start,check,open,close,destroy};
     global._updatePlugin=class { constructor() { this.name='Update Plugin';this.type='input';this.id='updatePlugin';start(); } };

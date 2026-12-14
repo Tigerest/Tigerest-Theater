@@ -107,6 +107,39 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
         for (key in shown[section].orEmpty()) values.getJSONObject(section).put(key,defaults.getJSONObject(section).get(key))
         prefs.edit().putString("values",values.toString()).apply(); changed(section,JSONObject(values.getJSONObject(section).toString())); return true
     }
+    /**
+     * What a page sets. Which server the client opens is chosen on the bundled chooser
+     * ([fromAssets]); a server's own page may only name the remembered server it is.
+     */
+    @Synchronized fun setFromPage(section: String, key: String, value: Any, fromAssets: Boolean): Boolean {
+        if (!fromAssets && section == "main" && key in CONNECTION)
+            require(key == "knownServers" && onlyNamesServers(string(section,key),value.toString())) { "网页不能修改连接设置" }
+        return set(section,key,value)
+    }
+    companion object {
+        private val CONNECTION = setOf("userWebClient","serverConnectionMode","knownServers")
+        /** Whether two remembered-server lists hold the same servers at the same addresses, in the same order. */
+        fun onlyNamesServers(before: String, after: String): Boolean {
+            if (before.isBlank() || after.length > 32768) return false
+            return runCatching {
+                val was = JSONObject(before); val now = JSONObject(after)
+                val wasServers = was.remove("servers") as? JSONArray ?: return false
+                val nowServers = now.remove("servers") as? JSONArray ?: return false
+                if (canonical(was) != canonical(now) || wasServers.length() != nowServers.length()) return false
+                (0 until wasServers.length()).all { i ->
+                    val a = JSONObject(wasServers.getJSONObject(i).toString()); val b = JSONObject(nowServers.getJSONObject(i).toString())
+                    for (shown in listOf("name","kind","serverId")) { a.remove(shown); b.remove(shown) }
+                    a.length() > 0 && canonical(a) == canonical(b)
+                }
+            }.getOrDefault(false)
+        }
+        private fun canonical(value: Any?): String = when (value) {
+            is JSONObject -> value.keys().asSequence().sorted().joinToString(",","{","}") { JSONObject.quote(it) + ":" + canonical(value.opt(it)) }
+            is JSONArray -> (0 until value.length()).joinToString(",","[","]") { canonical(value.opt(it)) }
+            is String -> JSONObject.quote(value)
+            else -> value.toString()
+        }
+    }
     fun get(section: String, key: String): Any = values.getJSONObject(section).get(key)
     fun string(section: String, key: String) = get(section,key).toString()
     fun number(section: String, key: String) = string(section,key).toDoubleOrNull() ?: 0.0

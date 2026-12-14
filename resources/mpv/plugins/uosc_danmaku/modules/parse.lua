@@ -7,11 +7,27 @@ local Emoji = require("modules/emoji")
 -- libass on macOS cannot draw emoji from the system fonts; see modules/emoji.lua.
 local emoji_font = mp.get_property_native("platform") == "darwin"
 
+-- In a line's text libass reads only \N, \n, \h, \{ and \} as anything but what they
+-- show: a backslash is drawn as it is (doubled, it was drawn twice). One that would make
+-- such a pair with the next character, or that ends the text and so stands before the
+-- tag that may follow, gets an invisible word joiner after it.
+local WORD_JOINER = "\226\129\160"
 local function ass_escape(text)
-    return text:gsub("\\", "\\\\")
-               :gsub("{", "\\{")
-               :gsub("}", "\\}")
-               :gsub("\n", "\\N")
+    local plain = text:gsub("()\\", function(at)
+        local following = text:sub(at + 1, at + 1)
+        if following == "" or following:find("^[Nnh{}]") then return "\\" .. WORD_JOINER end
+    end)
+    return (plain:gsub("{", "\\{")
+                 :gsub("}", "\\}")
+                 :gsub("\n", "\\N"))
+end
+
+-- The count a merged comment ends with ("x3", appended to its text) is set in bold
+-- italics; a backslash right before it must not read that tag as "\{".
+local function bold_count(text)
+    return (text:gsub("(\\?)x(%d+)$", function(slash, count)
+        return slash .. (slash ~= "" and WORD_JOINER or "") .. "{\\b1\\i1}x" .. count
+    end))
 end
 
 -- 构建 per-source 的延迟查询函数
@@ -719,8 +735,7 @@ function convert_danmaku_to_ass_events(force)
         local appear_time = ev.start_time
         local danmaku_type = d.type
         local clean_text = ch_convert_cached(decode_html_entities(d.text))
-        local text = ass_escape(clean_text)
-                    :gsub("x(%d+)$", "{\\b1\\i1}x%1")
+        local text = bold_count(ass_escape(clean_text))
 
         -- 颜色从十进制转为 BGR Hex
         local color = math.max(0, math.min(d.color or 0xFFFFFF, 0xFFFFFF))
@@ -760,8 +775,7 @@ function convert_danmaku_to_ass_events(force)
             if emoji_font then
                 -- Lanes were laid out from the plain text above; this only
                 -- names the font the emoji are drawn with.
-                text = Emoji.ass_text(clean_text, ass_escape, options.fontname or "sans-serif")
-                    :gsub("x(%d+)$", "{\\b1\\i1}x%1")
+                text = bold_count(Emoji.ass_text(clean_text, ass_escape, options.fontname or "sans-serif"))
             end
             text = effect .. color_text .. text
             local event = {

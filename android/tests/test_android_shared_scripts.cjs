@@ -32,6 +32,6 @@ test('watch-together notices keep their duration on Android, which has no mpv co
  plugin.notify('朋友 跳转到 12:34，等待 朋友 就绪…',16000);plugin.notify('同步开始',1499.6);plugin.notify('已和房间同步');
  assert.deepEqual(shown,[['朋友 跳转到 12:34，等待 朋友 就绪…',16000],['同步开始',1500],['已和房间同步',3000]]);
  // The desktop keeps its mpv OSD.
- const commands=[];watchPlugin({userCommand:command=>commands.push(command),showMessage:()=>assert.fail('desktop uses show-text')}).notify('同步开始',1500);
- assert.deepEqual(commands,['show-text "同步开始" 1500']);
+ const commands=[];watchPlugin({showOsdText:(...args)=>commands.push(args),showMessage:()=>assert.fail('desktop uses its OSD')}).notify('同步开始',1500);
+ assert.deepEqual(commands,[['同步开始',1500]]);
 });

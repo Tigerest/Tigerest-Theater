@@ -119,4 +119,21 @@ public enum ServerHistory {
         return (try? validate(result)) != nil ? result : text
     }
     public static func forget(_ text: String, key: String) -> String { serialize(parse(text).filter { $0.key != key }) }
+    /// Whether two lists hold the same servers at the same addresses, in the same order: what a
+    /// server's page may change (it names the server it is), where choosing a server is the app's.
+    public static func onlyNamesServers(_ before: String, _ after: String) -> Bool {
+        guard !before.isEmpty, after.utf8.count <= 32768,
+              let was = (try? JSONSerialization.jsonObject(with: Data(before.utf8))) as? [String: Any],
+              let now = (try? JSONSerialization.jsonObject(with: Data(after.utf8))) as? [String: Any],
+              let wasServers = was["servers"] as? [[String: Any]], let nowServers = now["servers"] as? [[String: Any]],
+              wasServers.count == nowServers.count else { return false }
+        var wasRest = was, nowRest = now
+        wasRest["servers"] = nil; nowRest["servers"] = nil
+        guard NSDictionary(dictionary: wasRest).isEqual(to: nowRest) else { return false }
+        return zip(wasServers, nowServers).allSatisfy { a, b in
+            var a = a, b = b
+            for shown in ["name", "kind", "serverId"] { a[shown] = nil; b[shown] = nil }
+            return !a.isEmpty && NSDictionary(dictionary: a).isEqual(to: b)
+        }
+    }
 }

@@ -52,6 +52,15 @@ withBrowser({
  assert.equal(await evaluate('document.querySelector("#tigerest-update-button").getAttribute("aria-expanded")'),'false','closed details are announced correctly');
  assert.equal(await evaluate('document.querySelector("[data-update-dot]").hidden'),false,'Later keeps the available update reachable');
  assert.deepEqual(await evaluate('calls.at(-1)'),['deferAppUpdate']);
+ // The poster wall hides Emby's header and carries a copy of the entry: filled, following the state, opening the same dialog.
+ await evaluate(`document.body.insertAdjacentHTML('beforeend','<div class="tgw"><button type="button" class="tw-host" data-tigerest-update hidden></button></div>')`);
+ await evaluate('new Promise(resolve=>requestAnimationFrame(resolve))');
+ assert.deepEqual(await evaluate('(()=>{const copy=document.querySelector("[data-tigerest-update]");return [copy.hidden,!!copy.querySelector("svg"),copy.querySelector("[data-update-dot]").hidden,copy.getAttribute("aria-label").includes("2.5.0")]})()'),[false,true,false,true],'the wall copy shows the available update');
+ await evaluate('document.querySelector("[data-tigerest-update]").click()');
+ assert.equal(await dialogOpen(),true,'the wall copy opens the update dialog');
+ assert.equal(await evaluate('document.querySelector("[data-tigerest-update]").getAttribute("aria-expanded")'),'true');
+ await evaluate('document.querySelector("[data-update-action=close]").click()');
+ assert.deepEqual(await evaluate('calls.at(-1)'),['deferAppUpdate']);
  await evaluate(`emit({mirrors:{quark:'https://pan.quark.cn/s/abc123def',baidu:'https://pan.baidu.com/s/1AbCdEf?pwd=ab12'}});document.querySelector("#tigerest-update-button").click()`);
  assert.deepEqual(await actionLabels(),['直接下载','备用下载','夸克网盘','百度网盘','忽略本次更新','稍后'],'netdisk buttons follow the release mirrors');
  const backupShown=()=>evaluate('(()=>{const panel=document.querySelector("#tigerest-update-backup");return !panel.hidden&&panel.getClientRects().length>0&&document.querySelector("[data-update-action=backup]").getAttribute("aria-expanded")==="true"})()');

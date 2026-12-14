@@ -3,21 +3,48 @@
 
     const callSystem = (method, ...args) => window.api.system[method](...args);
 
-    function getNativeDownloadId(rawUrl) {
+    // What a download address is: an item's media, one of its subtitle tracks
+    // (Emby's media info offers those for download), or neither.
+    function parseDownload(rawUrl) {
         try {
             const url = new URL(rawUrl, window.location.href);
-            const match = url.pathname.match(/\/(?:emby\/)?Items\/([^/]+)\/Download$/i)
-                || url.pathname.match(/\/Videos\/([^/]+)\/[^/]+\/Subtitles\//i);
-            return match ? decodeURIComponent(match[1]) : null;
-        } catch (_) {
-            return null;
-        }
+            const media = url.pathname.match(/\/(?:emby\/)?Items\/([^/]+)\/Download$/i);
+            if (media) return {itemId: decodeURIComponent(media[1])};
+            const subtitle = url.pathname.match(/\/Videos\/([^/]+)\/([^/]+)\/Subtitles\/(\d+)\/(?:\d+\/)?Stream\.([A-Za-z0-9]+)$/i);
+            if (subtitle) return {itemId: decodeURIComponent(subtitle[1]), subtitle: {index: Number(subtitle[3]), codec: subtitle[4].toLowerCase()}};
+        } catch (_) { /* not an address */ }
+        return null;
+    }
+    const getNativeDownloadId = rawUrl => parseDownload(rawUrl)?.itemId || null;
+    const SUBTITLE_FILE = /\.(srt|ass|ssa|vtt|sub|smi|sup|ttml|lrc)$/i;
+
+    // A subtitle track is saved as itself, named after its video: never swapped for the media.
+    async function enqueueSubtitleDownload(rawUrl, {itemId, subtitle}) {
+        let item = null;
+        try {
+            if (window.ApiClient && typeof window.ApiClient.getItem === 'function')
+                item = await window.ApiClient.getItem(window.ApiClient.getCurrentUserId(), itemId);
+        } catch (_) { /* named from the address alone */ }
+        const streams = (item?.MediaSources || []).flatMap(source => source.MediaStreams || []);
+        const stream = streams.find(one => one.Type === 'Subtitle' && one.Index === subtitle.index);
+        const base = String(item?.FileName || item?.Name || `媒体 ${itemId}`).replace(/\.[A-Za-z0-9]{1,5}$/, '');
+        const label = stream?.Language || String(subtitle.index);
+        await window.NativeShell.downloadFile({
+            url: new URL(rawUrl, window.location.href).href,
+            itemId,
+            title: `${item?.Name || base} · 字幕 ${stream?.DisplayTitle || label}`,
+            fileName: `${base}.${label}.${subtitle.codec}`
+        });
+        window.tigerestOpenOfflineLibrary();
+        return true;
     }
 
     // Returns false when the address is not a media download this library manages.
     async function enqueueNativeDownload(rawUrl) {
-        const itemId = getNativeDownloadId(rawUrl);
-        if (!itemId) return false;
+        const parsed = parseDownload(rawUrl);
+        if (!parsed) return false;
+        if (parsed.subtitle) return enqueueSubtitleDownload(rawUrl, parsed);
+        const itemId = parsed.itemId;
 
         let item = null;
         let downloadUrl = rawUrl;
@@ -193,7 +220,11 @@
 
                 const controls = document.createElement('div');
                 controls.style.marginTop = '.6em';
-                if (item.status === 'completed') {
+                if (item.status === 'completed' && SUBTITLE_FILE.test(item.fileName || '')) {
+                    // A subtitle is not played on its own: show where it was saved.
+                    if (window.api.system.revealDownload)
+                        controls.appendChild(createButton('打开所在文件夹', () => window.api.system.revealDownload(item.id)));
+                } else if (item.status === 'completed') {
                     controls.appendChild(createButton('播放', () => playOffline(item.id, close)));
                 } else if (item.status === 'downloading') {
                     controls.appendChild(createButton('暂停', () => window.api.system.pauseDownload(item.id)));

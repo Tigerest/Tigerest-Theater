@@ -7,7 +7,7 @@ const controls=source.slice(start,source.indexOf('\ninstallMpvSettingsEntry();',
 const iconFont=process.env.TIGEREST_SETTINGS_ICON_FONT;
 const updateSource=fs.readFileSync(path.join(root,'native/updatePlugin.js'),'utf8');
 const updateStyle=updateSource.slice(updateSource.indexOf('          #tigerest-update-button {'),updateSource.indexOf('          #tigerest-update-dialog {'));
-const updateIcon=updateSource.match(/entry.innerHTML='([^']+)'/)[1];
+const updateIcon=updateSource.match(/ENTRY_ICON='([^']+)'/)[1];
 const gallery=fs.readFileSync(path.join(root,'native/homeGallery.js'),'utf8');
 withBrowser({...iconFont?{'/emby-icons.woff2':{type:'font/woff2',path:path.resolve(iconFont)}}:{},'/avatar.png':{type:'image/png',path:path.join(root,'native/home-art/anime.png')},'/':{type:'text/html',body:'<!doctype html><meta charset="utf-8"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}iframe{display:block}</style><iframe id="fixture"></iframe>'}},async({evaluate:rawEvaluate,call})=>{
  const evaluate=expression=>rawEvaluate(/\bawait\b/.test(expression)?'(async()=>{'+expression+'})()':expression);

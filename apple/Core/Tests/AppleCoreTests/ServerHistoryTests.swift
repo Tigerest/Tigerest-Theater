@@ -67,3 +67,19 @@ import Testing
     #expect(state.cached(key: "custom:" + a.serverURL)?.accessToken == "token-a")
     #expect(!state.history.contains("token-"))
 }
+
+@Test func aServersPageMayOnlyNameTheServers() throws {
+    let one = #"{"version":1,"servers":[{"key":"custom:https://a.example/","mode":"custom","address":"https://a.example/","lastUsed":1}]}"#
+    #expect(ServerHistory.onlyNamesServers(one, #"{"servers":[{"lastUsed":1,"name":"A","kind":"emby","serverId":"abc","address":"https://a.example/","mode":"custom","key":"custom:https://a.example/"}],"version":1}"#))
+    #expect(!ServerHistory.onlyNamesServers(one, #"{"version":1,"servers":[{"key":"custom:https://evil.example/","mode":"custom","address":"https://evil.example/","lastUsed":1}]}"#))
+    #expect(!ServerHistory.onlyNamesServers(one, #"{"version":1,"servers":[{"key":"custom:https://a.example/","mode":"custom","address":"https://a.example/","lastUsed":1},{"key":"custom:https://b.example/","mode":"custom","address":"https://b.example/","lastUsed":1}]}"#))
+    #expect(!ServerHistory.onlyNamesServers(one, #"{"version":2,"servers":[{"key":"custom:https://a.example/","mode":"custom","address":"https://a.example/","lastUsed":1}]}"#))
+    #expect(!ServerHistory.onlyNamesServers("", one))
+    #expect(!ServerHistory.onlyNamesServers(one, "not json"))
+    #expect(!ServerHistory.onlyNamesServers(#"{"servers":[{"name":"A"}]}"#, #"{"servers":[{"name":"B"}]}"#))
+    // What annotate writes passes.
+    let remembered = try ServerHistory.remember("", mode: "custom", address: "https://a.example/", at: 1)
+    let annotated = ServerHistory.annotate(remembered, mode: "custom", address: "https://a.example/", name: "Living room", kind: "emby", serverId: "abc")
+    #expect(annotated != remembered)
+    #expect(ServerHistory.onlyNamesServers(remembered, annotated))
+}

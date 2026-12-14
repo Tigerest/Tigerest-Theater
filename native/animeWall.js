@@ -22,6 +22,14 @@
     const still = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const A = () => window.TigerestAnimeIndex;
 
+    // The page hides Emby's header, and with it the client's own buttons there. The client's
+    // scripts fill and show these copies by their attribute: the message centre
+    // (communityMessages.js), the client update (updatePlugin.js) and the window mode
+    // (nativeshell.js, desktop only). One a platform lacks stays hidden.
+    const HOST_ACTIONS = '<button type="button" class="tw-host" data-tigerest-messages hidden></button>'
+        + '<button type="button" class="tw-host tw-host-icon" data-tigerest-update hidden></button>'
+        + '<button type="button" class="tw-host" data-tigerest-window-mode hidden></button>';
+
     // Every rule is under .tgw, so nothing here reaches Emby's pages and Emby's
     // rules for bare elements lose to these.
     const css = `
@@ -73,6 +81,8 @@
     .tgw .tw-brand small { font-size: 10px; letter-spacing: .2em; color: #afa89e; text-transform: uppercase; }
     .tgw .tw-brand b { font-size: 24px; font-weight: 750; letter-spacing: .025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tgw .tw-brand span { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tgw .tw-retry { margin-left: 6px; padding: 1px 9px; border: 1px solid var(--gold-line); border-radius: 999px; background: var(--gold-soft); color: var(--gold-hi); font: inherit; cursor: pointer; }
+    .tgw .tw-retry:hover { background: var(--gold); color: var(--gold-ink); }
     .tgw .tw-search { flex: 1 1 260px; max-width: 540px; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px; background: var(--glass); border: 1px solid var(--line); border-radius: 8px; transition: background .2s, border-color .2s, box-shadow .2s; }
     .tgw .tw-search:hover { background: #ffffff10; border-color: var(--line-2); }
     .tgw .tw-search:focus-within { background: #ffffff14; border-color: var(--gold-line); box-shadow: 0 0 0 3px #f0c8791f; }
@@ -97,6 +107,16 @@
     .tgw .tw-link.ghost::after { content: "↗"; color: var(--gold); }
     .tgw .tw-link.ghost:hover { background: var(--glass-2); color: var(--text); border-color: var(--line-3); box-shadow: none; }
     .tgw .tw-link.ghost:hover::after { transform: translate(2px, -2px); }
+    .tgw .tw-host { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); color: var(--dim); font: inherit; white-space: nowrap; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+    .tgw .tw-host[hidden] { display: none; }
+    .tgw .tw-host:hover { background: var(--glass-2); color: var(--text); border-color: var(--line-3); }
+    .tgw .tw-host:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .tgw .tw-host:disabled { opacity: .5; cursor: default; }
+    .tgw .tw-host.tw-host-icon { padding: 0; width: 36px; }
+    .tgw .tw-host svg { flex: none; width: 18px; height: 18px; }
+    .tgw .tw-host [data-update-dot] { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--bg); }
+    .tgw .tw-host [data-update-dot][hidden] { display: none; }
+    .tgw .tw-host[data-unread] { color: var(--gold); border-color: #e9bd6380; }
     .tgw .tw-toggle { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); color: var(--dim); white-space: nowrap; transition: background .18s, border-color .18s, color .18s, transform .18s var(--ease); }
     .tgw .tw-toggle:hover { background: var(--glass-2); border-color: var(--line-3); color: var(--text); transform: translateY(-1px); }
     .tgw .tw-toggle[data-toggle]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--mute); transition: background .18s, box-shadow .18s; }
@@ -421,7 +441,7 @@
         const tags = enriched ? card.tags : (movie ? card.genres || [] : []);
         let progress = '', action = '打开', act = 'open';
         if (movie) { progress = card.watched ? '<b>看过了</b>' : '还没看'; action = card.watched ? '再看一遍' : '播放'; act = 'play'; }
-        else if (!index.complete) progress = '正在读取集数和观看进度…';
+        else if (!index.complete) progress = context.failed ? '集数和观看进度没有读完，点上方的「重试」' : '正在读取集数和观看进度…';
         else if (card.next) {
             progress = card.next.started ? `看了 <b>${card.watched}</b> / ${card.files} 集 · 还有 <b>${card.unwatched}</b> 集没看` : `<b>${card.files}</b> 集 · 还没开始看`;
             action = card.next.started ? `继续看 ${card.seasons.length > 1 ? `第 ${card.next.s} 季 ` : ''}第 ${card.next.e} 集` : '从第 1 集开始';
@@ -1097,18 +1117,25 @@
             this.hold();
         }
 
+        // How many works, and whether the episodes are all read (or failed to be: then a way to try again).
+        countHtml(index) {
+            if (index.complete) return `${index.cards.length} 部${this.current?.episodes ? ` · ${this.current.episodes} 集` : ''}`;
+            if (this.shelf?.failed) return `${index.cards.length} 部 · 集数没有读完 <button class="tw-retry" data-act="retry" title="${esc(this.shelf.error)}">重试</button>`;
+            return `${index.cards.length} 部 · 正在读取集数`;
+        }
+
         topHtml(index) {
             const library = this.library, current = this.current;
-            const count = !index ? '' : index.complete ? `${index.cards.length} 部${current.episodes ? ` · ${current.episodes} 集` : ''}` : `${index.cards.length} 部 · 正在读取集数`;
+            const count = !index ? '' : this.countHtml(index);
             const back = '<button class="tw-back" data-act="back" title="返回" aria-label="返回"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
             const ghost = '<button class="tw-link ghost" data-act="original" title="Emby 自己的媒体库页面">原版视图</button>';
-            if (!index) return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span></span></div><div class="tw-tools">${ghost}</div></header>`;
+            if (!index) return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span></span></div><div class="tw-tools">${ghost}${HOST_ACTIONS}</div></header>`;
             return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span>${count}</span></div>
                 <label class="tw-search"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
                     <input type="search" autocomplete="off" spellcheck="false" placeholder="${hintOf(index.enriched)}"><kbd>/</kbd></label>
                 <div class="tw-tools"><select class="tw-sort" title="排序"></select>
                     <span class="tw-seg"><button data-view="poster">海报</button><button data-view="list">列表</button></span>
-                    ${index.type === 'tvshows' ? `<button class="tw-link" data-page="schedule">${scheduleName(index.enriched)}</button>` : ''}${ghost}</div></header>`;
+                    ${index.type === 'tvshows' ? `<button class="tw-link" data-page="schedule">${scheduleName(index.enriched)}</button>` : ''}${ghost}${HOST_ACTIONS}</div></header>`;
         }
 
         // Filters, order or search changed, or (keep) the same view has newer data.
@@ -1121,7 +1148,7 @@
             const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed);
             const list = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection});
             this.shown = list;
-            const context = this.context = {index, selection: state.selection, expanded: state.expanded, text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
+            const context = this.context = {index, failed: Boolean(this.shelf?.failed), selection: state.selection, expanded: state.expanded, text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
             const groupOf = state.sort === 'premiere' && state.view === 'poster' ? entry => A().groupOf(entry.premiere || '') : null;
             this.find('.tw-rail').innerHTML = railHtml(context, result.counts);
             this.find('.tw-chips').innerHTML = chipsHtml(context, this.suggestions(index));
@@ -1134,7 +1161,7 @@
             head.className = 'tw-listhead' + (state.view === 'list' ? ' on' : '');
             head.innerHTML = state.view === 'list' ? listHead(state.sort, sorts) : '';
             const count = this.find('.tw-brand span');
-            if (count) count.textContent = index.complete ? `${index.cards.length} 部${this.current.episodes ? ` · ${this.current.episodes} 集` : ''}` : `${index.cards.length} 部 · 正在读取集数`;
+            if (count) count.innerHTML = this.countHtml(index);
             const search = this.find('.tw-search input'), link = this.find('.tw-link[data-page="schedule"]');
             if (search) search.placeholder = hintOf(index.enriched);
             if (link) link.textContent = scheduleName(index.enriched);
@@ -1211,7 +1238,7 @@
                     <div class="tw-brand"><small>On air</small><b>${scheduleName(index.enriched)}</b><span>${esc(today.slice(0, 4) + ' ' + (A().SEASON_NAMES[month] || ''))}</span></div>
                     <div class="tw-tools"><button class="tw-toggle${state.mine ? ' on' : ''}" data-toggle="mine">只看我在追的</button>
                     ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" data-toggle="all">展示全部当季新番</button>` : ''}
-                    <button class="tw-toggle" data-page="wall">回海报墙</button></div></header>`
+                    <button class="tw-toggle" data-page="wall">回海报墙</button>${HOST_ACTIONS}</div></header>`
                     + scheduleHtml(this.model, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
                 // On a phone the bar and the summary go away with the days, and the days' names stay right below them.
@@ -1420,7 +1447,7 @@
             const set = target.dataset, state = this.state;
             if (set.act === 'back') return void services?.router.back();
             if (set.act === 'original') return this.original();
-            if (set.act === 'retry') { this.shelf.error = ''; this.shelf.started = null; this.shelf.start(); return this.mount(); }
+            if (set.act === 'retry') { this.shelf.retry(); return this.mount(); }
             if (set.act === 'open') return void this.openWork(this.peeked);
             if (set.act === 'play') return void this.playWork(this.peeked);
             if (set.sc !== undefined && !set.facet) {

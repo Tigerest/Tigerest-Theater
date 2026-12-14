@@ -206,8 +206,17 @@ class mpvAudioPlayer {
         }
     }
 
+    // The same preference as the video player (mpvVideoPlayer.js): zero is a
+    // volume the user chose, not a missing one. The old shared Emby key alone
+    // cannot tell them apart, so it is only read when the newer key is absent.
     getSavedVolume() {
-        return this.appSettings.get('volume') || 1;
+        const current = this.appSettings.get('tigerest-mpv-volume-v2');
+        if (current != null && current !== '' && Number.isFinite(Number(current)) && Number(current) >= 0)
+            return Number(current);
+        const saved = this.appSettings.get('volume');
+        if (saved == null || saved === '') return 1;
+        const volume = Number(saved);
+        return Number.isFinite(volume) && volume > 0 ? volume : 1;
     }
 
     currentSrc() {
@@ -312,15 +321,23 @@ class mpvAudioPlayer {
     }
 
     saveVolume(value) {
-        if (value) {
-            this.appSettings.set('volume', value);
+        if (!Number.isFinite(value) || value < 0) return;
+        for (const key of ['tigerest-mpv-volume-v2', 'volume']) {
+            try {
+                this.appSettings.set(key, value);
+            } catch (error) {
+                // Full or unavailable storage must not stop the volume change itself.
+                console.warn('[MPV Audio] Could not save volume preference');
+            }
         }
     }
 
     setVolume(val, save = true) {
+        val = Number(val);
+        if (!Number.isFinite(val) || val < 0) return;
         this._volume = val;
         if (save) {
-            this.saveVolume((val || 100) / 100);
+            this.saveVolume(val / 100);
             this.events.trigger(this, 'volumechange');
         }
         window.api.player.setVolume(val);

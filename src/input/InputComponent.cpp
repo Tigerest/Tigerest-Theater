@@ -129,6 +129,11 @@ void InputComponent::handleAction(const QString& action)
           qDebug() << "Invoking anonymous function";
           recvSlot->m_function();
         }
+        else if (recvSlot->m_functionWithArguments)
+        {
+          qDebug() << "Invoking anonymous function with arguments";
+          recvSlot->m_functionWithArguments(hostArguments);
+        }
         else
         {
           qDebug() << "Invoking slot" << qUtf8Printable(recvSlot->m_slot.data());
@@ -316,6 +321,15 @@ void InputComponent::registerHostCommand(const QString& command, std::function<v
   auto recvSlot = new ReceiverSlot;
   recvSlot->m_function = function;
   qDebug() << "Adding host command:" << qUtf8Printable(command) << "mapped to anonymous function";
+  m_hostCommands.insert(command, recvSlot);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+void InputComponent::registerHostCommandWithArguments(const QString& command, std::function<void(const QString&)> function)
+{
+  auto recvSlot = new ReceiverSlot;
+  recvSlot->m_functionWithArguments = std::move(function);
+  qDebug() << "Adding host command:" << qUtf8Printable(command) << "mapped to anonymous function with arguments";
   m_hostCommands.insert(command, recvSlot);
 }
 

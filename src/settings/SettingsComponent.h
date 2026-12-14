@@ -2,6 +2,7 @@
 #define SETTINGSCOMPONENT_H
 
 #include <QObject>
+#include <functional>
 #include "utils/Utils.h"
 #include "ComponentManager.h"
 #include "SettingsValue.h"
@@ -52,6 +53,9 @@ public:
   void setCommandLineValues(const QStringList& values);
 
   // JS interface
+  // Pages may not choose the server the client opens, nor relax its TLS checks: those settings
+  // (isConnectionSetting) are written by the client itself (setHostValue) and by the bundled
+  // server chooser. A server's page may only name the remembered server it is.
   Q_INVOKABLE void setValue(const QString& sectionID, const QString& key, const QVariant& value);
   Q_INVOKABLE void setValues(const QVariantMap& options);
   Q_INVOKABLE QVariant value(const QString& sectionID, const QString& key);
@@ -107,7 +111,18 @@ public:
 
   void registerSection(SettingsSection* section);
 
+  // For the client itself: never exported to the web channel.
+  void setHostValue(const QString& sectionID, const QString& key, const QVariant& value);
+  // Whether the client's view shows the bundled server chooser; set by WindowManager.
+  void setChooserPageCheck(std::function<bool()> check) { m_chooserPage = std::move(check); }
+  static bool isConnectionSetting(const QString& sectionID, const QString& key);
+  // Whether a remembered-server list differs from another in the servers' names only.
+  static bool onlyNamesServers(const QString& before, const QString& after);
+
 private:
+  bool pageMayWrite(const QString& sectionID, const QString& key, const QVariant& next);
+  std::function<bool()> m_chooserPage;
+
   explicit SettingsComponent(QObject *parent = nullptr);
   bool loadDescription();
   void parseSection(const QJsonObject& sectionObject);
@@ -122,6 +137,19 @@ private:
   bool m_cliIgnoreSSLErrors = false;
 
   void loadConf(const QString& path, bool storage);
+};
+
+// The settings webview.qml writes when the user has chosen a server. Handed to QML as
+// hostSettings, never to the web channel, where SettingsComponent::setValue would refuse them.
+class HostSettings : public QObject
+{
+  Q_OBJECT
+public:
+  using QObject::QObject;
+  Q_INVOKABLE void setValue(const QString& sectionID, const QString& key, const QVariant& value)
+  {
+    SettingsComponent::Get().setHostValue(sectionID, key, value);
+  }
 };
 
 #endif // SETTINGSCOMPONENT_H

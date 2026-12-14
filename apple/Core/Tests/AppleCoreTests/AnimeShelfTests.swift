@@ -408,6 +408,26 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         #expect(await again.learn(index) == true && asked.all[2].body["tv"].array?.count == 2)
     }
 
+    // Emby can hold a show twice, each series with seasons of its own: its TMDB id is asked about
+    // once, for the seasons of both, and nothing is missing the next time (it was asked without end).
+    @Test func aShowOnTwoCardsIsAskedAboutOnceForTheSeasonsOfBoth() async throws {
+        let world = World(), asked = Asked()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        world.emby.series("s4", "星海旅团 第二季", tmdb: "9001"); world.emby.season("a4", of: "s4", 2)
+        world.emby.episode("e4-1", of: "s4", season: "a4", 1, aired: "2026-10-08")
+        let answer: @Sendable (String, JSONValue) throws -> [String: Any] = { _, _ in ["tv": [String: Any](), "subjects": [String: Any]()] }
+        let backend = world.backend(asked, answer), shelf = world.shelf(backend: backend)
+        await shelf.start()
+        let index = try #require(await wait(shelf) { $0.index?.enriched == true && $0.index?.complete == true }?.index)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(asked.all.count == 1)
+        let shows = asked.all[0].body["tv"].array?.filter { $0["id"].string == "9001" } ?? []
+        #expect(shows.count == 1 && shows.first?["seasons"] == .array([.number(1), .number(2)]))
+        let kept = try #require(world.store.read(AnimeWorksRecord.self, .metadata)?.record)
+        #expect(kept.tv["9001"]?.asked == [1, 2])
+        #expect(await backend.learn(index) == false && asked.all.count == 1)
+    }
+
     @Test func whatTheBackendIsStillFindingOutIsAskedAgainWhenItSaysAndThreeTimesAtMost() async throws {
         let world = World(), asked = Asked()
         defer { try? FileManager.default.removeItem(at: world.root) }

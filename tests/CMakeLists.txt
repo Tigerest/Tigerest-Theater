@@ -899,4 +899,7 @@ if(LUAJIT_EXECUTABLE)
   add_test(NAME test_danmaku_emoji_runs
            COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_emoji_font.lua
                    ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc_danmaku)
+  add_test(NAME test_danmaku_backslash
+           COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_backslash.lua
+                   ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc_danmaku)
 endif()

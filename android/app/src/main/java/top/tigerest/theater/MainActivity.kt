@@ -166,7 +166,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             model.player.itemChanged = { item ->
                 val episode = if(item.has("IndexNumber")) "S${item.optInt("ParentIndexNumber",1)} E${item.optInt("IndexNumber")}" else ""
                 controls.setTitle(listOf(item.optString("SeriesName"),episode,item.optString("Name")).filter { it.isNotBlank() }.joinToString(" · "))
-                controls.showControls(); danmaku.autoMatch(item)
+                // Menus opened for the previous item (its subtitles, its danmaku sources) do not apply to this one.
+                controls.closeMenus(); controls.showControls(); danmaku.autoMatch(item)
                 controls.playbackStarted()
             }
             model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread { model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings(); if(section == "mpv") { danmaku.settingsChanged(model.player.state.active); controls.danmakuChanged() } } }

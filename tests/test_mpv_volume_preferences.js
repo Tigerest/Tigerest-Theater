@@ -63,3 +63,38 @@ test('preference write failures do not block initial playback or manual volume c
     assert.equal(nativeVolume, 37);
     assert.deepEqual(writes, ['tigerest-mpv-volume-v2', 'volume', 'tigerest-mpv-volume-v2', 'volume']);
 });
+
+// The music player (mpvAudioPlayer.js) keeps the same preference.
+const audioContext = vm.createContext({window: {}, console});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/mpvAudioPlayer.js'), 'utf8'), audioContext);
+const AudioPlayer = audioContext.window._mpvAudioPlayer;
+
+function audioPlayerFor(saved) {
+    const native = [];
+    audioContext.window.api = {player: {setVolume: value => native.push(value)}};
+    const player = new AudioPlayer({events: {trigger() {}}, appSettings: {get: key => saved.get(key), set: (key, value) => saved.set(key, value)}});
+    return {player, native};
+}
+
+test('music turned down to zero stays at zero for the next track and the next start', () => {
+    const saved = new Map();
+    const {player, native} = audioPlayerFor(saved);
+    assert.equal(player.getVolume(), 100, 'nothing saved yet: full volume');
+    player.setVolume(0);
+    assert.deepEqual([native.at(-1), saved.get('tigerest-mpv-volume-v2'), saved.get('volume')], [0, 0, 0]);
+    assert.equal(player.getSavedVolume(), 0, 'the next track starts from what was saved');
+    assert.equal(audioPlayerFor(saved).player.getVolume(), 0, 'a new player starts silent too');
+    // The video player reads the same key.
+    const video = Object.create(prototype);
+    video.appSettings = {get: key => saved.get(key)};
+    assert.equal(video.getSavedVolume(), 0);
+});
+
+test('the music player ignores a legacy zero and values that are no volume', () => {
+    for (const old of [undefined, '', '0', 0, 'invalid', -1])
+        assert.equal(audioPlayerFor(new Map([['volume', old]])).player.getSavedVolume(), 1, 'legacy value ' + String(old));
+    const saved = new Map(), {player, native} = audioPlayerFor(saved);
+    player.setVolume(42);
+    for (const bad of [NaN, -5, 'loud']) player.setVolume(bad);
+    assert.deepEqual([player.getVolume(), native.at(-1), saved.get('tigerest-mpv-volume-v2')], [42, 42, 0.42]);
+});

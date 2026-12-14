@@ -109,4 +109,34 @@ class SettingsStoreTest {
   val store = SettingsStore(upgraded, description)
   assertEquals("upgrade", store.string("main", "onboardingTour")); assertEquals(false, store.get("main", "checkForUpdates"))
  }
+
+ @Test fun aServersPageCannotChooseTheServerButMayNameIt() {
+  val store = configured(Prefs())
+  for ((key, value) in listOf("userWebClient" to "https://evil.example/", "serverConnectionMode" to "tigerest",
+    "knownServers" to """{"servers":[{"address":"https://evil.example/","mode":"custom"}]}""",
+    "knownServers" to """{"servers":[{"address":"https://media.example/","mode":"custom"},{"address":"https://evil.example/","mode":"custom"}]}""",
+    "knownServers" to ""))
+   assertThrows(key, IllegalArgumentException::class.java) { store.setFromPage("main", key, value, false) }
+  assertEquals("https://media.example/", store.string("main", "userWebClient"))
+  assertEquals("custom", store.string("main", "serverConnectionMode"))
+  assertEquals(servers, store.string("main", "knownServers"))
+  // What nativeshell.js writes on the server's page: the name of the server it is.
+  val named = """{"servers":[{"address":"https://media.example/","mode":"custom","name":"Living room","kind":"emby","serverId":"abc"}]}"""
+  assertTrue(store.setFromPage("main", "knownServers", named, false))
+  assertEquals(named, store.string("main", "knownServers"))
+  // The app's own chooser chooses; the page's other settings stay its own.
+  assertTrue(store.setFromPage("main", "userWebClient", "https://other.example/", true))
+  assertEquals("https://other.example/", store.string("main", "userWebClient"))
+  assertTrue(store.setFromPage("main", "animeWall", false, false))
+ }
+
+ @Test fun onlyNamesServersComparesTheServersNotTheirNames() {
+  val one = """{"servers":[{"key":"custom:https://a.example/","mode":"custom","address":"https://a.example/","lastUsed":1}]}"""
+  assertTrue(SettingsStore.onlyNamesServers(one, """{"servers":[{"lastUsed":1,"name":"A","address":"https://a.example/","mode":"custom","key":"custom:https://a.example/"}]}"""))
+  assertFalse(SettingsStore.onlyNamesServers(one, """{"servers":[{"key":"custom:https://a.example/","mode":"custom","address":"https://a.example/","lastUsed":2}]}"""))
+  assertFalse(SettingsStore.onlyNamesServers(one, """{"version":2,"servers":[{"key":"custom:https://a.example/","mode":"custom","address":"https://a.example/","lastUsed":1}]}"""))
+  assertFalse(SettingsStore.onlyNamesServers("", one))
+  assertFalse(SettingsStore.onlyNamesServers(one, "not json"))
+  assertFalse(SettingsStore.onlyNamesServers("""{"servers":[{"name":"A"}]}""", """{"servers":[{"name":"B"}]}"""))
+ }
 }

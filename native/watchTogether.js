@@ -626,9 +626,8 @@
             if (!text) return;
             if (this.panel) { this.setStatus(text); return; }
             const player = window.api?.player;
-            if (this.sync?.attached && typeof player?.userCommand === 'function') {
-                const quoted = '"' + String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ') + '"';
-                player.userCommand('show-text ' + quoted + ' ' + Math.round(ms));
+            if (this.sync?.attached && typeof player?.showOsdText === 'function') {
+                player.showOsdText(String(text).replace(/\n/g, ' '), Math.round(ms));
                 return;
             }
             if (this.sync?.attached && typeof player?.showMessage === 'function') { player.showMessage(String(text), Math.round(ms)); return; }

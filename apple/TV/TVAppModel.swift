@@ -83,7 +83,8 @@ final class TVAppModel: ObservableObject {
     private var episodeOffset = 0
     private var episodeSeasonOffset = 0
     private var episodeAdjacent: [JSONValue] = []
-    private var localEpisodeUserData: [String: JSONValue] = [:]
+    /// What this TV reported for an episode, shown until the server has it (EpisodeProgress).
+    private var localEpisodeUserData: [String: (userData: JSONValue, reportedAt: Date)] = [:]
     // Emby's own search matches a title only from its start. The titles the
     // signed-in user can see are kept on the device, one list for each user
     // of each server, and a library's search adds what it finds in them.
@@ -986,8 +987,14 @@ final class TVAppModel: ObservableObject {
         }
     }
     private func withLocalEpisodeProgress(_ item: JSONValue) -> JSONValue {
-        guard item["Type"].string == "Episode", let progress = localEpisodeUserData[TVMedia.id(item)], var object = item.object else { return item }
-        object["UserData"] = progress
+        let id = TVMedia.id(item)
+        guard item["Type"].string == "Episode", let local = localEpisodeUserData[id], var object = item.object else { return item }
+        // Once the server has the report, or a later play on another device, its own is shown.
+        if EpisodeProgress.serverCaughtUp(server: item["UserData"], local: local.userData, reportedAt: local.reportedAt) {
+            localEpisodeUserData[id] = nil
+            return item
+        }
+        object["UserData"] = local.userData
         return .object(object)
     }
     private func episodeCurrent(_ generation: UUID) -> Bool {
@@ -1041,7 +1048,7 @@ final class TVAppModel: ObservableObject {
             return .object(object)
         }
         if let selectedItem { self.selectedItem = updated(selectedItem) }
-        if item["Type"].string == "Episode" { localEpisodeUserData[id] = updated(item)["UserData"] }
+        if item["Type"].string == "Episode" { localEpisodeUserData[id] = (updated(item)["UserData"], Date()) }
         episodeQueue = episodeQueue.map(updated)
         episodeAdjacent = episodeAdjacent.map(updated)
         for index in pages.indices { pages[index].items = pages[index].items.map(updated) }

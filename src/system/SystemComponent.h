@@ -54,6 +54,8 @@ public:
   Q_INVOKABLE bool isAddressOnLocalSubnet(const QString& address) const;
 
   static QString extractBaseUrl(const QString& url);
+  // What openExternalUrl opens: an http or https address with a host.
+  static bool isWebAddress(const QString& url);
   void resolveUrl(const QString& url, std::function<void(const QString&)> callback,
                   int timeoutMs = NETWORK_REQUEST_TIMEOUT_MS);
 
@@ -94,6 +96,8 @@ public:
   Q_INVOKABLE void removeDownload(const QString& id);
   Q_INVOKABLE QVariantList downloads() const;
   Q_INVOKABLE QVariantMap downloadInfo(const QString& id) const;
+  // Shows a finished download in the file manager (a subtitle, which the client does not play).
+  Q_INVOKABLE void revealDownload(const QString& id);
   Q_INVOKABLE QString downloadsDirectory() const;
 
   // Local video files from the command line, a later launch or the file
@@ -187,6 +191,7 @@ private:
 
   void setReplyTimeout(QNetworkReply* reply, int ms);
   void checkServerBase(const QString& url, const QString& base, bool discoverPath, quint64 generation);
+  friend class TestSystemComponent;
   void loadDownloadIndex();
   void saveDownloadIndex() const;
   void startDownloadRequest(const QString& id, const QUrl& url, bool resume);

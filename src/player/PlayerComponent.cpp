@@ -377,7 +377,8 @@ bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
 /////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::componentPostInitialize()
 {
-  InputComponent::Get().registerHostCommand("player", this, "userCommand");
+  // Not through userCommand, which pages cannot use.
+  InputComponent::Get().registerHostCommandWithArguments("player", [this](const QString& command) { runMpvCommand(command); });
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4565,7 +4566,7 @@ void PlayerComponent::updateConfiguration()
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
-bool PlayerComponent::userCommand(QString command)
+bool PlayerComponent::runMpvCommand(const QString& command)
 {
 #ifdef Q_OS_WIN
   if (m_shuttingDown) return false;
@@ -4574,6 +4575,46 @@ bool PlayerComponent::userCommand(QString command)
     return false;
   QByteArray cmdUtf8 = command.toUtf8();
   return mpv_command_string(m_mpv->mpv(), cmdUtf8.data()) >= 0;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::userCommand(QString command)
+{
+  static const bool allowed = qEnvironmentVariableIsSet("TIGEREST_MPV_TEST_COMMANDS");
+  if (!allowed)
+  {
+    qWarning() << "A page asked for a raw mpv command; those are for automated tests only";
+    return false;
+  }
+  return runMpvCommand(command);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::showOsdText(const QString& text, int durationMs)
+{
+#ifdef Q_OS_WIN
+  if (m_shuttingDown) return false;
+#endif
+  if (!m_mpv)
+    return false;
+  // An argument list, not a command line: the text is never read as more commands.
+  const auto result = m_mpv->command(QStringList{"show-text", text.left(500), QString::number(qBound(0, durationMs, 60000))});
+  return result.metaType() != QMetaType::fromType<ErrorReturn>();
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::danmakuMessage(const QStringList& words)
+{
+#ifdef Q_OS_WIN
+  if (m_shuttingDown) return false;
+#endif
+  if (!m_mpv || words.isEmpty() || words.size() > 8)
+    return false;
+  QStringList command{"script-message-to", "uosc_danmaku"};
+  for (const QString& word : words)
+    command << word.left(4096);
+  const auto result = m_mpv->command(command);
+  return result.metaType() != QMetaType::fromType<ErrorReturn>();
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

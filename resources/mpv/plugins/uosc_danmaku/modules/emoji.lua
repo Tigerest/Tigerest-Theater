@@ -65,9 +65,6 @@ local PRESENTATION = {
 }
 
 local ZWJ, VS15, VS16, KEYCAP = 0x200D, 0xFE0E, 0xFE0F, 0x20E3
--- After a backslash libass reads "{" as a literal brace, so a tag there would
--- show as text. A word joiner separates them and draws nothing.
-local WORD_JOINER = "\226\129\160"
 
 local function within(ranges, cp)
     local lo, hi = 1, #ranges / 2
@@ -154,8 +151,9 @@ function M.runs(text)
     return runs
 end
 
--- escape(text) is the plugin's ASS escaping. Returns the escaped comment with
--- each emoji run set in M.FONT and the text after it back in base_font.
+-- escape(text) is the plugin's ASS escaping, which keeps a backslash that ends a
+-- piece from reading the font tag after it as "\{". Returns the escaped comment
+-- with each emoji run set in M.FONT and the text after it back in base_font.
 function M.ass_text(text, escape, base_font)
     local runs = M.runs(text)
     if #runs == 0 then return (escape(text)) end
@@ -163,7 +161,6 @@ function M.ass_text(text, escape, base_font)
     for _, run in ipairs(runs) do
         local plain = text:sub(last, run[1] - 1)
         out[#out + 1] = (escape(plain))
-        if plain:sub(-1) == "\\" then out[#out + 1] = WORD_JOINER end
         out[#out + 1] = "{\\fn" .. M.FONT .. "}"
         out[#out + 1] = (escape(text:sub(run[1], run[2])))
         last = run[2] + 1

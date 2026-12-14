@@ -616,6 +616,8 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine *engine = Globals::Engine();
 
     Globals::SetContextProperty("components", &ComponentManager::Get().getQmlPropertyMap());
+    // QML only: the web channel never sees it (see SettingsComponent::setValue).
+    Globals::SetContextProperty("hostSettings", new HostSettings(engine));
 
     // the only way to detect if QML parsing fails is to hook to this signal and then see
     // if we get a valid object passed to it. Any error messages will be reported on stderr

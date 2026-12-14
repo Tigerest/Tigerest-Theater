@@ -50,7 +50,7 @@ local wanted = {
   ['👨‍👩‍👧 🇨🇳 1️⃣ ✅'] = '{\\fnNoto Emoji}👨‍👩‍👧{\\fnHiragino Sans GB} {\\fnNoto Emoji}🇨🇳{\\fnHiragino Sans GB} '
       .. '{\\fnNoto Emoji}1️⃣{\\fnHiragino Sans GB} {\\fnNoto Emoji}✅',
   -- A word joiner keeps the backslash from turning the tag into text.
-  ['反斜杠\\😺'] = '反斜杠\\\\\226\129\160{\\fnNoto Emoji}😺',
+  ['反斜杠\\😺'] = '反斜杠\\\226\129\160{\\fnNoto Emoji}😺',
   ['{x}🐱'] = '\\{x\\}{\\fnNoto Emoji}🐱',
 }
 for clean, text in pairs(wanted) do

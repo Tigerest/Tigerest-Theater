@@ -98,7 +98,8 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
         script?.remove(); if(configured.isNotEmpty()) WebViewCompat.removeWebMessageListener(view,"tigerestNative")
         val allowed = setOf(ASSET_ORIGIN,origin)
         WebViewCompat.addWebMessageListener(view,"tigerestNative",allowed) { _,message,source,isMain,reply ->
-            if(isMain && source.toString().trimEnd('/') in allowed) message.data?.let { bridge.request(it,reply) }
+            val page = source.toString().trimEnd('/')
+            if(isMain && page in allowed) message.data?.let { bridge.request(it,reply,page == ASSET_ORIGIN) }
         }
         val bootstrap = JSONObject().put("version",BuildConfig.VERSION_NAME).put("buildNumber",listOf(BuildConfig.VERSION_CODE.toString(),BuildConfig.GIT_REVISION).filter { it.isNotEmpty() }.joinToString(" · ")).put("deviceName","${android.os.Build.MODEL} / Android").put("mode","desktop").put("userAgent",view.settings.userAgentString).put("scriptPath","$ASSET_ORIGIN/assets/shared").put("mpvConfigMode","embedded").put("mpvConfigDir","安卓应用内配置").put("settings",settings.values).put("sections",settings.sections).put("settingsDescriptions",settings.descriptions)
         val nativeFiles = listOf("serverKind.js","mpvVideoPlayer.js","mpvAudioPlayer.js","inputPlugin.js","sessionNavigationPlugin.js","communityClient.js","communityBridge.js","communitySession.js","communityAvatar.js","communityPublicClient.js","communityAccount.js","communityMessages.js","communityPlugin.js","watchTogetherClient.js","watchTogetherSync.js","watchTogether.js","jellyfinPlugin.js","connectivityHelper.js","serverHistory.js","nativeshell.js","offline.js","homeData.js","homeGallery.js","homeBackdrop.js","homeTransitions.js","homeMotion.js","onboardingTour.js","librarySearchData.js","librarySearch.js","animeIndex.js","animeWall.js","embycompat.js","serverSkinFilter.js","webAppearance.js","ambientBackdrop.js","updatePlugin.js")

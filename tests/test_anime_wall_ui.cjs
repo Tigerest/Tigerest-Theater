@@ -116,6 +116,11 @@ const run = async ({evaluate, call}) => {
     assert.equal(seen.total, 34, 'one card for each show');
     assert.match(seen.brand, /^Library番剧34 部 · \d+ 集$/, 'the name of the library and what it holds: ' + seen.brand);
     assert.equal(seen.count, '共 34 部');
+    // The page hides Emby's header and the client's buttons in it; the top here carries copies for the
+    // client's scripts to fill (communityMessages.js, updatePlugin.js, nativeshell.js). None of them is
+    // on this page, and none of the copies is shown empty.
+    if (!embedded) assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-top .tw-tools .tw-host')].map(node => [Object.keys(node.dataset)[0], node.hidden, node.getClientRects().length])`),
+        [['tigerestMessages', true, 0], ['tigerestUpdate', true, 0], ['tigerestWindowMode', true, 0]], 'the top holds the client\'s buttons, hidden until a script fills them');
     assert.ok(seen.strip && seen.strip === seen.focus, 'the info strip is about the first card: ' + JSON.stringify(seen));
     assert.deepEqual(await texts('.tw-preset'), ['追番更新' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'new').count`), '本季新番' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'quarter').count`),
         '在追' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'following').count`), '没看完的' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'partly').count`),

@@ -272,6 +272,8 @@ import AppleCore
     private func finish(_ generation: UInt64) {
         model.diagnostics.record("info", "Player reached end of file")
         guard state.finish(generation: generation) else { return }
+        // Watched to the end: an offline copy starts from the beginning next time.
+        if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:0); model.offlinePlayback=nil }
         stop(notify: false)
         #if NATIVE_PIP
         pictureInPicture.playbackEnded()
@@ -282,7 +284,11 @@ import AppleCore
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         model.diagnostics.record("info", "Player stop; notify=" + String(notify))
-        if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:position); model.offlinePlayback=nil }
+        if let (coordinator,id)=model.offlinePlayback {
+            // Closed in the last half second counts as watched, as on the TV.
+            let ended = duration.isFinite && duration > 0 && position >= max(0, duration - 0.5)
+            coordinator.saveProgress(id,seconds:ended ? 0 : position); model.offlinePlayback=nil
+        }
         let wasActive = state.finish(generation: state.generation)
         danmakuEpoch &+= 1; model.danmaku.clear(); timer?.invalidate(); timer = nil; temporary = TemporarySpeed()
         engine?.close(); engine = nil; active = false; presented = false; loaded = false

@@ -7,6 +7,12 @@
 #include "../src/settings/SettingsComponent.h"
 #include "../src/settings/SettingsSection.h"
 #include "../src/settings/SettingsValue.h"
+#include "core/ProfileManager.h"
+#include "shared/Paths.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
 
 class TestSystemComponent : public QObject
 {
@@ -20,6 +26,9 @@ private slots:
   void testConnectivityUsesEnteredAddressBeforeWebRedirects_data();
   void testConnectivityReportsHttpStatus();
   void testJsLogKeepsChineseText();
+  void testOnlyWebAddressesOpenOutside();
+  void testPagesCannotChooseTheServer();
+  void testDownloadsFollowTheirFolder();
 };
 
 namespace {
@@ -292,6 +301,130 @@ void TestSystemComponent::testConnectivityReportsHttpStatus()
   QVERIFY(!results.first().at(1).toBool());
   QVERIFY(results.first().size() >= 4);
   QVERIFY(results.first().at(3).toString().contains("403"));
+}
+
+// A page's link opens in the browser only when it is a web address: by its scheme
+// another would open local files or start programs.
+void TestSystemComponent::testOnlyWebAddressesOpenOutside()
+{
+  for (const QString& url : {QStringLiteral("https://github.com/Tigerest/Tigerest-Theater"), QStringLiteral("http://192.168.1.5:8096/web/index.html"),
+                             QStringLiteral("https://pan.baidu.com/s/1AbC?pwd=ab12"), QStringLiteral("https://example.org/路径?q=番剧")})
+    QVERIFY2(SystemComponent::isWebAddress(url), qPrintable(url));
+  for (const QString& url : {QStringLiteral("file:///C:/Windows/System32/calc.exe"), QStringLiteral("C:/Windows/System32/calc.exe"),
+                             QStringLiteral("ms-settings:privacy"), QStringLiteral("smb://nas/share"), QStringLiteral("javascript:alert(1)"),
+                             QStringLiteral("https://"), QStringLiteral("http:///path"), QStringLiteral(""), QStringLiteral("mailto:a@example.org")})
+    QVERIFY2(!SystemComponent::isWebAddress(url), qPrintable(url));
+}
+
+// The server the client opens is chosen on the bundled chooser or by the client itself,
+// never by a server's page; that page may only name the remembered server it is.
+void TestSystemComponent::testPagesCannotChooseTheServer()
+{
+  QTemporaryDir profile;
+  QVERIFY(profile.isValid());
+  Paths::setConfigDir(profile.path()); Paths::setCacheDir(profile.filePath("cache"));
+  ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("Connection settings fixture"));
+  SettingsComponent& settings = SettingsComponent::Get();
+  bool chooser = false;
+  settings.setChooserPageCheck([&chooser] { return chooser; });
+  auto cleanup = qScopeGuard([&settings] {
+    settings.setChooserPageCheck({});
+    ProfileManager::Get().setActiveProfile(Profile()); Paths::setConfigDir({}); Paths::setCacheDir({});
+  });
+  const QString servers = QStringLiteral("{\"version\":1,\"servers\":[{\"key\":\"custom:https://media.example/\",\"mode\":\"custom\",\"address\":\"https://media.example/\",\"lastConnectedAt\":1}]}");
+  auto* main = new SettingsSection(SETTINGS_SECTION_MAIN, PLATFORM_ANY, 0, &settings);
+  for (auto* value : {new SettingsValue("userWebClient", QStringLiteral("https://media.example/")), new SettingsValue("serverConnectionMode", QStringLiteral("custom")),
+                      new SettingsValue("knownServers", servers), new SettingsValue("ignoreSSLErrors", false), new SettingsValue("animeWall", true)})
+    main->registerSetting(value);
+  settings.registerSection(main);
+  auto* path = new SettingsSection(SETTINGS_SECTION_PATH, PLATFORM_ANY, 0, &settings);
+  path->registerSetting(new SettingsValue("startupurl_desktop", QStringLiteral("bundled")));
+  settings.registerSection(path);
+  auto current = [&settings] {
+    return QStringList{settings.value(SETTINGS_SECTION_MAIN, "userWebClient").toString(), settings.value(SETTINGS_SECTION_MAIN, "serverConnectionMode").toString(),
+                       settings.value(SETTINGS_SECTION_MAIN, "knownServers").toString(), settings.value(SETTINGS_SECTION_MAIN, "ignoreSSLErrors").toString(),
+                       settings.value(SETTINGS_SECTION_PATH, "startupurl_desktop").toString()};
+  };
+  const QStringList before = current();
+
+  // A server's page: not by name, not as a section, not through the input map's commands.
+  settings.setValue(SETTINGS_SECTION_MAIN, "userWebClient", QStringLiteral("https://evil.example/"));
+  settings.setValue(SETTINGS_SECTION_MAIN, "serverConnectionMode", QStringLiteral("tigerest"));
+  settings.setValue(SETTINGS_SECTION_MAIN, "ignoreSSLErrors", true);
+  settings.setValue(SETTINGS_SECTION_PATH, "startupurl_desktop", QStringLiteral("https://evil.example/"));
+  settings.setValue(SETTINGS_SECTION_MAIN, "knownServers",
+                    QStringLiteral("{\"version\":1,\"servers\":[{\"key\":\"custom:https://evil.example/\",\"mode\":\"custom\",\"address\":\"https://evil.example/\",\"lastConnectedAt\":1}]}"));
+  settings.setValue(SETTINGS_SECTION_MAIN, "knownServers", QString());
+  settings.setValues({{"key", SETTINGS_SECTION_MAIN}, {"value", QVariantMap{{"userWebClient", "https://evil.example/"}, {"serverConnectionMode", "custom"},
+                      {"knownServers", servers}, {"ignoreSSLErrors", true}, {"animeWall", false}}}});
+  settings.setSettingCommand(QStringLiteral("main.ignoreSSLErrors true"));
+  settings.cycleSettingCommand(QStringLiteral("main.ignoreSSLErrors"));
+  QCOMPARE(current(), before);
+  QCOMPARE(settings.value(SETTINGS_SECTION_MAIN, "animeWall").toBool(), false);
+
+  // ...but the name of the server it is (nativeshell.js annotateRememberedServer).
+  const QString named = QStringLiteral("{\"version\":1,\"servers\":[{\"key\":\"custom:https://media.example/\",\"mode\":\"custom\",\"address\":\"https://media.example/\",\"lastConnectedAt\":1,\"name\":\"Living room\",\"kind\":\"emby\",\"serverId\":\"abc\"}]}");
+  settings.setValue(SETTINGS_SECTION_MAIN, "knownServers", named);
+  QCOMPARE(settings.value(SETTINGS_SECTION_MAIN, "knownServers").toString(), named);
+  QVERIFY(!SettingsComponent::onlyNamesServers(named, QStringLiteral("{\"version\":1,\"servers\":[]}")));
+  QVERIFY(!SettingsComponent::onlyNamesServers(QString(), named));
+
+  // The client itself (webview.qml, through HostSettings) and the bundled chooser may.
+  HostSettings host;
+  host.setValue(SETTINGS_SECTION_MAIN, "userWebClient", QStringLiteral("https://other.example/"));
+  QCOMPARE(settings.value(SETTINGS_SECTION_MAIN, "userWebClient").toString(), QStringLiteral("https://other.example/"));
+  chooser = true;
+  settings.setValue(SETTINGS_SECTION_MAIN, "serverConnectionMode", QStringLiteral("tigerest"));
+  QCOMPARE(settings.value(SETTINGS_SECTION_MAIN, "serverConnectionMode").toString(), QStringLiteral("tigerest"));
+}
+
+// A portable client that was moved keeps its offline library, and deleting a download deletes
+// the file in today's folder, never one where the index was written. An entry naming a file the
+// client did not download is ignored.
+void TestSystemComponent::testDownloadsFollowTheirFolder()
+{
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  Paths::setConfigDir(root.filePath("now")); Paths::setCacheDir(root.filePath("cache"));
+  ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("Moved portable fixture"));
+  SystemComponent& system = SystemComponent::Get();
+  auto cleanup = qScopeGuard([&system] {
+    system.m_downloads.clear();
+    ProfileManager::Get().setActiveProfile(Profile()); Paths::setConfigDir({}); Paths::setCacheDir({});
+  });
+  const QString id = QStringLiteral("0123456789abcdef0123456789abcdef"), other = QStringLiteral("fedcba9876543210fedcba9876543210");
+  const QString name = QStringLiteral("0123456789ab-Show S01E01.mkv");
+  const QString now = system.downloadsDirectory() + "/files", before = root.filePath("before/downloads/files"), keep = root.filePath("before/keep.txt");
+  QVERIFY(QDir().mkpath(now));
+  QVERIFY(QDir().mkpath(before));
+  for (const QString& file : {now + "/" + name, before + "/" + name, keep})
+  {
+    QFile out(file);
+    QVERIFY(out.open(QIODevice::WriteOnly));
+    out.write("video");
+  }
+  const QJsonArray index{
+    QJsonObject{{"id", id}, {"status", "completed"}, {"title", "Show"}, {"localPath", before + "/" + name}, {"createdUtc", "2026-12-01T00:00:00Z"}},
+    QJsonObject{{"id", other}, {"status", "completed"}, {"title", "Not ours"}, {"localPath", keep}, {"createdUtc", "2026-12-02T00:00:00Z"}}};
+  QFile file(system.downloadsDirectory() + "/index.json");
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  file.write(QJsonDocument(index).toJson());
+  file.close();
+
+  system.m_downloads.clear();
+  system.loadDownloadIndex();
+  QCOMPARE(system.downloads().size(), 1);
+  const QVariantMap info = system.downloadInfo(id);
+  QCOMPARE(info.value("status").toString(), QStringLiteral("completed"));
+  QCOMPARE(info.value("localPath").toString(), now + "/" + name);
+  QCOMPARE(info.value("localUrl").toString(), QUrl::fromLocalFile(now + "/" + name).toString());
+
+  system.removeDownload(other);
+  system.removeDownload(id);
+  QVERIFY(!QFile::exists(now + "/" + name));
+  QVERIFY(QFile::exists(before + "/" + name));
+  QVERIFY(QFile::exists(keep));
+  QVERIFY(system.downloads().isEmpty());
 }
 
 QTEST_GUILESS_MAIN(TestSystemComponent)

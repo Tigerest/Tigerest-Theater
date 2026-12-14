@@ -168,7 +168,14 @@ public:
   // only. If no video is running, render a black background only.
   Q_INVOKABLE virtual void setVideoOnlyMode(bool enable);
 
+  // Any mpv command, given as one string. Pages get it in automated tests only, with
+  // TIGEREST_MPV_TEST_COMMANDS set: mpv's run, load-script and the like would let a page start
+  // programs. The client's input map (host:player) runs its commands without it.
   Q_INVOKABLE bool userCommand(QString command);
+  // Text on the video for a while (watch together's notices).
+  Q_INVOKABLE bool showOsdText(const QString& text, int durationMs);
+  // A script message to the danmaku plugin, its words passed to mpv as they are.
+  Q_INVOKABLE bool danmakuMessage(const QStringList& words);
 
   // Set the region in which video should be rendered. This uses Qt pixel
   // coordinates (x=0,y=0 is the top/left corner).
@@ -446,6 +453,8 @@ private:
 private:
   friend class RifePlayerPlayback;
   friend class TestPlayerAsyncMpv;
+  // A command line for mpv, from the client's input map (host:player) and userCommand.
+  bool runMpvCommand(const QString& command);
 #ifdef Q_OS_WIN
   // Release the installed-version lease after controllers and runtime helpers.
   std::unique_ptr<rife::RifeExtensionManager> m_rifeExtension;

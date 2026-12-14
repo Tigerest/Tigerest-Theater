@@ -16,6 +16,12 @@ import AppleCore
             switch request.method {
             case "value": return model.settings.get(section, key)
             case "setValue":
+                // Which server the app opens is chosen in the app, never by a page. A server's page
+                // may only name the remembered server it is (nativeshell.js).
+                if section == "main", ["userWebClient", "serverConnectionMode", "knownServers"].contains(key),
+                   !(key == "knownServers" && ServerHistory.onlyNamesServers(model.settings.get(section, key).string ?? "", arg(2).string ?? "")) {
+                    throw CoreError.invalidSetting
+                }
                 if section == "mpv", key == "shaderPreset" {
                     guard let preset=QualitySelection.ids[arg(2).string ?? ""] else {throw CoreError.invalidSetting}
                     try model.player.selectQuality(QualitySelection(preset:preset))

@@ -63,6 +63,14 @@ async function run(){
             window.TigerestCommunityAccount=undefined; window.TigerestCommunityClient.trustedServerId=undefined; const plugin=new window._communityPlugin({connectionManager:{currentApiClient:()=>api},events:{on:(x,k,h)=>handlers[k]=h,off(){}},appRouter:{show:async p=>navigations.push(p)}});
             plugin.messages.sync();await wait(()=>document.querySelector('#tigerest-message-entry')?.textContent.includes('2'));
             check(!plugin.state,'entry works away from detail pages');
+            // The poster wall hides Emby's header and carries a copy of the entry.
+            document.body.insertAdjacentHTML('beforeend','<div class="tgw"><button type="button" class="tw-host" data-tigerest-messages hidden></button></div>');
+            const copy=document.querySelector('[data-tigerest-messages]');
+            plugin.messages.sync();
+            check(!copy.hidden&&copy.textContent==='消息 · 2'&&copy.hasAttribute('data-unread')&&copy.getAttribute('aria-label').includes('2 条未读'),'wall copy shows the unread count');
+            copy.click();await wait(()=>document.querySelector('[data-message-id="notification1"]'));
+            plugin.messages.close();
+            check(document.activeElement===copy,'closing returns focus to the copy that opened it');
             document.querySelector('#tigerest-message-entry').click();
             await wait(()=>document.querySelector('[data-message-id="notification1"]'));
             const panel=document.querySelector('#tigerest-messages');
@@ -121,6 +129,7 @@ async function run(){
             check(!document.querySelector('#tigerest-messages'),'logout clears message content immediately');
             token=null;plugin.messages.sync();release();await new Promise(r=>setTimeout(r,20));
             check(!document.querySelector('#tigerest-message-entry'),'logged out entry removed, stale request discarded');
+            check(copy.hidden,'logged out wall copy hidden');
             token='fixture-token';handlers.localusersignedin();missing=true;plugin.messages.open();
             await wait(()=>document.querySelector('#tigerest-messages')?.textContent.includes('升级评论服务'));
             missing=false;plugin.messages.close();plugin.messages.open();await wait(()=>document.querySelector('[data-message-id="notification1"]'));

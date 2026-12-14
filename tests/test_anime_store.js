@@ -500,6 +500,73 @@ test('a failed read is reported and can be tried again', async () => {
     assert.deepEqual([shelf.error, shelf.complete, shelf.index.cards.length], ['', true, 34]);
 });
 
+// Found by an outside review of 3.3.3: two cards with one TMDB id asked the backend in turn without end.
+test('one TMDB id on two cards is asked about once, with the seasons of both', async () => {
+    const server = world(), show = server.find('Series', item => item.Name === '夜风咖啡馆'), tmdb = show.ProviderIds.Tmdb;
+    server.add({...show, Id: '1502', Name: '第二季单独列出'}, 'Series', '11');
+    server.add({...server.find('Season', item => item.SeriesId === show.Id), Id: '2502', SeriesId: '1502', IndexNumber: 2}, 'Season', '11');
+    server.add({...server.find('Episode', item => item.SeriesId === show.Id && item.IndexNumber === 1), Id: '99911', SeriesId: '1502', SeasonId: '2502', ParentIndexNumber: 2}, 'Episode', '11');
+    const page = server.page(), shelf = await page.open(0);
+    const asked = () => server.backend.filter(call => call.path === '/anime/works').flatMap(call => call.body.tv.filter(one => one.id === tmdb).map(one => one.seasons));
+    assert.deepEqual(asked(), [[1, 2]], 'both seasons in one question, and no second one');
+    assert.deepEqual([...page.store.works.tv[tmdb].asked], [1, 2]);
+    // Another library's season of the same work is added to what is kept, not put in its place.
+    page.store.works.tv[tmdb].asked = [1, 2, 3];
+    shelf.store.learn(shelf);
+    await settle(); await page.flush();
+    assert.deepEqual(asked(), [[1, 2]], 'nothing is missing, nothing is asked');
+});
+
+test('a library whose episodes failed to be read says so, and is read again', async () => {
+    const server = world(), page = server.page(), fetch = page.store.fetch;
+    let broken = true;
+    page.store.fetch = (address, options) => {
+        const query = new URL(address).searchParams;
+        const all = query.get('IncludeItemTypes') === 'Episode' && !query.has('MinPremiereDate') && query.get('Limit') !== '0';
+        return broken && all ? Promise.resolve({ok: false, status: 503, headers: {get: () => null}, json: async () => ({})}) : fetch(address, options);
+    };
+    const shelf = await page.open(0);
+    assert.deepEqual([shelf.complete, shelf.failed, shelf.error, shelf.index.cards.length], [false, true, 'library list: HTTP 503', 32], 'the first cards stay, the failure is told');
+    shelf.store.learn(shelf); await settle(); await page.flush();
+    assert.equal(shelf.error, 'library list: HTTP 503', 'an answer from the backend does not hide it');
+    broken = false;
+    // Coming back to the wall (or 重试) reads the library again.
+    await shelf.refresh();
+    await settle(); await page.flush();
+    assert.deepEqual([shelf.complete, shelf.failed, shelf.error, shelf.index.cards.length], [true, false, '', 34]);
+});
+
+test('what a check read before it failed is shown, and a library opened again is checked', async () => {
+    const server = world(), page = server.page(), fetch = page.store.fetch;
+    const shelf = await page.open(0), next = () => card(shelf, '夜风咖啡馆').next?.e;
+    const id = server.find('Series', item => item.Name === '夜风咖啡馆').Id;
+    const first = server.find('Episode', item => item.SeriesId === id && item.IndexNumber === 1);
+    assert.equal(next(), 1);
+    server.now += 3600e3;
+    first.UserData = {Played: true, LastPlayedDate: new Date(server.now).toISOString()};
+    server.marked(first);
+    let broken = true;
+    page.store.fetch = (address, options) => {
+        const query = new URL(address).searchParams;
+        return broken && query.get('IsPlayed') === 'true' && query.get('Limit') === '0' ? Promise.resolve({ok: false, status: 503, headers: {get: () => null}, json: async () => ({})}) : fetch(address, options);
+    };
+    await shelf.refresh(true);
+    assert.equal(next(), 2, 'the episode marked watched before the failure counts');
+    assert.equal(shelf.error, 'library list: HTTP 503');
+    broken = false;
+    await shelf.refresh(true);
+    assert.deepEqual([next(), shelf.error], [2, '']);
+    // Opening the same library again in the same session asks what changed since.
+    server.now += 3600e3;
+    const second = server.find('Episode', item => item.SeriesId === id && item.IndexNumber === 2);
+    second.UserData = {Played: true, LastPlayedDate: new Date(server.now).toISOString()};
+    server.marked(second);
+    const before = server.log.length;
+    assert.equal(await page.open(0), shelf);
+    assert.ok(server.log.length > before, 'the library was checked');
+    assert.equal(next(), 3);
+});
+
 test('the community client names the service for any Emby address', () => {
     const context = {URL, URLSearchParams, AbortController, setTimeout, clearTimeout, crypto: require('node:crypto').webcrypto};
     context.window = context;

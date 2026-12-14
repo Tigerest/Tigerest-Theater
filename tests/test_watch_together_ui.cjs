@@ -26,7 +26,7 @@ const fixture = `(() => {
     const signal = () => { const set = new Set(); return {connect: f => set.add(f), disconnect: f => set.delete(f), emit: (...a) => set.forEach(f => f(...a))}; };
     const player = window.api = {player: {}};
     for (const name of ['playing', 'paused', 'positionUpdate', 'finished', 'canceled', 'playbackRateChanged', 'keyframeSeekLanded', 'pictureInPictureChanged']) api.player[name] = signal();
-    for (const name of ['pause', 'play', 'seekTo', 'seekToKeyframe', 'setPlaybackRate', 'userCommand', 'setRoomTimeline']) api.player[name] = (...args) => log.player.push(name + ':' + args.join(','));
+    for (const name of ['pause', 'play', 'seekTo', 'seekToKeyframe', 'setPlaybackRate', 'showOsdText', 'setRoomTimeline']) api.player[name] = (...args) => log.player.push(name + ':' + args.join(','));
     const episodes = [1, 2, 3].map(n => ({Id: 'ep' + n, Type: 'Episode', Name: '第 ' + n + ' 集', IndexNumber: n, ParentIndexNumber: 1, SeriesId: 'series', SeasonId: 'season1',
         SeriesName: '兽王武神', MediaSources: [{Id: 'src-ep' + n, Name: '1080p'}], UserData: {PlaybackPositionTicks: 0}}));
     window.emby = {serverId: () => '62526c3bf747439c99327ddec5fed4a8', getCurrentUserId: () => 'u1', accessToken: () => 'fixture-token',
@@ -251,7 +251,7 @@ withBrowser(routes, async ({evaluate}) => {
     await evaluate(`api.player.paused.emit()`);
     await new Promise(r => setTimeout(r, 300));
     assert.equal(await evaluate(`serverLog.filter(m => ['pause', 'play', 'seek'].includes(m.type)).length`), 0, 'no echo of remote actions');
-    assert.ok(await evaluate(`log.player.some(x => x.startsWith('userCommand:show-text') && x.includes('朋友 暂停了'))`), 'in-player notice uses the mpv OSD');
+    assert.ok(await evaluate(`log.player.some(x => x.startsWith('showOsdText:') && x.includes('朋友 暂停了'))`), 'in-player notice uses the mpv OSD');
 
     await evaluate(`api.player.playing.emit()`);
     await wait(`serverLog.some(m => m.type === 'play')`, 'a local play becomes a room command');
@@ -266,19 +266,19 @@ withBrowser(routes, async ({evaluate}) => {
     // (Back on the room's frame, as the seek the sync sent for the pause above.)
     await evaluate(`api.player.keyframeSeekLanded.emit(1200); api.player.positionUpdate.emit(1200);
         plugin.sync.notice('wait', {waitMs: 4200}); plugin.sync.notice('catching', {offsetMs: -1400})`);
-    assert.ok(await evaluate(`log.player.includes('userCommand:show-text "已跳到前面，约 5 秒后和房间一起继续" 4700')`), 'a wait on a keyframe is shown for as long as it lasts');
-    assert.ok(await evaluate(`log.player.includes('userCommand:show-text "比房间慢 1.4 秒，正在加速追上" 4000')`), 'catching up is shown');
+    assert.ok(await evaluate(`log.player.includes('showOsdText:已跳到前面，约 5 秒后和房间一起继续,4700')`), 'a wait on a keyframe is shown for as long as it lasts');
+    assert.ok(await evaluate(`log.player.includes('showOsdText:比房间慢 1.4 秒，正在加速追上,4000')`), 'catching up is shown');
     // A seek stops the room until every member has the frame, and says so.
     await evaluate(`sockets[0].deliver({type: 'state', revision: 5, media: snapshot.media, playback: {revision: 5, state: 'waiting', positionMs: 754002,
         serverTime: performance.now() + 1e6, rate: 1, waiting: {memberIds: ['m1', 'm2'], deadline: performance.now() + 1e6 + 15000, resumeTo: 'playing'},
         lastAction: {type: 'seek', memberId: 'm2'}}})`);
-    await wait(`log.player.includes('userCommand:show-text "朋友 跳转到 12:34，等待 朋友 就绪…" 16000')`, 'who the room is waiting for');
+    await wait(`log.player.includes('showOsdText:朋友 跳转到 12:34，等待 朋友 就绪…,16000')`, 'who the room is waiting for');
     await wait(`log.player.includes('seekTo:754002')`, 'the seek is followed to the frame');
     await evaluate(`sockets[0].deliver({type: 'waiting', revision: 5, memberIds: ['m1'], deadline: performance.now() + 1e6 + 15000})`);
-    await wait(`log.player.includes('userCommand:show-text "朋友 跳转到 12:34，即将同步开始…" 16000')`, 'the others are ready');
+    await wait(`log.player.includes('showOsdText:朋友 跳转到 12:34，即将同步开始…,16000')`, 'the others are ready');
     await evaluate(`sockets[0].deliver({type: 'state', revision: 6, media: snapshot.media, playback: {revision: 6, state: 'playing', positionMs: 754002,
         serverTime: performance.now() + 1e6 + 400, rate: 1, waiting: null, lastAction: {type: 'resume', memberId: null}}})`);
-    await wait(`log.player.includes('userCommand:show-text "同步开始" 1500')`, 'the start is announced');
+    await wait(`log.player.includes('showOsdText:同步开始,1500')`, 'the start is announced');
 
     // iPad RIFE must not repeatedly bypass/re-warm for tiny room speed corrections.
     await evaluate(`window.jmpInfo = {platform: 'ipad', settings: {video: {aiRife: true}}}; plugin.attach(current.Id)`);
@@ -292,7 +292,7 @@ withBrowser(routes, async ({evaluate}) => {
     }
     await evaluate(`window.jmpInfo.settings.video.nativeInterpolation = 'off'; plugin.attach(current.Id)`);
     assert.equal(await evaluate(`plugin.sync.rateCorrection`), true, 'native interpolation off retains fine speed correction');
-    await evaluate(`delete api.player.userCommand; api.player.showMessage = text => log.player.push('showMessage:' + text); plugin.notify('朋友 跳转了')`);
+    await evaluate(`delete api.player.showOsdText; api.player.showMessage = text => log.player.push('showMessage:' + text); plugin.notify('朋友 跳转了')`);
     assert.equal(await evaluate(`log.player.at(-1)`), 'showMessage:朋友 跳转了', 'native iPad overlay receives room actions');
 
     // With the video in the iPad's floating window the member goes on watching

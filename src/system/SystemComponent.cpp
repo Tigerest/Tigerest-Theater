@@ -274,6 +274,22 @@ static QString safeDownloadName(QString name)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The name of a download's file in downloads/files, never a path: the index outlives the folder it
+// was written in (a portable client is moved, an old index is restored), so the file is always
+// looked for, and deleted, in today's folder. Names the client did not give are not its files.
+static QString downloadFileName(const QVariantMap& item)
+{
+  const QString id = item.value("id").toString();
+  QString name = item.value("localName").toString();
+  if (name.isEmpty())
+    name = QFileInfo(item.value("localPath").toString()).fileName();
+  if (id.size() < 12 || !name.startsWith(id.left(12) + "-") || name.contains('/') || name.contains('\\') ||
+      name.contains(':') || name.endsWith('.'))
+    return QString();
+  return name;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 QString SystemComponent::startDownload(const QVariantMap& info)
 {
   const QString rawUrl = firstDownloadValue(info, {"url", "Url", "downloadUrl", "DownloadUrl"}).toString();
@@ -297,6 +313,7 @@ QString SystemComponent::startDownload(const QVariantMap& info)
   item["title"] = firstDownloadValue(info, {"title", "Title", "name", "Name"}).toString();
   if (item["title"].toString().isEmpty()) item["title"] = QFileInfo(fileName).completeBaseName();
   item["fileName"] = fileName;
+  item["localName"] = localName;
   item["localPath"] = QDir(downloadsDirectory() + "/files").filePath(localName);
   item["status"] = "queued";
   item["received"] = 0;
@@ -472,15 +489,19 @@ void SystemComponent::cancelDownload(const QString& id)
 void SystemComponent::removeDownload(const QString& id)
 {
   if (!m_downloads.contains(id)) return;
-  const QString localPath = m_downloads.value(id).value("localPath").toString();
+  const QString name = downloadFileName(m_downloads.value(id));
+  const QString localPath = name.isEmpty() ? QString() : QDir(downloadsDirectory() + "/files").filePath(name);
   cancelDownload(id);
 
   // cancelDownload() removes a completed item from the index immediately, so
   // retain and delete its final path independently of the map entry. Active
   // downloads may still have their .part file open; their finished handler
-  // repeats that cleanup after aborting.
-  QFile::remove(localPath);
-  QFile::remove(localPath + ".part");
+  // repeats that cleanup after aborting. Only files in today's downloads folder.
+  if (!localPath.isEmpty())
+  {
+    QFile::remove(localPath);
+    QFile::remove(localPath + ".part");
+  }
   if (m_downloads.contains(id))
   {
     m_downloads.remove(id);
@@ -512,6 +533,27 @@ QVariantMap SystemComponent::downloadInfo(const QString& id) const
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+void SystemComponent::revealDownload(const QString& id)
+{
+  const QVariantMap item = m_downloads.value(id);
+  const QString name = downloadFileName(item);
+  const QString path = name.isEmpty() ? QString() : QDir(downloadsDirectory() + "/files").filePath(name);
+  if (item.value("status") != "completed" || path.isEmpty() || !QFile::exists(path))
+    return;
+#if defined(Q_OS_WIN)
+  // Explorer reads /select,"path" itself; QProcess would quote the whole argument.
+  QProcess explorer;
+  explorer.setProgram(QStringLiteral("explorer.exe"));
+  explorer.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path)));
+  explorer.startDetached();
+#elif defined(Q_OS_MAC)
+  QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), path});
+#else
+  QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void SystemComponent::emitDownloadsChanged()
 {
   emit downloadsChanged(downloads());
@@ -528,6 +570,14 @@ void SystemComponent::loadDownloadIndex()
     QVariantMap item = value.toObject().toVariantMap();
     const QString id = item.value("id").toString();
     if (id.isEmpty()) continue;
+    const QString localName = downloadFileName(item);
+    if (localName.isEmpty())
+    {
+      qWarning() << "Download index entry without a file of its own is ignored:" << id;
+      continue;
+    }
+    item["localName"] = localName;
+    item["localPath"] = QDir(downloadsDirectory() + "/files").filePath(localName);
     if (item.value("status") != "completed")
     {
       item["status"] = "error";
@@ -1004,8 +1054,21 @@ QStringList SystemComponent::networkAddresses() const
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
+bool SystemComponent::isWebAddress(const QString& url)
+{
+  const QUrl target(url);
+  return target.isValid() && (target.scheme() == "http" || target.scheme() == "https") && !target.host().isEmpty();
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
 void SystemComponent::openExternalUrl(const QString& url)
 {
+  // Web addresses only: by its scheme a page could otherwise open local files or start programs.
+  if (!isWebAddress(url))
+  {
+    qWarning() << "Not opening a link that is not a web address, scheme:" << QUrl(url).scheme();
+    return;
+  }
   QDesktopServices::openUrl(QUrl(url));
 }
 

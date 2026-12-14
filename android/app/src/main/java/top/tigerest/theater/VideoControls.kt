@@ -351,10 +351,20 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     private fun sourceDialog() {
         val sources = repository.sources
         if(sources.isEmpty()) { activity.notify("尚未加载弹幕，请先搜索或导入"); return }
+        // The list belongs to this item's danmaku. A dialog still open when the episode ends acts on
+        // sources that are gone: it says so instead (sourceSetting throws for an unknown source).
+        val token = repository.currentToken()
+        fun change(id: String,enabled: Boolean,delay: Double) {
+            if(!repository.isCurrent(token) || runCatching { repository.sourceSetting(id,enabled,delay) }.isFailure)
+                activity.notify("弹幕已随播放内容更新，请重新打开弹幕来源")
+        }
         AlertDialog.Builder(activity).setTitle("弹幕来源").setItems(sources.map { "${if(it.enabled) "显示" else "屏蔽"} · ${it.title} · 偏移 ${it.delay}s" }.toTypedArray()) { _,index ->
+            if(!repository.isCurrent(token)) { activity.notify("弹幕已随播放内容更新，请重新打开弹幕来源"); return@setItems }
             val source = sources[index]; val input = EditText(activity).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED; setText(source.delay.toString()) }
-            AlertDialog.Builder(activity).setTitle("时间偏移（秒）").setView(input).setPositiveButton("保存") { _,_ -> runCatching { repository.sourceSetting(source.id,source.enabled,input.text.toString().toDouble()) }.onFailure { activity.notify("请输入 -3600 到 3600 秒") } }
-                .setNeutralButton(if(source.enabled) "屏蔽此源" else "显示此源") { _,_ -> repository.sourceSetting(source.id,!source.enabled,source.delay) }.setNegativeButton("取消",null).open()
+            AlertDialog.Builder(activity).setTitle("时间偏移（秒）").setView(input).setPositiveButton("保存") { _,_ ->
+                val delay = input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() && it in -3600.0..3600.0 }
+                if(delay == null) activity.notify("请输入 -3600 到 3600 秒") else change(source.id,source.enabled,delay)
+            }.setNeutralButton(if(source.enabled) "屏蔽此源" else "显示此源") { _,_ -> change(source.id,!source.enabled,source.delay) }.setNegativeButton("取消",null).open()
         }.open()
     }
     private fun network(action: () -> Unit) { thread { runCatching(action).onFailure { activity.runOnUiThread { activity.notify(it.message ?: "弹幕服务暂不可用") } } } }
