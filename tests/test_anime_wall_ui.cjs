@@ -468,6 +468,69 @@ const run = async ({evaluate, call}) => {
     await wait('fixture.page()?.wall', 'the wall on a phone');
     await key('Shift', 16);
     await idle();
+    // The top of the page (bar, presets, chips) goes away with the wall, at its pace, and comes back as soon as it scrolls back.
+    // Each step is read before the scroller can say it has stopped, which sends the top on (below).
+    const lid = `(() => { const wall = fixture.page().wall, scroll = wall.scroll, parts = ['.tw-top', '.tw-chips'].map(s => document.querySelector(s).getBoundingClientRect()), card = document.querySelector('.tw-card[data-at="0"]')?.getBoundingClientRect();
+        return {inset: wall.inset, scroller: Math.round(scroll.getBoundingClientRect().top), app: Math.round(document.querySelector('.tw').getBoundingClientRect().top), top: Math.round(parts[0].top), bottom: Math.round(parts[1].bottom),
+            card: card ? Math.round(card.top) : null, over: document.querySelector('.tw-top').classList.contains('tw-over')}; })()`;
+    const scrollTo = top => evaluate(`(() => { const page = fixture.page(); page.wall.scroll.scrollTop = ${top}; page.tuck.scrolled(); page.wall.draw(); return ${lid}; })()`);
+    const settled = (selector, edge, at) => `(() => { const part = document.querySelector('${selector}'); return Math.round(part.getBoundingClientRect().${edge}) ${at} && !part.getAnimations().length; })()`;
+    await wait(`![...document.querySelectorAll('.tw-card')].some(card => card.getAnimations({subtree: true}).some(motion => motion.effect?.getComputedTiming().endTime < Infinity))`, 'the cards have come in');
+    const rest = await evaluate(lid);
+    assert.ok(rest.inset > 150 && rest.inset === rest.bottom - rest.app && rest.scroller === rest.app && rest.top === rest.app && rest.card >= rest.bottom && !rest.over,
+        'on a phone the wall reaches up under the top of the page and begins below it: ' + JSON.stringify(rest));
+    const along = await scrollTo(100);
+    assert.ok(along.top === rest.top - 100 && along.card === rest.card - 100 && along.bottom === rest.bottom - 100, 'the top goes up with the wall: ' + JSON.stringify(along));
+    const gone = await scrollTo(1200);
+    assert.ok(gone.bottom <= gone.app, 'and out of sight once the wall has gone that far: ' + JSON.stringify(gone));
+    const back = await scrollTo(1160);
+    assert.ok(back.bottom === back.app + 40 && back.over, 'scrolled back, it comes back as far, over the cards with a ground of its own: ' + JSON.stringify(back));
+    // Stopped part of the way, it goes on the way the wall last went (the scroller says when it stops; without that, a moment after).
+    await evaluate('fixture.page().tuck.settle()');
+    await wait(settled('.tw-top', 'top', '=== ' + rest.app), 'stopped on the way back, it comes back all the way');
+    assert.equal((await scrollTo(1260)).top, rest.app - 100, 'going down again, it goes again');
+    await evaluate('fixture.page().tuck.settle()');
+    await wait(settled('.tw-chips', 'bottom', '<= ' + rest.app), 'stopped on the way down, it goes all the way');
+    await scrollTo(1100);
+    await shot('07-phone-over');
+    // The search box with the focus keeps the top in sight.
+    await evaluate(`document.querySelector('.tw-search input').focus()`);
+    await wait(settled('.tw-top', 'top', '=== ' + rest.app), 'the search box brings the top back when it gets the focus');
+    assert.equal((await scrollTo(1600)).top, rest.app, 'and keeps it while it has it');
+    await evaluate(`document.querySelector('.tw-search input').blur()`);
+    const home = await scrollTo(0);
+    assert.ok(home.top === rest.app && !home.over, 'back at the beginning the top is where it was: ' + JSON.stringify(home));
+    // The first row comes into view again, and rises into its place below the top.
+    await wait(`(() => { const card = document.querySelector('.tw-card[data-at="0"]'); return card && !card.getAnimations({subtree: true}).some(motion => motion.effect?.getComputedTiming().endTime < Infinity) && Math.round(card.getBoundingClientRect().top) === ${rest.card}; })()`, 'and so is the first row');
+    // Scrolled for real, with the wheel: the top goes with the page, and a short way back brings all of it back once the
+    // scroller has come to rest. (Android's web view takes no synthetic wheel; a real finger does it there, further down.)
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) {
+        const swipe = (y, distance) => call('Input.synthesizeScrollGesture', {x: 195, y, yDistance: distance, speed: 1200, gestureSourceType: 'mouse'});
+        await swipe(400, -480);
+        await wait(settled('.tw-chips', 'bottom', '<= ' + rest.app) + ' && fixture.page().wall.scroll.scrollTop >= 400', 'scrolled down, the top goes with the page');
+        await swipe(400, 90);
+        await wait(settled('.tw-top', 'top', '=== ' + rest.app) + ' && fixture.page().wall.scroll.scrollTop < 400', 'a short way back brings all of it back');
+    }
+    // A work opened from the wall and back: the top is as it was left, gone or there, whether Emby kept the page or it is made again.
+    for (const [far, dropped, there] of [[1200, false, false], [1200, true, false], [1400, false, true]]) {
+        await scrollTo(far);
+        if (there) await evaluate('fixture.page().tuck.set(0, false)');
+        const left = await evaluate(lid);
+        // A card in sight: below the top of the page where that is, above the strip.
+        await evaluate(`(() => { const floor = Math.max(document.querySelector('.tw').getBoundingClientRect().top, document.querySelector('.tw-chips').getBoundingClientRect().bottom), ceiling = document.querySelector('.tw-strip').getBoundingClientRect().top;
+            [...document.querySelectorAll('.tw-card')].find(card => { const box = card.getBoundingClientRect(); return box.bottom > floor + 40 && box.top < ceiling - 40; }).click(); })()`);
+        await wait(`fixture.stack.at(-1).path === '/item'`, 'a work opens from the phone\'s wall');
+        await frames();
+        await evaluate(`${dropped ? 'fixture.dropHidden(); ' : ''}fixture.router.back()`);
+        await wait(`fixture.page()?.wall && fixture.stack.at(-1).path !== '/item' && !document.querySelector('.tw-top').getAnimations().length`, 'back on the wall');
+        await frames();
+        const again = {...await evaluate(lid), at: Math.round(await evaluate('fixture.page().wall.scroll.scrollTop'))};
+        assert.ok(again.top === left.top && again.inset === left.inset && again.at === far,
+            `back from a work (the page ${dropped ? 'made again' : 'kept'}) the top is as it was left: ` + JSON.stringify({far, left, again}));
+    }
+    await scrollTo(0);
+    await frames();
+    await shot('07-phone-top');
     const virtual = await evaluate(`(() => { const p = fixture.page(), wall = p.wall, first = document.querySelectorAll('.tw-card').length; wall.scroll.scrollTop = wall.scroll.scrollHeight; wall.draw();
         return {total: p.shown.length, first, rows: wall.rows.length, after: document.querySelectorAll('.tw-card').length, last: Boolean(document.querySelector('.tw-card[data-at="' + (p.shown.length - 1) + '"]')), head: Boolean(document.querySelector('.tw-card[data-at="0"]'))}; })()`);
     assert.ok(virtual.first < virtual.total && virtual.last && !virtual.head, 'the wall draws the rows in view: ' + JSON.stringify(virtual));
@@ -475,6 +538,7 @@ const run = async ({evaluate, call}) => {
     await evaluate(`document.documentElement.style.removeProperty('--tgs-safe-bottom')`);
     await size(1440, 900);
     await frames();
+    await wait(`fixture.page().wall.inset === 0 && !fixture.page().wall.scroll.style.paddingTop && !document.querySelector('.tw-top').style.translate`, 'a wide window keeps the top of the page in its place');
 
     // ---- a finger held on a poster (the Android client only: a real touch, on the device's own window) ----
     // Android's web view reports a long press as a right click, so Emby's menu opens for the work under the finger,
@@ -495,6 +559,15 @@ const run = async ({evaluate, call}) => {
         assert.deepEqual(await evaluate('[fixture.state.menus.at(-1).ids[0], fixture.stack.at(-1).path]'), [held.id, held.path], 'the menu of the work under the finger, and the press opened nothing');
         await evaluate('fixture.state.menu.close()');
         await wait('!fixture.page().menuFor', 'that menu is closed');
+        // A finger drags the wall up: the top of the page goes with it (the device's window is a phone's), and
+        // a short pull back brings all of it back once the finger has let go.
+        const [width, height, scale] = held.window, x = String(Math.round(width / 2 * scale)), y = share => String(Math.round(height * share * scale));
+        const edge = `(() => { const app = document.querySelector('.tw').getBoundingClientRect().top, top = document.querySelector('.tw-top'), chips = document.querySelector('.tw-chips');
+            return {app, top: top.getBoundingClientRect().top, bottom: chips.getBoundingClientRect().bottom, scrolled: fixture.page().wall.scroll.scrollTop, still: !top.getAnimations().length}; })()`;
+        adb('shell', 'input', 'swipe', x, y(.7), x, y(.25), '400');
+        await wait(`(e => e.scrolled > 200 && e.bottom <= e.app + 1 && e.still)(${edge})`, 'a finger drags the top away with the wall', 6000);
+        adb('shell', 'input', 'swipe', x, y(.4), x, y(.48), '350');
+        await wait(`(e => Math.abs(e.top - e.app) < 1 && e.scrolled > 0 && e.still)(${edge})`, 'a short pull back brings all of it back once the finger has let go', 6000);
         await size(1440, 900);
         await wait(`innerWidth === 1440 && !document.querySelector('.tw-rail').getAnimations().length`, 'the test has its window back').catch(() => {});
         await idle();

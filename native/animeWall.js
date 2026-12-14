@@ -12,6 +12,9 @@
     const REST_MS = 280, REST_DRIFT = 8;
     // After a command of Emby's menu that the server goes on working at (a refresh of the metadata), the library is read once more.
     const MENU_AGAIN = 20e3;
+    // The phone's layout (the same width as the style sheet's), where the top of the page goes away
+    // with the wall (Tuck); and whether the scroller says when it has come to rest.
+    const NARROW = '(max-width: 760px)', SCROLL_ENDS = 'onscrollend' in window;
     const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
     const pad = number => String(number).padStart(2, '0');
     const people = count => count >= 10000 ? (count / 10000).toFixed(1).replace(/[.]0$/, '') + ' 万' : String(count);
@@ -312,6 +315,13 @@
     }
     @media (max-width: 760px) {
         .tgw .tw-top { padding: 10px 12px; gap: 8px; }
+        /* The top of the page, down to the wall, lies over the wall, which reaches up under it, and goes
+           away with it (see Tuck). Over cards it has a ground of its own; gone, it stays out of the status bar. */
+        .tgw .tw { clip-path: inset(0 -100vw -100vh); }
+        .tgw .tw-top, .tgw .tw-presets, .tgw .tw-chips, .tgw .tw-listhead.on { position: relative; z-index: 3; transition: background-color .2s, box-shadow .2s; }
+        .tgw .tw-over { background-color: #0b0d12f2; box-shadow: 0 12px 18px -14px #000e; }
+        .tgw .tw-tucking { transition: translate .22s var(--ease), background-color .2s, box-shadow .2s; }
+        .tgw .tw-scroll { isolation: isolate; }
         .tgw .tw-brand small { display: none; }
         .tgw .tw-brand b { font-size: 19px; }
         .tgw .tw-search { order: 3; flex-basis: 100%; max-width: none; }
@@ -491,7 +501,8 @@
     class Wall {
         // hooks: peek(entry) when a card is pointed at or reached with the keys, open(entry) when it is pressed.
         constructor(scroll, canvas, hooks) {
-            Object.assign(this, {scroll, canvas, hooks, entries: [], rows: [], offsets: [], shown: new Map(), focus: -1, options: {view: 'poster'}, context: null, hover: 0, entering: false, quiet: false, laidOut: 0, wanted: {top: 0, quiet: false}});
+            // inset: how far down its scroller the wall begins; on a phone the top of the page lies over that much (Tuck).
+            Object.assign(this, {scroll, canvas, hooks, entries: [], rows: [], offsets: [], shown: new Map(), focus: -1, options: {view: 'poster'}, context: null, hover: 0, entering: false, quiet: false, laidOut: 0, inset: 0, wanted: {top: 0, quiet: false}});
             scroll.addEventListener('scroll', () => this.draw(), {passive: true});
             this.observer = new ResizeObserver(() => this.layout(false));
             this.observer.observe(scroll);
@@ -535,7 +546,7 @@
         enter() {
             this.entering = true;
             for (const row of this.shown.values()) row.classList.remove('rise');
-            const {scroll, offsets} = this, top = scroll.scrollTop, bottom = top + scroll.clientHeight, animations = [];
+            const {scroll, offsets} = this, top = scroll.scrollTop - this.inset, bottom = top + scroll.clientHeight, animations = [];
             const rows = [...this.shown].filter(([at]) => offsets[at + 1] > top && offsets[at] < bottom).sort((a, b) => a[0] - b[0]);
             rows.forEach(([, row], line) => {
                 if (row.classList.contains('tw-head')) return void animations.push(row.animate(HEAD_IN, {duration: 420, delay: 130 + line * 62, fill: 'backwards'}));
@@ -621,7 +632,7 @@
         draw() {
             const {rows, offsets, scroll} = this;
             if (!rows.length) return;
-            const top = scroll.scrollTop - 500, bottom = scroll.scrollTop + scroll.clientHeight + 700;
+            const top = scroll.scrollTop - this.inset - 500, bottom = scroll.scrollTop - this.inset + scroll.clientHeight + 700;
             let low = 0, high = rows.length - 1;
             while (low < high) { const middle = (low + high) >> 1; if (offsets[middle + 1] < top) low = middle + 1; else high = middle; }
             const wanted = new Set();
@@ -678,8 +689,9 @@
             this.focus = at;
             const entry = this.entries[at];
             if (reveal) {
-                const top = this.offsets[entry.row], bottom = this.offsets[entry.row + 1];
-                if (top < this.scroll.scrollTop + this.lead - 4) this.scroll.scrollTop = top - this.lead;
+                // In the scroller's terms. A row brought down into view stands below the top of the page, should that be there.
+                const top = this.inset + this.offsets[entry.row], bottom = this.inset + this.offsets[entry.row + 1];
+                if (top < this.scroll.scrollTop + this.inset + this.lead - 4) this.scroll.scrollTop = top - this.inset - this.lead;
                 else if (bottom > this.scroll.scrollTop + this.scroll.clientHeight - 8) this.scroll.scrollTop = bottom - this.scroll.clientHeight + 12;
                 this.draw();
             }
@@ -706,6 +718,87 @@
                 return true;
             }
             return false;
+        }
+    }
+
+    // On a phone the top of the page (its bar, the presets, the chips and the list's head) goes
+    // away with the wall as it scrolls down, at the wall's pace, and comes back as soon as it
+    // scrolls up, wherever the wall is. The scroller reaches up under the top and begins the wall
+    // below it, so the top covers only cards and only moves, which costs no layout. It never goes
+    // further than the wall has scrolled, which leaves no gap above the first row; stopped part of
+    // the way, it goes on the way the wall last went. While the search box has the focus it stays.
+    class Tuck {
+        // parts: the top's pieces, from the top down. placed(height): the scroller now begins the wall that far down.
+        constructor(scroll, parts, placed) {
+            Object.assign(this, {scroll, parts, placed, height: 0, hidden: 0, over: false, last: scroll.scrollTop, drift: 0, rising: false, timer: 0, media: matchMedia(NARROW)});
+            this.scrolled = this.scrolled.bind(this);
+            this.settle = this.settle.bind(this);
+            this.remeasure = () => this.measure(true);
+            this.shown = () => this.set(0, true);
+            scroll.addEventListener('scroll', this.scrolled, {passive: true});
+            if (SCROLL_ENDS) scroll.addEventListener('scrollend', this.settle, {passive: true});
+            this.media.addEventListener('change', this.remeasure);
+            this.observer = new ResizeObserver(this.remeasure);
+            for (const part of parts) { this.observer.observe(part, {box: 'border-box'}); part.addEventListener('focusin', this.shown); }
+            this.measure();
+        }
+        destroy() {
+            this.observer.disconnect();
+            this.media.removeEventListener('change', this.remeasure);
+            this.scroll.removeEventListener('scroll', this.scrolled);
+            this.scroll.removeEventListener('scrollend', this.settle);
+            clearTimeout(this.timer);
+        }
+        // steady: the wall is where the user left it, and the cards in view stay put; not when it was just placed (reset).
+        measure(steady = false) {
+            // Hidden with its view (Emby is showing a work): everything stays as it was left.
+            if (!this.scroll.getClientRects().length) return;
+            const height = this.media.matches ? this.parts.reduce((sum, part) => sum + part.offsetHeight, 0) : 0, before = this.height;
+            if (height !== before) {
+                this.height = height;
+                Object.assign(this.scroll.style, {marginTop: height ? -height + 'px' : '', paddingTop: height ? height + 'px' : ''});
+                this.placed(height);
+                if (steady && before && height && this.scroll.scrollTop > 0) this.scroll.scrollTop += height - before;
+                this.last = this.scroll.scrollTop;
+            }
+            this.set(Math.min(this.hidden, this.most()), false);
+        }
+        // As far as the top may go now: as far as the wall has scrolled, and no further than all of it.
+        most() { return Math.min(this.height, Math.max(0, this.scroll.scrollTop)); }
+        scrolled() {
+            const scroll = this.scroll;
+            // Past either end (iOS springs back from there), the wall has not moved.
+            const at = Math.min(Math.max(scroll.scrollTop, 0), Math.max(0, scroll.scrollHeight - scroll.clientHeight)), moved = at - this.last;
+            this.last = at;
+            if (!this.height) return;
+            // Which way the wall went last, by more than the finger's jitter as it lifts.
+            this.drift = (Math.sign(moved) === Math.sign(this.drift) ? this.drift : 0) + moved;
+            if (Math.abs(this.drift) >= 6) this.rising = this.drift < 0;
+            const typing = Boolean(document.activeElement?.matches?.('.tw-search input'));
+            this.set(typing ? 0 : Math.min(Math.max(this.hidden + moved, 0), this.most()), false);
+            if (!SCROLL_ENDS) { clearTimeout(this.timer); this.timer = setTimeout(this.settle, 180); }
+        }
+        settle() {
+            const most = this.most();
+            if (this.hidden > 0 && this.hidden < most) this.set(this.rising ? 0 : most, true);
+        }
+        // The wall was put somewhere else at once (a visit comes back, the page was filled): the top stands as it was left.
+        reset(hidden = 0) {
+            this.measure();
+            this.last = this.scroll.scrollTop;
+            this.set(Math.min(hidden, this.most()), false);
+        }
+        // smooth: the top glides there; otherwise it is where the wall puts it.
+        set(hidden, smooth) {
+            // Cards are under the top (the wall's lead is empty).
+            const over = this.height > 0 && this.scroll.scrollTop - hidden > 12;
+            if (hidden === this.hidden && over === this.over && !smooth) return;
+            Object.assign(this, {hidden, over});
+            for (const part of this.parts) {
+                part.classList.toggle('tw-tucking', smooth);
+                part.classList.toggle('tw-over', over);
+                part.style.translate = hidden ? `0 ${-hidden}px` : '';
+            }
         }
     }
 
@@ -742,7 +835,7 @@
             this.layers = [...this.root.querySelectorAll('.tw-ambient i')];
             Object.assign(this, {state: null, library: null, shelf: null, unsubscribe: null, current: null, wall: null, context: null, shown: [], model: null, answer: null, entrance: [], dealt: false,
                 ambientAt: 0, ambientUrl: null, ambientTimer: 0, hoverTimer: 0, resting: null, peeked: null, peekedHtml: null, overviews: new Map(), sortBeforeSearch: null, active: false,
-                left: null, restore: null, enterDue: false});
+                left: null, restore: null, enterDue: false, tuck: null});
             this.root.addEventListener('click', event => this.click(event));
             // A right click, the menu key or a finger's long press on a work: Emby's own menu for it.
             this.root.addEventListener('contextmenu', event => this.contextmenu(event));
@@ -799,6 +892,7 @@
                 // Everything is as it was left: only what changed meanwhile is read.
                 const left = this.left, scroll = this.wall?.scroll;
                 if (left && scroll && Math.abs(scroll.scrollTop - left.top) > .5) { scroll.scrollTop = left.top; this.wall.draw(); }
+                if (left) this.tuck?.reset(left.tucked);
                 this.shelf.refresh();
                 this.hold();
                 return;
@@ -807,7 +901,7 @@
         }
         pause() {
             this.settle();
-            if (this.active) this.left = this.wall ? {top: this.wall.scroll.scrollTop} : null;
+            if (this.active) this.left = this.wall ? {top: this.wall.scroll.scrollTop, tucked: this.tuck?.hidden} : null;
             this.active = false;
             // A menu the page was left under (Emby plays from it) may never answer: the keys are the wall's again when it is back.
             this.menuFor = null;
@@ -822,6 +916,7 @@
             this.pause();
             this.unsubscribe?.();
             this.wall?.destroy();
+            this.tuck?.destroy();
             clearTimeout(this.ambientTimer); clearTimeout(this.hoverTimer); this.resting = null;
             this.view.classList.remove('tigerest-wall-view');
             this.root.remove();
@@ -842,7 +937,8 @@
             const store = this.store, api = this.api;
             this.unsubscribe?.();
             this.wall?.destroy();
-            Object.assign(this, {library, shelf: null, unsubscribe: null, current: null, wall: null, model: null, answer: null, dealt: false, peeked: null, left: null, restore: null});
+            this.tuck?.destroy();
+            Object.assign(this, {library, shelf: null, unsubscribe: null, current: null, wall: null, tuck: null, model: null, answer: null, dealt: false, peeked: null, left: null, restore: null});
             if (!library.type && api && library.id) {
                 // Opened by an address alone: ask what kind of library this is.
                 try { const item = await api.getItem(api.getCurrentUserId(), library.id); library.type = item.CollectionType || ''; library.name ||= item.Name || ''; } catch { /* Emby's own page says what is wrong */ }
@@ -976,7 +1072,8 @@
         mount() {
             const shelf = this.shelf;
             this.wall?.destroy();
-            this.wall = null;
+            this.tuck?.destroy();
+            this.wall = this.tuck = null;
             if (!shelf.index) {
                 // Nothing to show yet: the top of the page stands, the wall waits for its first cards.
                 this.app.innerHTML = this.topHtml(null) + (shelf.error
@@ -991,11 +1088,13 @@
                 + '<div class="tw-body"><aside class="tw-rail"></aside><main class="tw-main"><div class="tw-presets"></div><div class="tw-chips"></div><div class="tw-listhead"></div>'
                 + '<div class="tw-scroll"><div class="tw-canvas"></div></div><div class="tw-strip empty"></div></main></div>';
             this.find('.tw-search input').value = state.text;
-            this.wall = new Wall(this.find('.tw-scroll'), this.find('.tw-canvas'), {peek: entry => this.peek(entry), open: entry => this.openWork(entry)});
-            // Back where the page was when a work was opened from it.
+            const wall = this.wall = new Wall(this.find('.tw-scroll'), this.find('.tw-canvas'), {peek: entry => this.peek(entry), open: entry => this.openWork(entry)});
+            this.tuck = new Tuck(wall.scroll, ['.tw-top', '.tw-presets', '.tw-chips', '.tw-listhead'].map(selector => this.find(selector)), height => { wall.inset = height; wall.draw(); });
+            // Back where the page was when a work was opened from it, the top of the page as it was too.
             const restore = this.restore;
             this.restore = null;
             this.refresh(false, restore?.scroll !== undefined ? {top: restore.scroll, focus: restore.focus} : null);
+            this.tuck.reset(restore?.tucked || 0);
             if (this.dealt === 'due') this.deal();
             this.hold();
         }
@@ -1118,7 +1217,8 @@
                 else if (grid.scrollWidth > grid.clientWidth + 1) this.find('.sc-day.today')?.scrollIntoView({inline: 'center', block: 'nearest'});
             };
             this.wall?.destroy();
-            this.wall = null;
+            this.tuck?.destroy();
+            this.wall = this.tuck = null;
             draw();
             // The backend's list for this quarter, when there is one and it was not asked for yet.
             if (index.enriched && !this.answer) Promise.resolve(store.schedule()).then(answer => { if (answer && !this.answer) { this.answer = answer; keep = true; draw(); } }).catch(() => {});
@@ -1288,7 +1388,7 @@
         openWork(entry) {
             const router = services?.router;
             if (!entry?.card || !router) return;
-            if (this.record) kept.set(this.record, {state: JSON.parse(JSON.stringify(this.state)), scroll: this.wall?.scroll.scrollTop, focus: entry.card.id});
+            if (this.record) kept.set(this.record, {state: JSON.parse(JSON.stringify(this.state)), scroll: this.wall?.scroll.scrollTop, tucked: this.tuck?.hidden, focus: entry.card.id});
             const item = this.item(entry.card);
             return router.showItem(item, item.ServerId);
         }
