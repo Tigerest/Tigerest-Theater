@@ -31,7 +31,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == '/selection-hold.png':
             time.sleep(8);data=b'';mime='image/png'
         elif self.path.startswith('/selection-') and self.path.endswith('/System/Info/Public'):
-            data=json.dumps({'Id':self.path.split('/')[1],'Version':'10.11.11'}).encode();mime='application/json'
+            server=self.path.split('/')[1]
+            data=json.dumps({'Id':server,'Version':'10.11.11',**({'ServerName':'命名夹具'} if server=='selection-named' else {})}).encode();mime='application/json'
         elif self.path.startswith('/selection-') and '/web/index.html' in self.path:
             if self.path.startswith('/selection-denied/'):
                 self.send_error(403);return

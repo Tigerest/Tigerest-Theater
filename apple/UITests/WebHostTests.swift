@@ -279,6 +279,80 @@ extension WebHostTests {
 }
 
 extension WebHostTests {
+    /// An offline copy watched to the end, or closed in its last half second, starts from the
+    /// beginning next time (3.3.4): it used to open at its end and close at once.
+    @MainActor func testOfflineCopyWatchedToTheEndStartsFromTheBeginning() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        app.buttons["验证离线下载"].tap()
+        XCTAssertTrue(app.staticTexts["下载完成并校验通过"].waitForExistence(timeout: 40), app.debugDescription)
+        let video = app.descendants(matching: .any)["playerVideo"]
+        func play() {
+            app.buttons["打开离线媒体"].tap()
+            XCTAssertTrue(app.staticTexts["离线夹具"].waitForExistence(timeout: 5))
+            app.buttons["播放"].firstMatch.tap()
+            XCTAssertTrue(video.waitForExistence(timeout: 10))
+        }
+        func seconds() -> Int {
+            let time = app.staticTexts["playbackTime"]
+            if !time.exists { video.tap() }
+            XCTAssertTrue(time.waitForExistence(timeout: 3))
+            let shown = time.label.components(separatedBy: " / ").first ?? ""
+            let parts = shown.split(separator: ":").compactMap { Int($0) }
+            return parts.reduce(0) { $0 * 60 + $1 }
+        }
+        func startsFromTheBeginning(_ note: String) {
+            play()
+            Thread.sleep(forTimeInterval: 3)
+            XCTAssertTrue(video.exists, "再播不能一闪就关：" + note)
+            let at = seconds()
+            XCTAssertTrue(at <= 6, "再播从头开始：" + note + "，现在在 \(at) 秒")
+        }
+        // Watched to the end: the player closes by itself.
+        play()
+        XCTAssertTrue(video.waitForNonExistence(timeout: 40), "播完后播放器自行关闭")
+        startsFromTheBeginning("播到结尾之后")
+        // Closed in the last half second.
+        if !app.buttons["暂停"].exists { video.tap() }
+        XCTAssertTrue(app.buttons["暂停"].waitForExistence(timeout: 3)); app.buttons["暂停"].tap()
+        let slider = app.sliders.firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 3))
+        // Not too near the end: from there the paused player reaches the end by itself.
+        slider.adjust(toNormalizedSliderPosition: 0.97)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(video.exists, "停在结尾前，还没播完")
+        XCTAssertTrue(seconds() >= 11, "已拖到结尾前")
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(video.waitForNonExistence(timeout: 10))
+        startsFromTheBeginning("离结尾不到 0.5 秒时关掉之后")
+        app.buttons["退出播放"].firstMatch.tap()
+    }
+
+    /// A server's page names the remembered server it is (3.3.4 lets a page change only that).
+    @MainActor func testAServersPageNamesItsRememberedServer() {
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText(base + "selection-named")
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-named 就绪"].waitForExistence(timeout: 15))
+        // The page waits for its load and another 1.5 s before it names the server.
+        Thread.sleep(forTimeInterval: 4)
+        app.webViews.buttons["切换服务器"].tap()
+        XCTAssertTrue(app.staticTexts["已连接的服务器"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["命名夹具"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["取消"].tap()
+    }
+}
+
+extension WebHostTests {
     @MainActor func testQueueSelectionUsesWebPlaylistId() {
         let app = openQueueFixture()
         XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
