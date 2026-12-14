@@ -1,5 +1,5 @@
-const assert=require('node:assert/strict');const {delay}=require('./cdp.cjs');
-require('./media_fixture.cjs')(async({c,url,wait,shot,requests})=>{
+const assert=require('node:assert/strict');const {delay,run}=require('./cdp.cjs');
+require('./media_fixture.cjs')(async({c,url,wait,tap,shot,requests})=>{
  const original=await c.evaluate('api.settings.value("danmaku","apiServer")');
  try{
  await c.evaluate(`api.settings.setValue('danmaku','apiServer','${url}')`);await c.evaluate('api.settings.setValue("mpv","enableDanmaku",true)');
@@ -15,7 +15,20 @@ require('./media_fixture.cjs')(async({c,url,wait,shot,requests})=>{
  // A slow network request must not freeze pause/seek and cannot attach after an item change.
  await c.evaluate('window.staleLoad=api.danmaku.load("999","旧集慢请求");true');const t=Date.now();await c.evaluate('api.player.pause()');assert.ok(Date.now()-t<1200,'player bridge remains responsive during network request');
  await c.evaluate('api.danmaku.match({Id:"changed-no-match",Name:"",ParentIndexNumber:2})');await delay(1500);assert.equal((await c.evaluate('api.danmaku.sources()')).length,0,'stale load discarded');
- await c.evaluate('api.player.stop()');console.log(JSON.stringify({passed:true,automaticSeason:2,crossEpisodePolicy:true,history:true,overlayFPS:fps,staleResponseDiscarded:true,requests:requests.filter(r=>r.startsWith('/api'))}));
+ // The player's danmaku menu says whether danmaku is on and what is loaded for this video, and its switch turns danmaku off and on.
+ const nodes=()=>{try{run('shell','uiautomator','dump','/sdcard/tigerest-ui.xml');}catch(e){if(!e.stdout?.includes('hierchary dumped'))throw e;}
+  return (run('shell','cat','/sdcard/tigerest-ui.xml').match(/<node[^>]*>/g)||[]).map(n=>({kind:/class="([^"]*)"/.exec(n)?.[1],text:(/text="([^"]*)"/.exec(n)?.[1]||'').replace(/&#10;/g,'\n'),checked:n.includes('checked="true"')}));};
+ const menu=async(on,state,message)=>{let seen;for(let i=0;i<20;i++){const all=nodes(),toggle=all.find(n=>n.kind==='android.widget.Switch'&&n.text==='弹幕'),line=all.find(n=>/^已(开启|关闭)/.test(n.text));seen={toggle,line};if(toggle&&line&&toggle.checked===on&&state.test(line.text))return line.text;await delay(250);}throw Error(message+': '+JSON.stringify(seen));};
+ const open=async()=>{await c.evaluate('api.player.pause()');const d=await c.evaluate('api.system.debugInformation()');if(!d.controlsVisible)run('shell','input','tap',String(d.width/2|0),String(d.height/2|0));await wait('api.system.debugInformation().then(d=>d.controlsVisible)','the controls are shown');await tap('弹幕');};
+ const close=async()=>{run('shell','input','keyevent','4');await delay(400);};
+ await open();const none=await menu(true,/^已开启 · 没有加载到弹幕/,'on, and nothing loaded for this video');
+ await tap('弹幕');await menu(false,/^已关闭$/,'the switch turns danmaku off');assert.equal(await c.evaluate('api.settings.value("mpv","enableDanmaku")'),false);await close();
+ // A video that begins with danmaku off gets none. Switched on in the menu, its danmaku is looked for at once and the menu follows.
+ await c.evaluate(`api.danmaku.match(${JSON.stringify(item)})`);await delay(800);assert.equal((await c.evaluate('api.danmaku.sources()')).length,0,'nothing is looked for while danmaku is off');
+ await open();await menu(false,/^已关闭$/,'off when the menu opens');
+ await tap('弹幕');const loaded=await menu(true,/^已开启 · 已加载 600 条\n/,'switched on, the video gets its danmaku');shot('danmaku-menu');
+ assert.equal(await c.evaluate('api.settings.value("mpv","enableDanmaku")'),true);assert.equal((await c.evaluate('api.danmaku.sources()'))[0].id,'203');await close();
+ await c.evaluate('api.player.stop()');console.log(JSON.stringify({passed:true,menu:[none,loaded],automaticSeason:2,crossEpisodePolicy:true,history:true,overlayFPS:fps,staleResponseDiscarded:true,requests:requests.filter(r=>r.startsWith('/api'))}));
  }finally{await c.evaluate(`api.settings.setValue('danmaku','apiServer',${JSON.stringify(original)})`);}
 },(req,res)=>{
  if(!req.url.startsWith('/api/'))return false;res.setHeader('Content-Type','application/json');

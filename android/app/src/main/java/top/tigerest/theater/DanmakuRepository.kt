@@ -15,6 +15,18 @@ import java.io.File
 import java.security.MessageDigest
 
 data class DanmakuSource(val id: String, val title: String, val comments: List<DanmakuComment>, var enabled: Boolean = true, var delay: Double = 0.0, val policyId: String = id)
+/** The line under the switch of the player's danmaku menu: on or off, and what there is to show for this video. */
+fun danmakuSummary(enabled: Boolean,matching: Boolean,sources: List<DanmakuSource>,said: String): String {
+    if(!enabled) return "已关闭"
+    val shown = sources.filter { it.enabled }; val several = sources.size > 1
+    return "已开启 · "+when {
+        sources.isEmpty() && matching -> "正在匹配弹幕…"
+        // With the reason the last match gave, when it gave one.
+        sources.isEmpty() -> "没有加载到弹幕"+(said.lineSequence().firstOrNull { it.isNotBlank() }?.let { "\n$it" } ?: "，可以搜索或导入")
+        shown.isEmpty() -> if(several) "已加载的 ${sources.size} 个来源都被屏蔽" else "已加载的来源被屏蔽"
+        else -> "已加载 ${shown.sumOf { it.comments.size }} 条"+(if(several) "，来自 ${shown.size} 个来源" else "")+(if(shown.size < sources.size) "，另有 ${sources.size-shown.size} 个被屏蔽" else "")+(if(several) "" else "\n${shown[0].title}")
+    }
+}
 class DanmakuRepository(private val context: Context,private val settings: SettingsStore) {
     private val client = OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).build()
     private val mappingClient = OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS)
@@ -30,6 +42,13 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     @Volatile var sources: List<DanmakuSource> = emptyList(); private set
     var changed: () -> Unit = {}
     var status: (String) -> Unit = {}
+    // For the player's danmaku menu: what was last said about this video's danmaku, and whether its
+    // automatic match is still under way (a choice by hand or another video ends that too).
+    @Volatile var said = ""; private set
+    @Volatile private var matchingToken = -1L
+    val matching get() = matchingToken == generation
+    private fun say(text: String) { said = text; status(text) }
+    private var wasEnabled = settings.bool("mpv","enableDanmaku")
     private var group = ""
     private var itemKey = ""
     private val cache = File(context.filesDir,"danmaku-history").apply { mkdirs() }
@@ -82,7 +101,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         group = metadata.optString("SeriesName",metadata.optString("Name"))+":"+metadata.optInt("ParentIndexNumber",-1)
         itemKey = metadata.optString("Id").ifBlank { metadata.optString("Name")+":"+metadata.optInt("IndexNumber",-1) }
         val historyKey = itemKey
-        sources = emptyList(); changed()
+        sources = emptyList(); said = ""; matchingToken = if(settings.bool("mpv","enableDanmaku")) token else -1L; changed()
         if(!settings.bool("mpv","enableDanmaku")) return
         executor.execute {
             try {
@@ -98,7 +117,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
                     loadMapping(mapping,origin,token)
                     return@execute
                 }
-                if(mapping.kind==MappingResult.Kind.RATE_LIMITED){status(sharedMapping.rateLimitMessage(origin) ?: "弹幕接口请求过于频繁，请稍后重试");return@execute}
+                if(mapping.kind==MappingResult.Kind.RATE_LIMITED){say(sharedMapping.rateLimitMessage(origin) ?: "弹幕接口请求过于频繁，请稍后重试");return@execute}
                 DiagnosticsLog.app.record("info","Danmaku shared lookup used legacy fallback (${mapping.kind.name.lowercase()})")
                 val history = runCatching { JSONArray(prefs.getString("history:$historyKey","[]")) }.getOrDefault(JSONArray())
                 for(index in 0 until minOf(history.length(),12)) {
@@ -119,14 +138,22 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
                     val records=episodes(anime.get("bangumiId").toString(),origin)
                     (0 until records.length()).mapNotNull { records.optJSONObject(it) }
                 }
-                if(selected == null) { if(token == generation) status("弹幕未自动匹配，请手动搜索作品或选择集数"); return@execute }
+                if(selected == null) { if(token == generation) say("弹幕未自动匹配，请手动搜索作品或选择集数"); return@execute }
                 if(token == generation) {
                     DiagnosticsLog.app.record("info","Danmaku selected regular episode (matchedByTitle=${selected.matchedByTitle})")
                     val label=selected.anime.optString("animeTitle",title)+" - "+selected.episode.optString("episodeTitle",title)
                     loadLegacy(selected.episode.get("episodeId").toString(),label,token,origin)
                 }
-            } catch(_: Exception) { if(token == generation) status(sharedMapping.rateLimitMessage(base()) ?: "弹幕暂不可用，可以稍后手动搜索") }
+            } catch(_: Exception) { if(token == generation) say(sharedMapping.rateLimitMessage(base()) ?: "弹幕暂不可用，可以稍后手动搜索") }
+            // A match that loaded nothing still has to tell the menu that it is over.
+            finally { if(matchingToken == token) { matchingToken = -1L; if(token == generation && sources.isEmpty()) changed() } }
         }
+    }
+    /** A setting changed. Danmaku switched on while a video plays that has none loaded (it was off when the video began) is looked for now. */
+    @Synchronized fun settingsChanged(playing: Boolean) {
+        val enabled = settings.bool("mpv","enableDanmaku")
+        if(enabled && !wasEnabled && playing && sources.isEmpty() && item.length() > 0) autoMatch(item)
+        wasEnabled = enabled
     }
     fun search(keyword: String): JSONArray { require(keyword.isNotBlank() && keyword.length <= 200); return fetch("/api/v2/search/anime?keyword="+URLEncoder.encode(keyword,"UTF-8")).optJSONArray("animes") ?: JSONArray() }
     fun episodes(id: String,origin: String = base()): JSONArray { require(id.length <= 100 && id.matches(Regex("(?:[0-9]+|tmdb-[A-Za-z0-9-]+)"))); val bangumi = fetch("/api/v2/bangumi/$id",origin).optJSONObject("bangumi") ?: JSONObject(); return bangumi.optJSONArray("episodes") ?: JSONArray() }
@@ -146,7 +173,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
             val files = cache.listFiles()?.sortedBy { it.lastModified() } ?: emptyList(); var total = files.sumOf { it.length() }
             for(file in files) { if(total <= 128L*1024*1024) break; total -= file.length(); file.delete() }
         }
-        changed(); status("${title}\n已加载 ${comments.size} 条弹幕\n匹配不正确可在弹幕菜单中手动纠正")
+        changed(); say("${title}\n已加载 ${comments.size} 条弹幕\n匹配不正确可在弹幕菜单中手动纠正")
     }
     fun load(id: String,title: String = "弹幕",token: Long = generation): Int {
         if(token != generation) return 0
@@ -169,7 +196,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         if(token == generation) {
             val shared = match.optString("origin") == "shared"
             DiagnosticsLog.app.record("info",if(shared) "Danmaku shared mapping loaded" else "Danmaku manual mapping saved and loaded")
-            if(shared) status("${label}\n来自共享匹配 · 已加载 ${comments.size} 条弹幕\n可在弹幕菜单中手动纠正")
+            if(shared) say("${label}\n来自共享匹配 · 已加载 ${comments.size} 条弹幕\n可在弹幕菜单中手动纠正")
         }
         return comments.size
     }
@@ -192,13 +219,13 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
             rememberMatch(bangumiId,selectionToken)
             return loadMapping(result,origin,selectionToken)
         }
-        if(result.kind==MappingResult.Kind.RATE_LIMITED){status(sharedMapping.rateLimitMessage(origin) ?: "弹幕接口请求过于频繁，请稍后重试");return 0}
+        if(result.kind==MappingResult.Kind.RATE_LIMITED){say(sharedMapping.rateLimitMessage(origin) ?: "弹幕接口请求过于频繁，请稍后重试");return 0}
         val count = loadLegacy(episodeId,title,selectionToken,origin)
         if(selectionToken == generation) {
             rememberMatch(bangumiId,selectionToken)
             if(result.kind == MappingResult.Kind.FAILED||result.kind == MappingResult.Kind.SKIPPED) {
                 DiagnosticsLog.app.record("warning","Danmaku manual mapping save failed; selected legacy comments loaded")
-                status("弹幕已加载，但共享匹配未保存")
+                say("弹幕已加载，但共享匹配未保存")
             }
         }
         return count

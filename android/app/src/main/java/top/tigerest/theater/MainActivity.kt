@@ -169,9 +169,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 controls.showControls(); danmaku.autoMatch(item)
                 controls.playbackStarted()
             }
-            model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread { model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings() } }
-            danmaku.changed = { runOnUiThread { overlay.rebuild(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
-            danmaku.status = { text -> runOnUiThread { if(!controls.showDanmakuStatus(text)) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
+            model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread { model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings(); if(section == "mpv") { danmaku.settingsChanged(model.player.state.active); controls.danmakuChanged() } } }
+            danmaku.changed = { runOnUiThread { overlay.rebuild(); controls.danmakuChanged(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
+            danmaku.status = { text -> runOnUiThread { controls.danmakuChanged(); if(!controls.showDanmakuStatus(text)) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
             root.setOnApplyWindowInsetsListener { _,insets -> currentInsets = insets; updateWindowMetrics(); insets }
             root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics(); thawSurface(); if(!small) updateSmallWindow() }
             lifecycleScope.launch { WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
@@ -251,7 +251,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         dialog.show(); editor.requestFocus()
     }
     fun chooseDanmakuFile() { importToken = danmaku.currentToken(); danmakuFile.launch(arrayOf("text/*","application/json","application/xml","application/octet-stream")) }
-    fun toggleDanmaku() { model.settings.set("mpv","enableDanmaku",!model.settings.bool("mpv","enableDanmaku")); overlay.rebuild() }
+    fun danmakuEnabled() = model.settings.bool("mpv","enableDanmaku")
+    fun setDanmaku(enabled: Boolean) { model.settings.set("mpv","enableDanmaku",enabled); overlay.rebuild() }
     fun showWebSettings(section: String = "video") {
         video.visibility = View.GONE
         controls.playbackHidden()

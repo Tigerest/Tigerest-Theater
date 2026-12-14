@@ -308,10 +308,23 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
             if(seconds != null && seconds.isFinite() && seconds in -600.0..600.0) player.dispatch("setSubtitleDelay",JSONArray().put(seconds*1000)) else activity.notify("请输入 -600 到 600 秒")
         }.setNeutralButton("重置") { _,_ -> player.dispatch("setSubtitleDelay",JSONArray().put(0)) }.setNegativeButton("取消",null).open()
     }
+    // The open danmaku menu's switch and the line under it, kept true while the menu is shown.
+    private var describeDanmaku: (() -> Unit)? = null
+    fun danmakuChanged() { describeDanmaku?.invoke() }
     private fun danmakuMenu() {
-        AlertDialog.Builder(activity).setTitle("弹幕").setItems(arrayOf("开启／关闭弹幕","搜索弹幕","来源、屏蔽与时间偏移","导入 XML / JSON / ASS","弹幕样式","添加视频网站来源")) { _,index -> when(index) {
-            0 -> activity.toggleDanmaku(); 1 -> searchDialog(); 2 -> sourceDialog(); 3 -> activity.chooseDanmakuFile(); 4 -> { player.dispatch("pause",JSONArray()); activity.showWebSettings("danmaku") }
-            5 -> { val url = EditText(activity).apply { hint = "HTTP(S) 视频页面网址"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }; AlertDialog.Builder(activity).setTitle("添加弹幕来源").setView(url).setPositiveButton("加载") { _,_ -> network { repository.loadUrl(url.text.toString()) } }.setNegativeButton("取消",null).open() }
+        val builder = AlertDialog.Builder(activity); val context = builder.context
+        // The title of the menu is the switch, and under it what there is to show: a video with
+        // few comments looks the same as one with danmaku switched off.
+        val toggle = Switch(context).apply { text = "弹幕"; setTextAppearance(android.R.style.TextAppearance_DeviceDefault_DialogWindowTitle); minHeight = dp(48); contentDescription = "显示弹幕" }
+        val state = TextView(context).apply { setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Small); maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+        val describe = { val enabled = activity.danmakuEnabled(); toggle.isChecked = enabled; state.text = danmakuSummary(enabled,repository.matching,repository.sources,repository.said) }
+        describe(); toggle.setOnCheckedChangeListener { _,checked -> if(checked != activity.danmakuEnabled()) activity.setDanmaku(checked); describe() }
+        val head = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24),dp(12),dp(24),dp(8)) }
+        for(view in listOf(toggle,state)) head.addView(view,LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT))
+        describeDanmaku = describe
+        builder.setCustomTitle(head).setOnDismissListener { if(describeDanmaku === describe) describeDanmaku = null }.setItems(arrayOf("搜索弹幕","来源、屏蔽与时间偏移","导入 XML / JSON / ASS","弹幕样式","添加视频网站来源")) { _,index -> when(index) {
+            0 -> searchDialog(); 1 -> sourceDialog(); 2 -> activity.chooseDanmakuFile(); 3 -> { player.dispatch("pause",JSONArray()); activity.showWebSettings("danmaku") }
+            4 -> { val url = EditText(activity).apply { hint = "HTTP(S) 视频页面网址"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }; AlertDialog.Builder(activity).setTitle("添加弹幕来源").setView(url).setPositiveButton("加载") { _,_ -> network { repository.loadUrl(url.text.toString()) } }.setNegativeButton("取消",null).open() }
         } }.open()
     }
     private fun searchDialog() {
