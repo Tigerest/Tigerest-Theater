@@ -522,7 +522,9 @@ const run = async ({evaluate, call}) => {
     // Scrolled for real, with the wheel: the top goes with the page, and a short way back brings all of it back once the
     // scroller has come to rest. (Android's web view takes no synthetic wheel; a real finger does it there, further down.)
     if (!process.env.TIGEREST_ANDROID_FIXTURE) {
-        const swipe = (y, distance) => call('Input.synthesizeScrollGesture', {x: 195, y, yDistance: distance, speed: 1200, gestureSourceType: 'mouse'});
+        // The client's own web engine never finishes a synthesized gesture; it does take the wheel itself, a notch at a time.
+        const swipe = embedded ? async (y, distance) => { for (let left = Math.abs(distance); left > 0; left -= 120) await call('Input.dispatchMouseEvent', {type: 'mouseWheel', x: 195, y, deltaX: 0, deltaY: -Math.sign(distance) * Math.min(120, left)}); }
+            : (y, distance) => call('Input.synthesizeScrollGesture', {x: 195, y, yDistance: distance, speed: 1200, gestureSourceType: 'mouse'});
         await swipe(400, -480);
         await wait(settled('.tw-chips', 'bottom', '<= ' + rest.app) + ' && fixture.page().wall.scroll.scrollTop >= 400', 'scrolled down, the top goes with the page');
         await swipe(400, 90);
