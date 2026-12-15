@@ -4,7 +4,7 @@
 namespace rife {
 namespace {
 bool same(const SourceInfo& a,const SourceInfo& b){return a.width==b.width&&a.height==b.height&&a.fpsNum==b.fpsNum&&a.fpsDen==b.fpsDen&&
-    a.progressive==b.progressive&&a.cfr==b.cfr&&a.hdr==b.hdr&&a.colorKnown==b.colorKnown;}
+    a.progressive==b.progressive&&a.cfr==b.cfr&&a.hdr==b.hdr&&a.colorKnown==b.colorKnown&&a.dolbyVision==b.dolbyVision;}
 }
 RifePlaybackCoordinator::RifePlaybackCoordinator(RifeRuntimeManager& r,FrameInterpolationController& c,ValidateRuntime validation,QObject* parent)
     :QObject(parent),runtime(r),controller(c),validate(std::move(validation)){

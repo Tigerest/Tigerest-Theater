@@ -128,7 +128,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
                 }
                 if(token != generation || sources.isNotEmpty()) return@execute
                 val title = original.optString("SeriesName",original.optString("Name"))
-                if(title.isBlank()) return@execute
+                if(title.isBlank()) { say("弹幕未自动匹配，请手动搜索作品或选择集数"); return@execute }
                 val animes = search(title)
                 if(token != generation) return@execute
                 val savedBangumi = prefs.getString("match:$group",null)
@@ -202,17 +202,22 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     }
     fun selectEpisode(bangumiId: String,episodeId: String,title: String,token: Long): Int {
         require(episodeId.matches(Regex("[0-9]{1,32}")))
-        val (selectionToken, original) = synchronized(this) {
+        val (selectionToken, original, account) = synchronized(this) {
             val next = requestGeneration.manualSelection(token) ?: return 0
             // A choice supersedes pending automatic lookup, legacy inference and
             // previous selection responses even when the playback item is unchanged.
             mappingClient.dispatcher.cancelAll(); client.dispatcher.cancelAll()
-            next to JSONObject(item.toString())
+            Triple(next,JSONObject(item.toString()),requestGeneration.accountToken())
         }
         val origin = base()
         val result = sharedMapping.select(origin,original,bangumiId,episodeId,selectionToken,::isCurrent)
         if(result.kind == MappingResult.Kind.STALE || selectionToken != generation) {
             DiagnosticsLog.app.record("info","Danmaku discarded stale manual response")
+            return 0
+        }
+        // The answer to a choice sent for an account that has since signed out or changed is dropped.
+        if(account != requestGeneration.accountToken()) {
+            DiagnosticsLog.app.record("info","Danmaku discarded manual response after an account change")
             return 0
         }
         if(result.kind == MappingResult.Kind.HIT) {
@@ -231,9 +236,12 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         return count
     }
     fun configureMappingCredential(value: String) = privateConfiguration.setCredential(value)
+    // Called whenever the page's community sign-in changes (start-up, sign-in, sign-out, another
+    // server). It used to start a new playback generation and cancel every request, which threw away
+    // the automatic match of the video that had just started, with nothing said: the "sometimes no
+    // danmaku" of 3.3.4 and before. Only answers to manual choices depend on the account now.
     @Synchronized fun setMappingSession(headers:Map<String,String>,legacyEligible:Boolean=false){
-        requestGeneration.playbackChanged();mappingAuthorization=MappingAuthorization(headers.toMap(),legacyEligible)
-        mappingClient.dispatcher.cancelAll();client.dispatcher.cancelAll()
+        requestGeneration.accountChanged();mappingAuthorization=MappingAuthorization(headers.toMap(),legacyEligible)
     }
     fun importText(id: String,title: String,text: String,token: Long = generation) { add(id,title,DanmakuParser.parse(text),token) }
     fun sourceSnapshot(): JSONArray = JSONArray().also { result -> sources.forEach { result.put(JSONObject().put("id",it.id).put("title",it.title).put("enabled",it.enabled).put("delay",it.delay).put("count",it.comments.size)) } }

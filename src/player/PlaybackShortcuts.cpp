@@ -382,10 +382,100 @@ QStringList spellings(const QString& key)
 }
 }
 
-QString sectionContents(const QString& json, const Features& features)
+CustomFile parseCustom(const QString& input)
+{
+  static const QRegularExpression space(QStringLiteral("\\s"));
+  static const QRegularExpression windowScale(
+      QStringLiteral("^(no-osd\\s+)?set\\s+window-scale\\s+([0-9]*\\.?[0-9]+)$"));
+  CustomFile result;
+  QString text = input;
+  if (text.startsWith(QChar(0xFEFF)))
+    text.remove(0, 1);
+  const QStringList lines = text.split('\n');
+  QHash<QString, qsizetype> position;
+  for (qsizetype i = 0; i < lines.size(); ++i)
+  {
+    const QString line = lines.at(i).trimmed();
+    if (line.isEmpty() || line.startsWith('#'))
+      continue;
+    const int number = int(i + 1);
+    const auto leave = [&](const QString& reason) {
+      result.problems << QVariantMap{{QStringLiteral("line"), number}, {QStringLiteral("text"), line},
+                                     {QStringLiteral("reason"), reason}};
+    };
+    const qsizetype gap = line.indexOf(space);
+    const QString written = gap < 0 ? line : line.left(gap);
+    const QString command = gap < 0 ? QString() : line.mid(gap).trimmed();
+    if (written.startsWith('{'))
+    {
+      leave(QStringLiteral("不支持 {section} 写法"));
+      continue;
+    }
+    const QString key = normalizeKey(written);
+    if (key.isEmpty())
+    {
+      leave(QStringLiteral("认不出按键「%1」，这里只能用键盘按键").arg(written));
+      continue;
+    }
+    if (isReserved(key))
+    {
+      leave(QStringLiteral("%1 留给关闭窗口").arg(key));
+      continue;
+    }
+    if (command.isEmpty())
+    {
+      leave(QStringLiteral("按键后面缺少命令"));
+      continue;
+    }
+    CustomBinding binding{key, command, command, number};
+    const QRegularExpressionMatch scale = windowScale.match(command);
+    if (scale.hasMatch())
+    {
+      // mpv's own range for the option.
+      const double factor = scale.captured(2).toDouble();
+      if (!(factor >= 0.001 && factor <= 100))
+      {
+        leave(QStringLiteral("window-scale 要在 0.001 到 100 之间"));
+        continue;
+      }
+      binding.command = QStringLiteral("script-message tigerest-window-scale ") + scale.captured(2) +
+                        (scale.captured(1).isEmpty() ? QString() : QStringLiteral(" no-osd"));
+    }
+    // A later line for the same key wins, as in mpv's input.conf.
+    if (position.contains(key))
+      result.bindings[position.value(key)] = binding;
+    else
+    {
+      position.insert(key, result.bindings.size());
+      result.bindings << binding;
+    }
+  }
+  return result;
+}
+
+QString customTemplate()
+{
+  return QStringLiteral(
+      "# 大河影院的自定义快捷键，写法和 mpv 的 input.conf 一样：一行一个，按键 + 空格 + mpv 命令。\n"
+      "# 保存后立即生效，不用重启。这里的按键优先于「设置 → 快捷键」和内置的快捷键。\n"
+      "# 只能用键盘按键（可以带 Ctrl、Alt、Shift；Mac 的 ⌘ 写成 Meta），Alt+F4 留给关闭窗口。\n"
+      "# 去掉行首的 # 就能启用下面的例子：\n"
+      "#\n"
+      "# 1 set window-scale 1.0\n"
+      "# 2 set window-scale 2.0\n"
+      "# Ctrl+d cycle deband\n"
+      "# F5 cycle-values video-aspect-override 16:9 4:3 -1\n"
+      "#\n"
+      "# 其中 set window-scale 把窗口缩放成视频大小的倍数：最大化时先还原，全屏时等退出全屏后生效。\n");
+}
+
+QString sectionContents(const QString& json, const Features& features, const QList<CustomBinding>& custom)
 {
   const QHash<QString, QStringList> bound = effective(json);
   const QHash<QString, Seek> steps = seekSteps(json);
+  QSet<QString> customKeys;
+  for (const CustomBinding& binding : custom)
+    customKeys.insert(binding.key);
   QSet<QString> boundKeys;
   for (const QStringList& list : bound)
     for (const QString& key : list)
@@ -399,8 +489,9 @@ QString sectionContents(const QString& json, const Features& features)
     if (!available(entry, features))
       continue;
     for (const QString& key : bound.value(entry.id))
-      for (const QString& spelling : spellings(key))
-        lines << spelling + ' ' + commandOf(entry, steps.value(entry.id));
+      if (!customKeys.contains(key))
+        for (const QString& spelling : spellings(key))
+          lines << spelling + ' ' + commandOf(entry, steps.value(entry.id));
   }
   // A default key the user took away does nothing, rather than falling back
   // to whatever mpv or a script binds to it.
@@ -409,17 +500,22 @@ QString sectionContents(const QString& json, const Features& features)
     for (const QString& key : entry.defaults)
     {
       const QString normalized = normalizeKey(key);
-      if (!boundKeys.contains(normalized) && !released.contains(normalized))
+      if (!boundKeys.contains(normalized) && !customKeys.contains(normalized) && !released.contains(normalized))
       {
         released.insert(normalized);
         for (const QString& spelling : spellings(normalized))
           lines << spelling + QStringLiteral(" ignore");
       }
     }
+  if (!custom.isEmpty())
+    lines << QStringLiteral("# input-custom.conf");
+  for (const CustomBinding& binding : custom)
+    for (const QString& spelling : spellings(binding.key))
+      lines << spelling + ' ' + binding.command;
   return lines.join('\n') + '\n';
 }
 
-QVariantMap describe(const QString& json, const Features& features)
+QVariantMap describe(const QString& json, const Features& features, const CustomFile& custom)
 {
   const QHash<QString, QStringList> bound = effective(json);
   const QHash<QString, QStringList> user = parseUser(json);
@@ -454,9 +550,16 @@ QVariantMap describe(const QString& json, const Features& features)
   QVariantList groupList;
   for (const auto& group : groups())
     groupList << QVariantMap{{QStringLiteral("id"), group.first}, {QStringLiteral("title"), group.second}};
+  QVariantList customList;
+  for (const CustomBinding& binding : custom.bindings)
+    customList << QVariantMap{{QStringLiteral("key"), binding.key},
+                              {QStringLiteral("command"), binding.written},
+                              {QStringLiteral("line"), binding.line}};
   return {{QStringLiteral("actions"), list},
           {QStringLiteral("groups"), groupList},
-          {QStringLiteral("reserved"), QStringList{QStringLiteral("Alt+F4")}}};
+          {QStringLiteral("reserved"), QStringList{QStringLiteral("Alt+F4")}},
+          {QStringLiteral("customBindings"), customList},
+          {QStringLiteral("customProblems"), custom.problems}};
 }
 
 }

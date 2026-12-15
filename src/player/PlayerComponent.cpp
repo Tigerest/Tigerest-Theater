@@ -68,6 +68,9 @@
 #include <QThread>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFileSystemWatcher>
+#include <QProcess>
+#include <QSaveFile>
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QUrl>
@@ -667,6 +670,21 @@ void PlayerComponent::initializeMpv()
   // Scripts are loaded once, from the settings at startup.
   m_shortcutFeatures.uosc = SettingsComponent::Get().value(SETTINGS_SECTION_MPV, "enableUosc").toBool();
   m_shortcutFeatures.danmaku = SettingsComponent::Get().value(SETTINGS_SECTION_MPV, "enableDanmaku").toBool();
+  // The user's own key file: read now and again whenever it is saved.
+  m_customShortcutsWatcher = new QFileSystemWatcher(this);
+  m_customShortcutsReload = new QTimer(this);
+  m_customShortcutsReload->setSingleShot(true);
+  // Editors save in steps (truncate and write, or write and rename).
+  m_customShortcutsReload->setInterval(200);
+  connect(m_customShortcutsReload, &QTimer::timeout, this, [this] {
+    if (!loadCustomShortcuts())
+      return;
+    applyPlaybackShortcuts();
+    emit customShortcutsChanged();
+  });
+  connect(m_customShortcutsWatcher, &QFileSystemWatcher::fileChanged, m_customShortcutsReload, qOverload<>(&QTimer::start));
+  connect(m_customShortcutsWatcher, &QFileSystemWatcher::directoryChanged, m_customShortcutsReload, qOverload<>(&QTimer::start));
+  loadCustomShortcuts();
   applyPlaybackShortcuts();
   // Enabled once, right after the host keys: an open uosc menu or stats page
   // enables its own section later and stays above this one.
@@ -695,19 +713,118 @@ void PlayerComponent::applyPlaybackShortcuts()
 {
   const QString json = SettingsComponent::Get().value(SETTINGS_SECTION_SHORTCUTS, "bindings").toString();
   m_shortcutKeys = PlaybackShortcuts::keyMap(json);
+  // A key from input-custom.conf runs its own command in mpv, never the host's action.
+  for (const auto& binding : m_customShortcuts.bindings)
+    m_shortcutKeys.remove(binding.key);
   if (!m_mpv)
     return;
   // Redefining keeps the section's place among the enabled ones. Asynchronous:
   // the page saves while mpv may be busy opening a file.
   m_mpv->commandAsync(QStringList{QStringLiteral("define-section"), QStringLiteral("tigerest-shortcuts"),
-                                  PlaybackShortcuts::sectionContents(json, m_shortcutFeatures),
+                                  PlaybackShortcuts::sectionContents(json, m_shortcutFeatures, m_customShortcuts.bindings),
                                   QStringLiteral("force")});
+}
+
+QString PlayerComponent::customShortcutsPath() const
+{
+  const QString dir = MpvConfigManager::activeConfigDir();
+  return dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("input-custom.conf"));
+}
+
+bool PlayerComponent::loadCustomShortcuts()
+{
+  const QString path = customShortcutsPath();
+  if (path.isEmpty())
+    return false;
+  QFile file(path);
+  const QString text = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+  if (m_customShortcutsWatcher)
+  {
+    // An editor that replaces the file drops it from the watch; the folder
+    // shows a file being created.
+    if (QFileInfo::exists(path) && !m_customShortcutsWatcher->files().contains(path))
+      m_customShortcutsWatcher->addPath(path);
+    const QString dir = QFileInfo(path).absolutePath();
+    if (!m_customShortcutsWatcher->directories().contains(dir))
+      m_customShortcutsWatcher->addPath(dir);
+  }
+  if (m_customShortcutsRead && text == m_customShortcutsText)
+    return false;
+  m_customShortcutsRead = true;
+  m_customShortcutsText = text;
+  m_customShortcuts = PlaybackShortcuts::parseCustom(text);
+  if (!text.isEmpty())
+    qInfo() << "input-custom.conf:" << m_customShortcuts.bindings.size() << "keys,"
+            << m_customShortcuts.problems.size() << "lines left out";
+  return true;
+}
+
+QVariantMap PlayerComponent::shortcutOpenCustomFile()
+{
+  const QString path = customShortcutsPath();
+  if (path.isEmpty())
+    return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), QStringLiteral("找不到 mpv 配置文件夹")}};
+  if (!QFileInfo::exists(path))
+  {
+    QString text = PlaybackShortcuts::customTemplate();
+#ifdef Q_OS_WIN
+    text.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+#endif
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text.toUtf8()) < 0 || !file.commit())
+      return {{QStringLiteral("ok"), false}, {QStringLiteral("path"), path}, {QStringLiteral("error"), file.errorString()}};
+    if (m_customShortcutsReload)
+      m_customShortcutsReload->start();
+  }
+#if defined(Q_OS_WIN)
+  const bool opened = QProcess::startDetached(QStringLiteral("notepad.exe"), {QDir::toNativeSeparators(path)});
+#elif defined(Q_OS_MAC)
+  const bool opened = QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("-e"), path});
+#else
+  const bool opened = QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+#endif
+  return {{QStringLiteral("ok"), opened}, {QStringLiteral("path"), QDir::toNativeSeparators(path)},
+          {QStringLiteral("error"), opened ? QString() : QStringLiteral("没能打开文本编辑器")}};
+}
+
+void PlayerComponent::scaleWindowToVideo(double factor, bool osd)
+{
+  if (!m_mpv)
+    return;
+  const QString note = QStringLiteral("窗口缩放：%1 倍").arg(factor);
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput)
+  {
+    // mpv's own playback window: the option resizes it.
+    m_mpv->setPropertyAsync(QStringLiteral("window-scale"), factor);
+    if (osd)
+      m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), note});
+    return;
+  }
+#endif
+  const QVariantMap params = m_mpv->getProperty(QStringLiteral("video-out-params")).toMap();
+  int width = params.value(QStringLiteral("dw")).toInt(), height = params.value(QStringLiteral("dh")).toInt();
+  if (width <= 0 || height <= 0)
+    return;
+  if (params.value(QStringLiteral("rotate")).toInt() % 180 == 90)
+    std::swap(width, height);
+  // As in mpv: with hidpi-window-scale the video size counts in the window
+  // system's units, otherwise in device pixels.
+  double scale = factor;
+  if (!m_mpv->getProperty(QStringLiteral("hidpi-window-scale")).toBool() && m_window)
+    scale /= m_window->devicePixelRatio();
+  WindowManager::Get().resizeClientForVideo(QSize(qRound(width * scale), qRound(height * scale)));
+  if (osd)
+    m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), note});
 }
 
 QVariantMap PlayerComponent::shortcutState() const
 {
   QVariantMap state = PlaybackShortcuts::describe(
-      SettingsComponent::Get().value(SETTINGS_SECTION_SHORTCUTS, "bindings").toString(), m_shortcutFeatures);
+      SettingsComponent::Get().value(SETTINGS_SECTION_SHORTCUTS, "bindings").toString(), m_shortcutFeatures,
+      m_customShortcuts);
+  state.insert(QStringLiteral("customPath"), QDir::toNativeSeparators(customShortcutsPath()));
+  state.insert(QStringLiteral("customExists"), QFileInfo::exists(customShortcutsPath()));
 #ifdef Q_OS_MAC
   state.insert(QStringLiteral("platform"), QStringLiteral("mac"));
   // The editor names a pressed key as the playback window will.
@@ -2060,6 +2177,14 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         applyQualityProfile(QString::fromUtf8(msg->args[1]), true);
         break;
       }
+      if (msg->num_args >= 2 && strcmp(msg->args[0], "tigerest-window-scale") == 0)
+      {
+        bool ok = false;
+        const double factor = QString::fromUtf8(msg->args[1]).toDouble(&ok);
+        if (ok && factor > 0)
+          scaleWindowToVideo(factor, !(msg->num_args >= 3 && strcmp(msg->args[2], "no-osd") == 0));
+        break;
+      }
       if (msg->num_args >= 1 && strcmp(msg->args[0], "tigerest-pro-toggle") == 0)
       {
         setProMode(!m_proMode);
@@ -2557,7 +2682,9 @@ void PlayerComponent::pollInterpolation()
   if(!m_rifeAccess->value("speed").isValid()||!m_rifeAccess->value("video-sync").isValid())return;
   m_windowsRifePlayback->onPlaybackSpeed(m_rifeAccess->value("speed").toDouble());
 #endif
-  const auto params=m_rifeAccess->value("video-params").toMap();
+  auto params=m_rifeAccess->value("video-params").toMap();
+  // Dolby Vision is never interpolated: the filter drops its per-frame metadata.
+  if(m_rangeDolbyVisionProfile>0)params.insert(QStringLiteral("dolby-vision"),true);
   const auto frame=m_rifeAccess->value("video-frame-info").toMap();
   const double fps=m_rifeAccess->value("container-fps").toDouble();
   if(!params.isEmpty()&&frame.contains("interlaced")&&fps>0){

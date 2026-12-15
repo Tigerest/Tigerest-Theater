@@ -14,9 +14,9 @@ QString optionText(const QVariant& value){
     return value.toString();
 }
 QString quote(const QString& text){return "%"+QString::number(text.toUtf8().size())+"%"+text;}
-bool same(const SourceInfo&a,const SourceInfo&b){return a.width==b.width&&a.height==b.height&&a.fpsNum==b.fpsNum&&a.fpsDen==b.fpsDen&&a.progressive==b.progressive&&a.cfr==b.cfr&&a.hdr==b.hdr&&a.colorKnown==b.colorKnown;}
+bool same(const SourceInfo&a,const SourceInfo&b){return a.width==b.width&&a.height==b.height&&a.fpsNum==b.fpsNum&&a.fpsDen==b.fpsDen&&a.progressive==b.progressive&&a.cfr==b.cfr&&a.hdr==b.hdr&&a.colorKnown==b.colorKnown&&a.dolbyVision==b.dolbyVision;}
 QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
-    if(reason=="hdr")return QStringLiteral("当前 HDR 视频保持原帧播放");
+    if(reason=="dolby-vision")return QStringLiteral("杜比视界视频保持原帧播放");
     if(reason=="system-config")return QStringLiteral("AI 补帧需要使用内置播放配置");
     if(reason=="external-filter")return QStringLiteral("已有外部补帧滤镜，保持当前播放配置");
     if(reason=="unsupported-size")return backend==Backend::TensorRT?QStringLiteral("当前分辨率保持原帧播放（最高 4K）"):QStringLiteral("当前分辨率保持原帧播放（最高 1080p）");
@@ -381,7 +381,7 @@ void FrameInterpolationController::onMetrics(uint64_t generation,const Metrics&m
     latest=m;
     if(!m.error.empty()){
         const auto why=QString::fromStdString(m.error);
-        disable(why,QStringList{"hdr","unknown-color","interlaced","vfr","unsupported-size"}.contains(why));return;
+        disable(why,QStringList{"dolby-vision","unknown-color","interlaced","vfr","unsupported-size"}.contains(why));return;
     }
     if(m.pairs)current=State::Active; // includes prepared cut/EOF duplicates
     if(suspended)preparingSince=-1;
@@ -436,12 +436,15 @@ QVariantMap FrameInterpolationController::diagnostics()const{
 SourceInfo sourceInfo(const QVariantMap& p,const QVariantMap& frame,double fps){
     const auto rate=rationalFrameRate(fps);
     const QString transfer=p.value("gamma").toString(),primaries=p.value("primaries").toString(),matrix=p.value("colormatrix").toString(),range=p.value("colorlevels").toString();
-    const bool hdr=transfer=="pq"||transfer=="hlg"||p.value("dolby-vision").toBool();
-    const bool known=QStringList{"bt.1886","srgb","gamma2.2","gamma2.8"}.contains(transfer)&&
-        QStringList{"bt.709","bt.601-525","bt.601-625"}.contains(primaries)&&
-        QStringList{"bt.709","bt.601","rgb"}.contains(matrix)&&QStringList{"full","limited"}.contains(range);
+    const bool hdr=transfer=="pq"||transfer=="hlg";
+    // The player adds "dolby-vision" from the track's Dolby Vision profile;
+    // profile 5 also shows as its own matrix.
+    const bool dolbyVision=p.value("dolby-vision").toBool()||matrix=="dolbyvision";
+    const bool known=QStringList{"bt.1886","srgb","gamma2.2","gamma2.8","pq","hlg"}.contains(transfer)&&
+        QStringList{"bt.709","bt.601-525","bt.601-625","bt.2020"}.contains(primaries)&&
+        QStringList{"bt.709","bt.601","bt.2020-ncl","rgb"}.contains(matrix)&&QStringList{"full","limited"}.contains(range);
     return {p.value("w").toInt(),p.value("h").toInt(),rate.num,rate.den,
-        frame.contains("interlaced")&&!frame.value("interlaced").toBool(),rate.num>0,hdr,known};
+        frame.contains("interlaced")&&!frame.value("interlaced").toBool(),rate.num>0,hdr,known,dolbyVision};
 }
 RuntimePaths bundledRuntimePaths(){
     const QDir contents(QCoreApplication::applicationDirPath()+"/..");

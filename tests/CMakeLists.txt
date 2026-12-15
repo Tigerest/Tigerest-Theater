@@ -717,6 +717,11 @@ if(Node_EXECUTABLE)
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_playback_exit.cjs
                      $<TARGET_FILE:${MAIN_TARGET}> --webengine)
     set_tests_properties(test_playback_exit_webengine PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    # input-custom.conf and window-scale, measured with Win32 in a visible window.
+    add_test(NAME test_custom_key_file_webengine
+             COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_custom_key_file.cjs
+                     $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+    set_tests_properties(test_custom_key_file_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   endif()
   if(WIN32 OR APPLE)
     # Real playback in a visible window, on both desktop clients.

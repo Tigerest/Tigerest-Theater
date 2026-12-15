@@ -7,7 +7,9 @@ namespace rife {
 struct SourceInfo {
     int width=0,height=0;
     int64_t fpsNum=0,fpsDen=1;
-    bool progressive=false,cfr=false,hdr=false,colorKnown=false;
+    // hdr: PQ or HLG, interpolated since 3.3.5. dolbyVision: never, the
+    // filter would lose the per-frame metadata the picture needs.
+    bool progressive=false,cfr=false,hdr=false,colorKnown=false,dolbyVision=false;
 };
 struct Eligibility {bool enabled;std::string reason;};
 struct SourceLimits {int width=1920,height=1080;double fps=30.001;};

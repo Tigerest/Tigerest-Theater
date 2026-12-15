@@ -210,7 +210,7 @@ int main(int argc,char**argv){
     assert(properties["video-sync"]=="display-resample");
     sync.beginItem(true,true);sync.onFormatChanged(source);
     assert(properties["video-sync"]=="display-resample");
-    sync.beginItem(true,false);auto syncHdr=source;syncHdr.hdr=true;sync.onFormatChanged(syncHdr);
+    sync.beginItem(true,false);auto syncDolbyVision=source;syncDolbyVision.dolbyVision=true;sync.onFormatChanged(syncDolbyVision);
     assert(properties["video-sync"]=="display-resample");
     auto coldPaths=paths;coldPaths.engine.clear();
     sync.stop();assert(sync.setRuntimePaths(coldPaths));sync.beginItem(true,false);sync.onFormatChanged(source);

@@ -241,7 +241,7 @@ Apple TV 的轻量增强会在高帧率视频或持续渲染掉帧时暂时降�
 
 Windows 与 Mac 版（2.9.4 起）把播放器的配置开放给你：缩放算法、去色带、HDR 色调映射、着色器链、FFmpeg 滤镜和整套画质档位，都用标准的 mpv.conf 语法来写，没有错误时自动保存并立即生效，不用重启。入口在「设置 → 播放器设置 → MPV 画质与插件」页面下方的编辑器。
 
-目前开放的是配置、GLSL 着色器、vf 滤镜和画质档位，**不能加载自己的 Lua／JavaScript 脚本，也不能用 input.conf 改快捷键**：uosc、弹幕和中文统计这些内置脚本由客户端按设置页的开关加载，相关配置项不开放。Windows 与 Mac 3.1.1 起，快捷键在「设置 → 播放器设置 → 快捷键」或专业模式的「快捷键」页修改，见[修改快捷键](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#修改快捷键windows-与-mac-311-起)。
+目前开放的是配置、GLSL 着色器、vf 滤镜和画质档位，**不能加载自己的 Lua／JavaScript 脚本**：uosc、弹幕和中文统计这些内置脚本由客户端按设置页的开关加载，相关配置项不开放。Windows 与 Mac 3.1.1 起，快捷键在「设置 → 播放器设置 → 快捷键」或专业模式的「快捷键」页修改，见[修改快捷键](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#修改快捷键windows-与-mac-311-起)；3.3.5 起还可以在 mpv.conf 旁边的 `input-custom.conf` 里用 input.conf 的写法给键盘按键绑定任意 mpv 命令，例如 `1 set window-scale 1.0`，见[自定义按键文件](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#自定义按键文件windows-与-mac-335-起)。
 
 ### 一份文件，看得到完整链路
 

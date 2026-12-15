@@ -1,7 +1,7 @@
 """Prepared TensorRT RIFE graph. Playback never compiles or downloads an engine."""
 from array import array
 from fractions import Fraction
-from math import isfinite
+from math import exp, isfinite
 from pathlib import Path
 from threading import RLock
 import vapoursynth as vs
@@ -46,6 +46,28 @@ class CfrTiming:
             if self.count == 120:
                 self.error, self.count = 0., 0
         return self.accepted
+
+
+# Scene cuts are judged on the picture an SDR grade of the same frames would
+# show. PQ and HLG code values squeeze differences: on an anime episode's HDR10
+# twin all 19 cuts of 2.5 minutes read below 0.25. For those transfers each RGB
+# value becomes display light over 203 nits (BT.2408 HDR reference white),
+# clipped to 1, then the 1/2.4 power; the 19 cuts then read as in SDR. The Core
+# ML and VFG plugins use the same mapping (InterpolationCutSignal.h).
+CUT_TRANSFERS = (16, 18)
+
+
+def cut_signal(value, transfer):
+    if transfer not in CUT_TRANSFERS:
+        return value
+    v = min(max(value, 0.), 1.)
+    if transfer == 16:
+        p = v ** (1 / 78.84375)
+        nits = (max(p - 0.8359375, 0.) / (18.8515625 - 18.6875 * p)) ** (1 / 0.1593017578125) * 10000
+    else:
+        scene = v * v / 3 if v <= 0.5 else (exp((v - 0.55991073) / 0.17883277) + 0.28466892) / 12
+        nits = scene ** 1.2 * 1000
+    return min(nits / 203, 1.) ** (1 / 2.4)
 
 
 def pixel_range(props):
@@ -135,7 +157,7 @@ def build_rife_filter(source, options):
     disabled = None
     bypasses = {}
     generated = None
-    statistics = None
+    statistics = {}
     conversions = {}
     graph_lock = RLock()
 
@@ -197,11 +219,13 @@ def build_rife_filter(source, options):
         if props.get('_TigerestColorKnown', 1) == 0:
             return 'unknown-color'
         transfer = props.get('_Transfer', -1)
-        if transfer in (16, 18):
-            return 'hdr'
-        matrices = (0,) if source.format.color_family == vs.RGB else (1, 5, 6)
+        # HDR10 (PQ, 16) and HLG (18) with BT.2020 (9) are interpolated as
+        # decoded, on the PQ/HLG signal, like SDR's gamma signal; only the cut
+        # test maps them (cut_signal). Dolby Vision is turned away by the
+        # player before this script.
+        matrices = (0,) if source.format.color_family == vs.RGB else (1, 5, 6, 9)
         if (props.get('_Matrix', -1) not in matrices or pixel_range(props) not in (0, 1)
-                or transfer not in (1, 6, 13) or props.get('_Primaries', -1) not in (1, 5, 6)
+                or transfer not in (1, 6, 13, 16, 18) or props.get('_Primaries', -1) not in (1, 5, 6, 9)
                 or props.get('_ChromaLocation', 0) not in range(6)):
             return 'unknown-color'
         if props.get('_FieldBased', -1) != 0:
@@ -221,14 +245,26 @@ def build_rife_filter(source, options):
     # Nodes are constructed after metadata qualification. They remain lazy:
     # scene statistics cannot request a neighbour until the EOF check succeeds.
     rgb = core.resize.Bicubic(source, format=vs.RGBH if implementation == 2 else vs.RGBS, range=1)
-    right_rgb = rgb[1:] + rgb[-1:] if source.num_frames > 1 else rgb
 
-    def scene_stats():
-        nonlocal statistics
-        if statistics is None:
-            statistics = [sample(stat) for stat in
-                          (core.std.PlaneStats(rgb, right_rgb, plane=p) for p in range(3))]
-        return statistics
+    def scene_stats(transfer):
+        key = transfer if transfer in CUT_TRANSFERS else 0
+        with graph_lock:
+            if key not in statistics:
+                left = rgb
+                if key:
+                    # Every fourth pixel of every fourth row, point-sampled (the
+                    # mean of a sample, as the plugins measure), through a 16-bit
+                    # table. A full-size copy for the statistic held 1080p HDR10
+                    # playback at 0.6x real time; an Expr with the formula cost
+                    # 49 ms a frame.
+                    sampled = core.resize.Point(source, width=max(source.width // 4, 1),
+                                                height=max(source.height // 4, 1), format=vs.RGB48, range=1)
+                    left = core.std.Lut(sampled, lut=[round(cut_signal(code / 65535, key) * 65535)
+                                                      for code in range(65536)])
+                right = left[1:] + left[-1:] if source.num_frames > 1 else left
+                statistics[key] = [sample(stat) for stat in
+                                   (core.std.PlaneStats(left, right, plane=p) for p in range(3))]
+            return statistics[key]
 
     def prediction(matrix, color_range, chroma):
         # VS evaluates multiple output frames concurrently. Native model
@@ -295,7 +331,7 @@ def build_rife_filter(source, options):
                     return bypass('cut')
                 return prediction(matrix, color_range, chroma)
 
-            return core.std.FrameEval(template, eval=check_cut, prop_src=scene_stats())
+            return core.std.FrameEval(template, eval=check_cut, prop_src=scene_stats(props.get('_Transfer', -1)))
 
         return core.std.FrameEval(template, eval=check_neighbour, prop_src=next_props)
 

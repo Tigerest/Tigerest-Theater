@@ -12,7 +12,9 @@
 //     srcfpsnum/srcfpsden  source frame rate when the clip carries none (mpv)
 //     scenecut 0 leaves shot changes to the SDK alone. Above 0, a pair whose mean
 //              absolute RGB difference (0..1) reaches it is also treated as a
-//              shot change, without running the effect (the RIFE script uses 0.25)
+//              shot change, without running the effect (the RIFE script uses 0.25).
+//              PQ and HLG frames (_Transfer 16, 18) are compared as the SDR
+//              picture they stand for (InterpolationCutSignal.h)
 //   Output frame n shows source time n * srcfps / outfps. A whole number returns
 //   that source frame; anything else is generated between its two neighbours.
 //
@@ -37,6 +39,7 @@
 #define NOMINMAX
 #include "VfgApi.h"
 #include "VapourSynth4.h"
+#include "../../InterpolationCutSignal.h"
 #include <emmintrin.h>
 #include <algorithm>
 #include <climits>
@@ -46,6 +49,7 @@
 #include <mutex>
 #include <numeric>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -259,7 +263,7 @@ public:
     // with a bit-exact copy of the nearer source frame instead of a generated
     // one (the API has no flag to read). `output` is then left untouched and the
     // caller repeats the first frame, as playback without interpolation would.
-    Result generate(int64_t index, const VSFrame* first, const VSFrame* second, float timestep, VSFrame* output, const VSAPI* vs) {
+    Result generate(int64_t index, const VSFrame* first, const VSFrame* second, float timestep, int transfer, VSFrame* output, const VSAPI* vs) {
         std::lock_guard<std::mutex> guard(lock);
         const double started = nowMs();
         Result result;
@@ -267,7 +271,7 @@ public:
             const int a = acquire(index, first, -1, vs);
             const int b = acquire(index + 1, second, a, vs);
             if (cut > 0) {
-                if (measured != index) { distance = difference(slots[a].staging, slots[b].staging); measured = index; }
+                if (measured != index) { distance = difference(slots[a].staging, slots[b].staging, transfer); measured = index; }
                 result.difference = distance;
             }
             if (cut > 0 && distance >= cut) {
@@ -348,8 +352,26 @@ private:
     }
 
     // Mean absolute difference over R, G and B, 0..1, from every fourth row and pixel.
-    double difference(const vfg::Image& left, const vfg::Image& right) const {
+    // PQ and HLG codes go through a table of the SDR picture they stand for.
+    double difference(const vfg::Image& left, const vfg::Image& right, int transfer) {
         const unsigned bits = tenBit ? 10 : 8, mask = (1u << bits) - 1;
+        if (interpolation::cutSignalMaps(transfer)) {
+            if (signalTransfer != transfer || signal.size() != mask + 1) {
+                signal.resize(mask + 1);
+                for (unsigned code = 0; code <= mask; ++code) signal[code] = interpolation::cutSignal(double(code) / mask, transfer);
+                signalTransfer = transfer;
+            }
+            double total = 0;
+            uint64_t samples = 0;
+            for (unsigned y = 0; y < h; y += 4) {
+                const auto* p = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(left.pixels) + size_t(left.pitch) * y);
+                const auto* q = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(right.pixels) + size_t(right.pitch) * y);
+                for (unsigned x = 0; x < w; x += 4, ++samples)
+                    for (unsigned shift = 0; shift < 3 * bits; shift += bits)
+                        total += std::abs(signal[p[x] >> shift & mask] - signal[q[x] >> shift & mask]);
+            }
+            return samples ? total / (double(samples) * 3.0) : 0.0;
+        }
         uint64_t sum = 0, count = 0;
         for (unsigned y = 0; y < h; y += 4) {
             const auto* p = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(left.pixels) + size_t(left.pitch) * y);
@@ -388,6 +410,8 @@ private:
     bool tenBit, detectShots;
     double cut, distance = 0;
     int64_t measured = -1;
+    std::vector<double> signal;
+    int signalTransfer = -1;
     vfg::CudaStream stream = nullptr;
     vfg::Effect effect = nullptr;
     Slot slots[kSlots];
@@ -434,7 +458,8 @@ const VSFrame* VS_CC interpolateFrame(int n, int activation, void* instance, voi
         if (between) {
             output = api->newVideoFrame(&self->info.format, self->info.width, self->info.height, first, core);
             if (!output) throw std::runtime_error("cannot allocate the output frame");
-            result = self->session->generate(index, first, second, float(double(phase) / double(self->timing->stepDen)), output, api);
+            const int transfer = int(integer(api, api->getFramePropertiesRO(first), "_Transfer", -1));
+            result = self->session->generate(index, first, second, float(double(phase) / double(self->timing->stepDen)), transfer, output, api);
             if (!result.generated) { api->freeFrame(output); output = nullptr; }
         }
         // A source frame goes out as it is: the pixels are shared, only the properties are new.

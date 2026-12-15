@@ -67,13 +67,14 @@ def _build_rife_filter(source, options):
         if disabled_reason:return bypass(disabled_reason)
         props=f.props
         if props.get('_TigerestColorKnown',1)==0:return disable('unknown-color')
+        # HDR10 (PQ) and HLG with BT.2020 are interpolated on the signal as
+        # decoded. Dolby Vision is turned away by the player before this script.
         transfer=props.get('_Transfer',-1)
-        if transfer in (16,18):return disable('hdr')
         matrix=props.get('_Matrix',-1)
         color_range=pixel_range(props)
-        matrices=(0,) if source.format.color_family==vs.RGB else (1,5,6)
+        matrices=(0,) if source.format.color_family==vs.RGB else (1,5,6,9)
         if (matrix not in matrices or color_range not in (0,1) or
-            transfer not in (1,6,13) or props.get('_Primaries',-1) not in (1,5,6)):
+            transfer not in (1,6,13,16,18) or props.get('_Primaries',-1) not in (1,5,6,9)):
             return disable('unknown-color')
         if props.get('_FieldBased',-1)!=0:return disable('interlaced')
         # Interleave already split the observed duration. Native code also

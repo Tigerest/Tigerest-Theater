@@ -6,14 +6,14 @@ RIFE 在原视频帧之间生成中间帧，提高运动画面的输出帧率。
 
 | 平台 | 组件 | 支持输入 |
 | --- | --- | --- |
-| Windows x64，受支持的 NVIDIA GPU | NVIDIA 1.0.0 可选扩展，TensorRT | 最高逐行 SDR 4K / 60 fps |
-| Windows x64，RTX 40／50 系（NVIDIA VFG，3.0.0 起） | 安装包自带的 NVIDIA 运行库和 VapourSynth，不需要 RIFE 扩展（3.1.0 起） | 逐行、恒定帧率的 SDR，见[下文](#nvidia-vfg-帧生成windows-300-起) |
+| Windows x64，受支持的 NVIDIA GPU | NVIDIA 1.0.0 可选扩展，TensorRT | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
+| Windows x64，RTX 40／50 系（NVIDIA VFG，3.0.0 起） | 安装包自带的 NVIDIA 运行库和 VapourSynth，不需要 RIFE 扩展（3.1.0 起） | 逐行、恒定帧率的 SDR、HDR10 与 HLG（HDR 3.3.5 起），见[下文](#nvidia-vfg-帧生成windows-300-起) |
 | Apple Silicon Mac | 包内模型与插件，Core ML / Metal | 最高逐行 SDR 1080p / 30 fps、恒定帧率 |
 | iPad | 包内原生滤镜，Core ML / Metal | 1920×1080、BT.709 SDR（8 位或 10 位）、23–30 fps，固定两倍 |
 | Mac、iPhone／iPad、Apple TV（系统原生补帧，3.0.0 起） | 系统自带的 VideoToolbox 帧处理器 | 逐行 SDR 1080p 以内、30 fps 以内，见[下文](#系统原生补帧maciphoneipadapple-tv-300-起) |
 | Android | 当前不提供 | 使用正常播放 |
 
-以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 不自动缩小推理分辨率或把 HDR 转为 SDR 来满足条件；Mac 和 iPad 的 HDR、4K、变帧率及色彩信息不完整的视频保持原帧播放。
+以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 不自动缩小推理分辨率。HDR10 和 HLG 从 3.3.5 起在 HDR 信号上直接补帧，不转成 SDR，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示；判断镜头切换时按同一画面在 SDR 下的样子算（HDR 参考白 203 nits），和 SDR 片源切得一样多。杜比视界视频保持原帧播放，画面上会写明原因。Mac 和 iPad 的 HDR、4K、变帧率及色彩信息不完整的视频保持原帧播放。
 
 Windows Intel／AMD 显卡可以使用基础播放，但不能使用这里的 NVIDIA 扩展。Mac 使用自己的内置方案，不安装 Windows ZIP。
 
@@ -111,7 +111,7 @@ VFG 跑在 VapourSynth 上。3.1.0 起安装包自带一份（程序目录的 `v
 
 设置页的改动从下一个视频起生效。播放中可以在专业模式（`F2`）「补帧」页的「NVIDIA VFG 补帧」里切换档位和倍数，立即生效，画面停顿约 0.2 秒；点「保存」后写回「设置 → 视频」，以后每次播放自动开启。在专业模式里开启 VFG 后，这一集的 RIFE 让出，要回到 RIFE 请重新打开视频。
 
-和 RIFE 一样，VFG 只给逐行、恒定帧率、色彩信息完整的 SDR 视频生成新帧；HDR、隔行和变帧率的视频不生成，只重复原帧。倍数选「自动」时，片源帧率已经接近目标帧率（例如 60 帧的视频、目标 60）的这一集不启动 VFG。
+和 RIFE 一样，VFG 给逐行、恒定帧率、色彩信息完整的视频生成新帧，3.3.5 起包括 HDR10 和 HLG；杜比视界、隔行和变帧率的视频不生成，只重复原帧。倍数选「自动」时，片源帧率已经接近目标帧率（例如 60 帧的视频、目标 60）的这一集不启动 VFG。
 
 不能用时，客户端会写明原因：
 

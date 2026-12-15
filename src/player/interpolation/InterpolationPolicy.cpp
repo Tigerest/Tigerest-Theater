@@ -4,7 +4,7 @@
 #include <algorithm>
 namespace rife {
 Eligibility qualify(const SourceInfo& s,SourceLimits limits) {
-    if(s.hdr)return {false,"hdr"};
+    if(s.dolbyVision)return {false,"dolby-vision"};
     if(!s.colorKnown)return {false,"unknown-color"};
     if(!s.progressive)return {false,"interlaced"};
     if(!s.cfr)return {false,"vfr"};

@@ -35,8 +35,12 @@ withBrowser({
   actions:[shortcut('pause','playback','暂停 / 继续',['SPACE','p']),shortcut('stop','playback','停止并返回媒体库',['ESC','q','Q'],{help:'播放器菜单打开时，Esc 先关闭菜单。'}),
    shortcut('seek-back','seek','后退 5 秒',['LEFT'],{seek:{back:true,seconds:5,exact:false,defaultSeconds:5,defaultExact:false,minimum:0.1,maximum:3600}}),
    shortcut('mute','audio','静音',['m']),shortcut('audio-next','audio','切换音轨',['SHARP']),
-   shortcut('menu','interface','打开播放器菜单',[],{requires:'uosc',available:false})]};
- window.api={player:{mpvDiagnostics:async()=>({renderBackend:'gpu-next-native',rife:{runtimeAvailable:true,state:0,status:'可用'}}),shortcutState:async()=>shortcutState},settings:{resetToDefault:async section=>{resets.push(section);Object.assign(jmpInfo.settings[section],defaults[section]);}}};
+   shortcut('menu','interface','打开播放器菜单',[],{requires:'uosc',available:false})],
+  customPath:'D:/profile/mpv/input-custom.conf',customExists:false,customBindings:[],customProblems:[]};
+ window.opens=[];window.customChanged=new Set();
+ window.api={player:{mpvDiagnostics:async()=>({renderBackend:'gpu-next-native',rife:{runtimeAvailable:true,state:0,status:'可用'}}),shortcutState:async()=>shortcutState,
+  shortcutOpenCustomFile:async()=>{opens.push(shortcutState.customPath);return {ok:true,path:shortcutState.customPath}},
+  customShortcutsChanged:{connect:f=>customChanged.add(f),disconnect:f=>customChanged.delete(f)}},settings:{resetToDefault:async section=>{resets.push(section);Object.assign(jmpInfo.settings[section],defaults[section]);}}};
  window.tigerestOpenOfflineLibrary=()=>{};
  });
  </script><script src="/shortcutEditor.js"></script><script src="/settings.js"></script></body>`},
@@ -192,9 +196,9 @@ withBrowser({
  assert.equal(await evaluate(`${apiServer}.hasAttribute('aria-invalid')`),false);
  // 快捷键: the shared editor saves only the actions whose keys differ from the defaults.
  await evaluate('openSettingsCategory("shortcuts")');
- for(let i=0;i<40&&!(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-row').length===6`));i++)await new Promise(r=>setTimeout(r,25));
- assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-group > h3')].map(node=>node.textContent)`),['播放','跳转','声音','界面'],
-  'groups without actions are left out');
+ for(let i=0;i<40&&!(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-row').length===7`));i++)await new Promise(r=>setTimeout(r,25));
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-section="shortcuts"] .tsc-group > h3')].map(node=>node.textContent)`),['播放','跳转','声音','界面','自定义按键文件'],
+  'groups without actions are left out; the user key file comes last');
  const keysOf=id=>evaluate(`[...document.querySelectorAll('.tsc-row[data-action="${id}"] kbd')].map(node=>node.textContent)`);
  const rowText=id=>evaluate(`document.querySelector('.tsc-row[data-action="${id}"]').textContent`);
  const bindings=()=>evaluate(`saves.filter(save=>save[0]==='shortcuts').at(-1)?.[2]`);
@@ -272,6 +276,29 @@ withBrowser({
  assert.equal(await bindings(),'','the page reset clears the hidden bindings setting');
  assert.deepEqual(await keysOf('audio-next'),['#']);
  assert.deepEqual(await evaluate('resets'),['danmaku'],'the generic reset, which keeps hidden settings, is not used');
+ // input-custom.conf: the page shows it and opens it in a text editor; only the user writes it.
+ const custom=`document.querySelector('[data-section="shortcuts"] .tsc-custom')`;
+ assert.match(await evaluate(`${custom}.textContent`),/用 mpv 的 input\.conf 写法绑定任意命令.*input-custom\.conf/);
+ assert.equal(await evaluate(`${custom}.querySelector('.tsc-button').textContent`),'新建并编辑');
+ await evaluate(`${custom}.querySelector('.tsc-button').click();new Promise(resolve=>setTimeout(resolve,20))`);
+ assert.deepEqual(await evaluate('opens'),['D:/profile/mpv/input-custom.conf']);
+ // Saved in the editor: the player reads it again and says so.
+ await evaluate(`Object.assign(shortcutState,{customExists:true,customBindings:[{key:'1',command:'set window-scale 1.0',line:2},{key:'m',command:'cycle deband',line:3}],
+  customProblems:[{line:5,text:'MBTN_LEFT cycle pause',reason:'认不出按键「MBTN_LEFT」，这里只能用键盘按键'}]});customChanged.forEach(f=>f());new Promise(resolve=>setTimeout(resolve,50))`);
+ assert.equal(await evaluate(`${custom}.querySelector('.tsc-button').textContent`),'编辑文件');
+ assert.deepEqual(await evaluate(`[...${custom}.querySelectorAll('.tsc-lines > *')].map(node=>node.textContent)`),['1','set window-scale 1.0','M','cycle deband']);
+ assert.match(await evaluate(`${custom}.textContent`),/第 5 行没有生效：认不出按键「MBTN_LEFT」/);
+ assert.match(await evaluate(`document.querySelector('.tsc-row[data-action="mute"] .tsc-key.tsc-taken')?.title||''`),/自定义按键文件第 3 行用了 M/,
+  'a key the file takes is struck through on its action');
+ const customSaves=await shortcutSaves();
+ await record('pause','m','KeyM');
+ assert.match(await rowText('pause'),/M 写在自定义按键文件第 3 行，那里优先/);
+ assert.equal(await shortcutSaves(),customSaves,'a key the file binds is not given to an action');
+ await evaluate(`(()=>{const search=document.querySelector('.tgs-search');search.value='window-scale';search.dispatchEvent(new Event('input'))})()`);
+ assert.equal(await evaluate(`${custom}.querySelector('.tsc-row').offsetHeight>0`),true,'the page search finds the file\'s commands');
+ await evaluate(`(()=>{const search=document.querySelector('.tgs-search');search.value='';search.dispatchEvent(new Event('input'))})()`);
+ await evaluate(`Object.assign(shortcutState,{customBindings:[],customProblems:[]});customChanged.forEach(f=>f());new Promise(resolve=>setTimeout(resolve,50))`);
+ assert.equal(await evaluate(`document.querySelectorAll('[data-section="shortcuts"] .tsc-taken').length`),0);
  if(process.env.TIGEREST_SETTINGS_SCREENSHOTS){
   fs.mkdirSync(process.env.TIGEREST_SETTINGS_SCREENSHOTS,{recursive:true});
   fs.writeFileSync(path.join(process.env.TIGEREST_SETTINGS_SCREENSHOTS,'settings-shortcuts.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));

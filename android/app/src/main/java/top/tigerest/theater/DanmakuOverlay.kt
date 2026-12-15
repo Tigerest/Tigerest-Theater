@@ -7,6 +7,26 @@ import android.graphics.Typeface
 import android.view.Choreographer
 import android.view.View
 
+/**
+ * Lanes for the player's danmaku. Bottom comments (type 4) scroll like types 1-3, so they never sit
+ * on the subtitles, as on Windows, Mac and the Apple clients; only top comments (5) stay fixed, in
+ * their own lanes from the top.
+ */
+object DanmakuLanes {
+    const val FIXED_SECONDS = 5.0
+    fun scrolls(mode: Int) = mode != 5
+    /** The lane of each comment, in the order given (sorted by start), or -1 when every lane is taken. */
+    fun assign(comments: List<Pair<DanmakuComment,Double>>,rows: Int,duration: Double): IntArray {
+        val free = Array(2) { DoubleArray(maxOf(rows,1)) { Double.NEGATIVE_INFINITY } }
+        return IntArray(comments.size) { index ->
+            val (comment,start) = comments[index]
+            val group = if(scrolls(comment.mode)) 0 else 1
+            val lane = free[group].indexOfFirst { it <= start }
+            if(lane >= 0) free[group][lane] = start + if(group == 0) duration else FIXED_SECONDS
+            lane
+        }
+    }
+}
 class DanmakuOverlay(context: Context,private val settings: SettingsStore,private val player: PlaybackController,private val repository: DanmakuRepository): View(context),Choreographer.FrameCallback {
     private data class Glyph(val comment: DanmakuComment,val lane: Int,val width: Float,val start: Double)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -26,14 +46,11 @@ class DanmakuOverlay(context: Context,private val settings: SettingsStore,privat
         val contentHeight = (height-200*resources.displayMetrics.density).coerceAtLeast(rowHeight)
         val rows = (contentHeight*settings.number("danmaku","displayarea")/rowHeight).toInt().coerceAtLeast(1)
         val scheduled = mutableListOf<Glyph>()
-        val available = Array(3) { DoubleArray(rows) { Double.NEGATIVE_INFINITY } }
         val merged = repository.sources.filter { it.enabled }.flatMap { source -> source.comments.map { it to (it.time+source.delay) } }.sortedBy { it.second }.take(50000)
-        for((comment,start) in merged) {
-                val mode = when(comment.mode){5->1;4->2;else->0}
-                val lane = available[mode].indexOfFirst { it <= start }
-                if(lane < 0) continue
-                available[mode][lane] = start + if(mode == 0) duration else 5.0
-                scheduled += Glyph(comment,lane,paint.measureText(comment.text),start)
+        val lanes = DanmakuLanes.assign(merged,rows,duration)
+        for((index,pair) in merged.withIndex()) {
+                val (comment,start) = pair
+                if(lanes[index] >= 0) scheduled += Glyph(comment,lanes[index],paint.measureText(comment.text),start)
         }
         glyphs = scheduled; invalidate()
     }
@@ -51,12 +68,13 @@ class DanmakuOverlay(context: Context,private val settings: SettingsStore,privat
         for(index in lo until glyphs.size) {
             val glyph = glyphs[index]; if(glyph.start>position) break
             val comment = glyph.comment; val elapsed = position-glyph.start
-            val lifetime = if(comment.mode == 4 || comment.mode == 5) 5.0 else duration
+            val moving = DanmakuLanes.scrolls(comment.mode)
+            val lifetime = if(moving) duration else DanmakuLanes.FIXED_SECONDS
             if(elapsed < 0 || elapsed >= lifetime) continue
             if(count++ >= 180) break
-            if(comment.mode != 4 && comment.mode != 5) scrolling = true
-            val x = if(comment.mode == 4 || comment.mode == 5) (width-glyph.width)/2 else (width-(width+glyph.width)*elapsed/duration).toFloat()
-            val y = if(comment.mode == 4) height-(glyph.lane+1)*rowHeight-136*resources.displayMetrics.density else (glyph.lane+1)*rowHeight+64*resources.displayMetrics.density
+            if(moving) scrolling = true
+            val x = if(moving) (width-(width+glyph.width)*elapsed/duration).toFloat() else (width-glyph.width)/2
+            val y = (glyph.lane+1)*rowHeight+64*resources.displayMetrics.density
             paint.style = Paint.Style.STROKE; paint.strokeWidth = (settings.number("danmaku","outline")*resources.displayMetrics.density).toFloat(); paint.color = android.graphics.Color.BLACK
             val opacity = (settings.number("danmaku","opacity")*255).toInt().coerceIn(0,255); paint.alpha = opacity
             val shadow = settings.number("danmaku","shadow").toFloat(); if(shadow > 0) paint.setShadowLayer(shadow,1f,1f,android.graphics.Color.BLACK) else paint.clearShadowLayer()

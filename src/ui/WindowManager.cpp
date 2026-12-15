@@ -297,6 +297,17 @@ void WindowManager::setFullScreen(bool enable)
   else
   {
     returnFromForcedScreen();
+    const QSize pending = m_pendingClientSize;
+    m_pendingClientSize = QSize();
+    if (pending.isValid())
+    {
+      m_previousVisibility = QWindow::Windowed;
+      // Once the window is back in its normal place.
+      QTimer::singleShot(0, this, [this, pending] {
+        if (m_window && !isFullScreen())
+          resizeClientForVideo(pending);
+      });
+    }
     // Exit fullscreen: restore to previous state
     qDebug() << "setFullScreen(false): m_previousVisibility=" << m_previousVisibility
              << "(Maximized=" << QWindow::Maximized << ")";
@@ -313,6 +324,49 @@ void WindowManager::setFullScreen(bool enable)
       m_window->showNormal();
     }
   }
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void WindowManager::resizeClientForVideo(const QSize& wanted)
+{
+  if (!m_window || wanted.isEmpty())
+    return;
+  if (isFullScreen())
+  {
+    m_pendingClientSize = wanted;
+    return;
+  }
+  if (m_window->visibility() == QWindow::Maximized)
+    m_window->showNormal();
+
+  QSize size = wanted;
+  QRect area;
+  if (QScreen* screen = m_window->screen())
+  {
+    // The frame (title bar, borders) has to fit on the screen too.
+    area = screen->availableGeometry().marginsRemoved(m_window->frameMargins());
+    if (size.width() > area.width() || size.height() > area.height())
+      size = size.scaled(area.size(), Qt::KeepAspectRatio);
+  }
+  size = size.expandedTo(WINDOWW_MIN_SIZE);
+  QRect rect(QPoint(), size);
+  rect.moveCenter(m_window->geometry().center());
+  if (area.isValid())
+  {
+    if (rect.right() > area.right())
+      rect.moveRight(area.right());
+    if (rect.bottom() > area.bottom())
+      rect.moveBottom(area.bottom());
+    if (rect.left() < area.left())
+      rect.moveLeft(area.left());
+    if (rect.top() < area.top())
+      rect.moveTop(area.top());
+  }
+  qInfo() << "window-scale: client area" << wanted << "->" << rect;
+  if (isWayland())
+    m_window->resize(rect.size());
+  else
+    m_window->setGeometry(rect);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

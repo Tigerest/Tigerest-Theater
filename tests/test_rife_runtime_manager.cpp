@@ -101,6 +101,9 @@ int main(int argc,char**argv){
     assert(until([&]{return ready.contains(11);}));assert(!ready.contains(10));
     assert(manager.pathsFor(a).engine.isEmpty());
     const auto paths=manager.pathsFor(b);assert(paths.available&&!paths.engine.isEmpty());
+    // HDR10/HLG (3.3.5) run on the engine of their size; Dolby Vision is never prepared.
+    auto hdr=b;hdr.hdr=true;assert(manager.pathsFor(hdr).engine==paths.engine);
+    auto dolby=hdr;dolby.dolbyVision=true;assert(manager.pathsFor(dolby).engine.isEmpty());
     assert(paths.backend==Backend::TensorRT&&paths.implementation==2&&paths.factor==2.5);
     assert(manager.select("rife-4.25-lite",240));assert(manager.pathsFor(b).factor==10);
     assert(!manager.select("unlisted-model",240));
@@ -113,7 +116,7 @@ int main(int argc,char**argv){
     QObject::disconnect(connection);QCoreApplication::processEvents();assert(!ready.contains(16));
     // Keep the size identical so the content digest must reject corruption.
     const auto engineSize=QFileInfo(paths.engine).size();write(paths.engine,QByteArray(engineSize,'!'));assert(manager.pathsFor(b).engine.isEmpty());
-    auto hdr=b;hdr.hdr=true;manager.prepare(hdr,13);QCoreApplication::processEvents();assert(!ready.contains(13));
+    manager.prepare(dolby,13);QCoreApplication::processEvents();assert(!ready.contains(13));
     assert(!manager.configure(root+"/missing",cache,root+"/monitor.dll",root+"/interpolate.vpy"));
     assert(!manager.pathsFor(b).available);
     assert(manager.configure(root,cache,root+"/monitor.dll",root+"/interpolate.vpy"));
@@ -159,7 +162,7 @@ int main(int argc,char**argv){
     playback.onPlaybackSpeed(1.);playback.onFormatChanged(a);assert(adds==2);
     playback.endItem();playback.beginItem(true,true,1.);playback.onFormatChanged(b);assert(adds==2&&launches==compilingLaunches);
     playback.endItem();playback.beginItem(false,false,1.);playback.onFormatChanged(b);assert(adds==2&&launches==compilingLaunches);
-    playback.endItem();playback.beginItem(true,false,1.);playback.onFormatChanged(hdr);assert(adds==2&&launches==compilingLaunches);
+    playback.endItem();playback.beginItem(true,false,1.);playback.onFormatChanged(dolby);assert(adds==2&&launches==compilingLaunches);
     playback.endItem();playback.beginItem(true,false,1.);playback.onFormatChanged(b); // Corrupt b needs preparation again.
     const int beforeFormatChange=launches;playback.onFormatChanged(a);assert(controller.diagnostics()["reason"]=="dynamic-format");
     playback.endItem();playback.beginItem(true,false,1.);activationAllowed=false;playback.onFormatChanged(a);

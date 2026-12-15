@@ -39,10 +39,23 @@ class RifeScriptTests(RifePluginTests):
         total=sum((Fraction(f.props['_DurationNum'],f.props['_DurationDen']) for f in output.frames()),Fraction())
         self.assertEqual(total,Fraction(2002,24000))
 
-    def test_hdr_unknown_and_vfr_do_not_enter_rgb_conversion(self):
+    def test_hdr10_and_hlg_keep_their_format_and_tags(self):
+        # 3.3.5: 10-bit BT.2020 YUV, interpolated on the PQ/HLG signal as decoded.
+        source=self.core.resize.Bicubic(self.source(),format=vs.YUV420P10,matrix=9,range=0)
+        for transfer in (16,18):
+            with self.subTest(transfer=transfer):
+                clip=self.core.std.SetFrameProps(source,_Transfer=transfer,_Primaries=9,_Matrix=9)
+                output=self.script(clip)
+                self.assertEqual(output.format.id,vs.YUV420P10)
+                for n in (0,2):
+                    self.assertEqual(self.raw_planes(output.get_frame(n)),self.raw_planes(clip.get_frame(n//2)))
+                middle=output.get_frame(1)
+                self.assertEqual(middle.props['_TigerestRifeSynthesized'],1)
+                self.assertEqual((middle.props['_Transfer'],middle.props['_Primaries'],middle.props['_Matrix']),(transfer,9,9))
+
+    def test_unknown_and_vfr_do_not_enter_rgb_conversion(self):
         source=self.core.resize.Bicubic(self.source(),format=vs.YUV420P10,matrix=1,range=0)
-        for clip,reason in [(self.core.std.SetFrameProps(source,_Transfer=16,_Primaries=9,_Matrix=9),'hdr'),
-                            (self.core.std.RemoveFrameProps(source,props=['_Transfer']),'unknown-color'),
+        for clip,reason in [(self.core.std.RemoveFrameProps(source,props=['_Transfer']),'unknown-color'),
                             (self.core.std.SetFrameProps(source,_DurationNum=1,_DurationDen=30),'vfr')]:
             with self.subTest(reason=reason):
                 output=self.script(clip)
@@ -95,7 +108,8 @@ class RifeScriptTests(RifePluginTests):
 if __name__=='__main__':
     # Reuse fixtures/helpers without re-running the inherited plugin cases.
     suite=unittest.TestSuite(RifeScriptTests(name) for name in
-        ('test_yuv_originals_and_real_generated_middle','test_hdr_unknown_and_vfr_do_not_enter_rgb_conversion',
+        ('test_yuv_originals_and_real_generated_middle','test_hdr10_and_hlg_keep_their_format_and_tags',
+         'test_unknown_and_vfr_do_not_enter_rgb_conversion',
          'test_crop_is_padded_for_model_and_restored_without_resizing','test_ineligible_first_frame_keeps_the_item_bypassed',
          'test_small_source_cut_on_production_canvas'))
     result=unittest.TextTestRunner().run(suite)

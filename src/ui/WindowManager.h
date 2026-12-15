@@ -60,6 +60,12 @@ public:
   // Window activation
   Q_INVOKABLE void raiseWindow();
 
+  // mpv's window-scale for the client's window: the client area becomes
+  // `size` (the window system's units), centred where the window was and
+  // kept on its screen. A maximized window is restored first; a fullscreen
+  // one takes the size when it leaves fullscreen, as mpv does.
+  void resizeClientForVideo(const QSize& size);
+
 public slots:
   void toggleFullscreen();
 
@@ -155,6 +161,7 @@ private:
   bool m_mainWindowHiddenForNativePlayback;
   QWindow::Visibility m_nativePlaybackPreviousVisibility;
   QRect m_windowedGeometry;                  // Geometry when in Windowed state
+  QSize m_pendingClientSize;                 // window-scale asked for in fullscreen
   QTimer* m_geometrySaveTimer;               // Debounced disk sync
 
   // initial size tracking to detect if size changed from default

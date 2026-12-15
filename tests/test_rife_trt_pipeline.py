@@ -67,6 +67,50 @@ class FrameGraphTests(unittest.TestCase):
     def bytes(self, frame):
         return [bytes(frame[p]) for p in range(frame.format.num_planes)]
 
+    def test_hdr10_and_hlg_are_interpolated_in_their_own_format(self):
+        # 3.3.5: 10-bit BT.2020 YUV with PQ or HLG, as mpv hands it over;
+        # generated on the signal as decoded and converted back to the same tags.
+        for transfer in (16, 18):
+            with self.subTest(transfer=transfer):
+                rgb = self.core.std.SetFrameProps(self.source(), _Transfer=transfer, _Primaries=9)
+                source = self.core.resize.Bicubic(rgb, format=self.vs.YUV420P10, matrix=9, range=0)
+                source = self.core.std.SetFrameProps(source, _Matrix=9, _Range=0, _ChromaLocation=0)
+                frames = list(self.build(source, self.options).frames())
+                self.assertEqual(len(frames), 6)
+                for n in (0, 2, 4):
+                    self.assertEqual(self.bytes(frames[n]), self.bytes(source.get_frame(n//2)))
+                    self.assertEqual(frames[n].props['_TigerestRifeSynthesized'], 0)
+                for n in (1, 3):
+                    middle = frames[n]
+                    self.assertEqual(middle.props['_TigerestRifeSynthesized'], 1, middle.props.get('_TigerestRifeReason'))
+                    self.assertEqual(middle.format.id, self.vs.YUV420P10)
+                    self.assertEqual((middle.props['_Transfer'], middle.props['_Primaries'], middle.props['_Matrix'],
+                                      middle.props['_Range']), (transfer, 9, 9, 0))
+                    self.assertNotEqual(self.bytes(middle), self.bytes(source.get_frame(n//2)))
+
+    def test_hdr_cuts_are_judged_on_the_sdr_picture(self):
+        # 3.3.5: PQ and HLG code values squeeze differences. 20 -> 203 nits in PQ
+        # (0.357 -> 0.5807) and 60 -> 203 nits in HLG (0.5342 -> 0.7499) differ by
+        # less than 0.25 as code values, yet they are cuts in the SDR picture
+        # (0.62 and 0.40). The same values tagged SDR are no cut. The reference
+        # points match test_rife_policy.cpp's for InterpolationCutSignal.h.
+        cut_signal = self.build.__globals__['cut_signal']
+        for code, transfer, nits in ((.5807, 16, 203), (.357, 16, 20), (.7499, 18, 203), (.5342, 18, 60)):
+            self.assertAlmostEqual(cut_signal(code, transfer), min(nits / 203, 1) ** (1 / 2.4), delta=2e-3)
+        self.assertEqual(cut_signal(.357, 1), .357)
+        for transfer, low, high, reason in ((16, .357, .5807, 'cut'), (18, .5342, .7499, 'cut'),
+                                           (1, .357, .5807, '')):
+            with self.subTest(transfer=transfer):
+                first = self.core.std.BlankClip(width=256, height=128, format=self.vs.RGBS, length=1,
+                                                color=[low] * 3)
+                second = self.core.std.BlankClip(first, color=[high] * 3)
+                source = self.core.std.SetFrameProps(first + second + first, _Matrix=0, _Transfer=transfer,
+                    _Primaries=1 if transfer == 1 else 9, _Range=1, _FieldBased=0, _DurationNum=1, _DurationDen=24)
+                frames = list(self.build(source, self.options).frames())
+                for n in (1, 3):
+                    self.assertEqual(frames[n].props['_TigerestRifeReason'], reason)
+                    self.assertEqual(frames[n].props['_TigerestRifeSynthesized'], 0 if reason else 1)
+
     def test_rates_originals_and_distinct_intermediate(self):
         for rate in (Fraction(24000, 1001), Fraction(24), Fraction(30)):
             source = self.source(rate)
@@ -289,7 +333,7 @@ class FrameGraphTests(unittest.TestCase):
             self.assertEqual(frame.props['_TigerestRifeSynthesized'], 0)
 
     def test_half_step_metadata_and_cut_bypass_use_target_slots(self):
-        for props, reason in (({'_Transfer': 16}, 'hdr'), ({'_TigerestColorKnown': 0}, 'unknown-color'),
+        for props, reason in (({'_Primaries': 2}, 'unknown-color'), ({'_TigerestColorKnown': 0}, 'unknown-color'),
                               ({'_FieldBased': 1}, 'interlaced')):
             source = self.core.std.SetFrameProps(self.source(), **props)
             frames = list(self.build(source, dict(self.options, factor=1.5)).frames())
@@ -335,7 +379,7 @@ class FrameGraphTests(unittest.TestCase):
         self.assertEqual(self.bytes(last), self.bytes(source.get_frame(1)))
 
     def test_invalid_color_and_timing_keep_item_bypassed(self):
-        for props, reason in (({'_Transfer':16}, 'hdr'), ({'_TigerestColorKnown':0}, 'unknown-color'),
+        for props, reason in (({'_Primaries':2}, 'unknown-color'), ({'_TigerestColorKnown':0}, 'unknown-color'),
                               ({'_FieldBased':1}, 'interlaced'),
                               ({'_DurationNum':1, '_DurationDen':60}, 'vfr')):
             source = self.core.std.SetFrameProps(self.source(), **props)

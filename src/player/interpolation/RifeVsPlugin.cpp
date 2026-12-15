@@ -2,6 +2,7 @@
 #include "RifeEngine.h"
 #include "FrameTiming.h"
 #include "RifeVsMonitor.h"
+#include "InterpolationCutSignal.h"
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -39,9 +40,9 @@ std::string eligibility(const VSFrame* frame, int index, Data* d, const VSAPI* a
         const auto legacy=integer(api,props,"_ColorRange");
         if(legacy==0 || legacy==1)range=1-legacy;
     }
-    if (transfer == 16 || transfer == 18) return "hdr";
-    if ((transfer != 1 && transfer != 6 && transfer != 13) ||
-        (primaries != 1 && primaries != 5 && primaries != 6) ||
+    // HDR10 (PQ, 16) and HLG (18) with BT.2020 (9): the RGB signal as decoded.
+    if ((transfer != 1 && transfer != 6 && transfer != 13 && transfer != 16 && transfer != 18) ||
+        (primaries != 1 && primaries != 5 && primaries != 6 && primaries != 9) ||
         integer(api,props,"_Matrix") != 0 || range != 1)
         return "unknown-color";
     if (integer(api,props,"_FieldBased") != 0) return "interlaced";
@@ -60,7 +61,9 @@ rife::FrameView view(const VSFrame* frame, const VSAPI* api) {
     return out;
 }
 
-bool sceneCut(const rife::FrameView& a, const rife::FrameView& b, int width, int height) {
+// PQ and HLG are compared as the SDR picture they stand for (InterpolationCutSignal.h).
+bool sceneCut(const rife::FrameView& a, const rife::FrameView& b, int width, int height, int transfer) {
+    const bool mapped = interpolation::cutSignalMaps(transfer);
     double difference = 0;
     int count = 0;
     for (int y=0;y<height;y+=std::max(1,height/32))
@@ -69,7 +72,8 @@ bool sceneCut(const rife::FrameView& a, const rife::FrameView& b, int width, int
             for (int c=0;c<3;++c) {
                 const auto* ar=reinterpret_cast<const float*>(reinterpret_cast<const char*>(a.planes[c])+y*a.strides[c]);
                 const auto* br=reinterpret_cast<const float*>(reinterpret_cast<const char*>(b.planes[c])+y*b.strides[c]);
-                delta += std::abs(ar[x]-br[x]);
+                delta += mapped ? std::abs(interpolation::cutSignal(ar[x],transfer)-interpolation::cutSignal(br[x],transfer))
+                                : std::abs(ar[x]-br[x]);
             }
             difference += delta/3; ++count;
         }
@@ -130,7 +134,8 @@ const VSFrame* VS_CC getFrame(int n, int activation, void* instance, void** stat
         if (!d->disabled.empty()) return outputFrame(first.get(),nullptr,d->disabled,d,core,api);
         auto a=view(first.get(),api), b=view(second.get(),api);
         a.identity={d->generation,firstIndex};b.identity={d->generation,firstIndex+1};
-        const bool cut=sceneCut(a,b,d->contentWidth,d->contentHeight);
+        const bool cut=sceneCut(a,b,d->contentWidth,d->contentHeight,
+                                int(integer(api,api->getFramePropertiesRO(first.get()),"_Transfer")));
         // Warm once even when the opening pair is a cut. Paused prefetch must
         // be able to finish preparation, but must never display the blend.
         if (cut) {

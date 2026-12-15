@@ -76,10 +76,18 @@ class RifePluginTests(unittest.TestCase):
         output=self.core.tigerest.RIFE(blank,model_path=str(self.model),fps_num=59997,fps_den=2500)
         self.assertEqual((output.num_frames,output.fps_num,output.fps_den),(4,59997,1250))
 
-    def test_hdr_unknown_and_vfr_bypass(self):
+    def test_hdr10_and_hlg_are_interpolated(self):
+        # 3.3.5: the RGB signal as decoded, PQ or HLG with BT.2020 primaries.
+        for transfer in (16,18):
+            with self.subTest(transfer=transfer):
+                clip=self.core.std.SetFrameProps(self.source(),_Transfer=transfer,_Primaries=9)
+                f=self.interpolate(clip).get_frame(1)
+                self.assertEqual(f.props['_TigerestRifeSynthesized'],1)
+                self.assertEqual((f.props['_Transfer'],f.props['_Primaries']),(transfer,9))
+
+    def test_unknown_and_vfr_bypass(self):
         source=self.source()
-        cases=[self.core.std.SetFrameProps(source,_Transfer=16),
-               self.core.std.RemoveFrameProps(source,props=['_Transfer']),
+        cases=[self.core.std.RemoveFrameProps(source,props=['_Transfer']),
                self.core.std.SetFrameProps(source,_DurationNum=1,_DurationDen=30)]
         for clip in cases:
             with self.subTest(clip=clip):
@@ -97,5 +105,20 @@ class RifePluginTests(unittest.TestCase):
         self.assertEqual(f.props['_TigerestRifeSynthesized'],0)
         self.assertEqual(f.props['_TigerestRifeReason'],'cut')
         self.assertTrue(all(x==0 for x in self.values(f)))
+
+    def test_hdr_cuts_are_judged_on_the_sdr_picture(self):
+        # 3.3.5: 20 -> 203 nits in PQ (0.357 -> 0.5807) and 60 -> 203 nits in HLG
+        # (0.5342 -> 0.7499) differ by less than 0.25 as code values, yet they are
+        # cuts in the SDR picture (0.62 and 0.40, InterpolationCutSignal.h). The
+        # same values tagged SDR are no cut.
+        for transfer,low,high,reason in ((16,.357,.5807,'cut'),(18,.5342,.7499,'cut'),(1,.357,.5807,'')):
+            with self.subTest(transfer=transfer):
+                a=self.core.std.BlankClip(self.source(),length=1,color=[low]*3)
+                b=self.core.std.BlankClip(a,color=[high]*3)
+                clip=self.core.std.SetFrameProps(a+b,_Matrix=0,_Primaries=1 if transfer==1 else 9,_Transfer=transfer,
+                                              _Range=1,_FieldBased=0,_DurationNum=1001,_DurationDen=24000)
+                f=self.interpolate(clip).get_frame(1)
+                self.assertEqual(f.props['_TigerestRifeReason'],reason)
+                self.assertEqual(f.props['_TigerestRifeSynthesized'],0 if reason else 1)
 
 if __name__=='__main__':unittest.main()

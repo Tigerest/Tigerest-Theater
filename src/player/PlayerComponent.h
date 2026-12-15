@@ -248,6 +248,10 @@ public:
   // {actions, groups, reserved}; see PlaybackShortcuts::describe. The page
   // changes them through the setting shortcuts.bindings.
   Q_INVOKABLE QVariantMap shortcutState() const;
+  // The user's own key file, input-custom.conf next to mpv.conf: created
+  // with comments and examples when missing, then opened in a text editor
+  // (Notepad, TextEdit). {ok, path, error}. The player reloads it on save.
+  Q_INVOKABLE QVariantMap shortcutOpenCustomFile();
   // The action bound to a key (mpv's name, any spelling), or an empty string.
   QString shortcutAction(const QString& key) const;
 #ifdef Q_OS_MAC
@@ -403,6 +407,8 @@ Q_SIGNALS:
   // Once a second while the mode is on: processor and graphics-card load
   // (see SystemLoad) and, as "rife", the frame interpolation's diagnostics.
   void proLoad(const QVariantMap& load);
+  // input-custom.conf was read again (saved, created or removed).
+  void customShortcutsChanged();
 
   void onMpvEvents();
 #ifdef Q_OS_WIN
@@ -447,8 +453,17 @@ private:
   void logAudioVideoSync();
   void publishProfileMenu();
   void storeMpvOptionTable();
-  // (Re)defines the forced input section from shortcuts.bindings.
+  // (Re)defines the forced input section from shortcuts.bindings and
+  // input-custom.conf.
   void applyPlaybackShortcuts();
+  // Reads input-custom.conf again and watches it (and its folder, for a file
+  // an editor replaces or creates).
+  // True when the file's text changed since the last read.
+  bool loadCustomShortcuts();
+  QString customShortcutsPath() const;
+  // "set window-scale" from input-custom.conf: the window's video area
+  // becomes factor times the video size.
+  void scaleWindowToVideo(double factor, bool osd);
 
 private:
   friend class RifePlayerPlayback;
@@ -700,6 +715,11 @@ private:
   // The default keys until initializeMpv() has read the saved ones.
   QHash<QString, QString> m_shortcutKeys = PlaybackShortcuts::keyMap(QString());
   PlaybackShortcuts::Features m_shortcutFeatures;
+  PlaybackShortcuts::CustomFile m_customShortcuts;
+  QString m_customShortcutsText;
+  bool m_customShortcutsRead = false;
+  class QFileSystemWatcher* m_customShortcutsWatcher = nullptr;
+  QTimer* m_customShortcutsReload = nullptr;
 #ifdef Q_OS_MAC
   class SystemLoad* m_proLoadSampler = nullptr;
   bool m_mpvFullscreen = false;

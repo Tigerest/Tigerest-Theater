@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -82,11 +83,38 @@ namespace PlaybackShortcuts
   // Every seek action's step after the user's choices.
   QHash<QString, Seek> seekSteps(const QString& json);
 
+  // A line of the user's own key file (input-custom.conf, next to mpv.conf,
+  // in mpv's input.conf syntax): a keyboard key and any mpv command. Only the
+  // user writes that file (the page can only show it and open it in an
+  // editor), so its commands are not limited. Its keys win over the actions
+  // above, mpv's own bindings and the bundled input.conf.
+  struct CustomBinding
+  {
+    QString key;      // canonical, see normalizeKey
+    QString command;  // as mpv runs it
+    QString written;  // as the file has it
+    int line = 0;
+  };
+  struct CustomFile
+  {
+    QList<CustomBinding> bindings;
+    QVariantList problems;  // {line, text, reason} for lines that were left out
+  };
+  // "set window-scale N" (and "no-osd set ...") becomes
+  // "script-message tigerest-window-scale N [no-osd]": mpv draws inside the
+  // client's window and has no window of its own to resize. (Where mpv does
+  // own the window, the Mac's native playback window, the host sets the
+  // option for it.)
+  CustomFile parseCustom(const QString& text);
+  // What a new file holds: comments and examples only.
+  QString customTemplate();
+
   // Contents of the forced input section.
-  QString sectionContents(const QString& json, const Features& features);
+  QString sectionContents(const QString& json, const Features& features,
+                          const QList<CustomBinding>& custom = {});
 
   // For the settings page and professional mode.
-  QVariantMap describe(const QString& json, const Features& features);
+  QVariantMap describe(const QString& json, const Features& features, const CustomFile& custom = {});
 }
 
 #endif

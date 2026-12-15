@@ -23,13 +23,26 @@ private slots:
   void describeReportsChoices();
   void seekStepsFollowTheUser();
   void badSeekStepsKeepTheDefault();
+  void customFileKeysComeLastAndWin();
+  void customFileLeavesOutWhatItCannotBind();
+  void customTemplateBindsNothing();
 };
 
 namespace
 {
-QStringList sectionLines(const QString& json, const PlaybackShortcuts::Features& features = {})
+QStringList sectionLines(const QString& json, const PlaybackShortcuts::Features& features = {},
+                         const QList<PlaybackShortcuts::CustomBinding>& custom = {})
 {
-  return PlaybackShortcuts::sectionContents(json, features).split('\n', Qt::SkipEmptyParts);
+  return PlaybackShortcuts::sectionContents(json, features, custom).split('\n', Qt::SkipEmptyParts);
+}
+
+QStringList linesFor(const QStringList& lines, const QString& key)
+{
+  QStringList result;
+  for (const QString& line : lines)
+    if (line.startsWith(key + ' '))
+      result << line;
+  return result;
 }
 
 QString user(const QJsonObject& actions)
@@ -278,6 +291,102 @@ void TestPlaybackShortcuts::badSeekStepsKeepTheDefault()
   QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":[]})")).contains("RIGHT seek 5"));
   QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":{"seek-forward":{"seconds":3600}}})")).contains("RIGHT seek 3600"));
   QVERIFY(sectionLines(QStringLiteral(R"({"version":1,"seek":{"seek-forward":{"exact":true}}})")).contains("RIGHT seek 5 exact"));
+}
+
+// input-custom.conf: the user's own lines, any mpv command; they replace the
+// actions' bindings for their keys and come last in the section.
+void TestPlaybackShortcuts::customFileKeysComeLastAndWin()
+{
+  const PlaybackShortcuts::CustomFile custom = PlaybackShortcuts::parseCustom(
+      QString(QChar(0xFEFF)) + QStringLiteral("# my keys\r\n"
+                                             "1 set window-scale 1.0\r\n"
+                                             "  Ctrl+D   cycle deband  \r\n"
+                                             "p show-text hi\r\n"
+                                             "SPACE no-osd set window-scale 0.5\r\n"));
+  QCOMPARE(custom.problems.size(), 0);
+  QCOMPARE(custom.bindings.size(), 4);
+  QCOMPARE(custom.bindings[0].key, QStringLiteral("1"));
+  QCOMPARE(custom.bindings[0].line, 2);
+  QCOMPARE(custom.bindings[0].written, QStringLiteral("set window-scale 1.0"));
+  // mpv cannot resize the client's window: the host does.
+  QCOMPARE(custom.bindings[0].command, QStringLiteral("script-message tigerest-window-scale 1.0"));
+  QCOMPARE(custom.bindings[1].key, QStringLiteral("Ctrl+D"));
+  QCOMPARE(custom.bindings[1].command, QStringLiteral("cycle deband"));
+  QCOMPARE(custom.bindings[3].command, QStringLiteral("script-message tigerest-window-scale 0.5 no-osd"));
+
+  const QStringList plain = sectionLines(QString());
+  const QStringList lines = sectionLines(QString(), {}, custom.bindings);
+  // p and SPACE pause by default; here they run the user's commands only.
+  QVERIFY(!linesFor(plain, "p").isEmpty());
+  QCOMPARE(linesFor(lines, "p"), QStringList({"p show-text hi"}));
+  QCOMPARE(linesFor(lines, "SPACE"), QStringList({"SPACE script-message tigerest-window-scale 0.5 no-osd"}));
+  QCOMPARE(linesFor(lines, "1"), QStringList({"1 script-message tigerest-window-scale 1.0"}));
+  // Both spellings of a shifted letter, as for the actions.
+  QCOMPARE(linesFor(lines, "Ctrl+D"), QStringList({"Ctrl+D cycle deband"}));
+  QCOMPARE(linesFor(lines, "Ctrl+Shift+d"), QStringList({"Ctrl+Shift+d cycle deband"}));
+  QCOMPARE(lines.last(), QStringLiteral("SPACE script-message tigerest-window-scale 0.5 no-osd"));
+  // The other keys keep their actions.
+  for (const QString& line : plain)
+    if (!line.startsWith("p ") && !line.startsWith("SPACE ") && !line.startsWith("1 ") && !line.startsWith("Ctrl+"))
+      QVERIFY2(lines.contains(line), qPrintable(line));
+
+  const QVariantMap state = PlaybackShortcuts::describe(QString(), {}, custom);
+  const QVariantList listed = state.value("customBindings").toList();
+  QCOMPARE(listed.size(), 4);
+  QCOMPARE(listed[0].toMap().value("key").toString(), QStringLiteral("1"));
+  QCOMPARE(listed[0].toMap().value("command").toString(), QStringLiteral("set window-scale 1.0"));
+  QCOMPARE(listed[0].toMap().value("line").toInt(), 2);
+  QVERIFY(state.value("customProblems").toList().isEmpty());
+}
+
+void TestPlaybackShortcuts::customFileLeavesOutWhatItCannotBind()
+{
+  const PlaybackShortcuts::CustomFile custom = PlaybackShortcuts::parseCustom(QStringLiteral(
+      "{default} x quit\n"
+      "MBTN_LEFT cycle pause\n"
+      "Alt+F4 quit\n"
+      "x\n"
+      "2 set window-scale 0\n"
+      "a show-text one\n"
+      "A show-text two\n"
+      "a show-text three\n"
+      "# 3 quit\n"
+      "\n"));
+  QList<int> problemLines;
+  for (const QVariant& problem : custom.problems)
+  {
+    problemLines << problem.toMap().value("line").toInt();
+    QVERIFY(!problem.toMap().value("reason").toString().isEmpty());
+  }
+  QCOMPARE(problemLines, QList<int>({1, 2, 3, 4, 5}));
+  // A later line for the same key wins, as in mpv's input.conf.
+  QCOMPARE(custom.bindings.size(), 2);
+  QCOMPARE(custom.bindings[0].key, QStringLiteral("a"));
+  QCOMPARE(custom.bindings[0].command, QStringLiteral("show-text three"));
+  QCOMPARE(custom.bindings[0].line, 8);
+  QCOMPARE(custom.bindings[1].key, QStringLiteral("A"));
+  const QStringList lines = sectionLines(QString(), {}, custom.bindings);
+  QVERIFY(linesFor(lines, "Alt+F4").isEmpty());
+  QVERIFY(linesFor(lines, "MBTN_LEFT").isEmpty());
+}
+
+void TestPlaybackShortcuts::customTemplateBindsNothing()
+{
+  const QString text = PlaybackShortcuts::customTemplate();
+  QVERIFY(text.contains("set window-scale"));
+  const PlaybackShortcuts::CustomFile custom = PlaybackShortcuts::parseCustom(text);
+  QVERIFY(custom.bindings.isEmpty());
+  QVERIFY(custom.problems.isEmpty());
+  QCOMPARE(PlaybackShortcuts::sectionContents(QString(), {}, custom.bindings),
+           PlaybackShortcuts::sectionContents(QString(), {}));
+  // Every example line works once the # is taken away.
+  QString uncommented;
+  for (const QString& line : text.split('\n'))
+    if (line.startsWith(QStringLiteral("# ")) && line.size() > 2 && line.at(2).isLetterOrNumber() && line.at(2).unicode() < 128)
+      uncommented += line.mid(2) + '\n';
+  const PlaybackShortcuts::CustomFile examples = PlaybackShortcuts::parseCustom(uncommented);
+  QCOMPARE(examples.problems.size(), 0);
+  QCOMPARE(examples.bindings.size(), 4);
 }
 
 QTEST_GUILESS_MAIN(TestPlaybackShortcuts)

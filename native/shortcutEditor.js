@@ -250,6 +250,11 @@
 .tsc-root .tsc-button.tsc-primary { border-color: var(--tsc-accent); background: var(--tsc-accent); color: #171717; }
 .tsc-root .tsc-button:disabled { opacity: .4; cursor: default; }
 .tsc-root button:focus-visible { outline: 2px solid var(--tsc-accent); outline-offset: 1px; }
+.tsc-root .tsc-key.tsc-taken { text-decoration: line-through; opacity: .6; }
+.tsc-root .tsc-custom .tsc-lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 0; }
+.tsc-root .tsc-custom code { color: #e8e6e1; font: .93em Consolas, "Microsoft YaHei", monospace; overflow-wrap: anywhere; }
+.tsc-root .tsc-custom .tsc-problem { color: #ff8b84; font-size: .93em; }
+.tsc-root .tsc-custom .tsc-path { color: var(--tsc-muted); font: .86em Consolas, "Microsoft YaHei", monospace; overflow-wrap: anywhere; }
 `;
 
     const REQUIRES = {
@@ -289,6 +294,8 @@
         let resetAllButton = null;
 
         const actionById = id => state.actions.find(action => action.id === id);
+        // Keys the user's own file (input-custom.conf) binds: they win over every action.
+        const customLine = key => (state.customBindings || []).find(binding => binding.key === key)?.line || 0;
         const ownerOf = key => {
             for (const [id, keys] of current) if (keys.includes(key)) return id;
             return '';
@@ -370,6 +377,11 @@
             stopRecording();
             if (RESERVED.has(key) || (state.reserved || []).includes(key)) {
                 messages.set(id, {text: `${show(key)} 留给关闭窗口，不能设为快捷键。`, error: true});
+                renderRow(id, true);
+                return true;
+            }
+            if (customLine(key)) {
+                messages.set(id, {text: `${show(key)} 写在自定义按键文件第 ${customLine(key)} 行，那里优先。要给这一项，先从文件里删掉那一行。`, error: true});
                 renderRow(id, true);
                 return true;
             }
@@ -516,7 +528,8 @@
             const box = el('div', 'tsc-keys');
             if (!keys.length) box.appendChild(el('span', 'tsc-none', '未设置'));
             for (const key of keys) {
-                const chip = el('span', 'tsc-key');
+                const chip = el('span', customLine(key) ? 'tsc-key tsc-taken' : 'tsc-key');
+                if (customLine(key)) chip.title = `自定义按键文件第 ${customLine(key)} 行用了 ${show(key)}，那里优先`;
                 chip.appendChild(el('kbd', '', show(key)));
                 const drop = el('button', 'tsc-icon', '×');
                 drop.type = 'button';
@@ -595,6 +608,71 @@
                 for (const action of actions) node.appendChild(renderRow(action.id));
                 content.appendChild(node);
             }
+            content.appendChild(renderCustom());
+        }
+
+        // input-custom.conf: shown here, written only by the user in a text editor.
+        function renderCustom() {
+            const node = el('section', 'tsc-group tsc-custom');
+            node.appendChild(el('h3', '', '自定义按键文件'));
+            const row = el('div', `tsc-row${options.rowClass ? ` ${options.rowClass}` : ''}`);
+            const title = el('div', 'tsc-title');
+            title.appendChild(el('span', '', '用 mpv 的 input.conf 写法绑定任意命令'));
+            title.appendChild(el('small', '', '一行一个：按键 + 空格 + mpv 命令，例如 1 set window-scale 1.0。保存后立即生效，'
+                + '这里的按键优先于上面的设置。文件在 mpv.conf 旁边，升级不会覆盖。'));
+            if (state.customPath) title.appendChild(el('small', 'tsc-path', state.customPath));
+            const bindings = state.customBindings || [], problems = state.customProblems || [];
+            if (bindings.length) {
+                const lines = el('div', 'tsc-lines');
+                for (const binding of bindings) {
+                    const chip = el('span', 'tsc-key');
+                    chip.style.paddingRight = '8px';
+                    chip.appendChild(el('kbd', '', show(binding.key)));
+                    lines.append(chip, el('code', '', binding.command));
+                }
+                title.appendChild(lines);
+            }
+            for (const problem of problems)
+                title.appendChild(el('div', 'tsc-problem', `第 ${problem.line} 行没有生效：${problem.reason}（${problem.text}）`));
+            const box = el('div', 'tsc-keys');
+            const open = el('button', 'tsc-button', state.customExists ? '编辑文件' : '新建并编辑');
+            open.type = 'button';
+            open.disabled = typeof player.shortcutOpenCustomFile !== 'function';
+            open.addEventListener('click', async () => {
+                try {
+                    const result = await player.shortcutOpenCustomFile();
+                    if (!result?.ok) notify(`没能打开自定义按键文件：${result?.error || '未知原因'}`, true);
+                } catch (error) {
+                    notify('没能打开自定义按键文件。', true);
+                }
+            });
+            box.appendChild(open);
+            row.append(title, box);
+            row.dataset.search = [options.searchPrefix || '', '自定义按键文件 input.conf input-custom.conf mpv 命令 window-scale',
+                ...bindings.map(binding => `${show(binding.key)} ${binding.command}`)].join(' ').toLowerCase();
+            node.appendChild(row);
+            return node;
+        }
+
+        // The file was saved: its keys may now take over (or give back) the actions' keys.
+        function customChanged() {
+            if (disposed || !state) return;
+            Promise.resolve().then(() => player.shortcutState()).then(fresh => {
+                if (disposed || !fresh || !Array.isArray(fresh.actions)) return;
+                state.customBindings = fresh.customBindings;
+                state.customProblems = fresh.customProblems;
+                state.customPath = fresh.customPath;
+                state.customExists = fresh.customExists;
+                const custom = content.querySelector('.tsc-custom');
+                if (custom) {
+                    // Keep what the settings page's search hid.
+                    const hidden = custom.querySelector('.tsc-row')?.style.display || '';
+                    const node = renderCustom();
+                    node.querySelector('.tsc-row').style.display = hidden;
+                    custom.replaceWith(node);
+                }
+                for (const id of rows.keys()) renderRow(id);
+            }).catch(() => {});
         }
 
         Promise.resolve().then(() => loadState(player)).then(loaded => {
@@ -605,6 +683,7 @@
             }
             state = loaded;
             platform = state.platform || 'windows';
+            player.customShortcutsChanged?.connect?.(customChanged);
             current = new Map(state.actions.map(action => [action.id, [...(action.keys || [])]]));
             steps = new Map(state.actions.filter(action => action.seek).map(action => [action.id,
                 {seconds: action.seek.seconds, exact: action.seek.exact}]));
@@ -624,6 +703,7 @@
             dispose: () => {
                 disposed = true;
                 stopRecording();
+                try { player.customShortcutsChanged?.disconnect?.(customChanged); } catch (error) {}
             }
         };
     }

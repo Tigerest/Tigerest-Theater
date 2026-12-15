@@ -33,9 +33,10 @@ The input is converted to RGB (8-bit for 8-bit input, 10-bit otherwise) with the
 matrix, range and chroma placement mpv tagged on each frame, interpolated, and
 converted back with the same three values. Frames that coincide with a source
 frame, the repeats at a shot change and after the last frame are the untouched
-input frames. Input the RIFE path would not interpolate (HDR, incomplete colour
-tags, interlaced, variable frame rate) is repeated instead, with the same
-reason strings.
+input frames. HDR10 and HLG (BT.2020) are generated on the 10-bit signal as
+decoded. Input the RIFE path would not interpolate (incomplete colour tags,
+interlaced, variable frame rate) is repeated instead, with the same reason
+strings.
 """
 import json
 import os
@@ -330,10 +331,10 @@ def build_vfg_filter(source, options):
         if props.get('_TigerestColorKnown', 1) == 0:
             return 'unknown-color'
         transfer = props.get('_Transfer', -1)
-        if transfer in (16, 18):
-            return 'hdr'
-        if (props.get('_Matrix', -1) not in (1, 5, 6) or pixel_range(props) not in (0, 1)
-                or transfer not in (1, 6, 13) or props.get('_Primaries', -1) not in (1, 5, 6)
+        # HDR10 (PQ) and HLG with BT.2020, generated on the 10-bit signal as
+        # decoded. Dolby Vision is turned away by the player before this script.
+        if (props.get('_Matrix', -1) not in (1, 5, 6, 9) or pixel_range(props) not in (0, 1)
+                or transfer not in (1, 6, 13, 16, 18) or props.get('_Primaries', -1) not in (1, 5, 6, 9)
                 or props.get('_ChromaLocation', 0) not in range(6)):
             return 'unknown-color'
         if props.get('_FieldBased', -1) != 0:

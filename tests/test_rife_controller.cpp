@@ -93,7 +93,7 @@ int main(int argc,char**argv) {
     c.beginItem(true,false);c.onFormatChanged(source);f.props["hwdec"]="no";c.stop();
     assert(f.props["hwdec"]=="no"); // later user change survives
     c.beginItem(true,false);c.onFormatChanged(source);assert(f.props["hwdec"]=="no");
-    auto hdr=source;hdr.hdr=true;c.onFormatChanged(hdr);
+    auto dolbyVision=source;dolbyVision.dolbyVision=true;c.onFormatChanged(dolbyVision);
     assert(c.state()==State::Bypassed&&f.props["vf"].toList().size()==1);
     c.stop();f.props["vf"]=QVariantList{QVariantMap{{"name","vapoursynth"},{"label","svp"}}};
     c.beginItem(true,false);c.onFormatChanged(source);assert(c.state()==State::Bypassed);
@@ -570,4 +570,12 @@ int main(int argc,char**argv) {
     assert(qualify(sourceInfo(goodParams,{{"interlaced",false}},23.976023976)).enabled);
     assert(qualify(sourceInfo(goodParams,{{"interlaced",false}},60)).reason=="unsupported-fps");
     goodParams["gamma"]="pq";assert(sourceInfo(goodParams,{{"interlaced",false}},24).hdr);
+    // HDR10 and HLG with BT.2020 are interpolated since 3.3.5; Dolby Vision is not.
+    auto hdrParams=QVariantMap{{"w",1920},{"h",1080},{"gamma","pq"},{"primaries","bt.2020"},{"colormatrix","bt.2020-ncl"},{"colorlevels","limited"}};
+    assert(qualify(sourceInfo(hdrParams,{{"interlaced",false}},23.976023976)).enabled);
+    hdrParams["gamma"]="hlg";assert(qualify(sourceInfo(hdrParams,{{"interlaced",false}},24)).enabled);
+    auto doviParams=hdrParams;doviParams["gamma"]="pq";doviParams["dolby-vision"]=true;
+    assert(qualify(sourceInfo(doviParams,{{"interlaced",false}},24)).reason=="dolby-vision");
+    doviParams.remove("dolby-vision");doviParams["colormatrix"]="dolbyvision";
+    assert(qualify(sourceInfo(doviParams,{{"interlaced",false}},24)).reason=="dolby-vision");
 }

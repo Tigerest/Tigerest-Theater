@@ -270,7 +270,12 @@ async function devtools(url) {
             assert.equal((await sample()).rife.state,2);
             await cmd('set_property','fullscreen',false);await delay(300);
             result.cases.push({action:'pause-resume-seek-fullscreen',passed:true});
-            for(const [name,reason] of [['hdr','hdr'],['4k','unsupported-size'],['high-fps','unsupported-fps'],['unknown','unknown-color'],['vfr','vfr']]){
+            // HDR10 (PQ, BT.2020, 10-bit) is interpolated since 3.3.5, its tags intact.
+            await open(url('hdr.mkv'));
+            await until(async()=>(await sample()).rife.generatedFrames>0,'HDR generated frames');
+            const hdrOut=await cmd('get_property','video-out-params');
+            assert.ok(hdrOut.gamma==='pq'&&hdrOut.primaries==='bt.2020',JSON.stringify(hdrOut));
+            for(const [name,reason] of [['4k','unsupported-size'],['high-fps','unsupported-fps'],['unknown','unknown-color'],['vfr','vfr']]){
                 if(name==='vfr'){
                     const old=(await sample()).rife.generation;await load(url(name+'.mkv'));
                     await until(async()=>{const s=await sample();return s.rife.generation>old&&s.rife.state===3&&s.rife.reason===reason;},'detected variable frame rate');

@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "InterpolationPolicy.h"
+#include "InterpolationCutSignal.h"
 #include <cassert>
 #include <cmath>
 int main() {
@@ -29,12 +30,13 @@ int main() {
     startup.begin(true,false,920000);assert(startup.expired(935000));
     rife::SourceInfo s{1920,1080,30000,1001,true,true,false,true};
     assert(rife::qualify(s).enabled);
+    auto hdr=s;hdr.hdr=true;assert(rife::qualify(hdr).enabled); // HDR10 and HLG since 3.3.5
     for (int kind=0;kind<7;++kind) {
         auto bad=s;
         switch(kind) {
         case 0:bad.width=3840;break;case 1:bad.fpsNum=60000;break;
         case 2:bad.progressive=false;break;case 3:bad.cfr=false;break;
-        case 4:bad.hdr=true;break;case 5:bad.colorKnown=false;break;
+        case 4:bad.dolbyVision=true;break;case 5:bad.colorKnown=false;break;
         case 6:bad.fpsDen=0;break;
         }
         assert(!rife::qualify(bad).enabled);
@@ -115,4 +117,14 @@ int main() {
     assert(!drift.update(13500,-.9,0)); // mpv restarted its count: warm up again
     assert(!drift.update(15500,-.9,20)&&!drift.update(16500,-.9,40)&&!drift.update(17500,-.9,60));
     assert(drift.update(18500,-.9,80));
+    // Scene cuts on PQ/HLG are judged on the SDR picture: 203 nits is white,
+    // 20 nits PQ and 60 nits HLG sit where SDR would put them (trt_pipeline.py's
+    // cut_signal is the same mapping; test_rife_trt_pipeline checks it there).
+    using interpolation::cutSignal;
+    const auto near=[](double a,double b){return std::abs(a-b)<2e-3;};
+    assert(near(cutSignal(.5807,16),1)&&near(cutSignal(.357,16),std::pow(20/203.,1/2.4)));
+    assert(near(cutSignal(.7499,18),1)&&near(cutSignal(.5342,18),std::pow(60/203.,1/2.4)));
+    assert(cutSignal(.9,16)==1&&cutSignal(0,16)==0&&cutSignal(-.1,18)==0&&cutSignal(1.2,18)==1);
+    assert(cutSignal(.357,1)==.357&&cutSignal(.357,14)==.357&&!interpolation::cutSignalMaps(1));
+    assert(cutSignal(.5807,16)-cutSignal(.357,16)>=.25&&.5807-.357<.25);
 }
