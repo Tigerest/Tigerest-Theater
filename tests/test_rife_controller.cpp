@@ -160,6 +160,28 @@ int main(int argc,char**argv) {
     ending.forbidSync=false;
     endingController.beginItem(true,false);endingController.onFormatChanged(source);
     assert(endingController.state()==State::Preparing&&ending.adds==2);
+    // END_FILE's removal is queued; the next item's on_load hook can run
+    // before mpv gets to it. The filter still listed then is the old item's.
+    struct QueuedCommandFake : Fake {
+        QList<QStringList> queued;
+        MpvAccess access(){auto result=Fake::access();result.commandAsync=[this](const QStringList& args){queued<<args;return true;};return result;}
+    } queuedEnd;
+    FrameInterpolationController queuedEndController(queuedEnd.access(),paths);
+    queuedEndController.beginItem(true,false);queuedEndController.onFormatChanged(source);
+    queuedEndController.stopOnEndFile();
+    assert(queuedEnd.queued.size()==1&&queuedEnd.props["vf"].toList().size()==2);
+    queuedEndController.beginItem(true,false);
+    assert(queuedEndController.state()==State::Preparing);
+    for(const auto& args:queuedEnd.queued)queuedEnd.execute(args);
+    queuedEndController.onFormatChanged(source);
+    assert(queuedEndController.state()==State::Preparing&&queuedEnd.adds==2&&queuedEnd.props["vf"].toList().size()==2);
+    // Someone else's interpolation filter still counts.
+    queuedEndController.stopOnEndFile();
+    for(const auto& args:queuedEnd.queued.mid(1))queuedEnd.execute(args);
+    auto withSvp=queuedEnd.props["vf"].toList();withSvp.append(QVariantMap{{"name","vapoursynth"},{"label","svp"}});
+    queuedEnd.props["vf"]=withSvp;
+    queuedEndController.beginItem(true,false);queuedEndController.onFormatChanged(source);
+    assert(queuedEndController.state()==State::Bypassed&&queuedEndController.diagnostics()["reason"]=="external-filter");
     auto windowsPaths=paths;windowsPaths.backend=Backend::TensorRT;windowsPaths.engine="prepared.engine";
     AsyncClockFake delayed;delayed.props["video-sync"]="display-resample";
     FrameInterpolationController delayedController(delayed.access(),windowsPaths);

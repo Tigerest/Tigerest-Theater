@@ -76,6 +76,8 @@ private:
     SourceInfo source;
     uint64_t serial=0,session=0,epoch=0;
     bool requested=false,filterOwned=false,hwdecOwned=false,notified=false;
+    // stopOnEndFile queued the filter's removal; it stays listed until mpv runs it.
+    bool removalQueued=false;
     bool performanceWarning=false,fullScreen=false,displaySyncFallback=false;
     bool videoSyncOwned=false,videoSyncPending=false;
     QString previousVideoSync;

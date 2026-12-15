@@ -57,7 +57,7 @@ bool FrameInterpolationController::hasFilter(bool requireEnabled)const{
 bool FrameInterpolationController::conflict()const{
     for(auto v:mpv.read("vf").toList()){
         const auto f=v.toMap();
-        if(f.value("label")=="tigerest-rife"&&filterOwned)continue;
+        if(f.value("label")=="tigerest-rife"&&(filterOwned||removalQueued))continue;
         const auto text=(f.value("name").toString()+" "+f.value("label").toString()+" "+QJsonDocument::fromVariant(f.value("params")).toJson()).toLower();
         if(text.contains("vapoursynth")||text.contains("svp")||text.contains("rife")||text.contains("minterpolate"))return true;
     }
@@ -273,7 +273,7 @@ void FrameInterpolationController::stopOnEndFile(){
     // END_FILE can arrive while macvk's VO thread is synchronously asking the
     // Cocoa main thread to close its window. No mpv property read or blocking
     // command is safe from this event handler until VO teardown finishes.
-    if(filterOwned)mpv.commandAsync({"vf","remove","@tigerest-rife"});
+    if(filterOwned)removalQueued=mpv.commandAsync({"vf","remove","@tigerest-rife"});
     filterOwned=false;
     if(hwdecOwned)mpv.setAsync("hwdec",oldHwdec);
     restoreVideoSync(true);
@@ -299,6 +299,8 @@ void FrameInterpolationController::disable(const QString& why,bool bypass){
     if(!notified){mpv.command({"show-text",message(why,paths.backend),"4000"});notified=true;}
 }
 void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
+    // The item is loading: mpv has run the removal queued before its on_load hook returned.
+    removalQueued=false;
     if(current==State::Off||current==State::DisabledForCurrentItem)return;
     if(current==State::Bypassed)return; // re-evaluate only on the next item
     if(filterOwned&&same(info,source))return;
