@@ -450,6 +450,12 @@ if(APPLE OR WIN32)
   target_compile_features(test_rife_timing PRIVATE cxx_std_17)
   target_include_directories(test_rife_timing PRIVATE ../src/player/interpolation)
   add_test(NAME test_rife_timing COMMAND test_rife_timing)
+  # Throughput guard of the Apple-native interpolation filter: plain
+  # arithmetic, tested on both desktops (the filter itself needs VideoToolbox).
+  add_executable(test_native_vtfi_pace test_native_vtfi_pace.cpp)
+  target_compile_features(test_native_vtfi_pace PRIVATE cxx_std_17)
+  target_include_directories(test_native_vtfi_pace PRIVATE ../apple/NativeInterpolation)
+  add_test(NAME test_native_vtfi_pace COMMAND test_native_vtfi_pace)
   add_executable(test_rife_poll_access test_rife_poll_access.cpp)
   target_include_directories(test_rife_poll_access PRIVATE ../src/player)
   target_link_libraries(test_rife_poll_access PRIVATE tigerest_rife_control)

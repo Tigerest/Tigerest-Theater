@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "common/tags.h"
 #include "filters/f_async_queue.h"
 #include "filters/filter_internal.h"
@@ -25,6 +26,7 @@
 #include "video/img_format.h"
 #include "video/mp_image.h"
 #include "TigerestVTInterpolator.h"
+#include "TigerestVTPace.h"
 
 struct vtfi_opts {
     int mode;
@@ -102,17 +104,22 @@ struct core {
     int64_t inputs, outputs, generated, held, statics, cuts, bypassed, failures, resets, pairs;
     double last_ms, timings[VTFI_TIMINGS];
     int timing_count, timing_next;
-    // Throughput guard, in windows of about three seconds of source frames:
-    // a window is slow when more than a fifth of the pairs that needed work
-    // took longer than a source frame lasts (held drawings and cuts cost
-    // nothing, so an average would hide a moving scene that cannot keep up;
-    // the output queue absorbs the odd slow pair). Two slow windows in a row
-    // hand over to the efficient mode, or stop.
-    int window_pairs, window_real, window_over, slow_windows;
-    // Tests only (TIGEREST_VTFI_TEST_EXTRA_MS): added to every measured pair,
-    // so the throughput guard can be exercised on a fast machine.
+    // Throughput guard (TigerestVTPace.h): the time held drawings and cuts
+    // leave pays for the next interpolated pair; more than a fifth of a
+    // three-second window over a source frame behind, twice in a row, hands
+    // over to the efficient mode, or stops.
+    struct tgvt_pace pace;
+    // Tests only (TIGEREST_VTFI_TEST_EXTRA_MS): added to every interpolated
+    // pair, so the throughput guard can be exercised on a fast machine.
     double test_extra_ms;
 };
+
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
 
 static double playback_speed(struct core *p)
 {
@@ -135,7 +142,7 @@ static void push(struct core *p, struct mp_image *img)
 static void forget_history(struct core *p)
 {
     mp_image_unrefp(&p->prev);
-    p->window_pairs = p->window_real = p->window_over = 0;
+    tgvt_pace_restart(&p->pace);
 }
 
 // Sends the last source frame, if the grid has not shown it yet, before a
@@ -165,7 +172,7 @@ static void core_reset(struct mp_filter *f)
     mp_frame_unref(&p->signal);
     forget_history(p);
     p->last_pts = -INFINITY;
-    p->slow_windows = 0;
+    p->pace.slow_windows = 0;
     p->resets++;
 }
 
@@ -330,42 +337,36 @@ static struct mp_image *wrap(struct mp_image *tmpl, CVPixelBufferRef buffer, dou
     return img;
 }
 
-// Processing time of one pair; real is false for a held drawing or a cut.
-// Only real work enters the timing statistics; the guard counts every pair.
-static void record_time(struct core *p, double ms, bool real)
+// One source pair, dt seconds apart. engine_ms is the engine's own time on an
+// interpolated pair (real), for the statistics; spent_ms the filter's whole
+// time on the pair, comparison included, for the throughput guard. Held
+// drawings, cuts and pairs with nothing to make are not real.
+static void record_time(struct core *p, double engine_ms, double spent_ms, double dt, bool real)
 {
-    const double budget = 1000.0 / p->source_fps;
     if (real) {
-        ms += p->test_extra_ms;
-        p->last_ms = ms;
-        if (++p->pairs > 30 && isfinite(ms) && ms >= 0) {
-            p->timings[p->timing_next] = ms;
+        engine_ms += p->test_extra_ms;
+        spent_ms += p->test_extra_ms;
+        p->last_ms = engine_ms;
+        if (++p->pairs > 30 && isfinite(engine_ms) && engine_ms >= 0) {
+            p->timings[p->timing_next] = engine_ms;
             p->timing_next = (p->timing_next + 1) % VTFI_TIMINGS;
             if (p->timing_count < VTFI_TIMINGS)
                 p->timing_count++;
         }
-        p->window_real++;
-        p->window_over += ms > budget;
     }
-    if (++p->window_pairs >= (int)ceil(p->source_fps * 3)) {
-        const bool slow = p->window_real >= 12 && p->window_over * 5 > p->window_real;
-        p->slow_windows = slow ? p->slow_windows + 1 : 0;
-        p->window_pairs = p->window_real = p->window_over = 0;
-        if (p->slow_windows >= 2) {
-            p->slow_windows = 0;
-            // The lighter processor next, where the device has it and the
-            // frames fit (8-bit frames: not for HDR); failing that, the
-            // video's own frames.
-            if (p->opts.mode == TGVT_MODE_QUALITY && !(p->prev && frame_transfer(p->prev)) &&
-                tgvt_mode_supported(TGVT_MODE_EFFICIENT) &&
-                tgvt_size_supported(TGVT_MODE_EFFICIENT, p->engine_w, p->engine_h)) {
-                p->opts.mode = TGVT_MODE_EFFICIENT;
-                p->fell_back = true;
-                p->restart = true;
-            } else {
-                p->too_slow = true;
-            }
-        }
+    if (!tgvt_pace_record(&p->pace, spent_ms, dt * 1000, 1000.0 / p->source_fps, real,
+                          (int)ceil(p->source_fps * 3)))
+        return;
+    // The lighter processor next, where the device has it and the frames fit
+    // (8-bit frames: not for HDR); failing that, the video's own frames.
+    if (p->opts.mode == TGVT_MODE_QUALITY && !(p->prev && frame_transfer(p->prev)) &&
+        tgvt_mode_supported(TGVT_MODE_EFFICIENT) &&
+        tgvt_size_supported(TGVT_MODE_EFFICIENT, p->engine_w, p->engine_h)) {
+        p->opts.mode = TGVT_MODE_EFFICIENT;
+        p->fell_back = true;
+        p->restart = true;
+    } else {
+        p->too_slow = true;
     }
 }
 
@@ -403,18 +404,21 @@ static void handle_pair(struct core *p, struct mp_image *img)
         count++;
     }
     CVPixelBufferRef made[VTFI_MAX_PER_PAIR + 2] = {0};
-    if (wanted) {
+    const double started = now_ms();
+    if (!wanted) {
+        record_time(p, 0, 0, dt, false);
+    } else {
         CVPixelBufferRef a = (CVPixelBufferRef)p->prev->planes[3], b = (CVPixelBufferRef)img->planes[3];
         double mean = 1, changed = 1, histogram = 0;
         const bool compared = tgvt_compare(a, b, frame_transfer(img), &mean, &changed, &histogram);
         if (compared && changed < 0.0005) {
             // A held drawing: the frame itself is the right in-between.
             p->statics++;
-            record_time(p, 0, false);
+            record_time(p, 0, now_ms() - started, dt, false);
         } else if (compared && (mean > 0.25 || (mean > 0.12 && histogram > 0.6))) {
             // A cut: hold the last frame of the old shot until the new one.
             p->cuts++;
-            record_time(p, 0, false);
+            record_time(p, 0, now_ms() - started, dt, false);
         } else {
             float list[VTFI_MAX_PER_PAIR + 2];
             int n = 0;
@@ -427,7 +431,7 @@ static void handle_pair(struct core *p, struct mp_image *img)
                 for (int i = 0, j = 0; i < count; i++)
                     if (!original[i])
                         made[i] = result[j++];
-                record_time(p, ms, true);
+                record_time(p, ms, now_ms() - started, dt, true);
             } else {
                 // Keep playing the source frames; the next item tries again.
                 p->failures++;

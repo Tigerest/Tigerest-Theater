@@ -41,7 +41,7 @@ def build(destination,meson,runtime_python=None):
     # The Apple-native interpolation filter is shared with the iOS and tvOS
     # apps; its sources are copied in, not duplicated in a patch.
     filters=[NATIVE_INTERPOLATION/name for name in
-             ('vf_tigerest_vtfi.c','TigerestVTInterpolator.m','TigerestVTInterpolator.h')]
+             ('vf_tigerest_vtfi.c','TigerestVTInterpolator.m','TigerestVTInterpolator.h','TigerestVTPace.h')]
     hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in patches+filters}
     if not source.exists():
         with tarfile.open(archive) as tar:tar.extractall(destination,filter='data')
