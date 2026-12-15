@@ -50,8 +50,10 @@ bool tgvt_interpolate(tgvt_engine *engine, CVPixelBufferRef prev, double prev_pt
 // Compares the luma of two frames on a sparse grid (no copy of the frames).
 // mean: mean absolute difference, 0..1 of the coded range; changed: share of
 // samples that moved by more than noise; histogram: L1 distance of 32-bin
-// luma histograms, 0..2. Returns false if a frame cannot be read.
-bool tgvt_compare(CVPixelBufferRef a, CVPixelBufferRef b, double *mean, double *changed, double *histogram);
+// luma histograms, 0..2. transfer is the frames' ITU-T H.273 transfer: PQ
+// (16) and HLG (18) are compared as the SDR picture would show them, other
+// values as coded. Returns false if a frame cannot be read.
+bool tgvt_compare(CVPixelBufferRef a, CVPixelBufferRef b, int transfer, double *mean, double *changed, double *histogram);
 
 #ifdef __cplusplus
 }

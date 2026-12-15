@@ -1,7 +1,8 @@
 // Checks TigerestVTInterpolator on this Mac with synthetic frames: a moving
 // pattern must land between its two positions, identical frames must come
 // back unchanged, outputs keep the source's format and colour attachments,
-// and the frame comparison tells a held drawing, motion and a cut apart.
+// and the frame comparison tells a held drawing, motion and a cut apart, in
+// HDR10 and HLG frames as in the SDR frames they show.
 #import <Foundation/Foundation.h>
 #import <CoreVideo/CoreVideo.h>
 #include <math.h>
@@ -73,6 +74,60 @@ static double psnr(CVPixelBufferRef a, CVPixelBufferRef b)
     return mse <= 1e-9 ? 99 : 10 * log10(255.0 * 255.0 / mse);
 }
 
+// A 10-bit SDR frame's picture as an HDR10 (transfer 16) or HLG (18) frame:
+// each luma code carries the light the SDR picture shows (reference white at
+// 203 nits, BT.2408), BT.2020 tags, chroma unchanged.
+static CVPixelBufferRef hdr_grade(CVPixelBufferRef sdr, int transfer)
+{
+    NSDictionary *attributes = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+                                 (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+    CVPixelBufferRef out = NULL;
+    if (CVPixelBufferCreate(NULL, W, H, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                            (__bridge CFDictionaryRef)attributes, &out) != kCVReturnSuccess)
+        return NULL;
+    CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+    CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey,
+                          transfer == 16 ? kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ : kCVImageBufferTransferFunction_ITU_R_2100_HLG,
+                          kCVAttachmentMode_ShouldPropagate);
+    CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+    CVPixelBufferLockBaseAddress(sdr, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferLockBaseAddress(out, 0);
+    for (int plane = 0; plane < 2; plane++) {
+        const uint8_t *src = CVPixelBufferGetBaseAddressOfPlane(sdr, plane);
+        uint8_t *dst = CVPixelBufferGetBaseAddressOfPlane(out, plane);
+        const size_t ss = CVPixelBufferGetBytesPerRowOfPlane(sdr, plane), ds = CVPixelBufferGetBytesPerRowOfPlane(out, plane);
+        for (int r = 0; r < (plane ? H / 2 : H); r++)
+            for (int c = 0; c < W; c++) {
+                uint16_t v = ((const uint16_t *)(src + ss * r))[c];
+                if (!plane) {
+                    const double nits = 203 * pow(fmin(fmax(((v >> 6) - 64) / 876.0, 0), 1), 2.4);
+                    double e;
+                    if (transfer == 16) {
+                        const double y = pow(nits / 10000, 0.1593017578125);
+                        e = pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375);
+                    } else {
+                        const double scene = pow(nits / 1000, 1 / 1.2);
+                        e = scene <= 1 / 12.0 ? sqrt(3 * scene) : 0.17883277 * log(12 * scene - 0.28466892) + 0.55991073;
+                    }
+                    v = (uint16_t)(lround(64 + 876 * e) << 6);
+                }
+                ((uint16_t *)(dst + ds * r))[c] = v;
+            }
+    }
+    CVPixelBufferUnlockBaseAddress(out, 0);
+    CVPixelBufferUnlockBaseAddress(sdr, kCVPixelBufferLock_ReadOnly);
+    return out;
+}
+
+static bool attachment_is(CVPixelBufferRef buffer, CFStringRef key, CFStringRef value)
+{
+    CFTypeRef found = CVBufferCopyAttachment(buffer, key, NULL);
+    const bool same = found && CFEqual(found, value);
+    if (found)
+        CFRelease(found);
+    return same;
+}
+
 static void run(int mode, OSType format, const char *name)
 {
     if (!tgvt_mode_supported(mode)) {
@@ -134,8 +189,8 @@ static void compare(void)
     CVPixelBufferRef moved = frame(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 12, 0);
     CVPixelBufferRef other = frame(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 300, 900);
     double mean = 0, changed = 0, histogram = 0;
-    CHECK(tgvt_compare(a, same, &mean, &changed, &histogram) && changed == 0 && mean == 0, "identical frames differ");
-    CHECK(tgvt_compare(a, moved, &mean, &changed, &histogram) && changed > 0.0005 && mean < 0.12, "motion: changed %.4f mean %.3f", changed, mean);
+    CHECK(tgvt_compare(a, same, 0, &mean, &changed, &histogram) && changed == 0 && mean == 0, "identical frames differ");
+    CHECK(tgvt_compare(a, moved, 0, &mean, &changed, &histogram) && changed > 0.0005 && mean < 0.12, "motion: changed %.4f mean %.3f", changed, mean);
     printf("motion: mean %.3f changed %.3f histogram %.3f\n", mean, changed, histogram);
     // A different scene: invert the picture.
     CVPixelBufferLockBaseAddress(other, 0);
@@ -145,10 +200,73 @@ static void compare(void)
         for (int c = 0; c < W; c++)
             y[ys * r + c] = (uint8_t)(251 - y[ys * r + c]);
     CVPixelBufferUnlockBaseAddress(other, 0);
-    CHECK(tgvt_compare(a, other, &mean, &changed, &histogram) && (mean > 0.25 || (mean > 0.12 && histogram > 0.6)),
+    CHECK(tgvt_compare(a, other, 0, &mean, &changed, &histogram) && (mean > 0.25 || (mean > 0.12 && histogram > 0.6)),
           "cut not recognised: mean %.3f histogram %.3f", mean, histogram);
     printf("cut: mean %.3f changed %.3f histogram %.3f\n", mean, changed, histogram);
     CVPixelBufferRelease(a); CVPixelBufferRelease(same); CVPixelBufferRelease(moved); CVPixelBufferRelease(other);
+}
+
+// HDR10 and HLG pairs are judged on the picture they show: their numbers are
+// the SDR pair's, which the filter's thresholds were tuned on.
+static void compare_hdr(void)
+{
+    const OSType format = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+    CVPixelBufferRef a = frame(format, 0, 0), moved = frame(format, 12, 0), other = frame(format, 300, 900);
+    CVPixelBufferLockBaseAddress(other, 0);
+    uint8_t *y = CVPixelBufferGetBaseAddressOfPlane(other, 0);
+    const size_t ys = CVPixelBufferGetBytesPerRowOfPlane(other, 0);
+    for (int r = 0; r < H; r++)
+        for (int c = 0; c < W; c++) {
+            uint16_t *v = (uint16_t *)(y + ys * r) + c;
+            *v = (uint16_t)((251 - (*v >> 8)) << 8);
+        }
+    CVPixelBufferUnlockBaseAddress(other, 0);
+    const struct { int transfer; const char *name; } grades[] = {{16, "HDR10"}, {18, "HLG"}};
+    for (int g = 0; g < 2; g++) {
+        const int transfer = grades[g].transfer;
+        const char *name = grades[g].name;
+        CVPixelBufferRef ha = hdr_grade(a, transfer), hsame = hdr_grade(a, transfer);
+        CVPixelBufferRef hmoved = hdr_grade(moved, transfer), hother = hdr_grade(other, transfer);
+        double mean = 1, changed = 1, histogram = 1;
+        CHECK(ha && hsame && hmoved && hother, "%s: frames", name);
+        CHECK(tgvt_compare(ha, hsame, transfer, &mean, &changed, &histogram) && changed == 0 && mean == 0,
+              "%s: identical frames differ", name);
+        CVPixelBufferRef pairs[2][2] = {{a, moved}, {a, other}}, graded[2][2] = {{ha, hmoved}, {ha, hother}};
+        for (int i = 0; i < 2; i++) {
+            double sm = 0, sc = 0, sh = 0, hm = 0, hc = 0, hh = 0, rm = 0, rc = 0, rh = 0;
+            CHECK(tgvt_compare(pairs[i][0], pairs[i][1], 0, &sm, &sc, &sh), "%s: SDR pair", name);
+            CHECK(tgvt_compare(graded[i][0], graded[i][1], transfer, &hm, &hc, &hh), "%s: HDR pair", name);
+            tgvt_compare(graded[i][0], graded[i][1], 0, &rm, &rc, &rh);
+            printf("%s %s: mean %.3f changed %.3f histogram %.3f (SDR %.3f %.3f %.3f; codes unmapped %.3f %.3f %.3f)\n",
+                   name, i ? "cut" : "motion", hm, hc, hh, sm, sc, sh, rm, rc, rh);
+            CHECK(fabs(hm - sm) < 0.01 && fabs(hc - sc) < 0.02 && fabs(hh - sh) < 0.05,
+                  "%s %s: judged unlike the SDR pair", name, i ? "cut" : "motion");
+        }
+        // Quality mode keeps the frames' HDR tags.
+        if (tgvt_mode_supported(TGVT_MODE_QUALITY)) {
+            char error[200] = "";
+            tgvt_engine *engine = tgvt_create(TGVT_MODE_QUALITY, W, H, 1, error, sizeof(error));
+            CHECK(engine, "%s: create failed: %s", name, error);
+            const float half = 0.5f;
+            CVPixelBufferRef out = NULL;
+            double ms = 0;
+            if (engine && tgvt_interpolate(engine, ha, 1.0, hmoved, 1.0 + 1 / 24.0, &half, 1, &out, &ms, error, sizeof(error)) && out) {
+                CHECK(CVPixelBufferGetPixelFormatType(out) == format, "%s: output format changed", name);
+                CHECK(attachment_is(out, kCVImageBufferTransferFunctionKey,
+                                    transfer == 16 ? kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ : kCVImageBufferTransferFunction_ITU_R_2100_HLG) &&
+                      attachment_is(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020) &&
+                      attachment_is(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020),
+                      "%s: HDR tags lost", name);
+                printf("%s quality: %.1f ms\n", name, ms);
+                CVPixelBufferRelease(out);
+            } else {
+                CHECK(false, "%s: interpolate failed: %s", name, error);
+            }
+            tgvt_destroy(engine);
+        }
+        CVPixelBufferRelease(ha); CVPixelBufferRelease(hsame); CVPixelBufferRelease(hmoved); CVPixelBufferRelease(hother);
+    }
+    CVPixelBufferRelease(a); CVPixelBufferRelease(moved); CVPixelBufferRelease(other);
 }
 
 int main(void)
@@ -159,6 +277,7 @@ int main(void)
         CHECK(tgvt_size_supported(TGVT_MODE_QUALITY, 1920, 1200) && !tgvt_size_supported(TGVT_MODE_QUALITY, 2560, 1440),
               "quality size limit");
         compare();
+        compare_hdr();
         run(TGVT_MODE_QUALITY, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, "quality 8-bit");
         run(TGVT_MODE_QUALITY, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, "quality 10-bit");
         run(TGVT_MODE_EFFICIENT, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, "efficient 8-bit");

@@ -458,15 +458,64 @@ bool tgvt_interpolate(tgvt_engine *e, CVPixelBufferRef prev, double prev_pts,
 
 #endif // TARGET_OS_SIMULATOR
 
-// Luma code value at a sample point, normalised to 0..1 of 8 or 16 bits.
-static inline double luma_at(const uint8_t *row, int x, bool wide)
+// A PQ (16) or HLG (18) signal value, 0..1, as the SDR picture would show
+// it: display light over 203 nits (BT.2408 reference white), clipped to 1,
+// then the 1/2.4 power. The same mapping as
+// src/player/interpolation/InterpolationCutSignal.h.
+static double cut_signal(double value, int transfer)
 {
+    const double v = fmin(fmax(value, 0), 1);
+    double nits;
+    if (transfer == 16) {
+        const double p = pow(v, 1.0 / 78.84375);
+        nits = pow(fmax(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125) * 10000;
+    } else {
+        const double scene = v <= 0.5 ? v * v / 3 : (exp((v - 0.55991073) / 0.17883277) + 0.28466892) / 12;
+        nits = pow(scene, 1.2) * 1000;
+    }
+    return pow(fmin(nits / 203, 1), 1 / 2.4);
+}
+
+// For PQ and HLG frames: each 10-bit luma code mapped through cut_signal,
+// then put back on the 0..1 coded scale of a video-range SDR frame, which the
+// thresholds of the filter were tuned on. NULL for other transfers. Luma
+// alone, so strong colours read a little differently from an SDR grade; on
+// an anime episode's HDR10 and HLG twins the cuts and held drawings found
+// match the SDR twin's but for pairs right at the thresholds, where unmapped
+// PQ missed four cuts in ten and took moving frames for held ones.
+static const double *cut_table(int transfer, bool full_range)
+{
+    static double tables[2][2][1024];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (int t = 0; t < 2; t++)
+            for (int full = 0; full < 2; full++)
+                for (int code = 0; code < 1024; code++) {
+                    const double value = full ? code / 1023.0 : (code - 64) / 876.0;
+                    tables[t][full][code] = (16 + cut_signal(value, t ? 18 : 16) * 219) / 255;
+                }
+    });
+    if (transfer != 16 && transfer != 18)
+        return NULL;
+    return tables[transfer == 18][full_range];
+}
+
+// Luma at a sample point: the code value normalised to 0..1 of 8 or 16 bits,
+// or its entry in a cut_table.
+static inline double luma_at(const uint8_t *row, int x, bool wide, const double *table)
+{
+    if (table)
+        return table[wide ? ((const uint16_t *)row)[x] >> 6 : row[x] << 2];
     return wide ? ((const uint16_t *)row)[x] / 65535.0 : row[x] / 255.0;
 }
 
-static bool luma_plane(CVPixelBufferRef frame, const uint8_t **base, size_t *stride, int *w, int *h, bool *wide)
+static bool luma_plane(CVPixelBufferRef frame, const uint8_t **base, size_t *stride, int *w, int *h, bool *wide,
+                       bool *full_range)
 {
     const OSType format = CVPixelBufferGetPixelFormatType(frame);
+    *full_range = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+                  format == kCVPixelFormatType_420YpCbCr8PlanarFullRange ||
+                  format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange;
     switch (format) {
     case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
     case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
@@ -490,7 +539,7 @@ static bool luma_plane(CVPixelBufferRef frame, const uint8_t **base, size_t *str
     return *base && *w > 0 && *h > 0;
 }
 
-bool tgvt_compare(CVPixelBufferRef a, CVPixelBufferRef b, double *mean, double *changed, double *histogram)
+bool tgvt_compare(CVPixelBufferRef a, CVPixelBufferRef b, int transfer, double *mean, double *changed, double *histogram)
 {
     if (!a || !b)
         return false;
@@ -503,9 +552,10 @@ bool tgvt_compare(CVPixelBufferRef a, CVPixelBufferRef b, double *mean, double *
     const uint8_t *pa = NULL, *pb = NULL;
     size_t sa = 0, sb = 0;
     int wa = 0, ha = 0, wb = 0, hb = 0;
-    bool xa = false, xb = false, ok = false;
-    if (luma_plane(a, &pa, &sa, &wa, &ha, &xa) && luma_plane(b, &pb, &sb, &wb, &hb, &xb) &&
-        wa == wb && ha == hb && xa == xb) {
+    bool xa = false, xb = false, fa = false, fb = false, ok = false;
+    if (luma_plane(a, &pa, &sa, &wa, &ha, &xa, &fa) && luma_plane(b, &pb, &sb, &wb, &hb, &xb, &fb) &&
+        wa == wb && ha == hb && xa == xb && fa == fb) {
+        const double *table = cut_table(transfer, fa);
         // 128x72 samples: a mouth flap or a blinking eye over 0.5 % of the
         // picture still lands on dozens of them.
         enum { GX = 128, GY = 72, BINS = 32 };
@@ -519,7 +569,7 @@ bool tgvt_compare(CVPixelBufferRef a, CVPixelBufferRef b, double *mean, double *
             const uint8_t *ra = pa + sa * y, *rb = pb + sb * y;
             for (int gx = 0; gx < GX; gx++) {
                 const int x = (int)(((long)gx * 2 + 1) * wa / (GX * 2));
-                const double va = luma_at(ra, x, xa), vb = luma_at(rb, x, xb);
+                const double va = luma_at(ra, x, xa, table), vb = luma_at(rb, x, xb, table);
                 const double d = fabs(va - vb);
                 sum += d;
                 moved += d > noise;

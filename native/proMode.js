@@ -1057,9 +1057,9 @@ function createProMode(player) {
         waiting: '等待第一帧…', preparing: '正在载入系统模型（首次使用某个分辨率时要几秒）…', warming: '正在启动…',
         'needs-hardware-frames': '需要硬件解码，当前保持原帧。', unavailable: '这台 Mac 不支持所选的方式。',
         'unsupported-size': '这个分辨率保持原帧（最高 1080p）。', 'unsupported-fps': '这个帧率保持原帧（最高 30 fps）。',
-        hdr: 'HDR 视频保持原帧。', interlaced: '隔行视频保持原帧。', 'speed-bypass': '倍速播放时保持原帧。',
+        hdr: '低功耗方式只处理 SDR，HDR 保持原帧；画质优先可以补 HDR10 和 HLG。', 'dolby-vision': '杜比视界保持原帧。', interlaced: '隔行视频保持原帧。', 'speed-bypass': '倍速播放时保持原帧。',
         'target-not-higher': '源帧率已经不低于目标帧率，保持原帧。', 'no-timestamps': '视频没有时间戳，保持原帧。',
-        'too-slow': '跟不上播放，本集已恢复原帧；可以改用低功耗或 2 倍。', failed: '出错了，本集已恢复原帧，详情见客户端日志。'
+        'too-slow': '跟不上播放，本集已恢复原帧；可以改用 2 倍，SDR 也可以改用低功耗。', failed: '出错了，本集已恢复原帧，详情见客户端日志。'
     };
     const nativeModeSelect = el('select'), nativeTargetSelect = el('select');
     const nativeStatus = el('p', 'note');
@@ -1305,7 +1305,7 @@ function createProMode(player) {
                 pair('方式', nativeModeSelect, '画质优先用 Apple 的帧率转换，鬼影最少；低功耗用低延迟插帧，只用神经引擎，只有 2 倍和 4 倍。'),
                 pair('输出帧率', nativeTargetSelect, '2 倍：23.976 → 47.95；60 fps：23.976 → 59.94；跟随屏幕：补到屏幕刷新率，最多 5 倍。'),
                 nativeStatus,
-                el('p', 'note', '由 macOS 在显卡和神经引擎上补帧，处理 1080p、30 fps 以内的 SDR 视频。切换立即生效（画面会停顿一下），开启后本集的 RIFE 会让出。点「保存」后写入「设置 → 视频」，以后每次播放自动开启。'));
+                el('p', 'note', '由 macOS 在显卡和神经引擎上补帧，处理 1080p、30 fps 以内的视频：画质优先包括 HDR10 和 HLG，低功耗只处理 SDR，杜比视界保持原帧。切换立即生效（画面会停顿一下），开启后本集的 RIFE 会让出。点「保存」后写入「设置 → 视频」，以后每次播放自动开启。'));
             renderNative();
             return group;
         },

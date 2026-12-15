@@ -8,12 +8,12 @@ RIFE 在原视频帧之间生成中间帧，提高运动画面的输出帧率。
 | --- | --- | --- |
 | Windows x64，受支持的 NVIDIA GPU | NVIDIA 1.0.0 可选扩展，TensorRT | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | Windows x64，RTX 40／50 系（NVIDIA VFG，3.0.0 起） | 安装包自带的 NVIDIA 运行库和 VapourSynth，不需要 RIFE 扩展（3.1.0 起） | 逐行、恒定帧率的 SDR、HDR10 与 HLG（HDR 3.3.5 起），见[下文](#nvidia-vfg-帧生成windows-300-起) |
-| Apple Silicon Mac | 包内模型与插件，Core ML / Metal | 最高逐行 SDR 1080p / 30 fps、恒定帧率 |
+| Apple Silicon Mac | 包内模型与插件，Core ML / Metal | 最高逐行 1080p / 30 fps、恒定帧率，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | iPad | 包内原生滤镜，Core ML / Metal | 1920×1080、BT.709 SDR（8 位或 10 位）、23–30 fps，固定两倍 |
-| Mac、iPhone／iPad、Apple TV（系统原生补帧，3.0.0 起） | 系统自带的 VideoToolbox 帧处理器 | 逐行 SDR 1080p 以内、30 fps 以内，见[下文](#系统原生补帧maciphoneipadapple-tv-300-起) |
+| Mac、iPhone／iPad、Apple TV（系统原生补帧，3.0.0 起） | 系统自带的 VideoToolbox 帧处理器 | 逐行 1080p 以内、30 fps 以内的 SDR；Mac 的「画质优先」也补 HDR10 与 HLG（3.3.5 起），见[下文](#系统原生补帧maciphoneipadapple-tv-300-起) |
 | Android | 当前不提供 | 使用正常播放 |
 
-以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 不自动缩小推理分辨率。HDR10 和 HLG 从 3.3.5 起在 HDR 信号上直接补帧，不转成 SDR，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示；判断镜头切换时按同一画面在 SDR 下的样子算（HDR 参考白 203 nits），和 SDR 片源切得一样多。杜比视界视频保持原帧播放，画面上会写明原因。Mac 和 iPad 的 HDR、4K、变帧率及色彩信息不完整的视频保持原帧播放。
+以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 不自动缩小推理分辨率。HDR10 和 HLG 从 3.3.5 起在 HDR 信号上直接补帧，不转成 SDR，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示；判断镜头切换时按同一画面在 SDR 下的样子算（HDR 参考白 203 nits），和 SDR 片源切得一样多。杜比视界视频保持原帧播放，画面上会写明原因。以上 Windows 和 Mac 都一样。iPad 的 HDR，以及 Mac 和 iPad 的 4K、变帧率及色彩信息不完整的视频保持原帧播放。
 
 Windows Intel／AMD 显卡可以使用基础播放，但不能使用这里的 NVIDIA 扩展。Mac 使用自己的内置方案，不安装 Windows ZIP。
 
@@ -133,10 +133,10 @@ RIFE 之外的另一种补帧，用 Apple VideoToolbox 的帧处理器在图形�
 | 低功耗 | 低延迟插帧（VTLowLatencyFrameInterpolation） | 更省电，只有 2 倍和 4 倍，最高 1920×1080 |
 
 - **开启：** Mac 与 iPhone／iPad 在「设置 → 视频」选「系统原生补帧」和「原生补帧输出帧率」（2 倍；60 fps；跟随屏幕刷新率，最多 5 倍，ProMotion 屏幕是 120 Hz），重新打开视频后生效；Mac 播放中也可以在[专业模式](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#专业模式windows-300-起)的「补帧」页切换。Apple TV 在「播放设置 → 原生补帧」开启，固定低延迟插帧 2 倍。
-- **片源：** 1080p 以内（画质优先最高 1920×1200）、30 fps 以内的 SDR 视频。4K、高帧率、HDR、隔行片源和倍速播放保持原帧，并在画面上提示原因。镜头切换和停住的画面不补，直接重复原帧，免得拉出鬼影。
-- **跟不上时：** 按每对源帧实际用了多久判断。「画质优先」持续超过一帧的时间预算时，这一集先改用低功耗；还跟不上就恢复原帧，并提示可以改用低功耗或 2 倍。
+- **片源：** 1080p 以内（画质优先最高 1920×1200）、30 fps 以内的视频。SDR 都可以补；Mac 的「画质优先」从 3.3.5 起也补 HDR10 和 HLG，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示。「低功耗」只收 8 位画面，HDR 在这种方式和 iPhone／iPad、Apple TV 上保持原帧。4K、高帧率、杜比视界、隔行片源和倍速播放保持原帧，并在画面上提示原因。镜头切换和停住的画面不补，直接重复原帧，免得拉出鬼影；HDR 片源判断镜头切换时按同一画面在 SDR 下的样子算，和 RIFE 一样。
+- **跟不上时：** 按每对源帧实际用了多久判断。「画质优先」持续超过一帧的时间预算时，这一集先改用低功耗（HDR 片源没有这一步，直接恢复原帧）；还跟不上就恢复原帧，并提示可以改用 2 倍，SDR 片源也可以改用低功耗。
 - **硬件解码：** 补帧直接处理硬件解码出来的画面。Mac 上「硬解后复制回显」在开着原生补帧时这一集改用零拷贝的硬件解码；关闭硬件解码时保持原帧。
-- **和 RIFE 比：** 在 M4 Pro 的 Mac 上播放 1080p 23.976 fps 动画，画质优先每对源帧约 22 ms（P95 在机器忙时到 31–45 ms，接近 41.7 ms 的预算），低功耗约 12–19 ms。iPhone、iPad 和 Apple TV 的真机性能还没有测过。
+- **和 RIFE 比：** 在 M4 Pro 的 Mac 上播放 1080p 23.976 fps 动画，画质优先每对源帧约 22 ms（P95 在机器忙时到 31–45 ms，接近 41.7 ms 的预算），低功耗约 12–19 ms。每帧都在变的画面（实拍、镜头平移）在播放器里画质优先 P95 约 37–39 ms，SDR、HDR10、HLG 都跟得上；一拍二、一拍三的动画两对真画面之间硬件会空下来，每对要 45 ms 左右，画质优先常常超出预算，SDR 这一集改用低功耗，HDR 恢复原帧。iPhone、iPad 和 Apple TV 的真机性能还没有测过。
 
 ## Mac 开启步骤
 

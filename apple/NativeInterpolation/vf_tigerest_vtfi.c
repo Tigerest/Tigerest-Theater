@@ -30,6 +30,7 @@ struct vtfi_opts {
     int mode;
     double factor;  // output rate as a multiple of the source rate
     double target;  // output rate in frames per second; 0 uses factor
+    bool hdr;       // HDR10 and HLG in the quality mode (the Mac's player)
 };
 
 #define OPT_BASE_STRUCT struct vtfi_opts
@@ -37,6 +38,7 @@ static const struct m_option vtfi_opts_list[] = {
     {"mode", OPT_CHOICE(mode, {"quality", TGVT_MODE_QUALITY}, {"efficient", TGVT_MODE_EFFICIENT})},
     {"factor", OPT_DOUBLE(factor), M_RANGE(1.5, 8)},
     {"target", OPT_DOUBLE(target), M_RANGE(0, 600)},
+    {"hdr", OPT_BOOL(hdr)},
     {0}
 };
 static const struct vtfi_opts vtfi_opts_defaults = {
@@ -177,6 +179,16 @@ static void core_destroy(struct mp_filter *f)
     p->engine = NULL;
 }
 
+// The frame's ITU-T H.273 transfer where tgvt_compare maps it: PQ 16, HLG 18.
+static int frame_transfer(const struct mp_image *img)
+{
+    switch (img->params.color.transfer) {
+    case PL_COLOR_TRC_PQ: return 16;
+    case PL_COLOR_TRC_HLG: return 18;
+    default: return 0;
+    }
+}
+
 static const char *ineligible(struct core *p, struct mp_image *img)
 {
     if (img->imgfmt != IMGFMT_VIDEOTOOLBOX || !img->planes[3])
@@ -193,8 +205,12 @@ static const char *ineligible(struct core *p, struct mp_image *img)
         return "no-timestamps";
     if (img->fields & MP_IMGFIELD_INTERLACED)
         return "interlaced";
-    const enum pl_color_transfer trc = img->params.color.transfer;
-    if (trc == PL_COLOR_TRC_PQ || trc == PL_COLOR_TRC_HLG || img->params.repr.sys == PL_COLOR_SYSTEM_DOLBYVISION)
+    // Dolby Vision never: a made frame would carry a neighbour's metadata.
+    if (img->dovi || img->params.repr.sys == PL_COLOR_SYSTEM_DOLBYVISION)
+        return p->opts.hdr ? "dolby-vision" : "hdr";
+    // The quality mode works in half floats and makes the same frames from
+    // HDR10 and HLG as from SDR; the efficient mode takes 8-bit frames only.
+    if (frame_transfer(img) && !(p->opts.hdr && p->opts.mode == TGVT_MODE_QUALITY))
         return "hdr";
     return NULL;
 }
@@ -338,8 +354,10 @@ static void record_time(struct core *p, double ms, bool real)
         if (p->slow_windows >= 2) {
             p->slow_windows = 0;
             // The lighter processor next, where the device has it and the
-            // frames fit; failing that, the video's own frames.
-            if (p->opts.mode == TGVT_MODE_QUALITY && tgvt_mode_supported(TGVT_MODE_EFFICIENT) &&
+            // frames fit (8-bit frames: not for HDR); failing that, the
+            // video's own frames.
+            if (p->opts.mode == TGVT_MODE_QUALITY && !(p->prev && frame_transfer(p->prev)) &&
+                tgvt_mode_supported(TGVT_MODE_EFFICIENT) &&
                 tgvt_size_supported(TGVT_MODE_EFFICIENT, p->engine_w, p->engine_h)) {
                 p->opts.mode = TGVT_MODE_EFFICIENT;
                 p->fell_back = true;
@@ -388,7 +406,7 @@ static void handle_pair(struct core *p, struct mp_image *img)
     if (wanted) {
         CVPixelBufferRef a = (CVPixelBufferRef)p->prev->planes[3], b = (CVPixelBufferRef)img->planes[3];
         double mean = 1, changed = 1, histogram = 0;
-        const bool compared = tgvt_compare(a, b, &mean, &changed, &histogram);
+        const bool compared = tgvt_compare(a, b, frame_transfer(img), &mean, &changed, &histogram);
         if (compared && changed < 0.0005) {
             // A held drawing: the frame itself is the right in-between.
             p->statics++;
