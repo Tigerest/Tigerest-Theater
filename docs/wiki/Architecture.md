@@ -146,7 +146,7 @@ flowchart TB
 - **播放控件和弹幕**由 MPV 里的 Lua 插件绘制，不是网页元素：uosc 提供控制栏和菜单，uosc_danmaku 用 MPV 的 ASS 叠加层显示弹幕。
 - **配置档：** 每个配置档有独立的设置、网页数据和日志。安装版放在 `%LOCALAPPDATA%\Tigerest Theater`，便携版放在程序目录的 `data`。
 - **RIFE：** 可选的 NVIDIA 扩展包含 Python、VapourSynth、vs-mlrt（TensorRT）和三个模型。开启后 MPV 通过 VapourSynth 滤镜把视频交给推理链；第一次使用某个模型和尺寸时构建 TensorRT 引擎并缓存。客户端负责下载、校验扩展和判断片源是否符合条件。
-- **VFG（3.0.0 起）：** 同样是 MPV 的 VapourSynth 滤镜。`tigerest-vfg-vs` 插件和脚本随包放在程序目录的 `vfg`，从 `vfg\nvidia` 加载 NVIDIA 的 Video Effects 运行库（原样随包分发，打包时逐个文件核对锁定的哈希）。它跑在私有的 Python 和 VapourSynth 上：一个进程只能加载一份，启动关卡在创建 MPV 之前选定——RIFE 扩展的运行库验证通过就用扩展的，否则用程序目录 `vapoursynth` 里随包的那份（3.1.0 起；CPython 嵌入包和 VapourSynth 便携包原样分发，和扩展里的是同一版本，打包时逐个文件核对锁定的哈希，许可文件在 `licenses\vapoursynth`）。加滤镜前客户端检查这些文件、VapourSynth 运行库是否已加载、显卡的 CUDA 算力（至少 8.9，即 RTX 40 系起；有 RIFE 扩展的探测结果就用它，否则直接问 NVIDIA 驱动）和解码方式（滤镜从内存取帧，要软解或回读）；这一集的 RIFE 随之让出。滤镜把画面转成 RGB 交给 NVIDIA 的帧生成，再转回原来的格式；HDR、隔行和变帧率的输入只重复原帧。
+- **VFG（3.0.0 起）：** 同样是 MPV 的 VapourSynth 滤镜。`tigerest-vfg-vs` 插件和脚本随包放在程序目录的 `vfg`，从 `vfg\nvidia` 加载 NVIDIA 的 Video Effects 运行库（原样随包分发，打包时逐个文件核对锁定的哈希）。它跑在私有的 Python 和 VapourSynth 上：一个进程只能加载一份，启动关卡在创建 MPV 之前选定——RIFE 扩展的运行库验证通过就用扩展的，否则用程序目录 `vapoursynth` 里随包的那份（3.1.0 起；CPython 嵌入包和 VapourSynth 便携包原样分发，和扩展里的是同一版本，打包时逐个文件核对锁定的哈希，许可文件在 `licenses\vapoursynth`）。加滤镜前客户端检查这些文件、VapourSynth 运行库是否已加载、显卡的 CUDA 算力（至少 8.9，即 RTX 40 系起；有 RIFE 扩展的探测结果就用它，否则直接问 NVIDIA 驱动）和解码方式（滤镜从内存取帧，要软解或回读）；这一集的 RIFE 随之让出。滤镜把画面转成 RGB 交给 NVIDIA 的帧生成，再转回原来的格式；杜比视界、隔行和变帧率的输入只重复原帧（HDR10 和 HLG 3.3.5 起照常生成）。
 - **RTX 视频增强（3.0.0 起）：** VSR 和 RTX Video HDR 由显卡驱动在 D3D11 视频处理器里完成。客户端在滤镜链里加 MPV 的 `d3d11vpp` 滤镜：VSR 用 `scaling-mode=nvidia` 和按屏幕分辨率算出的放大倍数（最多 4 倍），RTX Video HDR 用 `nvidia-true-hdr`。RIFE、VFG 和 SVP 的滤镜从内存取帧，而 d3d11vpp 把画面留在显存里交下去，所以客户端始终把它挪回滤镜链最后。每个视频开始后按它的尺寸和当前屏幕重新计算；驱动没有接受时，客户端从 MPV 日志里读出原因，显示在专业模式里。
 - **专业模式（3.0.0 起）：** 面板是扩展脚本 `native/proMode.js` 画的，原生层把视频子窗口缩到面板报告的区域里。MPV 里的数据脚本 `tigerest_pro.lua` 只在模式开着时工作：每 0.5 秒把渲染统计（各渲染步骤的耗时、帧率、丢帧、缓存、音频参数和滤镜链）写进 MPV 的 `user-data`，面板显示的选项一有变化也写一次，客户端观察这两个属性转给页面。CPU 与 GPU 占用由客户端每秒采样：GPU 读 Windows 性能计数器「GPU Engine」的利用率，CPU 按系统的处理器时间计算。面板里的改动通过原生桥直接写给正在播放的 MPV；「保存」时画质参数和着色器链经 mpv.conf 编辑器的同一套接口写进画质档位，其他写进客户端设置。
 - **打包：** CMake + MSVC 构建，Inno Setup 制作安装器；便携 ZIP 与安装版内容相同，都自带运行库。
@@ -156,7 +156,7 @@ flowchart TB
 Mac 与 Windows 是同一套 Qt 代码，区别主要在视频输出和补帧：
 
 - **独立播放窗口：** macOS 的 Cocoa 不支持 MPV 的 `--wid` 嵌入，所以默认使用独立的 GPU-Next 播放窗口（Metal），停止后回到媒体库窗口。
-- **随包 RIFE：** 同样通过 MPV 的 VapourSynth 滤镜接入，但滤镜是本项目自己的插件：Core ML 负责推理，Metal 负责光流变形等图像处理。只处理 1080p、30 fps 以内的逐行 SDR 恒定帧率视频，输出两倍帧率；其他视频原帧播放。
+- **随包 RIFE：** 同样通过 MPV 的 VapourSynth 滤镜接入，但滤镜是本项目自己的插件：Core ML 负责推理，Metal 负责光流变形等图像处理。只处理 1080p、30 fps 以内的逐行恒定帧率视频（SDR，3.3.5 起也包括 HDR10 和 HLG；杜比视界除外），输出两倍帧率；其他视频原帧播放。
 - **网页层：** 与 Windows 一样使用打过补丁的 QtWebEngine：补丁把播放窗口所在屏幕的 display link 交给 Chromium，网页动画跟随显示器刷新率（120 Hz 屏上约 120 帧）。Qt SDK 自带的引擎拿不到屏幕信息，只能固定 60 帧，所以打包脚本从验证过的发行包复制修补版引擎，前后核对它的 UUID，并把来源写进 `build-provenance.json`。
 - **HDR：** 每次加载视频时，客户端检查播放窗口所在屏幕能否显示超过 SDR 白的亮度（EDR 余量）。能显示时（如 XDR 屏）关闭 MPV 的自动 ICC 配置，MPV 按片源选择 HDR10（PQ）交换链，并把 HDR 元数据交给 Core Animation，由系统映射到屏幕；普通 SDR 屏保留 ICC 色彩管理和 MPV 的色调映射。开始播放时用 MPV 的独立叠加层在右上角提示 4 秒输出方式，不占用弹幕插件使用的左上角消息位置。
 - **更新：** 与 Windows 共用同一个 C++ 更新器和更新窗口，规则相同，只是选择 `arm64.dmg`，校验后打开 DMG。

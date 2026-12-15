@@ -1,5 +1,30 @@
 # 更新记录
 
+## v3.3.5 — 2026-12-16
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.5 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.5 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.5 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.5 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.5 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.5 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+五个平台一起更新到 3.3.5。完整说明见[发布说明](docs/releases/2026-12-16-v3.3.5.md)。
+
+- **AI 补帧也补 HDR10 和 HLG（Windows、Mac）：** Windows 的 RIFE 和 VFG、Mac 的 RIFE 和系统原生补帧（「画质优先」）直接在 HDR 信号上补帧，色彩空间和 HDR 元数据原样交给显示，已装的 RIFE 扩展不用重新下载。杜比视界仍保持原帧。
+  - HDR 的镜头切换按同一画面在 SDR 下的样子判断：直接按 HDR 的编码值判断，大多数切换认不出来，会补出鬼影。
+- **Mac 系统原生补帧：** 「画质优先」不再把一拍二、一拍三的动画判成跟不上（原来几秒后就改用低功耗）。现在停住的画面省下的时间留给下一张新画面，整体落后了才算跟不上。iPhone／iPad 和 Apple TV 用同一个规则。
+- **自定义按键文件（Windows、Mac）：** 在 mpv.conf 旁边的 `input-custom.conf` 里，用 input.conf 的写法给键盘按键绑定任意 mpv 命令。在快捷键设置页最下面新建和打开，保存就生效。
+  - `set window-scale 倍数` 会把客户端窗口缩放成视频大小的倍数。
+- **Android 弹幕：**
+  - 社区服务的登录状态变化（例如刚打开客户端时登录完成）不再作废正在播放的这一集的自动匹配，修掉了有时不自动加载弹幕的问题。
+  - 底部弹幕改为在滚动轨道里滚过，不再挡住字幕。
+- **Mac：** 上一集开着补帧时，自动连播的下一集不再被误判成「已有外部补帧滤镜」而不补帧。
+
+**验证：** Windows 发布构建上完整的 CTest 143 项全部通过；SDR、HDR10、HLG 连着播放时，RIFE 和 VFG 都跟得上实时、没有掉帧；便携版试运行的六项测试通过。Android 的单元测试没有失败；模拟器上覆盖安装、弹幕测试和新写的换账号测试通过，换账号测试在 3.3.4 的代码上失败；没有在真机上运行。Mac 整套自动测试 115 项里 114 项通过（「跳过片头」按钮的测试因为屏幕锁着失败，同样的代码在屏幕没锁时通过）；DMG 里的客户端实际播放了原生补帧和 AI 补帧（SDR、HDR10），没有掉帧。iPhone／iPad 和 Apple TV 从新源码构建，Apple TV 模拟器的 3 项播放界面测试通过。各平台都没有装到真机，也没有连真实的 Emby 或 Jellyfin 服务器。
+
 ## v3.3.4 — 2026-12-15
 
 | 平台 | 安装包 | 系统要求 |
