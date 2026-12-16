@@ -18,10 +18,10 @@
 #include "system/CommunityBridge.h"
 #include "utils/Utils.h"
 #include "utils/Log.h"
+#include "ui/WindowManager.h"
 #ifdef Q_OS_MAC
 #include "utils/osx/OSXUtils.h"
 #include "utils/osx/SystemLoad.h"
-#include "ui/WindowManager.h"
 #endif
 #include "ComponentManager.h"
 #include "settings/SettingsSection.h"
@@ -32,7 +32,6 @@
 #include "MpvConfigManager.h"
 #include "MpvConfEditor.h"
 #ifdef Q_OS_WIN
-#include "ui/WindowManager.h"
 #include "power/PowerComponent.h"
 #include "interpolation/windows/RifeRuntimeManager.h"
 #include "interpolation/windows/RifeVSScriptRuntime.h"
