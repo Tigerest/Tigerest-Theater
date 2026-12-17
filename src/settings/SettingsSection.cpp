@@ -180,7 +180,13 @@ void SettingsSection::resetValues(bool keepHidden)
   }
 
   if (updatedValues.size() > 0)
+  {
     emit valuesUpdated(updatedValues);
+    // A page reset must reach the live WebChannel before its controls remount.
+    // Internal storage cleanups also call resetValues(), without keepHidden.
+    if (keepHidden)
+      emit SettingsComponent::Get().sectionValueUpdate(m_sectionID, updatedValues);
+  }
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

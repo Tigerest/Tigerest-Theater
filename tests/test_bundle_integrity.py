@@ -449,6 +449,19 @@ def test_mpv_bundle() -> None:
     uosc = read("resources/mpv/script-opts/uosc.conf")
     require("button:diagnostics" in uosc,
             "uosc playback diagnostics button is missing")
+    # A hidden track can be shown again. An absent plugin has no registered
+    # actions, so rendering its controls would leave two question marks.
+    loader = read("resources/mpv/plugins/uosc_danmaku.lua")
+    ready = "user-data/tigerest/danmaku/available"
+    require(0 <= loader.find("dofile(package_root .. '/main.lua')") <
+            loader.find(f"mp.set_property_native('{ready}', true)"),
+            "danmaku controls must become available only after plugin initialization")
+    controls = re.findall(r"^controls=(.+)$", uosc, re.MULTILINE)
+    require(len(controls) == 1, "expected one active uosc controls line")
+    guard = f"<{ready}+!user-data/tigerest/local-playback>"
+    for action in ("button:danmaku", "button:danmaku_menu", "cycle:toggle_on:show_danmaku@uosc_danmaku"):
+        matches = re.findall(r"(?:^|,)(<[^>]*>)?" + re.escape(action) + r"(?=[:,?]|$)", controls[0])
+        require(matches == [guard], f"{action} must only appear once, with the plugin loaded during remote playback")
     shortcuts = set(re.findall(r"^Alt\+(\d)\s+script-binding profile_menu/", inputs, re.MULTILINE))
     require(shortcuts == {"1", "2", "3"} and "apply-safe" not in inputs,
             "only Alt+1/2/3 profile shortcuts may remain")

@@ -3,6 +3,34 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+test('a new or previously visited server reads the current home layout before reordering', async () => {
+    const shell=fs.readFileSync(__dirname+'/../native/nativeshell.js','utf8');
+    const bootstrap=shell.slice(shell.indexOf('let rawSettings ='),shell.indexOf('window.initCompleted = new Promise'));
+    const home={libraryLayout:'',summaryEntry:'continue',displayOrder:'resume',themeSongs:true};
+    const cache=new Map();
+    const open=async origin=>{
+        const context={console,sessionStorage:{getItem:key=>cache.get(origin+key),setItem:(key,value)=>cache.set(origin+key,value)},
+            jmpInfo:{settings:{main:{},home:{libraryLayout:'',summaryEntry:'continue',displayOrder:'resume',themeSongs:true}}},
+            createApi:async()=>({settings:{value:async(section,key)=>section==='home'?home[key]:''}})};
+        context.window=context;
+        vm.runInNewContext(bootstrap,context);
+        vm.runInNewContext(fs.readFileSync(__dirname+'/../native/homeData.js','utf8'),context);
+        await context.apiPromise;
+        const current=JSON.parse(cache.get(origin+'settings')).home;
+        assert.deepEqual(current,home);
+        return {save:entries=>{
+            home.libraryLayout=context.TigerestHomeData.writeLayout(origin+'/user',entries.map(id=>({library:{Id:id},visible:true})));
+        }};
+    };
+    (await open('a')).save(['drama','movies']);
+    Object.assign(home,{displayOrder:'recent',summaryEntry:'favorites',themeSongs:false});
+    (await open('b')).save(['anime','movies']);
+    (await open('a')).save(['movies','drama']);
+    assert.deepEqual(JSON.parse(home.libraryLayout),{'b/user':['anime','movies'],'a/user':['movies','drama']});
+    home.libraryLayout='';
+    await open('a');
+});
+
 function modules() {
     const registrations = new Map();
     // Drive the route list from the shared catalog so a newly exposed page

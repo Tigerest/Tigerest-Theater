@@ -18,6 +18,44 @@ for(let i=0;i<40;i++){
 }
 for(const name of ['anime','movies','series','favorites'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
 
+// A white still or a user's white banner must leave the labels readable. Hide
+// the actual glyphs so the screenshot samples the composited backdrop underneath.
+async function checkBrightArtwork(evaluate,call,width){
+ const samples=await evaluate(`(async()=>{
+  const g=gallery,art=g.libraryList.querySelector('.tg-library-art');
+  const style=document.head.appendChild(document.createElement('style'));
+  const custom=art.classList.contains('is-custom');
+  window.restoreBrightFixture=()=>{style.remove();art.classList.toggle('is-custom',custom);};
+  art.classList.add('is-custom');
+  style.textContent='.tg-hero-images,.tg-home .tg-library{background:white!important}.tg-poster-image,.tg-library-art{visibility:hidden}.tg-home-hero *,.tg-library-name{-webkit-text-fill-color:transparent!important;text-shadow:none!important}';
+  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  return [g.kicker,g.counter,g.title,g.subtitle,g.overview,art.nextElementSibling.firstElementChild].flatMap(el=>{
+   const range=document.createRange();range.selectNodeContents(el);
+   const b=el.getBoundingClientRect(),r=range.getClientRects()[0];
+   if(!r||!b.height)return [];
+   const color=getComputedStyle(el).color.match(/[\\d.]+/g).map(Number);
+   return [{name:el.className,x:Math.floor(Math.min(b.right,r.right))-3,y:Math.floor((r.top+r.bottom)/2),color}];
+  });
+ })()`);
+ try{
+  const {data}=await call('Page.captureScreenshot',{format:'png'});
+  const pixels=await evaluate(`(async()=>{
+   const img=new Image();img.src="data:image/png;base64,${data}";await img.decode();
+   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+   const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+   return ${JSON.stringify(samples)}.map(({x,y})=>Array.from(ctx.getImageData(x,y,1,1).data));
+  })()`);
+  const luminance=rgb=>rgb.map(n=>n/255).reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4),0);
+  for(const name of ['tg-hero-kicker','tg-hero-counter','tg-library-name'])assert.ok(samples.some(s=>s.name===name),name+' measured');
+  samples.forEach(({name,color},i)=>{
+   assert.equal(pixels[i][3],255,name+' in view at '+width+'px '+JSON.stringify(samples[i]));
+   const bg=pixels[i].slice(0,3),fg=bg.map((v,k)=>v+(color[k]-v)*(color[3]??1));
+   const ratio=(luminance(fg)+.05)/(luminance(bg)+.05);
+   assert.ok(ratio>=(name==='tg-hero-title'?3:4.5),name+' on white at '+width+'px: '+ratio.toFixed(2));
+  });
+ }finally{await evaluate('restoreBrightFixture();delete window.restoreBrightFixture;true');}
+}
+
 withBrowser(routes,async({evaluate,call})=>{
  // Keyboard focus needs an active page even when the native test window is in
  // the background; motion checks must not depend on the runner's preference.
@@ -224,6 +262,21 @@ withBrowser(routes,async({evaluate,call})=>{
   check(frames[0].opacity==0&&/translate3d\\(12px/.test(frames[0].transform)&&frames.at(-1).transform==='none','it moves the last 12 px as it fades in');
   await fx.settledArt('timing');
   return {peak,fade:timing.duration};`);
+
+ await step('a decoded picture waiting behind a fade cannot overtake a newer hover',`
+  const g=gallery,row=g.rows.recent;
+  g.select(8,false,0,'recent');
+  const fade=await wait(()=>g.art.fading?.getAnimations()[0],'first fade');
+  fade.pause();
+  g.select(9,false,0,'recent');
+  const queued=await wait(()=>g.art.next?.tgReady&&g.art.next,'decoded but still queued');
+  fx.hover(fx.cover('recent',10));
+  check(g.index===10,'the next hover changes selection immediately');
+  fade.finish();await fade.finished;
+  check(!queued.isConnected,'the stale picture must be discarded before the hover delay elapses');
+  await wait(()=>g.heroImages.querySelector('.is-visible:last-child')?.src===g.data.artwork(row.cards[10].item,'hero'),'latest hover');
+  await fx.settledArt('latest hover completed');
+  check(fx.layers().all===1,'the latest picture is the only remaining layer');`);
 
  await step('slow and broken pictures',`
   const g=gallery;
@@ -526,7 +579,7 @@ withBrowser(routes,async({evaluate,call})=>{
   window.TigerestAnimeWall={showSchedule(){}};await fx.open();await new Promise(r=>setTimeout(r,400));})()`);
  for(const [width,height] of [[1920,1080],[1440,900],[1050,790],[768,1024],[390,844],[320,640]]){
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<700});
-  await evaluate('new Promise(r=>setTimeout(r,250))');
+  await evaluate('gallery.host.scrollTop=0;new Promise(r=>setTimeout(r,250))');
   const m=await evaluate(`(()=>{const g=gallery,box=n=>n.getBoundingClientRect(),cover=g.rows.keep.list.firstElementChild,badge=cover?.querySelector('.tg-watch-badge');
    return {overflow:g.root.scrollWidth-g.host.clientWidth,hero:box(g.hero).toJSON(),today:box(g.today).toJSON(),nav:box(g.nav).toJSON(),tabs:getComputedStyle(g.tabs).display,links:getComputedStyle(g.links).display,
     columns:getComputedStyle(g.libraryList).gridTemplateColumns.split(' ').length,folder:box(g.libraryList.firstElementChild).width,cover:box(cover).toJSON(),badge:badge?box(badge).toJSON():null,poster:box(cover.querySelector('.tg-cover-poster')).toJSON(),
@@ -541,11 +594,15 @@ withBrowser(routes,async({evaluate,call})=>{
    assert.equal(m.tabs,'none');assert.equal(m.links,'flex');assert.ok(m.columns>=3&&8%m.columns!==1&&m.folder>=200,'folders in even rows of wide banners at '+where);
   }else{
    assert.ok(m.today.top>m.nav.bottom&&Math.abs(m.today.left-m.hero.left)<1,'today below the folders on a phone at '+where);
+   const gap=await evaluate(`gallery.hero.getBoundingClientRect().right-gallery.heroCopy.getBoundingClientRect().right+
+      parseFloat(getComputedStyle(gallery.heroCopy,'::before').right)`);
+   assert.ok(gap<=1,'even a short title shades the full phone width at '+where);
    assert.equal(m.tabs,'grid','the tab bar on a phone');assert.equal(m.links,'none');assert.equal(m.columns,2,'two folders a row at '+where);
   }
   assert.ok(m.badge&&m.badge.left>=m.poster.left&&m.badge.right<=m.poster.right&&m.badge.top>=m.poster.top,'the badge stays on the poster at '+where);
   assert.ok(Math.abs(m.poster.height/m.poster.width-1.5)<.02,'posters are 2:3 at '+where);
   assert.ok(m.arrow>=44,'arrows stay 44 px at '+where);
+  if(!process.env.TIGEREST_ANDROID_FIXTURE&&[1440,390].includes(width))await checkBrightArtwork(evaluate,call,width);
   if(directory)fs.writeFileSync(path.join(directory,'home-'+width+'.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
   console.log('passed: layout at '+width+'x'+height);
  }
@@ -563,6 +620,43 @@ withBrowser(routes,async({evaluate,call})=>{
   if(layout.height!==null)assert.ok(layout.height>=40,'the window control is large enough to touch');
  }
  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+ if(process.argv.includes('--webengine')){
+  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate('window.tigerestAndroidApi=null;true');
+  // Exercise the compiled shell and QWebChannel, not the settings fixture's mock.
+  await step('settings overlay and the active home share a layout',`
+   const g=gallery, prior=window.TigerestHomeMotion;
+   window.TigerestHomeMotion={gallery:g};
+   window.tigerestSessionConnections={currentApiClient:()=>fx.api};
+   try {
+    await window.tigerestOpenMpvSettings('home');
+    const boxes=()=>document.querySelectorAll('#tigerest-settings-overlay .tgs-library-row input');
+    await wait(()=>boxes().length===8,'account folders in the overlay');
+    boxes()[2].click();
+    const saved=await api.settings.value('home','libraryLayout');
+    const key=TigerestHomeData.layoutKey(fx.api);
+    check(JSON.parse(saved)[key].includes('!library2'),'hidden by the client settings');
+    document.querySelector('#tigerest-settings-overlay .tgs-close').click();
+    await wait(()=>!document.querySelector('#tigerest-settings-overlay'),'close the overlay');
+    check(!g.folder('library2'),'a hidden banner disappears without leaving the page');
+    g.moveFolder('library6','library0');
+    check(JSON.parse(await api.settings.value('home','libraryLayout'))[key].includes('!library2'),'dragging preserves the other change');
+   } finally {window.TigerestHomeMotion=prior;delete window.tigerestSessionConnections;}
+  `);
+  await step('resetting a section updates both the native and visible accent',`
+   await window.tigerestOpenMpvSettings('appearance');
+   document.querySelector('.tgs-section.active .tgs-accent [aria-label="薄荷青"]').click();
+   check(await api.settings.value('appearance','accent')==='#5CDEC6','picked a non-default accent');
+   const panel=document.getElementById('tigerest-settings-overlay');
+   panel.querySelector('.tgs-section.active .tgs-reset').click();
+   document.querySelector('.tgs-confirm-modal button:last-child').click();
+   await wait(()=>!panel.isConnected&&document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset'),'remount after a reset');
+   check(await api.settings.value('appearance','accent')==='#FFB638','native reset');
+   check(jmpInfo.settings.appearance.accent==='#FFB638','reset reached the page mirror');
+   check(getComputedStyle(document.documentElement).getPropertyValue('--tgs-accent').trim()==='#FFB638','the page uses the reset colour');
+   document.querySelector('#tigerest-settings-overlay .tgs-close').click();
+  `);
+ }
  const left=await evaluate('(()=>{window.tigerestAndroidApi=null;const host=document.getElementById("home");gallery.destroy();return {children:host.children.length,height:host.style.height,cls:host.className};})()');
  assert.deepEqual(left,{children:0,height:'',cls:''},'destroy releases the host');
  console.log('home gallery checks passed');

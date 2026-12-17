@@ -135,12 +135,18 @@
     .tg-poster-image.tg-pending { opacity: 0; }
     .tg-poster-image.is-poster { left: auto; width: 61%; object-position: 50% 28%; -webkit-mask-image: linear-gradient(to right, transparent, #000 45%); mask-image: linear-gradient(to right, transparent, #000 45%); }
     .tg-hero-shade { position: absolute; inset: 0; z-index: -1; pointer-events: none;
-        background: linear-gradient(90deg, #0b122ce6, #0b122c63 45%, transparent 78%), linear-gradient(0deg, #070b1a7d, transparent 48%); }
-    .tg-hero-label { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 70%; color: #e2e9fe; font-size: 14px; font-weight: 500; text-shadow: 0 1px 6px #090b1844; }
+        background: linear-gradient(90deg, #0b122cd9, #0b122c52 45%, transparent 78%), linear-gradient(0deg, #070b1a66, transparent 48%); }
+    .tg-hero-label { position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 70%; color: #e2e9fe; font-size: 14px; font-weight: 500; text-shadow: 0 1px 6px #090b1844; }
+    .tg-hero-label::before { content: ''; position: absolute; inset: -4px -9px; z-index: -1; pointer-events: none; border-radius: 10px; background: #070d1ca8; }
     .tg-hero-label svg { color: var(--accent); stroke-width: 2.7; }
     .tg-hero-kicker { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .tg-hero-counter { flex: none; margin-left: 4px; font-size: 12px; letter-spacing: .06em; color: #e4e9f6c9; }
-    .tg-hero-copy { min-width: 0; max-width: min(82%, 820px); }
+    .tg-hero-counter { flex: none; margin-left: 4px; font-size: 12px; letter-spacing: .06em; color: #e4e9f6; }
+    /* Follow the copy as it wraps. Keep the bright side of the still clear. */
+    .tg-hero-copy { position: relative; isolation: isolate; min-width: 0; max-width: min(82%, 820px); }
+    .tg-hero-copy::before { content: ''; position: absolute; inset: -102px -185px -56px -56px; z-index: -1; pointer-events: none;
+        background: linear-gradient(to bottom, transparent, #080d1a82 102px, #080d1ab5 140px, #080d1ab5 calc(100% - 125px), #080d1a58);
+        -webkit-mask-image: linear-gradient(90deg, #0003, #000 calc(100% - 185px), transparent);
+        mask-image: linear-gradient(90deg, #0003, #000 calc(100% - 185px), transparent); }
     .tg-hero-title { margin: 0 0 10px; font-size: clamp(30px, 3.2vw, 60px); font-weight: 700; letter-spacing: .03em; line-height: 1.22; overflow-wrap: anywhere;
         text-shadow: 0 2px 12px #0003; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     .tg-hero-subtitle { font-size: clamp(13px, 1.05vw, 18px); color: #e4e9f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -195,6 +201,9 @@
     .tg-library[data-art=favorites] .tg-library-art:not(.is-custom) { object-position: 92% 50%; }
     .tg-library::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, #0d101fab, #0d101f48 43%, transparent 79%); }
     .tg-library-label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: clamp(18px, 1.38vw, 26px); font-weight: 650; letter-spacing: .025em; text-shadow: 0 2px 8px #0006; }
+    .tg-library-art.is-custom + .tg-library-label { position: relative; isolation: isolate; }
+    .tg-library-art.is-custom + .tg-library-label::before { content: ''; position: absolute; inset: -152px -64px -152px -100px; z-index: -1; pointer-events: none;
+        background: linear-gradient(90deg, #0d101f52 100px, #0d101fa8 calc(100% - 64px), transparent); }
     .tg-library-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .tg-library-label svg { opacity: .8; }
     .tg-library:hover .tg-library-art { transform: scale(1.06); }
@@ -263,6 +272,7 @@
 
     @media (min-width: 1750px) { .tg-cover-list { --columns: 9; } .tg-broadcast time { font-size: 16px; } .tg-broadcast small { font-size: 14px; } }
     @media (max-width: 1280px) { .tg-cover-list { --columns: 7; } .tg-today-date { font-size: 12px; } }
+    @media (min-width: 1101px) and (max-width: 1366px) { .tg-home-hero { padding-block: 22px; } }
     @media (max-width: 1100px) {
         .tg-home { --edge: 26px; grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr); }
         .tg-cover-list { --columns: 6; } .tg-broadcast > svg { display: none; } .tg-hero-overview { display: none !important; } .tg-hero-copy { max-width: 94%; }
@@ -302,13 +312,15 @@
         .tg-home-brand svg { width: 26px; height: 26px; }
         .tg-home-links { display: none; }
         .tg-home-hero { height: clamp(250px, 53vw, 305px); margin-top: 8px; border-radius: 16px; padding: 20px; }
-        .tg-hero-shade { background: linear-gradient(10deg, #0a102aef, transparent 80%), linear-gradient(90deg, #0b122c52, transparent 75%); }
+        .tg-hero-shade { background: linear-gradient(12deg, #0a102ad6, transparent 78%); }
         .tg-hero-nav { top: 12px; right: 12px; gap: 5px; }
         .tg-hero-nav button { width: 38px; height: 38px; }
         .tg-hero-label { max-width: 62%; font-size: 13px; }
         .tg-hero-title { font-size: clamp(24px, 7vw, 35px); margin-bottom: 8px; }
         .tg-hero-subtitle { font-size: 13px; }
-        .tg-hero-copy { max-width: 100%; }
+        .tg-hero-copy { width: 100%; max-width: 100%; }
+        .tg-hero-copy::before { inset: -72px -20px -35px; -webkit-mask-image: none; mask-image: none;
+            background: linear-gradient(0deg, #080d1a26 20px, #080d1a9f 136px, #080d1a84 calc(100% - 72px), transparent); }
         .tg-hero-actions { margin-top: 15px; gap: 8px; }
         .tg-hero-actions button { height: 41px; padding: 0 15px; font-size: 13px; }
         .tg-home-nav { margin: 12px 0 0; }
@@ -444,8 +456,11 @@
     // selection changes at most two layers are ever visible.
     function Crossfade(container) { this.container = container; this.reset(); }
     Crossfade.prototype.reset = function () { this.next = this.fading = null; };
+    Crossfade.prototype.cancelPending = function () {
+        this.next?.remove();
+        this.next = null;
+    };
     Crossfade.prototype.queue = function (node) {
-        if (this.next && this.next !== this.fading) this.next.remove();
         this.next = node; node.tgReady = false; this.container.append(node);
     };
     Crossfade.prototype.loading = function (node) { return node === this.next && !node.tgReady; };
@@ -1045,6 +1060,21 @@
         row.list.scrollLeft = 0;
         if (row.cards.length || !this.cards.length) this.finishRows(request, 'recent');
     };
+    Gallery.prototype.refreshPreferences = function (generation) {
+        if (!this.valid(generation)) return;
+        const Home = window.TigerestHomeData;
+        if (Home.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder) !== this.order ||
+            Home.summaryEntry().Id !== this.summary?.Id) {
+            this.start().catch(error => console.warn('Unable to refresh home preferences', error));
+            return;
+        }
+        if (!this.layoutRows) return; // start() will read the layout when the folders arrive.
+        const rows = Home.arrange(this.candidates, Home.readLayout(Home.layoutKey(this.api)));
+        if (rows.some(({library, visible}, i) =>
+            library.Id !== this.layoutRows[i]?.library.Id || visible !== this.layoutRows[i].visible)) {
+            this.applyLayout(rows, false);
+        }
+    };
     Gallery.prototype.moveFolder = function (moving, target) {
         const rows = (this.layoutRows || []).slice(), ids = rows.map(row => folderOf(row.library).Id);
         const from = ids.indexOf(moving), to = ids.indexOf(target);
@@ -1522,18 +1552,23 @@
     };
     Gallery.prototype.loadArt = function (card, selection, settle) {
         clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
+        // A decoded layer can still be waiting for the previous fade to end.
+        // Invalidate it now, before the new hover's settling delay.
+        this.art.cancelPending();
         const url = this.data.artwork(card.item, 'hero');
         if (!url) { this.fadeOutArt(); return; }
+        const shown = this.heroImages.lastElementChild;
+        if (shown && !shown.classList.contains('tg-leaving') && shown.getAttribute('src') === url) return;
         const current = () => this.valid() && selection === this.selection;
         const load = () => {
-            if (!current() || (url === this.shownArt && !this.art.next)) return;
+            if (!current()) return;
             const image = element('img', 'tg-poster-image tg-pending'); image.alt = ''; image.draggable = false; image.decoding = 'async';
             if (!hasBackdrop(card.item)) image.classList.add('is-poster');
             this.art.queue(image);
             // Decoded off the main thread before it shows, so its first frame
             // is not a decode; a newer selection meanwhile keeps it hidden.
             image.onload = () => {
-                const ready = () => { if (current()) { clearTimeout(this.artworkStall); this.shownArt = url; this.art.loaded(image); } };
+                const ready = () => { if (current()) { clearTimeout(this.artworkStall); this.art.loaded(image); } };
                 image.decode ? image.decode().then(ready, ready) : ready();
             };
             image.onerror = () => { image.remove(); if (current()) { clearTimeout(this.artworkStall); this.art.reset(); this.fadeOutArt(); } };
@@ -1544,7 +1579,6 @@
     };
     // The artwork on show fades out, leaving the panel's own colour.
     Gallery.prototype.fadeOutArt = function () {
-        this.shownArt = '';
         for (const node of this.heroImages.querySelectorAll('.is-visible:not(.tg-leaving)')) {
             if (node === this.art.fading) this.art.fading = null;
             node.classList.add('tg-leaving');
@@ -1554,7 +1588,7 @@
     };
     Gallery.prototype.clearArtwork = function () {
         clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
-        this.art.reset(); this.heroImages.replaceChildren(); this.shownArt = '';
+        this.art.reset(); this.heroImages.replaceChildren();
     };
     Gallery.prototype.clear = function () {
         ++this.selection; this.root.classList.remove('tg-ready');
