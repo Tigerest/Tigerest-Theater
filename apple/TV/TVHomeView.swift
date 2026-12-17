@@ -2,6 +2,8 @@ import AppleCore
 import SwiftUI
 
 private let homeGold = Color(red: 0.94, green: 0.78, blue: 0.47)
+/// #10131D, the dark the v3 home shades a library card's name with.
+private let libraryShade = Color(red: 16 / 255, green: 19 / 255, blue: 29 / 255)
 
 /// The native counterpart of homeGallery.js: library preview, featured work, portrait rail.
 struct TVHomeView: View {
@@ -88,7 +90,12 @@ struct TVHomeView: View {
         ZStack(alignment: .leading) {
             TVLibraryArtwork(name: EmbyHomeData.libraryArtwork(library))
                 .opacity(selected ? 1 : 0.55)
-                .overlay(LinearGradient(colors: [.black.opacity(0.65), .black.opacity(0.1)], startPoint: .leading, endPoint: .trailing))
+                // The narrow-card shade of the v3 home: the name keeps a dark ground, the subject on the right stays clear.
+                .overlay(LinearGradient(stops: [
+                    .init(color: libraryShade.opacity(0.74), location: 0),
+                    .init(color: libraryShade.opacity(0.4), location: 0.5),
+                    .init(color: libraryShade.opacity(0), location: 0.84),
+                ], startPoint: .leading, endPoint: .trailing))
             VStack(alignment: .leading, spacing: 12) {
                 Text(TVMedia.title(library)).font(.system(size: 31, weight: .bold)).lineLimit(2)
                 Text(EmbyHomeData.summary(library).map { $0 == .favorites ? "FAVORITES" : "CONTINUE" } ?? String(format: "LIBRARY %02d", index + 1))
@@ -280,7 +287,13 @@ private struct TVLibraryArtwork: View {
         GeometryReader { geometry in
             if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "home-art") ?? Bundle.main.url(forResource: name, withExtension: "png"),
                let image = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: image).resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                // Cropped around each picture's subject, as the web home crops it.
+                let frame = EmbyHomeData.fill(image.size, in: geometry.size, focus: EmbyHomeData.libraryArtworkFocus(name))
+                Image(uiImage: image).resizable()
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+                    .clipped()
             } else { Color(red: 0.08, green: 0.09, blue: 0.12) }
         }
     }

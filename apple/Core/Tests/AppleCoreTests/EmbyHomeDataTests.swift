@@ -80,6 +80,33 @@ private let homeLibrary: JSONValue = .object(["Id": .string("library"), "Collect
         #expect(EmbyHomeData.libraries(source, serverID: "62526c3bf747439c99327ddec5fed4a8").count == 4)
         #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string("阿你妹"), "CollectionType": .string("movies")])) == "anime")
         #expect(EmbyHomeData.libraryArtwork(.object(["CollectionType": .string("movies")])) == "movies")
+        // The names homeGallery.js gives the anime banner, in any case.
+        for name in ["番剧", "本季新番", "动画电影", "啊你妹", "ANIME", "Anime 2026", "アニメ"] {
+            #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string(name), "CollectionType": .string("tvshows")])) == "anime", "\(name)")
+        }
+        #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string("电视剧"), "CollectionType": .string("tvshows")])) == "series")
+        #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string("番外"), "CollectionType": .string("movies")])) == "movies")
+    }
+
+    @Test func defaultBannersKeepTheirSubjectInACrop() {
+        let album = EmbyHomeData.libraryArtworkFocus("favorites")
+        #expect(album.x == 0.92 && album.y == 0.5)
+        for name in ["anime", "movies", "series"] {
+            let focus = EmbyHomeData.libraryArtworkFocus(name)
+            #expect(focus.x == 0.73 && focus.y == 0.5)
+        }
+        // A 3:1 picture in a 300×200 card: the subject at 73% across lands at 73% of the card.
+        let wide = EmbyHomeData.fill(CGSize(width: 1500, height: 500), in: CGSize(width: 300, height: 200), focus: (0.73, 0.5))
+        #expect(wide.size == CGSize(width: 600, height: 200))
+        #expect(abs(wide.minX - -219) < 0.0001 && wide.minY == 0)
+        #expect(abs((wide.minX + wide.width * 0.73) - 300 * 0.73) < 0.0001)
+        // The album's bookmark at 92% stays in a narrow card.
+        let narrow = EmbyHomeData.fill(CGSize(width: 1500, height: 500), in: CGSize(width: 150, height: 120), focus: (0.92, 0.5))
+        #expect(narrow.minX + narrow.width * 0.92 > 0 && narrow.minX + narrow.width * 0.92 < 150)
+        // A picture taller than the card is placed by the vertical focus.
+        let tall = EmbyHomeData.fill(CGSize(width: 100, height: 400), in: CGSize(width: 100, height: 100), focus: (0.73, 0.5))
+        #expect(tall.minX == 0 && tall.minY == -150)
+        #expect(EmbyHomeData.fill(.zero, in: CGSize(width: 10, height: 10), focus: (0.5, 0.5)) == CGRect(x: 0, y: 0, width: 10, height: 10))
     }
 
     @Test func newestUnwatchedEpisodePromotesWatchedSeriesAheadOfNeverWatchedWorks() async throws {
