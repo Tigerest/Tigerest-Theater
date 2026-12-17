@@ -103,10 +103,10 @@ final class AnimeWallTests: XCTestCase {
         return wait(app, "The library was read") { $0.complete && $0.columns > 0 }
     }
 
-    /// A phone's wall is two or three posters wide with the filters in a sheet:
-    /// out of sight until asked for, then standing on the bottom edge of the
-    /// screen, also where a home indicator lies over that edge.
-    @MainActor func testTheWallOpensAndTheFiltersStandOnTheBottomEdge() throws {
+    /// A phone's wall is two or three posters wide with no filter rail: 筛选
+    /// opens the whole filter panel (3.3.6), inside the screen and clear of the
+    /// home indicator, and closing it leaves the wall as it was.
+    @MainActor func testTheWallOpensAndThePhonesFiltersKeepClearOfTheEdges() throws {
         let app = launch(); connect(app)
         let opened = open(app, library: "打开剧集库")
         XCTAssertGreaterThan(opened.cards, 10)
@@ -122,19 +122,25 @@ final class AnimeWallTests: XCTestCase {
         if narrow {
             XCTAssertTrue((2...3).contains(opened.columns), opened.text)
             XCTAssertFalse(opened.sheetOpen)
-            XCTAssertGreaterThanOrEqual(opened.railTop, opened.height, "the closed sheet does not show above the bottom edge: " + opened.text)
+            XCTAssertEqual(opened.railBottom, 0, "no filter rail on a phone: " + opened.text)
             let filter = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '筛选'")).firstMatch
             XCTAssertTrue(filter.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
             filter.tap()
-            let raised = wait(app, "The sheet comes up and stands on the bottom edge") { $0.sheetOpen && $0.railBottom == $0.height }
-            XCTAssertLessThan(raised.railTop, raised.height / 2 + 200)
+            // The panel is modal: the page around it, its line too, is out of reach
+            // while it is open, so the panel itself is measured.
+            let panel = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH '筛选番剧'")).firstMatch
+            XCTAssertTrue(panel.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
             Thread.sleep(forTimeInterval: 0.6)
+            let web = app.webViews.firstMatch.frame, box = panel.frame
+            XCTAssertGreaterThan(box.minY, web.minY, "the panel is inside the web view: \(box) in \(web)")
+            XCTAssertLessThanOrEqual(box.maxY, web.maxY - CGFloat(opened.system) + 1, "and ends above the home indicator: \(box) in \(web), \(opened.system)")
+            XCTAssertGreaterThan(box.height, web.height / 2, "\(box)")
             keep(app, "anime-wall-sheet-open")
-            // One filter, and the button that closes the sheet says how many are left.
-            let done = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '看 '")).firstMatch
+            // The button that closes the panel says how many works the filters leave.
+            let done = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '查看 '")).firstMatch
             XCTAssertTrue(done.waitForExistence(timeout: 5))
             done.tap()
-            let lowered = wait(app, "The sheet goes back under the bottom edge") { !$0.sheetOpen && $0.railTop >= $0.height }
+            let lowered = wait(app, "The panel closes") { $0.page == "wall" && $0.cards > 0 }
             XCTAssertEqual(lowered.cards, opened.cards)
             Thread.sleep(forTimeInterval: 0.6)
             keep(app, "anime-wall-sheet-closed")
@@ -271,22 +277,25 @@ final class AnimeWallTests: XCTestCase {
         // A filter is no work: a finger held on one asks Emby for nothing. (On a phone the filters are in the sheet.)
         if opened.width < 700 {
             app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '筛选'")).firstMatch.tap()
-            wait(app, "The sheet comes up") { $0.sheetOpen }
+            XCTAssertTrue(app.webViews.buttons["关闭筛选"].firstMatch.waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 0.6)
         }
-        let filter = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '看完'")).firstMatch
+        // (In the panel a filter is a switch to the system, on the rail a button.)
+        let filter = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH '看完'",
+                                                                                     XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue)).firstMatch
         XCTAssertTrue(filter.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
         filter.press(forDuration: 1.0)
         Thread.sleep(forTimeInterval: 1.2)
+        if opened.width < 700 {
+            // The panel is modal: the page's line is read once it is closed.
+            let close = app.webViews.buttons["关闭筛选"].firstMatch
+            if close.waitForExistence(timeout: 5) { close.tap() }
+            wait(app, "The panel closes") { $0.page == "wall" && $0.cards > 0 }
+        }
         let onFilter = status(app)
         XCTAssertEqual(onFilter.menus, 1, "no menu for a filter: " + onFilter.text)
         XCTAssertFalse(onFilter.menuOpen, onFilter.text)
         XCTAssertEqual(onFilter.page, "wall", onFilter.text)
-        if opened.width < 700 {
-            let done = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '看 '")).firstMatch
-            if done.waitForExistence(timeout: 5) { done.tap() }
-            wait(app, "The sheet goes back") { !$0.sheetOpen }
-        }
 
         let link = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
@@ -357,6 +366,46 @@ final class AnimeWallTests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         wait(app, "The tap after a swipe goes back to the wall", timeout: 8) { $0.page == "wall" }
+    }
+
+    /// The system's Back (a swipe from the left edge of the web view) inside the
+    /// wall, as on Android (3.3.6): it first leaves the full filters without
+    /// applying what was ticked, then the schedule for the wall, and only then the page.
+    @MainActor func testSystemBackLeavesTheFiltersThenTheScheduleFirst() throws {
+        let app = launch(); connect(app)
+        let before = open(app, library: "打开剧集库")
+        func swipeBack() {
+            let web = app.webViews.firstMatch.frame
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + 4, dy: web.midY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 320, dy: 0)))
+        }
+        // 全部筛选 on the rail opens the whole panel; a phone has no rail and its 筛选 opens it.
+        // (aria-haspopup makes 全部筛选 a pop-up button, not a plain one, to the system.)
+        let all = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == '全部筛选'")).firstMatch
+        if all.waitForExistence(timeout: 3) && all.isHittable { all.tap() }
+        else { app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '筛选'")).firstMatch.tap() }
+        let apply = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '查看 '")).firstMatch
+        XCTAssertTrue(apply.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        let unchosen = apply.label
+        // Tick an option of the first group (a switch to the system: "在追 9"), and do not apply it.
+        let options = app.webViews.switches.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9]+$"))
+            .allElementsBoundByIndex.filter { $0.isHittable }
+        for option in options.prefix(6) where apply.label == unchosen { option.tap(); Thread.sleep(forTimeInterval: 0.3) }
+        let ticked = apply.label
+        XCTAssertNotEqual(ticked, unchosen, "an option was ticked: " + app.webViews.firstMatch.debugDescription)
+        keep(app, "anime-wall-filters-draft")
+        swipeBack()
+        let closed = wait(app, "Back closed the filters and left the wall as it was", timeout: 8) { !apply.exists && $0.page == "wall" }
+        XCTAssertEqual(closed.cards, before.cards, "nothing ticked was applied (\(unchosen) → \(ticked))")
+
+        let link = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        wait(app, "The schedule is shown") { $0.page == "schedule" }
+        Thread.sleep(forTimeInterval: 0.8)
+        swipeBack()
+        let back = wait(app, "The first Back returns to the wall", timeout: 8) { $0.page == "wall" }
+        XCTAssertEqual(back.cards, before.cards)
     }
 
     /// The entrance of a page never holds a tap back: the way out of the

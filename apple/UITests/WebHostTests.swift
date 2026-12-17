@@ -463,6 +463,22 @@ extension WebHostTests {
         return app
     }
 
+    /// A new theme colour repaints the progress bar during playback and leaves the
+    /// quality, the tracks and the position alone; reset and a bad value too (3.3.6).
+    @MainActor func testThemeColourChangesLeavePlaybackAlone() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证外观不动播放"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "外观设置不动播放通过", "外观设置失败")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(result.label, "外观设置不动播放通过")
+    }
+
     @MainActor func testSubtitleSettingsReachPlayerAndReset() {
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()

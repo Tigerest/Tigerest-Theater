@@ -128,7 +128,12 @@ struct TVAnimeScheduleView: View {
             .opacity(entry.state == .absent ? 0.45 : 1)
         }
         .buttonStyle(TVAnimeRowStyle(selected: entry.following)).focusEffectDisabled()
-        .overlay(alignment: .leading) { if entry.following { Rectangle().fill(accent.color).frame(width: 3).padding(.vertical, 8) } }
+        // On a focused row (filled with the accent) the bar takes the row's ink.
+        .overlay(alignment: .leading) {
+            if entry.following {
+                Rectangle().fill(focused == "tv.anime.slot." + entry.id ? TVAccent.ink : accent.color).frame(width: 3).padding(.vertical, 8)
+            }
+        }
         .focused($focused, equals: "tv.anime.slot." + entry.id)
         .accessibilityIdentifier("tv.anime.slot." + entry.id)
         .accessibilityLabel([entry.card.title, entry.time, entry.episode, status(entry.state)].compactMap { $0 }.joined(separator: "，"))

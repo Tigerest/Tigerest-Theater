@@ -146,6 +146,7 @@ struct PlayerView: View {
                         }.font(.title2)
                         Spacer()
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
+                            .tint(Color(accentHex: player.accent.accent))
                         // A portrait phone has no room for the time beside the buttons;
                         // an overflowing row would also widen the video surface.
                         if narrow {
@@ -437,5 +438,13 @@ final class PlayerKeyboardResponder: UIView {
     }
     private func repeating(_ interval:TimeInterval,_ fire:@escaping @MainActor (PlayerKeyboardResponder)->Void) {
         timer=Timer.scheduledTimer(withTimeInterval:interval,repeats:true) {[weak self] _ in MainActor.assumeIsolated {if let self {fire(self)}}}
+    }
+}
+
+extension Color {
+    /// A palette value (#RRGGBB, sRGB), as the Apple TV draws it; anything else draws the default accent.
+    init(accentHex hex: String) {
+        let channels = AccentPalette.components(hex)
+        self.init(.sRGB, red: channels.red, green: channels.green, blue: channels.blue)
     }
 }

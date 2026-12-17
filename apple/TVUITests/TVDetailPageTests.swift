@@ -68,25 +68,47 @@ final class TVDetailPageTests: XCTestCase {
         let app = launch()
         try select("tv.library.fixture.series", in: app)
         try select("tv.item.fixture.show", in: app)
+        // A series of several seasons names the season of 继续观看, the first one too.
+        XCTAssertTrue(app.buttons["tv.detail.nextUp"].waitForExistence(timeout: 5))
+        expect("The season is named") { app.buttons["tv.detail.nextUp"].label.contains("第 1 季 第 ") }
         try select("tv.item.fixture.season", in: app)
         let played = app.buttons["tv.detail.played"]
         XCTAssertTrue(played.waitForExistence(timeout: 5))
-        try select("tv.detail.played", in: app)
-        let confirm = app.buttons["全部标为已看"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
-        attach(app, "整季标为已看-确认")
-        XCUIRemote.shared.press(.menu)
-        expect("Cancelling changes nothing") { !confirm.exists && played.label == "标为已看" }
-        try select("tv.detail.played", in: app)
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !confirm.hasFocus { XCUIRemote.shared.press(.right) }
-        XCTAssertTrue(confirm.hasFocus)
-        XCUIRemote.shared.press(.select)
-        expect("The season is watched") { played.label == "已看完" }
-        expect("And every episode in it") {
-            ["tv.item.fixture.episode.1", "tv.item.fixture.episode.2"].allSatisfy { app.buttons[$0].label.contains("已看完") }
+        // The season's own page keeps the short form.
+        XCTAssertTrue(app.buttons["tv.detail.nextUp"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tv.detail.nextUp"].label.contains("季"), app.buttons["tv.detail.nextUp"].label)
+        let cancel = app.buttons["取消"].firstMatch
+        for (answer, watched) in [("全部标为已看", false), ("全部标为未看", true)] {
+            let label = watched ? "已看完" : "标为已看"
+            let confirm = app.buttons[answer].firstMatch
+            // Pressed twice in a row: the second press lands on 取消.
+            try select("tv.detail.played", in: app)
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+            expect("取消 has the focus") { cancel.hasFocus }
+            attach(app, "整季" + answer + "-确认默认取消")
+            XCUIRemote.shared.press(.select)
+            expect("A second press changes nothing") { !confirm.exists && played.label == label }
+            expect("The focus is back on the button") { played.hasFocus }
+            // Back on the remote changes nothing either.
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            XCUIRemote.shared.press(.menu)
+            expect("Back changes nothing") { !confirm.exists && played.label == label }
+            expect("The focus is back on the button") { played.hasFocus }
+            // Chosen on purpose, it is done once.
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            for _ in 0..<4 where !confirm.hasFocus { XCUIRemote.shared.press(.right) }
+            for _ in 0..<4 where !confirm.hasFocus { XCUIRemote.shared.press(.down) }
+            for _ in 0..<4 where !confirm.hasFocus { XCUIRemote.shared.press(.up) }
+            XCTAssertTrue(confirm.hasFocus)
+            XCUIRemote.shared.press(.select)
+            expect("The season changed") { !confirm.exists && played.label == (watched ? "标为已看" : "已看完") }
+            expect("And every episode in it") {
+                ["tv.item.fixture.episode.1", "tv.item.fixture.episode.2"].allSatisfy { app.buttons[$0].label.contains("已看完") != watched }
+            }
+            if !watched { XCTAssertFalse(app.buttons["tv.detail.nextUp"].exists, "Nothing is left to continue in the season") }
         }
-        XCTAssertFalse(app.buttons["tv.detail.nextUp"].exists, "Nothing is left to continue in the season")
     }
 
     func testThemeColourOnTheDetailPage() throws {
@@ -122,6 +144,47 @@ final class TVDetailPageTests: XCTestCase {
         attach(app, "单集页-无图-雾白-收藏聚焦")
         try focus("tv.item.fixture.episode.2", in: app)
         attach(app, "单集页-无图-雾白-剧集卡焦点")
+    }
+
+    /// The theme colour chosen with the remote: a preset, a custom value that
+    /// is not a colour (refused, nothing changes), then back to the default.
+    func testThemeColourSettingWithTheRemote() throws {
+        let app = launch()
+        let setting = app.buttons["tv.setting.appearance.accent"]
+        func openChoices() throws {
+            try focus("tv.setting.appearance.accent", in: app)
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(app.buttons["tv.setting.accent.0"].waitForExistence(timeout: 5), app.debugDescription)
+        }
+        try select("tv.quality", in: app)
+        XCTAssertTrue(setting.waitForExistence(timeout: 5))
+        XCTAssertEqual(setting.value as? String, "#FFB638")
+        try openChoices()
+        try select("tv.setting.accent.1", in: app)
+        expect("薄荷青 is chosen") { setting.value as? String == "#5CDEC6" }
+        attach(app, "设置-主题色-薄荷青")
+
+        try openChoices()
+        let custom = app.textFields["tv.setting.accent.custom"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<10 where !custom.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(custom.hasFocus)
+        XCUIRemote.shared.press(.select)
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText("#12345G")
+        // The keyboard's 完成, as with the remote.
+        let done = app.buttons["完成"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<6 where !done.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(done.hasFocus)
+        XCUIRemote.shared.press(.select)
+        expect("The wrong value is refused", timeout: 8) { app.staticTexts["请输入 # 加六位十六进制数，例如 #5CDEC6。"].exists }
+        XCTAssertEqual(app.buttons["tv.setting.accent.1"].value as? String, "已选", "薄荷青 stays chosen")
+        attach(app, "设置-主题色-自定义错误")
+        try select("tv.setting.accent.reset", in: app)
+        expect("Back to the default") { setting.value as? String == "#FFB638" }
+        XCTAssertFalse(app.buttons["tv.setting.accent.0"].exists)
+        attach(app, "设置-主题色-恢复默认")
     }
 
     // MARK: Helpers

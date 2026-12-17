@@ -183,8 +183,10 @@ struct TVEpisodeCard: View {
                 }
                 .overlay(alignment: .bottom) { TVWatchProgress(state: TVMedia.watchState(item)) }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? accent.color : current ? accent.color.opacity(0.75) : .white.opacity(0.08),
-                                                                   lineWidth: focused || current ? 4 : 1).padding(focused ? -6 : 0))
+                // Only the focus draws a ring; the current episode keeps its
+                // 当前集 tag and its progress, so the two never look alike.
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? accent.color : .white.opacity(0.08),
+                                                                   lineWidth: focused ? 5 : 1).padding(focused ? -7 : 0))
                 .scaleEffect(focused ? 1.05 : 1)
                 .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 20, y: 10)
                 .animation(.easeOut(duration: 0.16), value: focused)
@@ -246,12 +248,13 @@ enum TVDetailText {
 
     /// The episode on 继续观看: "第 4 集", or with its season when that is not
     /// the first and the page is not already that season's.
-    static func episodeShort(_ item: JSONValue, naming season: Bool = true) -> String? {
+    /// `everySeason` names season 1 too, for a series with more than one.
+    static func episodeShort(_ item: JSONValue, naming season: Bool = true, everySeason: Bool = false) -> String? {
         guard let number = whole(item["IndexNumber"]) else { return nil }
         guard season else { return "第 \(number) 集" }
         switch whole(item["ParentIndexNumber"]) {
         case 0: return "特别篇 第 \(number) 集"
-        case let season? where season > 1: return "第 \(season) 季 第 \(number) 集"
+        case let season? where season > 1 || (season == 1 && everySeason): return "第 \(season) 季 第 \(number) 集"
         default: return "第 \(number) 集"
         }
     }
@@ -274,5 +277,51 @@ enum TVDetailText {
     private static func whole(_ value: JSONValue) -> Int? {
         guard let number = value.number, number.isFinite, number >= 0, number <= 9999, number.rounded() == number else { return nil }
         return Int(number)
+    }
+}
+
+/// Asks before a whole season or work is marked. 取消 comes first and holds
+/// the focus when this opens, so pressing twice in a row changes nothing; Back
+/// cancels too, and only moving to the action and pressing it writes, once.
+struct TVPlayedConfirm: View {
+    let title: String
+    let message: String
+    let action: String
+    let destructive: Bool
+    let perform: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: String?
+    @State private var done = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(title).font(.system(size: 38, weight: .bold)).foregroundStyle(TVDetailPalette.text)
+                .multilineTextAlignment(.center)
+            Text(message).font(.system(size: 26)).foregroundStyle(TVDetailPalette.muted)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 16)
+            VStack(spacing: 18) {
+                Button { dismiss() } label: { Text("取消").frame(maxWidth: .infinity) }
+                    .focused($focused, equals: "cancel")
+                Button {
+                    guard !done else { return }
+                    done = true; perform(); dismiss()
+                } label: {
+                    Text(action).frame(maxWidth: .infinity)
+                        .foregroundStyle(destructive ? Color(red: 1, green: 0.36, blue: 0.36) : TVDetailPalette.text)
+                }
+                .focused($focused, equals: "confirm")
+            }
+            .padding(.top, 40)
+        }
+        .padding(.horizontal, 48).padding(.vertical, 44)
+        .frame(width: 720)
+        .background(RoundedRectangle(cornerRadius: 40, style: .continuous).fill(Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.96)))
+        .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .presentationBackground(Color.black.opacity(0.6))
+        .defaultFocus($focused, "cancel")
+        .onAppear { focused = "cancel" }
+        .onExitCommand { dismiss() }
+        .accessibilityIdentifier("tv.detail.confirm")
     }
 }

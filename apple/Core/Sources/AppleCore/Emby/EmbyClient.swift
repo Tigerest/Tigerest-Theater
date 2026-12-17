@@ -494,20 +494,27 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     /// What 继续观看 on a series page plays: the episode of this series
     /// stopped most recently, else the server's next up. nil when the server
-    /// names neither; an answer about another series is not taken.
+    /// names neither; an answer about another series, a missing (virtual)
+    /// episode or one without a usable id is passed over for the next one.
     public func nextEpisode(seriesID: String) async throws -> JSONValue? {
         let id = try Self.identifier(seriesID)
+        // What the server names is played through its routes: its id must be one they take.
+        func usable(_ item: JSONValue) -> Bool {
+            item["SeriesId"].string == id && EmbyNextEpisode.isPlayable(item) && (try? Self.identifier(item["Id"].string)) != nil
+        }
         let resume = userRoute(emby: "Items/Resume", jellyfin: "UserItems/Resume", query: [
-            "ParentId": id, "Limit": "1", "Recursive": "true", "MediaTypes": "Video", "IncludeItemTypes": "Episode",
+            "ParentId": id, "Limit": String(Self.nextEpisodeCandidates), "Recursive": "true", "MediaTypes": "Video", "IncludeItemTypes": "Episode",
             "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
         ])
-        if let item = try await list(resume.path, query: resume.query, limit: 1).first, item["SeriesId"].string == id { return item }
+        if let item = try await list(resume.path, query: resume.query, limit: Self.nextEpisodeCandidates).first(where: usable) { return item }
         let next = try await list("Shows/NextUp", query: [
-            "UserId": session.userID, "SeriesId": id, "Limit": "1",
+            "UserId": session.userID, "SeriesId": id, "Limit": String(Self.nextEpisodeCandidates),
             "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
-        ], limit: 1)
-        return next.first.flatMap { $0["SeriesId"].string == id ? $0 : nil }
+        ], limit: Self.nextEpisodeCandidates)
+        return next.first(where: usable)
     }
+    /// How many answers 继续观看 looks through before giving up on a server's list.
+    static let nextEpisodeCandidates = 5
 
     public func report(_ event: EmbyPlaybackEvent, playback: EmbyPlayback, position: Double, paused: Bool) async throws {
         let itemID = try Self.identifier(playback.item["Id"].string)

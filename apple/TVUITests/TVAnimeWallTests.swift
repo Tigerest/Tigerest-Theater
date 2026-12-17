@@ -184,6 +184,14 @@ final class TVAnimeWallTests: XCTestCase {
             XCTAssertTrue(heading.label.contains("1"), "The heading counts the chosen option: \(heading.label)")
             try focus("tv.anime.group.state", in: app)
             keep("分组已选数-聚焦-" + name, of: app)
+
+            // The schedule's bar for a followed work stays visible on its focused row.
+            try select("tv.anime.schedule", in: app)
+            XCTAssertTrue(app.staticTexts["今天"].waitForExistence(timeout: 10), app.debugDescription)
+            try select("tv.anime.schedule.following", in: app)
+            expect("Only the followed works stay") { app.buttons["tv.anime.slot.fixture.anime.01"].exists }
+            try focus("tv.anime.slot.fixture.anime.01", in: app)
+            keep("时间表在追-聚焦-" + name, of: app)
             app.terminate()
         }
     }

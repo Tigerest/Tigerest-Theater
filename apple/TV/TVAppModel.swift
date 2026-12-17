@@ -13,6 +13,9 @@ enum TVWatchState: Equatable {
 /// 继续观看 on a series page: asked of the server for that series.
 struct TVSeriesNext: Equatable {
     let seriesID: String
+    /// The signed-in session the answer came from: another server may have a
+    /// series with the same id.
+    let session: UUID
     let choice: EmbyNextEpisode.Choice
 }
 
@@ -22,6 +25,9 @@ struct TVBrowsePage: Identifiable {
     var items: [JSONValue] = []
     var hasMore = false
     var favoriteWorks: [JSONValue]?
+    /// A favorite changed on the server since this 我的收藏 page was read: it
+    /// is read again when it shows next.
+    var favoritesStale = false
     var pendingFocusItemID: String?
     /// Poster-wall search inside a library; empty shows the whole library.
     var search = ""
@@ -96,6 +102,13 @@ final class TVAppModel: ObservableObject {
     private var returnPageTask: Task<Void, Never>?
     private var detailReturnItemID: String?
     private var seriesNextTask: Task<Void, Never>?
+    /// The 继续观看 question being asked now; an older answer is dropped.
+    private var seriesNextRequest = UUID()
+    /// Changes with every sign-in and sign-out, so a late answer from the
+    /// previous session never lands in this one.
+    private var sessionGeneration = UUID()
+    /// Which favorite or watched change owns each waiting item.
+    private var userDataRequests: [String: UUID] = [:]
     /// Fixture runs may draw local pictures from --tv-fixture-art (an absolute
     /// folder of <item id>.<poster|cover|detail>.jpg); nothing else reads it.
     private let fixtureArt: URL?
@@ -311,6 +324,7 @@ final class TVAppModel: ObservableObject {
         try store.commit(candidate, mode: mode, replacing: replacing, name: name)
         cancelHome(); player.stop(); clearEpisodeContext()
         detailReturnItemID = nil; localEpisodeUserData = [:]
+        forgetSessionAnswers()
         pages = []; selectedItem = nil; resume = []; homeCards = []; homeLibraryID = nil; homeCardID = nil
         homeCache = [:]; homeError = nil; homeDirty = false; pendingStopReports = 0
         session = candidate; client = candidateClient; serverURL = candidate.serverURL
@@ -340,12 +354,21 @@ final class TVAppModel: ObservableObject {
         titlesTask = Task { await list.start() }
     }
 
+    /// What the previous session was asked or was changing is dropped: its late
+    /// answers, its 继续观看 target and its waiting marks.
+    private func forgetSessionAnswers() {
+        sessionGeneration = UUID()
+        seriesNextTask?.cancel(); seriesNextTask = nil; seriesNextRequest = UUID()
+        seriesNext = nil; seriesNextLoading = nil
+        userDataRequests = [:]; userDataPending = []; userDataError = nil
+    }
+
     func logout() async {
         invalidateRequest()
         cancelHome()
         player.stop()
         clearEpisodeContext(); detailReturnItemID = nil; localEpisodeUserData = [:]
-        seriesNextTask?.cancel(); seriesNext = nil; seriesNextLoading = nil; userDataError = nil
+        forgetSessionAnswers()
         do {
             if !fixtureMode { try store.clear(); savedServers = try store.loadState() }
             let list = titles, signedOut = session
@@ -512,7 +535,9 @@ final class TVAppModel: ObservableObject {
         guard selectedItem == nil, let page = currentPage else { return nil }
         switch page.item["Type"].string {
         case "Season": return EmbyNextEpisode.pick(page.items)
-        case "Series": return seriesNext?.seriesID == TVMedia.id(page.item) ? seriesNext?.choice : nil
+        case "Series":
+            guard let next = seriesNext, next.seriesID == TVMedia.id(page.item), next.session == sessionGeneration else { return nil }
+            return next.choice
         default: return nil
         }
     }
@@ -523,12 +548,16 @@ final class TVAppModel: ObservableObject {
         return seriesNextLoading == TVMedia.id(page.item)
     }
 
-    /// Asks again what 继续观看 plays on the series page showing now. Without
-    /// an answer the button is left out; the seasons stay.
+    /// Asks again what 继续观看 plays on the series page showing now. The old
+    /// target is dropped at once: the button waits in place and plays nothing
+    /// until the new answer. Without one the button is left out; the seasons stay.
     private func loadSeriesNext() {
         guard selectedItem == nil, let page = currentPage, page.item["Type"].string == "Series" else { return }
         let seriesID = TVMedia.id(page.item)
+        let request = UUID(), generation = sessionGeneration
         seriesNextTask?.cancel()
+        seriesNextRequest = request
+        seriesNext = nil
         seriesNextLoading = seriesID
         seriesNextTask = Task { [weak self] in
             guard let self else { return }
@@ -547,10 +576,10 @@ final class TVAppModel: ObservableObject {
                     choice = EmbyNextEpisode.pick(episodes.items)
                 }
             }
-            guard !Task.isCancelled else { return }
-            if self.seriesNextLoading == seriesID { self.seriesNextLoading = nil }
+            guard !Task.isCancelled, self.seriesNextRequest == request, self.sessionGeneration == generation else { return }
+            self.seriesNextLoading = nil
             guard self.selectedItem == nil, self.currentPage?.id == page.id else { return }
-            self.seriesNext = choice.map { TVSeriesNext(seriesID: seriesID, choice: $0) }
+            self.seriesNext = choice.map { TVSeriesNext(seriesID: seriesID, session: generation, choice: $0) }
         }
     }
 
@@ -566,41 +595,53 @@ final class TVAppModel: ObservableObject {
     private func changeUserData(_ item: JSONValue, played: Bool?, favorite: Bool?) async {
         let id = TVMedia.id(item)
         guard isAuthenticated, !userDataPending.contains(id) else { return }
-        userDataPending.insert(id); userDataError = nil
-        defer { userDataPending.remove(id) }
-        let account = session.map { $0.serverURL + "|" + $0.userID }
+        // The request owns its waiting mark: after a sign-in elsewhere neither
+        // its answer nor its end may touch what the new session is doing.
+        let request = UUID()
+        userDataRequests[id] = request; userDataPending.insert(id); userDataError = nil
+        defer { if userDataRequests[id] == request { userDataRequests[id] = nil; userDataPending.remove(id) } }
         var answer = item["UserData"].object ?? [:]
         if !fixtureActive {
             guard let client else { return }
             do {
                 let reply = if let played { try await client.setPlayed(id, played) } else { try await client.setFavorite(id, favorite ?? false) }
-                guard account == session.map({ $0.serverURL + "|" + $0.userID }) else { return }
+                guard userDataRequests[id] == request else { return }
                 for (key, value) in reply.object ?? [:] { answer[key] = value }
             } catch {
-                guard account == session.map({ $0.serverURL + "|" + $0.userID }) else { return }
+                guard userDataRequests[id] == request else { return }
                 userDataError = (played == nil ? "没能更改收藏：" : "没能更改观看记录：") + error.localizedDescription
                 return
             }
             homeDirty = true
+            // 我的收藏 is read again when it shows: an unfavorited work may still
+            // belong there through a favorite episode.
+            if favorite != nil { for index in pages.indices where pages[index].item["kind"].string == "favorites" { pages[index].favoritesStale = true; pages[index].favoriteWorks = nil } }
         }
         if let favorite { answer["IsFavorite"] = .bool(favorite) }
         if let played {
             answer["Played"] = .bool(played)
-            answer["PlaybackPositionTicks"] = .number(0); answer["PlayedPercentage"] = nil
-            if TVMedia.isContainer(item), played { answer["UnplayedItemCount"] = .number(0) }
+            answer["PlaybackPositionTicks"] = .number(0)
+            if TVMedia.isContainer(item) { answer["UnplayedItemCount"] = played ? .number(0) : nil }
         }
-        applyUserData(.object(answer), to: id, cascadePlayed: TVMedia.isContainer(item) ? played : nil)
+        applyUserData(.object(answer), to: id, cascadePlayed: TVMedia.isContainer(item) ? played : nil, progressCleared: played != nil)
         if played != nil { loadSeriesNext() }
     }
 
     /// Puts an item's new user data everywhere it is shown. Marking a series
     /// or season also marks the seasons and episodes in it that are loaded.
-    private func applyUserData(_ userData: JSONValue, to id: String, cascadePlayed: Bool?) {
+    private func applyUserData(_ userData: JSONValue, to id: String, cascadePlayed: Bool?, progressCleared: Bool = false) {
         localEpisodeUserData[id] = nil
         func updated(_ value: JSONValue) -> JSONValue {
             guard var object = value.object else { return value }
             if TVMedia.id(value) == id {
-                object["UserData"] = .object((value["UserData"].object ?? [:]).merging(userData.object ?? [:]) { $1 })
+                var data = (value["UserData"].object ?? [:]).merging(userData.object ?? [:]) { $1 }
+                // Marked watched or not: no part-watched mark survives from before,
+                // nor a count of unwatched episodes that is no longer known.
+                if progressCleared {
+                    data["PlayedPercentage"] = nil
+                    if userData["UnplayedItemCount"] == .null { data["UnplayedItemCount"] = nil }
+                }
+                object["UserData"] = .object(data)
                 return .object(object)
             }
             guard let played = cascadePlayed, [value["SeriesId"].string, value["SeasonId"].string, value["ParentId"].string].contains(id) else { return value }
@@ -825,11 +866,39 @@ final class TVAppModel: ObservableObject {
                 await self.loadPage(append: !page.items.isEmpty)
             }
         }
+        if selectedItem == nil, let page = currentPage, page.favoritesStale, page.pendingFocusItemID == nil {
+            pages[pages.count - 1].favoritesStale = false
+            let target = focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
+            let position = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } }
+            returnPageTask = Task { [weak self] in await self?.refreshFavorites(keeping: target, near: position) }
+        }
         userDataError = nil
         loadSeriesNext()
         if pages.isEmpty, selectedItem == nil {
             if homeDirty { refreshDirtyHome() }
             else if homeCards.isEmpty, let homeLibraryID { previewLibrary(homeLibraryID) }
+        }
+    }
+
+    /// 我的收藏 read again after a favorite changed: as many works as were showing,
+    /// the focus kept on the work it returned to, else on the one now in its place.
+    private func refreshFavorites(keeping target: String?, near position: Int?) async {
+        guard let page = currentPage, page.item["kind"].string == "favorites", let client, !fixtureActive else { return }
+        let id = beginRequest()
+        retryAction = .page
+        do {
+            let all = try await EmbyHomeData(api: client).ordered(library: page.item, order: .recent, limit: .max).map(\.item)
+            guard isCurrent(id), pages.last?.id == page.id, selectedItem == nil else { return }
+            let index = pages.count - 1, shown = Array(all.prefix(max(batchSize, page.items.count)))
+            pages[index].favoriteWorks = all
+            pages[index].items = shown
+            pages[index].hasMore = shown.count < all.count
+            busy = false
+            if let target, shown.contains(where: { TVMedia.id($0) == target }) { focusTarget = "tv.item." + target }
+            else if !shown.isEmpty { focusTarget = "tv.item." + TVMedia.id(shown[min(position ?? 0, shown.count - 1)]) }
+            else { focusTarget = "tv.back" }
+        } catch {
+            fail(error, request: id)
         }
     }
 

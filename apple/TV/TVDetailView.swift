@@ -113,7 +113,8 @@ struct TVDetailView: View {
         }
         .frame(maxWidth: 1180, alignment: .leading)
         .padding(.top, 30).padding(.leading, 20)
-        .frame(maxWidth: .infinity, minHeight: 570, alignment: .topLeading)
+        // A short title leaves no empty band: the seasons and episodes come up.
+        .frame(maxWidth: .infinity, minHeight: 440, alignment: .topLeading)
         .focusSection()
     }
 
@@ -206,7 +207,9 @@ struct TVDetailView: View {
                 // in place, so the focus can start on it.
                 let next = model.pageNextEpisode
                 let title = next.map { $0.started ? "继续观看" : "开始观看" } ?? "继续观看"
-                let episode = next.flatMap { TVDetailText.episodeShort($0.episode, naming: type != "Season") }
+                // A series of several seasons names the season, the first one too.
+                let seasons = (children ?? []).filter { ($0["IndexNumber"].number ?? 0) > 0 }.count
+                let episode = next.flatMap { TVDetailText.episodeShort($0.episode, naming: type != "Season", everySeason: seasons > 1) }
                 Button { if let next { Task { await model.play(next.episode, resume: true) } } } label: {
                     primaryLabel(title, detail: episode ?? "…")
                 }
@@ -230,11 +233,15 @@ struct TVDetailView: View {
                     .accessibilityIdentifier("tv.detail.more").accessibilityLabel("更多").focused($focused, equals: "tv.detail.more")
             }
         }
-        .confirmationDialog(playedQuestion, isPresented: $confirmingPlayed, titleVisibility: .visible) {
-            Button(played ? "全部标为未看" : "全部标为已看", role: played ? .destructive : nil) { Task { await model.setPlayed(item, !played) } }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text(played ? "其中每一集的观看记录都会清除。" : "其中每一集都会记为已看，未看完的进度也会清除。")
+        // Not the system dialog: tvOS keeps its 取消 last and puts the focus on
+        // the action, so a second press would mark the whole season at once.
+        .fullScreenCover(isPresented: $confirmingPlayed, onDismiss: { settleFocus(on: "tv.detail.played") }) {
+            TVPlayedConfirm(title: playedQuestion,
+                            message: played ? "其中每一集的观看记录都会清除。" : "其中每一集都会记为已看，未看完的进度也会清除。",
+                            action: played ? "全部标为未看" : "全部标为已看", destructive: played) { [item, played] in
+                Task { await model.setPlayed(item, !played) }
+            }
+            .environment(\.tvAccent, accent)
         }
         .confirmationDialog("更多", isPresented: $showingMore) {
             if hasComments { Button("评论") { scrollRequest = "tv.comments.section"; commentsFocusRequest &+= 1 } }

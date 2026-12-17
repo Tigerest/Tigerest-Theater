@@ -77,6 +77,7 @@ import AppleCore
         player.stop(notify:true);community.clear();web.close()
         try profiles.select(id)
         settings=try SettingsStore(directory:profiles.directory);Self.moveDedicatedAddress(settings)
+        player.refreshAccent()
         community=CommunityTransport(model:self);danmaku=DanmakuRepository(model:self)
         embySession = .null
         server=try? ServerAddress(settings.get("main","userWebClient").string ?? "")

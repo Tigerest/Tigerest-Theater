@@ -107,7 +107,7 @@ private func jellyfinUser() -> EmbySession { EmbySession(serverURL: "https://med
                 #expect(query["ParentId"] == "series1")
                 #expect(query["IncludeItemTypes"] == "Episode")
                 #expect(query["Recursive"] == "true")
-                #expect(query["Limit"] == "1")
+                #expect(query["Limit"] == "5")
                 return (200, #"{"Items":[{"Id":"e4","Type":"Episode","SeriesId":"series1","IndexNumber":4}]}"#)
             default:
                 Issue.record("Next up is not asked once a stopped episode is known")
@@ -128,7 +128,7 @@ private func jellyfinUser() -> EmbySession { EmbySession(serverURL: "https://med
             case "/proxy/emby/Shows/NextUp":
                 #expect(query["SeriesId"] == "series1")
                 #expect(query["UserId"] == "user1")
-                #expect(query["Limit"] == "1")
+                #expect(query["Limit"] == "5")
                 return (200, #"{"Items":[{"Id":"e5","Type":"Episode","SeriesId":"series1","IndexNumber":5}]}"#)
             default:
                 Issue.record("Unexpected route \(request.url!.path)")
@@ -138,6 +138,36 @@ private func jellyfinUser() -> EmbySession { EmbySession(serverURL: "https://med
         defer { transport.invalidateAndCancel() }
         let client = try EmbyClient(session: embyUser(), urlSession: transport)
         #expect(try await client.nextEpisode(seriesID: "series1")?["Id"].string == "e5")
+    }
+
+    /// A missing episode, a season or a broken id is never handed to the player:
+    /// the next answer is taken, and with none left the button has no target.
+    @Test func answersThatCannotPlayArePassedOver() async throws {
+        let transport = UserDataProtocol.install { request in
+            switch request.url!.path {
+            case "/proxy/emby/Users/user1/Items/Resume":
+                return (200, #"{"Items":[{"Id":"v1","Type":"Episode","SeriesId":"series1","LocationType":"Virtual"},{"Id":"../x","Type":"Episode","SeriesId":"series1"},{"Type":"Episode","SeriesId":"series1"}]}"#)
+            case "/proxy/emby/Shows/NextUp":
+                return (200, #"{"Items":[{"Id":"s1","Type":"Season","SeriesId":"series1"},{"Id":"e7","Type":"Episode","SeriesId":"series1","IndexNumber":7}]}"#)
+            default:
+                Issue.record("Unexpected route \(request.url!.path)")
+                return (404, "{}")
+            }
+        }
+        defer { transport.invalidateAndCancel() }
+        let client = try EmbyClient(session: embyUser(), urlSession: transport)
+        #expect(try await client.nextEpisode(seriesID: "series1")?["Id"].string == "e7")
+    }
+
+    @Test func noPlayableAnswerLeavesNoTarget() async throws {
+        let transport = UserDataProtocol.install { request in
+            request.url!.path.hasSuffix("NextUp")
+                ? (200, #"{"Items":[{"Id":"v2","Type":"Episode","SeriesId":"series1","LocationType":"Virtual"},{"Id":"","Type":"Episode","SeriesId":"series1"}]}"#)
+                : (200, #"{"Items":[{"Id":"e1","Type":"Movie","SeriesId":"series1"}]}"#)
+        }
+        defer { transport.invalidateAndCancel() }
+        let client = try EmbyClient(session: embyUser(), urlSession: transport)
+        #expect(try await client.nextEpisode(seriesID: "series1") == nil)
     }
 
     @Test func nothingToContinueIsNil() async throws {
@@ -204,5 +234,15 @@ struct EmbyNextEpisodeTests {
         #expect(EmbyNextEpisode.pick([]) == nil)
         // A watched episode's leftover position does not make it the next one.
         #expect(EmbyNextEpisode.pick([episode(1, played: true, ticks: 5_000_000), episode(2)])?.episode["Id"].string == "e2")
+    }
+
+    @Test func anEpisodeWithoutAUsableIdIsPassedOver() {
+        var broken = episode(1, ticks: 9_000_000_000).object!; broken["Id"] = .string("a/b")
+        var missing = episode(2).object!; missing["Id"] = nil
+        #expect(EmbyNextEpisode.pick([.object(broken), .object(missing), episode(3)])?.episode["Id"].string == "e3")
+        #expect(EmbyNextEpisode.isPlayable(episode(4)))
+        #expect(!EmbyNextEpisode.isPlayable(.object(broken)))
+        var stepping = episode(5).object!; stepping["Id"] = .string("..")
+        #expect(!EmbyNextEpisode.isPlayable(.object(stepping)))
     }
 }
