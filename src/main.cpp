@@ -564,7 +564,10 @@ int main(int argc, char *argv[])
 #endif
 
 #if defined(Q_OS_MAC) && defined(NDEBUG)
-    PFMoveToApplicationsFolderIfNecessary();
+    // A run on a config folder of its own (the test harness, a trial profile)
+    // is not the installed app: the move prompt would only block it.
+    if (configDir.isEmpty())
+      PFMoveToApplicationsFolderIfNecessary();
 #endif
 
     // A later launch only hands its files over, before it starts a second

@@ -276,7 +276,8 @@ let rawSettings = {};
 Object.assign(rawSettings, jmpInfo.settings);
 const settingsFromStorage = window.sessionStorage.getItem('settings');
 if (settingsFromStorage) {
-    rawSettings = JSON.parse(settingsFromStorage);
+    // Keep sections added since this server was last opened.
+    Object.assign(rawSettings, JSON.parse(settingsFromStorage));
     Object.assign(jmpInfo.settings, rawSettings);
 }
 
@@ -304,6 +305,14 @@ window.apiPromise = createApi().then(async api => {
                 const value = await api.settings.value('main', 'knownServers');
                 if (typeof value === 'string') rawSettings.main.knownServers = value;
             } catch (error) { console.warn('Remembered servers are unavailable'); }
+        }
+        // The app theme is shared between servers. This origin may still have
+        // a colour from before the user changed it on a different server.
+        if (rawSettings.appearance && 'accent' in rawSettings.appearance) {
+            try {
+                const value = await api.settings.value('appearance', 'accent');
+                if (typeof value === 'string') rawSettings.appearance.accent = tigerestAccentValue(value);
+            } catch (error) { /* Older hosts can still use the injected value. */ }
         }
         window.sessionStorage.setItem('settings', JSON.stringify(rawSettings));
     }
@@ -767,11 +776,11 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
     if (!Home) return null;
     const node = element('div', 'tgs-setting tgs-home-libraries');
     node.dataset.setting = 'home.libraryLayout';
-    node.dataset.search = '首页设置 首页媒体夹 媒体库 显示 隐藏 排序 顺序';
+    node.dataset.search = '首页设置 首页媒体夹 媒体库 显示 隐藏 排序 顺序 横幅 图片 banner';
     const heading = element('div', 'tgs-setting-title');
     heading.id = 'tgs-home-libraries-title';
     heading.appendChild(element('span', '', '首页媒体夹'));
-    const help = element('div', 'tgs-help fieldDescription', '勾选要在首页左侧显示的媒体夹，用“上移”“下移”调整先后顺序。只对当前服务器和账号生效，保存在这台设备上。');
+    const help = element('div', 'tgs-help fieldDescription', '勾选要在首页显示的媒体夹，用“上移”“下移”调整顺序。回到首页，右键单击或长按横幅即可换图。设置保存在本机，仅对当前服务器和账号生效。');
     const list = element('ol', 'tgs-library-list');
     list.setAttribute('aria-labelledby', heading.id);
     const message = element('div', 'tgs-help');
@@ -851,12 +860,180 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
     return {node, reload: load, dispose: () => abort.abort()};
 }
 
+// Qt injects webAppearance.js into an isolated world. Keep the palette beside
+// the controls in MainWorld and share the CSS variables through the DOM.
+// The accent colour (设置 → 外观 → 主题色, appearance.accent). It marks focus,
+// the selection and progress; the main play button stays white. Only a
+// validated #RRGGBB value ever reaches the page's style, as custom properties
+// set on the root element, never text from a server or a person.
+const TIGEREST_ACCENT_DEFAULT = '#FFB638';
+const TIGEREST_ACCENT_PRESETS = Object.freeze([
+    Object.freeze({name: '日光橙', value: '#FFB638'}),
+    Object.freeze({name: '薄荷青', value: '#5CDEC6'}),
+    Object.freeze({name: '海盐蓝', value: '#74B5FF'}),
+    Object.freeze({name: '紫藤', value: '#B8A1FF'}),
+    Object.freeze({name: '樱桃粉', value: '#FF89A6'}),
+    Object.freeze({name: '雾白', value: '#E4E9F4'}),
+]);
+const TIGEREST_ACCENT_CACHE = 'tigerest-accent';
+let tigerestAccentChosen = '';
+
+function tigerestAccentValue(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return /^#[0-9a-f]{6}$/i.test(text) ? text.toUpperCase() : TIGEREST_ACCENT_DEFAULT;
+}
+
+function tigerestAccentChannels(hex) {
+    return [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16));
+}
+
+function tigerestAccentHex(channels) {
+    return '#' + channels.map(channel => Math.round(Math.max(0, Math.min(255, channel))).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+function tigerestAccentLuminance(channels) {
+    return channels.map(channel => channel / 255)
+        .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4)
+        .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
+}
+
+// A colour too dark to read on the dark surfaces is lifted until it is (the
+// person's own choice is kept as chosen; only what is drawn changes).
+function tigerestAccentTone(value) {
+    let channels = tigerestAccentChannels(tigerestAccentValue(value));
+    for (let step = 0; step < 64 && tigerestAccentLuminance(channels) < .36; step++)
+        channels = channels.map(channel => Math.min(255, channel + 6));
+    return tigerestAccentHex(channels);
+}
+
+function tigerestAccentMix(channels, toward, amount) {
+    return channels.map((channel, index) => channel + (toward[index] - channel) * amount);
+}
+
+function tigerestAccentPalette(value) {
+    const chosen = tigerestAccentValue(value), accent = tigerestAccentTone(chosen), channels = tigerestAccentChannels(accent);
+    const hi = tigerestAccentMix(channels, [255, 255, 255], .42), deep = tigerestAccentMix(channels, [0, 0, 0], .12);
+    // The luminance floor above makes dark text readable even on lifted custom colours.
+    const preset = TIGEREST_ACCENT_PRESETS.find(entry => entry.value === chosen);
+    return {chosen, accent, name: preset ? preset.name : '自定义', lifted: accent !== chosen,
+        properties: {
+            '--tgs-accent': accent,
+            '--tgs-accent-rgb': channels.join(' '),
+            '--tgs-accent-soft': `rgb(${channels.join(' ')} / .16)`,
+            '--tgs-accent-hi': tigerestAccentHex(hi),
+            '--tgs-accent-hi-rgb': hi.map(Math.round).join(' '),
+            '--tgs-accent-deep': tigerestAccentHex(deep),
+            '--tgs-accent-deep-rgb': deep.map(Math.round).join(' '),
+            '--tgs-accent-ink': '#14161C',
+        }};
+}
+
+function applyTigerestAccent(value, {remember = true} = {}) {
+    const palette = tigerestAccentPalette(value), root = document.documentElement;
+    tigerestAccentChosen = palette.chosen;
+    if (root) for (const [name, color] of Object.entries(palette.properties)) root.style.setProperty(name, color);
+    if (remember) try { localStorage.setItem(TIGEREST_ACCENT_CACHE, palette.chosen); } catch (error) { /* private window */ }
+    try { window.dispatchEvent(new CustomEvent('tigerest-accent', {detail: {accent: palette.accent, chosen: palette.chosen}})); } catch (error) { /* old engine */ }
+    return palette;
+}
+
+// The client's setting decides; until it has arrived, the last colour this
+// server's page drew keeps the first paint from flashing the default.
+function initialTigerestAccent() {
+    const saved = window.jmpInfo?.settings?.appearance?.accent;
+    if (typeof saved === 'string' && saved) return saved;
+    try { return localStorage.getItem(TIGEREST_ACCENT_CACHE) || TIGEREST_ACCENT_DEFAULT; } catch (error) { return TIGEREST_ACCENT_DEFAULT; }
+}
+
+window.TigerestAppearance = Object.freeze({
+    defaultAccent: TIGEREST_ACCENT_DEFAULT,
+    presets: TIGEREST_ACCENT_PRESETS,
+    normalize: tigerestAccentValue,
+    tone: tigerestAccentTone,
+    palette: tigerestAccentPalette,
+    applyAccent: applyTigerestAccent,
+    accent: () => tigerestAccentChosen || tigerestAccentValue(initialTigerestAccent()),
+});
+
+// 设置 → 外观 → 主题色. Preview the effective colour alongside the saved value.
+function createTigerestAccentControl({element, value, save}) {
+    const appearance = window.TigerestAppearance;
+    const node = element('div', 'tgs-accent');
+    if (!appearance) { node.textContent = '这个版本的界面不支持主题色。'; return node; }
+    const swatches = element('div', 'tgs-accent-swatches');
+    swatches.setAttribute('role', 'radiogroup');
+    swatches.setAttribute('aria-label', '主题色预设');
+    const custom = element('label', 'tgs-accent-custom');
+    const picker = element('input', '');
+    picker.type = 'color';
+    picker.dataset.tgsUnlabelled = '';
+    picker.setAttribute('aria-label', '自定义主题色');
+    custom.append(picker, element('span', '', '自定义'));
+    const status = element('div', 'tgs-accent-status');
+    status.setAttribute('aria-live', 'polite');
+    const reset = element('button', 'tgs-accent-reset', '恢复默认');
+    reset.type = 'button';
+    const buttons = appearance.presets.map(preset => {
+        const button = element('button', 'tgs-accent-swatch');
+        button.type = 'button';
+        button.setAttribute('role', 'radio');
+        button.setAttribute('aria-label', preset.name);
+        button.title = `${preset.name} ${preset.value}`;
+        button.dataset.value = preset.value;
+        button.style.setProperty('--sw', preset.value);
+        button.addEventListener('click', () => choose(preset.value));
+        swatches.appendChild(button);
+        return button;
+    });
+    swatches.addEventListener('keydown', event => {
+        const index = buttons.indexOf(document.activeElement);
+        if (index < 0 || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        const next = buttons[(index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length];
+        next.focus();
+        choose(next.dataset.value);
+    });
+    const show = chosen => {
+        const palette = appearance.palette(chosen);
+        buttons.forEach(button => {
+            const on = button.dataset.value === palette.chosen;
+            button.setAttribute('aria-checked', String(on));
+            button.tabIndex = on || (!buttons.some(other => other.dataset.value === palette.chosen) && button === buttons[0]) ? 0 : -1;
+        });
+        custom.classList.toggle('on', palette.name === '自定义');
+        custom.style.setProperty('--sw', palette.chosen);
+        picker.value = palette.chosen.toLowerCase();
+        status.textContent = `${palette.name} ${palette.chosen}` + (palette.lifted ? `，界面里调亮为 ${palette.accent}，便于在深色背景上辨认` : '');
+        reset.disabled = palette.chosen === appearance.defaultAccent;
+    };
+    const choose = chosen => {
+        const normalized = appearance.normalize(chosen);
+        appearance.applyAccent(normalized);
+        save(normalized);
+        show(normalized);
+    };
+    // Dragging in the system colour picker previews; the colour is kept when it closes.
+    picker.addEventListener('input', () => { appearance.applyAccent(picker.value, {remember: false}); show(picker.value); });
+    picker.addEventListener('change', () => choose(picker.value));
+    reset.addEventListener('click', () => choose(appearance.defaultAccent));
+    const row = element('div', 'tgs-accent-row');
+    row.append(swatches, custom);
+    node.append(row, status, reset);
+    show(value);
+    return node;
+}
+
 function getTigerestSettingsCategories() {
     const sectionMeta = {
         main: {
             title: '客户端',
             icon: '&#xe30c;', // desktop_windows
             subtitle: '窗口、启动与系统集成'
+        },
+        appearance: {
+            title: '外观',
+            icon: '&#xe40a;', // palette
+            subtitle: '主题色'
         },
         home: {
             title: '首页设置',
@@ -1205,7 +1382,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             color: inherit; background: #252525; border: 1px solid #555;
             border-radius: 3px; outline: none; font: inherit; font-size: 14px;
         }
-        .tgs-search:focus { border-color: #ffbe38; }
+        .tgs-search:focus { border-color: var(--tgs-accent, #FFB638); }
         .tgs-body { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
         .tgs-category-select { max-width: 240px; }
         .tgs-with-nav .tgs-body { grid-template-columns: 240px minmax(0, 1fr); }
@@ -1218,7 +1395,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             background: none; border: 0; border-radius: 3px; text-align: left; font: inherit; font-size: 15px; cursor: pointer;
         }
         .tgs-nav-item:hover { background: rgba(255,255,255,.06); }
-        .tgs-nav-item.active { color: #ffbe38; background: rgba(255,190,56,.1); }
+        .tgs-nav-item.active { color: var(--tgs-accent, #FFB638); background: rgb(var(--tgs-accent-rgb, 255 182 56) / .1); }
         .tgs-content { min-width: 0; overflow-y: auto; padding: 30px clamp(20px, 4vw, 56px) 48px; scrollbar-gutter: stable; }
         .tgs-section { display: none; max-width: 760px; margin: 0 auto 32px; }
         .tgs-section.active { display: block; }
@@ -1226,7 +1403,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         .tgs-section-head h2 { margin: 0; font-size: 24px; font-weight: 400; }
         .tgs-section-head p { margin: 8px 0 0; color: #aaa; font-size: 14px; line-height: 1.5; }
         .tgs-reset {
-            margin-left: auto; min-height: 44px; padding: 8px 12px; color: #ffbe38; font: inherit; font-size: 13px;
+            margin-left: auto; min-height: 44px; padding: 8px 12px; color: var(--tgs-accent, #FFB638); font: inherit; font-size: 13px;
             background: transparent; border: 0; border-radius: 3px; cursor: pointer;
         }
         .tgs-callout {
@@ -1239,7 +1416,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         .tgs-setting-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; font-weight: 400; line-height: 1.5; }
         .tgs-help { margin-top: 0; color: #aaa; font-size: 13px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
         .tgs-restart {
-            display: inline-block; color: #c7aa68; font-size: 11px; font-weight: 400;
+            display: inline-block; color: var(--tgs-accent-deep, #E0A031); font-size: 11px; font-weight: 400;
         }
         .tgs-scope {
             display: inline-block; color: #aaa; font-size: 11px; font-weight: 400;
@@ -1248,14 +1425,30 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px;
             color: inherit; background: #252525; border: 1px solid #555; border-radius: 3px; outline: none; font: inherit; font-size: 15px;
         }
-        .tgs-control:focus { border-color: #ffbe38; }
+        .tgs-control:focus { border-color: var(--tgs-accent, #FFB638); }
         textarea.tgs-control { min-height: 150px; resize: vertical; font-family: Consolas, Menlo, monospace; }
         .tgs-setting-boolean { grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; }
         .tgs-setting-boolean .tgs-setting-title { grid-column: 2; grid-row: 1; min-height: 32px; cursor: pointer; }
         .tgs-setting-boolean .tgs-switch-wrap { grid-column: 1; grid-row: 1; }
         .tgs-setting-boolean .tgs-help { grid-column: 2; }
         .tgs-switch-wrap { display: flex; align-items: center; }
-        .tgs-switch { width: 22px; height: 22px; margin: 0; accent-color: #ffbe38; cursor: pointer; }
+        .tgs-switch { width: 22px; height: 22px; margin: 0; accent-color: var(--tgs-accent, #FFB638); cursor: pointer; }
+        .tgs-accent { display: grid; gap: 10px; justify-items: start; }
+        .tgs-accent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+        .tgs-accent-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+        .tgs-accent-swatch, .tgs-accent-custom { position: relative; box-sizing: border-box; width: 44px; height: 44px; padding: 0; border: 2px solid transparent; border-radius: 50%;
+            background: var(--sw); box-shadow: inset 0 0 0 1px #0000003d; cursor: pointer; transition: transform .16s ease, border-color .16s ease; }
+        .tgs-accent-swatch:hover { transform: scale(1.06); }
+        .tgs-accent-swatch:focus-visible, .tgs-accent-custom:focus-within { outline: 2px solid #fff; outline-offset: 3px; }
+        .tgs-accent-swatch[aria-checked="true"], .tgs-accent-custom.on { border-color: #fff; }
+        .tgs-accent-swatch[aria-checked="true"]::after { content: ''; position: absolute; left: 50%; top: 46%; width: 12px; height: 7px; border: solid #14161c; border-width: 0 0 3px 3px; transform: translate(-50%, -50%) rotate(-45deg); }
+        .tgs-accent-custom { width: auto; min-width: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px 0 6px; border-radius: 22px; background: #ffffff12; color: inherit; font-size: 14px; }
+        .tgs-accent-custom::before { content: ''; width: 30px; height: 30px; border-radius: 50%; background: conic-gradient(#ff6b6b, #ffd93d, #6bff95, #4dd9ff, #9b7bff, #ff6bd6, #ff6b6b); flex: 0 0 auto; }
+        .tgs-accent-custom.on::before { background: var(--sw); box-shadow: 0 0 0 2px #ffffff40; }
+        .tgs-accent-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .tgs-accent-status { font-size: 13px; color: #ffffffb0; }
+        .tgs-accent-reset { min-height: 36px; padding: 0 14px; border: 1px solid #ffffff30; border-radius: 18px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+        .tgs-accent-reset:disabled { opacity: .45; cursor: default; }
         .tgs-switch-state { display: none; }
         .tgs-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
         .tgs-home-libraries .tgs-actions { margin-top: 4px; }
@@ -1266,14 +1459,14 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         .tgs-library-move { flex: none; min-width: 56px; min-height: 36px; padding: 6px 10px; color: #ddd; background: #303030; border: 0; border-radius: 3px; cursor: pointer; font: inherit; font-size: 13px; }
         .tgs-library-move:disabled { opacity: .35; cursor: default; }
         .tgs-action { min-height: 44px; padding: 10px 20px; color: #eee; background: #303030; border: 0; border-radius: 3px; cursor: pointer; font: inherit; font-size: 14px; }
-        .tgs-dialog button:focus-visible, .tgs-switch:focus-visible { outline: 2px solid #ffbe38; outline-offset: 2px; }
+        .tgs-dialog button:focus-visible, .tgs-switch:focus-visible { outline: 2px solid var(--tgs-accent, #FFB638); outline-offset: 2px; }
         .tgs-empty { max-width: 760px; margin: 20px auto; color: #aaa; line-height: 1.6; }
         .tgs-footer {
             display: flex; align-items: center; gap: 14px; padding: 14px clamp(20px, 4vw, 56px);
             border-top: 1px solid rgba(255,255,255,.08);
         }
         .tgs-status { color: #aaa; font-size: 12px; line-height: 1.5; }
-        .tgs-close { margin-left: auto; min-width: 96px; min-height: 44px; padding: 10px 18px; color: #171717; background: #ffbe38; border: 0; border-radius: 3px; font: inherit; cursor: pointer; }
+        .tgs-close { margin-left: auto; min-width: 96px; min-height: 44px; padding: 10px 18px; color: #171717; background: var(--tgs-accent, #FFB638); border: 0; border-radius: 3px; font: inherit; cursor: pointer; }
         @media (max-width: 760px) {
             .tgs-header { flex-wrap: wrap; gap: 14px; padding: 18px 20px; }
             .tgs-title { font-size: 22px; }
@@ -1304,8 +1497,6 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             #tigerest-settings-inline .tgs-search { width: 100%; }
         }
     `;
-    document.head.appendChild(css);
-
     const element = (tag, className, text) => {
         const node = document.createElement(tag);
         if (className) node.className = className;
@@ -1419,12 +1610,12 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             status.textContent = '设置保存在当前客户端配置中，不会包含媒体服务器密码或令牌。';
         }, 8000);
     };
-    window.api.player?.mpvConfMessage?.connect?.(showMpvConfMessage);
-
     // The page's own confirmation. A native confirm() blocks the page until
     // its dialog closes, and the Qt dialog can open where the user cannot
     // see it, which leaves the settings page frozen.
+    let cancelConfirmation = null;
     const confirmInPage = (title, message, okLabel) => new Promise(resolve => {
+        cancelConfirmation?.();
         const modal = element('div', 'tgs-confirm-modal');
         modal.style.cssText = 'position:fixed;inset:0;z-index:100002;display:flex;align-items:center;justify-content:center;background:#000a';
         const box = element('div', 'tgs-confirm-dialog');
@@ -1436,13 +1627,19 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         if (message) box.appendChild(element('div', '', message)).style.color = '#bbb';
         const actions = element('div');
         actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:18px';
-        const finish = value => { modal.remove(); document.removeEventListener('keydown', onKey, true); resolve(value); };
+        const finish = value => {
+            cancelConfirmation = null;
+            modal.remove();
+            document.removeEventListener('keydown', onKey, true);
+            resolve(value);
+        };
+        cancelConfirmation = () => finish(false);
         const onKey = event => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(false); }
         };
         const cancel = element('button', 'tgs-action', '取消');
         const ok = element('button', 'tgs-action', okLabel);
-        ok.style.cssText = 'color:#171717;background:#ffbe38';
+        ok.style.cssText = 'color:var(--tgs-accent-ink, #14161C);background:var(--tgs-accent, #FFB638)';
         cancel.type = ok.type = 'button';
         cancel.addEventListener('click', () => finish(false));
         ok.addEventListener('click', () => finish(true));
@@ -1459,6 +1656,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     let rifeExtensionPanel = null, homeLibraries = null, shortcutEditor = null;
     const saveSetting = (section, key, value) => {
         jmpInfo.settings[section][key] = value;
+        if (section === 'appearance' && key === 'accent') window.TigerestAppearance?.applyAccent(value);
         // The list of home folders names the summary entry that was just chosen.
         if (section === 'home' && key === 'summaryEntry') homeLibraries?.reload();
         if (section === 'video' && key === 'aiRife') updateRifeStatus();
@@ -1518,6 +1716,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
 
     const makeControl = (section, setting, currentValue) => {
         const key = setting.key;
+        if (section === 'appearance' && key === 'accent')
+            return createTigerestAccentControl({element, value: currentValue, save: value => saveSetting(section, key, value)});
         if (section === 'video' && key === 'aiRifeTarget') {
             const input = createRifeTargetControl({element, value:currentValue,
                 save:value => saveSetting(section, key, value), notify:showSaved});
@@ -1624,16 +1824,29 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             }
             if (!(await confirmInPage(`恢复“${meta.title}”的默认设置？`, note, '恢复默认'))) return;
             reset.disabled = true;
-            await window.api.settings.resetToDefault(section);
-            if (disposed || signal?.aborted) return;
+            try {
+                await window.api.settings.resetToDefault(section);
+            } catch (error) {
+                if (disposed || cleaned || signal?.aborted) return;
+                reset.disabled = false;
+                showSaved('恢复默认值失败，请重试。');
+                return;
+            }
+            if (disposed || cleaned || signal?.aborted) return;
             showSaved('已恢复默认值。正在刷新设置页…');
             // QWebChannel updates the settings snapshot before rebuilding.
             const sectionToRestore = activeSection;
             cleanup();
             if (!host && returnFocus?.isConnected) returnFocus.focus({preventScroll: true});
-            const refreshed = await mountTigerestSettings(host, sectionToRestore, onReturn, resetAbort.signal, options);
-            if (disposed || signal?.aborted) { refreshed?.dispose(); return; }
-            replacementMount = refreshed;
+            try {
+                const refreshed = await mountTigerestSettings(host, sectionToRestore, onReturn, resetAbort.signal, options);
+                if (disposed || signal?.aborted) { refreshed?.dispose(); return; }
+                if (!refreshed) { close(); return; }
+                replacementMount = refreshed;
+            } catch (error) {
+                console.warn('Unable to reopen settings after reset', error);
+                close();
+            }
         });
         groupHead.append(groupTitle, reset);
         group.appendChild(groupHead);
@@ -1705,7 +1918,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
                 labelTitle.appendChild(element('span', 'tgs-restart', '需重启'));
             }
             const control = makeControl(section, setting, values[setting.key]);
-            const input = control.matches('input,select,textarea') ? control : control.querySelector('input');
+            const input = control.matches('input,select,textarea') ? control : control.querySelector('input:not([data-tgs-unlabelled])');
             if (input) {
                 input.id = `tgs-input-${section}-${setting.key}`;
                 labelTitle.htmlFor = input.id;
@@ -1812,8 +2025,12 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
 
     let replacementMount = null;
     let disposed = false;
+    let cleaned = false;
     const resetAbort = new AbortController();
     const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        cancelConfirmation?.();
         clearTimeout(showSaved.timer);
         // Leaving through the Emby navigation cannot be held back; keep the
         // draft and offer it once the page is gone.
@@ -1831,12 +2048,14 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         css.remove();
     };
     const close = () => {
+        if (disposed) return;
         disposed = true;
         resetAbort.abort();
         replacementMount?.dispose();
         signal?.removeEventListener('abort', close);
         cleanup();
         if (!host && returnFocus?.isConnected) returnFocus.focus({preventScroll: true});
+        if (!host && !signal?.aborted) options.onClose?.();
     };
     const leave = async () => {
         if (mpvConfEditor?.pendingErrors() && await mpvConfEditor.confirmLeave() === 'stay') return false;
@@ -1855,6 +2074,9 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         }
     };
     closeButton.addEventListener('click', async () => { if (await leave() && host) onReturn?.(); });
+    // Install page-wide resources only once the settings have been built.
+    document.head.appendChild(css);
+    window.api.player?.mpvConfMessage?.connect?.(showMpvConfMessage);
     if (!host) {
         overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
         document.addEventListener('keydown', onKeyDown);
@@ -1897,11 +2119,48 @@ async function openTigerestSettings(section = 'mpv') {
     // Jellyfin and the first-run/server selection pages have no Emby router.
     return mountTigerestSettings(null, section, null, null, {apiProvider: currentSessionApiClient});
 }
+// The Android player owns one settings session across every reset. Removing
+// the old overlay during a refresh is not a request to show the video again.
+let playerSettingsAbort = null;
+window.tigerestClosePlayerSettings = () => {
+    const session = playerSettingsAbort;
+    playerSettingsAbort = null;
+    session?.abort();
+};
+window.tigerestOpenPlayerSettings = section => {
+    const player = window.tigerestAndroidApi?.player;
+    if (!player?.setVideoOnlyMode) return false;
+    if (playerSettingsAbort) return true;
+    const session = new AbortController();
+    playerSettingsAbort = session;
+    const onClose = () => {
+        if (playerSettingsAbort !== session) return;
+        window.tigerestClosePlayerSettings();
+        player.setVideoOnlyMode(true);
+    };
+    mountTigerestSettings(null, section, null, session.signal, {onClose}).then(panel => {
+        if (!panel) onClose();
+    }, error => {
+        console.warn('Unable to open player settings', error);
+        onClose();
+    });
+    return true;
+};
 window.tigerestMountSettings = mountTigerestSettings;
 window.tigerestSettingsGroupTitle = tigerestSettingsGroupTitle;
 window.tigerestSettingsCategories = getTigerestSettingsCategories;
 window.tigerestInstallSettingsMenu = installTigerestSettingsMenu;
 window.tigerestOpenMpvSettings = openTigerestSettings;
+
+// Paint early while the native settings are in flight. Refresh again when
+// the bridge is ready, or when the user resets the section.
+if (document.documentElement) applyTigerestAccent(initialTigerestAccent(), {remember: false});
+window.initCompleted.then(() => {
+    applyTigerestAccent(window.jmpInfo?.settings?.appearance?.accent ?? initialTigerestAccent());
+    window.jmpInfo?.settingsUpdate?.push?.((section, data) => {
+        if (section === 'appearance' && data && 'accent' in data) applyTigerestAccent(data.accent);
+    });
+}).catch(error => console.warn('Unable to apply the accent colour', error));
 
 // Emby shelves support touch/trackpad horizontal scrolling, but Chromium
 // starts an image drag when a desktop mouse drags an episode card. Convert a
@@ -1921,8 +2180,10 @@ function installHorizontalShelfDragging() {
         while (node && node !== document.body) {
             const style = getComputedStyle(node);
             const looksLikeShelf = /scroll|shelf|itemscontainer/i.test(node.className || '');
-            const clipsHorizontally = style.overflowX !== 'visible';
-            if (node.scrollWidth > node.clientWidth + 8 && (clipsHorizontally || looksLikeShelf)) {
+            // A clipped title or zoomed cover also has scrollWidth > clientWidth.
+            // Only claim a real scroller or an explicitly marked legacy shelf.
+            const scrollable = style.overflowX === 'auto' || style.overflowX === 'scroll';
+            if (node.scrollWidth > node.clientWidth + 8 && (scrollable || looksLikeShelf)) {
                 return node;
             }
             node = node.parentElement;
@@ -2004,10 +2265,10 @@ function installHeaderControlsStyle() {
             transition: background .16s,border-color .16s,color .16s;
         }
         :is(.headerRight,.tigerest-header-actions) .headerButton:hover, :is(.headerRight,.tigerest-header-actions) #tigerest-message-entry:hover, :is(.headerRight,.tigerest-header-actions) #tigerest-watch-entry:hover, :is(.headerRight,.tigerest-header-actions) #tigerest-update-button:hover, .tg-home .tg-home-window-mode:hover {
-            background: rgba(60,54,43,.9); border-color: rgba(239,195,110,.6); color: #f5d493;
+            background: rgba(60,54,43,.9); border-color: rgb(var(--tgs-accent-rgb, 255 182 56) / .6); color: var(--tgs-accent-hi, #FFD58C);
         }
         :is(.headerRight,.tigerest-header-actions) .headerButton:focus-visible, :is(.headerRight,.tigerest-header-actions) #tigerest-message-entry:focus-visible, :is(.headerRight,.tigerest-header-actions) #tigerest-watch-entry:focus-visible, :is(.headerRight,.tigerest-header-actions) #tigerest-update-button:focus-visible, .tg-home .tg-home-window-mode:focus-visible {
-            outline: 2px solid #efc36e; outline-offset: 2px; border-color: #efc36e;
+            outline: 2px solid var(--tgs-accent, #FFB638); outline-offset: 2px; border-color: var(--tgs-accent, #FFB638);
         }
         :is(.headerRight,.tigerest-header-actions) .headerButton.md-icon, :is(.headerRight,.tigerest-header-actions) .headerButton .md-icon { font-size: 20px; }
         :is(.headerRight,.tigerest-header-actions) #tigerest-update-button svg { width: 20px; height: 20px; }
@@ -2021,7 +2282,7 @@ function installHeaderControlsStyle() {
             box-shadow: none; backdrop-filter: none; transform: none;
         }
         :is(.headerRight,.tigerest-header-actions) #tigerest-message-entry, :is(.headerRight,.tigerest-header-actions) #tigerest-watch-entry { width: auto; padding: 0 10px; white-space: nowrap; }
-        :is(.headerRight,.tigerest-header-actions) #tigerest-mpv-settings-button { width: auto; padding: 0 10px; color: #efc36e; border-color: rgba(239,195,110,.38); background: rgba(82,63,30,.28); font-weight: 700; white-space: nowrap; }
+        :is(.headerRight,.tigerest-header-actions) #tigerest-mpv-settings-button { width: auto; padding: 0 10px; color: var(--tgs-accent, #FFB638); border-color: rgb(var(--tgs-accent-rgb, 255 182 56) / .38); background: rgba(82,63,30,.28); font-weight: 700; white-space: nowrap; }
         :is(.headerRight,.tigerest-header-actions) #tigerest-mpv-settings-button::after { content: '▾'; margin-left: 4px; font-size: 10px; opacity: .8; }
         #tigerest-window-mode-button, .tg-home .tg-home-window-mode { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
         #tigerest-window-mode-button .tigerest-window-label { display: none; }
@@ -2067,9 +2328,17 @@ function closeClientMenu(restoreFocus = true) {
     if (restoreFocus && anchor?.isConnected) anchor.focus({preventScroll: true});
     return true;
 }
-// Android Back (and the iPhone/iPad swipe back) closes the usage tour or the
-// menu before navigating.
-window.tigerestClientMenuBack = () => window.TigerestTour?.back?.() === true || closeClientMenu();
+// The banner editor can sit above the organizer. Native Back must consume
+// only the top dialog before the shell considers navigating away from home.
+window.tigerestClientMenuBack = () => {
+    if (window.TigerestTour?.back?.() === true) return true;
+    const dialogs = document.querySelectorAll('dialog.tg-home-dialog[open]');
+    const top = dialogs[dialogs.length - 1];
+    if (!top) return closeClientMenu();
+    if (top.requestClose) top.requestClose();
+    else if (top.dispatchEvent(new Event('cancel', {cancelable: true}))) top.close();
+    return true;
+};
 function onClientMenuPointer(event) {
     if (!clientMenu?.contains(event.target) && !clientMenuAnchor?.contains(event.target)) closeClientMenu(false);
 }
@@ -2091,15 +2360,15 @@ function installClientMenuStyle() {
     const style = document.createElement('style'); style.id = 'tigerest-client-menu-style';
     style.textContent = `
         #tigerest-client-menu { position: fixed; z-index: 2147483000; box-sizing: border-box; width: max-content; min-width: 220px; max-width: calc(100vw - 16px);
-            padding: 6px; border: 1px solid rgba(239,195,110,.32); border-radius: 12px; background: rgba(22,21,19,.97); color: #ece7dd;
+            padding: 6px; border: 1px solid rgb(var(--tgs-accent-rgb, 255 182 56) / .32); border-radius: 12px; background: rgba(22,21,19,.97); color: #ece7dd;
             box-shadow: 0 16px 40px rgba(0,0,0,.45); font: 14px/1.4 system-ui,"Microsoft YaHei",sans-serif; text-align: left; }
         #tigerest-client-menu .tigerest-client-menu-server { padding: 8px 10px 10px; border-bottom: 1px solid rgba(255,255,255,.08); margin-bottom: 4px; }
         #tigerest-client-menu .tigerest-client-menu-label { display: block; color: #a39b8d; font-size: 12px; }
-        #tigerest-client-menu .tigerest-client-menu-name { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; color: #f2d79e; }
+        #tigerest-client-menu .tigerest-client-menu-name { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; color: var(--tgs-accent-hi, #FFD58C); }
         #tigerest-client-menu [role="menuitem"] { display: flex; justify-content: space-between; gap: 18px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 9px 10px;
             border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-        #tigerest-client-menu [role="menuitem"]:hover, #tigerest-client-menu [role="menuitem"]:focus-visible { background: rgba(239,195,110,.14); outline: none; }
-        #tigerest-client-menu [role="menuitem"]:focus-visible { box-shadow: inset 0 0 0 2px #efc36e; }
+        #tigerest-client-menu [role="menuitem"]:hover, #tigerest-client-menu [role="menuitem"]:focus-visible { background: rgb(var(--tgs-accent-rgb, 255 182 56) / .14); outline: none; }
+        #tigerest-client-menu [role="menuitem"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tgs-accent, #FFB638); }
         #tigerest-client-menu kbd { color: #a39b8d; font: 12px/1.6 system-ui,sans-serif; }
         @media (pointer: coarse) { #tigerest-client-menu [role="menuitem"] { min-height: 44px; } }
     `;
@@ -2355,8 +2624,8 @@ function installServerSwitchEntry() {
     if (!document.body) { document.addEventListener('DOMContentLoaded', installServerSwitchEntry, {once: true}); return; }
     if (/find-webclient\.html/i.test(window.location.pathname)) return;
     const style = document.createElement('style');
-    style.textContent = '.tigerest-switch-entry{display:block!important;position:relative!important;width:auto!important;max-width:100%;margin:8px auto 18px!important;padding:10px 18px!important;border:1px solid #a88a50!important;border-radius:8px;background:#211e19!important;color:#f0c675!important;font:500 15px/1.4 system-ui!important;cursor:pointer;z-index:1}';
-    style.textContent += '.tg-home .tigerest-home-server{box-sizing:border-box;display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;max-width:11em;min-height:36px;padding:0 10px;border:1px solid #a88a5070;border-radius:10px;background:#211e19;color:#f0c675;font:600 12px/1.4 system-ui,sans-serif;white-space:nowrap;cursor:pointer}.tg-home .tigerest-home-server span{overflow:hidden;text-overflow:ellipsis}.tg-home .tigerest-home-server svg{display:none;flex:0 0 auto}@media(pointer:coarse){.tg-home .tigerest-home-server{min-height:44px}}';
+    style.textContent = '.tigerest-switch-entry{display:block!important;position:relative!important;width:auto!important;max-width:100%;margin:8px auto 18px!important;padding:10px 18px!important;border:1px solid var(--tgs-accent-deep, #E0A031)!important;border-radius:8px;background:#211e19!important;color:var(--tgs-accent, #FFB638)!important;font:500 15px/1.4 system-ui!important;cursor:pointer;z-index:1}';
+    style.textContent += '.tg-home .tigerest-home-server{box-sizing:border-box;display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;max-width:11em;min-height:36px;padding:0 10px;border:1px solid rgb(var(--tgs-accent-deep-rgb, 224 160 49) / 0.44);border-radius:10px;background:#211e19;color:var(--tgs-accent, #FFB638);font:600 12px/1.4 system-ui,sans-serif;white-space:nowrap;cursor:pointer}.tg-home .tigerest-home-server span{overflow:hidden;text-overflow:ellipsis}.tg-home .tigerest-home-server svg{display:none;flex:0 0 auto}@media(pointer:coarse){.tg-home .tigerest-home-server{min-height:44px}}';
     // Compact steps chosen by fitHomeHeading() from the heading's own width.
     style.textContent += '.tg-home-nav-heading[data-tigerest-compact~=window] .tg-home-window-mode{min-width:36px;padding:0 9px}.tg-home-nav-heading[data-tigerest-compact~=window] .tg-home-window-mode .tigerest-window-label{display:none}'
         + '.tg-home-nav-heading[data-tigerest-compact~=server] .tigerest-home-server{min-width:36px;padding:0 9px;justify-content:center}.tg-home-nav-heading[data-tigerest-compact~=server] .tigerest-home-server span{display:none}.tg-home-nav-heading[data-tigerest-compact~=server] .tigerest-home-server svg{display:block}'

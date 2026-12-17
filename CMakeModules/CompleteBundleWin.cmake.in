@@ -13,8 +13,11 @@ tigerest_validate_openssl("${TIGEREST_OPENSSL_RUNTIME_DIR}" "${QTROOT}" "${TLS_L
 message(STATUS "Running windeployqt from: ${QTROOT}/bin/windeployqt.exe")
 message(STATUS "Target: ${CMAKE_INSTALL_PREFIX}/Tigerest Theater.exe")
 
+# The optional NMEA positioning plugin needs Qt6SerialPort, which is
+# not part of the player runtime. Keep WebEngine's Qt6Positioning.
 execute_process(
   COMMAND "${QTROOT}/bin/windeployqt.exe" --verbose 9 --force-openssl
+          --exclude-plugins qtposition_nmea
           --qmldir "@SOURCE_ROOT@/src/ui"
           "${CMAKE_INSTALL_PREFIX}/Tigerest Theater.exe"
   RESULT_VARIABLE WINDEPLOYQT_RESULT

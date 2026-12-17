@@ -92,7 +92,9 @@ test('a series whose own state cannot be read is kept, and an empty account gets
 test('the gallery, the settings page and the three platforms know the entry',()=>{
  const read=file=>fs.readFileSync(__dirname+'/../'+file,'utf8');
  const gallery=read('native/homeGallery.js');
- assert.match(gallery,/library\.kind === 'continue' \? 'CONTINUE'/);assert.match(gallery,/还没有看了一半的作品。/);
+ // The home's first row shows the entry; the folders name it 我的收藏 either way.
+ assert.match(gallery,/row\.label\.textContent = favorites \? '我的收藏' : '继续观看'/);assert.match(gallery,/还没有看了一半的作品/);
+ assert.match(gallery,/saveHomeSetting\('summaryEntry', next\.kind === 'favorites' \? 'favorites' : 'continue'\)/,'the row heading switches the entry');
  assert.match(gallery,/if \(!library \|\| library\.kind === 'continue' \|\|/,'it has no page of its own to open');
  assert.match(read('native/homeMotion.js'),/library\.kind === 'continue'\) return 'tigerest:no-page'/);
  assert.match(read('native/nativeshell.js'),/key === 'summaryEntry'\) homeLibraries\?\.reload\(\)/,'the folder list follows the choice at once');

@@ -137,6 +137,18 @@
         }).catch(()=>false).finally(()=>{if(warming===task)warming=null;});
         return task.promise;
     }
+    // In compact layouts only a visible portrait gets its own column. At
+    // 50em and above the detail banner replaces it when art is available.
+    const portraitGrid = page => `
+        ${page} .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait){display:grid!important;grid-template-columns:clamp(90px,18vw,130px) minmax(0,1fr);gap:12px 18px;align-items:center}
+        ${page} .detailImageContainer-main.detailImageContainer-portrait{display:block!important;grid-column:1;grid-row:1/3;width:100%!important;max-width:none!important;margin:0!important;align-self:center}
+        ${page} .detailImageContainer-main.detailImageContainer-portrait .card{width:100%!important;padding:0!important;margin:0!important}
+        ${page} .detailImageContainer-main.detailImageContainer-portrait .cardBox{margin:0!important}
+        ${page} .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer{display:contents}
+        ${page} .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer>*{grid-column:1/-1}
+        ${page} .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer>.detailNameContainer{grid-column:2;grid-row:1;align-self:end;margin:0}
+        ${page} .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer>.detail-mediaInfoPrimary{grid-column:2;grid-row:2;align-self:start;margin:0}
+    `;
     const style = document.createElement('style');
     style.id = 'tigerest-home-motion-style';
     style.textContent = `
@@ -152,16 +164,8 @@
       .tigerest-motion-part{will-change:transform}
       .tigerest-motion-poster{overflow:hidden;background-size:cover;background-position:center}
       .tigerest-motion-poster>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-      @media(max-width:900px){
-        .view-item-item .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait){display:grid!important;grid-template-columns:clamp(90px,18vw,130px) minmax(0,1fr);gap:12px 18px;align-items:center}
-        .view-item-item .detailImageContainer-main.detailImageContainer-portrait{display:block!important;grid-column:1;grid-row:1/3;width:100%!important;max-width:none!important;margin:0!important;align-self:center}
-        .view-item-item .detailImageContainer-main.detailImageContainer-portrait .card{width:100%!important;padding:0!important;margin:0!important}
-        .view-item-item .detailImageContainer-main.detailImageContainer-portrait .cardBox{margin:0!important}
-        .view-item-item .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer{display:contents}
-        .view-item-item .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer>*{grid-column:1/-1}
-        .view-item-item .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer>.detailNameContainer{grid-column:2;grid-row:1;align-self:end;margin:0}
-        .view-item-item .detailMainContainer:has(.detailImageContainer-main.detailImageContainer-portrait)>.detailTextContainer>.detail-mediaInfoPrimary{grid-column:2;grid-row:2;align-self:start;margin:0}
-      }
+      @media(max-width:900px){${portraitGrid('.view-item-item:where(:not(.tg-detail-has-art))')}}
+      @media not all and (min-width:50em){${portraitGrid('.view-item-item:where(.tg-detail-has-art)')}}
     `;
     function ensureStyle() { if (!style.isConnected) document.head.append(style); }
     if (document.head) ensureStyle(); else document.addEventListener('DOMContentLoaded',ensureStyle,{once:true});
@@ -249,6 +253,9 @@
     // poster, or they show through the blur where it is about to land.
     const placeholders = node => [...(node?.closest?.('.cardScalable')?.querySelectorAll('.cardPadder,.blurhash-canvas') || [])];
     function hold(job, node) {
+        // The banner is a separate background, so it can decode and fade in
+        // beneath the card even when the destination artwork is slow.
+        if (detailArt(node)) return;
         for (const part of node ? [node, ...placeholders(node)] : []) {
             if (job.held.some(h => h.node === part)) continue;
             job.held.push({node: part, value: part.style.visibility, owner: node});
@@ -642,6 +649,17 @@
         try{localStorage.setItem(landingStore,JSON.stringify(landings));}catch{}
     }
     const differs=(a,b)=>Math.max(...['x','y','width','height'].map(k=>Math.abs(a[k]-b[k])))>.5;
+    // The wide Emby artwork runs behind the title and buttons. Fly the card
+    // at its original aspect ratio in the open area to the right of the text.
+    const detailArt = node => !!node?.matches?.('.tg-detail-art img');
+    function cardBox(node, aspect) {
+        const rect=box(node);
+        if (!detailArt(node)) return rect;
+        const text=node.closest('.itemView')?.querySelector('.detailTextContainer');
+        const right=rect.right-16, left=Math.min(right,Math.max(rect.left+rect.width*.32,(box(text)?.right||0)+16));
+        const width=Math.min(right-left,rect.height*.84*aspect), height=width/aspect;
+        return {x:(left+right-width)/2,y:rect.y+(rect.height-height)/2,width,height};
+    }
     // The flying poster is a stack: translations outside, scales inside, each
     // a compositor transform animation. The base flight heads for a predicted
     // landing; a correction stage starts at identity when the real target (or
@@ -681,10 +699,14 @@
         cancel(reason = 'reset') { invalidate(false);dropTail();finishArriving();if (active) { const job=active;job.controller.abort(reason);clean(job); } },
         dispose(){transitions.cancel();observer?.disconnect();window.removeEventListener('resize',onResize);document.removeEventListener('scroll',onScroll,true);document.removeEventListener('load',onLoad,true);document.removeEventListener('viewshow',onView,true);motionPreference.removeEventListener('change',onPreference);},
         poster(options) { return run('poster',async job => {
-            const source=options.source, artwork=url(source);
+            const source=options.source, fromArt=detailArt(source), artwork=(fromArt && options.returnCard?.url)||url(source);
             if (reduced() || !usable(source) || !artwork) return simple(job,options.navigate);
-            const from=box(source), previous=page(), begin=performance.now(), returning=options.direction==='return';
-            const flight=stack(job,from,artwork,getComputedStyle(source).borderRadius);holdDrawn(job,source);
+            const from=cardBox(source,options.returnCard?.aspect||2/3), previous=page(), begin=performance.now(), returning=options.direction==='return';
+            if (from.width<1 || from.height<1) return simple(job,options.navigate);
+            const landing=node=>cardBox(node,from.width/from.height);
+            const flight=stack(job,from,artwork,getComputedStyle(source).borderRadius);
+            if (fromArt) animate(job,flight.root,[{opacity:0},{opacity:1}],{duration:COVER_MS});
+            else holdDrawn(job,source);
             job.poster=flight.poster;job.posterFrom=from;
             // Fly at once to where this destination's poster landed last time, to
             // the card that was left, or to where the page is known to draw it.
@@ -769,9 +791,10 @@
             if(!usable(target))return missing();
             // An image without fixed dimensions changes size when it decodes.
             // A landed poster covers it while it does.
-            if (target.tagName==='IMG' && !target.complete) await wait(job,()=>target.complete,Math.max(0,Math.min(200,(landAt?landAt-CORRECT_MS:job.start+DEADLINE_MS-SHORT_FLIGHT_MS)-performance.now())),16);
+            if (!detailArt(target) && target.tagName==='IMG' && !target.complete) await wait(job,()=>target.complete,Math.max(0,Math.min(200,(landAt?landAt-CORRECT_MS:job.start+DEADLINE_MS-SHORT_FLIGHT_MS)-performance.now())),16);
             if(job.signal.aborted)return result;
-            let to=box(target),now=performance.now(),end=aim;
+            let to=landing(target),now=performance.now(),end=aim;
+            if (to.width<1 || to.height<1) return missing();
             job.metric.targetMs=now-job.start;if(job.metric.aim!=='lift')job.metric.aimErrorPx=Math.max(...['x','y','width','height'].map(k=>Math.abs(aim[k]-to[k])));
             // A poster that already landed is corrected instead.
             if (!settle && now+SHORT_FLIGHT_MS>job.start+DEADLINE_MS && (job.metric.aim==='lift'||differs(aim,to))) {
@@ -787,7 +810,7 @@
                     animate(job,flight.root,[{opacity:1},{opacity:0}],{duration:SHORT_REVEAL_MS,easing:soft})]);
                 if(job.signal.aborted)return result;
                 job.metric.landedMs=performance.now()-job.start;
-                remember(key,box(target));
+                if(!detailArt(target))remember(key,box(target));
                 return result;
             }
             if (job.metric.aim==='lift') {
@@ -815,6 +838,7 @@
                 const at=performance.now(), span=Math.min(LENS_DELAY_MS+LENS_MS,Math.max(SHORT_REVEAL_MS,landAt-at)), pace=span/(LENS_DELAY_MS+LENS_MS), revealAt=Math.max(at,landAt-span);
                 job.metric.revealMs=revealAt-job.start;
                 await Promise.all([
+                    detailArt(target) && animate(job,flight.root,[{opacity:1},{opacity:0}],{delay:revealAt-at,duration:span,easing:soft}),
                     animate(job,veil,[{opacity:1},{opacity:0}],{delay:revealAt-at,duration:VEIL_MS*pace,easing:soft}),
                     animate(job,glass,[{opacity:1},{opacity:0}],{delay:revealAt-at+LENS_DELAY_MS*pace,duration:LENS_MS*pace,easing:soft})]);
             })();
@@ -824,7 +848,7 @@
             await sleep(job,landAt-LATE_MS-performance.now());
             if(job.signal.aborted)return result;
             if(!usable(target)){const again=options.findTarget();if(usable(again)){target=again;hold(job,target);}}
-            const late=box(target);now=performance.now();
+            const late=landing(target);now=performance.now();
             if (usable(target) && differs(late,end)) {
                 landAt=Math.max(landAt,now+Math.max(60,Math.min(LATE_MS,job.start+DEADLINE_MS-now)));job.metric.lateCorrection=true;job.metric.plannedEndMs=Math.max(job.metric.plannedEndMs,landAt-job.start);
                 fly(job,flight,'B',end,late,{duration:landAt-now,easing:'cubic-bezier(.4,0,.2,1)'});
@@ -834,9 +858,12 @@
             if(artworkReady(target))predraw(job,target);
             await Promise.all([reveal,sleep(job,landAt-performance.now())]);
             if(job.signal.aborted)return result;
-            const landing=box(flight.poster), actual=box(target);
+            const landed=box(flight.poster), actual=landing(target);
             job.metric.landedMs=performance.now()-job.start;
-            job.metric.landingErrorPx=Math.max(...['x','y','width','height'].map(key=>Math.abs(landing[key]-actual[key])));
+            job.metric.landingErrorPx=Math.max(...['x','y','width','height'].map(key=>Math.abs(landed[key]-actual[key])));
+            // A backdrop isn't a card placeholder. Never leave the old
+            // poster hovering above an interactive page while it loads.
+            if(detailArt(target))return result;
             remember(key,actual);
             freeze(flight);
             job.metric.artworkPending=!artworkReady(target);

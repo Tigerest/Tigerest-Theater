@@ -34,11 +34,12 @@
     // rules for bare elements lose to these.
     const css = `
     body.tigerest-wall-active .skinHeader, body.tigerest-wall-active .mainDrawer, body.tigerest-wall-active .appFooter, body.tigerest-wall-active .appfooter { display: none !important; }
+    body.tigerest-wall-active #tigerest-update-button.tg-update-fallback { display: none !important; }
     .view.tigerest-wall-view { left: 0 !important; right: 0 !important; top: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
     .tgw { --bg: #0b0d12; --ink: #07090d; --panel: #11141b; --panel-2: #171a21; --panel-3: #1d2129;
         --glass: #ffffff0a; --glass-2: #ffffff14; --line: #ffffff12; --line-2: #ffffff22; --line-3: #ffffff3d;
-        --text: #f4f2ed; --dim: #c9c5bb; --mute: #918c82; --faint: #6b675f;
-        --gold: #f0c879; --gold-hi: #f8e2b0; --gold-deep: #e0ae58; --gold-line: #e9bd63; --gold-soft: #f0c87922; --gold-ink: #1d1608;
+        --text: #f6f8fc; --dim: #d1d6df; --mute: #a6aebd; --faint: #8b95a6;
+        --gold: var(--tgs-accent, #FFB638); --gold-hi: var(--tgs-accent-hi, #FFD58C); --gold-deep: var(--tgs-accent-deep, #E0A031); --gold-line: var(--tgs-accent, #FFB638); --gold-soft: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.13); --gold-ink: var(--tgs-accent-ink, #14161C);
         --red: #e03c4a; --coral: #ffb4a8; --green: #8fd6ad; --blue: #9cc2f5; --ease: cubic-bezier(.2, .8, .2, 1);
         position: absolute; inset: 0; z-index: 0; display: flex; flex-direction: column; overflow: hidden; isolation: isolate; color-scheme: dark; outline: 0;
         padding: var(--tgs-safe-top, 0px) var(--tgs-safe-right, 0px) var(--tgs-safe-bottom, 0px) var(--tgs-safe-left, 0px);
@@ -76,16 +77,15 @@
     .tgw .tw-top { flex: none; display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; padding: 16px 28px 14px; border-bottom: 1px solid var(--line); }
     .tgw .tw-back { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--glass); color: var(--dim); transition: background .18s, border-color .18s, color .18s, transform .18s var(--ease); }
     .tgw .tw-back:hover { background: var(--glass-2); border-color: var(--line-3); color: var(--text); transform: translateX(-2px); }
-    .tgw .tw-brand { position: relative; display: flex; align-items: baseline; gap: 11px; min-width: 0; padding-left: 14px; }
-    .tgw .tw-brand::before { content: ""; position: absolute; left: 0; top: 18%; bottom: 14%; width: 3px; border-radius: 2px; background: var(--gold); }
-    .tgw .tw-brand small { font-size: 10px; letter-spacing: .2em; color: #afa89e; text-transform: uppercase; }
-    .tgw .tw-brand b { font-size: 24px; font-weight: 750; letter-spacing: .025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tgw .tw-brand { position: relative; display: flex; align-items: baseline; gap: 11px; min-width: 0; }
+        .tgw .tw-brand small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .tgw .tw-brand b { font-size: 22px; font-weight: 750; letter-spacing: .025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tgw .tw-brand span { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .tgw .tw-retry { margin-left: 6px; padding: 1px 9px; border: 1px solid var(--gold-line); border-radius: 999px; background: var(--gold-soft); color: var(--gold-hi); font: inherit; cursor: pointer; }
     .tgw .tw-retry:hover { background: var(--gold); color: var(--gold-ink); }
     .tgw .tw-search { flex: 1 1 260px; max-width: 540px; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px; background: var(--glass); border: 1px solid var(--line); border-radius: 8px; transition: background .2s, border-color .2s, box-shadow .2s; }
     .tgw .tw-search:hover { background: #ffffff10; border-color: var(--line-2); }
-    .tgw .tw-search:focus-within { background: #ffffff14; border-color: var(--gold-line); box-shadow: 0 0 0 3px #f0c8791f; }
+    .tgw .tw-search:focus-within { background: #ffffff14; border-color: var(--gold-line); box-shadow: 0 0 0 3px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.12); }
     .tgw .tw-search svg { flex: none; opacity: .5; transition: opacity .2s, color .2s; }
     .tgw .tw-search:focus-within svg { opacity: 1; color: var(--gold); }
     .tgw .tw-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; user-select: text; -webkit-user-select: text; }
@@ -96,18 +96,14 @@
     .tgw .tw-sort { height: 36px; padding: 0 30px 0 12px; background: var(--glass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23c9c5bb' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center; border: 1px solid var(--line); border-radius: 6px; appearance: none; -webkit-appearance: none; color: var(--dim); transition: background-color .18s, border-color .18s, color .18s; }
     .tgw .tw-sort:hover { background-color: var(--glass-2); border-color: var(--line-2); color: var(--text); }
     .tgw .tw-seg { display: inline-flex; height: 36px; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); }
-    .tgw .tw-seg button { border: 0; border-radius: 4px; background: none; padding: 0 12px; color: var(--mute); transition: background .18s, color .18s; }
+    .tgw .tw-seg button { display: inline-flex; align-items: center; justify-content: center; width: 36px; border: 0; border-radius: 4px; background: none; padding: 0; color: var(--mute); transition: background .18s, color .18s; }
+    .tgw .tw-seg button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .tgw .tw-seg button:hover { color: var(--text); }
-    .tgw .tw-seg button.on { background: var(--gold-soft); color: var(--gold); box-shadow: inset 0 0 0 1px #e9bd6359; }
-    .tgw .tw-link { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px; border: 1px solid #e9bd63b3; border-radius: 6px; background: linear-gradient(180deg, #f0c87933, #f0c87917); color: var(--gold); font-weight: 600; white-space: nowrap; transition: background .2s, color .2s, box-shadow .2s, transform .2s var(--ease), border-color .2s; }
-    .tgw .tw-link::after { content: "→"; font-weight: 400; transition: transform .2s var(--ease); }
-    .tgw .tw-link:hover { background: linear-gradient(135deg, #f6d795, var(--gold-deep)); color: var(--gold-ink); border-color: transparent; box-shadow: 0 8px 24px #e9bd6338; transform: translateY(-1px); }
-    .tgw .tw-link:hover::after { transform: translateX(3px); }
-    .tgw .tw-link.ghost { background: var(--glass); color: var(--dim); border-color: var(--line); font-weight: 400; }
-    .tgw .tw-link.ghost::after { content: "↗"; color: var(--gold); }
-    .tgw .tw-link.ghost:hover { background: var(--glass-2); color: var(--text); border-color: var(--line-3); box-shadow: none; }
-    .tgw .tw-link.ghost:hover::after { transform: translate(2px, -2px); }
-    .tgw .tw-host { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); color: var(--dim); font: inherit; white-space: nowrap; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+    .tgw .tw-seg button.on { background: #ffffff1f; color: var(--text); box-shadow: 0 2px 5px #0003; }
+    .tgw .tw-seg button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+    .tgw .tw-link { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px; border: 1px solid rgb(var(--tgs-accent-rgb, 255 182 56) / 0.38); border-radius: 8px; background: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.13); color: var(--gold); font-weight: 600; white-space: nowrap; transition: background .2s, color .2s, box-shadow .2s, transform .2s var(--ease), border-color .2s; }
+        .tgw .tw-link:hover { background: linear-gradient(135deg, var(--tgs-accent-hi, #FFD58C), var(--gold-deep)); color: var(--gold-ink); border-color: transparent; box-shadow: 0 8px 24px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.22); transform: translateY(-1px); }
+        .tgw .tw-host { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); color: var(--dim); font: inherit; white-space: nowrap; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
     .tgw .tw-host[hidden] { display: none; }
     .tgw .tw-host:hover { background: var(--glass-2); color: var(--text); border-color: var(--line-3); }
     .tgw .tw-host:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
@@ -116,18 +112,78 @@
     .tgw .tw-host svg { flex: none; width: 18px; height: 18px; }
     .tgw .tw-host [data-update-dot] { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--bg); }
     .tgw .tw-host [data-update-dot][hidden] { display: none; }
-    .tgw .tw-host[data-unread] { color: var(--gold); border-color: #e9bd6380; }
+    .tgw .tw-host[data-unread] { color: var(--gold); border-color: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.5); }
     .tgw .tw-toggle { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); color: var(--dim); white-space: nowrap; transition: background .18s, border-color .18s, color .18s, transform .18s var(--ease); }
     .tgw .tw-toggle:hover { background: var(--glass-2); border-color: var(--line-3); color: var(--text); transform: translateY(-1px); }
     .tgw .tw-toggle[data-toggle]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--mute); transition: background .18s, box-shadow .18s; }
-    .tgw .tw-toggle.on { border-color: #e9bd63b3; color: var(--gold); background: var(--gold-soft); }
-    .tgw .tw-toggle.on[data-toggle]::before { background: var(--gold); box-shadow: 0 0 8px #f0c879b3; }
+    .tgw .tw-toggle.on { border-color: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.7); color: var(--gold); background: var(--gold-soft); }
+    .tgw .tw-toggle.on[data-toggle]::before { background: var(--gold); box-shadow: 0 0 8px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.7); }
 
     .tgw .tw-body { flex: 1; min-height: 0; display: flex; }
     .tgw .tw-rail { flex: none; width: 264px; overflow-y: auto; padding: 18px 14px 30px 28px; border-right: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #ffffff1a transparent; }
-    .tgw .tw-rail-head { display: none; }
+    .tgw .tw-all-filters, .tgw .tw-facet-title { display: flex; align-items: center; gap: 8px; border: 0; padding: 0; background: transparent; }
+    .tgw .tw-all-filters { width: 100%; min-height: 38px; padding: 0 12px; margin-bottom: 16px; background: var(--glass-2); border-radius: 9px; font-weight: 600; }
+    .tgw .tw-all-filters::after, .tgw .tw-facet-title::after { content: ''; width: 6px; height: 6px; transform: rotate(45deg); border: solid currentColor; border-width: 1.5px 1.5px 0 0; opacity: .6; }
+    .tgw .tw-all-filters::after { margin-left: auto; }
+    .tgw :is(.tw-all-filters, .tw-facet-title):hover { color: var(--gold); }
+    .tgw .tw-filters { --side: 24px; position: fixed; inset: var(--tgs-safe-top,0px) var(--tgs-safe-right,0px) var(--tgs-safe-bottom,0px) var(--tgs-safe-left,0px);
+        width: min(860px, 100vw - 32px - var(--tgs-safe-left,0px) - var(--tgs-safe-right,0px)); max-width: none;
+        height: min(648px, 100vh - 40px - var(--tgs-safe-top,0px) - var(--tgs-safe-bottom,0px)); max-height: none;
+        padding: 0; margin: auto; overflow: hidden; border: 1px solid var(--line-2); border-radius: 20px; background: #1b202a; color: var(--text); box-shadow: 0 20px 70px #0009; }
+    .tgw .tw-filters[open] { display: flex; flex-direction: column; }
+    .tgw .tw-filters::backdrop { background: #080c14ab; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .tgw .tw-filters [hidden] { display: none !important; }
+    .tgw .tw-filters button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; flex: none; padding: 0 10px; height: 40px;
+        border: 0; border-radius: 9px; color: var(--dim); background: transparent; font-size: 13px; font-weight: 550; white-space: nowrap; }
+    .tgw .tw-filters button:hover:enabled { color: white; background: #ffffff14; }
+    .tgw .tw-filters button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+    .tgw .tw-filters button:disabled { color: var(--faint); cursor: default; }
+    .tgw .tw-filters :is(header,footer) { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px var(--side); }
+    .tgw .tw-filters header { border-bottom: 1px solid var(--line); }
+    .tgw .tw-filters header strong { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tgw .tw-filters [data-filter-close] { font-size: 24px; width: 40px; margin-right: -10px; }
+    .tgw .tw-filters footer { border-top: 1px solid var(--line); }
+    .tgw .tw-filters [data-filter-reset] { margin-left: -10px; }
+    .tgw .tw-filters [data-filter-apply], .tgw .tw-filters [data-filter-apply]:enabled:hover { color: #14161c; background: var(--text); min-width: 134px; border-radius: 24px; font-size: 14px; font-weight: 700; }
+    .tgw .tw-filter-body { display: flex; flex: 1; min-height: 0; }
+    .tgw .tw-filter-body nav { flex: none; display: flex; flex-direction: column; width: 162px; padding: 12px; overflow: auto; background: #10141c66; gap: 2px; }
+    .tgw .tw-filter-body nav button { width: 100%; justify-content: space-between; height: 36px; }
+    .tgw .tw-filter-body nav button[aria-pressed=true] { color: var(--gold); background: var(--gold-soft); }
+    .tgw .tw-filter-body section { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px var(--side); }
+    .tgw .tw-filter-body h3 { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; }
+    .tgw .tw-filter-body small { font-size: 12px; color: var(--mute); font-weight: 400; }
+    .tgw .tw-filter-body [data-filter-clear] { margin: 0 -10px 0 auto; }
+    .tgw .tw-filter-body input { flex: none; border: 1px solid transparent; border-radius: 10px; padding: 0 12px; height: 40px; width: 100%;
+        margin: 6px 0 14px; outline: 0; background: var(--glass-2); user-select: text; -webkit-user-select: text; }
+    .tgw .tw-filter-body input:focus { border-color: var(--gold); }
+    .tgw .tw-filter-options { display: grid; align-content: start; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; overflow-y: auto; overscroll-behavior: contain; }
+    .tgw .tw-filter-options button { background: #ffffff0a; justify-content: start; }
+    .tgw .tw-filter-options button[aria-pressed=true] { background: var(--gold-soft); color: var(--gold); }
+    .tgw .tw-filter-options button[aria-pressed=true]::before { content: '✓'; }
+    .tgw .tw-filter-options span { overflow: hidden; text-overflow: ellipsis; }
+    .tgw .tw-filter-options em { margin-left: auto; font-size: 12px; color: var(--mute); }
+    .tgw .tw-filter-options p { grid-column: 1 / -1; margin-top: 28px; text-align: center; color: var(--mute); }
+    .tgw .tw-filter-pages { display: flex; justify-content: center; align-items: center; margin-top: auto; padding-top: 6px; gap: 14px; color: var(--mute); font-size: 12px; }
+    @media (max-width: 760px) {
+        .tgw .tw-filters { --side: 14px; height: min(666px, 100vh - 24px - var(--tgs-safe-top,0px) - var(--tgs-safe-bottom,0px)); }
+        .tgw .tw-filter-body { flex-direction: column; }
+        .tgw .tw-filter-body nav { flex-direction: row; width: 100%; padding: 8px; scrollbar-width: none; }
+        .tgw .tw-filter-body nav button { width: auto; height: 40px; }
+        .tgw .tw-filter-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
+        .tgw .tw-filter-options button, .tgw .tw-filters [data-filter-apply] { height: 44px; }
+        .tgw .tw-filter-body input { font-size: 16px; }
+        .tgw .tw-filter-body section { padding-block: 4px 12px; }
+    }
+    @media (max-height: 500px) {
+        .tgw .tw-filters { --side: 12px; height: calc(100vh - 16px - var(--tgs-safe-top,0px) - var(--tgs-safe-bottom,0px)); }
+        .tgw .tw-filters :is(header,footer), .tgw .tw-filter-body section { padding-block: 3px; }
+        .tgw .tw-filter-body { flex-direction: row; }
+        .tgw .tw-filter-body nav { flex-direction: column; width: 120px; padding: 6px; }
+        .tgw .tw-filter-body input { margin: 0 0 6px; }
+        .tgw .tw-filter-options { grid-template-columns: repeat(auto-fit, minmax(min(125px,100%),1fr)); }
+    }
     .tgw .tw-facet { margin-bottom: 20px; }
-    .tgw .tw-facet h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 10px; font-weight: 600; letter-spacing: .2em; color: #afa89e; }
+    .tgw .tw-facet h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 650; letter-spacing: .02em; color: var(--text); }
     .tgw .tw-facet h3 small { font-size: 10px; font-weight: 400; letter-spacing: 0; color: var(--faint); }
     .tgw .tw-clear { margin-left: auto; border: 0; background: none; padding: 0; font-size: 11px; letter-spacing: 0; color: var(--gold); opacity: .8; transition: opacity .15s; }
     .tgw .tw-clear:hover { opacity: 1; text-decoration: underline; }
@@ -139,10 +195,15 @@
     .tgw .tw-opt:hover { background: #ffffff17; box-shadow: inset 0 0 0 1px #ffffff2b; color: var(--text); }
     .tgw .tw-opt:hover em { color: var(--dim); }
     .tgw .tw-opt:active { transform: scale(.96); }
-    .tgw .tw-opt.on { background: linear-gradient(180deg, #f0c87938, #f0c8791f); box-shadow: inset 0 0 0 1px #e9bd63bf; color: var(--gold-hi); }
-    .tgw .tw-opt.on:hover { background: linear-gradient(180deg, #f0c8794d, #f0c8792b); }
+    .tgw .tw-opt.on { background: linear-gradient(180deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.22), rgb(var(--tgs-accent-rgb, 255 182 56) / 0.12)); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.75); color: var(--gold-hi); }
+    .tgw .tw-opt.on:hover { background: linear-gradient(180deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.3), rgb(var(--tgs-accent-rgb, 255 182 56) / 0.17)); }
     .tgw .tw-opt.on em, .tgw .tw-opt.on i { color: var(--gold); }
     .tgw .tw-opt.zero { opacity: .34; }
+    /* Plain choices read as a two-column list (v3); years, quarters and weekdays stay cells. */
+    .tgw .tw-opts:not(.cells) { gap: 2px 10px; }
+    .tgw .tw-opts:not(.cells) .tw-opt { min-height: 30px; padding: 4px 6px; background: none; box-shadow: none; }
+    .tgw .tw-opts:not(.cells) .tw-opt:hover { background: #ffffff10; box-shadow: none; }
+    .tgw .tw-opts:not(.cells) .tw-opt.on { background: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.14); box-shadow: inset 2px 0 0 var(--gold); color: var(--gold-hi); }
     .tgw .tw-opts.cells .tw-opt { flex-direction: column; justify-content: center; gap: 0; padding: 5px 2px; text-align: center; }
     .tgw .tw-opts.cells .tw-opt em { font-size: 10px; line-height: 1.1; }
     .tgw .tw-opts.cells .tw-opt.wide { grid-column: span 2; }
@@ -158,15 +219,17 @@
     .tgw .tw-preset:hover { background: var(--glass-2); border-color: var(--line-3); color: var(--text); transform: translateY(-1px); }
     .tgw .tw-preset:hover em { color: var(--dim); }
     .tgw .tw-preset:active { transform: scale(.97); }
-    .tgw .tw-preset.on { border-color: transparent; background: linear-gradient(135deg, #f6d795, var(--gold-deep)); color: var(--gold-ink); font-weight: 650; box-shadow: 0 6px 22px #e9bd6333; }
+    .tgw .tw-preset.on { border-color: transparent; background: linear-gradient(135deg, var(--tgs-accent-hi, #FFD58C), var(--gold-deep)); color: var(--gold-ink); font-weight: 650; box-shadow: 0 6px 22px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.2); }
     .tgw .tw-preset.on em { background: #1d160829; color: #3d2d0a; }
-    .tgw .tw-chips { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 46px; padding: 9px 28px; }
-    .tgw .tw-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid #e9bd63a6; border-radius: 14px; background: var(--gold-soft); color: var(--gold); font-size: 13px; transition: background .16s, border-color .16s, color .16s; }
+    .tgw .tw-chips { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 46px; max-height: min(18vh,114px); padding: 9px 28px; overflow-y: auto; overscroll-behavior: contain; }
+    .tgw .tw-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid rgb(var(--tgs-accent-rgb, 255 182 56) / 0.65); border-radius: 14px; background: var(--gold-soft); color: var(--gold); font-size: 13px; transition: background .16s, border-color .16s, color .16s; }
     .tgw .tw-chip::after { content: "×"; opacity: .6; transition: opacity .16s; }
-    .tgw .tw-chip:hover { background: #f0c87938; border-color: var(--gold); }
+    .tgw .tw-chip:hover { background: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.22); border-color: var(--gold); }
     .tgw .tw-chip:hover::after { opacity: 1; }
     .tgw .tw-chip.suggest { border-style: dashed; border-color: var(--line-2); background: none; color: var(--dim); }
-    .tgw .tw-chip.suggest::after { content: none; }
+    .tgw .tw-chip.suggest::after, .tgw .tw-chip[data-more]::after { content: none; }
+    .tgw .tw-chip > span { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    .tgw .tw-chip { max-width: 100%; }
     .tgw .tw-chip.suggest::before { content: "+"; color: var(--gold); }
     .tgw .tw-chip.suggest:hover { border-color: var(--gold-line); border-style: solid; background: var(--gold-soft); color: var(--gold); }
     .tgw .tw-count { margin-left: auto; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -209,25 +272,26 @@
     .tgw .tw-poster img.in { opacity: 1; }
     .tgw .tw-poster::after { content: ""; position: absolute; inset: 0; z-index: 4; background: radial-gradient(circle at calc(50% + var(--px, 0) * 50%) calc(50% + var(--py, -1.3) * 50%), #ffffff47, #ffffff14 30%, #ffffff00 62%); opacity: 0; transition: opacity .3s ease; pointer-events: none; }
     .tgw .tw-card:hover .tw-poster::after { opacity: 1; }
-    .tgw .tw-card.focus .tw-poster { box-shadow: 0 0 0 2px var(--gold-line), 0 10px 28px #00000099, 0 0 26px #c7a56d2b; }
+    .tgw .tw-card.focus .tw-poster { box-shadow: 0 0 0 2px var(--gold-line), 0 10px 28px #00000099, 0 0 26px rgb(var(--tgs-accent-deep-rgb, 224 160 49) / 0.17); }
     .tgw .tw-card:hover .tw-poster, .tgw .tw-card:focus-visible .tw-poster { transform: perspective(820px) translateY(-8px) scale(1.12) rotateX(calc(var(--py, 0) * 10deg)) rotateY(calc(var(--px, 0) * -10deg)); box-shadow: 0 0 0 1px #ffffff47, calc(var(--px, 0) * -16px) calc(26px - var(--py, 0) * 12px) 46px #000000c2; transition: transform .16s ease-out, box-shadow .3s ease; }
-    .tgw .tw-card.focus:hover .tw-poster, .tgw .tw-card.focus:focus-visible .tw-poster { box-shadow: 0 0 0 2px var(--gold), calc(var(--px, 0) * -16px) calc(26px - var(--py, 0) * 12px) 46px #000000c2, 0 0 38px #c7a56d4d; }
+    .tgw .tw-card.focus:hover .tw-poster, .tgw .tw-card.focus:focus-visible .tw-poster { box-shadow: 0 0 0 2px var(--gold), calc(var(--px, 0) * -16px) calc(26px - var(--py, 0) * 12px) 46px #000000c2, 0 0 38px rgb(var(--tgs-accent-deep-rgb, 224 160 49) / 0.3); }
     .tgw .tw-card:hover .tw-poster img, .tgw .tw-card:focus-visible .tw-poster img { transform: scale(1.1) translate(calc(var(--px, 0) * -5px), calc(var(--py, 0) * -5px)); }
     .tgw .tw-score { position: absolute; z-index: 2; top: 7px; left: 7px; display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 7px; border-radius: 5px; background: #0b0d12d1; box-shadow: inset 0 0 0 1px #ffffff17; color: var(--text); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .tgw .tw-score.top { color: var(--gold); box-shadow: inset 0 0 0 1px #e9bd6366; }
+    .tgw .tw-score.top { color: var(--gold); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.4); }
     .tgw .tw-score.tmdb { color: var(--dim); font-weight: 600; }
     .tgw .tw-score i { font-size: 9px; font-weight: 400; letter-spacing: .06em; color: var(--mute); }
     .tgw .tw-unwatched { position: absolute; z-index: 2; top: 7px; right: 7px; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: #0b0d12d1; box-shadow: inset 0 0 0 1px #ffffff26; color: var(--text); font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; }
     .tgw .tw-unwatched.new { background: var(--red); box-shadow: 0 0 0 2px #0b0d1299, 0 4px 12px #e03c4a66; color: #fff; }
     .tgw .tw-done { position: absolute; z-index: 2; top: 7px; right: 7px; width: 22px; height: 22px; border-radius: 50%; background: #0b0d12d1; box-shadow: inset 0 0 0 1px #8fd6ad59; color: var(--green); font-size: 12px; line-height: 22px; text-align: center; }
-    .tgw .tw-ribbon { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 28px 10px 8px; background: linear-gradient(#07090d00, #07090dd1 58%, #07090df2); font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tgw .tw-ribbon { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 28px 8px 8px; background: linear-gradient(#07090d00, #07090dd1 58%, #07090df2); font-size: 12px; line-height: 1.4; color: var(--text); white-space: normal; text-wrap: balance; }
+    .tgw .tw-ribbon span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
     .tgw .tw-ribbon.airing { color: var(--gold); font-weight: 600; }
     .tgw .tw-ribbon.airing::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px 1px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: tgw-live 2.4s ease-in-out infinite; }
     @keyframes tgw-live { 50% { opacity: .3; } }
     .tgw .tw-ribbon.gap { color: var(--coral); }
     .tgw .tw-ribbon.soon { color: var(--blue); }
     .tgw .tw-progress { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 3px; background: #ffffff26; }
-    .tgw .tw-progress i { display: block; height: 100%; border-radius: 0 2px 2px 0; background: linear-gradient(90deg, var(--gold-deep), #f6d795); box-shadow: 0 0 8px #f0c87999; }
+    .tgw .tw-progress i { display: block; height: 100%; border-radius: 0 2px 2px 0; background: linear-gradient(90deg, var(--gold-deep), var(--tgs-accent-hi, #FFD58C)); box-shadow: 0 0 8px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.6); }
     .tgw .tw-title { margin-top: 9px; font-size: 13.5px; font-weight: 600; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color .2s; }
     .tgw .tw-card:hover .tw-title, .tgw .tw-card.focus .tw-title, .tgw .tw-card:focus-visible .tw-title { color: var(--gold-hi); }
     .tgw .tw-meta { margin-top: 3px; font-size: 12px; color: #bcbab3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -239,7 +303,7 @@
     .tgw .tw-listhead button:hover { color: var(--text); }
     .tgw .tw-listhead button.on { color: var(--gold); }
     .tgw .tw-line { flex: 1; height: 100%; padding: 0 4px; border-bottom: 1px solid #ffffff0a; border-radius: 6px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; outline: 0; transition: background .18s, color .18s, box-shadow .18s; }
-    .tgw .tw-line:hover, .tgw .tw-line.focus, .tgw .tw-line:focus-visible { background: linear-gradient(90deg, #f0c8791c, #ffffff0a 42%, #ffffff00); color: var(--text); }
+    .tgw .tw-line:hover, .tgw .tw-line.focus, .tgw .tw-line:focus-visible { background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.11), #ffffff0a 42%, #ffffff00); color: var(--text); }
     .tgw .tw-line.focus { box-shadow: inset 3px 0 0 var(--gold); }
     .tgw .tw-line img, .tgw .tw-line .blank { width: 34px; height: 50px; object-fit: cover; border-radius: 4px; background: var(--panel-2); box-shadow: 0 0 0 1px #ffffff14; transition: transform .25s var(--ease), box-shadow .25s; }
     .tgw .tw-line:hover img { transform: scale(1.14); box-shadow: 0 0 0 1px #ffffff40, 0 6px 16px #000000a6; }
@@ -251,12 +315,12 @@
     .tgw .tw-line .gold { color: var(--gold); font-weight: 600; }
     .tgw .tw-line .warn { color: var(--coral); }
     .tgw .tw-pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 11px; background: #ffffff0a; box-shadow: inset 0 0 0 1px #ffffff1f; color: var(--dim); }
-    .tgw .tw-pill.gold { background: var(--gold-soft); box-shadow: inset 0 0 0 1px #e9bd6399; color: var(--gold); }
+    .tgw .tw-pill.gold { background: var(--gold-soft); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.6); color: var(--gold); }
     .tgw .tw-pill.red { background: #e03c4a26; box-shadow: inset 0 0 0 1px #e03c4a99; color: #ff9aa2; }
     .tgw .tw-pill.green { background: #8fd6ad17; box-shadow: inset 0 0 0 1px #8fd6ad59; color: var(--green); }
 
     .tgw .tw-strip { position: relative; flex: none; display: flex; gap: 22px; height: 160px; padding: 16px 28px; border-top: 1px solid var(--line); background: linear-gradient(180deg, #14171ebf, #0b0d12eb); box-shadow: 0 -24px 30px -14px #0b0d12f2; overflow: hidden; }
-    .tgw .tw-strip::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: linear-gradient(90deg, #f0c879a6, #f0c87926 32%, #f0c87900 62%); }
+    .tgw .tw-strip::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.65), rgb(var(--tgs-accent-rgb, 255 182 56) / 0.15) 32%, rgb(var(--tgs-accent-rgb, 255 182 56) / 0) 62%); }
     .tgw .tw-strip > * { animation: tgw-settle .32s var(--ease) both; }
     @keyframes tgw-settle { from { opacity: 0; transform: translateY(5px); } }
     .tgw .tw-strip.empty { align-items: center; justify-content: center; color: var(--mute); font-size: 13px; }
@@ -282,23 +346,27 @@
     .tgw .tw-strip-actions { display: flex; gap: 8px; }
     .tgw .tw-btn { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--glass); color: var(--dim); font-size: 13px; white-space: nowrap; transition: background .18s, color .18s, box-shadow .2s, transform .2s var(--ease), filter .2s; }
     .tgw .tw-btn:hover { background: var(--glass-2); color: var(--text); }
-    .tgw .tw-btn.primary { border: 0; background: linear-gradient(135deg, #f6d795, var(--gold-deep)); color: var(--gold-ink); font-weight: 650; box-shadow: 0 6px 18px #e9bd6329; }
+    .tgw .tw-btn.primary { border: 0; background: linear-gradient(135deg, var(--tgs-accent-hi, #FFD58C), var(--gold-deep)); color: var(--gold-ink); font-weight: 650; box-shadow: 0 6px 18px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.16); }
+    .tgw .tw-btn.primary.play { background: #f7f9fe; color: #10131a; box-shadow: 0 6px 18px #0004; }
+    .tgw .tw-btn.primary.play:hover { background: #e0e5eb; color: #10131a; filter: none; box-shadow: 0 10px 26px #0005; }
     .tgw .tw-btn.primary.play::before { content: "▶"; margin-right: 8px; font-size: 10px; }
-    .tgw .tw-btn.primary:hover { filter: brightness(1.07); box-shadow: 0 10px 26px #e9bd6352; transform: translateY(-1px); color: var(--gold-ink); }
+    .tgw .tw-btn.primary:hover { filter: brightness(1.07); box-shadow: 0 10px 26px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.32); transform: translateY(-1px); color: var(--gold-ink); }
     .tgw .tw-strip-seasons { display: flex; gap: 6px; flex-wrap: wrap; max-height: 52px; overflow: hidden; }
 
     .tgw .sc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .tgw .sc-summary { flex: none; padding: 12px 28px 10px; font-size: 13px; color: var(--dim); display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline; }
     .tgw .sc-summary b { color: var(--text); font-variant-numeric: tabular-nums; }
     .tgw .sc-summary small { font-size: 12px; color: var(--mute); }
+    .tgw .sc-time-help { display: none; }
+    .tgw .sc-actions { display: contents; }
     /* A day keeps room for a title: a window too narrow for seven of them (a tablet held upright) scrolls sideways. */
     .tgw .sc-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(160px, 1fr)); gap: 0 10px; overflow: auto; padding: 0 22px 18px; overscroll-behavior: contain; }
     .tgw .sc-day { min-width: 0; display: flex; flex-direction: column; padding: 0 5px; border-radius: 8px 8px 0 0; }
     .tgw .sc-day h3 { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 8px; margin: 0 -5px 10px; padding: 10px 11px 9px; border-radius: 8px 8px 0 0; background: #0d0f15e6; backdrop-filter: blur(12px); border-bottom: 1px solid var(--line-2); font-size: 15px; font-weight: 700; }
     .tgw .sc-day h3 small { font-size: 11px; font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
     .tgw .sc-day h3 em { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--mute); }
-    .tgw .sc-day.today { background: linear-gradient(#f0c87917, #f0c87908 260px, #f0c87900 520px); }
-    .tgw .sc-day.today h3 { color: var(--gold); background: #1a160de6; border-bottom: 2px solid var(--gold); padding-bottom: 8px; }
+    .tgw .sc-day.today { background: linear-gradient(rgb(var(--tgs-accent-rgb, 255 182 56) / 0.09), rgb(var(--tgs-accent-rgb, 255 182 56) / 0.03) 260px, rgb(var(--tgs-accent-rgb, 255 182 56) / 0) 520px); }
+    .tgw .sc-day.today h3 { color: var(--gold); background: linear-gradient(var(--gold-soft),var(--gold-soft)),var(--panel); border-bottom: 2px solid var(--gold); padding-bottom: 8px; }
     .tgw .sc-day.today h3 small { color: var(--gold); opacity: .8; }
     .tgw .sc-day.past .sc-item { opacity: .78; }
     .tgw .sc-day.past .sc-item:hover { opacity: 1; }
@@ -314,9 +382,9 @@
     .tgw .sc-state.in { color: var(--green); }
     .tgw .sc-state.new { color: #ff9aa2; font-weight: 600; }
     .tgw .sc-state.wait { color: var(--gold); }
-    .tgw .sc-item.mine { background: linear-gradient(90deg, #f0c87921, #ffffff08 72%); box-shadow: inset 0 0 0 1px #f0c87933; }
+    .tgw .sc-item.mine { background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.13), #ffffff08 72%); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.2); }
     .tgw .sc-item.mine::before { content: ""; position: absolute; left: 0; top: 20%; bottom: 20%; width: 3px; border-radius: 0 2px 2px 0; background: var(--gold); }
-    .tgw .sc-item.mine:hover { background: linear-gradient(90deg, #f0c87933, #ffffff14 72%); box-shadow: inset 0 0 0 1px #e9bd638c, 0 12px 26px #00000073; }
+    .tgw .sc-item.mine:hover { background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.2), #ffffff14 72%); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.55), 0 12px 26px #00000073; }
     .tgw .sc-item.absent { background: none; box-shadow: inset 0 0 0 1px #ffffff0a; }
     .tgw .sc-item.absent img { filter: grayscale(1) brightness(.55); }
     .tgw .sc-item.absent b { color: var(--mute); font-weight: 400; }
@@ -324,7 +392,7 @@
     .tgw .sc-item.absent:hover img { filter: grayscale(.25) brightness(.9); }
     .tgw .sc-item.absent:hover b { color: var(--dim); }
     .tgw .sc-none { padding: 14px 6px; font-size: 12px; color: var(--faint); }
-    .tgw .sc-loose { flex: none; padding: 9px 28px 14px; font-size: 12px; color: var(--mute); border-top: 1px solid var(--line); }
+    .tgw .sc-loose { flex: none; max-height: min(20vh,120px); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 9px 28px 14px; font-size: 12px; color: var(--mute); border-top: 1px solid var(--line); }
 
     @media (max-width: 1180px) {
         .tgw .tw-line, .tgw .tw-listhead.on { grid-template-columns: 40px minmax(150px, 2.4fr) 136px 96px 64px 84px; }
@@ -341,16 +409,28 @@
         .tgw .tw-scroll, .tgw .sc-grid { isolation: isolate; }
         .tgw .tw-brand small { display: none; }
         .tgw .tw-brand b { font-size: 19px; }
+        /* Three rows, as v3 has them: the library and the client's buttons, the
+           search, then sort, view and the timetable side by side. */
+        .tgw .tw-tools { display: contents; }
+        .tgw .tw-brand { order: 1; flex: 1 1 0; flex-wrap: wrap; gap: 1px 7px; }
+        .tgw .tw-host { order: 2; }
+        .tgw .tw-host:is([data-tigerest-window-mode],[data-tigerest-messages]) { width: 36px; padding: 0; font-size: 0; gap: 0; }
+        .tgw .tw-host .tigerest-window-label { display: none; }
+        .tgw .tw-host[data-tigerest-messages]::before { content: ""; width: 20px; height: 20px; background-color: currentColor;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='3'/%3E%3Cpath d='M3 6l9 7 9-7'/%3E%3C/svg%3E") center / contain no-repeat; }
+        .tgw .tw-host[data-unread]::after { content: ""; position: absolute; width: 7px; height: 7px; right: 4px; top: 4px; border-radius: 50%; background-color: var(--red); }
         .tgw .tw-search { order: 3; flex-basis: 100%; max-width: none; }
         .tgw .tw-search kbd { display: none; }
-        /* The sheet stands on the real bottom edge, below what the page keeps clear for a gesture bar, and pads itself by as much. */
-        .tgw .tw-rail { position: absolute; z-index: 30; left: 0; right: 0; bottom: calc(0px - var(--tgs-safe-bottom, 0px)); width: auto; max-height: 76%; padding: 0 14px calc(18px + var(--tgs-safe-bottom, 0px)); border: 0; border-top: 1px solid var(--line-2); border-radius: 16px 16px 0 0; background: var(--panel); transform: translateY(102%); transition: transform .26s var(--ease); }
-        .tgw .tw-rail.open { transform: none; box-shadow: 0 -20px 60px #000c; }
-        .tgw .tw-rail-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -14px 12px; padding: 12px 14px 10px; background: var(--panel); border-bottom: 1px solid var(--line); font-weight: 600; }
-        .tgw .tw-rail-head button { border: 0; background: linear-gradient(135deg, #f6d795, var(--gold-deep)); color: var(--gold-ink); border-radius: 6px; height: 30px; padding: 0 14px; font-weight: 600; }
+        .tgw .tw-sort { order: 4; flex: 1 1 0; min-width: 0; }
+        .tgw .tw-seg { order: 5; flex: none; }
+        .tgw .tw-link { order: 6; flex: none; padding: 0 12px; }
+        .tgw .sc-actions { order: 4; display: flex; gap: 8px; flex: 1 0 100%; }
+        .tgw .sc-actions .tw-toggle { flex: 1; justify-content: center; padding-inline: 4px; font-size: 13px; height: 40px; }
+        .tgw .sc-actions [data-page="wall"] { display: none; }
+        .tgw .tw-rail { display: none; }
         .tgw .tw-opts { grid-template-columns: repeat(max(var(--cols, 2), 3), minmax(0, 1fr)); }
         .tgw .tw-presets { padding: 10px 12px 0; }
-        .tgw .tw-chips { padding: 8px 12px; }
+        .tgw .tw-chips { padding: 8px 12px; max-height: 78px; }
         .tgw .tw-filter-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--glass-2); color: var(--text); font-size: 13px; }
         .tgw .tw-strip { height: 128px; padding: 10px 12px; gap: 12px; }
         .tgw .tw-strip-thumb { width: 60px; height: 90px; }
@@ -360,6 +440,10 @@
         .tgw .tw-listhead.on { padding: 6px 12px; }
         .tgw .tw-line .c-eps, .tgw .tw-line .c-state, .tgw .tw-listhead .c-eps, .tgw .tw-listhead .c-state { display: none; }
         .tgw .sc-summary { padding: 8px 12px; }
+        .tgw .sc-summary span:nth-of-type(2) { flex-basis: 100%; order: 2; }
+        .tgw .sc-time-help { display: inline-flex; background: transparent; border: 0; padding: 0 2px; margin-left: auto; color: var(--mute); font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
+        .tgw .sc-time-help[aria-expanded=false] ~ small { display: none; }
+        .tgw .sc-summary small { order: 3; }
         .tgw .sc-grid { grid-template-columns: repeat(7, 78vw); gap: 0; scroll-snap-type: x mandatory; padding: 0 0 12px; }
         .tgw .sc-day { scroll-snap-align: center; padding: 0 12px; border-radius: 0; }
         .tgw .sc-day h3 { margin: 0 -12px 8px; padding: 8px 12px; border-radius: 0; }
@@ -382,40 +466,46 @@
 
     // ---- what the parts of the page say ---------------------------------------
     //
-    // context: {index, selection, expanded, text, total, image(poster, width)}
+    // context: {index, selection, text, total, image(poster, width)}
 
     function railHtml(context, counts) {
-        const {index, selection, expanded} = context;
+        const {index, selection} = context;
         const groups = index.facets.map(facet => {
             const chosen = new Set(selection[facet.key] || []), row = counts.get(facet.key);
             let options = facet.options.map((option, at) => ({...option, count: row[at], on: chosen.has(option.value)}));
             const total = options.length;
             if (facet.open) {
-                // The busiest ones under the current filters first, the chosen ones always.
-                const limit = expanded[facet.key] ? 48 : facet.shown;
-                options = options.filter(option => option.on).concat(options.filter(option => !option.on).sort((a, b) => b.count - a.count).slice(0, limit)).slice(0, Math.max(limit, chosen.size));
+                // Keep the rail compact even for a large selection. The full set is in the editor.
+                const limit = facet.shown;
+                options = options.filter(option => option.on).concat(options.filter(option => !option.on).sort((a, b) => b.count - a.count).slice(0, limit)).slice(0, limit);
             }
             const cells = (facet.columns || 2) >= 4;
             const buttons = options.map(option => `<button class="tw-opt${option.on ? ' on' : ''}${!option.count && !option.on ? ' zero' : ''}${cells && option.label.length > 5 ? ' wide' : ''}" data-facet="${facet.key}" data-value="${esc(option.value)}" title="${esc(option.label)}${option.hint ? '（' + esc(option.hint) + '）' : ''}：${option.count} 部">`
                 + `<span>${esc(option.label)}${option.hint && !cells ? ` <i>${esc(option.hint)}</i>` : ''}</span><em>${option.count}</em></button>`).join('');
-            return `<section class="tw-facet"><h3>${esc(facet.label)}${facet.note ? `<small>${esc(facet.note)}</small>` : ''}${chosen.size ? `<button class="tw-clear" data-clear="${facet.key}">清除</button>` : ''}</h3>`
+            return `<section class="tw-facet"><h3><button class="tw-facet-title" data-more="${facet.key}" aria-haspopup="dialog">${esc(facet.label)}</button>${facet.note ? `<small>${esc(facet.note)}</small>` : ''}${chosen.size ? `<button class="tw-clear" data-clear="${facet.key}">清除</button>` : ''}</h3>`
                 + `<div class="tw-opts${cells ? ' cells' : ''}" style="--cols:${facet.columns || 2}">${buttons}</div>`
-                + (facet.open && total > facet.shown ? `<button class="tw-more" data-more="${facet.key}">${expanded[facet.key] ? '收起' : `更多（共 ${total} 个，也可以直接搜）`}</button>` : '') + '</section>';
+                + (facet.open && total > facet.shown ? `<button class="tw-more" aria-haspopup="dialog" data-more="${facet.key}">更多（${total}）</button>` : '') + '</section>';
         });
-        return `<div class="tw-rail-head"><span>筛选</span><button data-sheet="close">看 ${context.total} 部</button></div>` + groups.join('');
+        return '<button class="tw-all-filters" data-sheet="open" aria-haspopup="dialog">全部筛选</button>' + groups.join('');
     }
 
     function chipsHtml(context, suggestions) {
         const {index, selection, text} = context, parts = [];
         let active = 0;
-        for (const facet of index.facets) for (const value of selection[facet.key] || []) {
-            const option = facet.options[facet.index.get(value)];
-            if (!option) continue;
-            active++;
-            parts.push(`<button class="tw-chip" data-facet="${facet.key}" data-value="${esc(value)}">${esc(option.label)}${option.hint && facet.key === 'quarter' ? ' ' + esc(option.hint) : ''}</button>`);
+        for (const facet of index.facets) {
+            const selected = (selection[facet.key] || []).filter(value => facet.index.has(value));
+            active += selected.length;
+            if (selected.length > 3) {
+                parts.push(`<button class="tw-chip" data-more="${facet.key}" aria-haspopup="dialog">${esc(facet.label)} · ${selected.length} 项</button>`);
+                continue;
+            }
+            for (const value of selected) {
+                const option = facet.options[facet.index.get(value)];
+                parts.push(`<button class="tw-chip" data-facet="${facet.key}" data-value="${esc(value)}"><span>${esc(option.label)}${option.hint && facet.key === 'quarter' ? ' ' + esc(option.hint) : ''}</span></button>`);
+            }
         }
-        if (text) parts.push(`<button class="tw-chip" data-clear-text="1">搜索：${esc(text)}</button>`);
-        for (const suggestion of suggestions) parts.push(`<button class="tw-chip suggest" data-facet="${suggestion.facet.key}" data-value="${esc(suggestion.value)}" data-suggest="1">${esc(suggestion.facet.label)}：${esc(suggestion.value)}</button>`);
+        if (text) parts.push(`<button class="tw-chip" data-clear-text="1"><span>搜索：${esc(text)}</span></button>`);
+        for (const suggestion of suggestions) parts.push(`<button class="tw-chip suggest" data-facet="${suggestion.facet.key}" data-value="${esc(suggestion.value)}" data-suggest="1"><span>${esc(suggestion.facet.label)}：${esc(suggestion.value)}</span></button>`);
         return `<button class="tw-filter-button" data-sheet="open">筛选${active ? ' · ' + active : ''}</button>` + parts.join('')
             + (active || text ? '<button class="tw-reset" data-reset="1">清除全部</button>' : '')
             + `<span class="tw-count">${context.total === index.cards.length ? `共 ${context.total} 部` : `${context.total} / ${index.cards.length} 部`}</span>`;
@@ -491,7 +581,7 @@
         };
         const columns = week.map(day => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
             + (day.items.map(item).join('') || '<div class="sc-none">没有</div>') + '</section>').join('');
-        const span = `<span>本周 <b>${md(week[0].day)} – ${md(week[6].day)}</b></span>`;
+        const span = `<span>本周 <b>${md(week[0].day)} – ${md(week[6].day)}</b></span><button type="button" class="sc-time-help" aria-expanded="false">时间说明</button>`;
         const summary = model.enriched
             ? `${span}<span>这一季在播 <b>${totals.all}</b> 部 · 片库里有 <b>${totals.library}</b> 部 · 我在追 <b>${totals.mine}</b> 部</span><small>一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。</small>`
             : `${span}<span>片库里正在放送 <b>${totals.all}</b> 部 · 我在追 <b>${totals.mine}</b> 部</span><small>只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。</small>`;
@@ -615,7 +705,7 @@
                 this.columns = 1;
                 for (const entry of this.entries) rows.push({type: 'line', items: [entry], height: 60});
             } else {
-                const least = narrow ? 98 : width < 1100 ? 132 : 150, gap = narrow ? 10 : 16;
+                const least = narrow ? 98 : width < 1100 ? 132 : 144, gap = narrow ? 10 : 16;
                 const columns = Math.max(2, Math.floor((inner + gap) / (least + gap))), cardWidth = Math.floor((inner - gap * (columns - 1)) / columns);
                 Object.assign(this, {columns, cardWidth, gap, posterHeight: Math.round(cardWidth * 1.5)});
                 this.context.posterWidth = Math.min(600, Math.ceil(cardWidth * (window.devicePixelRatio || 1) / 100) * 100);
@@ -676,7 +766,7 @@
                 + `<span class="tw-poster" style="height:${this.posterHeight}px">${image ? `<img loading="lazy" decoding="async" alt="" src="${esc(image)}">` : ''}`
                 + (view.score ? `<span class="tw-score${view.score.tmdb ? ' tmdb' : view.score.top ? ' top' : ''}">${view.score.text}${view.score.tmdb ? '<i>TMDB</i>' : ''}</span>` : '')
                 + (view.unwatched ? `<span class="tw-unwatched${view.fresh ? ' new' : ''}" title="${view.fresh ? '有新入库的集，' : ''}还有 ${view.unwatched} 集没看">${view.unwatched}</span>` : view.done ? '<span class="tw-done" title="看完了">✓</span>' : '')
-                + (view.ribbon ? `<span class="tw-ribbon ${view.kind}">${esc(view.ribbon)}</span>` : '')
+                + (view.ribbon ? `<span class="tw-ribbon ${view.kind}"><span>${esc(view.ribbon).replace(' · ', ' ·</span> <span>')}</span></span>` : '')
                 + (view.progress ? `<span class="tw-progress"><i style="width:${Math.round(view.progress * 100)}%"></i></span>` : '') + '</span>'
                 + `<span class="tw-title">${esc(view.title)}</span><span class="tw-meta">${esc(view.meta)}</span>${view.tags ? `<span class="tw-tags">${esc(view.tags)}</span>` : ''}</div>`;
         }
@@ -770,7 +860,12 @@
         measure(steady = false) {
             // Hidden with its view (Emby is showing a work): everything stays as it was left.
             if (!this.scroll.getClientRects().length) return;
-            const height = this.media.matches ? this.parts.reduce((sum, part) => sum + part.offsetHeight, 0) : 0, before = this.height;
+            // offsetHeight rounds each row separately. Sum the border boxes
+            // before rounding, without picking up the entrance transform.
+            const height = this.media.matches ? Math.round(this.parts.reduce((sum, part) => {
+                if (!part.getClientRects().length) return sum;
+                return sum + parseFloat(getComputedStyle(part).height);
+            }, 0)) : 0, before = this.height;
             if (height !== before) {
                 this.height = height;
                 Object.assign(this.scroll.style, {marginTop: height ? -height + 'px' : '', paddingTop: height ? height + 'px' : ''});
@@ -914,7 +1009,7 @@
                 this.hold();
                 return;
             }
-            this.open({id, type: TYPES.includes(params.type) ? params.type : '', name: names.get(id) || ''}, options.back !== false);
+            this.open({id, type: TYPES.includes(params.type) ? params.type : '', name: names.get(id) || ''}, options.back !== false, params.page === 'schedule' ? 'schedule' : 'wall');
         }
         pause() {
             this.settle();
@@ -923,7 +1018,7 @@
             this.active = false;
             // A menu the page was left under (Emby plays from it) may never answer: the keys are the wall's again when it is back.
             this.menuFor = null;
-            this.find('.tw-rail')?.classList.remove('open');
+            this.filters?.close(false);
             // Only the page on show gives the window back to Emby: one that is dropped
             // later, behind another library's wall, leaves that wall its whole window.
             if (showing !== this) return;
@@ -943,15 +1038,15 @@
         back() {
             // Emby's menu is open over the page: Back closes that, and it is Emby's to do.
             if (this.menuFor) return false;
-            const rail = this.find('.tw-rail');
-            if (rail?.classList.contains('open')) { rail.classList.remove('open'); return true; }
+            if (this.filters) { this.filters.close(); return true; }
             if (this.state?.page !== 'schedule') return false;
             this.swap(() => { this.state.page = 'wall'; });
             return true;
         }
 
         // back: the page is being returned to, so what it showed when a work was opened from it comes back.
-        async open(library, back = true) {
+        // page: where a fresh visit starts (the home's 今日放送 opens the week).
+        async open(library, back = true, page = 'wall') {
             const store = this.store, api = this.api;
             this.unsubscribe?.();
             this.wall?.destroy();
@@ -967,7 +1062,7 @@
             if (!shelf) return this.original(true);
             const saved = back ? kept.get(shelf.key) : null, chosen = prefs.get(shelf.key);
             kept.delete(shelf.key);
-            this.state = saved?.state || {page: 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', expanded: {}, mine: false, all: false};
+            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false};
             this.restore = saved || null;
             this.shelf = shelf;
             this.unsubscribe = shelf.on(() => this.updated());
@@ -986,7 +1081,8 @@
             }).catch(() => {});
         }
 
-        // The library's own page in Emby: after this one, or (replace) in its place.
+        // The library's own page in Emby, in this one's place: the wall is switched off or
+        // cannot show this library. (3.3.6 has no button for it any more; 设置 → 新海报墙 turns the wall off.)
         original(replace = false) {
             const router = services?.router, library = this.library;
             if (!router || !library?.id) return;
@@ -1088,6 +1184,7 @@
         }
 
         mount() {
+            this.filters?.close(false);
             const shelf = this.shelf;
             this.wall?.destroy();
             this.tuck?.destroy();
@@ -1128,14 +1225,13 @@
             const library = this.library, current = this.current;
             const count = !index ? '' : this.countHtml(index);
             const back = '<button class="tw-back" data-act="back" title="返回" aria-label="返回"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
-            const ghost = '<button class="tw-link ghost" data-act="original" title="Emby 自己的媒体库页面">原版视图</button>';
-            if (!index) return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span></span></div><div class="tw-tools">${ghost}${HOST_ACTIONS}</div></header>`;
+            if (!index) return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span></span></div><div class="tw-tools">${HOST_ACTIONS}</div></header>`;
             return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span>${count}</span></div>
                 <label class="tw-search"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
                     <input type="search" autocomplete="off" spellcheck="false" placeholder="${hintOf(index.enriched)}"><kbd>/</kbd></label>
                 <div class="tw-tools"><select class="tw-sort" title="排序"></select>
-                    <span class="tw-seg"><button data-view="poster">海报</button><button data-view="list">列表</button></span>
-                    ${index.type === 'tvshows' ? `<button class="tw-link" data-page="schedule">${scheduleName(index.enriched)}</button>` : ''}${ghost}${HOST_ACTIONS}</div></header>`;
+                    <span class="tw-seg"><button data-view="poster" title="海报" aria-label="海报"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>海报</span></button><button data-view="list" title="列表" aria-label="列表"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h8M5.5 8h8M5.5 12.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="2.6" cy="3.5" r="1" fill="currentColor"/><circle cx="2.6" cy="8" r="1" fill="currentColor"/><circle cx="2.6" cy="12.5" r="1" fill="currentColor"/></svg><span>列表</span></button></span>
+                    ${index.type === 'tvshows' ? `<button class="tw-link" data-page="schedule"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>${scheduleName(index.enriched)}</button>` : ''}${HOST_ACTIONS}</div></header>`;
         }
 
         // Filters, order or search changed, or (keep) the same view has newer data.
@@ -1148,10 +1244,11 @@
             const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed);
             const list = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection});
             this.shown = list;
-            const context = this.context = {index, failed: Boolean(this.shelf?.failed), selection: state.selection, expanded: state.expanded, text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
+            const context = this.context = {index, failed: Boolean(this.shelf?.failed), selection: state.selection, text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
             const groupOf = state.sort === 'premiere' && state.view === 'poster' ? entry => A().groupOf(entry.premiere || '') : null;
             this.find('.tw-rail').innerHTML = railHtml(context, result.counts);
             this.find('.tw-chips').innerHTML = chipsHtml(context, this.suggestions(index));
+            this.filters?.sync();
             const chosen = JSON.stringify(Object.entries(state.selection).filter(([, values]) => values.length).sort());
             const same = preset => !state.text.trim() && state.sort === preset.sort && JSON.stringify(Object.entries(preset.selection).sort()) === chosen;
             this.find('.tw-presets').innerHTML = this.current.presets.map(preset => `<button class="tw-preset${!preset.random && same(preset) ? ' on' : ''}${preset.count === undefined ? ' bare' : ''}" data-preset="${preset.key}">${esc(preset.label)}${preset.count !== undefined ? `<em>${preset.count}</em>` : ''}</button>`).join('');
@@ -1164,7 +1261,8 @@
             if (count) count.innerHTML = this.countHtml(index);
             const search = this.find('.tw-search input'), link = this.find('.tw-link[data-page="schedule"]');
             if (search) search.placeholder = hintOf(index.enriched);
-            if (link) link.textContent = scheduleName(index.enriched);
+            // Only the words change; the calendar before them stays.
+            if (link) link.lastChild.textContent = scheduleName(index.enriched);
             wall.set(list, {view: state.view, groupOf, empty: index.cards.length ? '' : '这个片库里还没有作品。'}, context, keep, place);
             if (list.length) this.peek(list[Math.max(0, wall.focus)], keep);
             else { const strip = this.find('.tw-strip'); strip.className = 'tw-strip empty'; strip.textContent = ''; this.peeked = null; this.ambient(''); }
@@ -1230,15 +1328,15 @@
                 const tucked = keep ? this.tuck?.hidden || 0 : 0, before = this.tuck?.height || 0;
                 this.tuck?.destroy();
                 const answer = index.enriched ? this.answer : null;
-                this.context = {index, selection: {}, expanded: {}, text: '', total: 0, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
+                this.context = {index, selection: {}, text: '', total: 0, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
                 this.model = A().schedule(index, answer, {mine: state.mine, all: state.all});
                 const today = index.clock.today, month = Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1;
                 const picture = entry => entry.card ? this.image(entry.poster, 100) : store.imageUrl(entry.subjectId) || '';
                 this.app.innerHTML = `<header class="tw-top"><button class="tw-back" data-page="wall" title="回海报墙" aria-label="回海报墙"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                     <div class="tw-brand"><small>On air</small><b>${scheduleName(index.enriched)}</b><span>${esc(today.slice(0, 4) + ' ' + (A().SEASON_NAMES[month] || ''))}</span></div>
-                    <div class="tw-tools"><button class="tw-toggle${state.mine ? ' on' : ''}" data-toggle="mine">只看我在追的</button>
-                    ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" data-toggle="all">展示全部当季新番</button>` : ''}
-                    <button class="tw-toggle" data-page="wall">回海报墙</button>${HOST_ACTIONS}</div></header>`
+                    <div class="tw-tools"><div class="sc-actions"><button class="tw-toggle${state.mine ? ' on' : ''}" aria-pressed="${state.mine}" data-toggle="mine">只看我在追的</button>
+                    ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" aria-pressed="${state.all}" data-toggle="all">展示全部当季新番</button>` : ''}
+                    <button class="tw-toggle" data-page="wall">回海报墙</button></div>${HOST_ACTIONS}</div></header>`
                     + scheduleHtml(this.model, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
                 // On a phone the bar and the summary go away with the days, and the days' names stay right below them.
@@ -1367,8 +1465,135 @@
             this.refresh();
         }
 
-        toggle(key, value, mode) {
-            const facet = this.current.index.facets.find(candidate => candidate.key === key), selection = this.state.selection;
+        // The rail is immediate. Only the full editor owns a draft; both
+        // paths share the index's season, tag and search semantics.
+        openFilters(key, trigger) {
+            if (this.filters || !this.wall || !this.current.index.facets.length) return;
+            const state = this.state, dialog = document.createElement('dialog'), pageSize = 48;
+            let draft = Object.fromEntries(Object.entries(state.selection).map(([name, values]) => [name, values.slice()]));
+            let group, result, page = 0;
+            dialog.className = 'tw-filters';
+            dialog.setAttribute('aria-labelledby', 'tw-filters-title');
+            dialog.innerHTML = '<header><strong id="tw-filters-title"></strong><button aria-label="关闭筛选" data-filter-close>×</button></header>'
+                + '<div class="tw-filter-body"><nav aria-label="筛选分组"></nav><section>'
+                + '<h3><span></span><small></small><button data-filter-clear>清除此组</button></h3>'
+                + '<input type="search" autocomplete="off" spellcheck="false"><div class="tw-filter-options"></div>'
+                + '<div class="tw-filter-pages" hidden><button data-filter-prev>上一页</button><span></span><button data-filter-next>下一页</button></div>'
+                + '</section></div><footer><button data-filter-reset>重置条件</button><button data-filter-apply aria-live="polite"></button></footer>';
+            const find = selector => dialog.querySelector(selector);
+            const input = find('input'), nav = find('nav'), list = find('.tw-filter-options'), pages = find('.tw-filter-pages');
+            find('strong').textContent = '筛选' + (this.library.name || '媒体库');
+            const drawOptions = () => {
+                const term = input.value.trim().toLowerCase(), counts = result.counts.get(group.key);
+                const chosen = new Set(draft[group.key]), options = [];
+                // Search all names, but materialize just one page even for a
+                // studio or director index with thousands of entries.
+                group.options.forEach((option, at) => {
+                    if (!term || (option.label + ' ' + (option.hint || '')).toLowerCase().includes(term)) options.push(at);
+                });
+                const count = Math.ceil(options.length / pageSize);
+                page = Math.max(0, Math.min(page, count - 1));
+                pages.hidden = count <= 1;
+                find('[data-filter-prev]').disabled = page === 0;
+                find('[data-filter-next]').disabled = page + 1 >= count;
+                pages.querySelector('span').textContent = (page + 1) + ' / ' + count;
+                list.innerHTML = options.slice(page * pageSize, (page + 1) * pageSize).map(at => {
+                    const option = group.options[at], on = chosen.has(option.value);
+                    const label = esc(option.label + (option.hint ? ' ' + option.hint : ''));
+                    return '<button data-option="' + esc(option.value) + '" aria-pressed="' + on + '" title="' + label + '">'
+                        + '<span>' + label + '</span><em>' + counts[at] + '</em></button>';
+                }).join('') || '<p>没有匹配的选项</p>';
+            };
+            const sync = () => {
+                const index = this.current.index;
+                if (!index.facets.length) { close(); return; }
+                // An index refresh can remove a group while a draft is open.
+                for (const name of Object.keys(draft)) {
+                    const facet = index.facets.find(item => item.key === name);
+                    draft[name] = draft[name].filter(value => facet?.index.has(value));
+                    if (!draft[name].length) delete draft[name];
+                }
+                group = index.facets.find(item => item.key === key) || index.facets[0];
+                key = group.key;
+                result = A().query(index, draft, this.searchAllowed());
+                nav.innerHTML = index.facets.map(item => {
+                    const count = draft[item.key]?.length;
+                    return '<button data-filter-group="' + esc(item.key) + '" aria-pressed="' + (item === group) + '">' + esc(item.label)
+                        + (count ? '<em>' + count + '</em>' : '') + '</button>';
+                }).join('');
+                find('h3 span').textContent = group.label;
+                find('h3 small').textContent = group.note || '';
+                find('[data-filter-clear]').disabled = !draft[key]?.length;
+                find('[data-filter-reset]').disabled = !Object.keys(draft).length;
+                find('[data-filter-apply]').textContent = '查看 ' + result.list.length + ' 部';
+                input.placeholder = '搜索' + group.label;
+                input.setAttribute('aria-label', input.placeholder);
+                drawOptions();
+            };
+            const close = (refocus = true) => {
+                if (this.filters?.close !== close) return;
+                this.filters = null;
+                if (dialog.open) dialog.close();
+                dialog.remove();
+                if (!refocus) return;
+                const target = trigger.isConnected ? trigger : this.find(matchMedia(NARROW).matches ? '.tw-filter-button' : '.tw-all-filters');
+                target?.focus({preventScroll: true});
+            };
+            const revealGroup = () => nav.querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+            input.addEventListener('input', () => { page = 0; drawOptions(); list.scrollTop = 0; });
+            dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+            dialog.addEventListener('keydown', event => {
+                event.stopPropagation();
+                if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); close(); }
+            });
+            dialog.addEventListener('click', event => {
+                event.stopPropagation();
+                if (event.target === dialog) {
+                    const box = dialog.getBoundingClientRect();
+                    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+                    return;
+                }
+                const button = event.target.closest('button');
+                if (!button || button.disabled) return;
+                const set = button.dataset;
+                if ('filterClose' in set) return close();
+                if ('filterApply' in set) {
+                    if (!this.active || this.state !== state || state.page !== 'wall') return close(false);
+                    state.selection = draft;
+                    this.refresh();
+                    return close();
+                }
+                if ('filterNext' in set || 'filterPrev' in set) {
+                    page += 'filterNext' in set ? 1 : -1;
+                    drawOptions(); list.scrollTop = 0;
+                    return;
+                }
+                if (set.option !== undefined) {
+                    if (!this.toggle(key, set.option, 'toggle', draft)) return;
+                    sync();
+                    Array.from(list.children).find(item => item.dataset.option === set.option)?.focus({preventScroll: true});
+                    return;
+                }
+                if (set.filterGroup) key = set.filterGroup;
+                else if ('filterClear' in set) delete draft[key];
+                else if ('filterReset' in set) draft = {};
+                else return;
+                input.value = ''; page = 0; sync(); list.scrollTop = 0;
+                const selected = nav.querySelector('[aria-pressed=true]');
+                if (set.filterGroup) selected?.focus({preventScroll: true});
+                revealGroup();
+            });
+            this.filters = {close, sync};
+            this.root.append(dialog);
+            sync();
+            dialog.showModal();
+            revealGroup();
+            if (!still()) dialog.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
+                {duration: 170, easing: 'cubic-bezier(.2,.8,.2,1)'});
+        }
+
+        toggle(key, value, mode, selection = this.state.selection) {
+            const facet = this.current.index.facets.find(candidate => candidate.key === key);
             if (!facet || !facet.index.has(value)) return false;
             const chosen = selection[key] || [], has = chosen.includes(value);
             if (mode === 'add') { if (!has) selection[key] = facet.single ? [value] : [...chosen, value]; }
@@ -1442,11 +1667,15 @@
         }
 
         click(event) {
+            const help = event.target.closest('.sc-time-help');
+            if (help) {
+                help.setAttribute('aria-expanded', String(help.getAttribute('aria-expanded') !== 'true'));
+                return;
+            }
             const target = event.target.closest('[data-act],[data-facet],[data-clear],[data-more],[data-reset],[data-clear-text],[data-sheet],[data-sort],[data-preset],[data-view],[data-page],[data-toggle],[data-sc]');
             if (!target || !this.state) return;
             const set = target.dataset, state = this.state;
             if (set.act === 'back') return void services?.router.back();
-            if (set.act === 'original') return this.original();
             if (set.act === 'retry') { this.shelf.retry(); return this.mount(); }
             if (set.act === 'open') return void this.openWork(this.peeked);
             if (set.act === 'play') return void this.playWork(this.peeked);
@@ -1458,7 +1687,7 @@
             }
             if (set.page) return this.swap(() => { state.page = set.page; });
             if (set.toggle) { state[set.toggle] = !state[set.toggle]; return this.mountSchedule(true); }
-            if (set.sheet) return void this.find('.tw-rail')?.classList.toggle('open', set.sheet === 'open');
+            if (set.sheet || set.more) return this.openFilters(set.more, target);
             if (set.facet) {
                 event.preventDefault();
                 if (!this.toggle(set.facet, set.value, set.add || set.suggest ? 'add' : 'toggle')) return;
@@ -1469,7 +1698,6 @@
             }
             if (state.page !== 'wall') return;
             if (set.clear) delete state.selection[set.clear];
-            else if (set.more) state.expanded[set.more] = !state.expanded[set.more];
             else if (set.reset || set.clearText) {
                 if (set.reset) state.selection = {};
                 state.text = '';
@@ -1495,8 +1723,7 @@
             if (this.menuFor) return;
             const active = document.activeElement, typing = /^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName || '');
             if (event.key === 'Escape') {
-                const rail = this.find('.tw-rail');
-                if (rail?.classList.contains('open')) { rail.classList.remove('open'); event.stopPropagation(); event.preventDefault(); }
+                if (this.filters) { this.filters.close(); event.stopPropagation(); event.preventDefault(); }
                 else if (typing) { active.blur(); event.stopPropagation(); event.preventDefault(); }
                 return;
             }
@@ -1576,6 +1803,13 @@
         // The page in one of Emby's views: the home's transition into a library and the
         // poster flying back from a work ask it to come in and to show a card.
         pageIn(view) { return (view && pages.get(view)) || null; },
+        // The week's schedule of a library of shows, fresh (the home's 今日放送).
+        showSchedule(item) {
+            if (!services?.router || !enabled() || !isLibrary(item)) return false;
+            const api = services.manager.currentApiClient?.();
+            if (api) kept.delete([api.serverId(), api.getCurrentUserId(), item.Id].join('|'));
+            return services.router.show(routeFor(item) + '&page=schedule');
+        },
         // Back, while one of these pages is shown: true when the page used it up.
         back() { return Boolean(showing?.active && showing.back()); },
         _parts: {Wall, Page, railHtml, chipsHtml, stripHtml, scheduleHtml, listHead, css},

@@ -52,5 +52,34 @@ withBrowser(routes, async ({evaluate, call}) => {
       setTimeout(()=>resolve(document.querySelector('#detail').classList.contains('tigerest-page-enter')),260);
     })`);
     assert.equal(normal,true,'ordinary entrance works once the shared transition ends');
-    console.log('real script worlds: transition exclusivity and recovery passed');
-}).catch(error=>{console.error(error);process.exitCode=1;});
+    // Qt loads the native bridge in MainWorld and the page effects in ApplicationWorld.
+    // A JS global created solely by the latter is invisible to the settings controls.
+    const embedded = process.argv.includes('--webengine');
+    if (!embedded) {
+        await evaluate(`window.jmpInfo = {settings: {main: {enableMPV: false}, appearance: {accent: '#FFB638'}},
+            sections: [], settingsDescriptions: {}, scriptPath: ''};
+            window.qt = {webChannelTransport: {}};
+            window.QWebChannel = class {
+                constructor(_, ready) {
+                    ready({objects: {settings: {
+                        value: async (section, key) => section === 'appearance' && key === 'accent' ? '#5CDEC6' : undefined,
+                        sectionValueUpdate: {connect(handler) { window.sectionChanged = handler; }},
+                        groupUpdate: {connect() {}}
+                    }}});
+                }
+            };`);
+        await evaluate('(function(){\n' + fs.readFileSync(path.join(root, 'native/nativeshell.js'), 'utf8') + '\n})();');
+    }
+    await evaluate('window.initCompleted');
+    assert.equal(await evaluate('typeof window.TigerestAppearance?.applyAccent'), 'function', 'the settings page can change the theme');
+    const accent = () => isolated("getComputedStyle(document.documentElement).getPropertyValue('--tgs-accent').trim()");
+    assert.equal(await accent(), '#5CDEC6');
+    const change = value => evaluate(embedded
+        ? `TigerestAppearance.applyAccent(${JSON.stringify(value)})`
+        : `sectionChanged('appearance', {accent:${JSON.stringify(value)}})`);
+    await change('#74B5FF');
+    assert.equal(await accent(), '#74B5FF', 'native updates reach the shared DOM');
+    await change('invalid');
+    assert.equal(await accent(), '#FFB638', 'malformed values restore the default');
+    console.log('real script worlds: transition exclusivity, recovery and shared accent passed');
+}, {settings: {appearance: {accent: '#5CDEC6'}}}).catch(error=>{console.error(error);process.exitCode=1;});

@@ -16,6 +16,10 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class VideoControls(private val activity: MainActivity,private val player: PlaybackController,private val repository: DanmakuRepository) : FrameLayout(activity) {
+    // The accent (Settings > 主题色, see PlayerAccent) marks progress and presses; labels stay
+    // white on the neutral panels, as on the desktop player.
+    private var accent = PlayerAccent.DEFAULT
+    private val ripples = mutableListOf<RippleDrawable>()
     private val title = TextView(activity).apply { setTextColor(Color.WHITE); textSize = 16f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL }
     private val time = TextView(activity).apply { setTextColor(Color.WHITE); textSize = 13f }
     private val pause = button("暂停") { player.dispatch(if(player.state.paused) "play" else "pause",JSONArray()) }
@@ -43,15 +47,16 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     private val loadingLabel = TextView(activity).apply {
         setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
     }
+    private val spinner = ProgressBar(activity).apply {
+        isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(accent)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     private val loadingIndicator = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
         setPadding(dp(24),dp(20),dp(24),dp(18))
         background = GradientDrawable().apply { setColor(0xc0101010.toInt()); cornerRadius = dp(16).toFloat() }
         visibility = View.GONE; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(ProgressBar(activity).apply {
-            isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(Color.rgb(255,190,56))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        },LinearLayout.LayoutParams(dp(44),dp(44)))
+        addView(spinner,LinearLayout.LayoutParams(dp(44),dp(44)))
         addView(loadingLabel,LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
     }
     private val gestureFeedback = TextView(activity).apply {
@@ -77,11 +82,12 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     }
     private val hideNotice = Runnable { notice.visibility=View.GONE }
     private val messages = LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL }
+    private val skipOutline = GradientDrawable().apply { cornerRadius=dp(12).toFloat();setColor(0xb8101010.toInt());setStroke(dp(1),accent) }
     // Emby's intro marker: offered while the video is inside the intro (PlaybackController).
     private val skipIntro = button("跳过片头") { player.skipIntro() }.apply {
         visibility=View.GONE;setTypeface(typeface,android.graphics.Typeface.BOLD)
         // Over the picture rather than on the bar: a backing and an outline, as on the desktop.
-        background=RippleDrawable(ColorStateList.valueOf(0x40ffbe38),GradientDrawable().apply { cornerRadius=dp(12).toFloat();setColor(0xb8101010.toInt());setStroke(dp(1),Color.rgb(255,190,56)) },null)
+        background=RippleDrawable(ColorStateList.valueOf(PlayerAccent.ripple(accent)),skipOutline,null).also { ripples += it }
     }
     private val gestures = PlayerGestures(activity,player,{ performClick() },{ text ->
         handler.removeCallbacks(hideFeedback);gestureFeedback.text=text;gestureFeedback.visibility=if(text.isEmpty()) View.GONE else View.VISIBLE
@@ -265,10 +271,17 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         }.setNegativeButton("取消",null).create().apply { setOnDismissListener { menuOpen=false; scheduleHide() }; menus += this; show() }
     }
     private fun dp(value: Int) = (value*resources.displayMetrics.density).toInt()
+    fun applyAccent(value: String?) {
+        accent = PlayerAccent.of(value)
+        val tint = ColorStateList.valueOf(accent)
+        seek.progressTintList = tint; seek.thumbTintList = tint; spinner.indeterminateTintList = tint
+        skipOutline.setStroke(dp(1),accent)
+        ripples.forEach { it.setColor(ColorStateList.valueOf(PlayerAccent.ripple(accent))) }
+    }
     private fun button(label: String,action: () -> Unit) = Button(activity).apply {
-        text = label; textSize = 14f; isAllCaps = false; setSingleLine(); setTextColor(Color.rgb(255,190,56)); minWidth = dp(64); minimumWidth = dp(64); minHeight = dp(48); minimumHeight = dp(48); setPadding(dp(10),0,dp(10),0)
+        text = label; textSize = 14f; isAllCaps = false; setSingleLine(); setTextColor(0xFFF4F6FA.toInt()); minWidth = dp(64); minimumWidth = dp(64); minHeight = dp(48); minimumHeight = dp(48); setPadding(dp(10),0,dp(10),0)
         val shape = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0x18181818) }
-        background = RippleDrawable(ColorStateList.valueOf(0x40ffbe38),shape,null)
+        background = RippleDrawable(ColorStateList.valueOf(PlayerAccent.ripple(accent)),shape,null).also { ripples += it }
         setOnClickListener { runCatching(action).onFailure { activity.notify(it.message ?: "操作失败") } }
     }
     fun diagnostics(x: Int,y: Int): JSONObject {

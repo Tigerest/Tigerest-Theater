@@ -178,18 +178,17 @@
             interpolation = {id: 'interpolation', title: '补帧', body: '在「设置 → 视频」里打开补帧，可以把 24 帧的动画补到更高帧率。'};
         }
         // The home's summary entry, by the name it has on this device (home.summaryEntry).
-        const gathered = window.TigerestHomeData?.summaryEntry?.().Name || '继续观看';
         const gestures = '第一次播放时会先教你手势：双击暂停，横着滑快进快退，左右两侧上下滑调亮度和音量，长按画面临时两倍速。';
         return [
             {id: 'welcome', title: '欢迎使用大河影院', welcome: true,
                 body: '用一分钟认识首页、作品页和播放器。' + (mode === 'new' ? '' : leave + '，以后在「客户端 → 客户端设置」里重新打开。')},
-            {id: 'libraries', context: 'home', target: '.tg-home-nav', placement: ['right', 'bottom', 'left', 'top'], title: '媒体库',
-                body: touch ? '你的媒体库都在这里，另有一项「' + gathered + '」。点一下预览它的作品，再点一下进入整个媒体库。'
-                    : '你的媒体库都在这里，另有一项「' + gathered + '」。鼠标停在上面（或用方向键选中），右边就换成它的作品；点一下进入整个媒体库。'},
-            {id: 'hero', context: 'home', target: '.tg-home-stage', placement: ['bottom', 'left', 'top', 'right'], title: '推荐海报',
-                body: '轮播当前媒体库的作品，默认继续观看的排在前面。点海报或「查看作品」打开作品页。'},
+            {id: 'libraries', context: 'home', target: '.tg-home-nav', placement: ['bottom', 'top', 'right', 'left'], title: '媒体夹',
+                body: touch ? '你的媒体库和「我的收藏」都在这里。点一下，下面一行就换成它的作品，再点一下进入整个媒体库；长按可以换横幅。'
+                    : '你的媒体库和「我的收藏」都在这里。鼠标停在上面（或用方向键选中），下面一行就换成它的作品；点一下进入整个媒体库。右键可以换横幅，拖动可以调整顺序。'},
+            {id: 'hero', context: 'home', target: '.tg-home-stage', placement: ['bottom', 'left', 'top', 'right'], title: '正在观看',
+                body: '显示下面选中的作品，每隔几秒换下一部。点海报或「作品详情」打开作品页，看到一半的作品可以直接「从 … 继续」。'},
             {id: 'rail', context: 'home', target: '.tg-home-rail', placement: ['top', 'left', 'right', 'bottom'], title: '作品列表',
-                body: '红点表示还有没看的集，金色细条是上次看到的位置；「查看更多」打开整个媒体库。排序和显示哪些媒体库，在「设置 → 首页设置」里改。'},
+                body: '上面一行是继续观看或我的收藏，点标题切换；下面一行是选中媒体夹的作品。角标是没看的集数，细条是上次看到的位置。「整理首页」调整媒体夹的显示、顺序和横幅。'},
             env.windowControls && {id: 'window', context: 'home', target: '.tg-home-window-mode', placement: ['right', 'bottom', 'left', 'top'], title: '窗口与全屏',
                 body: '在窗口和全屏之间切换。想每次打开就全屏，在「设置 → 首页设置」里打开「启动时自动全屏」。'},
             {id: 'detail', context: 'detail', target: '.mainDetailButtons', placement: ['bottom', 'top', 'right', 'left'], title: '作品页',
@@ -223,8 +222,8 @@
 
     const css = `
 #tigerest-tour{position:fixed;inset:0;z-index:2147483600;pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
- --tgt-bg:rgba(24,23,21,.98);--tgt-border:rgba(239,195,110,.32);--tgt-text:#f1ece3;--tgt-body:#d6cfc2;--tgt-muted:#a39b8d;--tgt-accent:#efc36e;--tgt-accent-hover:#f2d79e;
- --tgt-accent-text:#1d1912;--tgt-secondary:rgba(255,255,255,.08);--tgt-secondary-hover:rgba(255,255,255,.15);--tgt-dim:rgba(6,7,10,.66);--tgt-ring:#efc36e;
+ --tgt-bg:rgba(24,23,21,.98);--tgt-border:rgb(var(--tgs-accent-rgb, 255 182 56) / .32);--tgt-text:#f1ece3;--tgt-body:#d6cfc2;--tgt-muted:#a39b8d;--tgt-accent:var(--tgs-accent, #FFB638);--tgt-accent-hover:var(--tgs-accent-hi, #FFD58C);
+ --tgt-accent-text:#1d1912;--tgt-secondary:rgba(255,255,255,.08);--tgt-secondary-hover:rgba(255,255,255,.15);--tgt-dim:rgba(6,7,10,.66);--tgt-ring:var(--tgs-accent, #FFB638);
  font:14px/1.6 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;color:var(--tgt-text);text-align:left}
 #tigerest-tour.tgt-light{--tgt-bg:#fffdf8;--tgt-border:rgba(200,150,46,.4);--tgt-text:#2e2a24;--tgt-body:#4a443b;--tgt-muted:#7a7164;--tgt-accent:#c8962e;--tgt-accent-hover:#b6851f;
  --tgt-accent-text:#1d1912;--tgt-secondary:rgba(46,42,36,.07);--tgt-secondary-hover:rgba(46,42,36,.14);--tgt-dim:rgba(20,18,15,.55);--tgt-ring:#c8962e}

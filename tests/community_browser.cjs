@@ -6,6 +6,8 @@ const http=require('node:http');
 const net=require('node:net');
 const os=require('node:os');
 const {spawn}=require('node:child_process');
+const {randomInt}=require('node:crypto');
+const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 // The Mac client logs under ~/Library/Logs, one folder per profile id; the
 // other platforms log inside the profile.
@@ -13,6 +15,20 @@ const macLogFolders=profile=>process.platform!=='darwin'||!fs.existsSync(path.jo
     fs.readdirSync(path.join(profile,'profiles')).filter(id=>/^[0-9a-f]{32}$/.test(id))
         .map(id=>path.join(os.homedir(),'Library/Logs/Tigerest Theater/profiles',id));
 const configVersion=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../resources/settings/settings_description.json'),'utf8')).find(section=>section.section==='__meta__').version;
+
+// On Windows the local dynamic range can include e.g. 2049. Chromium
+// and fetch both reject that port, even for a loopback-only fixture.
+async function listenLocal(server) {
+    for (let attempt=0;;attempt++) {
+        try {
+            server.listen(randomInt(49152,65536),'127.0.0.1');
+            await once(server,'listening');
+            return server.address().port;
+        } catch (error) {
+            if (attempt>=15 || !['EADDRINUSE','EACCES'].includes(error.code)) throw error;
+        }
+    }
+}
 
 module.exports=async function withBrowser(routes,work,{settings={},gpu=false,visible=false,prepareProfile,startupTimeout=12000,args:extraArgs=[],maximized=false}={}){
     if(process.env.TIGEREST_ANDROID_FIXTURE) return require('../android/tests/android_browser.cjs')(routes,work,{settings});
@@ -25,14 +41,11 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
         for(const [name,value] of Object.entries(route.headers||{}))res.setHeader(name,value);
         res.end(route.path?fs.readFileSync(route.path):route.body);
     });
-    await new Promise(r=>server.listen(0,'127.0.0.1',r));
-    const url='http://127.0.0.1:'+server.address().port;
+    const url='http://127.0.0.1:'+await listenLocal(server);
     const profile=fs.mkdtempSync(path.join(os.tmpdir(),'tigerest-messages-'));
-    let port,child,socket;
+    let child,socket;
     try{
     if(webengine){
-        const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));
-        port=listener.address().port;await new Promise(r=>listener.close(r));
         const id=require('node:crypto').randomUUID().replaceAll('-','');
         const folder=path.join(profile,'profiles',id);fs.mkdirSync(folder,{recursive:true});
         fs.writeFileSync(path.join(folder,'profile.json'),JSON.stringify({name:'MessagesFixture'}));
@@ -45,18 +58,20 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
         if(maximized)fs.writeFileSync(path.join(folder,'storage.json'),JSON.stringify({version:configVersion,sections:{state:Object.fromEntries([2,3,4].map(n=>[n+' screens: Window-Maximized',true]))}}));
         if(prepareProfile)await prepareProfile(profile,folder,settingsFile);
     }
+    const listener=net.createServer();
+    const port=await listenLocal(listener);
+    await new Promise(r=>listener.close(r));
     // QML parse errors are warnings; include them in captured startup failures.
     const args=webengine?['--config-dir',profile,'--profile','MessagesFixture','--log-level','warn',...(gpu?[]:['--disable-gpu']),...extraArgs,'--remote-debugging-port','127.0.0.1:'+port]
         :[...(visible?[]:['--headless']),...(gpu?[]:['--disable-gpu']),
             '--no-first-run','--no-default-browser-check',...extraArgs,
-            '--remote-debugging-port=0','--user-data-dir='+profile,url];
+            '--remote-debugging-port='+port,'--user-data-dir='+profile,url];
     child=spawn(executable,args,{stdio:['ignore','pipe','pipe'],windowsHide:!visible,cwd:path.dirname(executable)});
     let startup='';child.stdout.on('data',d=>startup=(startup+d).slice(-2000));child.stderr.on('data',d=>startup=(startup+d).slice(-2000));
         const startupDeadline=Date.now()+startupTimeout;
         while(Date.now()<startupDeadline){
             assert.ok(child.exitCode===null&&child.signalCode===null,'browser exited ('+(child.signalCode??child.exitCode)+'): '+startup);
             try{
-                if(!webengine)port=fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0];
                 await fetch('http://127.0.0.1:'+port+'/json/list');break;
             }catch{await delay(100);}
         }

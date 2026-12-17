@@ -24,7 +24,9 @@ file(GLOB_RECURSE ALL_FILES RELATIVE "${SOURCE_DIR}" "${SOURCE_DIR}/*")
 foreach(f ${ALL_FILES})
   # Runtime/user state is never part of an installer/portable distribution.
   # In particular, mapping write credentials belong only to a private profile.
-  if(f MATCHES "^(redist|data|profiles|logs)/" OR f STREQUAL "vc_redist.x64.exe")
+  # windeployqt does not remove optional plugins from a previous staging run.
+  if(f MATCHES "^(redist|data|profiles|logs)/" OR f STREQUAL "vc_redist.x64.exe"
+      OR f STREQUAL "position/qtposition_nmea.dll")
     continue()
   endif()
 

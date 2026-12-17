@@ -20,10 +20,10 @@ class Element {
 }
 const source=fs.readFileSync(path.join(__dirname,'../native/nativeshell.js'),'utf8');
 const start=source.indexOf('function createRifeExtensionPanel(');
-const end=source.indexOf('async function mountTigerestSettings(',start);
+const end=source.indexOf('function createHomeLibraryControl(',start);
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function panel(initial={}){
-    assert.ok(start>=0,'Windows extension panel must exist in shipped settings code');
+    assert.ok(start>=0 && end>start,'isolate the two RIFE controls from the other settings');
     const calls=[],timers=new Map();let status={state:'notInstalled',busy:false,packages:[{id:'rife-nvidia',version:'1.0.0',downloadSize:2100000000,unpackedSize:2630000000,downloadAvailable:false}],runtime:{activated:false},...initial};
     const settings={aiRifeModel:'rife-4.25',aiRifeTarget:60};
     const signal=new Signal();

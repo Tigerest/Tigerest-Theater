@@ -1503,7 +1503,7 @@ function Menu:render()
 			if highlight_opacity > 0 then
 				ass:rect(content_rect.ax, item_ay, content_rect.bx, item_by, {
 					radius = state.radius,
-					color = fg,
+					color = item.active and fga or fg,
 					opacity = highlight_opacity * menu_opacity,
 					clip = item_clip,
 				})
@@ -1585,7 +1585,7 @@ function Menu:render()
 				ass:rect(
 					content_rect.ax - size - 1, item_ay + v_padding,
 					content_rect.ax - 1, item_by - v_padding,
-					{radius = 1 * state.scale, color = fg, opacity = menu_opacity, clip = item_clip}
+					{radius = 1 * state.scale, color = fga, opacity = menu_opacity, clip = item_clip}
 				)
 			end
 
@@ -1631,7 +1631,8 @@ function Menu:render()
 					size = self.font_size_hint,
 					color = font_color,
 					wrap = 2,
-					opacity = 0.5 * menu_opacity,
+					-- Dark on the accent of an active row needs more than half strength to read.
+					opacity = (item.active and 0.8 or 0.5) * menu_opacity,
 					clip = clip,
 				})
 			end

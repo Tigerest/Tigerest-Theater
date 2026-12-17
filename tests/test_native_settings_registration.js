@@ -5,10 +5,15 @@ const vm = require('node:vm');
 
 function modules() {
     const registrations = new Map();
+    // Drive the route list from the shared catalog so a newly exposed page
+    // cannot silently lack a controller. Also emulate the retired other page.
+    const sections = require('../resources/settings/settings_description.json')
+        .filter(group => group.values && !group.hidden)
+        .map(({section:key,order}) => ({key,order}));
+    sections.push({key:'other',order:99});
     const context = {console, AbortController, setInterval:()=>1, clearInterval(){}, setTimeout:()=>1,
-        location:{origin:'http://test.invalid'}, jmpInfo:{version:'test',
-            sections:['main','home','audio','video','subtitles','mpv','danmaku','shortcuts','other'].map((key,order)=>({key,order:order+1})),
-            settingsDescriptions:Object.fromEntries(['main','home','audio','video','subtitles','mpv','danmaku','shortcuts','other'].map(key=>[key,[]]))}, NativeShell:{AppHost:{}}};
+        location:{origin:'http://test.invalid'}, jmpInfo:{version:'test',sections,
+            settingsDescriptions:Object.fromEntries(sections.map(({key})=>[key,[]]))}, NativeShell:{AppHost:{}}};
     context.window = context; context.globalThis = context;
     const shell=fs.readFileSync(__dirname+'/../native/nativeshell.js','utf8');
     const categoriesStart=shell.indexOf('function getTigerestSettingsCategories(');
@@ -77,12 +82,12 @@ test('only supported categories appear once in native settings menus', () => {
     const routes=menuRoutes(plugin.getRoutes());
     // 2.9.4 merged the former "other" page into the mpv.conf editor.
     assert.deepEqual(Array.from(routes,route=>route.tigerestSettingsSection),
-        ['main','home','audio','video','subtitles','mpv','danmaku','shortcuts']);
+        ['main','appearance','home','audio','video','subtitles','mpv','danmaku','shortcuts']);
     for(const route of routes){
         assert.equal(route.type,'settings');
         assert.equal(route.settingsTheme,true);
         assert.ok(route.order>=25 && route.order<26);
-        assert.ok(registrations.has(route.controller));
+        assert.ok(registrations.has(route.controller),`missing controller for ${route.path}: ${route.controller}`);
     }
     context.tigerestAndroidApi={};
     context.jmpInfo.sections=context.jmpInfo.sections.filter(section=>section.key!=='other');
@@ -100,7 +105,7 @@ test('category routes use semantic Emby material icons from shared category meta
     // Verified against Emby 4.10's mi_2024_05 font cmap: desktop_windows,
     // volume_up, videocam, closed_caption, high_quality, chat and tune;
     // keyboard for the shortcuts page.
-    const icons={main:'&#xe30c;',home:'&#xe88a;',audio:'&#xe050;',video:'&#xe04b;',subtitles:'&#xe01c;',
+    const icons={main:'&#xe30c;',appearance:'&#xe40a;',home:'&#xe88a;',audio:'&#xe050;',video:'&#xe04b;',subtitles:'&#xe01c;',
         mpv:'&#xe024;',danmaku:'&#xe0b7;',shortcuts:'&#xe312;',other:'&#xe429;'};
     for(const android of [false,true]){
         context.tigerestAndroidApi=android?{}:null;

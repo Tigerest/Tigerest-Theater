@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrlQuery>
+#include <QRegularExpression>
 #include "display/DisplayComponent.h"
 #include "settings/SettingsComponent.h"
 #include "system/SystemComponent.h"
@@ -519,6 +520,7 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/options", MPV_FORMAT_NODE);
   // uosc shows the mode's button only where the mode exists.
   m_mpv->setPropertyAsync("user-data/tigerest/pro/available", proModeAvailable());
+  publishAccent();
   mpv_observe_property(m_mpv->mpv(), 0, "fullscreen", MPV_FORMAT_FLAG);
   mpv_observe_property(m_mpv->mpv(), 0, "vo", MPV_FORMAT_STRING);
   mpv_observe_property(m_mpv->mpv(), 0, "gpu-api", MPV_FORMAT_STRING);
@@ -703,8 +705,24 @@ void PlayerComponent::initializeMpv()
   if (auto* s = SettingsComponent::Get().getSection(SETTINGS_SECTION_MPV))
     connect(s, &SettingsSection::valuesUpdated, this, &PlayerComponent::updateMpvConfiguration);
 
+  if (auto* s = SettingsComponent::Get().getSection(QStringLiteral("appearance")))
+    connect(s, &SettingsSection::valuesUpdated, this, &PlayerComponent::publishAccent);
+
   connect(this, &PlayerComponent::onMpvEvents, this, &PlayerComponent::handleMpvEvents, Qt::QueuedConnection);
   emit onMpvEvents();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// The accent the pages use (Settings > 主题色) for uosc's progress, volume and chosen menu
+// item. Only a checked #RRGGBB goes to mpv; anything else is the default orange.
+void PlayerComponent::publishAccent()
+{
+  if (!m_mpv)
+    return;
+  static const QRegularExpression hex(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+  const QString value = SettingsComponent::Get().value(QStringLiteral("appearance"), QStringLiteral("accent")).toString().trimmed();
+  m_mpv->setPropertyAsync(QStringLiteral("user-data/tigerest/accent"),
+                          hex.match(value).hasMatch() ? value.toUpper() : QStringLiteral("#FFB638"));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

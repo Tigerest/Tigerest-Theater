@@ -26,7 +26,7 @@
         Object.assign(toast.style, {
             position: 'fixed', left: '50%', bottom: '48px', transform: 'translateX(-50%)', zIndex: '2147483000',
             maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', padding: '12px 18px', borderRadius: '10px',
-            background: 'rgba(22,21,19,.96)', color: '#ece7dd', border: '1px solid rgba(239,195,110,.32)',
+            background: 'rgba(22,21,19,.96)', color: '#ece7dd', border: '1px solid rgb(var(--tgs-accent-rgb, 255 182 56) / .32)',
             font: '14px/1.5 system-ui,"Microsoft YaHei",sans-serif', overflowWrap: 'anywhere'
         });
         document.body.appendChild(toast);

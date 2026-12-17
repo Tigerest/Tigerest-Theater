@@ -261,7 +261,13 @@
             // Emby 4.9 shows the backdrop about 100 ms before it puts the card
             // in the main image, and a narrow window's poster landed on the
             // backdrop: take it only once that card is there and hidden.
-            for (const selector of ['.detailImageContainer-main img.cardImage','.detailImageContainer img','.detailImageContainer .primaryImage',
+            // detailPage.js puts the work's own art at the top of Emby's page in a
+            // wide window and hides the poster there; land on that art. Until Emby
+            // has said which item the page shows, the poster may still be the one
+            // about to go.
+            const page = window.TigerestDetailPage;
+            if (page && window.matchMedia('(min-width: 50em)').matches && page.waiting?.(root, id)) return null;
+            for (const selector of [page?.artSelector || '.tg-detail-art img','.detailImageContainer-main img.cardImage','.detailImageContainer img','.detailImageContainer .primaryImage',
                 '.detailImageContainer .cardImageContainer','.detailImageContainer','.itemDetailImage','.itemBackdropContainer > .itemBackdrop']) {
                 if (selector.startsWith('.itemBackdropContainer') && Array.from(root.querySelectorAll('.detailImageContainer-main')).some(main => !main.querySelector('.card'))) return null;
                 const visible = Array.from(root.querySelectorAll(selector)).find(node => {
@@ -309,7 +315,7 @@
                     await effect('poster', {source: posterNode(returning.itemId, true), itemId: returning.itemId,
                         findTarget: () => pressed() || posterNode(targetId), prepareTarget: nested ? undefined : async signal => {
                             targetId = await prepareLibraryPoster(returning.itemId,signal,returning.presentationKey,fromHome ? returning.library : null) || targetId;
-                        }, navigate, direction: 'return', landingRect: returning.sourceRect, revealCards: !nested,
+                        }, navigate, direction: 'return', landingRect: returning.sourceRect, returnCard: returning.returnCard, revealCards: !nested,
                         // Emby restores the wall up to a card row off where it was left (87 px on iPad).
                         restoreScroll: () => {
                             const kept = returning.sourceScroll;
@@ -381,15 +387,23 @@
             const previous = entry, ticket = ++revision, nested = origin === 'detail';
             // Returning from a nested detail page restores the flight back from the page below it.
             const parent = nested && matchesEntry() ? previous : null;
+            const shape = posterShape(card.item), bounds = source?.getBoundingClientRect?.();
+            // A wide Emby page may show its own backdrop instead of a poster.
+            // Its art and text bounds depend on the item, so an old poster
+            // preset or the previous item's landing is not a safe prediction.
+            const wide = window.TigerestDetailPage && window.TigerestServer?.kind !== 'jellyfin'
+                && window.matchMedia('(min-width: 50em)').matches && ['Series','Movie','Season','Episode'].includes(card.item.Type);
             entry = {itemId: card.item.Id, presentationKey: card.item.PresentationUniqueKey, library, account: account(), origin,
                 homeOwned: !nested && (origin === 'home' || !!matchesLibrary()), favoritesReturn: libraryContext?.favoritesReturn,
                 libraryPath: origin === 'home' ? libraryUrl(library) : path(), parent, source: nested ? source : null,
-                sourceRect: origin === 'home' || !source?.getBoundingClientRect ? null : (({x, y, width, height}) => ({x, y, width, height}))(source.getBoundingClientRect()),
+                sourceRect: origin === 'home' || !bounds ? null : {x:bounds.x, y:bounds.y, width:bounds.width, height:bounds.height},
+                returnCard: {url: source?.currentSrc || source?.src, aspect: bounds?.width && bounds.height
+                    ? bounds.width / bounds.height : {portrait:2/3, thumb:16/9, square:1}[shape]},
                 sourceScroll: origin === 'home' || nested || !source ? null : (node => node && {node, top: node.scrollTop})(scrollerOf(source))};
-            const shape = posterShape(card.item);
             try {
                 return await effect('poster', {source, itemId: card.item.Id, findTarget: () => posterNode(card.item.Id, true), navigate, direction: 'enter',
-                    landingKey: ['detail', window.TigerestServer?.kind || '', card.item.Type || '', shape].join('|'), presetRect: detailPreset(card.item, shape)});
+                    landingKey: wide ? undefined : ['detail', window.TigerestServer?.kind || '', card.item.Type || '', shape].join('|'),
+                    presetRect: wide ? null : detailPreset(card.item, shape)});
             } catch (error) { if (ticket === revision) entry = previous; throw error; }
         },
         async openLibrary({gallery: home, library, navigate}) {
@@ -407,6 +421,8 @@
         },
         handleNativeBack() {
             if (motion.busy) return true;
+            // A wall opened from a drawer or a deep link has no home transition to match.
+            if (window.TigerestAnimeWall?.back()) return true;
             if (!bindings || (!matchesEntry() && !matchesLibrary())) return false;
             Promise.resolve(bindings.router.back()).catch(error => console.warn('Tigerest Theater: back navigation failed', error));
             return true;

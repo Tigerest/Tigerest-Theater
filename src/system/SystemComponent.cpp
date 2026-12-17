@@ -1266,6 +1266,7 @@ QString SystemComponent::getNativeShellScript()
     ":/web-client/extension/homeBackdrop.js",
     ":/web-client/extension/homeTransitions.js",
     ":/web-client/extension/homeMotion.js",
+    ":/web-client/extension/detailPage.js",
     ":/web-client/extension/onboardingTour.js",
     ":/web-client/extension/librarySearchData.js",
     ":/web-client/extension/librarySearch.js",

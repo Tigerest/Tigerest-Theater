@@ -44,6 +44,16 @@ withBrowser({'/': {type: 'text/html', body: host}, '/shelf.html': {type: 'text/h
     assert.deepEqual((await gesture('mouse', -60, 'pointercancel')).dragging, true);
     assert.deepEqual(await click('#outside'), ['outside'], 'nor does a drag that was cancelled');
 
+    // A zoomed cover overflows its clipped button. The row should still own the drag.
+    await evaluate(`(() => {
+        const card = document.querySelector('.card[data-at="2"]');
+        card.style.overflow = 'hidden';
+        card.innerHTML = '<span style="display:block;transform:scale(1.35)">cover</span>';
+    })()`);
+    assert.deepEqual(await gesture('mouse', -64, 'pointerup'), {left: 164, dragging: true, after: false},
+        'a clipped image does not consume a horizontal drag');
+    assert.deepEqual(await click('.card[data-at="2"]'), [], 'the release does not enter the library');
+
     // ---- a finger, a pen: the scroll is the browser's, and no click follows it ----
     for (const pointerType of ['touch', 'pen']) {
         assert.deepEqual(await gesture(pointerType, -60, 'pointercancel'), {left: 100, dragging: false, after: false}, pointerType + ': the script leaves the shelf to the browser');

@@ -206,8 +206,8 @@
 
         // HomeView still owns /home and its favorites tab. Replace its home
         // controller so every existing Home command uses the same gallery.
-        defineModule('home/hometab.js', ['modules/tabbedview/basetab.js', 'connectionManager', 'appRouter', 'modules/maintabsmanager.js'], function (baseTab, connectionManager, appRouter, mainTabsManager) {
-            const BaseTab = moduleValue(baseTab), manager = moduleValue(connectionManager), router = moduleValue(appRouter), tabs = moduleValue(mainTabsManager);
+        defineModule('home/hometab.js', ['modules/tabbedview/basetab.js', 'connectionManager', 'appRouter', 'modules/maintabsmanager.js', 'playbackManager'], function (baseTab, connectionManager, appRouter, mainTabsManager, playbackManager) {
+            const BaseTab = moduleValue(baseTab), manager = moduleValue(connectionManager), router = moduleValue(appRouter), tabs = moduleValue(mainTabsManager), playback = moduleValue(playbackManager);
             function HomeTab(view, params, options) { BaseTab.apply(this, arguments); }
             Object.assign(HomeTab.prototype, BaseTab.prototype);
             HomeTab.prototype.onTemplateLoaded = function () {
@@ -220,7 +220,7 @@
                 // Select the active original HomeView tab. Some Emby versions'
                 // showFavorites() helper emits /home&tab=favorites, losing the
                 // query parameter and reopening the home tab instead.
-                this.gallery = new window.TigerestHomeGallery(this.view, { apiProvider: () => manager.currentApiClient(), router, openFavorites: () => tabs.selectedTabIndex(1) });
+                this.gallery = new window.TigerestHomeGallery(this.view, { apiProvider: () => manager.currentApiClient(), router, playback, openFavorites: () => tabs.selectedTabIndex(1) });
                 window.TigerestHomeMotion?.setGallery(this.gallery);
                 BaseTab.prototype.onTemplateLoaded.apply(this, arguments);
             };
@@ -316,7 +316,7 @@
             return SettingsView;
         };
         defineModule('tigerest/settings-view.js', settingsViewDependencies, createSettingsView());
-        for (const section of ['main', 'home', 'audio', 'video', 'subtitles', 'mpv', 'danmaku', 'shortcuts', 'other'])
+        for (const section of ['main', 'appearance', 'home', 'audio', 'video', 'subtitles', 'mpv', 'danmaku', 'shortcuts', 'other'])
             defineModule(`tigerest/settings-${section}-view.js`, settingsViewDependencies, createSettingsView(section));
 
         defineModule('tigerest/mpv-video.js', [

@@ -101,7 +101,8 @@ withClient(async ({call, evaluate, until, delay, process: child, session}) => {
             const visible=n=>{const r=n.getBoundingClientRect();return r.width>1&&r.height>1&&getComputedStyle(n).visibility!=='hidden';};
             const flight=window.__flight.filter(f=>f.poster);
             const timeline=[];for(const f of window.__flight){const key=JSON.stringify([f.main,f.back]);if(timeline.at(-1)?.key!==key)timeline.push({key,t:f.t,main:f.main,back:f.back});}
-            const main=[...page.querySelectorAll('.detailImageContainer-main img.cardImage')].find(visible)||[...page.querySelectorAll('.detailImageContainer-main .cardImageContainer')].find(visible);
+            // Wider than 50em the item page shows its art top right (native/detailPage.js) and hides the poster.
+            const main=[...page.querySelectorAll('.tg-detail-art img')].find(visible)||[...page.querySelectorAll('.detailImageContainer-main img.cardImage')].find(visible)||[...page.querySelectorAll('.detailImageContainer-main .cardImageContainer')].find(visible);
             const back=[...page.querySelectorAll('.itemBackdropContainer > .itemBackdrop')].find(visible);
             const landed=flight.at(-1)?.poster;
             return {metric:{kind:last.kind,aim:last.aim,fallback:last.fallback,aimErrorPx:last.aimErrorPx,landingErrorPx:last.landingErrorPx,targetMs:Math.round(last.targetMs),totalMs:Math.round(last.totalMs)},
@@ -127,6 +128,6 @@ withClient(async ({call, evaluate, until, delay, process: child, session}) => {
     // Wider than 50em the episode page shows its own 16:9 image; narrower, only the backdrop.
     const verdict = {seriesOnPoster: near(series.landed, series.main), episodeOnItsImage: near(episodeResult.landed, episodeResult.main || episodeResult.backdrop)};
     console.log('verdict', JSON.stringify(verdict));
-    assert.ok(verdict.seriesOnPoster, 'the series poster lands on the detail page poster');
+    assert.ok(verdict.seriesOnPoster, 'the series poster lands on the detail page poster (its art wider than 50em)');
     assert.ok(verdict.episodeOnItsImage, 'the episode thumbnail lands on its image (the backdrop below 50em)');
 }, {visible: true, gpu: true}).catch(error => { console.error(error); process.exitCode = 1; });

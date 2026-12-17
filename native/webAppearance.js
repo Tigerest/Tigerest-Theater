@@ -41,8 +41,19 @@ function mountTigerestAppearanceStyles() {
         style.setAttribute(TIGEREST_APPEARANCE_OWNER_ATTRIBUTE, TIGEREST_APPEARANCE_OWNER);
         style.textContent = `
             :root {
-                --tgs-accent: #ffbe38;
-                --tgs-accent-soft: rgba(255, 190, 56, .16);
+                --tgs-accent: #FFB638;
+                --tgs-accent-rgb: 255 182 56;
+                --tgs-accent-soft: rgb(255 182 56 / .16);
+                --tgs-accent-hi: #FFD58C;
+                --tgs-accent-hi-rgb: 255 213 140;
+                --tgs-accent-deep: #E0A031;
+                --tgs-accent-deep-rgb: 224 160 49;
+                --tgs-accent-ink: #14161C;
+                --tgs-bg: #10131A;
+                --tgs-surface: #191E28;
+                --tgs-surface-raised: #1D222C;
+                --tgs-text: #F6F8FC;
+                --tgs-text-muted: #A6AEBD;
                 --tgs-panel: rgba(20, 23, 31, .72);
                 --tgs-panel-strong: rgba(17, 20, 27, .88);
                 --tgs-panel-border: rgba(255, 255, 255, .10);
@@ -132,7 +143,7 @@ function mountTigerestAppearanceStyles() {
             .emby-scrollbuttons-scrollbutton:focus-visible {
                 color: var(--tgs-accent) !important;
                 background: rgba(17, 20, 27, .96) !important;
-                border-color: rgba(255, 190, 56, .5) !important;
+                border-color: rgb(var(--tgs-accent-rgb, 255 182 56) / .5) !important;
             }
             .emby-scrollbuttons-scrollbutton .md-icon { font-size: 26px !important; }
 
@@ -158,7 +169,7 @@ function mountTigerestAppearanceStyles() {
                 background-image:
                     linear-gradient(180deg, rgba(7, 10, 16, .32), rgba(8, 11, 17, .58)),
                     var(--tgs-ambient-image-a),
-                    radial-gradient(circle at 10% -10%, rgba(255, 190, 56, .08), transparent 32rem),
+                    radial-gradient(circle at 10% -10%, rgb(var(--tgs-accent-rgb, 255 182 56) / .08), transparent 32rem),
                     radial-gradient(circle at 90% 12%, rgba(67, 133, 255, .18), transparent 38rem),
                     linear-gradient(145deg, #111927 0%, #17263b 54%, #11151d 100%);
                 background-position: center;
@@ -173,7 +184,7 @@ function mountTigerestAppearanceStyles() {
                 background-image:
                     linear-gradient(180deg, rgba(7, 10, 16, .32), rgba(8, 11, 17, .58)),
                     var(--tgs-ambient-image-b),
-                    radial-gradient(circle at 88% -8%, rgba(255, 190, 56, .07), transparent 32rem),
+                    radial-gradient(circle at 88% -8%, rgb(var(--tgs-accent-rgb, 255 182 56) / .07), transparent 32rem),
                     radial-gradient(circle at 12% 16%, rgba(67, 133, 255, .18), transparent 38rem),
                     linear-gradient(215deg, #111927 0%, #17263b 54%, #11151d 100%);
                 opacity: 0;
@@ -269,7 +280,7 @@ function mountTigerestAppearanceStyles() {
                 height: 2px;
                 border-radius: 999px;
                 background: var(--tgs-accent);
-                box-shadow: 0 0 14px rgba(255, 190, 56, .44);
+                box-shadow: 0 0 14px rgb(var(--tgs-accent-rgb, 255 182 56) / .44);
             }
 
             .dialog,
@@ -533,7 +544,7 @@ function mountTigerestAppearanceStyles() {
             .emby-input:focus,
             .emby-textarea:focus,
             .emby-select-withcolor:focus {
-                border-color: rgba(255, 190, 56, .70) !important;
+                border-color: rgb(var(--tgs-accent-rgb, 255 182 56) / .70) !important;
                 background-color: rgba(255, 255, 255, .075) !important;
                 box-shadow: 0 0 0 3px var(--tgs-accent-soft) !important;
             }

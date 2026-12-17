@@ -149,10 +149,59 @@ const run = async ({evaluate, call}) => {
     for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length < 2;) await new Promise(done => setTimeout(done, 100));
     assert.deepEqual(await keptKeys(), ['S|U|#works', 'S|U|11'], 'the library and what the backend answered are kept on the device');
     await shot('01-wall');
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) {
+        assert.equal(await evaluate('fixture.page().wall.columns'), 7, 'the 1440px wall fits seven columns');
+        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-ribbon')].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.textContent)`),
+            [], 'the denser poster row keeps the season and episode total visible');
+    }
 
     // ---- filters, shortcuts, order and view ----
     const options = facet => evaluate(`[...document.querySelectorAll('.tw-opt[data-facet="${facet}"]')].map(node => [node.dataset.value, Number(node.querySelector('em').textContent), node.classList.contains('on')])`);
     const tags = await options('tag'), first = tags[0];
+    // Quick picks commit immediately. The full editor must keep its own draft,
+    // including when switching groups, and have a bounded list for large facets.
+    await click('.tw-facet h3 [data-more="tag"]');
+    const full = '.tw-filters[open]', pick = value => full + ' [data-option="' + value + '"]';
+    const findOption = async value => {
+        await evaluate(`(() => { const input = document.querySelector('.tw-filters input'); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+        await frames();
+    };
+    const draftTotal = () => evaluate("Number(document.querySelector('.tw-filters [data-filter-apply]').textContent.match(/[0-9]+/)[0])");
+    await click(pick(first[0]));
+    assert.equal(await draftTotal(), first[1], 'the draft count uses the index');
+    await shot('01-filter-draft');
+    await click(full + ' [data-filter-group="year"]');
+    await click(pick('2024'));
+    await click(full + ' [data-filter-group="tag"]');
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(pick(first[0]))}).getAttribute('aria-pressed')`), 'true', 'switching groups keeps the draft');
+    assert.deepEqual((await view()).selection, {}, 'the open sheet never changes the wall');
+    await key('Escape', 27);
+    assert.ok(await evaluate(`!document.querySelector('.tw-filters') && document.activeElement?.dataset.more === 'tag'`), 'Escape discards and restores focus');
+    assert.equal((await view()).total, 34);
+    const largeTagIndex = () => evaluate(`(() => {
+        const {cards,facets} = fixture.page().current.index, facet = facets.find(f => f.key === 'tag');
+        const {options,index} = facet, lists = cards[0].lists, original = lists.tag;
+        const extras = Array.from({length: 3500}, (_, i) => ({label:'附加名称' + i, value:'extra' + i}));
+        facet.options = options.concat(extras);
+        facet.index = new Map(facet.options.map((opt,at)=>[opt.value,at]));
+        lists.tag = original.concat(extras.slice(-30).map(opt=>facet.index.get(opt.value)));
+        fixture.restoreTags = () => { facet.options = options; facet.index = index; lists.tag = original; };
+        return cards[0].id;
+    })()`);
+    const taggedId = await largeTagIndex();
+    await click('.tw-all-filters');
+    await click(full + ' [data-filter-group="tag"]');
+    assert.ok(await evaluate("document.querySelectorAll('.tw-filters [data-option]').length <= 48"), 'thousands of names are not rendered all at once');
+    await click(full + ' [data-filter-next]');
+    assert.ok(await evaluate("document.querySelector('.tw-filters [data-option]').textContent.includes('附加名称')"), 'options beyond the first page are reachable');
+    await findOption('附加名称3499');
+    assert.equal(await evaluate("document.querySelector('.tw-filters [data-option]').dataset.option"), 'extra3499', 'search finds the very last name');
+    await click(pick('extra3499'));
+    assert.equal(await draftTotal(), 1);
+    await click(full + ' [data-filter-apply]');
+    assert.deepEqual(await evaluate('fixture.page().shown.map(e=>e.card.id)'), [taggedId], 'the last option filters by its actual index');
+    await evaluate('fixture.restoreTags()');
+    await click('.tw-reset');
     await click(`.tw-opt[data-facet="tag"][data-value="${first[0]}"]`);
     seen = await view();
     assert.equal(seen.total, first[1], 'a tag leaves the cards it was counted for');
@@ -212,6 +261,19 @@ const run = async ({evaluate, call}) => {
     seen = await view();
     assert.ok(seen.total >= 1 && seen.total < 34 && seen.focus === '星海旅团', 'pinyin finds a title: ' + JSON.stringify(seen));
     assert.equal(seen.sort, 'match', 'what was typed is ordered by how well it matches');
+    await click('.tw-facet h3 [data-more="tag"]');
+    assert.equal(await draftTotal(), seen.total, 'the wall search restricts the draft count');
+    const searchedTag = await evaluate("Array.from(document.querySelectorAll('.tw-filters [data-option]')).find(n=>Number(n.querySelector('em').textContent)>0).dataset.option");
+    await findOption(searchedTag);
+    await click(pick(searchedTag));
+    const chosenCount = await draftTotal();
+    await click(full + ' [data-filter-apply]');
+    const applied = await view();
+    assert.deepEqual([applied.selection, applied.text, applied.sort, applied.look, applied.total], [{tag:[searchedTag]}, 'xinghai', 'match', seen.look, chosenCount], 'applying changes only filters');
+    await click('.tw-all-filters');
+    await click(full + ' [data-filter-reset]');
+    await click(full + ' [data-filter-apply]');
+    assert.deepEqual([(await view()).selection, (await view()).text], [{}, 'xinghai'], 'reset keeps the query');
     await type('ほしうみ');
     assert.equal((await view()).focus, '星海旅团', 'the original title finds it too');
     const tagName = first[0];
@@ -355,7 +417,7 @@ const run = async ({evaluate, call}) => {
     await frames();
 
     // ---- the schedule ----
-    assert.deepEqual(await texts('.tw-link:not(.ghost)'), ['新番时间表']);
+    assert.deepEqual(await texts('.tw-link'), ['新番时间表']);
     await click('.tw-link[data-page="schedule"]');
     await wait(`document.querySelectorAll('.sc-day').length === 7`, 'seven days');
     await wait(`fixture.backend.some(call => call.path.startsWith('/anime/schedule'))`, 'the backend\'s list for the quarter is asked for');
@@ -393,10 +455,11 @@ const run = async ({evaluate, call}) => {
     assert.equal(await evaluate(`fixture.stack.at(-1).path`), '/plugins/tigerest-anime-wall/wall.html', 'what the library does not hold opens nothing');
     await click('.tw-toggle[data-toggle="mine"]');
     assert.equal(await evaluate(`document.querySelectorAll('.sc-item:not(.mine)').length`), 0, 'only what is being followed');
-    // Back leaves the schedule before it leaves the library.
-    assert.equal(await evaluate('TigerestAnimeWall.back()'), true);
+    // A directly opened library is not part of a home transition. Use the
+    // actual WebView back entry point before the host pops its history.
+    assert.equal(await evaluate('TigerestHomeMotion.handleNativeBack()'), true);
     await wait(`fixture.page().state.page === 'wall' && fixture.page().wall`, 'back on the wall');
-    assert.equal(await evaluate('TigerestAnimeWall.back()'), false, 'on the wall Back is Emby\'s');
+    assert.equal(await evaluate('TigerestHomeMotion.handleNativeBack()'), false, 'on the wall Back is Emby\'s');
     await key('Shift', 16);
     // A schedule entry the library holds opens that work.
     await evaluate('Object.assign(fixture.page().state, {mine: false, all: false})');
@@ -443,11 +506,9 @@ const run = async ({evaluate, call}) => {
     await wait(`fixture.page().wall`, 'and from there on the wall');
     await key('Shift', 16);
 
-    // ---- Emby's own page stays one press away ----
-    await click('.tw-link.ghost');
-    assert.equal(await evaluate('fixture.stack.at(-1).url'), '/tv?serverId=S&parentId=11', 'the original view is Emby\'s library page');
-    await evaluate('fixture.router.back()');
-    await wait('fixture.page()?.wall', 'back from the original view');
+    // ---- 3.3.6: no 原版视图 button; switching the wall off (below) still leads to Emby's own page ----
+    assert.equal(await evaluate(`document.querySelectorAll('.tgw [data-act="original"], .tgw .tw-link.ghost').length`), 0, 'the wall offers no original-view button');
+    assert.equal(await evaluate(`[...document.querySelectorAll('.tgw button')].some(button => button.textContent.includes('原版视图'))`), false, 'nor any button by that name');
 
     // ---- a library of films ----
     await evaluate('fixture.fresh(1)');
@@ -457,7 +518,7 @@ const run = async ({evaluate, call}) => {
     seen = await view();
     assert.equal(seen.total, 14);
     assert.match(seen.brand, /^Library动画电影14 部$/, seen.brand);
-    assert.deepEqual(await texts('.tw-link:not(.ghost)'), [], 'films have no schedule');
+    assert.deepEqual(await texts('.tw-link'), [], 'films have no schedule');
     assert.deepEqual(await texts('.tw-preset'), ['没看过的高分' + await evaluate(`fixture.page().current.presets.find(one => one.key === 'unseen').count`), '最近入库', '随机一部']);
     const film = await evaluate(`(() => { const p = fixture.page(), card = p.shown[p.wall.focus].card; return {id: card.id, button: document.querySelector('.tw-btn.primary').textContent, watched: card.watched}; })()`);
     assert.equal(film.button, film.watched ? '再看一遍' : '播放');
@@ -470,24 +531,48 @@ const run = async ({evaluate, call}) => {
     await size(390, 780);
     // A phone keeps a strip clear at the bottom for its gesture bar (the Android client says how much; elsewhere the test does).
     if (!process.env.TIGEREST_ANDROID_FIXTURE) await evaluate(`document.documentElement.style.setProperty('--tgs-safe-bottom', '24px')`);
-    // The filters slide down into their sheet when the window becomes this narrow (a slow device takes its time).
-    const sheet = `(() => { const rail = document.querySelector('.tw-rail').getBoundingClientRect(), p = fixture.page(); return {columns: p.wall.columns, railTop: Math.round(rail.top), railBottom: Math.round(rail.bottom), window: [innerWidth, innerHeight],
-        clear: Math.round(parseFloat(getComputedStyle(document.querySelector('.tgw')).paddingBottom)), padding: Math.round(parseFloat(getComputedStyle(document.querySelector('.tw-rail')).paddingBottom)),
-        button: getComputedStyle(document.querySelector('.tw-filter-button')).display, moving: document.querySelector('.tw-rail').getAnimations().length, drawn: document.querySelectorAll('.tw-card').length, overflow: document.documentElement.scrollWidth}; })()`;
-    await wait(`innerWidth === 390 && fixture.page().wall.columns === 3 && !document.querySelector('.tw-rail').getAnimations().length`, 'the window became a phone').catch(() => {});
+    // The narrow layout hides the persistent rail and uses the same draft
+    // editor as desktop, entirely within the device's gesture-safe bounds.
+    const sheet = `(() => { const dialog=document.querySelector('.tw-filters[open]'), box=dialog?.getBoundingClientRect();
+        return {columns:fixture.page().wall.columns, rail:getComputedStyle(document.querySelector('.tw-rail')).display, top:box?.top, bottom:box?.bottom, window:[innerWidth,innerHeight],
+            clear:parseFloat(getComputedStyle(document.querySelector('.tgw')).paddingBottom), inside:dialog&&dialog.scrollWidth<=dialog.clientWidth+1,
+            button:getComputedStyle(document.querySelector('.tw-filter-button')).display, overflow:document.documentElement.scrollWidth}; })()`;
+    await wait(`innerWidth === 390 && fixture.page().wall.columns === 3`, 'the window became a phone');
     const phone = await evaluate(sheet);
-    assert.ok(phone.columns === 3 && phone.railTop >= phone.window[1] && phone.button !== 'none' && phone.overflow <= 390, 'three columns and the filters in a sheet: ' + JSON.stringify(phone));
+    assert.ok(phone.columns === 3 && phone.rail === 'none' && phone.button !== 'none' && phone.overflow <= 390, 'three columns and the filters in a sheet: ' + JSON.stringify(phone));
+    const beforeSheet = await view();
     await click('.tw-filter-button');
-    await wait(`document.querySelector('.tw-rail.open') && !document.querySelector('.tw-rail').getAnimations().length`, 'the sheet comes up');
+    await wait(`document.querySelector('.tw-filters[open]') && !document.querySelector('.tw-filters').getAnimations().length`, 'the sheet comes up');
     const raised = await evaluate(sheet);
-    assert.ok(raised.railTop < raised.window[1] && raised.railTop > 0 && raised.railBottom === raised.window[1] && raised.clear > 0 && raised.padding === 18 + raised.clear,
-        'and stands on the bottom edge, its own padding keeping the gesture bar clear: ' + JSON.stringify(raised));
+    assert.ok(raised.top > 0 && raised.top < raised.bottom && raised.clear > 0 && raised.bottom <= raised.window[1] - raised.clear && raised.inside,
+        'the filter sheet and its buttons stay clear of the gesture bar: ' + JSON.stringify(raised));
+    await click(full + ' [data-filter-group="tag"]');
+    await click(full + ' [data-option]');
     await shot('06-phone-filters');
-    assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back closes the sheet first');
-    assert.equal(await evaluate(`document.querySelector('.tw-rail').classList.contains('open')`), false);
+    assert.equal(await evaluate('TigerestHomeMotion.handleNativeBack()'), true, 'Back closes the sheet first');
+    assert.equal(await evaluate(`!!document.querySelector('.tw-filters')`), false);
+    assert.deepEqual((await view()).selection, beforeSheet.selection, 'back leaves no partial changes on a phone');
     // Only the rows near the window are in the page.
     await evaluate('fixture.fresh(0)');
     await wait('fixture.page()?.wall', 'the wall on a phone');
+    await largeTagIndex();
+    await evaluate(`(() => {
+        const p = fixture.page();
+        p.state.selection = {tag: Array.from({length:30}, (_,i)=>'extra'+(3470+i))};
+        p.refresh();
+    })()`);
+    await frames();
+    assert.ok(await evaluate(`(() => {
+        const chips=document.querySelector('.tw-chips'), strip=document.querySelector('.tw-strip');
+        return fixture.page().shown.length===1 && chips.getBoundingClientRect().bottom+175<=strip.getBoundingClientRect().top;
+    })()`), 'a large selection leaves room for the first row on a phone');
+    await click('.tw-chip[data-more="tag"]');
+    assert.equal(await evaluate("document.querySelector('.tw-filters nav [aria-pressed=true] em').textContent"), '30');
+    await click(full + ' [data-filter-clear]');
+    await click(full + ' [data-filter-apply]');
+    assert.equal((await view()).total, 34);
+    await evaluate('fixture.restoreTags()');
+    await evaluate('fixture.page().refresh()');
     await key('Shift', 16);
     await idle();
     // The top of the page (bar, presets, chips) goes away with the wall, at its pace, and comes back as soon as it scrolls back.
@@ -563,6 +648,35 @@ const run = async ({evaluate, call}) => {
     await click('.tw-link[data-page="schedule"]');
     const resting = `!document.querySelector('.tgw').getAnimations({subtree: true}).some(motion => motion.playState !== 'finished' && motion.effect?.getComputedTiming().endTime < Infinity)`;
     await wait(`fixture.page().state.page === 'schedule' && document.querySelectorAll('.sc-day').length === 7 && document.querySelectorAll('.sc-item').length > 0 && ${resting}`, 'the schedule on a phone');
+    await evaluate(`(() => {
+        const actions = Array.from(document.querySelectorAll('.tw-top .tw-host'));
+        const hidden = actions.map(button => button.hidden);
+        fixture.restoreActions = () => actions.forEach((button, i) => {button.hidden = hidden[i];});
+        actions.forEach(button => {button.hidden = false;});
+        if (!actions[0].textContent) actions[0].textContent = '消息 · 99+';
+    })()`);
+    await frames();
+    const fit = await evaluate(`(() => {
+        const title = document.querySelector('.tw-brand b'), toggles = [...document.querySelectorAll('.tw-toggle[data-toggle]')];
+        return {title:title.scrollWidth<=title.clientWidth+1, secondRow:toggles.every(n=>n.getBoundingClientRect().top>title.getBoundingClientRect().bottom),
+            together:Math.abs(toggles[0].getBoundingClientRect().top-toggles[1].getBoundingClientRect().top)<1,
+            fallback:!!document.querySelector('#tigerest-update-button.tg-update-fallback')?.getClientRects().length};
+    })()`);
+    assert.deepEqual(fit, {title:true,secondRow:true,together:true,fallback:false}, 'schedule switches do not squeeze out the phone title');
+    await evaluate('fixture.restoreActions()');
+    await click('.sc-time-help');
+    assert.ok(await evaluate("document.querySelector('.sc-summary small').offsetHeight > 0"), 'time explanation opens');
+    await click('.sc-time-help');
+    await wait(`!document.querySelector('.sc-summary small').offsetHeight && ${resting}`, 'time explanation folds');
+    assert.ok(await evaluate(`(() => {
+        const loose=document.querySelector('.sc-loose'), before=loose.textContent, grid=document.querySelector('.sc-grid');
+        try {
+            loose.textContent='这一季已经播完：'+Array.from({length:90},(_,i)=>'季末的很长很长的番剧名字'+i).join('、');
+            loose.scrollTop=loose.scrollHeight;
+            return grid.clientHeight-document.querySelector('.sc-summary').getBoundingClientRect().bottom>160
+                && loose.scrollTop>0 && loose.scrollHeight-loose.scrollTop<=loose.clientHeight+1;
+        } finally { loose.textContent=before; loose.scrollTop=0; }
+    })()`), 'long end-of-season lists stay readable without pushing the phone schedule out of view');
     // A week with more on it than the window holds.
     await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="test-long-week">.tgw .sc-day { min-height: 1800px; }</style>')`);
     await frames();
@@ -571,6 +685,15 @@ const run = async ({evaluate, call}) => {
             bottom: Math.round(document.querySelector('.sc-summary').getBoundingClientRect().bottom), names: [...new Set([...document.querySelectorAll('.sc-day h3')].map(name => Math.round(name.getBoundingClientRect().top)))],
             middle: Math.round(today.left + today.width / 2 - port.left - grid.clientLeft - grid.clientWidth / 2), over: document.querySelector('.tw-top').classList.contains('tw-over')}; })()`;
     const scrollDays = top => evaluate(`(() => { document.querySelector('.sc-grid').scrollTop = ${top}; fixture.page().tuck.scrolled(); return ${days}; })()`);
+    // At fractional display scales, each part can round up even though
+    // their combined height rounds down. The top must still tuck flush.
+    await evaluate(`document.head.insertAdjacentHTML('beforeend','<style id="test-fractional-bar">.tgw .tw-top { height:112.625px } .tgw .sc-summary { height:64.625px }</style>')`);
+    await frames();
+    const fractional = await evaluate(days);
+    assert.ok(fractional.grid === fractional.app && fractional.inset === fractional.bottom - fractional.app
+        && fractional.names[0] === fractional.bottom, 'the full bar is measured before rounding: ' + JSON.stringify(fractional));
+    await evaluate("document.getElementById('test-fractional-bar').remove()");
+    await frames();
     const opened = await evaluate(days);
     assert.ok(opened.inset > 100 && opened.inset === opened.bottom - opened.app && opened.grid === opened.app && opened.top === opened.app && opened.scrolled === 0 && !opened.over
         && opened.names.length === 1 && opened.names[0] === opened.bottom && Math.abs(opened.middle) <= 2,
@@ -606,7 +729,7 @@ const run = async ({evaluate, call}) => {
             `back from a work (the schedule ${dropped ? 'made again' : 'kept'}): ` + JSON.stringify({left, again}));
     }
     await evaluate(`document.getElementById('test-long-week').remove()`);
-    assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back leaves the phone\'s schedule');
+    assert.equal(await evaluate('TigerestHomeMotion.handleNativeBack()'), true, 'Back leaves the phone\'s schedule');
     await wait(`fixture.page().state.page === 'wall' && fixture.page().wall && ${resting}`, 'back on the phone\'s wall');
     await evaluate(`document.documentElement.style.removeProperty('--tgs-safe-bottom')`);
     await size(1440, 900);
@@ -654,7 +777,7 @@ const run = async ({evaluate, call}) => {
         adb('shell', 'input', 'swipe', x, y(.4), x, y(.48), '350');
         await wait(`(e => Math.abs(e.top - e.app) < 1 && Math.abs(e.name - e.bottom) < 1 && e.scrolled > 0 && e.still)(${names})`, 'a short pull back brings it all back, the names below it', 6000);
         await evaluate(`document.getElementById('test-long-week').remove()`);
-        assert.equal(await evaluate('TigerestAnimeWall.back()'), true, 'Back leaves the device\'s schedule');
+        assert.equal(await evaluate('TigerestHomeMotion.handleNativeBack()'), true, 'Back leaves the device\'s schedule');
         await wait(`fixture.page().state.page === 'wall' && fixture.page().wall && ${resting}`, 'back on the device\'s wall');
         await size(1440, 900);
         await wait(`innerWidth === 1440 && !document.querySelector('.tw-rail').getAnimations().length`, 'the test has its window back').catch(() => {});
@@ -693,7 +816,7 @@ const run = async ({evaluate, call}) => {
         await wait(`fixture.page()?.wall && !TigerestHomeTransitions.busy`, 'back on a wall made again', 6000);
         const again = await evaluate(`({last: TigerestHomeTransitions.last, there: Boolean(document.querySelector('.tw-card[data-id="${low.id}"]')), entering: fixture.page().entrance.length})`);
         assert.ok(again.there && again.last.kind === 'poster' && again.last.landingErrorPx < 3 && again.entering === 0, 'the card is there for the poster to land on: ' + JSON.stringify(again));
-        const figures = flight => ['firstFrameMs', 'targetMs', 'landedMs', 'aimErrorPx', 'landingErrorPx'].map(name => name + ' ' + Math.round(flight[name] * 10) / 10).join(', ') + (flight.fallback ? ', ' + flight.fallback : '');
+        const figures = flight => ['firstFrameMs', 'targetMs', 'landedMs', 'aimErrorPx', 'landingErrorPx'].filter(name => Number.isFinite(flight[name])).map(name => name + ' ' + Math.round(flight[name] * 10) / 10).join(', ') + (flight.fallback ? ', ' + flight.fallback : '');
         for (const [name, flight] of [['out', out], ['back', home], ['back to a wall made again', again.last]]) console.log(name + ': ' + figures(flight));
     }
 
@@ -704,7 +827,7 @@ const run = async ({evaluate, call}) => {
     await wait(`fixture.page().current?.index.enriched === false || fixture.page().shelf.index.enriched === false`, 'the index without the backend');
     await frames();
     assert.ok((await texts('.tw-facet h3')).every(text => !text.startsWith('标签')), 'no tags without the backend');
-    assert.deepEqual(await texts('.tw-link:not(.ghost)'), ['更新时间表']);
+    assert.deepEqual(await texts('.tw-link'), ['更新时间表']);
     assert.equal(await evaluate(`document.querySelector('.tw-search input').placeholder`), '片名、拼音');
     assert.ok(await evaluate(`[...document.querySelectorAll('.tw-score')].every(node => node.classList.contains('tmdb'))`), 'scores are TMDB\'s and say so');
     await shot('08-emby-only');

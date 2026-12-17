@@ -909,6 +909,15 @@ def test_nvidia_video_features() -> None:
 def test_windows_packages_bundle_runtime_locally() -> None:
     installer = read("bundle/win/JellyfinDesktop.iss.in")
     file_entries = inno_section_entries(installer, "Files")
+    # A previous install may have left a GPS plugin requiring Qt6SerialPort
+    # in the staging directory. Neither package should pick it up.
+    require("--exclude-plugins qtposition_nmea" in read("CMakeModules/CompleteBundleWin.cmake.in"),
+            "windeployqt should not deploy NMEA without its serial port runtime")
+    require(any("qtposition_nmea.dll" in entry.get("Excludes", "").split(",")
+                for entry in file_entries if entry.get("Source") == "{#DeployPath}/*"),
+            "the installer includes a stale NMEA plugin")
+    require("position/qtposition_nmea.dll" in read("CMakeModules/PreparePortableZip.cmake.in"),
+            "the portable archive includes a stale NMEA plugin")
     runtime_entries = [
         entry for entry in file_entries
         if entry.get("Source") == "{#DeployPath}/redist/*.dll"

@@ -5,6 +5,47 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const test = require('node:test');
 
+test('fixture HTTP and Chromium debugging use separate private ports, even on a low ephemeral range', async t => {
+    const net = require('node:net');
+    const {listen} = net.Server.prototype, launches = [];
+    // Do not open a reserved service port. Simulate an OS assigning one
+    // when the caller asks for a completely arbitrary port.
+    const {address} = net.Server.prototype;
+    t.mock.method(net.Server.prototype, 'listen', function (port, ...args) {
+        this.lowRange = port === 0;
+        return listen.call(this, port, ...args);
+    });
+    t.mock.method(net.Server.prototype, 'address', function () {
+        const actual = address.call(this);
+        return actual && this.lowRange ? {...actual, port:2049} : actual;
+    });
+    const harness = require.resolve('./community_browser.cjs');
+    const argv = process.argv;
+    t.mock.method(require('node:child_process'), 'spawn', (_, args) => {
+        launches.push(args);
+        throw Error('fixture launch checked');
+    });
+    try {
+        delete require.cache[harness];
+        const withBrowser = require(harness);
+        for (const qt of [false,true]) {
+            process.argv = [process.execPath, __filename, process.execPath, ...(qt ? ['--webengine'] : [])];
+            let start;
+            await assert.rejects(withBrowser({}, null, {prepareProfile: (_, folder, file) => {
+                start = JSON.parse(fs.readFileSync(file,'utf8')).sections.path.startupurl_desktop;
+            }}), /fixture launch checked/);
+            const args = launches.at(-1);
+            const httpPort = Number(new URL(qt ? start : args.at(-1)).port);
+            const debugPort = Number(qt ? args.at(-1).split(':').at(-1) : args.find(a=>a.startsWith('--remote-debugging-port=')).split('=')[1]);
+            assert.ok(httpPort >= 49152 && debugPort >= 49152 && debugPort !== httpPort,
+                'distinct private ports: ' + JSON.stringify({httpPort,debugPort}));
+        }
+    } finally {
+        process.argv = argv;
+        delete require.cache[harness];
+    }
+});
+
 test('a browser terminated by signal reports its startup error and cleans up', {
     skip: process.platform === 'win32'
 }, () => {

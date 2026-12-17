@@ -128,8 +128,8 @@
         #tigerest-watch .tw-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
         #tigerest-watch .tw-button{font:inherit;font-size:14px;background:#24344a;color:#e9eff8;border:1px solid #43556e;border-radius:9px;padding:9px 15px;cursor:pointer}
         #tigerest-watch .tw-button:hover{background:#304c6d}#tigerest-watch .tw-button:disabled{opacity:.45;cursor:default}
-        #tigerest-watch .tw-primary{background:#b8862f;border-color:#efc36e;color:#1a1408;font-weight:700}
-        #tigerest-watch .tw-primary:hover{background:#d39c3b}
+        #tigerest-watch .tw-primary{background:var(--tgs-accent-deep, #E0A031);border-color:var(--tgs-accent, #FFB638);color:#1a1408;font-weight:700}
+        #tigerest-watch .tw-primary:hover{background:var(--tgs-accent-deep, #E0A031)}
         #tigerest-watch .tw-danger{border-color:#8a4a4a;color:#ffb4b4}
         #tigerest-watch .tw-button:focus-visible,#tigerest-watch input:focus-visible{outline:2px solid #79c5ff;outline-offset:3px}
         #tigerest-watch input{box-sizing:border-box;padding:10px 12px;border:1px solid #59697e;border-radius:9px;background:#1d293b;color:inherit;font:inherit;min-width:0}
@@ -137,7 +137,7 @@
         #tigerest-watch .tw-search{flex:1 1 220px}
         #tigerest-watch .tw-status{min-height:22px;margin:10px 0;color:#b5c8de;font-size:14px;white-space:pre-wrap}
         #tigerest-watch .tw-card{padding:16px 18px;margin:12px 0;background:#1d293b;border:1px solid #33435a;border-radius:12px}
-        #tigerest-watch .tw-code{font-size:34px;font-weight:800;letter-spacing:.18em;color:#f5d493;font-variant-numeric:tabular-nums}
+        #tigerest-watch .tw-code{font-size:34px;font-weight:800;letter-spacing:.18em;color:var(--tgs-accent-hi, #FFD58C);font-variant-numeric:tabular-nums}
         #tigerest-watch .tw-film{font-size:18px;font-weight:700;line-height:1.4}
         #tigerest-watch .tw-film-detail{font-size:14px;color:#d6e0ec;margin-top:2px}
         #tigerest-watch .tw-film-head{display:flex;gap:16px;align-items:flex-start}
@@ -157,16 +157,16 @@
         #tigerest-watch .tw-avatar img{width:100%;height:100%;object-fit:cover}
         #tigerest-watch .tw-member-main{flex:1;min-width:0}#tigerest-watch .tw-member-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         #tigerest-watch .tw-tag{font-size:12px;padding:2px 7px;border-radius:999px;background:#2b3c53;color:#c9d6e6;margin-left:6px;font-weight:400}
-        #tigerest-watch .tw-tag-owner{background:#5a4520;color:#f5d493}#tigerest-watch .tw-offline{opacity:.55}
+        #tigerest-watch .tw-tag-owner{background:#5a4520;color:var(--tgs-accent-hi, #FFD58C)}#tigerest-watch .tw-offline{opacity:.55}
         #tigerest-watch .tw-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
         #tigerest-watch .tw-pick{display:flex;flex-direction:column;align-items:stretch;min-width:0;gap:6px;text-align:start;padding:8px;background:#1d293b;border:1px solid #33435a;border-radius:10px;color:inherit;font:inherit;font-size:13px;cursor:pointer}
-        #tigerest-watch .tw-pick:hover,#tigerest-watch .tw-pick[aria-pressed=true]{border-color:#efc36e;background:#2a2f3a}
+        #tigerest-watch .tw-pick:hover,#tigerest-watch .tw-pick[aria-pressed=true]{border-color:var(--tgs-accent, #FFB638);background:#2a2f3a}
         #tigerest-watch .tw-pick-art{display:block;position:relative;aspect-ratio:16/9;border-radius:6px;background:#0f1622;overflow:hidden}
         #tigerest-watch .tw-pick.tw-poster .tw-pick-art{aspect-ratio:2/3}
         #tigerest-watch .tw-pick-art img{display:block;width:100%;height:100%;object-fit:cover}
         #tigerest-watch .tw-progress{position:absolute;left:0;right:0;bottom:0;height:4px;background:#0009}
-        #tigerest-watch .tw-progress span{display:block;height:100%;background:#efc36e}
-        #tigerest-watch .tw-pick-badge{position:absolute;left:6px;top:6px;padding:1px 7px;border-radius:999px;background:#141d2bdd;color:#f5d493;font-size:12px}
+        #tigerest-watch .tw-progress span{display:block;height:100%;background:var(--tgs-accent, #FFB638)}
+        #tigerest-watch .tw-pick-badge{position:absolute;left:6px;top:6px;padding:1px 7px;border-radius:999px;background:#141d2bdd;color:var(--tgs-accent-hi, #FFD58C);font-size:12px}
         #tigerest-watch .tw-pick[aria-current=true]{border-color:#8a7240}
         #tigerest-watch .tw-pick-lines{display:flex;flex-direction:column;gap:2px;min-width:0}
         #tigerest-watch .tw-pick-main{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
