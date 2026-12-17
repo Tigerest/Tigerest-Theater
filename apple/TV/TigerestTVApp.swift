@@ -18,5 +18,7 @@ private struct TVRootContainer: View {
                 Button("明白") { player.error = nil }
             } message: { Text(player.error ?? "") }
             .onChange(of: scenePhase) { _, phase in if phase == .background { model.suspend(); player.stop() } }
+            // Outside the covers, so the settings and the player paint the same accent.
+            .environment(\.tvAccent, TVAccent(model.accent))
     }
 }

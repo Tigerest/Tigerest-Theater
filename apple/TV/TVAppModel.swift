@@ -41,6 +41,10 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var animeWall: Bool
     /// 获取番剧资料: the anime wall may ask the backend about the works of the library.
     @Published private(set) var animeMetadata: Bool
+    /// 主题色: the colour chosen on this Apple TV, #RRGGBB in capitals. The
+    /// interface paints `accent`, which lightens a colour too dark to read.
+    @Published private(set) var accentChoice: String
+    var accent: AccentPalette { AccentPalette(accentChoice) }
     @Published var error: String?
     @Published private(set) var busy = false
     @Published private(set) var serverMode: TVServerMode?
@@ -131,6 +135,8 @@ final class TVAppModel: ObservableObject {
         librarySort = fixtureMode ? .name : EmbyLibrarySort(rawValue: defaults.string(forKey: "tv.library.sort") ?? "") ?? .name
         animeWall = fixtureMode || defaults.object(forKey: "tv.library.animeWall") as? Bool ?? true
         animeMetadata = fixtureMode || defaults.object(forKey: "tv.library.animeMetadata") as? Bool ?? true
+        // A fixture run starts from the default or from --tv-fixture-accent, and keeps nothing.
+        accentChoice = AccentPalette(fixtureMode ? Self.launchValue("--tv-fixture-accent") : defaults.string(forKey: "tv.appearance.accent")).chosen
         player.onStopped = { [weak self] item, position, duration in
             self?.updateProgress(item: item, position: position, duration: duration)
         }
@@ -440,6 +446,22 @@ final class TVAppModel: ObservableObject {
         homeOrder = order
         if !fixtureMode { defaults.set(order.rawValue, forKey: "tv.home.displayOrder") }
         if let homeLibraryID { previewLibrary(homeLibraryID, refresh: true) }
+    }
+
+    /// 主题色: a preset, or a colour typed as #RRGGBB. Other text is refused and
+    /// changes nothing; the colour reaches the interface only as a colour.
+    @discardableResult func setAccent(_ hex: String) -> Bool {
+        let value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard AccentPalette.isValid(value) else { return false }
+        accentChoice = value.uppercased()
+        if !fixtureMode { defaults.set(accentChoice, forKey: "tv.appearance.accent") }
+        return true
+    }
+
+    private static func launchValue(_ flag: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
     }
 
     /// 汇总栏目: the entry after the libraries changes at once, and with it the

@@ -5,6 +5,7 @@ import SwiftUI
 /// columns, in the device's own time. Left and right on the remote change the
 /// day, up and down walk the day's works; the focus brings up the info bar.
 struct TVAnimeScheduleView: View {
+    @Environment(\.tvAccent) private var accent
     @ObservedObject var app: TVAppModel
     @ObservedObject var wall: TVAnimeWallModel
     @FocusState private var focused: String?
@@ -62,7 +63,7 @@ struct TVAnimeScheduleView: View {
 
     private func toolbar(_ page: TVAnimeSchedulePage) -> some View {
         HStack(spacing: 18) {
-            Rectangle().fill(animeGold).frame(width: 4, height: 34)
+            Rectangle().fill(accent.color).frame(width: 4, height: 34)
             Text(wall.source.scheduleTitle ?? "").font(.system(size: 34, weight: .bold))
             Text(wall.source.libraryName).font(.system(size: 21)).foregroundStyle(.secondary)
             Spacer(minLength: 12)
@@ -94,12 +95,12 @@ struct TVAnimeScheduleView: View {
     private func column(_ day: TVAnimeScheduleDay) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(day.title).font(.system(size: 22, weight: .bold)).foregroundStyle(day.today ? animeGold : .white)
+                Text(day.title).font(.system(size: 22, weight: .bold)).foregroundStyle(day.today ? accent.color : .white)
                 Text(day.date).font(.system(size: 15, design: .monospaced)).foregroundStyle(.white.opacity(0.5))
-                if day.today { Text("今天").font(.system(size: 14, weight: .semibold)).foregroundStyle(animeGold) }
+                if day.today { Text("今天").font(.system(size: 14, weight: .semibold)).foregroundStyle(accent.color) }
             }
             .padding(.horizontal, 10)
-            Rectangle().fill(day.today ? animeGold : .white.opacity(0.14)).frame(height: day.today ? 2 : 1)
+            Rectangle().fill(day.today ? accent.color : .white.opacity(0.14)).frame(height: day.today ? 2 : 1)
             if day.entries.isEmpty {
                 Text("—").foregroundStyle(.white.opacity(0.25)).frame(maxWidth: .infinity, minHeight: 60)
             }
@@ -107,7 +108,7 @@ struct TVAnimeScheduleView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(.vertical, 10)
-        .background(day.today ? animeGold.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .background(day.today ? accent.color.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func slot(_ entry: TVAnimeScheduleEntry) -> some View {
@@ -127,7 +128,7 @@ struct TVAnimeScheduleView: View {
             .opacity(entry.state == .absent ? 0.45 : 1)
         }
         .buttonStyle(TVAnimeRowStyle(selected: entry.following)).focusEffectDisabled()
-        .overlay(alignment: .leading) { if entry.following { Rectangle().fill(animeGold).frame(width: 3).padding(.vertical, 8) } }
+        .overlay(alignment: .leading) { if entry.following { Rectangle().fill(accent.color).frame(width: 3).padding(.vertical, 8) } }
         .focused($focused, equals: "tv.anime.slot." + entry.id)
         .accessibilityIdentifier("tv.anime.slot." + entry.id)
         .accessibilityLabel([entry.card.title, entry.time, entry.episode, status(entry.state)].compactMap { $0 }.joined(separator: "，"))
@@ -136,7 +137,7 @@ struct TVAnimeScheduleView: View {
     private func shelf(_ title: String, _ entries: [TVAnimeScheduleEntry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Rectangle().fill(animeGold).frame(width: 3, height: 20)
+                Rectangle().fill(accent.color).frame(width: 3, height: 20)
                 Text(title + " · \(entries.count) 部").font(.system(size: 21, weight: .semibold))
             }
             ScrollView(.horizontal) {

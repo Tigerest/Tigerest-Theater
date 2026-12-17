@@ -1,7 +1,6 @@
 import AppleCore
 import SwiftUI
 
-let animeGold = Color(red: 0.94, green: 0.78, blue: 0.47)
 private let animeRed = Color(red: 0.92, green: 0.34, blue: 0.32)
 
 /// The anime wall of one library (design of 2026-12-04, section 7), drawn for
@@ -9,6 +8,7 @@ private let animeRed = Color(red: 0.92, green: 0.34, blue: 0.32)
 /// up the info bar, and a long press on a card offers what the info bar names.
 /// It draws what TVAnimeWallModel holds and decides nothing itself.
 struct TVAnimeWallView: View {
+    @Environment(\.tvAccent) private var accent
     @ObservedObject var app: TVAppModel
     @ObservedObject var wall: TVAnimeWallModel
     @FocusState private var focused: String?
@@ -55,7 +55,7 @@ struct TVAnimeWallView: View {
 
     private var topBar: some View {
         HStack(spacing: 18) {
-            Rectangle().fill(animeGold).frame(width: 4, height: 34)
+            Rectangle().fill(accent.color).frame(width: 4, height: 34)
             Text(wall.source.libraryName).font(.system(size: 34, weight: .bold)).lineLimit(1)
             Text(wall.countText + (wall.note.map { " · " + $0 } ?? "")).font(.system(size: 21)).foregroundStyle(.secondary)
                 .accessibilityIdentifier("tv.anime.count")
@@ -92,7 +92,7 @@ struct TVAnimeWallView: View {
                     Button { wall.toggleGroup(group.id) } label: {
                         HStack(spacing: 10) {
                             Text(group.title).font(.system(size: 20, weight: .semibold))
-                            if picked > 0 { Text("\(picked)").font(.system(size: 16, weight: .bold)).foregroundStyle(animeGold) }
+                            if picked > 0 { Text("\(picked)").font(.system(size: 16, weight: .bold)).foregroundStyle(accent.color) }
                             Spacer(minLength: 8)
                             Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 14))
                         }
@@ -224,7 +224,7 @@ struct TVAnimeWallView: View {
                 } header: {
                     if let title = section.title {
                         HStack(spacing: 10) {
-                            Rectangle().fill(animeGold).frame(width: 3, height: 20)
+                            Rectangle().fill(accent.color).frame(width: 3, height: 20)
                             Text(title).font(.system(size: 21, weight: .semibold))
                             Spacer()
                         }
@@ -287,6 +287,7 @@ struct TVAnimeWallView: View {
 /// The poster with its marks, and the lines under it. The poster alone takes
 /// the system's focus effect: it lifts, and tilts under the finger on the remote.
 struct TVAnimeCardLabel: View {
+    @Environment(\.tvAccent) private var accent
     let card: TVAnimeCard
     /// The info bar is about this card.
     var marked = false
@@ -295,12 +296,12 @@ struct TVAnimeCardLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TVAnimePoster(card: card)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(marked ? animeGold : .clear, lineWidth: 3))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(marked ? accent.color : .clear, lineWidth: 3))
                 .hoverEffect(.highlight)
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.title).font(.system(size: 20, weight: .semibold)).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
-                Text(card.line).font(.system(size: 16)).foregroundStyle(card.airing ? animeGold : .white.opacity(0.65)).lineLimit(1)
+                Text(card.line).font(.system(size: 16)).foregroundStyle(card.airing ? accent.color : .white.opacity(0.65)).lineLimit(1)
                 Text(card.tags.isEmpty ? (card.studio ?? " ") : card.tags.joined(separator: " · "))
                     .font(.system(size: 15)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
@@ -313,6 +314,7 @@ struct TVAnimeCardLabel: View {
 }
 
 struct TVAnimePoster: View {
+    @Environment(\.tvAccent) private var accent
     let card: TVAnimeCard
 
     var body: some View {
@@ -322,7 +324,7 @@ struct TVAnimePoster: View {
                 Spacer()
                 if !card.ribbon.isEmpty {
                     Text(card.ribbon).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(card.airing ? animeGold : .white)
+                        .foregroundStyle(card.airing ? accent.color : .white)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.top, 26).padding(.bottom, 9)
                         .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
@@ -331,7 +333,7 @@ struct TVAnimePoster: View {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
                             Rectangle().fill(.white.opacity(0.22))
-                            Rectangle().fill(animeGold).frame(width: geometry.size.width * min(1, max(0, progress)))
+                            Rectangle().fill(accent.color).frame(width: geometry.size.width * min(1, max(0, progress)))
                         }
                     }
                     .frame(height: 4)
@@ -341,7 +343,7 @@ struct TVAnimePoster: View {
         .overlay(alignment: .topLeading) {
             if let score = card.score {
                 HStack(spacing: 5) {
-                    Text(score).font(.system(size: 17, weight: .bold)).foregroundStyle(card.scoreHigh ? animeGold : .white)
+                    Text(score).font(.system(size: 17, weight: .bold)).foregroundStyle(card.scoreHigh ? accent.color : .white)
                     if let source = card.scoreSource { Text(source).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.7)) }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 5)
@@ -377,6 +379,7 @@ struct TVAnimePoster: View {
 /// What the wall knows of the card the focus is on. It only shows: on Apple
 /// TV the focus stays among the cards, and a long press offers its entries.
 struct TVAnimeInfoBar: View {
+    @Environment(\.tvAccent) private var accent
     let card: TVAnimeCard
     /// In the schedule: when it is broadcast and where this week's episode stands.
     var note: String?
@@ -391,16 +394,16 @@ struct TVAnimeInfoBar: View {
                 HStack(spacing: 12) {
                     if let votes = card.votes {
                         Label(votes + (card.scoreSource.map { " · " + $0 } ?? ""), systemImage: "star.fill")
-                            .foregroundStyle(card.scoreHigh ? animeGold : .white)
+                            .foregroundStyle(card.scoreHigh ? accent.color : .white)
                     }
                     if let rank = card.rank { Text("排名 " + rank).foregroundStyle(.white.opacity(0.7)) }
                 }
                 .font(.system(size: 17, weight: .medium)).lineLimit(1)
-                if let note { Text(note).font(.system(size: 17)).foregroundStyle(animeGold).lineLimit(1) }
+                if let note { Text(note).font(.system(size: 17)).foregroundStyle(accent.color).lineLimit(1) }
                 else if card.watched != nil || card.next != nil {
                     HStack(spacing: 12) {
                         if let watched = card.watched { Text(watched).foregroundStyle(.white.opacity(0.7)) }
-                        if let next = card.next { Label(next, systemImage: "play.fill").foregroundStyle(animeGold) }
+                        if let next = card.next { Label(next, systemImage: "play.fill").foregroundStyle(accent.color) }
                     }
                     .font(.system(size: 17)).lineLimit(1)
                 }
@@ -467,14 +470,15 @@ struct TVAnimePillStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, selected: selected) }
     private struct Face: View {
         @Environment(\.isFocused) private var focused
+        @Environment(\.tvAccent) private var accent
         let configuration: Configuration
         let selected: Bool
         var body: some View {
             configuration.label
                 .padding(.horizontal, 18).padding(.vertical, 10)
-                .foregroundStyle(focused ? Color.black : selected ? animeGold : Color.white.opacity(0.86))
-                .background(focused ? Color.white : Color.white.opacity(selected ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected && !focused ? animeGold.opacity(0.7) : .white.opacity(0.09), lineWidth: 1))
+                .foregroundStyle(focused ? TVAccent.ink : selected ? accent.color : Color.white.opacity(0.86))
+                .background(focused ? accent.color : Color.white.opacity(selected ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected && !focused ? accent.color.opacity(0.7) : .white.opacity(0.09), lineWidth: 1))
                 .scaleEffect(configuration.isPressed ? 0.97 : focused ? 1.05 : 1)
                 .animation(.easeOut(duration: 0.14), value: focused)
         }
@@ -489,14 +493,15 @@ struct TVAnimeRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, style: self) }
     private struct Face: View {
         @Environment(\.isFocused) private var focused
+        @Environment(\.tvAccent) private var accent
         let configuration: Configuration
         let style: TVAnimeRowStyle
         var body: some View {
             configuration.label
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, style.heading ? 11 : 8)
-                .foregroundStyle(focused ? Color.black : style.selected ? animeGold : Color.white.opacity(style.dimmed ? 0.32 : style.heading ? 0.95 : 0.8))
-                .background(focused ? Color.white : style.selected ? Color.white.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(focused ? TVAccent.ink : style.selected ? accent.color : Color.white.opacity(style.dimmed ? 0.32 : style.heading ? 0.95 : 0.8))
+                .background(focused ? accent.color : style.selected ? Color.white.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)
                 .animation(.easeOut(duration: 0.12), value: focused)
         }

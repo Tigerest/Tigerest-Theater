@@ -254,6 +254,7 @@ actor TVCommentTokenStore: CommunityTokenStore {
 }
 
 struct TVCommentsView: View {
+    @Environment(\.tvAccent) private var accent
     @StateObject private var model: TVCommentsModel
     private let item: JSONValue
     private let focusRequest: Int
@@ -356,7 +357,7 @@ struct TVCommentsView: View {
         }
         .padding(28).frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 16))
-        .tint(Color(red: 0.82, green: 0.68, blue: 0.38))
+        .tint(accent.color)
         .onAppear { model.start() }.onDisappear { model.close() }
         .onChange(of: item) { _, item in model.updateItem(item) }
         .onChange(of: focusRequest) { _, _ in focused = "tv.comments.heading" }

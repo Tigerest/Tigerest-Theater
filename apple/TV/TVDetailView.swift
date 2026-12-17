@@ -9,7 +9,7 @@ struct TVDetailView: View {
     @FocusState private var focused: String?
     @State private var commentsFocusRequest = 0
     @State private var showAllPeople = false
-    private let gold = Color(red: 0.94, green: 0.78, blue: 0.47)
+    @Environment(\.tvAccent) private var accent
     private var details: EmbyMediaDetails { EmbyMediaDetails(item: item) }
 
     var body: some View {
@@ -35,7 +35,7 @@ struct TVDetailView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 420), spacing: 28, alignment: .top)], alignment: .leading, spacing: 22) {
                                 ForEach(facts, id: \.id) { fact in
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text(fact.label).font(.system(size: 18)).foregroundStyle(gold)
+                                        Text(fact.label).font(.system(size: 18)).foregroundStyle(accent.color)
                                         Text(fact.value).font(.system(size: 23)).fixedSize(horizontal: false, vertical: true)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -79,18 +79,18 @@ struct TVDetailView: View {
                 .frame(width: 265, height: 390).clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
             VStack(alignment: .leading, spacing: 20) {
-                if let series = item["SeriesName"].string { Text(series).font(.title3).foregroundStyle(gold) }
+                if let series = item["SeriesName"].string { Text(series).font(.title3).foregroundStyle(accent.color) }
                 Text(TVMedia.title(item)).font(.system(size: 52, weight: .bold)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("tv.detail.title")
                 HStack(spacing: 20) {
                     if let episode = TVMedia.episodeLabel(item) {
-                        Text(episode).foregroundStyle(gold).accessibilityIdentifier("tv.detail.episodeNumber")
+                        Text(episode).foregroundStyle(accent.color).accessibilityIdentifier("tv.detail.episodeNumber")
                     } else {
                         Text(TVMedia.subtitle(item)).foregroundStyle(.white.opacity(0.7))
                     }
                     if let rating = item["CommunityRating"].number, rating.isFinite {
-                        Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(gold)
+                        Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(accent.color)
                     }
                     if let certificate = item["OfficialRating"].string, !certificate.isEmpty {
                         Text(certificate).foregroundStyle(.secondary)
@@ -120,10 +120,10 @@ struct TVDetailView: View {
                 .foregroundStyle(Color(red: 0.35, green: 0.8, blue: 0.5)).accessibilityIdentifier("tv.detail.watchState")
         case .partial(let fraction):
             Label("看到 \(Int((fraction * 100).rounded()))%", systemImage: "circle.lefthalf.filled")
-                .foregroundStyle(gold).accessibilityIdentifier("tv.detail.watchState")
+                .foregroundStyle(accent.color).accessibilityIdentifier("tv.detail.watchState")
         case .remaining(let count):
             Label("还有 \(count) 集未看", systemImage: "circle")
-                .foregroundStyle(gold).accessibilityIdentifier("tv.detail.watchState")
+                .foregroundStyle(accent.color).accessibilityIdentifier("tv.detail.watchState")
         case .unplayed:
             if !TVMedia.isContainer(item) {
                 Label("未看", systemImage: "circle").foregroundStyle(.white.opacity(0.7)).accessibilityIdentifier("tv.detail.watchState")
@@ -139,20 +139,20 @@ struct TVDetailView: View {
                         Label("继续播放 · " + TVMedia.time(TVMedia.resumeSeconds(item)), systemImage: "play.fill")
                     }
                     .disabled(model.busy).accessibilityIdentifier("tv.resume")
-                    .focused($focused, equals: "tv.resume")
+                    .focused($focused, equals: "tv.resume").tint(.white)
                 }
                 Button { Task { await model.play(item, resume: false) } } label: {
                     Label(TVMedia.resumeSeconds(item) > 0 ? "从头播放" : "播放", systemImage: TVMedia.resumeSeconds(item) > 0 ? "arrow.counterclockwise" : "play.fill")
                 }
                 .disabled(model.busy).accessibilityIdentifier("tv.play")
-                .focused($focused, equals: "tv.play")
+                .focused($focused, equals: "tv.play").tint(.white)
             }
             if model.client != nil, model.session != nil, ["Movie", "Series", "Season", "Episode"].contains(item["Type"].string ?? "") {
                 Button(action: onComments) { Label("评论", systemImage: "bubble.left.and.bubble.right") }
                     .accessibilityIdentifier("tv.comments").focused($focused, equals: "tv.comments")
             }
         }
-        .font(.system(size: 22, weight: .semibold)).tint(gold)
+        .font(.system(size: 22, weight: .semibold)).tint(accent.color)
     }
 
     private var episodePicker: some View {
@@ -170,14 +170,14 @@ struct TVDetailView: View {
                         Button { Task { await model.selectEpisodeSeason(season) } } label: {
                             Text((selected ? "✓ " : "") + TVMedia.title(season)).font(.system(size: 22, weight: .semibold))
                                 .lineLimit(2).frame(maxWidth: .infinity, minHeight: 55, alignment: .leading).padding(14)
-                                .background(selected ? gold.opacity(0.2) : .white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+                                .background(selected ? accent.color.opacity(0.2) : .white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
                         }
                         .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
                         .disabled(model.episodeLoading)
                         .focused($focused, equals: "tv.detail.season." + TVMedia.id(season))
                         .accessibilityIdentifier("tv.detail.season." + TVMedia.id(season))
                         .accessibilityValue(selected ? "当前季" : "")
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.detail.season." + TVMedia.id(season) ? gold : .clear, lineWidth: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.detail.season." + TVMedia.id(season) ? accent.color : .clear, lineWidth: 3))
                     }
                 }.focusSection().accessibilityIdentifier("tv.detail.seasons")
             }
@@ -234,7 +234,7 @@ struct TVDetailView: View {
                 .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
                 .focused($focused, equals: "tv.item." + TVMedia.id(child))
                 .accessibilityIdentifier("tv.item." + TVMedia.id(child))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.item." + TVMedia.id(child) ? gold : .clear, lineWidth: 3).padding(-8))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.item." + TVMedia.id(child) ? accent.color : .clear, lineWidth: 3).padding(-8))
             }
         }.padding(12).focusSection()
     }
@@ -253,8 +253,8 @@ struct TVDetailView: View {
                     TVMediaCard(item: child, imageURL: model.client?.homeArtworkURL(for: child, purpose: .cover), marksUnplayed: true)
                         .overlay(alignment: .topLeading) {
                             if current {
-                                Text("当前集").font(.system(size: 18, weight: .bold)).foregroundStyle(.black)
-                                    .padding(.horizontal, 12).padding(.vertical, 8).background(gold, in: RoundedRectangle(cornerRadius: 8)).padding(10)
+                                Text("当前集").font(.system(size: 18, weight: .bold)).foregroundStyle(TVAccent.ink)
+                                    .padding(.horizontal, 12).padding(.vertical, 8).background(accent.color, in: RoundedRectangle(cornerRadius: 8)).padding(10)
                             }
                         }
                 }
@@ -264,7 +264,7 @@ struct TVDetailView: View {
                 .accessibilityIdentifier("tv.item." + TVMedia.id(child))
                 .accessibilityLabel([TVMedia.episodeLabel(child), TVMedia.title(child)].compactMap { $0 }.joined(separator: "，"))
                 .accessibilityValue(current ? "当前集" : "")
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item." + TVMedia.id(child) ? gold : current ? gold.opacity(0.55) : .clear, lineWidth: 3))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item." + TVMedia.id(child) ? accent.color : current ? accent.color.opacity(0.55) : .clear, lineWidth: 3))
             }
         }.padding(12).focusSection()
     }

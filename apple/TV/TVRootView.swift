@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVRootView: View {
     @ObservedObject var model: TVAppModel
+    @Environment(\.tvAccent) private var accent
     @FocusState private var focused: String?
     @State private var showQuality = false
     @State private var choosingSort = false
@@ -238,7 +239,7 @@ struct TVRootView: View {
                     TVMediaCard(item: item, imageURL: model.client?.homeArtworkURL(for: item, purpose: .poster), artworkAspectRatio: 2.0 / 3.0)
                 }
                 .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item.\(TVMedia.id(item))" ? Color(red: 0.94, green: 0.78, blue: 0.47) : .clear, lineWidth: 3))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item.\(TVMedia.id(item))" ? accent.color : .clear, lineWidth: 3))
                 .scaleEffect(focused == "tv.item.\(TVMedia.id(item))" ? 1.025 : 1)
                 .accessibilityLabel([TVMedia.title(item), TVMedia.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
                 .accessibilityIdentifier("tv.item.\(TVMedia.id(item))")
@@ -389,11 +390,11 @@ struct TVMediaCard: View {
 struct TVWatchBadge: View {
     let state: TVWatchState
     var marksUnplayed = false
-    private let gold = Color(red: 0.94, green: 0.78, blue: 0.47)
+    @Environment(\.tvAccent) private var accent
     var body: some View {
         switch state {
         case .remaining(let count):
-            badge("\(count) 集未看", foreground: .black, background: gold).accessibilityLabel("\(count) 集未看")
+            badge("\(count) 集未看", foreground: TVAccent.ink, background: accent.color).accessibilityLabel("\(count) 集未看")
         case .played:
             badge("✓ 已看", foreground: .white, background: Color(red: 0.16, green: 0.55, blue: 0.33)).accessibilityLabel("已看完")
         case .unplayed where marksUnplayed:
@@ -413,12 +414,13 @@ struct TVWatchBadge: View {
 /// Bar along the artwork's bottom edge for partly watched items.
 struct TVWatchProgress: View {
     let state: TVWatchState
+    @Environment(\.tvAccent) private var accent
     var body: some View {
         if case .partial(let fraction) = state {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Rectangle().fill(.black.opacity(0.55))
-                    Rectangle().fill(Color(red: 0.94, green: 0.78, blue: 0.47)).frame(width: geometry.size.width * max(0.02, min(1, fraction)))
+                    Rectangle().fill(accent.color).frame(width: geometry.size.width * max(0.02, min(1, fraction)))
                 }
             }
             .frame(height: 7)

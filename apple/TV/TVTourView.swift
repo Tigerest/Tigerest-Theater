@@ -49,16 +49,15 @@ struct TVTourView: View {
     @State private var bubbleSize = CGSize.zero
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tvAccent) private var accent
 
     private static let dim = Color(red: 6 / 255, green: 7 / 255, blue: 10 / 255).opacity(0.66)
     private static let background = Color(red: 24 / 255, green: 23 / 255, blue: 21 / 255).opacity(0.98)
-    private static let border = Color(red: 239 / 255, green: 195 / 255, blue: 110 / 255).opacity(0.32)
     private static let titleColor = Color(red: 0xf1 / 255, green: 0xec / 255, blue: 0xe3 / 255)
     private static let bodyColor = Color(red: 0xd6 / 255, green: 0xcf / 255, blue: 0xc2 / 255)
     private static let muted = Color(red: 0xa3 / 255, green: 0x9b / 255, blue: 0x8d / 255)
-    private static let accent = Color(red: 0xef / 255, green: 0xc3 / 255, blue: 0x6e / 255)
-    private static let accentText = Color(red: 0x1d / 255, green: 0x19 / 255, blue: 0x12 / 255)
     private static let bubbleWidth: CGFloat = 780
+    private var border: Color { accent.color.opacity(0.32) }
 
     var body: some View {
         GeometryReader { screen in
@@ -69,14 +68,14 @@ struct TVTourView: View {
                 TVTourDim(spot: spot ?? CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0))
                     .fill(Self.dim, style: FillStyle(eoFill: true))
                 if let spot {
-                    RoundedRectangle(cornerRadius: Self.radius).stroke(Self.accent, lineWidth: 3)
+                    RoundedRectangle(cornerRadius: Self.radius).stroke(accent.color, lineWidth: 3)
                         .frame(width: spot.width, height: spot.height)
                         .position(x: spot.midX, y: spot.midY)
                         .accessibilityHidden(true)
                 }
                 if let pointer = Self.pointer(of: placed, toward: spot) {
                     // The half of it under the bubble is covered: what shows points at the lit area.
-                    Rectangle().fill(Self.background).overlay(Rectangle().stroke(Self.border, lineWidth: 2))
+                    Rectangle().fill(Self.background).overlay(Rectangle().stroke(border, lineWidth: 2))
                         .frame(width: 26, height: 26).rotationEffect(.degrees(45))
                         .position(pointer)
                         .accessibilityHidden(true)
@@ -136,16 +135,16 @@ struct TVTourView: View {
         .padding(.horizontal, 38).padding(.vertical, 32)
         .frame(width: Self.bubbleWidth, alignment: .leading)
         .background(Self.background, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Self.border, lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(border, lineWidth: 2))
         .shadow(color: .black.opacity(0.45), radius: 40, y: 18)
     }
 
     private func pill(_ action: TVTour.Action) -> some View {
         let primary = action == .next, selected = tour.focus == action
         return Text(tour.title(action)).font(.system(size: 28, weight: .semibold))
-            .foregroundStyle(primary ? Self.accentText : Self.titleColor)
+            .foregroundStyle(primary ? TVAccent.ink : Self.titleColor)
             .padding(.horizontal, 30).padding(.vertical, 13)
-            .background(primary ? Self.accent : Color.white.opacity(selected ? 0.2 : 0.08), in: RoundedRectangle(cornerRadius: 14))
+            .background(primary ? accent.color : Color.white.opacity(selected ? 0.2 : 0.08), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(selected ? Self.titleColor : .clear, lineWidth: 3).padding(-6))
             .scaleEffect(selected ? 1.06 : 1)
             .opacity(selected || tour.actions.count == 1 ? 1 : 0.72)

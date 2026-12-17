@@ -30,7 +30,10 @@ struct TVQualitySettings: View {
     @ObservedObject var player: TVPlaybackController
     @ObservedObject private var settings: TVPlaybackSettings
     @State private var choosing: TVSettingDefinition?
+    @State private var choosingAccent = false
     @Environment(\.dismiss) private var dismiss
+    /// Read from the model, so a new colour shows here at once.
+    private var accent: TVAccent { TVAccent(model.accent) }
     /// Starts the usage tour again from the home page.
     private let replayTour: () -> Void
     init(model: TVAppModel, replayTour: @escaping () -> Void) {
@@ -75,6 +78,19 @@ struct TVQualitySettings: View {
                 Text("这些设置在下次打开视频时生效，只保存在这台 Apple TV 上。").foregroundStyle(.secondary).padding(.top, 24)
                 Button("恢复默认播放设置") { settings.reset() }
                     .disabled(settings.isDefault).accessibilityIdentifier("tv.settings.reset")
+                Text("外观").font(.title2.bold()).padding(.top, 24)
+                Button { choosingAccent = true } label: {
+                    HStack(spacing: 24) {
+                        Text("主题色")
+                        Spacer(minLength: 24)
+                        Circle().fill(accent.color).frame(width: 26, height: 26)
+                        Text(TVAccentChoices.title(model.accentChoice)).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .accessibilityIdentifier("tv.setting.appearance.accent").accessibilityValue(model.accentChoice)
+                Text(model.accent.lightened ? "界面里调亮为 \(model.accent.accent)，在深色背景上更清楚。" : "标出焦点、选中和进度，播放键保持白色。")
+                    .font(.callout).foregroundStyle(.secondary)
                 Text("首页").font(.title2.bold()).padding(.top, 24)
                 Text("汇总栏目")
                 ForEach(EmbyHomeSummary.allCases, id: \.rawValue) { summary in
@@ -101,8 +117,10 @@ struct TVQualitySettings: View {
             .padding(70)
         }
         .background(Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea())
-        .tint(Color(red: 0.82, green: 0.68, blue: 0.38)).onExitCommand { dismiss() }
-        .fullScreenCover(item: $choosing) { definition in TVSettingChoices(definition: definition, settings: settings) }
+        .tint(accent.color).onExitCommand { dismiss() }
+        .fullScreenCover(item: $choosing) { definition in TVSettingChoices(definition: definition, settings: settings).environment(\.tvAccent, accent) }
+        .fullScreenCover(isPresented: $choosingAccent) { TVAccentChoices(model: model) }
+        .environment(\.tvAccent, accent)
     }
 
     /// A setting that is on or off; a press changes it.
@@ -124,6 +142,7 @@ private struct TVSettingChoices: View {
     let definition: TVSettingDefinition
     @ObservedObject var settings: TVPlaybackSettings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.tvAccent) private var accent
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -139,6 +158,61 @@ private struct TVSettingChoices: View {
             .padding(70)
         }
         .background(Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea())
-        .tint(Color(red: 0.82, green: 0.68, blue: 0.38)).onExitCommand { dismiss() }
+        .tint(accent.color).onExitCommand { dismiss() }
+    }
+}
+
+/// 主题色: the six presets, or a colour typed as #RRGGBB. Only a colour value
+/// is kept; the interface lightens one too dark for its dark surfaces.
+private struct TVAccentChoices: View {
+    @ObservedObject var model: TVAppModel
+    @State private var typed = ""
+    @State private var refused = false
+    @Environment(\.dismiss) private var dismiss
+    private var accent: TVAccent { TVAccent(model.accent) }
+
+    static func title(_ hex: String) -> String {
+        AccentPalette.presets.first { $0.hex == hex }.map(\.name) ?? "自定义 " + hex
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("主题色").font(.largeTitle.bold())
+                Text("标出焦点、选中和进度，播放键保持白色。只保存在这台 Apple TV 上。").foregroundStyle(.secondary)
+                ForEach(Array(AccentPalette.presets.enumerated()), id: \.offset) { index, preset in
+                    Button { model.setAccent(preset.hex); dismiss() } label: {
+                        HStack(spacing: 20) {
+                            Image(systemName: model.accentChoice == preset.hex ? "checkmark.circle.fill" : "circle")
+                            Circle().fill(Color(accentHex: preset.hex)).frame(width: 30, height: 30)
+                            Text(preset.name)
+                            Text(preset.hex).font(.callout.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("tv.setting.accent.\(index)")
+                    .accessibilityValue(model.accentChoice == preset.hex ? "已选" : "")
+                }
+                Text("自定义颜色").font(.title2.bold()).padding(.top, 24)
+                TextField("#RRGGBB", text: $typed)
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .onSubmit {
+                        refused = !model.setAccent(typed)
+                        if !refused { typed = "" }
+                    }
+                    .accessibilityIdentifier("tv.setting.accent.custom")
+                if refused {
+                    Text("请输入 # 加六位十六进制数，例如 #5CDEC6。").foregroundStyle(.orange)
+                } else if model.accent.lightened {
+                    Text("已选 \(model.accentChoice)，界面里调亮为 \(model.accent.accent)。").foregroundStyle(.secondary)
+                }
+                Button("恢复默认（日光橙）") { model.setAccent(AccentPalette.defaultHex); dismiss() }
+                    .disabled(model.accentChoice == AccentPalette.defaultHex)
+                    .accessibilityIdentifier("tv.setting.accent.reset")
+            }
+            .padding(70)
+        }
+        .background(Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea())
+        .tint(accent.color).onExitCommand { dismiss() }
+        .environment(\.tvAccent, accent)
     }
 }

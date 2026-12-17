@@ -1,7 +1,6 @@
 import AppleCore
 import SwiftUI
 
-private let homeGold = Color(red: 0.94, green: 0.78, blue: 0.47)
 /// #10131D, the dark the v3 home shades a library card's name with.
 private let libraryShade = Color(red: 16 / 255, green: 19 / 255, blue: 29 / 255)
 
@@ -13,6 +12,7 @@ struct TVHomeView: View {
     var onActivity: (_ dialogOpen: Bool) -> Void = { _ in }
     @FocusState private var focused: String?
     @State private var choosingOrder = false
+    @Environment(\.tvAccent) private var accent
 
     var body: some View {
         GeometryReader { geometry in
@@ -74,7 +74,7 @@ struct TVHomeView: View {
                         .accessibilityLabel(TVMedia.title(library))
                         .overlay {
                             RoundedRectangle(cornerRadius: 10)
-                                .stroke(focused == "tv.library." + id ? homeGold : .clear, lineWidth: 3)
+                                .stroke(focused == "tv.library." + id ? accent.color : .clear, lineWidth: 3)
                         }
                     }
                 }
@@ -100,15 +100,15 @@ struct TVHomeView: View {
                 Text(TVMedia.title(library)).font(.system(size: 31, weight: .bold)).lineLimit(2)
                 Text(EmbyHomeData.summary(library).map { $0 == .favorites ? "FAVORITES" : "CONTINUE" } ?? String(format: "LIBRARY %02d", index + 1))
                     .font(.system(size: 12, weight: .medium)).tracking(2)
-                    .foregroundStyle(selected ? homeGold : .white.opacity(0.6))
+                    .foregroundStyle(selected ? accent.color : .white.opacity(0.6))
             }
             .padding(.horizontal, 25)
             if selected {
-                Rectangle().fill(homeGold).frame(width: 4).padding(.vertical, 35)
+                Rectangle().fill(accent.color).frame(width: 4).padding(.vertical, 35)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? homeGold.opacity(0.5) : .white.opacity(0.05), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? accent.color.opacity(0.5) : .white.opacity(0.05), lineWidth: 1))
     }
 
     private var hero: some View {
@@ -122,7 +122,7 @@ struct TVHomeView: View {
                             HStack(alignment: .bottom, spacing: 45) {
                                 VStack(alignment: .leading, spacing: 14) {
                                     Text(namesItsOrder ? model.homeOrder.title : (model.selectedHomeLibrary.map(TVMedia.title) ?? "") + " / " + model.homeOrder.title)
-                                        .font(.system(size: 15, weight: .medium)).tracking(2).foregroundStyle(homeGold)
+                                        .font(.system(size: 15, weight: .medium)).tracking(2).foregroundStyle(accent.color)
                                     Text(TVMedia.title(card.item))
                                         .font(.system(size: min(62, geometry.size.width * 0.055), weight: .bold)).lineLimit(2)
                                     Text(subtitle(card)).font(.system(size: 17)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
@@ -154,7 +154,7 @@ struct TVHomeView: View {
                 .focused($focused, equals: "tv.home.hero")
                 .accessibilityIdentifier("tv.home.hero")
                 .accessibilityLabel("查看作品：" + TVMedia.title(card.item))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.home.hero" ? homeGold : .clear, lineWidth: 3))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.home.hero" ? accent.color : .clear, lineWidth: 3))
                 .tvTourTarget("tv.home.hero")
             } else {
                 VStack(spacing: 24) {
@@ -200,14 +200,14 @@ struct TVHomeView: View {
                     HStack(spacing: 8) { Text(model.homeOrder.title); Image(systemName: "chevron.down").font(.caption2) }
                 }
                 .font(.system(size: 18)).buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
-                .foregroundStyle(focused == "tv.home.order" ? .white : homeGold)
+                .foregroundStyle(focused == "tv.home.order" ? .white : accent.color)
                 .focused($focused, equals: "tv.home.order").accessibilityIdentifier("tv.home.order")
                 .tvTourTarget("tv.home.order")
                 Spacer()
                 Button {
                     if let library = model.selectedHomeLibrary { Task { await model.open(library) } }
                 } label: { Text("查看更多 →") }
-                .font(.system(size: 18)).buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled().foregroundStyle(focused == "tv.home.more" ? .white : homeGold)
+                .font(.system(size: 18)).buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled().foregroundStyle(focused == "tv.home.more" ? .white : accent.color)
                 .focused($focused, equals: "tv.home.more").accessibilityIdentifier("tv.home.more")
                 .tvTourTarget("tv.home.more")
                 // It keeps its place, unseen and out of the remote's reach, where there is no page to open.
@@ -244,7 +244,7 @@ struct TVHomeView: View {
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(TVMedia.title(card.item)).font(.system(size: 14, weight: .semibold)).lineLimit(2)
-                    if let progress = card.watchState.description { Text(progress).font(.system(size: 11)).foregroundStyle(homeGold) }
+                    if let progress = card.watchState.description { Text(progress).font(.system(size: 11)).foregroundStyle(accent.color) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10).padding(.top, 28)
@@ -256,13 +256,13 @@ struct TVHomeView: View {
             .overlay(alignment: .bottom) {
                 if let resume = card.resumeItem {
                     GeometryReader { geometry in
-                        Rectangle().fill(homeGold).frame(width: geometry.size.width * min(100, max(0, resume["UserData"]["PlayedPercentage"].number ?? 0)) / 100)
+                        Rectangle().fill(accent.color).frame(width: geometry.size.width * min(100, max(0, resume["UserData"]["PlayedPercentage"].number ?? 0)) / 100)
                     }
                     .frame(height: 3).background(.white.opacity(0.25)).padding(.horizontal, 5).padding(.bottom, 4)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? homeGold : .white.opacity(0.12), lineWidth: focused == "tv.item." + card.id ? 3 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? accent.color : .white.opacity(0.12), lineWidth: focused == "tv.item." + card.id ? 3 : 1))
             .scaleEffect(focused == "tv.item." + card.id ? 1.035 : 1)
     }
 
@@ -299,7 +299,7 @@ private struct TVLibraryArtwork: View {
     }
 }
 
-/// Artwork stays dark when focused; the gallery draws its own gold focus ring.
+/// Artwork stays dark when focused; the gallery draws its own accent focus ring.
 struct TVGalleryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
