@@ -178,6 +178,26 @@ const run = async ({evaluate, call}) => {
     await key('Escape', 27);
     assert.ok(await evaluate(`!document.querySelector('.tw-filters') && document.activeElement?.dataset.more === 'tag'`), 'Escape discards and restores focus');
     assert.equal((await view()).total, 34);
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) {
+        // Opened by a real click (or a tap), the panel holds the focus, not ×: WebKit
+        // rings what showModal focuses and on a phone that reads as chosen. Tab still
+        // reaches × first. Opened from the keyboard, × takes the focus as before.
+        const opener = '.tw-all-filters';
+        const at = await evaluate(`(() => { const node = document.querySelector('${opener}'); node.scrollIntoView({block: 'center'}); const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x: at[0], y: at[1], button: 'left', clickCount: 1});
+        await wait(`document.querySelector('.tw-filters[open]')`, 'a click opens the panel');
+        assert.deepEqual(await evaluate(`(() => { const d = document.querySelector('.tw-filters'); return [document.activeElement === d, d.querySelector('[data-filter-close]').matches(':focus'), getComputedStyle(d).outlineStyle]; })()`),
+            [true, false, 'none'], 'a click leaves the focus on the panel, with no ring');
+        await key('Tab', 9);
+        assert.equal(await evaluate(`document.activeElement?.hasAttribute('data-filter-close') && document.activeElement.matches(':focus-visible')`), true, 'Tab reaches × first, ringed');
+        await key('Escape', 27);
+        assert.ok(await evaluate(`!document.querySelector('.tw-filters') && document.activeElement === document.querySelector('${opener}')`), 'Escape still closes and gives the focus back');
+        for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === 'keyDown' ? {text: '\r'} : {})});
+        await wait(`document.querySelector('.tw-filters[open]')`, 'Enter opens the panel');
+        assert.equal(await evaluate(`document.activeElement?.hasAttribute('data-filter-close')`), true, 'from the keyboard × takes the focus');
+        await key('Escape', 27);
+        assert.ok(await evaluate(`!document.querySelector('.tw-filters')`));
+    }
     const largeTagIndex = () => evaluate(`(() => {
         const {cards,facets} = fixture.page().current.index, facet = facets.find(f => f.key === 'tag');
         const {options,index} = facet, lists = cards[0].lists, original = lists.tag;
