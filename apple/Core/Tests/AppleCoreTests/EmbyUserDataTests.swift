@@ -245,4 +245,24 @@ struct EmbyNextEpisodeTests {
         var stepping = episode(5).object!; stepping["Id"] = .string("..")
         #expect(!EmbyNextEpisode.isPlayable(.object(stepping)))
     }
+
+    /// Codex, Apple stage 4: pick and the requests agree. An id the client
+    /// would refuse to send (a dot) is passed over, even one stopped midway.
+    @Test func anIdTheClientWillNotSendIsNeverPicked() {
+        var dotted = episode(1, ticks: 9_000_000_000).object!; dotted["Id"] = .string("e.1")
+        #expect(!EmbyNextEpisode.isPlayable(.object(dotted)))
+        #expect(EmbyNextEpisode.pick([.object(dotted), episode(2)])?.episode["Id"].string == "e2")
+        for bad in [".", "..", "e..1", ".e1", "e1."] {
+            var odd = episode(3).object!; odd["Id"] = .string(bad)
+            #expect(!EmbyNextEpisode.isPlayable(.object(odd)), "\(bad)")
+            #expect(!EmbyNextEpisode.isFixturePlayable(.object(odd)), "\(bad)")
+        }
+        #expect(EmbyNextEpisode.pick([episode(1, played: true), episode(2)])?.episode["Id"].string == "e2")
+        // The fixtures' own ids have single dots and stay playable there, only there.
+        var fixture = episode(4).object!; fixture["Id"] = .string("fixture.episode.4")
+        #expect(EmbyNextEpisode.isFixturePlayable(.object(fixture)))
+        #expect(!EmbyNextEpisode.isPlayable(.object(fixture)))
+        #expect(EmbyNextEpisode.pick([.object(fixture)], playable: EmbyNextEpisode.isFixturePlayable)?.episode["Id"].string == "fixture.episode.4")
+        #expect(EmbyNextEpisode.pick([.object(fixture)]) == nil)
+    }
 }

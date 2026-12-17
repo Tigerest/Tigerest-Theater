@@ -9,6 +9,7 @@ private struct TVVideoSurface: UIViewRepresentable {
 struct TVPlayerView: View {
     @ObservedObject var player: TVPlaybackController
     @ObservedObject var model: TVAppModel
+    @Environment(\.tvAccent) private var accent
     @State private var controlsVisible = true
     @State private var interaction = 0
     @State private var showingDanmaku = false
@@ -48,7 +49,8 @@ struct TVPlayerView: View {
                         }
                         if let error = model.episodeError { Text(error).font(.callout).foregroundStyle(.yellow) }
                     }
-                    ProgressView(value: min(player.position, max(player.duration, 1)), total: max(player.duration, 1))
+                    // The theme colour, as on iPhone and iPad; the controls stay white.
+                    ProgressView(value: min(player.position, max(player.duration, 1)), total: max(player.duration, 1)).tint(accent.color)
                     HStack(spacing: 24) {
                         Button { player.seek(by: -10); reveal() } label: { Label("后退 10 秒", systemImage: "gobackward.10") }.accessibilityIdentifier("tv.player.back")
                         Button { player.togglePause(); reveal() } label: { Label(player.paused ? "播放" : "暂停", systemImage: player.paused ? "play.fill" : "pause.fill") }.focused($focused).accessibilityIdentifier("tv.player.pause")

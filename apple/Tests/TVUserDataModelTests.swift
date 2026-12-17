@@ -87,6 +87,25 @@ import XCTest
         XCTAssertNil(model.pageNextEpisode)
     }
 
+    /// Codex, Apple stage 4: what 继续观看 picks on a season page, and on a
+    /// series page from its first season when the server names nothing, is an
+    /// episode the client will ask for: one stopped midway whose id has a dot
+    /// is passed over for the next.
+    func testContinueWatchingPicksOnlyEpisodesTheClientWillAskFor() async throws {
+        let model = try await setup()
+        guard case .object(var dotted) = UserDataServer.episode("e.1", series: "show") else { return XCTFail() }
+        dotted["IndexNumber"] = .number(1)
+        dotted["UserData"] = .object(["Played": .bool(false), "PlaybackPositionTicks": .number(3_000_000_000)])
+        UserDataServer.seasonEpisodes = [.object(dotted), UserDataServer.episode("e2", series: "show")]
+        await model.open(UserDataServer.series("show"))
+        try await eventually("the series' answer") { !model.pageNextPending }
+        XCTAssertEqual(model.pageNextEpisode?.episode["Id"].string, "e2")
+        await model.open(try XCTUnwrap(model.currentPage?.items.first))
+        XCTAssertEqual(model.currentPage?.item["Type"].string, "Season")
+        try await eventually("the season's episodes") { model.currentPage?.items.count == 2 && !model.busy }
+        XCTAssertEqual(model.pageNextEpisode?.episode["Id"].string, "e2")
+    }
+
     // MARK: Waiting marks
 
     func testALateWriteForThePreviousServerNeitherLandsNorEndsTheNewWait() async throws {
@@ -200,6 +219,99 @@ import XCTest
         XCTAssertEqual(model.focusTarget, "tv.item.show")
     }
 
+    /// Codex, Apple stage 4: the unfavorite is answered after Back. The page
+    /// showing is read again then, the focus in the work's place, and the next
+    /// page is never cut from the new reading at the old count.
+    func testAnUnfavoriteAnsweredAfterBackRefreshesThePageShown() async throws {
+        let model = try await setup()
+        UserDataServer.favorites["a"] = (0..<81).map { UserDataServer.movie("m\($0)") }
+        await model.open(EmbyHomeData.favorites)
+        XCTAssertEqual(model.currentPage?.items.count, 80)
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "m1" }))
+        UserDataServer.hold("DELETE /a/Users/user/FavoriteItems/m1")
+        let write = Task { await model.setFavorite(try! XCTUnwrap(model.selectedItem), false) }
+        try await eventually("the write is out") { UserDataServer.heldCount("DELETE /a/") == 1 }
+        model.goBack()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(ids(model).contains("m1"), "nothing changed yet")
+        UserDataServer.release("DELETE /a/")
+        await write.value
+        try await eventually("read again") { !self.ids(model).contains("m1") && !model.busy }
+        XCTAssertEqual(ids(model).count, 80)
+        XCTAssertEqual(ids(model).last, "m80", "the 81st work moves up")
+        XCTAssertEqual(model.focusTarget, "tv.item.m2", "the focus is on the work in m1's place")
+        XCTAssertEqual(model.currentPage?.hasMore, false)
+        await model.loadMore()
+        XCTAssertEqual(Set(ids(model)).count, ids(model).count, "no work twice")
+        XCTAssertEqual(ids(model).count, 80)
+    }
+
+    /// The same, with the next page asked for before the new reading: the pages
+    /// shown are replaced with it whole rather than joined at the old count.
+    func testTheNextPageOfStaleFavoritesIsNeverCutAtTheOldCount() async throws {
+        let model = try await setup()
+        UserDataServer.favorites["a"] = (0..<81).map { UserDataServer.movie("m\($0)") }
+        await model.open(EmbyHomeData.favorites)
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "m1" }))
+        UserDataServer.hold("DELETE /a/Users/user/FavoriteItems/m1")
+        let write = Task { await model.setFavorite(try! XCTUnwrap(model.selectedItem), false) }
+        try await eventually("the write is out") { UserDataServer.heldCount("DELETE /a/") == 1 }
+        model.goBack()
+        // The server has dropped m1 (its answer is held), and the page is asked for more.
+        UserDataServer.favorites["a"]?.removeAll { TVMedia.id($0) == "m1" }
+        UserDataServer.hold("GET /a/Users/user/Items")
+        await model.loadMore()
+        UserDataServer.release("DELETE /a/")
+        await write.value
+        UserDataServer.release("GET /a/")
+        try await eventually("read again") { !self.ids(model).contains("m1") && !model.busy }
+        XCTAssertEqual(Set(ids(model)).count, ids(model).count, "no work twice")
+        XCTAssertTrue(ids(model).contains("m80"), "the 81st work is shown: \(ids(model).suffix(3))")
+        XCTAssertEqual(ids(model).count, 80)
+    }
+
+    /// Back on the home before the answer: the home is read again once it comes.
+    func testAChangeAnsweredAfterReturningHomeReadsTheHomeAgain() async throws {
+        let model = try await setup()
+        UserDataServer.favorites["a"] = ["m0", "m1"].map { UserDataServer.movie($0) }
+        await model.open(EmbyHomeData.favorites)
+        await model.open(try XCTUnwrap(model.currentPage?.items.last))
+        UserDataServer.hold("DELETE /a/Users/user/FavoriteItems/m1")
+        let write = Task { await model.setFavorite(try! XCTUnwrap(model.selectedItem), false) }
+        try await eventually("the write is out") { UserDataServer.heldCount("DELETE /a/") == 1 }
+        model.goBack(); model.goBack()
+        XCTAssertFalse(model.canGoBack)
+        try await eventually("home settled") { !model.homeLoading }
+        let before = UserDataServer.answered.count
+        UserDataServer.release("DELETE /a/")
+        await write.value
+        try await eventually("the home is read again") { UserDataServer.answered.dropFirst(before).contains { !$0.contains("/FavoriteItems/") } && !model.homeLoading }
+    }
+
+    /// Codex, Apple stage 4: a favorite answered after the episode's season was
+    /// marked watched takes only its own field: the episode stays watched, its
+    /// progress is not put back, and it is a favorite.
+    func testAFavoriteAnsweredAfterTheSeasonWasMarkedKeepsTheNewMark() async throws {
+        let model = try await setup()
+        guard case .object(var episode) = UserDataServer.episode("e2", series: "show") else { return XCTFail() }
+        episode["UserData"] = .object(["Played": .bool(false), "IsFavorite": .bool(false), "PlaybackPositionTicks": .number(3_000_000_000), "PlayedPercentage": .number(30)])
+        // (The fixture answers a read of an item from this list.)
+        UserDataServer.favorites["a"] = [.object(episode)]
+        await model.open(.object(episode))
+        XCTAssertEqual(TVMedia.watchState(try XCTUnwrap(model.selectedItem)), .partial(0.3))
+        UserDataServer.hold("POST /a/Users/user/FavoriteItems/e2")
+        let favorite = Task { await model.setFavorite(try! XCTUnwrap(model.selectedItem), true) }
+        try await eventually("the favorite is out") { UserDataServer.heldCount("POST /a/Users/user/FavoriteItems") == 1 }
+        await model.setPlayed(UserDataServer.season("s1", series: "show"), true)
+        XCTAssertEqual(TVMedia.watchState(try XCTUnwrap(model.selectedItem)), .played)
+        UserDataServer.release("POST /a/Users/user/FavoriteItems")
+        await favorite.value
+        let after = try XCTUnwrap(model.selectedItem)
+        XCTAssertEqual(after["UserData"]["IsFavorite"].bool, true)
+        XCTAssertEqual(TVMedia.watchState(after), .played, "the season's mark stays")
+        XCTAssertEqual(after["UserData"]["PlaybackPositionTicks"].number, 0, "the old progress does not come back")
+    }
+
     func testUnfavoritingOnASecondPageKeepsThePagesShown() async throws {
         let model = try await setup()
         UserDataServer.favorites["a"] = (0..<81).map { UserDataServer.movie("m\($0)") }
@@ -225,10 +337,12 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
     private static var _nextUp: [String: [JSONValue]] = [:]
     private static var _refuseWrites = false
     private static var _favoriteReads = 0
+    private static var _answered: [String] = []
+    private static var _seasonEpisodes: [JSONValue] = []
     private var stopped = false
 
     static func reset() {
-        lock.withLock { holding = []; held = []; _favorites = [:]; _nextUp = [:]; _refuseWrites = false; _favoriteReads = 0 }
+        lock.withLock { holding = []; held = []; _favorites = [:]; _nextUp = [:]; _refuseWrites = false; _favoriteReads = 0; _answered = []; _seasonEpisodes = [] }
     }
     static var favorites: [String: [JSONValue]] {
         get { lock.withLock { _favorites } }
@@ -238,11 +352,18 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
         get { lock.withLock { _nextUp } }
         set { lock.withLock { _nextUp = newValue } }
     }
+    /// The episodes of season s1 of show.
+    static var seasonEpisodes: [JSONValue] {
+        get { lock.withLock { _seasonEpisodes } }
+        set { lock.withLock { _seasonEpisodes = newValue } }
+    }
     static var refuseWrites: Bool {
         get { lock.withLock { _refuseWrites } }
         set { lock.withLock { _refuseWrites = newValue } }
     }
     static var favoriteReads: Int { lock.withLock { _favoriteReads } }
+    /// Every request answered, as "METHOD path", in order.
+    static var answered: [String] { lock.withLock { _answered } }
     static func hold(_ fragment: String) { lock.withLock { holding.append(fragment) } }
     static func heldCount(_ fragment: String) -> Int { lock.withLock { held.filter { $0.1.contains(fragment) }.count } }
     static func release(_ fragment: String) {
@@ -292,7 +413,7 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
         let query = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { _, new in new }
         let parts = url.path.split(separator: "/").map(String.init)
         let server = parts.first ?? "", path = "/" + parts.dropFirst().joined(separator: "/")
-        let (status, body) = Self.lock.withLock { answer(method: method, server: server, path: path, query: query) }
+        let (status, body) = Self.lock.withLock { Self._answered.append(method + " " + url.path); return answer(method: method, server: server, path: path, query: query) }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body); client?.urlProtocolDidFinishLoading(self)
     }
@@ -320,6 +441,7 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
         if path.hasSuffix("/Items/Resume") { return (200, Self.page([])) }
         if path.hasSuffix("/Shows/NextUp") { return (200, Self.page(Self._nextUp[server] ?? [])) }
         if path.hasSuffix("/Shows/show/Seasons") { return (200, Self.page([Self.season("s1", series: "show")])) }
+        if path.hasSuffix("/Shows/show/Episodes") { return (200, Self.page(Self._seasonEpisodes)) }
         if path.hasSuffix("/Items") {
             if query["IsFavorite"] == "true" {
                 Self._favoriteReads += 1
@@ -330,10 +452,12 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
                 return (200, Self.page(ids.split(separator: ",").map { $0 == "show" ? Self.series("show") : Self.movie(String($0)) }))
             }
             if query["ParentId"] == "show", query["IncludeItemTypes"] == "Episode" { return (200, Self.page([Self.episode("e2", series: "show")])) }
+            if query["ParentId"] == "s1", !Self._seasonEpisodes.isEmpty { return (200, Self.page(Self._seasonEpisodes)) }
             return (200, Self.page([]))
         }
         if path.contains("/Items/"), method == "GET" {
             if last == "show" { return (200, Self.encode(Self.series("show"))) }
+            if last == "s1" { return (200, Self.encode(Self.season("s1", series: "show"))) }
             if let favorite = (Self._favorites[server] ?? []).first(where: { TVMedia.id($0) == last }) { return (200, Self.encode(favorite)) }
             return (200, Self.encode(Self.movie(last, favorite: false)))
         }

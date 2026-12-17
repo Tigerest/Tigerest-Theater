@@ -9,20 +9,32 @@ public enum EmbyNextEpisode {
         public init(episode: JSONValue, started: Bool) { self.episode = episode; self.started = started }
     }
 
-    /// An episode that can be played: a real (not virtual) Episode with a
-    /// usable id (letters, digits, - _ and single dots; nothing that could step
-    /// out of a path). Anything else is passed over, never played.
+    /// An episode that can be played: a real (not virtual) Episode whose id
+    /// the client will send to the server (EmbyClient.identifier: letters,
+    /// digits, - and _). Anything else is passed over, never played.
     public static func isPlayable(_ item: JSONValue) -> Bool {
-        guard item["Type"].string == "Episode", item["LocationType"].string != "Virtual", let id = item["Id"].string,
-              !id.isEmpty, id.utf8.count <= 256, !id.contains("..") else { return false }
+        guard let id = episodeID(item) else { return false }
+        return (try? EmbyClient.identifier(id)) != nil
+    }
+
+    /// The same for the invented works of the fixtures, whose ids have dots
+    /// in them (fixture.episode.1) and never reach a server: single dots
+    /// between other characters, nothing that could step out of a path.
+    public static func isFixturePlayable(_ item: JSONValue) -> Bool {
+        guard let id = episodeID(item), id.utf8.count <= 256, !id.contains(".."), !id.hasPrefix("."), !id.hasSuffix(".") else { return false }
         return id.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.").contains($0) }
+    }
+
+    private static func episodeID(_ item: JSONValue) -> String? {
+        guard item["Type"].string == "Episode", item["LocationType"].string != "Virtual", let id = item["Id"].string, !id.isEmpty else { return nil }
+        return id
     }
 
     /// The first episode stopped midway; else the first unwatched one after the
     /// last watched; else the first unwatched. nil once every episode is
     /// watched. Missing (virtual) episodes and ones without a usable id cannot
-    /// play and are passed over.
-    public static func pick(_ episodes: [JSONValue]) -> Choice? {
+    /// play and are passed over (`playable`: isFixturePlayable for the fixtures).
+    public static func pick(_ episodes: [JSONValue], playable isPlayable: (JSONValue) -> Bool = isPlayable) -> Choice? {
         let playable = episodes.filter(isPlayable)
         func played(_ episode: JSONValue) -> Bool { episode["UserData"]["Played"].bool == true }
         func stopped(_ episode: JSONValue) -> Bool {

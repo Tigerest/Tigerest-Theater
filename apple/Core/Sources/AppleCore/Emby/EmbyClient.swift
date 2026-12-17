@@ -500,7 +500,7 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         let id = try Self.identifier(seriesID)
         // What the server names is played through its routes: its id must be one they take.
         func usable(_ item: JSONValue) -> Bool {
-            item["SeriesId"].string == id && EmbyNextEpisode.isPlayable(item) && (try? Self.identifier(item["Id"].string)) != nil
+            item["SeriesId"].string == id && EmbyNextEpisode.isPlayable(item)
         }
         let resume = userRoute(emby: "Items/Resume", jellyfin: "UserItems/Resume", query: [
             "ParentId": id, "Limit": String(Self.nextEpisodeCandidates), "Recursive": "true", "MediaTypes": "Video", "IncludeItemTypes": "Episode",

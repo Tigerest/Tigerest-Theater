@@ -187,12 +187,33 @@ final class TVDetailPageTests: XCTestCase {
         attach(app, "设置-主题色-恢复默认")
     }
 
+    /// Codex, Apple stage 4: the player's progress bar is in the theme colour
+    /// (the default gold, then mint); its buttons stay white. Needs the
+    /// bundled fixture clip (FIXTURE_MEDIA).
+    func testThePlayersProgressBarIsInTheThemeColour() throws {
+        for (accent, name) in [(nil, "默认"), ("#5CDEC6", "薄荷青")] as [(String?, String)] {
+            let app = launch(accent: accent, media: true)
+            try select("tv.library.fixture.movies", in: app)
+            try select("tv.item.fixture.movie", in: app)
+            try select("tv.play", in: app)
+            let pause = app.buttons["tv.player.pause"]
+            guard pause.waitForExistence(timeout: 20) else { throw XCTSkip("No fixture clip in this build (FIXTURE_MEDIA)") }
+            // A few seconds in, so the bar has some length.
+            Thread.sleep(forTimeInterval: 4)
+            // The controls hide by themselves: a press brings them back.
+            for _ in 0..<3 where !pause.waitForExistence(timeout: 1) { XCUIRemote.shared.press(.down) }
+            XCTAssertTrue(pause.waitForExistence(timeout: 3), app.debugDescription)
+            attach(app, "播放-进度条-" + name)
+            app.terminate()
+        }
+    }
+
     // MARK: Helpers
 
-    private func launch(accent: String? = nil, pictures: Bool = true) -> XCUIApplication {
+    private func launch(accent: String? = nil, pictures: Bool = true, media: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        var arguments = ["--tv-fixture", "--tv-fixture-showcase"]
+        var arguments = ["--tv-fixture", "--tv-fixture-showcase"] + (media ? ["--tv-fixture-media", "bundled"] : [])
         if pictures, let art = ProcessInfo.processInfo.environment["TV_FIXTURE_ART"], art.hasPrefix("/") { arguments += ["--tv-fixture-art", art] }
         if let accent { arguments += ["--tv-fixture-accent", accent] }
         app.launchArguments = arguments

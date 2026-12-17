@@ -534,7 +534,7 @@ final class TVAppModel: ObservableObject {
     var pageNextEpisode: EmbyNextEpisode.Choice? {
         guard selectedItem == nil, let page = currentPage else { return nil }
         switch page.item["Type"].string {
-        case "Season": return EmbyNextEpisode.pick(page.items)
+        case "Season": return EmbyNextEpisode.pick(page.items, playable: fixtureActive ? EmbyNextEpisode.isFixturePlayable : EmbyNextEpisode.isPlayable)
         case "Series":
             guard let next = seriesNext, next.seriesID == TVMedia.id(page.item), next.session == sessionGeneration else { return nil }
             return next.choice
@@ -564,7 +564,7 @@ final class TVAppModel: ObservableObject {
             var choice: EmbyNextEpisode.Choice?
             if self.fixtureActive {
                 let episodes = TVFixtures.children(of: page.item).filter { ($0["IndexNumber"].number ?? 0) > 0 }.flatMap { TVFixtures.children(of: $0) }
-                choice = EmbyNextEpisode.pick(episodes.map(self.withLocalEpisodeProgress))
+                choice = EmbyNextEpisode.pick(episodes.map(self.withLocalEpisodeProgress), playable: EmbyNextEpisode.isFixturePlayable)
             } else if let client = self.client {
                 if let episode = try? await client.nextEpisode(seriesID: seriesID) {
                     let first = episode["ParentIndexNumber"].number == 1 && episode["IndexNumber"].number == 1
@@ -600,13 +600,17 @@ final class TVAppModel: ObservableObject {
         let request = UUID()
         userDataRequests[id] = request; userDataPending.insert(id); userDataError = nil
         defer { if userDataRequests[id] == request { userDataRequests[id] = nil; userDataPending.remove(id) } }
-        var answer = item["UserData"].object ?? [:]
+        // Only the fields this change is about: the rest of the item may have
+        // changed while the request was out (a season marked watched), and an
+        // answer that carries them has them as they were when the server read it.
+        var answer: [String: JSONValue] = [:]
+        let own: Set<String> = played == nil ? ["IsFavorite"] : ["Played", "PlaybackPositionTicks", "PlayCount", "LastPlayedDate", "UnplayedItemCount"]
         if !fixtureActive {
             guard let client else { return }
             do {
                 let reply = if let played { try await client.setPlayed(id, played) } else { try await client.setFavorite(id, favorite ?? false) }
                 guard userDataRequests[id] == request else { return }
-                for (key, value) in reply.object ?? [:] { answer[key] = value }
+                for (key, value) in reply.object ?? [:] where own.contains(key) { answer[key] = value }
             } catch {
                 guard userDataRequests[id] == request else { return }
                 userDataError = (played == nil ? "没能更改收藏：" : "没能更改观看记录：") + error.localizedDescription
@@ -616,6 +620,9 @@ final class TVAppModel: ObservableObject {
             // 我的收藏 is read again when it shows: an unfavorited work may still
             // belong there through a favorite episode.
             if favorite != nil { for index in pages.indices where pages[index].item["kind"].string == "favorites" { pages[index].favoritesStale = true; pages[index].favoriteWorks = nil } }
+            // The answer may come after Back: what shows by then is read again now.
+            refreshShownFavorites()
+            if pages.isEmpty, selectedItem == nil { refreshDirtyHome() }
         }
         if let favorite { answer["IsFavorite"] = .bool(favorite) }
         if let played {
@@ -630,7 +637,12 @@ final class TVAppModel: ObservableObject {
     /// Puts an item's new user data everywhere it is shown. Marking a series
     /// or season also marks the seasons and episodes in it that are loaded.
     private func applyUserData(_ userData: JSONValue, to id: String, cascadePlayed: Bool?, progressCleared: Bool = false) {
-        localEpisodeUserData[id] = nil
+        // Progress kept from a play this device reported stays unless the change is to watched or unwatched.
+        if progressCleared { localEpisodeUserData[id] = nil }
+        else if var local = localEpisodeUserData[id] {
+            local.userData = .object((local.userData.object ?? [:]).merging(userData.object ?? [:]) { $1 })
+            localEpisodeUserData[id] = local
+        }
         func updated(_ value: JSONValue) -> JSONValue {
             guard var object = value.object else { return value }
             if TVMedia.id(value) == id {
@@ -867,18 +879,22 @@ final class TVAppModel: ObservableObject {
                 await self.loadPage(append: !page.items.isEmpty)
             }
         }
-        if selectedItem == nil, let page = currentPage, page.favoritesStale, page.pendingFocusItemID == nil {
-            pages[pages.count - 1].favoritesStale = false
-            let target = focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
-            let position = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } }
-            returnPageTask = Task { [weak self] in await self?.refreshFavorites(keeping: target, near: position) }
-        }
+        refreshShownFavorites()
         userDataError = nil
         loadSeriesNext()
         if pages.isEmpty, selectedItem == nil {
             if homeDirty { refreshDirtyHome() }
             else if homeCards.isEmpty, let homeLibraryID { previewLibrary(homeLibraryID) }
         }
+    }
+
+    /// 我的收藏, when it is the page showing and a favorite changed since it was read.
+    private func refreshShownFavorites() {
+        guard selectedItem == nil, let page = currentPage, page.favoritesStale, page.pendingFocusItemID == nil else { return }
+        pages[pages.count - 1].favoritesStale = false
+        let target = focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
+        let position = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } }
+        returnPageTask = Task { [weak self] in await self?.refreshFavorites(keeping: target, near: position) }
     }
 
     /// 我的收藏 read again after a favorite changed: as many works as were showing,
@@ -998,7 +1014,7 @@ final class TVAppModel: ObservableObject {
         retryAction = append ? .more : .page
         do {
             let result: [JSONValue]
-            var totalCount: Int?
+            var totalCount: Int?, whole = false
             var favoriteWorks = page.favoriteWorks
             if fixtureActive {
                 result = TVFixtures.children(of: page.item)
@@ -1011,7 +1027,14 @@ final class TVAppModel: ObservableObject {
                     else { all = try await EmbyHomeData(api: client).ordered(library: page.item, order: .recent, limit: .max).map(\.item) }
                     favoriteWorks = all
                     totalCount = all.count
-                    result = Array(all.dropFirst(append ? page.items.count : 0).prefix(batchSize))
+                    if append, page.favoriteWorks == nil {
+                        // The favorites changed since the works shown were read: those are
+                        // replaced with the new reading, never joined to it at an old count.
+                        whole = true
+                        result = Array(all.prefix(page.items.count + batchSize))
+                    } else {
+                        result = Array(all.dropFirst(append ? page.items.count : 0).prefix(batchSize))
+                    }
                 } else if libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
                     let works = try await client.libraryItems(in: page.item, startIndex: append ? page.items.count : 0, limit: batchSize,
                                                               sort: librarySort, search: page.search, titles: titles)
@@ -1030,8 +1053,9 @@ final class TVAppModel: ObservableObject {
             }
             guard isCurrent(id), pages.last?.id == page.id else { return }
             let index = pages.count - 1
-            pages[index].items = append ? page.items + result : result
+            pages[index].items = append && !whole ? page.items + result : result
             pages[index].favoriteWorks = favoriteWorks
+            if whole { pages[index].favoritesStale = false }
             if !append { loadSeriesNext() }
             pages[index].hasMore = !fixtureActive && !result.isEmpty && (totalCount.map { pages[index].items.count < $0 } ?? (result.count == batchSize))
             if let target = page.pendingFocusItemID {
