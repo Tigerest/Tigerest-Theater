@@ -1,7 +1,53 @@
 (function () {
     'use strict';
+    // The home (3.3.6): a top bar; the work being watched beside what airs
+    // today; the media folders as banners; then two rows of posters, the
+    // summary (continue watching or the favorites) and the works of the chosen
+    // folder. The big picture follows whichever row was chosen last.
     const styleId = 'tigerest-home-gallery-style';
     const identity = api => api ? [api.serverAddress(), api.serverId(), api.getCurrentUserId()].join('|') : '';
+    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const hoverable = () => window.matchMedia('(hover: hover)').matches;
+    const pad2 = value => String(value).padStart(2, '0');
+    const focusVisible = node => { try { return node.matches(':focus-visible'); } catch (error) { return true; } };
+    // A pointer or held arrow key crossing a row selects every cover on its
+    // way; artwork loads only for the cover it rests on for this long.
+    const settleMs = 120;
+    // Decoded artwork fades in over FADE_MS, moving the last 12 px. Artwork
+    // that has not arrived after STALL_MS lets the previous work fade out.
+    const FADE_MS = 320, STALL_MS = 450, ROTATE_MS = 6500, PRESS_MS = 520;
+    const FADE_EASE = 'cubic-bezier(.2,.8,.2,1)';
+    const FAVORITES = Object.freeze({Id: 'tigerest-favorites', Name: '我的收藏', kind: 'favorites'});
+    // The default banners keep their subject at 73% across; the favorites
+    // album keeps its bookmark in frame at 92%.
+    const ART_FOCUS = Object.freeze({anime: '73% 50%', movies: '73% 50%', series: '73% 50%', favorites: '92% 50%'});
+    const everywhere = library => library?.kind === 'favorites' || library?.kind === 'continue';
+    const folderOf = library => everywhere(library) ? FAVORITES : library;
+    const artKey = library => everywhere(library) ? 'favorites'
+        : /动漫|动画|番剧|新番|[阿啊]你妹|anime|アニメ/i.test(library.Name || '') ? 'anime' : library.CollectionType === 'movies' ? 'movies' : 'series';
+    const artBase = options => options.artBase || window.jmpInfo?.homeArtPath || ((window.jmpInfo?.scriptPath || '') + '/home-art');
+
+    // Icons are constant markup; nothing from a server or a person is ever
+    // written as HTML here, only as text.
+    const PATHS = {
+        next: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+        play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+        search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+        palette: '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1 0 1.6-.7 1.6-1.5 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.5 1.6-1.5h1.9a4.4 4.4 0 0 0 4.4-4.4c0-4-3.8-7.4-8.5-7.4z"/><circle cx="7.6" cy="11" r=".9" fill="currentColor"/><circle cx="10.4" cy="7.6" r=".9" fill="currentColor"/><circle cx="14.6" cy="7.6" r=".9" fill="currentColor"/>',
+        tune: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+        bars: '<path d="M5 10v4M9 6v12M13 8.5v7M17 11v2"/>',
+        check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+        close: '<path d="M6 6l12 12M18 6L6 18"/>',
+        image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M20 16l-5-5-8 8"/>',
+        refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5V9H15"/>',
+        home: '<path d="M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5z"/>',
+        library: '<path d="M5 4v16M9.5 4v16M14 5l5 15"/>',
+        calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+        heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
+        logo: '<path d="M3 4.5h18l-3.6 4.3h-3.6L12 19.5 9.6 8.8H6.4z" fill="currentColor" stroke="none"/>'
+    };
+    const icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${PATHS[name]}</svg>`;
+
     function reveal(list, item) {
         const frame = list.getBoundingClientRect(), box = item.getBoundingClientRect();
         if (box.top < frame.top) list.scrollTop += box.top - frame.top;
@@ -33,538 +79,1601 @@
         }
         return undo(node.getBoundingClientRect().top);
     }
+
     const css = `
     body.tg-home-active .skinHeader, body.tg-home-active .mainDrawer, body.tg-home-active .appFooter, body.tg-home-active .appfooter { display: none !important; }
+    /* Without an Emby header the updater adds a floating entry. Its live
+       counterpart already sits in this toolbar, next to the window controls. */
+    body.tg-home-active #tigerest-update-button.tg-update-fallback { display: none !important; }
     body.tg-home-active .view-home-home { left: 0 !important; right: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
-    .tg-home-host { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-    /* Emby 4.8 hosts the home in a flex row, where it would shrink to its content. */
-    .tg-home { --home-height: 650px; --home-safe-height: calc(var(--tgs-safe-top,0px) + var(--tgs-safe-bottom,0px)); box-sizing: border-box; width: 100%; height: var(--home-height); min-height: calc(380px + var(--home-safe-height)); padding: 18px 28px 22px;
-        display: grid; grid-template-columns: clamp(160px,19vw,280px) minmax(0,1fr); grid-template-rows: minmax(0,1fr) 158px;
-        gap: 20px 24px; position: relative; isolation: isolate; overflow: hidden; color: #f4f2ed; text-align: left; }
-    .tg-home *, .tg-home *::before, .tg-home *::after { box-sizing: border-box; }
-    .tg-home button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-    .tg-home button:focus-visible { outline: 2px solid #efc36e; outline-offset: -4px; }
-    .tg-home-nav { grid-column: 1; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
-    .tg-home-nav-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
-    .tg-home-nav-heading .tg-home-eyebrow { min-width: 0; margin: 0; line-height: 1.5; }
-    .tg-home-eyebrow > span { display: inline-block; white-space: nowrap; }
-    .tg-home-eyebrow { font-size: 10px; letter-spacing: .2em; color: #afa89e; margin: 0 0 2px; padding-left: 4px; text-transform: uppercase; }
-    .tg-library-list { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; padding: 3px; }
-    .tg-library { position: relative; flex: 0 0 auto; width: 100%; height: clamp(92px,calc((var(--home-height) - 98px)/4),178px); border: 1px solid #ffffff16;
-        border-radius: 16px; overflow: hidden; background: #1d2129; text-align: left; padding: 16px 18px; transition: border-color .25s, box-shadow .25s, transform .25s; }
-    .tg-library img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .7; transition: transform .65s, opacity .3s; pointer-events: none; }
-    .tg-library::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,#070b11b8,#0b0e1430),linear-gradient(0deg,#0a0c1280,transparent 65%); pointer-events: none; }
-    .tg-library:hover img, .tg-library.is-selected img { transform: scale(1.05); opacity: .95; }
-    .tg-library:hover, .tg-library.is-selected { border-color: #e8b85eac; box-shadow: inset 0 0 0 1px #e8b85e25,0 6px 24px #0003; }
-    .tg-library-label { position: relative; z-index: 1; display: flex; height: 100%; flex-direction: column; justify-content: center; }
-    .tg-library-name { font-size: clamp(18px,2vw,30px); font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; text-shadow: 0 2px 12px #0008; }
-    .tg-library-index { font-size: 10px; letter-spacing: .13em; margin-top: 7px; color: #ded8c9af; }
-    .tg-library.is-selected .tg-library-index { color: #f0c879; }
-    .tg-home-stage { grid-column: 2; grid-row: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: 22px; background: #171a21; }
-    .tg-home-hero { position: absolute; inset: 0; border: 0; border-radius: inherit; width: 100%; height: 100%; overflow: hidden;
-        background: radial-gradient(ellipse at 75% 30%,#3e394b,#151920 70%); text-align: left; padding: 0; opacity: 0;
-        transition: opacity .35s ease; }
-    .tg-entered.tg-ready .tg-home-hero { opacity: 1; }
-    .tg-hero-images { position: absolute; inset: 0; opacity: 0; transform: translate3d(0,28px,0) scale(1.2); transform-origin: 65% 40%; transition: opacity .9s ease,transform 1.6s cubic-bezier(.14,.75,.2,1); }
-    .tg-entered.tg-ready .tg-hero-images { opacity: 1; transform: none; }
-    .tg-home-hero:disabled { cursor: default; }
-    .tg-poster-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.035); transition: opacity .6s,transform 6.5s linear; }
-    .tg-poster-image.is-visible { opacity: 1; transform: scale(1); }
-    .tg-hero-shade { position: absolute; inset: 0; background: linear-gradient(0deg,#080a10f5, #080a1080 25%,transparent 67%),linear-gradient(90deg,#080a1030,transparent 75%); }
-    .tg-hero-copy { position: absolute; left: clamp(20px,3vw,48px); right: 36px; bottom: 34px; display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: clamp(24px,4vw,90px); align-items: end; }
-    .tg-hero-copy.tg-no-overview { grid-template-columns: minmax(0,1fr); }
-    .tg-hero-content { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-    .tg-hero-content > *, .tg-hero-overview { opacity: 0; }
-    .tg-text-ready .tg-hero-content > *, .tg-text-ready .tg-hero-overview { opacity: 1; }
-    .tg-hero-overview { margin: 0 0 5px; color: #dedbd5; font-size: clamp(13px,.8vw,17px); line-height: 1.85; text-shadow: 0 2px 8px #000a; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .tg-hero-overview[hidden] { display: none; }
-    @media (max-width:1000px) { .tg-hero-copy { grid-template-columns: minmax(0,1fr); gap: 12px; }.tg-hero-overview { font-size: 12px; line-height: 1.65; -webkit-line-clamp: 2; } }
-    .tg-hero-kicker { font-size: 11px; letter-spacing: .13em; color: #f5d99a; }
-    .tg-hero-title { font-size: clamp(24px,3.1vw,48px); font-weight: 650; line-height: 1.18; max-width: 1000px; text-shadow: 0 3px 20px #0009; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .tg-hero-subtitle { color: #d8d6d0; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-    .tg-hero-action { font-size: 12px; margin-top: 5px; color: #fff; }
-    .tg-hero-action::after { content: ' ↗'; color: #f0c879; margin-left: 4px; }
-    .tg-home-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; padding: 24px; color: #c7c4bc; text-align: center; }
-    .tg-home-status[hidden] { display: none; }
-    .tg-home-retry { background: #343437; border: 1px solid #ffffff30; border-radius: 30px; padding: 9px 24px; }
-    .tg-home-rail { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-    .tg-rail-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 19px; padding: 0 3px; }
-    .tg-rail-title { font-size: 13px; font-weight: 600; letter-spacing: .04em; }
-    .tg-rail-counter { color: #b8afa0; font-size: 11px; font-variant-numeric: tabular-nums; }
-    .tg-cover-list { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; min-height: 0; padding: 3px 3px 8px; scrollbar-width: thin; scroll-snap-type: x proximity; }
-    .tg-cover { position: relative; flex: 0 0 clamp(145px,15vw,236px); height: 112px; border: 1px solid #ffffff16; border-radius: 12px; padding: 0; overflow: hidden;
-        background: #252730; text-align: left; scroll-snap-align: start; transition: border-color .2s,opacity .2s; }
-    .tg-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
-    .tg-cover:hover img { transform: scale(1.05); }
-    .tg-cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg,#0b0c12ec,transparent 80%); pointer-events: none; }
-    .tg-cover.is-selected { border-color: #e9bd63; box-shadow: inset 0 0 0 1px #e9bd6380; }
-    .tg-cover.is-selected::before { content: ''; z-index: 2; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; background: #edc471; border-radius: 3px; }
-    .tg-cover-label { z-index: 1; position: absolute; left: 12px; right: 12px; bottom: 12px; font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    @media (max-width: 680px) {
-        .tg-home { padding: 10px 14px 20px; min-height: 490px; grid-template-columns: minmax(0,1fr); grid-template-rows: 105px minmax(220px,1fr) 144px; gap: 14px; }
-        .tg-home-nav { grid-column: 1; grid-row: 1; gap: 5px; }
-        .tg-home-eyebrow { font-size: 9px; }
-        .tg-library-list { flex-direction: row; overflow-y: hidden; overflow-x: auto; gap: 9px; padding: 2px 2px 5px; }
-        .tg-library { width: 144px; height: 78px; border-radius: 12px; padding: 10px 12px; }
-        .tg-library-name { font-size: 18px; }
-        .tg-library-index { font-size: 8px; margin-top: 4px; }
-        .tg-home-stage { grid-column: 1; grid-row: 2; border-radius: 16px; }
-        .tg-home-rail { grid-column: 1; grid-row: 3; }
-        .tg-hero-copy { left: 20px; right: 20px; bottom: 24px; }
-        .tg-hero-title { font-size: 27px; }
-        .tg-hero-subtitle { font-size: 11px; }
-        .tg-cover { height: 100px; flex-basis: 160px; }
-    }
-    @media (min-width: 681px) and (max-height: 520px) {
-        .tg-home { min-height: calc(320px + var(--home-safe-height)); padding: 8px 20px 14px; grid-template-rows: minmax(140px,1fr) 116px; gap: 12px 16px; }
-        .tg-library { height: 84px; padding: 10px 14px; }
-        .tg-library-name { font-size: 18px; }
-        .tg-cover { height: 78px; }
-        .tg-hero-copy { bottom: 18px; gap: 8px; }.tg-hero-content { gap: 6px; }
-        .tg-hero-title { font-size: 24px; }
-        .tg-hero-action { display: none; }
-    }
-    @media (prefers-reduced-motion: reduce) { .tg-home *, .tg-home *::before { animation: none !important; transition: none !important; transform: none !important; } }
-    /* A continuous cinema composition, with navigation floating over its atmosphere. */
-    /* The host/background fills the window; the composition keeps its normal gutters beyond Android system insets. */
-    .tg-home { padding: calc(10px + var(--tgs-safe-top,0px)) calc(24px + var(--tgs-safe-right,0px)) calc(24px + var(--tgs-safe-bottom,0px)) calc(24px + var(--tgs-safe-left,0px)); gap: 22px 34px; grid-template-columns: clamp(160px,18vw,380px) minmax(0,1fr); grid-template-rows: minmax(0,1fr) 196px;
-        background: linear-gradient(90deg,#0b0d12eb, #0b0d1200 45%); }
-    .tg-home-scenery { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .16; z-index: -2; pointer-events: none;
-        mask-image: linear-gradient(0deg,transparent,#000 35%,#000 80%,transparent); transition: opacity .8s; }
-    .tg-home-scenery.tg-pending { opacity: 0; }
-    .tg-home::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 80% 5%,#87705512,transparent 55%); }
-    .tg-home-nav { gap: 16px; transform-origin: 50% 40px; }
-    .tg-library-list { gap: 14px; scrollbar-width: none; }
-    .tg-library-list::-webkit-scrollbar { display: none; }
-    .tg-library { border-radius: 6px 22px 6px 6px; border-color: #ffffff08; padding: 18px 22px; background: #11141b; height: clamp(92px,calc((var(--home-height) - 106px)/4),320px); }
-    .tg-library img { opacity: .5; filter: saturate(.6); transform: scale(1.04); }
-    .tg-library:hover img, .tg-library.is-selected img { opacity: 1; filter: saturate(1.1); transform: scale(1.13); }
-    .tg-library-label { transition: transform .35s cubic-bezier(.2,.8,.2,1); }
-    .tg-library.is-selected .tg-library-label { transform: translateX(5px); }
-    .tg-library-name { font-size: clamp(22px,2.2vw,34px); font-weight: 750; letter-spacing: .025em; }
-    .tg-library::before { content: ''; position: absolute; left: 0; top: 20%; bottom: 20%; width: 3px; z-index: 3; background: #f0c879; transform: scaleY(0); transition: transform .35s; }
-    .tg-library.is-selected::before { transform: scaleY(1); }
-    .tg-library.is-selected { border-color: #cda76875; box-shadow: 0 12px 35px #0006; }
-    .tg-home-stage { border-radius: 8px 8px 0 0; background: transparent; }
-    .tg-home-hero { background: radial-gradient(ellipse at 75% 30%,#34334170,#12141a00 75%); }
-    .tg-poster-image { mask-image: linear-gradient(0deg,transparent,#000 20%,#000 96%); transform: scale(1.08); transition: opacity .65s,transform 8s linear; }
-    .tg-hero-shade { background: linear-gradient(0deg,#0b0d12,#0b0d12b0 20%,transparent 60%),linear-gradient(90deg,#0b0d1240,transparent 65%); }
-    .tg-hero-copy { left: clamp(22px,3.2vw,50px); right: 42px; bottom: 34px; }.tg-hero-content { gap: 12px; }
-    .tg-hero-title { font-size: clamp(30px,4.1vw,68px); font-weight: 750; letter-spacing: -.025em; line-height: 1.18; }
-    .tg-hero-kicker { font-size: 11px; letter-spacing: .16em; }
-    .tg-hero-subtitle { font-size: 13px; color: #bcbab3; }
-    .tg-hero-action { display: inline-flex; align-self: flex-start; align-items: center; margin-top: 10px; padding: 10px 18px; border: 1px solid #ffffff38; border-radius: 4px; background: #ffffff08; font-size: 12px; }
-    .tg-hero-ordinal { position: absolute; top: 25px; right: 28px; color: #f5eee0b0; font-size: 11px; letter-spacing: .15em; border-top: 1px solid #f5eee070; padding-top: 8px; }
-    .tg-home-rail { gap: 13px; padding-top: 8px; border-top: 1px solid #ffffff18; }
-    .tg-rail-title { font-size: 12px; color: #d9d2c6; }
-    .tg-cover-list { gap: 15px; scrollbar-width: none; }
+    .tg-home-host { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #434954 transparent; background: var(--tgs-bg, #10131A);
+        scroll-padding-top: calc(78px + var(--tgs-safe-top, 0px)); }
+    .tg-home { --edge: clamp(20px, 3.65vw, 90px); --gutter: clamp(14px, 1.55vw, 30px); --gap: clamp(12px, 1.4vw, 26px);
+        --pad-l: calc(var(--edge) + var(--tgs-safe-left, 0px)); --pad-r: calc(var(--edge) + var(--tgs-safe-right, 0px));
+        --accent: var(--tgs-accent, #FFB638); --accent-rgb: var(--tgs-accent-rgb, 255 182 56); --on: var(--tgs-text, #F6F8FC); --sub: var(--tgs-text-muted, #A6AEBD);
+        box-sizing: border-box; position: relative; isolation: isolate; width: 100%; max-width: 2100px; margin: 0 auto; min-height: var(--home-viewport, 100%);
+        display: grid; grid-template-columns: minmax(0, 2.12fr) minmax(300px, 1fr); column-gap: var(--gutter); align-content: start;
+        grid-template-areas: "bar bar" "stage today" "nav nav" "rail rail" "tabs tabs"; grid-template-rows: auto auto auto 1fr auto;
+        padding: 0 var(--pad-r) calc(28px + var(--tgs-safe-bottom, 0px)) var(--pad-l);
+        color: var(--on); text-align: left; font: 15px/1.5 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif;
+        font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+    .tg-home.tg-no-today { grid-template-areas: "bar bar" "stage stage" "nav nav" "rail rail" "tabs tabs"; }
+    :where(.tg-home, .tg-home-dialog) *, :where(.tg-home, .tg-home-dialog) *::before, :where(.tg-home, .tg-home-dialog) *::after { box-sizing: border-box; }
+    :where(.tg-home, .tg-home-dialog) button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 0; border: 0; background: none;
+        font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    :where(.tg-home, .tg-home-dialog) button:disabled { cursor: default; }
+    :where(.tg-home, .tg-home-dialog) button:focus-visible { outline: 2px solid var(--accent, #FFB638); outline-offset: 2px; }
+    :where(.tg-home, .tg-home-dialog) svg { flex: none; }
+    .tg-home [hidden], .tg-home-dialog [hidden] { display: none !important; }
+    .tg-home h2, .tg-home p { margin: 0; }
+
+    .tg-home-bar { grid-area: bar; position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: clamp(20px, 4vw, 80px);
+        min-height: calc(74px + var(--tgs-safe-top, 0px)); padding: var(--tgs-safe-top, 0px) var(--pad-r) 0 var(--pad-l);
+        margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); background: rgb(16 19 26 / .94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+    .tg-home-brand { display: flex; align-items: center; gap: 10px; font-size: 23px; letter-spacing: -.65px; white-space: nowrap; }
+    .tg-home-brand svg { color: var(--accent); }
+    .tg-home-brand b { font-weight: 690; }
+    .tg-home-links { display: flex; align-items: center; gap: clamp(18px, 2.25vw, 44px); }
+    .tg-home-links button { position: relative; height: 40px; color: #d1d6df; font-weight: 500; white-space: nowrap; }
+    .tg-home-links button:hover, .tg-home-links button[aria-current=page] { color: #fff; }
+    .tg-home-links button[aria-current=page]::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 20px; height: 3px; transform: translateX(-50%); border-radius: 3px; background: var(--accent); }
+    .tg-home-tools { margin-left: auto; display: flex; align-items: center; gap: clamp(4px, .7vw, 12px); min-width: 0; }
+    .tg-home-tool { width: 40px; min-width: 36px; height: 40px; border-radius: 12px; color: #e7ebf3; }
+    .tg-home-tool:hover { background: #ffffff17; }
+    .tg-home-tool svg { width: 21px; height: 21px; }
+    .tg-home-tools :is([data-tigerest-update], [data-tigerest-messages]) { position: relative; }
+    .tg-home-tools [data-update-dot], .tg-home-tools [data-unread]::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: #ff6872; box-shadow: 0 0 0 2px #171b24; }
+    .tg-home .tg-home-tools :is([data-tigerest-messages], .tigerest-home-server, .tg-home-window-mode) { height: 40px; min-height: 40px; padding: 0 12px; border: 1px solid #ffffff1c;
+        border-radius: 12px; background: #ffffff0d; color: #e7ebf3; font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; }
+    .tg-home .tg-home-tools :is([data-tigerest-messages], .tigerest-home-server, .tg-home-window-mode):hover { background: #ffffff1c; border-color: rgb(var(--accent-rgb) / .55); color: #fff; }
+
+    .tg-home-hero { grid-area: stage; position: relative; isolation: isolate; overflow: hidden; height: clamp(320px, 26vw, 480px); margin-top: 6px; min-width: 0;
+        border-radius: 20px; background: linear-gradient(105deg, #121a33, #1d2a55); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+        padding: clamp(22px, 2.45vw, 50px); cursor: pointer; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+    .tg-hero-images { position: absolute; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
+    .tg-poster-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 62% 30%; }
+    .tg-poster-image.tg-pending { opacity: 0; }
+    .tg-poster-image.is-poster { left: auto; width: 61%; object-position: 50% 28%; -webkit-mask-image: linear-gradient(to right, transparent, #000 45%); mask-image: linear-gradient(to right, transparent, #000 45%); }
+    .tg-hero-shade { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+        background: linear-gradient(90deg, #0b122ce6, #0b122c63 45%, transparent 78%), linear-gradient(0deg, #070b1a7d, transparent 48%); }
+    .tg-hero-label { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 70%; color: #e2e9fe; font-size: 14px; font-weight: 500; text-shadow: 0 1px 6px #090b1844; }
+    .tg-hero-label svg { color: var(--accent); stroke-width: 2.7; }
+    .tg-hero-kicker { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .tg-hero-counter { flex: none; margin-left: 4px; font-size: 12px; letter-spacing: .06em; color: #e4e9f6c9; }
+    .tg-hero-copy { min-width: 0; max-width: min(82%, 820px); }
+    .tg-hero-title { margin: 0 0 10px; font-size: clamp(30px, 3.2vw, 60px); font-weight: 700; letter-spacing: .03em; line-height: 1.22; overflow-wrap: anywhere;
+        text-shadow: 0 2px 12px #0003; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .tg-hero-subtitle { font-size: clamp(13px, 1.05vw, 18px); color: #e4e9f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tg-hero-overview { margin-top: 10px !important; max-width: 560px; color: #e2e7f2; font-size: 14px; line-height: 1.7; text-shadow: 0 1px 4px #0a0d28b0;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .tg-hero-actions { display: flex; align-items: center; gap: 12px; margin-top: clamp(16px, 1.8vw, 34px); white-space: nowrap; }
+    .tg-hero-actions button { height: 45px; padding: 0 22px; border-radius: 23px; font-size: 14px; font-weight: 600; }
+    .tg-hero-actions .tg-hero-primary { background: #fff; color: #121621; }
+    .tg-hero-actions .tg-hero-primary:hover { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .38); }
+    .tg-hero-actions .tg-hero-secondary { background: #e1edff1f; color: #fff; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+    .tg-hero-actions .tg-hero-secondary:hover { background: #e1edff40; }
+    .tg-hero-nav { position: absolute; right: 26px; bottom: clamp(26px, 2.6vw, 50px); display: flex; gap: 9px; }
+    .tg-hero-nav button { width: 36px; height: 36px; border-radius: 50%; color: #fff; background: #151b31a8; border: 1px solid #ffffff20; }
+    .tg-hero-nav button:hover { background: #253151de; color: var(--accent); }
+    .tg-hero-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #d1dbfd2d; pointer-events: none; }
+    .tg-hero-meter > i { display: block; width: 0; height: 100%; background: var(--accent); }
+    .tg-home-status { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        padding: 24px; text-align: center; color: #c7ccd8; background: #141a2b; cursor: default; }
+    .tg-home-retry { height: 40px; padding: 0 22px !important; border-radius: 20px; background: #ffffff14 !important; border: 1px solid #ffffff2a !important; }
+
+    .tg-today { grid-area: today; display: flex; flex-direction: column; min-width: 0; height: clamp(320px, 26vw, 480px); margin-top: 6px; overflow: hidden;
+        border-radius: 20px; background: #1a1e27; padding: 0 clamp(14px, 1.6vw, 30px) 10px; }
+    .tg-today-head { display: flex; align-items: center; gap: 12px; min-height: 58px; flex: none; padding-top: 6px; }
+    .tg-today-head h2 { font-size: clamp(17px, 1.37vw, 25px); font-weight: 650; white-space: nowrap; }
+    .tg-today-date { min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tg-week { margin-left: auto; min-height: 40px; gap: 3px !important; color: var(--sub); font-size: 14px; white-space: nowrap; }
+    .tg-week:hover { color: var(--accent); }
+    .tg-broadcasts { flex: 1; min-height: 0; display: grid; grid-auto-rows: 25%; overflow-y: auto; scrollbar-width: none; }
+    .tg-broadcasts::-webkit-scrollbar { display: none; }
+    .tg-today-note { align-self: center; color: var(--sub); font-size: 13px; }
+    .tg-broadcast { position: relative; width: 100%; min-height: 56px; justify-content: flex-start !important; gap: clamp(10px, 1vw, 20px) !important; text-align: left; }
+    .tg-broadcast + .tg-broadcast { border-top: 1px solid #ffffff10; }
+    .tg-broadcast time { flex: none; width: 44px; color: #dbe1ec; font-size: 14px; font-weight: 600; line-height: 1.25; }
+    .tg-broadcast-art { flex: none; height: 73%; aspect-ratio: 5 / 7; border-radius: 6px; overflow: hidden; background: #262c3a; }
+    .tg-broadcast-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .tg-broadcast-text { flex: 1; min-width: 0; }
+    .tg-broadcast strong, .tg-broadcast small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .tg-broadcast strong { font-size: clamp(14px, 1.05vw, 18px); font-weight: 600; }
+    .tg-broadcast small { margin-top: 4px; font-size: 12px; color: var(--sub); }
+    .tg-broadcast .is-new { color: #ffabb6; }
+    .tg-broadcast .is-in { color: #8ddbc0; }
+    .tg-broadcast .is-wait { color: var(--accent); }
+    .tg-broadcast > svg { margin-left: auto; color: #8c96aa; }
+    .tg-broadcast:hover strong { color: var(--accent); }
+
+    .tg-home-nav { grid-area: nav; margin: var(--gutter) 0 28px; min-width: 0; }
+    .tg-library-list { display: grid; grid-template-columns: repeat(var(--visible, 4), minmax(0, 1fr)); gap: var(--gutter); }
+    .tg-home .tg-library { position: relative; isolation: isolate; overflow: hidden; height: clamp(88px, 7.6vw, 152px); padding: 0 8%; border-radius: 14px;
+        justify-content: flex-start; text-align: left; background: #171b24; box-shadow: inset 0 0 0 1px #ffffff0a; touch-action: manipulation; -webkit-touch-callout: none; }
+    .tg-library-art { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: 73% 50%; pointer-events: none; transition: transform .26s; }
+    .tg-library[data-art=favorites] { container-type: inline-size; }
+    .tg-library[data-art=favorites] .tg-library-art:not(.is-custom) { object-position: 92% 50%; }
+    .tg-library::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, #0d101fab, #0d101f48 43%, transparent 79%); }
+    .tg-library-label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: clamp(18px, 1.38vw, 26px); font-weight: 650; letter-spacing: .025em; text-shadow: 0 2px 8px #0006; }
+    .tg-library-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .tg-library-label svg { opacity: .8; }
+    .tg-library:hover .tg-library-art { transform: scale(1.06); }
+    .tg-library:hover .tg-library-label svg { color: var(--accent); opacity: 1; }
+    .tg-home[data-source=recent] .tg-library.is-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .tg-home[data-source=recent] .tg-library.is-selected .tg-library-label svg { color: var(--accent); opacity: 1; }
+    .tg-library.tg-dragging { opacity: .45; }
+    .tg-library.tg-drop-target { outline: 2px dashed rgb(var(--accent-rgb) / .85); outline-offset: 2px; }
+    @container (max-width: 185px) { .tg-library-art:not(.is-custom) { -webkit-mask-image: linear-gradient(90deg, #0003 35%, #0006 59%, #000 78%); mask-image: linear-gradient(90deg, #0003 35%, #0006 59%, #000 78%); } }
+
+    .tg-home-rail { grid-area: rail; display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+    .tg-home-row { position: relative; min-width: 0; }
+    .tg-row-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .tg-row-title { display: flex; align-items: center; min-width: 0; font-size: clamp(18px, 1.45vw, 27px); font-weight: 650; }
+    .tg-row-title > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .tg-row-switch { gap: 4px !important; font-weight: inherit !important; }
+    .tg-row-switch svg { color: var(--sub); }
+    .tg-row-switch:hover { color: var(--accent); }
+    .tg-row-tools { display: flex; align-items: center; gap: 8px; }
+    .tg-row-more { gap: 2px !important; min-height: 40px; color: var(--sub); font-size: 14px; white-space: nowrap; }
+    .tg-row-more:hover { color: var(--accent); }
+    .tg-row-organize { width: 40px; height: 40px; border-radius: 50%; background: #ffffff12 !important; }
+    .tg-row-organize:hover { background: #ffffff29 !important; }
+    .tg-row-menu { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; min-width: 210px; padding: 6px;
+        border-radius: 14px; background: #1f2430; border: 1px solid #ffffff1a; box-shadow: 0 16px 40px #0008; }
+    .tg-row-menu button { justify-content: flex-start !important; height: 42px; padding: 0 12px !important; border-radius: 9px; gap: 10px !important; font-size: 14px; }
+    .tg-row-menu button:hover, .tg-row-menu button:focus-visible { background: #ffffff12 !important; }
+    .tg-row-menu [aria-checked=true] { color: var(--accent); }
+    .tg-row-menu [aria-checked=false] svg { visibility: hidden; }
+    .tg-row-track { position: relative; --rail-middle: 40%; }
+    .tg-cover-list { --columns: 8; display: flex; gap: var(--gap); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x proximity;
+        overscroll-behavior-x: contain; scroll-padding-inline: 4px; padding: 4px; margin: -4px; user-select: none; -webkit-user-select: none; }
     .tg-cover-list::-webkit-scrollbar { display: none; }
-    .tg-cover { height: 116px; border-radius: 5px; border-color: #ffffff13; flex-basis: clamp(170px,17vw,270px); }
-    .tg-cover.is-selected { border-color: #d9b273; box-shadow: 0 0 22px #c7a56d18; }
-    .tg-cover-label { font-size: 12px; }
-    @media (max-width:680px) {
-        .tg-home { padding: calc(10px + var(--tgs-safe-top,0px)) calc(12px + var(--tgs-safe-right,0px)) calc(18px + var(--tgs-safe-bottom,0px)) calc(12px + var(--tgs-safe-left,0px)); min-height: calc(533px + var(--home-safe-height)); grid-template-columns: minmax(0,1fr); grid-template-rows: max-content minmax(220px,1fr) 154px; gap: 13px; }
-        .tg-home.tg-home-has-window-control { min-height: calc(565px + var(--home-safe-height)); }
-        .tg-home-nav { gap: 5px; }.tg-library-list { gap: 10px; }.tg-library { height: 78px; width: 146px; padding: 10px 12px; border-radius: 4px 14px 4px 4px; }
-        .tg-library-name { font-size: 19px; }.tg-library.is-selected .tg-library-label { transform: none; }
-        .tg-hero-copy { left: 18px; right: 18px; bottom: 20px; gap: 10px; }.tg-hero-content { gap: 9px; }.tg-hero-title { font-size: 32px; }.tg-hero-subtitle { font-size: 11px; }
-        .tg-hero-action { padding: 8px 12px; font-size: 11px; margin-top: 6px; }.tg-hero-ordinal { top: 18px; right: 18px; font-size: 9px; }
-        .tg-home-rail { padding-top: 8px; gap: 8px; }.tg-cover { height: 96px; flex-basis: 170px; }
+    .tg-home .tg-cover { display: block; flex: none; width: calc((100% - (var(--columns) - 1) * var(--gap)) / var(--columns)); min-width: 0; text-align: left; border-radius: 12px; scroll-snap-align: start; }
+    .tg-cover-poster { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; background: #1d2530; }
+    .tg-cover-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .24s; }
+    .tg-cover-poster::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff0d; pointer-events: none; }
+    .tg-cover.is-selected .tg-cover-poster::after { box-shadow: inset 0 0 0 2px var(--accent); }
+    .tg-cover-label { display: block; min-width: 0; }
+    .tg-cover-name, .tg-watch-progress { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .tg-cover-name { margin-top: 10px; font-size: clamp(14px, 1.05vw, 18px); font-weight: 600; }
+    .tg-cover.is-selected .tg-cover-name { color: var(--accent); }
+    .tg-watch-progress { margin-top: 5px; font-size: 13px; color: #aab3c3; }
+    .tg-watch-badge { position: absolute; z-index: 1; top: 8px; right: 8px; padding: 0 6px; border-radius: 5px; background: #10131ad9; color: #fff; font-size: 11px; line-height: 21px;
+        backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .tg-watch-badge.is-dot { width: 9px; height: 9px; padding: 0; border-radius: 50%; background: #ff6b7d; }
+    .tg-resume-progress { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 4px; background: #ffffff47; }
+    .tg-resume-progress > i { display: block; height: 100%; background: var(--accent); }
+    .tg-row-empty { padding: 14px 0 4px; color: var(--sub); font-size: 14px; }
+    .tg-home-row.is-loading .tg-cover-list:empty { min-height: 60px; }
+    .tg-home .tg-row-arrow { position: absolute; z-index: 3; top: var(--rail-middle); translate: 0 -50%; width: clamp(44px, 3.2vw, 52px); height: clamp(44px, 3.2vw, 52px);
+        border-radius: 32%; color: var(--accent); background: #202532eb; border: 1px solid rgb(var(--accent-rgb) / .5); box-shadow: 0 4px 16px #080c1670;
+        backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); transition: opacity .14s, background-color .14s, transform .14s; touch-action: manipulation; }
+    .tg-row-arrow svg { stroke-width: 3; }
+    .tg-row-arrow[data-dir="-1"] { left: max(calc(5px - var(--edge)), -24px); }
+    .tg-row-arrow[data-dir="1"] { right: max(calc(5px - var(--edge)), -24px); }
+    .tg-home .tg-row-arrow:disabled { visibility: hidden; opacity: 0; pointer-events: none; }
+    .tg-row-arrow:enabled:active { transform: scale(.92); }
+    @media (hover: hover) {
+        .tg-cover:hover .tg-cover-poster img { transform: scale(1.045); }
+        .tg-cover:hover .tg-cover-poster::after { box-shadow: inset 0 0 0 2px var(--accent); }
+        .tg-row-arrow:enabled:hover { background: rgb(var(--accent-rgb) / .24); border-color: var(--accent); transform: scale(1.05); }
+        .tg-cover-list.tg-scrollable { cursor: grab; }
     }
-    @media (max-width:680px) and (max-height:600px) {
-        .tg-hero-copy { bottom: 16px; gap: 8px; }.tg-hero-content { gap: 8px; }.tg-hero-title { font-size: 26px; }
-        .tg-hero-kicker, .tg-hero-action { display: none; }
+    .tg-home-tabs { grid-area: tabs; display: none; }
+
+    @media (min-width: 1750px) { .tg-cover-list { --columns: 9; } .tg-broadcast time { font-size: 16px; } .tg-broadcast small { font-size: 14px; } }
+    @media (max-width: 1280px) { .tg-cover-list { --columns: 7; } .tg-today-date { font-size: 12px; } }
+    @media (max-width: 1100px) {
+        .tg-home { --edge: 26px; grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr); }
+        .tg-cover-list { --columns: 6; } .tg-broadcast > svg { display: none; } .tg-hero-overview { display: none !important; } .tg-hero-copy { max-width: 94%; }
     }
-    @media (min-width:681px) and (max-height:520px) {
-        .tg-home { padding: calc(8px + var(--tgs-safe-top,0px)) calc(20px + var(--tgs-safe-right,0px)) calc(14px + var(--tgs-safe-bottom,0px)) calc(20px + var(--tgs-safe-left,0px)); grid-template-rows: minmax(140px,1fr) 128px; gap: 12px 20px; }
-        .tg-library { height: 84px; padding: 10px 14px; }.tg-library-name { font-size: 19px; }.tg-cover { height: 74px; }
-        .tg-home-rail { padding-top: 6px; gap: 8px; }.tg-hero-copy { bottom: 18px; gap: 8px; }.tg-hero-content { gap: 6px; }.tg-hero-title { font-size: 27px; }.tg-hero-action { display:none; }
-        .tg-hero-overview { -webkit-line-clamp: 1; font-size: 11px; }
-        .tg-hero-kicker { display: none; }
+    @media (max-width: 920px) {
+        .tg-home { grid-template-columns: minmax(0, 1fr) 280px; }
+        .tg-home-hero, .tg-today { height: 285px; }
+        .tg-home-hero { padding: 22px; }
+        .tg-cover-list { --columns: 5; }
+        .tg-hero-nav { bottom: auto; top: 18px; right: 18px; }
+        .tg-hero-title { font-size: 31px; }
+        .tg-hero-actions button { height: 42px; padding: 0 16px; }
+        .tg-home-links { gap: 16px; }
     }
-    .tg-rail-heading { height: 28px; }
-    .tg-rail-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tg-rail-counter { flex: 0 0 auto; }
-    .tg-home[data-style="cinema"] .tg-cover { height: 130px; flex-basis: 88px; }
-    .tg-home[data-style="cinema"] .tg-cover-label { font-size: 10px; left: 8px; right: 8px; bottom: 10px; }
-    .tg-cover-label { display: block; }
-    .tg-cover-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .tg-watch-badge { position: absolute; top: 7px; right: 6px; z-index: 3; width: 8px; height: 8px; border-radius: 50%; background: #e03c4a; }
-    .tg-watch-progress { display: block; margin-top: 4px; color: #f2d6a0; font-size: 9px; line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .tg-home-more { margin-left: auto; padding: 4px 6px; border: 0; background: transparent; color: #e5ca91 !important; font-size: 11px !important; white-space: nowrap; }
-    .tg-rail-heading { gap: 12px; }
-    .tg-resume-progress { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 2px; z-index: 3; background: #ffffff38; }
-    .tg-resume-progress > i { display: block; height: 100%; background: #e4c376; }
-    @media (max-width:680px) {
-        .tg-rail-counter { display: none; }
-        .tg-home[data-style="cinema"] .tg-cover { height: 98px; flex-basis: 70px; }
+    @media (max-width: 980px) {
+        .tg-home .tg-home-tools [data-tigerest-messages] { width: 40px; min-width: 36px; padding: 0; gap: 0; font-size: 0; }
+        .tg-home-tools [data-tigerest-messages]::before { content: ""; width: 20px; height: 20px; background: currentColor;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='3'/%3E%3Cpath d='M3 6l9 7 9-7'/%3E%3C/svg%3E") center / contain no-repeat; }
     }
-    @media (min-width:681px) and (max-height:520px) {
-        .tg-home[data-style="cinema"] .tg-cover { height: 76px; flex-basis: 88px; }
-        .tg-home[data-style="cinema"] .tg-cover-name { -webkit-line-clamp: 1; }
-        .tg-home[data-style="cinema"] .tg-cover-label { bottom: 7px; }
-        .tg-home[data-style="cinema"] .tg-watch-badge { top: 4px; }
+    @media (min-width: 761px) and (max-width: 980px) {
+        .tg-home-bar { gap: 16px; }
     }
+    @media (max-width: 460px) {
+        .tg-home-bar:has([data-tigerest-messages]:not([hidden])) .tg-home-brand b { display: none; }
+    }
+    @media (max-width: 360px) {
+        .tg-home-brand b { display: none; }
+        .tg-home .tg-home-bar { gap: 8px; }
+        .tg-home .tg-home-tools { gap: 2px; }
+    }
+    @media (max-width: 760px) {
+        .tg-home-host { scroll-padding-top: calc(64px + var(--tgs-safe-top, 0px)); scroll-padding-bottom: calc(68px + var(--tgs-safe-bottom, 0px)); }
+        .tg-home, .tg-home.tg-no-today { --edge: max(16px, 4.5vw); --gutter: 12px; grid-template-columns: minmax(0, 1fr);
+            grid-template-areas: "bar" "stage" "nav" "today" "rail" "tabs"; grid-template-rows: auto auto auto auto 1fr auto; padding-bottom: 0; }
+        .tg-home-bar { min-height: calc(60px + var(--tgs-safe-top, 0px)); gap: 12px; }
+        .tg-home-brand { font-size: 19px; gap: 8px; }
+        .tg-home-brand svg { width: 26px; height: 26px; }
+        .tg-home-links { display: none; }
+        .tg-home-hero { height: clamp(250px, 53vw, 305px); margin-top: 8px; border-radius: 16px; padding: 20px; }
+        .tg-hero-shade { background: linear-gradient(10deg, #0a102aef, transparent 80%), linear-gradient(90deg, #0b122c52, transparent 75%); }
+        .tg-hero-nav { top: 12px; right: 12px; gap: 5px; }
+        .tg-hero-nav button { width: 38px; height: 38px; }
+        .tg-hero-label { max-width: 62%; font-size: 13px; }
+        .tg-hero-title { font-size: clamp(24px, 7vw, 35px); margin-bottom: 8px; }
+        .tg-hero-subtitle { font-size: 13px; }
+        .tg-hero-copy { max-width: 100%; }
+        .tg-hero-actions { margin-top: 15px; gap: 8px; }
+        .tg-hero-actions button { height: 41px; padding: 0 15px; font-size: 13px; }
+        .tg-home-nav { margin: 12px 0 0; }
+        .tg-library-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .tg-home .tg-library { height: clamp(63px, 17vw, 98px); border-radius: 11px; }
+        .tg-library-label { font-size: clamp(14px, 4vw, 18px); gap: 2px; }
+        .tg-library::before { background: linear-gradient(90deg, #10131dbd, #10131d66 50%, transparent 84%); }
+        .tg-today { height: auto; margin-top: 12px; padding: 0 15px 7px; border-radius: 15px; }
+        .tg-today-head { min-height: 48px; gap: 10px; }
+        .tg-today-head h2 { font-size: 17px; }
+        .tg-today-date { font-size: 12px; }
+        .tg-broadcasts { display: block; max-height: 252px; }
+        .tg-broadcast { height: 63px; }
+        .tg-broadcast > svg { display: block; }
+        .tg-broadcast strong { font-size: 14px; }
+        .tg-home-rail { margin-top: 22px; gap: 22px; padding-bottom: 18px; }
+        .tg-home .tg-cover { width: clamp(104px, 32vw, 172px); }
+        .tg-row-head { margin-bottom: 12px; }
+        .tg-home-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: sticky; bottom: 0; z-index: 5;
+            margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); padding: 4px var(--pad-r) calc(4px + var(--tgs-safe-bottom, 0px)) var(--pad-l);
+            background: rgb(22 26 35 / .96); border-top: 1px solid #ffffff10; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+        .tg-home-tabs button { flex-direction: column; gap: 3px; height: 54px; font-size: 12px; color: #aab3c3; }
+        .tg-home-tabs [aria-current=page] { color: var(--accent); }
+    }
+    @media (max-width: 355px) { .tg-hero-actions button { font-size: 12px; padding: 0 12px; } .tg-broadcast small { font-size: 11px; } }
+    @media (prefers-reduced-motion: reduce) {
+        .tg-home *, .tg-home *::before { transition: none !important; }
+        .tg-library:hover .tg-library-art, .tg-cover:hover .tg-cover-poster img, .tg-row-arrow:enabled:is(:hover, :active) { transform: none !important; }
+    }
+
+    .tg-home-dialog { --accent: var(--tgs-accent, #FFB638); --accent-rgb: var(--tgs-accent-rgb, 255 182 56); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+        padding: 0; border: 1px solid #ffffff1a; border-radius: 18px; background: #1a1f29; color: #F6F8FC; box-shadow: 0 24px 70px #000a; overflow: auto;
+        font: 15px/1.5 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; }
+    .tg-home-dialog::backdrop { background: rgb(8 9 12 / .55); backdrop-filter: blur(4px); }
+    .tg-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 18px 6px 22px; }
+    .tg-dialog-head h2 { margin: 0; font-size: 19px; font-weight: 650; }
+    .tg-dialog-close { width: 40px; height: 40px; border-radius: 50%; }
+    .tg-dialog-close:hover { background: #ffffff14; }
+    .tg-dialog-body { padding: 6px 22px 4px; }
+    .tg-dialog-hint { margin: 0 0 8px; color: #A6AEBD; font-size: 13px; }
+    .tg-dialog-tip { min-height: 20px; margin: 8px 0 0; color: #A6AEBD; font-size: 12px; }
+    .tg-dialog-tip.is-error { color: #ff9aa8; }
+    .tg-dialog-actions { display: flex; align-items: center; gap: 8px; padding: 14px 22px 20px; }
+    .tg-dialog-actions > span { flex: 1; }
+    .tg-dialog-button { height: 40px; padding: 0 16px !important; border-radius: 20px; background: #ffffff12 !important; font-size: 14px; white-space: nowrap; }
+    .tg-dialog-button:hover:enabled { background: #ffffff22 !important; }
+    .tg-dialog-button.is-primary { min-width: 96px; background: var(--accent) !important; color: var(--tgs-accent-ink, #14161C); font-weight: 650; }
+    .tg-dialog-button:disabled { opacity: .4; }
+    .tg-banner-art { position: relative; isolation: isolate; overflow: hidden; width: 100%; aspect-ratio: 3 / 1; border-radius: 14px; background: #10131a; display: flex; align-items: center; padding: 0 7%; }
+    .tg-banner-art img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+    .tg-banner-art::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #0d101fab, #0d101f48 43%, transparent 79%); }
+    .tg-banner-art.is-movable { cursor: grab; touch-action: none; }
+    .tg-banner-art.is-movable:active { cursor: grabbing; }
+    .tg-banner-art.is-over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+    .tg-banner-label { display: flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 650; text-shadow: 0 2px 8px #0006; }
+    .tg-banner-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .tg-banner-pick small, .tg-banner-framing label { color: #A6AEBD; font-size: 12px; }
+    .tg-banner-framing { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .tg-banner-framing input { flex: 1; accent-color: var(--accent); }
+    .tg-organize-list { margin: 0; padding: 0; list-style: none; }
+    .tg-organize-row { display: flex; align-items: center; gap: 6px; padding: 10px 2px; border-top: 1px solid #ffffff14; }
+    .tg-organize-row strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+    .tg-organize-show { width: 24px; height: 24px; border-radius: 7px; background: #ffffff14 !important; color: transparent; }
+    .tg-organize-show[aria-pressed=true] { background: var(--accent) !important; color: var(--tgs-accent-ink, #14161C); }
+    .tg-organize-banner { position: relative; width: 74px; height: 42px; margin: 0 6px !important; overflow: hidden; border-radius: 7px; flex: none; }
+    .tg-organize-banner img { width: 100%; height: 100%; object-fit: cover; }
+    .tg-organize-banner svg { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; padding: 3px; border-radius: 6px 0 0 0; background: #121621dc; }
+    .tg-organize-banner:hover { outline: 2px solid var(--accent); }
+    .tg-organize-move { width: 34px; height: 36px; border-radius: 8px; }
+    .tg-organize-move:hover:enabled { background: #ffffff12 !important; }
+    .tg-organize-move:disabled { opacity: .3; }
+    .tg-organize-move[data-edit=up] svg { transform: rotate(180deg); }
+    @media (max-width: 390px) { .tg-organize-banner { width: 55px; height: 36px; margin: 0 3px !important; } .tg-organize-move { width: 28px; } }
     `;
+
     function element(tag, className, text) {
-        const node = document.createElement(tag); node.className = className;
+        const node = document.createElement(tag);
+        if (className) node.className = className;
         if (text != null) node.textContent = text;
         return node;
     }
-    function watchProgress(card) {
+    function button(className, html, label) {
+        const node = element('button', className); node.type = 'button';
+        if (html) node.innerHTML = html;
+        if (label) { node.setAttribute('aria-label', label); node.title = label; }
+        return node;
+    }
+    // Decode HTML entities after removing markup; the detached textarea
+    // treats the remaining content as text and never renders media tags.
+    function plainText(html) {
+        const plain = document.createElement('textarea'); plain.innerHTML = String(html || '').replace(/<[^>]*>/g, ' ');
+        return plain.value.replace(/\s+/g, ' ').trim();
+    }
+    function clock(ticks) {
+        const total = Math.floor(ticks / 1e7), hours = Math.floor(total / 3600), minutes = Math.floor(total / 60) % 60, seconds = total % 60;
+        return hours ? hours + ':' + pad2(minutes) + ':' + pad2(seconds) : minutes + ':' + pad2(seconds);
+    }
+    function counted(card) {
         const state = card.watchState;
-        return state && Number.isInteger(state.played) && Number.isInteger(state.total) && state.total > 0
-            ? '观看进度：' + state.played + '/' + state.total : '';
+        return state && Number.isInteger(state.played) && Number.isInteger(state.total) && state.total > 0 ? state : null;
+    }
+    function watchProgress(card) {
+        const state = counted(card);
+        return state ? '已看 ' + state.played + ' / ' + state.total + ' 集' : '';
     }
     function watchDescription(card) {
         return [card.watchState?.unwatched === true ? '未看' : '', watchProgress(card)].filter(Boolean).join('，');
     }
+    function episodeName(item) {
+        const name = String(item.Name || '').trim();
+        // A filename-derived title can just repeat the number already shown.
+        const match = /^(?:第\s*(\d+)\s*[集话話]|ep(?:isode)?\s*(\d+))$/i.exec(name);
+        return match && Number(match[1] ?? match[2]) === item.IndexNumber ? '' : name;
+    }
+    function episodeLine(item) {
+        if (item?.Type !== 'Episode') return '';
+        const season = item.ParentIndexNumber, number = item.IndexNumber;
+        const place = [season === 0 ? '特别篇' : Number.isInteger(season) ? '第 ' + season + ' 季' : '', Number.isInteger(number) ? '第 ' + number + ' 集' : ''].filter(Boolean).join(' · ');
+        return [place, episodeName(item)].filter(Boolean).join('　');
+    }
     function subtitle(card) {
         const episode = card.latestEpisode;
-        return [watchProgress(card), card.item.ProductionYear, episode ? (card.newEpisode === episode ? '新一集未看' : '最新入库') + ' · S' + (episode.ParentIndexNumber || 1) + ':E' + (episode.IndexNumber || '?') + ' ' + (episode.Name || '') : '', card.addedAt ? '入库 ' + card.addedAt.slice(0, 10) : ''].filter(Boolean).join('  ·  ');
+        const latest = episode ? ['S' + (episode.ParentIndexNumber ?? 1) + ':E' + (episode.IndexNumber ?? '?'), episodeName(episode)].filter(Boolean).join(' ') : '';
+        return [watchProgress(card), card.item.ProductionYear, latest ? (card.newEpisode === episode ? '新一集未看' : '最新入库') + ' · ' + latest : '',
+            card.addedAt ? '入库 ' + card.addedAt.slice(0, 10) : ''].filter(Boolean).join('　·　');
     }
+    const hasBackdrop = item => !!(item.BackdropImageTags?.length || item.ParentBackdropImageTags?.length || item.ImageTags?.Thumb);
+
     // Fades one layer in at a time above the layers already shown and removes
     // those once it covers them. A layer that loads during a fade waits for it
-    // to end, and a newer layer replaces one that has not begun to show, so
-    // however fast the selection changes at most two layers are ever visible.
-    function Crossfade(show) { this.show = show; this.reset(); }
-    Crossfade.prototype.reset = function () { this.next = this.fading = null; this.ready = false; };
-    Crossfade.prototype.queue = function (node) { this.next?.remove(); this.next = node; this.ready = false; };
-    Crossfade.prototype.loading = function (node) { return node === this.next && !this.ready; };
+    // to end (the fade still running finishes three times faster), and a newer
+    // layer replaces one that has not begun to show, so however fast the
+    // selection changes at most two layers are ever visible.
+    function Crossfade(container) { this.container = container; this.reset(); }
+    Crossfade.prototype.reset = function () { this.next = this.fading = null; };
+    Crossfade.prototype.queue = function (node) {
+        if (this.next && this.next !== this.fading) this.next.remove();
+        this.next = node; node.tgReady = false; this.container.append(node);
+    };
+    Crossfade.prototype.loading = function (node) { return node === this.next && !node.tgReady; };
     Crossfade.prototype.loaded = function (node) {
         if (node !== this.next) return;
-        this.ready = true;
+        node.tgReady = true;
         if (!this.fading) this.advance();
-        // The layer fading in is no longer the one wanted: finish it quickly.
-        else this.fading.getAnimations?.().forEach(animation => { if (animation.transitionProperty === 'opacity') animation.playbackRate = 3; });
+        else this.fading.getAnimations?.().forEach(animation => { animation.playbackRate = 3; });
     };
     Crossfade.prototype.advance = function () {
-        const node = this.fading = this.next; this.next = null; this.ready = false;
-        requestAnimationFrame(() => {
+        const node = this.fading = this.next; this.next = null;
+        node.classList.remove('tg-pending'); node.classList.add('is-visible');
+        const finish = () => {
             if (this.fading !== node) return;
-            // A layer styled for the first time in this frame would appear without fading.
-            void getComputedStyle(node).opacity; this.show(node);
-            const fades = node.getAnimations ? node.getAnimations().filter(animation => animation.transitionProperty === 'opacity').map(animation => animation.finished)
-                : [new Promise(resolve => setTimeout(resolve, 900))];
-            Promise.allSettled(fades).then(() => {
-                if (this.fading !== node) return;
-                for (let prior = node.previousElementSibling; prior?.classList.contains(node.classList[0]); prior = node.previousElementSibling) prior.remove();
-                this.fading = null; if (this.ready) this.advance();
-            });
-        });
+            for (let prior = node.previousElementSibling; prior; prior = node.previousElementSibling) prior.remove();
+            this.fading = null;
+            if (this.next?.tgReady) this.advance();
+        };
+        if (reduced() || !node.animate) { finish(); return; }
+        node.animate([{opacity: 0, transform: 'translate3d(12px,0,0)'}, {opacity: 1, transform: 'none'}], {duration: FADE_MS, easing: FADE_EASE}).finished.then(finish, finish);
     };
-    // A pointer or held arrow key crossing the rail selects every cover on its
-    // way; artwork loads only for the cover it rests on for this long.
-    const settleMs = 120;
+
+    // A banner of the viewer's own: kept in this browser profile only, by
+    // server, account and media folder, as the client re-encoded it (no
+    // original name, metadata or animation). Never sent anywhere or logged.
+    const BANNER_BYTES = 900 * 1024;
+    const validBanner = record => record && record.blob instanceof Blob && /^image\/(jpeg|webp)$/.test(record.blob.type) && record.blob.size <= BANNER_BYTES * 2
+        && [record.x, record.y].every(value => Number.isFinite(value) && value >= 0 && value <= 100) ? record : null;
+    const bannerStore = {
+        run(mode, work) {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) { reject(new Error('no storage')); return; }
+                const request = indexedDB.open('tigerest-home-banners', 1);
+                request.onupgradeneeded = () => request.result.createObjectStore('banners');
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                    const database = request.result;
+                    try {
+                        const transaction = database.transaction('banners', mode), result = work(transaction.objectStore('banners'));
+                        transaction.oncomplete = () => { database.close(); resolve(result.result); };
+                        transaction.onerror = transaction.onabort = () => { database.close(); reject(transaction.error); };
+                    } catch (error) { database.close(); reject(error); }
+                };
+            });
+        },
+        read(key) { return this.run('readonly', store => store.get(key)).then(validBanner, () => null); },
+        write(key, value) { return this.run('readwrite', store => store.put(value, key)); },
+        remove(key) { return this.run('readwrite', store => store.delete(key)); }
+    };
+    async function bannerImage(file) {
+        if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('请选择 JPG、PNG 或 WebP 图片。');
+        if (file.size > 12 * 1024 * 1024) throw new Error('图片超过 12 MB，请换一张小一些的图片。');
+        const url = URL.createObjectURL(file), source = new Image();
+        try {
+            source.src = url;
+            await source.decode().catch(() => { throw new Error('无法读取这张图片，请换一张重试。'); });
+            const width = source.naturalWidth, height = source.naturalHeight;
+            if (!width || !height || width * height > 36e6 || Math.max(width, height) > 8192) throw new Error('请使用 3600 万像素以内、长边不超过 8192 像素的图片。');
+            const canvas = document.createElement('canvas'), context = canvas.getContext('2d', {alpha: false});
+            for (const size of [1800, 1400, 1000]) {
+                const scale = Math.min(1, size / Math.max(width, height));
+                canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+                context.fillStyle = '#171b24'; context.fillRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(source, 0, 0, canvas.width, canvas.height);
+                let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', .86));
+                if (!blob || blob.type !== 'image/webp') blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .86));
+                if (blob && blob.size <= BANNER_BYTES) return blob;
+            }
+            throw new Error('这张图片压缩后仍然太大，请换一张。');
+        } finally { URL.revokeObjectURL(url); }
+    }
+    function saveHomeSetting(key, value) {
+        const home = window.jmpInfo?.settings?.home;
+        if (!home) return false;
+        try { home[key] = value; return true; } catch (error) { return false; }
+    }
+
     function Gallery(host, options) {
-        this.host = host; this.options = options; this.generation = 0; this.selection = 0;
-        this.posters = new Crossfade(node => node.classList.add('is-visible'));
-        this.sceneries = new Crossfade(node => node.classList.remove('tg-pending'));
-        this.cache = new Map(); this.animations = []; this.textAnimations = []; this.listeners = []; this.timer = null;
+        this.host = host; this.options = options || {};
+        this.generation = 0; this.selection = 0; this.heroRequest = 0; this.entrance = 0; this.timer = null;
+        this.cache = new Map(); this.banners = new Map(); this.animations = []; this.listeners = [];
+        this.libraries = []; this.candidates = []; this.cards = []; this.index = 0; this.source = 'keep';
         if (!document.getElementById(styleId)) { const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style); }
         host.classList.add('tg-home-host');
         host.replaceChildren();
-        this.root = element('section', 'tg-home'); this.root.setAttribute('aria-label', '媒体首页'); this.root.dataset.style = 'cinema';
-        this.scenery = element('img', 'tg-home-scenery'); this.scenery.alt = '';
-        this.nav = element('nav', 'tg-home-nav'); this.nav.setAttribute('aria-label', '媒体库');
-        this.libraryList = element('div', 'tg-library-list');
-        const navHeading = element('div', 'tg-home-nav-heading');
-        const eyebrow = element('p', 'tg-home-eyebrow');
-        eyebrow.append(element('span', '', 'YOUR LIBRARY /'), document.createTextNode(' '), element('span', '', '我的媒体'));
-        navHeading.append(eyebrow);
+        const root = this.root = element('section', 'tg-home'); root.setAttribute('aria-label', '媒体首页');
+        root.dataset.style = 'v3'; root.dataset.source = 'keep';
+
+        // The top bar. The shell fills the host placeholders (messages, update,
+        // window mode) and puts the server switch before the window mode.
+        const bar = this.bar = element('header', 'tg-home-bar');
+        const brand = element('div', 'tg-home-brand'); brand.innerHTML = icon('logo', 30); brand.append(element('b', '', 'Tigerest'));
+        this.links = this.makeLinks('tg-home-links', false);
+        const tools = this.tools = element('div', 'tg-home-tools tg-home-nav-heading');
+        this.searchButton = button('tg-home-tool', icon('search', 21), '搜索'); this.searchButton.dataset.go = 'search';
+        const messages = element('button', ''); messages.type = 'button'; messages.dataset.tigerestMessages = ''; messages.hidden = true;
+        const update = element('button', 'tg-home-tool'); update.type = 'button'; update.dataset.tigerestUpdate = ''; update.hidden = true;
+        this.paletteButton = button('tg-home-tool', icon('palette', 21), '外观与主题色'); this.paletteButton.dataset.go = 'appearance';
+        tools.append(this.searchButton, messages, update, this.paletteButton);
         if (window.jmpInfo?.capabilities?.desktopWindowControls !== false && !window.tigerestAndroidApi && !window.api?.system?.isAndroid) {
-            this.root.classList.add('tg-home-has-window-control');
+            root.classList.add('tg-home-has-window-control');
             const windowMode = element('button', 'tg-home-window-mode');
             windowMode.type = 'button'; windowMode.dataset.tigerestWindowMode = '';
             windowMode.hidden = true; // The shell reveals this after its native controller mounts.
-            navHeading.append(windowMode);
+            tools.append(windowMode);
         }
-        this.nav.append(navHeading, this.libraryList);
-        this.stage = element('div', 'tg-home-stage'); this.hero = element('button', 'tg-home-hero'); this.hero.type = 'button';
+        bar.append(brand, this.links, tools);
+
+        // The big picture. stage is the part the library transition fades.
+        const hero = this.hero = this.stage = element('section', 'tg-home-hero tg-home-stage');
+        hero.setAttribute('aria-label', '正在观看'); hero.setAttribute('aria-roledescription', '轮播');
         this.heroImages = element('div', 'tg-hero-images');
-        const content = this.heroContent = element('div', 'tg-hero-content');
-        this.kicker = element('span', 'tg-hero-kicker'); this.title = element('span', 'tg-hero-title'); this.subtitle = element('span', 'tg-hero-subtitle');
-        content.append(this.kicker, this.title, this.subtitle, element('span', 'tg-hero-action', '查看作品'));
-        this.overview = element('span', 'tg-hero-overview'); this.overview.hidden = true;
-        this.heroCopy = element('div', 'tg-hero-copy tg-no-overview'); this.heroCopy.append(content, this.overview);
-        this.ordinal = element('span', 'tg-hero-ordinal');
-        this.hero.append(this.heroImages, element('span', 'tg-hero-shade'), this.heroCopy, this.ordinal);
+        this.art = new Crossfade(this.heroImages);
+        const label = element('div', 'tg-hero-label'); label.innerHTML = icon('bars', 18);
+        this.kicker = element('span', 'tg-hero-kicker'); this.counter = element('span', 'tg-hero-counter'); label.append(this.kicker, this.counter);
+        this.heroCopy = element('div', 'tg-hero-copy');
+        this.title = element('h2', 'tg-hero-title'); this.subtitle = element('div', 'tg-hero-subtitle'); this.overview = element('p', 'tg-hero-overview'); this.overview.hidden = true;
+        const actions = element('div', 'tg-hero-actions');
+        this.primary = button('tg-hero-primary'); this.secondary = button('tg-hero-secondary'); this.tertiary = button('tg-hero-secondary');
+        actions.append(this.primary, this.secondary, this.tertiary);
+        this.heroCopy.append(this.title, this.subtitle, this.overview, actions);
+        const heroNav = element('div', 'tg-hero-nav');
+        const previous = button('', icon('back', 17), '上一部'), following = button('', icon('next', 17), '下一部');
+        previous.dataset.hero = 'prev'; following.dataset.hero = 'next'; heroNav.append(previous, following);
+        this.heroNav = heroNav;
+        this.meter = element('div', 'tg-hero-meter'); this.meterFill = element('i'); this.meter.append(this.meterFill); this.meter.hidden = true;
         this.status = element('div', 'tg-home-status'); this.message = element('span', '', '正在载入媒体库…');
-        this.retry = element('button', 'tg-home-retry', '重试'); this.retry.type = 'button'; this.retry.hidden = true;
-        this.status.append(this.message, this.retry); this.stage.append(this.hero, this.status);
-        this.rail = element('section', 'tg-home-rail'); const heading = element('div', 'tg-rail-heading');
-        this.railTitle = element('span', 'tg-rail-title', '最近入库'); this.counter = element('span', 'tg-rail-counter');
-        this.more = element('button', 'tg-home-more', '查看更多 →'); this.more.type = 'button';
-        heading.append(this.railTitle, this.more, this.counter); this.coverList = element('div', 'tg-cover-list'); this.coverList.setAttribute('aria-label', '首页作品');
-        this.rail.append(heading, this.coverList); this.root.append(this.scenery, this.nav, this.stage, this.rail); host.append(this.root);
-        const listen = (node, event, fn) => { node.addEventListener(event, fn); this.listeners.push(() => node.removeEventListener(event, fn)); };
-        listen(this.root, 'pointerdown', event => {
-            const node = event.target.closest('.tg-library,.tg-cover');
-            this.touchPress = event.pointerType === 'touch' ? {node, at: event.timeStamp,
-                selected: node?.matches('.tg-library') ? node.dataset.libraryId === this.selectedLibrary?.Id : Number(node?.dataset.index) === this.index} : null;
-        });
-        listen(this.more, 'click', () => this.openLibrary(this.selectedLibrary));
-        listen(this.libraryList, 'pointerover', event => {
-            if (event.pointerType === 'touch') return;
-            const button = event.target.closest('.tg-library');
-            if (button && !button.contains(event.relatedTarget)) this.preview(button.dataset.libraryId);
-        });
-        listen(this.libraryList, 'focusin', event => { const button = event.target.closest('.tg-library'); if (button) { this.finishEntrance(); reveal(this.libraryList, button); this.preview(button.dataset.libraryId); } });
-        listen(this.libraryList, 'click', event => {
-            const button = event.target.closest('.tg-library'); if (!button || !this.valid()) return;
-            const library = this.libraries.find(item => item.Id === button.dataset.libraryId);
-            const selected = this.touchPress?.node === button ? this.touchPress.selected : library.Id === this.selectedLibrary?.Id;
-            // Continue Watching has no page to open: a press shows its works.
-            if ((this.isTouchClick(event, button) || library.kind === 'continue') && !selected) { this.preview(library.Id); return; }
-            this.openLibrary(library);
-        });
-        listen(this.hero, 'click', () => this.open(this.cards?.[this.index]));
-        listen(this.coverList, 'click', event => {
-            const button = event.target.closest('.tg-cover'); if (!button || !this.valid()) return;
-            const selected = this.touchPress?.node === button ? this.touchPress.selected : Number(button.dataset.index) === this.index;
-            if (this.isTouchClick(event, button) && !selected) { this.select(Number(button.dataset.index), false); return; }
-            this.open(this.cards.find(card => card.item.Id === button.dataset.itemId), button.querySelector('img'));
-        });
-        listen(this.coverList, 'pointerover', event => {
-            if (event.pointerType === 'touch') return;
-            const button = event.target.closest('.tg-cover'); if (button && !button.contains(event.relatedTarget) && Number(button.dataset.index) !== this.index) this.select(Number(button.dataset.index), false, settleMs);
-        });
-        listen(this.coverList, 'focusin', event => { const button = event.target.closest('.tg-cover'); if (button) { this.finishEntrance(); reveal(this.coverList, button); if (Number(button.dataset.index) !== this.index) this.select(Number(button.dataset.index), false, settleMs); } });
-        listen(this.retry, 'click', () => this.selectedLibrary ? this.preview(this.selectedLibrary.Id, true) : this.start({}));
+        this.retry = button('tg-home-retry'); this.retry.textContent = '重试'; this.retry.hidden = true;
+        this.status.append(this.message, this.retry);
+        hero.append(this.heroImages, element('div', 'tg-hero-shade'), label, this.heroCopy, heroNav, this.meter, this.status);
+
+        // Today's broadcasts, from the poster wall's schedule.
+        this.today = element('aside', 'tg-today tg-home-today'); this.today.setAttribute('aria-label', '今日放送'); this.today.hidden = true;
+        const todayHead = element('div', 'tg-today-head');
+        this.todayDate = element('span', 'tg-today-date');
+        const week = button('tg-week'); week.append(element('span', '', '整周')); week.insertAdjacentHTML('beforeend', icon('next', 15)); week.setAttribute('aria-label', '查看整周时间表');
+        todayHead.append(element('h2', '', '今日放送'), this.todayDate, week);
+        this.todayList = element('div', 'tg-broadcasts');
+        this.today.append(todayHead, this.todayList);
+        root.classList.add('tg-no-today');
+
+        // The media folders.
+        this.nav = element('nav', 'tg-home-nav'); this.nav.setAttribute('aria-label', '媒体库');
+        this.libraryList = element('div', 'tg-library-list');
+        this.nav.append(this.libraryList);
+
+        // The two rows of posters.
+        this.rail = element('div', 'tg-home-rail');
+        this.rows = {keep: this.makeRow('keep'), recent: this.makeRow('recent')};
+        this.rail.append(this.rows.keep.node, this.rows.recent.node);
+        this.tabs = this.makeLinks('tg-home-tabs', true);
+        root.append(bar, hero, this.today, this.nav, this.rail, this.tabs);
+        host.append(root);
+        this.listen();
         // A finished or cancelled animation changes no size, so neither observer reports it.
         const settling = new WeakSet(), settle = animation => {
             if (settling.has(animation)) return;
             settling.add(animation); animation.finished.then(this.resize, this.resize);
         };
-        this.resize = () => this.root.style.setProperty('--home-height', Math.max(320, window.innerHeight - settledTop(this.host, settle) - 8) + 'px');
-        listen(window, 'resize', this.resize);
+        // The host scrolls the home: it takes the window's height below where it settles.
+        this.resize = () => {
+            const height = Math.max(320, window.innerHeight - settledTop(this.host, settle));
+            this.host.style.height = height + 'px'; this.root.style.setProperty('--home-viewport', height + 'px');
+        };
+        this.on(window, 'resize', this.resize);
         this.resizeObserver = new ResizeObserver(this.resize); this.resizeObserver.observe(host);
+        this.rowSizes = new ResizeObserver(() => { Object.values(this.rows).forEach(row => this.measureRow(row)); this.fitFolders(); });
+        Object.values(this.rows).forEach(row => this.rowSizes.observe(row.track));
+        this.rowSizes.observe(this.libraryList);
         try { localStorage.removeItem('tigerest-home-style'); } catch (error) {}
         this.resize();
     }
+    Gallery.prototype.on = function (node, event, fn, options) {
+        node.addEventListener(event, fn, options);
+        this.listeners.push(() => node.removeEventListener(event, fn, options));
+    };
+    Gallery.prototype.makeLinks = function (className, withIcons) {
+        const nav = element('nav', className); nav.setAttribute('aria-label', '页面');
+        for (const [go, text, name] of [['home', '首页', 'home'], ['library', '媒体库', 'library'], ['schedule', '新番时间表', 'calendar'], ['favorites', '收藏', 'heart']]) {
+            const link = button('');
+            link.dataset.go = go;
+            if (withIcons) link.innerHTML = icon(name, 21);
+            link.append(element('span', '', withIcons && go === 'schedule' ? '新番表' : text));
+            if (go === 'home') link.setAttribute('aria-current', 'page');
+            if (go === 'schedule') link.hidden = true;
+            nav.append(link);
+        }
+        return nav;
+    };
+    Gallery.prototype.makeRow = function (kind) {
+        const node = element('section', 'tg-home-row'); node.dataset.row = kind;
+        const head = element('div', 'tg-row-head'), heading = element('h2', 'tg-row-title');
+        const row = {kind, node, cards: [], library: null, token: 0};
+        row.label = element('span');
+        row.more = button('tg-row-more'); row.more.dataset.rowAction = 'more';
+        row.moreText = element('span'); row.more.append(row.moreText); row.more.insertAdjacentHTML('beforeend', icon('next', 16));
+        if (kind === 'keep') {
+            row.switch = button('tg-row-switch'); row.switch.dataset.rowAction = 'switch';
+            row.switch.setAttribute('aria-haspopup', 'menu'); row.switch.setAttribute('aria-expanded', 'false');
+            row.switch.append(row.label); row.switch.insertAdjacentHTML('beforeend', icon('down', 18));
+            heading.append(row.switch);
+            row.menu = element('div', 'tg-row-menu'); row.menu.setAttribute('role', 'menu'); row.menu.hidden = true;
+            for (const [value, text] of [['continue', '继续观看'], ['favorites', '我的收藏']]) {
+                const item = button('', icon('check', 16)); item.append(element('span', '', text));
+                item.dataset.summary = value; item.setAttribute('role', 'menuitemradio'); row.menu.append(item);
+            }
+            const organize = button('', icon('tune', 16)); organize.append(element('span', '', '整理首页'));
+            organize.dataset.rowAction = 'organize'; organize.setAttribute('role', 'menuitem'); row.menu.append(organize);
+            const tools = element('div', 'tg-row-tools');
+            const arrange = button('tg-row-organize', icon('tune', 19), '整理首页'); arrange.dataset.rowAction = 'organize';
+            tools.append(row.more, arrange);
+            head.append(heading, tools, row.menu);
+        } else {
+            heading.append(row.label);
+            head.append(heading, row.more);
+        }
+        row.track = element('div', 'tg-row-track');
+        row.list = element('div', 'tg-cover-list'); row.list.setAttribute('role', 'group');
+        row.prev = button('tg-row-arrow', icon('back', 24)); row.prev.dataset.dir = '-1';
+        row.next = button('tg-row-arrow', icon('next', 24)); row.next.dataset.dir = '1';
+        row.prev.disabled = row.next.disabled = true;
+        row.track.append(row.prev, row.list, row.next);
+        row.empty = element('p', 'tg-row-empty'); row.empty.hidden = true;
+        node.append(head, row.track, row.empty);
+        return row;
+    };
+    Gallery.prototype.listen = function () {
+        const root = this.root;
+        // Native scrolling cancels the pointer long before the finger lifts.
+        this.on(root, 'touchstart', () => { this.touching = true; }, {capture: true, passive: true});
+        const release = event => { this.touching = !!event.touches?.length; };
+        for (const type of ['touchend', 'touchcancel']) this.on(window, type, release, {capture: true, passive: true});
+        this.on(root, 'pointerdown', event => {
+            const node = event.target.closest?.('.tg-library,.tg-cover');
+            if (node !== this.tappedFolder) this.tappedFolder = null;
+            this.touchPress = event.pointerType === 'touch' && node ? {node, at: event.timeStamp, selected: this.isChosen(node)} : null;
+            clearTimeout(this.pressTimer); this.press = null;
+            // A finger held on a folder changes its banner (the system's own
+            // long press shows no menu here: contextmenu does the same).
+            if (event.pointerType !== 'mouse' && event.isPrimary && node?.matches('.tg-library')) {
+                const press = this.press = {x: event.clientX, y: event.clientY};
+                this.pressTimer = setTimeout(() => {
+                    if (this.press !== press) return;
+                    this.press = null; this.suppressUntil = performance.now() + 850;
+                    this.editBanner(this.folder(node.dataset.libraryId), node);
+                }, PRESS_MS);
+            }
+            this.swipe = event.isPrimary && event.target.closest?.('.tg-home-hero') && !event.target.closest('button') ? {x: event.clientX, y: event.clientY, id: event.pointerId} : null;
+            if (!event.target.closest?.('.tg-row-menu,.tg-row-switch')) this.closeMenu();
+        }, true);
+        this.on(window, 'pointermove', event => {
+            if (this.press && Math.hypot(event.clientX - this.press.x, event.clientY - this.press.y) > 10) { clearTimeout(this.pressTimer); this.press = null; }
+        }, {passive: true});
+        this.on(window, 'pointerup', event => {
+            clearTimeout(this.pressTimer); this.press = null;
+            const swipe = this.swipe; this.swipe = null;
+            if (!swipe || swipe.id !== event.pointerId) return;
+            const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) { this.swipeUntil = performance.now() + 400; this.advance(dx < 0 ? 1 : -1); }
+        });
+        this.on(window, 'pointercancel', () => { clearTimeout(this.pressTimer); this.press = this.swipe = null; });
+        this.on(root, 'pointerover', event => {
+            if (event.pointerType === 'touch' || event.buttons || root.querySelector('.tigerest-shelf-dragging')) return;
+            const node = event.target.closest?.('.tg-library,.tg-cover');
+            if (!node || node.contains(event.relatedTarget)) return;
+            if (node.matches('.tg-library')) this.settleFolder(node.dataset.libraryId);
+            else this.choose(node, settleMs);
+        });
+        this.on(this.libraryList, 'pointerleave', () => clearTimeout(this.folderSettle));
+        this.on(root, 'focusin', event => {
+            const node = event.target.closest?.('.tg-library,.tg-cover');
+            if (!node || this.touchPress?.node === node || !focusVisible(node)) return;
+            this.finishEntrance();
+            if (node.matches('.tg-library')) this.settleFolder(node.dataset.libraryId);
+            else this.choose(node, settleMs);
+        });
+        this.on(root, 'click', event => this.click(event));
+        this.on(root, 'click', event => {
+            // The release that ends a long press is not a press of its own.
+            if (performance.now() >= (this.suppressUntil || 0)) return;
+            event.preventDefault(); event.stopPropagation(); this.suppressUntil = 0;
+        }, true);
+        this.on(root, 'contextmenu', event => {
+            const node = event.target.closest?.('.tg-library');
+            if (!node) return;
+            event.preventDefault(); clearTimeout(this.pressTimer); this.press = null;
+            this.editBanner(this.folder(node.dataset.libraryId), node);
+        });
+        this.on(root, 'keydown', event => this.keydown(event));
+        // Mouse users reorder the folders by dragging one onto another. A
+        // drag that scrolls a row (nativeshell) cancels this one first.
+        this.on(this.libraryList, 'dragstart', event => {
+            const node = event.target.closest?.('.tg-library');
+            if (!node || event.defaultPrevented || !this.valid()) return;
+            this.moving = node.dataset.libraryId; node.classList.add('tg-dragging');
+            event.dataTransfer.effectAllowed = 'move';
+            try { event.dataTransfer.setData('text/plain', ''); } catch (error) {}
+        });
+        this.on(this.libraryList, 'dragover', event => {
+            if (!this.moving) return;
+            event.preventDefault();
+            const target = event.target.closest?.('.tg-library');
+            this.libraryList.querySelectorAll('.tg-drop-target').forEach(node => { if (node !== target) node.classList.remove('tg-drop-target'); });
+            if (target && target.dataset.libraryId !== this.moving) target.classList.add('tg-drop-target');
+        });
+        const finishDrag = () => {
+            this.moving = null;
+            this.libraryList.querySelectorAll('.tg-dragging,.tg-drop-target').forEach(node => node.classList.remove('tg-dragging', 'tg-drop-target'));
+        };
+        this.on(this.libraryList, 'drop', event => {
+            if (!this.moving) return;
+            event.preventDefault();
+            const moving = this.moving;
+            const target = event.target.closest?.('.tg-library')?.dataset.libraryId;
+            // Rebuilding the list detaches the drag source before dragend.
+            finishDrag();
+            if (target && target !== moving) this.moveFolder(moving, target);
+        });
+        this.on(this.libraryList, 'dragend', finishDrag);
+        for (const row of Object.values(this.rows)) {
+            this.on(row.list, 'scroll', () => this.syncRow(row), {passive: true});
+            // A vertical wheel stays the page's; with Shift it turns the row.
+            this.on(row.list, 'wheel', event => {
+                const limit = row.list.scrollWidth - row.list.clientWidth;
+                if (!event.shiftKey || event.deltaX || event.ctrlKey || !event.deltaY || limit < 2) return;
+                event.preventDefault();
+                // Small deltas otherwise snap back to the same poster on every event.
+                clearTimeout(row.wheelTimer);
+                row.list.style.scrollSnapType = 'none';
+                row.list.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? row.list.clientWidth : 1);
+                row.wheelTimer = setTimeout(() => { row.list.style.scrollSnapType = ''; }, 180);
+            }, {passive: false});
+        }
+    };
+    Gallery.prototype.click = function (event) {
+        const target = event.target;
+        if (!target.closest) return;
+        const go = target.closest('[data-go]');
+        if (go) { this.go(go.dataset.go); return; }
+        const folder = target.closest('.tg-library');
+        if (folder) {
+            const library = this.folder(folder.dataset.libraryId);
+            if (!library || !this.valid()) return;
+            const chosen = this.touchPress?.node === folder ? this.touchPress.selected : this.isChosen(folder);
+            // A finger picks a folder first and enters it on a second press.
+            // A failed or empty preview has no selected poster in the hero.
+            const tried = this.tappedFolder === folder && this.rows.recent.library === library && !this.rows.recent.cards.length;
+            if (this.isTouchClick(event, folder) && !chosen && !tried) {
+                this.tappedFolder = folder;
+                clearTimeout(this.folderSettle); this.preview(library.Id); return;
+            }
+            this.tappedFolder = null;
+            this.openLibrary(library);
+            return;
+        }
+        const cover = target.closest('.tg-cover');
+        if (cover) {
+            const row = this.rows[cover.dataset.row], index = Number(cover.dataset.index), card = row?.cards[index];
+            if (!card || !this.valid()) return;
+            const chosen = this.touchPress?.node === cover ? this.touchPress.selected : this.isChosen(cover);
+            if (this.isTouchClick(event, cover) && !chosen) { this.select(index, false, 0, row.kind); return; }
+            this.open(card, cover.querySelector('img'), row.library);
+            return;
+        }
+        const action = target.closest('[data-hero]');
+        if (action) {
+            const card = this.cards[this.index];
+            switch (action.dataset.hero) {
+                case 'prev': this.advance(-1); break;
+                case 'next': this.advance(1); break;
+                case 'resume': this.resume(card); break;
+                case 'detail': this.open(card); break;
+                case 'library': if (card) this.openLibrary(this.rows[this.source].library); break;
+            }
+            return;
+        }
+        if (target.closest('.tg-home-retry')) { this.reload(); return; }
+        if (target.closest('.tg-home-hero') && !target.closest('.tg-home-status')) {
+            if (performance.now() >= (this.swipeUntil || 0)) this.open(this.cards[this.index]);
+            return;
+        }
+        const arrow = target.closest('.tg-row-arrow');
+        if (arrow) { this.slideRow(this.rows[arrow.closest('.tg-home-row').dataset.row], Number(arrow.dataset.dir)); return; }
+        const summary = target.closest('[data-summary]');
+        if (summary) { this.closeMenu(true); this.useSummary(summary.dataset.summary); return; }
+        const rowAction = target.closest('[data-row-action]');
+        if (rowAction) {
+            const row = this.rows[rowAction.closest('.tg-home-row').dataset.row];
+            if (rowAction.dataset.rowAction === 'switch') { row.menu.hidden ? this.openMenu() : this.closeMenu(true); return; }
+            if (rowAction.dataset.rowAction === 'organize') { this.closeMenu(); this.organize(rowAction); return; }
+            if (rowAction.dataset.rowAction === 'more') this.openLibrary(row.library);
+            return;
+        }
+        const broadcast = target.closest('.tg-broadcast');
+        if (broadcast) { this.openBroadcast(this.todayEntries?.[Number(broadcast.dataset.entry)], broadcast); return; }
+        if (target.closest('.tg-week')) this.openSchedule();
+    };
+    Gallery.prototype.keydown = function (event) {
+        const folder = event.target.closest?.('.tg-library');
+        if (folder && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+            event.preventDefault();
+            this.editBanner(this.folder(folder.dataset.libraryId), folder);
+            return;
+        }
+        if (event.key === 'Escape' && !this.rows.keep.menu.hidden) { event.preventDefault(); event.stopPropagation(); this.closeMenu(true); return; }
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const cover = event.target.closest?.('.tg-cover'), item = cover || folder;
+        if (!item) return;
+        const list = item.parentElement;
+        const next = {ArrowLeft: item.previousElementSibling, ArrowRight: item.nextElementSibling, Home: list.firstElementChild, End: list.lastElementChild}[event.key];
+        if (!next) return;
+        event.preventDefault(); event.stopPropagation();
+        next.focus({preventScroll: true});
+        if (cover) {
+            if (next === list.firstElementChild) list.scrollLeft = 0;
+            else if (next === list.lastElementChild) list.scrollLeft = list.scrollWidth;
+            else reveal(list, next);
+        }
+        next.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
+    };
     Gallery.prototype.valid = function (generation = this.generation) {
         return this.active && generation === this.generation && identity(this.options.apiProvider()) === this.session;
     };
-    Gallery.prototype.isTouchClick = function (event, button) {
+    Gallery.prototype.isTouchClick = function (event, node) {
         const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents
-            || (this.touchPress?.node === button && event.timeStamp - this.touchPress.at < 1500);
+            || (this.touchPress?.node === node && event.timeStamp - this.touchPress.at < 1500);
         this.touchPress = null;
         return !!touch;
     };
+    Gallery.prototype.isChosen = function (node) {
+        if (node.matches('.tg-library')) return this.source === 'recent' && node.dataset.libraryId === this.rows.recent.library?.Id;
+        return node.dataset.row === this.source && Number(node.dataset.index) === this.index;
+    };
+    Gallery.prototype.folder = function (id) { return this.libraries.find(library => library.Id === id) || null; };
+    Gallery.prototype.firstFolder = function () { return this.libraries.find(library => library.kind !== 'favorites') || this.libraries[0] || null; };
+    // The library the week's schedule is read from: one of shows, the anime
+    // one if its name says so.
+    Gallery.prototype.scheduleLibrary = function () {
+        const shows = this.candidates.filter(library => !everywhere(library) && library.CollectionType === 'tvshows');
+        return shows.find(library => artKey(library) === 'anime') || shows[0] || null;
+    };
+    Gallery.prototype.shownFolders = function () {
+        const shown = (this.layoutRows || []).filter(row => row.visible).map(row => row.library);
+        return (shown.length ? shown : this.candidates).map(folderOf);
+    };
+
     Gallery.prototype.start = async function (options = {}) {
         this.stop(); this.active = true; const generation = ++this.generation;
         document.body.classList.add('tg-home-active');
         this.api = this.options.apiProvider(); this.session = identity(this.api); this.cache.clear();
         this.abort = new AbortController(); this.root.classList.remove('tg-entered', 'tg-ready');
-        this.libraryList.replaceChildren(); this.clear(); this.resize();
+        this.resize();
         this.showStatus('正在载入媒体库…');
         if (!this.api || !this.api.getCurrentUserId()) { this.showStatus('请先登录服务器。'); return; }
-        this.data = new window.TigerestHomeData(this.api);
-        this.order = window.TigerestHomeData.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder);
+        const Home = window.TigerestHomeData;
+        this.data = new Home(this.api);
+        this.order = Home.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder);
+        this.summary = Home.summaryEntry();
         if (options.signal) {
             if (options.signal.aborted) { this.stop(); return; }
             options.signal.addEventListener('abort', () => { if (generation === this.generation) this.stop(); }, { once: true, signal: this.abort.signal });
         }
+        this.prepareTools();
         try {
-            this.libraries = await this.data.libraries(this.abort.signal);
+            const candidates = await this.data.candidates(this.abort.signal);
             if (!this.valid(generation)) return;
-            const artBase = this.options.artBase || window.jmpInfo?.homeArtPath || ((window.jmpInfo?.scriptPath || '') + '/home-art');
-            this.libraries.forEach((library, index) => {
-                const button = element('button', 'tg-library'); button.type = 'button'; button.dataset.libraryId = library.Id;
-                const name = library.Name || '媒体库 ' + (index + 1);
-                const art = library.kind === 'favorites' || library.kind === 'continue' ? 'favorites' : /动漫|动画|[阿啊]你妹|anime|アニメ/i.test(name) ? 'anime' : library.CollectionType === 'movies' ? 'movies' : 'series';
-                const image = element('img', ''); image.src = artBase + '/' + art + '.png'; image.alt = ''; image.draggable = false;
-                const label = element('span', 'tg-library-label');
-                label.append(element('span', 'tg-library-name', name), element('span', 'tg-library-index', library.kind === 'favorites' ? 'FAVORITES' : library.kind === 'continue' ? 'CONTINUE' : 'LIBRARY ' + String(index + 1).padStart(2, '0')));
-                button.append(image, label); this.libraryList.append(button);
-            });
+            this.candidates = candidates;
+            this.layoutRows = Home.arrange(this.candidates, Home.readLayout(Home.layoutKey(this.api)));
+            this.libraries = this.shownFolders();
+            this.setLibraryControls(true);
+            this.renderFolders();
+            this.prepareToday();
             this.enter(generation);
-            await this.preview(this.libraries[0].Id);
+            const first = this.firstFolder(), request = ++this.heroRequest;
+            await Promise.all([this.loadRow('keep', this.summary), first ? this.loadRow('recent', first) : null]);
             if (!this.valid(generation)) return;
-            this.timer = setInterval(() => {
-                if (!this.valid(generation)) { this.stop(); return; }
-                if (!document.hidden && this.cards?.length > 1 && !this.stage.matches(':hover') && !this.coverList.matches(':hover') && !this.root.contains(document.activeElement))
-                    this.select((this.index + 1) % this.cards.length, true);
-            }, 6500);
+            this.markFolders();
+            this.finishRows(request, 'keep');
+            this.timer = setInterval(() => this.tick(generation), ROTATE_MS);
+            this.todayTimer = setTimeout(() => {
+                const run = () => this.loadToday(generation);
+                if (window.requestIdleCallback) window.requestIdleCallback(run, {timeout: 1500}); else run();
+            }, 300);
         } catch (error) { if (this.valid(generation) && error.name !== 'AbortError') this.showStatus('媒体库加载失败，请重试。', true); }
     };
+    Gallery.prototype.setLibraryControls = function (enabled) {
+        for (const control of this.root.querySelectorAll('[data-row-action="organize"],[data-row-action="switch"],[data-go="library"]'))
+            control.disabled = !enabled;
+    };
+    // Row tokens protect the lists. This request also orders competing updates
+    // from *different* rows against a later choice made by the viewer.
+    Gallery.prototype.finishRows = function (request, preferred, index = 0) {
+        const {keep, recent} = this.rows;
+        if (request !== this.heroRequest && (this.cards.length || keep.loading || recent.loading)) return;
+        const row = this.rows[preferred].cards.length ? this.rows[preferred] : keep.cards.length ? keep : recent;
+        if (row.cards.length) {
+            this.select(Math.min(index, row.cards.length - 1), false, 0, row.kind);
+        } else if (!keep.loading && !recent.loading) {
+            const failed = keep.failed || recent.failed;
+            this.clear();
+            this.showStatus(failed ? '作品加载失败，请重试。' : '这里还没有可展示的作品。', failed);
+        }
+    };
+    Gallery.prototype.reload = function () {
+        if (!this.valid() || !this.libraries.length) { this.start({}); return; }
+        const generation = this.generation, request = ++this.heroRequest, source = this.source, index = this.index;
+        Promise.all(['keep', 'recent'].map(kind => this.rows[kind].library && (this.rows[kind].failed || !this.rows[kind].cards.length)
+            ? this.loadRow(kind, this.rows[kind].library, true) : null)).then(() => {
+            if (!this.valid(generation)) return;
+            this.finishRows(request, source, index);
+        });
+    };
+    Gallery.prototype.prepareTools = function () {
+        const router = this.options.router;
+        this.searchButton.hidden = typeof router?.showSearch !== 'function' && !document.querySelector('.mainDrawer .drawer-search, .headerSearchButton');
+        // The client's settings pages are routes of the Emby client only.
+        this.paletteButton.hidden = !!window.TigerestServer?.isJellyfin?.() || typeof router?.show !== 'function';
+    };
+    // The entrance: the parts rise into place once, quickly; the library
+    // transition and the way back wait for it (tg-entered).
     Gallery.prototype.enter = function (generation) {
         this.animations.forEach(animation => animation.cancel());
-        const entrance = this.entrance = (this.entrance || 0) + 1;
-        const reveal = () => { if (this.valid(generation) && entrance === this.entrance) { this.root.classList.add('tg-entered'); this.animateText(); } };
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !this.nav.animate) { reveal(); return; }
-        this.animations = [
-            // Move the whole column outside the viewport; its scrolling list
-            // otherwise clips most of a card's long flight before it is visible.
-            this.nav.animate([
-                { transform: 'translate3d(-44px,calc(-125vh - 100%),0) rotate(-12deg) scale(.8)', opacity: 0, offset: 0, easing: 'cubic-bezier(.45,0,.1,1)' },
-                { transform: 'translate3d(0,38px,0) rotate(2.4deg) scale(1.025)', opacity: 1, offset: .68, easing: 'ease-out' },
-                { transform: 'translate3d(0,-14px,0) rotate(-.75deg) scale(.992)', opacity: 1, offset: .85, easing: 'ease-out' },
-                { transform: 'none', opacity: 1, offset: 1 }
-            ], { duration: 1380, fill: 'backwards' }),
-            ...Array.from(this.libraryList.children, (button, index) => button.animate([
-                { transform: 'translate3d(0,-64px,0) rotate(-3deg) scale(.94)', opacity: 0, offset: 0, easing: 'cubic-bezier(.2,.8,.2,1)' },
-                { transform: 'translate3d(0,10px,0) rotate(.8deg) scale(1.01)', opacity: 1, offset: .7, easing: 'ease-out' },
-                { transform: 'none', opacity: 1, offset: 1 }
-            ], { duration: 740, delay: 420 + Math.min(index, 4) * 120, fill: 'backwards' })),
-            this.rail.animate([
-                { transform: 'translate3d(calc(130vw + 100%),0,0) skewX(-16deg) scale(.87)', opacity: 0, offset: 0, easing: 'cubic-bezier(.48,0,.1,1)' },
-                { transform: 'translate3d(-46px,0,0) skewX(7deg) scale(1.03)', opacity: 1, offset: .64, easing: 'ease-out' },
-                { transform: 'translate3d(18px,0,0) skewX(-2deg) scale(.995)', opacity: 1, offset: .84, easing: 'ease-out' },
-                { transform: 'none', opacity: 1, offset: 1 }
-            ], { duration: 1460, delay: 200, fill: 'backwards' })
-        ];
-        Promise.all(this.animations.map(animation => animation.finished)).then(reveal).catch(() => {});
+        const entrance = ++this.entrance;
+        const done = () => { if (this.valid(generation) && entrance === this.entrance) this.root.classList.add('tg-entered'); };
+        if (reduced() || !this.hero.animate) { this.animations = []; done(); return; }
+        const rise = (node, delay) => node.animate([{opacity: 0, transform: 'translate3d(0,18px,0)'}, {opacity: 1, transform: 'none'}],
+            {duration: 420, delay, easing: FADE_EASE, fill: 'backwards'});
+        this.animations = [rise(this.hero, 0), rise(this.today, 40), rise(this.nav, 80), rise(this.rail, 140)];
+        Promise.all(this.animations.map(animation => animation.finished)).then(done).catch(() => {});
     };
     Gallery.prototype.finishEntrance = function () {
         // Keyboard focus needs the final layout now, including when a background
-        // compositor has paused an entrance. Remove effects before measuring the
-        // scrolling viewport, rather than comparing rotated/offscreen bounds.
-        this.entrance = (this.entrance || 0) + 1;
+        // compositor has paused an entrance.
+        this.entrance++;
         this.animations.forEach(animation => animation.cancel()); this.animations = [];
-        if (this.valid()) { this.root.classList.add('tg-entered'); this.animateText(); }
+        if (this.valid()) this.root.classList.add('tg-entered');
     };
-    Gallery.prototype.cancelText = function () {
-        this.textAnimations.forEach(animation => animation.cancel()); this.textAnimations = [];
-        this.root.classList.remove('tg-text-ready');
+    Gallery.prototype.showStatus = function (message, retry = false) {
+        this.message.textContent = message; this.retry.hidden = !retry; this.status.hidden = false;
+        this.hero.removeAttribute('aria-label');
+        this.heroCopy.hidden = this.heroNav.hidden = true; this.meter.hidden = true;
     };
-    Gallery.prototype.animateText = function (selection = this.selection) {
-        if (!this.valid() || selection !== this.selection || !this.cards?.[this.index] || !this.root.classList.contains('tg-entered') || this.root.classList.contains('tg-text-ready')) return;
-        this.root.classList.add('tg-text-ready');
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !this.heroContent.animate) return;
-        const nodes = [...this.heroContent.children, ...(!this.overview.hidden ? [this.overview] : [])];
-        this.textAnimations = nodes.map((node, index) => node.animate([
-            { opacity: 0, transform: 'translate3d(-52px,30px,0)', offset: 0, easing: 'cubic-bezier(.2,.8,.2,1)' },
-            { opacity: 1, transform: 'translate3d(3px,-2px,0)', offset: .8, easing: 'ease-out' },
-            { opacity: 1, transform: 'none', offset: 1 }
-        ], { duration: index === 1 ? 760 : 620, delay: 160 + index * 140, fill: 'both' }));
+
+    // ---- the folders -----------------------------------------------------------
+    Gallery.prototype.renderFolders = function () {
+        const base = artBase(this.options);
+        this.libraryList.replaceChildren(...this.libraries.map((library, index) => {
+            const node = element('button', 'tg-library'); node.type = 'button'; node.dataset.libraryId = library.Id;
+            const art = node.dataset.art = artKey(library);
+            node.draggable = true;
+            const name = library.Name || '媒体库 ' + (index + 1);
+            const image = element('img', 'tg-library-art'); image.alt = ''; image.draggable = false;
+            image.dataset.default = base + '/' + art + '.png'; image.src = image.dataset.default;
+            const label = element('span', 'tg-library-label');
+            label.append(element('span', 'tg-library-name', name)); label.insertAdjacentHTML('beforeend', icon('next', 17));
+            node.append(image, label);
+            node.setAttribute('aria-label', name + '，' + (library.kind === 'favorites' ? '查看收藏' : '进入媒体库'));
+            return node;
+        }));
+        this.fitFolders();
+        this.markFolders();
+        this.paintBanners();
     };
-    Gallery.prototype.clear = function () {
-        // Touch focus can preview another library before its click arrives.
-        // Preserve the pointerdown selection snapshot through that preview.
-        this.cancelText();
-        ++this.selection; this.root.classList.remove('tg-ready'); this.hero.disabled = true;
-        this.cards = []; this.index = 0; this.title.textContent = ''; this.subtitle.textContent = '';
-        this.overview.textContent = ''; this.overview.hidden = true; this.heroCopy.classList.add('tg-no-overview');
-        this.clearArtwork(); this.ordinal.textContent = '';
-        this.coverList.replaceChildren(); this.counter.textContent = '';
+    // As many banners a row as fit at 220 px or more, in rows of even length.
+    Gallery.prototype.fitFolders = function () {
+        const count = Math.max(1, this.libraries.length), width = this.libraryList.clientWidth;
+        const gap = parseFloat(getComputedStyle(this.libraryList).columnGap) || 0;
+        const most = width ? Math.max(1, Math.floor((width + gap) / (220 + gap))) : count;
+        const columns = Math.ceil(count / Math.ceil(count / Math.min(most, count)));
+        if (this.libraryList.style.getPropertyValue('--visible') !== String(columns)) this.libraryList.style.setProperty('--visible', String(columns));
     };
-    Gallery.prototype.showStatus = function (message, retry = false) { this.message.textContent = message; this.retry.hidden = !retry; this.status.hidden = false; };
+    Gallery.prototype.markFolders = function () {
+        const id = this.rows.recent.library?.Id;
+        for (const node of this.libraryList.children) {
+            const on = node.dataset.libraryId === id;
+            node.classList.toggle('is-selected', on);
+            node.setAttribute('aria-current', on && this.source === 'recent' ? 'true' : 'false');
+        }
+    };
+    Gallery.prototype.settleFolder = function (id) {
+        clearTimeout(this.folderSettle);
+        this.folderSettle = setTimeout(() => this.preview(id), settleMs);
+    };
+    // Shows a folder's works in the lower row and its first work above.
     Gallery.prototype.preview = async function (id, refresh = false) {
-        if (!this.valid() || (!refresh && this.selectedLibrary?.Id === id && this.cards?.length)) return;
-        const library = this.libraries.find(item => item.Id === id); if (!library) return;
-        this.requestAbort?.abort(); this.requestAbort = new AbortController();
-        const generation = this.generation, signal = this.requestAbort.signal;
-        this.selectedLibrary = library; this.clear();
-        this.libraryList.querySelectorAll('.tg-library').forEach(button => { const selected = button.dataset.libraryId === id; button.classList.toggle('is-selected', selected); button.setAttribute('aria-current', selected ? 'true' : 'false'); });
-        // Continue Watching in its own order needs no second name, and has no page of its own to open.
-        const gathered = library.kind === 'continue';
-        this.railTitle.textContent = gathered && this.order === 'resume' ? library.Name : library.Name + ' / ' + window.TigerestHomeData.orders[this.order]; this.showStatus('正在载入作品…');
-        this.more.setAttribute('aria-label', '查看更多：' + library.Name);
-        this.more.disabled = gathered; this.more.style.visibility = gathered ? 'hidden' : '';
-        try {
-            const cached = this.cache.get(id);
-            const cards = !refresh && cached && Date.now() - cached.at < 60000 ? cached.cards : await this.data.load(library, signal, this.order);
-            if (!this.valid(generation) || signal.aborted) return;
-            this.cache.set(id, { cards, at: Date.now() }); this.cards = cards;
-            if (!cards.length) { this.showStatus(library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品。' : '这个媒体库还没有可展示的作品。'); return; }
-            this.coverList.replaceChildren(...cards.map((card, index) => {
-                const button = element('button', 'tg-cover'); button.type = 'button'; button.dataset.itemId = card.item.Id; button.dataset.index = index;
-                const url = this.data.artwork(card.item, 'poster');
-                if (url) { const image = element('img', ''); image.src = url; image.alt = ''; image.loading = 'lazy'; image.draggable = false; button.append(image); }
-                const label = element('span', 'tg-cover-label');
-                label.append(element('span', 'tg-cover-name', card.item.Name));
-                const progressText = watchProgress(card);
-                if (progressText) label.append(element('span', 'tg-watch-progress', progressText));
-                button.append(label);
-                if (card.watchState?.unwatched === true) button.append(element('span', 'tg-watch-badge'));
-                if (card.resumeItem) {
-                    const progress = element('span', 'tg-resume-progress'), fill = element('i', '');
-                    fill.style.width = Math.max(0, Math.min(100, Number(card.resumeItem.UserData?.PlayedPercentage) || 0)) + '%';
-                    progress.append(fill); button.append(progress);
-                }
-                button.setAttribute('aria-label', '查看作品：' + card.item.Name + (watchDescription(card) ? '，' + watchDescription(card) : '')); return button;
+        if (!this.valid()) return;
+        const library = this.folder(id);
+        if (!library) return;
+        const row = this.rows.recent;
+        if (!refresh && row.library?.Id === id && row.cards.length && !row.loading) {
+            if (this.source !== 'recent') this.select(0, true, 0, 'recent');
+            return;
+        }
+        const generation = this.generation, request = ++this.heroRequest;
+        await this.loadRow('recent', library, refresh);
+        if (!this.valid(generation) || row.library !== library || row.loading) return;
+        row.list.scrollLeft = 0;
+        if (row.cards.length || !this.cards.length) this.finishRows(request, 'recent');
+    };
+    Gallery.prototype.moveFolder = function (moving, target) {
+        const rows = (this.layoutRows || []).slice(), ids = rows.map(row => folderOf(row.library).Id);
+        const from = ids.indexOf(moving), to = ids.indexOf(target);
+        if (from < 0 || to < 0) return;
+        rows.splice(to, 0, ...rows.splice(from, 1));
+        this.applyLayout(rows, true);
+    };
+    Gallery.prototype.applyLayout = function (rows, save) {
+        if (!this.valid() || !this.layoutRows) return;
+        const Home = window.TigerestHomeData;
+        if (save) saveHomeSetting('libraryLayout', Home.writeLayout(Home.layoutKey(this.api), rows));
+        this.layoutRows = rows;
+        this.libraries = this.shownFolders();
+        this.renderFolders();
+        if (!this.folder(this.rows.recent.library?.Id)) {
+            const first = this.firstFolder();
+            if (first) this.preview(first.Id);
+        }
+    };
+
+    // ---- banners ---------------------------------------------------------------
+    Gallery.prototype.bannerKey = function (library) { return [this.api.serverId(), this.api.getCurrentUserId(), library.Id].join('|'); };
+    Gallery.prototype.banner = function (key) {
+        if (!this.banners.has(key)) this.banners.set(key, bannerStore.read(key).then(record => record ? {url: URL.createObjectURL(record.blob), blob: record.blob, x: record.x, y: record.y} : null));
+        return this.banners.get(key);
+    };
+    Gallery.prototype.setBanner = function (key, entry) {
+        const prior = this.banners.get(key);
+        this.banners.set(key, Promise.resolve(entry));
+        prior?.then(old => { if (old && old.url !== entry?.url) setTimeout(() => URL.revokeObjectURL(old.url), 1000); });
+    };
+    Gallery.prototype.paintBanner = function (image, entry, focus) {
+        if (!image) return;
+        const fallback = image.dataset.default;
+        image.style.objectPosition = entry ? entry.x + '% ' + entry.y + '%' : focus || '';
+        image.classList.toggle('is-custom', !!entry);
+        const url = entry?.url || fallback;
+        if (image.getAttribute('src') === url) return;
+        // A picture this profile can no longer read falls back to the default.
+        image.onerror = entry ? () => { image.onerror = null; image.style.objectPosition = focus || ''; image.classList.remove('is-custom'); image.src = fallback; } : null;
+        image.src = url;
+    };
+    Gallery.prototype.paintBanners = function () {
+        const generation = this.generation;
+        for (const node of this.libraryList.children) {
+            const library = this.folder(node.dataset.libraryId);
+            if (!library || !this.api) continue;
+            this.banner(this.bannerKey(library)).then(entry => { if (this.valid(generation) && node.isConnected) this.paintBanner(node.querySelector('img'), entry); });
+        }
+    };
+    Gallery.prototype.editBanner = async function (library, returnTo) {
+        // A long press can arrive twice (the pointer timer and a shell's own
+        // contextmenu): one editor at a time, decided before the first await.
+        if (!library || !this.valid() || this.bannerOpening || this.root.querySelector('.tg-banner-editor')) return;
+        const generation = this.generation, key = this.bannerKey(library), art = artKey(library), name = library.Name || '媒体库';
+        this.bannerOpening = true;
+        let saved;
+        try { saved = await this.banner(key); } finally { this.bannerOpening = false; }
+        if (!this.valid(generation) || this.root.querySelector('.tg-banner-editor')) return;
+        let draft = saved && {...saved}, busy = false, saving = false, drag = null, revision = 0, kept = null;
+        const created = [];
+        const dialog = element('dialog', 'tg-home-dialog tg-banner-editor');
+        dialog.setAttribute('aria-labelledby', 'tg-banner-title');
+        dialog.innerHTML = `<div class="tg-dialog-head"><h2 id="tg-banner-title">更换横幅</h2><button type="button" class="tg-dialog-close" data-dismiss aria-label="关闭">${icon('close', 20)}</button></div>
+            <div class="tg-dialog-body"><div class="tg-banner-art"><img alt="" draggable="false"><span class="tg-banner-label"><span></span>${icon('next', 16)}</span></div>
+            <div class="tg-banner-pick"><input type="file" hidden accept="image/jpeg,image/png,image/webp"><button type="button" class="tg-dialog-button" data-pick>${icon('image', 18)}选择图片</button><small>JPG、PNG 或 WebP，最大 12 MB</small></div>
+            <div class="tg-banner-framing" hidden><label for="tg-banner-focus"></label><input id="tg-banner-focus" type="range" min="0" max="100" step="1"><button type="button" class="tg-dialog-button" data-center>居中</button></div>
+            <p class="tg-dialog-tip" role="status"></p></div>
+            <div class="tg-dialog-actions"><button type="button" class="tg-dialog-button" data-restore>${icon('refresh', 16)}恢复默认</button><span></span><button type="button" class="tg-dialog-button" data-dismiss>取消</button><button type="button" class="tg-dialog-button is-primary" data-save>保存</button></div>`;
+        const find = selector => dialog.querySelector(selector);
+        const preview = find('.tg-banner-art'), image = find('.tg-banner-art img'), input = find('input[type=file]'), framing = find('.tg-banner-framing');
+        const slider = find('#tg-banner-focus'), sliderLabel = find('.tg-banner-framing label'), tip = find('.tg-dialog-tip');
+        const save = find('[data-save]'), reset = find('[data-restore]'), pick = find('[data-pick]');
+        find('.tg-banner-label > span').textContent = name;
+        find('#tg-banner-title').textContent = '更换「' + name + '」横幅';
+        image.dataset.default = artBase(this.options) + '/' + art + '.png';
+        const card = Array.from(this.libraryList.children).find(node => node.dataset.libraryId === library.Id);
+        if (card?.offsetHeight) preview.style.aspectRatio = card.offsetWidth + ' / ' + card.offsetHeight;
+        const stop = new AbortController();
+        const position = () => {
+            const ratio = image.naturalWidth / image.naturalHeight, box = preview.clientWidth / preview.clientHeight;
+            framing.hidden = true; preview.classList.remove('is-movable');
+            // A pending blob can still report the previous banner's dimensions.
+            if (!draft || !image.complete || image.currentSrc !== draft.url || !ratio || !box) return null;
+            const horizontal = ratio > box, axis = horizontal ? 'x' : 'y';
+            const overflow = horizontal ? preview.clientHeight * ratio - preview.clientWidth : preview.clientWidth / ratio - preview.clientHeight;
+            framing.hidden = !(overflow > 1); preview.classList.toggle('is-movable', !framing.hidden);
+            if (!framing.hidden) { slider.value = String(draft[axis]); sliderLabel.textContent = horizontal ? '左右位置' : '上下位置'; }
+            return {axis, overflow};
+        };
+        const render = (error = '') => {
+            this.paintBanner(image, draft, ART_FOCUS[art]);
+            position();
+            reset.disabled = busy || !draft;
+            pick.disabled = busy;
+            slider.disabled = find('[data-center]').disabled = busy;
+            dialog.querySelectorAll('[data-dismiss]').forEach(node => { node.disabled = saving; });
+            save.disabled = busy || (draft?.blob === saved?.blob && draft?.x === saved?.x && draft?.y === saved?.y);
+            tip.classList.toggle('is-error', !!error);
+            tip.textContent = error || (busy ? '正在处理图片…' : draft ? '拖动图片或用滑块调整构图。图片只保存在这台设备上。'
+                : '也可以把图片拖到上面。图片只保存在这台设备上，不会上传。');
+        };
+        const choose = async file => {
+            if (!file || busy) return;
+            const current = ++revision;
+            busy = true; render();
+            let error = '';
+            try {
+                const blob = await bannerImage(file);
+                if (current === revision && dialog.open) { const url = URL.createObjectURL(blob); created.push(url); draft = {url, blob, x: 50, y: 50}; }
+            } catch (failure) { error = failure?.message || '无法读取这张图片，请换一张重试。'; }
+            if (current === revision && dialog.open) { busy = false; render(error); }
+        };
+        const close = () => { if (dialog.open && !saving) dialog.close(); };
+        dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+        dialog.querySelectorAll('[data-dismiss]').forEach(node => node.addEventListener('click', close));
+        dialog.addEventListener('keydown', event => event.stopPropagation());
+        dialog.addEventListener('click', event => {
+            if (event.target !== dialog) return;
+            const box = dialog.getBoundingClientRect();
+            if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+        });
+        dialog.addEventListener('close', () => {
+            stop.abort(); revision++;
+            for (const url of created) if (url !== kept) URL.revokeObjectURL(url);
+            dialog.remove();
+            if (returnTo?.isConnected) returnTo.focus({preventScroll: true});
+        });
+        image.addEventListener('load', position);
+        window.addEventListener('resize', position, {signal: stop.signal});
+        input.addEventListener('change', () => { choose(input.files[0]); input.value = ''; });
+        pick.addEventListener('click', () => input.click());
+        dialog.addEventListener('dragover', event => { event.preventDefault(); preview.classList.add('is-over'); });
+        dialog.addEventListener('dragleave', event => { if (!dialog.contains(event.relatedTarget)) preview.classList.remove('is-over'); });
+        dialog.addEventListener('drop', event => { event.preventDefault(); preview.classList.remove('is-over'); choose(event.dataTransfer?.files?.[0]); });
+        slider.addEventListener('input', () => { const value = Number(slider.value), place = position(); if (!busy && draft && place) { draft[place.axis] = value; render(); } });
+        find('[data-center]').addEventListener('click', () => { if (draft) { draft.x = draft.y = 50; render(); } });
+        preview.addEventListener('pointerdown', event => {
+            const place = framing.hidden ? null : position();
+            if (busy || !place || event.button !== 0 || !event.isPrimary) return;
+            drag = {id: event.pointerId, axis: place.axis, overflow: place.overflow, start: place.axis === 'x' ? event.clientX : event.clientY, from: draft[place.axis]};
+            preview.setPointerCapture(event.pointerId);
+        });
+        preview.addEventListener('pointermove', event => {
+            if (busy || !draft || drag?.id !== event.pointerId) return;
+            const now = drag.axis === 'x' ? event.clientX : event.clientY;
+            draft[drag.axis] = Math.max(0, Math.min(100, Math.round(drag.from - 100 * (now - drag.start) / drag.overflow)));
+            render();
+        });
+        preview.addEventListener('lostpointercapture', () => { drag = null; });
+        reset.addEventListener('click', () => { draft = null; render(); });
+        save.addEventListener('click', async () => {
+            if (busy || !this.valid(generation)) return;
+            const entry = draft ? {...draft} : null;
+            saving = busy = true; drag = null; render();
+            try {
+                if (entry) await bannerStore.write(key, {format: 1, blob: entry.blob, x: entry.x, y: entry.y});
+                else await bannerStore.remove(key);
+            } catch (error) { saving = busy = false; render('无法保存到这台设备，原横幅已保留。'); return; }
+            saving = false;
+            if (!dialog.open) {
+                // The page left during the transaction. Its preview URL is
+                // released on close, so fetch the persisted blob next time.
+                this.banners.get(key)?.then(old => { if (old) URL.revokeObjectURL(old.url); });
+                this.banners.delete(key);
+                return;
+            }
+            kept = entry?.url || null;
+            this.setBanner(key, entry);
+            if (this.valid(generation)) { this.paintBanners(); this.organizeRefresh?.(); }
+            close();
+        });
+        this.root.append(dialog);
+        dialog.showModal();
+        render();
+    };
+
+    // ---- 整理首页: which folders show, their order, their banners --------------
+    Gallery.prototype.organize = function (returnTo) {
+        if (!this.valid() || !this.layoutRows || this.root.querySelector('.tg-organize')) return;
+        const Home = window.TigerestHomeData, generation = this.generation;
+        let rows = this.layoutRows.map(row => ({...row}));
+        const dialog = element('dialog', 'tg-home-dialog tg-organize');
+        dialog.setAttribute('aria-labelledby', 'tg-organize-title');
+        dialog.innerHTML = `<div class="tg-dialog-head"><h2 id="tg-organize-title">整理首页</h2><button type="button" class="tg-dialog-close" data-dismiss aria-label="关闭">${icon('close', 20)}</button></div>
+            <div class="tg-dialog-body"><p class="tg-dialog-hint">点图片更换横幅，用箭头调整顺序，取消勾选就在首页隐藏。只对当前服务器和账号生效。</p><ol class="tg-organize-list"></ol><p class="tg-dialog-tip" role="status"></p></div>
+            <div class="tg-dialog-actions"><button type="button" class="tg-dialog-button" data-reset>恢复排列</button><span></span><button type="button" class="tg-dialog-button" data-dismiss>取消</button><button type="button" class="tg-dialog-button is-primary" data-done>完成</button></div>`;
+        const list = dialog.querySelector('.tg-organize-list'), tip = dialog.querySelector('.tg-dialog-tip');
+        const base = artBase(this.options);
+        const draw = focus => {
+            list.replaceChildren(...rows.map((row, index) => {
+                const library = folderOf(row.library), name = library.Name || '媒体库 ' + (index + 1);
+                const item = element('li', 'tg-organize-row'); item.dataset.index = index;
+                const show = button('tg-organize-show', icon('check', 15), '在首页显示' + name); show.dataset.edit = 'show'; show.setAttribute('aria-pressed', String(row.visible));
+                const banner = button('tg-organize-banner', '', '更换' + name + '横幅'); banner.dataset.edit = 'banner';
+                const image = element('img'); image.alt = ''; image.draggable = false; image.dataset.default = base + '/' + artKey(library) + '.png'; image.src = image.dataset.default;
+                image.style.objectPosition = ART_FOCUS[artKey(library)];
+                banner.append(image); banner.insertAdjacentHTML('beforeend', icon('image', 14));
+                this.banner(this.bannerKey(library)).then(entry => { if (image.isConnected) this.paintBanner(image, entry, ART_FOCUS[artKey(library)]); });
+                const up = button('tg-organize-move', icon('down', 18), '上移' + name), down = button('tg-organize-move', icon('down', 18), '下移' + name);
+                up.dataset.edit = 'up'; down.dataset.edit = 'down'; up.disabled = index === 0; down.disabled = index === rows.length - 1;
+                item.append(show, banner, element('strong', '', name), up, down);
+                return item;
             }));
-            this.status.hidden = true; this.select(0, false); this.root.classList.add('tg-ready');
+            if (focus) {
+                const target = list.children[focus.index]?.querySelector(`[data-edit="${focus.edit}"]`);
+                (target && !target.disabled ? target : list.children[focus.index]?.querySelector('[data-edit="show"]'))?.focus();
+            }
+        };
+        this.organizeRefresh = () => draw();
+        list.addEventListener('click', event => {
+            const control = event.target.closest('[data-edit]');
+            if (!control) return;
+            const index = Number(control.closest('[data-index]').dataset.index), edit = control.dataset.edit;
+            tip.textContent = '';
+            if (edit === 'banner') { this.editBanner(folderOf(rows[index].library), control); return; }
+            if (edit === 'show') {
+                if (rows[index].visible && rows.filter(row => row.visible).length === 1) { tip.textContent = '首页至少保留一个媒体夹。'; return; }
+                rows[index] = {...rows[index], visible: !rows[index].visible};
+                draw({index, edit});
+                return;
+            }
+            const to = index + (edit === 'up' ? -1 : 1);
+            if (to < 0 || to >= rows.length) return;
+            [rows[index], rows[to]] = [rows[to], rows[index]];
+            draw({index: to, edit});
+        });
+        const close = () => { if (dialog.open) dialog.close(); };
+        dialog.querySelectorAll('[data-dismiss]').forEach(node => node.addEventListener('click', close));
+        dialog.querySelector('[data-reset]').addEventListener('click', () => { rows = Home.arrange(this.candidates, null); tip.textContent = ''; draw(); });
+        dialog.querySelector('[data-done]').addEventListener('click', () => {
+            if (this.valid(generation)) {
+                const plain = Home.arrange(this.candidates, null);
+                const unchanged = rows.every((row, index) => row.visible && row.library === plain[index]?.library);
+                saveHomeSetting('libraryLayout', Home.writeLayout(Home.layoutKey(this.api), unchanged ? null : rows));
+                this.applyLayout(rows, false);
+            }
+            close();
+        });
+        dialog.addEventListener('keydown', event => event.stopPropagation());
+        dialog.addEventListener('close', () => {
+            if (this.organizeRefresh) this.organizeRefresh = null;
+            dialog.remove();
+            if (returnTo?.isConnected) returnTo.focus({preventScroll: true});
+        });
+        this.root.append(dialog);
+        draw();
+        dialog.showModal();
+    };
+
+    // ---- the rows ---------------------------------------------------------------
+    Gallery.prototype.loadRow = async function (kind, library, refresh = false) {
+        const row = this.rows[kind];
+        row.abort?.abort(); row.abort = new AbortController();
+        const generation = this.generation, signal = row.abort.signal, token = ++row.token;
+        if (this.source === kind && this.cards.length) {
+            // Retain just the backdrop for the crossfade. Old actions must
+            // never resolve against the new library, even if the request fails.
+            this.cards = []; this.index = 0; ++this.selection;
+            clearTimeout(this.artworkSettle); clearTimeout(this.artworkStall);
+            this.artworkStall = setTimeout(() => this.fadeOutArt(), STALL_MS);
+            this.showStatus('正在载入作品…');
+        }
+        row.library = library; row.cards = []; row.failed = false; row.loading = true;
+        row.list.replaceChildren(); row.empty.hidden = true; row.node.classList.add('is-loading');
+        this.headRow(row);
+        if (kind === 'recent') this.markFolders();
+        this.syncRow(row);
+        try {
+            const cached = this.cache.get(library.Id);
+            const cards = !refresh && cached && Date.now() - cached.at < 60000 ? cached.cards : await this.data.load(library, signal, this.order);
+            if (!this.valid(generation) || signal.aborted || token !== row.token) return false;
+            this.cache.set(library.Id, {cards, at: Date.now()});
+            row.cards = cards;
+            this.renderCards(row);
+            if (!cards.length) {
+                row.empty.textContent = library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品，去上面的媒体夹挑一部吧。' : '这个媒体库还没有可展示的作品。';
+                row.empty.hidden = false;
+            }
             this.data.loadWatchProgress(cards, signal, card => {
-                if (this.valid(generation) && !signal.aborted && this.cards.includes(card)) this.updateWatchState(card);
+                if (this.valid(generation) && !signal.aborted) this.updateWatchState(card);
             }).catch(error => { if (error.name !== 'AbortError') console.warn('Tigerest Theater: unable to refresh home watch progress', error); });
-        } catch (error) { if (this.valid(generation) && !signal.aborted) this.showStatus('作品加载失败，请重试。', true); }
+            return true;
+        } catch (error) {
+            if (!this.valid(generation) || signal.aborted || token !== row.token) return false;
+            row.failed = true; row.empty.textContent = '作品加载失败。'; row.empty.hidden = false;
+            return false;
+        } finally {
+            if (token === row.token) { row.loading = false; row.node.classList.remove('is-loading'); }
+        }
+    };
+    Gallery.prototype.headRow = function (row) {
+        const library = row.library, Home = window.TigerestHomeData;
+        if (row.kind === 'keep') {
+            const favorites = library?.kind === 'favorites';
+            row.label.textContent = favorites ? '我的收藏' : '继续观看';
+            row.switch.setAttribute('aria-label', '首页这一行显示：' + row.label.textContent + '，可切换');
+            row.menu.querySelectorAll('[data-summary]').forEach(item => item.setAttribute('aria-checked', String(item.dataset.summary === (favorites ? 'favorites' : 'continue'))));
+            row.more.hidden = !favorites; row.moreText.textContent = '查看收藏';
+            row.list.setAttribute('aria-label', row.label.textContent);
+            return;
+        }
+        const favorites = library?.kind === 'favorites';
+        row.label.textContent = !library ? '' : favorites ? '我的收藏' : (library.Name || '媒体库') + ' · ' + Home.orders[this.order];
+        row.moreText.textContent = favorites ? '查看收藏' : '进入媒体库';
+        row.more.hidden = !library;
+        row.more.setAttribute('aria-label', (favorites ? '查看收藏' : '进入媒体库：' + (library?.Name || '')));
+        row.list.setAttribute('aria-label', row.label.textContent);
+    };
+    Gallery.prototype.renderCards = function (row) {
+        row.list.replaceChildren(...row.cards.map((card, index) => {
+            const node = element('button', 'tg-cover'); node.type = 'button';
+            node.dataset.itemId = card.item.Id; node.dataset.index = index; node.dataset.row = row.kind;
+            const poster = element('span', 'tg-cover-poster');
+            const url = this.data.artwork(card.item, 'poster');
+            if (url) { const image = element('img'); image.src = url; image.alt = ''; image.loading = 'lazy'; image.draggable = false; poster.append(image); }
+            const label = element('span', 'tg-cover-label');
+            label.append(element('span', 'tg-cover-name', card.item.Name || '未命名作品'), element('span', 'tg-watch-progress'));
+            node.append(poster, label);
+            this.paintWatch(node, card);
+            return node;
+        }));
+        this.markCovers();
+        requestAnimationFrame(() => this.measureRow(row));
+    };
+    Gallery.prototype.paintWatch = function (node, card) {
+        const poster = node.querySelector('.tg-cover-poster');
+        poster.querySelector('.tg-watch-badge')?.remove(); poster.querySelector('.tg-resume-progress')?.remove();
+        const state = counted(card), left = state ? state.total - state.played : 0;
+        if (left > 0) poster.append(element('span', 'tg-watch-badge', left + ' 集未看'));
+        else if (card.watchState?.unwatched === true && !state) poster.append(element('span', 'tg-watch-badge is-dot'));
+        const percent = Number(card.resumeItem?.UserData?.PlayedPercentage) || 0;
+        if (card.resumeItem && percent > 0) {
+            const bar = element('span', 'tg-resume-progress'), fill = element('i');
+            fill.style.width = Math.max(0, Math.min(100, percent)) + '%'; bar.append(fill); poster.append(bar);
+        }
+        node.querySelector('.tg-watch-progress').textContent = watchProgress(card) || (card.item.ProductionYear ? String(card.item.ProductionYear) : ' ');
+        node.setAttribute('aria-label', '查看作品：' + (card.item.Name || '未命名作品') + (watchDescription(card) ? '，' + watchDescription(card) : ''));
     };
     Gallery.prototype.updateWatchState = function (card) {
-        const button = Array.from(this.coverList.children).find(node => node.dataset.itemId === card.item.Id);
-        if (!button) return;
-        button.querySelector('.tg-watch-badge')?.remove(); button.querySelector('.tg-watch-progress')?.remove();
-        if (card.watchState?.unwatched === true) button.append(element('span', 'tg-watch-badge'));
-        const text = watchProgress(card);
-        if (text) button.querySelector('.tg-cover-label').append(element('span', 'tg-watch-progress', text));
-        const accessible = '查看作品：' + card.item.Name + (watchDescription(card) ? '，' + watchDescription(card) : '');
-        button.setAttribute('aria-label', accessible);
-        if (this.cards[this.index] === card) { this.subtitle.textContent = subtitle(card); this.hero.setAttribute('aria-label', accessible); }
+        for (const row of Object.values(this.rows)) {
+            const index = row.cards.indexOf(card);
+            if (index >= 0 && row.list.children[index]) this.paintWatch(row.list.children[index], card);
+        }
+        if (this.cards[this.index] === card) this.fillHero(card);
     };
-    // settle delays the artwork (never the text) until the selection has
-    // rested that long; a later selection within it takes over.
-    Gallery.prototype.select = function (index, scroll, settle = 0) {
-        const card = this.cards?.[index]; if (!card || !this.valid()) return;
-        this.cancelText();
-        this.index = index; const selection = ++this.selection;
+    Gallery.prototype.markCovers = function () {
+        for (const row of Object.values(this.rows)) {
+            for (const node of row.list.children) {
+                const on = row.kind === this.source && Number(node.dataset.index) === this.index;
+                node.classList.toggle('is-selected', on);
+                node.setAttribute('aria-current', on ? 'true' : 'false');
+            }
+        }
+    };
+    Gallery.prototype.measureRow = function (row) {
+        const poster = row.list.querySelector('.tg-cover-poster');
+        if (poster) {
+            const box = poster.getBoundingClientRect(), track = row.track.getBoundingClientRect();
+            if (box.height) row.track.style.setProperty('--rail-middle', (box.top - track.top + box.height / 2) + 'px');
+        }
+        this.syncRow(row);
+    };
+    // Each arrow shows only while its row can move that way.
+    Gallery.prototype.syncRow = function (row) {
+        const list = row.list, limit = list.scrollWidth - list.clientWidth;
+        const start = list.scrollLeft <= 1, end = list.scrollLeft >= limit - 1, focused = document.activeElement;
+        // An arrow that goes away hands the keyboard to the cover at its end.
+        if (((start && focused === row.prev) || (end && focused === row.next)) && focusVisible(focused))
+            (start ? list.firstElementChild : list.lastElementChild)?.focus({preventScroll: true});
+        row.prev.disabled = limit < 2 || start; row.next.disabled = limit < 2 || end;
+        list.classList.toggle('tg-scrollable', limit > 1);
+        const name = row.label.textContent;
+        row.prev.setAttribute('aria-label', name + '，向左浏览'); row.next.setAttribute('aria-label', name + '，向右浏览');
+    };
+    Gallery.prototype.slideRow = function (row, direction) {
+        const list = row.list, first = list.firstElementChild;
+        if (!first) return;
+        const pitch = first.getBoundingClientRect().width + (parseFloat(getComputedStyle(list).columnGap) || 0);
+        const step = pitch * Math.max(1, Math.floor(list.clientWidth / pitch)), limit = list.scrollWidth - list.clientWidth;
+        list.scrollTo({left: Math.max(0, Math.min(limit, list.scrollLeft + direction * step)), behavior: reduced() ? 'auto' : 'smooth'});
+    };
+    // Keeps the chosen cover in view by moving its row only, never the page.
+    Gallery.prototype.follow = function (row, index) {
+        const node = row.list.children[index];
+        if (!node) return;
+        const box = node.getBoundingClientRect(), frame = row.list.getBoundingClientRect();
+        const shift = box.left < frame.left ? box.left - frame.left - 4 : box.right > frame.right ? box.right - frame.right + 4 : 0;
+        if (shift) row.list.scrollBy({left: shift, behavior: reduced() ? 'auto' : 'smooth'});
+    };
+    Gallery.prototype.openMenu = function () {
+        const row = this.rows.keep;
+        row.menu.hidden = false; row.switch.setAttribute('aria-expanded', 'true');
+        (row.menu.querySelector('[aria-checked=true]') || row.menu.firstElementChild)?.focus();
+    };
+    Gallery.prototype.closeMenu = function (refocus) {
+        const row = this.rows.keep;
+        if (row.menu.hidden) return;
+        row.menu.hidden = true; row.switch.setAttribute('aria-expanded', 'false');
+        if (refocus) row.switch.focus({preventScroll: true});
+    };
+    // The summary row: what was watched in part, or the favorites (home.summaryEntry).
+    Gallery.prototype.useSummary = function (value) {
+        if (!this.valid() || !this.layoutRows) return;
+        const Home = window.TigerestHomeData, next = Home.summaryEntry(value);
+        if (next.Id === this.rows.keep.library?.Id) return;
+        saveHomeSetting('summaryEntry', next.kind === 'favorites' ? 'favorites' : 'continue');
+        this.summary = next;
+        this.candidates = this.candidates.map(library => everywhere(library) ? next : library);
+        this.layoutRows = (this.layoutRows || []).map(row => everywhere(row.library) ? {...row, library: next} : row);
+        const generation = this.generation, request = this.source === 'keep' ? ++this.heroRequest : this.heroRequest;
+        this.loadRow('keep', next).then(() => {
+            if (!this.valid(generation) || this.rows.keep.library !== next) return;
+            this.rows.keep.list.scrollLeft = 0;
+            if (this.source === 'keep' || !this.cards.length) this.finishRows(request, 'keep');
+        });
+    };
+
+    // ---- the big picture ----------------------------------------------------------
+    Gallery.prototype.choose = function (node, settle) {
+        const kind = node.dataset.row, index = Number(node.dataset.index);
+        clearTimeout(this.folderSettle);
+        if (kind === this.source && index === this.index && this.cards.length) { ++this.heroRequest; return; }
+        this.select(index, false, settle, kind);
+    };
+    Gallery.prototype.advance = function (delta) {
+        const count = this.cards?.length || 0;
+        if (count < 2 || !this.valid()) return;
+        this.select((this.index + delta + count) % count, true, 0, this.source);
+    };
+    // settle delays the artwork (never the text or the marks) until the
+    // selection has rested that long; a later selection within it takes over.
+    Gallery.prototype.select = function (index, scroll, settle = 0, source = this.source) {
+        const row = this.rows[source], card = row?.cards[index];
+        if (!card || !this.valid()) return;
+        ++this.heroRequest;
+        this.source = source; this.cards = row.cards; this.index = index;
+        const selection = ++this.selection;
+        this.root.dataset.source = source;
+        this.status.hidden = true; this.heroCopy.hidden = this.heroNav.hidden = false;
+        this.markCovers(); this.markFolders();
+        this.fillHero(card);
+        if (scroll) this.follow(row, index);
+        this.root.classList.add('tg-ready');
+        this.loadArt(card, selection, settle);
+    };
+    Gallery.prototype.fillHero = function (card) {
+        const row = this.rows[this.source], library = row.library, keep = this.source === 'keep';
+        const resume = card.resumeItem, ticks = Number(resume?.UserData?.PlaybackPositionTicks) || 0;
+        const playable = !!(resume && typeof this.options.playback?.play === 'function');
+        this.kicker.textContent = keep ? (library?.kind === 'favorites' ? '我的收藏' : this.index === 0 && resume ? '上次播放' : '继续观看')
+            : library?.kind === 'favorites' ? '我的收藏' : (library?.Name || '媒体库');
+        this.counter.textContent = pad2(this.index + 1) + ' / ' + pad2(this.cards.length);
         this.title.textContent = card.item.Name || '未命名作品';
-        // Decode HTML entities after removing markup; the detached textarea
-        // treats the remaining content as text and never renders media tags.
-        const plain = document.createElement('textarea'); plain.innerHTML = String(card.item.Overview || '').replace(/<[^>]*>/g, ' ');
-        this.overview.textContent = plain.value.replace(/\s+/g, ' ').trim();
+        this.subtitle.textContent = (keep && episodeLine(resume)) || subtitle(card);
+        this.overview.textContent = plainText(card.item.Overview);
         this.overview.hidden = !this.overview.textContent;
-        this.heroCopy.classList.toggle('tg-no-overview', this.overview.hidden);
-        this.kicker.textContent = this.selectedLibrary.Name + ' / ' + window.TigerestHomeData.orders[this.order];
-        this.subtitle.textContent = subtitle(card);
-        this.hero.setAttribute('aria-label', '查看作品：' + this.title.textContent + (watchDescription(card) ? '，' + watchDescription(card) : '')); this.hero.disabled = false;
-        this.counter.textContent = String(index + 1).padStart(2, '0') + ' / ' + String(this.cards.length).padStart(2, '0');
-        this.ordinal.textContent = this.counter.textContent;
-        const covers = this.coverList.querySelectorAll('.tg-cover');
-        covers.forEach((button, i) => { button.classList.toggle('is-selected', index === i); button.setAttribute('aria-current', index === i ? 'true' : 'false'); });
-        if (scroll && covers[index]) this.coverList.scrollTo({ left: covers[index].offsetLeft - this.coverList.offsetLeft - 3, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        this.animateText(selection);
-        const url = this.data.artwork(card.item, 'hero');
-        clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
-        if (!url) { this.clearArtwork(); return; }
-        const current = () => this.valid() && selection === this.selection;
-        // Crossfade: the previous work's artwork stays under the new layers
-        // until they have loaded and faded in, so a change never shows a dark
-        // gap. Artwork that stalls lets the previous work fade out shortly.
-        const load = () => {
-            const scenery = element('img', 'tg-home-scenery tg-pending'); scenery.alt = '';
-            this.scenery.after(scenery); this.scenery = scenery; this.sceneries.queue(scenery);
-            const image = element('img', 'tg-poster-image'); image.alt = ''; image.draggable = false;
-            this.heroImages.append(image); this.posters.queue(image);
-            // Artwork that arrives after the selection moved on is never shown;
-            // the next load replaces it.
-            scenery.onload = () => { if (current()) this.sceneries.loaded(scenery); };
-            image.onload = () => { if (current()) this.posters.loaded(image); };
-            image.onerror = () => { image.remove(); if (current()) { this.heroImages.replaceChildren(); this.posters.reset(); } };
-            this.artworkStall = setTimeout(() => {
-                if (!current()) return;
-                if (this.posters.loading(image)) this.heroImages.querySelectorAll('.is-visible').forEach(prior => prior.classList.remove('is-visible'));
-                if (this.sceneries.loading(scenery)) this.dropScenery();
-            }, 450);
-            scenery.src = url; image.src = url;
-        };
-        if (settle) this.artworkSettle = setTimeout(() => { if (current()) load(); }, settle); else load();
+        const label = (node, text, iconName) => { node.replaceChildren(); if (iconName) node.insertAdjacentHTML('beforeend', icon(iconName, 16)); node.append(text); };
+        if (playable) {
+            this.primary.dataset.hero = 'resume';
+            label(this.primary, ticks > 0 ? '从 ' + clock(ticks) + ' 继续' : '继续播放', 'play');
+            this.secondary.dataset.hero = 'detail'; label(this.secondary, '作品详情'); this.secondary.hidden = false;
+        } else {
+            this.primary.dataset.hero = 'detail'; label(this.primary, '作品详情', 'next');
+            this.secondary.hidden = true;
+        }
+        const roomy = !keep || library?.kind === 'favorites';
+        this.tertiary.dataset.hero = 'library';
+        label(this.tertiary, library?.kind === 'favorites' ? '查看收藏' : '进入媒体库');
+        this.tertiary.hidden = !roomy || !library || (playable && keep);
+        const state = counted(card), percent = resume ? Number(resume.UserData?.PlayedPercentage) || 0 : state ? 100 * state.played / state.total : 0;
+        this.meter.hidden = !(percent > 0);
+        this.meterFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
+        this.hero.setAttribute('aria-label', '正在观看：' + this.title.textContent + (watchDescription(card) ? '，' + watchDescription(card) : ''));
     };
-    // Removes backdrop layers left from earlier selections.
-    Gallery.prototype.dropScenery = function () {
-        this.root.querySelectorAll('.tg-home-scenery').forEach(node => { if (node !== this.scenery) node.remove(); });
+    Gallery.prototype.loadArt = function (card, selection, settle) {
+        clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
+        const url = this.data.artwork(card.item, 'hero');
+        if (!url) { this.fadeOutArt(); return; }
+        const current = () => this.valid() && selection === this.selection;
+        const load = () => {
+            if (!current() || (url === this.shownArt && !this.art.next)) return;
+            const image = element('img', 'tg-poster-image tg-pending'); image.alt = ''; image.draggable = false; image.decoding = 'async';
+            if (!hasBackdrop(card.item)) image.classList.add('is-poster');
+            this.art.queue(image);
+            // Decoded off the main thread before it shows, so its first frame
+            // is not a decode; a newer selection meanwhile keeps it hidden.
+            image.onload = () => {
+                const ready = () => { if (current()) { clearTimeout(this.artworkStall); this.shownArt = url; this.art.loaded(image); } };
+                image.decode ? image.decode().then(ready, ready) : ready();
+            };
+            image.onerror = () => { image.remove(); if (current()) { clearTimeout(this.artworkStall); this.art.reset(); this.fadeOutArt(); } };
+            this.artworkStall = setTimeout(() => { if (current() && this.art.loading(image)) this.fadeOutArt(); }, STALL_MS);
+            image.src = url;
+        };
+        if (settle) this.artworkSettle = setTimeout(load, settle); else load();
+    };
+    // The artwork on show fades out, leaving the panel's own colour.
+    Gallery.prototype.fadeOutArt = function () {
+        this.shownArt = '';
+        for (const node of this.heroImages.querySelectorAll('.is-visible:not(.tg-leaving)')) {
+            if (node === this.art.fading) this.art.fading = null;
+            node.classList.add('tg-leaving');
+            if (reduced() || !node.animate) { node.remove(); continue; }
+            node.animate([{opacity: 1}, {opacity: 0}], {duration: FADE_MS, easing: FADE_EASE, fill: 'forwards'}).finished.then(() => node.remove(), () => node.remove());
+        }
     };
     Gallery.prototype.clearArtwork = function () {
         clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
-        this.posters.reset(); this.sceneries.reset();
-        this.heroImages.replaceChildren(); this.dropScenery(); this.scenery.removeAttribute('src');
+        this.art.reset(); this.heroImages.replaceChildren(); this.shownArt = '';
     };
-    Gallery.prototype.open = function (card, source) {
+    Gallery.prototype.clear = function () {
+        ++this.selection; this.root.classList.remove('tg-ready');
+        this.cards = []; this.index = 0; this.source = 'keep'; this.root.dataset.source = 'keep';
+        this.title.textContent = this.subtitle.textContent = this.overview.textContent = this.kicker.textContent = this.counter.textContent = '';
+        this.overview.hidden = true;
+        this.clearArtwork();
+    };
+    // Every 6.5 s the next work of the row on show, unless the viewer is
+    // pointing at the picture or a row, using the keyboard, dragging, in a
+    // dialog, or prefers reduced motion; never while the window is hidden.
+    Gallery.prototype.paused = function () {
+        if (this.touching || this.moving || this.rows.recent.loading) return true;
+        if (this.root.querySelector('.tigerest-shelf-dragging') || !this.rows.keep.menu.hidden) return true;
+        if (hoverable() && (this.hero.matches(':hover') || this.rail.matches(':hover'))) return true;
+        const focused = document.activeElement;
+        if (focused && focused !== document.body && this.root.contains(focused) && focusVisible(focused)) return true;
+        for (const dialog of document.querySelectorAll('dialog[open], [aria-modal="true"]')) if (dialog.getClientRects().length) return true;
+        return false;
+    };
+    Gallery.prototype.tick = function (generation) {
+        if (!this.valid(generation)) { this.stop(); return; }
+        if (document.hidden || !this.cards || this.cards.length < 2 || reduced() || this.paused()) return;
+        this.select((this.index + 1) % this.cards.length, true);
+    };
+
+    // ---- today's broadcasts --------------------------------------------------------
+    // The panel keeps its place while a library of shows can fill it, and
+    // goes once that library has nothing on today.
+    Gallery.prototype.prepareToday = function () {
+        const available = !!(window.TigerestAnimeIndex?.instance?.enabled?.() && this.scheduleLibrary());
+        for (const link of this.root.querySelectorAll('[data-go="schedule"]')) link.hidden = !(available && window.TigerestAnimeWall?.showSchedule);
+        this.todayEntries = []; this.todayLibrary = available ? this.scheduleLibrary() : null;
+        this.todayDate.textContent = '';
+        this.todayList.replaceChildren(...(available ? [element('p', 'tg-today-note', '正在读取今日放送…')] : []));
+        this.today.hidden = !available; this.root.classList.toggle('tg-no-today', !available);
+    };
+    Gallery.prototype.loadToday = function (generation) {
+        const A = window.TigerestAnimeIndex, store = A?.instance, library = this.scheduleLibrary();
+        if (!this.valid(generation)) return;
+        if (!A || !store?.enabled?.() || !library) { this.showToday(null); return; }
+        let shelf = null;
+        try { shelf = store.open({id: library.Id, name: library.Name || '', type: 'tvshows'}); } catch (error) { shelf = null; }
+        if (!shelf) { this.showToday(null); return; }
+        let timer = 0;
+        const draw = async () => {
+            const index = shelf.index;
+            if (!this.valid(generation)) return;
+            if (!index) {
+                if (shelf.failed || shelf.error) this.showToday(null);
+                return;
+            }
+            let answer = null;
+            if (index.enriched) { try { answer = await store.schedule(); } catch (error) { answer = null; } }
+            if (!this.valid(generation) || shelf.index !== index) return;
+            let model = null;
+            try { model = A.schedule(index, answer, {}); } catch (error) { model = null; }
+            this.showToday(model ? {library, day: model.week.find(day => day.today)} : null);
+        };
+        const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
+        this.todayLeave = () => { off?.(); clearTimeout(timer); };
+        draw();
+    };
+    Gallery.prototype.showToday = function (today) {
+        const items = today?.day?.items || [];
+        this.todayEntries = items; this.todayLibrary = today?.library || this.todayLibrary;
+        this.today.hidden = !items.length; this.root.classList.toggle('tg-no-today', !items.length);
+        if (!items.length) { this.todayList.replaceChildren(); return; }
+        const [, month, date] = today.day.day.split('-').map(Number);
+        this.todayDate.textContent = month + ' 月 ' + date + ' 日 · ' + (window.TigerestAnimeIndex.WEEKDAYS[today.day.weekday] || '');
+        this.todayList.replaceChildren(...items.map((entry, index) => {
+            const node = button('tg-broadcast'); node.dataset.entry = index;
+            const time = element('time', '', entry.time || '待定'); if (entry.timeTitle) time.title = entry.timeTitle;
+            const art = element('span', 'tg-broadcast-art');
+            if (entry.poster && this.api) {
+                try {
+                    const image = element('img'); image.alt = ''; image.loading = 'lazy'; image.draggable = false;
+                    image.src = this.api.getImageUrl(entry.poster.id, {type: 'Primary', maxWidth: 120, tag: entry.poster.tag, quality: 90});
+                    art.append(image);
+                } catch (error) {}
+            }
+            const text = element('span', 'tg-broadcast-text'), small = element('small');
+            if (entry.number) small.append('第 ' + entry.number + ' 集　');
+            small.append(element('span', {new: 'is-new', in: 'is-in', wait: 'is-wait'}[entry.state?.[0]] || '', entry.state?.[1] || ''));
+            text.append(element('strong', '', entry.title || ''), small);
+            node.append(time, art, text); node.insertAdjacentHTML('beforeend', icon('next', 16));
+            node.setAttribute('aria-label', [entry.time || '时间待定', entry.title, entry.number ? '第 ' + entry.number + ' 集' : '', entry.state?.[1]].filter(Boolean).join('，'));
+            return node;
+        }));
+    };
+    Gallery.prototype.openBroadcast = function (entry, node) {
+        if (!entry?.card) { this.openSchedule(); return; }
+        const card = {item: {Id: entry.card.id, Name: entry.card.name, Type: entry.card.kind === 'movie' ? 'Movie' : 'Series', IsFolder: entry.card.kind !== 'movie'}};
+        this.open(card, node?.querySelector('img'), this.todayLibrary);
+    };
+
+    // ---- leaving the home ------------------------------------------------------------
+    Gallery.prototype.coverOf = function (card) {
+        for (const kind of [this.source, this.source === 'keep' ? 'recent' : 'keep']) {
+            const row = this.rows[kind], index = row.cards.indexOf(card);
+            if (index >= 0) return {row, node: row.list.children[index]};
+        }
+        return null;
+    };
+    Gallery.prototype.open = function (card, source, library) {
         if (!card || !this.valid() || window.TigerestHomeMotion?.busy) return;
-        source = source || Array.from(this.coverList.children).find(node => node.dataset.itemId === card.item.Id)?.querySelector('img');
+        const found = this.coverOf(card);
+        source = source || found?.node?.querySelector('img');
+        library = library || found?.row.library || this.rows[this.source].library;
         const navigate = () => this.options.router.showItem({...card.item, ServerId: this.api.serverId()}, this.api.serverId());
-        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openItem({gallery: this, card, library: this.selectedLibrary, source, navigate}) : navigate();
+        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openItem({gallery: this, card, library, source, navigate}) : navigate();
         return Promise.resolve(result).catch(error => console.warn('Tigerest Theater: unable to open home work', error));
+    };
+    Gallery.prototype.resume = function (card) {
+        const item = card?.resumeItem, playback = this.options.playback;
+        if (!item || typeof playback?.play !== 'function' || !this.valid()) return this.open(card);
+        const ticks = Number(item.UserData?.PlaybackPositionTicks) || 0;
+        return Promise.resolve(playback.play({ids: [item.Id], serverId: this.api.serverId(), fullscreen: true, ...(ticks > 0 ? {startPositionTicks: ticks} : {})}))
+            .catch(error => { console.warn('Tigerest Theater: unable to resume from the home', String(error?.message || error)); this.open(card); });
     };
     Gallery.prototype.openLibrary = function (library) {
         if (!library || library.kind === 'continue' || !this.valid() || window.TigerestHomeMotion?.busy) return;
@@ -573,16 +1682,65 @@
         const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate}) : navigate();
         return Promise.resolve(result).catch(error => console.warn('Tigerest Theater: unable to open home library', error));
     };
-    Gallery.prototype.scrollToBeginning = function () { this.host.scrollTop = 0; this.libraryList.scrollTop = 0; this.libraryList.scrollLeft = 0; this.coverList.scrollLeft = 0; };
+    // The week of the poster wall's schedule, fresh.
+    Gallery.prototype.openSchedule = function () {
+        const library = this.todayLibrary || this.scheduleLibrary(), wall = window.TigerestAnimeWall;
+        if (!library || !this.valid() || window.TigerestHomeMotion?.busy) return;
+        if (typeof wall?.showSchedule !== 'function') return this.openLibrary(library);
+        const navigate = () => wall.showSchedule({...library, ServerId: this.api.serverId()});
+        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate}) : navigate();
+        return Promise.resolve(result).catch(error => console.warn('Tigerest Theater: unable to open the schedule', error));
+    };
+    Gallery.prototype.go = function (name) {
+        if (name === 'home') { this.host.scrollTo?.({top: 0, behavior: reduced() ? 'auto' : 'smooth'}); return; }
+        if (!this.valid()) return;
+        if (name === 'library') return this.openLibrary(this.rows.recent.library || this.firstFolder());
+        if (name === 'schedule') return this.openSchedule();
+        if (name === 'favorites') return this.openLibrary(this.libraries.find(library => library.kind === 'favorites') || FAVORITES);
+        if (name === 'search') {
+            const router = this.options.router;
+            if (typeof router?.showSearch === 'function') return router.showSearch();
+            return document.querySelector('.mainDrawer .drawer-search, .headerSearchButton')?.click();
+        }
+        if (name === 'appearance') return this.options.router?.show?.('/plugins/tigerest-native-settings/settings/appearance.html');
+    };
+    Gallery.prototype.scrollToBeginning = function () {
+        this.host.scrollTop = 0; this.libraryList.scrollLeft = 0;
+        Object.values(this.rows).forEach(row => { row.list.scrollLeft = 0; });
+    };
     Gallery.prototype.stop = function () {
-        this.touchPress = null;
-        this.active = false; ++this.generation; this.abort?.abort(); this.requestAbort?.abort();
+        this.touchPress = this.press = this.swipe = this.tappedFolder = null;
+        this.touching = false; this.moving = null; this.suppressUntil = this.swipeUntil = 0;
+        this.active = false; ++this.generation; this.abort?.abort();
         document.body.classList.remove('tg-home-active');
         this.animations.forEach(animation => animation.cancel()); this.animations = [];
         if (this.timer) clearInterval(this.timer); this.timer = null;
-        this.selectedLibrary = null; this.cache.clear(); this.clear();
+        for (const timer of [this.folderSettle, this.pressTimer, this.todayTimer]) clearTimeout(timer);
+        this.todayLeave?.(); this.todayLeave = null;
+        this.closeMenu();
+        for (const dialog of this.root.querySelectorAll('dialog')) { if (dialog.open) dialog.close(); dialog.remove(); }
+        this.organizeRefresh = null;
+        for (const row of Object.values(this.rows)) {
+            clearTimeout(row.wheelTimer); row.list.style.scrollSnapType = '';
+            row.abort?.abort(); row.token++; row.cards = []; row.library = null; row.failed = false; row.loading = false;
+            row.list.replaceChildren(); row.empty.hidden = true; row.node.classList.remove('is-loading');
+            this.headRow(row); this.syncRow(row);
+        }
+        this.cache.clear(); this.clear();
+        this.hero.removeAttribute('aria-label');
+        this.candidates = []; this.layoutRows = null; this.todayLibrary = null;
+        this.setLibraryControls(false);
         this.libraries = []; this.libraryList.replaceChildren();
+        for (const link of this.root.querySelectorAll('[data-go="schedule"]')) link.hidden = true;
+        this.todayList.replaceChildren(); this.todayDate.textContent = '';
+        this.today.hidden = true; this.root.classList.add('tg-no-today'); this.todayEntries = [];
     };
-    Gallery.prototype.destroy = function () { this.stop(); this.resizeObserver.disconnect(); this.listeners.forEach(remove => remove()); this.host.replaceChildren(); this.host.classList.remove('tg-home-host'); };
+    Gallery.prototype.destroy = function () {
+        this.stop(); this.resizeObserver.disconnect(); this.rowSizes.disconnect();
+        this.listeners.forEach(remove => remove()); this.listeners = [];
+        for (const entry of this.banners.values()) entry.then(banner => { if (banner) URL.revokeObjectURL(banner.url); });
+        this.banners.clear();
+        this.host.replaceChildren(); this.host.classList.remove('tg-home-host'); this.host.style.removeProperty('height');
+    };
     window.TigerestHomeGallery = Gallery;
 }());

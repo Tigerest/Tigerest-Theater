@@ -456,6 +456,7 @@ private:
   // (Re)defines the forced input section from shortcuts.bindings and
   // input-custom.conf.
   void applyPlaybackShortcuts();
+  void publishAccent();
   // Reads input-custom.conf again and watches it (and its folder, for a file
   // an editor replaces or creates).
   // True when the file's text changed since the last read.

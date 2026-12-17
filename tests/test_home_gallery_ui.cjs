@@ -1,282 +1,569 @@
+// The 3.3.6 home, in isolation: fixture data only, never a server or an account.
+// Runs in a Chromium (argv[2]) or, with --webengine, in the client itself, whose
+// compiled-in scripts then provide the gallery.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const withBrowser=require('./community_browser.cjs');
 const root=path.resolve(__dirname,'..'),embedded=process.argv.includes('--webengine')||Boolean(process.env.TIGEREST_ANDROID_FIXTURE);
 const shell=fs.readFileSync(path.join(root,'native/nativeshell.js'),'utf8');
 const controls=shell.slice(shell.indexOf('function installHeaderControlsStyle()'),shell.indexOf('\ninstallMpvSettingsEntry();'));
+const hue=i=>(i*47)%360;
 const routes={
- '/':{type:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101216;color:white;font:16px system-ui}header{height:84px}#home{position:relative}</style><header class="skinHeader">Tigerest Theater</header><aside class="mainDrawer">Original Emby navigation</aside><main id="home"></main>'+(!embedded?'<script src="/data.js"></script><script src="/gallery.js"></script><script src="/controls.js"></script>':'')},
+ '/':{type:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101216;color:white;font:16px system-ui}#home{position:relative}</style><header class="skinHeader">Tigerest Theater</header><aside class="mainDrawer">Original Emby navigation</aside><main id="home"></main>'+(!embedded?'<script src="/data.js"></script><script src="/gallery.js"></script><script src="/controls.js"></script>':'')},
  '/controls.js':{body:'window.initCompleted=Promise.resolve();window.api={window:{isFullScreen:async()=>false,setFullScreen:async()=>{},fullScreenSwitched:{connect(){}}}};'+controls+';installWindowModeEntry();'},
  '/data.js':{path:path.join(root,'native/homeData.js')},'/gallery.js':{path:path.join(root,'native/homeGallery.js')},
- '/poster.svg':{type:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><defs><linearGradient id="g"><stop stop-color="#163748"/><stop offset="1" stop-color="#4d3159"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><circle cx="1100" cy="350" r="240" fill="#c98b52"/><path d="M0 700 L600 400 L1000 900 H0" fill="#08131c"/></svg>'}
 };
+for(let i=0;i<40;i++){
+ routes['/p/'+i+'.svg']={type:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="hsl(${hue(i)},45%,34%)"/><circle cx="200" cy="230" r="110" fill="hsl(${hue(i)+180},60%,70%)" opacity=".6"/></svg>`};
+ routes['/b/'+i+'.svg']={type:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="hsl(${hue(i)},40%,24%)"/><circle cx="1100" cy="350" r="240" fill="hsl(${hue(i)+180},60%,70%)" opacity=".55"/></svg>`};
+}
 for(const name of ['anime','movies','series','favorites'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
+
 withBrowser(routes,async({evaluate,call})=>{
- // Keyboard focus requires an active page even when the native test window is
- // in the background. Keep the fixture independent of the desktop's focus.
+ // Keyboard focus needs an active page even when the native test window is in
+ // the background; motion checks must not depend on the runner's preference.
  await call('Emulation.setFocusEmulationEnabled',{enabled:true});
- // The animation contract must not depend on the runner's accessibility
- // preference. Reduced motion is verified separately below.
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
- const result=await evaluate('('+ (async function(embedded){
-  const check=(value,message)=>{if(!value)throw Error(message);};
-  check(document.hasFocus(),'keyboard-focus fixture has an active page');
-  const wait=async(fn)=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('condition timeout: '+JSON.stringify({visibility:document.visibilityState,animations:window.gallery?.animations.map(a=>({state:a.playState,time:a.currentTime}))}));};
-  check(window.TigerestHomeGallery,'rebuilt gallery is available');
-  // These checks were written with Favorites as the summary entry. The default,
-  // Continue Watching, is checked after them (window.defaultSummary).
-  const chosen=TigerestHomeData.summaryEntry;TigerestHomeData.summaryEntry=()=>chosen('favorites');
-  window.defaultSummary=()=>{TigerestHomeData.summaryEntry=chosen;};
-  // This fixture verifies the Gallery in isolation; actual navigation has its own fixture.
-  window.TigerestHomeMotion=null;
-  const opened=[],requests=[],fullscreen=[];let heldResolve,currentUser='one';
-  const api={serverId:()=> 'fixture-server',serverAddress:()=>location.origin,getCurrentUserId:()=>currentUser,
-   getUserViews:async()=>({Items:Array.from({length:7},(_,i)=>({Id:'library'+i,Name:'我的媒体库 '+(i+1),CollectionType:i===0?'tvshows':'movies'}))}),
-   getItems:async(user,query,signal)=>{
-    requests.push({user,query});if(query.Ids)return {Items:query.Ids.split(',').map(id=>({Id:id,Type:'Series',Name:'剧集 '+id,BackdropImageTags:['image']}))};
-    if(query.ParentId==='library1')return new Promise(resolve=>heldResolve=resolve);
-    if(query.ParentId==='library6')return {Items:Array.from({length:24},(_,i)=>({Id:'long-'+i,Name:'作品 '+i,Type:'Movie',DateCreated:'2026-10-09',BackdropImageTags:['image']}))};
-    return {Items:[{Id:query.ParentId+'-new',Name:'最近入库作品',Overview:'<p>这是作品简介。<br>用于预览剧情，人物相遇 &amp; 故事开始。</p>',Type:'Movie',DateCreated:'2026-10-09',BackdropImageTags:['image']},
-     {Id:query.ParentId+'-old',Name:'较早作品',Type:'Movie',DateCreated:'2026-10-01',BackdropImageTags:['image']}]};
-   },getImageUrl:()=>location.origin+'/poster.svg'};
-  localStorage.setItem('tigerest-home-style','gallery');
-  window.gallery=new TigerestHomeGallery(document.getElementById('home'),{apiProvider:()=>api,enterFullscreen:()=>fullscreen.push(true),router:{showItem:(item,server)=>opened.push({item,server}),showFavorites:()=>opened.push({favorite:true})},artBase:embedded?undefined:location.origin+'/art'});
-  // Hold the actual browser timelines so slow startup cannot finish the
-  // entrance before its ordering assertions inspect it.
-  const enter=gallery.enter,animateText=gallery.animateText;
-  gallery.enter=function(generation){enter.call(this,generation);this.animations.forEach(animation=>{animation.pause();animation.currentTime=0;});};
-  gallery.animateText=function(...args){animateText.apply(this,args);this.textAnimations.forEach(animation=>{animation.pause();animation.currentTime=0;});};
-  await gallery.start({});
-  check(fullscreen.length===0,'home entry does not request fullscreen');
-  // Synthetic pointer events do not establish CSS :hover. Actual gallery
-  // focus keeps its automatic carousel paused during manual-selection checks.
-  gallery.hero.focus({preventScroll:true});
-  check(gallery.root.contains(document.activeElement),'manual-selection fixture has actual gallery focus');
-  check(gallery.root.dataset.style==='cinema'&&!document.querySelector('.tg-home-style-button'),'chosen cinema design replaces the comparison controls and old style preference');
-  check(getComputedStyle(document.querySelector('.skinHeader')).display==='none'&&getComputedStyle(document.querySelector('.mainDrawer')).display==='none','original chrome hidden only on the new home');
-  check(document.querySelectorAll('.tg-library').length===8,'all seven accessible libraries plus favorites');
-  check(document.querySelector('.tg-library').textContent.includes('我的媒体库 1'),'actual library name');
-  check(!document.querySelector('.tg-home').classList.contains('tg-entered'),'poster waits for both entrance groups');
-  check(Number(getComputedStyle(gallery.title).opacity)===0,'title stays hidden during the flying lists');
-  const railEntrance=gallery.animations.find(animation=>animation.effect.target===gallery.rail);
-  check(railEntrance&&gallery.animations.some(animation=>animation.effect.target===gallery.nav),'both entrance groups animate');
-  gallery.animations.filter(animation=>animation!==railEntrance).forEach(animation=>animation.finish());
-  await Promise.resolve();await Promise.resolve();
-  check(!gallery.root.classList.contains('tg-entered'),'finishing the media list alone cannot reveal the poster');
-  railEntrance.finish();
-  await wait(()=>document.querySelector('.tg-home').classList.contains('tg-entered'));
-  check(document.querySelector('.tg-home').classList.contains('tg-ready'),'poster reveals after content and entrances');
-  check(Number(getComputedStyle(gallery.title).opacity)===0,'title enters separately after the poster begins revealing');
-  gallery.enter=enter;gallery.animateText=animateText;gallery.textAnimations.forEach(animation=>animation.play());
-  await wait(()=>Number(getComputedStyle(gallery.title).opacity)>.95);
-  check(gallery.overview.textContent==='这是作品简介。 用于预览剧情，人物相遇 & 故事开始。'&&!gallery.overview.querySelector('*'),'overview renders readable plain text');
-  document.querySelectorAll('.tg-cover')[1].dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
-  check(Number(getComputedStyle(gallery.title).opacity)===0,'a carousel change resets the independent title entrance');
-  await wait(()=>Number(getComputedStyle(gallery.title).opacity)>.95);
-  check(gallery.title.textContent==='较早作品','carousel text ends on the selected work');
-  const selectedCover=document.querySelector('.tg-cover.is-selected'),selection=gallery.selection,sceneryBeforeFocus=gallery.scenery;
-  selectedCover.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));selectedCover.focus({preventScroll:true});
-  check(gallery.selection===selection&&gallery.scenery===sceneryBeforeFocus,'hovering or focusing the current cover preserves its scene and transition cache');
-  check(gallery.overview.hidden,'a work without an overview has no empty summary block');
-  const create=document.createElement.bind(document);
-  document.createElement=function(tag,...args){const node=create(tag,...args);if(tag==='img')Object.defineProperty(node,'src',{set(){},configurable:true});return node;};
-  const previousScenery=gallery.scenery;
-  gallery.select(0,false);
-  check(gallery.heroImages.querySelector('.is-visible')&&previousScenery.isConnected,'a carousel change keeps the previous artwork until the new artwork loads, without a dark gap');
-  await wait(()=>Number(getComputedStyle(gallery.title).opacity)>.95);
-  check(gallery.title.textContent==='最近入库作品'&&!gallery.overview.hidden,'stalled artwork never blocks work metadata or synopsis');
-  check(!gallery.heroImages.querySelector('.is-visible'),'stalled artwork cannot retain a previous work behind new metadata');
-  check(!previousScenery.isConnected,'a stalled backdrop cannot retain the previous ambient artwork');
-  document.createElement=create;
-  document.querySelector('.tg-cover').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
-  await wait(()=>Number(getComputedStyle(gallery.title).opacity)>.95);
-  document.querySelector('.tg-home-hero').click();document.querySelector('.tg-cover').click();
-  check(opened.length===2&&opened.every(x=>x.item.Id==='library0-new'&&x.server==='fixture-server'),'hero and cover open work detail');
-  const library=document.querySelector('[data-library-id="library2"]');library.click();check(opened.at(-1).item.Id==='library2','library uses original Emby item routing');
-  document.querySelector('[data-library-id="tigerest-favorites"]').click();check(opened.at(-1).favorite,'favorites uses original favorites route');
-  const first=document.querySelector('[data-library-id="library1"]');first.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));await wait(()=>heldResolve);
-  library.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));await wait(()=>document.querySelector('.tg-cover')?.dataset.itemId==='library2-new');
-  heldResolve({Items:[{Id:'stale',Type:'Movie',Name:'过期作品',DateCreated:'2026-10-10'}]});await new Promise(r=>setTimeout(r,60));
-  check(!document.querySelector('[data-item-id="stale"]'),'slow previous hover cannot overwrite selected library');
-  // Route/account changes cancel pending responses and discard cached artwork.
-  first.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));await new Promise(r=>setTimeout(r,10));
-  currentUser='two';gallery.stop();heldResolve?.({Items:[{Id:'old-user',Type:'Movie',Name:'前账号',DateCreated:'2026-10-10'}]});
-  await gallery.start({});await wait(()=>document.querySelector('.tg-cover'));
-  check(!document.querySelector('[data-item-id="old-user"]'),'old account media discarded');
-  check(requests.at(-1).user==='two','new account uses own API identity');
-  const image=document.querySelector('.tg-library img');await wait(()=>image.complete);
-  check(image.naturalWidth>0,'packaged category artwork loads in this browser');
-  // Pin the entrance before its first visible frame. Keyboard navigation must
-  // reveal layout content even when a background compositor holds its timeline.
-  gallery.animations.forEach(animation=>{animation.pause();animation.currentTime=0;});
-  if (embedded) await window.api?.window.raiseWindow?.();
-  const lastLibrary=document.querySelector('[data-library-id="library6"]');lastLibrary.focus({preventScroll:true});
-  const libraryFrame=gallery.libraryList.getBoundingClientRect(),focusedLibrary=lastLibrary.getBoundingClientRect();
-  check(gallery.libraryList.scrollTop>0||gallery.libraryList.scrollLeft>0,'keyboard focus reveals a library outside the list viewport: '+JSON.stringify({frame:libraryFrame.toJSON(),item:focusedLibrary.toJSON(),scrollTop:gallery.libraryList.scrollTop,scrollLeft:gallery.libraryList.scrollLeft,active:document.activeElement?.dataset.libraryId,animations:gallery.animations.map(a=>a.playState)}));
-  check(focusedLibrary.top>=libraryFrame.top-1&&focusedLibrary.bottom<=libraryFrame.bottom+1&&focusedLibrary.left>=libraryFrame.left-1&&focusedLibrary.right<=libraryFrame.right+1,'focused library is fully inside its list viewport');
-  check(focusedLibrary.top>=0&&focusedLibrary.bottom<=innerHeight&&focusedLibrary.left>=0&&focusedLibrary.right<=innerWidth,'keyboard focus removes the offscreen entrance transform');
-  await wait(()=>document.querySelectorAll('.tg-cover').length===24);const lastCover=document.querySelectorAll('.tg-cover')[23];lastCover.focus({preventScroll:true});
-  const coverFrame=gallery.coverList.getBoundingClientRect(),focusedCover=lastCover.getBoundingClientRect();
-  check(gallery.coverList.scrollLeft>0,'keyboard focus reveals a cover outside the carousel viewport');
-  check(focusedCover.left>=coverFrame.left-1&&focusedCover.right<=coverFrame.right+1&&focusedCover.top>=coverFrame.top-1&&focusedCover.bottom<=coverFrame.bottom+1,'focused cover is fully inside the carousel viewport');
-  const views=api.getUserViews;api.getUserViews=async()=>{throw Error('offline');};
-  await gallery.start({});check(document.querySelector('.tg-home-retry').hidden===false,'library failure exposes retry');
-  api.getUserViews=views;document.querySelector('.tg-home-retry').click();await wait(()=>document.querySelector('.tg-cover'));
-  check(document.querySelector('.tg-cover').dataset.itemId==='library0-new','retry after a failed return to home reloads libraries');
-  gallery.stop();check(!gallery.timer&&gallery.abort.signal.aborted,'pause cancels carousel and requests');
-  check(getComputedStyle(document.querySelector('.skinHeader')).display!=='none'&&getComputedStyle(document.querySelector('.mainDrawer')).display!=='none','leaving home restores original navigation');
-  await gallery.start({});await wait(()=>document.querySelector('.tg-home').classList.contains('tg-entered'));
-  check(fullscreen.length===0,'home reentry, retry and login changes never request fullscreen');
-  return {libraries:8,navigation:opened.length,requests:requests.length,artwork:image.naturalWidth};
- }).toString()+')('+JSON.stringify(embedded)+')');
- console.log('home gallery interaction checks:',result);
- const watch=await evaluate(`(async()=>{
-  const check=(value,message)=>{if(!value)throw Error(message);};
-  let moviePlayed=false,releaseCounts;
-  const countsReady=new Promise(resolve=>releaseCounts=resolve);
-  gallery.api.getResumableItems=async()=>({Items:[]});
-  gallery.api.getItems=async(user,query)=>{
-   if(query.Limit===0){await countsReady;return {Items:[],TotalRecordCount:query.IsPlayed===true&&query.ParentId==='watch-partial'?8:12};}
-   return {Items:[
-    {Id:'watch-partial',Name:'长夜微光',Type:'Series',RecursiveItemCount:12,UserData:{Played:false,UnplayedItemCount:4}},
-    {Id:'watch-complete',Name:'夏日来信',Type:'Series',RecursiveItemCount:12,UserData:{Played:true,UnplayedItemCount:0}},
-    {Id:'watch-movie',Name:'光影之间',Type:'Movie',UserData:{Played:moviePlayed}},
-    {Id:'watch-played',Name:'远方的旅人',Type:'Movie',UserData:{Played:true}},
-    {Id:'watch-unknown',Name:'未知状态作品',Type:'Movie'}
-   ].map(item=>({...item,DateCreated:'2026-10-13',BackdropImageTags:['image']}))};
-  };
-  await gallery.start({});gallery.finishEntrance();gallery.hero.focus({preventScroll:true});
-  check(gallery.coverList.children.length===5&&gallery.status.hidden,'artwork is shown while episode counts are still pending');
-  check(!gallery.coverList.querySelector('.tg-watch-progress'),'pending counts never invent a fraction');
-  releaseCounts();
-  for(let i=0;i<100&&!gallery.hero.textContent.includes('观看进度：8/12');i++)await new Promise(resolve=>setTimeout(resolve,10));
-  const cover=id=>gallery.coverList.querySelector('[data-item-id="'+id+'"]');
-  const unplayedBadge=cover('watch-partial').querySelector('.tg-watch-badge');
-  check(unplayedBadge?.textContent==='','partly watched series has a plain unplayed dot without text');
-  const badgeStyle=getComputedStyle(unplayedBadge);
-  check(badgeStyle.width==='8px'&&badgeStyle.height==='8px'&&badgeStyle.borderRadius==='50%','unplayed marker is a small circular dot');
-  check(cover('watch-partial').textContent.includes('观看进度：8/12'),'series poster displays account completion over available episodes');
-  check(gallery.hero.textContent.includes('观看进度：8/12'),'selected work displays its viewing progress');
-  check(!cover('watch-complete').querySelector('.tg-watch-badge'),'complete series has no unplayed badge');
-  check(cover('watch-complete').textContent.includes('观看进度：12/12'),'complete series retains its progress');
-  check(!!cover('watch-movie').querySelector('.tg-watch-badge'),'unplayed movie has a red badge');
-  check(!cover('watch-played').querySelector('.tg-watch-badge'),'played movie has no unplayed badge');
-  check(!cover('watch-unknown').querySelector('.tg-watch-badge,.tg-watch-progress'),'unknown metadata does not invent a watch state');
-  check(cover('watch-partial').getAttribute('aria-label').includes('未看，观看进度：8/12'),'keyboard and screen-reader labels retain unplayed status and progress');
-  check(gallery.hero.getAttribute('aria-label').includes('未看，观看进度：8/12'),'selected work retains accessible unplayed status and progress');
-  const getItems=gallery.api.getItems;let releaseLate;
-  const lateCounts=new Promise(resolve=>releaseLate=resolve);
-  gallery.api.getItems=async(user,query,signal)=>query.Limit===0?lateCounts:getItems(user,query,signal);
-  await gallery.start({});
-  moviePlayed=true;gallery.stop();gallery.api.getItems=getItems;
-  await gallery.start({});gallery.finishEntrance();gallery.hero.focus({preventScroll:true});
-  for(let i=0;i<100&&!gallery.hero.textContent.includes('观看进度：8/12');i++)await new Promise(resolve=>setTimeout(resolve,10));
-  check(!cover('watch-movie').querySelector('.tg-watch-badge'),'returning after playback refreshes watch state instead of restoring a cached badge');
-  releaseLate({Items:[],TotalRecordCount:99});await new Promise(resolve=>setTimeout(resolve,20));
-  check(gallery.hero.textContent.includes('观看进度：8/12')&&!gallery.hero.textContent.includes('99/99'),'late count responses from the prior home cannot overwrite current progress');
-  return {partial:'8/12',complete:'12/12',playbackReturnRefreshed:true};
- })()`);
- console.log('home gallery watch-state checks:',watch);
- // A pointer swept along the rail selects every cover it crosses (issue #38).
- const sweep=await evaluate(`(async()=>{
-  const check=(value,message)=>{if(!value)throw Error(message);};
-  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  const covers=Array.from(gallery.coverList.children);
-  const hover=index=>covers[index].dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
-  const layers=()=>({visible:gallery.heroImages.querySelectorAll('.is-visible').length,posters:gallery.heroImages.children.length,
-   shown:gallery.root.querySelectorAll('.tg-home-scenery:not(.tg-pending)').length,sceneries:gallery.root.querySelectorAll('.tg-home-scenery').length});
-  const settled=async()=>{for(let i=0;i<300;i++){const now=layers();if(now.visible===1&&now.posters===1&&now.shown===1&&now.sceneries===1)return;await sleep(10);}throw Error('artwork never settled on one layer: '+JSON.stringify(layers()));};
-  gallery.hero.focus({preventScroll:true});gallery.select(0,false);await settled();
-  let peak=layers(),added=0,sampling=true;
-  const observer=new MutationObserver(records=>records.forEach(record=>added+=record.addedNodes.length));
-  observer.observe(gallery.heroImages,{childList:true});
-  (function sample(){const now=layers();for(const key in now)peak[key]=Math.max(peak[key],now[key]);if(sampling)requestAnimationFrame(sample);})();
-  // Faster than the artwork settles: only the cover the pointer rests on loads.
-  const path=[1,2,3,4,3,2,1,0,1,2,3,4,3,2,1,0,1,2,3,4,3,2,1,0,1,2,3];
-  for(const index of path){hover(index);check(gallery.index===index&&gallery.ordinal.textContent.startsWith('0'+(index+1)),'text follows the pointer at once');await sleep(25);}
-  for(let i=0;i<100&&!added;i++)await sleep(10);
-  await settled();
-  // One load is expected; a stalled timer on a busy runner may let another through.
-  const fastLoads=added,fastPeak={...peak};
-  check(fastLoads>=1&&fastLoads<=3,'a fast sweep loads artwork for the cover it stops on, not for each of '+path.length+' covers: loaded '+fastLoads);
-  check(peak.visible<=2&&peak.shown<=2,'a fast sweep never stacks artwork: '+JSON.stringify(peak));
-  // Slow enough for every cover to load: fades run one at a time.
-  added=0;peak=layers();
-  for(const index of [2,1,0,1,2,3,4,3,2,1]){hover(index);await sleep(190);}
-  await settled();observer.disconnect();sampling=false;
-  check(added>=5,'a slower sweep loads the covers it rests on, loaded '+added);
-  check(peak.visible<=2&&peak.posters<=3&&peak.shown<=2&&peak.sceneries<=3,'changing covers mid-fade never stacks more than two visible layers: '+JSON.stringify(peak));
-  check(gallery.index===1&&gallery.title.textContent===gallery.cards[1].item.Name,'the sweep ends on its last cover');
-  return {fastLoads,fastPeak,slowLoads:added,slowPeak:peak};
- })()`);
- console.log('home gallery sweep checks:',sweep);
- await evaluate('new Promise(r=>setTimeout(r,1600))');
- await evaluate('gallery.hero.focus({preventScroll:true});gallery.cards[0].item.Name="这是一个用于验证窄屏排版的较长作品标题，标题和简介应始终留在海报内";gallery.cards[0].item.Overview="主角们在各自的故事中相遇，面对新的选择，逐渐发现彼此的秘密与梦想。".repeat(8);gallery.select(0,false);new Promise(r=>setTimeout(r,1500))');
- const directory=process.env.TIGEREST_HOME_SCREENSHOTS||path.join(root,'build/home-exploration-2026-10-09');fs.mkdirSync(directory,{recursive:true});
- for(const [width,height,label] of [[1440,900,'wide'],[1050,790,'desktop-1050'],[900,700,'compact'],[390,844,'phone'],[844,390,'landscape'],[320,480,'short-phone'],[568,320,'short-landscape']]){
-  await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-  await evaluate('new Promise(r=>setTimeout(r,80))');
-  const bounds=await evaluate('(()=>{const e=document.querySelector(".tg-home"),h=document.querySelector(".tg-home-stage"),n=document.querySelector(".tg-home-nav");return {width:innerWidth,pageWidth:document.documentElement.scrollWidth,hero:h.getBoundingClientRect().toJSON(),copy:gallery.heroCopy.getBoundingClientRect().toJSON(),overview:gallery.overview.getBoundingClientRect().toJSON(),nav:n.getBoundingClientRect().toJSON(),rail:gallery.rail.getBoundingClientRect().toJSON(),root:e.getBoundingClientRect().toJSON(),height:e.offsetHeight,list:gallery.libraryList.getBoundingClientRect().toJSON(),card:gallery.libraryList.firstElementChild.getBoundingClientRect().toJSON()};})()');
-  assert.ok(bounds.pageWidth<=width+1,'no page-wide horizontal overflow at '+label);
-  assert.ok(bounds.hero.width>150&&bounds.hero.height>110,'usable poster at '+label);
-  assert.ok(bounds.hero.right<=width+1&&bounds.nav.right<=width+1,'components within viewport at '+label);
-  assert.ok(bounds.copy.top>=bounds.hero.top&&bounds.copy.bottom<=bounds.hero.bottom+1&&bounds.copy.right<=bounds.hero.right,'long title and overview fit in the poster at '+label);
-  assert.ok(bounds.rail.bottom<=bounds.root.bottom+1,'the whole carousel remains available at '+label);
-  const watchBounds=await evaluate(`(()=>{const cover=gallery.coverList.firstElementChild,badge=cover.querySelector('.tg-watch-badge'),progress=cover.querySelector('.tg-watch-progress'),heading=gallery.nav.querySelector('.tg-home-eyebrow');const text=Array.from(heading.childNodes).find(node=>node.textContent.includes('我的媒体'));const range=document.createRange();range.selectNodeContents(text);const lines=Array.from(range.getClientRects());return {cover:cover.getBoundingClientRect().toJSON(),badge:badge?.getBoundingClientRect().toJSON(),progress:progress?.getBoundingClientRect().toJSON(),headingLines:lines.map(rect=>rect.toJSON()),heading:heading.getBoundingClientRect().toJSON()};})()`);
-  for(const key of ['badge','progress']){const box=watchBounds[key];assert.ok(box&&box.left>=watchBounds.cover.left&&box.right<=watchBounds.cover.right&&box.bottom<=watchBounds.cover.bottom&&box.top>=watchBounds.cover.top,key+' fits inside the poster at '+label);}
-  if(width===1050)assert.ok(watchBounds.headingLines.length<=2,'the fullscreen heading never splits the Chinese media label into stray characters');
-  if(width<=680)assert.ok(bounds.card.top>=bounds.list.top&&bounds.card.bottom<=bounds.list.bottom,'the complete library card fits below the fullscreen heading at '+label+' '+JSON.stringify(bounds));
-  const capture=await call('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(directory,'home-'+label+'.png'),Buffer.from(capture.data,'base64'));
- }
- // Emby 4.8 hosts the home in a flex row (.tabContent.flex), where the
- // gallery would otherwise shrink to its content.
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
- const spans=await evaluate('(async()=>{const host=document.getElementById("home"),widths={};for(const display of ["block","flex"]){host.style.display=display;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));widths[display]=[host.getBoundingClientRect().width,document.querySelector(".tg-home").getBoundingClientRect().width];}host.style.display="";return widths;})()');
- for(const [display,[host,home]] of Object.entries(spans))assert.ok(Math.abs(host-home)<=1,'the gallery spans a '+display+' host '+JSON.stringify(spans));
- // Continue Watching, the default summary entry: named, last, without a page of its own.
- const gathered=await evaluate(`(async()=>{
-  window.defaultSummary();gallery.stop();await gallery.start({});gallery.finishEntrance();
-  const wait=async fn=>{for(let i=0;i<300;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('Continue Watching did not load')};
-  const entry=gallery.libraryList.lastElementChild,opened=[];
-  gallery.options.router={showItem:item=>opened.push(item),showFavorites:()=>opened.push('favorites')};
-  entry.click();await wait(()=>gallery.selectedLibrary?.kind==='continue'&&!gallery.status.hidden&&gallery.status.textContent.includes('看了一半'));
-  entry.click();gallery.more.click();await new Promise(r=>setTimeout(r,60));
-  return {entries:gallery.libraryList.children.length,id:entry.dataset.libraryId,name:entry.querySelector('.tg-library-name').textContent,index:entry.querySelector('.tg-library-index').textContent,
-   title:gallery.railTitle.textContent,more:[gallery.more.disabled,getComputedStyle(gallery.more).visibility],status:gallery.status.textContent.replace(/重试$/,''),opened:opened.length,art:entry.querySelector('img').src.split('/').pop()};
- })()`);
- assert.deepEqual(gathered,{entries:8,id:'tigerest-continue',name:'继续观看',index:'CONTINUE',title:'继续观看',more:[true,'hidden'],status:'还没有看了一半的作品。',opened:0,art:'favorites.png'});
- if(process.env.TIGEREST_HOME_SCREENSHOTS){
-  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  await evaluate(`(async()=>{
-   const art=['movies','series','anime','favorites'];
-   gallery.api.getUserViews=async()=>({Items:[{Id:'preview-movies',Name:'电影',CollectionType:'movies'},{Id:'preview-series',Name:'剧集',CollectionType:'tvshows'},{Id:'preview-anime',Name:'动漫',CollectionType:'tvshows'}]});
-   gallery.api.getItems=async(user,query)=>query.Limit===0
-    ? {Items:[],TotalRecordCount:query.IsPlayed===true&&query.ParentId==='preview-0'?8:12}
-    : {Items:['长夜微光','夏日来信','光影之间','远方的旅人'].map((Name,index)=>({Id:'preview-'+index,Name,Overview:'沿着城市的光影，寻找平凡生活中值得珍藏的瞬间。一次相遇，让熟悉的世界有了新的色彩。',Type:index<2?'Series':'Movie',UserData:{Played:index===1||index===3},ProductionYear:2026,DateCreated:'2026-10-13',BackdropImageTags:['preview'],ImageTags:{Primary:'preview'}}))};
-   gallery.api.getImageUrl=id=>location.origin+'/art/'+art[Number(id.split('-').at(-1))||0]+'.png';
-   gallery.scenery.remove();gallery.scenery=document.createElement('img');gallery.scenery.className='tg-home-scenery';gallery.root.prepend(gallery.scenery);
-   await gallery.start({});gallery.finishEntrance();gallery.hero.focus({preventScroll:true});
-   await new Promise(r=>setTimeout(r,1600));
-  })()`);
-  for(const [width,height,label] of [[1440,900,'wide'],[1050,790,'1050']]){
-   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-   await evaluate('new Promise(resolve=>setTimeout(resolve,150))');
-   fs.writeFileSync(path.join(directory,'home-watch-progress-'+label+'.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+ await evaluate('('+(function(embedded){
+  const check=(value,message)=>{if(!value)throw Error(message);};
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const wait=async(fn,label)=>{for(let i=0;i<500;i++){const value=fn();if(value)return value;await sleep(10);}throw Error('timeout: '+label);};
+  const titles=['长夜微光','夏日来信','光影之间','远方的旅人','雨后庭院','白昼之月','灯塔守望','向晚花火','南国碎片','冬日回声','钟楼少年','星屑电台'];
+  const folders=[['我的媒体库 1','tvshows'],['我的媒体库 2','movies'],['我的媒体库 3','movies'],['番剧','tvshows'],['新番','tvshows'],['剧集','tvshows'],['电影','movies']];
+  const work=(id,i,type='Series',extra={})=>({Id:id,Name:titles[i%titles.length],Type:type,ProductionYear:2020+i%6,DateCreated:'2026-12-'+String(10+i%8).padStart(2,'0'),
+   Overview:i===0?'<p>这是作品简介。<br>人物相遇 &amp; 故事开始。</p>':'',ImageTags:{Primary:'p'},BackdropImageTags:['b'],...extra});
+  const fx=window.fx={check,sleep,wait,opened:[],played:[],requests:[],schedules:[],user:'one',held:null,heldResolve:null};
+  fx.api={serverId:()=>'fixture-server',serverAddress:()=>location.origin,getCurrentUserId:()=>fx.user,
+   getUserViews:async()=>{fx.requests.push({user:fx.user,views:true});if(fx.offline)throw Error('offline');return {Items:folders.map(([Name,CollectionType],i)=>({Id:'library'+i,Name,CollectionType,Type:'CollectionFolder'}))};},
+   getResumableItems:async(user,q)=>({Items:q.StartIndex?[]:[0,1,2].map(i=>({Id:'episode'+i,Type:'Episode',SeriesId:'resume'+i,SeriesName:titles[i],Name:'第 '+(i+3)+' 话',ParentIndexNumber:1,IndexNumber:i+3,
+    UserData:{PlaybackPositionTicks:(642+i*60)*1e7,PlayedPercentage:40+i*10,LastPlayedDate:'2026-12-1'+(7-i)+'T10:00:00Z'}}))}),
+   getItems:async(user,q,signal)=>{
+    fx.requests.push({user,query:q});
+    if(q.Ids)return {Items:q.Ids.split(',').map(id=>work(id,Number(id.replace(/\D/g,''))||0))};
+    if(q.Limit===0)return {Items:[],TotalRecordCount:q.IsPlayed?8:12};
+    if(q.IsPlayed||q.Filters==='IsResumable'||q.IncludeItemTypes==='Episode'||q.StartIndex)return {Items:[]};
+    if(q.IsFavorite)return {Items:[4,5].map(i=>work('favorite'+i,i))};
+    if(q.ParentId==='library1'){fx.held=new Promise(resolve=>fx.heldResolve=resolve);return fx.held;}
+    if(q.ParentId==='library6')return {Items:Array.from({length:24},(_,i)=>work('long'+i,i,'Movie'))};
+    return {Items:[work(q.ParentId+'-new',0,'Movie'),work(q.ParentId+'-old',1,'Movie',{DateCreated:'2026-12-01'})]};
+   },
+   getImageUrl:(id,o)=>{if(fx.brokenArt&&o.type==='Backdrop')return location.origin+'/missing.png';const n=[...String(id)].reduce((sum,c,i)=>sum+c.charCodeAt(0)*(i+1),0)%40;return location.origin+(o.type==='Backdrop'?'/b/':'/p/')+n+'.svg';}};
+  // The client's own settings object in --webengine runs (an isolated profile).
+  if(!window.jmpInfo?.settings?.home)window.jmpInfo={...(window.jmpInfo||{}),settings:{...(window.jmpInfo?.settings||{}),home:{}}};
+  Object.assign(jmpInfo.settings.home,{summaryEntry:'continue',displayOrder:'recent',libraryLayout:''});
+  // The 6.5 s rotation never runs on its own here: rotateOnce drives it.
+  const schedule=window.setInterval;
+  window.setInterval=(fn,ms,...rest)=>{if(ms===6500){window.rotateOnce=fn;return schedule(()=>{},1e9);}return schedule(fn,ms,...rest);};
+  // This fixture verifies the Gallery alone; navigation has its own fixture.
+  window.TigerestHomeMotion=null;window.TigerestAnimeIndex=null;window.TigerestAnimeWall=null;
+  fx.options={apiProvider:()=>fx.api,router:{showItem:(item,server)=>fx.opened.push({id:item.Id,server}),show:url=>fx.opened.push({url})},openFavorites:()=>fx.opened.push({favorites:true}),
+   playback:{play:options=>{fx.played.push(options);return Promise.resolve();}},artBase:embedded?undefined:location.origin+'/art'};
+  fx.make=()=>{window.gallery?.destroy();window.gallery=new TigerestHomeGallery(document.getElementById('home'),fx.options);return window.gallery;};
+  fx.open=async()=>{const g=window.gallery;await g.start({});g.finishEntrance();await wait(()=>g.root.classList.contains('tg-ready')||!g.status.hidden,'home ready');return g;};
+  fx.cover=(row,index)=>gallery.rows[row].list.children[index];
+  fx.hover=node=>node.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+  fx.layers=()=>({all:gallery.heroImages.querySelectorAll('.tg-poster-image').length,visible:gallery.heroImages.querySelectorAll('.is-visible:not(.tg-leaving)').length});
+  fx.settledArt=async label=>{await wait(()=>{const l=fx.layers();return l.all===1&&l.visible===1&&!gallery.art.fading&&!gallery.art.next;},label);};
+ }).toString()+')('+JSON.stringify(embedded)+')');
+ const step=async(label,body)=>{const result=await evaluate('(async()=>{const {check,sleep,wait}=fx;'+body+'})()');console.log('passed:',label,result===undefined?'':JSON.stringify(result));return result;};
+
+ await step('structure and entrance',`
+  const g=fx.make();
+  const enter=g.enter;g.enter=function(generation){enter.call(this,generation);this.animations.forEach(a=>{a.pause();a.currentTime=0;});};
+  await g.start({});
+  check(getComputedStyle(document.querySelector('.skinHeader')).display==='none'&&getComputedStyle(document.querySelector('.mainDrawer')).display==='none','original chrome hidden on the home');
+  check(g.root.dataset.style==='v3'&&!document.querySelector('.tg-home-style-button'),'v3 design, no style switcher');
+  check(!g.root.classList.contains('tg-entered')&&g.animations.length===4,'four parts rise in: '+g.animations.length);
+  check([g.hero,g.today,g.nav,g.rail].every(node=>g.animations.some(a=>a.effect.target===node)),'stage, today, folders and rows each animate');
+  check(g.animations.every(a=>a.effect.getTiming().duration<=420),'the entrance is short');
+  g.animations.forEach(a=>a.finish());
+  await wait(()=>g.root.classList.contains('tg-entered'),'entered');g.enter=enter;
+  const libraries=[...g.libraryList.children];
+  check(libraries.length===8,'seven libraries plus 我的收藏: '+libraries.length);
+  const last=libraries.at(-1);
+  check(last.dataset.libraryId==='tigerest-favorites'&&last.textContent.includes('我的收藏')&&last.dataset.art==='favorites','the summary entry shows as the 我的收藏 folder');
+  for(const [name,art] of [['番剧','anime.png'],['新番','anime.png'],['剧集','series.png'],['电影','movies.png'],['我的媒体库 2','movies.png'],['我的收藏','favorites.png']]){
+   const button=libraries.find(node=>node.querySelector('.tg-library-name').textContent===name),file=button?.querySelector('img')?.src.split('/').pop();
+   check(file===art,name+' should use '+art+', got '+file);
   }
+  check(getComputedStyle(last.querySelector('img')).objectPosition==='92% 50%','the favorites album keeps its bookmark in frame (92% 50%)');
+  check(getComputedStyle(libraries[0].querySelector('img')).objectPosition==='73% 50%','the other banners keep their subject at 73%');
+  await wait(()=>last.querySelector('img').complete,'banner art');check(last.querySelector('img').naturalWidth>0,'packaged banner art loads in this browser');
+  check(g.tools.matches('.tg-home-nav-heading')&&g.tools.querySelector(':scope > .tg-home-window-mode'),'the window control is a direct child of the shell heading');
+  check(rotateOnce&&g.timer,'the rotation is scheduled every 6.5 s');
+  check(g.tools.querySelector('[data-tigerest-messages]')&&g.tools.querySelector('[data-tigerest-update]'),'host placeholders for messages and updates');
+  check(!g.root.querySelector('[data-go=schedule]:not([hidden])')&&g.today.hidden,'no schedule link or today panel without the poster wall');
+  return {libraries:libraries.length};`);
+
+ await step('the two rows and the big picture',`
+  const g=gallery;
+  await wait(()=>g.rows.keep.cards.length===3&&g.rows.recent.cards.length===2,'rows loaded');
+  check(g.rows.keep.label.textContent==='继续观看'&&g.rows.recent.label.textContent==='我的媒体库 1 · 最近入库','row headings: '+g.rows.keep.label.textContent+' / '+g.rows.recent.label.textContent);
+  check(g.source==='keep'&&g.index===0&&g.title.textContent===g.rows.keep.cards[0].item.Name,'the big picture starts on what was watched last');
+  check(g.kicker.textContent==='上次播放'&&g.counter.textContent==='01 / 03','label and counter: '+g.kicker.textContent+' '+g.counter.textContent);
+  check(/^第 1 季 · 第 \\d+ 集/.test(g.subtitle.textContent),'the episode being watched: '+g.subtitle.textContent);
+  const initialCard=g.rows.keep.cards[0];
+  const episode={...initialCard.resumeItem,Type:'Episode',ParentIndexNumber:0,IndexNumber:3};
+  for(const name of ['第 3 话','第03集','Episode 3','EP03']) {
+   g.fillHero({...initialCard,resumeItem:{...episode,Name:name}});
+   check(g.subtitle.textContent==='特别篇 · 第 3 集','generic episode numbers are not repeated: '+g.subtitle.textContent);
+  }
+  for(const name of ['第3话 冬日','第 5 话','Episode 3.5']) {
+   g.fillHero({...initialCard,resumeItem:{...episode,Name:name}});
+   check(g.subtitle.textContent.endsWith('　'+name),'a distinct title survives: '+name);
+  }
+  g.fillHero({...initialCard,resumeItem:null,latestEpisode:{...episode,Name:'第3集'}});
+  check(g.subtitle.textContent.includes('S0:E3')&&!g.subtitle.textContent.includes('第3集'),'recent specials keep their own season: '+g.subtitle.textContent);
+  g.fillHero(initialCard);
+  check(/^从 \\d+:\\d\\d 继续$/.test(g.primary.textContent)&&g.secondary.textContent==='作品详情'&&!g.secondary.hidden,'resume and details: '+g.primary.textContent);
+  check(!g.meter.hidden&&parseFloat(g.meterFill.style.width)>0,'the meter shows how far');
+  check(document.querySelectorAll('.tg-cover.is-selected').length===1&&fx.cover('keep',0).classList.contains('is-selected'),'only the chosen cover is marked');
+  check(fx.cover('keep',0).querySelector('.tg-resume-progress > i'),'the resume bar on the cover');
+  g.primary.click();await sleep(10);
+  const play=fx.played.at(-1);
+  check(play&&play.ids[0]===g.rows.keep.cards[0].resumeItem.Id&&play.serverId==='fixture-server'&&play.startPositionTicks===g.rows.keep.cards[0].resumeItem.UserData.PlaybackPositionTicks&&play.fullscreen===true,'resume plays the episode from where it stopped');
+  g.secondary.click();check(fx.opened.at(-1).id===g.rows.keep.cards[0].item.Id,'作品详情 opens the work');
+  await fx.settledArt('first artwork');
+  check(g.heroImages.querySelector('.is-visible').src.includes('/b/'),'the backdrop is the big picture');
+  // A cover of the lower row: the words change at once, the picture after it rests.
+  const before=g.heroImages.querySelector('.is-visible');
+  fx.hover(fx.cover('recent',1));
+  check(g.source==='recent'&&g.index===1&&g.title.textContent===g.rows.recent.cards[1].item.Name,'hover changes the words at once');
+  check(g.root.dataset.source==='recent'&&document.querySelectorAll('.tg-cover.is-selected').length===1&&fx.cover('recent',1).classList.contains('is-selected'),'the mark moves rows');
+  check(g.libraryList.querySelector('.is-selected')?.dataset.libraryId===g.rows.recent.library.Id,'the folder of the lower row is marked');
+  check(g.primary.textContent==='作品详情'&&g.tertiary.textContent==='进入媒体库'&&!g.tertiary.hidden,'a library work: details and enter the library');
+  check(fx.layers().all===1&&before.isConnected,'no picture is fetched before the selection rests');
+  await sleep(160);check(fx.layers().all===2,'the picture loads once the selection rested 120 ms');
+  await fx.settledArt('second artwork');
+  check(!before.isConnected,'the previous picture leaves after the fade');
+  g.hero.click();check(fx.opened.at(-1).id===g.rows.recent.cards[1].item.Id,'the picture opens the work');
+  fx.cover('recent',0).click();check(fx.opened.at(-1).id===g.rows.recent.cards[0].item.Id,'a mouse click on a cover opens it at once');
+  g.tertiary.click();check(fx.opened.at(-1).id===g.rows.recent.library.Id,'进入媒体库 opens the library');
+  g.select(0,false,0,'recent');
+  check(g.overview.textContent==='这是作品简介。 人物相遇 & 故事开始。'&&!g.overview.querySelector('*')&&!g.overview.hidden,'the synopsis is plain text');
+  g.select(1,false,0,'recent');check(g.overview.hidden,'no empty synopsis block');`);
+
+ await step('folders feed the lower row',`
+  const g=gallery,folder=id=>g.libraryList.querySelector('[data-library-id="'+id+'"]');
+  folder('library2').click();check(fx.opened.at(-1).id==='library2','a click enters the library');
+  folder('tigerest-favorites').click();check(fx.opened.at(-1).favorites,'我的收藏 opens the favorites');
+  fx.hover(folder('library1'));await wait(()=>fx.heldResolve,'slow folder asked');
+  fx.hover(folder('library2'));await sleep(150);
+  await wait(()=>g.rows.recent.library?.Id==='library2'&&g.rows.recent.cards.length,'second folder shown');
+  check(g.rows.recent.label.textContent==='我的媒体库 3 · 最近入库','the row is named by its folder');
+  check(g.source==='recent'&&g.title.textContent===g.rows.recent.cards[0].item.Name,'the big picture follows the folder');
+  fx.heldResolve({Items:[{Id:'stale',Type:'Movie',Name:'过期作品',DateCreated:'2026-12-10'}]});await sleep(60);
+  check(!document.querySelector('[data-item-id="stale"]'),'a slow earlier folder cannot overwrite the chosen one');
+  fx.hover(folder('tigerest-favorites'));await wait(()=>g.rows.recent.library?.kind==='favorites'&&g.rows.recent.cards.length===2,'favorites in the lower row');
+  check(g.rows.recent.label.textContent==='我的收藏'&&g.rows.recent.moreText.textContent==='查看收藏','favorites heading');`);
+
+ await step('the summary row switches',`
+  const g=gallery,row=g.rows.keep;
+  row.switch.click();check(!row.menu.hidden&&row.switch.getAttribute('aria-expanded')==='true','the heading opens its menu');
+  check(row.menu.querySelector('[data-summary=continue]').getAttribute('aria-checked')==='true','继续观看 is ticked');
+  check(g.paused(),'an open menu pauses the rotation');
+  row.menu.querySelector('[data-summary=favorites]').click();
+  check(row.menu.hidden&&jmpInfo.settings.home.summaryEntry==='favorites','the choice is saved as home.summaryEntry');
+  await wait(()=>row.label.textContent==='我的收藏'&&row.cards.length===2&&!row.loading,'favorites row');
+  check(!row.more.hidden&&row.moreText.textContent==='查看收藏','查看收藏 beside the favorites row');
+  row.switch.click();row.menu.querySelector('[data-summary=continue]').click();
+  await wait(()=>row.label.textContent==='继续观看'&&row.cards.length===3&&!row.loading,'back to continue');
+  check(jmpInfo.settings.home.summaryEntry==='continue'&&row.more.hidden,'continue has no page of its own');
+  row.switch.click();g.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  check(row.menu.hidden,'Escape closes the menu');`);
+
+ await step('arrows, keys and the wheel move a row',`
+  const g=gallery,row=g.rows.recent;
+  fx.hover(g.libraryList.querySelector('[data-library-id="library6"]'));
+  await wait(()=>row.library?.Id==='library6'&&row.list.children.length===24,'long row');
+  await sleep(50);g.syncRow(row);
+  check(row.prev.disabled&&!row.next.disabled,'only the forward arrow at the start');
+  const arrow=row.next.getBoundingClientRect(),poster=row.list.firstElementChild.querySelector('.tg-cover-poster').getBoundingClientRect();
+  check(arrow.width>=44&&arrow.height>=44,'arrows are at least 44 px');
+  check(Math.abs((arrow.top+arrow.bottom)/2-(poster.top+poster.bottom)/2)<2,'arrows sit at the middle of the posters');
+  const scroller=g.host.scrollTop;
+  row.next.click();await wait(()=>row.list.scrollLeft>100,'the arrow pages forward');
+  check(g.host.scrollTop===scroller,'a row moves sideways only');
+  await wait(()=>!row.prev.disabled,'the back arrow appears');
+  row.list.scrollLeft=row.list.scrollWidth;await wait(()=>row.next.disabled,'the forward arrow goes at the end');
+  row.list.scrollLeft=0;await sleep(30);
+  row.list.dispatchEvent(new WheelEvent('wheel',{deltaY:300,shiftKey:true,bubbles:true,cancelable:true}));
+  check(row.list.scrollLeft>0,'Shift+wheel turns the row');
+  const vertical=new WheelEvent('wheel',{deltaY:300,bubbles:true,cancelable:true});row.list.dispatchEvent(vertical);
+  check(!vertical.defaultPrevented,'a plain wheel stays the page’s');
+  row.list.scrollLeft=0;row.list.firstElementChild.focus({preventScroll:true});
+  row.list.firstElementChild.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+  check(document.activeElement===row.list.lastElementChild&&row.list.scrollLeft>0,'End reaches the last cover');
+  await sleep(170);check(g.index===23&&g.source==='recent','the focused cover is chosen after it rests');
+  check(g.paused(),'keyboard focus pauses the rotation');
+  document.activeElement.blur();`);
+
+ await step('crossfade under fast changes',`
+  const g=gallery;
+  g.select(0,false,0,'recent');await fx.settledArt('start');
+  let peak=0,sampling=true;(function sample(){peak=Math.max(peak,fx.layers().visible);if(sampling)requestAnimationFrame(sample);})();
+  for(let i=1;i<16;i++){fx.hover(fx.cover('recent',i));await sleep(i%4?15:140);}
+  await fx.settledArt('sweep');sampling=false;
+  check(peak<=2,'never more than two pictures on show: '+peak);
+  const shown=g.heroImages.querySelector('.is-visible').src;
+  check(shown===g.data.artwork(g.rows.recent.cards[15].item,'hero'),'the picture is the last cover’s');
+  // decode() resolving late for an older choice: only the current choice commits.
+  const decode=HTMLImageElement.prototype.decode;let slow=true;
+  HTMLImageElement.prototype.decode=function(){const run=decode.call(this);return slow?run.then(()=>sleep(250)):run;};
+  try{
+   g.select(2,false,0,'recent');await sleep(60);slow=false;g.select(3,false,0,'recent');
+   await fx.settledArt('decode race');await sleep(300);
+   check(g.heroImages.querySelector('.is-visible').src===g.data.artwork(g.rows.recent.cards[3].item,'hero')&&fx.layers().all===1,'a picture decoded after a newer choice never shows');
+  }finally{HTMLImageElement.prototype.decode=decode;}
+  // Timing of one fade, measured on its animation.
+  g.select(4,false,0,'recent');const node=await wait(()=>g.heroImages.querySelector('.tg-poster-image:not(.tg-pending):last-child'),'fading layer');
+  const timing=node.getAnimations()[0]?.effect.getTiming();
+  check(timing&&timing.duration===320&&/^cubic-bezier\\(0?\\.2, ?0?\\.8, ?0?\\.2, ?1\\)$/.test(timing.easing),'a 320 ms fade: '+JSON.stringify(timing));
+  const frames=node.getAnimations()[0].effect.getKeyframes();
+  check(frames[0].opacity==0&&/translate3d\\(12px/.test(frames[0].transform)&&frames.at(-1).transform==='none','it moves the last 12 px as it fades in');
+  await fx.settledArt('timing');
+  return {peak,fade:timing.duration};`);
+
+ await step('slow and broken pictures',`
+  const g=gallery;
+  const create=document.createElement.bind(document);
+  document.createElement=function(tag,...rest){const node=create(tag,...rest);if(tag==='img')Object.defineProperty(node,'src',{set(){},get(){return '';},configurable:true});return node;};
+  let gone;
+  try{
+   const old=g.heroImages.querySelector('.is-visible');g.select(5,false,0,'recent');
+   check(g.title.textContent===g.rows.recent.cards[5].item.Name,'the words do not wait for a slow picture');
+   await sleep(200);check(old.isConnected&&!old.classList.contains('tg-leaving'),'the previous picture stays while the new one may still come');
+   await sleep(400);check(old.classList.contains('tg-leaving'),'after 450 ms the previous work’s picture fades out');
+   await wait(()=>!old.isConnected,'old picture removed');gone=true;
+  }finally{document.createElement=create;}
+  fx.brokenArt=true;g.select(6,false,0,'recent');await sleep(30);g.select(7,false,0,'recent');
+  await wait(()=>!g.heroImages.querySelector('.tg-pending')&&!g.heroImages.querySelector('.is-visible:not(.tg-leaving)'),'broken picture');
+  fx.brokenArt=false;check(!g.heroImages.querySelector('img:not(.tg-leaving)'),'a broken picture leaves the panel’s own colour');
+  g.select(8,false,0,'recent');await fx.settledArt('recovered');
+  return {gone};`);
+
+ await step('touch: first tap chooses, second opens',`
+  const g=gallery,tap=node=>{node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true}));window.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch',isPrimary:true}));node.click();};
+  const count=fx.opened.length,cover=fx.cover('keep',2);
+  tap(cover);check(fx.opened.length===count&&g.source==='keep'&&g.index===2,'the first touch chooses the cover');
+  tap(cover);check(fx.opened.length===count+1&&fx.opened.at(-1).id===g.rows.keep.cards[2].item.Id,'the second touch opens it');
+  const folder=g.libraryList.querySelector('[data-library-id="library3"]');
+  tap(folder);check(fx.opened.length===count+1,'the first touch on a folder does not route');
+  await wait(()=>g.rows.recent.library?.Id==='library3'&&g.source==='recent','the folder previews');
+  tap(folder);check(fx.opened.at(-1).id==='library3','the second touch enters it');
+  const index=g.index,box=g.hero.getBoundingClientRect(),y=box.top+box.height/2;
+  g.hero.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true,pointerId:7,clientX:box.left+300,clientY:y}));
+  window.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch',isPrimary:true,pointerId:7,clientX:box.left+160,clientY:y+6}));
+  check(g.index===(index+1)%g.cards.length,'a swipe on the picture moves to the next work');
+  const opened=fx.opened.length;g.hero.click();check(fx.opened.length===opened,'the swipe’s own click does not open the work');`);
+
+ const drag=await step('banners: right click, preview and save',`
+  const g=gallery,folder=()=>gallery.libraryList.querySelector('[data-library-id="library3"]');
+  folder().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:20,clientY:20}));
+  const dialog=await wait(()=>g.root.querySelector('.tg-banner-editor[open]'),'editor opens on right click');
+  check(dialog.textContent.includes('更换「番剧」横幅')&&g.paused(),'the editor names the folder and pauses the rotation');
+  check(dialog.querySelector('[data-save]').disabled&&dialog.querySelector('[data-restore]').disabled,'nothing to save or reset yet: '+JSON.stringify([dialog.querySelector('[data-save]').disabled,dialog.querySelector('[data-restore]').disabled,dialog.querySelector('.tg-dialog-tip').textContent]));
+  const canvas=Object.assign(document.createElement('canvas'),{width:1200,height:300}),context=canvas.getContext('2d');
+  context.fillStyle='#2a6';context.fillRect(0,0,1200,300);context.fillStyle='#fd4';context.fillRect(900,60,200,180);
+  const file=new File([await new Promise(r=>canvas.toBlob(r,'image/png'))],'私人照片.png',{type:'image/png'});
+  const transfer=new DataTransfer();transfer.items.add(file);
+  const input=dialog.querySelector('input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change'));
+  await wait(()=>dialog.querySelector('.tg-banner-art img').src.startsWith('blob:')&&!dialog.querySelector('[data-save]').disabled,'chosen picture previews');
+  await wait(()=>!dialog.querySelector('.tg-banner-framing').hidden,'a wide picture can be framed');
+  const slider=dialog.querySelector('#tg-banner-focus');slider.value='80';slider.dispatchEvent(new Event('input'));
+  const preview=dialog.querySelector('.tg-banner-art img');
+  check(preview.complete&&preview.currentSrc===preview.src&&slider.value==='80'&&preview.style.objectPosition==='80% 50%',
+   'the slider frames the decoded preview: '+JSON.stringify([preview.naturalWidth,preview.naturalHeight,preview.complete,slider.value,preview.style.objectPosition]));
+  // Hold a competing transaction until the pointer has moved. A late edit
+  // must not change the in-memory copy of the picture already being saved.
+  const db=await new Promise((resolve,reject)=>{
+   const req=indexedDB.open('tigerest-home-banners');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+  const store=db.transaction('banners','readwrite').objectStore('banners'),until=performance.now()+10000;
+  fx.holdSave=true;
+  const hold=()=>{if(fx.holdSave&&performance.now()<until)store.get('fixture').onsuccess=hold;else db.close();};
+  hold();
+  dialog.querySelector('[data-save]').click();
+  const box=dialog.querySelector('.tg-banner-art').getBoundingClientRect();
+  return {x:box.left+box.width/2,y:box.top+box.height/2};`);
+ try{
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...drag,button:'left',buttons:1,clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:drag.x+60,y:drag.y,button:'left',buttons:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:drag.x+60,y:drag.y,button:'left',buttons:0,clickCount:1});
+ }finally{
+  await evaluate('fx.holdSave=false');
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
  }
- for(const [android,touch] of [[false,true],[true,true]]){
-  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:touch});
-  await call('Emulation.setTouchEmulationEnabled',{enabled:touch,maxTouchPoints:1});
-  await evaluate(`(async()=>{const options=gallery.options;gallery.destroy();window.tigerestAndroidApi=${android?'{}':'null'};window.gallery=new TigerestHomeGallery(document.getElementById('home'),options);await gallery.start({});gallery.finishEntrance();})()`);
-  const layout=await evaluate(`(()=>{const list=gallery.libraryList.getBoundingClientRect(),card=gallery.libraryList.firstElementChild.getBoundingClientRect();return {fullCard:card.top>=list.top&&card.bottom<=list.bottom,cardHeight:card.height,windowButton:!!gallery.root.querySelector('[data-tigerest-window-mode]'),buttonHeight:gallery.root.querySelector('[data-tigerest-window-mode]')?.getBoundingClientRect().height||0};})()`);
-  assert.equal(layout.fullCard,true,(android?'Android':'touch desktop')+' retains the complete library card below the heading');
-  assert.equal(layout.cardHeight,78,'compact card keeps its intended height');
-  assert.equal(layout.windowButton,!android,'desktop window control visibility follows platform');
-  if(!android)assert.ok(layout.buttonHeight>=44,'touch desktop retains a 44px fullscreen target');
+ await step('banners: saved framing, long press, keep and reset',`
+  const folder=()=>gallery.libraryList.querySelector('[data-library-id="library3"]');
+  await wait(()=>!gallery.root.querySelector('.tg-banner-editor'),'saved');
+  await wait(()=>folder().querySelector('img').src.startsWith('blob:'),'the folder shows the picture');
+  const image=folder().querySelector('img');
+  check(image.classList.contains('is-custom')&&image.style.objectPosition==='80% 50%','the chosen framing is kept: '+image.className+' '+image.style.objectPosition);
+  check(!document.body.innerHTML.includes('私人照片'),'the file name is never written anywhere');
+  // A fresh home reads it back from this profile.
+  fx.make();await fx.open();
+  await wait(()=>folder()?.querySelector('img').src.startsWith('blob:'),'kept across a fresh home');
+  check(folder().querySelector('img').style.objectPosition==='80% 50%','the saved framing survives a new gallery');
+  // A long press does the same on touch; its release is not a press.
+  const target=folder(),box=target.getBoundingClientRect(),count=fx.opened.length;
+  target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true,clientX:box.left+20,clientY:box.top+20}));
+  await sleep(300);check(!gallery.root.querySelector('.tg-banner-editor'),'not before the press is long');
+  const again=await wait(()=>gallery.root.querySelector('.tg-banner-editor[open]'),'long press opens the editor');
+  window.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch'}));target.click();
+  check(fx.opened.length===count,'the release after a long press opens nothing');
+  again.querySelector('[data-restore]').click();again.querySelector('[data-save]').click();
+  await wait(()=>!again.isConnected,'reset saved');
+  await wait(()=>folder().querySelector('img').src.endsWith('/anime.png'),'back to the packaged banner');
+  check(!folder().querySelector('img').classList.contains('is-custom'),'default framing again');
+  // Keyboard: Shift+F10 on a focused folder.
+  folder().focus({preventScroll:true});folder().dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true}));
+  const keyed=await wait(()=>gallery.root.querySelector('.tg-banner-editor[open]'),'Shift+F10 opens the editor');
+  keyed.querySelector('[data-dismiss]').click();await wait(()=>!keyed.isConnected,'cancelled');
+  check(document.activeElement===folder(),'focus returns to the folder');`);
+
+ await step('整理首页: show, order, banners',`
+  const g=gallery;
+  g.rows.keep.node.querySelector('.tg-row-organize').click();
+  const sheet=await wait(()=>g.root.querySelector('.tg-organize[open]'),'organize sheet');
+  const rows=()=>[...sheet.querySelectorAll('.tg-organize-row')];
+  check(rows().length===8&&rows().at(-1).textContent.includes('我的收藏'),'every folder is listed');
+  check(rows()[0].querySelector('[data-edit=up]').disabled&&rows().at(-1).querySelector('[data-edit=down]').disabled,'ends cannot move further');
+  rows()[0].querySelector('[data-edit=show]').click();
+  check(rows()[0].querySelector('[data-edit=show]').getAttribute('aria-pressed')==='false','a folder can be hidden');
+  rows()[6].querySelector('[data-edit=up]').click();
+  check(rows()[5].textContent.includes('电影'),'a folder moves up');
+  check(document.activeElement===rows()[5].querySelector('[data-edit=up]'),'the moved control keeps the focus');
+  sheet.querySelector('[data-done]').click();
+  await wait(()=>!sheet.isConnected,'done');
+  const saved=JSON.parse(jmpInfo.settings.home.libraryLayout)['fixture-server/one'];
+  check(saved[0]==='!library0'&&saved[5]==='library6'&&saved[6]==='library5','the layout is saved per server and account: '+JSON.stringify(saved));
+  const names=[...g.libraryList.children].map(node=>node.querySelector('.tg-library-name').textContent);
+  check(names.length===7&&!names.includes('我的媒体库 1')&&names[4]==='电影','the folders follow at once: '+names.join(','));
+  // Dragging one folder onto another reorders them (mouse only).
+  const list=g.libraryList,from=list.children[4],to=list.children[0],data=new DataTransfer();
+  from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:data}));
+  to.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:data}));
+  check(to.classList.contains('tg-drop-target'),'the drop target is marked');
+  to.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));from.dispatchEvent(new DragEvent('dragend',{bubbles:true}));
+  check(list.children[0].querySelector('.tg-library-name').textContent==='电影','dragging moves a folder');
+  check(JSON.parse(jmpInfo.settings.home.libraryLayout)['fixture-server/one'][1]==='library6','and saves the order');
+  // The drag source is now detached. Its dragend cannot bubble to the list.
+  const order=jmpInfo.settings.home.libraryLayout,external=new DataTransfer(),target=list.children[2];
+  external.setData('text/plain','unrelated');
+  target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:external}));
+  target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:external}));
+  check(!g.moving&&!list.querySelector('.tg-dragging,.tg-drop-target')&&jmpInfo.settings.home.libraryLayout===order,'a completed reorder leaves no drag for a later external drop');
+  g.rows.keep.node.querySelector('.tg-row-organize').click();
+  const reset=await wait(()=>g.root.querySelector('.tg-organize[open]'),'sheet again');
+  reset.querySelector('[data-reset]').click();reset.querySelector('[data-done]').click();
+  check(jmpInfo.settings.home.libraryLayout===''&&g.libraryList.children.length===8,'reset applies synchronously');
+  await wait(()=>!reset.isConnected,'reset');
+  // The preceding drag and the reset are two writes in one JS task. The
+  // close event can run between their WebChannel notifications. Read back
+  // from the isolated Qt host before asserting the final mirrored value.
+  if(${process.argv.includes('--webengine')})check(await window.api.settings.value('home','libraryLayout')==='','the native profile also forgot the layout');
+  check(jmpInfo.settings.home.libraryLayout===''&&g.libraryList.children.length===8,'恢复排列 forgets the layout');
+  check(g.rows.keep.node.querySelector('.tg-row-organize').getAttribute('aria-label')==='整理首页','organize button is named');`);
+
+ await step('today’s broadcasts from the poster wall',`
+  const g=gallery,listeners=[],items=[0,1,2,3].map(i=>({title:['世界尽头的灯','海风来信','星屑电台','钟楼少年'][i],time:['22:00','22:00','22:30','23:45'][i],number:10,
+   state:[['new','已入库 · 还有 1 集没看'],['new','已入库 · 还有 1 集没看'],['in','已入库'],['wait','今天 23:45 播出']][i],card:{id:'today'+i,name:'作品'+i,kind:'series'},poster:{id:'today'+i,tag:'t'}}));
+  const shelf={index:{enriched:false,clock:{today:'2026-12-17'}},on:listener=>{listeners.push(listener);return ()=>{listeners.length=0;};}};
+  window.TigerestAnimeIndex={WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{enabled:()=>true,open:library=>{fx.scheduleLibrary=library;return shelf;},schedule:async()=>null},
+   schedule:()=>({week:[{weekday:3,day:'2026-12-16',today:false,items:[]},{weekday:4,day:'2026-12-17',today:true,items}]})};
+  window.TigerestAnimeWall={showSchedule:item=>{fx.schedules.push(item);return true;}};
+  await fx.open();
+  await wait(()=>!gallery.today.hidden&&gallery.todayList.querySelectorAll('.tg-broadcast').length===4,'today panel');
+  const today=gallery.today;
+  check(fx.scheduleLibrary.id==='library3'&&fx.scheduleLibrary.type==='tvshows','the schedule is read from the anime library');
+  check(gallery.todayDate.textContent==='12 月 17 日 · 周四','the date: '+gallery.todayDate.textContent);
+  check(!gallery.root.classList.contains('tg-no-today'),'the panel takes its column');
+  const hero=gallery.hero.getBoundingClientRect(),panel=today.getBoundingClientRect();
+  check(panel.left>hero.right&&Math.abs(panel.top-hero.top)<1&&Math.abs(panel.height-hero.height)<1,'beside the picture, as tall');
+  check(Math.abs(hero.width/panel.width-2.12)<.25,'the 2.12 : 1 split: '+(hero.width/panel.width).toFixed(2));
+  const first=gallery.todayList.querySelector('.tg-broadcast');
+  check(first.querySelector('time').textContent==='22:00'&&first.querySelector('.is-new')&&first.getAttribute('aria-label').includes('世界尽头的灯'),'an entry: time, title, state');
+  check(gallery.root.querySelector('.tg-home-links [data-go=schedule]:not([hidden])'),'新番时间表 joins the links');
+  first.click();check(fx.opened.at(-1).id==='today0','an entry opens its series');
+  today.querySelector('.tg-week').click();check(fx.schedules.at(-1)?.Id==='library3'&&fx.schedules.at(-1).ServerId==='fixture-server','整周 opens the week of that library');
+  gallery.root.querySelector('.tg-home-links [data-go=schedule]').click();check(fx.schedules.length===2,'the link opens it too');
+  shelf.index={enriched:false,clock:{today:'2026-12-17'}};window.TigerestAnimeIndex.schedule=()=>({week:[{weekday:4,day:'2026-12-17',today:true,items:[]}]});
+  listeners.forEach(listener=>listener());await wait(()=>gallery.today.hidden,'nothing today');
+  check(gallery.root.classList.contains('tg-no-today'),'a day without broadcasts gives the picture the whole width');
+  // A failed initial download has no index yet. It still notifies the shelf.
+  shelf.index=null;
+  await fx.open();
+  await wait(()=>listeners.length&&!g.today.hidden,'waiting for a new schedule');
+  shelf.failed=true;shelf.error='fixture offline';listeners.forEach(listener=>listener());
+  await wait(()=>g.today.hidden&&g.root.classList.contains('tg-no-today'),'a failed shelf must not leave the loading panel up');
+  const count=fx.schedules.length;
+  fx.user='offline-user';fx.offline=true;
+  try{
+   await g.start({});
+   const link=g.root.querySelector('.tg-home-links [data-go=schedule]');
+   link.click();
+   check(link.hidden&&fx.schedules.length===count,'a new account may not open the previous account’s schedule');
+  }finally{fx.user='one';fx.offline=false;}
+  window.TigerestAnimeIndex=null;window.TigerestAnimeWall=null;`);
+
+ await step('late initial continue results respect a chosen folder',`
+  const g=gallery,resume=fx.api.getResumableItems;
+  let release;
+  const gate=new Promise(resolve=>release=resolve);
+  fx.api.getResumableItems=async(...args)=>{await gate;return resume(...args);};
+  const opening=fx.open();
+  try{
+   await wait(()=>g.rows.recent.cards.length&&g.rows.keep.loading,'first folder before continue');
+   fx.hover(g.libraryList.querySelector('[data-library-id="library3"]'));
+   await wait(()=>g.cards[g.index]?.item.Id==='library3-new','a folder chosen while continue loads');
+  }finally{fx.api.getResumableItems=resume;release();}
+  await opening;
+  check(g.rows.keep.cards.length===3&&g.source==='recent'&&g.cards[g.index]?.item.Id==='library3-new','initial continue data fills the row without stealing the picture');`);
+
+ await step('a late folder does not undo a later cover choice',`
+  const g=gallery;
+  await fx.open();
+  fx.heldResolve=null;
+  const pending=g.preview('library1');
+  await wait(()=>fx.heldResolve,'folder waiting for data');
+  fx.hover(fx.cover('keep',1));
+  await wait(()=>g.source==='keep'&&g.index===1,'continue chosen while the folder loads');
+  fx.heldResolve({Items:[{Id:'late',Type:'Movie',Name:'迟到的作品',DateCreated:'2026-12-10'}]});
+  await pending;
+  check(g.rows.recent.cards[0]?.item.Id==='late'&&g.source==='keep'&&g.cards[g.index]?.item.Id==='resume1','a slow library fills only its own row');`);
+
+ await step('a failed folder cannot leave another folder’s work actionable',`
+  const g=gallery,get=fx.api.getItems,resume=fx.api.getResumableItems;
+  fx.api.getItems=async(user,q,signal)=>{
+   if(q.ParentId==='library2')throw Error('fixture folder offline');
+   return get(user,q,signal);
+  };
+  try{
+   for(const hasContinue of [true,false]){
+    fx.api.getResumableItems=hasContinue?resume:async()=>({Items:[]});
+    await fx.open();await g.preview('library3');
+    check(g.cards[g.index]?.item.Id==='library3-new','start from a different library');
+    await g.preview('library2');
+    check(g.rows.recent.failed&&g.rows.recent.library.Id==='library2','the requested folder failed');
+    const count=fx.opened.length;
+    g.hero.click();g.advance(1);g.hero.click();
+    check(!fx.opened.slice(count).some(item=>item.id?.startsWith('library3-')),'the old picture must not open either old work');
+    if(hasContinue)check(g.source==='keep'&&g.cards===g.rows.keep.cards,'a usable continue row takes over');
+    else check(!g.cards.length&&g.heroCopy.hidden&&!g.status.hidden&&!g.retry.hidden,'without any works the hero clears and offers retry');
+   }
+  }finally{fx.api.getItems=get;fx.api.getResumableItems=resume;}`);
+
+ await step('rotation and what pauses it',`
+  await fx.open();
+  document.activeElement?.blur();
+  const g=gallery,rotates=()=>{const before=g.index;rotateOnce();return before!==g.index;};
+  check(g.source==='keep'&&rotates(),'an idle home moves to the next work');
+  check(g.rows.keep.list.children[g.index].classList.contains('is-selected'),'the mark follows');
+  const dialog=document.body.appendChild(document.createElement('dialog'));dialog.showModal();
+  check(!rotates(),'a dialog pauses it');dialog.close();dialog.remove();
+  g.rows.keep.list.classList.add('tigerest-shelf-dragging');check(!rotates(),'dragging a row pauses it');g.rows.keep.list.classList.remove('tigerest-shelf-dragging');
+  check(rotates(),'and it goes on');`);
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ await step('reduced motion',`
+  const g=gallery,before=g.index;rotateOnce();check(g.index===before,'reduced motion stops the rotation on the open page');
+  g.stop();await g.start({});
+  check(g.root.classList.contains('tg-entered')&&!g.animations.length,'no entrance');
+  await wait(()=>g.root.classList.contains('tg-ready'),'ready');
+  await wait(()=>fx.layers().visible===1,'picture');
+  check(!g.heroImages.querySelector('.is-visible').getAnimations().length,'pictures change without a fade');
+  fx.hover(fx.cover('keep',1));await sleep(170);
+  check(fx.layers().all===1&&g.heroImages.querySelector('.is-visible').src===g.data.artwork(g.rows.keep.cards[1].item,'hero'),'the new picture replaces the old one at once');`);
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+
+ await step('account change, failure and retry, leaving',`
+  const g=gallery;
+  fx.heldResolve=null;fx.hover(g.libraryList.querySelector('[data-library-id="library1"]'));await wait(()=>fx.heldResolve,'slow folder');
+  const resolve=fx.heldResolve;fx.user='two';g.stop();resolve({Items:[{Id:'old-user',Type:'Movie',Name:'前账号',DateCreated:'2026-12-10'}]});
+  fx.requests.length=0;await fx.open();
+  check(!document.querySelector('[data-item-id="old-user"]'),'the previous account’s works are gone');
+  check(fx.requests.length&&fx.requests.every(r=>r.user==='two'),'the new account asks with its own identity');
+  fx.user='three';fx.offline=true;await g.start({});
+  check(!g.retry.hidden&&!g.status.hidden&&g.status.textContent.includes('重试'),'a failure offers retry');
+  const previous=jmpInfo.settings.home.libraryLayout;
+  g.rows.keep.node.querySelector('.tg-row-organize').click();
+  check(!g.rows.recent.label.textContent&&!g.root.querySelector('.tg-organize[open]')&&!g.libraryList.children.length,'a failed account switch exposes no old folder names or layout editor');
+  check(jmpInfo.settings.home.libraryLayout===previous,'no old layout is written to the new account');
+  fx.offline=false;g.retry.click();
+  await wait(()=>g.root.classList.contains('tg-ready'),'retried');
+  check(g.libraryList.children.length===8&&fx.requests.some(r=>r.views&&r.user==='three'),'retry uses the new account’s libraries');
+  g.stop();
+  check(!g.timer&&g.abort.signal.aborted,'leaving stops the rotation and the requests');
+  check(getComputedStyle(document.querySelector('.skinHeader')).display!=='none','leaving restores the original chrome');
+  check(!g.libraryList.children.length&&!g.rows.keep.list.children.length,'nothing stale stays');`);
+
+ await call('Emulation.setDeviceMetricsOverride',{width:720,height:640,deviceScaleFactor:1,mobile:false});
+ await step('End reveals the final folder above the sticky tabs',`
+  const g=gallery,views=fx.api.getUserViews;
+  fx.api.getUserViews=async()=>({Items:Array.from({length:16},(_,i)=>({Id:'many'+i,Name:'媒体夹 '+i,CollectionType:'movies',Type:'CollectionFolder'}))});
+  try{
+   await fx.open();g.scrollToBeginning();
+   const first=g.libraryList.firstElementChild,last=g.libraryList.lastElementChild;
+   check(last.getBoundingClientRect().top>innerHeight,'the last of many folders starts below the viewport');
+   first.focus({preventScroll:true});
+   first.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));
+   await wait(()=>{
+    const box=last.getBoundingClientRect(),host=g.host.getBoundingClientRect(),tabs=g.tabs.getBoundingClientRect();
+    return document.activeElement===last&&box.top>=host.top-1&&box.bottom<=Math.min(host.bottom,tabs.top)+1;
+   },'End scrolls the focused folder into the visible part of the window');
+   last.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
+   await sleep(100);
+   check(document.activeElement===first&&first.getBoundingClientRect().top>=g.bar.getBoundingClientRect().bottom-1,
+    'Home reveals the first folder below the sticky header');
+  }finally{fx.api.getUserViews=views;g.stop();}`);
+
+ // Sizes: v3's two columns above, one column with tabs on a phone.
+ const directory=process.env.TIGEREST_HOME_SCREENSHOTS;
+ if(directory)fs.mkdirSync(directory,{recursive:true});
+ await evaluate(`(async()=>{window.TigerestAnimeIndex={WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{enabled:()=>true,open:()=>({index:{enriched:false},on:()=>()=>{}}),schedule:async()=>null},
+  schedule:()=>({week:[{weekday:4,day:'2026-12-17',today:true,items:[0,1,2,3].map(i=>({title:'今日作品 '+i,time:'2'+i+':00',number:10,state:['in','已入库'],card:{id:'t'+i,kind:'series'},poster:{id:'t'+i,tag:'t'}}))}]})};
+  window.TigerestAnimeWall={showSchedule(){}};await fx.open();await new Promise(r=>setTimeout(r,400));})()`);
+ for(const [width,height] of [[1920,1080],[1440,900],[1050,790],[768,1024],[390,844],[320,640]]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<700});
+  await evaluate('new Promise(r=>setTimeout(r,250))');
+  const m=await evaluate(`(()=>{const g=gallery,box=n=>n.getBoundingClientRect(),cover=g.rows.keep.list.firstElementChild,badge=cover?.querySelector('.tg-watch-badge');
+   return {overflow:g.root.scrollWidth-g.host.clientWidth,hero:box(g.hero).toJSON(),today:box(g.today).toJSON(),nav:box(g.nav).toJSON(),tabs:getComputedStyle(g.tabs).display,links:getComputedStyle(g.links).display,
+    columns:getComputedStyle(g.libraryList).gridTemplateColumns.split(' ').length,folder:box(g.libraryList.firstElementChild).width,cover:box(cover).toJSON(),badge:badge?box(badge).toJSON():null,poster:box(cover.querySelector('.tg-cover-poster')).toJSON(),
+    arrow:box(g.rows.recent.next).width,host:g.host.getBoundingClientRect().height,bar:box(g.bar).toJSON(),brandFits:g.bar.querySelector('.tg-home-brand').scrollWidth<=g.bar.querySelector('.tg-home-brand').clientWidth+1,
+    toolsFit:g.tools.scrollWidth<=g.tools.clientWidth+1}})()`);
+  const where=width+'x'+height+' '+JSON.stringify(m);
+  assert.ok(m.overflow<=1,'nothing runs off the side at '+where);
+  assert.equal(Math.round(m.host),height,'the home takes the window height at '+where);
+  assert.ok(m.brandFits&&m.toolsFit,'the top bar fits at '+where);
+  if(width>760){
+   assert.ok(m.today.left>m.hero.right&&Math.abs(m.today.top-m.hero.top)<1,'today beside the picture at '+where);
+   assert.equal(m.tabs,'none');assert.equal(m.links,'flex');assert.ok(m.columns>=3&&8%m.columns!==1&&m.folder>=200,'folders in even rows of wide banners at '+where);
+  }else{
+   assert.ok(m.today.top>m.nav.bottom&&Math.abs(m.today.left-m.hero.left)<1,'today below the folders on a phone at '+where);
+   assert.equal(m.tabs,'grid','the tab bar on a phone');assert.equal(m.links,'none');assert.equal(m.columns,2,'two folders a row at '+where);
+  }
+  assert.ok(m.badge&&m.badge.left>=m.poster.left&&m.badge.right<=m.poster.right&&m.badge.top>=m.poster.top,'the badge stays on the poster at '+where);
+  assert.ok(Math.abs(m.poster.height/m.poster.width-1.5)<.02,'posters are 2:3 at '+where);
+  assert.ok(m.arrow>=44,'arrows stay 44 px at '+where);
+  if(directory)fs.writeFileSync(path.join(directory,'home-'+width+'.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+  console.log('passed: layout at '+width+'x'+height);
+ }
+ // Emby 4.8 hosts the home in a flex row (.tabContent.flex).
+ await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+ const spans=await evaluate('(async()=>{const host=document.getElementById("home"),widths={};for(const display of ["block","flex"]){host.style.display=display;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));widths[display]=[host.clientWidth,gallery.root.getBoundingClientRect().width];}host.style.display="";return widths;})()');
+ for(const [display,[host,home]] of Object.entries(spans))assert.ok(Math.abs(host-home)<=1,'the home spans a '+display+' host '+JSON.stringify(spans));
+ // Phones: no window control on Android, 44 px targets on touch.
+ for(const android of [false,true]){
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  const layout=await evaluate(`(async()=>{window.tigerestAndroidApi=${android?'{}':'null'};fx.make();await fx.open();await new Promise(r=>setTimeout(r,200));
+   const button=gallery.root.querySelector('.tg-home-window-mode');return {window:!!button,height:button&&!button.hidden?button.getBoundingClientRect().height:null};})()`);
+  assert.equal(layout.window,!android,'the window control follows the platform');
+  if(layout.height!==null)assert.ok(layout.height>=40,'the window control is large enough to touch');
  }
  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
- await evaluate('window.tigerestAndroidApi=null');
- await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
- const reduced=await evaluate('(async()=>{gallery.stop();await gallery.start({});for(let i=0;i<200&&Number(getComputedStyle(gallery.title).opacity)<1;i++)await new Promise(r=>setTimeout(r,10));const ready=document.querySelector(".tg-home").classList.contains("tg-entered")&&Number(getComputedStyle(gallery.title).opacity)===1;gallery.destroy();return {ready,empty:document.getElementById("home").children.length===0};})()');
- assert.ok(reduced.ready&&reduced.empty,'reduced motion reveals immediately and destroy releases DOM');
- console.log('home gallery responsive and reduced-motion checks passed');
+ const left=await evaluate('(()=>{window.tigerestAndroidApi=null;const host=document.getElementById("home");gallery.destroy();return {children:host.children.length,height:host.style.height,cls:host.className};})()');
+ assert.deepEqual(left,{children:0,height:'',cls:''},'destroy releases the host');
+ console.log('home gallery checks passed');
 },{gpu:true,visible:true,startupTimeout:30000}).catch(error=>{console.error(error);process.exitCode=1;});

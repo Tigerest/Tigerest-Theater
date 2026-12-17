@@ -18,6 +18,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
     val sections = JSONArray()
     var changed: (String, JSONObject) -> Unit = { _, _ -> }
     private val supported = mapOf(
+        "appearance" to setOf("accent"),
         "home" to setOf("displayOrder","summaryEntry","themeSongs","libraryLayout"),
         "main" to setOf("enableMPV","allowBrowserZoom","userWebClient","serverConnectionMode","knownServers","checkForUpdates","onboardingTour","localSearch","animeWall","animeMetadata"),
         "audio" to setOf("channels","normalize"),

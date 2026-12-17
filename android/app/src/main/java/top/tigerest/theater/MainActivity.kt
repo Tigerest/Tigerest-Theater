@@ -138,7 +138,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             }
             model.player.displayHdr = { display?.isHdr == true }
             model.player.videoLayout = { aspect,embedded -> surface.aspect = if(embedded) aspect else 0.0; subtitles.aspect = aspect; videoAspect = aspect; updateSmallWindow() }
-            controls = VideoControls(this,model.player,danmaku); video.addView(controls,FrameLayout.LayoutParams(-1,-1)); root.addView(video,FrameLayout.LayoutParams(-1,-1))
+            controls = VideoControls(this,model.player,danmaku); controls.applyAccent(runCatching { model.settings.string("appearance","accent") }.getOrNull()); video.addView(controls,FrameLayout.LayoutParams(-1,-1)); root.addView(video,FrameLayout.LayoutParams(-1,-1))
             progress = ProgressBar(this).apply { visibility = View.GONE }; root.addView(progress,FrameLayout.LayoutParams(64,64,Gravity.CENTER))
             bridge = BridgeDispatcher(this,model.settings,model.player); webHost = WebHost(this,web,model.settings,bridge); webHost.applySettings()
             updateListener = { state -> bridge.emit("system","appUpdateChanged",JSONArray().put(state)) }
@@ -170,7 +170,10 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 controls.closeMenus(); controls.showControls(); danmaku.autoMatch(item)
                 controls.playbackStarted()
             }
-            model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread { model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings(); if(section == "mpv") { danmaku.settingsChanged(model.player.state.active); controls.danmakuChanged() } } }
+            model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread {
+                // The accent only recolours the controls: no player, subtitle or danmaku work for a colour (set or reset).
+                if(section == "appearance") { controls.applyAccent(runCatching { model.settings.string("appearance","accent") }.getOrNull()); return@runOnUiThread }
+                model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings(); if(section == "mpv") { danmaku.settingsChanged(model.player.state.active); controls.danmakuChanged() } } }
             danmaku.changed = { runOnUiThread { overlay.rebuild(); controls.danmakuChanged(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
             danmaku.status = { text -> runOnUiThread { controls.danmakuChanged(); if(!controls.showDanmakuStatus(text)) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
             root.setOnApplyWindowInsetsListener { _,insets -> currentInsets = insets; updateWindowMetrics(); insets }
@@ -184,7 +187,11 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             onBackPressedDispatcher.addCallback(this,object: OnBackPressedCallback(true) { override fun handleOnBackPressed() {
                 if(video.visibility == View.VISIBLE && playbackTouchLocked) { controls.showUnlock(); return }
                 if(video.visibility == View.VISIBLE) leavePlayer("system back")
-                else if(model.player.state.active && model.player.isVideo()) { video.visibility = View.VISIBLE; setPlaybackScreenAwake(true); setFullscreen(true); controls.showControls() }
+                else if(videoPlaying) {
+                    // Also cancel a pending settings mount or reset before another player visit.
+                    web.evaluateJavascript("window.tigerestClosePlayerSettings?.()",null)
+                    restorePlayerView()
+                }
                 else if(webHost.rollbackSelection(false)) return
                 else web.evaluateJavascript("Boolean(window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || (window.TigerestHomeMotion && window.TigerestHomeMotion.handleNativeBack()))") { handled ->
                     if(handled != "true") { if(web.canGoBack()) web.goBack() else finish() }
@@ -254,12 +261,21 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun chooseDanmakuFile() { importToken = danmaku.currentToken(); danmakuFile.launch(arrayOf("text/*","application/json","application/xml","application/octet-stream")) }
     fun danmakuEnabled() = model.settings.bool("mpv","enableDanmaku")
     fun setDanmaku(enabled: Boolean) { model.settings.set("mpv","enableDanmaku",enabled); overlay.rebuild() }
+    private fun restorePlayerView() {
+        video.visibility = View.VISIBLE
+        setPlaybackScreenAwake(true)
+        setFullscreen(true)
+        controls.showControls()
+    }
     fun showWebSettings(section: String = "video") {
         video.visibility = View.GONE
         controls.playbackHidden()
         setFullscreen(false)
-        // The same settings component is available before and after Emby login.
-        webHost.view.evaluateJavascript("(async()=>{const panel=await window.tigerestMountSettings?.(null,${JSONObject.quote(section)});if(!panel)return;const observer=new MutationObserver(()=>{if(!document.getElementById('tigerest-settings-overlay')){observer.disconnect();window.tigerestAndroidApi.player.setVideoOnlyMode(true)}});observer.observe(document.body,{childList:true});})()",null)
+        // The web session handles Done, asynchronous mount failures and refreshes.
+        // If the page isn't ready to accept a session, keep playback accessible.
+        webHost.view.evaluateJavascript("Boolean(window.tigerestOpenPlayerSettings?.(${JSONObject.quote(section)}))") { accepted ->
+            if(accepted != "true" && videoPlaying && video.visibility != View.VISIBLE) restorePlayerView()
+        }
     }
     fun setPlaybackScreenAwake(active: Boolean) { if(active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     fun beginPlaybackSession() { if(beforePlaybackFullscreen == null) beforePlaybackFullscreen = false; setPlaybackScreenAwake(true); setFullscreen(true) }

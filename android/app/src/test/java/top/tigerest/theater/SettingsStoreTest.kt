@@ -86,7 +86,8 @@ class SettingsStoreTest {
   for (i in 0 until store.sections.length()) {
    val section = store.sections.getJSONObject(i).getString("key"); val page = store.descriptions.getJSONArray(section)
    val before = JSONObject(store.values.getJSONObject(section).toString())
-   // Change what can be changed without knowing the setting: a switch flips, a choice moves to its last option.
+   // Change what can be changed without knowing the setting: a switch flips, a choice moves to its last option,
+   // a colour (appearance.accent) moves to another colour.
    val changed = mutableListOf<String>()
    for (j in 0 until page.length()) {
     val entry = page.getJSONObject(j); val key = entry.getString("key"); val current = before.get(key)
@@ -94,6 +95,7 @@ class SettingsStoreTest {
     val next = when {
      current is Boolean -> !current
      options != null && options.length() > 1 -> (0 until options.length()).map { options.getJSONObject(it).get("value") }.last { it.toString() != current.toString() }
+     current is String && Regex("^#[0-9A-Fa-f]{6}$").matches(current) -> if (current.equals("#5CDEC6", true)) "#FFB638" else "#5CDEC6"
      else -> null
     } ?: continue
     store.set(section, key, next); changed += key

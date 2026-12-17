@@ -53,7 +53,8 @@ withBrowser({
             check(Math.abs(homeTop) < 1, layout + ': home has no navigation gap ' + JSON.stringify({homeTop,
                 body:document.body.className,page:page.className,padding:getComputedStyle(page).paddingTop,
                 style:document.getElementById('tigerest-jellyfin-home-style')?.textContent}));
-            check(getComputedStyle(document.querySelector('.tg-home')).paddingTop === '42px', layout + ': gallery owns safe top once');
+            // The home's top bar takes the safe top, once; nothing above it adds more.
+            check(getComputedStyle(document.querySelector('.tg-home')).paddingTop === '0px' && getComputedStyle(document.querySelector('.tg-home-bar')).paddingTop === '32px', layout + ': gallery owns safe top once');
             check(header.getBoundingClientRect().height === 0, layout + ': original header hidden');
             // The Media Bar plugin loads after the gallery: its banner hangs on
             // <body> with an inline display, and it has a pause of its own.

@@ -44,7 +44,7 @@
         style.textContent = `
           #tigerest-update-button { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:0 0 40px; width:40px; height:44px; min-width:40px; margin:0 2px; padding:0; border:0; border-radius:50%; color:inherit; background:transparent; cursor:pointer; }
           #tigerest-update-button:hover { background:#ffffff14; }
-          #tigerest-update-button:focus-visible { outline:2px solid #ffbe38; outline-offset:2px; }
+          #tigerest-update-button:focus-visible { outline:2px solid var(--tgs-accent, #FFB638); outline-offset:2px; }
           #tigerest-update-button svg { width:23px; height:23px; pointer-events:none; }
           #tigerest-update-button [data-update-dot] { position:absolute; top:7px; right:6px; width:7px; height:7px; border-radius:50%; background:#f14d58; box-shadow:0 0 0 2px #171717; pointer-events:none; }
           #tigerest-update-button [data-update-dot][hidden] { display:none; }
@@ -52,22 +52,22 @@
           #tigerest-update-dialog { box-sizing:border-box; width:min(520px,calc(100% - 32px)); max-height:calc(100dvh - 32px); overflow:auto; padding:26px; border:1px solid #514732; border-radius:18px; background:#13161d; color:#eceef2; box-shadow:0 22px 80px #0009; font:15px/1.6 system-ui,sans-serif; color-scheme:dark; }
           #tigerest-update-dialog::backdrop { background:#0008; }
           #tigerest-update-dialog .tg-update-heading { display:flex; align-items:flex-start; gap:12px; margin-bottom:12px; }
-          #tigerest-update-dialog h2 { flex:1; min-width:0; margin:0; font-size:22px; color:#ffc341; }
+          #tigerest-update-dialog h2 { flex:1; min-width:0; margin:0; font-size:22px; color:var(--tgs-accent, #FFB638); }
           #tigerest-update-dialog .tg-update-links { display:flex; flex-shrink:0; gap:4px; }
           #tigerest-update-dialog .tg-update-links a { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; border-radius:9px; color:#adb3bf; text-decoration:none; transition:color .15s,background .15s; }
-          #tigerest-update-dialog .tg-update-links a:hover { color:#ffc341; background:#ffffff0c; }
-          #tigerest-update-dialog .tg-update-links a:focus-visible { outline:2px solid #ffc341; outline-offset:2px; }
+          #tigerest-update-dialog .tg-update-links a:hover { color:var(--tgs-accent, #FFB638); background:#ffffff0c; }
+          #tigerest-update-dialog .tg-update-links a:focus-visible { outline:2px solid var(--tgs-accent, #FFB638); outline-offset:2px; }
           #tigerest-update-dialog .tg-update-links svg { width:23px; height:23px; pointer-events:none; }
           #tigerest-update-dialog p { white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0; }
           #tigerest-update-dialog pre { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; max-height:28vh; overflow:auto; color:#adb3bf; border-top:1px solid #ffffff15; padding-top:12px; }
-          #tigerest-update-dialog progress { width:100%; height:9px; accent-color:#ffba27; }
+          #tigerest-update-dialog progress { width:100%; height:9px; accent-color:var(--tgs-accent, #FFB638); }
           #tigerest-update-dialog .tg-update-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
           #tigerest-update-dialog button { font:inherit; min-height:44px; padding:9px 16px; border-radius:9px; border:1px solid #48505d; background:#242a35; color:#ecedf2; cursor:pointer; }
           #tigerest-update-dialog .tg-update-dismiss { display:flex; gap:inherit; }
           #tigerest-update-dialog .tg-update-backup { order:1; flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:inherit; padding-top:12px; border-top:1px solid #ffffff15; }
           #tigerest-update-dialog .tg-update-backup span { flex-basis:100%; color:#adb3bf; font-size:.92em; }
           #tigerest-update-dialog .tg-update-backup[hidden] { display:none; }
-          #tigerest-update-dialog .tg-update-actions > button:first-child { background:#ffba27; border-color:#ffba27; color:#17130a; font-weight:650; }
+          #tigerest-update-dialog .tg-update-actions > button:first-child { background:var(--tgs-accent, #FFB638); border-color:var(--tgs-accent, #FFB638); color:var(--tgs-accent-ink, #14161C); font-weight:650; }
           #tigerest-update-dialog button:focus-visible { outline:2px solid #fff; outline-offset:3px; }
           #tigerest-update-dialog button:disabled { opacity:.5; cursor:wait; }
           @media(max-width:440px) { #tigerest-update-dialog { padding:20px; } #tigerest-update-dialog .tg-update-actions { gap:8px; } }

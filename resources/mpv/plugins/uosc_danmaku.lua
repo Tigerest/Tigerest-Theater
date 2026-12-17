@@ -8,3 +8,7 @@ local package_root = loader_dir .. '/uosc_danmaku'
 mp.get_script_directory = function() return package_root end
 package.path = package_root .. '/?.lua;' .. package_root .. '/?/init.lua;' .. package.path
 dofile(package_root .. '/main.lua')
+-- Its buttons exist from here on. uosc shows them only while this is set: with the
+-- plugin off (or failed to load) they would be empty question marks. Scripts load once
+-- per mpv instance, so the flag never has to be taken back.
+mp.set_property_native('user-data/tigerest/danmaku/available', true)

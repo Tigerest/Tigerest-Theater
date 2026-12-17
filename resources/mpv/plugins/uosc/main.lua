@@ -116,6 +116,15 @@ function handle_options(changed_options)
 	request_render()
 end
 opt.read_options(options, 'uosc', handle_options)
+-- A new accent only repaints. Running the options again would rebuild the controls and
+-- bring back a progress bar the person hid (toggle-progress).
+mp.observe_property('user-data/tigerest/accent', 'native', function()
+	if tigerest_accent_from_options then return end
+	local accent = tigerest_accent_color() or config.color.foreground
+	if accent == fga then return end
+	config.color.accent, fga = accent, accent
+	request_render()
+end)
 -- Normalize values
 options.proximity_out = math.max(options.proximity_out, options.proximity_in + 1)
 if options.chapter_ranges:sub(1, 4) == '^op|' then options.chapter_ranges = defaults.chapter_ranges end
@@ -253,6 +262,30 @@ function update_load_types()
 	config.types.load = extensions
 end
 
+-- The accent the client publishes, as a BGR colour for ASS, or nil. A colour too dark
+-- for the dark panels is lifted as the client's pages lift it (nativeshell.js
+-- tigerestAccentTone), so both draw the same colour.
+function tigerest_accent_color()
+	local value = mp.get_property_native('user-data/tigerest/accent')
+	if type(value) ~= 'string' or not value:match('^#%x%x%x%x%x%x$') then return nil end
+	local channels = {tonumber(value:sub(2, 3), 16), tonumber(value:sub(4, 5), 16), tonumber(value:sub(6, 7), 16)}
+	local function luminance()
+		local sum, weights = 0, {0.2126, 0.7152, 0.0722}
+		for i, channel in ipairs(channels) do
+			local c = channel / 255
+			c = c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+			sum = sum + c * weights[i]
+		end
+		return sum
+	end
+	local step = 0
+	while step < 64 and luminance() < 0.36 do
+		for i, channel in ipairs(channels) do channels[i] = math.min(255, channel + 6) end
+		step = step + 1
+	end
+	return string.format('%02X%02X%02X', channels[3], channels[2], channels[1])
+end
+
 -- Updates config with values dependent on options
 function update_config()
 	-- Required environment config
@@ -283,9 +316,18 @@ function update_config()
 		return serialize_rgba(value).color
 	end))
 
+	-- Tigerest: the client's accent (Settings > 主题色) marks progress, the volume and the
+	-- chosen menu item; everything else stays neutral. An `accent` in the color option
+	-- wins, and without either the accent is the foreground, as stock uosc draws it.
+	tigerest_accent_from_options = config.color.accent ~= nil
+	if not tigerest_accent_from_options then
+		config.color.accent = tigerest_accent_color() or config.color.foreground
+	end
+
 	-- Global color shorthands
 	fg, bg = config.color.foreground, config.color.background
 	fgt, bgt = config.color.foreground_text, config.color.background_text
+	fga = config.color.accent
 
 	-- Timeline step
 	do

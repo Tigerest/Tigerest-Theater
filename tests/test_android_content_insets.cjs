@@ -47,9 +47,9 @@ withBrowser({
  for(const [width,height,top,left,right,bottom,label] of [[390,844,28,0,0,24,'phone'],[844,390,0,38,0,24,'landscape-left'],[844,390,0,0,38,24,'landscape-right'],[320,480,28,0,0,24,'short-phone'],[900,700,28,0,0,24,'tablet'],[1280,700,0,0,0,0,'desktop']]){
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   await evaluate(`window.scrollTo(0,0);window.tigerestWindowMetrics={safeInsets:{top:${top},left:${left},right:${right},bottom:${bottom}}};dispatchEvent(new Event('tigerest-window-changed'));new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));`);
-  const geometry=await evaluate(`(()=>{const box=e=>e.getBoundingClientRect().toJSON();return {root:box(gallery.root),nav:box(gallery.nav),hero:box(gallery.stage),rail:box(gallery.rail),eyebrow:box(document.querySelector('.tg-home-eyebrow')),scrollWidth:document.documentElement.scrollWidth,header:getComputedStyle(document.querySelector('.skinHeader')).display};})()`);
+  const geometry=await evaluate(`(()=>{const box=e=>e.getBoundingClientRect().toJSON();return {root:box(gallery.root),nav:box(gallery.nav),hero:box(gallery.stage),rail:box(gallery.rail),eyebrow:box(document.querySelector('.tg-home-brand')),scrollWidth:document.documentElement.scrollWidth,header:getComputedStyle(document.querySelector('.skinHeader')).display};})()`);
   assert.equal(geometry.root.top,0,'home background still starts at the window edge');
-  assert.ok(geometry.eyebrow.top>=top+8,`${label}: library heading clears system status bar (${top}px), got ${geometry.eyebrow.top}`);
+  assert.ok(geometry.eyebrow.top>=top+8,`${label}: the top bar clears system status bar (${top}px), got ${geometry.eyebrow.top}`);
   assert.ok(geometry.hero.top>=top+8,`${label}: poster clears the top system inset`);
   assert.ok(geometry.nav.left>=left+12&&geometry.hero.right<=width-right-12,`${label}: content clears either landscape cutout`);
   assert.ok(geometry.rail.bottom<=geometry.root.bottom-bottom-14,`${label}: carousel remains above the bottom system inset, including short scrolling layouts`);

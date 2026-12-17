@@ -275,9 +275,8 @@ function appearanceMutationObserver(document, mutationObservers) {
     return mutationObservers.find(observer => observer.target === document.documentElement);
 }
 
-function runNativeShell({nativeApi, inspectWindow} = {}) {
+function runNativeShell({nativeApi, inspectWindow, storage = new Map(), appearance} = {}) {
     const document = makeDocument();
-    const storage = new Map();
     const jmpInfo = {
         deviceName: 'Test Device',
         version: '0.0.0-test',
@@ -287,6 +286,7 @@ function runNativeShell({nativeApi, inspectWindow} = {}) {
         settingsDescriptions: {},
         settings: {
             main: {enableMPV: false, fullscreen: false},
+            ...(appearance ? {appearance} : {}),
             video: {},
             audio: {},
         },
@@ -1086,4 +1086,35 @@ require('node:test')('Jellyfin plugins can use the native bridge while saved set
     assert.doesNotThrow(() => new window.TigerestCommunityBridge(window.api?.system),
         'the synchronous Jellyfin plugin constructor must not lose its bridge during settings refresh');
     assert.equal(connected.length, 1);
+});
+
+require('node:test')('a returning server uses the current app accent, even with an older per-origin session', async () => {
+    const a = new Map(), b = new Map();
+    let accent = '#FFB638';
+    async function open(storage, bootstrap, read = () => accent) {
+        const settings = {
+            async value(section, key) { if (section === 'appearance' && key === 'accent') return read(); },
+            setValue(section, key, value) { if (section === 'appearance' && key === 'accent') accent = value; },
+            sectionValueUpdate: {connect() {}}, groupUpdate: {connect() {}},
+        };
+        let page;
+        runNativeShell({nativeApi: {settings}, inspectWindow: w => page = w, storage, appearance: {accent: bootstrap}});
+        await page.initCompleted;
+        return page;
+    }
+    await open(a, accent);
+    const second = await open(b, accent);
+    second.jmpInfo.settings.appearance.accent = '#5CDEC6';
+    const first = await open(a, '#FFB638');
+    assert.equal(first.jmpInfo.settings.appearance.accent, '#5CDEC6');
+    assert.equal(JSON.parse(a.get('settings')).appearance.accent, '#5CDEC6');
+    assert.equal(first.document.documentElement.style.getPropertyValue('--tgs-accent'), '#5CDEC6');
+    first.jmpInfo.settings.appearance.accent = '#FFB638';
+    assert.equal((await open(b, '#5CDEC6')).jmpInfo.settings.appearance.accent, '#FFB638');
+    // A session cached before the appearance section existed must gain a live setter.
+    const old = new Map([['settings', JSON.stringify({main: {enableMPV: false}})]]);
+    const migrated = await open(old, '#74B5FF', () => { throw new Error('older bridge'); });
+    assert.equal(migrated.jmpInfo.settings.appearance.accent, '#74B5FF');
+    migrated.jmpInfo.settings.appearance.accent = '#B8A1FF';
+    assert.equal(JSON.parse(old.get('settings')).appearance.accent, '#B8A1FF');
 });

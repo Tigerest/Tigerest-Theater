@@ -1,0 +1,279 @@
+// The 3.3.6 item page (native/detailPage.js) on a copy of Emby 4.9's item
+// page markup, as the real server draws it: the work's own art at the top in
+// a wide window, the series as a crumb above an episode's own title, white
+// 播放 beside round buttons, and Emby's poster and banner below 50em.
+const assert = require('node:assert/strict'), path = require('node:path'), withBrowser = require('./community_browser.cjs');
+const root = path.resolve(__dirname, '..');
+const embedded = process.argv.includes('--webengine') || Boolean(process.env.TIGEREST_ANDROID_FIXTURE);
+
+// Emby's own classes and nesting (item/item.html, 4.9.3); only what the page
+// script and its styles look at.
+const view = id => `<div class="itemView view flex flex-direction-column scrollFrameY page scrollY view-item-item" id="${id}" style="position:fixed;inset:0;overflow:auto">
+ <div class="scrollSlider flex-grow padded-top-page itemMainScrollSlider verticalSections" style="padding-top:80px">
+  <div class="topDetailsContainer flex flex-direction-row verticalSections-item">
+   <div class="item-fixed-side hide"></div>
+   <div class="flex-grow topDetailsMain flex flex-direction-column">
+    <div class="itemBackdropContainer"><div class="itemBackdrop" style="background-image:url(/still.svg)"></div></div>
+    <div class="detailMainContainerParent verticalSections">
+     <div class="padded-left verticalSection detailMainContainer flex flex-direction-row align-items-flex-start" style="display:flex;gap:40px;padding-left:44px">
+      <div class="detailImageContainer detailImageContainer-main flex flex-direction-column"><div class="card"><img class="cardImage" src="/poster.svg" style="width:320px;height:480px;display:block"></div></div>
+      <div class="flex-grow detailTextContainer verticalFieldItems">
+       <div class="detailNameContainer"><div class="verticalFieldItem itemPrimaryNameContainer"><h1 class="itemName-primary">名字</h1></div></div>
+       <div class="mediaInfo detail-mediaInfoPrimary flex align-items-center flex-wrap-wrap mediaInfoItems" style="display:flex"><div class="starRatingContainer mediaInfoItem"><i class="md-icon starIcon">★</i>8.5</div><div class="mediaInfoItem">2023 - 现在</div></div>
+       <div class="detailButtons mainDetailButtons flex" style="display:flex">
+        <button is="emby-button" type="button" class="btnResume raised detailButton" data-mode="resume"><span>恢复播放</span></button>
+        <button is="emby-button" type="button" class="btnPlay btnMainPlay raised detailButton hide" data-mode="play"><span>播放</span></button>
+        <button is="emby-playstatebutton" type="button" class="btnPlaystate fab detailButton detailButton-autotext"><i class="md-icon">✓</i></button>
+        <button is="emby-ratingbutton" type="button" class="btnUserRating fab detailButton detailButton-autotext"><i class="md-icon">♡</i></button>
+       </div>
+       <div class="overview-container"><div class="overview-text">一段简介。</div></div>
+      </div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div class="details-additionalContent"><div style="height:1400px"></div></div>
+ </div>
+</div>`;
+const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#0b0d12;color:white;font:16px sans-serif}.hide{display:none!important}button{font:inherit;border:0}</style>
+${view('a')}
+<script>
+// Emby's API client, as the page has it once signed in.
+window.ApiClient={serverId:()=>'srv',getImageUrl:(id,o)=>'/Items/'+encodeURIComponent(id)+'/Images/'+o.type+'?tag='+encodeURIComponent(o.tag)+'&maxWidth='+o.maxWidth+'&quality='+o.quality,
+  asked:[]};
+const real=window.ApiClient.getImageUrl;window.ApiClient.getImageUrl=(id,o)=>{window.ApiClient.asked.push([id,o.type,o.tag]);return real(id,o);};
+window.fixture={
+ show(item,id='a'){const v=document.getElementById(id);v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));v.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item}}));},
+ secondary(text){const c=document.querySelector('#a .detailNameContainer');c.querySelector('.itemSecondaryNameContainer')?.remove();
+   if(text!==null)c.insertAdjacentHTML('beforeend','<div class="verticalFieldItem itemSecondaryNameContainer"><h3 class="itemName-secondary"></h3><button class="btnDetailEdit">✎</button></div>');
+   if(text!==null)c.querySelector('.itemName-secondary').textContent=text;}
+};
+</script>
+${embedded ? '' : '<script src="/homeTransitions.js"></script><script src="/homeMotion.js"></script><script src="/detailPage.js"></script>'}`;
+const svg = (w, h, fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${fill}"/></svg>`;
+const routes = {
+    '/': {type: 'text/html', body: page},
+    '/poster.svg': {type: 'image/svg+xml', body: svg(320, 480, '#5a4a7a')},
+    '/still.svg': {type: 'image/svg+xml', body: svg(960, 540, '#2f5d7c')},
+    '/homeTransitions.js': {path: path.join(root, 'native/homeTransitions.js')},
+    '/homeMotion.js': {path: path.join(root, 'native/homeMotion.js')},
+    '/detailPage.js': {path: path.join(root, 'native/detailPage.js')},
+};
+// Images under /Items/ answer with a 16:9 picture, except an id of 'broken'.
+for (const id of ['show-1', 'ep-4', 'show-2', 'film', 'show-x']) for (const type of ['Backdrop', 'Primary', 'Thumb'])
+    routes[`/Items/${id}/Images/${type}`] = {type: 'image/svg+xml', body: svg(1920, 1080, '#3d6b5a')};
+
+const SERIES = {Id: 'show-1', ServerId: 'srv', Type: 'Series', Name: '葬送的芙莉莲', BackdropImageTags: ['bd1'], ImageTags: {Primary: 'p1'}};
+const EPISODE = {Id: 'ep-4', ServerId: 'srv', Type: 'Episode', Name: '灵魂长眠之地', ParentIndexNumber: 1, IndexNumber: 4,
+    ImageTags: {Primary: 'still4'}, ParentBackdropItemId: 'show-1', ParentBackdropImageTags: ['bd1']};
+
+withBrowser(routes, async ({evaluate, call}) => {
+    const size = (width, height = 900) => call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
+    const until = async (expression, label) => {
+        for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 30)); }
+        assert.fail('timed out: ' + label);
+    };
+    await until('!!window.TigerestDetailPage && !!document.getElementById("tigerest-detail-page-style")', 'the page script and its styles');
+    await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
+    await size(1440);
+
+    // A series: its own backdrop, the poster hidden, the title in a serif face.
+    await evaluate(`fixture.show(${JSON.stringify(SERIES)})`);
+    await until(`document.querySelector('#a .tg-detail-art')?.classList.contains('is-ready')`, 'series art shown');
+    // The buttons ease into their colours; read where they settle.
+    const settle = () => evaluate(`document.getAnimations().forEach(a=>{try{a.finish()}catch{}});true`);
+    await settle();
+    const series = await evaluate(`(()=>{const v=document.getElementById('a'),art=v.querySelector('.tg-detail-art'),r=art.getBoundingClientRect(),
+        title=getComputedStyle(v.querySelector('.itemName-primary')),play=getComputedStyle(v.querySelector('.btnResume')),fab=v.querySelector('.btnPlaystate').getBoundingClientRect();
+        return {cls:v.className,type:v.dataset.tgType,src:art.querySelector('img').getAttribute('src'),asked:ApiClient.asked.at(-1),r:[r.left,r.top,r.width,r.height],vw:innerWidth,
+          poster:getComputedStyle(v.querySelector('.detailImageContainer-main')).display,font:title.fontFamily,size:parseFloat(title.fontSize),
+          playBg:play.backgroundColor,playInk:play.color,fab:[fab.width,fab.height],first:art.parentElement===v.querySelector('.itemMainScrollSlider')&&art===art.parentElement.firstElementChild,
+          bg:getComputedStyle(v).backgroundColor}})()`);
+    assert.ok(series.cls.includes('tg-detail') && series.cls.includes('tg-detail-has-art') && series.type === 'Series', JSON.stringify(series));
+    assert.deepEqual(series.asked, ['show-1', 'Backdrop', 'bd1'], 'the series asks for its own backdrop');
+    assert.match(series.src, /\/Items\/show-1\/Images\/Backdrop\?tag=bd1&maxWidth=\d+&quality=90$/);
+    assert.ok(series.first, 'the art is the first thing on the page, behind the rest');
+    assert.ok(Math.abs(series.r[0] + series.r[2] - series.vw) < 20 && series.r[1] === 0 && series.r[2] > series.vw * .65 && series.r[3] >= 475,
+        'the art fills the top right of the page: ' + series.r);
+    assert.equal(series.poster, 'none', 'the poster gives way to the art in a wide window');
+    assert.match(series.font, /Serif|Song|SimSun|serif/, 'a serif title: ' + series.font);
+    assert.ok(series.size >= 50, 'a large title: ' + series.size);
+    assert.equal(series.playBg, 'rgb(247, 249, 254)', 'the main play button is white');
+    assert.equal(series.playInk, 'rgb(16, 19, 26)');
+    assert.deepEqual(series.fab, [49, 49], 'round buttons');
+    assert.equal(series.bg, 'rgb(16, 19, 26)', 'the page turns to the plain surface under the art');
+    console.log('series page');
+
+    // Between 50em and 900px the compact poster grid used to reserve an
+    // empty column for a poster the wide detail page has hidden.
+    await size(860);
+    const middle = await evaluate(`(()=>{
+        const main=document.querySelector('#a .detailImageContainer-main');
+        main.classList.add('detailImageContainer-portrait');
+        const x=q=>document.querySelector('#a '+q).getBoundingClientRect().x;
+        return {title:x('.itemName-primary'),play:x('.btnResume'),poster:getComputedStyle(main).display};
+    })()`);
+    assert.ok(middle.poster==='none' && Math.abs(middle.title-middle.play)<2, 'no empty poster column at 860px: '+JSON.stringify(middle));
+
+    // Narrow: Emby's own banner and poster come back; the art is not drawn.
+    await size(390, 844);
+    await settle();
+    const narrow = await evaluate(`(()=>{const v=document.getElementById('a');return {art:getComputedStyle(v.querySelector('.tg-detail-art')).display,
+        poster:getComputedStyle(v.querySelector('.detailImageContainer-main')).display,fab:getComputedStyle(v.querySelector('.btnPlaystate')).backgroundColor}})()`);
+    assert.ok(narrow.art === 'none' && narrow.poster !== 'none' && narrow.fab === 'rgba(0, 0, 0, 0)',
+        'below 50em the page keeps Emby\'s layout and labelled buttons: ' + JSON.stringify(narrow));
+    await evaluate(`document.querySelector('#a .detailImageContainer-main').classList.remove('detailImageContainer-portrait')`);
+    await size(1440);
+    console.log('narrow window');
+
+    // An episode: its own still, the series as a crumb, its own title and number.
+    await evaluate(`fixture.secondary('S1:E4 - 灵魂长眠之地');document.querySelector('#a .itemName-primary').innerHTML='<a href="#">葬送的芙莉莲</a>';fixture.show(${JSON.stringify(EPISODE)})`);
+    await until(`document.querySelector('#a .tg-detail-art')?.classList.contains('is-ready')`, 'episode art shown');
+    const episode = await evaluate(`(()=>{const v=document.getElementById('a');return {type:v.dataset.tgType,asked:ApiClient.asked.at(-1),
+        title:v.querySelector('.tg-episode-title')?.textContent,index:v.querySelector('.tg-episode-index')?.textContent,
+        h3:getComputedStyle(v.querySelector('.itemName-secondary')).display,crumb:parseFloat(getComputedStyle(v.querySelector('.itemName-primary')).fontSize),
+        edit:getComputedStyle(v.querySelector('.btnDetailEdit')).display,width:v.querySelector('.tg-detail-art').getBoundingClientRect().width/innerWidth}})()`);
+    assert.equal(episode.type, 'Episode');
+    assert.deepEqual(episode.asked, ['ep-4', 'Primary', 'still4'], 'an episode shows its own still');
+    assert.equal(episode.title, '灵魂长眠之地');
+    assert.equal(episode.index, '第 1 季 · 第 4 集');
+    assert.equal(episode.h3, 'none', 'Emby\'s "S1:E4 - " line gives way to the title');
+    assert.notEqual(episode.edit, 'none', 'Emby\'s edit buttons beside it stay');
+    assert.ok(episode.crumb <= 15, 'the series is a small crumb: ' + episode.crumb);
+    assert.ok(episode.width > .6 && episode.width < .7, 'an episode\'s art is a little narrower: ' + episode.width);
+    console.log('episode page');
+
+    // Emby redraws its name row; the episode's title comes back.
+    await evaluate(`fixture.secondary('S1:E4 - 灵魂长眠之地')`);
+    await until(`document.querySelector('#a .tg-episode-title')?.textContent==='灵魂长眠之地'`, 'title back after a redraw');
+    console.log('redraw');
+
+    // Numbers: specials, a double episode, no number.
+    assert.deepEqual(await evaluate(`[{ParentIndexNumber:0,IndexNumber:1},{ParentIndexNumber:2,IndexNumber:3,IndexNumberEnd:4},{ParentIndexNumber:1},{IndexNumber:7},{ParentIndexNumber:1,IndexNumber:-1}]
+        .map(TigerestDetailPage.episodeIndex)`), ['特别篇 · 第 1 集', '第 2 季 · 第 3–4 集', '', '第 7 集', '']);
+    console.log('episode numbers');
+
+    // Text from the server is only ever text; odd ids or tags ask for nothing.
+    await evaluate(`ApiClient.asked.length=0;fixture.secondary('x');fixture.show({...${JSON.stringify(EPISODE)},Id:'ep-5',Name:'<img src=x onerror="window.hacked=1">',ImageTags:{Primary:'a"b) url(x'},ParentBackdropItemId:'show-1',ParentBackdropImageTags:['bd1']})`);
+    await until(`document.querySelector('#a .tg-episode-title')?.textContent.includes('<img')`, 'markup kept as text');
+    const odd = await evaluate(`({hacked:!!window.hacked,imgs:document.querySelectorAll('#a .tg-episode-title img').length,asked:ApiClient.asked})`);
+    assert.deepEqual(odd, {hacked: false, imgs: 0, asked: [['show-1', 'Backdrop', 'bd1']]}, 'a tag that is not letters and digits is passed over for the next art');
+    await evaluate(`ApiClient.asked.length=0;fixture.secondary(null);fixture.show({Id:'show-x',ServerId:'srv',Type:'Series',Name:'x',BackdropImageTags:['a b']})`);
+    const none = await evaluate(`({cls:document.getElementById('a').className,art:!!document.querySelector('#a .tg-detail-art'),asked:ApiClient.asked.length,
+        poster:getComputedStyle(document.querySelector('#a .detailImageContainer-main')).display})`);
+    assert.ok(none.cls.includes('tg-detail') && !none.cls.includes('tg-detail-has-art') && !none.art && none.asked === 0 && none.poster !== 'none',
+        'no usable art: Emby\'s poster stays: ' + JSON.stringify(none));
+    await evaluate(`fixture.show({...${JSON.stringify(SERIES)},Id:'show-2',ServerId:'another'})`);
+    assert.equal(await evaluate(`!!document.querySelector('#a .tg-detail-art')`), false, 'an item from another server than the API client\'s gets no art');
+    console.log('server text');
+
+    // A broken picture: the poster comes back.
+    await evaluate(`fixture.show({...${JSON.stringify(SERIES)},Id:'film',Type:'Movie',BackdropImageTags:['zz'],ImageTags:{}})`);
+    await until(`!!document.querySelector('#a .tg-detail-art')`, 'movie art');
+    await evaluate(`ApiClient.getImageUrl=()=>'/Items/broken/Images/Backdrop?tag=zz';fixture.show({...${JSON.stringify(SERIES)},Id:'show-2',BackdropImageTags:['zz']})`);
+    await until(`!document.getElementById('a').classList.contains('tg-detail-has-art')`, 'broken art taken away');
+    assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('#a .detailImageContainer-main')).display`), 'none');
+    await evaluate(`ApiClient.getImageUrl=real`);
+    console.log('broken art');
+
+    // Another kind of item on the same page: everything of ours goes.
+    await evaluate(`fixture.show({Id:'person',ServerId:'srv',Type:'Person',Name:'某人'})`);
+    const person = await evaluate(`({cls:document.getElementById('a').className,owned:document.querySelectorAll('#a [data-tigerest-owned]').length,type:document.getElementById('a').dataset.tgType})`);
+    assert.ok(!person.cls.includes('tg-detail') && person.owned === 0 && person.type === undefined, JSON.stringify(person));
+    console.log('other items');
+
+    // The poster flight waits briefly for Emby to name the page's item, then
+    // lands on the art; an Emby that never says is not waited on for good.
+    const waits = await evaluate(`(async()=>{const v=document.getElementById('a'),out=[];
+        v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));out.push(TigerestDetailPage.waiting(v,'show-1'));
+        v.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item:${JSON.stringify(SERIES)}}}));out.push(TigerestDetailPage.waiting(v,'show-1'));
+        out.push(TigerestDetailPage.waiting(v,'other'));await new Promise(r=>setTimeout(r,1300));out.push(TigerestDetailPage.waiting(v,'other'));return out;})()`);
+    assert.deepEqual(waits, [true, false, true, false]);
+    console.log('flight target');
+
+    // Exercise the real router hook and renderer together. The server takes
+    // longer to deliver the wide backdrop than the flight takes to finish.
+    const flight = await evaluate(`(async()=>{
+        const page=document.getElementById('a'), item=${JSON.stringify(SERIES)}, state={};
+        const wall=document.createElement('div');wall.className='page';
+        wall.style.cssText='position:fixed;inset:0';
+        wall.innerHTML='<div class="itemsContainer"><div class="card" data-id="show-1"><img class="cardImage" src="/poster.svg" style="width:140px;height:210px;display:block;margin:140px"></div></div>';
+        document.body.prepend(wall);
+        const source=wall.querySelector('img');await source.decode();
+        wall.firstElementChild.getItemFromElement=()=>item;
+        const route=detail=>{
+            state.params=detail?{id:item.Id}:{parentId:'library'};state.contextPath=detail?'/item':'/library';
+            wall.classList.toggle('hide',detail);page.classList.toggle('hide',!detail);
+            if(detail)fixture.show(item);
+        };
+        route(false);
+        const router={showItem:()=>route(true),back:()=>route(false),goHome:()=>route(false)};
+        const dispose=TigerestHomeMotion.attach({router,manager:{currentApiClient:()=>({serverId:()=> 'srv',getCurrentUserId:()=> 'one'})},
+            viewManager:{currentViewInfo:()=>state}});
+        const image=page.querySelector('.tg-detail-art img');
+        // Hold just this image's ready state, independent of network speed.
+        Object.defineProperty(image,'complete',{value:false,configurable:true});
+        image.parentNode.classList.remove('is-ready');
+        page.querySelector('.itemName-primary').textContent='晴空之下的夏日旅行';
+        let frame=0;
+        const measure=async (action,returning=false)=>{
+            let count=0,worst=0,first=null,last=null;
+            const sample=()=>{
+                const layer=document.querySelector('.tigerest-motion-poster');
+                if(layer){
+                    const {x,y,width,height}=layer.getBoundingClientRect();
+                    if(width&&height){count++;worst=Math.max(worst,Math.abs(width/height-2/3));last={x,y,width,height};first??=last;}
+                }
+                frame=requestAnimationFrame(sample);
+            };
+            const done=action();sample();await done;cancelAnimationFrame(frame);
+            // On Android a real wall card stays covered for six draw frames.
+            if(returning)for(let i=0;i<8 && document.querySelector('.tigerest-motion-flight');i++)
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+            return {first,last,count,worst,metric:TigerestHomeTransitions.last,route:state.contextPath,busy:TigerestHomeMotion.busy,
+                tail:!!document.querySelector('.tigerest-motion-flight,[data-tigerest-poster-held]')};
+        };
+        try {
+            source.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse'}));
+            const enter=await measure(()=>router.showItem(item));
+            const textRight=page.querySelector('.detailTextContainer').getBoundingClientRect().right;
+            delete image.complete;image.parentNode.classList.add('is-ready');
+            const back=await measure(()=>router.back(),true);
+            return {enter,back,textRight};
+        } finally {
+            cancelAnimationFrame(frame);delete image.complete;dispose();wall.remove();route(true);
+        }
+    })()`);
+    for (const [name, path] of [['enter','/item'],['back','/library']]) {
+        const m=flight[name];
+        if (process.env.TIGEREST_DETAIL_TRACE) console.log(name,JSON.stringify(m));
+        assert.ok(m.count && m.route===path && !m.busy && !m.tail && m.metric.kind==='poster' && !m.metric.interrupted,
+            name+' finishes without a floating poster: '+JSON.stringify(m));
+        assert.ok(m.worst<.04, name+' preserves the card aspect ratio: '+JSON.stringify(m));
+        if (name==='enter' && m.metric.fallback==='late-target') {
+            // If the page arrived too late for a 120 ms flight by 650 ms,
+            // the card must fade in place, without a rushed flight.
+            const {aim,targetMs,plannedEndMs,posterFlightStartsMs}=m.metric;
+            const center=r=>r.x+r.width/2;
+            assert.ok(aim==='lift' && targetMs>530 && posterFlightStartsMs===undefined
+                && Math.abs(plannedEndMs-targetMs-120)<1 && Math.abs(center(m.first)-center(m.last))<1,
+                'late page uses only the short reveal: '+JSON.stringify(m));
+        } else {
+            // The final rAF may precede the landing on a throttled window.
+            // The renderer compares the actual box with the destination
+            // synchronously before it removes the poster.
+            assert.ok(!m.metric.fallback && Number.isFinite(m.metric.posterFlightStartsMs) && m.metric.landingErrorPx<2,
+                name+' lands on its target: '+JSON.stringify(m));
+        }
+    }
+    // Returning starts on the same art rectangle, even after a late reveal.
+    assert.ok(flight.back.first.x>=flight.textRight-2 && flight.back.first.width>0,
+        'the art target is beside the title: '+JSON.stringify(flight));
+    console.log('wide art transition and return');
+
+    // Reduced motion: the art appears without a fade.
+    await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#a .tg-detail-art img')).transitionDuration`), '0s');
+    console.log('detail page checks passed');
+}).catch(error => { console.error(error); process.exit(1); });

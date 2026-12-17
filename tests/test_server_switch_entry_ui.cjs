@@ -26,7 +26,7 @@ let identity = null, ready; const readyPromise = new Promise(resolve => { ready 
 window.TigerestServer = {base: location.origin + '/jellyfin', get identity() { return identity; }, ready: readyPromise, headerUserButton: () => document.querySelector('.headerUserButton')};
 window.finishIdentity = value => { identity = value; ready('jellyfin'); };
 ${entries};installServerSwitchEntry();
-})();</script>`;
+})().catch(error => window.errors.push(error.message));</script>`;
 const page = makePage(false);
 // Run in a real same-origin child realm. Qt injects its full native shell into
 // the top frame; those observers must not bind a second copy to fixture buttons.
@@ -38,6 +38,7 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
     const settle = () => evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
     await rawEvaluate('(async () => { await window.initCompleted; window.TigerestUpdate?.destroy(); })()');
     for (let i = 0; i < 50 && !await evaluate(`location.pathname === '/jellyfin/web/index.html' && !!window.finishIdentity`).catch(() => false); i++) await wait(50);
+    assert.deepEqual(await evaluate('window.errors'), [], 'the server switch fixture initialized');
     await evaluate(`document.body.insertAdjacentHTML('beforeend', '<header class="skinHeader"><div class="headerRight"><button class="headerButton" id="cast">投屏</button><button class="headerButton headerUserButton" aria-label="账户">A</button></div></header>')`);
     await wait(80);
     // One named client menu replaces the separate MPV and server buttons.

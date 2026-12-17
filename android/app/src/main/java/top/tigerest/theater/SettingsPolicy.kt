@@ -31,6 +31,8 @@ object SettingsPolicy {
   if (range != null) { val number = value.toString().toDoubleOrNull(); require(number != null && number in range) { "设置值超出范围" } }
   // A whole percentage, or -1 to follow the placement (mpv's sub-pos).
   if (section == "subtitles" && key == "vertical_position") return value.toString().toDouble().let { if (it < 0) -1 else Math.round(it).toInt() }
+  // The accent colour is drawn into the page's style: a colour value only (native/webAppearance.js).
+  if (section == "appearance" && key == "accent") require(Regex("^#[0-9A-Fa-f]{6}$").matches(value.toString())) { "主题色需要 #RRGGBB" }
   if (section == "video" && key == "hardwareDecoding") require(value in listOf("safe","enabled","copy","disabled")) { "不支持的硬解模式" }
   if (section == "main" && key == "userWebClient" && value.toString().isNotBlank()) ServerAddress.base(value.toString())
   if (section == "danmaku" && key == "apiServer" && value.toString().isNotBlank()) ServerAddress.base(value.toString())

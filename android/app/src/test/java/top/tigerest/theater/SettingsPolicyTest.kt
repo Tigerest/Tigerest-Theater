@@ -30,6 +30,12 @@ class SettingsPolicyTest {
   assertEquals(true, SettingsPolicy.validate("subtitles", "bold", true, false))
   assertThrows(IllegalArgumentException::class.java) { SettingsPolicy.validate("subtitles", "bold", "yes", false) }
  }
+ @Test fun theAccentColourIsOnlyEverAColourValue() {
+  for (value in listOf("#FFB638", "#5cdec6", "#000000"))
+   assertEquals(value, SettingsPolicy.validate("appearance", "accent", value, "#FFB638"))
+  for (value in listOf<Any>("", "FFB638", "#FFB63", "#FFB6380", "red", "#FFB638;}body{display:none", "url(x)", 0xFFB638, true))
+   assertThrows(value.toString(), IllegalArgumentException::class.java) { SettingsPolicy.validate("appearance", "accent", value, "#FFB638") }
+ }
  @Test fun rejectsNegativeCacheAndInvalidHardwareModes() {
   assertThrows(IllegalArgumentException::class.java) { SettingsPolicy.validate("video", "cache", -1, 75) }
   assertThrows(IllegalArgumentException::class.java) { SettingsPolicy.validate("video", "hardwareDecoding", "arbitrary", "enabled") }

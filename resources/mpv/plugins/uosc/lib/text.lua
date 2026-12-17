@@ -601,6 +601,12 @@ function highlight_match(text, byte_positions, font_color, bold)
 	table.sort(byte_positions)
 	local start_tag = '{\\c&H' .. config.color.match .. '&\\b' .. (bold and '1' or '0') .. '}'
 	local end_tag   = '{\\c&H' .. font_color .. '&}'
+	-- Tigerest: an active row is dark text on the accent, where the match colour all but
+	-- vanishes. There the match keeps the dark text and is set bold and underlined.
+	if font_color == fgt then
+		start_tag = '{\\b1\\u1}'
+		end_tag = '{\\b' .. (bold and '1' or '0') .. '\\u0}'
+	end
 
 	local result = {}
 	local pos_set = {}

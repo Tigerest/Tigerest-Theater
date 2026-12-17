@@ -50,18 +50,19 @@ withBrowser(routes, async ({call, evaluate}) => {
         const homePage = document.getElementById('homePage'), details = document.getElementById('details');
         const tab = document.getElementById('homeTab'), navigation = document.getElementById('navigation');
         const gallery = new TigerestHomeGallery(document.getElementById('home'), {apiProvider: () => api, router: {showItem() {}, showFavorites() {}}});
-        const height = () => parseFloat(gallery.root.style.getPropertyValue('--home-height'));
-        const expected = () => innerHeight - (navigation.classList.contains('hide') ? 0 : 60) - 8;
+        // The home scrolls inside its host, which takes the window below where it settles.
+        const height = () => parseFloat(gallery.root.style.getPropertyValue('--home-viewport'));
+        const expected = () => innerHeight - (navigation.classList.contains('hide') ? 0 : 60);
         const expectHeight = label => check(Math.abs(height() - expected()) < .5, `${label}: height ${height()}, expected ${expected()}`);
         const animation = (node, name) => until(() => node.getAnimations().find(item => item.animationName === name), name);
         window.fixture = {check, frame, until, gallery, homePage, tab, navigation, expectHeight, animation,
             async settled(label) {
                 await frame();
                 expectHeight(label);
-                const box = gallery.root.getBoundingClientRect();
-                check(Math.abs(box.bottom - (innerHeight - 8)) < .5, `${label}: bottom ${box.bottom}, expected ${innerHeight - 8}`);
-                const style = getComputedStyle(gallery.root);
-                check(style.paddingTop === '53px' && style.paddingBottom === '40px', `${label}: the gallery keeps its safe area ${style.paddingTop}/${style.paddingBottom}`);
+                const box = gallery.host.getBoundingClientRect();
+                check(Math.abs(box.bottom - innerHeight) < .5 && Math.abs(parseFloat(gallery.host.style.height) - height()) < .5, `${label}: bottom ${box.bottom}, expected ${innerHeight}`);
+                const bar = getComputedStyle(gallery.bar).paddingTop, bottom = getComputedStyle(gallery.root).paddingBottom;
+                check(bar === '43px' && bottom === '44px', `${label}: the gallery keeps its safe area ${bar}/${bottom}`);
             },
             // Jellyfin shows the page; the plugin starts the gallery at viewshow
             // and the appearance script starts the page entrance shortly after.

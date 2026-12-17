@@ -272,7 +272,7 @@ function Timeline:render()
 
 	-- Progress
 	local function draw_progress()
-		ass:rect(fax, fay, fbx, fby, {opacity = config.opacity.position})
+		ass:rect(fax, fay, fbx, fby, {color = fga, opacity = config.opacity.position})
 	end
 
 	-- Youtube heatmap
@@ -408,7 +408,7 @@ function Timeline:render()
 	end
 
 	local function draw_timeline_timestamp(x, y, align, timestamp, opts)
-		opts.color, opts.border_color = fgt, fg
+		opts.color, opts.border_color = fgt, fga
 		opts.clip = '\\clip(' .. foreground_coordinates .. ')'
 		local func = options.time_precision > 0 and ass.timestamp or ass.txt
 		func(ass, x, y, align, timestamp, opts)

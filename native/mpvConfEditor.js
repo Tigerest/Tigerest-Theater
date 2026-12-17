@@ -73,17 +73,17 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         .tgs-mpvconf .tgs-conf-note { color: #aaa; font-size: 13px; line-height: 1.6; }
         .tgs-conf-help { padding: 4px 16px 10px; color: #bbb; font-size: 13px; line-height: 1.7; background: #1b1b1b; border: 1px solid #333; border-radius: 3px; }
         .tgs-conf-help summary { padding: 8px 0; color: #ddd; font-size: 14px; cursor: pointer; }
-        .tgs-conf-help h4 { margin: 12px 0 4px; color: #e6c27a; font-size: 14px; font-weight: 500; }
+        .tgs-conf-help h4 { margin: 12px 0 4px; color: var(--tgs-accent, #FFB638); font-size: 14px; font-weight: 500; }
         .tgs-conf-help ul { margin: 0; padding-left: 20px; }
         .tgs-conf-help li { margin: 3px 0; overflow-wrap: anywhere; }
         .tgs-conf-form { display: grid; gap: 18px; }
         .tgs-conf-field { display: grid; gap: 6px; }
         .tgs-conf-field-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 15px; }
         .tgs-conf-source { color: #aaa; font-size: 11px; }
-        .tgs-conf-source.own { color: #c7aa68; }
+        .tgs-conf-source.own { color: var(--tgs-accent-deep, #E0A031); }
         .tgs-conf-inline { display: flex; gap: 8px; align-items: center; }
         .tgs-conf-inline .tgs-control { flex: 1; }
-        .tgs-conf-link { padding: 4px 8px; color: #ffbe38; background: none; border: 0; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+        .tgs-conf-link { padding: 4px 8px; color: var(--tgs-accent, #FFB638); background: none; border: 0; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
         .tgs-conf-toolbar { display: flex; flex-wrap: wrap; gap: 10px; }
         .tgs-conf-toolbar .tgs-action { min-height: 38px; padding: 8px 14px; font-size: 13px; }
         .tgs-conf-editor { border: 1px solid #3a3a3a; border-radius: 3px; background: #191919; overflow: hidden; }
@@ -99,7 +99,7 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         .tgs-conf-grid .num[data-mark="warning"]::before { background: #d29922; }
         .tgs-conf-grid .num[data-mark="info"]::before { background: #6e7681; }
         .tgs-conf-plus { position: absolute; top: 0; left: 14px; width: 18px; height: 18px; margin-top: -9px; padding: 0; z-index: 2;
-            border: 0; border-radius: 50%; color: #141414; background: #ffbe38; font: 600 14px/18px system-ui; cursor: pointer; opacity: .18; }
+            border: 0; border-radius: 50%; color: #141414; background: var(--tgs-accent, #FFB638); font: 600 14px/18px system-ui; cursor: pointer; opacity: .18; }
         .tgs-conf-plus.last { top: 100%; }
         .tgs-conf-plus:hover, .tgs-conf-plus:focus-visible { opacity: 1; }
         .tgs-conf-row, .tgs-conf-text { box-sizing: border-box; padding: 0 12px; font: 13px/20px Consolas, Menlo, monospace;
@@ -109,9 +109,9 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         .tgs-conf-row.warning { background: #d2992224; }
         .tgs-conf-row.suspended { background: #bb800926; }
         .tgs-conf-row.ignored { background: #6e768130; }
-        .tgs-conf-row.flash { background: #ffbe3840; }
+        .tgs-conf-row.flash { background: rgb(var(--tgs-accent-rgb, 255 182 56) / 0.25); }
         .tgs-conf-text { position: absolute; top: 6px; left: 56px; width: calc(100% - 56px); height: calc(100% - 12px); margin: 0;
-            border: 0; outline: none; resize: none; overflow: hidden; color: #ddd; background: transparent; caret-color: #ffbe38; }
+            border: 0; outline: none; resize: none; overflow: hidden; color: #ddd; background: transparent; caret-color: var(--tgs-accent, #FFB638); }
         .tgs-conf-status { color: #aaa; font-size: 13px; }
         .tgs-conf-status.error { color: #ff8b84; }
         .tgs-conf-diagnostics { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.5; }
@@ -130,10 +130,10 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         .tgs-conf-dialog header { padding: 16px 20px 8px; font-size: 18px; }
         .tgs-conf-dialog .body { padding: 8px 20px; overflow: auto; font-size: 14px; line-height: 1.6; }
         .tgs-conf-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px 20px 16px; }
-        .tgs-conf-dialog .primary { color: #171717; background: #ffbe38; }
+        .tgs-conf-dialog .primary { color: #171717; background: var(--tgs-accent, #FFB638); }
         .tgs-conf-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
         .tgs-conf-tabs button { padding: 6px 12px; color: #ccc; background: #2a2a2a; border: 0; border-radius: 3px; font: inherit; font-size: 13px; cursor: pointer; }
-        .tgs-conf-tabs button[aria-selected="true"] { color: #171717; background: #ffbe38; }
+        .tgs-conf-tabs button[aria-selected="true"] { color: #171717; background: var(--tgs-accent, #FFB638); }
         .tgs-conf-pick { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid #2c2c2c; }
         .tgs-conf-pick-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
         .tgs-conf-pick .meta { color: #999; font-size: 12px; }
@@ -880,7 +880,7 @@ async function offerMpvConfDraft(player) {
     modal.innerHTML = '<div role="dialog" aria-modal="true" style="box-sizing:border-box;width:min(560px,calc(100vw - 32px));padding:20px;background:#1d1d1d;color:#eee;border:1px solid #444;border-radius:4px;font:14px/1.6 system-ui">' +
         '<div style="font-size:18px;margin-bottom:8px">mpv.conf 还有错误</div><div>你离开设置页时，编辑器里的修改还有错误，尚未保存。</div>' +
         '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px"><button type="button" data-choice="stay" style="min-height:40px;padding:8px 16px;color:#eee;background:#303030;border:0;border-radius:3px;font:inherit;cursor:pointer">返回修改</button>' +
-        '<button type="button" data-choice="force" style="min-height:40px;padding:8px 16px;color:#171717;background:#ffbe38;border:0;border-radius:3px;font:inherit;cursor:pointer">强行使用</button></div></div>';
+        '<button type="button" data-choice="force" style="min-height:40px;padding:8px 16px;color:#171717;background:var(--tgs-accent, #FFB638);border:0;border-radius:3px;font:inherit;cursor:pointer">强行使用</button></div></div>';
     document.body.appendChild(modal);
     const choice = await new Promise(resolve => modal.addEventListener('click', event => {
         const value = event.target.dataset?.choice;
@@ -928,7 +928,7 @@ function showMpvConfNotices(notices) {
         const action = document.createElement('button');
         action.type = 'button';
         action.textContent = label;
-        action.style.cssText = `min-height:40px;padding:8px 16px;border:0;border-radius:3px;font:inherit;cursor:pointer;${primary ? 'color:#171717;background:#ffbe38' : 'color:#eee;background:#303030'}`;
+        action.style.cssText = `min-height:40px;padding:8px 16px;border:0;border-radius:3px;font:inherit;cursor:pointer;${primary ? 'color:#171717;background:var(--tgs-accent, #FFB638)' : 'color:#eee;background:#303030'}`;
         action.addEventListener('click', () => {
             modal.remove();
             if (value === 'open') window.NativeShell?.openMpvSettings?.();

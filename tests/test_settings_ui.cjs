@@ -50,7 +50,7 @@ withBrowser({
 },async({evaluate,call})=>{
  const assertDrawerAlignment = async layout => {
   const positions=await evaluate(`(()=>{const position=row=>({icon:row.querySelector('.navDrawerListItemIcon').getBoundingClientRect().left,text:row.querySelector('.listItemBodyText').getBoundingClientRect().left});return {native:position(document.querySelector('.mainDrawer .navMenuOption')),categories:[...document.querySelectorAll('.mainDrawer [data-settings-category]')].map(row=>({category:row.dataset.settingsCategory,...position(row)}))}})()`);
-  assert.equal(positions.categories.length,8);
+  assert.equal(positions.categories.length,9);
   for(const category of positions.categories){
    assert.ok(Math.abs(category.icon-positions.native.icon)<1,`${layout}: ${category.category} icon must align with native General (${JSON.stringify(positions)})`);
    assert.ok(Math.abs(category.text-positions.native.text)<1,`${layout}: ${category.category} text must align with native General (${JSON.stringify(positions)})`);
@@ -68,6 +68,19 @@ withBrowser({
   await evaluate('document.fonts.ready');
   assert.equal(await evaluate('document.fonts.check(\'16px "Material Symbols Rounded"\')'),true,'local native icon font loaded');
  }
+ await evaluate('openSettingsCategory("appearance")');
+ assert.equal(await evaluate('document.querySelector("#tigerest-settings-inline .tgs-section.active")?.dataset.section'),'appearance','the Emby appearance route mounts its settings controller');
+ const selectedAccent=()=>evaluate(`document.querySelector('.tgs-section.active .tgs-accent [aria-checked="true"]')?.getAttribute('aria-label')`);
+ assert.equal(await selectedAccent(),'日光橙');
+ await evaluate(`document.querySelector('.tgs-section.active .tgs-accent [aria-label="薄荷青"]').click()`);
+ assert.deepEqual(await evaluate('saves.at(-1)'),['appearance','accent','#5CDEC6'],'the selected preset is saved');
+ assert.equal(await evaluate('getComputedStyle(document.documentElement).getPropertyValue("--tgs-accent").trim()'),'#5CDEC6','the new accent takes effect immediately');
+ await evaluate('openSettingsCategory("home")');
+ await evaluate('openSettingsCategory("appearance")');
+ assert.equal(await selectedAccent(),'薄荷青','the selection survives returning to appearance');
+ await evaluate('document.querySelector(".tgs-section.active .tgs-accent-reset").click()');
+ assert.deepEqual(await evaluate('saves.at(-1)'),['appearance','accent','#FFB638'],'restore default persists the original accent');
+ assert.equal(await selectedAccent(),'日光橙');
  await evaluate('openSettingsCategory("home")');
  assert.equal(await evaluate(`document.querySelector('[data-setting="main.fullscreen"]')`),null,'runtime fullscreen is not an editable startup setting');
  assert.equal(await evaluate(`document.querySelector('[data-setting="home.startupFullscreen"] input')?.checked`),false,'new home startup preference defaults to windowed');
@@ -79,6 +92,9 @@ withBrowser({
  await evaluate(`document.querySelector('[data-setting="home.themeSongs"] input').click()`);
  assert.deepEqual(await evaluate('saves.at(-1)'),['home','themeSongs',false],'the theme song switch is saved');
  // Home media folders: shown or hidden, and their order, for this server and account.
+ const folderHelp=await evaluate(`document.querySelector('.tgs-home-libraries .fieldDescription').textContent`);
+ assert.doesNotMatch(folderHelp,/首页左侧/,'the banner grid has no left-hand library column');
+ assert.match(folderHelp,/右键.*长按.*横幅/,'the settings page points to both banner controls');
  const libraryRows=`[...document.querySelectorAll('.tgs-library-row')].map(row=>(row.querySelector('input').checked?'':'!')+row.querySelector('.tgs-library-name').textContent)`;
  const savedLayout=`JSON.parse(saves.filter(save=>save[1]==='libraryLayout').at(-1)[2])['fixture-server/fixture-user']`;
  const libraryButton=(label)=>`document.querySelector('[aria-label="${label}"]')`;
@@ -122,7 +138,7 @@ withBrowser({
  assert.equal(await evaluate('document.querySelectorAll("#tigerest-settings-inline .tgs-tabs, #tigerest-settings-inline [role=tablist]").length'),0,
   'content has no duplicate category navigation');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer [data-settings-category]")].map(row=>row.dataset.settingsCategory)'),
-  ['home','main','video','audio','subtitles','mpv','danmaku','shortcuts'],'all supported categories are in Emby left navigation');
+  ['appearance','home','main','video','audio','subtitles','mpv','danmaku','shortcuts'],'all supported categories are in Emby left navigation');
  // Emby's app group becomes the library group; player categories get their own.
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer .navMenuHeader")].map(node=>node.textContent)'),
   ['媒体库设置','播放器设置'],'settings drawer groups library and player settings');
@@ -142,8 +158,8 @@ withBrowser({
   ['媒体库设置','播放器设置'],'settings page groups library and player settings');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".dynamicRoutes .tigerest-player-settings-page [data-settings-category]")].map(row=>row.dataset.settingsCategory)'),
   ['main','video','audio','subtitles','mpv','danmaku','shortcuts'],'settings page player group holds the player categories in order');
- assert.deepEqual(await evaluate('[...document.querySelectorAll(".dynamicRoutes .listItemBodyText")].filter(node=>node.offsetParent).map(node=>node.textContent).slice(0,2)'),
-  ['General','首页设置'],'settings page library group keeps the library categories');
+ assert.deepEqual(await evaluate('[...document.querySelectorAll(".dynamicRoutes .listItemBodyText")].filter(node=>node.offsetParent).map(node=>node.textContent).slice(0,3)'),
+  ['General','外观','首页设置'],'settings page library group keeps the library categories');
  await evaluate('document.querySelector(".dynamicRoutes .tigerest-player-settings-page [data-settings-category=video]").click()');
  await new Promise(resolve=>setTimeout(resolve,80));
  assert.equal(await evaluate('document.querySelector("#tigerest-settings-inline .tgs-section.active")?.dataset.section'),'video','a grouped page row opens its category');
@@ -151,9 +167,9 @@ withBrowser({
  await evaluate('openSettingsCategory("audio")');
  const playbackCategoryTitle=await evaluate('window.tigerestAndroidApi ? "播放器" : "MPV 画质与插件"');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer .listItemBodyText")].filter(node=>node.offsetParent).map(node=>node.textContent)'),
-  ['General','首页设置','客户端','视频','音频','字幕',playbackCategoryTitle,'弹幕样式','快捷键'],'native menu has categories without a redundant parent entry');
+  ['General','外观','首页设置','客户端','视频','音频','字幕',playbackCategoryTitle,'弹幕样式','快捷键'],'native menu has categories without a redundant parent entry');
  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mainDrawer [data-settings-category] .md-icon")].map(node=>node.textContent.codePointAt(0))'),
-  [0xe88a,0xe30c,0xe04b,0xe050,0xe01c,0xe024,0xe0b7,0xe312],'native rows render each semantic category icon instead of arrows');
+  [0xe40a,0xe88a,0xe30c,0xe04b,0xe050,0xe01c,0xe024,0xe0b7,0xe312],'native rows render each semantic category icon instead of arrows');
  await assertDrawerAlignment('desktop');
  await evaluate(`document.querySelectorAll('.mainDrawer .listItem-content').forEach(node=>node.classList.replace('navMenuOption-listItem-content','navMenuOption-listItem-content-reduceleftpadding'))`);
  await assertDrawerAlignment('TV wrapper');
@@ -305,10 +321,10 @@ withBrowser({
  }
  await evaluate('openSettingsCategory("danmaku")');
  await evaluate('renderSettingsDrawer();new Promise(resolve=>setTimeout(resolve,20))');
- assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),8,'rerender does not duplicate native menu entries');
+ assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),9,'rerender does not duplicate native menu entries');
  assert.equal(await evaluate('document.querySelector(".mainDrawer [aria-current=page]").dataset.settingsCategory'),'danmaku','reset/rerender preserve selected category');
  await evaluate(`(()=>{const container=document.querySelector('.navDrawerItemsContainer');const rowItems=new Map([...container.children].map((row,index)=>[row,container.items[index]]));container.getItemFromElement=row=>rowItems.get(row);container.items=null;container.getItem=()=>null;for(const row of container.children){delete row.dataset.index;row.querySelector('.listItemBodyText').textContent=rowItems.get(row).Name;}window.virtualRowItems=rowItems;})()`);
- assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),8,'virtualized native rows resolve through getItemFromElement');
+ assert.equal(await evaluate('document.querySelectorAll(".mainDrawer [data-settings-category]").length'),9,'virtualized native rows resolve through getItemFromElement');
  await call('Emulation.setDeviceMetricsOverride',{width:360,height:740,deviceScaleFactor:1,mobile:true});
  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'phone has no document overflow');
@@ -354,8 +370,8 @@ withBrowser({
    items:[...nav.querySelectorAll('.tgs-nav-item')].map(node=>node.dataset.section),current:nav.querySelector('[aria-current=page]')?.dataset.section,
    options:[...select.querySelectorAll('optgroup')].map(group=>group.label+':'+[...group.children].map(option=>option.value).join(',')),
    title:document.getElementById('tgs-settings-title').textContent,active:document.querySelector('.tgs-section.active').dataset.section};})()`);
- assert.deepEqual(await standaloneNav(),{nav:true,select:false,groups:['播放器设置','媒体库设置'],items:['main','video','audio','subtitles','mpv','danmaku','shortcuts','home'],
-  current:'danmaku',options:['播放器设置:main,video,audio,subtitles,mpv,danmaku,shortcuts','媒体库设置:home'],title:'播放器设置',active:'danmaku'},'desktop dialog groups its categories beside the page');
+ assert.deepEqual(await standaloneNav(),{nav:true,select:false,groups:['播放器设置','媒体库设置'],items:['main','video','audio','subtitles','mpv','danmaku','shortcuts','appearance','home'],
+  current:'danmaku',options:['播放器设置:main,video,audio,subtitles,mpv,danmaku,shortcuts','媒体库设置:appearance,home'],title:'播放器设置',active:'danmaku'},'desktop dialog groups its categories beside the page');
  await evaluate(`document.querySelector('.tgs-nav-item[data-section="home"]').click()`);
  assert.deepEqual(await standaloneNav().then(({current,title,active})=>({current,title,active})),{current:'home',title:'媒体库设置',active:'home'},'side menu opens a category');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -375,6 +391,84 @@ withBrowser({
   await evaluate(`window.mount.dispose();delete window.${flag}`);
   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
  }
+ // Use the actual Android player entry script. Reset removes and rebuilds the
+ // overlay, which must not count as a return to the native video surface.
+ const activity=fs.readFileSync(path.resolve(__dirname,'../android/app/src/main/java/top/tigerest/theater/MainActivity.kt'),'utf8');
+ const playerScript=activity.match(/fun showWebSettings\([\s\S]*?evaluateJavascript\("([^"]+)"/)[1];
+ const backScript=activity.match(/web\.evaluateJavascript\("([^"]*tigerestClosePlayerSettings[^"]*)"/)[1];
+ const openPlayerSettings=section=>evaluate(playerScript.replace('${JSONObject.quote(section)}',JSON.stringify(section)));
+ const playerState=()=>evaluate(`({section:document.querySelector('#tigerest-settings-overlay .tgs-section.active')?.dataset.section||null,
+  returned:window.videoRestores,confirm:!!document.querySelector('.tgs-confirm-modal'),overflow:document.body.style.overflow})`);
+ const resetPlayerSection=()=>evaluate(`document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset').click();
+  document.querySelector('.tgs-confirm-modal button:last-child').click()`);
+ const holdMount=()=>evaluate(`window.originalDiagnostics=api.player.mpvDiagnostics;
+  api.player.mpvDiagnostics=()=>new Promise(resolve=>{window.resumeMount=()=>{api.player.mpvDiagnostics=originalDiagnostics;resolve({});}});void 0`);
+ await evaluate(`window.videoRestores=0;window.tigerestAndroidApi={player:{setVideoOnlyMode:on=>{if(on)videoRestores++}}}`);
+ const before=await playerState();
+ assert.equal(await openPlayerSettings('danmaku'),true);
+ await holdMount();
+ await resetPlayerSection();
+ assert.deepEqual(await playerState(),before,'Android player stays hidden throughout reset, including the gap before remount');
+ await evaluate('resumeMount()');
+ assert.deepEqual(await playerState(),{...before,section:'danmaku',overflow:'hidden'},'reset restores the active player section');
+ await resetPlayerSection();
+ await evaluate("document.querySelector('#tigerest-settings-overlay .tgs-close').click()");
+ assert.deepEqual(await playerState(),{...before,returned:1},'closing after repeated resets restores native playback exactly once');
+ const closed={...before,returned:1};
+ // Native Back restores video itself. Closing the web session must be silent
+ // even if a late diagnostics result arrives during a subsequent visit.
+ await holdMount();
+ await openPlayerSettings('video');
+ await evaluate(backScript);
+ await evaluate('api.player.mpvDiagnostics=originalDiagnostics;void 0');
+ await openPlayerSettings('danmaku');
+ await evaluate('resumeMount()');
+ assert.deepEqual(await playerState(),{...closed,section:'danmaku',overflow:'hidden'},'late first mount cannot replace or close a new session');
+ await evaluate("document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset').click()");
+ assert.equal((await playerState()).confirm,true);
+ await evaluate(backScript);
+ assert.deepEqual(await playerState(),closed,'system Back also removes an in-page confirmation');
+ await openPlayerSettings('video');
+ await holdMount();
+ await resetPlayerSection();
+ await evaluate(backScript);
+ await evaluate('resumeMount()');
+ assert.deepEqual(await playerState(),closed,'system Back during reset leaves no replacement behind');
+ await openPlayerSettings('video');
+ await evaluate(`(()=>{const select=document.querySelector('#tigerest-settings-overlay .tgs-category-select');
+  select.value='appearance';select.dispatchEvent(new Event('change'))})()`);
+ await resetPlayerSection();
+ assert.deepEqual(await playerState(),{...closed,section:'appearance',overflow:'hidden'},'reset keeps the category chosen after entering from video');
+ await evaluate(backScript);
+ assert.deepEqual(await playerState(),closed,'system Back after remount disposes the replacement silently');
+ await openPlayerSettings('danmaku');
+ await evaluate(`window.saveReset=api.settings.resetToDefault;api.settings.resetToDefault=async()=>{throw Error('offline')};void 0`);
+ await resetPlayerSection();
+ assert.equal(await evaluate("document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset').disabled"),false,'failed reset allows retry');
+ await evaluate(`api.settings.resetToDefault=()=>new Promise(resolve=>{window.finishReset=resolve});void 0`);
+ await resetPlayerSection();
+ await evaluate("document.querySelector('#tigerest-settings-overlay .tgs-close').click()");
+ await evaluate('api.settings.resetToDefault=saveReset;finishReset()');
+ assert.deepEqual(await playerState(),{...before,returned:2},'a late reset reply cannot reopen a closed overlay');
+ await openPlayerSettings('video');
+ await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+ assert.deepEqual(await playerState(),{...before,returned:3},'Escape closes the current player session once');
+ await evaluate('mountTigerestSettings(null,"audio").then(panel=>window.mount=panel)');
+ await openPlayerSettings('video');
+ assert.deepEqual(await playerState(),{...before,section:'audio',returned:4,overflow:'hidden'},'an unavailable overlay returns to playback without taking ownership of another entry');
+ await evaluate('window.mount.dispose()');
+ assert.deepEqual(await playerState(),{...before,returned:4},'a non-player overlay cannot trigger a player return');
+ const overlayStyles=()=>evaluate(`[...document.head.querySelectorAll('style')].filter(s=>s.textContent.includes('#tigerest-settings-overlay {')).length`);
+ const stylesBefore=await overlayStyles();
+ await openPlayerSettings('video');
+ await evaluate('window.videoDescriptions=jmpInfo.settingsDescriptions.video;jmpInfo.settingsDescriptions.video={};void 0');
+ await resetPlayerSection();
+ await evaluate('jmpInfo.settingsDescriptions.video=videoDescriptions;void 0');
+ assert.deepEqual(await playerState(),{...before,returned:5},'failed remount restores the player once');
+ assert.equal(await overlayStyles(),stylesBefore,'a failed remount cannot leak styles');
+ await evaluate('delete window.tigerestAndroidApi');
+ assert.equal(await openPlayerSettings('video'),false,'a page without the Android bridge declines the session for native fallback');
+ console.log('Android settings JS: delayed reset, repeated resets, system Back, stale mount, Escape and failed entry passed');
  // Jellyfin has no Emby settings route: its user menu opens the overlay, which
  // reads the account from the connection manager the Jellyfin plugin received.
  await evaluate(fs.readFileSync(path.resolve(__dirname,'../native/jellyfinPlugin.js'),'utf8'));
