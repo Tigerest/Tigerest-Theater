@@ -2050,6 +2050,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     const close = () => {
         if (disposed) return;
         disposed = true;
+        if (options.nativeBack && clientSettingsBack === handleBack) clientSettingsBack = null;
         resetAbort.abort();
         replacementMount?.dispose();
         signal?.removeEventListener('abort', close);
@@ -2061,6 +2062,10 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         if (mpvConfEditor?.pendingErrors() && await mpvConfEditor.confirmLeave() === 'stay') return false;
         close();
         return true;
+    };
+    const handleBack = () => {
+        if (cancelConfirmation) cancelConfirmation();
+        else leave();
     };
     const onKeyDown = event => {
         if (event.key === 'Escape') { event.preventDefault(); leave(); }
@@ -2087,6 +2092,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     if (signal?.aborted) { close(); return; }
     activate(activeSection);
     if (!host) {
+        // Keep the old handler during a reset so Back can abort the remount.
+        if (options.nativeBack) clientSettingsBack = handleBack;
         // Phones and tablets: a focused search field raises the on-screen keyboard
         // over the lower half of the settings, its buttons included.
         if (window.tigerestIPadApi || window.tigerestAndroidApi) { dialog.tabIndex = -1; dialog.focus({preventScroll: true}); }
@@ -2117,7 +2124,19 @@ async function openTigerestSettings(section = 'mpv') {
         } catch (error) { console.warn('Unable to open the Emby settings route'); }
     }
     // Jellyfin and the first-run/server selection pages have no Emby router.
-    return mountTigerestSettings(null, section, null, null, {apiProvider: currentSessionApiClient});
+    const options = {apiProvider: currentSessionApiClient};
+    if (!window.tigerestAndroidApi) return mountTigerestSettings(null, section, null, null, options);
+    // Claim Android Back while diagnostics are pending, before the overlay
+    // can take over. An old request must not release a newer session's handler.
+    if (clientSettingsBack) return;
+    const controller = new AbortController();
+    const cancel = () => { clientSettingsBack = null; controller.abort(); };
+    clientSettingsBack = cancel;
+    try {
+        return await mountTigerestSettings(null, section, null, controller.signal, {...options, nativeBack: true});
+    } finally {
+        if (clientSettingsBack === cancel) clientSettingsBack = null;
+    }
 }
 // The Android player owns one settings session across every reset. Removing
 // the old overlay during a refresh is not a request to show the video again.
@@ -2316,7 +2335,7 @@ function currentServerLabel() {
     try { return new URL(current || window.location.href).host; } catch { return '当前服务器'; }
 }
 
-let clientMenu = null, clientMenuAnchor = null;
+let clientMenu = null, clientMenuAnchor = null, clientSettingsBack = null;
 function closeClientMenu(restoreFocus = true) {
     if (!clientMenu) return false;
     const anchor = clientMenuAnchor;
@@ -2332,6 +2351,7 @@ function closeClientMenu(restoreFocus = true) {
 // only the top dialog before the shell considers navigating away from home.
 window.tigerestClientMenuBack = () => {
     if (window.TigerestTour?.back?.() === true) return true;
+    if (clientSettingsBack) { clientSettingsBack(); return true; }
     const dialogs = document.querySelectorAll('dialog.tg-home-dialog[open]');
     const top = dialogs[dialogs.length - 1];
     if (!top) return closeClientMenu();

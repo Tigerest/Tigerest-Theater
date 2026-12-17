@@ -444,8 +444,11 @@
     // selection changes at most two layers are ever visible.
     function Crossfade(container) { this.container = container; this.reset(); }
     Crossfade.prototype.reset = function () { this.next = this.fading = null; };
+    Crossfade.prototype.cancelPending = function () {
+        this.next?.remove();
+        this.next = null;
+    };
     Crossfade.prototype.queue = function (node) {
-        if (this.next && this.next !== this.fading) this.next.remove();
         this.next = node; node.tgReady = false; this.container.append(node);
     };
     Crossfade.prototype.loading = function (node) { return node === this.next && !node.tgReady; };
@@ -1522,18 +1525,23 @@
     };
     Gallery.prototype.loadArt = function (card, selection, settle) {
         clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
+        // A decoded layer can still be waiting for the previous fade to end.
+        // Invalidate it now, before the new hover's settling delay.
+        this.art.cancelPending();
         const url = this.data.artwork(card.item, 'hero');
         if (!url) { this.fadeOutArt(); return; }
+        const shown = this.heroImages.lastElementChild;
+        if (shown && !shown.classList.contains('tg-leaving') && shown.getAttribute('src') === url) return;
         const current = () => this.valid() && selection === this.selection;
         const load = () => {
-            if (!current() || (url === this.shownArt && !this.art.next)) return;
+            if (!current()) return;
             const image = element('img', 'tg-poster-image tg-pending'); image.alt = ''; image.draggable = false; image.decoding = 'async';
             if (!hasBackdrop(card.item)) image.classList.add('is-poster');
             this.art.queue(image);
             // Decoded off the main thread before it shows, so its first frame
             // is not a decode; a newer selection meanwhile keeps it hidden.
             image.onload = () => {
-                const ready = () => { if (current()) { clearTimeout(this.artworkStall); this.shownArt = url; this.art.loaded(image); } };
+                const ready = () => { if (current()) { clearTimeout(this.artworkStall); this.art.loaded(image); } };
                 image.decode ? image.decode().then(ready, ready) : ready();
             };
             image.onerror = () => { image.remove(); if (current()) { clearTimeout(this.artworkStall); this.art.reset(); this.fadeOutArt(); } };
@@ -1544,7 +1552,6 @@
     };
     // The artwork on show fades out, leaving the panel's own colour.
     Gallery.prototype.fadeOutArt = function () {
-        this.shownArt = '';
         for (const node of this.heroImages.querySelectorAll('.is-visible:not(.tg-leaving)')) {
             if (node === this.art.fading) this.art.fading = null;
             node.classList.add('tg-leaving');
@@ -1554,7 +1561,7 @@
     };
     Gallery.prototype.clearArtwork = function () {
         clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
-        this.art.reset(); this.heroImages.replaceChildren(); this.shownArt = '';
+        this.art.reset(); this.heroImages.replaceChildren();
     };
     Gallery.prototype.clear = function () {
         ++this.selection; this.root.classList.remove('tg-ready');

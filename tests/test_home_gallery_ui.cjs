@@ -225,6 +225,21 @@ withBrowser(routes,async({evaluate,call})=>{
   await fx.settledArt('timing');
   return {peak,fade:timing.duration};`);
 
+ await step('a decoded picture waiting behind a fade cannot overtake a newer hover',`
+  const g=gallery,row=g.rows.recent;
+  g.select(8,false,0,'recent');
+  const fade=await wait(()=>g.art.fading?.getAnimations()[0],'first fade');
+  fade.pause();
+  g.select(9,false,0,'recent');
+  const queued=await wait(()=>g.art.next?.tgReady&&g.art.next,'decoded but still queued');
+  fx.hover(fx.cover('recent',10));
+  check(g.index===10,'the next hover changes selection immediately');
+  fade.finish();await fade.finished;
+  check(!queued.isConnected,'the stale picture must be discarded before the hover delay elapses');
+  await wait(()=>g.heroImages.querySelector('.is-visible:last-child')?.src===g.data.artwork(row.cards[10].item,'hero'),'latest hover');
+  await fx.settledArt('latest hover completed');
+  check(fx.layers().all===1,'the latest picture is the only remaining layer');`);
+
  await step('slow and broken pictures',`
   const g=gallery;
   const create=document.createElement.bind(document);
