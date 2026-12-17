@@ -306,6 +306,17 @@ window.apiPromise = createApi().then(async api => {
                 if (typeof value === 'string') rawSettings.main.knownServers = value;
             } catch (error) { console.warn('Remembered servers are unavailable'); }
         }
+        // Every origin has its own bootstrap/session snapshot, but reordering a
+        // folder writes the layout map for ALL servers. Read the current map
+        // (including a reset to "") before the gallery can edit it.
+        if (rawSettings.home) {
+            await Promise.all(Object.keys(rawSettings.home).map(async key => {
+                try {
+                    const value = await api.settings.value('home', key);
+                    if (typeof value === typeof rawSettings.home[key] && value != null) rawSettings.home[key] = value;
+                } catch (error) { /* Older hosts may not expose every home setting. */ }
+            }));
+        }
         // The app theme is shared between servers. This origin may still have
         // a colour from before the user changed it on a different server.
         if (rawSettings.appearance && 'accent' in rawSettings.appearance) {
@@ -798,7 +809,10 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
     };
     const render = focus => {
         list.replaceChildren(...rows.map((row, index) => {
-            const name = row.library.Name || '媒体库 ' + (index + 1);
+            // The first row switches between continue/favorites. The banner
+            // always opens favorites, even with the legacy continue layout ID.
+            const name = ['continue', 'favorites'].includes(row.library.kind)
+                ? '我的收藏' : row.library.Name || '媒体库 ' + (index + 1);
             const item = element('li', 'tgs-library-row');
             const label = element('label', 'tgs-library-check');
             const box = element('input', 'tgs-switch');
@@ -857,7 +871,7 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
         }
     };
     load();
-    return {node, reload: load, dispose: () => abort.abort()};
+    return {node, dispose: () => abort.abort()};
 }
 
 // Qt injects webAppearance.js into an isolated world. Keep the palette beside
@@ -1657,8 +1671,6 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     const saveSetting = (section, key, value) => {
         jmpInfo.settings[section][key] = value;
         if (section === 'appearance' && key === 'accent') window.TigerestAppearance?.applyAccent(value);
-        // The list of home folders names the summary entry that was just chosen.
-        if (section === 'home' && key === 'summaryEntry') homeLibraries?.reload();
         if (section === 'video' && key === 'aiRife') updateRifeStatus();
         if (section === 'video' && (key === 'aiRifeModel' || key === 'aiRifeTarget')) {
             const control = settingControls.get(key);
@@ -2124,7 +2136,13 @@ async function openTigerestSettings(section = 'mpv') {
         } catch (error) { console.warn('Unable to open the Emby settings route'); }
     }
     // Jellyfin and the first-run/server selection pages have no Emby router.
-    const options = {apiProvider: currentSessionApiClient};
+    // The Jellyfin home stays mounted below the overlay. Reconcile it once
+    // on close, including after a reset remount, before a drag can save stale rows.
+    const gallery = window.TigerestHomeMotion?.gallery;
+    const generation = gallery?.generation;
+    const options = {apiProvider: currentSessionApiClient, onClose: () => {
+        if (gallery && gallery === window.TigerestHomeMotion?.gallery) gallery.refreshPreferences?.(generation);
+    }};
     if (!window.tigerestAndroidApi) return mountTigerestSettings(null, section, null, null, options);
     // Claim Android Back while diagnostics are pending, before the overlay
     // can take over. An old request must not release a newer session's handler.

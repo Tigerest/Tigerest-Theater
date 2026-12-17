@@ -292,9 +292,15 @@ void TestSettings::testPageResetKeepsHiddenValues()
   marker->setValue(true);
 
   // "Restore this page" resets what the page shows, not one-time markers.
+  QSignalSpy updates(&SettingsComponent::Get(), &SettingsComponent::sectionValueUpdate);
   section.resetValues(true);
   QCOMPARE(section.value("shown"), QVariant(1));
   QCOMPARE(section.value("migrated"), QVariant(true));
+  QCOMPARE(updates.count(), 1);
+  QCOMPARE(updates.first().at(0).toString(), QString("testSection"));
+  QCOMPARE(updates.first().at(1).toMap(), (QVariantMap{{"shown", 1}}));
+  section.resetValues(true);
+  QCOMPARE(updates.count(), 1);
 
   section.resetValues();
   QCOMPARE(section.value("migrated"), QVariant(false));

@@ -578,6 +578,43 @@ withBrowser(routes,async({evaluate,call})=>{
   if(layout.height!==null)assert.ok(layout.height>=40,'the window control is large enough to touch');
  }
  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+ if(process.argv.includes('--webengine')){
+  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate('window.tigerestAndroidApi=null;true');
+  // Exercise the compiled shell and QWebChannel, not the settings fixture's mock.
+  await step('settings overlay and the active home share a layout',`
+   const g=gallery, prior=window.TigerestHomeMotion;
+   window.TigerestHomeMotion={gallery:g};
+   window.tigerestSessionConnections={currentApiClient:()=>fx.api};
+   try {
+    await window.tigerestOpenMpvSettings('home');
+    const boxes=()=>document.querySelectorAll('#tigerest-settings-overlay .tgs-library-row input');
+    await wait(()=>boxes().length===8,'account folders in the overlay');
+    boxes()[2].click();
+    const saved=await api.settings.value('home','libraryLayout');
+    const key=TigerestHomeData.layoutKey(fx.api);
+    check(JSON.parse(saved)[key].includes('!library2'),'hidden by the client settings');
+    document.querySelector('#tigerest-settings-overlay .tgs-close').click();
+    await wait(()=>!document.querySelector('#tigerest-settings-overlay'),'close the overlay');
+    check(!g.folder('library2'),'a hidden banner disappears without leaving the page');
+    g.moveFolder('library6','library0');
+    check(JSON.parse(await api.settings.value('home','libraryLayout'))[key].includes('!library2'),'dragging preserves the other change');
+   } finally {window.TigerestHomeMotion=prior;delete window.tigerestSessionConnections;}
+  `);
+  await step('resetting a section updates both the native and visible accent',`
+   await window.tigerestOpenMpvSettings('appearance');
+   document.querySelector('.tgs-section.active .tgs-accent [aria-label="薄荷青"]').click();
+   check(await api.settings.value('appearance','accent')==='#5CDEC6','picked a non-default accent');
+   const panel=document.getElementById('tigerest-settings-overlay');
+   panel.querySelector('.tgs-section.active .tgs-reset').click();
+   document.querySelector('.tgs-confirm-modal button:last-child').click();
+   await wait(()=>!panel.isConnected&&document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset'),'remount after a reset');
+   check(await api.settings.value('appearance','accent')==='#FFB638','native reset');
+   check(jmpInfo.settings.appearance.accent==='#FFB638','reset reached the page mirror');
+   check(getComputedStyle(document.documentElement).getPropertyValue('--tgs-accent').trim()==='#FFB638','the page uses the reset colour');
+   document.querySelector('#tigerest-settings-overlay .tgs-close').click();
+  `);
+ }
  const left=await evaluate('(()=>{window.tigerestAndroidApi=null;const host=document.getElementById("home");gallery.destroy();return {children:host.children.length,height:host.style.height,cls:host.className};})()');
  assert.deepEqual(left,{children:0,height:'',cls:''},'destroy releases the host');
  console.log('home gallery checks passed');

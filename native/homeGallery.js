@@ -1048,6 +1048,21 @@
         row.list.scrollLeft = 0;
         if (row.cards.length || !this.cards.length) this.finishRows(request, 'recent');
     };
+    Gallery.prototype.refreshPreferences = function (generation) {
+        if (!this.valid(generation)) return;
+        const Home = window.TigerestHomeData;
+        if (Home.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder) !== this.order ||
+            Home.summaryEntry().Id !== this.summary?.Id) {
+            this.start().catch(error => console.warn('Unable to refresh home preferences', error));
+            return;
+        }
+        if (!this.layoutRows) return; // start() will read the layout when the folders arrive.
+        const rows = Home.arrange(this.candidates, Home.readLayout(Home.layoutKey(this.api)));
+        if (rows.some(({library, visible}, i) =>
+            library.Id !== this.layoutRows[i]?.library.Id || visible !== this.layoutRows[i].visible)) {
+            this.applyLayout(rows, false);
+        }
+    };
     Gallery.prototype.moveFolder = function (moving, target) {
         const rows = (this.layoutRows || []).slice(), ids = rows.map(row => folderOf(row.library).Id);
         const from = ids.indexOf(moving), to = ids.indexOf(target);
