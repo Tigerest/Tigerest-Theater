@@ -57,6 +57,12 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
     // A read of the whole list of shows or films with the fields the index is made of: what the first visit
     // does and a later one does not (that one asks what changed, and for the user's own marks, which are light).
     const wholeReads = () => fixture.log.filter(query => /^(Series|Movie)$/.test(query.IncludeItemTypes || '') && query.Limit !== '0' && /ProviderIds/.test(query.Fields || '') && !query.MinDateLastSaved).length;
+    const focused = () => {
+        const element = document.activeElement;
+        if (!element || element === document.body) return '无';
+        const name = (element.getAttribute('aria-label') || element.textContent || element.tagName).trim().replace(/\s+/g, '_').slice(0, 16);
+        return name + ' ' + (element.matches(':focus-visible') ? '有框' : '无框');
+    };
     async function report() {
         if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');
         if (!ready) return say('墙 等设置 ' + [fixture.store.enabled(), fixture.store.metadata()].join('/'));
@@ -79,6 +85,8 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
             '播放 ' + fixture.state.played.length,
             // Requests for a context menu the page saw, how often the wall asked Emby for its menu, whether that is open, the work it was for, and where the last request was.
             '菜单 ' + asked + '/' + fixture.state.menus.length + ' ' + (fixture.state.menu ? '开' : '关') + ' ' + (fixture.state.menus[fixture.state.menus.length - 1]?.ids[0] || '—') + ' [' + askedAt + ']',
+            // What holds the keyboard focus, and whether it is drawn (:focus-visible).
+            '焦点 ' + focused(),
             '点 ' + touched + (failure ? ' · 错 ' + failure : '')].join(' · '));
     }
     async function start() {

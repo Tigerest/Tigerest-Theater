@@ -25,6 +25,8 @@ final class AnimeWallTests: XCTestCase {
         var menuWork = "", askedOnWork = false, askedAt = CGPoint(x: -1, y: -1)
         /// Where the last press landed in the page, and whether a click came of it.
         var touched = ""
+        /// What holds the keyboard focus, and whether it is drawn.
+        var focus = "", focusRing = false
 
         init(_ text: String) {
             self.text = text
@@ -56,6 +58,7 @@ final class AnimeWallTests: XCTestCase {
             askedOnWork = text.contains(" 卡@")
             let place = numbers("卡@(-?\\d+),(-?\\d+)\\]")
             if place.count == 2 { askedAt = CGPoint(x: place[0], y: place[1]) }
+            focus = word("焦点 (\\S+)"); focusRing = text.contains(" 有框 ·")
             touched = word("点 (.+)$")
         }
     }
@@ -101,6 +104,32 @@ final class AnimeWallTests: XCTestCase {
         wait(app, "The fixture page is up and the two settings are on", timeout: 60) { $0.text.hasPrefix("墙 未打开") }
         app.webViews.buttons[library].tap()
         return wait(app, "The library was read") { $0.complete && $0.columns > 0 }
+    }
+
+    /// 3.3.6 (shared e22c7e6): opened by a tap, the filter panel holds the focus
+    /// itself and × has no ring; closed, it gives the focus back to 全部筛选.
+    /// iPad. (From a keyboard × takes the focus with its ring; that the simulator
+    /// cannot show here: the keys reach the web view only while a text field has
+    /// the focus. Tab from the search box moves once, to the order list, whose
+    /// system picker then takes the keys, or back to 返回, and goes no further.)
+    @MainActor func testATappedFilterPanelHoldsTheFocusAndGivesItBack() throws {
+        let app = launch(); connect(app)
+        let opened = open(app, library: "打开剧集库")
+        guard opened.width >= 700 else { throw XCTSkip("The phone's panel is the edge test's") }
+        let web = app.webViews.firstMatch
+        let entry = web.descendants(matching: .any).matching(NSPredicate(format: "label == '全部筛选'")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), web.debugDescription)
+        let panel = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH '筛选番剧'")).firstMatch
+        entry.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), web.debugDescription)
+        Thread.sleep(forTimeInterval: 0.6)
+        keep(app, "anime-wall-ipad-filters-tapped")
+        app.webViews.buttons["关闭筛选"].firstMatch.tap()
+        let closed = wait(app, "× closes the panel and 全部筛选 has the focus again") { $0.page == "wall" && $0.focus == "全部筛选" }
+        XCTAssertEqual(closed.cards, opened.cards)
+        Thread.sleep(forTimeInterval: 0.4)
+        keep(app, "anime-wall-ipad-filters-closed")
+        print("The focus given back after a tap is \(closed.focusRing ? "drawn" : "not drawn")")
     }
 
     /// A phone's wall is two or three posters wide with no filter rail: 筛选
