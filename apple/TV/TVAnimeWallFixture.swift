@@ -17,13 +17,17 @@ import Foundation
     private let absent: [Work]
 
     /// `item`: what every card opens, the fixture having one series and one film.
-    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue) {
+    /// `poster`: a picture for a card from --tv-fixture-art, by the card's id.
+    /// `showcase` (--tv-fixture-showcase): the first row as hard as cards come.
+    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue, poster: @MainActor (String) -> URL? = { _ in nil }, showcase: Bool = false) {
         libraryName = name; self.kind = kind; self.backend = backend
         let all = kind == .series ? Self.series : Self.films
         works = all.map { work in
             var work = work
             work.card.item = item
             if !backend { work = Self.embyOnly(work) }
+            if showcase { work = Self.crowded(work) }
+            work.card.poster = poster(work.card.id)
             return work
         }
         absent = backend && kind == .series ? Self.absent : []
@@ -181,6 +185,22 @@ import Foundation
     }
     fileprivate enum Air { case airing(Int, String), ended, upcoming(String) }
     fileprivate enum Watch { case unseen, following(seen: Int, new: Bool), shelved(seen: Int), done }
+
+    /// Every mark at once on the first row's cards: a title on two lines, a
+    /// score that names its source and an unwatched count of three digits, so
+    /// that the corners, the row's top edge and the white over a light poster
+    /// can be looked at (Codex, Apple stage 3b).
+    private static func crowded(_ work: Work) -> Work {
+        var work = work
+        let long = ["fixture.anime.01": "星海纪事：群星之间寻找回家的航线", "fixture.anime.20": "猫又事务所 第二季 · 尾巴分成两条的委托人"]
+        guard ["fixture.anime.01", "fixture.anime.20", "fixture.anime.05", "fixture.anime.12"].contains(work.card.id) else { return work }
+        if let title = long[work.card.id] { work.card.title = title }
+        if work.card.score != nil { work.card.scoreSource = "TMDB" }
+        work.card.finished = false
+        work.card.unwatched = ["fixture.anime.01": 128, "fixture.anime.20": 112, "fixture.anime.05": 245, "fixture.anime.12": 9][work.card.id]
+        work.card.hasNew = work.card.id == "fixture.anime.01"
+        return work
+    }
 
     /// With Emby's data alone: TMDB's score, no tags, makers or rank, and no count of what is missing.
     private static func embyOnly(_ work: Work) -> Work {

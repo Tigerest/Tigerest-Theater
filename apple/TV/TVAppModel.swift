@@ -693,7 +693,8 @@ final class TVAppModel: ObservableObject {
                 if fixtureActive {
                     guard animeWallPreview else { continue }
                     let opens = kind == .series ? TVFixtures.children(of: page.item).first : TVFixtures.movie
-                    walls[page.id] = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null))
+                    walls[page.id] = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null,
+                                                                                 poster: { [weak self] in self?.fixturePicture($0, "poster") }, showcase: TVFixtures.showcase))
                 } else if let source = animeSource(for: page, kind) {
                     let wall = TVAnimeWallModel(source: source), id = page.id
                     wall.failed = { [weak self] in self?.dropAnimeWall(id) }
@@ -1430,7 +1431,8 @@ private enum TVFixtures {
         .object(["Id": .string("fixture.series"), "Name": .string("剧集"), "Type": .string("CollectionFolder"), "CollectionType": .string("tvshows")]),
     ]
     /// --tv-fixture-showcase adds what the detail pages must also lay out:
-    /// a specials season, a long title and a long description.
+    /// a specials season, a long title and a long description; on the anime
+    /// wall, a first row of cards with every mark at once.
     static let showcase = ProcessInfo.processInfo.arguments.contains("--tv-fixture-showcase")
     static let movie: JSONValue = .object(metadata.merging([
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),

@@ -334,7 +334,9 @@ struct TVAnimePoster: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.top, 30).padding(.bottom, 9)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                    // Dark enough behind the words that white reads over a light poster too (4.5:1 and up).
+                    .background(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.62), location: 0.45),
+                                                        .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom))
                 }
                 if let progress = card.progress {
                     GeometryReader { geometry in

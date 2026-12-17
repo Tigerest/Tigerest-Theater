@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The anime wall's skeleton and the settings beside it, with the remote, on
@@ -6,10 +7,10 @@ import XCTest
 /// works, their numbers and the filtering are the fixture's, not the index's.
 @MainActor
 final class TVAnimeWallTests: XCTestCase {
-    private func launch(wall: Bool = true, accent: String? = nil) -> XCUIApplication {
+    private func launch(wall: Bool = true, accent: String? = nil, extra: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--tv-fixture"] + (wall ? ["--tv-anime-wall"] : []) + (accent.map { ["--tv-fixture-accent", $0] } ?? [])
+        app.launchArguments = ["--tv-fixture"] + (wall ? ["--tv-anime-wall"] : []) + (accent.map { ["--tv-fixture-accent", $0] } ?? []) + extra
         app.launch()
         XCTAssertTrue(app.buttons["tv.library.fixture.series"].waitForExistence(timeout: 15))
         return app
@@ -192,8 +193,77 @@ final class TVAnimeWallTests: XCTestCase {
             expect("Only the followed works stay") { app.buttons["tv.anime.slot.fixture.anime.01"].exists }
             try focus("tv.anime.slot.fixture.anime.01", in: app)
             keep("时间表在追-聚焦-" + name, of: app)
+            let row = app.buttons["tv.anime.slot.fixture.anime.01"]
+            XCTAssertTrue(row.label.contains("在追"), "the reader says 在追 too: \(row.label)")
+
+            // The pills under the days have no picture: in 2026 夏 the ended works
+            // are one followed (排球部) and one not (风铃坂), each focused in turn.
+            try select("tv.anime.schedule.following", in: app)
+            try select("tv.anime.schedule.quarter", in: app)
+            try select("2026 夏", in: app)
+            let followed = app.buttons["tv.anime.slot.fixture.anime.15"], other = app.buttons["tv.anime.slot.fixture.anime.04"]
+            expect("The ended works are listed under the days") { followed.exists && other.exists }
+            XCTAssertTrue(followed.label.contains("在追"), followed.label)
+            XCTAssertFalse(other.label.contains("在追"), other.label)
+            try focus("tv.anime.slot.fixture.anime.04", in: app)
+            keep("时间表无图-未追聚焦-" + name, of: app)
+            try focus("tv.anime.slot.fixture.anime.15", in: app)
+            keep("时间表无图-在追聚焦-" + name, of: app)
             app.terminate()
         }
+    }
+
+    /// 3.3.6 (Codex, Apple stage 3b): the marks of a card over posters as they
+    /// come, light and dark, with a title on two lines, a score that names its
+    /// source and a count of three digits on the same card. The corners must not
+    /// meet, the row's tops stay in line and the white stays readable. The
+    /// posters are drawn here, in a folder of this run that goes with it.
+    func testCardMarksOverLightAndDarkPosters() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "tv-wall-art-" + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let posters: [(String, [UIColor])] = [
+            ("01", [UIColor(white: 0.98, alpha: 1), UIColor(red: 0.96, green: 0.92, blue: 0.80, alpha: 1)]),   // light: paper and cream
+            ("20", [UIColor(white: 0.04, alpha: 1), UIColor(red: 0.05, green: 0.08, blue: 0.20, alpha: 1)]),   // dark: night
+            ("05", [UIColor(red: 0.86, green: 0.93, blue: 1, alpha: 1), .white]),                               // light: sky
+            ("12", [UIColor(red: 0.12, green: 0.02, blue: 0.03, alpha: 1), UIColor(red: 0.55, green: 0.10, blue: 0.12, alpha: 1)]),
+            ("13", [UIColor(red: 1, green: 0.97, blue: 0.70, alpha: 1), .white]),
+        ]
+        for (number, colours) in posters {
+            try Self.poster(colours).write(to: folder.appending(path: "fixture.anime.\(number).poster.jpg"))
+        }
+        for (accent, name) in [("#5CDEC6", "薄荷青"), ("#E4E9F4", "雾白")] {
+            let app = launch(accent: accent, extra: ["--tv-fixture-showcase", "--tv-fixture-art", folder.path])
+            try select("tv.library.fixture.series", in: app)
+            let first = app.buttons["tv.anime.card.fixture.anime.01"]
+            expect("The first card takes the focus") { first.exists && first.hasFocus }
+            Thread.sleep(forTimeInterval: 1)
+            // The row's tops in line: the cards that are not focused start at one height.
+            let row = ["13", "20", "05", "12", "06"].map { app.buttons["tv.anime.card.fixture.anime." + $0].frame.minY }
+            XCTAssertLessThan((row.max() ?? 0) - (row.min() ?? 0), 1, "tops of the first row: \(row)")
+            // A long title takes two lines, and the line under it moves down rather than over it.
+            let long = app.staticTexts["tv.anime.title.fixture.anime.20"].frame, short = app.staticTexts["tv.anime.title.fixture.anime.13"].frame
+            XCTAssertGreaterThan(long.height, short.height * 1.6, "two lines: \(long) against \(short)")
+            keep("卡面压力-浅色焦点-" + name, of: app)
+            try focus("tv.anime.card.fixture.anime.20", in: app)
+            keep("卡面压力-深色焦点-" + name, of: app)
+            app.terminate()
+        }
+    }
+
+    /// A plain poster of two colours with a few soft shapes, the size Emby sends.
+    private static func poster(_ colours: [UIColor]) throws -> Data {
+        let size = CGSize(width: 400, height: 600)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours.map(\.cgColor) as CFArray, locations: [0, 1])!
+            cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            for (index, colour) in colours.reversed().enumerated() {
+                colour.withAlphaComponent(0.5).setFill()
+                cg.fillEllipse(in: CGRect(x: 40 + index * 150, y: 80 + index * 260, width: 220, height: 220))
+            }
+        }
+        return try XCTUnwrap(image.jpegData(compressionQuality: 0.85))
     }
 
     // MARK: The remote

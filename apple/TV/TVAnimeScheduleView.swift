@@ -136,7 +136,8 @@ struct TVAnimeScheduleView: View {
         }
         .focused($focused, equals: "tv.anime.slot." + entry.id)
         .accessibilityIdentifier("tv.anime.slot." + entry.id)
-        .accessibilityLabel([entry.card.title, entry.time, entry.episode, status(entry.state)].compactMap { $0 }.joined(separator: "，"))
+        // The bar is the only mark of 在追: the reader says it too.
+        .accessibilityLabel([entry.card.title, entry.following ? "在追" : nil, entry.time, entry.episode, status(entry.state)].compactMap { $0 }.joined(separator: "，"))
     }
 
     private func shelf(_ title: String, _ entries: [TVAnimeScheduleEntry]) -> some View {
@@ -148,10 +149,18 @@ struct TVAnimeScheduleView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
                     ForEach(entries) { entry in
-                        Button { open(entry) } label: { Text(entry.card.title).lineLimit(1) }
+                        Button { open(entry) } label: {
+                            HStack(spacing: 9) {
+                                // 在追 as on the rows: a bar in the text's colour, so it
+                                // stays on a focused pill (filled with the accent) too.
+                                if entry.following { Capsule().fill(.foreground).frame(width: 3, height: 20) }
+                                Text(entry.card.title).lineLimit(1)
+                            }
+                        }
                             .buttonStyle(TVAnimePillStyle(selected: entry.following)).focusEffectDisabled()
                             .focused($focused, equals: "tv.anime.slot." + entry.id)
                             .accessibilityIdentifier("tv.anime.slot." + entry.id)
+                            .accessibilityLabel(entry.following ? entry.card.title + "，在追" : entry.card.title)
                     }
                 }
                 .font(.system(size: 19)).padding(.horizontal, 6).padding(.vertical, 6)
