@@ -467,6 +467,48 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         return imageURL(itemID: art.itemID, type: art.type, index: art.index, tag: art.tag, maxWidth: purpose.maxWidth)
     }
 
+    /// The wide picture across the top of a detail page (EmbyHomeArtwork.detail).
+    public nonisolated func detailArtworkURL(for item: JSONValue) -> URL? {
+        guard let art = EmbyHomeArtwork.detail(item) else { return nil }
+        return imageURL(itemID: art.itemID, type: art.type, index: art.index, tag: art.tag, maxWidth: EmbyHomeArtwork.Purpose.hero.maxWidth)
+    }
+
+    /// Adds the item to the user's favorites or takes it out. The server
+    /// answers with the item's user data as it now stands.
+    public func setFavorite(_ itemID: String, _ favorite: Bool) async throws -> JSONValue {
+        try await setUserFlag(itemID, emby: "FavoriteItems", jellyfin: "UserFavoriteItems", on: favorite)
+    }
+
+    /// Marks the item watched or unwatched; for a series or season, every
+    /// episode in it. The server answers with the item's user data.
+    public func setPlayed(_ itemID: String, _ played: Bool) async throws -> JSONValue {
+        try await setUserFlag(itemID, emby: "PlayedItems", jellyfin: "UserPlayedItems", on: played)
+    }
+
+    private func setUserFlag(_ itemID: String, emby: String, jellyfin: String, on: Bool) async throws -> JSONValue {
+        let id = try Self.identifier(itemID)
+        let route = userRoute(emby: "\(emby)/\(id)", jellyfin: "\(jellyfin)/\(id)", query: [:])
+        let result = try await request(route.path, query: route.query, method: on ? "POST" : "DELETE", allowEmpty: true)
+        return result.object == nil ? .null : result
+    }
+
+    /// What 继续观看 on a series page plays: the episode of this series
+    /// stopped most recently, else the server's next up. nil when the server
+    /// names neither; an answer about another series is not taken.
+    public func nextEpisode(seriesID: String) async throws -> JSONValue? {
+        let id = try Self.identifier(seriesID)
+        let resume = userRoute(emby: "Items/Resume", jellyfin: "UserItems/Resume", query: [
+            "ParentId": id, "Limit": "1", "Recursive": "true", "MediaTypes": "Video", "IncludeItemTypes": "Episode",
+            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
+        ])
+        if let item = try await list(resume.path, query: resume.query, limit: 1).first, item["SeriesId"].string == id { return item }
+        let next = try await list("Shows/NextUp", query: [
+            "UserId": session.userID, "SeriesId": id, "Limit": "1",
+            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
+        ], limit: 1)
+        return next.first.flatMap { $0["SeriesId"].string == id ? $0 : nil }
+    }
+
     public func report(_ event: EmbyPlaybackEvent, playback: EmbyPlayback, position: Double, paused: Bool) async throws {
         let itemID = try Self.identifier(playback.item["Id"].string)
         guard position.isFinite, position >= 0, position < Double(Int64.max) / 10_000_000 else { throw CoreError.invalidRequest }

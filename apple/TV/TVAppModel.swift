@@ -10,6 +10,12 @@ enum TVWatchState: Equatable {
     case unplayed, partial(Double), played, remaining(Int)
 }
 
+/// 继续观看 on a series page: asked of the server for that series.
+struct TVSeriesNext: Equatable {
+    let seriesID: String
+    let choice: EmbyNextEpisode.Choice
+}
+
 struct TVBrowsePage: Identifiable {
     let id = UUID()
     var item: JSONValue
@@ -67,6 +73,13 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var episodeHasMore = false
     @Published private(set) var episodeSeasonsHaveMore = false
     @Published private var fixtureActive = false
+    @Published private(set) var seriesNext: TVSeriesNext?
+    /// The series whose 继续观看 is being asked of the server.
+    @Published private(set) var seriesNextLoading: String?
+    /// Favorite and watched changes still waiting for the server, by item id.
+    @Published private(set) var userDataPending: Set<String> = []
+    /// Why the last favorite or watched change did not happen.
+    @Published private(set) var userDataError: String?
 
     let player = TVPlaybackController()
     let fixtureMode: Bool
@@ -82,6 +95,10 @@ final class TVAppModel: ObservableObject {
     private var pendingStopReports = 0
     private var returnPageTask: Task<Void, Never>?
     private var detailReturnItemID: String?
+    private var seriesNextTask: Task<Void, Never>?
+    /// Fixture runs may draw local pictures from --tv-fixture-art (an absolute
+    /// folder of <item id>.<poster|cover|detail>.jpg); nothing else reads it.
+    private let fixtureArt: URL?
     private var episodeRequestID = UUID()
     private var episodeSeriesID: String?
     private var episodeOffset = 0
@@ -129,6 +146,7 @@ final class TVAppModel: ObservableObject {
         self.searchRoot = searchRoot
         self.animeRoot = animeRoot
         self.defaults = defaults
+        fixtureArt = fixtureMode ? Self.launchValue("--tv-fixture-art").flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil } : nil
         if !fixtureMode { savedServers = (try? store.loadState()) ?? ServerSessionHistory() }
         homeOrder = fixtureMode ? .resume : EmbyHomeOrder(rawValue: defaults.string(forKey: "tv.home.displayOrder") ?? "") ?? .resume
         homeSummary = EmbyHomeSummary(setting: fixtureMode ? nil : defaults.string(forKey: "tv.home.summaryEntry"))
@@ -327,6 +345,7 @@ final class TVAppModel: ObservableObject {
         cancelHome()
         player.stop()
         clearEpisodeContext(); detailReturnItemID = nil; localEpisodeUserData = [:]
+        seriesNextTask?.cancel(); seriesNext = nil; seriesNextLoading = nil; userDataError = nil
         do {
             if !fixtureMode { try store.clear(); savedServers = try store.loadState() }
             let list = titles, signedOut = session
@@ -462,6 +481,147 @@ final class TVAppModel: ObservableObject {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
         return arguments[index + 1]
+    }
+
+    /// A work's picture for a card, from the server (or the fixture's folder).
+    func artworkURL(for item: JSONValue, purpose: EmbyHomeArtwork.Purpose) -> URL? {
+        if fixtureArt != nil {
+            return fixturePicture(TVMedia.id(item), purpose == .poster ? "poster" : purpose == .cover ? "cover" : "detail")
+        }
+        return client?.homeArtworkURL(for: item, purpose: purpose)
+    }
+
+    /// The wide picture across the top of a detail page (EmbyHomeArtwork.detail).
+    func detailArtworkURL(for item: JSONValue) -> URL? {
+        if fixtureArt != nil {
+            let own = fixturePicture(TVMedia.id(item), item["Type"].string == "Episode" ? "cover" : "detail")
+            return own ?? [item["SeasonId"].string, item["SeriesId"].string].compactMap { $0 }.lazy.compactMap { self.fixturePicture($0, "detail") }.first
+        }
+        return client?.detailArtworkURL(for: item)
+    }
+
+    private func fixturePicture(_ id: String, _ kind: String) -> URL? {
+        guard let fixtureArt, !id.contains("/"), !id.hasPrefix(".") else { return nil }
+        let url = fixtureArt.appending(path: id + "." + kind + ".jpg")
+        return FileManager.default.isReadableFile(atPath: url.path) ? url : nil
+    }
+
+    /// What 继续观看 plays from the series or season page showing now: a
+    /// season picks from its episodes, a series asks the server.
+    var pageNextEpisode: EmbyNextEpisode.Choice? {
+        guard selectedItem == nil, let page = currentPage else { return nil }
+        switch page.item["Type"].string {
+        case "Season": return EmbyNextEpisode.pick(page.items)
+        case "Series": return seriesNext?.seriesID == TVMedia.id(page.item) ? seriesNext?.choice : nil
+        default: return nil
+        }
+    }
+
+    /// 继续观看 on the series page showing now is waiting for the server.
+    var pageNextPending: Bool {
+        guard selectedItem == nil, let page = currentPage, page.item["Type"].string == "Series" else { return false }
+        return seriesNextLoading == TVMedia.id(page.item)
+    }
+
+    /// Asks again what 继续观看 plays on the series page showing now. Without
+    /// an answer the button is left out; the seasons stay.
+    private func loadSeriesNext() {
+        guard selectedItem == nil, let page = currentPage, page.item["Type"].string == "Series" else { return }
+        let seriesID = TVMedia.id(page.item)
+        seriesNextTask?.cancel()
+        seriesNextLoading = seriesID
+        seriesNextTask = Task { [weak self] in
+            guard let self else { return }
+            var choice: EmbyNextEpisode.Choice?
+            if self.fixtureActive {
+                let episodes = TVFixtures.children(of: page.item).filter { ($0["IndexNumber"].number ?? 0) > 0 }.flatMap { TVFixtures.children(of: $0) }
+                choice = EmbyNextEpisode.pick(episodes.map(self.withLocalEpisodeProgress))
+            } else if let client = self.client {
+                if let episode = try? await client.nextEpisode(seriesID: seriesID) {
+                    let first = episode["ParentIndexNumber"].number == 1 && episode["IndexNumber"].number == 1
+                    choice = .init(episode: episode, started: !first || TVMedia.resumeSeconds(episode) > 0)
+                } else if page.item["UserData"]["Played"].bool != true,
+                          let season = page.items.first(where: { ($0["IndexNumber"].number ?? 0) > 0 }) ?? page.items.first,
+                          let episodes = try? await client.episodes(seriesID: seriesID, seasonID: TVMedia.id(season), limit: 5) {
+                    // Nothing watched yet: the first episode of the first season.
+                    choice = EmbyNextEpisode.pick(episodes.items)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if self.seriesNextLoading == seriesID { self.seriesNextLoading = nil }
+            guard self.selectedItem == nil, self.currentPage?.id == page.id else { return }
+            self.seriesNext = choice.map { TVSeriesNext(seriesID: seriesID, choice: $0) }
+        }
+    }
+
+    func setFavorite(_ item: JSONValue, _ favorite: Bool) async {
+        await changeUserData(item, played: nil, favorite: favorite)
+    }
+
+    /// Watched or not; a series or season changes every episode in it.
+    func setPlayed(_ item: JSONValue, _ played: Bool) async {
+        await changeUserData(item, played: played, favorite: nil)
+    }
+
+    private func changeUserData(_ item: JSONValue, played: Bool?, favorite: Bool?) async {
+        let id = TVMedia.id(item)
+        guard isAuthenticated, !userDataPending.contains(id) else { return }
+        userDataPending.insert(id); userDataError = nil
+        defer { userDataPending.remove(id) }
+        let account = session.map { $0.serverURL + "|" + $0.userID }
+        var answer = item["UserData"].object ?? [:]
+        if !fixtureActive {
+            guard let client else { return }
+            do {
+                let reply = if let played { try await client.setPlayed(id, played) } else { try await client.setFavorite(id, favorite ?? false) }
+                guard account == session.map({ $0.serverURL + "|" + $0.userID }) else { return }
+                for (key, value) in reply.object ?? [:] { answer[key] = value }
+            } catch {
+                guard account == session.map({ $0.serverURL + "|" + $0.userID }) else { return }
+                userDataError = (played == nil ? "没能更改收藏：" : "没能更改观看记录：") + error.localizedDescription
+                return
+            }
+            homeDirty = true
+        }
+        if let favorite { answer["IsFavorite"] = .bool(favorite) }
+        if let played {
+            answer["Played"] = .bool(played)
+            answer["PlaybackPositionTicks"] = .number(0); answer["PlayedPercentage"] = nil
+            if TVMedia.isContainer(item), played { answer["UnplayedItemCount"] = .number(0) }
+        }
+        applyUserData(.object(answer), to: id, cascadePlayed: TVMedia.isContainer(item) ? played : nil)
+        if played != nil { loadSeriesNext() }
+    }
+
+    /// Puts an item's new user data everywhere it is shown. Marking a series
+    /// or season also marks the seasons and episodes in it that are loaded.
+    private func applyUserData(_ userData: JSONValue, to id: String, cascadePlayed: Bool?) {
+        localEpisodeUserData[id] = nil
+        func updated(_ value: JSONValue) -> JSONValue {
+            guard var object = value.object else { return value }
+            if TVMedia.id(value) == id {
+                object["UserData"] = .object((value["UserData"].object ?? [:]).merging(userData.object ?? [:]) { $1 })
+                return .object(object)
+            }
+            guard let played = cascadePlayed, [value["SeriesId"].string, value["SeasonId"].string, value["ParentId"].string].contains(id) else { return value }
+            var data = value["UserData"].object ?? [:]
+            data["Played"] = .bool(played); data["PlaybackPositionTicks"] = .number(0); data["PlayedPercentage"] = nil
+            data["UnplayedItemCount"] = played ? .number(0) : nil
+            object["UserData"] = .object(data)
+            localEpisodeUserData[TVMedia.id(value)] = nil
+            return .object(object)
+        }
+        if let selectedItem { self.selectedItem = updated(selectedItem) }
+        for index in pages.indices {
+            pages[index].item = updated(pages[index].item)
+            pages[index].items = pages[index].items.map(updated)
+        }
+        episodeQueue = episodeQueue.map(updated)
+        episodeAdjacent = episodeAdjacent.map(updated)
+        episodeSeasons = episodeSeasons.map(updated)
+        homeCache.removeAll()
+        for index in homeCards.indices { homeCards[index].item = updated(homeCards[index].item) }
+        resume = resume.map(updated).filter { TVMedia.resumeSeconds($0) > 0 && $0["UserData"]["Played"].bool != true }
     }
 
     /// 汇总栏目: the entry after the libraries changes at once, and with it the
@@ -626,6 +786,7 @@ final class TVAppModel: ObservableObject {
         // Continue Watching has no page to open: its works are the row on the home.
         guard EmbyHomeData.summary(item) != .continue else { return }
         cancelHome()
+        userDataError = nil
         if let page = currentPage, page.pendingFocusItemID != nil,
            page.items.contains(where: { TVMedia.id($0) == TVMedia.id(item) }) {
             pages[pages.count - 1].pendingFocusItemID = nil
@@ -634,6 +795,8 @@ final class TVAppModel: ObservableObject {
             invalidateRequest()
             selectedItem = nil
             clearEpisodeContext(); detailReturnItemID = nil
+            // The next page's target may repeat this one's: let it arrive as a change.
+            focusTarget = nil
             pages.append(TVBrowsePage(item: item))
             await loadPage(append: false)
         } else {
@@ -662,6 +825,8 @@ final class TVAppModel: ObservableObject {
                 await self.loadPage(append: !page.items.isEmpty)
             }
         }
+        userDataError = nil
+        loadSeriesNext()
         if pages.isEmpty, selectedItem == nil {
             if homeDirty { refreshDirtyHome() }
             else if homeCards.isEmpty, let homeLibraryID { previewLibrary(homeLibraryID) }
@@ -797,6 +962,7 @@ final class TVAppModel: ObservableObject {
             let index = pages.count - 1
             pages[index].items = append ? page.items + result : result
             pages[index].favoriteWorks = favoriteWorks
+            if !append { loadSeriesNext() }
             pages[index].hasMore = !fixtureActive && !result.isEmpty && (totalCount.map { pages[index].items.count < $0 } ?? (result.count == batchSize))
             if let target = page.pendingFocusItemID {
                 if pages[index].items.contains(where: { TVMedia.id($0) == target }) {
@@ -813,7 +979,10 @@ final class TVAppModel: ObservableObject {
                 return
             }
             busy = false
-            if let first = result.first { focusTarget = "tv.item.\(TVMedia.id(first))" }
+            if !append, ["Series", "Season"].contains(page.item["Type"].string ?? ""), pageNextEpisode != nil || pageNextPending {
+                // The page opens on its title and 继续观看, as the other clients do.
+                focusTarget = "tv.detail.nextUp"
+            } else if let first = result.first { focusTarget = "tv.item.\(TVMedia.id(first))" }
         } catch {
             fail(error, request: id)
         }
@@ -821,6 +990,7 @@ final class TVAppModel: ObservableObject {
 
     private func loadDetail(_ item: JSONValue) async {
         if selectedItem == nil { detailReturnItemID = TVMedia.id(item) }
+        userDataError = nil
         // A previous detail's auxiliary request must not populate a new detail,
         // including when loading the new item itself fails.
         episodeRequestID = UUID(); episodeLoading = false
@@ -1089,6 +1259,7 @@ final class TVAppModel: ObservableObject {
         } else {
             resume.removeAll { TVMedia.id($0) == id }
         }
+        loadSeriesNext()
     }
 
     private func beginRequest() -> UUID {
@@ -1189,22 +1360,34 @@ private enum TVFixtures {
         .object(["Id": .string("fixture.movies"), "Name": .string("电影"), "Type": .string("CollectionFolder"), "CollectionType": .string("movies")]),
         .object(["Id": .string("fixture.series"), "Name": .string("剧集"), "Type": .string("CollectionFolder"), "CollectionType": .string("tvshows")]),
     ]
+    /// --tv-fixture-showcase adds what the detail pages must also lay out:
+    /// a specials season, a long title and a long description.
+    static let showcase = ProcessInfo.processInfo.arguments.contains("--tv-fixture-showcase")
     static let movie: JSONValue = .object(metadata.merging([
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
         "ProductionYear": .number(2026), "RunTimeTicks": .number(6_600 * 10_000_000),
         "Overview": .string("隔离测试内容：检验遥控器焦点、影片详情和返回导航。此内容未连接真实媒体服务器。"),
     ], uniquingKeysWith: { _, new in new }))
+    private static func episodeName(_ number: Int, season: Int) -> String {
+        switch season {
+        case 0: "特别篇：在群星尽头写给下一位旅人的长信，以及那些没有来得及说出口的话"
+        case 1: number == 1 ? "启程" : "群星之间"
+        default: number == 1 ? "归航" : "新的航线"
+        }
+    }
     static func episode(_ number: Int, season: Int = 1) -> JSONValue {
         var fields = metadata
         fields.merge([
             "Id": .string(season == 1 ? "fixture.episode.\(number)" : "fixture.episode.s\(season).\(number)"),
-            "Name": .string(season == 1 ? (number == 1 ? "启程" : "群星之间") : (number == 1 ? "归航" : "新的航线")),
+            "Name": .string(episodeName(number, season: season)),
             "Type": .string("Episode"), "SeriesName": .string("星海纪事"), "ParentIndexNumber": .number(Double(season)),
             "SeriesId": .string("fixture.show"), "SeasonId": .string(season == 1 ? "fixture.season" : "fixture.season.\(season)"),
-            "SeasonName": .string("第 \(season) 季"),
+            "SeasonName": .string(season == 0 ? "特别篇" : "第 \(season) 季"),
+            "PremiereDate": .string(String(format: "2026-%02d-%02dT00:00:00.0000000Z", season == 2 ? 10 : 4, min(28, 3 + number * 7))),
             "IndexNumber": .number(Double(number)), "RunTimeTicks": .number(2_700 * 10_000_000),
             "Overview": .string("隔离测试剧集，用于检查 SXXEXX 集数标记、切季选集与继续播放入口。"),
-            "UserData": .object(["PlaybackPositionTicks": .number(season == 1 && number == 1 ? 4 * 10_000_000 : 0)]),
+            "UserData": .object(["PlaybackPositionTicks": .number(season == 1 && number == 1 ? 4 * 10_000_000 : 0),
+                                 "Played": .bool(showcase && season == 2 && number == 1)]),
         ], uniquingKeysWith: { _, new in new })
         return .object(fields)
     }
@@ -1212,15 +1395,17 @@ private enum TVFixtures {
         switch TVMedia.id(item) {
         case "fixture.movies": [movie]
         case "fixture.series": [container(id: "fixture.show", name: "星海纪事", type: "Series")]
-        case "fixture.show": [season(1), season(2)]
+        case "fixture.show": (showcase ? [season(0)] : []) + [season(1), season(2)]
         case "fixture.season": [episode(1), episode(2)]
         case "fixture.season.2": [episode(1, season: 2), episode(2, season: 2)]
+        case "fixture.season.0": showcase ? [episode(1, season: 0)] : []
         case "tigerest-favorites": [movie, container(id: "fixture.show", name: "星海纪事", type: "Series")]
         default: []
         }
     }
     private static let metadata: [String: JSONValue] = [
         "ProductionYear": .number(2026), "Genres": .array([.string("科幻"), .string("冒险")]),
+        "CommunityRating": .number(8.6), "Studios": .array([.object(["Name": .string("测试工作室")])]),
         "People": .array([.object(["Name": .string("测试导演"), "Type": .string("Director")]),
                           .object(["Name": .string("测试演员"), "Type": .string("Actor"), "Role": .string("船长")])]),
         "MediaSources": .array([.object(["Container": .string("mp4"), "MediaStreams": .array([
@@ -1228,8 +1413,8 @@ private enum TVFixtures {
             .object(["Type": .string("Audio"), "Codec": .string("aac"), "Channels": .number(2)])])])])
     ]
     private static func season(_ number: Int) -> JSONValue {
-        var item = container(id: number == 1 ? "fixture.season" : "fixture.season.\(number)", name: "第 \(number) 季", type: "Season").object!
-        item["SeriesId"] = .string("fixture.show"); item["IndexNumber"] = .number(Double(number))
+        var item = container(id: number == 1 ? "fixture.season" : "fixture.season.\(number)", name: number == 0 ? "特别篇" : "第 \(number) 季", type: "Season").object!
+        item["SeriesId"] = .string("fixture.show"); item["IndexNumber"] = .number(Double(number)); item["SeriesName"] = .string("星海纪事")
         return .object(item)
     }
     static func homeCards(library: JSONValue) -> [EmbyHomeCard] {
@@ -1241,7 +1426,8 @@ private enum TVFixtures {
     private static func container(id: String, name: String, type: String) -> JSONValue {
         var item = metadata
         item.merge(["Id": .string(id), "Name": .string(name), "Type": .string(type), "IsFolder": .bool(true),
-                    "Overview": .string("星海纪事：隔离测试的剧集资料。")], uniquingKeysWith: { _, new in new })
+                    "Overview": .string(showcase ? "星海纪事：隔离测试的剧集资料。一艘小小的测绘船离开港口，沿着旧航图去寻找失联的灯塔。船员们在每一站停留，修好坏掉的信标，也听见了各自留在岸上的故事。这段简介故意写得很长，用来检查详情页只显示两行、其余内容留到下方剧情简介的排版。" : "星海纪事：隔离测试的剧集资料。")],
+                   uniquingKeysWith: { _, new in new })
         return .object(item)
     }
 }

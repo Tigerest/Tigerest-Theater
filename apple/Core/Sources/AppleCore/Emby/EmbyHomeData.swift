@@ -95,6 +95,26 @@ public struct EmbyHomeArtwork: Sendable, Equatable {
         }
         return image("Thumb") ?? image("Primary")
     }
+    /// The picture a detail page spreads across its top: an episode's own
+    /// still, a work's backdrop, else the parent work's backdrop. A poster is
+    /// never stretched across it; without a wide picture the page stays plain.
+    public static func detail(_ item: JSONValue) -> Self? {
+        guard let id = item["Id"].string else { return nil }
+        func image(_ type: String) -> Self? {
+            guard let tag = item["ImageTags"][type].string, !tag.isEmpty else { return nil }
+            return .init(itemID: id, type: type, index: nil, tag: tag)
+        }
+        var own: Self?
+        if let tag = item["BackdropImageTags"].array?.first?.string, !tag.isEmpty {
+            own = .init(itemID: id, type: "Backdrop", index: 0, tag: tag)
+        }
+        var parent: Self?
+        if let parentID = item["ParentBackdropItemId"].string, let tag = item["ParentBackdropImageTags"].array?.first?.string, !tag.isEmpty {
+            parent = .init(itemID: parentID, type: "Backdrop", index: 0, tag: tag)
+        }
+        if item["Type"].string == "Episode" { return image("Primary") ?? image("Thumb") ?? parent ?? own }
+        return own ?? parent ?? image("Thumb")
+    }
 }
 
 /// Native port of native/homeData.js. Cards are works; episode records provide activity.

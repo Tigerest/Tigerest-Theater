@@ -208,6 +208,24 @@
 			<key>fileRef</key>
 			<string>6A5F30DB64D9222125269643</string>
 		</dict>
+		<key>ACD42E5B190124F0D05B509C</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVDetailParts.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>A142C9BDB4739F3917131398</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>ACD42E5B190124F0D05B509C</string>
+		</dict>
 		<key>6E7612BBD635D390A05E5C20</key>
 		<dict>
 			<key>isa</key>
@@ -962,6 +980,7 @@
 				<string>52E141D1881DB289BBF6D75C</string>
 				<string>F3E8E7C923E1875C942E17F2</string>
 				<string>C14332578819677ADF203364</string>
+				<string>A142C9BDB4739F3917131398</string>
 				<string>B7FF496A9892449A43B3C024</string>
 				<string>F87FBBB5566401B3E997B000</string>
 				<string>CC84E1C1518BFCED5DD612EF</string>
@@ -1081,6 +1100,24 @@
 			<string>PBXBuildFile</string>
 			<key>fileRef</key>
 			<string>DE2699957FA8FAA41ECB4E72</string>
+		</dict>
+		<key>2B922F53CF3012B5EE3EC16A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TVUITests/TVDetailPageTests.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>68281B217261CD50FB0FD365</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>2B922F53CF3012B5EE3EC16A</string>
 		</dict>
 		<key>DBCF258C0E434F3DFBDA5648</key>
 		<dict>
@@ -1348,6 +1385,7 @@
 			<key>files</key>
 			<array>
 				<string>15337E357377ABB08C2F41AA</string>
+				<string>68281B217261CD50FB0FD365</string>
 				<string>C828527544ACF1E215C3BC8D</string>
 				<string>22BF870A2E521934442805DF</string>
 				<string>4A1AE29CF2EB46F1B935F711</string>
@@ -1411,6 +1449,7 @@
 				<string>DD4126E4173A096EECFC8C1C</string>
 				<string>3357339EA3127682501E11F3</string>
 				<string>6A5F30DB64D9222125269643</string>
+				<string>ACD42E5B190124F0D05B509C</string>
 				<string>6E7612BBD635D390A05E5C20</string>
 				<string>5542BE999FAD0F9371345324</string>
 				<string>374F0B047EC7FEECFD61F516</string>
@@ -1440,6 +1479,7 @@
 				<string>40E1B8C4265F6BE626998CBF</string>
 				<string>47BA0F7CDAFC13F6069E5813</string>
 				<string>DE2699957FA8FAA41ECB4E72</string>
+				<string>2B922F53CF3012B5EE3EC16A</string>
 				<string>DBCF258C0E434F3DFBDA5648</string>
 				<string>607D2E83A0DE4209D6D96353</string>
 				<string>524547BD5039F3964BC8A8C6</string>
