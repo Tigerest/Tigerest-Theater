@@ -18,6 +18,44 @@ for(let i=0;i<40;i++){
 }
 for(const name of ['anime','movies','series','favorites'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
 
+// A white still or a user's white banner must leave the labels readable. Hide
+// the actual glyphs so the screenshot samples the composited backdrop underneath.
+async function checkBrightArtwork(evaluate,call,width){
+ const samples=await evaluate(`(async()=>{
+  const g=gallery,art=g.libraryList.querySelector('.tg-library-art');
+  const style=document.head.appendChild(document.createElement('style'));
+  const custom=art.classList.contains('is-custom');
+  window.restoreBrightFixture=()=>{style.remove();art.classList.toggle('is-custom',custom);};
+  art.classList.add('is-custom');
+  style.textContent='.tg-hero-images,.tg-home .tg-library{background:white!important}.tg-poster-image,.tg-library-art{visibility:hidden}.tg-home-hero *,.tg-library-name{-webkit-text-fill-color:transparent!important;text-shadow:none!important}';
+  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  return [g.kicker,g.counter,g.title,g.subtitle,g.overview,art.nextElementSibling.firstElementChild].flatMap(el=>{
+   const range=document.createRange();range.selectNodeContents(el);
+   const b=el.getBoundingClientRect(),r=range.getClientRects()[0];
+   if(!r||!b.height)return [];
+   const color=getComputedStyle(el).color.match(/[\\d.]+/g).map(Number);
+   return [{name:el.className,x:Math.floor(Math.min(b.right,r.right))-3,y:Math.floor((r.top+r.bottom)/2),color}];
+  });
+ })()`);
+ try{
+  const {data}=await call('Page.captureScreenshot',{format:'png'});
+  const pixels=await evaluate(`(async()=>{
+   const img=new Image();img.src="data:image/png;base64,${data}";await img.decode();
+   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+   const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+   return ${JSON.stringify(samples)}.map(({x,y})=>Array.from(ctx.getImageData(x,y,1,1).data));
+  })()`);
+  const luminance=rgb=>rgb.map(n=>n/255).reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4),0);
+  for(const name of ['tg-hero-kicker','tg-hero-counter','tg-library-name'])assert.ok(samples.some(s=>s.name===name),name+' measured');
+  samples.forEach(({name,color},i)=>{
+   assert.equal(pixels[i][3],255,name+' in view at '+width+'px '+JSON.stringify(samples[i]));
+   const bg=pixels[i].slice(0,3),fg=bg.map((v,k)=>v+(color[k]-v)*(color[3]??1));
+   const ratio=(luminance(fg)+.05)/(luminance(bg)+.05);
+   assert.ok(ratio>=(name==='tg-hero-title'?3:4.5),name+' on white at '+width+'px: '+ratio.toFixed(2));
+  });
+ }finally{await evaluate('restoreBrightFixture();delete window.restoreBrightFixture;true');}
+}
+
 withBrowser(routes,async({evaluate,call})=>{
  // Keyboard focus needs an active page even when the native test window is in
  // the background; motion checks must not depend on the runner's preference.
@@ -541,7 +579,7 @@ withBrowser(routes,async({evaluate,call})=>{
   window.TigerestAnimeWall={showSchedule(){}};await fx.open();await new Promise(r=>setTimeout(r,400));})()`);
  for(const [width,height] of [[1920,1080],[1440,900],[1050,790],[768,1024],[390,844],[320,640]]){
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<700});
-  await evaluate('new Promise(r=>setTimeout(r,250))');
+  await evaluate('gallery.host.scrollTop=0;new Promise(r=>setTimeout(r,250))');
   const m=await evaluate(`(()=>{const g=gallery,box=n=>n.getBoundingClientRect(),cover=g.rows.keep.list.firstElementChild,badge=cover?.querySelector('.tg-watch-badge');
    return {overflow:g.root.scrollWidth-g.host.clientWidth,hero:box(g.hero).toJSON(),today:box(g.today).toJSON(),nav:box(g.nav).toJSON(),tabs:getComputedStyle(g.tabs).display,links:getComputedStyle(g.links).display,
     columns:getComputedStyle(g.libraryList).gridTemplateColumns.split(' ').length,folder:box(g.libraryList.firstElementChild).width,cover:box(cover).toJSON(),badge:badge?box(badge).toJSON():null,poster:box(cover.querySelector('.tg-cover-poster')).toJSON(),
@@ -561,6 +599,7 @@ withBrowser(routes,async({evaluate,call})=>{
   assert.ok(m.badge&&m.badge.left>=m.poster.left&&m.badge.right<=m.poster.right&&m.badge.top>=m.poster.top,'the badge stays on the poster at '+where);
   assert.ok(Math.abs(m.poster.height/m.poster.width-1.5)<.02,'posters are 2:3 at '+where);
   assert.ok(m.arrow>=44,'arrows stay 44 px at '+where);
+  if(!process.env.TIGEREST_ANDROID_FIXTURE&&[1440,390].includes(width))await checkBrightArtwork(evaluate,call,width);
   if(directory)fs.writeFileSync(path.join(directory,'home-'+width+'.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
   console.log('passed: layout at '+width+'x'+height);
  }
