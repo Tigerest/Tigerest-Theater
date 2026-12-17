@@ -92,7 +92,7 @@ struct TVAnimeWallView: View {
                     Button { wall.toggleGroup(group.id) } label: {
                         HStack(spacing: 10) {
                             Text(group.title).font(.system(size: 20, weight: .semibold))
-                            if picked > 0 { Text("\(picked)").font(.system(size: 16, weight: .bold)).foregroundStyle(accent.color) }
+                            if picked > 0 { TVAnimeChosenCount(count: picked) }
                             Spacer(minLength: 8)
                             Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 14))
                         }
@@ -299,9 +299,13 @@ struct TVAnimeCardLabel: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(marked ? accent.color : .clear, lineWidth: 3))
                 .hoverEffect(.highlight)
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.title).font(.system(size: 20, weight: .semibold)).lineLimit(2, reservesSpace: true)
+                Text(card.title).font(.system(size: 20, weight: .semibold)).lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text(card.line).font(.system(size: 16)).foregroundStyle(card.airing ? accent.color : .white.opacity(0.65)).lineLimit(1)
+                    .foregroundStyle(marked ? accent.color : .white)
+                    .accessibilityIdentifier("tv.anime.title." + card.id)
+                if !card.line.isEmpty {
+                    Text(card.line).font(.system(size: 16)).monospacedDigit().foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                }
                 Text(card.tags.isEmpty ? (card.studio ?? " ") : card.tags.joined(separator: " · "))
                     .font(.system(size: 15)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
@@ -323,11 +327,14 @@ struct TVAnimePoster: View {
             VStack(spacing: 0) {
                 Spacer()
                 if !card.ribbon.isEmpty {
-                    Text(card.ribbon).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(card.airing ? accent.color : .white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10).padding(.top, 26).padding(.bottom, 9)
-                        .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                    HStack(spacing: 7) {
+                        if card.airing { Circle().fill(accent.color).frame(width: 8, height: 8) }
+                        Text(card.ribbon).font(.system(size: 16, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.top, 30).padding(.bottom, 9)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
                 }
                 if let progress = card.progress {
                     GeometryReader { geometry in
@@ -343,7 +350,8 @@ struct TVAnimePoster: View {
         .overlay(alignment: .topLeading) {
             if let score = card.score {
                 HStack(spacing: 5) {
-                    Text(score).font(.system(size: 17, weight: .bold)).foregroundStyle(card.scoreHigh ? accent.color : .white)
+                    Image(systemName: "star.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(card.scoreHigh ? accent.color : .white.opacity(0.85))
+                    Text(score).font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundStyle(card.scoreHigh ? accent.color : .white)
                     if let source = card.scoreSource { Text(source).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.7)) }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 5)
@@ -355,8 +363,8 @@ struct TVAnimePoster: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 24)).foregroundStyle(.white, .black.opacity(0.6)).padding(8)
             } else if let unwatched = card.unwatched, unwatched > 0 {
                 // Red is for an episode that has just arrived; the rest are plain.
-                Text("\(unwatched)").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
+                Text("\(unwatched)").font(.system(size: 16, weight: .bold)).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 7).frame(minWidth: 30, minHeight: 30)
                     .background(card.hasNew ? animeRed : Color.black.opacity(0.72), in: Capsule()).padding(8)
             }
         }
@@ -449,6 +457,18 @@ struct TVAnimeInfoBar: View {
 }
 
 // MARK: - Parts
+
+/// How many options of a filter group are chosen: the accent on the rail, and
+/// the row's own ink when the row has the focus, since its fill is the accent then.
+struct TVAnimeChosenCount: View {
+    @Environment(\.isFocused) private var focused
+    @Environment(\.tvAccent) private var accent
+    let count: Int
+    var body: some View {
+        Text("\(count)").font(.system(size: 16, weight: .bold)).monospacedDigit()
+            .foregroundStyle(focused ? TVAccent.ink : accent.color)
+    }
+}
 
 /// One line of the list view; the name takes what the other columns leave.
 struct TVAnimeListRow: View {

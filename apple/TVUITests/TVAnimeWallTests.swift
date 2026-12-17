@@ -6,10 +6,10 @@ import XCTest
 /// works, their numbers and the filtering are the fixture's, not the index's.
 @MainActor
 final class TVAnimeWallTests: XCTestCase {
-    private func launch(wall: Bool = true) -> XCUIApplication {
+    private func launch(wall: Bool = true, accent: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--tv-fixture"] + (wall ? ["--tv-anime-wall"] : [])
+        app.launchArguments = ["--tv-fixture"] + (wall ? ["--tv-anime-wall"] : []) + (accent.map { ["--tv-fixture-accent", $0] } ?? [])
         app.launch()
         XCTAssertTrue(app.buttons["tv.library.fixture.series"].waitForExistence(timeout: 15))
         return app
@@ -164,6 +164,28 @@ final class TVAnimeWallTests: XCTestCase {
         expect("The entry changes at once") { favorites.exists && !entry.exists }
         try focus("tv.library.tigerest-favorites", in: app)
         expect("The favorites have their page") { app.buttons["tv.home.more"].isEnabled }
+    }
+
+    /// 3.3.6: the card's marks and lines as in v3, and the count of chosen
+    /// options on a group's heading, which must stay readable when the heading
+    /// has the focus and its fill is the theme colour. Mint and fog white.
+    func testTheCardsAndTheRailInThemeColours() throws {
+        for (accent, name) in [("#5CDEC6", "薄荷青"), ("#E4E9F4", "雾白")] {
+            let app = launch(accent: accent)
+            try select("tv.library.fixture.series", in: app)
+            let first = app.buttons["tv.anime.card.fixture.anime.01"]
+            expect("The first card takes the focus") { first.exists && first.hasFocus }
+            let title = app.staticTexts["tv.anime.title.fixture.anime.01"]
+            XCTAssertTrue(title.exists, "The title stands under the poster")
+            keep("卡片焦点-" + name, of: app)
+
+            try select("tv.anime.filter.state.following", in: app)
+            let heading = app.buttons["tv.anime.group.state"]
+            XCTAssertTrue(heading.label.contains("1"), "The heading counts the chosen option: \(heading.label)")
+            try focus("tv.anime.group.state", in: app)
+            keep("分组已选数-聚焦-" + name, of: app)
+            app.terminate()
+        }
     }
 
     // MARK: The remote
