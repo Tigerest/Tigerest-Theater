@@ -131,6 +131,7 @@
         height: min(648px, 100vh - 40px - var(--tgs-safe-top,0px) - var(--tgs-safe-bottom,0px)); max-height: none;
         padding: 0; margin: auto; overflow: hidden; border: 1px solid var(--line-2); border-radius: 20px; background: #1b202a; color: var(--text); box-shadow: 0 20px 70px #0009; }
     .tgw .tw-filters[open] { display: flex; flex-direction: column; }
+    .tgw .tw-filters:focus { outline: none; }
     .tgw .tw-filters::backdrop { background: #080c14ab; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
     .tgw .tw-filters [hidden] { display: none !important; }
     .tgw .tw-filters button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; flex: none; padding: 0 10px; height: 40px;
@@ -1467,7 +1468,7 @@
 
         // The rail is immediate. Only the full editor owns a draft; both
         // paths share the index's season, tag and search semantics.
-        openFilters(key, trigger) {
+        openFilters(key, trigger, pointer = false) {
             if (this.filters || !this.wall || !this.current.index.facets.length) return;
             const state = this.state, dialog = document.createElement('dialog'), pageSize = 48;
             let draft = Object.fromEntries(Object.entries(state.selection).map(([name, values]) => [name, values.slice()]));
@@ -1587,6 +1588,11 @@
             this.root.append(dialog);
             sync();
             dialog.showModal();
+            // showModal focuses ×. After a tap or a click WebKit rings it, and on a
+            // phone a ringed × reads as a chosen state, so the panel holds the focus
+            // instead: Tab still reaches × first and Escape closes as before. From
+            // the keyboard or a remote (a click with no count) × keeps it, ring and all.
+            if (pointer) { dialog.tabIndex = -1; dialog.focus({preventScroll: true}); }
             revealGroup();
             if (!still()) dialog.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
                 {duration: 170, easing: 'cubic-bezier(.2,.8,.2,1)'});
@@ -1687,7 +1693,7 @@
             }
             if (set.page) return this.swap(() => { state.page = set.page; });
             if (set.toggle) { state[set.toggle] = !state[set.toggle]; return this.mountSchedule(true); }
-            if (set.sheet || set.more) return this.openFilters(set.more, target);
+            if (set.sheet || set.more) return this.openFilters(set.more, target, event.detail > 0);
             if (set.facet) {
                 event.preventDefault();
                 if (!this.toggle(set.facet, set.value, set.add || set.suggest ? 'add' : 'toggle')) return;
