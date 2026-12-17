@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated fixtures; loopback by default, optional LAN binding for device tests."""
-import argparse,http.server,json,subprocess,threading,time,urllib.parse
+import argparse,http.server,json,socketserver,subprocess,threading,time,urllib.parse
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18768);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--media',type=Path,required=True);args=parser.parse_args()
@@ -13,6 +13,15 @@ SEARCH_WORKS=[{'Id':id,'Type':kind,'Name':name,**({'OriginalTitle':original} if 
     ('4','Series','長安十二時辰',''),('9','Movie','巨人',''),('17','Series','反叛的鲁路修',''),
     # Holds a j, a d and an r: found by letters searched one by one, which they must not be.
     ('20','Movie','Jurassic World Dominion','')]]
+# The version the fixture pages' servers report. Their code is in inline scripts,
+# which serverSkinFilter.js removes from the pages of Emby 4.8 to 4.10 (a stock
+# page there has only an import map and apploader.js): these pages stand in for
+# the web client, not for a skin, so their server is an Emby the filter leaves
+# alone. The filter itself has the skin pages below.
+PAGE_VERSION='4.7.14.0'
+# Servers for the skin filter: version, product, and whether the page carries a skin's tags.
+SKINS={'skin49':('4.9.1.80','Emby Server',True),'skinstock':('4.9.1.80','Emby Server',False),
+       'skin411':('4.11.0.0','Emby Server',True),'skinjf':('10.11.11','Jellyfin Server',True)}
 # The libraries of the anime index cases, made up by the script the shared wall test uses (needs node).
 wall_cache=[]
 def wall_data():
@@ -41,7 +50,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data=(ROOT/'Tests/fixtures/server-selection.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path=='/lifecycle/slow/System/Info/Public':
             lifecycle_started.set();time.sleep(3)
-            data=json.dumps({'Id':'delayed-fixture','Version':'4.9'}).encode();mime='application/json'
+            data=json.dumps({'Id':'delayed-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path=='/lifecycle/started':
             data=json.dumps({'started':lifecycle_started.is_set()}).encode();mime='application/json'
         elif self.path.startswith('/api/v2/search/anime'):
@@ -51,12 +60,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/api/v2/comment/1230001'):
             data=json.dumps({'success':True,'comments':[{'p':'0,1,16777215','m':'滚动弹幕验收'},{'p':'1,5,16776960','m':'顶部弹幕验收'},{'p':'1,4,65280','m':'底部弹幕验收'}]},ensure_ascii=False).encode();mime='application/json'
         elif self.path.startswith('/tour/System/Info/Public'):
-            data=json.dumps({'Id':'tour-fixture','Version':'4.9'}).encode();mime='application/json'
+            data=json.dumps({'Id':'tour-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/tour/web/index.html'):
             # The home and item pages the first-run usage tour explains.
             data=(ROOT/'Tests/fixtures/tour.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path.startswith('/search/System/Info/Public'):
-            data=json.dumps({'Id':'search-fixture','Version':'4.10.2.0'}).encode();mime='application/json'
+            data=json.dumps({'Id':'search-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/search/web/index.html'):
             # The library search with the connection an Emby page would hand it.
             data=(ROOT/'Tests/fixtures/search.html').read_bytes();mime='text/html; charset=utf-8'
@@ -71,7 +80,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             start=int(query.get('StartIndex','0'));limit=int(query.get('Limit','100'))
             data=json.dumps({'Items':works[start:start+limit],'TotalRecordCount':len(works)},ensure_ascii=False).encode();mime='application/json'
         elif self.path.startswith('/wall/System/Info/Public'):
-            data=json.dumps({'Id':'wall-fixture','Version':'4.10.2.0'}).encode();mime='application/json'
+            data=json.dumps({'Id':'wall-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/wall/web/index.html'):
             # The anime wall around the made-up Emby of tests/fixtures/anime_wall_page.js.
             data=(ROOT/'Tests/fixtures/wall.html').read_bytes();mime='text/html; charset=utf-8'
@@ -82,8 +91,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/community/v1/anime/images/'):
             # The cover of a show the library does not hold; the page asks its own address for it.
             data=b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#556"/></svg>';mime='image/svg+xml'
+        elif self.path.split('/')[1] in SKINS:
+            # serverSkinFilter (native/serverSkinFilter.js): pages of the Emby
+            # versions it knows, with and without a skin's tags, and of servers it leaves alone.
+            prefix=self.path.split('/')[1];version,product,extra=SKINS[prefix];rest=self.path.split('?')[0][len(prefix)+1:]
+            if rest=='/System/Info/Public':
+                data=json.dumps({'Id':prefix+'-fixture','Version':version,'ProductName':product,'ServerName':'皮肤夹具'}).encode();mime='application/json'
+            elif rest=='/web/apploader.js':
+                data=(ROOT/'Tests/fixtures/skin-apploader.js').read_bytes();mime='text/javascript; charset=utf-8'
+            elif rest=='/web/mod/mod.js':
+                data=b'window.tigerestSkinMod=(window.tigerestSkinMod||0)+1;';mime='text/javascript; charset=utf-8'
+            elif rest=='/web/mod/mod.css':
+                data=b'#skin-probe{color:rgb(255,0,0)}';mime='text/css; charset=utf-8'
+            elif rest in ('/web/','/web/index.html'):
+                tags='<link rel="stylesheet" href="mod/mod.css">\n    <script src="mod/mod.js"></script>' if extra else ''
+                data=(ROOT/'Tests/fixtures/skin.html').read_text().replace('<!--EXTRA-->',tags).encode();mime='text/html; charset=utf-8'
+            else:
+                self.send_error(404);return
         elif self.path.startswith('/sub/System/Info/Public'):
-            data=json.dumps({'Id':'fixture','Version':'4.9'}).encode();mime='application/json'
+            data=json.dumps({'Id':'fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/sub/web/index.html'):
             if 'bridge-reopened=1' not in self.path:lifecycle_started.clear()
             data=(ROOT/'Tests/fixtures/index.html').read_bytes();mime='text/html; charset=utf-8'
@@ -105,4 +131,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:self.wfile.write(data[start:end+1])
         except (BrokenPipeError,ConnectionResetError):pass
     def log_message(self,*args):pass
-http.server.ThreadingHTTPServer((args.host,args.port),Handler).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    # HTTPServer.server_bind looks the host's name up (socket.getfqdn) before it
+    # listens. On a Mac whose DNS is slow that took 35 s for 127.0.0.1, and the
+    # first test of a run met no server: it waited at 正在连接… and failed.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name,self.server_port=self.server_address[:2]
+Server((args.host,args.port),Handler).serve_forever()

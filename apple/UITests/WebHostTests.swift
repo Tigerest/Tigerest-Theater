@@ -16,6 +16,73 @@ final class WebHostTests: XCTestCase {
     @MainActor private var fixtureURL: String {
         ProcessInfo.processInfo.environment["TIGEREST_FIXTURE_URL"] ?? "http://127.0.0.1:18768/sub/"
     }
+    /// 3.3.6: native/serverSkinFilter.js in WKWebView. A skin on an Emby server
+    /// of 4.8 to 4.10 adds a script and a stylesheet to the page
+    /// (Tests/fixtures/skin.html); once the version is known the filter removes
+    /// them as the page is parsed, before the script runs. On a first visit
+    /// with no server in the web view's storage embycompat.js asks the server
+    /// before the page is parsed, so that visit is filtered too; a first visit
+    /// after another server's knows no version and is left alone, the next is
+    /// filtered. A stock page keeps its import map and apploader.js; Emby 4.11
+    /// and Jellyfin keep their skins.
+    @MainActor func testSkinTagsAreLeftOutOfTheEmbyPagesTheFilterKnows() {
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        let ran = ["皮肤脚本 运行1次", "样式表 在", "样式 生效", "载入器 运行"]
+        let filtered = ["皮肤脚本 未运行", "样式表 已删", "样式 未生效", "导入表 在", "载入器 运行"]
+        let stock = ["皮肤脚本 未运行", "导入表 在", "载入器 运行"]
+        // Each launch starts with empty storage: the servers visited in turn, and what
+        // the page says on a visit and after a reload.
+        let launches: [[(String, String, [String], [String])]] = [
+            [("skin49", "emby 4.9.1.80", filtered, filtered)],
+            [("skinstock", "emby 4.9.1.80", stock, stock), ("skin49", "emby 4.9.1.80", ran, filtered)],
+            [("skin411", "emby 4.11.0.0", ran, ran)],
+            [("skinjf", "jellyfin 10.11.11", ran, ran)],
+        ]
+        for visits in launches {
+            let app = makeApplication()
+            app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]
+            app.launch()
+            for (number, (server, version, first, next)) in visits.enumerated() {
+                if number > 0 {
+                    app.webViews.buttons["切换服务器"].tap()
+                    XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
+                    Thread.sleep(forTimeInterval: 0.8)
+                }
+                app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+                let field = app.textFields["服务器地址"]
+                XCTAssertTrue(field.waitForExistence(timeout: 10))
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                let current = field.value as? String ?? ""
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current == "服务器地址" ? 0 : current.count) + base + server)
+                app.buttons["连接服务器"].tap()
+                let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "皮肤夹具 " + server + " ")).firstMatch
+                func reads(_ visit: Int, _ parts: [String]) -> String {
+                    let end = Date().addingTimeInterval(30)
+                    var text = ""
+                    repeat {
+                        text = line.exists ? line.label : ""
+                        if text.contains("第\(visit)次"), text.contains("服务器 " + version), parts.allSatisfy(text.contains) { break }
+                        Thread.sleep(forTimeInterval: 0.3)
+                    } while Date() < end
+                    return text
+                }
+                let label = number == 0 ? server : "after-" + server
+                let one = reads(1, first)
+                XCTAssertTrue(one.contains("服务器 " + version) && first.allSatisfy(one.contains), label + " first visit: " + one)
+                keep(app, "skin-\(label)-first")
+                app.webViews.buttons["重新载入"].tap()
+                let two = reads(2, next)
+                XCTAssertTrue(two.contains("服务器 " + version) && next.allSatisfy(two.contains), label + " visit after a reload: " + two)
+                print("Skin fixture \(label): first «\(one)» next «\(two)»")
+                keep(app, "skin-\(label)-next")
+            }
+            app.terminate()
+        }
+    }
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
     @MainActor func testServerSelectionPreservesOldPageUntilHTMLLoadsAndClearsHistoryOnSuccess() {
         continueAfterFailure = false
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString

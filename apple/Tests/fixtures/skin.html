@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html class="preload" dir="ltr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>皮肤夹具</title>
+    <!-- Shaped like the stock page of Emby 4.8 to 4.10: an import map and
+         apploader.js. EXTRA is where a server skin puts its own tags (emby-crx
+         and the like add a stylesheet and a script before </head>); the
+         fixture server fills it in for the pages that have them. -->
+    <script type="importmap">{"imports": {"fixture-module": "./apploader.js"}}</script>
+    <style>body{margin:0;padding:calc(60px + env(safe-area-inset-top)) 20px 20px;background:#101216;color:#eee;font:16px system-ui}
+        button{font:inherit;color:inherit;min-height:44px;padding:0 18px;border:1px solid #59697e;border-radius:8px;background:#1b1e24}
+        #skin-status{font-size:13px;color:#9fb;word-break:break-all}</style>
+    <!--EXTRA-->
+    <script src="apploader.js" defer></script>
+</head>
+<body>
+    <p id="skin-probe">皮肤样式探针</p>
+    <p id="skin-status">皮肤夹具 载入中</p>
+    <button type="button" onclick="location.reload()">重新载入</button>
+    <button type="button" onclick="window.apiPromise.then(api => api.system.openServerSettings())">切换服务器</button>
+</body>
+</html>
