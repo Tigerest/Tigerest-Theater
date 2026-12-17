@@ -594,6 +594,9 @@ withBrowser(routes,async({evaluate,call})=>{
    assert.equal(m.tabs,'none');assert.equal(m.links,'flex');assert.ok(m.columns>=3&&8%m.columns!==1&&m.folder>=200,'folders in even rows of wide banners at '+where);
   }else{
    assert.ok(m.today.top>m.nav.bottom&&Math.abs(m.today.left-m.hero.left)<1,'today below the folders on a phone at '+where);
+   const gap=await evaluate(`gallery.hero.getBoundingClientRect().right-gallery.heroCopy.getBoundingClientRect().right+
+      parseFloat(getComputedStyle(gallery.heroCopy,'::before').right)`);
+   assert.ok(gap<=1,'even a short title shades the full phone width at '+where);
    assert.equal(m.tabs,'grid','the tab bar on a phone');assert.equal(m.links,'none');assert.equal(m.columns,2,'two folders a row at '+where);
   }
   assert.ok(m.badge&&m.badge.left>=m.poster.left&&m.badge.right<=m.poster.right&&m.badge.top>=m.poster.top,'the badge stays on the poster at '+where);

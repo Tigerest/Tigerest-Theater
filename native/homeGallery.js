@@ -318,8 +318,8 @@
         .tg-hero-label { max-width: 62%; font-size: 13px; }
         .tg-hero-title { font-size: clamp(24px, 7vw, 35px); margin-bottom: 8px; }
         .tg-hero-subtitle { font-size: 13px; }
-        .tg-hero-copy { max-width: 100%; }
-        .tg-hero-copy::before { inset: -72px -80px -35px -55px; -webkit-mask-image: none; mask-image: none;
+        .tg-hero-copy { width: 100%; max-width: 100%; }
+        .tg-hero-copy::before { inset: -72px -20px -35px; -webkit-mask-image: none; mask-image: none;
             background: linear-gradient(0deg, #080d1a26 20px, #080d1a9f 136px, #080d1a84 calc(100% - 72px), transparent); }
         .tg-hero-actions { margin-top: 15px; gap: 8px; }
         .tg-hero-actions button { height: 41px; padding: 0 15px; font-size: 13px; }
