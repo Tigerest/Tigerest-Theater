@@ -166,8 +166,11 @@ async function verifyDetailMount(){
   await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.naturalWidth>0,12000);
   const image=view.querySelector('.tg-detail-art img'),box=image.getBoundingClientRect();
   if(!view.classList.contains('tg-detail-has-art')||!document.getElementById('tigerest-detail-page-style'))throw Error('详情样式没有挂上');
-  if(!(box.width>100&&box.height>50))throw Error('背景图没有铺开 '+Math.round(box.width)+'x'+Math.round(box.height));
-  const film='电影 背景图 '+image.naturalWidth+'x'+image.naturalHeight+' 铺开 '+Math.round(box.width)+'x'+Math.round(box.height)+' 顶 '+view.style.getPropertyValue('--tg-detail-top');
+  // Under 50em the page keeps Emby's own backdrop and hides its art by design.
+  const wide=matchMedia('(min-width: 50em)').matches,shown=getComputedStyle(view.querySelector('.tg-detail-art')).display!=='none';
+  if(wide&&!(box.width>100&&box.height>50))throw Error('背景图没有铺开 '+Math.round(box.width)+'x'+Math.round(box.height));
+  if(!wide&&shown)throw Error('窄屏不该显示大背景图');
+  const film='电影 背景图 '+image.naturalWidth+'x'+image.naturalHeight+(wide?' 铺开 '+Math.round(box.width)+'x'+Math.round(box.height)+' 顶 '+view.style.getPropertyValue('--tg-detail-top'):' 窄屏按设计不显示（宽 '+innerWidth+'）');
   show({Id:'detail-episode',Type:'Episode',Name:'第二集的名字',ServerId:'srv',ParentIndexNumber:1,IndexNumber:2,ImageTags:{Primary:'still1'}});
   await until(()=>view.querySelector('.tg-episode-index')?.textContent==='第 1 季 · 第 2 集'&&view.querySelector('.tg-episode-title')?.textContent==='第二集的名字',8000);
   await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.src.includes('detail-episode'),8000);
