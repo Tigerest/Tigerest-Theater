@@ -304,22 +304,34 @@
           justify-content: center; padding: 0 !important; min-width: 44px; gap: 5px; font-size: 14px;
         }
         .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.btnResume,.btnMainPlay) {
-          order: 0; flex: 1 1 76px !important; max-width: 250px; white-space: nowrap;
+          order: 0; flex: 1 1 var(--tg-play-basis,76px) !important;
+          max-width: var(--tg-play-basis,250px); white-space: nowrap;
         }
         .tg-detail-live[data-tg-type="Episode"] .tg-track-time { margin-left: 3px; padding-left: 8px; }
-        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.fab,.tw-detail-entry) {
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.fab,.tw-detail-entry,.btnPlayTrailer) {
           background: #ffffff12 !important; border-radius: 50% !important;
           flex: 0 0 44px !important; width: 44px;
         }
-        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.fab,.tw-detail-entry):is(:hover,:focus-visible) {
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.fab,.tw-detail-entry,.btnPlayTrailer):is(:hover,:focus-visible) {
           background: #ffffff26 !important;
         }
-        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .tw-detail-entry { order: 1; }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.tw-detail-entry,.btnPlayTrailer) { order: 1; }
         .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons :is(.detailButton-autotext-icon,.button-icon) {
           padding: 0 !important; margin: 0 !important; font-size: 20px !important; line-height: 1;
         }
-        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons :is(.detailButton-autotext-text,.tw-detail-entry > span) {
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons :is(.detailButton-autotext-text,.tw-detail-entry > span,.btnPlayTrailer > span) {
           position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+        }
+        /* A trailer or permission-specific action can narrow the resume
+           button even on a larger phone. Keep its icon and timestamp. */
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .btnResume:has(.tg-track-time) {
+          container: tg-resume / inline-size;
+        }
+        @container tg-resume (width < 9.6em) {
+          .resumeButtonText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        }
+        @container tg-resume (width < 11.2em) {
+          .tg-detail-live[data-tg-type="Episode"] .btnResume .tg-track-time { padding-left: 4px; margin-left: 0; font-size: 12px; }
         }
         .itemView.tg-detail-live[data-tg-type="Episode"] .detailTextContainer > .trackSelections { margin-top: 10px !important; }
         .tg-detail-live[data-tg-type="Episode"] .tg-detail-sections { margin-top: 10px; }
@@ -333,8 +345,12 @@
         }
       }
       @media (max-width: 359px) {
-        .tg-detail-live[data-tg-type="Episode"] .tw-watch-on .btnResume:has(.tg-track-time) .resumeButtonText {
-          position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+        /* Six actions cannot all fit at 320px. Group the five secondary
+           controls on a separate row instead of orphaning More. */
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons:is(.tw-watch-on,:has(> .btnPlayTrailer:not(.hide))):has(
+          > :is(.btnDeleteItem,.btnSyncDownload):not(.hide)
+        ) {
+          --tg-play-basis: 100%; justify-content: center;
         }
       }
       .tg-detail-bar.tg-home-bar {
