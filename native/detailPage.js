@@ -146,6 +146,12 @@
         opacity: .78; pointer-events: none;
       }
       .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:disabled) { --tg-track-tail: 0px; }
+      /* Don't spend a short selection's entire width on its icon and
+         chevron. Leave two characters even beside a long edition name. */
+      .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:enabled) {
+        min-width: min(22%, calc(var(--tg-track-lead) + var(--tg-track-tail) + 2.25em));
+      }
+      .tg-detail .trackSelections .trackSelectionFieldContainer > .selectLabel-inline { width: 100%; }
       .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:enabled):is(:hover,:focus-within) { color: var(--tgs-accent,#FFB638); }
       .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:focus-visible) {
         outline: 2px solid var(--tgs-accent,#FFB638); outline-offset: 3px; border-radius: 5px;

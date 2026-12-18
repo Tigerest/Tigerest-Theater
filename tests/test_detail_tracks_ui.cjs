@@ -237,6 +237,29 @@ function fixture() {
         check(view.scrollWidth <= view.clientWidth + 1 && rect(form).right <= innerWidth + 1 &&
             [audio,subtitles].every(s => rect(s).width > 0 && rect(container(s)).right <= innerWidth + 1),
             'long selected track titles cannot enlarge the page');
+        // A long source and audio track can squeeze a short "Off" value to
+        // zero while the subtitle icon and its arrow still look clickable.
+        fill(source, [[disc.Id, '蓝光原盘 2160p HEVC HDR10 杜比视界 加长导演剪辑版'], [web.Id, web.Name]]);
+        subtitles.value = '-1';
+        const off = subtitles.selectedOptions[0], original = off.text;
+        for (const text of ['关','关闭']) {
+            off.text = text;
+            await settled();
+            const field = container(subtitles), label = subtitles.closest('label');
+            const r = rect(field), value = rect(subtitles);
+            const font = parseFloat(getComputedStyle(subtitles).fontSize);
+            check(value.width >= font * text.length - 1,
+                'subtitle ' + text + ' needs room between icon and arrow, got ' + value.width);
+            check(rect(form).right <= innerWidth + 1 && form.scrollWidth <= form.clientWidth + 1 &&
+                [source,audio].every(s => rect(s).width >= font && rect(container(s)).right <= r.left + 1),
+                'long neighbouring fields stay visible');
+            for (const x of [r.left + 6, r.right - 5]) {
+                check(label.contains(document.elementFromPoint(x, r.top + r.height/2)), 'subtitle icon and arrow hit the label');
+            }
+        }
+        off.text = original;
+        subtitles.value = '4';
+        fill(source, [[disc.Id,disc.Name]], true);
         selected.forEach((option, i) => { option.text = labels[i]; });
         await settled();
         return true;
@@ -307,7 +330,7 @@ withBrowser({
     await evaluate('(' + fixture.toString() + ')()');
     await call('Emulation.setDeviceMetricsOverride',{width:1280,height:684,deviceScaleFactor:1,mobile:false});
     assert.equal(await evaluate('trackFixture.verifyActionSheets()'), true);
-    for (const width of [1440,900,390]) {
+    for (const width of [1440,900,402,390,360,320]) {
         await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
         assert.equal(await evaluate('trackFixture.verifyLayout()'), true);
     }
