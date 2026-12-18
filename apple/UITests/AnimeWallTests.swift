@@ -506,4 +506,159 @@ final class AnimeWallTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertEqual(status(app).kept, 0, "and nothing is written back afterwards: " + gone.text)
     }
+
+    /// Shared e791381 on the real wall, with the app's poster flight: a work opened from a filtered,
+    /// scrolled wall, an episode reached by its card, the show's title link back to the work and Back
+    /// to the wall; then the resume link, the next episode (it takes the place of the first) and the
+    /// system's Back twice. Each Back lands on the page below, and the wall comes back as it was left.
+    @MainActor func testEpisodeLinksFromTheWallReturnThroughTheShowToTheWall() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "动效打开剧集库")
+        func line() -> String { status(app).text }
+        func value(_ name: String) -> String {
+            let text = line()
+            guard let match = try? NSRegularExpression(pattern: name + " (\\S+)").firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let range = Range(match.range(at: 1), in: text) else { return "" }
+            return String(text[range])
+        }
+        func settled(_ what: String, timeout: TimeInterval = 10, _ done: @escaping (String) -> Bool) {
+            let end = Date().addingTimeInterval(timeout)
+            while !(value("忙") == "0" && done(value("栈"))), Date() < end { Thread.sleep(forTimeInterval: 0.3) }
+            XCTAssertTrue(value("忙") == "0" && done(value("栈")), what + "\n" + line())
+        }
+        func flights() -> [String] { value("飞").split(separator: ",").map(String.init) }
+        func flown() -> Int { Int(value("共")) ?? -1 }
+        // A poster on the screen that is not the work the strip shows, and whether it stands wholly inside the band
+        // the wall leaves alone when it brings a card back into view (区 on the line). A card outside it is brought
+        // in by design (animeWall's setFocus), so the wall then moves and the card must be in view.
+        func poster() -> (XCUIElement, Bool) {
+            let shownWork = status(app).strip, frame = app.webViews.firstMatch.frame, links = app.webViews.links
+            let band = value("区").split(separator: "-").compactMap { Double($0) }
+            XCTAssertEqual(band.count, 2, line())
+            let top = frame.minY + (band.first ?? 120) + 4, bottom = frame.minY + (band.last ?? frame.height - 40) - 30
+            var seen: XCUIElement?
+            for index in 0..<min(links.count, 40) {
+                let one = links.element(boundBy: index)
+                guard one.isHittable, one.frame.minY > frame.minY + 60, one.frame.maxY < frame.maxY - 20, shownWork.isEmpty || !one.label.contains(shownWork) else { continue }
+                if one.frame.minY >= top, one.frame.maxY <= bottom { return (one, true) }
+                if seen == nil { seen = one }
+            }
+            return (seen ?? work(app), false)
+        }
+        // Back on the wall: as it was left when the card stood in the band; else the card was brought into view.
+        func wallKept(_ name: String, _ inBand: Bool, _ what: String) {
+            let now = line()
+            XCTAssertEqual(status(app).strip, name, "the strip shows the work that was opened: " + now)
+            if inBand {
+                XCTAssertLessThanOrEqual(abs((Int(value("滚")) ?? -99) - (Int(scrolled) ?? 0)), 1, what + ": the wall is where it was left: " + now)
+            } else {
+                let card = app.webViews.links.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+                XCTAssertTrue(card.isHittable, what + ": the work's card was brought into view: " + now)
+            }
+        }
+        func swipeBack() {
+            let web = app.webViews.firstMatch.frame
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + 4, dy: web.midY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 320, dy: 0)))
+        }
+        XCTAssertTrue(line().contains(" 动效 栈 首>墙 "), line())
+
+        // A filter applied (全部筛选 beside a wide wall, 筛选 on a phone) and the wall scrolled.
+        let all = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == '全部筛选'")).firstMatch
+        if all.waitForExistence(timeout: 3) && all.isHittable { all.tap() }
+        else { app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '筛选'")).firstMatch.tap() }
+        let apply = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '查看 '")).firstMatch
+        XCTAssertTrue(apply.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        let unchosen = apply.label
+        let count = { (one: XCUIElement) in Int(one.label.split(separator: " ").last ?? "") ?? 0 }
+        let options = app.webViews.switches.matching(NSPredicate(format: "label MATCHES %@", ".* [0-9]+$"))
+            .allElementsBoundByIndex.filter { $0.isHittable }.sorted { count($0) > count($1) }
+        for option in options.prefix(8) where apply.label == unchosen { option.tap(); Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertNotEqual(apply.label, unchosen, "an option was ticked")
+        apply.tap()
+        let applyEnd = Date().addingTimeInterval(6)
+        while apply.exists, Date() < applyEnd { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertFalse(apply.exists, "the filters closed: " + line())
+        Thread.sleep(forTimeInterval: 1)
+        let shown = value("显示")
+        XCTAssertGreaterThan(Int(shown) ?? 0, 3, line())
+        let web = app.webViews.firstMatch.frame
+        let low = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.midX + web.width * 0.15, dy: web.minY + web.height * 0.75))
+        low.press(forDuration: 0.05, thenDragTo: low.withOffset(CGVector(dx: 0, dy: -web.height * 0.3)))
+        Thread.sleep(forTimeInterval: 1.5)
+        let scrolled = value("滚")
+        XCTAssertGreaterThan(Int(scrolled) ?? 0, 0, "the wall scrolled: " + line())
+        keep(app, "回墙-出发的墙")
+        let wallAt = line()
+
+        // 1. A poster, the work's episode card, the show's title link, 返回.
+        let before = flown()
+        let (firstCard, firstInBand) = poster()
+        firstCard.tap()
+        settled("A tap on a poster opens the work") { $0.hasPrefix("首>墙>S") && $0.split(separator: ">").count == 3 }
+        let show = value("栈"), firstName = status(app).strip
+        XCTAssertEqual(flown(), before + 1, line())
+        // (A wide window's detail script may let the flight in give way to a plain change of page, 退 on the line.)
+        XCTAssertTrue(flights().last?.hasPrefix("poster") == true, "a poster flight to the work: " + line())
+        keep(app, "回墙-番剧页")
+        let episodeCard = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '集卡 '")).firstMatch
+        XCTAssertTrue(episodeCard.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        episodeCard.tap()
+        settled("The episode card opens the episode") { $0.hasPrefix(show + ">E") }
+        keep(app, "回墙-集卡进单集")
+        let title = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH '剧名 '")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        title.tap()
+        settled("The show's title goes back to the work, not to a new page of it") { $0 == show }
+        let back = app.webViews.buttons["返回"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        settled("返回 reaches the wall") { $0 == "首>墙" }
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(flown(), before + 4, "a flight out, one into the episode, one back to the work, one back to the wall: " + line())
+        keep(app, "回墙-路线一回到墙")
+        let first = line()
+        XCTAssertTrue(flights().last?.hasPrefix("poster:") == true, "the poster flew back to the wall: " + first)
+        XCTAssertLessThan(Double(flights().last?.split(separator: ":").last ?? "") ?? 99, 3, "it lands on its card: " + first)
+        XCTAssertEqual(value("显示"), shown, "the filter holds: " + first)
+        wallKept(firstName, firstInBand, "route 1")
+        XCTAssertTrue(first.contains("面板 收起"), first)
+        let scrolledAgain = value("滚")
+
+        // 2. A poster, the resume link, the next episode (in the first one's place), the system's Back twice.
+        let again = flown()
+        let (secondCard, secondInBand) = poster()
+        secondCard.tap()
+        settled("A tap on a poster opens the work") { $0.hasPrefix("首>墙>S") && $0.split(separator: ">").count == 3 }
+        let other = value("栈"), secondName = status(app).strip
+        XCTAssertNotEqual(other, show, "another work")
+        let resume = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH '续看 '")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        resume.tap()
+        settled("The resume link opens the episode") { $0.hasPrefix(other + ">E") }
+        let episodeA = value("栈")
+        let next = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '下一集 '")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        next.tap()
+        settled("The next episode takes the first one's place") { $0.hasPrefix(other + ">E") && $0 != episodeA }
+        keep(app, "回墙-同剧下一集")
+        Thread.sleep(forTimeInterval: 0.6)
+        swipeBack()
+        settled("The first Back reaches the work") { $0 == other }
+        Thread.sleep(forTimeInterval: 0.6)
+        swipeBack()
+        settled("The second Back reaches the wall") { $0 == "首>墙" }
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(flown(), again + 5, "out, into the episode, to the next one, back to the work, back to the wall: " + line())
+        keep(app, "回墙-路线二回到墙")
+        let second = line()
+        XCTAssertTrue(flights().last?.hasPrefix("poster:") == true, "the poster flew back to the wall: " + second)
+        XCTAssertLessThan(Double(flights().last?.split(separator: ":").last ?? "") ?? 99, 3, "it lands on its card: " + second)
+        XCTAssertEqual(value("显示"), shown, "the filter holds: " + second)
+        XCTAssertEqual(status(app).strip, secondName, "the strip shows the work that was opened: " + second)
+        if secondInBand { XCTAssertLessThanOrEqual(abs((Int(value("滚")) ?? -99) - (Int(scrolledAgain) ?? 0)), 1, "route 2: the wall is where it was left: " + second) }
+        else { XCTAssertTrue(app.webViews.links.matching(NSPredicate(format: "label CONTAINS %@", secondName)).firstMatch.isHittable, "route 2: the work's card was brought into view: " + second) }
+        print("Wall return bands: route 1 " + (firstInBand ? "in" : "outside") + ", route 2 " + (secondInBand ? "in" : "outside"))
+        print("Wall return evidence: 出发 " + wallAt + " ‖ 路线一 " + first + " ‖ 路线二 " + second)
+    }
 }

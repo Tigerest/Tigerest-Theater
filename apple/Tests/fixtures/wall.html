@@ -8,7 +8,13 @@
      wall has, where the filter sheet stands, what the web view kept of the
      index between launches, and whether Emby's menu for a work was asked for
      (the made-up Emby's menu is a sheet with one button, which closes it).
-     The skeleton is that of tests/test_anime_wall_ui.cjs. -->
+     The skeleton is that of tests/test_anime_wall_ui.cjs.
+     动效打开剧集库 opens the same wall with the app's poster flight (homeMotion)
+     on this page's router, and gives a work's page Emby's ways to an episode
+     (the resume link and episode cards) and an episode's page the show's title
+     link and its next episode: the routes of tests/test_episode_motion_ui.cjs
+     on the real wall. The line then also says what the router holds and how
+     each flight landed. -->
 <style>
 html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
 .skinHeader{position:fixed;top:0;left:0;right:0;height:56px;background:#223;z-index:5}
@@ -26,12 +32,16 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
 #wall-menu{position:fixed;z-index:2147483645;left:50%;top:50%;transform:translate(-50%,-50%);padding:18px;border:1px solid #59697e;border-radius:10px;background:#1b1e24;box-shadow:0 12px 40px #000c}
 #wall-menu.hide{display:none}
 #wall-menu button{min-width:200px;min-height:48px;border:1px solid #59697e;border-radius:8px;background:#262a33;color:inherit;font:16px system-ui}
+.tgx-route{margin:0 40px 12px}.tgx-route .resumeName a,.tgx-route .itemName-primary a{display:inline-block;padding:10px 0;color:#9cf;font:16px system-ui}
+.tgx-route .itemName-primary{margin:0}.tgx-route .itemsContainer{display:flex;gap:12px;flex-wrap:wrap}
+.tgx-route .card{width:140px;cursor:pointer}.tgx-route .cardImageContainer{width:140px;height:79px;overflow:hidden;border-radius:6px;background:#333}
+.tgx-route .cardImage{width:100%;height:100%;object-fit:cover;display:block}.tgx-route .card span{display:block;font:12px/18px system-ui}
 #wall-safe{position:fixed;left:0;bottom:0;width:1px;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden}
 </style>
 <div class="skinHeader"></div><div class="mainDrawer"></div><div class="mainAnimatedPages"></div>
 <p id="wall-status">墙 准备中</p><i id="wall-safe"></i>
 <div id="wall-menu" class="hide"><button id="wall-menu-close">关闭菜单</button></div>
-<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
+<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-open-motion">动效打开剧集库</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
 <script src="data.js"></script><script src="fixture.js"></script>
 <script>
 (() => {
@@ -63,6 +73,53 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const name = (element.getAttribute('aria-label') || element.textContent || element.tagName).trim().replace(/\s+/g, '_').slice(0, 16);
         return name + ' ' + (element.matches(':focus-visible') ? '有框' : '无框');
     };
+    // ---- Emby's way from a work to its episodes and back, with the poster flight (only after 动效打开剧集库) ----
+    let moving = false, seen = null;
+    const flights = [];
+    const episodesOf = id => fixture.items.filter(item => item.Type === 'Episode' && item.SeriesId === String(id))
+        .sort((a, b) => a.ParentIndexNumber - b.ParentIndexNumber || a.IndexNumber - b.IndexNumber);
+    const tag = item => 'S' + item.ParentIndexNumber + 'E' + item.IndexNumber;
+    const route = id => '#!/item?id=' + encodeURIComponent(id) + '&serverId=S';
+    const card = (item, label, src) => `<div class="card" data-id="${item.Id}" role="button" aria-label="${label}"><div class="cardImageContainer"><img class="cardImage" src="${src}"></div><span>${label}</span></div>`;
+    function dress(view) {
+        const entry = fixture.stack.find(one => one.view === view), item = entry && fixture.byId(entry.params.id);
+        if (!item || view.dataset.tgx) return;
+        view.dataset.tgx = '1';
+        // homeMotion takes Emby's title and resume links only inside .itemView.
+        view.classList.add('itemView');
+        const box = document.createElement('div'), src = view.querySelector('img.cardImage')?.getAttribute('src') || '';
+        box.className = 'tgx-route';
+        if (item.Type === 'Series') {
+            const episodes = episodesOf(item.Id), next = episodes.find((one, at) => !one.UserData?.Played && at < episodes.length - 1) || episodes[0];
+            box.innerHTML = (next ? `<div class="resumeName"><a href="${route(next.Id)}">续看 ${tag(next)}</a></div>` : '')
+                + `<div class="itemsContainer">${episodes.slice(0, 2).map(one => card(one, '集卡 ' + tag(one), src)).join('')}</div>`;
+        } else if (item.Type === 'Episode') {
+            const episodes = episodesOf(item.SeriesId), next = episodes[episodes.findIndex(one => one.Id === item.Id) + 1];
+            box.innerHTML = `<h2 class="itemName-primary"><a href="${route(item.SeriesId)}">剧名 ${item.SeriesName}</a></h2>`
+                + (next ? `<div class="itemsContainer">${card(next, '下一集 ' + tag(next), src)}</div>` : '');
+        }
+        // An episode card opens the episode as Emby's cards do, through the router's showItem.
+        for (const node of box.querySelectorAll('.card')) node.onclick = () => fixture.router.showItem(fixture.byId(node.dataset.id));
+        view.querySelector('#detail-back').before(box);
+    }
+    new MutationObserver(records => { if (moving) for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('view-item-item')) dress(node); })
+        .observe(document.querySelector('.mainAnimatedPages'), {childList: true});
+    const routeLine = () => {
+        const last = window.TigerestHomeTransitions?.last;
+        if (last && last !== seen) {
+            seen = last;
+            flights.push((last.kind || '?') + (last.fallback ? '退' : '') + ':' + (Number.isFinite(last.landingErrorPx) ? last.landingErrorPx.toFixed(1) : '-'));
+        }
+        const where = fixture.stack.map(one => one.path === '/item' ? (fixture.byId(one.params.id)?.Type || '?')[0] + one.params.id
+            : one.path === '/home' ? '首' : one.path === window.TigerestAnimeWall.PATH ? '墙' : one.path).join('>');
+        const wall = fixture.page()?.wall, box = wall?.scroll?.getBoundingClientRect();
+        // Where a card can stand and come back to without moving the wall: animeWall's setFocus(at, true)
+        // brings a row above the scroller's top + inset + lead, or below its bottom - 8, into view.
+        const band = box ? Math.round(box.top + wall.inset + wall.lead) + '-' + Math.round(box.top + wall.scroll.clientHeight - 8) : '0-0';
+        return '动效 栈 ' + where + ' 飞 ' + (flights.slice(-6).join(',') || '无') + ' 共 ' + flights.length
+            + ' 滚 ' + (wall?.scroll ? Math.round(wall.scroll.scrollTop) : -1) + ' 显示 ' + (fixture.page()?.shown?.length ?? -1)
+            + ' 忙 ' + (window.TigerestHomeMotion?.busy ? 1 : 0) + ' 区 ' + band;
+    };
     async function report() {
         if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');
         if (!ready) return say('墙 等设置 ' + [fixture.store.enabled(), fixture.store.metadata()].join('/'));
@@ -83,6 +140,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
             '页 ' + (page?.state?.page || fixture.stack[fixture.stack.length - 1]?.path || '—'),
             '资料条 ' + strip,
             '播放 ' + fixture.state.played.length,
+            ...(moving ? [routeLine()] : []),
             // Requests for a context menu the page saw, how often the wall asked Emby for its menu, whether that is open, the work it was for, and where the last request was.
             '菜单 ' + asked + '/' + fixture.state.menus.length + ' ' + (fixture.state.menu ? '开' : '关') + ' ' + (fixture.state.menus[fixture.state.menus.length - 1]?.ids[0] || '—') + ' [' + askedAt + ']',
             // What holds the keyboard focus, and whether it is drawn (:focus-visible).
@@ -99,6 +157,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
     }
     document.getElementById('wall-open-shows').onclick = () => fixture.openLibrary(0);
     document.getElementById('wall-open-films').onclick = () => fixture.openLibrary(1);
+    document.getElementById('wall-open-motion').onclick = () => { moving = true; fixture.motion(); fixture.openLibrary(0); };
     // The next unwatched episode of the first show that has one is watched on the server.
     document.getElementById('wall-watch').onclick = () => {
         const next = fixture.items.find(item => item.Type === 'Episode' && !item.UserData?.Played);
