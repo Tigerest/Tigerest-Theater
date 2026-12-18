@@ -1531,14 +1531,17 @@
                 input.setAttribute('aria-label', input.placeholder);
                 drawOptions();
             };
-            const close = (refocus = true) => {
+            const close = (refocus = true, pointer = false) => {
                 if (this.filters?.close !== close) return;
                 this.filters = null;
                 if (dialog.open) dialog.close();
                 dialog.remove();
                 if (!refocus) return;
                 const target = trigger.isConnected ? trigger : this.find(matchMedia(NARROW).matches ? '.tw-filter-button' : '.tw-all-filters');
-                target?.focus({preventScroll: true});
+                // Closed by a tap or a click, the opener takes the focus back unringed:
+                // WebKit would ring it (seen on iPad), Chromium already leaves it bare.
+                // Escape, the keyboard and a remote keep the ring on the way back.
+                target?.focus(pointer ? {preventScroll: true, focusVisible: false} : {preventScroll: true});
             };
             const revealGroup = () => nav.querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
             input.addEventListener('input', () => { page = 0; drawOptions(); list.scrollTop = 0; });
@@ -1549,20 +1552,21 @@
             });
             dialog.addEventListener('click', event => {
                 event.stopPropagation();
+                const pointer = event.detail > 0;
                 if (event.target === dialog) {
                     const box = dialog.getBoundingClientRect();
-                    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+                    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close(true, pointer);
                     return;
                 }
                 const button = event.target.closest('button');
                 if (!button || button.disabled) return;
                 const set = button.dataset;
-                if ('filterClose' in set) return close();
+                if ('filterClose' in set) return close(true, pointer);
                 if ('filterApply' in set) {
                     if (!this.active || this.state !== state || state.page !== 'wall') return close(false);
                     state.selection = draft;
                     this.refresh();
-                    return close();
+                    return close(true, pointer);
                 }
                 if ('filterNext' in set || 'filterPrev' in set) {
                     page += 'filterNext' in set ? 1 : -1;
