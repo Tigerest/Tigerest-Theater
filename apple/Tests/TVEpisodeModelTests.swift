@@ -31,6 +31,31 @@ import XCTest
         XCTAssertTrue(model.episodeQueue.contains { TVMedia.id($0) == "ep81" })
         XCTAssertEqual(Set(model.episodeQueue.map(TVMedia.id)).count, model.episodeQueue.count)
     }
+    /// Codex, Apple stage 5: an episode after the one open that cannot play (an id
+    /// the client will not send, or a missing, virtual one) is neither the next
+    /// episode nor in the season's list, and a season with such an id is not in
+    /// the seasons; nothing asks the server for them. The list's next page still
+    /// starts after the whole first page.
+    func testAnEpisodeThatCannotPlayIsNeverOfferedNextOrInTheList() async throws {
+        for odd in ["dotted", "virtual"] {
+            let model = await model()
+            EpisodeFixtureProtocol.oddThird = odd
+            await model.open(EpisodeFixtureProtocol.episode(2))
+            XCTAssertEqual(model.currentEpisodeID, "ep2", odd)
+            XCTAssertTrue(model.canPlayPreviousEpisode, odd)
+            XCTAssertFalse(model.canPlayNextEpisode, "no next episode that cannot play: " + odd)
+            await model.playNextEpisode()
+            XCTAssertTrue(model.player.played.isEmpty, odd)
+            let ids = model.episodeQueue.map(TVMedia.id)
+            XCTAssertFalse(ids.contains("ep.3") || ids.contains("ep3"), "not in the list: \(odd) \(ids.prefix(5))")
+            XCTAssertTrue(ids.contains("ep4"), odd)
+            XCTAssertFalse(model.episodeSeasons.contains { TVMedia.id($0) == "season.3" }, odd)
+            await model.loadMoreEpisodes()
+            XCTAssertEqual(EpisodeFixtureProtocol.episodeOffsets, [0, 80], "the next page starts after the whole first page: " + odd)
+            XCTAssertNil(model.episodeError, odd)
+            XCTAssertFalse(EpisodeFixtureProtocol.requested.contains { $0.contains("ep3") || $0.contains("ep.3") || $0.contains("season.3") }, "\(odd): \(EpisodeFixtureProtocol.requested)")
+        }
+    }
     func testSwitchingSeasonAndEpisodeKeepsOneDetailAndOriginalReturnFocus() async throws {
         let model = await model()
         let library: JSONValue = .object(["Id": .string("library"), "Type": .string("CollectionFolder")])
@@ -174,9 +199,20 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static var delayPlayback = false
     static var delaySeason = false
     static var failPlayback = false
+    private static var _oddThird: String?, _requested: [String] = []
     static var episodeOffsets: [Int] { lock.withLock { offsets } }
-    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false } }
+    /// Episode 3 of season 1 (and a third season) as one that cannot play: "dotted" (an id the client will not send) or "virtual" (missing).
+    static var oddThird: String? { get { lock.withLock { _oddThird } } set { lock.withLock { _oddThird = newValue } } }
+    /// Every request's path and query, in order.
+    static var requested: [String] { lock.withLock { _requested } }
+    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _requested = [] } }
     static func episode(_ n: Int, season: Int = 1) -> JSONValue {
+        let plain = episode(plain: n, season: season)
+        guard season == 1, n == 3, let odd = oddThird, case .object(var object) = plain else { return plain }
+        if odd == "dotted" { object["Id"] = .string("ep.3") } else { object["LocationType"] = .string("Virtual") }
+        return .object(object)
+    }
+    private static func episode(plain n: Int, season: Int) -> JSONValue {
         .object(["Id": .string(season == 1 ? "ep\(n)" : "s2ep\(n)"), "Type": .string("Episode"), "Name": .string("Episode \(n)"),
                  "SeriesId": .string("show"), "SeasonId": .string("season\(season)"), "ParentIndexNumber": .number(Double(season)), "IndexNumber": .number(Double(n)),
                  "RunTimeTicks": .number(1_000_000_000), "UserData": .object(["PlaybackPositionTicks": .number(Double(n % 50) * 10_000_000)])])
@@ -185,12 +221,13 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let url = request.url!, path = url.path
+        Self.lock.withLock { Self._requested.append(url.path + "?" + (url.query ?? "")) }
         let query = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, new in new })
         let value: JSONValue
         var delayed = false
         if path.hasSuffix("/Views") { value = page([]) }
         else if path.hasSuffix("/Seasons") {
-            value = page((1...2).map { .object(["Id": .string("season\($0)"), "Type": .string("Season"), "Name": .string("第 \($0) 季"), "IndexNumber": .number(Double($0)), "SeriesId": .string("show")]) })
+            value = page((1...(Self.oddThird == nil ? 2 : 3)).map { .object(["Id": .string($0 == 3 ? "season.3" : "season\($0)"), "Type": .string("Season"), "Name": .string("第 \($0) 季"), "IndexNumber": .number(Double($0)), "SeriesId": .string("show")]) })
         } else if path.hasSuffix("/Episodes") {
             let season = query["SeasonId"] == "season2" ? 2 : 1
             let count = season == 1 ? 501 : 2

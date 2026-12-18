@@ -312,6 +312,113 @@ import XCTest
         XCTAssertEqual(after["UserData"]["PlaybackPositionTicks"].number, 0, "the old progress does not come back")
     }
 
+    /// Codex, Apple stage 5: the reading again that Back starts is held, a card
+    /// is opened meanwhile (that reading no longer counts), and only then does it
+    /// come. Back again, 我的收藏 is read again: no m1, the 81st moves up, the
+    /// order kept and the focus on the work returned from.
+    func testAnInterruptedReadingOfMyFavoritesIsDoneAgainOnReturn() async throws {
+        let model = try await setup()
+        UserDataServer.favorites["a"] = (0..<81).map { UserDataServer.movie("m\($0)") }
+        await model.open(EmbyHomeData.favorites)
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "m1" }))
+        await model.setFavorite(try XCTUnwrap(model.selectedItem), false)
+        XCTAssertNil(model.userDataError)
+        UserDataServer.hold("GET /a/Users/user/Items$")
+        model.goBack()
+        try await eventually("the reading again is out") { UserDataServer.heldCount("GET /a/Users/user/Items") == 1 }
+        // The cards shown can still be opened; m2's page makes the held reading stale.
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "m2" }))
+        XCTAssertEqual(model.selectedItem.map { TVMedia.id($0) }, "m2")
+        UserDataServer.release("GET /a/Users/user/Items")
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(model.selectedItem.map { TVMedia.id($0) }, "m2", "the late reading leaves the page open alone")
+        model.goBack()
+        try await eventually("read again on return") { !self.ids(model).contains("m1") && !model.busy }
+        XCTAssertEqual(ids(model), ["m0"] + (2..<81).map { "m\($0)" }, "no m1, the 81st moves up, the order kept")
+        XCTAssertEqual(model.focusTarget, "tv.item.m2")
+        XCTAssertEqual(model.currentPage?.hasMore, false)
+    }
+
+    /// A reading of 我的收藏 that began before a later change was answered is not
+    /// the page after that change: the page stays due to be read again.
+    func testAReadingOlderThanAChangeDoesNotSettleMyFavorites() async throws {
+        let model = try await setup()
+        UserDataServer.favorites["a"] = (0..<81).map { UserDataServer.movie("m\($0)") }
+        await model.open(EmbyHomeData.favorites)
+        // m1 unfavorited: the page is due to be read again; its next page reads it whole.
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "m1" }))
+        await model.setFavorite(try XCTUnwrap(model.selectedItem), false)
+        // m3's unfavorite goes out from its page and is held; back on the list, the reading is held too.
+        model.goBack()
+        try await eventually("read again") { !self.ids(model).contains("m1") && !model.busy }
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "m3" }))
+        UserDataServer.hold("DELETE /a/Users/user/FavoriteItems/m3")
+        let write = Task { await model.setFavorite(try! XCTUnwrap(model.selectedItem), false) }
+        try await eventually("the write is out") { UserDataServer.heldCount("DELETE /a/") == 1 }
+        UserDataServer.hold("GET /a/Users/user/Items$")
+        model.goBack()
+        // The server has taken m3 away; the reading that began before the answer is let through after it.
+        UserDataServer.favorites["a"]?.removeAll { TVMedia.id($0) == "m3" }
+        UserDataServer.release("DELETE /a/")
+        await write.value
+        UserDataServer.release("GET /a/Users/user/Items")
+        try await eventually("settled") { !self.ids(model).contains("m3") && !model.busy }
+        XCTAssertEqual(ids(model), ["m0", "m2"] + (4..<81).map { "m\($0)" })
+        XCTAssertEqual(model.focusTarget, "tv.item.m4")
+    }
+
+    /// Codex, Apple stage 5: the work's page shows the list's copy at once and
+    /// reads the whole work. Marked watched and favorite while that reading is
+    /// out, the marks stay once it comes; the rest of the reading is shown.
+    func testMarksMadeWhileTheWorkIsReadStayWhenTheReadingComes() async throws {
+        let model = try await setup()
+        guard case .object(var listed) = UserDataServer.movie("m5", favorite: false) else { return XCTFail() }
+        listed["Name"] = .string("列表里的名字")
+        UserDataServer.hold("GET /a/Users/user/Items/m5")
+        let open = Task { await model.open(.object(listed)) }
+        try await eventually("the reading is out") { UserDataServer.heldCount("GET /a/Users/user/Items/m5") == 1 }
+        XCTAssertEqual(model.selectedItem.map { TVMedia.id($0) }, "m5")
+        await model.setPlayed(try XCTUnwrap(model.selectedItem), true)
+        await model.setFavorite(try XCTUnwrap(model.selectedItem), true)
+        XCTAssertEqual(TVMedia.watchState(try XCTUnwrap(model.selectedItem)), .played)
+        UserDataServer.release("GET /a/Users/user/Items/m5")
+        await open.value
+        let shown = try XCTUnwrap(model.selectedItem)
+        XCTAssertEqual(shown["Name"].string, "m5", "the reading is shown")
+        XCTAssertEqual(TVMedia.watchState(shown), .played, "and the mark made meanwhile stays")
+        XCTAssertEqual(shown["UserData"]["IsFavorite"].bool, true)
+    }
+
+    /// The episode marked watched, its answer held; its season then marked
+    /// unwatched, answered at once. The episode's late answer does not undo the
+    /// later mark; nor, the other way round, does a season's late answer undo an
+    /// episode marked after it.
+    func testALateAnswerDoesNotUndoALaterMarkOfTheSeasonOrTheEpisode() async throws {
+        let model = try await setup()
+        UserDataServer.seasonEpisodes = [UserDataServer.episode("e2", series: "show")]
+        await model.open(UserDataServer.series("show"))
+        await model.open(try XCTUnwrap(model.currentPage?.items.first))
+        try await eventually("the season's episodes") { self.ids(model) == ["e2"] && !model.busy }
+        func e2() -> JSONValue? { model.currentPage?.items.first { TVMedia.id($0) == "e2" } }
+
+        UserDataServer.hold("POST /a/Users/user/PlayedItems/e2")
+        let episode = Task { await model.setPlayed(try! XCTUnwrap(e2()), true) }
+        try await eventually("the episode's mark is out") { UserDataServer.heldCount("PlayedItems/e2") == 1 }
+        await model.setPlayed(try XCTUnwrap(model.currentPage?.item), false)
+        XCTAssertEqual(TVMedia.watchState(try XCTUnwrap(e2())), .unplayed)
+        UserDataServer.release("PlayedItems/e2")
+        await episode.value
+        XCTAssertEqual(TVMedia.watchState(try XCTUnwrap(e2())), .unplayed, "the season's later mark stays")
+
+        UserDataServer.hold("POST /a/Users/user/PlayedItems/s1")
+        let season = Task { await model.setPlayed(try! XCTUnwrap(model.currentPage?.item), true) }
+        try await eventually("the season's mark is out") { UserDataServer.heldCount("PlayedItems/s1") == 1 }
+        await model.setPlayed(try XCTUnwrap(e2()), false)
+        UserDataServer.release("PlayedItems/s1")
+        await season.value
+        XCTAssertEqual(TVMedia.watchState(try XCTUnwrap(e2())), .unplayed, "the episode's later mark stays")
+    }
+
     func testUnfavoritingOnASecondPageKeepsThePagesShown() async throws {
         let model = try await setup()
         UserDataServer.favorites["a"] = (0..<81).map { UserDataServer.movie("m\($0)") }
@@ -401,7 +508,8 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let key = (request.httpMethod ?? "GET") + " " + request.url!.path
         let wait = Self.lock.withLock { () -> Bool in
-            guard Self.holding.contains(where: { key.contains($0) }) else { return false }
+            // A fragment ending in $ holds only a request whose "METHOD path" ends with it.
+            guard Self.holding.contains(where: { $0.hasSuffix("$") ? key.hasSuffix($0.dropLast()) : key.contains($0) }) else { return false }
             Self.held.append((self, key)); return true
         }
         if !wait { reply() }

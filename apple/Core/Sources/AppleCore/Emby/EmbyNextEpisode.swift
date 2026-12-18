@@ -21,7 +21,19 @@ public enum EmbyNextEpisode {
     /// in them (fixture.episode.1) and never reach a server: single dots
     /// between other characters, nothing that could step out of a path.
     public static func isFixturePlayable(_ item: JSONValue) -> Bool {
-        guard let id = episodeID(item), id.utf8.count <= 256, !id.contains(".."), !id.hasPrefix("."), !id.hasSuffix(".") else { return false }
+        guard let id = episodeID(item) else { return false }
+        return fixtureID(id)
+    }
+
+    /// Any item (a season) whose id the client will send, or with `fixture`
+    /// one of the fixtures' dotted ids.
+    public static func hasUsableID(_ item: JSONValue, fixture: Bool = false) -> Bool {
+        guard let id = item["Id"].string, !id.isEmpty else { return false }
+        return fixture ? fixtureID(id) : (try? EmbyClient.identifier(id)) != nil
+    }
+
+    private static func fixtureID(_ id: String) -> Bool {
+        guard id.utf8.count <= 256, !id.contains(".."), !id.hasPrefix("."), !id.hasSuffix(".") else { return false }
         return id.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.").contains($0) }
     }
 
