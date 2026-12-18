@@ -488,13 +488,38 @@ async function verifyEpisodeActions(){
   actions.classList.add('tw-watch-on');
   const late=await measure(true,false,true,true),entry=q('.tw-detail-entry'),er=rect(entry);
   const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false);
+  // The track row near the bottom edge, where a long title leaves it: Emby announces its sheet
+  // with a non-bubbling "open" before placing it, and a track's sheet then opens above its
+  // selector (627a84e). Other menus, and a row with room below, keep Emby's placement.
+  const sheet=(sel,over={},kind='actionSheet')=>{const host=document.createElement('div'),d=document.createElement('div');host.className='dialogContainer';
+   d.className='dialog opened dialog-transformorigin-top '+kind;const o=d.dialogOptions={positionTo:sel,positionY:'bottom',positionX:'left',size:undefined,transformOrigin:'center top',autoRepositionY:false,...over};
+   host.append(d);document.body.append(host);try{d.dispatchEvent(new CustomEvent('open',{bubbles:false}))}finally{host.remove()}
+   return o.positionY+(d.classList.contains('dialog-transformorigin-bottom')?'↑':'')};
+  const picks=[...form.querySelectorAll('select.detailTrackSelect:enabled')],audio=q('.selectAudio'),overviewText=q('.overview-text'),overviewWas=overviewText.textContent;
+  // Room below: the row a little more than a sheet's height above the bottom edge.
+  form.style.position='relative';form.style.top=Math.min(0,innerHeight-340-rect(audio).top)+'px';await settled();
+  const roomy=picks.map(sel=>sheet(sel)).join('/')+' 下方 '+Math.round(innerHeight-rect(audio).bottom);
+  form.style.position=form.style.top='';await settled();
+  overviewText.textContent='长简介示例：'+'雨夜里他撑着透明的伞站在天桥上，看着远处亮起的塔，想起那封一直没有寄出的信。'.repeat(4);
+  window.TigerestDetailPage.show(view,{...episode,Name:'灵魂长眠之地：在雨夜的塔下，他终于读懂了那封没有寄出的信（长标题示例）',UserData:{PlaybackPositionTicks:642e7}});
+  await settled();await sleep(300);
+  const natural=Math.round(rect(audio).top),edge=innerHeight-safe.bottom-12;
+  // Scroll the row to the bottom edge; a row still too high is moved down as the shared test does.
+  view.scrollTop+=Math.max(0,rect(audio).bottom-edge);await settled();
+  if(rect(audio).bottom<edge-2){form.style.position='relative';form.style.top=(edge-rect(audio).bottom)+'px';await settled()}
+  const low=rect(audio),below=Math.round(innerHeight-low.bottom);
+  const lowSheets=picks.map(sel=>sheet(sel)).join('/'),otherMenu=sheet(audio,{},'settingsDialog'),fullscreen=sheet(audio,{size:'fullscreen'});
+  const bottomTracks='底部选轨 长标题自然 y'+natural+' 置底 y'+Math.round(low.top)+' 下方 '+below+' 上方 '+Math.round(low.top)+' · '+picks.map(sel=>sel.getAttribute('label')).join('/')+' '+lowSheets
+   +' · 其他菜单 '+otherMenu+' 全屏 '+fullscreen+' · 宽松时 '+roomy;
+  form.style.position=form.style.top='';overviewText.textContent=overviewWas;
+  window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});view.scrollTop=0;await settled();
   for(const b of actions.querySelectorAll('button'))b.addEventListener('click',()=>episodeNote('点中 '+b.title));
   // A Chinese font sets each character one em wide. Other widths mean the runtime has no Chinese
   // font and draws its last-resort boxes (the iOS 26.0 simulator), which the page never meets.
   const glyphs=(()=>{const e=document.createElement('span');e.style.cssText='position:absolute;visibility:hidden;font-size:20px;white-space:nowrap';e.textContent='继续播放';actions.append(e);const w=rect(e).width;e.remove();
    return (Math.abs(w-80)<=2?'中文字形正常':'中文字形缺失')+' 四字宽 '+Math.round(w)})();
   episodeBase='单集操作就绪 · '+glyphs+' · '+header+' · 无图 '+(noArt?'贴顶栏':'有空白')+' 藏图 '+(hiddenFrame?'贴顶栏':'有空白')+' · '+tracks
-   +' · '+verdict('播放',play,true)+' · '+verdict('预告片',trailer,true)+' · '+verdict('续播管理员',admin,false)+' · '+lateText
+   +' · '+verdict('播放',play,true)+' · '+verdict('预告片',trailer,true)+' · '+verdict('续播管理员',admin,false)+' · '+lateText+' · '+bottomTracks
    +' · 视口 '+innerWidth+'x'+innerHeight+' · 按钮 '+late.text;
   episodeLog=[];episodeNote('');episodeLog=[];status.textContent=episodeBase;
  }catch(e){status.textContent='单集操作失败 '+e.message}

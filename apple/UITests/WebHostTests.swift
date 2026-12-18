@@ -707,7 +707,9 @@ extension WebHostTests {
         print("Episode actions evidence: " + status.label)
         XCTAssertTrue(status.label.hasPrefix("单集操作就绪"), status.label)
         let phone = UIDevice.current.userInterfaceIdiom == .phone
-        var parts = ["超宽 无", "页面横向溢出 无"]
+        // 627a84e: near the bottom edge each track's sheet opens above it; other menus, a
+        // fullscreen sheet and a row with room below keep Emby's placement.
+        var parts = ["超宽 无", "页面横向溢出 无", "版本/音频/字幕 above↑/above↑/above↑ · 其他菜单 bottom 全屏 bottom · 宽松时 bottom/bottom/bottom"]
         if phone { parts += ["重复图 无", "无图 贴顶栏 藏图 贴顶栏", "圆 · 续播管理员加一起看"] }
         for part in parts { XCTAssertTrue(status.label.contains(part), part + " · " + status.label) }
         // Every action takes a tap at its icon, at once or once layout settles (the fixture looks
