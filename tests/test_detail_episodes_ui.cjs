@@ -64,6 +64,16 @@ function fixture() {
         }
         await new Promise(requestAnimationFrame);
     };
+    const seasonMenu = async () => {
+        // A disabled single-season select must not swallow the right-click.
+        const picker = q('.tg-ep-choose');
+        picker.scrollIntoView({block:'center',behavior:'instant'});
+        await settled();
+        const rect = picker.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+        return picker.contains(hit) && !hit.disabled &&
+            !hit.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+    };
     const measure = async () => {
         await settled();
         const grid = q('.tg-ep-cards'), last = cards().at(-1), first = cards()[0];
@@ -103,7 +113,7 @@ function fixture() {
         v.classList.remove('hide');
         v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
     }
-    Object.assign(window,{v,q,state,series,seasons,row,show,choose,cards,measure,settled,hero,cardInfo,restore});
+    Object.assign(window,{v,q,state,series,seasons,row,show,choose,seasonMenu,cards,measure,settled,hero,cardInfo,restore});
     v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true})); show(row(6));
 }
 
@@ -115,19 +125,21 @@ async function mergedSeasons(evaluate, wait) {
         state.episodes={s1:Array.from({length:12},(_,i)=>row(i+1)),s2:Array.from({length:11},(_,i)=>row(i+1,2))};
         show(series)`);
     await wait('cards().length===11');
-    const options = "Array.from(q('.tg-ep-season').options,o=>o.value)";
-    const detail = "q('button.tg-ep-season-detail')";
-    assert.deepEqual(await evaluate(options),['s1','s2'],'only the two real seasons, including the other folder');
-    assert.equal(await evaluate("q('.tg-ep-season').value"),'s2','keep the resumable season');
+    const checkPicker = async (selected, ids=['s1','s2']) => {
+        assert.deepEqual(await evaluate(`[Array.from(q('.tg-ep-season').options,o=>o.value),
+            q('.tg-ep-season').value,q('.tg-ep-season').disabled,!!q('.tg-ep-season-detail')]`),
+            [ids,selected,ids.length===1,false],'only real seasons and no separate season detail link');
+    };
+    await checkPicker('s2'); // Keep the resumable season.
     await evaluate("choose('s1')");
     await wait("!q('.tg-ep-cards').hasAttribute('aria-busy')");
     assert.deepEqual(await evaluate('cards().map(c=>c.dataset.id)'),Array.from({length:12},(_,i)=>'e1-'+(i+1)));
-    assert.deepEqual(await evaluate(`[${detail}.title,${detail}.getAttribute('aria-label')]`),['查看第 1 季详情','查看第 1 季详情']);
-    await evaluate(`${detail}.click();cards().at(-1).querySelector('.tg-ep-link').click();
+    await checkPicker('s1');
+    await evaluate(`cards().at(-1).querySelector('.tg-ep-link').click();
         cards()[3].dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
     await wait('state.menus.length===1');
-    assert.deepEqual(await evaluate('state.calls'),[['s1','srv'],['e1-12','srv']]);
-    await evaluate(`q('.tg-ep-season').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    assert.deepEqual(await evaluate('state.calls'),[['e1-12','srv']]);
+    assert.ok(await evaluate('seasonMenu()'),'right-click the selected season in a merged series');
     await wait('state.menus.length===2');
     assert.deepEqual(await evaluate('state.menus'),['e1-4','s1']);
 
@@ -135,25 +147,32 @@ async function mergedSeasons(evaluate, wait) {
     for (const entry of ['seasons[1]','row(4)']) {
         await evaluate('show('+entry+')');
         await wait('cards().length===12');
-        assert.deepEqual(await evaluate(options),['s1','s2']);
-        assert.equal(await evaluate(`!!${detail}?.getClientRects().length`),entry==='row(4)');
+        await checkPicker('s1');
         await evaluate("choose('s2')");
         await wait('cards().length===11');
-        assert.deepEqual(await evaluate(`[cards().at(-1).dataset.id,${detail}.title,!!${detail}.getClientRects().length]`),
-            ['e2-11','查看第 2 季详情',true]);
+        await checkPicker('s2');
+        assert.equal(await evaluate('cards().at(-1).dataset.id'),'e2-11');
     }
     // Reject unrelated rows, including a wrong ordinary season from the same folder.
-    // A bad second page must leave the prior full season and detail action intact.
+    // A bad second page must leave the prior full season and selection intact.
     for (const bad of [{ServerId:'other'},{Type:'Movie'},{SeriesId:'foreign',SeasonId:'foreign'},
         {SeasonId:'s9'},{SeasonId:null,SeriesId:'foreign'}]) {
         await evaluate(`state.episodes.s1[11]={...row(12),...${JSON.stringify(bad)}};choose('s1')`);
         await wait("!q('.tg-ep-error').hidden");
-        assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,cards().length,${detail}.title]`),['s2',11,'查看第 2 季详情']);
+        await checkPicker('s2');
+        assert.deepEqual(await evaluate('cards().map(c=>c.dataset.id)'),Array.from({length:11},(_,i)=>'e2-'+(i+1)));
     }
     await evaluate(`state.episodes.s1=[{...row(1),SeasonId:null},{...row(9,0),SeriesId:'sibling'},row(2)];choose('s1')`);
     await wait('cards().length===3');
     assert.deepEqual(await evaluate('cards().map(c=>c.dataset.id)'),['e1-1','e0-9','e1-2'],'preserve interleaved specials');
-    await evaluate(`seasons[1].SeriesId='show';delete state.seasons;delete state.episodes;
+    await evaluate(`delete state.episodes;state.seasons=[seasons[1]];show(row(1))`);
+    await wait('cards().length===28');
+    await checkPicker('s1',['s1']);
+    assert.ok(await evaluate('seasonMenu()'),'right-click a single season');
+    await wait('state.menus.length===3');
+    assert.deepEqual(await evaluate('state.menus'),['e1-4','s1','s1']);
+    assert.deepEqual(await evaluate('state.calls'),[['e1-12','srv']],'switching seasons stays on the current page');
+    await evaluate(`seasons[1].SeriesId='show';delete state.seasons;
         state.resume=false;state.seen=3;state.calls.length=state.menus.length=0`);
     console.log('Merged folders, season navigation, episode menu and season isolation passed');
 }
@@ -245,8 +264,8 @@ withBrowser({
     })()`),'return from the last episode keeps the card and scroll position');
     await evaluate(`q('.tg-ep-list').click()`);
     assert.deepEqual(await evaluate('measure()'),{id:'e1-28',columns:1,hit:true,fits:true,all:true});
-    await evaluate(`q('.tg-ep-grid').click();q('.tg-ep-sort').click();q('.tg-ep-link').click();q('[data-id="e1-4"] .tg-ep-play').click();q('.tg-ep-season-detail').click()`);
-    assert.deepEqual(await evaluate('state.calls'),[['e1-28','srv'],['s1','srv']]);
+    await evaluate(`q('.tg-ep-grid').click();q('.tg-ep-sort').click();q('.tg-ep-link').click();q('[data-id="e1-4"] .tg-ep-play').click()`);
+    assert.deepEqual(await evaluate('state.calls'),[['e1-28','srv']]);
     assert.deepEqual(await evaluate('state.played'),[{ids:['e1-4'],serverId:'srv',fullscreen:true,startPositionTicks:642e7}]);
     await evaluate(`q('[data-id="e1-4"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
     await wait(`q('.tg-ep-count').textContent==='4 / 28 集已看'`);

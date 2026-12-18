@@ -354,7 +354,6 @@
           .tg-detail-live[data-tg-type="Episode"] .btnResume .tg-track-time { padding-left: 4px; margin-left: 0; font-size: 12px; }
         }
         .itemView.tg-detail-live[data-tg-type="Episode"] .detailTextContainer > .trackSelections { margin-top: 10px !important; }
-        .tg-detail-live[data-tg-type="Episode"] .tg-detail-sections { margin-top: 10px; }
       }
       @media (max-width: 379px) {
         .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons { gap: 4px; }
@@ -723,8 +722,6 @@
           .tg-detail-episodes .tg-ep-count { color:var(--ep-sub); white-space:nowrap; margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums }
           .tg-detail-episodes .tg-ep-switch { display:flex; flex:none; padding:3px; border-radius:10px; background:#ffffff10 }
           .tg-detail-episodes .tg-ep-tools button { display:grid; place-items:center; width:36px; height:32px; border-radius:7px; color:var(--ep-sub) }
-          .tg-detail-episodes .tg-ep-tools button[hidden] { display:none }
-          .tg-detail-episodes .tg-ep-tools .tg-ep-season-detail { grid-auto-flow:column; gap:5px; width:auto; min-width:36px; height:40px; font-size:14px; white-space:nowrap }
           .tg-detail-episodes .tg-ep-switch [aria-pressed=true] { background:#ffffff21; color:white; box-shadow:0 2px 5px #0002 }
           .tg-detail-episodes .tg-ep-sort[aria-pressed=true] { color:var(--ep-accent) }
           .tg-detail-episodes .tg-ep-sort[aria-pressed=true] svg { transform:scaleY(-1) }
@@ -766,7 +763,6 @@
           @media (max-width:600px) {
             .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px }
             .tg-detail-episodes .tg-ep-tools { gap:6px; margin-bottom:14px }
-            .tg-detail-episodes .tg-ep-season-detail span { display:none }
             .tg-detail-episodes .tg-ep-tools .tg-ep-sort { flex:none }
             .tg-detail-episodes .tg-ep-choose { font-size:15px }
             .tg-detail-episodes .tg-ep-label { padding-right:17px }
@@ -812,8 +808,6 @@
         };
         const tools = node('div','tools'), choose = node('div','choose'), selector = node('select','season');
         const count = node('span','count'), error = node('div','error'), cards = node('div','cards');
-        const seasonDetail = button('season-detail','查看本季详情','M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.1');
-        seasonDetail.append(node('span',null,'本季详情'));
         const sort = button('sort','改为倒序','M3 5h11M3 11h8M3 17h5M18 8v12m-4-4 4 4 4-4');
         const grid = button('grid','网格视图','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
         const list = button('list','列表视图','M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13');
@@ -827,7 +821,7 @@
         choice.setAttribute('aria-hidden','true');
         choose.append(choice,selector,icon('M5 9l7 7 7-7', 15));
         toggle.append(grid,list);
-        tools.append(choose,count,seasonDetail,sort,toggle);
+        tools.append(choose,count,sort,toggle);
 
         const detail = shown.get(view);
         let disposed = false, menuOpen = false, descending = false;
@@ -977,7 +971,6 @@
         sort.onclick = () => { descending = !descending; arrange(); };
         selector.onchange = () => load(seasons.find(row => row.Id === selector.value));
         choose.oncontextmenu = e => menu(e, selected, choose);
-        seasonDetail.onclick = () => open(selected);
 
         // Some servers cap each response. Only take over from the original page
         // once every advertised item has been read, with no nested scroller.
@@ -1016,8 +1009,6 @@
                 selected = season;
                 selector.value = id;
                 choice.textContent = selector.selectedOptions[0].text;
-                seasonDetail.hidden = item.Id === id;
-                seasonDetail.setAttribute('aria-label', seasonDetail.title = '查看' + choice.textContent + '详情');
                 arrange();
                 if (!style.parentNode) {
                     host.append(style,tools,error,cards);
@@ -1140,10 +1131,20 @@
                 .tg-detail-section-head [role="tab"]::after { transition:transform .16s ease-out; }
             }
             @media (max-width:760px) {
+                .itemView .itemMainScrollSlider.verticalSections:has(> .topDetailsContainer + .details-additionalContent > .tg-detail-sections) {
+                    row-gap:12px;
+                }
                 .tg-detail-section-head { gap:20px; }
-                .tg-detail-section-head [role="tab"] { height:52px; font-size:15px; }
+                .tg-detail-section-head [role="tab"] { height:44px; font-size:15px; }
             }
             .tg-detail-section-empty { padding-block:28px 44px; line-height:1.75; color:#aab7cb; overflow-wrap:anywhere; }
+            /* Only the comment panel is visible beside the tab list in this state.
+               Leave Emby's row spacing alone when other native sections are active. */
+            .itemView .details-additionalContent:has(> .tg-detail-sections ~ #tigerest-community:not([data-tg-section-inactive])) {
+                row-gap:0;
+            }
+            .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community { padding-top:0; }
+            .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community .tc-content > h2:first-child { display:none; }
             .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community .tc-content {
                 padding-left:var(--tg-detail-left,4vw) !important; padding-right:var(--tg-detail-right,4vw) !important;
             }`;
@@ -1173,6 +1174,27 @@
             if (node.matches('.similarSection, .similarOnLiveTVCollapsible, .appearsOnListsSection, .linkedItems, .recommendationsSection')) return 'related';
             if (node.matches(facts) || node.matches('.aboutSection, .dateLastPlayedSection, .mediaInfoSection, .audioVideoMediaInfo, #mediaInfoCollapsible, .mediaInfoCollapsible')) return 'facts';
             return 'episodes';
+        }
+        // A direct Season link can have just episodes. Emby also leaves empty
+        // section shells in the DOM and populates others after itemshow.
+        const hasSeasonLinks = node => !!node.querySelector(':is(' + facts + '):not(.hide,[hidden]) a');
+        function seasonTabs(nodes) {
+            const keys = new Set(['episodes']);
+            for (const node of nodes) {
+                const key = group(node);
+                if (keys.has(key) || node.matches('[hidden],.mediainfo-forcehide') || node.style.display === 'none') continue;
+                if (node.matches('.hide')) {
+                    if (node.matches('.aboutSection') && hasSeasonLinks(node)) keys.add(key);
+                    continue;
+                }
+                // The scroller and its heading can precede the actual cards.
+                if (node.querySelector('.itemsContainer') && !node.querySelector('.itemsContainer > *')) continue;
+                // Comments remain useful even before the first message is posted.
+                const content = node.children.length ? node.querySelector(
+                    ':scope > :not(h2,h3,.sectionTitle,.hide,[hidden])') : node.textContent.trim();
+                if (key === 'comments' || content) keys.add(key);
+            }
+            return keys;
         }
         function release(node, id) {
             node.removeAttribute('data-tg-section-inactive');
@@ -1216,6 +1238,10 @@
             }
             if (community) nodes.add(community);
             for (const [node, id] of native) if (!nodes.has(node)) release(node, id);
+            const available = item.Type === 'Season' ? seasonTabs(nodes) : null;
+            const fallback = available && !available.has(active);
+            const restoreFocus = fallback && head.contains(document.activeElement);
+            if (fallback) active = 'episodes';
             const controls = {episodes: [episodes.id], comments: [], cast: [], facts: [], related: []};
             let populated = active === 'episodes' && (episodes.dataset.tgEpisodesReady === 'true' || !!episodes.querySelector(':scope > :not(style,[hidden])'));
             for (const node of nodes) {
@@ -1230,8 +1256,7 @@
                 // Emby 4.9 fills the native links, then hides their parent on
                 // seasons. Only reveal a group the server actually populated.
                 if (item.Type === 'Season' && node.matches('.aboutSection')) {
-                    node.toggleAttribute('data-tg-season-info', active === 'facts' && !!node.querySelector(
-                        ':is(' + facts + '):not(.hide,[hidden]) a'));
+                    node.toggleAttribute('data-tg-season-info', active === 'facts' && hasSeasonLinks(node));
                 }
                 if (active === key && !node.matches('.hide:not([data-tg-season-info]),[hidden],.mediainfo-forcehide') && node.style.display !== 'none') populated = true;
             }
@@ -1240,13 +1265,18 @@
             if (!populated && empty.textContent !== emptyText[active]) empty.textContent = emptyText[active];
             for (const tab of tabs) {
                 const key = tab.dataset.tgTab, selected = key === active;
+                const hidden = !!available && !available.has(key);
+                if (tab.hidden !== hidden) tab.hidden = hidden;
                 const ids = controls[key];
                 if (selected && !populated) ids.push(empty.id);
                 tab.tabIndex = selected ? 0 : -1;
                 tab.setAttribute('aria-selected', String(selected));
                 tab.setAttribute('aria-controls', ids.join(' ') || empty.id);
             }
-            if (reveal) {
+            if (restoreFocus) {
+                tabs[0].focus({preventScroll:true});
+                revealTab(tabs[0]);
+            } else if (reveal && active === 'comments') {
                 revealTab(tabs[1]);
                 (target === status ? tabs[1] : target).focus({preventScroll: true});
                 target.scrollIntoView({block: 'center'});
@@ -1258,6 +1288,7 @@
             else if (rect.right > box.right) head.scrollLeft += rect.right - box.right;
         }
         function select(tab) {
+            if (tab.hidden) return;
             active = tab.dataset.tgTab;
             sync();
             tab.focus({preventScroll:true});
@@ -1269,11 +1300,12 @@
             event.stopPropagation(); select(tab);
         });
         head.addEventListener('keydown', event => {
-            const index = tabs.indexOf(event.target);
+            const visible = tabs.filter(tab => !tab.hidden);
+            const index = visible.indexOf(event.target);
             if (index < 0 || event.altKey || event.metaKey || event.ctrlKey) return;
             const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
-            const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
-                : step ? tabs[(index + step + tabs.length) % tabs.length] : null;
+            const next = event.key === 'Home' ? visible[0] : event.key === 'End' ? visible[visible.length - 1]
+                : step ? visible[(index + step + visible.length) % visible.length] : null;
             if (next) { event.preventDefault(); event.stopPropagation(); select(next); }
         });
         // Ignore changes to the hero, card images and typing in the composer.
@@ -1281,6 +1313,7 @@
         const observer = new MutationObserver(records => {
             if (!parent || !view.contains(root) || records.some(({target}) =>
                 target === parent || target === episodes || target.parentElement === parent ||
+                (item.Type === 'Season' && target.matches('.itemsContainer') && parent.contains(target)) ||
                 target.matches('.trackListSection, .tc-highlight') || target.closest(
                     '.tc-pagination, .tc-status, .aboutSection') || target.querySelector('.tc-highlight'))) sync();
         });
