@@ -594,6 +594,24 @@ extension WebHostTests {
         }
     }
 
+    /// 7278ded: on a pale picture the home's text stays readable, and on a
+    /// phone a short title's shade spans the hero with no hard edge on its
+    /// right. The pictures are judged from the kept screenshots.
+    @MainActor func testTheHomeOnAPalePictureWithAShortTitle() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edgebright")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        Thread.sleep(forTimeInterval: 2)
+        print("Pale home: web view \(app.webViews.firstMatch.frame)")
+        keep(app, "首页-亮图-短标题")
+    }
+
     @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {
         func field(_ key: String) -> String {
             status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""

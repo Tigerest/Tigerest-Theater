@@ -15,6 +15,8 @@
 <p id="edge-status">首页准备中</p>
 <script>
 const status=document.querySelector('#edge-status');
+// /edgebright/: every picture is a pale sky, to see the home's text over it.
+const bright=location.pathname.startsWith('/edgebright/');
 let arrowClicks=[],tabClicks=[],opened=[],trail=null;
 // The row's scroll positions during the last touch, to tell a drag that never
 // scrolled from one the page scrolled back.
@@ -32,7 +34,7 @@ const api={serverId:()=>'edge-fixture',serverAddress:()=>location.origin,getCurr
  getUserViews:async()=>({Items:[{Id:'zero',Name:'动漫',CollectionType:'movies'},{Id:'one',Name:'电影',CollectionType:'movies'}]}),
  getResumableItems:async()=>({Items:[]}),
  getItems:async(user,q)=>q.Ids||q.IsFavorite||q.IsPlayed||!q.ParentId?{Items:[]}:{Items:items(q.ParentId)},
- getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)};
+ getImageUrl:(id,o)=>location.origin+(bright?'/bright-art.svg':'/detail-art.png')+'?id='+encodeURIComponent(id)};
 const round=n=>Math.round(n);
 function report(){
  const g=window.gallery,row=g?.rows?.recent;if(!row)return;
@@ -62,11 +64,12 @@ function report(){
   const row=gallery.rows.recent;
   // Into the middle of the row, so both arrows are live, and onto the screen.
   row.list.scrollLeft=Math.round((row.list.scrollWidth-row.list.clientWidth)/2);
-  row.track.scrollIntoView({block:'center'});
+  if(bright){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());status.style.top='auto';status.style.bottom='4px';status.style.fontSize='8px'}
+  else row.track.scrollIntoView({block:'center'});
   await wait(()=>!row.prev.disabled&&!row.next.disabled,'箭头没有启用');
   row.list.addEventListener('scroll',()=>trail?.at.push(Math.round(row.list.scrollLeft)),{passive:true});
   // Turned on its side, the row comes back into view.
-  addEventListener('resize',()=>setTimeout(()=>row.track.scrollIntoView({block:'center'}),300));
+  if(!bright)addEventListener('resize',()=>setTimeout(()=>row.track.scrollIntoView({block:'center'}),300));
   report();setInterval(report,250);
   addEventListener('hashchange',report);
  }catch(e){status.textContent='首页失败 '+e.message}
