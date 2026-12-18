@@ -15,6 +15,10 @@
 
     const TYPES = new Set(['Series', 'Season', 'Episode', 'Movie']);
     const OWNED = 'data-tigerest-owned';
+    const trackIcon = path => {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="' + path + '"/></svg>';
+        return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+    };
     const SERIF = `'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'SimSun', serif`;
     const css = `
       /* Type and actions on every Emby and Jellyfin item page. */
@@ -99,8 +103,93 @@
       .itemView .playedIndicator { background: rgba(16, 19, 26, .74) !important; color: #fff !important; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
       .itemView .listItem .playstatebutton-icon-played { color: var(--tgs-accent, #FFB638) !important; }
       .itemView .itemProgressBarForeground { background-color: var(--tgs-accent, #FFB638) !important; }
-      .itemView .detailSelectSeasonContainer .emby-select-inline, .itemView .detailTrackSelect {
-        border-radius: 999px !important;
+      .itemView .detailSelectSeasonContainer .emby-select-inline { border-radius: 999px !important; }
+      /* Keep the original playback form and its custom Emby menus intact.
+         These are flex items on desktop and grid items in the portrait layout. */
+      .itemView.tg-detail:is([data-tg-type="Episode"], [data-tg-type="Movie"]) .detailTextContainer:not(:where(.detailMainContainer:has(.detailImageContainer-portrait) > *)) {
+        display: flex; flex-direction: column;
+      }
+      .itemView.tg-detail .detailTextContainer { min-width: 0; }
+      .itemView.tg-detail .detailTextContainer > .mainDetailButtons { order: 3; }
+      .itemView.tg-detail .detailTextContainer > .trackSelections {
+        order: 4; align-self: stretch; width: 100%; min-width: 0; max-width: 100% !important; box-sizing: border-box;
+        margin: 16px 0 0 !important; padding: 0 !important; gap: clamp(10px,1.6vw,22px); align-items: center; flex-wrap: nowrap;
+        --tg-track-lead: 24px; --tg-track-arrow: 20px;
+        font: 500 14px/1.35 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+        color: #d6dce6;
+      }
+      .itemView.tg-detail .trackSelections:not(.hide):not([hidden]) { display: flex; }
+      /* Emby also renders a disabled video description for the selected
+         version. Only show that readout when it is the sole video field. */
+      .tg-detail .trackSelections:has(.selectSourceContainer:not(.hide,[hidden]) select:enabled)
+        .selectVideoContainer:has(select:disabled) { display: none !important; }
+      .tg-detail .trackSelections :is(.trackSelectionFieldContainer, .tg-track-quality) {
+        --tg-track-icon: ${trackIcon('M4 4h16q2 0 2 2v11H2V6q0-2 2-2ZM8 20h8')};
+        --tg-track-tail: var(--tg-track-arrow);
+        position: relative; margin: 0 !important; padding: 0; min-width: 0; max-width: min(26ch, 100%);
+        color: inherit; font: inherit; white-space: nowrap; box-sizing: border-box; flex: 0 1 auto;
+      }
+      .tg-detail .trackSelections .selectAudioContainer {
+        --tg-track-icon: ${trackIcon('M3 9h4l5-5v16l-5-5H3ZM16 8q3.5 4 0 8m3-11q6 7 0 14')};
+      }
+      .tg-detail .trackSelections .selectSubtitlesContainer {
+        --tg-track-icon: ${trackIcon('M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 11h2m4 0h6M6 15h6m4 0h2')};
+      }
+      .tg-detail .trackSelections :is(.trackSelectionFieldContainer, .tg-track-quality)::before {
+        content: ''; position: absolute; left: 0; top: 50%; width: 17px; height: 17px; transform: translateY(-50%);
+        background: currentColor; -webkit-mask: var(--tg-track-icon) center / contain no-repeat;
+        mask: var(--tg-track-icon) center / contain no-repeat; pointer-events: none;
+      }
+      .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:enabled)::after {
+        content: ''; position: absolute; right: 3px; top: 50%; width: 6px; height: 6px;
+        transform: translateY(-70%) rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+        opacity: .78; pointer-events: none;
+      }
+      .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:disabled) { --tg-track-tail: 0px; }
+      .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:enabled):is(:hover,:focus-within) { color: var(--tgs-accent,#FFB638); }
+      .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:focus-visible) {
+        outline: 2px solid var(--tgs-accent,#FFB638); outline-offset: 3px; border-radius: 5px;
+      }
+      .tg-detail .trackSelections .selectLabelText {
+        position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;
+      }
+      .tg-detail .trackSelections .selectArrowContainer { display: none; }
+      .tg-detail .trackSelections :is(label, .emby-select-wrapper, .detailTrackSelect) {
+        box-sizing: border-box; min-width: 0; max-width: 100%; color: inherit !important; font: inherit;
+        background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+        backdrop-filter: none !important; -webkit-backdrop-filter: none !important; height: 36px; margin: 0;
+      }
+      .tg-detail .trackSelections :is(label, .trackSelectionFieldContainer > select) {
+        padding: 0 var(--tg-track-tail) 0 var(--tg-track-lead) !important;
+      }
+      .tg-detail .trackSelections .selectLabel-inline:has(select:enabled) { cursor: pointer; }
+      .tg-detail .trackSelections .emby-select-wrapper > .detailTrackSelect { padding: 0 !important; }
+      .tg-detail .trackSelections .detailTrackSelect {
+        appearance: none; -webkit-appearance: none; field-sizing: content; width: auto;
+        text-overflow: ellipsis; white-space: nowrap; overflow: hidden; opacity: 1 !important; -webkit-text-fill-color: currentColor;
+      }
+      .tg-detail .trackSelections .detailTrackSelect option { color: #f6f8fc; background: #20252f; }
+      .tg-detail .trackSelections span.tg-track-quality {
+        padding-left: var(--tg-track-lead); line-height: 36px; overflow: hidden; text-overflow: ellipsis;
+      }
+      .tg-detail .tg-track-time {
+        border-left: 1px solid #10131a36; padding-left: 13px; margin-left: 6px; color: #394150;
+        font-weight: 500; font-variant-numeric: tabular-nums; font-size: .92em;
+      }
+      .tg-detail[data-tg-type="Episode"] .mainDetailButtons:has(.btnResume:not(.hide) .tg-track-time) .detailResumeInfo:not(:has(a,button)) { display: none; }
+      @media (max-width: 760px) {
+        .itemView.tg-detail .detailTextContainer > .trackSelections {
+          --tg-track-lead: 19px; --tg-track-arrow: 15px;
+          font-size: clamp(12px, 3.1vw, 13px); gap: 8px; margin-top: 12px !important;
+        }
+        .tg-detail .trackSelections :is(.trackSelectionFieldContainer, .tg-track-quality)::before { width: 15px; height: 15px; }
+        .tg-detail .trackSelections :is(label,.emby-select-wrapper,.detailTrackSelect) { height: 40px; }
+      }
+      @media (min-width: 50em) and (max-width: 1200px) {
+        .itemView.tg-detail-live.tg-detail-has-art .overview-text { max-width: 47vw; }
+        .itemView.tg-detail-live.tg-detail-has-art .tg-detail-art::before {
+          background: linear-gradient(90deg, var(--tgs-bg, #10131A), rgba(16,19,26,.83) 15%, rgba(16,19,26,.63) 36%, transparent 66%);
+        }
       }
 
       /* The art: wide windows only. The page turns to the plain surface so
@@ -194,7 +283,7 @@
         .itemView.tg-detail-live.tg-detail-has-art .detailMainContainer { padding-inline: var(--tg-detail-left) var(--tg-detail-right) !important; padding-top: clamp(14px, 1.8vw, 42px) !important; }
         .itemView.tg-detail-live.tg-detail-has-art .detailTextContainer { display: flex; flex-direction: column; align-items: flex-start; max-width: min(54vw, 790px); }
         .tg-detail-live.tg-detail-has-art .detailTextContainer > * { max-width: 100%; }
-        .tg-detail-live.tg-detail-has-art .mainDetailButtons { order: 1; flex-wrap: wrap; }
+        .tg-detail-live.tg-detail-has-art .mainDetailButtons { flex-wrap: wrap; }
         .tg-detail-live.tg-detail-has-art .detailResumeInfo { order: 2; flex-basis: 100%; }
         .tg-detail-live .tg-detail-art::after { background: linear-gradient(180deg,#080b10bc,transparent 32%,transparent 56%,var(--tgs-bg,#10131A) 99.5%); }
       }
@@ -1048,11 +1137,42 @@
         if (node.textContent !== text) node.textContent = text;
         return node;
     }
+    function paintTracks(view, item) {
+        const form = view.querySelector('.trackSelections');
+        if (!form) return;
+        // Emby fills these asynchronously, rebuilding the video, audio and
+        // subtitle choices on a version change. Only provide a read-only
+        // summary when the server didn't render a visible video control.
+        const visible = selector => form.querySelector(selector + ':not(.hide):not([hidden])');
+        const version = visible('.selectSourceContainer'), video = visible('.selectVideoContainer');
+        const source = item.MediaSources?.length === 1 ? item.MediaSources[0] : null;
+        const stream = (source?.MediaStreams || item.MediaStreams)?.find(s => s.Type === 'Video');
+        let quality = '';
+        if (!version && !video && !form.matches('.hide,[hidden]')) {
+            if (Number.isInteger(stream?.Height) && stream.Height > 0) {
+                quality = stream.Height + (stream.IsInterlaced ? 'i' : 'p');
+                if (source?.VideoType === 'BluRay') quality += ' · Blu-ray';
+            } else if (typeof stream?.DisplayTitle === 'string') quality = stream.DisplayTitle;
+        }
+        episodeLabel(form, 'span', 'tg-track-quality', quality);
+
+        // Only a real playback position deserves a timestamp. Preserve
+        // the server's play handler, title and any linked resume details.
+        const resume = view.querySelector('.mainDetailButtons .btnResume');
+        if (!resume) return;
+        const ticks = item.UserData?.PlaybackPositionTicks;
+        const seconds = Number.isFinite(ticks) ? Math.floor(ticks / 1e7) : 0;
+        const time = seconds > 0 ? [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+            .slice(seconds >= 3600 ? 0 : 1).map(n => String(n).padStart(2, '0')).join(':') : '';
+        const stamp = episodeLabel(resume, 'span', 'tg-track-time', time);
+        if (stamp && stamp !== resume.lastElementChild) resume.append(stamp);
+    }
     function paintEpisode(view, item) {
         const title = typeof item.Name === 'string' ? item.Name.trim() : '';
         episodeLabel(view.querySelector('.itemSecondaryNameContainer'), 'h2', 'tg-episode-title', title);
         const index = episodeLabel(view.querySelector('.detail-mediaInfoPrimary'), 'div', 'tg-episode-index', episodeIndex(item));
-        index?.classList.add('mediaInfoItem');
+        if (index && !index.classList.contains('mediaInfoItem')) index.classList.add('mediaInfoItem');
+        paintTracks(view, item);
     }
 
     function clear(view) {
@@ -1101,7 +1221,7 @@
                     frame = requestAnimationFrame(() => { frame = 0; if (shown.get(view) === state) paintEpisode(view, state.item); });
                 });
                 const main = view.querySelector('.detailMainContainer') || view;
-                state.observer.observe(main, {childList: true, subtree: true});
+                state.observer.observe(main, {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden']});
             }
         }
         const address = imageAddress(item, current.api);

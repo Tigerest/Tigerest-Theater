@@ -652,6 +652,10 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_episodes_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_detail_episodes_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  add_test(NAME test_detail_tracks_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_tracks_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_detail_tracks_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
   add_test(NAME test_detail_reuse_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_reuse_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)

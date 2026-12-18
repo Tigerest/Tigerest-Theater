@@ -48,7 +48,19 @@ function fixture() {
     const show = item => v.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item}}));
     const choose = id => {q('.tg-ep-season').value=id;q('.tg-ep-season').dispatchEvent(new Event('change',{bubbles:true}));};
     const cards = () => all('.tg-ep-card');
+    // The packaged client animates the entire view (including a restored
+    // view). Measure layout and hit targets only after that transform ends.
+    const settled = async () => {
+        await new Promise(requestAnimationFrame);
+        const deadline = performance.now() + 3000;
+        while (v.matches('.tigerest-page-pending,.tigerest-page-enter')) {
+            if (performance.now() > deadline) throw Error('detail entrance did not finish');
+            await new Promise(requestAnimationFrame);
+        }
+        await new Promise(requestAnimationFrame);
+    };
     const measure = async () => {
+        await settled();
         const grid = q('.tg-ep-cards'), last = cards().at(-1), first = cards()[0];
         last.scrollIntoView({block:'end',behavior:'instant'});
         await new Promise(requestAnimationFrame);
@@ -58,7 +70,7 @@ function fixture() {
             fits:rect.bottom<=innerHeight+1 && rect.top>=0 && grid.scrollWidth<=grid.clientWidth+1 && v.scrollWidth<=v.clientWidth+1,
             all:grid.scrollHeight<=grid.clientHeight+1 && v.scrollTop>0 && getComputedStyle(grid).overflowY==='visible'};
     };
-    Object.assign(window,{v,q,state,series,seasons,row,show,choose,cards,measure});
+    Object.assign(window,{v,q,state,series,seasons,row,show,choose,cards,measure,settled});
     v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true})); show(series);
 }
 
@@ -93,7 +105,7 @@ withBrowser({
         v.classList.remove('hide');
         v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
         show(series);
-        await new Promise(r=>setTimeout(r,320));
+        await settled();
         return cards().at(-1)===last && Math.abs(v.scrollTop-top)<2 && last.getBoundingClientRect().bottom<=innerHeight+1;
     })()`),'return from the last episode keeps the card and scroll position');
     await evaluate(`q('.tg-ep-list').click()`);
