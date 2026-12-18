@@ -139,6 +139,12 @@ async function verifyAppearance(){
 }
 // native/detailPage.js mounted for real in this web view: Emby's item page (item/item.html,
 // 4.9.3, only what the script and its styles look at), a film with a backdrop, then an episode.
+// Codex, stage 5: frame times in WebKit. requestAnimationFrame's intervals while it runs, and the
+// most animations seen at once (so the measured stretch is known to hold the animation).
+function frameRecorder(){const t=[];let on=true,most=0;const step=now=>{t.push(now);most=Math.max(most,document.getAnimations?.().length||0);if(on)requestAnimationFrame(step)};requestAnimationFrame(step);
+ return ()=>{on=false;const d=t.slice(1).map((v,i)=>v-t[i]).sort((a,b)=>a-b);if(!d.length)return '无帧';
+  const med=d[d.length>>1],p95=d[Math.min(d.length-1,Math.floor(d.length*.95))],max=d[d.length-1],lost=d.reduce((n,x)=>n+Math.max(0,Math.round(x/med)-1),0);
+  return d.length+'帧/'+Math.round(t[t.length-1]-t[0])+'ms 中位'+med.toFixed(1)+' p95 '+p95.toFixed(1)+' 最长'+max.toFixed(1)+' 丢'+lost+' 动画'+most}}
 async function verifyDetailMount(){
  const saved=window.ApiClient;let view=null;
  try{
@@ -190,6 +196,7 @@ async function verifyDetailMount(){
   // The page comes in with the app's entrance (webAppearance.js: hidden 180 ms, then faded in); it must end.
   const entered=async what=>{try{await until(()=>!view.matches('.tigerest-page-pending,.tigerest-page-enter'),4000)}catch{throw Error(what+'入场没有结束 '+view.className)}};
   const across=()=>{const d=document.scrollingElement;if(view.scrollWidth>view.clientWidth+1||d.scrollWidth>innerWidth+1)throw Error('横向溢出 '+view.scrollWidth+'/'+view.clientWidth+' 文档 '+d.scrollWidth+'/'+innerWidth)};
+  let stop=frameRecorder();
   show({Id:'detail-film',Type:'Movie',Name:'详情挂载夹具',ServerId:'srv',BackdropImageTags:['art1']});
   await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.naturalWidth>0,12000);
   const image=view.querySelector('.tg-detail-art img'),box=image.getBoundingClientRect();
@@ -200,14 +207,15 @@ async function verifyDetailMount(){
   if(!wide&&shown)throw Error('窄屏不该显示大背景图');
   const layout=getComputedStyle(view.querySelector('.detailMainContainer')).display;
   if(!wide&&layout!=='grid')throw Error('窄屏没有用紧凑布局 '+layout);
-  await entered('电影');
+  await entered('电影');const filmFrames=stop();
   // (At 50em and over the banner takes the poster's place, as designed.)
   seen(view.querySelector('.itemName-primary'),'片名');if(!wide)seen(view.querySelector('.cardImage'),'海报');across();
   const film='电影 背景图 '+image.naturalWidth+'x'+image.naturalHeight+(wide?' 铺开 '+Math.round(box.width)+'x'+Math.round(box.height)+' 顶 '+view.style.getPropertyValue('--tg-detail-top'):' 窄屏按设计不显示（宽 '+innerWidth+'）')+' 布局 '+layout;
+  stop=frameRecorder();
   show({Id:'detail-episode',Type:'Episode',Name:'第二集的名字',ServerId:'srv',ParentIndexNumber:1,IndexNumber:2,ImageTags:{Primary:'still1'}});
   await until(()=>view.querySelector('.tg-episode-index')?.textContent==='第 1 季 · 第 2 集'&&view.querySelector('.tg-episode-title')?.textContent==='第二集的名字',8000);
   await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.src.includes('detail-episode'),8000);
-  await entered('单集');
+  await entered('单集');const episodeFrames=stop();
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   const index=seen(view.querySelector('.tg-episode-index'),'集号'),title=seen(view.querySelector('.tg-episode-title'),'集名'),play=seen(view.querySelector('.btnMainPlay'),'播放键');
   across();
@@ -215,7 +223,7 @@ async function verifyDetailMount(){
   if(overview.left<-.5||overview.right>innerWidth+.5)throw Error('简介横向超出');
   const at=r=>Math.round((r.left+r.right)/2)+','+Math.round((r.top+r.bottom)/2);
   const vv=visualViewport;
-  status.textContent='详情挂载通过 · '+film+' · 单集 '+view.querySelector('.tg-episode-index').textContent+' '+view.querySelector('.tg-episode-title').textContent+' · 集号中心 '+at(index)+' · 集名中心 '+at(title)+' · 播放键中心 '+at(play)+' · 视口 '+innerWidth+'x'+innerHeight+' 偏移 '+Math.round(vv.offsetLeft)+','+Math.round(vv.offsetTop)+' 缩放 '+vv.scale;
+  status.textContent='详情挂载通过 · '+film+' · 单集 '+view.querySelector('.tg-episode-index').textContent+' '+view.querySelector('.tg-episode-title').textContent+' · 集号中心 '+at(index)+' · 集名中心 '+at(title)+' · 播放键中心 '+at(play)+' · 视口 '+innerWidth+'x'+innerHeight+' 偏移 '+Math.round(vv.offsetLeft)+','+Math.round(vv.offsetTop)+' 缩放 '+vv.scale+' · 帧换页电影 '+filmFrames+' · 帧换页单集 '+episodeFrames;
  }catch(e){status.textContent='详情挂载失败 '+e.message}
  finally{window.ApiClient=saved}
 }

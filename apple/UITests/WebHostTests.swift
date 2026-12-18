@@ -590,6 +590,9 @@ extension WebHostTests {
         let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "详情挂载通过", "详情挂载失败")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
         print("Detail mount evidence: " + result.label)
+        for key in ["帧换页电影", "帧换页单集"] {
+            print("Page change frames \(key): " + (result.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") } ?? "无"))
+        }
         XCTAssertTrue(result.label.hasPrefix("详情挂载通过"), result.label)
         keep(app, "detail-mounted")
         // Codex, stage 5: the play button is hit at its centre, in screen coordinates
@@ -893,6 +896,30 @@ extension WebHostTests {
             XCTAssertTrue(status.waitForExistence(timeout: 3) && waitFor(3) { field("横幅编辑").hasPrefix("无") }, "× closes it")
         }
         print("Banner editor outcome:\n" + outcome.joined(separator: "\n"))
+    }
+
+    /// Codex, stage 5: frame times of the banner's crossfade in WebKit (下一部, three times,
+    /// each measured for 1.2 s from the click). Simulator figures: relative, not a device's.
+    @MainActor func testTheBannerCrossfadeFrameTimes() throws {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgebanner")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        let next = app.webViews.buttons["下一部"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        for round in 1...3 {
+            next.tap()
+            XCTAssertTrue(waitFor(4) { field("帧横幅").components(separatedBy: " | ").count >= round && !field("帧横幅").hasPrefix("无") }, status.label)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        print("Banner crossfade frames: " + field("帧横幅"))
+        keep(app, "横幅淡切后")
     }
 
     @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {

@@ -99,6 +99,15 @@ function probeReport(g,row){
 }
 // The banner editor a long press on a library opens (Codex, stage 5: its safe area), and the
 // second library's banner to press.
+// Codex, stage 5: frame times in WebKit. requestAnimationFrame's intervals while it runs, and the
+// most animations seen at once (so the measured stretch is known to hold the animation).
+function frameRecorder(){const t=[];let on=true,most=0;const step=now=>{t.push(now);most=Math.max(most,document.getAnimations?.().length||0);if(on)requestAnimationFrame(step)};requestAnimationFrame(step);
+ return ()=>{on=false;const d=t.slice(1).map((v,i)=>v-t[i]).sort((a,b)=>a-b);if(!d.length)return '无帧';
+  const med=d[d.length>>1],p95=d[Math.min(d.length-1,Math.floor(d.length*.95))],max=d[d.length-1],lost=d.reduce((n,x)=>n+Math.max(0,Math.round(x/med)-1),0);
+  return d.length+'帧/'+Math.round(t[t.length-1]-t[0])+'ms 中位'+med.toFixed(1)+' p95 '+p95.toFixed(1)+' 最长'+max.toFixed(1)+' 丢'+lost+' 动画'+most}}
+// The banner's crossfade: 下一部, measured for 1.2 s from the click.
+const heroFrames=[];
+addEventListener('click',e=>{if(bannerMode&&e.target.closest?.('[data-hero=next]')){const stop=frameRecorder();setTimeout(()=>{heroFrames.push(stop());report()},1200)}},true);
 let libraryPress=[],lastDown='无',editorLog=[];
 new MutationObserver(list=>{for(const m of list){for(const n of m.addedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('开@'+Math.round(performance.now()%100000));for(const n of m.removedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('关@'+Math.round(performance.now()%100000))}}).observe(document.documentElement,{childList:true,subtree:true});
 addEventListener('pointerdown',e=>{const t=e.target;lastDown=(t.className&&typeof t.className==='string'?t.className.split(' ')[0]:t.tagName)+'@'+Math.round(e.clientX)+','+Math.round(e.clientY)},{capture:true,passive:true});
@@ -109,7 +118,7 @@ function bannerEditor(g,cs){
  let at=null;
  if(lib)for(const [fx,fy] of [[.5,.5],[.3,.5],[.7,.5],[.5,.3],[.5,.7],[.2,.3],[.8,.7]]){const x=lib.left+lib.width*fx,y=lib.top+lib.height*fy;
   if(y>0&&y<innerHeight&&document.elementFromPoint(x,y)?.closest('.tg-library')===node){at=[x,y];break}}
- const out=['库横幅 '+(at?round(at[0])+','+round(at[1]):lib?'被挡 y'+round(lib.top)+'-'+round(lib.bottom):'无'),'安全上 '+parseFloat(cs.paddingTop),'库按压 '+(libraryPress.join(',')||'无'),'最后按下 '+lastDown,'编辑器记录 '+(editorLog.slice(-4).join(',')||'无')];
+ const out=['库横幅 '+(at?round(at[0])+','+round(at[1]):lib?'被挡 y'+round(lib.top)+'-'+round(lib.bottom):'无'),'安全上 '+parseFloat(cs.paddingTop),'库按压 '+(libraryPress.join(',')||'无'),'最后按下 '+lastDown,'编辑器记录 '+(editorLog.slice(-4).join(',')||'无'),'帧横幅 '+(heroFrames.join(' | ')||'无')];
  if(!ed?.open)return [...out,'横幅编辑 无'];
  const r=ed.getBoundingClientRect(),buttons=[...ed.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.getBoundingClientRect());
  const low=Math.max(...buttons.map(b=>b.bottom)),left=Math.min(...buttons.map(b=>b.left)),right=Math.max(...buttons.map(b=>b.right));
