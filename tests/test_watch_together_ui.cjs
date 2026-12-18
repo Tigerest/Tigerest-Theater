@@ -79,7 +79,7 @@ const fixture = `(() => {
     window.plugin = new _watchTogetherPlugin({connectionManager: {currentApiClient: () => emby}, events, playbackManager, appRouter: {}});
 })()`;
 
-withBrowser(routes, async ({evaluate}) => {
+withBrowser(routes, async ({evaluate, call}) => {
     const wait = async (expression, label = expression) => {
         for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 50)); }
         throw Error('Timed out: ' + label + ' | page: ' + await evaluate(`(document.querySelector('#tigerest-watch')?.textContent || '').slice(0, 300) + ' | ' + JSON.stringify(log.fetch.map(c => c.method + ' ' + c.url)).slice(-400) + ' | errors: ' + log.errors.join(' // ').slice(0, 1200)`));
@@ -138,7 +138,7 @@ withBrowser(routes, async ({evaluate}) => {
     assert.equal(await evaluate(trailer), 'none');
 
     // Outside a room it creates one with that episode: the season is listed with it chosen.
-    await evaluate(`document.querySelector('.tw-detail-entry').click()`);
+    await evaluate(`{ const entry = document.querySelector('.tw-detail-entry'); entry.focus(); entry.click(); }`);
     await wait(`!!Array.from(document.querySelectorAll('#tigerest-watch button')).find(b => b.textContent === '创建房间')`);
     assert.equal(await evaluate(`document.querySelector('.tw-pick[aria-pressed=true]').textContent`), '第2集', 'a name that repeats the number is not shown twice');
     await evaluate(`Array.from(document.querySelectorAll('#tigerest-watch .tw-pick')).find(p => p.textContent === '第3集').click()`);
@@ -180,16 +180,71 @@ withBrowser(routes, async ({evaluate}) => {
 
     // Kick and close ask inside the room page, not with the browser's confirm box.
     await evaluate(`window.confirm = () => { throw new Error('browser confirm used'); }`);
-    await click('移出');
+    await evaluate(`{ const kick = document.querySelector('.tw-members button'); kick.focus(); kick.click(); }`);
     await wait(`!!document.querySelector('#tigerest-watch .tw-ask')`, 'kick confirmation');
     assert.match(await evaluate(`document.querySelector('#tigerest-watch .tw-ask').textContent`), /移出 朋友？/);
+    const tab = async backwards => {
+        for (const type of ['rawKeyDown', 'keyUp']) await call('Input.dispatchKeyEvent', {
+            type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: backwards ? 8 : 0
+        });
+        return evaluate(`(document.activeElement.closest('.tw-ask') ? '' : 'outside: ') + document.activeElement.textContent.slice(0, 12)`);
+    };
+    const cycle = [await tab(true), await tab(false)];
     await click('取消');
     await wait(`!document.querySelector('#tigerest-watch .tw-ask')`);
-    await click('解散房间');
+    const restored = await evaluate(`document.activeElement === document.querySelector('.tw-members button')`);
+    assert.deepEqual({cycle, restored}, {cycle: ['移出', '取消'], restored: true}, 'Tab stays in the confirmation and cancel returns to the opener');
+    const backdropClick = async () => {
+        const {x, y, hit} = await evaluate(`(() => {
+            const sheet = document.querySelector('#tigerest-watch .tw-ask'), rect = sheet.getBoundingClientRect();
+            const x = rect.left + 8, y = rect.top + rect.height / 2;
+            return {x, y, hit: document.elementFromPoint(x, y) === sheet};
+        })()`);
+        assert.ok(hit, 'mouse targets the backdrop');
+        for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {
+            type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1
+        });
+    };
+    const askClose = () => evaluate(`{ const close = document.querySelector('.tw-row .tw-danger:last-child'); close.focus(); close.click(); }`);
+    await askClose();
     await wait(`!!document.querySelector('#tigerest-watch .tw-ask')`, 'close confirmation');
     assert.match(await evaluate(`document.querySelector('#tigerest-watch .tw-ask').textContent`), /解散房间？[\s\S]*所有成员都会退出房间/);
-    await evaluate(`document.querySelector('#tigerest-watch .tw-ask').click()`);
+    await backdropClick();
+    assert.ok(await evaluate(`document.activeElement === document.querySelector('.tw-row .tw-danger:last-child')`), 'backdrop click returns to the opener');
+    await askClose();
+    await evaluate(`plugin.open(); document.querySelector('.tw-head button').focus()`);
+    assert.ok(await evaluate(`!!document.activeElement.closest('.tw-ask')`), 'a room refresh cannot focus controls behind the confirmation');
+    await backdropClick();
     await wait(`!document.querySelector('#tigerest-watch .tw-ask')`, 'backdrop cancels');
+    assert.ok(await evaluate(`document.activeElement === document.querySelector('.tw-head button')`), 'removed opener falls back to the room header');
+    assert.ok(await evaluate(`(async () => {
+        const pending = plugin.ask({title: '确认', text: '', confirmText: '继续'});
+        const other = document.createElement('dialog');
+        other.appendChild(document.createElement('button'));
+        document.body.appendChild(other);
+        other.showModal();
+        plugin.panel.ask.resolve(false);
+        const retained = document.activeElement === other.firstElementChild && !plugin.panel.shell.inert;
+        other.close();
+        other.remove();
+        return !(await pending) && retained;
+    })()`), 'dismissing a confirmation leaves focus in a newer dialog');
+    assert.ok(await evaluate(`(async () => {
+        const header = document.querySelector('.tw-head button'), shell = header.closest('.tw-shell');
+        header.focus();
+        let returns = 0;
+        header.addEventListener('focus', () => returns++);
+        const first = plugin.ask({title: 'A', text: '', confirmText: '继续'});
+        const second = plugin.ask({title: 'B', text: '', confirmText: '继续'});
+        if (await first || returns || document.querySelectorAll('.tw-ask').length !== 1) return false;
+        plugin.panel.dialog.dispatchEvent(new Event('cancel', {cancelable: true}));
+        if (await second || returns !== 1 || document.activeElement !== header || shell.inert) return false;
+        const pending = plugin.ask({title: 'C', text: '', confirmText: '继续'});
+        plugin.close();
+        return !(await pending) && returns === 1 && !shell.inert && !document.querySelector('#tigerest-watch');
+    })()`), 'replacing a confirmation or closing the room does not refocus the background');
+    assert.ok(await evaluate(`document.activeElement === document.querySelector('.tw-detail-entry')`), 'closing with a prompt returns focus to the item entry');
+    await evaluate(`plugin.open()`);
     assert.equal(await evaluate(`serverLog.filter(m => m.type === 'kick' || m.type === 'close').length`), 0, 'cancelled confirmations send nothing');
 
     // In a room the picker adds the rest of the room's season, with the room's episode marked.

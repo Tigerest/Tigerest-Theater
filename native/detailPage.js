@@ -833,9 +833,22 @@
             const pair = n => String(n).padStart(2, '0');
             return (minutes >= 60 ? Math.floor(minutes / 60) + ':' : '') + pair(minutes % 60) + ':' + pair(seconds % 60);
         };
-        const open = row => {
+        const open = (row, event) => {
             if (!live() || !row || window.TigerestHomeMotion?.busy) return;
-            if (row.Id === item.Id) { view.scrollTo?.({top:0}); return; }
+            if (row.Id === item.Id) {
+                view.scrollTo?.({top:0});
+                // Keep the next Tab in the header after keyboard activation.
+                // A tap or mouse click should only move the scroll position.
+                if (event?.detail === 0) {
+                    for (const selector of ['.mainDetailButtons .btnResume', '.mainDetailButtons .btnMainPlay', '.tg-detail-back']) {
+                        const target = view.querySelector(selector);
+                        if (!target || target.disabled || !target.getClientRects().length) continue;
+                        target.focus({preventScroll:true});
+                        if (document.activeElement === target) break;
+                    }
+                }
+                return;
+            }
             router.showItem({...row, ServerId:server}, server);
         };
         async function play(row) {
@@ -909,7 +922,7 @@
             if (row.Overview && !hidden) text.append(node('span','overview',row.Overview));
             link.setAttribute('aria-label', [full, hidden && '已隐藏剧透', current && '当前集', duration, state].filter(Boolean).join('，'));
             link.append(still,text);
-            link.onclick = () => open(row);
+            link.onclick = event => open(row, event);
             article.append(link);
             if (!missing && typeof playback?.play === 'function') {
                 const quick = button('play','播放' + full,'M6 4l13 8-13 8z');

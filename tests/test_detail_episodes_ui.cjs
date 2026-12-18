@@ -229,6 +229,22 @@ withBrowser({
     await evaluate(`delete ApiClient.getSeasons;show(row(1))`);
     await wait('cards().length===28');
     assert.equal(await evaluate(`q('.tg-ep-season').value`),'s1');
+    // Activating the current episode jumps to the top. Tab must not carry
+    // the viewer all the way back down to that card's quick play button.
+    await evaluate(`q('.detailTextContainer').insertAdjacentHTML('beforeend',
+        '<div class="mainDetailButtons"><button class="btnResume">继续播放</button><button class="btnMainPlay">播放</button></div>');
+        show(row(28))`);
+    await wait('cards().length===28 && cards().at(-1).querySelector("[aria-current=true]")');
+    for (const expected of ['.btnResume','.btnMainPlay','.tg-detail-back']) {
+        await evaluate(`q('.btnResume').classList.toggle('hide',${expected!=='.btnResume'});
+            q('.btnMainPlay').disabled=${expected==='.tg-detail-back'};
+            q('[aria-current=true].tg-ep-link').focus()`);
+        assert.ok(await evaluate('v.scrollTop>0'));
+        await evaluate('document.activeElement.click()');
+        await wait('v.scrollTop===0');
+        assert.ok(await evaluate(`document.activeElement.matches('${expected}')`),
+            'keyboard activation returns focus to ' + expected);
+    }
     // Android WebView can stall on the first scroll when it composites a
     // separate backdrop blur for every runtime and watched mark in the season.
     if (!embedded || process.env.TIGEREST_ANDROID_FIXTURE) {
