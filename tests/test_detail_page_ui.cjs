@@ -71,6 +71,89 @@ const SERIES = {Id: 'show-1', ServerId: 'srv', Type: 'Series', Name: '葬送的�
 const EPISODE = {Id: 'ep-4', ServerId: 'srv', Type: 'Episode', Name: '灵魂长眠之地', ParentIndexNumber: 1, IndexNumber: 4,
     ImageTags: {Primary: 'still4'}, ParentBackdropItemId: 'show-1', ParentBackdropImageTags: ['bd1']};
 
+// Emby's compact episode layout plus the original header allowance in
+// webAppearance.js. The new detail header must reserve this space only once.
+async function compactEpisode(safeTop) {
+    const view = document.getElementById('a'), q = selector => view.querySelector(selector);
+    const bar = q('.tg-detail-bar'), slider = q('.itemMainScrollSlider'), frame = q('.itemBackdropContainer');
+    const banner = q('.itemBackdrop'), poster = q('.detailImageContainer-main'), image = poster.querySelector('img');
+    const scroll = view.scrollTop, style = document.createElement('style');
+    const buttons = q('.mainDetailButtons'), actions = buttons.cloneNode(false), watchStyle = document.createElement('style');
+    const original = [slider, frame, banner, poster, image].map(el => [el, el.className, el.getAttribute('style')]);
+    const src = image.getAttribute('src'), shown = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+    const settled = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    style.textContent = `
+        body { --header-height: 68px; --tgs-safe-top: ${safeTop}px; }
+        .itemMainScrollSlider-nopaddingtop { padding-top: 0 !important; }
+        .itemBackdropContainer { position: relative; height: min(calc(var(--header-height) + 56.25vw), 62vh); }
+        .itemBackdropContainer > .itemBackdrop { position: absolute; inset: var(--header-height) 0 0; background-size: cover; }
+        .detailMainContainer { flex-direction: column; }
+        .detailImageContainer-main { width: 60vw; }
+        .detailImageContainer-main img { width: 100% !important; height: auto !important; }
+        .mainDetailButtons { flex-wrap: wrap; }
+        .mainDetailButtons > .detailButton { display: inline-flex; }`;
+    // watchTogether.js installs this rule after the page styles when Emby
+    // announces a playable episode, giving both raised buttons half a row.
+    watchStyle.textContent = `
+        @media not all and (min-width:50em) {
+            .mainDetailButtons.tw-watch-on>.detailButton.raised:not(.hide){flex-grow:1;flex-basis:calc(50% - .6em)!important}
+            .mainDetailButtons.tw-watch-on>.tw-detail-entry{order:1}
+        }`;
+    try {
+        document.head.prepend(style);
+        document.head.append(watchStyle);
+        actions.classList.add('tw-watch-on');
+        actions.append(buttons.querySelector('.btnResume').cloneNode(true));
+        actions.insertAdjacentHTML('beforeend', `<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看">
+            <i class="md-icon button-icon tw-detail-icon">◉</i><span>一起看</span></button>`);
+        for (const fab of buttons.querySelectorAll('.fab')) actions.append(fab.cloneNode(true));
+        actions.insertAdjacentHTML('beforeend', '<button type="button" class="btnMoreCommands detailButton fab">⋯</button>');
+        buttons.replaceWith(actions);
+        slider.classList.add('itemMainScrollSlider-nopaddingtop');
+        poster.classList.add('detailImageContainer-backdrop');
+        image.src = '/still.svg';
+        await image.decode();
+        view.scrollTop = 0;
+        await settled();
+        const nav = bar.getBoundingClientRect(), art = banner.getBoundingClientRect();
+        const row = [...actions.children].map(el => el.getBoundingClientRect());
+        const stats = {
+            top: nav.top, height: nav.height, inset: parseFloat(getComputedStyle(bar).paddingTop),
+            gap: art.top - nav.bottom, wide: art.width >= innerWidth * .9 && art.height > 100 && art.width > art.height,
+            banner: shown(banner) && getComputedStyle(banner).backgroundImage !== 'none',
+            duplicate: shown(image) || shown(q('.tg-detail-art')),
+            buttons: row.map(r => [r.x, r.y, r.width, r.height].map(Math.round)),
+            oneRow: row.length === 5 && row.every((r, i) => Math.abs(r.top - row[0].top) <= 1 &&
+                r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= innerWidth + 1 &&
+                (!i || r.left >= row[i - 1].right - 1))
+        };
+        const fallback = () => shown(image) && image.getBoundingClientRect().width > 0 &&
+            frame.getBoundingClientRect().height === 0 && Math.abs(image.getBoundingClientRect().top - nav.bottom) <= 2;
+        banner.style.backgroundImage = 'none';
+        await settled();
+        stats.noArt = fallback();
+        banner.style.backgroundImage = 'url(/still.svg)';
+        frame.classList.add('hide');
+        await settled();
+        stats.hiddenFrame = !shown(banner) && fallback();
+        frame.classList.remove('hide');
+        banner.classList.add('hide');
+        await settled();
+        stats.hiddenBanner = !shown(banner) && fallback();
+        return stats;
+    } finally {
+        actions.replaceWith(buttons);
+        watchStyle.remove();
+        style.remove();
+        image.setAttribute('src', src);
+        for (const [el, classes, css] of original) {
+            el.className = classes;
+            if (css === null) el.removeAttribute('style'); else el.setAttribute('style', css);
+        }
+        view.scrollTop = scroll;
+    }
+}
+
 withBrowser(routes, async ({evaluate, call}) => {
     const size = (width, height = 900) => call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
     const until = async (expression, label) => {
@@ -332,6 +415,18 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
     await evaluate(`document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
+    for (const [width, height, safe] of [[390,844,38], [320,690,0], [768,1024,0]]) {
+        await size(width, height);
+        const m = await evaluate('(' + compactEpisode.toString() + ')(' + safe + ')');
+        const details = width + 'px ' + JSON.stringify(m);
+        assert.ok(Math.abs(m.top) <= 2 && m.inset === safe && m.height >= safe + 44, 'header respects safe area: ' + details);
+        assert.ok(m.banner && m.wide && !m.duplicate && Math.abs(m.gap) <= 2,
+            'one wide episode image immediately under navigation: ' + details);
+        assert.ok(m.noArt && m.hiddenFrame && m.hiddenBanner, 'missing or hidden banner leaves the thumbnail without a blank band: ' + details);
+        assert.ok(m.oneRow, 'playback, watch together and three actions fit one row: ' + details);
+        console.log('compact episode', details);
+    }
+    await size(1440);
     await evaluate(`fixture.show({Id:'person',Type:'Person',ServerId:'srv'})`);
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-live,.tg-detail-sections')`),'non-media pages retain native navigation');
     console.log('detail header navigation, desktop and compact, cached return and teardown');

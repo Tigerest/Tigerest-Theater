@@ -242,6 +242,101 @@
         scroll-padding-top: calc(var(--tg-detail-bar-height) + 12px);
       }
       .itemView.tg-detail-live > .itemMainScrollSlider { padding-top: var(--tg-detail-bar-height) !important; }
+      @media not all and (min-width: 50em) {
+        /* The slider already clears our sticky bar and the system inset.
+           Emby's hidden header must not push the same picture down again. */
+        .tg-detail-live .itemBackdropContainer:not(.itemBackdropContainer-small) { --header-height: 0px; }
+        .tg-detail-live[data-tg-type="Episode"] {
+          --tg-episode-surface: var(--tgs-bg,#10131a);
+          background: var(--tg-episode-surface);
+        }
+        .tg-detail-live[data-tg-type="Episode"] .topDetailsMain:has(
+          > .itemBackdropContainer:not(.hide,[hidden]) > .itemBackdrop:not(.hide,[hidden])[style*="url(" i]
+        ) {
+          --tg-episode-overlap: clamp(24px, 8vw, 52px);
+        }
+        .tg-detail-live[data-tg-type="Episode"] .itemBackdropContainer:has(> .itemBackdrop[style*="url(" i]) {
+          position: relative; height: min(56.25vw, 60vh); background: var(--tg-episode-surface);
+        }
+        .tg-detail-live[data-tg-type="Episode"] .itemBackdropContainer:not(:has(
+          > .itemBackdrop:not(.hide,[hidden])[style*="url(" i], img, picture
+        )) { display: none; }
+        .tg-detail-live[data-tg-type="Episode"] .itemBackdropContainer > .itemBackdrop[style*="url(" i] {
+          position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto;
+          background-position: center 42%; background-size: cover;
+          mask-image: linear-gradient(to bottom,black 55%,rgba(0,0,0,.88) 68%,rgba(0,0,0,.14) 92%,transparent);
+        }
+        /* A series poster and a landscape still may differ. Only collapse
+           the redundant episode thumbnail while Emby supplies its banner. */
+        .tg-detail-live[data-tg-type="Episode"] .itemBackdropContainer:not(.hide,[hidden]):has(
+          > .itemBackdrop:not(.hide,[hidden])[style*="url(" i]
+        ) ~ .detailMainContainerParent .detailImageContainer-main { display: none !important; }
+        .tg-detail-live[data-tg-type="Episode"] .detailImageContainer-main { margin-top: 0; }
+        .tg-detail-live[data-tg-type="Episode"] .detailMainContainer {
+          margin-top: calc(-1 * var(--tg-episode-overlap,0px)); position: relative;
+          padding: 0 var(--tg-detail-right) 0 var(--tg-detail-left) !important;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .detailTextContainer {
+          margin: 0; padding: 0 !important; width: 100%; min-width: 0; box-sizing: border-box;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .detailNameContainer { padding: 0; margin: 0 0 10px !important; }
+        .tg-detail-live[data-tg-type="Episode"] .itemName-primary { line-height: 32px; }
+        .tg-detail-live[data-tg-type="Episode"] .itemName-primary a { display: inline-block; color: #c2cbda; }
+        .tg-detail-live[data-tg-type="Episode"] .itemSecondaryNameContainer { margin-top: 3px !important; }
+        .tg-detail-live[data-tg-type="Episode"] .tg-episode-title {
+          font: 750 clamp(26px,7.2vw,36px)/1.25 'Segoe UI','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif;
+          letter-spacing: .01em; margin: 0; overflow-wrap: anywhere;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .detail-mediaInfoPrimary {
+          margin: 0 !important; gap: 4px 8px; font-size: clamp(12px,3.2vw,14px); line-height: 21px;
+          color: #b7c2d2; align-items: center;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .detail-mediaInfoPrimary > .mediaInfoItem { gap: 5px; }
+        .tg-detail-live[data-tg-type="Episode"] .detail-mediaInfoPrimary > .mediaInfoItem + .mediaInfoItem::before { margin-right: 3px; }
+        .tg-detail-live[data-tg-type="Episode"] .overview-container { margin: 12px 0 0 !important; }
+        .tg-detail-live[data-tg-type="Episode"] .btnOverviewText { margin: 0; padding: 0; }
+        .tg-detail-live[data-tg-type="Episode"] .overview-text { font-size: 14px; line-height: 1.75; color: #bcc5d3; }
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons {
+          margin: 18px 0 0 !important; gap: clamp(4px,1.8vw,10px); align-items: center; justify-content: flex-start;
+        }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton {
+          order: 3; box-sizing: border-box; height: 44px; min-height: 44px; align-items: center;
+          justify-content: center; padding: 0 !important; min-width: 44px; gap: 5px; font-size: 14px;
+        }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.btnResume,.btnMainPlay) {
+          order: 0; flex: 1 1 76px !important; max-width: 250px; white-space: nowrap;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .tg-track-time { margin-left: 3px; padding-left: 8px; }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.fab,.tw-detail-entry) {
+          background: #ffffff12 !important; border-radius: 50% !important;
+          flex: 0 0 44px !important; width: 44px;
+        }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.fab,.tw-detail-entry):is(:hover,:focus-visible) {
+          background: #ffffff26 !important;
+        }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .tw-detail-entry { order: 1; }
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons :is(.detailButton-autotext-icon,.button-icon) {
+          padding: 0 !important; margin: 0 !important; font-size: 20px !important; line-height: 1;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons :is(.detailButton-autotext-text,.tw-detail-entry > span) {
+          position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+        }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .detailTextContainer > .trackSelections { margin-top: 10px !important; }
+        .tg-detail-live[data-tg-type="Episode"] .tg-detail-sections { margin-top: 10px; }
+      }
+      @media (max-width: 379px) {
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons { gap: 4px; }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .btnResume { font-size: 13px; gap: 2px; }
+        .tg-detail-live[data-tg-type="Episode"] .tg-track-time { padding-left: 5px; }
+        .itemView.tg-detail-live[data-tg-type="Episode"] .detailTextContainer > .trackSelections {
+          --tg-track-lead: 17px; --tg-track-arrow: 12px; gap: 5px;
+        }
+      }
+      @media (max-width: 359px) {
+        .tg-detail-live[data-tg-type="Episode"] .tw-watch-on .btnResume:has(.tg-track-time) .resumeButtonText {
+          position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+        }
+      }
       .tg-detail-bar.tg-home-bar {
         --accent: var(--tgs-accent, #FFB638); --pad-l: var(--tg-detail-left); --pad-r: var(--tg-detail-right);
         order: -1; flex: none; box-sizing: border-box; height: var(--tg-detail-bar-height); min-height: 0;
