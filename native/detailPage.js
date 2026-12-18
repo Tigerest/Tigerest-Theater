@@ -715,13 +715,16 @@
           .tg-detail-episodes .tg-ep-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:24px; line-height:40px }
           .tg-detail-episodes .tg-ep-season { position:absolute; inset:0; width:100%; height:100%; opacity:0; color-scheme:dark }
           .tg-detail-episodes .tg-ep-choose:has(:focus-visible) { outline:2px solid var(--ep-accent); outline-offset:3px; border-radius:6px }
-          .tg-detail-episodes .tg-ep-season:disabled { cursor:default }
+          .tg-detail-episodes .tg-ep-season:disabled { cursor:default; pointer-events:none }
+          .tg-detail-episodes .tg-ep-choose:has(:disabled) .tg-ep-label { padding-right:0 }
           .tg-detail-episodes .tg-ep-season option, .tg-detail-episodes .tg-ep-season optgroup { background:#222731; color:var(--ep-ink) }
           .tg-detail-episodes .tg-ep-choose svg { position:absolute; right:0 }
           .tg-detail-episodes .tg-ep-season:disabled+svg { display:none }
           .tg-detail-episodes .tg-ep-count { color:var(--ep-sub); white-space:nowrap; margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums }
           .tg-detail-episodes .tg-ep-switch { display:flex; flex:none; padding:3px; border-radius:10px; background:#ffffff10 }
           .tg-detail-episodes .tg-ep-tools button { display:grid; place-items:center; width:36px; height:32px; border-radius:7px; color:var(--ep-sub) }
+          .tg-detail-episodes .tg-ep-tools button[hidden] { display:none }
+          .tg-detail-episodes .tg-ep-tools .tg-ep-season-detail { grid-auto-flow:column; gap:5px; width:auto; min-width:36px; height:40px; font-size:14px; white-space:nowrap }
           .tg-detail-episodes .tg-ep-switch [aria-pressed=true] { background:#ffffff21; color:white; box-shadow:0 2px 5px #0002 }
           .tg-detail-episodes .tg-ep-sort[aria-pressed=true] { color:var(--ep-accent) }
           .tg-detail-episodes .tg-ep-sort[aria-pressed=true] svg { transform:scaleY(-1) }
@@ -763,6 +766,8 @@
           @media (max-width:600px) {
             .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px }
             .tg-detail-episodes .tg-ep-tools { gap:6px; margin-bottom:14px }
+            .tg-detail-episodes .tg-ep-season-detail span { display:none }
+            .tg-detail-episodes .tg-ep-tools .tg-ep-sort { flex:none }
             .tg-detail-episodes .tg-ep-choose { font-size:15px }
             .tg-detail-episodes .tg-ep-label { padding-right:17px }
             .tg-detail-episodes .tg-ep-count, .tg-detail-episodes .tg-ep-text small { font-size:12px }
@@ -771,6 +776,11 @@
             .tg-detail-episodes .tg-ep-tick { left:6px; top:6px; width:19px; height:19px }
             .tg-detail-episodes .tg-ep-number { margin-right:6px }
             .tg-detail-episodes .tg-ep-text strong { margin-top:9px; font-size:14px }
+          }
+          @media (max-width:374px) {
+            .tg-detail-episodes .tg-ep-tools { gap:4px }
+            .tg-detail-episodes .tg-ep-switch button { width:32px }
+            .tg-detail-episodes .tg-ep-count span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
           }
           .tg-detail-episodes .tg-ep-cards.is-list { grid-template-columns:minmax(0,1fr); gap:0 }
           .tg-detail-episodes .is-list .tg-ep-card { --still-width:min(38%,256px); border-bottom:1px solid #ffffff17; padding-bottom:16px; margin-bottom:16px }
@@ -802,6 +812,8 @@
         };
         const tools = node('div','tools'), choose = node('div','choose'), selector = node('select','season');
         const count = node('span','count'), error = node('div','error'), cards = node('div','cards');
+        const seasonDetail = button('season-detail','查看本季详情','M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.1');
+        seasonDetail.append(node('span',null,'本季详情'));
         const sort = button('sort','改为倒序','M3 5h11M3 11h8M3 17h5M18 8v12m-4-4 4 4 4-4');
         const grid = button('grid','网格视图','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
         const list = button('list','列表视图','M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13');
@@ -815,17 +827,26 @@
         choice.setAttribute('aria-hidden','true');
         choose.append(choice,selector,icon('M5 9l7 7 7-7', 15));
         toggle.append(grid,list);
-        tools.append(choose,count,sort,toggle);
+        tools.append(choose,count,seasonDetail,sort,toggle);
 
         const detail = shown.get(view);
         let disposed = false, menuOpen = false, descending = false;
-        let selected = '', seasons = [], episodes = [], pending, refreshTimer;
+        let selected, seasons = [], episodes = [], pending, refreshTimer;
         const initial = new AbortController();
         const {events, playback} = services || {};
         const live = () => !disposed && host.isConnected && view.contains(host) && session()?.key === account?.key
             && (!view.dataset.tgItem || view.dataset.tgItem === String(item.Id));
-        const matches = row => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server)
-            && (!row.SeriesId || String(row.SeriesId) === series);
+        const onServer = row => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server);
+        // Emby merges series folders: the requested show's seasons can have
+        // different SeriesIds. Prefer the selected season's ID over its folder.
+        function inSeason(row, season) {
+            if (row.SeasonId === season.Id) return true;
+            if (!row.SeasonId) return !row.SeriesId || row.SeriesId === (season.SeriesId || series);
+            // A server can interleave specials from S00 with regular episodes.
+            const special = row.ParentIndexNumber === 0 || row.IsSpecialEpisode ||
+                seasons.some(s => s.Id === row.SeasonId && (s.IndexNumber === 0 || s.IsSpecialSeason));
+            return special && (!row.SeriesId || row.SeriesId === series || seasons.some(s => s.SeriesId === row.SeriesId));
+        }
         const label = season => season.Name || (season.IndexNumber === 0 ? '特别篇' :
             number(season.IndexNumber) !== null ? '第 ' + season.IndexNumber + ' 季' : '本季');
         const clock = ticks => {
@@ -869,7 +890,8 @@
                     api.getItem(user, row.Id), window.Emby.importModule('./modules/itemcontextmenu.js'), api.getCurrentUser?.()
                 ]);
                 const actions = loaded?.show ? loaded : loaded?.default;
-                if (!live() || !anchor.isConnected || !matches(fresh) || fresh.Id !== row.Id) return;
+                if (!live() || !anchor.isConnected || !onServer(fresh) || fresh.Id !== row.Id ||
+                    (fresh.Type && row.Type && fresh.Type !== row.Type) || (choose.contains(anchor) && row !== selected)) return;
                 const did = await actions?.show?.({items:[fresh], user:currentUser, play:true, queue:true, programInfo:true,
                     positionTo:anchor, positionY:'bottom', positionX:'after', ...(event.clientX || event.clientY
                         ? {positionClientX:event.clientX, positionClientY:event.clientY} : {})});
@@ -950,20 +972,18 @@
             cards.replaceChildren(...rows.map(card));
             if (at) Array.from(cards.children).find(el => el.dataset.id === at)
                 ?.querySelector(old.classList.contains('tg-ep-play') ? '.tg-ep-play' : '.tg-ep-link')?.focus({preventScroll:true});
-            count.textContent = episodes.filter(row => row.UserData?.Played).length + ' / ' + episodes.length + ' 集已看';
+            count.replaceChildren(episodes.filter(row => row.UserData?.Played).length + ' / ' + episodes.length, node('span',null,' 集已看'));
         }
         sort.onclick = () => { descending = !descending; arrange(); };
-        selector.onchange = () => {
-            const id = selector.value;
-            if (!id) { selector.value = selected; open(seasons.find(row => row.Id === selected)); }
-            else load(id);
-        };
-        selector.oncontextmenu = e => menu(e, seasons.find(row => row.Id === selected), selector);
+        selector.onchange = () => load(seasons.find(row => row.Id === selector.value));
+        choose.oncontextmenu = e => menu(e, selected, choose);
+        seasonDetail.onclick = () => open(selected);
 
         // Some servers cap each response. Only take over from the original page
         // once every advertised item has been read, with no nested scroller.
-        async function load(id) {
-            if (!live() || !id) return;
+        async function load(season) {
+            if (!live() || !season) return;
+            const id = season.Id;
             pending?.abort();
             const request = pending = new AbortController();
             const active = () => live() && pending === request;
@@ -978,7 +998,7 @@
                     if (!active()) return;
                     if (!result?.Items?.length) throw Error('Empty season');
                     for (const row of result.Items) {
-                        if (!matches(row) || (row.Type && row.Type !== 'Episode') || ids.has(row.Id)) throw Error('Unexpected episode');
+                        if (!onServer(row) || (row.Type && row.Type !== 'Episode') || !inSeason(row, season) || ids.has(row.Id)) throw Error('Unexpected episode');
                         ids.add(row.Id);
                         rows.push(row);
                     }
@@ -990,16 +1010,14 @@
                 }
                 // A cached detail can reappear during the return animation. Do not
                 // replace the target image when its episode data hasn't changed.
-                if (selected === id && episodes.length === rows.length &&
+                if (selected === season && episodes.length === rows.length &&
                     rows.every((row,i) => JSON.stringify(row) === JSON.stringify(episodes[i]))) return;
                 episodes = rows;
-                selected = selector.value = id;
+                selected = season;
+                selector.value = id;
                 choice.textContent = selector.selectedOptions[0].text;
-                const link = selector.querySelector('option[value=""]');
-                if (link) {
-                    link.hidden = item.Id === id;
-                    link.textContent = '查看' + choice.textContent + '详情';
-                }
+                seasonDetail.hidden = item.Id === id;
+                seasonDetail.setAttribute('aria-label', seasonDetail.title = '查看' + choice.textContent + '详情');
                 arrange();
                 if (!style.parentNode) {
                     host.append(style,tools,error,cards);
@@ -1008,9 +1026,9 @@
                 }
             } catch {
                 if (active() && selected) {
-                    selector.value = selected;
+                    selector.value = selected.Id;
                     error.hidden = false;
-                    error.textContent = '暂时无法加载，已保留' + label(seasons.find(row => row.Id === selected)) + '。';
+                    error.textContent = '暂时无法加载，已保留' + label(selected) + '。';
                 }
             } finally {
                 if (pending === request) { pending = null; cards.removeAttribute('aria-busy'); }
@@ -1027,7 +1045,7 @@
             ]);
             if (!live()) return;
             const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
-            seasons = (result?.Items || []).filter(row => matches(row) && (!row.Type || row.Type === 'Season'));
+            seasons = (result?.Items || []).filter(row => onServer(row) && (!row.Type || row.Type === 'Season'));
             if (current && !seasons.some(row => row.Id === current)) {
                 seasons.push(item.Type === 'Season' ? item : {Id:current, Type:'Season', Name:item.SeasonName, IndexNumber:item.ParentIndexNumber, SeriesId:series});
             }
@@ -1039,9 +1057,8 @@
                 || seasons.find(row => row.IndexNumber !== 0 && !row.IsSpecialSeason) || seasons[0];
             if (item.Type === 'Episode' && !current && (index === null || season.IndexNumber !== index)) return;
             for (const row of seasons) selector.append(new Option(label(row),row.Id));
-            selector.disabled = seasons.length === 1 && item.Type === 'Season';
-            if (!selector.disabled) selector.append(new Option('查看本季详情',''));
-            await load(season.Id);
+            selector.disabled = seasons.length === 1;
+            await load(season);
         }
         function refresh() {
             if (!selected || pending || !live()) return;
@@ -1052,7 +1069,8 @@
             const data = message?.Data;
             if (message?.MessageType !== 'UserDataChanged' || (data?.UserId && data.UserId !== user)) return;
             const ids = new Set(data?.UserDataList?.map?.(row => row.ItemId));
-            if (ids.has(series) || ids.has(selected) || episodes.some(row => ids.has(row.Id))) refresh();
+            if (selected && (ids.has(series) || ids.has(selected.Id) || (selected.SeriesId && ids.has(selected.SeriesId)) ||
+                episodes.some(row => ids.has(row.Id)))) refresh();
         }
         if (events?.on && events?.off) {
             events.on(api,'message',onMessage);

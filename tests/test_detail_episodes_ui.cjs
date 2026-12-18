@@ -21,12 +21,13 @@ function fixture() {
     const state = {user:'one', pages:[], images:[], calls:[], played:[], menus:[], delayed:null, failed:'', hidden:true, seen:3};
     const series = {Id:'show', Type:'Series', ServerId:'srv', Name:'动画'};
     const seasons = [0,1,2].map(n => ({...series, Id:'s'+n, SeriesId:'show', Type:'Season', IndexNumber:n, Name:n ? '第 '+n+' 季' : '特别篇'}));
-    const row = (n,s=1) => ({...series, Type:'Episode', SeriesId:'show', SeasonId:'s'+s, Id:'e'+s+'-'+n, IndexNumber:n, ParentIndexNumber:s,
+    const row = (n,s=1) => ({...series, Type:'Episode', SeriesId:seasons[s].SeriesId, SeasonId:'s'+s, Id:'e'+s+'-'+n, IndexNumber:n, ParentIndexNumber:s,
         Name:n===8 ? '<img src=x onerror=fail()>' : '标题'+n, Overview:'简介'+n, ImageTags:{Primary:'ep'+n},
         RunTimeTicks:1440e7, UserData:{Played:n<=state.seen, PlaybackPositionTicks:n===4 ? 642e7 : 0}});
     const api = window.ApiClient = {
         getCurrentUserId:()=>state.user, serverId:()=>series.ServerId, getUserViews:async()=>({Items:[]}),
-        getSeasons:async()=>({Items:seasons}), getItem:async(user,id)=>row(Number(id.split('-')[1])),
+        getSeasons:async()=>({Items:state.seasons || seasons}),
+        getItem:async(user,id)=>seasons.find(s=>s.Id===id) || row(Number(id.split('-')[1]),Number(id[1])),
         getResumableItemsFromSeries:async()=>({Items:state.resume ? [row(3,2)] : []}),
         getImageUrl(id,{type,maxWidth}) { state.images.push({id,type,maxWidth}); return '/still.svg?id='+id; },
         async getEpisodes(id, options, signal) {
@@ -35,8 +36,8 @@ function fixture() {
             if (SeasonId===state.delayed) await new Promise(resolve=>{state.release=resolve;state.signal=signal;});
             if (SeasonId===state.failed) throw Error('offline');
             const s = Number(SeasonId.slice(1)), total = [2,28,state.long ? 253 : 31][s];
-            const items = Array.from({length:total},(_,i)=>row(total-i,s));
-            return {Items:items.slice(StartIndex,StartIndex+10), TotalRecordCount:total};
+            const items = state.episodes?.[SeasonId] || Array.from({length:total},(_,i)=>row(total-i,s));
+            return {Items:items.slice(StartIndex,StartIndex+10), TotalRecordCount:items.length};
         }
     };
     const settings = new Promise(resolve => {state.releaseSettings = () => resolve({hideEpisodeSpoilerInfo:()=>state.hidden});});
@@ -106,6 +107,57 @@ function fixture() {
     v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true})); show(row(6));
 }
 
+// Emby can present matching series from two folders as one show. Both folders
+// return the same seasons, each retaining its original SeriesId and episode IDs.
+async function mergedSeasons(evaluate, wait) {
+    await evaluate(`seasons[1].SeriesId='sibling'; state.resume=true;
+        state.seasons=[seasons[1],seasons[2],{...seasons[0],ServerId:'other'},row(1)];
+        state.episodes={s1:Array.from({length:12},(_,i)=>row(i+1)),s2:Array.from({length:11},(_,i)=>row(i+1,2))};
+        show(series)`);
+    await wait('cards().length===11');
+    const options = "Array.from(q('.tg-ep-season').options,o=>o.value)";
+    const detail = "q('button.tg-ep-season-detail')";
+    assert.deepEqual(await evaluate(options),['s1','s2'],'only the two real seasons, including the other folder');
+    assert.equal(await evaluate("q('.tg-ep-season').value"),'s2','keep the resumable season');
+    await evaluate("choose('s1')");
+    await wait("!q('.tg-ep-cards').hasAttribute('aria-busy')");
+    assert.deepEqual(await evaluate('cards().map(c=>c.dataset.id)'),Array.from({length:12},(_,i)=>'e1-'+(i+1)));
+    assert.deepEqual(await evaluate(`[${detail}.title,${detail}.getAttribute('aria-label')]`),['查看第 1 季详情','查看第 1 季详情']);
+    await evaluate(`${detail}.click();cards().at(-1).querySelector('.tg-ep-link').click();
+        cards()[3].dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await wait('state.menus.length===1');
+    assert.deepEqual(await evaluate('state.calls'),[['s1','srv'],['e1-12','srv']]);
+    await evaluate(`q('.tg-ep-season').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await wait('state.menus.length===2');
+    assert.deepEqual(await evaluate('state.menus'),['e1-4','s1']);
+
+    // Starting from the other folder must also work on season and episode pages.
+    for (const entry of ['seasons[1]','row(4)']) {
+        await evaluate('show('+entry+')');
+        await wait('cards().length===12');
+        assert.deepEqual(await evaluate(options),['s1','s2']);
+        assert.equal(await evaluate(`!!${detail}?.getClientRects().length`),entry==='row(4)');
+        await evaluate("choose('s2')");
+        await wait('cards().length===11');
+        assert.deepEqual(await evaluate(`[cards().at(-1).dataset.id,${detail}.title,!!${detail}.getClientRects().length]`),
+            ['e2-11','查看第 2 季详情',true]);
+    }
+    // Reject unrelated rows, including a wrong ordinary season from the same folder.
+    // A bad second page must leave the prior full season and detail action intact.
+    for (const bad of [{ServerId:'other'},{Type:'Movie'},{SeriesId:'foreign',SeasonId:'foreign'},
+        {SeasonId:'s9'},{SeasonId:null,SeriesId:'foreign'}]) {
+        await evaluate(`state.episodes.s1[11]={...row(12),...${JSON.stringify(bad)}};choose('s1')`);
+        await wait("!q('.tg-ep-error').hidden");
+        assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,cards().length,${detail}.title]`),['s2',11,'查看第 2 季详情']);
+    }
+    await evaluate(`state.episodes.s1=[{...row(1),SeasonId:null},{...row(9,0),SeriesId:'sibling'},row(2)];choose('s1')`);
+    await wait('cards().length===3');
+    assert.deepEqual(await evaluate('cards().map(c=>c.dataset.id)'),['e1-1','e0-9','e1-2'],'preserve interleaved specials');
+    await evaluate(`seasons[1].SeriesId='show';delete state.seasons;delete state.episodes;
+        state.resume=false;state.seen=3;state.calls.length=state.menus.length=0`);
+    console.log('Merged folders, season navigation, episode menu and season isolation passed');
+}
+
 withBrowser({
     '/':{type:'text/html',body:page},
     '/homeGallery.js':{path:path.join(__dirname,'../native/homeGallery.js')},
@@ -164,6 +216,7 @@ withBrowser({
     await wait('cards().length===28');
     assert.deepEqual(await evaluate('hero(9)'),hidden);
     assert.deepEqual(await evaluate('cardInfo(9)'),card(false));
+    await mergedSeasons(evaluate,wait);
     await evaluate('state.pages.length=state.images.length=0;state.hidden=false;show(series)');
     await wait('cards().length===28');
     assert.deepEqual(await evaluate('state.pages'),[0,10,20].map(i=>['show','s1','one',i]));
@@ -192,7 +245,7 @@ withBrowser({
     })()`),'return from the last episode keeps the card and scroll position');
     await evaluate(`q('.tg-ep-list').click()`);
     assert.deepEqual(await evaluate('measure()'),{id:'e1-28',columns:1,hit:true,fits:true,all:true});
-    await evaluate(`q('.tg-ep-grid').click();q('.tg-ep-sort').click();q('.tg-ep-link').click();q('[data-id="e1-4"] .tg-ep-play').click();choose('')`);
+    await evaluate(`q('.tg-ep-grid').click();q('.tg-ep-sort').click();q('.tg-ep-link').click();q('[data-id="e1-4"] .tg-ep-play').click();q('.tg-ep-season-detail').click()`);
     assert.deepEqual(await evaluate('state.calls'),[['e1-28','srv'],['s1','srv']]);
     assert.deepEqual(await evaluate('state.played'),[{ids:['e1-4'],serverId:'srv',fullscreen:true,startPositionTicks:642e7}]);
     await evaluate(`q('[data-id="e1-4"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
@@ -228,7 +281,7 @@ withBrowser({
     assert.deepEqual(await evaluate('measure()'),{id:'e2-253',columns:2,hit:true,fits:true,all:true});
     await evaluate(`delete ApiClient.getSeasons;show(row(1))`);
     await wait('cards().length===28');
-    assert.equal(await evaluate(`q('.tg-ep-season').value`),'s1');
+    assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,q('.tg-ep-season').disabled,q('.tg-ep-season').options.length]`),['s1',true,1]);
     // Activating the current episode jumps to the top. Tab must not carry
     // the viewer all the way back down to that card's quick play button.
     await evaluate(`q('.detailTextContainer').insertAdjacentHTML('beforeend',
