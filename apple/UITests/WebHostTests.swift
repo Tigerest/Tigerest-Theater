@@ -24,13 +24,16 @@ final class WebHostTests: XCTestCase {
     /// before the page is parsed, so that visit is filtered too; a first visit
     /// after another server's knows no version and is left alone, the next is
     /// filtered. A stock page keeps its import map and apploader.js; Emby 4.11
-    /// and Jellyfin keep their skins.
+    /// and Jellyfin keep their skins. The web client's own stylesheet, scripts
+    /// and module, which apploader.js adds after parsing (and a page's script
+    /// later), stay and run on every page, Emby 4.10's too (Codex, stage 5).
     @MainActor func testSkinTagsAreLeftOutOfTheEmbyPagesTheFilterKnows() {
         continueAfterFailure = false
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
-        let ran = ["皮肤脚本 运行1次", "样式表 在", "样式 生效", "载入器 运行"]
-        let filtered = ["皮肤脚本 未运行", "样式表 已删", "样式 未生效", "导入表 在", "载入器 运行"]
-        let stock = ["皮肤脚本 未运行", "导入表 在", "载入器 运行"]
+        let own = ["应用脚本 运行 ", "应用模块 运行 ", "详情脚本 运行 ", "应用样式 生效"]
+        let ran = ["皮肤脚本 运行1次", "样式表 在", "样式 生效", "载入器 运行"] + own
+        let filtered = ["皮肤脚本 未运行", "样式表 已删", "样式 未生效", "导入表 在", "载入器 运行"] + own
+        let stock = ["皮肤脚本 未运行", "导入表 在", "载入器 运行"] + own
         // Each launch starts with empty storage: the servers visited in turn, and what
         // the page says on a visit and after a reload.
         let launches: [[(String, String, [String], [String])]] = [
@@ -38,6 +41,8 @@ final class WebHostTests: XCTestCase {
             [("skinstock", "emby 4.9.1.80", stock, stock), ("skin49", "emby 4.9.1.80", ran, filtered)],
             [("skin411", "emby 4.11.0.0", ran, ran)],
             [("skinjf", "jellyfin 10.11.11", ran, ran)],
+            [("skin410", "emby 4.10.2.0", filtered, filtered)],
+            [("stock410", "emby 4.10.2.0", stock, stock)],
         ]
         for visits in launches {
             let app = makeApplication()

@@ -21,7 +21,9 @@ SEARCH_WORKS=[{'Id':id,'Type':kind,'Name':name,**({'OriginalTitle':original} if 
 PAGE_VERSION='4.7.14.0'
 # Servers for the skin filter: version, product, and whether the page carries a skin's tags.
 SKINS={'skin49':('4.9.1.80','Emby Server',True),'skinstock':('4.9.1.80','Emby Server',False),
-       'skin411':('4.11.0.0','Emby Server',True),'skinjf':('10.11.11','Jellyfin Server',True)}
+       'skin411':('4.11.0.0','Emby Server',True),
+       # Codex, stage 5: Emby 4.10, whose deferred apploader.js adds the web client's own tags.
+       'skin410':('4.10.2.0','Emby Server',True),'stock410':('4.10.2.0','Emby Server',False),'skinjf':('10.11.11','Jellyfin Server',True)}
 # The libraries of the anime index cases, made up by the script the shared wall test uses (needs node).
 wall_cache=[]
 def wall_data():
@@ -111,6 +113,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data=b'window.tigerestSkinMod=(window.tigerestSkinMod||0)+1;';mime='text/javascript; charset=utf-8'
             elif rest=='/web/mod/mod.css':
                 data=b'#skin-probe{color:rgb(255,0,0)}';mime='text/css; charset=utf-8'
+            # The web client's own tags, added by apploader.js after the page is parsed
+            # (Tests/fixtures/skin-apploader.js): the filter must leave them.
+            elif rest=='/web/css/site.css':
+                data=b'#app-probe{color:rgb(0,160,0)}';mime='text/css; charset=utf-8'
+            elif rest=='/web/modules/app.js':
+                data=b'window.tigerestAppScript=(window.tigerestAppScript||0)+1;';mime='text/javascript; charset=utf-8'
+            elif rest=='/web/modules/appmodule.js':
+                data=b'window.tigerestAppModule=(window.tigerestAppModule||0)+1;';mime='text/javascript; charset=utf-8'
+            elif rest=='/web/modules/itemdetails.js':
+                data=b'window.tigerestAppDetail=(window.tigerestAppDetail||0)+1;';mime='text/javascript; charset=utf-8'
             elif rest in ('/web/','/web/index.html'):
                 tags='<link rel="stylesheet" href="mod/mod.css">\n    <script src="mod/mod.js"></script>' if extra else ''
                 data=(ROOT/'Tests/fixtures/skin.html').read_text().replace('<!--EXTRA-->',tags).encode();mime='text/html; charset=utf-8'
