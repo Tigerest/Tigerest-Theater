@@ -709,18 +709,23 @@ extension WebHostTests {
         let phone = UIDevice.current.userInterfaceIdiom == .phone
         // 627a84e: near the bottom edge each track's sheet opens above it; other menus, a
         // fullscreen sheet and a row with room below keep Emby's placement.
-        var parts = ["超宽 无", "页面横向溢出 无", "版本/音频/字幕 above↑/above↑/above↑ · 其他菜单 bottom 全屏 bottom · 宽松时 bottom/bottom/bottom"]
+        // 1300a51: beside a long version and audio name the subtitle's "关" and "关闭" keep room
+        // between its icon and arrow, and both ends of the field take the tap.
+        var parts = ["超宽 无", "页面横向溢出 无", "字幕关闭态 正常", "版本/音频/字幕 above↑/above↑/above↑ · 其他菜单 bottom 全屏 bottom · 宽松时 bottom/bottom/bottom"]
         if phone { parts += ["重复图 无", "无图 贴顶栏 藏图 贴顶栏", "圆 · 续播管理员加一起看"] }
         for part in parts { XCTAssertTrue(status.label.contains(part), part + " · " + status.label) }
         // Every action takes a tap at its icon, at once or once layout settles (the fixture looks
-        // again 400 ms later and says so); on a phone the regular rows are one line. A runtime
-        // that draws Chinese as boxes (the iOS 26.0 simulator) gives the words other widths than
-        // the page has anywhere real: there the figures are kept and the taps still made.
+        // again 400 ms later and says so), the main button included (2b57a94): its icon whole and
+        // inside it, a tap at its icon and its middle, its clock whole, inside and clear of the
+        // icon. That is geometry, judged on every runtime. Only the row count depends on the
+        // words' widths: a runtime that draws Chinese as boxes (the iOS 26.0 simulator) gives them
+        // widths the page meets nowhere real, so there the phone's one-line rows aren't judged.
         let glyphs = !status.label.contains("中文字形缺失")
-        if !glyphs { print("Episode actions: this runtime has no Chinese glyphs; widths not judged") }
-        for name in ["播放", "预告片", "续播管理员", "续播管理员加一起看"] where glyphs {
+        if !glyphs { print("Episode actions: this runtime has no Chinese glyphs; row counts not judged") }
+        for name in ["播放", "预告片", "续播管理员", "续播管理员加一起看"] {
             let reachable = "(全可点|点不中 [^·]* 稍后全可点)"
-            let pattern = " · " + name + " " + reachable + (phone && (name == "播放" || name == "预告片") ? " 1 行" : " ")
+            let rows = glyphs && phone && (name == "播放" || name == "预告片") ? " 1 行" : " [0-9]+ 行"
+            let pattern = " · " + name + " " + reachable + rows + "[^·]* 主钮 图标[^·]* 正常"
             XCTAssertNotNil(status.label.range(of: pattern, options: .regularExpression), name + " · " + status.label)
         }
         keep(app, "单集操作-顶部")
@@ -734,11 +739,19 @@ extension WebHostTests {
             XCTAssertTrue(done.waitForExistence(timeout: 5), what + " → " + effects.joined(separator: "|") + " · " + status.label)
         }
         for (label, effects) in [("一起看", ["点中 一起看"]), ("标记已看", ["点中 标记已看"]), ("收藏", ["点中 收藏"]), ("删除", ["点中 删除"]),
-                                 ("更多", ["点中 更多"]), ("继续播放", ["点中 继续播放", "播放 ep-4"]), ("音频", ["菜单 音频"]), ("版本", ["菜单 版本"])] {
-            let target = named(label)
-            for _ in 0..<3 where !(target.exists && target.isHittable) { web.swipeUp(velocity: .slow) }
-            XCTAssertTrue(target.exists && target.isHittable, label + " · buttons " + web.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minY))" }.joined(separator: ",") + " · " + status.label)
-            target.tap(); expect(effects, after: label)
+                                 ("更多", ["点中 更多"]), ("继续播放", ["点中 继续播放", "播放 ep-4"]), ("音频", ["菜单 音频"]), ("版本", ["菜单 版本"]),
+                                 ("字幕", ["菜单 字幕 值 关 点在 右端"])] {
+            // The subtitle field is tapped on its arrow: the fixture marks the field's last 14 px (the
+            // mark takes no hits, so XCUITest never calls it hittable; it must be on screen).
+            let target = label == "字幕" ? named("字幕箭头") : named(label)
+            func ready() -> Bool { label == "字幕" ? target.exists && web.frame.insetBy(dx: 0, dy: 40).contains(CGPoint(x: target.frame.midX, y: target.frame.midY)) : target.exists && target.isHittable }
+            for _ in 0..<3 where !ready() { web.swipeUp(velocity: .slow) }
+            XCTAssertTrue(ready(), label + " · buttons " + web.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minY))" }.joined(separator: ",") + " · " + status.label)
+            if label == "字幕" {
+                print("Episode actions subtitle arrow: \(target.frame)")
+                target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else { target.tap() }
+            expect(effects, after: label)
         }
         keep(app, "单集操作-点按后")
         print("Episode actions taps: " + status.label.components(separatedBy: " · 动作 ").last!)

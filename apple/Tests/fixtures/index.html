@@ -415,14 +415,18 @@ async function verifyEpisodeActions(){
   fill('Video',[['0','2160p HEVC 杜比视界 Profile 8.1']]);
   fill('Audio',[['1','日语 Dolby TrueHD Atmos 7.1 （默认）'],['2','国语 AC3 5.1']]);
   fill('Subtitles',[['-1','关'],['3','简体中文 & 日语 双语 ASS 特效字幕（字幕组超长名称示例）']]);
-  for(const label of form.querySelectorAll('label'))label.addEventListener('click',e=>{e.preventDefault();const sel=label.querySelector('select');episodeNote('菜单 '+sel.getAttribute('label')+(sel.disabled?' 停用':''))});
+  for(const label of form.querySelectorAll('label'))label.addEventListener('click',e=>{e.preventDefault();const sel=label.querySelector('select'),f=label.closest('.trackSelectionFieldContainer').getBoundingClientRect();
+   episodeNote('菜单 '+sel.getAttribute('label')+(sel.disabled?' 停用':'')+' 值 '+(sel.selectedOptions[0]?.text||'').slice(0,6)+' 点在 '+(e.clientX>=f.right-14?'右端':e.clientX<=f.left+24?'左端':'中部'))});
   window.TigerestDetailPage.attach({router:{back(){episodeNote('返回')},show(){},goHome(){episodeNote('首页')},showItem(item){episodeNote('打开 '+item.Id)}},
    playback:{play:async o=>episodeNote('播放 '+o.ids[0])},events:{on(){},off(){}}});
   const episode={Id:'ep-4',ServerId:'srv',Type:'Episode',SeriesId:'show',SeriesName:'合成剧集',Name:'灵魂长眠之地',ParentIndexNumber:1,IndexNumber:4,
    ImageTags:{Primary:'still4'},ParentBackdropItemId:'show',ParentBackdropImageTags:['bd1'],RunTimeTicks:1440e7};
   const fab=(cls,text,icon)=>`<button type="button" class="${cls} fab detailButton detailButton-autotext emby-button" title="${text}" aria-label="${text}"><i class="md-icon detailButton-autotext-icon fab-icon">${icon}</i><div class="detailButton-autotext-text secondaryText">${text}</div></button>`;
   const playIcon='<i class="md-icon md-icon-fill button-icon button-icon-left autortl">▶</i>';
-  const watchCss=`.mainDetailButtons.tw-watch-on>.btnPlayTrailer{display:none!important}
+  const groupIcon='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" d="M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2.5 20a7.5 6 0 0 1 15 0M17 4.5a4 4 0 0 1 0 7M18.5 14.8Q22 16 22 20"/></svg>';
+  const watchCss=`.tw-detail-entry .tw-detail-icon{display:inline-flex;align-items:center;justify-content:center}
+   .tw-detail-entry .tw-detail-icon svg{width:1em;height:1em}
+   .mainDetailButtons.tw-watch-on>.btnPlayTrailer{display:none!important}
    @media not all and (min-width:50em){.mainDetailButtons.tw-watch-on>.detailButton.raised:not(.hide){flex-grow:1;flex-basis:calc(50% - .6em)!important}.mainDetailButtons.tw-watch-on>.tw-detail-entry{order:1}}`;
   const settled=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
   const shown=el=>!!el&&!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
@@ -433,7 +437,7 @@ async function verifyEpisodeActions(){
    actions.classList.toggle('tw-watch-on',!!watch);
    actions.innerHTML=`<button type="button" class="btnResume raised detailButton emby-button ${resuming?'detailButton-primary detailButton-stacked':'hide'}" data-mode="resume" title="继续播放">${playIcon}<span class="resumeButtonText detailButton-lowres">继续播放</span><span class="resumeButtonText detailButton-highres">继续播放</span></button>
     <button type="button" class="btnPlay btnMainPlay raised detailButton emby-button ${resuming?'detailButton-highres3':'detailButton-primary'} ${trailer?'detailButton-stacked':''}" data-mode="play" title="播放">${playIcon}<span class="playButtonText">${resuming?'从头播放':'播放'}</span></button>
-    ${watch?'<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看" aria-label="一起看"><i class="md-icon button-icon button-icon-left tw-detail-icon">◉</i><span>一起看</span></button>':''}
+    ${watch?'<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看" aria-label="一起看"><i class="md-icon button-icon button-icon-left tw-detail-icon">${groupIcon}</i><span>一起看</span></button>':''}
     <button type="button" class="btnPlayTrailer btnPlayTrailer-main raised detailButton emby-button detailButton-stacked ${trailer?'':'hide'}" title="预告片" aria-label="预告片"><i class="md-icon button-icon button-icon-left">🎞</i><span>预告片</span></button>
     ${fab('btnPlaystate','标记已看','✓')}${fab('btnUserRating','收藏','♡')}${admin?fab('btnDeleteItem','删除','🗑'):''}${fab('btnMoreCommands','更多','⋯')}`;
   }
@@ -443,7 +447,7 @@ async function verifyEpisodeActions(){
    await settled();
    const first=await look();
    // A button that missed is looked at again once layout has had time to settle.
-   if(first.bad.length){await sleep(400);first.later=(await look()).bad}
+   if(first.bad.length){await sleep(400);const again=await look();first.later=again.bad;first.main=again.main}
    return first;
   }
   async function look(){
@@ -451,12 +455,18 @@ async function verifyEpisodeActions(){
    const main=q(resuming?'.btnResume':'.btnMainPlay'),rows=[...actions.children].filter(shown);
    const glyphMin=matchMedia('(min-width:50em)').matches?8:16;
    const bad=rows.filter((b,i)=>{const r=rect(b),g=rect(b.querySelector('i')),hit=document.elementFromPoint(g.x+g.width/2,g.y+g.height/2);
-    return !(g.width>=glyphMin&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&inside(r,g)&&b.contains(hit)&&rows.slice(0,i).every(o=>separate(r,rect(o)))||(b===main&&r.width>=44&&r.height>=44&&b.contains(hit)))});
+    return !(g.width>=glyphMin&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&inside(r,g)&&b.contains(hit)&&rows.slice(0,i).every(o=>separate(r,rect(o))))});
    const tops=new Set(rows.map(b=>Math.round(rect(b).top)));
    const stamp=main.querySelector('.tg-track-time');
    const why=b=>{const r=rect(b),g=rect(b.querySelector('i')),hit=document.elementFromPoint(g.x+g.width/2,g.y+g.height/2);
     return b.title+'[钮'+[r.x,r.width,r.height].map(Math.round).join(',')+' 标'+[g.x,g.width].map(Math.round).join(',')+' 中'+(hit?.className||hit?.localName||'无').toString().slice(0,24)+']'};
-   return {rows,bad:bad.map(why),lines:tops.size,stamp:stamp?.textContent||'',stampFits:!stamp||stamp.scrollWidth<=stamp.clientWidth+1,
+   const mainCheck=(()=>{const r=rect(main),g=rect(main.querySelector('i')),t=stamp&&rect(stamp),at=(x,y)=>main.contains(document.elementFromPoint(x,y));
+    const fits=!stamp||stamp.scrollWidth<=stamp.clientWidth+1;
+    const faults=[g.width>=glyphMin&&g.height>=glyphMin?'':'图标小',inside(r,g)?'':'图标出界',at(g.x+g.width/2,g.y+g.height/2)?'':'图标点不中',at(r.x+r.width/2,r.y+r.height/2)?'':'中部点不中',
+     r.left>=-1&&r.right<=innerWidth+1?'':'按钮出界',!t?'':t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1?'':'时码出界',
+     !t?'':separate(g,t)?'':'时码压图标',fits?'':'时码被截'].filter(Boolean);
+    return '主钮 图标'+Math.round(g.width)+'x'+Math.round(g.height)+(t?' 时码宽'+Math.round(t.width):'')+' '+(faults.join('/')||'正常')})();
+   return {rows,bad:bad.map(why),main:mainCheck,lines:tops.size,stamp:stamp?.textContent||'',stampFits:!stamp||stamp.scrollWidth<=stamp.clientWidth+1,
     text:rows.map(b=>b.title+' '+[rect(b).x,rect(b).y,rect(b).width,rect(b).height].map(Math.round).join(',')).join(';')};
   }
   view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
@@ -479,8 +489,21 @@ async function verifyEpisodeActions(){
   banner.style.backgroundImage='none';await settled();const noArt=fallback();
   banner.style.backgroundImage=`url(${location.origin}/detail-art.png?id=bd)`;frame.classList.add('hide');await settled();const hiddenFrame=!shown(banner)&&fallback();
   frame.classList.remove('hide');await settled();
+  const subs=q('.selectSubtitles'),subField=subs.closest('.trackSelectionFieldContainer'),subLabel=subs.closest('label'),offOption=[...subs.options].find(o=>o.value==='-1');
+  subs.value='-1';const offFaults=[],offFigures=[];
+  for(const text of ['关闭','关']){offOption.text=text;await settled();
+   const r=rect(subField),v=rect(subs),font=parseFloat(getComputedStyle(subs).fontSize),cs=getComputedStyle(subs);
+   const room=v.width-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),ends=[r.left+6,r.right-5].map(x=>subLabel.contains(document.elementFromPoint(x,r.top+r.height/2)));
+   const neighbours=[q('.selectSource'),q('.selectAudio')].every(s=>rect(s).width>=font&&rect(s.closest('.trackSelectionFieldContainer')).right<=innerWidth+1);
+   offFigures.push(text+' 宽'+Math.round(v.width)+' 字区'+Math.round(room)+' 字号'+font);
+   if(v.width<font*text.length-1)offFaults.push(text+'挤没');if(!ends.every(Boolean))offFaults.push(text+(ends[0]?'':'左端')+(ends[1]?'':'右端')+'点不中');if(!neighbours)offFaults.push(text+'邻项不可见');
+   if(r.right>innerWidth+1)offFaults.push(text+'出界')}
+  const offState='字幕关闭态 '+(offFaults.join('/')||'正常')+'（'+offFigures.join('，')+'）';
+  // Where the arrow is, for the UI test to tap: an invisible mark over the field's last 14 px that
+  // takes no part in layout or hit testing (the tap reaches the field under it).
+  subField.insertAdjacentHTML('beforeend','<i role="img" aria-label="字幕箭头" style="position:absolute;right:0;top:0;width:14px;height:100%;pointer-events:none"></i>');
   const play=await measure(false,false,false,false),trailer=await measure(true,true,false,false),admin=await measure(true,false,true,false);
-  const verdict=(name,m,oneRow)=>name+' '+(m.bad.length?'点不中 '+m.bad.join('/'):'全可点')+(m.later?.length?' 稍后仍点不中 '+m.later.join('/'):m.bad.length&&m.later?' 稍后全可点':'')+' '+m.lines+' 行'+(oneRow&&m.lines!==1?'（应一行）':'')+(m.stamp?' 时间 '+m.stamp+(m.stampFits?'':' 被截'):'');
+  const verdict=(name,m,oneRow)=>name+' '+(m.bad.length?'点不中 '+m.bad.join('/'):'全可点')+(m.later?.length?' 稍后仍点不中 '+m.later.join('/'):m.bad.length&&m.later?' 稍后全可点':'')+' '+m.lines+' 行'+(oneRow&&m.lines!==1?'（应一行）':'')+(m.stamp?' 时间 '+m.stamp+(m.stampFits?'':' 被截'):'')+' '+m.main;
   // Watch together arrives late, as watchTogether.js adds it once Emby announces the episode.
   setActions(true,false,true,false);window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});await settled();
   await sleep(1200);
@@ -518,7 +541,7 @@ async function verifyEpisodeActions(){
   // font and draws its last-resort boxes (the iOS 26.0 simulator), which the page never meets.
   const glyphs=(()=>{const e=document.createElement('span');e.style.cssText='position:absolute;visibility:hidden;font-size:20px;white-space:nowrap';e.textContent='继续播放';actions.append(e);const w=rect(e).width;e.remove();
    return (Math.abs(w-80)<=2?'中文字形正常':'中文字形缺失')+' 四字宽 '+Math.round(w)})();
-  episodeBase='单集操作就绪 · '+glyphs+' · '+header+' · 无图 '+(noArt?'贴顶栏':'有空白')+' 藏图 '+(hiddenFrame?'贴顶栏':'有空白')+' · '+tracks
+  episodeBase='单集操作就绪 · '+glyphs+' · '+header+' · '+offState+' · 无图 '+(noArt?'贴顶栏':'有空白')+' 藏图 '+(hiddenFrame?'贴顶栏':'有空白')+' · '+tracks
    +' · '+verdict('播放',play,true)+' · '+verdict('预告片',trailer,true)+' · '+verdict('续播管理员',admin,false)+' · '+lateText+' · '+bottomTracks
    +' · 视口 '+innerWidth+'x'+innerHeight+' · 按钮 '+late.text;
   episodeLog=[];episodeNote('');episodeLog=[];status.textContent=episodeBase;
