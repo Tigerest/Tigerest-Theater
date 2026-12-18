@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -226,6 +226,122 @@ async function verifyDetailMount(){
   status.textContent='详情挂载通过 · '+film+' · 单集 '+view.querySelector('.tg-episode-index').textContent+' '+view.querySelector('.tg-episode-title').textContent+' · 集号中心 '+at(index)+' · 集名中心 '+at(title)+' · 播放键中心 '+at(play)+' · 视口 '+innerWidth+'x'+innerHeight+' 偏移 '+Math.round(vv.offsetLeft)+','+Math.round(vv.offsetTop)+' 缩放 '+vv.scale+' · 帧换页电影 '+filmFrames+' · 帧换页单集 '+episodeFrames;
  }catch(e){status.textContent='详情挂载失败 '+e.message}
  finally{window.ApiClient=saved}
+}
+// Shared f52df49 (Codex): an Emby series page as detailPage.js now draws it, the home's own bar
+// with the app's mark (home-art/tigerest.png, from the app's bundle), five tabs in one row and the
+// whole season in the page's own scroll. Emby's API, router and player are this page's stand-ins:
+// nothing leaves the page, and each tap the test makes is written to the status line.
+// A finger's scroll is traced too: touches on the page, its scroll events, and the moments
+// homeTransitions.js adds or drops its offscreen copy of the page (.tigerest-motion-cache).
+// verifySeriesDetail(true) keeps that copy out of the page, to tell the item page's own
+// scrolling from the copy's effect on it (18 December: each copy dropped as a swipe began
+// ended that swipe after one step, on iPhone and iPad simulators alike).
+let seriesBase='',seriesLog=[];
+const seriesTouch={start:0,move:0,end:0,cancel:0,scroll:0,doc:0,prevented:0,targets:{},trace:[]};
+function seriesRender(){const v=document.querySelector('#series-mount'),t=seriesTouch;status.textContent=seriesBase+(v?' · 滚动 '+Math.round(v.scrollTop)+'/'+(v.scrollHeight-v.clientHeight):'')+' · 触摸 '+t.start+'/'+t.move+'/'+t.end+'/'+t.cancel+' 拦下'+t.prevented+' 滚动事件 '+t.scroll+' 文档 '+t.doc+' 起点 '+Object.entries(t.targets).map(([k,n])=>k+'×'+n).join(',')+' · 轨迹 '+t.trace.slice(-24).join(',')+(seriesLog.length?' · 动作 '+seriesLog.join(' / '):'')}
+function seriesNote(text){seriesLog.push(text);seriesRender()}
+async function verifySeriesDetail(withoutCopy=false){
+ let view=null;seriesLog=[];
+ try{
+  if(!window.TigerestDetailPage||!window.TigerestHomeGallery)throw Error('详情或首页脚本没有注入');
+  document.querySelector('#series-mount')?.remove();document.querySelector('#series-mount-style')?.remove();
+  const series={Id:'show',Type:'Series',ServerId:'srv',Name:'合成剧集'};
+  const seasons=[0,1,2].map(n=>({...series,Id:'s'+n,SeriesId:'show',Type:'Season',IndexNumber:n,Name:n?'第 '+n+' 季':'特别篇'}));
+  const totals=[2,28,12];
+  const row=(n,s)=>({...series,Type:'Episode',SeriesId:'show',SeasonId:'s'+s,Id:'e'+s+'-'+n,IndexNumber:n,ParentIndexNumber:s,
+   Name:s===1&&n===28?'本季末集':'标题'+n,Overview:'合成简介 '+n,ImageTags:{Primary:'ep'+n},RunTimeTicks:1440e7,
+   UserData:{Played:n<=3,PlaybackPositionTicks:n===4?642e7:0}});
+  // Ten to a reply, as a server that caps its replies: the page reads the whole season first.
+  window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',accessToken:()=>'fixture',serverAddress:()=>location.origin,
+   getUserViews:async()=>({Items:[]}),getSeasons:async()=>({Items:seasons}),getResumableItemsFromSeries:async()=>({Items:[]}),
+   getItem:async(user,id)=>{const [s,n]=id.slice(1).split('-').map(Number);return row(n,s)},
+   getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth,
+   async getEpisodes(id,o){const s=Number(String(o.SeasonId).slice(1)),total=totals[s];
+    const items=Array.from({length:total},(_,i)=>row(total-i,s));return {Items:items.slice(o.StartIndex,o.StartIndex+10),TotalRecordCount:total}}};
+  window.Emby={importModule:async()=>({hideEpisodeSpoilerInfo:()=>false})};
+  const where=id=>{const r=document.querySelector('#series-mount [data-id="'+id+'"]')?.getBoundingClientRect();return r?' 卡 y'+Math.round(r.top)+'-'+Math.round(r.bottom)+'/'+innerHeight:''};
+  window.TigerestDetailPage.attach({
+   router:{back(){seriesNote('返回')},show(path){seriesNote('转到 '+path)},goHome(){seriesNote('首页')},
+    showItem(item){const v=document.querySelector('#series-mount');seriesNote('打开 '+item.Id+where(item.Id)+(v?' 距底 '+Math.round(v.scrollHeight-v.clientHeight-v.scrollTop):''))}},
+   playback:{play:async o=>seriesNote('播放 '+o.ids[0]+(o.startPositionTicks?' 从 '+Math.round(o.startPositionTicks/1e7)+'s':''))},
+   events:{on(){},off(){}}});
+  const t0=performance.now(),mark=text=>{seriesTouch.trace.push(Math.round(performance.now()-t0)+':'+text);if(seriesTouch.trace.length>80)seriesTouch.trace.shift()};
+  const copy=node=>node.classList?.contains('tigerest-motion-cache');
+  new MutationObserver(records=>{for(const r of records){for(const n of r.addedNodes)if(copy(n))mark('+副本');for(const n of r.removedNodes)if(copy(n))mark('-副本')}}).observe(document.body,{childList:true});
+  if(withoutCopy){const append=document.body.append;document.body.append=function(...nodes){const kept=nodes.filter(n=>!copy(n));if(kept.length<nodes.length)mark('拦副本');return append.apply(this,kept)}}
+  // Emby 4.9's item page for a series, only what the script and its styles look at.
+  document.body.insertAdjacentHTML('beforeend',`<style id="series-mount-style">
+   #series-mount{position:fixed;inset:0;overflow:auto;z-index:20;background:#0b0d12;color:#fff}
+   #series-mount .detailMainContainer{display:flex;gap:2em;padding:0 3.3%}
+   #series-mount .detailImageContainer-main .card{width:min(13em,30vw)}
+   #series-mount .detailImageContainer-main .cardImage{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
+   #series-mount .detailTextContainer{flex:1;min-width:0}
+   #series-mount .detailButtons{display:flex;flex-wrap:wrap;gap:.5em;margin:1em 0}
+   #series-mount .detailButton{font:inherit;min-height:44px;padding:0 1.2em}
+   #series-mount .verticalSection{padding:0 3.3%}
+   #series-mount .hide{display:none!important}
+  </style><div class="itemView view page scrollY view-item-item" id="series-mount">
+   <div class="scrollSlider itemMainScrollSlider verticalSections">
+    <div class="topDetailsContainer"><div class="flex-grow topDetailsMain">
+     <div class="itemBackdropContainer"><div class="itemBackdrop"></div></div>
+     <div class="detailMainContainerParent verticalSections"><div class="verticalSection detailMainContainer">
+      <div class="detailImageContainer detailImageContainer-main detailImageContainer-portrait"><div class="card portraitCard"><div class="cardBox"><img class="cardImage" src="tigerest://bundle/home-art/series.png" alt=""></div></div></div>
+      <div class="flex-grow detailTextContainer">
+       <div class="detailNameContainer"><div class="itemPrimaryNameContainer"><h1 class="itemName-primary">合成剧集</h1></div></div>
+       <div class="mediaInfo detail-mediaInfoPrimary mediaInfoItems"><div class="mediaInfoItem">2026</div></div>
+       <div class="detailButtons mainDetailButtons"><button type="button" class="btnPlay btnMainPlay raised detailButton"><span>播放</span></button></div>
+       <div class="overview-container"><div class="overview-text">剧集详情夹具：三季，第 1 季 28 集，服务器每次只回 10 集。</div></div>
+      </div></div></div>
+     <div class="trackListSection hide">原生季列表</div>
+    </div></div>
+    <div class="details-additionalContent verticalSections">
+     <div class="seriesItemsSection verticalSection"><button>原生选季</button></div>
+     <div class="moreFromSeasonSection verticalSection hide">原生同季</div>
+     <div class="peopleSection verticalSection"><div>合成演员甲 · 合成演员乙</div></div>
+     <div class="similarSection verticalSection"><div>合成推荐作品</div></div>
+     <div class="aboutSection verticalSection"><div class="verticalSections"><div class="verticalSection genresSection"><a href="#genres">合成类型</a></div></div></div>
+    </div>
+   </div></div>`);
+  view=document.querySelector('#series-mount');
+  const stop=frameRecorder();
+  view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
+  view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item:series}}));
+  const cards=()=>[...view.querySelectorAll('.tg-ep-card')];
+  try{await until(()=>cards().length===28,12000)}catch{throw Error('整季没有展开 '+cards().length+' 张')}
+  try{await until(()=>!view.matches('.tigerest-page-pending,.tigerest-page-enter'),4000)}catch{throw Error('入场没有结束 '+view.className)}
+  const frames=stop();
+  const bar=document.querySelector('.tg-detail-bar');if(!bar)throw Error('没有统一顶栏');
+  const logo=bar.querySelector('.tg-home-brand img');if(!logo)throw Error('顶栏没有原标');
+  try{await until(()=>logo.complete&&logo.naturalWidth>0,6000)}catch{throw Error('原标没有载入 '+logo.src)}
+  if(!/\/tigerest\.png$/.test(logo.src))throw Error('原标地址不对 '+logo.src);
+  const tabs=[...view.querySelectorAll('.tg-detail-section-head [data-tg-tab]')];
+  const active=()=>view.querySelector('.tg-detail-section-head [aria-selected=true]')?.dataset.tgTab||'无';
+  const tops=new Set(tabs.map(t=>Math.round(t.getBoundingClientRect().top)));
+  const first=cards()[0],columns=cards().filter(c=>c.offsetTop===first.offsetTop).length;
+  const d=document.scrollingElement,wide=view.scrollWidth>view.clientWidth+1||d.scrollWidth>innerWidth+1;
+  const messages=bar.querySelector('[data-tigerest-messages]');
+  const lr=logo.getBoundingClientRect(),br=bar.getBoundingClientRect();
+  seriesBase='剧集详情就绪'+(withoutCopy?'（拦下页面副本）':'')+' · 顶栏 y'+Math.round(br.top)+'-'+Math.round(br.bottom)+' · 原标 '+logo.src.split('/').slice(-2).join('/')+' '+logo.naturalWidth+'x'+logo.naturalHeight+' 显示 '+Math.round(lr.width)+'x'+Math.round(lr.height)
+   +' · 选项卡 '+tabs.map(t=>t.textContent).join('|')+(tops.size===1?' 一行':' 分 '+tops.size+' 行')+' 当前 '+active()
+   +' · '+view.querySelector('.tg-ep-count')?.textContent+' · 季 '+view.querySelector('.tg-ep-season')?.value+' · 网格 '+columns+' 列 · 共 '+cards().length+' 张 末张 '+cards().at(-1).dataset.id
+   +' · 消息入口 '+(messages?(messages.hidden?'隐藏':'显示'):'无')+' · 横向溢出 '+(wide?'有':'无')+' · 视口 '+innerWidth+'x'+innerHeight+' · 帧入场 '+frames;
+  Object.assign(seriesTouch,{start:0,move:0,end:0,cancel:0,scroll:0,doc:0,prevented:0,targets:{}});
+  let scrollTimer=0;const later=()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(seriesRender,120)};
+  view.addEventListener('scroll',()=>{seriesTouch.scroll++;mark(Math.round(view.scrollTop));later()},{passive:true});
+  document.addEventListener('scroll',e=>{if(e.target===document){seriesTouch.doc++;later()}},{passive:true});
+  for(const kind of ['start','move','end','cancel'])view.addEventListener('touch'+kind,e=>{seriesTouch[kind]++;
+   if(kind!=='move')mark('T'+kind[0]);
+   if(kind==='start'){const el=e.target.closest?.('[class]'),k=(el?.className&&typeof el.className==='string'?el.className.trim().split(/\s+/)[0]:el?.tagName)||'?';seriesTouch.targets[k]=(seriesTouch.targets[k]||0)+1}
+   if(kind!=='start')setTimeout(()=>{if(e.defaultPrevented)seriesTouch.prevented++;later()})},{passive:true,capture:true});
+  seriesRender();
+  // A tap's effect, after the page has redrawn.
+  view.addEventListener('click',e=>{const t=e.target.closest?.('[data-tg-tab],.tg-ep-grid,.tg-ep-list,.tg-ep-sort');if(!t)return;
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(t.matches('[data-tg-tab]'))seriesNote('标签 '+active());
+    else if(t.matches('.tg-ep-sort'))seriesNote('排序 '+(t.getAttribute('aria-pressed')==='true'?'倒序':'正序')+' 首张 '+cards()[0]?.dataset.id);
+    else seriesNote('视图 '+(view.querySelector('.tg-ep-cards')?.classList.contains('is-list')?'列表':'网格'));
+   }))},true);
+ }catch(e){status.textContent='剧集详情失败 '+e.message}
 }
 // Codex, stage 5 (figure 27): the same words in several font stacks, in this page (with the
 // app's injected styles) and in a frame the app injects nothing into; each is drawn on a canvas

@@ -615,6 +615,72 @@ extension WebHostTests {
         XCTAssertTrue(played.waitForExistence(timeout: 5), "the play button takes a tap at its centre: " + result.label)
     }
 
+    /// Shared f52df49 (Codex): the Emby series page in the web view, with the home's bar and
+    /// the app's mark from the bundle, five tabs in one row and the whole season below
+    /// (Tests/fixtures/index.html, verifySeriesDetail). Real taps on a tab, the list, grid
+    /// and order switches and an episode's play button, then a finger scroll down to the
+    /// season's last episode and a tap on it. Each tap's effect is read from the status line,
+    /// with the scroll's trace (touches, scroll positions, the transitions' page copy coming
+    /// and going). With SERIES_WITHOUT_PAGE_COPY=1 (TEST_RUNNER_ in the environment) the
+    /// fixture keeps homeTransitions.js's offscreen copy of the page out, which tells the item
+    /// page's own scrolling from that copy's effect on it.
+    @MainActor func testTheSeriesPageTapsAndReachesTheSeasonsLastEpisode() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons[ProcessInfo.processInfo.environment["SERIES_WITHOUT_PAGE_COPY"] == "1" ? "剧集详情拦下页面副本" : "验证剧集详情"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "剧集详情就绪", "剧集详情失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        print("Series detail evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("剧集详情就绪"), status.label)
+        for part in ["选项卡 剧集|评论|演职人员|作品资料|相关推荐 一行 当前 episodes", "3 / 28 集已看", "共 28 张 末张 e1-28", "横向溢出 无", "原标 home-art/tigerest.png"] {
+            XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
+        }
+        keep(app, "剧集详情-顶部")
+        let web = app.webViews.firstMatch
+        func named(_ label: String, prefix: Bool = false) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: prefix ? "label BEGINSWITH %@" : "label == %@", label)).firstMatch
+        }
+        func expect(_ effect: String, after what: String) {
+            let done = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", effect)).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), what + " → " + effect + " · " + status.label)
+        }
+        // Tabs, switches and a play button, each a real tap at its place on screen.
+        for (label, effect) in [("演职人员", "标签 cast"), ("剧集", "标签 episodes"), ("列表视图", "视图 列表"), ("网格视图", "视图 网格"),
+                                ("改为倒序", "排序 倒序 首张 e1-28"), ("改为正序", "排序 正序 首张 e1-1")] {
+            let target = named(label)
+            for _ in 0..<6 where !(target.exists && target.isHittable) { web.swipeUp(velocity: .slow) }
+            XCTAssertTrue(target.isHittable, label + " · " + app.debugDescription)
+            target.tap(); expect(effect, after: label)
+        }
+        // On touch (no hover) the quick play button is clear and lets taps through by
+        // design (detailPage.js): a tap where it sits opens that episode's page.
+        let card = named("第 04 集 标题4", prefix: true), quick = named("播放第 04 集 标题4")
+        for _ in 0..<8 where !(card.exists && card.isHittable && quick.frame.maxY < web.frame.maxY - 8) { web.swipeUp(velocity: .slow) }
+        print("Series detail quick play on touch: hittable \(quick.isHittable) at \(quick.frame), card \(card.frame) · " + status.label)
+        keep(app, "剧集详情-第4集")
+        XCTAssertTrue(card.isHittable && quick.frame.maxY < web.frame.maxY - 8, "第 4 集没有滑到屏上 \(card.frame) · " + status.label)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: quick.frame.midX, dy: quick.frame.midY)).tap()
+        expect("打开 e1-4", after: "第 4 集剧照中央（快捷播放键处）")
+        // Down to the season's last card with a finger, until it is whole on screen below the bar.
+        // (The page ends at that card: at the bottom of the scroll it meets the screen's edge.)
+        let last = named("第 28 集 本季末集", prefix: true)
+        var swipes = 0
+        while swipes < 30 && !(last.exists && last.isHittable && last.frame.maxY <= web.frame.maxY + 1 && last.frame.minY > web.frame.minY + 60) {
+            web.swipeUp(velocity: .slow); swipes += 1
+        }
+        print("Series detail last card after \(swipes) swipes: \(last.frame) in \(web.frame) · " + status.label)
+        XCTAssertTrue(last.isHittable && last.frame.maxY <= web.frame.maxY + 1, "本季末集 \(swipes) 次上滑后仍在 \(last.frame) · " + status.label)
+        keep(app, "剧集详情-本季末集")
+        last.tap(); expect("打开 e1-28", after: "本季末集")
+        print("Series detail actions: " + status.label.components(separatedBy: " · 动作 ").last!)
+    }
+
     /// Codex, Apple stage 4 supplement (task d): the app's 16 pt back strip
     /// lies over the web view's left edge (WebHost.swift). On the real home
     /// (Tests/fixtures/gallery.html), taps at screen coordinates on the left
