@@ -196,14 +196,14 @@
             {id: 'watch', context: 'detail', target: '.tw-detail-entry', placement: ['bottom', 'top', 'right', 'left'], title: '一起看',
                 body: () => '和朋友同时看同一集：建个房间，把房间码发给朋友。暂停、拖进度、换下一集，房间里的人都一起跟着走。朋友发来的房间码，'
                     + (watchEntryInOverflow() ? '在顶栏「⋯」里的「一起看」输入。' : '在顶栏的「一起看」里输入。')},
-            {id: 'comments', context: 'detail', target: '#tigerest-community', placement: ['top', 'left', 'right', 'bottom'], title: '评论区',
+            {id: 'comments', context: 'detail', target: '.tg-detail-sections [data-tg-tab="comments"], #tigerest-community', placement: ['top', 'left', 'right', 'bottom'], title: '评论区',
                 body: '作品和每一集都有公共评论。大河服务器的账号可以直接发言；自建服务器的用户注册一个评论账号就能看、能发。'},
-            {id: 'client', context: 'detail', target: '#tigerest-mpv-settings-button', toTop: true, placement: header, title: '客户端菜单',
+            {id: 'client', context: 'detail', target: '.tg-detail-menu-button, #tigerest-mpv-settings-button', toTop: true, placement: header, title: '客户端菜单',
                 body: env.platform === 'android' ? '切换或管理服务器、播放器设置、客户端设置都在这里。'
                     : env.platform === 'ios' ? '切换或管理服务器、播放器设置、客户端设置、下载与离线媒体都在这里。'
                     : `切换或管理服务器、播放器设置（${command},）、客户端设置、下载与离线媒体、打开本地视频（${command}O）都在这里。`},
-            {id: 'messages', context: 'detail', target: '#tigerest-message-entry', toTop: true, placement: header, title: '消息',
-                body: '评论收到的回复、你上报问题的处理结果都会出现在这里；有新消息时，按钮上会显示数量。'},
+            {id: 'messages', context: 'detail', target: '.tg-detail-bar [data-tigerest-messages], #tigerest-message-entry', toTop: true, placement: header, title: '消息',
+                body: '点这里查看评论回复和问题处理结果。铃铛上的红点表示有未读消息。'},
             {id: 'player', title: '播放器', art: touch ? null : 'player',
                 body: env.platform === 'android' ? gestures + '其他设置在控制栏的「更多」里。'
                     : env.platform === 'ios' ? gestures + '想再看一遍，点播放器右上角的手势图标。'
@@ -335,8 +335,8 @@
 
     // Emby's fixed header covers the top of a scrolled page.
     function headerBottom() {
-        const header = find('.skinHeader');
-        return header && getComputedStyle(header).position === 'fixed' ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+        const header = find('.tg-detail-bar, .skinHeader');
+        return header && ['fixed', 'sticky'].includes(getComputedStyle(header).position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
     }
     function spotRect(node) {
         const rect = node.getBoundingClientRect(), pad = 8, edge = 4;
@@ -459,7 +459,7 @@
         }
     }
     function reveal(node) {
-        const rect = node.getBoundingClientRect(), header = node.closest('.skinHeader') ? 0 : headerBottom();
+        const rect = node.getBoundingClientRect(), header = node.closest('.skinHeader, .tg-detail-bar') ? 0 : headerBottom();
         if (rect.top >= header + 8 && rect.bottom <= innerHeight - 8 && rect.left >= 0 && rect.right <= innerWidth) return;
         // At once: the lit area glides there anyway, and smooth scrolling stalls
         // in a covered window (no animation frames) and races later jumps.

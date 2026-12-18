@@ -443,7 +443,9 @@
                     this.id = wall?.PLUGIN || 'tigerest-anime-wall';
                     const manager = moduleValue(connectionManager);
                     if (Store) this.store = new Store({connectionManager: manager, events: moduleValue(events)});
-                    wall?.attach({router: moduleValue(appRouter), manager, playback: moduleValue(playbackManager)});
+                    const services = {router: moduleValue(appRouter), manager, playback: moduleValue(playbackManager)};
+                    wall?.attach(services);
+                    window.TigerestDetailPage?.attach?.({...services, events: moduleValue(events)});
                 }
                 getRoutes() {
                     if (!wall || !this.store) return [];
