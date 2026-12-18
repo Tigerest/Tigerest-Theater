@@ -569,6 +569,103 @@ extension WebHostTests {
         keep(app, "detail-mounted")
     }
 
+    /// Codex, Apple stage 4 supplement (task d): the app's 16 pt back strip
+    /// lies over the web view's left edge (WebHost.swift). On the real home
+    /// (Tests/fixtures/gallery.html), taps at screen coordinates on the left
+    /// row arrow's own left edge and middle, a drag along the row, a swipe in
+    /// from the left edge and a tap on the tab bar each do what they should,
+    /// upright and, on a phone, on its side.
+    @MainActor func testTheHomesArrowsAndTabsClearTheBackStrip() throws {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edge")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏")] + (phone ? [(.landscapeLeft, "横屏")] : []) {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            try edgeChecks(app, status, name)
+        }
+    }
+
+    @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func numbers(_ key: String) -> [Double] {
+            field(key).split(whereSeparator: { !"-0123456789.".contains($0) || $0 == "-" }).compactMap { Double($0) }
+        }
+        func settle(_ seconds: TimeInterval = 0.8) { Thread.sleep(forTimeInterval: seconds) }
+        let web = app.webViews.firstMatch.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func point(_ x: Double, _ y: Double) -> XCUICoordinate { origin.withOffset(CGVector(dx: web.minX + x, dy: web.minY + y)) }
+        let arrow = numbers("左箭头"), tabs = numbers("底栏"), safe = numbers("安全区"), viewport = numbers("视口")
+        XCTAssertEqual(arrow.count, 4, status.label)
+        // Clear of the 16 pt strip, and the full 44 pt.
+        XCTAssertGreaterThanOrEqual(arrow[0], 16, status.label)
+        XCTAssertGreaterThanOrEqual(arrow[1] - arrow[0], 44, status.label)
+        // The tab bar's buttons stay above the home indicator.
+        if tabs.count >= 3, safe.count == 3, viewport.count == 2 { XCTAssertLessThanOrEqual(tabs[2], viewport[1] - safe[2] + 0.5, status.label) }
+        let (left, right, middle) = (arrow[0], arrow[1], (arrow[2] + arrow[3]) / 2)
+        print("Edge \(name): web view \(web) · " + status.label)
+        keep(app, "边缘-" + name + "-首页")
+        var outcome: [String] = []
+        // The arrow's own left edge (3 pt in), then its middle.
+        for (label, x) in [("左缘", left + 3), ("中间", (left + right) / 2)] {
+            let before = field("箭头点击")
+            point(x, middle).tap(); settle()
+            let landed = field("箭头点击") != before
+            outcome.append("箭头\(label) x\(Int(web.minX + x)) " + (landed ? "命中" : "未命中"))
+        }
+        // A drag along the row scrolls it.
+        let from = field("行位置")
+        point(web.width * 0.7, middle).press(forDuration: 0.1, thenDragTo: point(web.width * 0.45, middle), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
+        outcome.append("横向拖动 " + from + "→" + field("行位置") + "（" + field("拖动轨迹") + "）")
+        if ProcessInfo.processInfo.environment["EDGE_DRAG_PROBE"] != nil {
+            for (label, drag) in [("快拖", { point(web.width * 0.7, middle).press(forDuration: 0, thenDragTo: point(web.width * 0.3, middle)) }),
+                                  ("慢拖无停", { point(web.width * 0.7, middle).press(forDuration: 0.05, thenDragTo: point(web.width * 0.3, middle), withVelocity: 250, thenHoldForDuration: 0) }),
+                                  ("列表左滑", { app.webViews.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.width * 0.6, dy: middle)).press(forDuration: 0.3, thenDragTo: point(web.width * 0.2, middle)) }),
+                                  ("左缘内拖", { point(24, middle + 60).press(forDuration: 0.05, thenDragTo: point(web.width * 0.5, middle + 60), withVelocity: 400, thenHoldForDuration: 0.2) })] as [(String, () -> Void)] {
+                let before = field("行位置"); drag(); settle(1.2)
+                outcome.append(label + " " + before + "→" + field("行位置") + "（" + field("拖动轨迹") + "）")
+            }
+            app.buttons["关吸附"].tap(); settle(0.5)
+            let before = field("行位置")
+            point(web.width * 0.7, middle).press(forDuration: 0.05, thenDragTo: point(web.width * 0.3, middle), withVelocity: 300, thenHoldForDuration: 0.2); settle(1.2)
+            outcome.append("关吸附后拖 " + before + "→" + field("行位置") + "（" + field("拖动轨迹") + "）")
+            let page = field("页位置")
+            point(web.width * 0.5, web.height * 0.8).press(forDuration: 0.05, thenDragTo: point(web.width * 0.5, web.height * 0.5), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
+            outcome.append("竖向拖页 " + page + "→" + field("页位置"))
+            point(web.width * 0.5, web.height * 0.5).press(forDuration: 0.05, thenDragTo: point(web.width * 0.5, web.height * 0.8), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
+        }
+        // A swipe in from the left edge goes back a page.
+        app.buttons["进入下一层"].tap()
+        XCTAssertTrue(waitFor { field("页面") == "#/deeper" }, status.label)
+        point(3, web.height * 0.45).press(forDuration: 0.05, thenDragTo: point(180, web.height * 0.45)); settle(1.2)
+        outcome.append("左缘返回 " + (field("页面") == "#/deeper" ? "未返回" : "返回到 " + field("页面")))
+        // The tab bar, where a phone shows one.
+        if tabs.count >= 2 {
+            let before = field("底栏点击")
+            point(web.width * 0.12, (tabs[0] + tabs[1]) / 2).tap(); settle()
+            outcome.append("底栏 y\(Int(tabs[0]))-\(Int(tabs[1])) 钮底\(Int(tabs.count > 2 ? tabs[2] : 0)) 视口高\(Int(web.height)) " + (field("底栏点击") != before ? "点中" : "未点中"))
+        } else { outcome.append("底栏 无") }
+        print("Edge \(name) outcome: " + outcome.joined(separator: "；"))
+        keep(app, "边缘-" + name + "-之后")
+        XCTAssertFalse(outcome.contains { $0.contains("未命中") || $0.contains("未返回") || $0.contains("未点中") }, outcome.joined(separator: "；"))
+    }
+
+    @MainActor private func waitFor(_ timeout: TimeInterval = 5, _ check: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if check() { return true }; Thread.sleep(forTimeInterval: 0.2) }
+        return check()
+    }
+
     @MainActor func testSubtitleSettingsReachPlayerAndReset() {
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()

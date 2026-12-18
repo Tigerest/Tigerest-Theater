@@ -1,0 +1,74 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首页边缘夹具</title>
+<style>body{margin:0;background:#0b0d12;color:#fff;font:14px sans-serif}
+#edge-status{position:fixed;z-index:99;left:50%;top:40%;translate:-50% 0;max-width:70vw;padding:4px 8px;border-radius:6px;background:#000c;font:11px/1.35 monospace;pointer-events:none}
+#edge-probe{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);visibility:hidden;pointer-events:none}
+#edge-deeper{position:fixed;z-index:99;left:50%;top:30%;translate:-50% 0;font:inherit;padding:10px 16px}</style></head>
+<body>
+<!-- The real home (native/homeGallery.js, injected by the app) on a made-up
+     library, to find where its row arrows and tab bar land on the screen
+     against the app's own 16 pt back strip at the web view's left edge. -->
+<div id="home"></div>
+<div id="edge-probe"></div>
+<button id="edge-deeper" onclick="location.hash='#/deeper'">进入下一层</button>
+<button id="edge-nosnap" style="position:fixed;z-index:99;right:8px;top:30%;font:inherit;padding:10px" onclick="window.gallery.rows.recent.list.style.scrollSnapType='none';this.textContent='吸附已关'">关吸附</button>
+<p id="edge-status">首页准备中</p>
+<script>
+const status=document.querySelector('#edge-status');
+let arrowClicks=[],tabClicks=[],opened=[],trail=null;
+// The row's scroll positions during the last touch, to tell a drag that never
+// scrolled from one the page scrolled back.
+addEventListener('pointerdown',e=>{if(e.target.closest?.('.tg-cover-list'))trail={type:e.pointerType,at:[Math.round(window.gallery.rows.recent.list.scrollLeft)],events:[]}},true);
+// What else happened to the row during that touch: a cancelled pointer, a drag the
+// system started, or the page moving the row itself.
+for(const type of ['pointercancel','pointerup','dragstart','touchcancel','touchend'])addEventListener(type,e=>trail?.events.push(type),true);
+for(const name of ['scrollTo','scrollBy','scrollIntoView'])for(const proto of [Element.prototype]){const real=proto[name];proto[name]=function(...a){if(trail&&(this.classList?.contains('tg-cover-list')||this.closest?.('.tg-cover-list')))trail.events.push(name);return real.apply(this,a)}}
+document.addEventListener('click',e=>{
+ const arrow=e.target.closest?.('.tg-row-arrow');if(arrow)arrowClicks.push(arrow.dataset.dir);
+ const tab=e.target.closest?.('.tg-home-tabs button');if(tab)tabClicks.push(tab.textContent.trim());
+},true);
+const items=parent=>Array.from({length:24},(_,i)=>({Id:parent+'-'+i,Type:'Movie',Name:'作品'+i,DateCreated:'2026-10-'+String(28-i).padStart(2,'0'),ImageTags:{Primary:'art'}}));
+const api={serverId:()=>'edge-fixture',serverAddress:()=>location.origin,getCurrentUserId:()=>'one',
+ getUserViews:async()=>({Items:[{Id:'zero',Name:'动漫',CollectionType:'movies'},{Id:'one',Name:'电影',CollectionType:'movies'}]}),
+ getResumableItems:async()=>({Items:[]}),
+ getItems:async(user,q)=>q.Ids||q.IsFavorite||q.IsPlayed||!q.ParentId?{Items:[]}:{Items:items(q.ParentId)},
+ getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)};
+const round=n=>Math.round(n);
+function report(){
+ const g=window.gallery,row=g?.rows?.recent;if(!row)return;
+ const p=row.prev.getBoundingClientRect(),n=row.next.getBoundingClientRect(),tabs=g.root.querySelector('.tg-home-tabs'),t=tabs?.getBoundingClientRect(),cs=getComputedStyle(document.querySelector('#edge-probe'));
+ const tabsShown=tabs&&getComputedStyle(tabs).display!=='none';
+ status.textContent=['首页就绪',
+  '视口 '+innerWidth+'x'+innerHeight,
+  '安全区 左'+parseFloat(cs.paddingLeft)+' 右'+parseFloat(cs.paddingRight)+' 下'+parseFloat(cs.paddingBottom),
+  '左箭头 '+(row.prev.disabled?'停用':'可用')+' x'+round(p.left)+'-'+round(p.right)+' y'+round(p.top)+'-'+round(p.bottom),
+  '右箭头 '+(row.next.disabled?'停用':'可用')+' x'+round(n.left)+'-'+round(n.right)+' y'+round(n.top)+'-'+round(n.bottom),
+  '底栏 '+(tabsShown?'y'+round(t.top)+'-'+round(t.bottom)+' 钮底'+round(tabs.querySelector('button')?.getBoundingClientRect().bottom||0):'无'),
+  '行位置 '+round(row.list.scrollLeft),
+  '页位置 '+round(g.root.closest('.tg-home-host')?.scrollTop??document.scrollingElement.scrollTop),
+  '拖动轨迹 '+(trail?trail.type+' '+trail.at.filter((v,i,a)=>i===0||v!==a[i-1]).filter((v,i,a)=>a.length<8||i%Math.ceil(a.length/8)===0||i===a.length-1).join('→')+(trail.events.length?' ['+trail.events.join(',')+']':''):'无'),
+  '箭头点击 '+(arrowClicks.join('')||'无'),
+  '底栏点击 '+(tabClicks.join('|')||'无'),
+  '页面 '+(location.hash||'#')].join(' · ');
+}
+(async()=>{
+ try{
+  const wait=async(check,label)=>{for(let i=0;i<600;i++){if(check())return;await new Promise(r=>setTimeout(r,20));}throw Error(label)};
+  await wait(()=>window.TigerestHomeGallery,'没有注入 homeGallery.js');
+  const gallery=window.gallery=new TigerestHomeGallery(document.getElementById('home'),{apiProvider:()=>api,router:{showItem:item=>opened.push(item.Id)},openFavorites:()=>opened.push('favorites')});
+  await gallery.start();
+  await wait(()=>gallery.root.classList.contains('tg-entered')&&gallery.rows.recent.cards.length,'首页没有出来');
+  clearInterval(gallery.timer);
+  const row=gallery.rows.recent;
+  // Into the middle of the row, so both arrows are live, and onto the screen.
+  row.list.scrollLeft=Math.round((row.list.scrollWidth-row.list.clientWidth)/2);
+  row.track.scrollIntoView({block:'center'});
+  await wait(()=>!row.prev.disabled&&!row.next.disabled,'箭头没有启用');
+  row.list.addEventListener('scroll',()=>trail?.at.push(Math.round(row.list.scrollLeft)),{passive:true});
+  // Turned on its side, the row comes back into view.
+  addEventListener('resize',()=>setTimeout(()=>row.track.scrollIntoView({block:'center'}),300));
+  report();setInterval(report,250);
+  addEventListener('hashchange',report);
+ }catch(e){status.textContent='首页失败 '+e.message}
+})();
+</script></body></html>

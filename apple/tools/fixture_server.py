@@ -59,6 +59,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data=json.dumps({'success':True,'bangumi':{'episodes':[{'episodeId':1230001,'episodeNumber':'1','episodeTitle':'第1话 开始'}]}}).encode();mime='application/json'
         elif self.path.startswith('/api/v2/comment/1230001'):
             data=json.dumps({'success':True,'comments':[{'p':'0,1,16777215','m':'滚动弹幕验收'},{'p':'1,5,16776960','m':'顶部弹幕验收'},{'p':'1,4,65280','m':'底部弹幕验收'}]},ensure_ascii=False).encode();mime='application/json'
+        elif self.path.startswith('/edge/System/Info/Public'):
+            data=json.dumps({'Id':'edge-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
+        elif self.path.startswith('/edge/web/index.html'):
+            # The real home on a made-up library, measured against the app's back strip.
+            data=(ROOT/'Tests/fixtures/gallery.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path.startswith('/tour/System/Info/Public'):
             data=json.dumps({'Id':'tour-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/tour/web/index.html'):

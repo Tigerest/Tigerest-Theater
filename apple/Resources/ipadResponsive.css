@@ -21,3 +21,7 @@ button,input,select { touch-action:manipulation; }
 
 /* Blur in CSS pixels at full resolution, without magnifying a thumbnail. */
 html { --tigerest-motion-blur: 5px; }
+/* The app's back strip takes the web view's first 16 px (WebHost.swift), which
+   ate the left end of the home's left row arrow on narrow screens: that arrow
+   starts 4 px past the strip, still its full 44 px. */
+.tg-home .tg-row-arrow[data-dir="-1"] { left:max(calc(5px - var(--edge)), -24px, calc(20px - var(--pad-l))); }
