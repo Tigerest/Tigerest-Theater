@@ -553,6 +553,31 @@ extension WebHostTests {
     /// on Emby's item page markup (Tests/fixtures/index.html, 验证详情挂载): its
     /// styles, a backdrop that loads and spreads, then an episode's number and
     /// name and its still.
+    /// Codex, stage 5 (figure 27: on the iOS 26.0 runtime the web text drew as
+    /// boxes): the same words in the default font, the home's stack,
+    /// -apple-system, PingFang SC, system-ui and monospace, in the page and in a
+    /// frame the app injects nothing into. Evidence, printed and kept; asks only
+    /// that the comparison ran.
+    @MainActor func testFontsCompareInThePageAndAFrameWithoutTheAppsStyles() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        // The app's own (native) Chinese, for comparison with the web view's.
+        XCTAssertTrue(app.buttons["连接自建 Emby / Jellyfin 服务器"].waitForExistence(timeout: 10))
+        keep(app, "原生界面文字")
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["字体对比"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "字体对比")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 20), app.debugDescription)
+        print("Font comparison: " + result.label)
+        XCTAssertFalse(result.label.hasPrefix("字体对比失败"), result.label)
+        Thread.sleep(forTimeInterval: 0.5)
+        keep(app, "字体对比")
+    }
+
     @MainActor func testTheDetailPageMountsInTheWebView() {
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
