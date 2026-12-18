@@ -13,6 +13,7 @@
 <button id="edge-deeper" onclick="location.hash='#/deeper'">进入下一层</button>
 <button id="edge-nosnap" style="position:fixed;z-index:99;right:8px;top:30%;font:inherit;padding:10px" onclick="window.gallery.rows.recent.list.style.scrollSnapType='none';this.textContent='吸附已关'">关吸附</button>
 <p id="edge-status">首页准备中</p>
+<button id="edge-centre" hidden style="position:fixed;z-index:99;left:8px;top:36%;font:inherit;padding:10px" onclick="centreProbe()">行居中</button>
 <button id="edge-style" hidden style="position:fixed;z-index:99;left:8px;top:30%;font:inherit;padding:10px" onclick="nextProbeStyle()">下一种样式</button>
 <style id="edge-probe-style"></style>
 <div id="edge-control" hidden style="position:fixed;z-index:98;left:5vw;width:90vw;top:15%;height:84px;overflow-x:auto;overflow-y:hidden;display:flex;gap:10px;background:#222a"></div>
@@ -29,13 +30,15 @@ const short=n=>{const e=n?.closest?.('.tg-cover-poster,.tg-cover-name,.tg-cover,
 const scrollerOf=n=>n?.closest?.('#edge-control')||n?.closest?.('.tg-cover-list');
 if(probe){
  const count=(type,e)=>{if(!gesture)return;gesture.n[type]=(gesture.n[type]||0)+1};
- addEventListener('touchstart',e=>{const list=scrollerOf(e.target);if(!list)return;const t=e.touches[0];
+ addEventListener('touchstart',e=>{const list=scrollerOf(e.target),t=e.touches[0];
+  // A touch outside both lists is recorded as such, so nothing reads the last drag's figures.
+  if(!list){gesture={list:null,name:'行外',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:0,peak:0,n:{},prevented:[],marks:{}};return}
   gesture={list,name:list.id?'对照':'行',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:Math.round(list.scrollLeft),peak:0,n:{},prevented:[],marks:{}};
   list.__probe=gesture},{capture:true,passive:true});
  for(const type of ['pointerdown','pointerup','pointercancel','touchmove','touchend','touchcancel','click','dragstart','contextmenu'])addEventListener(type,e=>count(type,e),{capture:true,passive:true});
  // After the page's own listeners: did any of them prevent the default?
  for(const type of ['touchstart','touchmove','pointerdown','pointermove'])addEventListener(type,e=>{if(gesture&&e.defaultPrevented&&!gesture.prevented.includes(type))gesture.prevented.push(type)},{passive:true});
- addEventListener('touchend',()=>{const g=gesture;if(!g)return;g.marks.release=Math.round(g.list.scrollLeft);
+ addEventListener('touchend',()=>{const g=gesture;if(!g?.list)return;g.marks.release=Math.round(g.list.scrollLeft);
   setTimeout(()=>g.marks.half=Math.round(g.list.scrollLeft),500);setTimeout(()=>g.marks.one=Math.round(g.list.scrollLeft),1000)},{capture:true,passive:true});
  document.addEventListener('scroll',e=>{const g=gesture;if(g&&e.target===g.list){g.n.scroll=(g.n.scroll||0)+1;const d=Math.round(g.list.scrollLeft)-g.start;if(Math.abs(d)>Math.abs(g.peak))g.peak=d}},{capture:true,passive:true});
 }
@@ -68,14 +71,19 @@ const probeStyles=[['原样',''],
  ['去掉Apple合成层','.tg-home{will-change:auto!important}'],
  ['复原','']];
 let probeStyle=0;
+function centreProbe(){const l=window.gallery.rows.recent.list;l.scrollLeft=(l.scrollWidth-l.clientWidth)/2;const c=document.querySelector('#edge-control');c.scrollLeft=(c.scrollWidth-c.clientWidth)/2;gesture=null;setTimeout(report,300)}
 function nextProbeStyle(){probeStyle=(probeStyle+1)%probeStyles.length;document.querySelector('#edge-probe-style').textContent=probeStyles[probeStyle][1];probeStyles[probeStyle][2]?.();report()}
 function probeReport(g,row){
  const list=row.list,cards=list.children,c0=cards[0]?.getBoundingClientRect(),c1=cards[1]?.getBoundingClientRect(),vv=visualViewport,lr=list.getBoundingClientRect();
  // The poster and the title of a cover near 70 % across, for the test to start on.
  const at=x=>[...cards].map(c=>[c,c.getBoundingClientRect()]).filter(([,r])=>r.left>=0&&r.right<=innerWidth).sort((a,b)=>Math.abs((a[1].left+a[1].right)/2-x)-Math.abs((b[1].left+b[1].right)/2-x))[0]?.[0];
  const cover=at(innerWidth*.7),poster=cover?.querySelector('.tg-cover-poster')?.getBoundingClientRect(),name=cover?.querySelector('.tg-cover-name')?.getBoundingClientRect();
+ const mid=r=>r?round((r.left+r.right)/2)+','+round((r.top+r.bottom)/2):'-1,-1';
+ const cover30=at(innerWidth*.3),poster30=cover30?.querySelector('.tg-cover-poster')?.getBoundingClientRect();
  const ctl=document.querySelector('#edge-control'),cr=ctl.getBoundingClientRect(),gg=gesture;
- return ['行尺寸 '+list.scrollWidth+'/'+list.clientWidth+' 卡数'+cards.length+' 卡距'+(c1&&c0?round(c1.left-c0.left):0)+' 吸附'+getComputedStyle(list).scrollSnapType,
+ return ['海报70 '+mid(poster)+' #'+[...cards].indexOf(cover),'海报30 '+mid(poster30)+' #'+[...cards].indexOf(cover30),'标题70 '+mid(name),
+  '选中 '+[...cards].findIndex(c=>c.classList.contains('is-selected')),'打开 '+(opened.join(',')||'无'),
+  '行尺寸 '+list.scrollWidth+'/'+list.clientWidth+' 卡数'+cards.length+' 卡距'+(c1&&c0?round(c1.left-c0.left):0)+' 吸附'+getComputedStyle(list).scrollSnapType,
   '行框 y'+round(lr.top)+'-'+round(lr.bottom),
   '海报中线 '+(poster?round((poster.top+poster.bottom)/2):-1),
   '标题中线 '+(name?round((name.top+name.bottom)/2):-1),
@@ -113,7 +121,7 @@ function report(){
   const row=gallery.rows.recent;
   // Into the middle of the row, so both arrows are live, and onto the screen.
   row.list.scrollLeft=Math.round((row.list.scrollWidth-row.list.clientWidth)/2);
-  if(probe){const ctl=document.querySelector('#edge-control');ctl.hidden=false;document.querySelector('#edge-style').hidden=false;
+  if(probe){const ctl=document.querySelector('#edge-control');ctl.hidden=false;document.querySelector('#edge-style').hidden=false;document.querySelector('#edge-centre').hidden=false;
    for(let i=0;i<16;i++){const b=document.createElement('div');b.style.cssText='flex:none;width:120px;height:84px;background:hsl('+(i*22)+' 60% 40%)';b.textContent=i;ctl.append(b)}
    gallery.tick=()=>{}}
   if(bright){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());status.style.top='auto';status.style.bottom='4px';status.style.fontSize='8px'}

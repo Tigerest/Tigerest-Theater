@@ -129,7 +129,8 @@ final class AnimeWallTests: XCTestCase {
         XCTAssertEqual(closed.cards, opened.cards)
         Thread.sleep(forTimeInterval: 0.4)
         keep(app, "anime-wall-ipad-filters-closed")
-        print("The focus given back after a tap is \(closed.focusRing ? "drawn" : "not drawn")")
+        // (Shared 40e2124: a tap gives it back with focusVisible: false; Esc or a key, with the ring.)
+        XCTAssertFalse(closed.focusRing, "a tap gives the focus back without a ring: " + closed.text)
     }
 
     /// A phone's wall is two or three posters wide with no filter rail: 筛选
@@ -173,6 +174,16 @@ final class AnimeWallTests: XCTestCase {
             XCTAssertEqual(lowered.cards, opened.cards)
             Thread.sleep(forTimeInterval: 0.6)
             keep(app, "anime-wall-sheet-closed")
+            XCTAssertFalse(lowered.focusRing, "closed by a tap, nothing has a ring: " + lowered.text)
+            // Opened again and closed with ×: 筛选 has the focus back, without a ring (shared 40e2124).
+            filter.tap()
+            XCTAssertTrue(panel.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+            Thread.sleep(forTimeInterval: 0.6)
+            app.webViews.buttons["关闭筛选"].firstMatch.tap()
+            let crossed = wait(app, "× closes the panel and 筛选 has the focus again") { $0.page == "wall" && $0.focus.hasPrefix("筛选") }
+            Thread.sleep(forTimeInterval: 0.4)
+            keep(app, "anime-wall-sheet-closed-by-cross")
+            XCTAssertFalse(crossed.focusRing, "a tap gives the focus back without a ring: " + crossed.text)
         } else {
             // An iPad held upright has room for the filters and three posters; lying down, for more.
             XCTAssertGreaterThanOrEqual(opened.columns, opened.width > 1100 ? 4 : 3, opened.text)

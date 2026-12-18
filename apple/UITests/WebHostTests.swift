@@ -612,6 +612,102 @@ extension WebHostTests {
         keep(app, "首页-亮图-短标题")
     }
 
+    /// 3.3.6 (Codex, stage 5): a finger drags the home's poster row both ways, at
+    /// least half a card each, upright and lying down; a drag opens nothing, and
+    /// the next tap after it still chooses a poster and a second one opens it. A
+    /// plain overflow-x list beside it (the fixture's control) has to scroll too,
+    /// or the simulator, not the home, is at fault. Tests/fixtures/gallery.html at
+    /// /edgeprobe/. (On the iPad the row moved about 10 px and sprang back until
+    /// ipadResponsive.css gave the home a compositing layer of its own.)
+    @MainActor func testAFingerDragsTheHomesRowBothWays() throws {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeprobe")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func numbers(_ key: String) -> [Double] {
+            field(key).split(whereSeparator: { !"-0123456789.".contains($0) }).compactMap { Double($0) }
+        }
+        func probe(_ key: String) -> Double {
+            guard let range = field("探针").range(of: " " + key + "(-?[0-9]+)", options: .regularExpression) else { return .nan }
+            return Double(field("探针")[range].dropFirst(key.count + 1)) ?? .nan
+        }
+        var outcome: [String] = []
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏"), (.landscapeLeft, "横屏")] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            app.buttons["行居中"].tap(); Thread.sleep(forTimeInterval: 0.6)
+            let openedBefore = field("打开")
+            let web = app.webViews.firstMatch.frame, viewport = numbers("视口偏移"), origin = app.coordinate(withNormalizedOffset: .zero)
+            let scale = viewport.count > 2 ? max(viewport[2], 0.01) : 1
+            func point(_ x: Double, _ y: Double) -> XCUICoordinate {
+                origin.withOffset(CGVector(dx: web.minX + (x - viewport[0]) * scale, dy: web.minY + (y - viewport[1]) * scale))
+            }
+            let pitch = numbers("行尺寸").count > 3 ? numbers("行尺寸")[3] : 0
+            XCTAssertGreaterThan(pitch, 40, status.label)
+            print("Drag \(name) setup: web view \(web) · " + status.label)
+            // Each drag: where it starts, how far (the start's x minus where it ends), and what it has to move.
+            func drag(_ what: String, from start: [Double], by distance: Double, least: Double) {
+                point(start[0], start[1]).press(forDuration: 0.05, thenDragTo: point(start[0] - distance, start[1]), withVelocity: 600, thenHoldForDuration: 0.1)
+                Thread.sleep(forTimeInterval: 1.4)
+                let moved = probe("一秒") - probe("起点"), report = field("探针")
+                outcome.append("\(name) \(what) 移\(moved.isFinite ? String(Int(moved)) : "?")：" + report)
+                print("Drag " + outcome.last!)
+                XCTAssertGreaterThanOrEqual(moved * (distance > 0 ? 1 : -1), least, "\(name) \(what) moves at least \(Int(least)) px: " + report)
+                XCTAssertFalse(report.contains("click"), "\(name) \(what) is no tap: " + report)
+            }
+            let width = Double(web.width) / scale
+            drag("行-海报左拖", from: numbers("海报70"), by: width * 0.4, least: pitch / 2)
+            drag("行-海报右拖", from: numbers("海报30"), by: -width * 0.4, least: pitch / 2)
+            // (A title the tab bar lies over, a phone's lying down, is no place to start.)
+            let bar = field("底栏").range(of: "(?<=^y)[0-9]+", options: .regularExpression).flatMap { Double(field("底栏")[$0]) }, title = numbers("标题70")
+            if bar == nil || title[1] < bar! - 12 { drag("行-标题左拖", from: title, by: width * 0.4, least: pitch / 2) }
+            else { outcome.append("\(name) 行-标题左拖 跳过：标题 y\(Int(title[1])) 在底栏 y\(Int(bar!)) 下") }
+            let control = numbers("对照")
+            drag("对照-左拖", from: [width * 0.7, control[2]], by: width * 0.4, least: 65)
+            drag("对照-右拖", from: [width * 0.3, control[2]], by: -width * 0.4, least: 65)
+            XCTAssertEqual(field("打开"), openedBefore, "no drag opened a work: " + status.label)
+            XCTAssertEqual(field("页面"), "#", status.label)
+            // The next tap after a drag chooses the poster under it; a second tap opens it.
+            // (Opening only records the work here; the page stays.)
+            let chosen = Int(numbers("选中").first ?? -1)
+            let target = Int(numbers("海报30").last ?? -1) != chosen ? numbers("海报30") : numbers("海报70"), index = Int(target.last ?? -1)
+            XCTAssertNotEqual(chosen, index, status.label)
+            point(target[0], target[1]).tap()
+            XCTAssertTrue(waitFor(3) { Int(numbers("选中").first ?? -1) == index }, "the tap after a drag chooses the poster: " + status.label)
+            XCTAssertEqual(field("打开"), openedBefore, "a first tap only chooses: " + status.label)
+            // A second press, not a double tap: a moment after the first.
+            let first = Date()
+            Thread.sleep(forTimeInterval: 0.8)
+            point(target[0], target[1]).tap()
+            let gap = Date().timeIntervalSince(first)
+            let opened = waitFor(3) { field("打开") != openedBefore }
+            print("Drag \(name) second tap \(String(format: "%.2f", gap)) s after the first: " + field("探针") + " · 打开 " + field("打开"))
+            XCTAssertTrue(opened, "and a second tap opens it: " + status.label)
+            outcome.append("\(name) 松手后点按 选中#\(index) 打开 " + field("打开"))
+            keep(app, "横滑-" + name)
+            // Noted, not asked: a second tap right after the first (as soon as the choice shows).
+            if name == "竖屏" {
+                let next = numbers("海报70"), quick = Int(next.last ?? -1), before = field("打开")
+                point(next[0], next[1]).tap()
+                let chose = waitFor(3) { Int(numbers("选中").first ?? -1) == quick }, at = Date()
+                point(next[0], next[1]).tap()
+                let gap = Date().timeIntervalSince(at)
+                let quickOpened = waitFor(2) { field("打开") != before }
+                print("Drag 竖屏 quick second tap (chosen \(chose), \(String(format: "%.2f", gap)) s): " + (quickOpened ? "opened" : "not opened") + " · " + field("探针"))
+            }
+        }
+        print("Drag outcome:\n" + outcome.joined(separator: "\n"))
+    }
+
     /// Codex, stage 5 (iPad 横滑): finger drags along the home's row and along a
     /// plain overflow-x list (Tests/fixtures/gallery.html at /edgeprobe/), from a
     /// poster and from a title, both ways, quick, slow and after a long press,
