@@ -307,7 +307,16 @@
           order: 0; flex: 1 1 var(--tg-play-basis,76px) !important;
           max-width: var(--tg-play-basis,250px); white-space: nowrap;
         }
-        .tg-detail-live[data-tg-type="Episode"] .tg-track-time { margin-left: 3px; padding-left: 8px; }
+        /* A wide translation or fallback font can fill even a button above
+           the compact breakpoint. Keep the icon and clock intact, letting
+           only the visible label truncate without changing its full name. */
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.btnResume,.btnMainPlay) > .button-icon {
+          flex: 0 0 1em;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.btnResume,.btnMainPlay) > :is(.resumeButtonText,.playButtonText) {
+          min-width: 0; overflow: hidden; text-overflow: ellipsis;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .tg-track-time { flex: none; margin-left: 3px; padding-left: 8px; }
         .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.fab,.tw-detail-entry,.btnPlayTrailer) {
           background: #ffffff12 !important; border-radius: 50% !important;
           flex: 0 0 44px !important; width: 44px;
