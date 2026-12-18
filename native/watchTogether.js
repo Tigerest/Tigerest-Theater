@@ -80,8 +80,8 @@
         if (item.ParentBackdropImageTags?.length) return [item.ParentBackdropItemId, 'Backdrop', item.ParentBackdropImageTags[0]];
         return tags.Primary ? [item.Id, 'Primary', tags.Primary] : null;
     }
-    // Material "group" icon.
-    const groupIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>';
+    // Match the outlined controls in the Tigerest detail toolbar.
+    const groupIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" d="M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2.5 20a7.5 6 0 0 1 15 0M17 4.5a4 4 0 0 1 0 7M18.5 14.8Q22 16 22 20"/></svg>';
     async function copyText(text, host) {
         try {
             if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
@@ -175,7 +175,7 @@
         #tigerest-watch .tw-shelf-head .tw-button{padding:5px 12px;font-size:13px}
         #tigerest-watch .tw-strip{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:172px;gap:10px;overflow-x:auto;padding:2px 2px 10px;overscroll-behavior-x:contain}
         .tw-detail-entry .tw-detail-icon{display:inline-flex;align-items:center;justify-content:center}
-        .tw-detail-entry .tw-detail-icon svg{width:1em;height:1em;fill:currentColor}
+        .tw-detail-entry .tw-detail-icon svg{width:1em;height:1em}
         .mainDetailButtons.tw-watch-on>.btnPlayTrailer{display:none!important}
         @media not all and (min-width:50em){.mainDetailButtons.tw-watch-on>.detailButton.raised:not(.hide){flex-grow:1;flex-basis:calc(50% - .6em)!important}
             .mainDetailButtons.tw-watch-on>.tw-detail-entry{order:1}}

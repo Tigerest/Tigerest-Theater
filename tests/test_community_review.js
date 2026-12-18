@@ -83,15 +83,27 @@ test('a send that fails twice, is refused or is cancelled keeps the draft and sa
 });
 
 function externalMessages(){
- const c=context();c.document={hidden:true,querySelector:()=>null};
+ const c=context();c.document=Object.assign(new EventTarget(),{hidden:true,querySelector:()=>null});
  c.TigerestCommunityBridge=class{constructor(){this.store={};this.setEmby=async()=>{};this.transport=async()=>{throw Error('offline');};}};
  let userId='external-user';
  const api={serverId:()=> 'external-server',getCurrentUserId:()=>userId,accessToken:()=> 'private-external-token',serverAddress:()=> 'http://external.invalid'};
  const connectionManager={currentApiClient:()=>api};
  const account=c.TigerestCommunityAccount.get(connectionManager);
  const messages=new c.TigerestCommunityMessages({connectionManager,account});messages.sync();
- return {account,messages,switchUser:next=>{userId=next;account.sync();messages.sync();}};
+ return {account,messages,document:c.document,switchUser:next=>{userId=next;account.sync();messages.sync();}};
 }
+
+test('mounting a message entry resyncs the active controller only',()=>{
+ const {messages,document}=externalMessages();
+ let calls=0;
+ messages.sync=()=>{calls++;};
+ const mount=()=>document.dispatchEvent(new Event('tigerest-message-entry-mounted'));
+ mount();
+ assert.equal(calls,1,'new headers immediately receive the current message state');
+ messages.destroy();
+ mount();
+ assert.equal(calls,1,'destroyed controllers no longer handle header changes');
+});
 
 test('Emby logout blocks message identity callbacks and polls until the external identity changes',()=>{
  const {account,messages,switchUser}=externalMessages();

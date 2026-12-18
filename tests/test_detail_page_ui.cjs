@@ -71,6 +71,154 @@ const SERIES = {Id: 'show-1', ServerId: 'srv', Type: 'Series', Name: '葬送的�
 const EPISODE = {Id: 'ep-4', ServerId: 'srv', Type: 'Episode', Name: '灵魂长眠之地', ParentIndexNumber: 1, IndexNumber: 4,
     ImageTags: {Primary: 'still4'}, ParentBackdropItemId: 'show-1', ParentBackdropImageTags: ['bd1']};
 
+// Emby's compact episode layout plus the original header allowance in
+// webAppearance.js. The new detail header must reserve this space only once.
+async function compactEpisode(safeTop, episode) {
+    const view = document.getElementById('a'), q = selector => view.querySelector(selector);
+    const bar = q('.tg-detail-bar'), slider = q('.itemMainScrollSlider'), frame = q('.itemBackdropContainer');
+    const banner = q('.itemBackdrop'), poster = q('.detailImageContainer-main'), image = poster.querySelector('img');
+    const scroll = view.scrollTop, style = document.createElement('style');
+    const buttons = q('.mainDetailButtons'), actions = buttons.cloneNode(false), watchStyle = document.createElement('style');
+    const tracks = document.createElement('form');
+    tracks.className = 'trackSelections hide';
+    const original = [slider, frame, banner, poster, image].map(el => [el, el.className, el.getAttribute('style')]);
+    const src = image.getAttribute('src'), shown = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+    const settled = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    style.textContent = `
+        body { --header-height: 68px; --tgs-safe-top: ${safeTop}px; }
+        .itemMainScrollSlider-nopaddingtop { padding-top: 0 !important; }
+        .itemBackdropContainer { position: relative; height: min(calc(var(--header-height) + 56.25vw), 62vh); }
+        .itemBackdropContainer > .itemBackdrop { position: absolute; inset: var(--header-height) 0 0; background-size: cover; }
+        .detailMainContainer { flex-direction: column; }
+        .detailImageContainer-main { width: 60vw; }
+        .detailImageContainer-main img { width: 100% !important; height: auto !important; }
+        .mainDetailButtons { flex-wrap: wrap; }
+        .mainDetailButtons > .detailButton { position: relative; display: inline-flex; }
+        .mainDetailButtons .md-icon { display: inline-block; width: 1em; height: 1em; line-height: 1; overflow: hidden; font-style: normal; }
+        .detailButton-stacked { flex-basis: calc(50% - .6em) !important; flex-grow: 1; }
+        .detailButton-highres, .detailButton-highres3 { display: none !important; }
+        .detailButton-autotext { flex-direction: column; }`;
+    // watchTogether.js installs this rule after the page styles when Emby
+    // announces a playable episode, giving both raised buttons half a row.
+    watchStyle.textContent = `
+        .mainDetailButtons.tw-watch-on>.btnPlayTrailer{display:none!important}
+        @media not all and (min-width:50em) {
+            .mainDetailButtons.tw-watch-on>.detailButton.raised:not(.hide){flex-grow:1;flex-basis:calc(50% - .6em)!important}
+            .mainDetailButtons.tw-watch-on>.tw-detail-entry{order:1}
+        }`;
+    // reloadPlayButtons in Emby 4.9 chooses the regular play button on an
+    // unwatched episode. On resume the other play button is desktop-only.
+    async function measureActions(resuming, withTrailer, admin) {
+        const fab = (cls, text, icon) => `<button type="button" class="${cls} fab detailButton detailButton-autotext emby-button" title="${text}" aria-label="${text}">
+            <i class="md-icon detailButton-autotext-icon fab-icon">${icon}</i><div class="detailButton-autotext-text secondaryText">${text}</div></button>`;
+        const playIcon = '<i class="md-icon md-icon-fill button-icon button-icon-left autortl">&#xe037;</i>';
+        actions.classList.toggle('tw-watch-on', resuming);
+        actions.innerHTML = `
+          <button type="button" class="btnResume raised detailButton emby-button ${resuming ? 'detailButton-primary detailButton-stacked' : 'hide'}" data-mode="resume" title="继续播放">
+            ${playIcon}<span class="resumeButtonText detailButton-lowres">继续播放</span><span class="resumeButtonText detailButton-highres">继续播放</span>
+          </button>
+          <button type="button" class="btnPlay btnMainPlay raised detailButton emby-button ${resuming ? 'detailButton-highres3' : 'detailButton-primary'} ${withTrailer ? 'detailButton-stacked' : ''}" data-mode="play" title="播放">
+            ${playIcon}<span class="playButtonText">${resuming ? '从头播放' : '播放'}</span>
+          </button>
+          <button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry ${resuming ? '' : 'hide'}" title="一起看">
+            <i class="md-icon button-icon button-icon-left tw-detail-icon">◉</i><span>一起看</span>
+          </button>
+          <button type="button" class="btnPlayTrailer btnPlayTrailer-main raised detailButton emby-button detailButton-stacked ${withTrailer ? '' : 'hide'}" title="预告片" aria-label="预告片">
+            <i class="md-icon button-icon button-icon-left">&#xe8da;</i><span>预告片</span>
+          </button>
+          ${fab('btnPlaystate','标记已看','&#xe5ca;')}${fab('btnUserRating','收藏','&#xe87d;')}
+          ${admin ? fab('btnDeleteItem','删除','&#xe872;') : ''}${fab('btnMoreCommands','更多','&#xe5d3;')}`;
+        TigerestDetailPage.show(view, {...episode, UserData:{PlaybackPositionTicks:resuming ? 642e7 : 0}});
+        await settled();
+        const main = q(resuming ? '.btnResume' : '.btnMainPlay');
+        const rect = el => el.getBoundingClientRect(), rows = [...actions.children].filter(shown);
+        const inside = (box, child) => child.width >= 10 && child.height >= 10 && child.left >= box.left - 1 &&
+            child.right <= box.right + 1 && child.top >= box.top - 1 && child.bottom <= box.bottom + 1;
+        const separate = (a,b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+        const stamp = main.querySelector('.tg-track-time'), label = main.querySelector(resuming ? '.detailButton-lowres' : '.playButtonText');
+        const icon = rect(main.querySelector('i')), content = [icon, rect(label), ...(stamp ? [rect(stamp)] : [])];
+        const visible = content.filter(r => r.width > 1 && r.height > 1);
+        const expected = [main, q('.btnPlaystate'), q('.btnUserRating'), q('.btnMoreCommands')];
+        if (withTrailer) expected.push(q('.btnPlayTrailer'));
+        if (resuming) expected.push(q('.tw-detail-entry'));
+        if (admin) expected.push(q('.btnDeleteItem'));
+        return {
+            boxes: rows.map(b => [b.title, ...[rect(b).x,rect(b).y,rect(b).width,rect(b).height].map(Math.round)]),
+            reachable: rows.length === expected.length && rows.every((b, i) => {
+                const r = rect(b), glyph = rect(b.querySelector('i'));
+                return expected.includes(b) && glyph.width >= 16 && r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= innerWidth + 1 &&
+                    inside(r, glyph) && b.contains(document.elementFromPoint(glyph.x+glyph.width/2, glyph.y+glyph.height/2)) &&
+                    rows.slice(0,i).every(other => separate(r, rect(other)));
+            }),
+            oneRow: rows.every(b => Math.abs(rect(b).top - rect(main).top) <= 1),
+            secondRow: rows.slice(1).every(b => rect(b).top >= rect(main).bottom && Math.abs(rect(b).top - rect(rows[1]).top) <= 1),
+            content: visible.map(r => [r.x, r.width].map(Math.round)),
+            fits: (resuming ? stamp?.textContent === '10:42' && stamp.scrollWidth <= stamp.clientWidth + 1 && inside(rect(main), rect(stamp)) :
+                label.textContent === '播放' && inside(rect(main), rect(label))) &&
+                visible.every((r,i) => inside(rect(main),r) && (!i || visible[i-1].right <= r.left + 1))
+        };
+    }
+    try {
+        document.head.prepend(style);
+        document.head.append(watchStyle);
+        actions.classList.add('tw-watch-on');
+        actions.append(buttons.querySelector('.btnResume').cloneNode(true));
+        actions.insertAdjacentHTML('beforeend', `<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看">
+            <i class="md-icon button-icon tw-detail-icon">◉</i><span>一起看</span></button>`);
+        for (const fab of buttons.querySelectorAll('.fab')) actions.append(fab.cloneNode(true));
+        actions.insertAdjacentHTML('beforeend', '<button type="button" class="btnMoreCommands detailButton fab">⋯</button>');
+        buttons.replaceWith(actions);
+        slider.classList.add('itemMainScrollSlider-nopaddingtop');
+        poster.classList.add('detailImageContainer-backdrop');
+        image.src = '/still.svg';
+        await image.decode();
+        view.scrollTop = 0;
+        await settled();
+        const nav = bar.getBoundingClientRect(), art = banner.getBoundingClientRect();
+        const row = [...actions.children].map(el => el.getBoundingClientRect());
+        const stats = {
+            top: nav.top, height: nav.height, inset: parseFloat(getComputedStyle(bar).paddingTop),
+            gap: art.top - nav.bottom, wide: art.width >= innerWidth * .9 && art.height > 100 && art.width > art.height,
+            banner: shown(banner) && getComputedStyle(banner).backgroundImage !== 'none',
+            duplicate: shown(image) || shown(q('.tg-detail-art')),
+            buttons: row.map(r => [r.x, r.y, r.width, r.height].map(Math.round)),
+            oneRow: row.length === 5 && row.every((r, i) => Math.abs(r.top - row[0].top) <= 1 &&
+                r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= innerWidth + 1 &&
+                (!i || r.left >= row[i - 1].right - 1))
+        };
+        actions.before(tracks);
+        stats.play = await measureActions(false, false, false);
+        stats.trailer = await measureActions(false, true, false);
+        stats.admin = await measureActions(true, false, true);
+        const fallback = () => shown(image) && image.getBoundingClientRect().width > 0 &&
+            frame.getBoundingClientRect().height === 0 && Math.abs(image.getBoundingClientRect().top - nav.bottom) <= 2;
+        banner.style.backgroundImage = 'none';
+        await settled();
+        stats.noArt = fallback();
+        banner.style.backgroundImage = 'url(/still.svg)';
+        frame.classList.add('hide');
+        await settled();
+        stats.hiddenFrame = !shown(banner) && fallback();
+        frame.classList.remove('hide');
+        banner.classList.add('hide');
+        await settled();
+        stats.hiddenBanner = !shown(banner) && fallback();
+        return stats;
+    } finally {
+        tracks.remove();
+        TigerestDetailPage.show(view, episode);
+        actions.replaceWith(buttons);
+        watchStyle.remove();
+        style.remove();
+        image.setAttribute('src', src);
+        for (const [el, classes, css] of original) {
+            el.className = classes;
+            if (css === null) el.removeAttribute('style'); else el.setAttribute('style', css);
+        }
+        view.scrollTop = scroll;
+    }
+}
+
 withBrowser(routes, async ({evaluate, call}) => {
     const size = (width, height = 900) => call('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
     const until = async (expression, label) => {
@@ -332,6 +480,25 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
     await evaluate(`document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
+    for (const [width, height, safe] of [[390,844,38], [360,800,0], [320,690,0], [768,1024,0]]) {
+        await size(width, height);
+        const {play, trailer, admin, ...m} = await evaluate('(' + compactEpisode.toString() + ')(' + safe + ',' + JSON.stringify(EPISODE) + ')');
+        const details = width + 'px ' + JSON.stringify(m);
+        assert.ok(Math.abs(m.top) <= 2 && m.inset === safe && m.height >= safe + 44, 'header respects safe area: ' + details);
+        assert.ok(m.banner && m.wide && !m.duplicate && Math.abs(m.gap) <= 2,
+            'one wide episode image immediately under navigation: ' + details);
+        assert.ok(m.noArt && m.hiddenFrame && m.hiddenBanner, 'missing or hidden banner leaves the thumbnail without a blank band: ' + details);
+        assert.ok(m.oneRow, 'playback, watch together and three actions fit one row: ' + details);
+        for (const [name, mode] of Object.entries({play, trailer, admin})) {
+            const report = width + 'px ' + name + ' ' + JSON.stringify(mode);
+            assert.ok(mode.reachable, 'all action icons are separate and hit-testable: ' + report);
+            assert.ok(mode.fits, 'play icon, label and time fit the primary button: ' + report);
+            if (name !== 'admin') assert.ok(mode.oneRow, 'regular episode actions fit one row: ' + report);
+            else if (width === 320) assert.ok(mode.secondRow, 'five secondary actions share a separate row: ' + report);
+        }
+        console.log('compact episode', details);
+    }
+    await size(1440);
     await evaluate(`fixture.show({Id:'person',Type:'Person',ServerId:'srv'})`);
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-live,.tg-detail-sections')`),'non-media pages retain native navigation');
     console.log('detail header navigation, desktop and compact, cached return and teardown');
