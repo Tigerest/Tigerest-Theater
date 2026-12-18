@@ -46,6 +46,36 @@ test('fixture HTTP and Chromium debugging use separate private ports, even on a 
     }
 });
 
+test('Windows Edge stays attached to its isolated fixture process', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tigerest-edge-launch-'));
+    const edge = path.join(root, 'MsEdge.exe'), flag = '--edge-skip-compat-layer-relaunch';
+    const harness = require.resolve('./community_browser.cjs'), argv = process.argv;
+    let launch;
+    t.mock.method(require('node:child_process'), 'spawn', (_, args) => {
+        launch = args;
+        throw Error('fixture launch checked');
+    });
+    try {
+        fs.writeFileSync(edge, '');
+        delete require.cache[harness];
+        const withBrowser = require(harness);
+        for (const [executable, qt, args, expected] of [
+            [edge, false, [], process.platform === 'win32' ? 1 : 0],
+            [edge, false, [flag], 1],
+            [edge, true, [], 0],
+            [process.execPath, false, [], 0],
+        ]) {
+            process.argv = [process.execPath, __filename, executable, ...(qt ? ['--webengine'] : [])];
+            await assert.rejects(withBrowser({}, null, {args}), /fixture launch checked/);
+            assert.equal(launch.filter(arg => arg === flag).length, expected);
+        }
+    } finally {
+        process.argv = argv;
+        delete require.cache[harness];
+        fs.rmSync(root, {recursive:true, force:true});
+    }
+});
+
 test('a browser terminated by signal reports its startup error and cleans up', {
     skip: process.platform === 'win32'
 }, () => {

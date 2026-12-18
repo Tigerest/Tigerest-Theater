@@ -66,6 +66,11 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
         :[...(visible?[]:['--headless']),...(gpu?[]:['--disable-gpu']),
             '--no-first-run','--no-default-browser-check',...extraArgs,
             '--remote-debugging-port='+port,'--user-data-dir='+profile,url];
+    // Edge's compatibility launcher can exit while a second process keeps
+    // the fixture profile locked. Keep the process we spawn responsible for it.
+    const skipRelaunch='--edge-skip-compat-layer-relaunch';
+    if(!webengine && process.platform==='win32' && path.basename(executable).toLowerCase()==='msedge.exe' &&
+        !extraArgs.includes(skipRelaunch)) args.unshift(skipRelaunch);
     child=spawn(executable,args,{stdio:['ignore','pipe','pipe'],windowsHide:!visible,cwd:path.dirname(executable)});
     let startup='';child.stdout.on('data',d=>startup=(startup+d).slice(-2000));child.stderr.on('data',d=>startup=(startup+d).slice(-2000));
         const startupDeadline=Date.now()+startupTimeout;
