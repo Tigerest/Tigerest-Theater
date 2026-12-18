@@ -192,11 +192,27 @@ const run = async ({evaluate, call}) => {
         assert.equal(await evaluate(`document.activeElement?.hasAttribute('data-filter-close') && document.activeElement.matches(':focus-visible')`), true, 'Tab reaches × first, ringed');
         await key('Escape', 27);
         assert.ok(await evaluate(`!document.querySelector('.tw-filters') && document.activeElement === document.querySelector('${opener}')`), 'Escape still closes and gives the focus back');
+        assert.equal(await evaluate(`document.activeElement.matches(':focus-visible')`), true, 'closed from the keyboard, the opener is ringed');
         for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === 'keyDown' ? {text: '\r'} : {})});
         await wait(`document.querySelector('.tw-filters[open]')`, 'Enter opens the panel');
         assert.equal(await evaluate(`document.activeElement?.hasAttribute('data-filter-close')`), true, 'from the keyboard × takes the focus');
         await key('Escape', 27);
         assert.ok(await evaluate(`!document.querySelector('.tw-filters')`));
+        // Closed by a click (or a tap), the opener takes the focus back unringed.
+        // Chromium leaves it bare on its own but WebKit rings it (iPad), so the
+        // give-back itself has to ask for no ring.
+        await evaluate(`(() => { const node = document.querySelector('${opener}'), focus = node.focus; window.giveBack = []; node.focus = function (options) { window.giveBack.push(options || null); return focus.call(this, options); }; })()`);
+        const press = async selector => {
+            const point = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+            for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x: point[0], y: point[1], button: 'left', clickCount: 1});
+        };
+        await press(opener);
+        await wait(`document.querySelector('.tw-filters[open]')`, 'a click opens the panel again');
+        await press('.tw-filters [data-filter-close]');
+        await wait(`!document.querySelector('.tw-filters')`, 'a click on × closes the panel');
+        assert.deepEqual(await evaluate(`[document.activeElement === document.querySelector('${opener}'), document.activeElement.matches(':focus-visible'), window.giveBack.map(options => options && options.focusVisible)]`),
+            [true, false, [false]], 'closed by a click, the opener has the focus back and asks for no ring');
+        await evaluate(`delete document.querySelector('${opener}').focus; delete window.giveBack`);
     }
     const largeTagIndex = () => evaluate(`(() => {
         const {cards,facets} = fixture.page().current.index, facet = facets.find(f => f.key === 'tag');
