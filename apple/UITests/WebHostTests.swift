@@ -791,6 +791,10 @@ extension WebHostTests {
             XCTAssertTrue(five.contains("文案 继续播放 宽"), five)
         }
         if !phone { XCTAssertTrue(status.label.contains("五控 一起看图标") && status.label.contains("一起看图文 同一行"), status.label) }
+        // Codex (f92214f review): with Emby's wide rules an iPad shows one 继续播放 and keeps 标记已看 inside its circle.
+        // (A phone's six controls fold the main button's words away, so none there; never two.)
+        XCTAssertNotNil(status.label.range(of: "六控 续播文字 " + (phone ? "[01]" : "1") + " 份 圆钮出界 无 ", options: .regularExpression), status.label)
+        XCTAssertTrue(status.label.contains("五控 续播文字 1 份 圆钮出界 无"), status.label)
         keep(app, "单集操作-五控")
     }
 

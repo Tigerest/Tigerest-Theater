@@ -74,7 +74,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         return name + ' ' + (element.matches(':focus-visible') ? '有框' : '无框');
     };
     // ---- Emby's way from a work to its episodes and back, with the poster flight (only after 动效打开剧集库) ----
-    let moving = false, seen = null;
+    let moving = false, seen = null, busySince = 0;
     const flights = [];
     const episodesOf = id => fixture.items.filter(item => item.Type === 'Episode' && item.SeriesId === String(id))
         .sort((a, b) => a.ParentIndexNumber - b.ParentIndexNumber || a.IndexNumber - b.IndexNumber);
@@ -104,6 +104,20 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
     }
     new MutationObserver(records => { if (moving) for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('view-item-item')) dress(node); })
         .observe(document.querySelector('.mainAnimatedPages'), {childList: true});
+    // Whether a flight is under way, and for how long (a flight that never ends shows here); and the
+    // longest the page's own timers stood still since the last flight began (停): a page that was held up
+    // shows a long one, a flight that waited for something with the page running does not.
+    let tick = performance.now(), gap = 0, flying = false;
+    setInterval(() => {
+        const now = performance.now(), on = Boolean(window.TigerestHomeMotion?.busy);
+        if (on && !flying) gap = 0;
+        flying = on; gap = Math.max(gap, now - tick); tick = now;
+    }, 50);
+    const busy = () => {
+        if (!window.TigerestHomeMotion?.busy) { busySince = 0; return '0'; }
+        busySince ||= performance.now();
+        return '1(' + ((performance.now() - busySince) / 1000).toFixed(1) + 's)';
+    };
     const routeLine = () => {
         const last = window.TigerestHomeTransitions?.last;
         if (last && last !== seen) {
@@ -118,7 +132,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const band = box ? Math.round(box.top + wall.inset + wall.lead) + '-' + Math.round(box.top + wall.scroll.clientHeight - 8) : '0-0';
         return '动效 栈 ' + where + ' 飞 ' + (flights.slice(-6).join(',') || '无') + ' 共 ' + flights.length
             + ' 滚 ' + (wall?.scroll ? Math.round(wall.scroll.scrollTop) : -1) + ' 显示 ' + (fixture.page()?.shown?.length ?? -1)
-            + ' 忙 ' + (window.TigerestHomeMotion?.busy ? 1 : 0) + ' 区 ' + band;
+            + ' 忙 ' + busy() + ' 停 ' + Math.round(gap) + 'ms 区 ' + band;
     };
     async function report() {
         if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');

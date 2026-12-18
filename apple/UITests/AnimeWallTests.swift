@@ -510,7 +510,8 @@ final class AnimeWallTests: XCTestCase {
     /// Shared e791381 on the real wall, with the app's poster flight: a work opened from a filtered,
     /// scrolled wall, an episode reached by its card, the show's title link back to the work and Back
     /// to the wall; then the resume link, the next episode (it takes the place of the first) and the
-    /// system's Back twice. Each Back lands on the page below, and the wall comes back as it was left.
+    /// system's Back twice; then the resume link, the show's title and the system's Back. Each Back
+    /// lands on the page below, and the wall comes back as it was left.
     @MainActor func testEpisodeLinksFromTheWallReturnThroughTheShowToTheWall() throws {
         let app = launch(); connect(app)
         _ = open(app, library: "动效打开剧集库")
@@ -524,7 +525,13 @@ final class AnimeWallTests: XCTestCase {
         func settled(_ what: String, timeout: TimeInterval = 10, _ done: @escaping (String) -> Bool) {
             let end = Date().addingTimeInterval(timeout)
             while !(value("忙") == "0" && done(value("栈"))), Date() < end { Thread.sleep(forTimeInterval: 0.3) }
-            XCTAssertTrue(value("忙") == "0" && done(value("栈")), what + "\n" + line())
+            if value("忙") == "0" && done(value("栈")) { return }
+            // Late: what the page shows, then whether the flight ends at all within 30 s more.
+            let late = line()
+            keep(app, "回墙-超时-" + what)
+            let more = Date().addingTimeInterval(30)
+            while !(value("忙") == "0" && done(value("栈"))), Date() < more { Thread.sleep(forTimeInterval: 0.5) }
+            XCTFail(what + " (not within \(Int(timeout)) s)\n" + late + "\nafter 30 s more: " + line())
         }
         func flights() -> [String] { value("飞").split(separator: ",").map(String.init) }
         func flown() -> Int { Int(value("共")) ?? -1 }
@@ -658,7 +665,37 @@ final class AnimeWallTests: XCTestCase {
         XCTAssertEqual(status(app).strip, secondName, "the strip shows the work that was opened: " + second)
         if secondInBand { XCTAssertLessThanOrEqual(abs((Int(value("滚")) ?? -99) - (Int(scrolledAgain) ?? 0)), 1, "route 2: the wall is where it was left: " + second) }
         else { XCTAssertTrue(app.webViews.links.matching(NSPredicate(format: "label CONTAINS %@", secondName)).firstMatch.isHittable, "route 2: the work's card was brought into view: " + second) }
-        print("Wall return bands: route 1 " + (firstInBand ? "in" : "outside") + ", route 2 " + (secondInBand ? "in" : "outside"))
-        print("Wall return evidence: 出发 " + wallAt + " ‖ 路线一 " + first + " ‖ 路线二 " + second)
+        let scrolledThird = value("滚")
+
+        // 3. (Codex, f92214f review: the iPad's first screen) a poster, the resume link, the show's title, the system's Back.
+        let third = flown()
+        let (thirdCard, thirdInBand) = poster()
+        thirdCard.tap()
+        settled("A tap on a poster opens the work") { $0.hasPrefix("首>墙>S") && $0.split(separator: ">").count == 3 }
+        let work3 = value("栈"), thirdName = status(app).strip
+        let resume3 = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH '续看 '")).firstMatch
+        XCTAssertTrue(resume3.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        resume3.tap()
+        settled("The resume link opens the episode") { $0.hasPrefix(work3 + ">E") }
+        keep(app, "回墙-续看进单集")
+        let title3 = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH '剧名 '")).firstMatch
+        XCTAssertTrue(title3.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        title3.tap()
+        settled("The show's title goes back to the work") { $0 == work3 }
+        Thread.sleep(forTimeInterval: 0.6)
+        swipeBack()
+        settled("Back reaches the wall") { $0 == "首>墙" }
+        Thread.sleep(forTimeInterval: 0.5)
+        keep(app, "回墙-路线三回到墙")
+        let last3 = line()
+        XCTAssertEqual(flown(), third + 4, "out, into the episode, back to the work, back to the wall: " + last3)
+        XCTAssertTrue(flights().last?.hasPrefix("poster:") == true, "the poster flew back to the wall: " + last3)
+        XCTAssertLessThan(Double(flights().last?.split(separator: ":").last ?? "") ?? 99, 3, "it lands on its card: " + last3)
+        XCTAssertEqual(value("显示"), shown, "the filter holds: " + last3)
+        XCTAssertEqual(status(app).strip, thirdName, "the strip shows the work that was opened: " + last3)
+        if thirdInBand { XCTAssertLessThanOrEqual(abs((Int(value("滚")) ?? -99) - (Int(scrolledThird) ?? 0)), 1, "route 3: the wall is where it was left: " + last3) }
+        else { XCTAssertTrue(app.webViews.links.matching(NSPredicate(format: "label CONTAINS %@", thirdName)).firstMatch.isHittable, "route 3: the work's card was brought into view: " + last3) }
+        print("Wall return bands: route 1 " + (firstInBand ? "in" : "outside") + ", route 2 " + (secondInBand ? "in" : "outside") + ", route 3 " + (thirdInBand ? "in" : "outside"))
+        print("Wall return evidence: 出发 " + wallAt + " ‖ 路线一 " + first + " ‖ 路线二 " + second + " ‖ 路线三 " + last3)
     }
 }

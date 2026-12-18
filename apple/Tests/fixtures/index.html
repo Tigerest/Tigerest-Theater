@@ -525,6 +525,10 @@ async function verifyEpisodeActions(spoil){
    :where(#ep-mount) .detailButton-highres,:where(#ep-mount) .detailButton-highres3{display:none!important}
    :where(#ep-mount) .detailButton-autotext{flex-direction:column}
    }
+   /* Emby 4.9 item.css's wide rules (Codex, f92214f review): from 50em one resume text and round buttons without words; below 80em no third play button. */
+   @media all and (min-width:50em){ :where(#ep-mount) .detailButton-lowres{display:none!important} }
+   @media all and (min-width:50em){ :where(#ep-mount) .detailButton-autotext-text{display:none} }
+   @media not all and (min-width:80em){ :where(#ep-mount) .detailButton-highres3{display:none!important} }
    :where(#ep-mount) .verticalFieldItems{display:flex;flex-direction:column;row-gap:.75em}
    :where(#ep-mount) .fieldItems{display:flex;align-items:center;flex-wrap:wrap;gap:.5em 2.25ch}
    :where(#ep-mount) .detailTextContainer{width:100%;box-sizing:border-box;padding-inline:22px}
@@ -681,11 +685,15 @@ async function verifyEpisodeActions(spoil){
    const fabs=[...actions.querySelectorAll('.detailButton-autotext-text')].filter(e=>rect(e).width>2).map(e=>e.textContent+' '+textLines(e)+' 行');
    return '一起看图标 SVG'+svgs.length+' 图形'+shapes.length+(vr?' '+Math.round(vr.width)+'x'+Math.round(vr.height):'')+' '+(faults.join('/')||'正常')
     +' · 一起看图文 '+(words?(sameLine?'同一行':'错行')+' 文字 '+textLines(span)+' 行':'仅图标')+' · 邻钮文字 '+(fabs.join('/')||'隐藏')};
-  const lateDrawn=watchDrawn();
+  // How many 继续播放 words are on the screen, and which round buttons let their icon or words out of their circle.
+  const copies=()=>[...actions.querySelectorAll('*')].filter(e=>shown(e)&&rect(e).width>2&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.includes('继续播放'))).length;
+  const spill=()=>[...actions.querySelectorAll('.detailButton-autotext')].filter(shown).filter(b=>{const r=rect(b);return [...b.querySelectorAll('*')].some(c=>shown(c)&&rect(c).width>2&&!(rect(c).left>=r.left-1&&rect(c).right<=r.right+1&&rect(c).top>=r.top-1&&rect(c).bottom<=r.bottom+1))}).map(b=>b.title);
+  const fit=()=>'续播文字 '+copies()+' 份 圆钮出界 '+(spill().join('/')||'无');
+  const lateDrawn=watchDrawn(),lateFit=fit();
   // A viewer without the admin's delete: resume, watch together, watched, favourite, more.
-  const viewer=await measure(true,false,false,true),viewerDrawn=watchDrawn();
+  const viewer=await measure(true,false,false,true),viewerDrawn=watchDrawn(),viewerFit=fit();
   setActions(true,false,true,true);window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});await settled();
-  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false)+' · '+lateDrawn+' · '+verdict('续播普通加一起看',viewer,false)+' · 五控 '+viewerDrawn;
+  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false)+' · '+lateDrawn+' · '+verdict('续播普通加一起看',viewer,false)+' · 五控 '+viewerDrawn+' · 六控 '+lateFit+' · 五控 '+viewerFit;
   // The track row near the bottom edge, where a long title leaves it: Emby announces its sheet
   // with a non-bubbling "open" before placing it, and a track's sheet then opens above its
   // selector (627a84e). Other menus, and a row with room below, keep Emby's placement.
