@@ -22,10 +22,35 @@
     const stamp=()=>[innerWidth,innerHeight,location.href,document.body.className.split(/\s+/).filter(n=>n&&n!=='tigerest-motion-busy').sort().join(' '),document.body.style.cssText].join('|');
     const rasterRoot=()=>document.body.classList.contains('tg-home-active')?backgroundRoot():document.body;
     const cacheReady=()=>!!cached&&cached.root===backgroundRoot()&&cached.epoch===epoch&&cached.stamp===stamp();
+    // Detaching even an invisible scene mid-pan can stop WKWebView's live
+    // scroller. Retire it logically at once, but leave the inert node attached
+    // until the last finger is up and momentum scrolling has settled.
+    let touching=false,quietTimer=null,retired=null,disposed=false;
+    const panning=()=>touching||quietTimer!==null;
+    function endPan(){
+        touching=false;clearTimeout(quietTimer);quietTimer=null;
+        retired?.remove();retired=null;
+    }
+    function waitForQuiet(){
+        clearTimeout(quietTimer);
+        quietTimer=setTimeout(()=>{endPan();prewarm();},250);
+    }
+    function onTouchStart(){
+        if(active||!nativeGlass())return;
+        clearTimeout(quietTimer);quietTimer=null;touching=true;
+    }
+    function onTouchEnd(event){
+        if(!touching||event.touches.length)return;
+        touching=false;waitForQuiet();
+    }
     function invalidate(schedule=true){
-        ++epoch;cached?.bitmap?.close();cached?.wrapper?.remove();cached=null;warming?.controller.abort();warming=null;
+        if(!schedule)endPan();
+        ++epoch;cached?.bitmap?.close();
+        if(panning()&&cached?.wrapper)retired=cached.wrapper;
+        else cached?.wrapper?.remove();
+        cached=null;warming?.controller.abort();warming=null;
         clearTimeout(warmTimer);warmTimer=null;
-        if(schedule&&!active&&!reduced())warmTimer=setTimeout(()=>prewarm(),180);
+        if(schedule&&!active&&!disposed&&!panning()&&!reduced())warmTimer=setTimeout(()=>prewarm(),180);
     }
     // Scrolling, lazy loading and animations mutate the page every frame, so
     // relevance is decided from selectors alone: backgroundRoot() reads layout.
@@ -106,7 +131,7 @@
     }
     function prewarm(){
         changes(observer?.takeRecords()||[]);
-        if(active||reduced()||!window.TigerestHomeBackdrop||!backgroundRoot())return Promise.resolve(false);
+        if(disposed||active||panning()||reduced()||!window.TigerestHomeBackdrop||!backgroundRoot())return Promise.resolve(false);
         if(android()&&homeActive())prepareArt();
         if(warming)return warming.promise;
         if(cacheReady()&&(cached.light||!snapshotWanted()))return Promise.resolve(true);
@@ -131,7 +156,7 @@
             // Copying the page is synchronous. Keep it out of the input that
             // usually follows a scroll or hover, and never during a transition.
             task.phase='snapshot';
-            if(!await idle(signal)||active||!valid()||!cacheReady())return cacheReady();
+            if(!await idle(signal)||active||panning()||!valid()||!cacheReady())return cacheReady();
             if(!cached.light)snapshot();
             return true;
         }).catch(()=>false).finally(()=>{if(warming===task)warming=null;});
@@ -374,8 +399,8 @@
     }
     function finishArriving() { for (const a of arriving.splice(0)) { try { a.finish(); } catch {} } }
     async function run(kind, perform) {
-        if (active) return;
-        dropTail(); finishArriving();
+        if (active || disposed) return;
+        endPan(); dropTail(); finishArriving();
         changes(observer?.takeRecords()||[]);
         ensureStyle();
         // Only poster transitions consume a pending raster. Other routes must
@@ -406,9 +431,9 @@
         job.frame = requestAnimationFrame(tick);
         try { return await perform(job); }
         finally {
-            const interrupted=job.signal.aborted;
+            const interrupted=job.signal.aborted, current=active===job;
             clean(job);
-            invalidate();
+            if(current)invalidate();
             const intervals = job.frames.slice(1).map((t,i) => t - job.frames[i]), sorted = [...intervals].sort((a,b) => a-b);
             const flight = job.metric.posterFlightStartsMs, flying = flight === undefined ? [] : intervals.filter((d,i) => job.frames[i]-start >= flight).sort((a,b) => a-b);
             last = {...job.metric, totalMs: performance.now()-start, interrupted,
@@ -697,7 +722,19 @@
         get cacheState(){changes(observer?.takeRecords()||[]);return {ready:cacheReady(),snapshot:cacheReady()&&!!cached.light,warming:!!warming,bytes:cacheReady()?cached.width*cached.height*4:0};},
         prewarm,invalidate,
         cancel(reason = 'reset') { invalidate(false);dropTail();finishArriving();if (active) { const job=active;job.controller.abort(reason);clean(job); } },
-        dispose(){transitions.cancel();observer?.disconnect();window.removeEventListener('resize',onResize);document.removeEventListener('scroll',onScroll,true);document.removeEventListener('load',onLoad,true);document.removeEventListener('viewshow',onView,true);motionPreference.removeEventListener('change',onPreference);},
+        dispose(){
+            disposed=true;transitions.cancel();observer?.disconnect();
+            document.removeEventListener('DOMContentLoaded',observe);
+            window.removeEventListener('resize',onResize);
+            window.removeEventListener('blur',onBlur);
+            window.removeEventListener('focus',onFocus);
+            document.removeEventListener('visibilitychange',onVisibility);
+            document.removeEventListener('scroll',onScroll,true);
+            document.removeEventListener('load',onLoad,true);
+            document.removeEventListener('viewshow',onView,true);
+            for(const [type,handler] of touches)document.removeEventListener(type,handler,true);
+            motionPreference.removeEventListener('change',onPreference);
+        },
         poster(options) { return run('poster',async job => {
             const source=options.source, fromArt=detailArt(source), artwork=(fromArt && options.returnCard?.url)||url(source);
             if (reduced() || !usable(source) || !artwork) return simple(job,options.navigate);
@@ -961,9 +998,24 @@
             return result;
         }); }
     };
-    const onResize=()=>{transitions.cancel('resize');invalidate();},onScroll=event=>{if(!active&&(event.target===document||backgroundRoot()?.contains(event.target)))invalidate();},onLoad=event=>{if(!active&&event.target.tagName==='IMG'&&!event.target.closest('.tigerest-motion-cache'))invalidate();},onView=()=>{if(!active)invalidate();},onPreference=()=>invalidate();
+    function onScroll(event){
+        if(active||!(event.target===document||backgroundRoot()?.contains(event.target)))return;
+        if(quietTimer!==null)waitForQuiet();
+        invalidate();
+    }
+    const touches=[['touchstart',onTouchStart],['touchend',onTouchEnd],['touchcancel',onTouchEnd]];
+    const onBlur=()=>{if(panning())endPan();};
+    const onFocus=()=>{if(nativeGlass()&&!document.hidden)prewarm();};
+    const onVisibility=()=>{if(document.hidden)onBlur();else onFocus();};
+    const onResize=()=>{transitions.cancel('resize');invalidate();};
+    const onLoad=event=>{if(!active&&event.target.tagName==='IMG'&&!event.target.closest('.tigerest-motion-cache'))invalidate();};
+    const onView=()=>{if(!active){endPan();invalidate();}},onPreference=()=>{endPan();invalidate();};
     function observe(){
         observer=new MutationObserver(changes);observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,attributeFilter:['src','class','style','hidden']});
+        for(const [type,handler] of touches)document.addEventListener(type,handler,{passive:true,capture:true});
+        window.addEventListener('blur',onBlur);
+        window.addEventListener('focus',onFocus);
+        document.addEventListener('visibilitychange',onVisibility);
         document.addEventListener('scroll',onScroll,true);document.addEventListener('load',onLoad,true);document.addEventListener('viewshow',onView,true);invalidate();
     }
     window.addEventListener('resize',onResize);
