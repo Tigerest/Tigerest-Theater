@@ -52,6 +52,11 @@
         font-size: clamp(26px, 3.3vw, 68px); margin: .18em 0 0; text-wrap: balance;
       }
       .itemView .itemSecondaryNameContainer:has(.tg-episode-title) .itemName-secondary { display: none; }
+      /* A cached page can still contain the previous, unredacted native art
+         and synopsis when the user enables spoiler protection elsewhere. */
+      .itemView.tg-detail-concealed :is(.overview-text, .itemBackdropContainer, .detailImageContainer-main, .item-fixed-side) {
+        display: none !important;
+      }
       .itemView .tg-episode-index { color: #e3e6ee; font-weight: 600; }
       .itemView .detail-mediaInfoPrimary, .itemView .detail-mediaInfoSecondary {
         gap: 4px 12px; color: #e3e6ee; font-size: clamp(14px, 1.05vw, 18px); font-weight: 500;
@@ -256,7 +261,7 @@
           --tg-episode-surface: var(--tgs-bg,#10131a);
           background: var(--tg-episode-surface);
         }
-        .tg-detail-live[data-tg-type="Episode"] .topDetailsMain:has(
+        .tg-detail-live[data-tg-type="Episode"]:not(.tg-detail-concealed) .topDetailsMain:has(
           > .itemBackdropContainer:not(.hide,[hidden]) > .itemBackdrop:not(.hide,[hidden])[style*="url(" i]
         ) {
           --tg-episode-overlap: clamp(24px, 8vw, 52px);
@@ -726,6 +731,7 @@
           .tg-detail-episodes .tg-ep-link { display:block; width:100%; text-align:left; border-radius:12px }
           .tg-detail-episodes .tg-ep-still { display:block; position:relative; overflow:hidden; aspect-ratio:16/9; width:var(--still-width); border-radius:12px; background:linear-gradient(140deg,#29303e,#18202b); box-shadow:inset 0 0 0 1px #ffffff0d }
           .tg-detail-episodes .tg-ep-still img.cardImage { display:block; position:absolute; inset:0; object-fit:cover; width:100%; height:100%; opacity:1; transform:none }
+          .tg-detail-episodes .tg-ep-still > svg { position:absolute; inset:0; margin:auto; color:#9daac0; opacity:.78 }
           .tg-detail-episodes .tg-ep-runtime, .tg-detail-episodes .tg-ep-tick {
             position:absolute; display:grid; place-items:center; color:white; background:#0d1019c4; border-radius:5px; font-size:12px; line-height:20px; backdrop-filter:blur(8px);
           }
@@ -811,7 +817,8 @@
         toggle.append(grid,list);
         tools.append(choose,count,sort,toggle);
 
-        let disposed = false, menuOpen = false, hideSpoilers = false, descending = false;
+        const detail = shown.get(view);
+        let disposed = false, menuOpen = false, descending = false;
         let selected = '', seasons = [], episodes = [], pending, refreshTimer;
         const initial = new AbortController();
         const {events, playback} = services || {};
@@ -860,7 +867,7 @@
         }
         function card(row) {
             const current = item.Type === 'Episode' && row.Id === item.Id;
-            const seen = !!row.UserData?.Played, hidden = !seen && hideSpoilers;
+            const seen = !!row.UserData?.Played, hidden = !seen && detail.hideSpoilers;
             const missing = row.IsMissing || row.LocationType === 'Virtual' || row.IsVirtualUnaired;
             const n = number(row.IndexNumber), end = number(row.IndexNumberEnd);
             const index = n === null ? '' : String(n).padStart(2,'0') + (end > n ? '–' + end : '');
@@ -877,6 +884,8 @@
                 image.onerror = () => image.remove();
                 image.src = address;
                 still.append(image);
+            } else if (hidden) {
+                still.append(icon('M3 3l18 18M9.7 5.4A11 11 0 0 1 12 5c6 0 10 7 10 7a20 20 0 0 1-3.1 3.9M6.1 6.9A20 20 0 0 0 2 12s4 7 10 7c1.9 0 3.5-.6 4.9-1.5M10 10a3 3 0 0 0 4 4',20));
             }
             const ticks = Number(row.RunTimeTicks), pos = Number(row.UserData?.PlaybackPositionTicks);
             const pct = ticks > 0 && pos > 0 ? pos * 100 / ticks : Number(row.UserData?.PlayedPercentage);
@@ -898,7 +907,7 @@
             name.append(title);
             text.append(name,node('small',null,state));
             if (row.Overview && !hidden) text.append(node('span','overview',row.Overview));
-            link.setAttribute('aria-label', [full, current && '当前集', duration, state].filter(Boolean).join('，'));
+            link.setAttribute('aria-label', [full, hidden && '已隐藏剧透', current && '当前集', duration, state].filter(Boolean).join('，'));
             link.append(still,text);
             link.onclick = () => open(row);
             article.append(link);
@@ -998,13 +1007,12 @@
         async function start() {
             const signal = initial.signal;
             const optional = fn => Promise.resolve().then(fn).catch(() => null);
-            const [result, resume, settings] = await Promise.all([
+            const [result, resume] = await Promise.all([
                 optional(() => api.getSeasons?.(series,{UserId:user, EnableImages:false},signal)),
                 item.Type === 'Series' && optional(() => api.getResumableItemsFromSeries?.({SeriesId:series, UserId:user, Limit:1, EnableImages:false},signal)),
-                optional(() => window.Emby?.importModule?.('./modules/common/usersettings/usersettings.js'))
+                detail.settingsReady
             ]);
             if (!live()) return;
-            hideSpoilers = !!(settings?.default || settings)?.hideEpisodeSpoilerInfo?.();
             const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
             seasons = (result?.Items || []).filter(row => matches(row) && (!row.Type || row.Type === 'Season'));
             if (current && !seasons.some(row => row.Id === current)) {
@@ -1037,10 +1045,12 @@
             events.on(api,'message',onMessage);
             if (playback) events.on(playback,'playbackstop',refresh);
         }
+        detail.refreshSpoilers = () => { if (episodes.length && live()) arrange(); };
         view.addEventListener('viewshow',refresh);
         start().catch(() => {}); // Emby's own list stays visible on a failed first read.
         return () => {
             disposed = true;
+            delete detail.refreshSpoilers;
             initial.abort(); pending?.abort(); clearTimeout(refreshTimer);
             view.removeEventListener('viewshow',refresh);
             if (events?.on && events?.off) {
@@ -1293,10 +1303,11 @@
         const stamp = episodeLabel(resume, 'span', 'tg-track-time', time);
         if (stamp && stamp !== resume.lastElementChild) resume.append(stamp);
     }
-    function paintEpisode(view, item) {
-        const title = typeof item.Name === 'string' ? item.Name.trim() : '';
+    function paintEpisode(view, item, concealed) {
+        const label = episodeIndex(item);
+        const title = concealed ? label || '单集' : typeof item.Name === 'string' ? item.Name.trim() : '';
         episodeLabel(view.querySelector('.itemSecondaryNameContainer'), 'h2', 'tg-episode-title', title);
-        const index = episodeLabel(view.querySelector('.detail-mediaInfoPrimary'), 'div', 'tg-episode-index', episodeIndex(item));
+        const index = episodeLabel(view.querySelector('.detail-mediaInfoPrimary'), 'div', 'tg-episode-index', concealed ? '' : label);
         if (index && !index.classList.contains('mediaInfoItem')) index.classList.add('mediaInfoItem');
         paintTracks(view, item);
     }
@@ -1308,11 +1319,36 @@
         state?.closeSections?.();
         state?.observer?.disconnect();
         shown.delete(view);
-        view.classList.remove('tg-detail', 'tg-detail-has-art');
+        view.classList.remove('tg-detail', 'tg-detail-has-art', 'tg-detail-concealed');
         delete view.dataset.tgType;
         delete view.dataset.tgItem;
         view.style.removeProperty('--tg-detail-top');
         view.querySelectorAll(`[${OWNED}="detail-page"]`).forEach(node => node.remove());
+    }
+
+    // Share Emby's preference between the hero and the whole season. Never
+    // request an unwatched still while an asynchronous settings read is pending.
+    const concealed = state => state.type === 'Episode' && !!state.hideSpoilers && !state.item.UserData?.Played;
+
+    function syncSpoilers(view, state) {
+        if (state.type === 'Movie') return;
+        const previous = state.hideSpoilers;
+        if (state.settings) {
+            try { state.hideSpoilers = !!state.settings.hideEpisodeSpoilerInfo?.(); }
+            catch { state.hideSpoilers = true; }
+        } else if (!state.settingsReady && typeof window.Emby?.importModule === 'function') {
+            state.hideSpoilers = true;
+            state.settingsReady = Promise.resolve()
+                .then(() => window.Emby.importModule('./modules/common/usersettings/usersettings.js'))
+                .then(settings => {
+                    const current = session();
+                    if (shown.get(view) !== state || state.account !== current?.key) return;
+                    state.settings = settings?.default || settings || {};
+                    syncSpoilers(view, state);
+                    if (state.concealed !== concealed(state)) paintHeader(view, state, current.api);
+                }, () => { state.settingsReady = null; }); // Retry on the next visit.
+        }
+        if (previous !== state.hideSpoilers) state.refreshSpoilers?.();
     }
 
     function show(view, item) {
@@ -1337,20 +1373,31 @@
         const state = shown.get(view) || {id, type: item.Type, server, account: current.key};
         shown.set(view, state);
         state.item = item;
+        syncSpoilers(view, state);
         activate(view, state, current);
-        if (item.Type === 'Episode') {
-            paintEpisode(view, item);
-            if (!state.observer) {
-                let frame = 0;
-                state.observer = new MutationObserver(() => {
-                    if (frame) return;
-                    frame = requestAnimationFrame(() => { frame = 0; if (shown.get(view) === state) paintEpisode(view, state.item); });
+        if (item.Type === 'Episode' && !state.observer) {
+            let frame = 0;
+            state.observer = new MutationObserver(() => {
+                if (frame) return;
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    if (shown.get(view) !== state || state.account !== session()?.key) return;
+                    if (state.concealed !== concealed(state)) paintHeader(view, state, current.api);
+                    else paintEpisode(view, state.item, state.concealed);
                 });
-                const main = view.querySelector('.detailMainContainer') || view;
-                state.observer.observe(main, {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden']});
-            }
+            });
+            const main = view.querySelector('.detailMainContainer') || view;
+            state.observer.observe(main, {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden']});
         }
-        const address = imageAddress(item, current.api);
+        paintHeader(view, state, current.api);
+    }
+
+    function paintHeader(view, state, api) {
+        const {item} = state;
+        state.concealed = concealed(state);
+        view.classList.toggle('tg-detail-concealed', state.concealed);
+        if (item.Type === 'Episode') paintEpisode(view, item, state.concealed);
+        const address = state.concealed ? '' : imageAddress(item, api);
         const slider = view.querySelector('.itemMainScrollSlider') || view.querySelector('.scrollSlider');
         let art = view.querySelector('.tg-detail-art');
         if (!address || !slider) {
@@ -1401,9 +1448,13 @@
         const view = event.target;
         if (activeView && activeView !== view && view?.classList?.contains('view')) deactivate(activeView);
         if (!view?.classList?.contains('itemView')) return;
-        const state = shown.get(view);
-        if (state && state.account !== session()?.key) clear(view);
-        else if (state) activate(view, state, session());
+        const state = shown.get(view), current = session();
+        if (state && state.account !== current?.key) clear(view);
+        else if (state) {
+            syncSpoilers(view, state);
+            if (state.concealed !== concealed(state)) paintHeader(view, state, current.api);
+            activate(view, state, current);
+        }
         appeared.set(view, performance.now());
     }
     function waiting(view, id) {
