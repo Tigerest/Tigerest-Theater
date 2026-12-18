@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -387,6 +387,7 @@ async function verifySpoilers(){
   status.textContent='防剧透就绪 · 选集 开 '+on+' · 返回后 '+back+' · 关 '+off+' · 再开 '+again+' · 单集 '+unseen+' · 单集 '+seenOn+' · 单集 '+noModule+' · 单集 '+offMode;
  }catch(e){status.textContent='防剧透失败 '+e.message}
 }
+let episodeViewerLast=false;
 async function verifyEpisodeActions(spoil){
  try{
   spoilerMode=spoil?.mode||'none';window.Emby=fixtureEmby();
@@ -502,7 +503,9 @@ async function verifyEpisodeActions(spoil){
      r.left>=-1&&r.right<=innerWidth+1?'':'按钮出界',!t?'':t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1?'':'时码出界',
      !t?'':separate(g,t)?'':'时码压图标',fits?'':'时码被截'].filter(Boolean);
     return '主钮 图标'+Math.round(g.width)+'x'+Math.round(g.height)+(t?' 时码宽'+Math.round(t.width):'')+' '+(faults.join('/')||'正常')})();
-   return {rows,bad:bad.map(why),main:mainCheck,lines:tops.size,stamp:stamp?.textContent||'',stampFits:!stamp||stamp.scrollWidth<=stamp.clientWidth+1,
+   const words=[...main.querySelectorAll('.resumeButtonText,.playButtonText')].find(e=>shown(e)&&rect(e).width>2);
+   const label=words?'文案 '+words.textContent+' 宽'+Math.round(rect(words).width)+' 字号'+parseFloat(getComputedStyle(words).fontSize):'文案 收起';
+   return {rows,bad:bad.map(why),main:mainCheck,label,mainWidth:Math.round(rect(main).width),lines:tops.size,stamp:stamp?.textContent||'',stampFits:!stamp||stamp.scrollWidth<=stamp.clientWidth+1,
     text:rows.map(b=>b.title+' '+[rect(b).x,rect(b).y,rect(b).width,rect(b).height].map(Math.round).join(',')).join(';')};
   }
   if(spoil){episode.UserData={Played:!!spoil.played,PlaybackPositionTicks:spoil.played?0:642e7};fixtureImages.length=0;setActions(!spoil.played,false,false,false)}
@@ -552,14 +555,30 @@ async function verifyEpisodeActions(spoil){
   // takes no part in layout or hit testing (the tap reaches the field under it).
   subField.insertAdjacentHTML('beforeend','<i role="img" aria-label="字幕箭头" style="position:absolute;right:0;top:0;width:14px;height:100%;pointer-events:none"></i>');
   const play=await measure(false,false,false,false),trailer=await measure(true,true,false,false),admin=await measure(true,false,true,false);
-  const verdict=(name,m,oneRow)=>name+' '+(m.bad.length?'点不中 '+m.bad.join('/'):'全可点')+(m.later?.length?' 稍后仍点不中 '+m.later.join('/'):m.bad.length&&m.later?' 稍后全可点':'')+' '+m.lines+' 行'+(oneRow&&m.lines!==1?'（应一行）':'')+(m.stamp?' 时间 '+m.stamp+(m.stampFits?'':' 被截'):'')+' '+m.main;
+  const verdict=(name,m,oneRow)=>name+' '+(m.bad.length?'点不中 '+m.bad.join('/'):'全可点')+(m.later?.length?' 稍后仍点不中 '+m.later.join('/'):m.bad.length&&m.later?' 稍后全可点':'')+' '+m.lines+' 行'+(oneRow&&m.lines!==1?'（应一行）':'')+(m.stamp?' 时间 '+m.stamp+(m.stampFits?'':' 被截'):'')+' '+m.main+' 宽'+m.mainWidth+' '+m.label;
   // Watch together arrives late, as watchTogether.js adds it once Emby announces the episode.
   setActions(true,false,true,false);window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});await settled();
   await sleep(1200);
   document.head.insertAdjacentHTML('beforeend','<style id="ep-watch-style">'+watchCss+'</style>');
   actions.classList.add('tw-watch-on');
   const late=await measure(true,false,true,true),entry=q('.tw-detail-entry'),er=rect(entry);
-  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false);
+  const textLines=el=>{if(!el||rect(el).width<=2)return 0;const r=document.createRange();r.selectNodeContents(el);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size};
+  const watchDrawn=()=>{const entry=q('.tw-detail-entry');if(!entry||!shown(entry))return '一起看图标 无按钮';
+   const icon=entry.querySelector('.tw-detail-icon'),svgs=[...entry.querySelectorAll('svg')].filter(v=>shown(v)&&rect(v).width>0&&rect(v).height>0);
+   const shapes=svgs.flatMap(v=>[...v.querySelectorAll('path,circle,ellipse,line,polyline,polygon,rect')]).filter(e=>e.localName!=='path'||(e.getAttribute('d')||'').trim());
+   const leftover=[...(icon?.childNodes||[])].filter(n=>n.nodeType===3&&n.textContent.trim()).map(n=>n.textContent.trim()).join('')+(/\$\{|groupIcon/.test(entry.innerHTML)?'${':'');
+   const er=rect(entry),vr=svgs[0]&&rect(svgs[0]),within=vr&&vr.left>=er.left-1&&vr.right<=er.right+1&&vr.top>=er.top-1&&vr.bottom<=er.bottom+1;
+   const faults=[svgs.length===1?'':'SVG '+svgs.length+' 个',shapes.length?'':'图形空',leftover?'残留 '+leftover.slice(0,8):'',within?'':'图形出界'].filter(Boolean);
+   const span=entry.querySelector(':scope > span'),words=span&&rect(span).width>2;
+   const sameLine=words&&vr?Math.abs((rect(span).top+rect(span).bottom)-(vr.top+vr.bottom))/2<=Math.max(rect(span).height,vr.height)/2:null;
+   const fabs=[...actions.querySelectorAll('.detailButton-autotext-text')].filter(e=>rect(e).width>2).map(e=>e.textContent+' '+textLines(e)+' 行');
+   return '一起看图标 SVG'+svgs.length+' 图形'+shapes.length+(vr?' '+Math.round(vr.width)+'x'+Math.round(vr.height):'')+' '+(faults.join('/')||'正常')
+    +' · 一起看图文 '+(words?(sameLine?'同一行':'错行')+' 文字 '+textLines(span)+' 行':'仅图标')+' · 邻钮文字 '+(fabs.join('/')||'隐藏')};
+  const lateDrawn=watchDrawn();
+  // A viewer without the admin's delete: resume, watch together, watched, favourite, more.
+  const viewer=await measure(true,false,false,true),viewerDrawn=watchDrawn();
+  setActions(true,false,true,true);window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});await settled();
+  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false)+' · '+lateDrawn+' · '+verdict('续播普通加一起看',viewer,false)+' · 五控 '+viewerDrawn;
   // The track row near the bottom edge, where a long title leaves it: Emby announces its sheet
   // with a non-bubbling "open" before placing it, and a track's sheet then opens above its
   // selector (627a84e). Other menus, and a row with room below, keep Emby's placement.
@@ -584,6 +603,7 @@ async function verifyEpisodeActions(spoil){
   const bottomTracks='底部选轨 长标题自然 y'+natural+' 置底 y'+Math.round(low.top)+' 下方 '+below+' 上方 '+Math.round(low.top)+' · '+picks.map(sel=>sel.getAttribute('label')).join('/')+' '+lowSheets
    +' · 其他菜单 '+otherMenu+' 全屏 '+fullscreen+' · 宽松时 '+roomy;
   form.style.position=form.style.top='';overviewText.textContent=overviewWas;
+  if(episodeViewerLast){setActions(true,false,false,true)}
   window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});view.scrollTop=0;await settled();
   for(const b of actions.querySelectorAll('button'))b.addEventListener('click',()=>episodeNote('点中 '+b.title));
   // A Chinese font sets each character one em wide. Other widths mean the runtime has no Chinese

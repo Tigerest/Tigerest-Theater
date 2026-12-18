@@ -728,6 +728,11 @@ extension WebHostTests {
             let pattern = " · " + name + " " + reachable + rows + "[^·]* 主钮 图标[^·]* 正常"
             XCTAssertNotNil(status.label.range(of: pattern, options: .regularExpression), name + " · " + status.label)
         }
+        // Codex (C review, 2036607): the watch-together icon is the shared SVG as drawn, in the
+        // admin's six controls and the viewer's five.
+        let drawn = "一起看图标 SVG1 图形[1-9][0-9]* [0-9]+x[0-9]+ 正常"
+        XCTAssertNotNil(status.label.range(of: "续播管理员加一起看 [^·]*· " + drawn, options: .regularExpression), status.label)
+        XCTAssertNotNil(status.label.range(of: "五控 " + drawn, options: .regularExpression), status.label)
         keep(app, "单集操作-顶部")
         let web = app.webViews.firstMatch
         // The resume button is named by its icon, words and time (▶ 继续播放 10:42).
@@ -755,6 +760,37 @@ extension WebHostTests {
         }
         keep(app, "单集操作-点按后")
         print("Episode actions taps: " + status.label.components(separatedBy: " · 动作 ").last!)
+    }
+
+    /// Codex (C review, 2036607): a viewer's five controls (resume 10:42, watch together, watched,
+    /// favourite, more) as the last screen. On a phone with Chinese glyphs the resume button keeps
+    /// its words beside the icon and the time; the six-control case folding them is expected. On a
+    /// wide page the watch-together icon and words share one line. Fixture: verifyEpisodeActions.
+    @MainActor func testTheViewersFiveEpisodeControls() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证单集五控"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "单集操作就绪", "单集操作失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 60), app.debugDescription)
+        print("Viewer controls evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("单集操作就绪"), status.label)
+        let five = status.label.components(separatedBy: " · ").first { $0.hasPrefix("续播普通加一起看 ") } ?? ""
+        print("Viewer five controls: " + five)
+        XCTAssertTrue(five.hasPrefix("续播普通加一起看 全可点"), status.label)
+        XCTAssertNotNil(five.range(of: "时间 10:42 主钮 [^·]* 正常 宽[0-9]+ ", options: .regularExpression), five)
+        XCTAssertNotNil(status.label.range(of: "五控 一起看图标 SVG1 图形[1-9][0-9]* [0-9]+x[0-9]+ 正常", options: .regularExpression), status.label)
+        let phone = app.windows.firstMatch.frame.width < 600
+        if phone, !status.label.contains("中文字形缺失") {
+            XCTAssertTrue(five.contains("文案 继续播放 宽"), five)
+        }
+        if !phone { XCTAssertTrue(status.label.contains("五控 一起看图标") && status.label.contains("一起看图文 同一行"), status.label) }
+        keep(app, "单集操作-五控")
     }
 
     /// Shared bb5a900/2036607 (Codex): Emby's "hide episode spoilers" setting, read from its
