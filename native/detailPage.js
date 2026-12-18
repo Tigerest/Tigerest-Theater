@@ -1037,6 +1037,7 @@
             if (!live()) return;
             const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
             seasons = (result?.Items || []).filter(row => onServer(row) && (!row.Type || row.Type === 'Season'));
+            detail.seriesIds = new Set([series, ...seasons.map(row => token(row.SeriesId)).filter(Boolean)]);
             if (current && !seasons.some(row => row.Id === current)) {
                 seasons.push(item.Type === 'Season' ? item : {Id:current, Type:'Season', Name:item.SeasonName, IndexNumber:item.ParentIndexNumber, SeriesId:series});
             }
@@ -1072,6 +1073,7 @@
         start().catch(() => {}); // Emby's own list stays visible on a failed first read.
         return () => {
             disposed = true;
+            delete detail.seriesIds;
             delete detail.refreshSpoilers;
             initial.abort(); pending?.abort(); clearTimeout(refreshTimer);
             view.removeEventListener('viewshow',refresh);
@@ -1567,6 +1569,10 @@
         },
         show,
         waiting,
+        includesSeries(id) {
+            const detail = shown.get(activeView);
+            return !!detail && detail.account === session()?.key && detail.seriesIds?.has(String(id)) === true;
+        },
         episodeIndex,
         artOf,
         dispose() {

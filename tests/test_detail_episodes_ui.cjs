@@ -125,6 +125,8 @@ async function mergedSeasons(evaluate, wait) {
         state.episodes={s1:Array.from({length:12},(_,i)=>row(i+1)),s2:Array.from({length:11},(_,i)=>row(i+1,2))};
         show(series)`);
     await wait('cards().length===11');
+    assert.deepEqual(await evaluate("['show','sibling','foreign'].map(id=>TigerestDetailPage.includesSeries(id))"),
+        [true,true,false], 'only the current merged work belongs to this navigation chain');
     const checkPicker = async (selected, ids=['s1','s2']) => {
         assert.deepEqual(await evaluate(`[Array.from(q('.tg-ep-season').options,o=>o.value),
             q('.tg-ep-season').value,q('.tg-ep-season').disabled,!!q('.tg-ep-season-detail')]`),

@@ -347,6 +347,49 @@
                 if (ticket === revision) entry = libraryContext = null;
                 return result;
             };
+            // Only collapse a known Emby series -> episode path. A direct link,
+            // another account, or a recommendation must retain its own history.
+            const inSeries = id => !!id && (id === entry.seriesId || window.TigerestDetailPage?.includesSeries?.(id));
+            const onServer = server => !server || server === options.manager.currentApiClient()?.serverId();
+            const fromSeries = () => window.TigerestServer?.kind !== 'jellyfin' && matchesEntry() &&
+                entry.type === 'Episode' && entry.parent?.type === 'Series' && inSeries(entry.parent.itemId) &&
+                onServer(entry.serverId) && onServer(entry.parent.serverId) && onServer(current().params?.serverId);
+            const localItem = route => {
+                if (!route) return null;
+                try {
+                    const url = new URL(route, location.href);
+                    if (url.origin !== location.origin) return null;
+                    const hashPath = url.hash.replace(/^#!?/, '');
+                    const item = hashPath.startsWith('/item?') ? new URL(hashPath, url) : url;
+                    const params = item.searchParams;
+                    const id = params.get('id');
+                    if (item.pathname === '/item' && id && !params.has('asDialog') && onServer(params.get('serverId'))) {
+                        return {id, path: item.pathname + item.search};
+                    }
+                } catch { /* Leave unknown links to Emby's router. */ }
+                return null;
+            };
+            // Native resume and title links bypass showItem. Track the former
+            // and pop the latter so the original wall remains behind the series.
+            const detailLink = event => {
+                if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                const link = event.target.closest?.('.itemView.view-item-item :is(.itemName-primary,.resumeName) a[href]');
+                if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self') ||
+                    window.TigerestServer?.kind === 'jellyfin' || !matchesEntry() || !onServer(entry.serverId) ||
+                    !onServer(current().params?.serverId) || !visibleRoot().contains(link)) return;
+                const route = localItem(link.getAttribute('href'));
+                if (!route) return;
+                const resume = link.closest('.resumeName');
+                if (resume) {
+                    if (entry.type !== 'Series' || !router.show || route.id === entry.itemId) return;
+                } else if (!fromSeries() || (!inSeries(route.id) && route.id !== entry.parent.itemId)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (motion.busy) return;
+                if (!resume) return router.back();
+                const item = {Id:route.id, Type:'Episode', SeriesId:entry.itemId, ServerId:entry.serverId};
+                motion.openItem({origin:'detail', card:{item}, navigate:() => router.show(route.path)});
+            };
             const showItem = function (item, ...args) {
                 const pending = pressedPoster;
                 const resolved = typeof item === 'object' ? item : pending?.item;
@@ -361,6 +404,15 @@
                 // Keep the complete series -> season -> episode parent chain.
                 if (!motion.busy && resolved && ['Season', 'Episode'].includes(resolved.Type) && isDetail(visibleRoot())) {
                     pressedPoster = null;
+                    if (resolved.Type === 'Episode' && fromSeries() && inSeries(resolved.SeriesId) &&
+                        onServer(resolved.ServerId) && onServer(typeof args[0] === 'string' ? args[0] : args[0]?.serverId) &&
+                        typeof options.pageJs?.replace === 'function' && typeof item === 'object') {
+                        const route = localItem(router.getRouteUrl?.(item, args[1] || args[0]));
+                        if (route && route.id === item.Id) {
+                            return motion.openItem({card: {item}, library: null, source: pressed ? pending.node : null,
+                                origin: 'detail', replaceEpisode: true, navigate: () => options.pageJs.replace(route.path, {}, true)});
+                        }
+                    }
                     return motion.openItem({card: {item: resolved}, library: null, source: pressed ? pending.node : null, origin: 'detail', navigate});
                 }
                 return navigate();
@@ -372,21 +424,23 @@
                 if (item && !motion.busy) pressedPoster = {id: String(item.Id), item, node: card.querySelector('img.cardImage') || card.querySelector('img') || card.querySelector('.cardImageContainer') || card.querySelector('.listItemImage') || node, at: Date.now()};
             };
             document.addEventListener('pointerdown', capture, true);
+            document.addEventListener('click', detailLink, true);
             router.back = back; router.goHome = home; router.showItem = showItem;
             const dispose = () => {
                 for (const [name, hook] of Object.entries({back, goHome: home, showItem})) if (router[name] === hook) router[name] = originals[name];
                 document.removeEventListener('pointerdown', capture, true);
+                document.removeEventListener('click', detailLink, true);
                 if (bindings?.dispose === dispose) { motion.reset(); bindings = null; }
             };
             bindings.dispose = dispose;
             return dispose;
         },
-        async openItem({card, library, source, navigate, origin = 'home'}) {
+        async openItem({card, library, source, navigate, origin = 'home', replaceEpisode = false}) {
             if (motion.busy) return;
             if (!bindings) return navigate();
             const previous = entry, ticket = ++revision, nested = origin === 'detail';
             // Returning from a nested detail page restores the flight back from the page below it.
-            const parent = nested && matchesEntry() ? previous : null;
+            const parent = nested && matchesEntry() ? (replaceEpisode ? previous.parent : previous) : null;
             const shape = posterShape(card.item), bounds = source?.getBoundingClientRect?.();
             // A wide Emby page may show its own backdrop instead of a poster.
             // Its art and text bounds depend on the item, so an old poster
@@ -394,9 +448,10 @@
             const wide = window.TigerestDetailPage && window.TigerestServer?.kind !== 'jellyfin'
                 && window.matchMedia('(min-width: 50em)').matches && ['Series','Movie','Season','Episode'].includes(card.item.Type);
             entry = {itemId: card.item.Id, presentationKey: card.item.PresentationUniqueKey, library, account: account(), origin,
+                type: card.item.Type, seriesId: card.item.SeriesId, serverId: card.item.ServerId,
                 homeOwned: !nested && (origin === 'home' || !!matchesLibrary()), favoritesReturn: libraryContext?.favoritesReturn,
-                libraryPath: origin === 'home' ? libraryUrl(library) : path(), parent, source: nested ? source : null,
-                sourceRect: origin === 'home' || !bounds ? null : {x:bounds.x, y:bounds.y, width:bounds.width, height:bounds.height},
+                libraryPath: origin === 'home' ? libraryUrl(library) : path(), parent, source: nested && !replaceEpisode ? source : null,
+                sourceRect: origin === 'home' || replaceEpisode || !bounds ? null : {x:bounds.x, y:bounds.y, width:bounds.width, height:bounds.height},
                 returnCard: {url: source?.currentSrc || source?.src, aspect: bounds?.width && bounds.height
                     ? bounds.width / bounds.height : {portrait:2/3, thumb:16/9, square:1}[shape]},
                 sourceScroll: origin === 'home' || nested || !source ? null : (node => node && {node, top: node.scrollTop})(scrollerOf(source))};

@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),path=require('node:path'),withBrowser=require('./community_browser.cjs');
 const root=path.resolve(__dirname,'..');
 const embedded=process.argv.includes('--webengine')||Boolean(process.env.TIGEREST_ANDROID_FIXTURE);
+const routesOnly=process.argv.includes('--routes-only');
 // A series page with landscape episode cards (one episode also appears in a
 // "next up" row above its season) and an episode page with its large still.
 const page=`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101722;color:white;font:18px sans-serif}.page{position:fixed;inset:0;padding:40px;box-sizing:border-box;background:linear-gradient(120deg,#34495c,#101722)}.hide{display:none}
@@ -15,7 +16,87 @@ const routes={
  '/thumb.svg':{type:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#2f5d7c"/><circle cx="330" cy="120" r="70" fill="#e3c28f"/></svg>'},
  '/transitions.js':{path:path.join(root,'native/homeTransitions.js')},'/motion.js':{path:path.join(root,'native/homeMotion.js')}
 };
+// Exercise Emby's history, independently of GPU timing. A title link normally
+// pushes another route without ever passing through router.showItem.
+async function episodeRoutes(){
+ const motion=window.TigerestHomeMotion,renderer=window.TigerestHomeTransitions,detail=window.TigerestDetailPage;
+ const series=document.querySelector('#series'),episode=document.querySelector('#episode');
+ const wall=document.createElement('div'),title=document.createElement('h1');
+ wall.className='page';wall.style.cssText='height:180px;overflow:auto';
+ wall.innerHTML='<div style="height:700px"><img style="margin-top:160px;width:60px" src="/thumb.svg"></div>';
+ title.className='itemName-primary';title.innerHTML='<a href="#">番剧</a>';episode.append(title);document.body.append(wall);
+ const resume=document.createElement('div');
+ resume.className='detailResumeInfo';resume.innerHTML='<div class="resumeName"><a href="/item?id=ep1&serverId=srv&context=tvshows">S2:E3</a></div>';series.append(resume);
+ const link=title.firstChild,stack=['wall'],seriesItem={Id:'series',ServerId:'srv',Type:'Series'};
+ const route=({Id,ServerId})=>'/item?id='+Id+'&serverId='+ServerId+'&context=tvshows';
+ const show=()=>{
+  const id=stack.at(-1);
+  wall.classList.toggle('hide',id!=='wall');series.classList.toggle('hide',id!=='series');episode.classList.toggle('hide',!id.startsWith('ep'));
+  if(id==='wall')wall.scrollTop=0; // Force the original wall entry to restore the poster's position.
+ };
+ const router={getRouteUrl:route,showItem(item){stack.push(item.Id);show();},back(){stack.pop();show();},
+  show(path){stack.push(new URL(path,location.href).searchParams.get('id'));show();}};
+ const pageJs={replace(path){stack[stack.length-1]=new URL(path,location.href).searchParams.get('id');show();}};
+ const viewManager={currentViewInfo:()=>({params:{id:stack.at(-1),serverId:'srv'},contextPath:route({...seriesItem,Id:stack.at(-1)})})};
+ const manager={currentApiClient:()=>({serverId:()=> 'srv',getCurrentUserId:()=> 'one'})};
+ const click=(item=seriesItem,keys={})=>{
+  link.href=route(item);
+  let native=false;
+  link.onclick=e=>{native=!e.defaultPrevented;e.preventDefault();};
+  link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,...keys}));
+  return native;
+ };
+ window.TigerestHomeTransitions={cancel(){},async poster({navigate,restoreScroll}){await navigate();restoreScroll?.();}};
+ window.TigerestDetailPage={includesSeries:id=>['series','sibling'].includes(id)};
+ series.classList.add('itemView');episode.classList.add('itemView');
+ const dispose=motion.attach({router,pageJs,manager,viewManager});
+ const results={};
+ try{
+  for(const via of ['title','resume','next','sibling','foreignEpisode','foreignSeries']){
+   motion.reset();stack.splice(0,stack.length,'wall');show();wall.scrollTop=160;
+   const item=via==='foreignSeries'?{...seriesItem,ServerId:'other'}:seriesItem;
+   const trace=results[via]=[];
+   await motion.openItem({origin:'library',card:{item},library:{Id:'tv'},source:wall.querySelector('img'),navigate:()=>router.showItem(item)});
+   const original=motion.entry;
+   if(via==='resume'){
+    const anchor=resume.querySelector('a');
+    anchor.onclick=e=>{e.preventDefault();router.show(anchor.href);};
+    anchor.click();await new Promise(requestAnimationFrame);
+    trace.push([stack.slice(),motion.entry?.itemId]);
+   }else await router.showItem({Type:'Episode',Id:'ep1',SeriesId:via==='sibling'?'sibling':'series',ServerId:via==='foreignEpisode'?'other':'srv'});
+   if(via.startsWith('foreign'))trace.push(click());
+   if(via==='title'||via==='resume'){
+    episode.classList.remove('itemView');const outside=click();episode.classList.add('itemView');
+    trace.push({outside,other:click({...seriesItem,Id:'other'}),server:click({...seriesItem,ServerId:'other'}),ctrl:click(seriesItem,{ctrlKey:true})});
+    if(click()){stack.push('series');show();}
+    await new Promise(requestAnimationFrame);
+   }else{
+    await router.showItem({Type:'Episode',Id:'ep2',SeriesId:'series',ServerId:'srv'});
+    if(via.startsWith('foreign')){trace.push(stack.slice());continue;}
+    trace.push([stack.slice(),motion.entry?.itemId,motion.entry?.parent===original]);
+    await router.back();
+   }
+   trace.push([stack.slice(),motion.entry===original]);
+   await router.back();
+   trace.push([stack.slice(),motion.entry===null,wall.scrollTop]);
+  }
+  return results;
+ }finally{
+  dispose();window.TigerestHomeTransitions=renderer;window.TigerestDetailPage=detail;
+  wall.remove();title.remove();resume.remove();series.classList.remove('itemView','hide');episode.classList.remove('itemView');episode.classList.add('hide');
+ }
+}
 withBrowser(routes,async({evaluate,call})=>{
+ const toWall=[[['wall','series'],true],[['wall'],true,160]];
+ const switched=[[['wall','series','ep2'],'ep2',true],...toWall];
+ const foreign=[true,['wall','series','ep1','ep2']];
+ const actual=await evaluate('('+episodeRoutes+')()');
+ assert.deepEqual(actual.title,[{outside:true,other:true,server:true,ctrl:true},...toWall]);
+ assert.deepEqual(actual.resume,[[['wall','series','ep1'],'ep1'],...actual.title]);
+ assert.deepEqual(actual.next,switched);assert.deepEqual(actual.sibling,switched);
+ assert.deepEqual(actual.foreignEpisode,foreign);assert.deepEqual(actual.foreignSeries,foreign);
+ console.log('Native title, episode replacement and merged series return to the original wall');
+ if(routesOnly)return;
  const software=await withBrowser.softwareRenderer(evaluate);
  if(software){console.log('SKIP: frame-precise motion needs a hardware GPU ('+software+')');process.exitCode=withBrowser.SKIP_CODE;return;}
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
@@ -85,4 +166,4 @@ withBrowser(routes,async({evaluate,call})=>{
  assert.ok(near(late.flight.last,late.target)<2&&near(late.flight.last,late.backdrop)>20,'last poster frame covers the main image, not the backdrop: '+JSON.stringify({last:late.flight.last,target:late.target}));
  await evaluate('router.back()');
  console.log('episode motion fixture:',JSON.stringify({opened:opened.metric.landingErrorPx,returned:returned.metric.landingErrorPx,compact:compact.metric.landingErrorPx,compactReturn:back.metric.landingErrorPx,lateMain:late.metric.landingErrorPx}));
-},{gpu:true,visible:true}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:!routesOnly,visible:!routesOnly}).catch(error=>{console.error(error);process.exitCode=1;});
