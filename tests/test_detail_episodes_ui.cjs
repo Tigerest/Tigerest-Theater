@@ -110,6 +110,7 @@ withBrowser({
     '/':{type:'text/html',body:page},
     '/homeGallery.js':{path:path.join(__dirname,'../native/homeGallery.js')},
     '/detailPage.js':{path:path.join(__dirname,'../native/detailPage.js')},
+    '/android.css':{type:'text/css',path:path.join(__dirname,'../android/app/src/main/assets/androidResponsive.css')},
     '/still.svg':{type:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#405878"/></svg>'}
 }, async ({call,evaluate})=>{
     const wait = async expr => assert.ok(await evaluate(`(async()=>{const end=performance.now()+4500;
@@ -228,6 +229,36 @@ withBrowser({
     await evaluate(`delete ApiClient.getSeasons;show(row(1))`);
     await wait('cards().length===28');
     assert.equal(await evaluate(`q('.tg-ep-season').value`),'s1');
+    // Activating the current episode jumps to the top. Tab must not carry
+    // the viewer all the way back down to that card's quick play button.
+    await evaluate(`q('.detailTextContainer').insertAdjacentHTML('beforeend',
+        '<div class="mainDetailButtons"><button class="btnResume">继续播放</button><button class="btnMainPlay">播放</button></div>');
+        show(row(28))`);
+    await wait('cards().length===28 && cards().at(-1).querySelector("[aria-current=true]")');
+    for (const expected of ['.btnResume','.btnMainPlay','.tg-detail-back']) {
+        await evaluate(`q('.btnResume').classList.toggle('hide',${expected!=='.btnResume'});
+            q('.btnMainPlay').disabled=${expected==='.tg-detail-back'};
+            q('[aria-current=true].tg-ep-link').focus()`);
+        assert.ok(await evaluate('v.scrollTop>0'));
+        await evaluate('document.activeElement.click()');
+        await wait('v.scrollTop===0');
+        assert.ok(await evaluate(`document.activeElement.matches('${expected}')`),
+            'keyboard activation returns focus to ' + expected);
+    }
+    // Android WebView can stall on the first scroll when it composites a
+    // separate backdrop blur for every runtime and watched mark in the season.
+    if (!embedded || process.env.TIGEREST_ANDROID_FIXTURE) {
+        if (!embedded) await evaluate(`new Promise((resolve,reject)=>{
+            const css=document.createElement('link');
+            css.rel='stylesheet';css.href='/android.css';
+            css.onload=()=>resolve(true);css.onerror=reject;document.head.append(css);
+        })`);
+        assert.ok(await evaluate(`['.tg-ep-runtime','.tg-ep-tick'].every(selector=>{
+            const badges=[...v.querySelectorAll(selector)];
+            return badges.length && badges.every(el=>getComputedStyle(el).backdropFilter==='none' &&
+                el.getBoundingClientRect().width>0 && getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)');
+        })`),'Android keeps visible episode badges without per-card backdrop filters');
+    }
     await evaluate(`window.TigerestDetailPage.dispose()`);
     assert.ok(await evaluate(`!cards().length && getComputedStyle(q('.moreFromSeasonSection')).display!=='none'`));
     console.log('Emby episode panel checks passed');

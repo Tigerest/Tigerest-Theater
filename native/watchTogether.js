@@ -644,7 +644,8 @@
         ask({title, text, confirmText, danger = false}) {
             const panel = this.panel;
             if (!panel) return Promise.resolve(window.confirm(text));
-            panel.ask?.resolve(false);
+            const opener = panel.ask?.opener || document.activeElement;
+            panel.ask?.resolve(false, false);
             return new Promise(resolve => {
                 const sheet = node('div', null, 'tw-ask'), card = node('div', null, 'tw-ask-card');
                 card.setAttribute('role', 'alertdialog');
@@ -652,10 +653,20 @@
                 const heading = node('h3', title), body = node('p', text, 'tw-ask-text');
                 heading.id = 'tw-ask-title';
                 card.setAttribute('aria-labelledby', heading.id);
-                const finish = value => {
+                const finish = (value, restore = true) => {
                     if (panel.ask?.sheet !== sheet) return;
+                    // A press on the backdrop can move focus to the parent dialog before click.
+                    const active = document.activeElement;
+                    const returnFocus = restore && this.panel === panel && panel.dialog.open
+                        && (sheet.contains(active) || active === panel.dialog || active === document.body);
                     panel.ask = null;
                     sheet.remove();
+                    panel.shell.inert = false;
+                    if (returnFocus) {
+                        // Room updates can replace the original button while the sheet is open.
+                        const target = panel.shell.contains(opener) && !opener.disabled ? opener : panel.shell.querySelector('.tw-head button');
+                        target.focus({preventScroll: true});
+                    }
                     resolve(value);
                 };
                 const cancel = button('取消', () => finish(false));
@@ -665,7 +676,13 @@
                 card.append(heading, body, row);
                 sheet.appendChild(card);
                 sheet.addEventListener('click', event => { if (event.target === sheet) finish(false); });
-                panel.ask = {sheet, resolve: finish};
+                sheet.addEventListener('keydown', event => {
+                    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+                    event.preventDefault();
+                    (document.activeElement === cancel ? accept : cancel).focus();
+                });
+                panel.ask = {sheet, opener, resolve: finish};
+                panel.shell.inert = true;
                 panel.dialog.appendChild(sheet);
                 (danger ? cancel : accept).focus();
             });
@@ -676,7 +693,11 @@
             this.checkSession();
             if (!this.available) return;
             installStyle();
-            if (this.panel) { this.panel.dialog.focus(); this.render(); return; }
+            if (this.panel) {
+                if (!this.panel.ask) this.panel.dialog.focus();
+                this.render();
+                return;
+            }
             const dialog = node('dialog');
             dialog.id = 'tigerest-watch';
             dialog.setAttribute('aria-labelledby', 'tw-heading');
@@ -691,7 +712,7 @@
                 event.preventDefault();
                 if (this.panel?.ask) this.panel.ask.resolve(false); else this.close();
             });
-            this.panel = {dialog, content, view: 'room', status: null};
+            this.panel = {dialog, shell, content, view: 'room', status: null};
             document.body.appendChild(dialog);
             dialog.showModal();
             this.render();
