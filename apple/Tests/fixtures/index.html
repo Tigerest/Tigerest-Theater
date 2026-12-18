@@ -145,23 +145,51 @@ async function verifyDetailMount(){
   if(!window.TigerestDetailPage)throw Error('detailPage.js 没有注入');
   window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',
    getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag)+'&maxWidth='+o.maxWidth};
-  document.querySelector('#detail-mount')?.remove();
-  document.body.insertAdjacentHTML('beforeend',`<div class="itemView view page scrollY view-item-item" id="detail-mount" style="position:fixed;inset:0;overflow:auto;z-index:20;background:#0b0d12">
-   <div class="scrollSlider itemMainScrollSlider verticalSections" style="padding-top:80px">
+  document.querySelector('#detail-mount')?.remove();document.querySelector('#detail-mount-style')?.remove();
+  // Emby's own markup for an item page, its poster marked portrait as Emby marks one: the app's
+  // compact layout (homeTransitions.js) takes it below 50em. Only what Emby's stylesheet would
+  // give (the page's padding, the poster's shape) is set here, and nothing at a fixed width.
+  document.body.insertAdjacentHTML('beforeend',`<style id="detail-mount-style">
+   #detail-mount{position:fixed;inset:0;overflow:auto;z-index:20;background:#0b0d12;color:#fff}
+   #detail-mount .itemMainScrollSlider{padding-top:80px}
+   #detail-mount .detailMainContainer{display:flex;gap:2em;padding:0 3.3%}
+   #detail-mount .detailImageContainer-main .card{width:min(13em,30vw)}
+   #detail-mount .detailImageContainer-main .cardImage{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
+   #detail-mount .detailTextContainer{flex:1;min-width:0}
+   #detail-mount .detailButtons{display:flex;flex-wrap:wrap;gap:.5em;margin:1em 0}
+   #detail-mount .detailButton{font:inherit;min-height:44px;padding:0 1.2em}
+   #detail-mount .mediaInfoItems{display:flex;flex-wrap:wrap;gap:.6em}
+  </style><div class="itemView view page scrollY view-item-item" id="detail-mount">
+   <div class="scrollSlider itemMainScrollSlider verticalSections">
     <div class="topDetailsContainer"><div class="flex-grow topDetailsMain">
      <div class="itemBackdropContainer"><div class="itemBackdrop"></div></div>
-     <div class="detailMainContainerParent verticalSections"><div class="verticalSection detailMainContainer" style="display:flex;gap:40px;padding-left:44px">
-      <div class="detailImageContainer detailImageContainer-main"><div class="card"><img class="cardImage" src="tigerest://bundle/home-art/movies.png" style="width:200px;height:300px;display:block"></div></div>
+     <div class="detailMainContainerParent verticalSections"><div class="verticalSection detailMainContainer">
+      <div class="detailImageContainer detailImageContainer-main detailImageContainer-portrait"><div class="card portraitCard"><div class="cardBox"><img class="cardImage" src="tigerest://bundle/home-art/movies.png" alt=""></div></div></div>
       <div class="flex-grow detailTextContainer">
        <div class="detailNameContainer"><div class="itemPrimaryNameContainer"><h1 class="itemName-primary">详情挂载夹具</h1></div><div class="itemSecondaryNameContainer"><h3 class="itemName-secondary"></h3></div></div>
-       <div class="mediaInfo detail-mediaInfoPrimary mediaInfoItems" style="display:flex"><div class="mediaInfoItem">2026</div></div>
-       <div class="detailButtons mainDetailButtons" style="display:flex"><button type="button" class="btnPlay btnMainPlay raised detailButton"><span>播放</span></button></div>
-       <div class="overview-container"><div class="overview-text">真实挂载路径的夹具简介。</div></div>
+       <div class="mediaInfo detail-mediaInfoPrimary mediaInfoItems"><div class="mediaInfoItem">2026</div></div>
+       <div class="detailButtons mainDetailButtons"><button type="button" class="btnPlay btnMainPlay raised detailButton"><span>播放</span></button><button type="button" class="btnPlaystate detailButton fab"><span>已看</span></button></div>
+       <div class="overview-container"><div class="overview-text">真实挂载路径的夹具简介。一段足够长的简介，看它在窄屏上换行而不把页面撑宽：作品讲述一位旅人在沙丘之间寻找回家的路。</div></div>
       </div></div></div></div></div>
     <div class="details-additionalContent"><div style="height:600px"></div></div>
    </div></div>`);
   view=document.querySelector('#detail-mount');
+  view.querySelector('.btnMainPlay').addEventListener('click',()=>{status.textContent+=' · 播放点中'});
   const show=item=>{view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item}}));};
+  // Shown, inside the window across, not clipped, and the top thing at its centre.
+  const seen=(node,name)=>{
+   if(!node)throw Error(name+'不存在');
+   const r=node.getBoundingClientRect(),cs=getComputedStyle(node);
+   if(cs.display==='none'||cs.visibility==='hidden'||+cs.opacity<.05||r.width<8||r.height<8)throw Error(name+'不可见 '+Math.round(r.width)+'x'+Math.round(r.height)+' '+cs.display+'/'+cs.visibility+'/'+cs.opacity+' '+(node.closest('[style*=visibility],[style*=opacity]')?.className||''));
+   if(r.left<-.5||r.right>innerWidth+.5)throw Error(name+'横向超出 x'+Math.round(r.left)+'-'+Math.round(r.right)+'/'+innerWidth);
+   if(r.top<0||r.bottom>innerHeight)throw Error(name+'不在视口内 y'+Math.round(r.top)+'-'+Math.round(r.bottom));
+   if(node.scrollWidth>node.clientWidth+1)throw Error(name+'文字被截 '+node.scrollWidth+'/'+node.clientWidth);
+   const x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,hit=document.elementFromPoint(x,y);
+   if(!hit||!(hit===node||node.contains(hit)))throw Error(name+'中心被挡 '+(hit?.className||hit?.tagName||'无'));
+   return r};
+  // The page comes in with the app's entrance (webAppearance.js: hidden 180 ms, then faded in); it must end.
+  const entered=async what=>{try{await until(()=>!view.matches('.tigerest-page-pending,.tigerest-page-enter'),4000)}catch{throw Error(what+'入场没有结束 '+view.className)}};
+  const across=()=>{const d=document.scrollingElement;if(view.scrollWidth>view.clientWidth+1||d.scrollWidth>innerWidth+1)throw Error('横向溢出 '+view.scrollWidth+'/'+view.clientWidth+' 文档 '+d.scrollWidth+'/'+innerWidth)};
   show({Id:'detail-film',Type:'Movie',Name:'详情挂载夹具',ServerId:'srv',BackdropImageTags:['art1']});
   await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.naturalWidth>0,12000);
   const image=view.querySelector('.tg-detail-art img'),box=image.getBoundingClientRect();
@@ -170,11 +198,24 @@ async function verifyDetailMount(){
   const wide=matchMedia('(min-width: 50em)').matches,shown=getComputedStyle(view.querySelector('.tg-detail-art')).display!=='none';
   if(wide&&!(box.width>100&&box.height>50))throw Error('背景图没有铺开 '+Math.round(box.width)+'x'+Math.round(box.height));
   if(!wide&&shown)throw Error('窄屏不该显示大背景图');
-  const film='电影 背景图 '+image.naturalWidth+'x'+image.naturalHeight+(wide?' 铺开 '+Math.round(box.width)+'x'+Math.round(box.height)+' 顶 '+view.style.getPropertyValue('--tg-detail-top'):' 窄屏按设计不显示（宽 '+innerWidth+'）');
+  const layout=getComputedStyle(view.querySelector('.detailMainContainer')).display;
+  if(!wide&&layout!=='grid')throw Error('窄屏没有用紧凑布局 '+layout);
+  await entered('电影');
+  // (At 50em and over the banner takes the poster's place, as designed.)
+  seen(view.querySelector('.itemName-primary'),'片名');if(!wide)seen(view.querySelector('.cardImage'),'海报');across();
+  const film='电影 背景图 '+image.naturalWidth+'x'+image.naturalHeight+(wide?' 铺开 '+Math.round(box.width)+'x'+Math.round(box.height)+' 顶 '+view.style.getPropertyValue('--tg-detail-top'):' 窄屏按设计不显示（宽 '+innerWidth+'）')+' 布局 '+layout;
   show({Id:'detail-episode',Type:'Episode',Name:'第二集的名字',ServerId:'srv',ParentIndexNumber:1,IndexNumber:2,ImageTags:{Primary:'still1'}});
   await until(()=>view.querySelector('.tg-episode-index')?.textContent==='第 1 季 · 第 2 集'&&view.querySelector('.tg-episode-title')?.textContent==='第二集的名字',8000);
   await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.src.includes('detail-episode'),8000);
-  status.textContent='详情挂载通过 · '+film+' · 单集 '+view.querySelector('.tg-episode-index').textContent+' '+view.querySelector('.tg-episode-title').textContent;
+  await entered('单集');
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  const index=seen(view.querySelector('.tg-episode-index'),'集号'),title=seen(view.querySelector('.tg-episode-title'),'集名'),play=seen(view.querySelector('.btnMainPlay'),'播放键');
+  across();
+  const overview=view.querySelector('.overview-text').getBoundingClientRect();
+  if(overview.left<-.5||overview.right>innerWidth+.5)throw Error('简介横向超出');
+  const at=r=>Math.round((r.left+r.right)/2)+','+Math.round((r.top+r.bottom)/2);
+  const vv=visualViewport;
+  status.textContent='详情挂载通过 · '+film+' · 单集 '+view.querySelector('.tg-episode-index').textContent+' '+view.querySelector('.tg-episode-title').textContent+' · 集号中心 '+at(index)+' · 集名中心 '+at(title)+' · 播放键中心 '+at(play)+' · 视口 '+innerWidth+'x'+innerHeight+' 偏移 '+Math.round(vv.offsetLeft)+','+Math.round(vv.offsetTop)+' 缩放 '+vv.scale;
  }catch(e){status.textContent='详情挂载失败 '+e.message}
  finally{window.ApiClient=saved}
 }

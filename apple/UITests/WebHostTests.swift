@@ -567,6 +567,19 @@ extension WebHostTests {
         print("Detail mount evidence: " + result.label)
         XCTAssertTrue(result.label.hasPrefix("详情挂载通过"), result.label)
         keep(app, "detail-mounted")
+        // Codex, stage 5: the play button is hit at its centre, in screen coordinates
+        // (the web view's corner, the visual viewport's offset and scale).
+        func numbers(_ key: String) -> [Double] {
+            guard let part = result.label.components(separatedBy: " · ").first(where: { $0.hasPrefix(key + " ") }) else { return [] }
+            return part.dropFirst(key.count + 1).split(whereSeparator: { !"-0123456789.".contains($0) }).compactMap { Double($0) }
+        }
+        let play = numbers("播放键中心"), viewport = numbers("视口")
+        XCTAssertEqual(play.count, 2, result.label); XCTAssertEqual(viewport.count, 5, result.label)
+        guard play.count == 2, viewport.count == 5 else { return }
+        let web = app.webViews.firstMatch.frame, scale = viewport[4]
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + (play[0] - viewport[2]) * scale, dy: web.minY + (play[1] - viewport[3]) * scale)).tap()
+        let played = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "播放点中")).firstMatch
+        XCTAssertTrue(played.waitForExistence(timeout: 5), "the play button takes a tap at its centre: " + result.label)
     }
 
     /// Codex, Apple stage 4 supplement (task d): the app's 16 pt back strip
