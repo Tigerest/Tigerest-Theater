@@ -106,6 +106,97 @@ function fixture() {
         } while (view.matches('.tigerest-page-pending,.tigerest-page-enter'));
         await new Promise(requestAnimationFrame);
     };
+    // Emby 4.9.3 announces the sheet before dialoghelper reads its position.
+    // "open" does not bubble. Check the original object immediately on return.
+    function openSheet(anchor, expected, overrides = {}, kind = 'actionSheet') {
+        const host = document.createElement('div'), dialog = document.createElement('div');
+        host.className = 'dialogContainer';
+        dialog.className = 'dialog opened dialog-transformorigin-top ' + kind;
+        const options = dialog.dialogOptions = {positionTo:anchor, positionY:'bottom', positionX:'left',
+            size:undefined, transformOrigin:'center top', autoRepositionY:false, ...overrides};
+        host.append(dialog);
+        document.body.append(host);
+        try {
+            dialog.dispatchEvent(new CustomEvent('open', {bubbles:false, cancelable:false}));
+            check(dialog.dialogOptions === options && options.positionTo === anchor && options.positionX === 'left',
+                'keep native dialog options and anchor');
+            check(options.positionY === expected, anchor.className + ' ' + kind + ' expected ' + expected + ', got ' + options.positionY);
+            check(dialog.classList.contains('dialog-transformorigin-bottom') === (expected === 'above') &&
+                dialog.classList.contains('dialog-transformorigin-top') === (expected !== 'above'), 'animation opens from the anchor edge');
+            if (expected !== 'above') check(options.transformOrigin === 'center top', 'leave other menu animations untouched');
+        } finally {
+            host.remove();
+        }
+    }
+    async function verifyActionSheets() {
+        await settled();
+        const other = document.createElement('select'), cached = document.createElement('div');
+        other.className = 'detailSelectSeason';
+        other.style.cssText = 'position:fixed;top:551px;left:12px;height:36px';
+        other.add(new Option('第 1 季','s1'));
+        other.add(new Option('第 2 季','s2'));
+        view.append(other);
+        const originalStyle = form.getAttribute('style');
+        function place(top) {
+            // Reproduce a long title's final layout independent of the OS font.
+            form.style.position = 'relative';
+            form.style.top = '0px';
+            form.style.top = (top - audio.getBoundingClientRect().top) + 'px';
+            const r = audio.getBoundingClientRect();
+            check(Math.abs(r.top - top) < 1 && Math.abs(r.height - 36) < 1 && r.bottom < innerHeight, 'visible 36px track control');
+        }
+        try {
+            fill(source, [[disc.Id,disc.Name],[web.Id,web.Name]]);
+            await settled();
+            place(551);
+            for (const select of [source, audio, subtitles]) {
+                const r = select.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+                hit?.click();
+                check(menus.pop() === select, 'the selector under the pointer opens its own native menu');
+                openSheet(select, 'above');
+            }
+            openSheet(other, 'bottom');
+            // A cached episode can keep its select connected behind the live one.
+            cached.className = 'itemView tg-detail';
+            cached.dataset.tgType = 'Episode';
+            cached.innerHTML = '<form class="trackSelections"></form>';
+            other.className = 'detailTrackSelect';
+            cached.firstChild.append(other);
+            document.body.prepend(cached);
+            check(shown(other) && other.getBoundingClientRect().top > 500, 'cached control has a measurable box');
+            openSheet(other, 'bottom');
+            openSheet(audio, 'bottom', {}, 'settingsDialog');
+            openSheet(audio, 'bottom', {size:'fullscreen'});
+            openSheet(audio, 'bottom', {positionClientY:0});
+            openSheet(audio, 'top', {positionY:'top'});
+            openSheet(subtitles, 'center', {positionY:'center'});
+            audio.disabled = true;
+            openSheet(audio, 'bottom');
+            audio.disabled = false;
+            // There is more room above, but also enough space for a menu below.
+            place(370);
+            openSheet(audio, 'bottom');
+            show({Id:'film', ServerId:'srv', Type:'Movie'});
+            place(551);
+            openSheet(audio, 'bottom');
+            show(episode);
+            view.dispatchEvent(new CustomEvent('viewhide', {bubbles:true}));
+            place(551);
+            openSheet(audio, 'bottom');
+            view.dispatchEvent(new CustomEvent('viewshow', {bubbles:true}));
+            await settled();
+            place(551);
+            openSheet(audio, 'above');
+        } finally {
+            audio.disabled = false;
+            fill(source, [[disc.Id,disc.Name]], true);
+            form.setAttribute('style', originalStyle);
+            other.remove();
+            cached.remove();
+        }
+        return true;
+    }
     function verifyControl(select) {
         const box = container(select);
         check(shown(select) && painted(box,'::before') && getComputedStyle(box,'::before').maskImage !== 'none',
@@ -195,7 +286,7 @@ function fixture() {
         window.TigerestDetailPage.dispose();
         return true;
     }
-    window.trackFixture = {verifyLayout,verifyTransitions};
+    window.trackFixture = {verifyLayout,verifyTransitions,verifyActionSheets};
     view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
     fill(source,[[disc.Id,disc.Name]],true);
     fill(video,[]);
@@ -214,6 +305,8 @@ withBrowser({
     '/still.svg':{type:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#405878"/></svg>'}
 },async ({call,evaluate}) => {
     await evaluate('(' + fixture.toString() + ')()');
+    await call('Emulation.setDeviceMetricsOverride',{width:1280,height:684,deviceScaleFactor:1,mobile:false});
+    assert.equal(await evaluate('trackFixture.verifyActionSheets()'), true);
     for (const width of [1440,900,390]) {
         await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
         assert.equal(await evaluate('trackFixture.verifyLayout()'), true);

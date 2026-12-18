@@ -1399,6 +1399,24 @@
         return performance.now() - appeared.get(view) < 1200;
     }
 
+    function onTrackSheetOpen(event) {
+        // Emby positions the sheet after dispatching its non-bubbling open
+        // event. Use the native "above" placement so the page stays still
+        // and the original select retains its selection and focus handling.
+        const sheet = event.target;
+        if (!sheet?.classList?.contains('actionSheet') || activeView?.dataset.tgType !== 'Episode') return;
+        const options = sheet.dialogOptions;
+        const select = options?.positionTo;
+        if (options?.positionY !== 'bottom' || options.size === 'fullscreen' || options.positionClientY != null ||
+            !select?.matches?.('.trackSelections select.detailTrackSelect:enabled') || !activeView.contains(select)) return;
+        const {top, bottom, height} = select.getBoundingClientRect();
+        const below = window.innerHeight - bottom;
+        // Allow for three two-line tracks and the sheet's own padding.
+        if (!height || below >= 256 || top <= below || Object.isFrozen(options)) return;
+        options.positionY = 'above';
+        sheet.classList.replace('dialog-transformorigin-top', 'dialog-transformorigin-bottom');
+    }
+
     function onItemShow(event) {
         const view = event.target?.closest?.('.itemView') || (event.target?.classList?.contains('itemView') ? event.target : null);
         try { show(view, event.detail?.item); } catch (error) { console.warn('Tigerest Theater: item page not restyled', error); }
@@ -1408,6 +1426,7 @@
     document.addEventListener('itemshow', onItemShow, true);
     document.addEventListener('viewshow', onViewShow, true);
     document.addEventListener('viewhide', onViewHide, true);
+    document.addEventListener('open', onTrackSheetOpen, true);
 
     window.TigerestDetailPage = {
         artSelector: '.itemView.tg-detail-has-art .tg-detail-art img',
@@ -1424,6 +1443,7 @@
             document.removeEventListener('itemshow', onItemShow, true);
             document.removeEventListener('viewshow', onViewShow, true);
             document.removeEventListener('viewhide', onViewHide, true);
+            document.removeEventListener('open', onTrackSheetOpen, true);
             if (activeView) deactivate(activeView);
             document.querySelectorAll('.itemView.tg-detail').forEach(clear);
             style?.remove();
