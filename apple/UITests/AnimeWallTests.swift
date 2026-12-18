@@ -522,15 +522,20 @@ final class AnimeWallTests: XCTestCase {
                   let range = Range(match.range(at: 1), in: text) else { return "" }
             return String(text[range])
         }
+        // Every step below flies once. The route can reach its page a moment before that flight starts (忙 still 0),
+        // so a step is over when its flight has been counted as well, not on the route alone.
+        var awaited = 0
         func settled(_ what: String, timeout: TimeInterval = 10, _ done: @escaping (String) -> Bool) {
+            awaited += 1
             let end = Date().addingTimeInterval(timeout)
-            while !(value("忙") == "0" && done(value("栈"))), Date() < end { Thread.sleep(forTimeInterval: 0.3) }
-            if value("忙") == "0" && done(value("栈")) { return }
+            func over() -> Bool { (Int(value("共")) ?? -1) >= awaited && value("忙") == "0" && done(value("栈")) }
+            while !over(), Date() < end { Thread.sleep(forTimeInterval: 0.3) }
+            if over() { return }
             // Late: what the page shows, then whether the flight ends at all within 30 s more.
             let late = line()
             keep(app, "回墙-超时-" + what)
             let more = Date().addingTimeInterval(30)
-            while !(value("忙") == "0" && done(value("栈"))), Date() < more { Thread.sleep(forTimeInterval: 0.5) }
+            while !over(), Date() < more { Thread.sleep(forTimeInterval: 0.5) }
             XCTFail(what + " (not within \(Int(timeout)) s)\n" + late + "\nafter 30 s more: " + line())
         }
         func flights() -> [String] { value("飞").split(separator: ",").map(String.init) }
@@ -600,6 +605,7 @@ final class AnimeWallTests: XCTestCase {
 
         // 1. A poster, the work's episode card, the show's title link, 返回.
         let before = flown()
+        awaited = before
         let (firstCard, firstInBand) = poster()
         firstCard.tap()
         settled("A tap on a poster opens the work") { $0.hasPrefix("首>墙>S") && $0.split(separator: ">").count == 3 }
