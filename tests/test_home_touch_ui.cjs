@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'..'),routes={
  '/data.js':{path:path.join(root,'native/homeData.js')},'/gallery.js':{path:process.env.TIGEREST_GALLERY_SOURCE||path.join(root,'native/homeGallery.js')},
  '/poster.svg':{type:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="720"><rect width="480" height="720" fill="#79623b"/></svg>'}
 };
-for(const name of ['anime','movies','series','favorites'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
+for(const name of ['anime','movies','series','favorites','tigerest'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
 withBrowser(routes,async({evaluate,call})=>{
  await evaluate('(()=>{'+back+'})()');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});

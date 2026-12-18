@@ -16,7 +16,8 @@ for(let i=0;i<40;i++){
  routes['/p/'+i+'.svg']={type:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="hsl(${hue(i)},45%,34%)"/><circle cx="200" cy="230" r="110" fill="hsl(${hue(i)+180},60%,70%)" opacity=".6"/></svg>`};
  routes['/b/'+i+'.svg']={type:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="hsl(${hue(i)},40%,24%)"/><circle cx="1100" cy="350" r="240" fill="hsl(${hue(i)+180},60%,70%)" opacity=".55"/></svg>`};
 }
-for(const name of ['anime','movies','series','favorites'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
+for(const name of ['anime','movies','series','favorites','tigerest'])routes['/art/'+name+'.png']={type:'image/png',path:path.join(root,'native/home-art',name+'.png')};
+assert.deepEqual(fs.readFileSync(routes['/art/tigerest.png'].path),fs.readFileSync(path.join(root,'resources/images/icon.png')),'use the actual application icon');
 
 // A white still or a user's white banner must leave the labels readable. Hide
 // the actual glyphs so the screenshot samples the composited backdrop underneath.
@@ -112,6 +113,10 @@ withBrowser(routes,async({evaluate,call})=>{
   await g.start({});
   check(getComputedStyle(document.querySelector('.skinHeader')).display==='none'&&getComputedStyle(document.querySelector('.mainDrawer')).display==='none','original chrome hidden on the home');
   check(g.root.dataset.style==='v3'&&!document.querySelector('.tg-home-style-button'),'v3 design, no style switcher');
+  const mark=g.bar.querySelector('.tg-home-brand img');
+  check(mark?.src.endsWith('/tigerest.png')&&!mark.draggable,'use the untinted brand image');
+  await mark.decode();
+  check(mark.naturalWidth===512&&mark.naturalHeight===512,'the packaged icon decodes');
   check(!g.root.classList.contains('tg-entered')&&g.animations.length===4,'four parts rise in: '+g.animations.length);
   check([g.hero,g.today,g.nav,g.rail].every(node=>g.animations.some(a=>a.effect.target===node)),'stage, today, folders and rows each animate');
   check(g.animations.every(a=>a.effect.getTiming().duration<=420),'the entrance is short');
@@ -584,11 +589,13 @@ withBrowser(routes,async({evaluate,call})=>{
    return {overflow:g.root.scrollWidth-g.host.clientWidth,hero:box(g.hero).toJSON(),today:box(g.today).toJSON(),nav:box(g.nav).toJSON(),tabs:getComputedStyle(g.tabs).display,links:getComputedStyle(g.links).display,
     columns:getComputedStyle(g.libraryList).gridTemplateColumns.split(' ').length,folder:box(g.libraryList.firstElementChild).width,cover:box(cover).toJSON(),badge:badge?box(badge).toJSON():null,poster:box(cover.querySelector('.tg-cover-poster')).toJSON(),
     arrow:box(g.rows.recent.next).width,host:g.host.getBoundingClientRect().height,bar:box(g.bar).toJSON(),brandFits:g.bar.querySelector('.tg-home-brand').scrollWidth<=g.bar.querySelector('.tg-home-brand').clientWidth+1,
-    toolsFit:g.tools.scrollWidth<=g.tools.clientWidth+1}})()`);
+    logo:box(g.bar.querySelector('.tg-home-brand img')).toJSON(),toolsFit:g.tools.scrollWidth<=g.tools.clientWidth+1}})()`);
   const where=width+'x'+height+' '+JSON.stringify(m);
   assert.ok(m.overflow<=1,'nothing runs off the side at '+where);
   assert.equal(Math.round(m.host),height,'the home takes the window height at '+where);
   assert.ok(m.brandFits&&m.toolsFit,'the top bar fits at '+where);
+  assert.equal(m.logo.width,width>760?30:26,'brand size at '+where);
+  assert.equal(m.logo.height,m.logo.width,'square brand at '+where);
   if(width>760){
    assert.ok(m.today.left>m.hero.right&&Math.abs(m.today.top-m.hero.top)<1,'today beside the picture at '+where);
    assert.equal(m.tabs,'none');assert.equal(m.links,'flex');assert.ok(m.columns>=3&&8%m.columns!==1&&m.folder>=200,'folders in even rows of wide banners at '+where);

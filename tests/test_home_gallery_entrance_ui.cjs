@@ -23,7 +23,7 @@ const routes = {
     '/gallery.js': {path: path.join(root, 'native/homeGallery.js')},
     '/poster.svg': {type: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#315064"/></svg>'},
 };
-for (const name of ['anime', 'movies', 'series', 'favorites']) routes['/home-art/' + name + '.png'] = {type: 'image/png', path: path.join(root, 'native/home-art', name + '.png')};
+for (const name of ['anime', 'movies', 'series', 'favorites', 'tigerest']) routes['/home-art/' + name + '.png'] = {type: 'image/png', path: path.join(root, 'native/home-art', name + '.png')};
 
 withBrowser(routes, async ({call, evaluate}) => {
     await call('Emulation.setDeviceMetricsOverride', {width: 948, height: 847, deviceScaleFactor: 1, mobile: true});

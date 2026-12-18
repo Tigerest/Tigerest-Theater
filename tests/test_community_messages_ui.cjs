@@ -3,12 +3,13 @@ const withBrowser=require('./community_browser.cjs');
 const repo=path.join(__dirname,'..');
 // QtWebEngine must exercise the scripts embedded in the executable. Chromium
 // loads source files explicitly because it has no native shell injection.
-const scripts=process.argv.includes('--webengine')?'':'<script src="/client.js"></script><script src="/messages.js"></script><script src="/plugin.js"></script>';
+const scripts=process.argv.includes('--webengine')?'':'<script src="/client.js"></script><script src="/messages.js"></script><script src="/plugin.js"></script><script src="/gallery.js"></script>';
 const routes={
     '/':{type:'text/html',body:'<!doctype html><meta charset="utf-8"><style>body{background:#151923;color:#e7edf7;font:16px sans-serif}.headerRight{display:flex;justify-content:flex-end}</style><div class="headerRight"></div><div class="itemView"><div class="itemMainScrollSlider"><h1>媒体详情</h1></div></div>'+scripts},
     '/client.js':{path:path.join(repo,'native/communityClient.js')},
     '/messages.js':{path:path.join(repo,'native/communityMessages.js')},
     '/plugin.js':{path:path.join(repo,'native/communityPlugin.js')},
+    '/gallery.js':{path:path.join(repo,'native/homeGallery.js')},
 };
 async function run(){
     assert.ok(fs.existsSync(routes['/messages.js'].path),'message center implementation must exist');
@@ -16,7 +17,7 @@ async function run(){
         const result=await evaluate('('+ (async function(){
             const check=(v,m)=>{if(!v)throw Error(m);};
             const wait=async(fn)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('condition timeout');};
-            await wait(()=>window.TigerestCommunityMessages&&window._communityPlugin);
+            await wait(()=>window.TigerestCommunityMessages&&window._communityPlugin&&window.TigerestHomeGallery);
             const find=(label,root=document)=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent===label);
             const click=label=>{const b=find(label);check(b,'button: '+label);b.click();};
             let token='fixture-token',unread=2,hold=false,release,missing=false,unavailable=false,expire=false,unauthorized=false,anchorMissing=false;
@@ -71,6 +72,26 @@ async function run(){
             copy.click();await wait(()=>document.querySelector('[data-message-id="notification1"]'));
             plugin.messages.close();
             check(document.activeElement===copy,'closing returns focus to the copy that opened it');
+            // The gallery is created after sign-in. Its toolbar must work on the
+            // first frame, before the community plugin's next account poll.
+            const host=document.createElement('main');document.body.prepend(host);
+            const gallery=new window.TigerestHomeGallery(host,{apiProvider:()=>api});
+            const bell=gallery.tools.querySelector('[data-tigerest-messages]');
+            check(bell&&!bell.hidden&&bell.querySelector('svg path'),'home mounts the bell immediately');
+            check(bell.title==='消息中心，2 条未读消息'&&bell.getAttribute('aria-label')===bell.title,'home names the unread count');
+            check(bell.hasAttribute('data-unread')&&parseFloat(getComputedStyle(bell,'::after').width)>=6,'home shows an unread dot');
+            plugin.messages.updateUnread({unreadCount:0});
+            check(!bell.hasAttribute('data-unread')&&bell.title==='消息中心'&&bell.querySelector('svg path'),'no unread messages still leaves the bell');
+            plugin.messages.updateUnread({unreadCount:2});
+            check(copy.textContent==='消息 · 2','the wall keeps its text entry');
+            document.querySelector('.headerRight').classList.add('skinHeader');
+            document.body.classList.add('tg-home-active');
+            bell.focus();bell.click();
+            await wait(()=>document.querySelector('[data-message-id="notification1"]'));
+            check(document.querySelector('#tigerest-messages').contains(document.activeElement),'focus enters the message center');
+            click('关闭');
+            check(document.activeElement===bell,'closing returns to the visible home bell');
+            document.body.classList.remove('tg-home-active');host.hidden=true;
             document.querySelector('#tigerest-message-entry').click();
             await wait(()=>document.querySelector('[data-message-id="notification1"]'));
             const panel=document.querySelector('#tigerest-messages');
@@ -130,11 +151,15 @@ async function run(){
             token=null;plugin.messages.sync();release();await new Promise(r=>setTimeout(r,20));
             check(!document.querySelector('#tigerest-message-entry'),'logged out entry removed, stale request discarded');
             check(copy.hidden,'logged out wall copy hidden');
+            check(bell.hidden,'logged out home bell hidden');
+            plugin.messages.sync();check(bell.hidden,'a poll with no token cannot reveal the bell');
             token='fixture-token';handlers.localusersignedin();missing=true;plugin.messages.open();
+            check(!bell.hidden&&bell.querySelector('svg path'),'signing back in restores the bell');
             await wait(()=>document.querySelector('#tigerest-messages')?.textContent.includes('升级评论服务'));
             missing=false;plugin.messages.close();plugin.messages.open();await wait(()=>document.querySelector('[data-message-id="notification1"]'));
             unauthorized=true;click('刷新消息');await wait(()=>!document.querySelector('#tigerest-messages'));
             check(!document.querySelector('#tigerest-message-entry'),'expired account clears private messages immediately');
+            check(bell.hidden,'expired account hides the home bell too');
             unauthorized=false;handlers.localusersignedin();plugin.messages.open();await wait(()=>document.querySelector('[data-message-id="notification1"]'));
             summaryHold=true;releaseSummary=null;plugin.messages.refreshSummary();await wait(()=>releaseSummary);
             click('刷新消息');await wait(()=>!plugin.messages.state.loading);
@@ -147,6 +172,7 @@ async function run(){
             check(!document.querySelector('#tigerest-message-entry'),'delayed unauthorized tab clears the current account');
             handlers.localusersignedin();plugin.messages.open();await wait(()=>document.querySelector('[data-message-id="notification1"]'));
             window.fixturePlugin=plugin;
+            window.fixtureGallery=gallery;
             return {passed:true,requests:requests.length};
         }).toString()+')()');
         assert.equal(result.passed,true);
@@ -154,7 +180,20 @@ async function run(){
             await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
             const shot=await call('Page.captureScreenshot',{format:'png'});fs.writeFileSync(process.env.MESSAGE_SCREENSHOT,Buffer.from(shot.data,'base64'));
         }
-        await evaluate('window.fixturePlugin.destroy()');console.log(JSON.stringify(result));
+        if(!webengine&&!process.env.TIGEREST_ANDROID_FIXTURE){
+            await evaluate(`fixturePlugin.messages.close();fixtureGallery.host.hidden=false;document.body.classList.add('tg-home-active')`);
+            for(const width of [320,390,768,1024,1440]){
+                await call('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:false});
+                const hit=await evaluate(`(() => {
+                    const b=fixtureGallery.tools.querySelector('[data-tigerest-messages]'),r=b.getBoundingClientRect();
+                    const icon=b.querySelector('svg').getBoundingClientRect();
+                    return r.width>=36&&r.height>=36&&icon.width>=20&&icon.height>=20&&
+                        b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                })()`);
+                assert.ok(hit,'home bell is visible and unobstructed at '+width);
+            }
+        }
+        await evaluate('window.fixtureGallery.destroy();window.fixturePlugin.destroy()');console.log(JSON.stringify(result));
     });
 }
 run().catch(e=>{console.error(e.message);process.exitCode=1;});

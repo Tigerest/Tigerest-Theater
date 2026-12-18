@@ -69,6 +69,10 @@
       /* Below 50em Emby labels its round buttons underneath; they keep that. */
       @media not all and (min-width: 50em) {
         .itemView .mainDetailButtons > .detailButton.fab { background: transparent !important; min-height: 0; border-radius: 12px !important; }
+        .itemView.tg-detail-live .mainDetailButtons > .detailButton-autotext { min-width: 3.1em; }
+        .itemView.tg-detail-live .detailButton-autotext-text { white-space: nowrap; }
+        .itemView.tg-detail-live .mainDetailButtons { column-gap: 8px; flex-wrap: wrap; }
+        .itemView.tg-detail-live .mainDetailButtons > .detailButton.raised { padding-inline: 12px !important; }
       }
       @media (min-width: 50em) {
         .itemView .mainDetailButtons > .detailButton.fab { width: 49px; height: 49px; padding: 0 !important; }
@@ -136,6 +140,87 @@
       @media (prefers-reduced-motion: reduce) {
         .tg-detail-art img { transition: none; }
       }
+      /* Only replace the Emby chrome while a live item has our navigation.
+         The native drawer and header remain mounted for their real actions. */
+      body:has(.itemView.tg-detail-live:not(.hide):not([hidden])) :is(.mainDrawer, .skinHeader, #tigerest-update-button.tg-update-fallback) { display: none !important; }
+      .itemView.tg-detail-live {
+        --tg-detail-edge: clamp(20px, 4.5vw, 104px);
+        --tg-detail-left: calc(var(--tg-detail-edge) + var(--tgs-safe-left, 0px));
+        --tg-detail-right: calc(var(--tg-detail-edge) + var(--tgs-safe-right, 0px));
+        --tg-detail-bar-height: calc(74px + var(--tgs-safe-top, 0px));
+        left: 0 !important; right: 0 !important; inset-inline: 0 !important; width: 100% !important; max-width: none !important;
+        margin-inline: 0 !important; padding-inline: 0 !important; box-sizing: border-box;
+        scroll-padding-top: calc(var(--tg-detail-bar-height) + 12px);
+      }
+      .itemView.tg-detail-live > .itemMainScrollSlider { padding-top: var(--tg-detail-bar-height) !important; }
+      .tg-detail-bar.tg-home-bar {
+        --accent: var(--tgs-accent, #FFB638); --pad-l: var(--tg-detail-left); --pad-r: var(--tg-detail-right);
+        order: -1; flex: none; box-sizing: border-box; height: var(--tg-detail-bar-height); min-height: 0;
+        margin: 0 0 calc(-1 * var(--tg-detail-bar-height)); z-index: 12;
+        backdrop-filter: none; -webkit-backdrop-filter: none;
+        color: #f6f8fc; font: 15px/1.5 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+        background: linear-gradient(#090c12a6, transparent); transition: background-color .18s ease;
+      }
+      .tg-detail-bar.is-scrolled { background-color: var(--tgs-bg, #10131A); }
+      .tg-detail-bar .tg-home-brand, .tg-detail-bar .tg-home-links { flex-shrink: 0; }
+      .tg-detail-bar .tg-home-tool, .tg-detail-bar .tg-home-window-mode { flex: none; }
+      .tg-detail-bar .tg-home-window-mode { width: 40px; height: 40px; border-radius: 12px; }
+      .tg-detail-bar .tg-home-window-mode:hover { background: #ffffff17; }
+      .tg-detail-bar .tigerest-window-label { display: none; }
+      .tg-detail-bar [data-go="appearance"] { position: relative; margin-left: 10px; }
+      .tg-detail-bar [data-go="appearance"]::before { content: ''; position: absolute; left: -10px; height: 18px; border-left: 1px solid #ffffff38; }
+      .tg-detail-bar .tg-detail-menu-button { border-radius: 50%; width: 34px; height: 34px; min-width: 34px; background: #ffffff18; border: 1px solid #ffffff40; }
+      .tg-detail-bar .tg-detail-menu-button:is(:hover,[aria-expanded=true]) { border-color: var(--accent); }
+      .tg-detail-bar .tg-detail-menu {
+        position: absolute; top: calc(100% - 4px); right: var(--pad-r); width: min(272px, calc(100% - var(--pad-l) - var(--pad-r)));
+        max-height: calc(100vh - var(--tg-detail-bar-height) - 18px - var(--tgs-safe-bottom, 0px));
+        padding: 7px; overflow: auto; overscroll-behavior: contain; background: #20252f; border: 1px solid #ffffff20;
+        box-shadow: 0 18px 60px #0008; border-radius: 16px;
+      }
+      .tg-detail-menu button { justify-content: flex-start; text-align: left; width: 100%; min-height: 42px; padding: 8px 13px; border-radius: 10px; overflow-wrap: anywhere; }
+      .tg-detail-menu button:is(:hover,:focus-visible) { background: #ffffff12; color: white; }
+      .tg-detail-menu hr { border: 0; border-top: 1px solid #ffffff18; margin: 6px 10px; }
+      .tg-detail-live .tg-detail-back {
+        display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; line-height: 24px; min-height: 36px; max-width: 100%;
+        border: none; background: none; color: #c1c9d6; font-size: 14px; padding: 0; margin: 0 0 12px; cursor: pointer;
+      }
+      .tg-detail-back::before { content: ''; width: 7px; height: 7px; margin-left: 3px; transform: rotate(45deg); border: solid currentColor; border-width: 0 0 1.5px 1.5px; }
+      .tg-detail-back:focus-visible { outline: 2px solid var(--tgs-accent, #FFB638); outline-offset: 2px; }
+      .tg-detail-back:hover { color: white; }
+      .tg-detail-live .itemPrimaryNameContainer:has(> .tg-detail-back) { display: flex; align-items: center; gap: 0; }
+      .tg-detail-live .itemPrimaryNameContainer > .tg-detail-back { margin: 0; min-width: 26px; font-size: 0; }
+      .tg-detail-live .itemPrimaryNameContainer:has(> .tg-detail-back) .itemName-primary a::before { display: none; }
+      @media (min-width: 50em) {
+        .itemView.tg-detail-live.tg-detail-has-art .detailMainContainer { padding-inline: var(--tg-detail-left) var(--tg-detail-right) !important; padding-top: clamp(14px, 1.8vw, 42px) !important; }
+        .itemView.tg-detail-live.tg-detail-has-art .detailTextContainer { display: flex; flex-direction: column; align-items: flex-start; max-width: min(54vw, 790px); }
+        .tg-detail-live.tg-detail-has-art .detailTextContainer > * { max-width: 100%; }
+        .tg-detail-live.tg-detail-has-art .mainDetailButtons { order: 1; flex-wrap: wrap; }
+        .tg-detail-live.tg-detail-has-art .detailResumeInfo { order: 2; flex-basis: 100%; }
+        .tg-detail-live .tg-detail-art::after { background: linear-gradient(180deg,#080b10bc,transparent 32%,transparent 56%,var(--tgs-bg,#10131A) 99.5%); }
+      }
+      @media (min-width: 50em) and (max-width: 1000px) {
+        .itemView.tg-detail-live .mainDetailButtons { gap: 8px; }
+        .itemView.tg-detail-live .mainDetailButtons > .detailButton { min-height: 44px; font-size: 14px; }
+        .itemView.tg-detail-live .mainDetailButtons > .detailButton.raised { padding-inline: 14px !important; }
+        .itemView.tg-detail-live .mainDetailButtons > .detailButton.fab { width: 44px; height: 44px; }
+      }
+      @media (max-width: 980px) {
+        .tg-detail-bar .tg-home-brand b { display: none; }
+        .tg-detail-bar .tg-home-tools { gap: 3px; }
+      }
+      @media (max-width: 760px) {
+        .itemView.tg-detail-live { --tg-detail-bar-height: calc(60px + var(--tgs-safe-top, 0px)); --tg-detail-edge: 16px; }
+        .tg-detail-bar .tg-home-brand b { display: block; }
+        .tg-detail-bar.tg-home-bar { gap: 6px; }
+        .tg-detail-bar .tg-home-tool, .tg-detail-bar .tg-home-window-mode { width: 36px; }
+        .tg-detail-bar [data-go="appearance"] { margin-left: 0; }
+        .tg-detail-bar [data-go="appearance"]::before { display: none; }
+        .tg-detail-live .tg-detail-back { margin: 0 4px 0 0; min-width: 28px; font-size: 0; align-self: center; justify-content: center; }
+        .tg-detail-back::before { width: 10px; height: 10px; }
+      }
+      @media (max-width: 530px) { .tg-detail-bar .tg-home-brand b { display: none; } }
+      @media (max-width: 389px) { .tg-detail-bar .tg-home-window-mode { display: none; } }
+      @media (prefers-reduced-motion: reduce) { .tg-detail-bar.tg-home-bar { transition: none; } }
     `;
 
     let style = null;
@@ -177,10 +262,10 @@
         } catch (error) { return null; }
     }
 
-    function imageAddress(item, api) {
+    function imageAddress(item, api, maxWidth) {
         const art = artOf(item);
         if (!art || typeof api?.getImageUrl !== 'function') return '';
-        const width = Math.min(2560, Math.max(960, Math.round((window.innerWidth || 1440) * .75 * (window.devicePixelRatio || 1) / 160) * 160));
+        const width = maxWidth || Math.min(2560, Math.max(960, Math.round((window.innerWidth || 1440) * .75 * (window.devicePixelRatio || 1) / 160) * 160));
         try {
             const address = api.getImageUrl(art.id, {type: art.type, tag: art.tag, maxWidth: width, quality: 90});
             const url = new URL(address, location.href);
@@ -198,6 +283,755 @@
     }
 
     const shown = new WeakMap();
+
+    // The wall plugin receives Emby's real router, including the poster-flight
+    // wrapper. Keep native navigation until those services are available.
+    let services = null, activeView = null;
+
+    function navigation(view, state, api) {
+        const {router} = services;
+        const Gallery = window.TigerestHomeGallery;
+        const {bar, links, tools, paletteButton, searchButton} = Gallery.createHeader({}, 'library');
+        bar.classList.add('tg-detail-bar');
+        bar.setAttribute(OWNED, 'detail-page');
+        const signal = new AbortController();
+        const live = () => !signal.signal.aborted && shown.get(view) === state && state.account === session()?.key;
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'tg-detail-back';
+        back.setAttribute(OWNED, 'detail-page');
+        back.setAttribute('aria-label', '返回上一页');
+        back.textContent = '返回';
+        back.onclick = () => { if (live()) router.back(); };
+        const compact = matchMedia('(max-width: 760px)');
+        const positionBack = () => {
+            const text = view.querySelector('.detailTextContainer');
+            const parent = text?.querySelector('.itemPrimaryNameContainer:has(.itemName-primary a)');
+            const host = compact.matches || !text ? bar : parent || text;
+            if (back.parentElement !== host) host.prepend(back);
+        };
+        compact.addEventListener('change', positionBack, {signal: signal.signal});
+        positionBack();
+
+        const menuButton = document.createElement('button');
+        menuButton.className = 'tg-home-tool tg-detail-menu-button';
+        menuButton.type = 'button';
+        menuButton.setAttribute('aria-label', '账户与更多菜单');
+        menuButton.setAttribute('aria-expanded', 'false');
+        menuButton.title = '账户与更多菜单';
+        menuButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 6.5 0 0 1 15 0" stroke-linecap="round"/></svg>';
+        tools.append(menuButton);
+        const menu = document.createElement('div');
+        menu.className = 'tg-detail-menu';
+        menu.hidden = true;
+        bar.append(menu);
+        const schedule = links.querySelector('[data-go=schedule]');
+        const library = links.querySelector('[data-go=library]');
+        const home = () => router.goHome ? router.goHome() : router.show('/home');
+        const search = () => router.showSearch ? router.showSearch() : document.querySelector('.drawer-search, .headerSearchButton')?.click();
+        searchButton.hidden = !router.showSearch && !document.querySelector('.drawer-search, .headerSearchButton');
+        paletteButton.hidden = !router.show;
+        let folders = [], week = null, opener = null;
+        const close = (focus = false) => {
+            menu.hidden = true;
+            opener?.setAttribute('aria-expanded', 'false');
+            if (focus) opener?.focus({preventScroll: true});
+            opener = null;
+            menu.replaceChildren();
+        };
+        const run = action => {
+            if (!live()) return;
+            close();
+            Promise.resolve().then(action).catch(error => console.warn('Tigerest Theater: item navigation failed', error));
+        };
+        const add = (label, action) => {
+            const button = document.createElement('button');
+            button.type = 'button'; button.textContent = label;
+            button.onclick = event => { event.stopPropagation(); run(action); };
+            menu.append(button);
+        };
+        const openFolder = item => router.showItem({...item, ServerId: api.serverId()}, api.serverId());
+        const actions = {
+            home, search,
+            favorites: () => router.show('/home?tab=favorites'),
+            schedule: () => week && window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()}),
+            appearance: () => router.show('/plugins/tigerest-native-settings/settings/appearance.html'),
+        };
+        const choices = (anchor, foldersOnly) => {
+            const wasOpen = opener === anchor;
+            close();
+            if (wasOpen || !live()) return;
+            opener = anchor;
+            opener.setAttribute('aria-expanded', 'true');
+            if (!foldersOnly) {
+                if (compact.matches) {
+                    add('首页', home);
+                    add('媒体库', () => choices(menuButton, true));
+                    if (!schedule.hidden) add('新番时间表', actions.schedule);
+                    add('收藏', actions.favorites);
+                    menu.append(document.createElement('hr'));
+                }
+                if (router.showUserMenu) add('账户', () => router.showUserMenu({positionTo: menuButton, positionX: 'right', positionY: 'bottom', transformOrigin: 'right top'}));
+                // Delegate server-specific commands (casting, client settings,
+                // metadata etc.) to their own handlers. Never copy HTML or IDs.
+                const selectors = '.skinHeader .headerRight button, .mainDrawer .navMenuOption';
+                for (const node of document.querySelectorAll(selectors)) {
+                    if (node.matches('#tigerest-message-entry,#tigerest-update-button,.headerSearchButton,.drawer-search,.drawer-home') ||
+                        (node.matches('.headerUserButton') && router.showUserMenu) ||
+                        (node.id === 'tigerest-window-mode-button' && tools.querySelector('[data-tigerest-window-mode]')?.getClientRects().length) ||
+                        node.disabled || node.closest('.hide,[hidden],.tigerest-moved-settings-row') ||
+                        getComputedStyle(node).display === 'none') continue;
+                    const label = node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent;
+                    if (label?.trim()) add(label.trim(), () => node.click());
+                }
+            } else {
+                for (const folder of folders) add(folder.Name, () => openFolder(folder));
+            }
+            if (!menu.childElementCount) add('返回首页', home);
+            menu.hidden = false;
+            menu.querySelector('button').focus({preventScroll: true});
+        };
+        menuButton.onclick = () => choices(menuButton, false);
+        library.setAttribute('aria-expanded', 'false');
+        bar.addEventListener('click', event => {
+            const target = event.target.closest('[data-go]');
+            if (!target) return;
+            const name = target.dataset.go;
+            if (name === 'library') choices(target, true);
+            else if (actions[name]) run(actions[name]);
+        });
+        bar.addEventListener('keydown', event => {
+            if (!menu.hidden && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
+        });
+        const outside = event => { if (opener && !opener.contains(event.target) && !menu.contains(event.target)) close(); };
+        document.addEventListener('pointerdown', outside, {capture: true, signal: signal.signal});
+        document.addEventListener('focusin', outside, {signal: signal.signal});
+        const scroll = () => bar.classList.toggle('is-scrolled', view.scrollTop > 12);
+        view.addEventListener('scroll', scroll, {passive: true, signal: signal.signal});
+        scroll();
+        view.prepend(bar);
+        view.classList.add('tg-detail-live');
+        document.dispatchEvent(new Event('tigerest-message-entry-mounted'));
+        if (api.getUserViews && window.TigerestHomeData) {
+            new window.TigerestHomeData(api).candidates(signal.signal).then(rows => {
+                if (!live()) return;
+                folders = rows.filter(row => !row.kind && row.Id && row.Name);
+                week = Gallery.scheduleLibrary(folders);
+                schedule.hidden = !(week && window.TigerestAnimeIndex?.instance?.enabled?.() && window.TigerestAnimeWall?.showSchedule);
+                const parent = folders.find(folder => folder.Id === state.item.ParentId);
+                if (parent) back.textContent = parent.Name;
+            }).catch(() => { /* The home and original drawer commands still work offline. */ });
+        }
+        return () => { signal.abort(); bar.remove(); back.remove(); view.classList.remove('tg-detail-live'); };
+    }
+
+    function deactivate(view) {
+        const state = shown.get(view);
+        if (state?.closeNav) {
+            // Removing the header shortens the scroll range. At the last row
+            // Chromium clamps scrollTop before Emby has saved the old view.
+            state.scrollTop = view.scrollTop;
+            state.closeNav();
+            state.closeNav = null;
+        }
+        if (activeView === view) activeView = null;
+    }
+    function activate(view, state, current) {
+        if (activeView && activeView !== view) deactivate(activeView);
+        activeView = view;
+        if (!services?.router?.back || !window.TigerestHomeGallery?.createHeader || !current?.api ||
+            !view.querySelector('.itemMainScrollSlider') || state.closeNav || !view.isConnected) return;
+        state.closeNav = navigation(view, state, current.api);
+        if (state.scrollTop != null) {
+            view.scrollTop = state.scrollTop;
+            delete state.scrollTop;
+        }
+        // Emby caches the series when opening an episode. Keep the actual
+        // cards (including the return target), season, sort and tab until it
+        // evicts the view. Only the active page owns the document controls.
+        if (!state.closeSections && state.type !== 'Movie') {
+            state.closeSections = makeSections(view, state.item, current.api, services.router);
+        }
+        if (!state.eviction && view.parentElement) {
+            state.eviction = new MutationObserver(() => {
+                if (!view.isConnected) clear(view);
+            });
+            state.eviction.observe(view.parentElement, {childList: true});
+        }
+    }
+    function onViewHide(event) {
+        if (event.target === activeView) deactivate(activeView);
+    }
+
+    // Episode and section controllers
+    // The entire season flows with the detail page, including the last row. Keep Emby's
+    // own sections alive so a missing API, a stale account or an empty season is safe.
+    function makeEpisodes(view, item, api, router, host) {
+        const series = token(item.Type === 'Series' ? item.Id : item.SeriesId);
+        const account = session(), user = api?.getCurrentUserId?.(), server = account?.server || item.ServerId;
+        if (!series || !user || !server || !host || typeof api.getEpisodes !== 'function' ||
+            typeof router?.showItem !== 'function' || (item.ServerId && String(item.ServerId) !== server)) return () => {};
+
+        const node = (tag, name, text) => {
+            const el = document.createElement(tag);
+            if (name) el.className = 'tg-ep-' + name;
+            if (text != null) el.textContent = text;
+            return el;
+        };
+        const style = node('style');
+        style.setAttribute(OWNED, 'detail-page');
+        style.textContent = `
+          .itemView[data-tg-episodes="Series"] .seriesItemsSection,
+          .itemView[data-tg-episodes="Season"] .trackListSection,
+          .itemView[data-tg-episodes="Episode"] .moreFromSeasonSection { display:none !important }
+          .tg-detail-episodes { --ep-ink:#f5f7fc; --ep-sub:#acb7c8; --ep-accent:var(--tgs-accent,#ffb638); min-width:0 }
+          .tg-detail-episodes .tg-ep-tools { display:flex; align-items:center; gap:clamp(8px,1.2vw,18px); padding-top:16px; margin-bottom:18px; color:var(--ep-ink) }
+          .tg-detail-episodes button, .tg-detail-episodes select {
+            appearance:none; -webkit-appearance:none; cursor:pointer; font:inherit; color:inherit; border:0; background:none; margin:0; padding:0; box-sizing:border-box;
+          }
+          .tg-detail-episodes :is(button,select):focus-visible { outline:2px solid var(--ep-accent); outline-offset:3px }
+          .tg-detail-episodes svg { display:block; pointer-events:none }
+          .tg-detail-episodes .tg-ep-choose { display:flex; min-width:0; max-width:min(36%,22em); align-items:center; position:relative; font-size:16px; font-weight:600 }
+          .tg-detail-episodes .tg-ep-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:24px; line-height:40px }
+          .tg-detail-episodes .tg-ep-season { position:absolute; inset:0; width:100%; height:100%; opacity:0; color-scheme:dark }
+          .tg-detail-episodes .tg-ep-choose:has(:focus-visible) { outline:2px solid var(--ep-accent); outline-offset:3px; border-radius:6px }
+          .tg-detail-episodes .tg-ep-season:disabled { cursor:default }
+          .tg-detail-episodes .tg-ep-season option, .tg-detail-episodes .tg-ep-season optgroup { background:#222731; color:var(--ep-ink) }
+          .tg-detail-episodes .tg-ep-choose svg { position:absolute; right:0 }
+          .tg-detail-episodes .tg-ep-season:disabled+svg { display:none }
+          .tg-detail-episodes .tg-ep-count { color:var(--ep-sub); white-space:nowrap; margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums }
+          .tg-detail-episodes .tg-ep-switch { display:flex; flex:none; padding:3px; border-radius:10px; background:#ffffff10 }
+          .tg-detail-episodes .tg-ep-tools button { display:grid; place-items:center; width:36px; height:32px; border-radius:7px; color:var(--ep-sub) }
+          .tg-detail-episodes .tg-ep-switch [aria-pressed=true] { background:#ffffff21; color:white; box-shadow:0 2px 5px #0002 }
+          .tg-detail-episodes .tg-ep-sort[aria-pressed=true] { color:var(--ep-accent) }
+          .tg-detail-episodes .tg-ep-sort[aria-pressed=true] svg { transform:scaleY(-1) }
+          .tg-detail-episodes .tg-ep-error { font-size:14px; color:var(--ep-sub); margin:0 0 16px }
+          .tg-detail-episodes .tg-ep-cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:28px clamp(12px,1.7vw,30px); align-items:start }
+          .tg-detail-episodes .tg-ep-card { position:relative; min-width:0; color:var(--ep-ink); --still-width:100% }
+          .tg-detail-episodes .tg-ep-link { display:block; width:100%; text-align:left; border-radius:12px }
+          .tg-detail-episodes .tg-ep-still { display:block; position:relative; overflow:hidden; aspect-ratio:16/9; width:var(--still-width); border-radius:12px; background:linear-gradient(140deg,#29303e,#18202b); box-shadow:inset 0 0 0 1px #ffffff0d }
+          .tg-detail-episodes .tg-ep-still img.cardImage { display:block; position:absolute; inset:0; object-fit:cover; width:100%; height:100%; opacity:1; transform:none }
+          .tg-detail-episodes .tg-ep-runtime, .tg-detail-episodes .tg-ep-tick {
+            position:absolute; display:grid; place-items:center; color:white; background:#0d1019c4; border-radius:5px; font-size:12px; line-height:20px; backdrop-filter:blur(8px);
+          }
+          .tg-detail-episodes .tg-ep-runtime { right:9px; bottom:9px; padding:1px 6px; font-variant-numeric:tabular-nums }
+          .tg-detail-episodes .tg-ep-tick { border-radius:50%; width:22px; height:22px; left:9px; top:9px }
+          .tg-detail-episodes .tg-ep-progress { position:absolute; inset:auto 0 0; height:4px; background:#ffffff40 }
+          .tg-detail-episodes .tg-ep-progress i { display:block; height:100%; background:var(--ep-accent); border-radius:0 2px 2px 0 }
+          .tg-detail-episodes [aria-current=true] .tg-ep-still { outline:2px solid var(--ep-accent); outline-offset:2px }
+          .tg-detail-episodes [aria-current=true] .tg-ep-runtime { background:var(--ep-accent); color:var(--tgs-accent-ink,#14161c); font-weight:600 }
+          .tg-detail-episodes .tg-ep-text { display:block; min-width:0 }
+          .tg-detail-episodes .tg-ep-text strong, .tg-detail-episodes .tg-ep-text small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.45 }
+          .tg-detail-episodes .tg-ep-text strong { font-size:clamp(15px,1.1vw,19px); font-weight:600; margin-top:12px }
+          .tg-detail-episodes .tg-ep-number { margin-right:10px; font-weight:500; font-size:.93em; color:#97a4bb }
+          .tg-detail-episodes .tg-ep-text small { font-size:13px; margin-top:5px; color:var(--ep-sub) }
+          .tg-detail-episodes .tg-ep-overview { display:none }
+          .tg-detail-episodes .tg-ep-play { position:absolute; top:0; left:calc(var(--still-width) / 2); margin-top:calc(var(--still-width) * .28125); transform:translate(-50%,-50%); display:grid; place-items:center; border-radius:50%; background:white; color:#121621; width:42px; height:42px; opacity:0; pointer-events:none }
+          .tg-detail-episodes .tg-ep-play:focus-visible { opacity:1; pointer-events:auto }
+          @media (hover:hover) {
+            .tg-detail-episodes .tg-ep-card:hover .tg-ep-play { opacity:1; pointer-events:auto }
+            .tg-detail-episodes .tg-ep-card:hover img.cardImage { transform:scale(1.04); filter:brightness(.85) }
+            .tg-detail-episodes .tg-ep-tools button:hover, .tg-detail-episodes .tg-ep-choose:has(:enabled:hover) { color:var(--ep-accent) }
+          }
+          @media (prefers-reduced-motion:no-preference) {
+            .tg-detail-episodes .tg-ep-still img.cardImage { transition:transform .22s ease, filter .18s ease }
+            .tg-detail-episodes .tg-ep-play { transition:opacity .15s ease }
+          }
+          @media (max-width:1279px) { .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(4,minmax(0,1fr)) } }
+          @media (max-width:920px) { .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+          @media (max-width:600px) {
+            .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px }
+            .tg-detail-episodes .tg-ep-tools { gap:6px; margin-bottom:14px }
+            .tg-detail-episodes .tg-ep-choose { font-size:15px }
+            .tg-detail-episodes .tg-ep-label { padding-right:17px }
+            .tg-detail-episodes .tg-ep-count, .tg-detail-episodes .tg-ep-text small { font-size:12px }
+            .tg-detail-episodes .tg-ep-still { border-radius:9px }
+            .tg-detail-episodes .tg-ep-runtime { right:5px; bottom:6px; padding:0 4px; font-size:11px; line-height:18px }
+            .tg-detail-episodes .tg-ep-tick { left:6px; top:6px; width:19px; height:19px }
+            .tg-detail-episodes .tg-ep-number { margin-right:6px }
+            .tg-detail-episodes .tg-ep-text strong { margin-top:9px; font-size:14px }
+          }
+          .tg-detail-episodes .tg-ep-cards.is-list { grid-template-columns:minmax(0,1fr); gap:0 }
+          .tg-detail-episodes .is-list .tg-ep-card { --still-width:min(38%,256px); border-bottom:1px solid #ffffff17; padding-bottom:16px; margin-bottom:16px }
+          .tg-detail-episodes .is-list .tg-ep-link { display:flex; align-items:center; gap:clamp(12px,2vw,24px) }
+          .tg-detail-episodes .is-list .tg-ep-still { flex:none }
+          .tg-detail-episodes .is-list strong { margin-top:0 }
+          @media (min-width:601px) {
+            .tg-detail-episodes .is-list .tg-ep-overview { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; margin-top:10px; color:var(--ep-sub); font-size:14px; line-height:1.6 }
+          }
+        `;
+
+        const icon = (path, size = 19) => {
+            const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+            svg.setAttribute('viewBox','0 0 24 24');
+            svg.setAttribute('width',size); svg.setAttribute('height',size);
+            svg.setAttribute('aria-hidden','true');
+            const line = document.createElementNS(svg.namespaceURI,'path');
+            line.setAttribute('d',path); line.setAttribute('stroke','currentColor'); line.setAttribute('stroke-width','2');
+            line.setAttribute('stroke-linejoin','round'); line.setAttribute('stroke-linecap','round'); line.setAttribute('fill','none');
+            svg.append(line);
+            return svg;
+        };
+        const button = (name, title, path) => {
+            const el = node('button', name);
+            el.type = 'button';
+            el.setAttribute('aria-label', el.title = title);
+            if (path) el.append(icon(path));
+            return el;
+        };
+        const tools = node('div','tools'), choose = node('div','choose'), selector = node('select','season');
+        const count = node('span','count'), error = node('div','error'), cards = node('div','cards');
+        const sort = button('sort','改为倒序','M3 5h11M3 11h8M3 17h5M18 8v12m-4-4 4 4 4-4');
+        const grid = button('grid','网格视图','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
+        const list = button('list','列表视图','M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13');
+        const toggle = node('div','switch');
+        selector.setAttribute('aria-label','选择季');
+        error.setAttribute('role','status');
+        error.hidden = true;
+        // Only the selected name sets the width. The actual native picker covers it,
+        // retaining keyboard and mobile selection even on WebKit without field-sizing.
+        const choice = node('span','label');
+        choice.setAttribute('aria-hidden','true');
+        choose.append(choice,selector,icon('M5 9l7 7 7-7', 15));
+        toggle.append(grid,list);
+        tools.append(choose,count,sort,toggle);
+
+        let disposed = false, menuOpen = false, hideSpoilers = false, descending = false;
+        let selected = '', seasons = [], episodes = [], pending, refreshTimer;
+        const initial = new AbortController();
+        const {events, playback} = services || {};
+        const live = () => !disposed && host.isConnected && view.contains(host) && session()?.key === account?.key
+            && (!view.dataset.tgItem || view.dataset.tgItem === String(item.Id));
+        const matches = row => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server)
+            && (!row.SeriesId || String(row.SeriesId) === series);
+        const label = season => season.Name || (season.IndexNumber === 0 ? '特别篇' :
+            number(season.IndexNumber) !== null ? '第 ' + season.IndexNumber + ' 季' : '本季');
+        const clock = ticks => {
+            const seconds = Math.floor(ticks / 10000000), minutes = Math.floor(seconds / 60);
+            const pair = n => String(n).padStart(2, '0');
+            return (minutes >= 60 ? Math.floor(minutes / 60) + ':' : '') + pair(minutes % 60) + ':' + pair(seconds % 60);
+        };
+        const open = row => {
+            if (!live() || !row || window.TigerestHomeMotion?.busy) return;
+            if (row.Id === item.Id) { view.scrollTo?.({top:0}); return; }
+            router.showItem({...row, ServerId:server}, server);
+        };
+        async function play(row) {
+            if (!live()) return;
+            try {
+                const position = Number(row.UserData?.PlaybackPositionTicks);
+                await playback.play({ids:[row.Id], serverId:server, fullscreen:true, ...(position > 0 ? {startPositionTicks:position} : {})});
+            } catch { open(row); }
+        }
+        // Use the server's permission-aware item menu, including mark played and queue.
+        async function menu(event, row, anchor) {
+            if (!live() || !row || !api.getItem || !window.Emby?.importModule) return;
+            event.preventDefault();
+            if (menuOpen) return;
+            menuOpen = true;
+            try {
+                const [fresh, loaded, currentUser] = await Promise.all([
+                    api.getItem(user, row.Id), window.Emby.importModule('./modules/itemcontextmenu.js'), api.getCurrentUser?.()
+                ]);
+                const actions = loaded?.show ? loaded : loaded?.default;
+                if (!live() || !anchor.isConnected || !matches(fresh) || fresh.Id !== row.Id) return;
+                const did = await actions?.show?.({items:[fresh], user:currentUser, play:true, queue:true, programInfo:true,
+                    positionTo:anchor, positionY:'bottom', positionX:'after', ...(event.clientX || event.clientY
+                        ? {positionClientX:event.clientX, positionClientY:event.clientY} : {})});
+                if (did) refresh();
+            } catch (e) {
+                if (e && live()) console.warn('Tigerest Theater: episode menu unavailable');
+            } finally { menuOpen = false; }
+        }
+        function card(row) {
+            const current = item.Type === 'Episode' && row.Id === item.Id;
+            const seen = !!row.UserData?.Played, hidden = !seen && hideSpoilers;
+            const missing = row.IsMissing || row.LocationType === 'Virtual' || row.IsVirtualUnaired;
+            const n = number(row.IndexNumber), end = number(row.IndexNumberEnd);
+            const index = n === null ? '' : String(n).padStart(2,'0') + (end > n ? '–' + end : '');
+            const title = !hidden && row.Name || (index ? '第 ' + index + ' 集' : '单集');
+            const full = index && !hidden && row.Name ? '第 ' + index + ' 集 ' + title : title;
+            const article = node('article','card'), link = button('link',full), still = node('span','still');
+            article.dataset.id = row.Id;
+            if (current) link.setAttribute('aria-current','true');
+            // Keep img.cardImage and data-id: homeMotion uses them to fly back to this exact card.
+            const address = !hidden && imageAddress(row, api, 640);
+            if (address) {
+                const image = node('img');
+                image.className = 'cardImage'; image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.draggable = false;
+                image.onerror = () => image.remove();
+                image.src = address;
+                still.append(image);
+            }
+            const ticks = Number(row.RunTimeTicks), pos = Number(row.UserData?.PlaybackPositionTicks);
+            const pct = ticks > 0 && pos > 0 ? pos * 100 / ticks : Number(row.UserData?.PlayedPercentage);
+            const duration = ticks > 0 ? clock(ticks) : '';
+            if (duration || current) still.append(node('span','runtime',current ? '当前集' + (duration ? ' · ' + duration : '') : duration));
+            if (seen) {
+                const tick = node('span','tick');
+                tick.append(icon('M5 12l4 4L19 6',16));
+                still.append(tick);
+            } else if (pct > 0) {
+                const progress = node('span','progress'), bar = node('i');
+                bar.style.width = Math.min(pct,100) + '%';
+                progress.append(bar); still.append(progress);
+            }
+            const state = missing ? '尚未入库' : seen ? '已看完' : pos > 0 ? '已看到 ' + clock(pos) :
+                pct > 0 ? '已看到 ' + Math.min(Math.round(pct),100) + '%' : '未观看';
+            const text = node('span','text'), name = node('strong');
+            if (index && !hidden && row.Name) name.append(node('span','number',index));
+            name.append(title);
+            text.append(name,node('small',null,state));
+            if (row.Overview && !hidden) text.append(node('span','overview',row.Overview));
+            link.setAttribute('aria-label', [full, current && '当前集', duration, state].filter(Boolean).join('，'));
+            link.append(still,text);
+            link.onclick = () => open(row);
+            article.append(link);
+            if (!missing && typeof playback?.play === 'function') {
+                const quick = button('play','播放' + full,'M6 4l13 8-13 8z');
+                quick.onclick = () => play(row);
+                article.append(quick);
+            }
+            article.oncontextmenu = e => menu(e,row,article);
+            return article;
+        }
+
+        function layout(rows) {
+            cards.classList.toggle('is-list', rows);
+            grid.setAttribute('aria-pressed', String(!rows));
+            list.setAttribute('aria-pressed', String(rows));
+        }
+        grid.onclick = () => layout(false);
+        list.onclick = () => layout(true);
+        layout(false);
+        function arrange() {
+            sort.setAttribute('aria-pressed',String(descending));
+            sort.setAttribute('aria-label',sort.title = descending ? '改为正序' : '改为倒序');
+            const old = document.activeElement, focused = old?.closest?.('.tg-ep-card');
+            const at = focused && cards.contains(focused) ? focused.dataset.id : null;
+            const rows = descending ? [...episodes].reverse() : episodes;
+            cards.replaceChildren(...rows.map(card));
+            if (at) Array.from(cards.children).find(el => el.dataset.id === at)
+                ?.querySelector(old.classList.contains('tg-ep-play') ? '.tg-ep-play' : '.tg-ep-link')?.focus({preventScroll:true});
+            count.textContent = episodes.filter(row => row.UserData?.Played).length + ' / ' + episodes.length + ' 集已看';
+        }
+        sort.onclick = () => { descending = !descending; arrange(); };
+        selector.onchange = () => {
+            const id = selector.value;
+            if (!id) { selector.value = selected; open(seasons.find(row => row.Id === selected)); }
+            else load(id);
+        };
+        selector.oncontextmenu = e => menu(e, seasons.find(row => row.Id === selected), selector);
+
+        // Some servers cap each response. Only take over from the original page
+        // once every advertised item has been read, with no nested scroller.
+        async function load(id) {
+            if (!live() || !id) return;
+            pending?.abort();
+            const request = pending = new AbortController();
+            const active = () => live() && pending === request;
+            cards.setAttribute('aria-busy','true');
+            error.hidden = true;
+            try {
+                const rows = [], ids = new Set();
+                let total;
+                do {
+                    const result = await api.getEpisodes(series, {UserId:user, SeasonId:id, EnableUserData:true, ImageTypeLimit:1,
+                        Fields:'Overview,PrimaryImageAspectRatio,RunTimeTicks,SpecialEpisodeNumbers', StartIndex:rows.length, Limit:250}, request.signal);
+                    if (!active()) return;
+                    if (!result?.Items?.length) throw Error('Empty season');
+                    for (const row of result.Items) {
+                        if (!matches(row) || (row.Type && row.Type !== 'Episode') || ids.has(row.Id)) throw Error('Unexpected episode');
+                        ids.add(row.Id);
+                        rows.push(row);
+                    }
+                    total = Number(result.TotalRecordCount);
+                } while (rows.length < total);
+                // Preserve the server's interleaved specials and multi-episode files.
+                if (rows.every(row => number(row.IndexNumber) !== null && (!row.SeasonId || row.SeasonId === id))) {
+                    rows.sort((a,b) => a.IndexNumber - b.IndexNumber);
+                }
+                // A cached detail can reappear during the return animation. Do not
+                // replace the target image when its episode data hasn't changed.
+                if (selected === id && episodes.length === rows.length &&
+                    rows.every((row,i) => JSON.stringify(row) === JSON.stringify(episodes[i]))) return;
+                episodes = rows;
+                selected = selector.value = id;
+                choice.textContent = selector.selectedOptions[0].text;
+                const link = selector.querySelector('option[value=""]');
+                if (link) {
+                    link.hidden = item.Id === id;
+                    link.textContent = '查看' + choice.textContent + '详情';
+                }
+                arrange();
+                if (!style.parentNode) {
+                    host.append(style,tools,error,cards);
+                    host.dataset.tgEpisodesReady = 'true';
+                    view.dataset.tgEpisodes = item.Type;
+                }
+            } catch {
+                if (active() && selected) {
+                    selector.value = selected;
+                    error.hidden = false;
+                    error.textContent = '暂时无法加载，已保留' + label(seasons.find(row => row.Id === selected)) + '。';
+                }
+            } finally {
+                if (pending === request) { pending = null; cards.removeAttribute('aria-busy'); }
+            }
+        }
+
+        async function start() {
+            const signal = initial.signal;
+            const optional = fn => Promise.resolve().then(fn).catch(() => null);
+            const [result, resume, settings] = await Promise.all([
+                optional(() => api.getSeasons?.(series,{UserId:user, EnableImages:false},signal)),
+                item.Type === 'Series' && optional(() => api.getResumableItemsFromSeries?.({SeriesId:series, UserId:user, Limit:1, EnableImages:false},signal)),
+                optional(() => window.Emby?.importModule?.('./modules/common/usersettings/usersettings.js'))
+            ]);
+            if (!live()) return;
+            hideSpoilers = !!(settings?.default || settings)?.hideEpisodeSpoilerInfo?.();
+            const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
+            seasons = (result?.Items || []).filter(row => matches(row) && (!row.Type || row.Type === 'Season'));
+            if (current && !seasons.some(row => row.Id === current)) {
+                seasons.push(item.Type === 'Season' ? item : {Id:current, Type:'Season', Name:item.SeasonName, IndexNumber:item.ParentIndexNumber, SeriesId:series});
+            }
+            if (!seasons.length) return;
+            const next = resume?.Items?.[0];
+            const preferred = current || next?.SeasonId;
+            const index = number(item.Type === 'Episode' ? item.ParentIndexNumber : next?.ParentIndexNumber);
+            const season = seasons.find(row => row.Id === preferred) || seasons.find(row => index !== null && row.IndexNumber === index)
+                || seasons.find(row => row.IndexNumber !== 0 && !row.IsSpecialSeason) || seasons[0];
+            if (item.Type === 'Episode' && !current && (index === null || season.IndexNumber !== index)) return;
+            for (const row of seasons) selector.append(new Option(label(row),row.Id));
+            selector.disabled = seasons.length === 1 && item.Type === 'Season';
+            if (!selector.disabled) selector.append(new Option('查看本季详情',''));
+            await load(season.Id);
+        }
+        function refresh() {
+            if (!selected || pending || !live()) return;
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => { if (!pending) load(selected); }, 160);
+        }
+        function onMessage(event, message) {
+            const data = message?.Data;
+            if (message?.MessageType !== 'UserDataChanged' || (data?.UserId && data.UserId !== user)) return;
+            const ids = new Set(data?.UserDataList?.map?.(row => row.ItemId));
+            if (ids.has(series) || ids.has(selected) || episodes.some(row => ids.has(row.Id))) refresh();
+        }
+        if (events?.on && events?.off) {
+            events.on(api,'message',onMessage);
+            if (playback) events.on(playback,'playbackstop',refresh);
+        }
+        view.addEventListener('viewshow',refresh);
+        start().catch(() => {}); // Emby's own list stays visible on a failed first read.
+        return () => {
+            disposed = true;
+            initial.abort(); pending?.abort(); clearTimeout(refreshTimer);
+            view.removeEventListener('viewshow',refresh);
+            if (events?.on && events?.off) {
+                events.off(api,'message',onMessage);
+                if (playback) events.off(playback,'playbackstop',refresh);
+            }
+            if (style.parentNode) {
+                delete view.dataset.tgEpisodes;
+                delete host.dataset.tgEpisodesReady;
+                for (const el of [style,tools,error,cards]) el.remove();
+            }
+        };
+    }
+
+    // Keep Emby's scrollers, forms and lazy sections in their original parents.
+    // A section belongs to a tab even while Emby has it hidden or is filling it.
+    function makeSections(view, item, api, router) {
+        if (!['Series', 'Season', 'Episode'].includes(item.Type)) return () => {};
+        const labels = {episodes: '剧集', comments: '评论', cast: '演职人员', facts: '作品资料', related: '相关推荐'};
+        const emptyText = {episodes: '暂无可显示的剧集', comments: '暂无可用的评论区', cast: '暂无演职人员信息',
+            facts: '暂无作品资料', related: '暂无相关推荐'};
+        const prefix = 'tg-section-' + (makeSections.serial = (makeSections.serial || 0) + 1) + '-';
+        const root = document.createElement('section'), style = document.createElement('style');
+        root.className = 'tg-detail-sections';
+        root.setAttribute('data-tigerest-owned', 'detail-page');
+        style.textContent = `
+            .tg-detail-sections {
+                box-sizing:border-box; width:100%; min-width:0; margin:0;
+                padding-left:var(--tg-detail-left,4vw); padding-right:var(--tg-detail-right,4vw);
+                color:var(--tgs-text,#f6f8fc); font-family:inherit; text-align:start;
+            }
+            .tg-detail-sections [hidden], .itemView [data-tg-section-inactive] { display:none !important; }
+            .itemView .aboutSection.hide[data-tg-season-info] { display:block !important; }
+            .tg-detail-section-head {
+                display:flex; align-items:center; gap:clamp(22px,3.65vw,46px); min-width:0;
+                overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
+                box-shadow:inset 0 -1px #ffffff20;
+            }
+            .tg-detail-section-head::-webkit-scrollbar { display:none; }
+            .tg-detail-section-head [role="tab"] {
+                position:relative; display:inline-flex; flex:none; align-items:center; justify-content:center;
+                gap:.65em; height:clamp(60px,7.6vw,76px); margin:0; padding:0; border:0; background:none;
+                font:inherit; font-size:clamp(16px,1.23vw,20px); font-weight:500; color:#aab7cb;
+                line-height:1.4; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent;
+            }
+            .tg-detail-section-head [role="tab"] small { color:#97a6bc; font-size:.82em; font-weight:500; font-variant-numeric:tabular-nums; }
+            .tg-detail-section-head [role="tab"]:hover { color:#fff; }
+            .tg-detail-section-head [role="tab"][aria-selected="true"] { font-weight:700; color:#fff; }
+            .tg-detail-section-head [role="tab"]:focus-visible { outline:2px solid var(--tgs-accent,#ffb638); outline-offset:-2px; border-radius:5px; }
+            .tg-detail-section-head [role="tab"]::after {
+                content:''; position:absolute; bottom:0; height:3px; border-radius:3px;
+                width:2em; background:var(--tgs-accent,#ffb638); transform:scaleX(0);
+            }
+            .tg-detail-section-head [role="tab"][aria-selected="true"]::after { transform:scaleX(1); }
+            @media (prefers-reduced-motion:no-preference) {
+                .tg-detail-section-head [role="tab"]::after { transition:transform .16s ease-out; }
+            }
+            @media (max-width:760px) {
+                .tg-detail-section-head { gap:20px; }
+                .tg-detail-section-head [role="tab"] { height:52px; font-size:15px; }
+            }
+            .tg-detail-section-empty { padding-block:28px 44px; line-height:1.75; color:#aab7cb; overflow-wrap:anywhere; }
+            .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community .tc-content {
+                padding-left:var(--tg-detail-left,4vw) !important; padding-right:var(--tg-detail-right,4vw) !important;
+            }`;
+        const head = document.createElement('div'), episodes = document.createElement('div'), empty = document.createElement('div');
+        head.className = 'tg-detail-section-head';
+        head.setAttribute('role', 'tablist'); head.setAttribute('aria-label', '详情内容');
+        episodes.className = 'tg-detail-episodes'; episodes.id = prefix + 'episodes';
+        empty.className = 'tg-detail-section-empty'; empty.id = prefix + 'empty';
+        empty.setAttribute('role', 'status'); empty.hidden = true;
+        root.append(style, head, episodes, empty);
+        const count = document.createElement('small');
+        const tabs = Object.keys(labels).map(key => {
+            const tab = document.createElement('button');
+            tab.type = 'button'; tab.dataset.tgTab = key; tab.setAttribute('role', 'tab');
+            tab.id = prefix + 'tab-' + key; tab.textContent = labels[key];
+            if (key === 'comments') { count.hidden = true; tab.append(count); }
+            head.append(tab);
+            return tab;
+        });
+        episodes.setAttribute('role', 'tabpanel'); episodes.setAttribute('aria-labelledby', tabs[0].id);
+        const facts = '.genresSection, .tagsSection, .studiosSection, .linksSection';
+        const native = new Map();
+        let active = 'episodes', parent, disposeEpisodes, lastTarget, sequence = 0;
+        function group(node) {
+            if (node.id === 'tigerest-community') return 'comments';
+            if (node.matches('.peopleSection, #peopleSection, .castSection, #castCollapsible, .castCollapsible, .mainCreditsSection')) return 'cast';
+            if (node.matches('.similarSection, .similarOnLiveTVCollapsible, .appearsOnListsSection, .linkedItems, .recommendationsSection')) return 'related';
+            if (node.matches(facts) || node.matches('.aboutSection, .dateLastPlayedSection, .mediaInfoSection, .audioVideoMediaInfo, #mediaInfoCollapsible, .mediaInfoCollapsible')) return 'facts';
+            return 'episodes';
+        }
+        function release(node, id) {
+            node.removeAttribute('data-tg-section-inactive');
+            node.removeAttribute('data-tg-season-info');
+            if (id && node.id === id) node.removeAttribute('id');
+            native.delete(node);
+        }
+        function detach() {
+            disposeEpisodes?.(); disposeEpisodes = null;
+            for (const [node, id] of native) release(node, id);
+            root.remove(); episodes.replaceChildren(); delete episodes.dataset.tgEpisodesReady;
+            parent = null; lastTarget = null;
+        }
+        function sync() {
+            const next = view.querySelector('.details-additionalContent');
+            if (parent && (parent !== next || root.parentElement !== parent)) detach();
+            if (!next) return;
+            if (!parent) {
+                parent = next;
+                parent.prepend(root);
+                disposeEpisodes = makeEpisodes(view, item, api, router, episodes);
+            }
+            const community = view.querySelector('#tigerest-community');
+            const pagination = community?.querySelector('.tc-pagination:not([hidden]) [aria-live]');
+            const total = pagination?.textContent.match(/共\s*(\d+)\s*条/)?.[1] || '';
+            if (count.textContent !== total) { count.textContent = total; count.hidden = !total; }
+            // The plugin focuses a message's reply while its tab may still be
+            // hidden. Reveal that target once, without trapping later tab changes.
+            const status = community?.querySelector('.tc-status');
+            const target = community?.querySelector('.tc-highlight') ||
+                (/^目标(?:评论|回复)已不可用/.test(status?.textContent || '') ? status : null);
+            const reveal = target && target !== lastTarget && active !== 'comments';
+            lastTarget = target;
+            if (reveal) active = 'comments';
+            const nodes = new Set(Array.from(parent.children).filter(node =>
+                node !== root && !node.matches('style,script,template,[data-tigerest-owned]')));
+            // The Season track list is above the extra sections on Emby.
+            if (item.Type === 'Season') {
+                const tracks = view.querySelector('.trackListSection');
+                if (tracks) nodes.add(tracks);
+            }
+            if (community) nodes.add(community);
+            for (const [node, id] of native) if (!nodes.has(node)) release(node, id);
+            const controls = {episodes: [episodes.id], comments: [], cast: [], facts: [], related: []};
+            let populated = active === 'episodes' && (episodes.dataset.tgEpisodesReady === 'true' || !!episodes.querySelector(':scope > :not(style,[hidden])'));
+            for (const node of nodes) {
+                const key = group(node);
+                if (!native.has(node)) {
+                    const id = node.id ? null : prefix + 'native-' + ++sequence;
+                    if (id) node.id = id;
+                    native.set(node, id);
+                }
+                controls[key].push(node.id);
+                node.toggleAttribute('data-tg-section-inactive', active !== key);
+                // Emby 4.9 fills the native links, then hides their parent on
+                // seasons. Only reveal a group the server actually populated.
+                if (item.Type === 'Season' && node.matches('.aboutSection')) {
+                    node.toggleAttribute('data-tg-season-info', active === 'facts' && !!node.querySelector(
+                        ':is(' + facts + '):not(.hide,[hidden]) a'));
+                }
+                if (active === key && !node.matches('.hide:not([data-tg-season-info]),[hidden],.mediainfo-forcehide') && node.style.display !== 'none') populated = true;
+            }
+            if (episodes.hidden !== (active !== 'episodes')) episodes.hidden = active !== 'episodes';
+            if (empty.hidden !== populated) empty.hidden = populated;
+            if (!populated && empty.textContent !== emptyText[active]) empty.textContent = emptyText[active];
+            for (const tab of tabs) {
+                const key = tab.dataset.tgTab, selected = key === active;
+                const ids = controls[key];
+                if (selected && !populated) ids.push(empty.id);
+                tab.tabIndex = selected ? 0 : -1;
+                tab.setAttribute('aria-selected', String(selected));
+                tab.setAttribute('aria-controls', ids.join(' ') || empty.id);
+            }
+            if (reveal) {
+                revealTab(tabs[1]);
+                (target === status ? tabs[1] : target).focus({preventScroll: true});
+                target.scrollIntoView({block: 'center'});
+            }
+        }
+        function revealTab(tab) {
+            const box = head.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+            if (rect.left < box.left) head.scrollLeft += rect.left - box.left;
+            else if (rect.right > box.right) head.scrollLeft += rect.right - box.right;
+        }
+        function select(tab) {
+            active = tab.dataset.tgTab;
+            sync();
+            tab.focus({preventScroll:true});
+            revealTab(tab);
+        }
+        head.addEventListener('click', event => {
+            const tab = event.target.closest('[role="tab"]');
+            if (!tab) return;
+            event.stopPropagation(); select(tab);
+        });
+        head.addEventListener('keydown', event => {
+            const index = tabs.indexOf(event.target);
+            if (index < 0 || event.altKey || event.metaKey || event.ctrlKey) return;
+            const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+            const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
+                : step ? tabs[(index + step + tabs.length) % tabs.length] : null;
+            if (next) { event.preventDefault(); event.stopPropagation(); select(next); }
+        });
+        // Ignore changes to the hero, card images and typing in the composer.
+        // Neither the selected tab nor its underline needs to be recreated.
+        const observer = new MutationObserver(records => {
+            if (!parent || !view.contains(root) || records.some(({target}) =>
+                target === parent || target === episodes || target.parentElement === parent ||
+                target.matches('.trackListSection, .tc-highlight') || target.closest(
+                    '.tc-pagination, .tc-status, .aboutSection') || target.querySelector('.tc-highlight'))) sync();
+        });
+        observer.observe(view, {subtree:true, childList:true, attributes:true, attributeFilter:['class','hidden','data-tg-episodes-ready']});
+        sync();
+        return () => { observer.disconnect(); detach(); };
+    }
 
     // Metadata edits can keep both the item ID and the name row. Only
     // write changed text, since the observer also sees our own updates.
@@ -222,7 +1056,10 @@
     }
 
     function clear(view) {
+        deactivate(view);
         const state = shown.get(view);
+        state?.eviction?.disconnect();
+        state?.closeSections?.();
         state?.observer?.disconnect();
         shown.delete(view);
         view.classList.remove('tg-detail', 'tg-detail-has-art');
@@ -254,6 +1091,7 @@
         const state = shown.get(view) || {id, type: item.Type, server, account: current.key};
         shown.set(view, state);
         state.item = item;
+        activate(view, state, current);
         if (item.Type === 'Episode') {
             paintEpisode(view, item);
             if (!state.observer) {
@@ -287,7 +1125,7 @@
         }
         if (art.parentElement !== slider) slider.insertBefore(art, slider.firstChild);
         const image = art.querySelector('img');
-        const top = slider.getBoundingClientRect().top - view.getBoundingClientRect().top + parseFloat(getComputedStyle(slider).paddingTop || '0');
+        const top = slider.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop + parseFloat(getComputedStyle(slider).paddingTop || '0');
         if (Number.isFinite(top)) view.style.setProperty('--tg-detail-top', Math.max(0, Math.round(top)) + 'px');
         view.classList.add('tg-detail-has-art');
         if (image.getAttribute('src') === address) return;
@@ -315,9 +1153,11 @@
     const appeared = new WeakMap();
     function onViewShow(event) {
         const view = event.target;
+        if (activeView && activeView !== view && view?.classList?.contains('view')) deactivate(activeView);
         if (!view?.classList?.contains('itemView')) return;
         const state = shown.get(view);
         if (state && state.account !== session()?.key) clear(view);
+        else if (state) activate(view, state, session());
         appeared.set(view, performance.now());
     }
     function waiting(view, id) {
@@ -336,9 +1176,15 @@
     if (document.head) mountStyle(); else document.addEventListener('DOMContentLoaded', mountStyle, {once: true});
     document.addEventListener('itemshow', onItemShow, true);
     document.addEventListener('viewshow', onViewShow, true);
+    document.addEventListener('viewhide', onViewHide, true);
 
     window.TigerestDetailPage = {
         artSelector: '.itemView.tg-detail-has-art .tg-detail-art img',
+        attach(bindings) {
+            services = bindings;
+            const state = shown.get(activeView);
+            if (state && state.account === session()?.key) activate(activeView, state, session());
+        },
         show,
         waiting,
         episodeIndex,
@@ -346,6 +1192,8 @@
         dispose() {
             document.removeEventListener('itemshow', onItemShow, true);
             document.removeEventListener('viewshow', onViewShow, true);
+            document.removeEventListener('viewhide', onViewHide, true);
+            if (activeView) deactivate(activeView);
             document.querySelectorAll('.itemView.tg-detail').forEach(clear);
             style?.remove();
         },

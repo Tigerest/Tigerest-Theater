@@ -22,6 +22,7 @@ withBrowser({
  '/android.js':{path:path.join(responsive,'androidResponsive.js')},
  '/data.js':{path:path.join(__dirname,'../native/homeData.js')},
  '/gallery.js':{path:path.join(__dirname,'../native/homeGallery.js')},
+ '/home-art/tigerest.png':{type:'image/png',path:path.join(__dirname,'../native/home-art/tigerest.png')},
  '/home-art/movies.png':{type:'image/png',path:path.join(__dirname,'../native/home-art/movies.png')},
  '/home-art/favorites.png':{type:'image/png',path:path.join(__dirname,'../native/home-art/favorites.png')},
  '/poster.svg':{type:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#315064"/><circle cx="750" cy="300" r="200" fill="#bc8a58"/></svg>'},

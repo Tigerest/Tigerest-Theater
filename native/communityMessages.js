@@ -7,8 +7,17 @@
         if(className)element.className=className;
         return element;
     };
-    // Copies of the entry on pages that hide Emby's header (the poster wall).
+    // The home toolbar and the poster wall hide Emby's original header.
     const entryCopies=()=>[...(document.querySelectorAll?.('[data-tigerest-messages]')||[])];
+    function bell(){
+        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+        svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox','0 0 24 24');
+        svg.setAttribute('width','21');svg.setAttribute('height','21');
+        svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');
+        svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
+        path.setAttribute('d','M5.5 10a6.5 6.5 0 0 1 13 0c0 5 2 5 2 7h-17c0-2 2-2 2-7M10 20q2 2 4 0');
+        svg.append(path);return svg;
+    }
     const button=(label,action)=>{
         const element=node('button',label,'tm-button');element.type='button';
         element.addEventListener('click',action);return element;
@@ -103,6 +112,9 @@
                 if(!this.client.public)return;
                 const kind=this.state?.kind;this.reset();this.sync();if(kind)this.open(kind);
             });
+            // A toolbar mounted after sign-in should not wait for the next session poll.
+            this.mountEntry=()=>this.sync();
+            document.addEventListener('tigerest-message-entry-mounted',this.mountEntry);
         }
         session(){return Client.session(this.connectionManager.currentApiClient?.());}
         valid(state){
@@ -130,7 +142,7 @@
                 style();this.entry=button('消息',()=>this.open());this.entry.id='tigerest-message-entry';
                 host.prepend(this.entry);this.badge();
             }
-            // Pages that hide Emby's header (the poster wall) carry a copy of the entry of their own.
+            // Use the same session and unread state for every visible copy.
             for(const copy of entryCopies()){
                 if(!copy.tigerestMessages){copy.tigerestMessages=true;copy.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();this.opener=copy;this.open();});}
                 if(copy.hidden){copy.hidden=false;this.badge();}
@@ -141,7 +153,10 @@
             const text='消息'+(this.unread>0?' · '+(this.unread>99?'99+':this.unread):''),label='消息中心'+(this.unread>0?'，'+this.unread+' 条未读消息':'');
             for(const entry of [this.entry,...entryCopies()]){
                 if(!entry)continue;
-                if(entry.textContent!==text)entry.textContent=text;
+                if(entry.closest('.tg-home-tools')){
+                    if(!entry.querySelector('svg'))entry.replaceChildren(bell());
+                    entry.title=label;
+                }else if(entry.textContent!==text)entry.textContent=text;
                 entry.setAttribute('aria-label',label);
                 entry.toggleAttribute('data-unread',this.unread>0);
             }
@@ -524,7 +539,10 @@
             for(const copy of entryCopies())copy.hidden=true;
             this.blockedKey=block?key:null;
         }
-        destroy(){this.unsubscribeAccount?.();this.unsubscribeProfile?.();this.reset();}
+        destroy(){
+            document.removeEventListener('tigerest-message-entry-mounted',this.mountEntry);
+            this.unsubscribeAccount?.();this.unsubscribeProfile?.();this.reset();
+        }
     }
     window.TigerestCommunityMessages=CommunityMessages;
 })();

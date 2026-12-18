@@ -23,7 +23,11 @@ if (location.hash) nameServer(decodeURIComponent(location.hash.slice(1)));
 window.gallery = new TigerestHomeGallery(document.getElementById('home'), {apiProvider: () => ({serverId: () => 's', serverAddress: () => location.origin, getCurrentUserId: () => 'u',
   getUserViews: async () => ({Items: [{Id: 'a', Name: '电影', CollectionType: 'movies'}]}), getItems: async () => ({Items: []}), getImageUrl: () => ''})});
 </script>`;
-withBrowser({'/': {type: 'text/html', body: page}, '/gallery.js': {path: path.join(root, 'native/homeGallery.js')}}, async ({evaluate, call}) => {
+withBrowser({
+    '/': {type: 'text/html', body: page},
+    '/gallery.js': {path: path.join(root, 'native/homeGallery.js')},
+    '/home-art/tigerest.png': {type: 'image/png', path: path.join(root, 'native/home-art/tigerest.png')},
+}, async ({evaluate, call}) => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     // Each server name is a fresh page load: the page learns its server once.
     const load = async name => {

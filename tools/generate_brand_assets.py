@@ -5,6 +5,7 @@ Requires Pillow. Run from the repository root:
 """
 
 from pathlib import Path
+from shutil import copyfile
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -108,6 +109,7 @@ def main() -> None:
     native_dir = ROOT / "native"
 
     contained(icon, (512, 512), padding=2).save(image_dir / "icon.png", optimize=True)
+    copyfile(image_dir / "icon.png", native_dir / "home-art" / "tigerest.png")
     contained(icon, (256, 256), padding=1).save(win_dir / "wizard-small-image.png", optimize=True)
     wizard_image(icon).save(win_dir / "wizard-image.png", optimize=True)
     wordmark(icon).save(native_dir / "logo.png", optimize=True)

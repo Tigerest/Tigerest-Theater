@@ -50,7 +50,7 @@ window.fixture={
    if(text!==null)c.querySelector('.itemName-secondary').textContent=text;}
 };
 </script>
-${embedded ? '' : '<script src="/homeTransitions.js"></script><script src="/homeMotion.js"></script><script src="/detailPage.js"></script>'}`;
+${embedded ? '' : '<script src="/homeData.js"></script><script src="/homeGallery.js"></script><script src="/homeTransitions.js"></script><script src="/homeMotion.js"></script><script src="/detailPage.js"></script>'}`;
 const svg = (w, h, fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${fill}"/></svg>`;
 const routes = {
     '/': {type: 'text/html', body: page},
@@ -59,6 +59,9 @@ const routes = {
     '/homeTransitions.js': {path: path.join(root, 'native/homeTransitions.js')},
     '/homeMotion.js': {path: path.join(root, 'native/homeMotion.js')},
     '/detailPage.js': {path: path.join(root, 'native/detailPage.js')},
+    '/homeGallery.js': {path: path.join(root, 'native/homeGallery.js')},
+    '/homeData.js': {path: path.join(root, 'native/homeData.js')},
+    '/home-art/tigerest.png': {type:'image/png',path:path.join(root,'native/home-art/tigerest.png')},
 };
 // Images under /Items/ answer with a 16:9 picture, except an id of 'broken'.
 for (const id of ['show-1', 'ep-4', 'show-2', 'film', 'show-x']) for (const type of ['Backdrop', 'Primary', 'Thumb'])
@@ -275,5 +278,62 @@ withBrowser(routes, async ({evaluate, call}) => {
     // Reduced motion: the art appears without a fade.
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#a .tg-detail-art img')).transitionDuration`), '0s');
+    // Attach the same services as the wall plugin, including direct opens
+    // where the home gallery has never run. Simulate a docked Emby drawer.
+    await size(1440);
+    await evaluate(`(()=>{
+        document.body.insertAdjacentHTML('afterbegin','<aside class="mainDrawer"><button class="navMenuOption">元数据管理器</button></aside><header class="skinHeader"><div class="headerRight"><button title="投屏"></button></div></header>');
+        const view=document.querySelector('#a');
+        Object.assign(view.style,{left:'238px',width:'calc(100% - 238px)',display:'flex',flexDirection:'column'});
+        view.querySelector('.itemMainScrollSlider').style.flexShrink='0';
+        window.eventsSeen=[];
+        document.querySelector('.navMenuOption').onclick=()=>eventsSeen.push('metadata');
+        document.querySelector('.headerRight button').onclick=()=>eventsSeen.push('cast');
+        window.TigerestAnimeIndex={instance:{enabled:()=>true}};
+        window.TigerestAnimeWall={showSchedule:item=>eventsSeen.push('week:'+item.Id)};
+        ApiClient.getCurrentUserId=()=>'one';
+        ApiClient.getUserViews=async()=>({Items:[{Id:'films',Name:'电影',CollectionType:'movies'},{Id:'anime',Name:'番剧',CollectionType:'tvshows'}]});
+        const router={goHome:()=>eventsSeen.push('home'),back:()=>eventsSeen.push('back'),showSearch:()=>eventsSeen.push('search'),
+          showItem:item=>eventsSeen.push('item:'+item.Id),show:p=>eventsSeen.push(p)};
+        TigerestDetailPage.attach({router});
+        fixture.show(${JSON.stringify(SERIES)});
+        fixture.show(${JSON.stringify(SERIES)});
+        return true;
+    })()`);
+    await until('document.querySelector(".tg-detail-bar [data-go=schedule]:not([hidden])")','library metadata enables schedule');
+    await until('document.querySelector(".tg-detail-bar img")?.naturalWidth>0','direct detail loads the real icon');
+    for (const width of [1440,980,800,761,760,390,320]) {
+        await size(width);
+        await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
+        const data=await evaluate(`(()=>{
+            const v=document.querySelector('#a'),bar=v.querySelector('.tg-detail-bar'),back=v.querySelector('.tg-detail-back');
+            for(const el of bar.querySelectorAll('[data-tigerest-messages],[data-tigerest-update],[data-tigerest-window-mode]'))el.hidden=false;
+            const box=bar.getBoundingClientRect();
+            return [v.getBoundingClientRect().left,box.top,bar.scrollWidth<=bar.clientWidth+1,
+                document.querySelectorAll('.tg-detail-bar').length,document.querySelectorAll('.tg-detail-back').length,
+                bar.contains(back),!!back.getClientRects().length,...['.skinHeader','.mainDrawer'].map(s=>getComputedStyle(document.querySelector(s)).display)];
+        })()`);
+        assert.deepEqual(data,[0,0,true,1,1,width<=760,true,'none','none'],'one full-width header, return reachable at '+width+' '+JSON.stringify(data));
+    }
+    await size(1440);
+    await evaluate(`document.querySelector('#a').scrollTop=240`);
+    await until('document.querySelector(".tg-detail-bar.is-scrolled")?.getBoundingClientRect().top===0','header stays readable on scroll');
+    await evaluate(`(()=>{
+        const click=s=>document.querySelector('#a '+s).click(), choose=label=>[...document.querySelectorAll('.tg-detail-menu button')].find(b=>b.textContent===label).click();
+        for(const name of ['home','favorites','search','schedule','appearance'])click('[data-go='+name+']');
+        click('[data-go=library]');choose('番剧');
+        click('.tg-detail-menu-button');choose('元数据管理器');
+        click('.tg-detail-menu-button');choose('投屏');
+        click('.tg-detail-back');
+    })()`);
+    assert.deepEqual(await evaluate('eventsSeen.slice().sort()'),['home','/home?tab=favorites','search','week:anime',
+        '/plugins/tigerest-native-settings/settings/appearance.html','item:anime','metadata','cast','back'].sort());
+    await evaluate(`fixture.show(${JSON.stringify(EPISODE)});document.getElementById('a').dispatchEvent(new CustomEvent('viewhide',{bubbles:true}))`);
+    assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
+    await evaluate(`document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
+    assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
+    await evaluate(`fixture.show({Id:'person',Type:'Person',ServerId:'srv'})`);
+    assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-live,.tg-detail-sections')`),'non-media pages retain native navigation');
+    console.log('detail header navigation, desktop and compact, cached return and teardown');
     console.log('detail page checks passed');
 }).catch(error => { console.error(error); process.exit(1); });
