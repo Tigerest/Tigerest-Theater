@@ -209,6 +209,12 @@ async function compactEpisode(safeTop, episode) {
         };
         const fallback = () => shown(image) && image.getBoundingClientRect().width > 0 &&
             frame.getBoundingClientRect().height === 0 && Math.abs(image.getBoundingClientRect().top - nav.bottom) <= 2;
+        // A cached still can retain its URL while spoiler protection hides
+        // the entire frame. There is no longer any banner to overlap.
+        view.classList.add('tg-detail-concealed');
+        await settled();
+        stats.protectedGap = q('.detailMainContainer').getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+        view.classList.remove('tg-detail-concealed');
         banner.style.backgroundImage = 'none';
         await settled();
         stats.noArt = fallback();
@@ -505,6 +511,7 @@ withBrowser(routes, async ({evaluate, call}) => {
         assert.ok(m.banner && m.wide && !m.duplicate && Math.abs(m.gap) <= 2,
             'one wide episode image immediately under navigation: ' + details);
         assert.ok(m.noArt && m.hiddenFrame && m.hiddenBanner, 'missing or hidden banner leaves the thumbnail without a blank band: ' + details);
+        assert.ok(m.protectedGap >= -1 && m.protectedGap <= 16, 'protected episode starts below navigation: ' + details);
         assert.ok(m.oneRow, 'playback, watch together and three actions fit one row: ' + details);
         for (const [name, mode] of Object.entries({play, trailer, admin, ...longActions})) {
             const report = width + 'px ' + name + ' ' + JSON.stringify(mode);

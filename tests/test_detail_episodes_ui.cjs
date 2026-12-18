@@ -89,7 +89,8 @@ function fixture() {
             title:card.textContent.includes(item.Name),
             still:!!card.querySelector('img'),
             overview:card.textContent.includes(item.Overview),
-            label:card.querySelector('.tg-ep-link').getAttribute('aria-label').includes(item.Name)
+            label:card.querySelector('.tg-ep-link').getAttribute('aria-label').includes(item.Name),
+            protected:!!card.querySelector('.tg-ep-link[aria-label*="已隐藏剧透"] .tg-ep-still > svg')
         };
     };
     function restore(hidden) {
@@ -124,7 +125,7 @@ withBrowser({
     await evaluate('state.releaseSettings()');
     await wait('cards().length===28');
     assert.deepEqual(await evaluate('hero(6)'),hidden,'protected episode header');
-    const card = visible => ({title:visible,still:visible,overview:visible,label:visible});
+    const card = visible => ({title:visible,still:visible,overview:visible,label:visible,protected:!visible});
     assert.deepEqual(await evaluate('cardInfo(6)'),card(false));
     assert.deepEqual(await evaluate('cardInfo(1)'),card(true));
     // A cached page can resume without a fresh itemshow. The same API rows

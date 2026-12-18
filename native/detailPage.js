@@ -261,7 +261,7 @@
           --tg-episode-surface: var(--tgs-bg,#10131a);
           background: var(--tg-episode-surface);
         }
-        .tg-detail-live[data-tg-type="Episode"] .topDetailsMain:has(
+        .tg-detail-live[data-tg-type="Episode"]:not(.tg-detail-concealed) .topDetailsMain:has(
           > .itemBackdropContainer:not(.hide,[hidden]) > .itemBackdrop:not(.hide,[hidden])[style*="url(" i]
         ) {
           --tg-episode-overlap: clamp(24px, 8vw, 52px);
@@ -731,6 +731,7 @@
           .tg-detail-episodes .tg-ep-link { display:block; width:100%; text-align:left; border-radius:12px }
           .tg-detail-episodes .tg-ep-still { display:block; position:relative; overflow:hidden; aspect-ratio:16/9; width:var(--still-width); border-radius:12px; background:linear-gradient(140deg,#29303e,#18202b); box-shadow:inset 0 0 0 1px #ffffff0d }
           .tg-detail-episodes .tg-ep-still img.cardImage { display:block; position:absolute; inset:0; object-fit:cover; width:100%; height:100%; opacity:1; transform:none }
+          .tg-detail-episodes .tg-ep-still > svg { position:absolute; inset:0; margin:auto; color:#9daac0; opacity:.78 }
           .tg-detail-episodes .tg-ep-runtime, .tg-detail-episodes .tg-ep-tick {
             position:absolute; display:grid; place-items:center; color:white; background:#0d1019c4; border-radius:5px; font-size:12px; line-height:20px; backdrop-filter:blur(8px);
           }
@@ -883,6 +884,8 @@
                 image.onerror = () => image.remove();
                 image.src = address;
                 still.append(image);
+            } else if (hidden) {
+                still.append(icon('M3 3l18 18M9.7 5.4A11 11 0 0 1 12 5c6 0 10 7 10 7a20 20 0 0 1-3.1 3.9M6.1 6.9A20 20 0 0 0 2 12s4 7 10 7c1.9 0 3.5-.6 4.9-1.5M10 10a3 3 0 0 0 4 4',20));
             }
             const ticks = Number(row.RunTimeTicks), pos = Number(row.UserData?.PlaybackPositionTicks);
             const pct = ticks > 0 && pos > 0 ? pos * 100 / ticks : Number(row.UserData?.PlayedPercentage);
@@ -904,7 +907,7 @@
             name.append(title);
             text.append(name,node('small',null,state));
             if (row.Overview && !hidden) text.append(node('span','overview',row.Overview));
-            link.setAttribute('aria-label', [full, current && '当前集', duration, state].filter(Boolean).join('，'));
+            link.setAttribute('aria-label', [full, hidden && '已隐藏剧透', current && '当前集', duration, state].filter(Boolean).join('，'));
             link.append(still,text);
             link.onclick = () => open(row);
             article.append(link);
