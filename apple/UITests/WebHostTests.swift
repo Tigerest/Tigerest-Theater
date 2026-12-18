@@ -711,15 +711,17 @@ extension WebHostTests {
                 XCTAssertFalse(report.contains("click"), "\(name) \(what) is no tap: " + report)
             }
             let width = Double(web.width) / scale
+            // The plain list first, then the row, so the tap below comes right after a drag of the row
+            // (Codex, 344bd09).
+            let control = numbers("对照")
+            drag("对照-左拖", from: [width * 0.7, control[2]], by: width * 0.4, least: 65)
+            drag("对照-右拖", from: [width * 0.3, control[2]], by: -width * 0.4, least: 65)
             drag("行-海报左拖", from: numbers("海报70"), by: width * 0.4, least: pitch / 2)
             drag("行-海报右拖", from: numbers("海报30"), by: -width * 0.4, least: pitch / 2)
             // (A title the tab bar lies over, a phone's lying down, is no place to start.)
             let bar = field("底栏").range(of: "(?<=^y)[0-9]+", options: .regularExpression).flatMap { Double(field("底栏")[$0]) }, title = numbers("标题70")
             if bar == nil || title[1] < bar! - 12 { drag("行-标题左拖", from: title, by: width * 0.4, least: pitch / 2) }
             else { outcome.append("\(name) 行-标题左拖 跳过：标题 y\(Int(title[1])) 在底栏 y\(Int(bar!)) 下") }
-            let control = numbers("对照")
-            drag("对照-左拖", from: [width * 0.7, control[2]], by: width * 0.4, least: 65)
-            drag("对照-右拖", from: [width * 0.3, control[2]], by: -width * 0.4, least: 65)
             XCTAssertEqual(field("打开"), openedBefore, "no drag opened a work: " + status.label)
             XCTAssertEqual(field("页面"), "#", status.label)
             // The next tap after a drag chooses the poster under it; a second tap opens it.
@@ -727,6 +729,9 @@ extension WebHostTests {
             let chosen = Int(numbers("选中").first ?? -1)
             let target = Int(numbers("海报30").last ?? -1) != chosen ? numbers("海报30") : numbers("海报70"), index = Int(target.last ?? -1)
             XCTAssertNotEqual(chosen, index, status.label)
+            if let bar, target[1] >= bar - 12 {
+                outcome.append("\(name) 松手后点按 跳过：海报中心 y\(Int(target[1])) 在底栏 y\(Int(bar)) 下"); continue
+            }
             point(target[0], target[1]).tap()
             XCTAssertTrue(waitFor(3) { Int(numbers("选中").first ?? -1) == index }, "the tap after a drag chooses the poster: " + status.label)
             XCTAssertEqual(field("打开"), openedBefore, "a first tap only chooses: " + status.label)
@@ -738,7 +743,10 @@ extension WebHostTests {
             let opened = waitFor(3) { field("打开") != openedBefore }
             print("Drag \(name) second tap \(String(format: "%.2f", gap)) s after the first: " + field("探针") + " · 打开 " + field("打开"))
             XCTAssertTrue(opened, "and a second tap opens it: " + status.label)
-            outcome.append("\(name) 松手后点按 选中#\(index) 打开 " + field("打开"))
+            // Only the work chosen is added to what was opened.
+            let work = field("选中作品")
+            XCTAssertEqual(field("打开"), (openedBefore == "无" ? "" : openedBefore + ",") + work, "the second tap opens the work chosen, and only it: " + status.label)
+            outcome.append("\(name) 松手后点按 选中#\(index)（\(work)）打开 " + field("打开"))
             keep(app, "横滑-" + name)
             // Noted, not asked: a second tap right after the first (as soon as the choice shows).
             if name == "竖屏" {
@@ -925,6 +933,15 @@ extension WebHostTests {
         }
         print("Banner crossfade frames: " + field("帧横幅"))
         keep(app, "横幅淡切后")
+        // The long home, scrolled down and back (Codex, 344bd09), from its left edge.
+        let web = app.webViews.firstMatch
+        for (round, (from, to)) in [(0.8, 0.2), (0.8, 0.2), (0.2, 0.8), (0.2, 0.8)].enumerated() {
+            web.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: from)).press(forDuration: 0.02, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: to)), withVelocity: 1500, thenHoldForDuration: 0)
+            _ = waitFor(4) { field("帧滚动").components(separatedBy: " | ").count > round && !field("帧滚动").hasPrefix("无") }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        print("Home scroll frames: " + field("帧滚动"))
+        XCTAssertFalse(field("帧滚动").hasPrefix("无"), status.label)
     }
 
     @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {

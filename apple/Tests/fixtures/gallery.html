@@ -30,7 +30,7 @@ const probe=location.pathname.startsWith('/edgeprobe/');
 const bannerMode=/^\/edgebanner(fix)?\//.test(location.pathname);
 // /edgebannerfix/: the same with the editor's text not selectable, the change suggested to the shared page.
 if(location.pathname.startsWith('/edgebannerfix/'))document.head.insertAdjacentHTML('beforeend','<style>.tg-home-dialog{-webkit-user-select:none;user-select:none}</style>');
-let gesture=null;
+let gesture=null,lastTouchEnd=0;
 const short=n=>{const e=n?.closest?.('.tg-cover-poster,.tg-cover-name,.tg-cover,.tg-row-arrow,#edge-control,.tg-cover-list')||n;return e?(e.id?'#'+e.id:(e.classList?.[0]||e.tagName?.toLowerCase()||'?')):'无'};
 const scrollerOf=n=>n?.closest?.('#edge-control')||n?.closest?.('.tg-cover-list');
 if(probe){
@@ -38,9 +38,11 @@ if(probe){
  addEventListener('touchstart',e=>{const list=scrollerOf(e.target),t=e.touches[0];
   // A touch outside both lists is recorded as such, so nothing reads the last drag's figures.
   if(!list){gesture={list:null,name:'行外',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:0,peak:0,n:{},prevented:[],marks:{}};return}
-  gesture={list,name:list.id?'对照':'行',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:Math.round(list.scrollLeft),peak:0,n:{},prevented:[],marks:{}};
+  gesture={list,name:list.id?'对照':'行',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:Math.round(list.scrollLeft),peak:0,n:{},prevented:[],marks:{},since:lastTouchEnd?Math.round(e.timeStamp-lastTouchEnd):-1};
   list.__probe=gesture},{capture:true,passive:true});
- for(const type of ['pointerdown','pointerup','pointercancel','touchmove','touchend','touchcancel','click','dragstart','contextmenu'])addEventListener(type,e=>count(type,e),{capture:true,passive:true});
+ for(const type of ['pointerdown','pointerup','pointercancel','touchmove','touchend','touchcancel','click','dblclick','dragstart','contextmenu'])addEventListener(type,e=>count(type,e),{capture:true,passive:true});
+ // How long after the last finger lifted this touch began (a tap soon after another may be taken for a double tap).
+ addEventListener('touchend',e=>{lastTouchEnd=e.timeStamp},{passive:true});
  // After the page's own listeners: did any of them prevent the default?
  for(const type of ['touchstart','touchmove','pointerdown','pointermove'])addEventListener(type,e=>{if(gesture&&e.defaultPrevented&&!gesture.prevented.includes(type))gesture.prevented.push(type)},{passive:true});
  addEventListener('touchend',()=>{const g=gesture;if(!g?.list)return;g.marks.release=Math.round(g.list.scrollLeft);
@@ -87,7 +89,7 @@ function probeReport(g,row){
  const cover30=at(innerWidth*.3),poster30=cover30?.querySelector('.tg-cover-poster')?.getBoundingClientRect();
  const ctl=document.querySelector('#edge-control'),cr=ctl.getBoundingClientRect(),gg=gesture;
  return ['海报70 '+mid(poster)+' #'+[...cards].indexOf(cover),'海报30 '+mid(poster30)+' #'+[...cards].indexOf(cover30),'标题70 '+mid(name),
-  '选中 '+[...cards].findIndex(c=>c.classList.contains('is-selected')),'打开 '+(opened.join(',')||'无'),
+  '选中 '+[...cards].findIndex(c=>c.classList.contains('is-selected')),'选中作品 '+([...cards].find(c=>c.classList.contains('is-selected'))?.dataset.itemId||'无'),'打开 '+(opened.join(',')||'无'),
   '行尺寸 '+list.scrollWidth+'/'+list.clientWidth+' 卡数'+cards.length+' 卡距'+(c1&&c0?round(c1.left-c0.left):0)+' 吸附'+getComputedStyle(list).scrollSnapType,
   '行框 y'+round(lr.top)+'-'+round(lr.bottom),
   '海报中线 '+(poster?round((poster.top+poster.bottom)/2):-1),
@@ -95,7 +97,7 @@ function probeReport(g,row){
   '对照 '+ctl.scrollWidth+'/'+ctl.clientWidth+' y'+round((cr.top+cr.bottom)/2)+' 位置'+round(ctl.scrollLeft),
   '视口偏移 '+round(vv.offsetLeft)+','+round(vv.offsetTop)+' 缩放'+vv.scale,
   '探针样式 '+probeStyles[probeStyle][0]+' 悬停媒体'+matchMedia('(hover: hover)').matches+' 卡片touch-action '+getComputedStyle(cards[0]||list).touchAction+' 卡片标签'+(cards[0]?.tagName||'-'),
-  '探针 '+(gg?gg.name+' 起'+gg.target+'@'+gg.at.join(',')+' 起点'+gg.start+' 峰'+gg.peak+' 松手'+(gg.marks.release??'-')+' 半秒'+(gg.marks.half??'-')+' 一秒'+(gg.marks.one??'-')+' 事件'+Object.entries(gg.n).map(([k,v])=>k+v).join(',')+' 阻止'+(gg.prevented.join(',')||'无'):'无')];
+  '探针 '+(gg?gg.name+' 起'+gg.target+'@'+gg.at.join(',')+' 起点'+gg.start+' 峰'+gg.peak+' 松手'+(gg.marks.release??'-')+' 半秒'+(gg.marks.half??'-')+' 一秒'+(gg.marks.one??'-')+' 距上次抬起'+(gg.since??'-')+'ms'+' 事件'+Object.entries(gg.n).map(([k,v])=>k+v).join(',')+' 阻止'+(gg.prevented.join(',')||'无'):'无')];
 }
 // The banner editor a long press on a library opens (Codex, stage 5: its safe area), and the
 // second library's banner to press.
@@ -108,6 +110,10 @@ function frameRecorder(){const t=[];let on=true,most=0;const step=now=>{t.push(n
 // The banner's crossfade: 下一部, measured for 1.2 s from the click.
 const heroFrames=[];
 addEventListener('click',e=>{if(bannerMode&&e.target.closest?.('[data-hero=next]')){const stop=frameRecorder();setTimeout(()=>{heroFrames.push(stop());report()},1200)}},true);
+// The long home scrolled up and down (Codex, 344bd09): 1.5 s from the first scroll of the page.
+const scrollFrames=[];let scrollStop=null;
+addEventListener('scroll',e=>{if(!bannerMode||scrollStop||e.target.closest?.('.tg-cover-list,#edge-control'))return;
+ scrollStop=frameRecorder();setTimeout(()=>{scrollFrames.push(scrollStop());scrollStop=null;report()},1500)},{capture:true,passive:true});
 let libraryPress=[],lastDown='无',editorLog=[];
 new MutationObserver(list=>{for(const m of list){for(const n of m.addedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('开@'+Math.round(performance.now()%100000));for(const n of m.removedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('关@'+Math.round(performance.now()%100000))}}).observe(document.documentElement,{childList:true,subtree:true});
 addEventListener('pointerdown',e=>{const t=e.target;lastDown=(t.className&&typeof t.className==='string'?t.className.split(' ')[0]:t.tagName)+'@'+Math.round(e.clientX)+','+Math.round(e.clientY)},{capture:true,passive:true});
@@ -118,7 +124,7 @@ function bannerEditor(g,cs){
  let at=null;
  if(lib)for(const [fx,fy] of [[.5,.5],[.3,.5],[.7,.5],[.5,.3],[.5,.7],[.2,.3],[.8,.7]]){const x=lib.left+lib.width*fx,y=lib.top+lib.height*fy;
   if(y>0&&y<innerHeight&&document.elementFromPoint(x,y)?.closest('.tg-library')===node){at=[x,y];break}}
- const out=['库横幅 '+(at?round(at[0])+','+round(at[1]):lib?'被挡 y'+round(lib.top)+'-'+round(lib.bottom):'无'),'安全上 '+parseFloat(cs.paddingTop),'库按压 '+(libraryPress.join(',')||'无'),'最后按下 '+lastDown,'编辑器记录 '+(editorLog.slice(-4).join(',')||'无'),'帧横幅 '+(heroFrames.join(' | ')||'无')];
+ const out=['库横幅 '+(at?round(at[0])+','+round(at[1]):lib?'被挡 y'+round(lib.top)+'-'+round(lib.bottom):'无'),'安全上 '+parseFloat(cs.paddingTop),'库按压 '+(libraryPress.join(',')||'无'),'最后按下 '+lastDown,'编辑器记录 '+(editorLog.slice(-4).join(',')||'无'),'帧横幅 '+(heroFrames.join(' | ')||'无'),'帧滚动 '+(scrollFrames.join(' | ')||'无')];
  if(!ed?.open)return [...out,'横幅编辑 无'];
  const r=ed.getBoundingClientRect(),buttons=[...ed.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.getBoundingClientRect());
  const low=Math.max(...buttons.map(b=>b.bottom)),left=Math.min(...buttons.map(b=>b.left)),right=Math.max(...buttons.map(b=>b.right));
