@@ -612,6 +612,75 @@ extension WebHostTests {
         keep(app, "首页-亮图-短标题")
     }
 
+    /// Codex, stage 5 (iPad 横滑): finger drags along the home's row and along a
+    /// plain overflow-x list (Tests/fixtures/gallery.html at /edgeprobe/), from a
+    /// poster and from a title, both ways, quick, slow and after a long press,
+    /// with what the page saw of each touch. Prints its findings; run with
+    /// EDGE_DRAG_PROBE (TEST_RUNNER_EDGE_DRAG_PROBE=1).
+    @MainActor func testRowDragProbe() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["EDGE_DRAG_PROBE"] != nil, "a probe: EDGE_DRAG_PROBE")
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edgeprobe")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏"), (.landscapeLeft, "横屏")] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            func field(_ key: String) -> String {
+                status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+            }
+            func number(_ key: String, _ index: Int = 0) -> Double {
+                let parts = field(key).split(whereSeparator: { !"-0123456789.".contains($0) }).compactMap { Double($0) }
+                return parts.indices.contains(index) ? parts[index] : -1
+            }
+            let web = app.webViews.firstMatch.frame
+            let offset = (x: number("视口偏移", 0), y: number("视口偏移", 1)), scale = max(number("视口偏移", 2), 0.01)
+            // Page (layout viewport) to screen: the web view's corner, the visual viewport's offset and scale.
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            func point(_ x: Double, _ y: Double) -> XCUICoordinate {
+                origin.withOffset(CGVector(dx: web.minX + (x - offset.x) * scale, dy: web.minY + (y - offset.y) * scale))
+            }
+            let width = Double(web.width) / scale
+            print("Probe \(name) setup: web view \(web) · " + status.label)
+            let poster = number("海报中线"), title = number("标题中线"), control = number("对照", 2)
+            let drags: [(String, Double, Double, Double, TimeInterval, XCUIGestureVelocity, TimeInterval)] = [
+                ("行-海报-左拖", poster, 0.7, 0.3, 0.05, 600, 0.1), ("行-海报-右拖", poster, 0.3, 0.7, 0.05, 600, 0.1),
+                ("行-标题-左拖", title, 0.7, 0.3, 0.05, 600, 0.1), ("行-海报-快扫", poster, 0.7, 0.3, 0, 2500, 0),
+                ("行-海报-长按后拖", poster, 0.7, 0.3, 0.8, 400, 0.1),
+                ("对照-左拖", control, 0.7, 0.3, 0.05, 600, 0.1), ("对照-右拖", control, 0.3, 0.7, 0.05, 600, 0.1),
+            ]
+            var lines: [String] = []
+            for (label, y, from, to, press, velocity, hold) in drags where y > 0 {
+                point(width * from, y).press(forDuration: press, thenDragTo: point(width * to, y), withVelocity: velocity, thenHoldForDuration: hold)
+                Thread.sleep(forTimeInterval: 1.4)
+                lines.append(label + "：" + field("探针"))
+            }
+            // One page style at a time (the fixture's 下一种样式), the same left drag on a poster.
+            if name == "竖屏" {
+                let styles = app.buttons["下一种样式"]
+                for _ in 0..<2 {
+                    styles.tap(); Thread.sleep(forTimeInterval: 0.6)
+                    for key in ["海报中线", "对照"] {
+                        let y = key == "对照" ? number("对照", 2) : number(key)
+                        guard y > 0 else { continue }
+                        point(width * 0.7, y).press(forDuration: 0.05, thenDragTo: point(width * 0.3, y), withVelocity: 600, thenHoldForDuration: 0.1)
+                        Thread.sleep(forTimeInterval: 1.4)
+                        lines.append(field("探针样式") + " · " + key + "：" + field("探针"))
+                    }
+                }
+                styles.tap()
+            }
+            print("Probe \(name) results:\n" + lines.joined(separator: "\n"))
+            keep(app, "横滑探针-" + name)
+        }
+    }
+
     @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {
         func field(_ key: String) -> String {
             status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
@@ -644,7 +713,8 @@ extension WebHostTests {
         // A drag along the row scrolls it.
         let from = field("行位置")
         point(web.width * 0.7, middle).press(forDuration: 0.1, thenDragTo: point(web.width * 0.45, middle), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
-        outcome.append("横向拖动 " + from + "→" + field("行位置") + "（" + field("拖动轨迹") + "）")
+        let moved = abs((Double(field("行位置")) ?? 0) - (Double(from) ?? 0))
+        outcome.append("横向拖动 " + from + "→" + field("行位置") + "（" + field("拖动轨迹") + "）" + (moved > 60 ? "" : " 未拖动"))
         if ProcessInfo.processInfo.environment["EDGE_DRAG_PROBE"] != nil {
             for (label, drag) in [("快拖", { point(web.width * 0.7, middle).press(forDuration: 0, thenDragTo: point(web.width * 0.3, middle)) }),
                                   ("慢拖无停", { point(web.width * 0.7, middle).press(forDuration: 0.05, thenDragTo: point(web.width * 0.3, middle), withVelocity: 250, thenHoldForDuration: 0) }),
@@ -675,7 +745,7 @@ extension WebHostTests {
         } else { outcome.append("底栏 无") }
         print("Edge \(name) outcome: " + outcome.joined(separator: "；"))
         keep(app, "边缘-" + name + "-之后")
-        XCTAssertFalse(outcome.contains { $0.contains("未命中") || $0.contains("未返回") || $0.contains("未点中") }, outcome.joined(separator: "；"))
+        XCTAssertFalse(outcome.contains { $0.contains("未命中") || $0.contains("未返回") || $0.contains("未点中") || $0.contains("未拖动") }, outcome.joined(separator: "；"))
     }
 
     @MainActor private func waitFor(_ timeout: TimeInterval = 5, _ check: () -> Bool) -> Bool {
