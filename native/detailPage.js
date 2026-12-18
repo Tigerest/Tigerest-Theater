@@ -354,7 +354,6 @@
           .tg-detail-live[data-tg-type="Episode"] .btnResume .tg-track-time { padding-left: 4px; margin-left: 0; font-size: 12px; }
         }
         .itemView.tg-detail-live[data-tg-type="Episode"] .detailTextContainer > .trackSelections { margin-top: 10px !important; }
-        .tg-detail-live[data-tg-type="Episode"] .tg-detail-sections { margin-top: 10px; }
       }
       @media (max-width: 379px) {
         .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons { gap: 4px; }
@@ -715,7 +714,8 @@
           .tg-detail-episodes .tg-ep-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:24px; line-height:40px }
           .tg-detail-episodes .tg-ep-season { position:absolute; inset:0; width:100%; height:100%; opacity:0; color-scheme:dark }
           .tg-detail-episodes .tg-ep-choose:has(:focus-visible) { outline:2px solid var(--ep-accent); outline-offset:3px; border-radius:6px }
-          .tg-detail-episodes .tg-ep-season:disabled { cursor:default }
+          .tg-detail-episodes .tg-ep-season:disabled { cursor:default; pointer-events:none }
+          .tg-detail-episodes .tg-ep-choose:has(:disabled) .tg-ep-label { padding-right:0 }
           .tg-detail-episodes .tg-ep-season option, .tg-detail-episodes .tg-ep-season optgroup { background:#222731; color:var(--ep-ink) }
           .tg-detail-episodes .tg-ep-choose svg { position:absolute; right:0 }
           .tg-detail-episodes .tg-ep-season:disabled+svg { display:none }
@@ -763,6 +763,7 @@
           @media (max-width:600px) {
             .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px }
             .tg-detail-episodes .tg-ep-tools { gap:6px; margin-bottom:14px }
+            .tg-detail-episodes .tg-ep-tools .tg-ep-sort { flex:none }
             .tg-detail-episodes .tg-ep-choose { font-size:15px }
             .tg-detail-episodes .tg-ep-label { padding-right:17px }
             .tg-detail-episodes .tg-ep-count, .tg-detail-episodes .tg-ep-text small { font-size:12px }
@@ -771,6 +772,11 @@
             .tg-detail-episodes .tg-ep-tick { left:6px; top:6px; width:19px; height:19px }
             .tg-detail-episodes .tg-ep-number { margin-right:6px }
             .tg-detail-episodes .tg-ep-text strong { margin-top:9px; font-size:14px }
+          }
+          @media (max-width:374px) {
+            .tg-detail-episodes .tg-ep-tools { gap:4px }
+            .tg-detail-episodes .tg-ep-switch button { width:32px }
+            .tg-detail-episodes .tg-ep-count span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
           }
           .tg-detail-episodes .tg-ep-cards.is-list { grid-template-columns:minmax(0,1fr); gap:0 }
           .tg-detail-episodes .is-list .tg-ep-card { --still-width:min(38%,256px); border-bottom:1px solid #ffffff17; padding-bottom:16px; margin-bottom:16px }
@@ -819,13 +825,22 @@
 
         const detail = shown.get(view);
         let disposed = false, menuOpen = false, descending = false;
-        let selected = '', seasons = [], episodes = [], pending, refreshTimer;
+        let selected, seasons = [], episodes = [], pending, refreshTimer;
         const initial = new AbortController();
         const {events, playback} = services || {};
         const live = () => !disposed && host.isConnected && view.contains(host) && session()?.key === account?.key
             && (!view.dataset.tgItem || view.dataset.tgItem === String(item.Id));
-        const matches = row => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server)
-            && (!row.SeriesId || String(row.SeriesId) === series);
+        const onServer = row => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server);
+        // Emby merges series folders: the requested show's seasons can have
+        // different SeriesIds. Prefer the selected season's ID over its folder.
+        function inSeason(row, season) {
+            if (row.SeasonId === season.Id) return true;
+            if (!row.SeasonId) return !row.SeriesId || row.SeriesId === (season.SeriesId || series);
+            // A server can interleave specials from S00 with regular episodes.
+            const special = row.ParentIndexNumber === 0 || row.IsSpecialEpisode ||
+                seasons.some(s => s.Id === row.SeasonId && (s.IndexNumber === 0 || s.IsSpecialSeason));
+            return special && (!row.SeriesId || row.SeriesId === series || seasons.some(s => s.SeriesId === row.SeriesId));
+        }
         const label = season => season.Name || (season.IndexNumber === 0 ? '特别篇' :
             number(season.IndexNumber) !== null ? '第 ' + season.IndexNumber + ' 季' : '本季');
         const clock = ticks => {
@@ -869,7 +884,8 @@
                     api.getItem(user, row.Id), window.Emby.importModule('./modules/itemcontextmenu.js'), api.getCurrentUser?.()
                 ]);
                 const actions = loaded?.show ? loaded : loaded?.default;
-                if (!live() || !anchor.isConnected || !matches(fresh) || fresh.Id !== row.Id) return;
+                if (!live() || !anchor.isConnected || !onServer(fresh) || fresh.Id !== row.Id ||
+                    (fresh.Type && row.Type && fresh.Type !== row.Type) || (choose.contains(anchor) && row !== selected)) return;
                 const did = await actions?.show?.({items:[fresh], user:currentUser, play:true, queue:true, programInfo:true,
                     positionTo:anchor, positionY:'bottom', positionX:'after', ...(event.clientX || event.clientY
                         ? {positionClientX:event.clientX, positionClientY:event.clientY} : {})});
@@ -950,20 +966,17 @@
             cards.replaceChildren(...rows.map(card));
             if (at) Array.from(cards.children).find(el => el.dataset.id === at)
                 ?.querySelector(old.classList.contains('tg-ep-play') ? '.tg-ep-play' : '.tg-ep-link')?.focus({preventScroll:true});
-            count.textContent = episodes.filter(row => row.UserData?.Played).length + ' / ' + episodes.length + ' 集已看';
+            count.replaceChildren(episodes.filter(row => row.UserData?.Played).length + ' / ' + episodes.length, node('span',null,' 集已看'));
         }
         sort.onclick = () => { descending = !descending; arrange(); };
-        selector.onchange = () => {
-            const id = selector.value;
-            if (!id) { selector.value = selected; open(seasons.find(row => row.Id === selected)); }
-            else load(id);
-        };
-        selector.oncontextmenu = e => menu(e, seasons.find(row => row.Id === selected), selector);
+        selector.onchange = () => load(seasons.find(row => row.Id === selector.value));
+        choose.oncontextmenu = e => menu(e, selected, choose);
 
         // Some servers cap each response. Only take over from the original page
         // once every advertised item has been read, with no nested scroller.
-        async function load(id) {
-            if (!live() || !id) return;
+        async function load(season) {
+            if (!live() || !season) return;
+            const id = season.Id;
             pending?.abort();
             const request = pending = new AbortController();
             const active = () => live() && pending === request;
@@ -978,7 +991,7 @@
                     if (!active()) return;
                     if (!result?.Items?.length) throw Error('Empty season');
                     for (const row of result.Items) {
-                        if (!matches(row) || (row.Type && row.Type !== 'Episode') || ids.has(row.Id)) throw Error('Unexpected episode');
+                        if (!onServer(row) || (row.Type && row.Type !== 'Episode') || !inSeason(row, season) || ids.has(row.Id)) throw Error('Unexpected episode');
                         ids.add(row.Id);
                         rows.push(row);
                     }
@@ -990,16 +1003,12 @@
                 }
                 // A cached detail can reappear during the return animation. Do not
                 // replace the target image when its episode data hasn't changed.
-                if (selected === id && episodes.length === rows.length &&
+                if (selected === season && episodes.length === rows.length &&
                     rows.every((row,i) => JSON.stringify(row) === JSON.stringify(episodes[i]))) return;
                 episodes = rows;
-                selected = selector.value = id;
+                selected = season;
+                selector.value = id;
                 choice.textContent = selector.selectedOptions[0].text;
-                const link = selector.querySelector('option[value=""]');
-                if (link) {
-                    link.hidden = item.Id === id;
-                    link.textContent = '查看' + choice.textContent + '详情';
-                }
                 arrange();
                 if (!style.parentNode) {
                     host.append(style,tools,error,cards);
@@ -1008,9 +1017,9 @@
                 }
             } catch {
                 if (active() && selected) {
-                    selector.value = selected;
+                    selector.value = selected.Id;
                     error.hidden = false;
-                    error.textContent = '暂时无法加载，已保留' + label(seasons.find(row => row.Id === selected)) + '。';
+                    error.textContent = '暂时无法加载，已保留' + label(selected) + '。';
                 }
             } finally {
                 if (pending === request) { pending = null; cards.removeAttribute('aria-busy'); }
@@ -1027,7 +1036,8 @@
             ]);
             if (!live()) return;
             const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
-            seasons = (result?.Items || []).filter(row => matches(row) && (!row.Type || row.Type === 'Season'));
+            seasons = (result?.Items || []).filter(row => onServer(row) && (!row.Type || row.Type === 'Season'));
+            detail.seriesIds = new Set([series, ...seasons.map(row => token(row.SeriesId)).filter(Boolean)]);
             if (current && !seasons.some(row => row.Id === current)) {
                 seasons.push(item.Type === 'Season' ? item : {Id:current, Type:'Season', Name:item.SeasonName, IndexNumber:item.ParentIndexNumber, SeriesId:series});
             }
@@ -1039,9 +1049,8 @@
                 || seasons.find(row => row.IndexNumber !== 0 && !row.IsSpecialSeason) || seasons[0];
             if (item.Type === 'Episode' && !current && (index === null || season.IndexNumber !== index)) return;
             for (const row of seasons) selector.append(new Option(label(row),row.Id));
-            selector.disabled = seasons.length === 1 && item.Type === 'Season';
-            if (!selector.disabled) selector.append(new Option('查看本季详情',''));
-            await load(season.Id);
+            selector.disabled = seasons.length === 1;
+            await load(season);
         }
         function refresh() {
             if (!selected || pending || !live()) return;
@@ -1052,7 +1061,8 @@
             const data = message?.Data;
             if (message?.MessageType !== 'UserDataChanged' || (data?.UserId && data.UserId !== user)) return;
             const ids = new Set(data?.UserDataList?.map?.(row => row.ItemId));
-            if (ids.has(series) || ids.has(selected) || episodes.some(row => ids.has(row.Id))) refresh();
+            if (selected && (ids.has(series) || ids.has(selected.Id) || (selected.SeriesId && ids.has(selected.SeriesId)) ||
+                episodes.some(row => ids.has(row.Id)))) refresh();
         }
         if (events?.on && events?.off) {
             events.on(api,'message',onMessage);
@@ -1063,6 +1073,7 @@
         start().catch(() => {}); // Emby's own list stays visible on a failed first read.
         return () => {
             disposed = true;
+            delete detail.seriesIds;
             delete detail.refreshSpoilers;
             initial.abort(); pending?.abort(); clearTimeout(refreshTimer);
             view.removeEventListener('viewshow',refresh);
@@ -1122,10 +1133,20 @@
                 .tg-detail-section-head [role="tab"]::after { transition:transform .16s ease-out; }
             }
             @media (max-width:760px) {
+                .itemView .itemMainScrollSlider.verticalSections:has(> .topDetailsContainer + .details-additionalContent > .tg-detail-sections) {
+                    row-gap:12px;
+                }
                 .tg-detail-section-head { gap:20px; }
-                .tg-detail-section-head [role="tab"] { height:52px; font-size:15px; }
+                .tg-detail-section-head [role="tab"] { height:44px; font-size:15px; }
             }
             .tg-detail-section-empty { padding-block:28px 44px; line-height:1.75; color:#aab7cb; overflow-wrap:anywhere; }
+            /* Only the comment panel is visible beside the tab list in this state.
+               Leave Emby's row spacing alone when other native sections are active. */
+            .itemView .details-additionalContent:has(> .tg-detail-sections ~ #tigerest-community:not([data-tg-section-inactive])) {
+                row-gap:0;
+            }
+            .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community { padding-top:0; }
+            .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community .tc-content > h2:first-child { display:none; }
             .itemView .details-additionalContent > .tg-detail-sections ~ #tigerest-community .tc-content {
                 padding-left:var(--tg-detail-left,4vw) !important; padding-right:var(--tg-detail-right,4vw) !important;
             }`;
@@ -1155,6 +1176,27 @@
             if (node.matches('.similarSection, .similarOnLiveTVCollapsible, .appearsOnListsSection, .linkedItems, .recommendationsSection')) return 'related';
             if (node.matches(facts) || node.matches('.aboutSection, .dateLastPlayedSection, .mediaInfoSection, .audioVideoMediaInfo, #mediaInfoCollapsible, .mediaInfoCollapsible')) return 'facts';
             return 'episodes';
+        }
+        // A direct Season link can have just episodes. Emby also leaves empty
+        // section shells in the DOM and populates others after itemshow.
+        const hasSeasonLinks = node => !!node.querySelector(':is(' + facts + '):not(.hide,[hidden]) a');
+        function seasonTabs(nodes) {
+            const keys = new Set(['episodes']);
+            for (const node of nodes) {
+                const key = group(node);
+                if (keys.has(key) || node.matches('[hidden],.mediainfo-forcehide') || node.style.display === 'none') continue;
+                if (node.matches('.hide')) {
+                    if (node.matches('.aboutSection') && hasSeasonLinks(node)) keys.add(key);
+                    continue;
+                }
+                // The scroller and its heading can precede the actual cards.
+                if (node.querySelector('.itemsContainer') && !node.querySelector('.itemsContainer > *')) continue;
+                // Comments remain useful even before the first message is posted.
+                const content = node.children.length ? node.querySelector(
+                    ':scope > :not(h2,h3,.sectionTitle,.hide,[hidden])') : node.textContent.trim();
+                if (key === 'comments' || content) keys.add(key);
+            }
+            return keys;
         }
         function release(node, id) {
             node.removeAttribute('data-tg-section-inactive');
@@ -1198,6 +1240,10 @@
             }
             if (community) nodes.add(community);
             for (const [node, id] of native) if (!nodes.has(node)) release(node, id);
+            const available = item.Type === 'Season' ? seasonTabs(nodes) : null;
+            const fallback = available && !available.has(active);
+            const restoreFocus = fallback && head.contains(document.activeElement);
+            if (fallback) active = 'episodes';
             const controls = {episodes: [episodes.id], comments: [], cast: [], facts: [], related: []};
             let populated = active === 'episodes' && (episodes.dataset.tgEpisodesReady === 'true' || !!episodes.querySelector(':scope > :not(style,[hidden])'));
             for (const node of nodes) {
@@ -1212,8 +1258,7 @@
                 // Emby 4.9 fills the native links, then hides their parent on
                 // seasons. Only reveal a group the server actually populated.
                 if (item.Type === 'Season' && node.matches('.aboutSection')) {
-                    node.toggleAttribute('data-tg-season-info', active === 'facts' && !!node.querySelector(
-                        ':is(' + facts + '):not(.hide,[hidden]) a'));
+                    node.toggleAttribute('data-tg-season-info', active === 'facts' && hasSeasonLinks(node));
                 }
                 if (active === key && !node.matches('.hide:not([data-tg-season-info]),[hidden],.mediainfo-forcehide') && node.style.display !== 'none') populated = true;
             }
@@ -1222,13 +1267,18 @@
             if (!populated && empty.textContent !== emptyText[active]) empty.textContent = emptyText[active];
             for (const tab of tabs) {
                 const key = tab.dataset.tgTab, selected = key === active;
+                const hidden = !!available && !available.has(key);
+                if (tab.hidden !== hidden) tab.hidden = hidden;
                 const ids = controls[key];
                 if (selected && !populated) ids.push(empty.id);
                 tab.tabIndex = selected ? 0 : -1;
                 tab.setAttribute('aria-selected', String(selected));
                 tab.setAttribute('aria-controls', ids.join(' ') || empty.id);
             }
-            if (reveal) {
+            if (restoreFocus) {
+                tabs[0].focus({preventScroll:true});
+                revealTab(tabs[0]);
+            } else if (reveal && active === 'comments') {
                 revealTab(tabs[1]);
                 (target === status ? tabs[1] : target).focus({preventScroll: true});
                 target.scrollIntoView({block: 'center'});
@@ -1240,6 +1290,7 @@
             else if (rect.right > box.right) head.scrollLeft += rect.right - box.right;
         }
         function select(tab) {
+            if (tab.hidden) return;
             active = tab.dataset.tgTab;
             sync();
             tab.focus({preventScroll:true});
@@ -1251,11 +1302,12 @@
             event.stopPropagation(); select(tab);
         });
         head.addEventListener('keydown', event => {
-            const index = tabs.indexOf(event.target);
+            const visible = tabs.filter(tab => !tab.hidden);
+            const index = visible.indexOf(event.target);
             if (index < 0 || event.altKey || event.metaKey || event.ctrlKey) return;
             const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
-            const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
-                : step ? tabs[(index + step + tabs.length) % tabs.length] : null;
+            const next = event.key === 'Home' ? visible[0] : event.key === 'End' ? visible[visible.length - 1]
+                : step ? visible[(index + step + visible.length) % visible.length] : null;
             if (next) { event.preventDefault(); event.stopPropagation(); select(next); }
         });
         // Ignore changes to the hero, card images and typing in the composer.
@@ -1263,6 +1315,7 @@
         const observer = new MutationObserver(records => {
             if (!parent || !view.contains(root) || records.some(({target}) =>
                 target === parent || target === episodes || target.parentElement === parent ||
+                (item.Type === 'Season' && target.matches('.itemsContainer') && parent.contains(target)) ||
                 target.matches('.trackListSection, .tc-highlight') || target.closest(
                     '.tc-pagination, .tc-status, .aboutSection') || target.querySelector('.tc-highlight'))) sync();
         });
@@ -1516,6 +1569,10 @@
         },
         show,
         waiting,
+        includesSeries(id) {
+            const detail = shown.get(activeView);
+            return !!detail && detail.account === session()?.key && detail.seriesIds?.has(String(id)) === true;
+        },
         episodeIndex,
         artOf,
         dispose() {
