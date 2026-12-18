@@ -30,7 +30,7 @@ async function listenLocal(server) {
     }
 }
 
-module.exports=async function withBrowser(routes,work,{settings={},gpu=false,visible=false,prepareProfile,startupTimeout=12000,args:extraArgs=[],maximized=false}={}){
+module.exports=async function withBrowser(routes,work,{settings={},gpu=false,visible=false,prepareProfile,startupTimeout,args:extraArgs=[],maximized=false}={}){
     if(process.env.TIGEREST_ANDROID_FIXTURE) return require('../android/tests/android_browser.cjs')(routes,work,{settings});
     const executable=process.argv[2]?path.resolve(process.argv[2]):null,webengine=process.argv.includes('--webengine');
     assert.ok(executable&&fs.existsSync(executable),'supply a browser executable');
@@ -66,13 +66,22 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
         :[...(visible?[]:['--headless']),...(gpu?[]:['--disable-gpu']),
             '--no-first-run','--no-default-browser-check',...extraArgs,
             '--remote-debugging-port='+port,'--user-data-dir='+profile,url];
+    // Edge's compatibility launcher can exit while a second process keeps
+    // the fixture profile locked. Keep the process we spawn responsible for it.
+    const skipRelaunch='--edge-skip-compat-layer-relaunch';
+    if(!webengine && process.platform==='win32' && path.basename(executable).toLowerCase()==='msedge.exe' &&
+        !extraArgs.includes(skipRelaunch)) args.unshift(skipRelaunch);
     child=spawn(executable,args,{stdio:['ignore','pipe','pipe'],windowsHide:!visible,cwd:path.dirname(executable)});
     let startup='';child.stdout.on('data',d=>startup=(startup+d).slice(-2000));child.stderr.on('data',d=>startup=(startup+d).slice(-2000));
-        const startupDeadline=Date.now()+startupTimeout;
+        // On macOS Qt can start DevTools well before the first page appears.
+        // Keep the port and the page on one budget, separate from UI assertions.
+        if(startupTimeout===undefined)startupTimeout=webengine&&process.platform==='darwin'?30000:12000;
+        const started=Date.now(),startupDeadline=started+startupTimeout;
+        let devToolsReady;
         while(Date.now()<startupDeadline){
             assert.ok(child.exitCode===null&&child.signalCode===null,'browser exited ('+(child.signalCode??child.exitCode)+'): '+startup);
             try{
-                await fetch('http://127.0.0.1:'+port+'/json/list');break;
+                await fetch('http://127.0.0.1:'+port+'/json/list');devToolsReady=Date.now()-started;break;
             }catch{await delay(100);}
         }
         let page;
@@ -80,7 +89,7 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
             const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();
             page=pages.find(p=>p.type==='page');if(page)break;await delay(100);
         }
-        assert.ok(page,'browser page available: '+startup);
+        assert.ok(page,`browser page available: elapsed ${Date.now()-started}ms, DevTools ${devToolsReady===undefined?'unavailable':devToolsReady+'ms'}\n`+startup);
         socket=new WebSocket(page.webSocketDebuggerUrl);
         await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});
         let id=0;const pending=new Map();

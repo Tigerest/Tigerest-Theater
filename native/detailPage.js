@@ -146,6 +146,12 @@
         opacity: .78; pointer-events: none;
       }
       .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:disabled) { --tg-track-tail: 0px; }
+      /* Don't spend a short selection's entire width on its icon and
+         chevron. Leave two characters even beside a long edition name. */
+      .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:enabled) {
+        min-width: min(22%, calc(var(--tg-track-lead) + var(--tg-track-tail) + 2.25em));
+      }
+      .tg-detail .trackSelections .trackSelectionFieldContainer > .selectLabel-inline { width: 100%; }
       .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:enabled):is(:hover,:focus-within) { color: var(--tgs-accent,#FFB638); }
       .tg-detail .trackSelections .trackSelectionFieldContainer:has(select:focus-visible) {
         outline: 2px solid var(--tgs-accent,#FFB638); outline-offset: 3px; border-radius: 5px;
@@ -307,7 +313,16 @@
           order: 0; flex: 1 1 var(--tg-play-basis,76px) !important;
           max-width: var(--tg-play-basis,250px); white-space: nowrap;
         }
-        .tg-detail-live[data-tg-type="Episode"] .tg-track-time { margin-left: 3px; padding-left: 8px; }
+        /* A wide translation or fallback font can fill even a button above
+           the compact breakpoint. Keep the icon and clock intact, letting
+           only the visible label truncate without changing its full name. */
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.btnResume,.btnMainPlay) > .button-icon {
+          flex: 0 0 1em;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > :is(.btnResume,.btnMainPlay) > :is(.resumeButtonText,.playButtonText) {
+          min-width: 0; overflow: hidden; text-overflow: ellipsis;
+        }
+        .tg-detail-live[data-tg-type="Episode"] .tg-track-time { flex: none; margin-left: 3px; padding-left: 8px; }
         .itemView.tg-detail-live[data-tg-type="Episode"] .mainDetailButtons > .detailButton:is(.fab,.tw-detail-entry,.btnPlayTrailer) {
           background: #ffffff12 !important; border-radius: 50% !important;
           flex: 0 0 44px !important; width: 44px;

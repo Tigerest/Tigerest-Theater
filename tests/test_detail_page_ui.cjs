@@ -108,11 +108,11 @@ async function compactEpisode(safeTop, episode) {
         }`;
     // reloadPlayButtons in Emby 4.9 chooses the regular play button on an
     // unwatched episode. On resume the other play button is desktop-only.
-    async function measureActions(resuming, withTrailer, admin) {
+    async function measureActions(resuming, withTrailer, admin, {watch = resuming, long = false, hour = false} = {}) {
         const fab = (cls, text, icon) => `<button type="button" class="${cls} fab detailButton detailButton-autotext emby-button" title="${text}" aria-label="${text}">
             <i class="md-icon detailButton-autotext-icon fab-icon">${icon}</i><div class="detailButton-autotext-text secondaryText">${text}</div></button>`;
         const playIcon = '<i class="md-icon md-icon-fill button-icon button-icon-left autortl">&#xe037;</i>';
-        actions.classList.toggle('tw-watch-on', resuming);
+        actions.classList.toggle('tw-watch-on', watch);
         actions.innerHTML = `
           <button type="button" class="btnResume raised detailButton emby-button ${resuming ? 'detailButton-primary detailButton-stacked' : 'hide'}" data-mode="resume" title="继续播放">
             ${playIcon}<span class="resumeButtonText detailButton-lowres">继续播放</span><span class="resumeButtonText detailButton-highres">继续播放</span>
@@ -120,7 +120,7 @@ async function compactEpisode(safeTop, episode) {
           <button type="button" class="btnPlay btnMainPlay raised detailButton emby-button ${resuming ? 'detailButton-highres3' : 'detailButton-primary'} ${withTrailer ? 'detailButton-stacked' : ''}" data-mode="play" title="播放">
             ${playIcon}<span class="playButtonText">${resuming ? '从头播放' : '播放'}</span>
           </button>
-          <button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry ${resuming ? '' : 'hide'}" title="一起看">
+          <button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry ${watch ? '' : 'hide'}" title="一起看">
             <i class="md-icon button-icon button-icon-left tw-detail-icon">◉</i><span>一起看</span>
           </button>
           <button type="button" class="btnPlayTrailer btnPlayTrailer-main raised detailButton emby-button detailButton-stacked ${withTrailer ? '' : 'hide'}" title="预告片" aria-label="预告片">
@@ -128,9 +128,15 @@ async function compactEpisode(safeTop, episode) {
           </button>
           ${fab('btnPlaystate','标记已看','&#xe5ca;')}${fab('btnUserRating','收藏','&#xe87d;')}
           ${admin ? fab('btnDeleteItem','删除','&#xe872;') : ''}${fab('btnMoreCommands','更多','&#xe5d3;')}`;
-        TigerestDetailPage.show(view, {...episode, UserData:{PlaybackPositionTicks:resuming ? 642e7 : 0}});
-        await settled();
         const main = q(resuming ? '.btnResume' : '.btnMainPlay');
+        const text = long ? (resuming ? '从上次观看位置继续' : '从头开始播放此视频') : main.title;
+        if (long) {
+            main.title = text;
+            for (const span of main.querySelectorAll('.resumeButtonText,.playButtonText')) span.textContent = text;
+        }
+        const ticks = hour ? 3792e7 : 642e7;
+        TigerestDetailPage.show(view, {...episode, UserData:{PlaybackPositionTicks:resuming ? ticks : 0}});
+        await settled();
         const rect = el => el.getBoundingClientRect(), rows = [...actions.children].filter(shown);
         const inside = (box, child) => child.width >= 10 && child.height >= 10 && child.left >= box.left - 1 &&
             child.right <= box.right + 1 && child.top >= box.top - 1 && child.bottom <= box.bottom + 1;
@@ -140,7 +146,7 @@ async function compactEpisode(safeTop, episode) {
         const visible = content.filter(r => r.width > 1 && r.height > 1);
         const expected = [main, q('.btnPlaystate'), q('.btnUserRating'), q('.btnMoreCommands')];
         if (withTrailer) expected.push(q('.btnPlayTrailer'));
-        if (resuming) expected.push(q('.tw-detail-entry'));
+        if (watch) expected.push(q('.tw-detail-entry'));
         if (admin) expected.push(q('.btnDeleteItem'));
         return {
             boxes: rows.map(b => [b.title, ...[rect(b).x,rect(b).y,rect(b).width,rect(b).height].map(Math.round)]),
@@ -153,8 +159,10 @@ async function compactEpisode(safeTop, episode) {
             oneRow: rows.every(b => Math.abs(rect(b).top - rect(main).top) <= 1),
             secondRow: rows.slice(1).every(b => rect(b).top >= rect(main).bottom && Math.abs(rect(b).top - rect(rows[1]).top) <= 1),
             content: visible.map(r => [r.x, r.width].map(Math.round)),
-            fits: (resuming ? stamp?.textContent === '10:42' && stamp.scrollWidth <= stamp.clientWidth + 1 && inside(rect(main), rect(stamp)) :
-                label.textContent === '播放' && inside(rect(main), rect(label))) &&
+            named: main.title === text && shown(label) && label.textContent === text && !label.closest('[aria-hidden="true"]'),
+            fits: main.scrollWidth <= main.clientWidth + 1 && actions.scrollWidth <= actions.clientWidth + 1 &&
+                (resuming ? stamp?.textContent === (hour ? '01:03:12' : '10:42') &&
+                    stamp.scrollWidth <= stamp.clientWidth + 1 && inside(rect(main), rect(stamp)) : inside(rect(main), rect(label))) &&
                 visible.every((r,i) => inside(rect(main),r) && (!i || visible[i-1].right <= r.left + 1))
         };
     }
@@ -190,6 +198,15 @@ async function compactEpisode(safeTop, episode) {
         stats.play = await measureActions(false, false, false);
         stats.trailer = await measureActions(false, true, false);
         stats.admin = await measureActions(true, false, true);
+        // At 390px the five-action row leaves 154px for resume. A wide
+        // translated label can squeeze out the icon before Watch Together
+        // arrives and reduces that button to the icon-and-time layout.
+        stats.longActions = {
+            longTrailer: await measureActions(true, true, false, {watch:false, long:true}),
+            longAdmin: await measureActions(true, false, true, {watch:false, long:true}),
+            longTogether: await measureActions(true, false, true, {long:true, hour:true}),
+            longPlay: await measureActions(false, false, true, {long:true})
+        };
         const fallback = () => shown(image) && image.getBoundingClientRect().width > 0 &&
             frame.getBoundingClientRect().height === 0 && Math.abs(image.getBoundingClientRect().top - nav.bottom) <= 2;
         banner.style.backgroundImage = 'none';
@@ -482,19 +499,29 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
     for (const [width, height, safe] of [[390,844,38], [360,800,0], [320,690,0], [768,1024,0]]) {
         await size(width, height);
-        const {play, trailer, admin, ...m} = await evaluate('(' + compactEpisode.toString() + ')(' + safe + ',' + JSON.stringify(EPISODE) + ')');
+        const {play, trailer, admin, longActions, ...m} = await evaluate('(' + compactEpisode.toString() + ')(' + safe + ',' + JSON.stringify(EPISODE) + ')');
         const details = width + 'px ' + JSON.stringify(m);
         assert.ok(Math.abs(m.top) <= 2 && m.inset === safe && m.height >= safe + 44, 'header respects safe area: ' + details);
         assert.ok(m.banner && m.wide && !m.duplicate && Math.abs(m.gap) <= 2,
             'one wide episode image immediately under navigation: ' + details);
         assert.ok(m.noArt && m.hiddenFrame && m.hiddenBanner, 'missing or hidden banner leaves the thumbnail without a blank band: ' + details);
         assert.ok(m.oneRow, 'playback, watch together and three actions fit one row: ' + details);
-        for (const [name, mode] of Object.entries({play, trailer, admin})) {
+        for (const [name, mode] of Object.entries({play, trailer, admin, ...longActions})) {
             const report = width + 'px ' + name + ' ' + JSON.stringify(mode);
             assert.ok(mode.reachable, 'all action icons are separate and hit-testable: ' + report);
+            assert.ok(mode.named, 'full playback label remains accessible: ' + report);
             assert.ok(mode.fits, 'play icon, label and time fit the primary button: ' + report);
-            if (name !== 'admin') assert.ok(mode.oneRow, 'regular episode actions fit one row: ' + report);
-            else if (width === 320) assert.ok(mode.secondRow, 'five secondary actions share a separate row: ' + report);
+            if (mode.boxes.length === 6 && width === 320) {
+                assert.ok(mode.secondRow, 'five secondary actions share a separate row: ' + report);
+            } else assert.ok(mode.oneRow, 'regular episode actions fit one row: ' + report);
+            if (width === 390 && name.startsWith('long')) {
+                // A native scrollbar can use part of the viewport. The key
+                // distinction is whether the label remains in the layout.
+                const visibleLabelAndTime = name === 'longAdmin' || name === 'longTrailer';
+                assert.equal(mode.content.length, visibleLabelAndTime ? 3 : 2, report);
+                if (name === 'longTogether') assert.deepEqual(mode.boxes[1].slice(3), [44, 44], report);
+                console.log('compact playback', report);
+            }
         }
         console.log('compact episode', details);
     }

@@ -252,6 +252,42 @@ withBrowser(routes,async({evaluate,call,url})=>{
   })()`);
   assert.equal(cancelledWarm,true,kind+' must abort unused in-flight background decoding before animating');
  }
+ // WKWebView stops the live scroller when a prepared glass scene is detached
+ // under a finger. Invalidation must be immediate, DOM removal must wait.
+ const gesture=await evaluate(`(async()=>{
+  const previous=window.jmpInfo,motion=TigerestHomeTransitions;
+  window.jmpInfo={...previous,platform:'ipad'};
+  const pause=ms=>new Promise(r=>setTimeout(r,ms)),snapshot=()=>document.querySelector('.tigerest-motion-cache');
+  const touch=(type,length)=>libraryRoot.dispatchEvent(Object.assign(new Event(type,{bubbles:true}),{touches:{length}}));
+  const scroll=()=>libraryRoot.dispatchEvent(new Event('scroll'));
+  motion.invalidate(false);await motion.prewarm();
+  const original=snapshot();
+  touch('touchstart',1);scroll();
+  const stale=!!original?.isConnected&&!motion.cacheState.ready;
+  touch('touchstart',2);touch('touchend',1);
+  libraryRoot.querySelector('img').dispatchEvent(new Event('load'));
+  const warmed=await motion.prewarm();
+  await pause(320);
+  const held=original===snapshot()&&!motion.cacheState.ready&&!motion.cacheState.warming;
+  touch('touchend',0);await pause(145);scroll();await pause(145);
+  const coasting=original===snapshot()&&!motion.cacheState.ready;
+  await motionFrame(()=>motion.cacheState.snapshot);
+  const renewed=!original?.isConnected&&document.querySelectorAll('.tigerest-motion-cache').length===1;
+  touch('touchstart',1);libraryRoot.classList.add('fixture-moving');
+  const dirtied=!motion.cacheState.ready&&!!snapshot();
+  touch('touchcancel',0);
+  await motionFrame(()=>motion.cacheState.snapshot);
+  const recovery=!!snapshot();
+  touch('touchstart',1);scroll();motion.cancel();
+  const reset=!snapshot();
+  libraryRoot.classList.remove('fixture-moving');
+  window.jmpInfo={...previous,platform:'desktop'};motion.invalidate(false);await motion.prewarm();
+  const desktop=snapshot();touch('touchstart',1);scroll();
+  const immediate=!!desktop&&!desktop.isConnected;
+  touch('touchend',0);window.jmpInfo=previous;motion.invalidate(false);
+  return {stale,warmed,held,coasting,renewed,dirtied,recovery,reset,immediate};
+ })()`);
+ assert.deepEqual(gesture,{stale:true,warmed:false,held:true,coasting:true,renewed:true,dirtied:true,recovery:true,reset:true,immediate:true});
  // Legacy Custom Elements v0 shims walk open shadow roots and upgrade nodes
  // by their `is` attribute. A static clone must not carry an upgrade-triggering attribute.
  const legacySnapshot = await evaluate(`(async()=>{
@@ -269,6 +305,9 @@ withBrowser(routes,async({evaluate,call,url})=>{
   await new Promise(r=>setTimeout(r,100));walk(document);
   const snapshot=document.querySelector('.tigerest-motion-cache').firstElementChild;
   const copy=roots.get(snapshot).querySelector('#v0-snapshot-scroll');copy.scrollLeft=copy.scrollTop=0;
+  // A tap without a pan must still promote this exact hot scene.
+  libraryRoot.dispatchEvent(new Event('touchstart'));
+  libraryRoot.dispatchEvent(Object.assign(new Event('touchend'),{touches:{length:0}}));
   const transition=TigerestHomeTransitions.poster({source:libraryRoot.querySelector('img'),findTarget:()=>document.querySelector('#detail .detailImageContainer'),navigate:()=>show('detail')});
   const result={upgradedCopies,width:snapshot.getBoundingClientRect().width,scroll:[copy.scrollLeft,copy.scrollTop],promoted:!!snapshot.closest('.tigerest-motion-scene')};
   await transition;result.cacheHit=TigerestHomeTransitions.last.cacheHit;show('library');
@@ -282,5 +321,16 @@ withBrowser(routes,async({evaluate,call,url})=>{
  await evaluate('TigerestHomeMotion.reset()');assert.equal(await evaluate('TigerestHomeTransitions.cacheState.ready'),false,'account reset releases the cached background');
  await evaluate('TigerestHomeTransitions.prewarm()');await call('Emulation.setDeviceMetricsOverride',{width:900,height:700,deviceScaleFactor:1,mobile:false});assert.equal(await evaluate('TigerestHomeTransitions.cacheState.ready'),false,'viewport changes cannot use the old background');
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});assert.equal(await evaluate('TigerestHomeTransitions.prewarm()'),false);assert.equal(await evaluate('TigerestHomeTransitions.cacheState.bytes'),0);
+ // A late route completion cannot arm a new cache after teardown.
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+ const disposed=await evaluate(`(async()=>{
+  const motion=TigerestHomeTransitions,previous=window.jmpInfo;window.jmpInfo={...previous,platform:'ipad'};
+  show('library');motion.invalidate(false);await motion.prewarm();
+  let release;const navigation=motion.poster({source:libraryRoot.querySelector('img'),navigate:()=>new Promise(r=>release=r)});
+  await motionFrame(()=>!!release);motion.dispose();release();await navigation;
+  await new Promise(r=>setTimeout(r,350));window.jmpInfo=previous;
+  return !motion.busy&&!motion.cacheState.ready&&!motion.cacheState.warming&&!document.querySelector('.tigerest-motion-cache,.tigerest-motion-input');
+ })()`);
+ assert.ok(disposed,'disposed transitions stay detached');
  console.log('async background/cache fixture:',JSON.stringify({checks:'passed',hot,started,foreignMetric}));
 },{gpu:true,visible:true}).catch(e=>{console.error(e);process.exitCode=1});
