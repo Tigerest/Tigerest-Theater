@@ -166,7 +166,9 @@ private slots:
       {"ab", 200, {}, false, {{"ETag", etag}}, QNetworkReply::RemoteHostClosedError}};
     AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network, {});
     updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available"); updater.download();
-    QTRY_VERIFY_WITH_TIMEOUT(network.requests.size() >= 4, 10000);
+    // createRequest records the URL before the queued reply finishes.
+    // Check the retry count once the third failure has scheduled its retry.
+    QTRY_VERIFY_WITH_TIMEOUT(network.requests.size() == 4 && updater.state().value("retrying").toBool(), 10000);
     QCOMPARE(updater.state().value("retryAttempt").toInt(), 3);
     updater.cancel();
   }
