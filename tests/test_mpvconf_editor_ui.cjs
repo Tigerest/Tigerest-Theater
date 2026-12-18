@@ -13,6 +13,28 @@ const findConf=root=>{
  }
  throw Error('mpv.conf not written');
 };
+const splitConf=text=>{
+ const headEnd='# ==== 头部结束 ====\n',tailStart='# ==== 大河影院管理区·尾部';
+ const a=text.indexOf(headEnd),b=text.indexOf(tailStart);
+ assert.ok(a>=0&&b>a+headEnd.length,'missing mpv.conf managed boundaries');
+ return {head:text.slice(0,a+headEnd.length),user:text.slice(a+headEnd.length,b),tail:text.slice(b)};
+};
+const checkFormEdit=(original,saved)=>{
+ const before=splitConf(original),after=splitConf(saved);
+ const edit='# 色带识别阈值\ndeband-threshold=30\n';
+ const live=after.user.slice(after.user.indexOf('[tigerest-liveaction]'),after.user.indexOf('[tigerest-aggressive-test]'));
+ assert.ok(live.includes(edit),'the threshold must be in the live-action profile');
+ assert.equal(after.user.replace(edit,''),before.user,'the rest of the user area must be byte-for-byte identical');
+ assert.equal(after.head,before.head,'the edit must not change the header');
+ // On Mac the newly started player can already own /tmp/mpvsocket by
+ // the time the managed tail is regenerated. Only its SVP block can shrink.
+ const normalizeSVP=tail=>tail.replace(
+  '# 为 SVP 打开本机连接接口（开启 RIFE 时自动关闭）。\ninput-ipc-server=/tmp/mpvsocket\n',
+  '# SVP 连接接口未开放：RIFE 开启中、接口已被其他程序占用，或当前平台不使用它。\n');
+ assert.match(after.tail,/\nprofile=tigerest-liveaction\n/);
+ assert.equal(normalizeSVP(after.tail),normalizeSVP(before.tail.replace('\nprofile=tigerest-default\n','\nprofile=tigerest-liveaction\n')),
+  'only the selected preset and SVP availability may change in the managed tail');
+};
 const until=async(evaluate,expression,message,timeout=8000)=>{
  const deadline=Date.now()+timeout;
  while(Date.now()<deadline){if(await evaluate(expression))return;await delay(100);}
@@ -75,16 +97,13 @@ withBrowser({
  await until(evaluate,'document.querySelector(".tgs-conf-status").textContent.startsWith("已保存")','the editor did not return to the saved text');
  assert.equal(fs.readFileSync(conf,'utf8'),original,'the wrap check must not save its test lines');
 
- // Form edit: the live-action threshold is inherited (48); setting it adds
- // exactly one line in that profile and saves the file.
+ // The inherited threshold (48) becomes an explicit option with a comment.
  await evaluate(`(()=>{const s=document.querySelector("#tgs-mpvconf-preset");s.value="tigerest-liveaction";s.dispatchEvent(new Event("change"));})()`);
  await until(evaluate,'document.querySelector("#tgs-mpvconf-deband-threshold")?.value==="48"','live-action form did not load');
  await evaluate(`(()=>{const i=document.querySelector("#tgs-mpvconf-deband-threshold");i.value="30";i.dispatchEvent(new Event("change"));})()`);
  await until(evaluate,'document.querySelector(".tgs-conf-status").textContent.startsWith("已保存")','form edit was not saved');
  let saved=fs.readFileSync(conf,'utf8');
- const live=saved.slice(saved.indexOf('[tigerest-liveaction]'),saved.indexOf('[tigerest-aggressive-test]'));
- assert.match(live,/# 色带识别阈值\ndeband-threshold=30\n/);
- assert.equal(saved.split('\n').length,original.split('\n').length+2);
+ checkFormEdit(original,saved);
 
  // An error blocks saving; the file keeps the last good text.
  await evaluate(`(()=>{const t=document.querySelector(".tgs-conf-text");t.value=t.value.replace("cache-pause=yes","cache-pause=maybe");t.dispatchEvent(new Event("input"));})()`);
@@ -143,8 +162,7 @@ withBrowser({
  await evaluate('[...document.querySelectorAll(".tgs-conf-modal button")].find(b=>b.textContent==="恢复默认").click()');
  await until(evaluate,'!document.querySelector(".tgs-conf-text").value.includes("SSimSuperRes")','restore did not reset the editor');
  await delay(300);
- const userArea=text=>text.slice(text.indexOf('==== 头部结束 ===='),text.indexOf('==== 大河影院管理区·尾部'));
- assert.equal(userArea(fs.readFileSync(conf,'utf8')),userArea(original));
+ assert.equal(splitConf(fs.readFileSync(conf,'utf8')).user,splitConf(original).user);
  // The tail follows the preset chosen earlier in this test.
  assert.match(fs.readFileSync(conf,'utf8'),/\nprofile=tigerest-liveaction\n/);
  assert.ok(fs.existsSync(path.join(path.dirname(conf),'mpv.conf.before-restore')));
@@ -184,8 +202,7 @@ withBrowser({
  assert.match(await evaluate('document.querySelector(".tgs-confirm-modal").textContent'),/mpv.conf 不会改动/);
  await evaluate('[...document.querySelectorAll(".tgs-confirm-modal button")].find(b=>b.textContent==="恢复默认").click()');
  await until(evaluate,'!!document.querySelector(".tgs-conf-text")?.value&&!document.querySelector(".tgs-confirm-modal")','settings page did not come back after the reset');
- const userOf=text=>text.slice(text.indexOf('==== 头部结束 ===='),text.indexOf('==== 大河影院管理区·尾部'));
- assert.equal(userOf(fs.readFileSync(conf,'utf8')),userOf(beforeReset),'page reset must not touch the user area');
+ assert.equal(splitConf(fs.readFileSync(conf,'utf8')).user,splitConf(beforeReset).user,'page reset must not touch the user area');
  assert.equal(await evaluate('jmpInfo.settings.mpv.mpvConfEditorMigrated'),true,'page reset must keep the migration marker');
  console.log('mpv.conf editor: line wrapping, form, validation, leave guard, "+" insert, lock, restore, RIFE suspension and page reset verified');
 },{startupTimeout:30000}).then(()=>withBrowser({
