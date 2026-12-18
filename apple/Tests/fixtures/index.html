@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -271,15 +271,15 @@ async function verifySeriesDetail(withoutCopy=false){
   if(withoutCopy){const append=document.body.append;document.body.append=function(...nodes){const kept=nodes.filter(n=>!copy(n));if(kept.length<nodes.length)mark('拦副本');return append.apply(this,kept)}}
   // Emby 4.9's item page for a series, only what the script and its styles look at.
   document.body.insertAdjacentHTML('beforeend',`<style id="series-mount-style">
-   #series-mount{position:fixed;inset:0;overflow:auto;z-index:20;background:#0b0d12;color:#fff}
-   #series-mount .detailMainContainer{display:flex;gap:2em;padding:0 3.3%}
-   #series-mount .detailImageContainer-main .card{width:min(13em,30vw)}
-   #series-mount .detailImageContainer-main .cardImage{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
-   #series-mount .detailTextContainer{flex:1;min-width:0}
-   #series-mount .detailButtons{display:flex;flex-wrap:wrap;gap:.5em;margin:1em 0}
-   #series-mount .detailButton{font:inherit;min-height:44px;padding:0 1.2em}
-   #series-mount .verticalSection{padding:0 3.3%}
-   #series-mount .hide{display:none!important}
+   :where(#series-mount){position:fixed;inset:0;overflow:auto;z-index:20;background:#0b0d12;color:#fff}
+   :where(#series-mount) .detailMainContainer{display:flex;gap:2em;padding:0 3.3%}
+   :where(#series-mount) .detailImageContainer-main .card{width:min(13em,30vw)}
+   :where(#series-mount) .detailImageContainer-main .cardImage{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
+   :where(#series-mount) .detailTextContainer{flex:1;min-width:0}
+   :where(#series-mount) .detailButtons{display:flex;flex-wrap:wrap;gap:.5em;margin:1em 0}
+   :where(#series-mount) .detailButton{font:inherit;min-height:44px;padding:0 1.2em}
+   :where(#series-mount) .verticalSection{padding:0 3.3%}
+   :where(#series-mount) .hide{display:none!important}
   </style><div class="itemView view page scrollY view-item-item" id="series-mount">
    <div class="scrollSlider itemMainScrollSlider verticalSections">
     <div class="topDetailsContainer"><div class="flex-grow topDetailsMain">
@@ -342,6 +342,162 @@ async function verifySeriesDetail(withoutCopy=false){
     else seriesNote('视图 '+(view.querySelector('.tg-ep-cards')?.classList.contains('is-list')?'列表':'网格'));
    }))},true);
  }catch(e){status.textContent='剧集详情失败 '+e.message}
+}
+// Shared 2df932a/e4e5fee (Codex): an episode below 50em as Emby 4.9 lays it out (the markup and
+// compact rules of tests/test_detail_page_ui.cjs and the track fields of test_detail_tracks_ui.cjs),
+// in this web view with the app's own safe areas. Measured three ways (play; resume with a trailer;
+// resume as an administrator, its watch together entry arriving late), then left in the last for
+// the test's taps. No art and hidden art are measured too. Each tap is written to the status line.
+// Emby's own rules are given here with no more weight than Emby's stylesheet has (:where adds none),
+// or they would override the page script's.
+let episodeBase='',episodeLog=[];
+function episodeNote(text){episodeLog.push(text);status.textContent=episodeBase+(episodeLog.length?' · 动作 '+episodeLog.join(' / '):'')}
+async function verifyEpisodeActions(){
+ try{
+  if(!window.TigerestDetailPage)throw Error('detailPage.js 没有注入');
+  document.querySelector('#ep-mount')?.remove();document.querySelector('#ep-mount-style')?.remove();document.querySelector('#ep-watch-style')?.remove();
+  window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',getUserViews:async()=>({Items:[]}),
+   getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth};
+  const field=(name,label)=>`<div class="selectContainer selectContainer-inline select${name}Container trackSelectionFieldContainer fieldItems-item">
+   <label class="selectLabel selectLabel-inline"><div class="selectLabelText selectLabelText-inline">${label}</div>
+    <div class="emby-select-wrapper emby-select-wrapper-inline"><select is="emby-select" data-menu="custom" label="${label}" class="select${name} detailTrackSelect emby-select emby-select-inline emby-select-nopointer"></select>
+     <div class="selectArrowContainer selectArrowContainer-inline"><i class="selectArrow">⌄</i></div></div></label></div>`;
+  document.body.insertAdjacentHTML('beforeend',`<style id="ep-mount-style">
+   body{--header-height:68px}
+   :where(#ep-mount){z-index:20;background:#0b0d12;color:#fff;font:16px sans-serif}
+   :where(#ep-mount) button{font:inherit;border:0}
+   :where(#ep-mount) .hide{display:none!important}
+   @media not all and (min-width:50em){
+   :where(#ep-mount) .itemMainScrollSlider-nopaddingtop{padding-top:0!important}
+   :where(#ep-mount) .itemBackdropContainer{position:relative;height:min(calc(var(--header-height) + 56.25vw),62vh)}
+   :where(#ep-mount) .itemBackdropContainer>.itemBackdrop{position:absolute;inset:var(--header-height) 0 0;background-size:cover}
+   :where(#ep-mount) .detailMainContainer{flex-direction:column}
+   :where(#ep-mount) .detailImageContainer-main{width:60vw}
+   :where(#ep-mount) .detailImageContainer-main img{width:100%!important;height:auto!important}
+   :where(#ep-mount) .mainDetailButtons{flex-wrap:wrap}
+   :where(#ep-mount) .mainDetailButtons>.detailButton{position:relative;display:inline-flex}
+   :where(#ep-mount) .mainDetailButtons .md-icon{display:inline-block;width:1em;height:1em;line-height:1;overflow:hidden;font-style:normal}
+   :where(#ep-mount) .detailButton-stacked{flex-basis:calc(50% - .6em)!important;flex-grow:1}
+   :where(#ep-mount) .detailButton-highres,:where(#ep-mount) .detailButton-highres3{display:none!important}
+   :where(#ep-mount) .detailButton-autotext{flex-direction:column}
+   }
+   :where(#ep-mount) .verticalFieldItems{display:flex;flex-direction:column;row-gap:.75em}
+   :where(#ep-mount) .fieldItems{display:flex;align-items:center;flex-wrap:wrap;gap:.5em 2.25ch}
+   :where(#ep-mount) .detailTextContainer{width:100%;box-sizing:border-box;padding-inline:22px}
+   :where(#ep-mount) .trackSelectionFieldContainer{max-width:100%;position:relative;flex-shrink:0}
+   :where(#ep-mount) .selectContainer-inline,:where(#ep-mount) .selectLabel-inline{display:inline-flex;align-items:center}
+   :where(#ep-mount) .selectLabel-inline{flex-shrink:0}#ep-mount .selectLabelText-inline{margin-inline-end:.5em}
+   :where(#ep-mount) .emby-select-wrapper{position:relative;height:2.2em}
+   :where(#ep-mount) .emby-select{display:block;box-sizing:border-box;font:inherit;width:100%;height:100%;color:inherit;appearance:none;background:#323841;border:1px solid #888;border-radius:100em;padding-inline:1ch 3.6ch}
+   :where(#ep-mount) .emby-select-nopointer,:where(#ep-mount) .selectArrowContainer{pointer-events:none}
+   :where(#ep-mount) .selectArrowContainer{position:absolute;right:.5em;top:.2em}
+  </style><div class="itemView view flex flex-direction-column scrollFrameY page scrollY view-item-item" id="ep-mount" style="position:fixed;inset:0;overflow:auto">
+   <div class="scrollSlider flex-grow padded-top-page itemMainScrollSlider verticalSections itemMainScrollSlider-nopaddingtop" style="padding-top:80px">
+    <div class="topDetailsContainer flex flex-direction-row verticalSections-item"><div class="item-fixed-side hide"></div>
+     <div class="flex-grow topDetailsMain flex flex-direction-column">
+      <div class="itemBackdropContainer"><div class="itemBackdrop" style="background-image:url(${location.origin}/detail-art.png?id=bd)"></div></div>
+      <div class="detailMainContainerParent verticalSections">
+       <div class="padded-left verticalSection detailMainContainer flex flex-direction-row align-items-flex-start" style="display:flex;gap:40px;padding-left:44px">
+        <div class="detailImageContainer detailImageContainer-main flex flex-direction-column detailImageContainer-backdrop"><div class="card"><img class="cardImage" src="${location.origin}/detail-art.png?id=still" style="width:320px;height:480px;display:block"></div></div>
+        <div class="flex-grow detailTextContainer verticalFieldItems">
+         <div class="detailNameContainer"><div class="verticalFieldItem itemPrimaryNameContainer"><h1 class="itemName-primary">合成剧集</h1></div><div class="verticalFieldItem itemSecondaryNameContainer"><h3 class="itemName-secondary">灵魂长眠之地</h3></div></div>
+         <div class="mediaInfo detail-mediaInfoPrimary flex align-items-center flex-wrap-wrap mediaInfoItems" style="display:flex"><div class="mediaInfoItem">24 分钟</div></div>
+         <form class="trackSelections fieldItems detail-lineItem" style="padding:0;max-width:initial">${field('Source','版本')}${field('Video','视频')}${field('Audio','音频')}${field('Subtitles','字幕')}</form>
+         <div class="detailButtons mainDetailButtons flex" style="display:flex"></div>
+         <div class="overview-container"><div class="overview-text">单集操作夹具：窄屏的单集页，看主图、按钮行和选轨。</div></div>
+        </div></div></div></div></div>
+    <div class="details-additionalContent"><div style="height:900px"></div><div id="ep-end" style="height:40px;background:#24324a">页尾</div></div>
+   </div></div>`);
+  const view=document.querySelector('#ep-mount'),q=s=>view.querySelector(s);
+  const actions=q('.mainDetailButtons'),form=q('.trackSelections'),slider=q('.itemMainScrollSlider'),frame=q('.itemBackdropContainer'),banner=q('.itemBackdrop'),image=q('.detailImageContainer-main img');
+  const fill=(name,rows)=>{const sel=q('.select'+name);sel.replaceChildren(...rows.map(([v,l])=>new Option(l,v)));sel.disabled=name==='Video'||rows.length<2};
+  fill('Source',[['disc','蓝光原盘 2160p HEVC HDR10 杜比视界 Remux 加长导演剪辑版'],['web','网络版 1080p']]);
+  fill('Video',[['0','2160p HEVC 杜比视界 Profile 8.1']]);
+  fill('Audio',[['1','日语 Dolby TrueHD Atmos 7.1 （默认）'],['2','国语 AC3 5.1']]);
+  fill('Subtitles',[['-1','关'],['3','简体中文 & 日语 双语 ASS 特效字幕（字幕组超长名称示例）']]);
+  for(const label of form.querySelectorAll('label'))label.addEventListener('click',e=>{e.preventDefault();const sel=label.querySelector('select');episodeNote('菜单 '+sel.getAttribute('label')+(sel.disabled?' 停用':''))});
+  window.TigerestDetailPage.attach({router:{back(){episodeNote('返回')},show(){},goHome(){episodeNote('首页')},showItem(item){episodeNote('打开 '+item.Id)}},
+   playback:{play:async o=>episodeNote('播放 '+o.ids[0])},events:{on(){},off(){}}});
+  const episode={Id:'ep-4',ServerId:'srv',Type:'Episode',SeriesId:'show',SeriesName:'合成剧集',Name:'灵魂长眠之地',ParentIndexNumber:1,IndexNumber:4,
+   ImageTags:{Primary:'still4'},ParentBackdropItemId:'show',ParentBackdropImageTags:['bd1'],RunTimeTicks:1440e7};
+  const fab=(cls,text,icon)=>`<button type="button" class="${cls} fab detailButton detailButton-autotext emby-button" title="${text}" aria-label="${text}"><i class="md-icon detailButton-autotext-icon fab-icon">${icon}</i><div class="detailButton-autotext-text secondaryText">${text}</div></button>`;
+  const playIcon='<i class="md-icon md-icon-fill button-icon button-icon-left autortl">▶</i>';
+  const watchCss=`.mainDetailButtons.tw-watch-on>.btnPlayTrailer{display:none!important}
+   @media not all and (min-width:50em){.mainDetailButtons.tw-watch-on>.detailButton.raised:not(.hide){flex-grow:1;flex-basis:calc(50% - .6em)!important}.mainDetailButtons.tw-watch-on>.tw-detail-entry{order:1}}`;
+  const settled=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  const shown=el=>!!el&&!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
+  const rect=el=>el.getBoundingClientRect();
+  const inside=(b,c)=>c.width>=10&&c.height>=10&&c.left>=b.left-1&&c.right<=b.right+1&&c.top>=b.top-1&&c.bottom<=b.bottom+1;
+  const separate=(a,b)=>a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1;
+  function setActions(resuming,trailer,admin,watch){
+   actions.classList.toggle('tw-watch-on',!!watch);
+   actions.innerHTML=`<button type="button" class="btnResume raised detailButton emby-button ${resuming?'detailButton-primary detailButton-stacked':'hide'}" data-mode="resume" title="继续播放">${playIcon}<span class="resumeButtonText detailButton-lowres">继续播放</span><span class="resumeButtonText detailButton-highres">继续播放</span></button>
+    <button type="button" class="btnPlay btnMainPlay raised detailButton emby-button ${resuming?'detailButton-highres3':'detailButton-primary'} ${trailer?'detailButton-stacked':''}" data-mode="play" title="播放">${playIcon}<span class="playButtonText">${resuming?'从头播放':'播放'}</span></button>
+    ${watch?'<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看" aria-label="一起看"><i class="md-icon button-icon button-icon-left tw-detail-icon">◉</i><span>一起看</span></button>':''}
+    <button type="button" class="btnPlayTrailer btnPlayTrailer-main raised detailButton emby-button detailButton-stacked ${trailer?'':'hide'}" title="预告片" aria-label="预告片"><i class="md-icon button-icon button-icon-left">🎞</i><span>预告片</span></button>
+    ${fab('btnPlaystate','标记已看','✓')}${fab('btnUserRating','收藏','♡')}${admin?fab('btnDeleteItem','删除','🗑'):''}${fab('btnMoreCommands','更多','⋯')}`;
+  }
+  async function measure(resuming,trailer,admin,watch){
+   setActions(resuming,trailer,admin,watch);
+   window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:resuming?642e7:0}});
+   await settled();
+   const first=await look();
+   // A button that missed is looked at again once layout has had time to settle.
+   if(first.bad.length){await sleep(400);first.later=(await look()).bad}
+   return first;
+  }
+  async function look(){
+   const resuming=!q('.btnResume').classList.contains('hide');
+   const main=q(resuming?'.btnResume':'.btnMainPlay'),rows=[...actions.children].filter(shown);
+   const glyphMin=matchMedia('(min-width:50em)').matches?8:16;
+   const bad=rows.filter((b,i)=>{const r=rect(b),g=rect(b.querySelector('i')),hit=document.elementFromPoint(g.x+g.width/2,g.y+g.height/2);
+    return !(g.width>=glyphMin&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&inside(r,g)&&b.contains(hit)&&rows.slice(0,i).every(o=>separate(r,rect(o)))||(b===main&&r.width>=44&&r.height>=44&&b.contains(hit)))});
+   const tops=new Set(rows.map(b=>Math.round(rect(b).top)));
+   const stamp=main.querySelector('.tg-track-time');
+   const why=b=>{const r=rect(b),g=rect(b.querySelector('i')),hit=document.elementFromPoint(g.x+g.width/2,g.y+g.height/2);
+    return b.title+'[钮'+[r.x,r.width,r.height].map(Math.round).join(',')+' 标'+[g.x,g.width].map(Math.round).join(',')+' 中'+(hit?.className||hit?.localName||'无').toString().slice(0,24)+']'};
+   return {rows,bad:bad.map(why),lines:tops.size,stamp:stamp?.textContent||'',stampFits:!stamp||stamp.scrollWidth<=stamp.clientWidth+1,
+    text:rows.map(b=>b.title+' '+[rect(b).x,rect(b).y,rect(b).width,rect(b).height].map(Math.round).join(',')).join(';')};
+  }
+  view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
+  view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item:episode}}));
+  try{await until(()=>!!q('.tg-detail-bar')&&!view.matches('.tigerest-page-pending,.tigerest-page-enter'),6000)}catch{throw Error('单集页没有就绪 '+view.className)}
+  await image.decode().catch(()=>{});
+  view.scrollTop=0;await settled();
+  const bar=q('.tg-detail-bar'),nav=rect(bar),art=rect(banner);
+  const safe=(()=>{const p=document.createElement('div');p.style.cssText='position:fixed;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);left:0;width:1px;visibility:hidden';document.body.append(p);const r=rect(p);p.remove();return {top:Math.round(r.top),bottom:Math.round(innerHeight-r.bottom)}})();
+  const header='顶栏 y'+Math.round(nav.top)+'-'+Math.round(nav.bottom)+' 内距 '+parseFloat(getComputedStyle(bar).paddingTop)+' · 安全区 上'+safe.top+' 下'+safe.bottom
+   +' · 主图 '+(shown(banner)&&getComputedStyle(banner).backgroundImage!=='none'?'横幅 '+Math.round(art.width)+'x'+Math.round(art.height)+' 距顶栏 '+Math.round(art.top-nav.bottom):'无')
+   +' · 重复图 '+((shown(image)||shown(q('.tg-detail-art')))?'有':'无');
+  // The tracks: each field inside the window, its long choice not pushing the page wide.
+  const fields=[...form.querySelectorAll('.trackSelectionFieldContainer')].filter(shown);
+  const wideFields=fields.filter(f=>rect(f).left<-1||rect(f).right>innerWidth+1).map(f=>f.querySelector('select').getAttribute('label'));
+  const tracks='选轨 '+fields.length+' 项 y'+Math.round(rect(form).top)+' 在按钮'+(rect(form).top>=rect(actions).bottom-1?'下':'上')+' 超宽 '+(wideFields.join('/')||'无')
+   +' 页面横向溢出 '+(view.scrollWidth>view.clientWidth+1||document.scrollingElement.scrollWidth>innerWidth+1?'有':'无');
+  // No art and hidden art: the thumbnail right under the bar, no blank band.
+  const fallback=()=>shown(image)&&rect(image).width>0&&rect(frame).height===0&&Math.abs(rect(image).top-rect(bar).bottom)<=2;
+  banner.style.backgroundImage='none';await settled();const noArt=fallback();
+  banner.style.backgroundImage=`url(${location.origin}/detail-art.png?id=bd)`;frame.classList.add('hide');await settled();const hiddenFrame=!shown(banner)&&fallback();
+  frame.classList.remove('hide');await settled();
+  const play=await measure(false,false,false,false),trailer=await measure(true,true,false,false),admin=await measure(true,false,true,false);
+  const verdict=(name,m,oneRow)=>name+' '+(m.bad.length?'点不中 '+m.bad.join('/'):'全可点')+(m.later?.length?' 稍后仍点不中 '+m.later.join('/'):m.bad.length&&m.later?' 稍后全可点':'')+' '+m.lines+' 行'+(oneRow&&m.lines!==1?'（应一行）':'')+(m.stamp?' 时间 '+m.stamp+(m.stampFits?'':' 被截'):'');
+  // Watch together arrives late, as watchTogether.js adds it once Emby announces the episode.
+  setActions(true,false,true,false);window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});await settled();
+  await sleep(1200);
+  document.head.insertAdjacentHTML('beforeend','<style id="ep-watch-style">'+watchCss+'</style>');
+  actions.classList.add('tw-watch-on');
+  const late=await measure(true,false,true,true),entry=q('.tw-detail-entry'),er=rect(entry);
+  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false);
+  for(const b of actions.querySelectorAll('button'))b.addEventListener('click',()=>episodeNote('点中 '+b.title));
+  // A Chinese font sets each character one em wide. Other widths mean the runtime has no Chinese
+  // font and draws its last-resort boxes (the iOS 26.0 simulator), which the page never meets.
+  const glyphs=(()=>{const e=document.createElement('span');e.style.cssText='position:absolute;visibility:hidden;font-size:20px;white-space:nowrap';e.textContent='继续播放';actions.append(e);const w=rect(e).width;e.remove();
+   return (Math.abs(w-80)<=2?'中文字形正常':'中文字形缺失')+' 四字宽 '+Math.round(w)})();
+  episodeBase='单集操作就绪 · '+glyphs+' · '+header+' · 无图 '+(noArt?'贴顶栏':'有空白')+' 藏图 '+(hiddenFrame?'贴顶栏':'有空白')+' · '+tracks
+   +' · '+verdict('播放',play,true)+' · '+verdict('预告片',trailer,true)+' · '+verdict('续播管理员',admin,false)+' · '+lateText
+   +' · 视口 '+innerWidth+'x'+innerHeight+' · 按钮 '+late.text;
+  episodeLog=[];episodeNote('');episodeLog=[];status.textContent=episodeBase;
+ }catch(e){status.textContent='单集操作失败 '+e.message}
 }
 // Codex, stage 5 (figure 27): the same words in several font stacks, in this page (with the
 // app's injected styles) and in a frame the app injects nothing into; each is drawn on a canvas

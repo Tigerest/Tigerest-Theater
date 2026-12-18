@@ -660,8 +660,12 @@ extension WebHostTests {
         }
         // On touch (no hover) the quick play button is clear and lets taps through by
         // design (detailPage.js): a tap where it sits opens that episode's page.
+        // Frames first: asking whether a card takes taps while it still flies can throw.
+        func onScreen(_ element: XCUIElement) -> Bool {
+            element.exists && element.frame.height > 0 && element.frame.minY > web.frame.minY + 60 && element.frame.maxY <= web.frame.maxY + 1
+        }
         let card = named("第 04 集 标题4", prefix: true), quick = named("播放第 04 集 标题4")
-        for _ in 0..<8 where !(card.exists && card.isHittable && quick.frame.maxY < web.frame.maxY - 8) { web.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !(onScreen(card) && quick.frame.maxY < web.frame.maxY - 8) { web.swipeUp(velocity: .slow) }
         print("Series detail quick play on touch: hittable \(quick.isHittable) at \(quick.frame), card \(card.frame) · " + status.label)
         keep(app, "剧集详情-第4集")
         XCTAssertTrue(card.isHittable && quick.frame.maxY < web.frame.maxY - 8, "第 4 集没有滑到屏上 \(card.frame) · " + status.label)
@@ -671,7 +675,7 @@ extension WebHostTests {
         // (The page ends at that card: at the bottom of the scroll it meets the screen's edge.)
         let last = named("第 28 集 本季末集", prefix: true)
         var swipes = 0
-        while swipes < 30 && !(last.exists && last.isHittable && last.frame.maxY <= web.frame.maxY + 1 && last.frame.minY > web.frame.minY + 60) {
+        while swipes < 30 && !onScreen(last) {
             web.swipeUp(velocity: .slow); swipes += 1
         }
         print("Series detail last card after \(swipes) swipes: \(last.frame) in \(web.frame) · " + status.label)
@@ -679,6 +683,63 @@ extension WebHostTests {
         keep(app, "剧集详情-本季末集")
         last.tap(); expect("打开 e1-28", after: "本季末集")
         print("Series detail actions: " + status.label.components(separatedBy: " · 动作 ").last!)
+    }
+
+    /// Shared 2df932a/e4e5fee (Codex): an episode below 50em with the app's own safe areas
+    /// (Tests/fixtures/index.html, verifyEpisodeActions): one wide image right under the bar
+    /// and none left blank without art, the actions on one row and each hit-testable (play;
+    /// resume with a trailer; resume as an administrator), watch together arriving late as a
+    /// round button, and long track choices inside the window. Then real taps on each action
+    /// and on two track fields. On the iPad (wider than 50em) the layout is the wide one: its
+    /// figures are kept, the phone's row rules are not asked of it.
+    @MainActor func testTheEpisodeActionsFitAndTakeTaps() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证单集操作"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "单集操作就绪", "单集操作失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        print("Episode actions evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("单集操作就绪"), status.label)
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        var parts = ["超宽 无", "页面横向溢出 无"]
+        if phone { parts += ["重复图 无", "无图 贴顶栏 藏图 贴顶栏", "圆 · 续播管理员加一起看"] }
+        for part in parts { XCTAssertTrue(status.label.contains(part), part + " · " + status.label) }
+        // Every action takes a tap at its icon, at once or once layout settles (the fixture looks
+        // again 400 ms later and says so); on a phone the regular rows are one line. A runtime
+        // that draws Chinese as boxes (the iOS 26.0 simulator) gives the words other widths than
+        // the page has anywhere real: there the figures are kept and the taps still made.
+        let glyphs = !status.label.contains("中文字形缺失")
+        if !glyphs { print("Episode actions: this runtime has no Chinese glyphs; widths not judged") }
+        for name in ["播放", "预告片", "续播管理员", "续播管理员加一起看"] where glyphs {
+            let reachable = "(全可点|点不中 [^·]* 稍后全可点)"
+            let pattern = " · " + name + " " + reachable + (phone && (name == "播放" || name == "预告片") ? " 1 行" : " ")
+            XCTAssertNotNil(status.label.range(of: pattern, options: .regularExpression), name + " · " + status.label)
+        }
+        keep(app, "单集操作-顶部")
+        let web = app.webViews.firstMatch
+        // The resume button is named by its icon, words and time (▶ 继续播放 10:42).
+        func named(_ label: String) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: label == "继续播放" ? "label CONTAINS %@" : "label == %@", label)).firstMatch
+        }
+        func expect(_ effects: [String], after what: String) {
+            let done = app.staticTexts.matching(NSCompoundPredicate(orPredicateWithSubpredicates: effects.map { NSPredicate(format: "label CONTAINS %@", $0) })).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), what + " → " + effects.joined(separator: "|") + " · " + status.label)
+        }
+        for (label, effects) in [("一起看", ["点中 一起看"]), ("标记已看", ["点中 标记已看"]), ("收藏", ["点中 收藏"]), ("删除", ["点中 删除"]),
+                                 ("更多", ["点中 更多"]), ("继续播放", ["点中 继续播放", "播放 ep-4"]), ("音频", ["菜单 音频"]), ("版本", ["菜单 版本"])] {
+            let target = named(label)
+            for _ in 0..<3 where !(target.exists && target.isHittable) { web.swipeUp(velocity: .slow) }
+            XCTAssertTrue(target.exists && target.isHittable, label + " · buttons " + web.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minY))" }.joined(separator: ",") + " · " + status.label)
+            target.tap(); expect(effects, after: label)
+        }
+        keep(app, "单集操作-点按后")
+        print("Episode actions taps: " + status.label.components(separatedBy: " · 动作 ").last!)
     }
 
     /// Codex, Apple stage 4 supplement (task d): the app's 16 pt back strip
