@@ -795,13 +795,21 @@
             job.metric.routeStartMs=performance.now()-job.start;
             const result=await options.navigate();
             if (job.signal.aborted) return result;
-            const missing=async()=>{job.metric.fallback='missing-target';await Promise.all([cover,glass,flight.root].map(n=>animate(job,n,[{opacity:1},{opacity:0}],{duration:220,easing:soft})));return result;};
+            const missing=async(reason='missing-target')=>{job.metric.fallback=reason;await Promise.all([cover,glass,flight.root].map(n=>animate(job,n,[{opacity:1},{opacity:0}],{duration:220,easing:soft})));return result;};
+            // Give the router its full budget. Once the series is back, allow
+            // a short layout pass for an optional card, then reveal the page
+            // in place without scrolling to unrelated artwork.
+            if (options.optionalEpisodeCard) {
+                const restored=await wait(job,()=>{const next=page();return next!==previous && next;},2400,16);
+                if (!restored) return missing();
+            }
             if (options.prepareTarget) {
                 await wait(job,()=>page()!==previous && page());
                 if (!job.signal.aborted) options.restoreScroll?.();
                 if (!job.signal.aborted && !usable(options.findTarget())) await options.prepareTarget(job.signal);
             }
-            let target=await wait(job,()=>{const n=options.findTarget();return page()!==previous && usable(n)?n:null;},2400,16);
+            let target=await wait(job,()=>{const n=options.findTarget();return page()!==previous && usable(n)?n:null;},options.optionalEpisodeCard?150:2400,16);
+            if (!target && options.optionalEpisodeCard) return missing('no-episode-card');
             if (target && returning) {
                 // Keep a visible card where it was left, so the predicted landing
                 // holds; only bring a card outside the window into view.
