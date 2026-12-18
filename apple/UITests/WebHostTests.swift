@@ -815,6 +815,86 @@ extension WebHostTests {
         }
     }
 
+    /// Codex, stage 5: the banner editor a long press on a library opens stays
+    /// inside the safe area, its buttons too, upright and lying down; × closes it.
+    /// Tests/fixtures/gallery.html at /edge/.
+    @MainActor func testTheBannerEditorKeepsInsideTheSafeArea() throws {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + (ProcessInfo.processInfo.environment["BANNER_SELECT_FIX"] == nil ? "edgebanner" : "edgebannerfix"))
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func value(_ key: String, _ name: String) -> Double {
+            guard let range = field(key).range(of: "(?<=" + name + ")-?[0-9.]+", options: .regularExpression) else { return .nan }
+            return Double(field(key)[range]) ?? .nan
+        }
+        func span(_ key: String, _ name: String) -> (Double, Double) {
+            guard let range = field(key).range(of: "(?<=" + name + ")-?[0-9.]+--?[0-9.]+", options: .regularExpression) else { return (.nan, .nan) }
+            let text = String(field(key)[range]), cut = text.dropFirst().firstIndex(of: "-")!
+            return (Double(text[..<cut]) ?? .nan, Double(text[text.index(after: cut)...]) ?? .nan)
+        }
+        var outcome: [String] = []
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏"), (.landscapeLeft, "横屏")] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            let web = app.webViews.firstMatch.frame, origin = app.coordinate(withNormalizedOffset: .zero)
+            // The second library brought to the middle (a phone lying down shows the row further down).
+            func libraryAt() -> [Double] { field("库横幅").split(separator: ",").compactMap { Double($0) } }
+            app.webViews.buttons["库居中"].tap()
+            Thread.sleep(forTimeInterval: 0.8)
+            let library = libraryAt()
+            XCTAssertEqual(library.count, 2, status.label)
+            let viewport = field("视口").split(separator: "x").compactMap { Double($0) }
+            let top = Double(field("安全上")) ?? 0, bottom = value("安全区", "下"), left = value("安全区", "左"), right = value("安全区", "右")
+            keep(app, "横幅编辑前-" + name)
+            origin.withOffset(CGVector(dx: web.minX + library[0], dy: web.minY + library[1])).press(forDuration: 0.9)
+            // Open, the editor is modal and the page around it (the status line too) is out of reach:
+            // it is measured as the system sees it, in the web view's coordinates.
+            let editor = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH '更换'")).firstMatch
+            guard editor.waitForExistence(timeout: 5) else {
+                keep(app, "横幅编辑未见-" + name)
+                print("Banner editor not seen, the web view: " + app.webViews.firstMatch.debugDescription)
+                return XCTFail("\(name): a long press at \(library) opens the banner editor: " + status.label)
+            }
+            Thread.sleep(forTimeInterval: 0.6)
+            // The finger still down when the editor opens under it: the system's own long press
+            // can then select the editor's text and show its edit menu (stage 5, iPhone). Logged,
+            // with a picture, for the shared page to decide; not this test's verdict.
+            let menu = ["Copy", "拷贝", "Look Up", "查询"].contains { app.menuItems[$0].exists || app.buttons[$0].exists }
+            func local(_ frame: CGRect) -> CGRect { frame.offsetBy(dx: -web.minX, dy: -web.minY) }
+            let found = editor.buttons.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+            let box = local(editor.frame), buttons = found.map { local($0.frame) }
+            let named = zip(found, buttons).map { "\($0.0.label)@x\(Int($0.1.minX))-\(Int($0.1.maxX)) y\(Int($0.1.minY))-\(Int($0.1.maxY))" }.joined(separator: " ")
+            let low = buttons.map(\.maxY).max() ?? .nan
+            let line = "\(name) 视口 \(viewport.map { Int($0) }) 安全区 上\(top) 下\(bottom) 左\(left) 右\(right) 编辑框 x\(Int(box.minX))-\(Int(box.maxX)) y\(Int(box.minY))-\(Int(box.maxY)) 按钮\(buttons.count)个 最低\(Int(low)) 按住处\(library.map { Int($0) }) 系统选字菜单\(menu ? "出现" : "无")"
+            outcome.append(line); print("Banner editor " + line)
+            keep(app, "横幅编辑-" + name)
+            XCTAssertGreaterThanOrEqual(box.minY, top, line)
+            XCTAssertLessThanOrEqual(box.maxY, viewport[1] - bottom, line)
+            XCTAssertGreaterThanOrEqual(box.minX, left, line)
+            XCTAssertLessThanOrEqual(box.maxX, viewport[0] - right, line)
+            XCTAssertLessThanOrEqual(low, viewport[1] - bottom, "the buttons end above the home indicator: " + line)
+            for button in buttons { XCTAssertTrue(button.minX >= left && button.maxX <= viewport[0] - right, line + " · " + named) }
+            print("Banner editor buttons " + named)
+            let close = editor.buttons["关闭"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 3) && close.isHittable, editor.debugDescription)
+            // With the edit menu up, its selection handle can sit on × (iPhone): a tap on the
+            // editor's empty foot clears the selection first.
+            if menu { editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.985)).tap(); Thread.sleep(forTimeInterval: 0.6) }
+            close.tap()
+            XCTAssertTrue(waitFor(3) { !editor.exists }, "× closes it: " + app.webViews.firstMatch.debugDescription)
+            XCTAssertTrue(status.waitForExistence(timeout: 3) && waitFor(3) { field("横幅编辑").hasPrefix("无") }, "× closes it")
+        }
+        print("Banner editor outcome:\n" + outcome.joined(separator: "\n"))
+    }
+
     @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {
         func field(_ key: String) -> String {
             status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""

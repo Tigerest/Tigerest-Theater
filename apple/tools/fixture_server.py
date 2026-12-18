@@ -59,12 +59,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data=json.dumps({'success':True,'bangumi':{'episodes':[{'episodeId':1230001,'episodeNumber':'1','episodeTitle':'第1话 开始'}]}}).encode();mime='application/json'
         elif self.path.startswith('/api/v2/comment/1230001'):
             data=json.dumps({'success':True,'comments':[{'p':'0,1,16777215','m':'滚动弹幕验收'},{'p':'1,5,16776960','m':'顶部弹幕验收'},{'p':'1,4,65280','m':'底部弹幕验收'}]},ensure_ascii=False).encode();mime='application/json'
-        elif self.path.startswith(('/edge/System/Info/Public','/edgebright/System/Info/Public','/edgeprobe/System/Info/Public')):
+        elif self.path.startswith(('/edge/System/Info/Public','/edgebright/System/Info/Public','/edgeprobe/System/Info/Public','/edgebanner/System/Info/Public','/edgebannerfix/System/Info/Public')):
             data=json.dumps({'Id':'edge-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/bright-art.svg'):
             # A pale sky with a white cloud: the worst case for white text.
             data=b'<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe8ff"/><stop offset="1" stop-color="#fdfdf8"/></linearGradient></defs><rect width="1600" height="900" fill="url(#s)"/><ellipse cx="420" cy="620" rx="380" ry="150" fill="#fff"/><ellipse cx="1180" cy="300" rx="300" ry="110" fill="#fff"/></svg>';mime='image/svg+xml'
-        elif self.path.startswith(('/edge/web/index.html','/edgebright/web/index.html','/edgeprobe/web/index.html')):
+        elif self.path.startswith(('/edge/web/index.html','/edgebright/web/index.html','/edgeprobe/web/index.html','/edgebanner/web/index.html','/edgebannerfix/web/index.html')):
             # The real home on a made-up library, measured against the app's back strip.
             data=(ROOT/'Tests/fixtures/gallery.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path.startswith('/tour/System/Info/Public'):

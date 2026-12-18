@@ -2,6 +2,7 @@
 <title>首页边缘夹具</title>
 <style>body{margin:0;background:#0b0d12;color:#fff;font:14px sans-serif}
 #edge-status{position:fixed;z-index:99;left:50%;top:40%;translate:-50% 0;max-width:70vw;padding:4px 8px;border-radius:6px;background:#000c;font:11px/1.35 monospace;pointer-events:none}
+#edge-control[hidden]{display:none!important}
 #edge-probe{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);visibility:hidden;pointer-events:none}
 #edge-deeper{position:fixed;z-index:99;left:50%;top:30%;translate:-50% 0;font:inherit;padding:10px 16px}</style></head>
 <body>
@@ -25,6 +26,10 @@ const bright=location.pathname.startsWith('/edgebright/');
 // either that changes nothing: what was touched, the events, whether anything prevented
 // them, and the scroll position at its peak, at the release and 0.5 s and 1 s after.
 const probe=location.pathname.startsWith('/edgeprobe/');
+// /edgebanner/: the banner editor's safe area (a long press on a library), with nothing of the fixture's over the libraries.
+const bannerMode=/^\/edgebanner(fix)?\//.test(location.pathname);
+// /edgebannerfix/: the same with the editor's text not selectable, the change suggested to the shared page.
+if(location.pathname.startsWith('/edgebannerfix/'))document.head.insertAdjacentHTML('beforeend','<style>.tg-home-dialog{-webkit-user-select:none;user-select:none}</style>');
 let gesture=null;
 const short=n=>{const e=n?.closest?.('.tg-cover-poster,.tg-cover-name,.tg-cover,.tg-row-arrow,#edge-control,.tg-cover-list')||n;return e?(e.id?'#'+e.id:(e.classList?.[0]||e.tagName?.toLowerCase()||'?')):'无'};
 const scrollerOf=n=>n?.closest?.('#edge-control')||n?.closest?.('.tg-cover-list');
@@ -92,6 +97,24 @@ function probeReport(g,row){
   '探针样式 '+probeStyles[probeStyle][0]+' 悬停媒体'+matchMedia('(hover: hover)').matches+' 卡片touch-action '+getComputedStyle(cards[0]||list).touchAction+' 卡片标签'+(cards[0]?.tagName||'-'),
   '探针 '+(gg?gg.name+' 起'+gg.target+'@'+gg.at.join(',')+' 起点'+gg.start+' 峰'+gg.peak+' 松手'+(gg.marks.release??'-')+' 半秒'+(gg.marks.half??'-')+' 一秒'+(gg.marks.one??'-')+' 事件'+Object.entries(gg.n).map(([k,v])=>k+v).join(',')+' 阻止'+(gg.prevented.join(',')||'无'):'无')];
 }
+// The banner editor a long press on a library opens (Codex, stage 5: its safe area), and the
+// second library's banner to press.
+let libraryPress=[],lastDown='无',editorLog=[];
+new MutationObserver(list=>{for(const m of list){for(const n of m.addedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('开@'+Math.round(performance.now()%100000));for(const n of m.removedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('关@'+Math.round(performance.now()%100000))}}).observe(document.documentElement,{childList:true,subtree:true});
+addEventListener('pointerdown',e=>{const t=e.target;lastDown=(t.className&&typeof t.className==='string'?t.className.split(' ')[0]:t.tagName)+'@'+Math.round(e.clientX)+','+Math.round(e.clientY)},{capture:true,passive:true});
+for(const type of ['pointerdown','pointerup','pointercancel','contextmenu','touchcancel'])addEventListener(type,e=>{if(e.target.closest?.('.tg-library')){if(type==='pointerdown')libraryPress=[];libraryPress.push(type+(e.pointerType?'/'+e.pointerType:'')+'@'+Math.round(e.timeStamp%100000))}},{capture:true,passive:true});
+function bannerEditor(g,cs){
+ const node=g.root.querySelectorAll('.tg-library')[1],lib=node?.getBoundingClientRect(),ed=document.querySelector('.tg-banner-editor');
+ // A point of the library that nothing lies over.
+ let at=null;
+ if(lib)for(const [fx,fy] of [[.5,.5],[.3,.5],[.7,.5],[.5,.3],[.5,.7],[.2,.3],[.8,.7]]){const x=lib.left+lib.width*fx,y=lib.top+lib.height*fy;
+  if(y>0&&y<innerHeight&&document.elementFromPoint(x,y)?.closest('.tg-library')===node){at=[x,y];break}}
+ const out=['库横幅 '+(at?round(at[0])+','+round(at[1]):lib?'被挡 y'+round(lib.top)+'-'+round(lib.bottom):'无'),'安全上 '+parseFloat(cs.paddingTop),'库按压 '+(libraryPress.join(',')||'无'),'最后按下 '+lastDown,'编辑器记录 '+(editorLog.slice(-4).join(',')||'无')];
+ if(!ed?.open)return [...out,'横幅编辑 无'];
+ const r=ed.getBoundingClientRect(),buttons=[...ed.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.getBoundingClientRect());
+ const low=Math.max(...buttons.map(b=>b.bottom)),left=Math.min(...buttons.map(b=>b.left)),right=Math.max(...buttons.map(b=>b.right));
+ return [...out,'横幅编辑 x'+round(r.left)+'-'+round(r.right)+' y'+round(r.top)+'-'+round(r.bottom)+' 钮x'+round(left)+'-'+round(right)+' 钮底'+round(low)+' 内容'+ed.scrollHeight+'/'+ed.clientHeight];
+}
 function report(){
  const g=window.gallery,row=g?.rows?.recent;if(!row)return;
  const p=row.prev.getBoundingClientRect(),n=row.next.getBoundingClientRect(),tabs=g.root.querySelector('.tg-home-tabs'),t=tabs?.getBoundingClientRect(),cs=getComputedStyle(document.querySelector('#edge-probe'));
@@ -102,6 +125,7 @@ function report(){
   '左箭头 '+(row.prev.disabled?'停用':'可用')+' x'+round(p.left)+'-'+round(p.right)+' y'+round(p.top)+'-'+round(p.bottom),
   '右箭头 '+(row.next.disabled?'停用':'可用')+' x'+round(n.left)+'-'+round(n.right)+' y'+round(n.top)+'-'+round(n.bottom),
   '底栏 '+(tabsShown?'y'+round(t.top)+'-'+round(t.bottom)+' 钮底'+round(tabs.querySelector('button')?.getBoundingClientRect().bottom||0):'无'),
+  ...bannerEditor(g,cs),
   '行位置 '+round(row.list.scrollLeft),
   '页位置 '+round(g.root.closest('.tg-home-host')?.scrollTop??document.scrollingElement.scrollTop),
   ...(probe?probeReport(g,row):[]),
@@ -124,6 +148,9 @@ function report(){
   if(probe){const ctl=document.querySelector('#edge-control');ctl.hidden=false;document.querySelector('#edge-style').hidden=false;document.querySelector('#edge-centre').hidden=false;
    for(let i=0;i<16;i++){const b=document.createElement('div');b.style.cssText='flex:none;width:120px;height:84px;background:hsl('+(i*22)+' 60% 40%)';b.textContent=i;ctl.append(b)}
    gallery.tick=()=>{}}
+  if(bannerMode){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());
+   const centre=document.createElement('button');centre.id='edge-library';centre.textContent='库居中';centre.style.cssText='position:fixed;z-index:99;right:8px;bottom:22%;font:inherit;padding:10px';
+   centre.onclick=()=>{gallery.root.querySelectorAll('.tg-library')[1]?.scrollIntoView({block:'center'});report()};document.body.append(centre)}
   if(bright){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());status.style.top='auto';status.style.bottom='4px';status.style.fontSize='8px'}
   else row.track.scrollIntoView({block:'center'});
   await wait(()=>!row.prev.disabled&&!row.next.disabled,'箭头没有启用');
