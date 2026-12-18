@@ -113,6 +113,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/sub/web/index.html'):
             if 'bridge-reopened=1' not in self.path:lifecycle_started.clear()
             data=(ROOT/'Tests/fixtures/index.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/detail-art.png'):
+            # A detail page's backdrop: one of the bundled home pictures.
+            data=(ROOT.parent/'native/home-art/series.png').read_bytes();mime='image/png'
+        elif self.path=='/fixture.srt':
+            # An external subtitle for the clip, chosen as an Emby page chooses one (sid "#,<address>").
+            data='\n'.join(f'{n+1}\n00:00:{n*4:02d},000 --> 00:00:{n*4+3:02d},500\n夹具字幕 {n+1}\n' for n in range(15)).encode();mime='application/x-subrip; charset=utf-8'
         elif self.path=='/fixture.mp4':
             data=args.media.read_bytes();mime='video/mp4'
         else:

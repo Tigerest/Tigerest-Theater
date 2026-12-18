@@ -541,9 +541,32 @@ extension WebHostTests {
         let button = app.buttons["验证外观不动播放"]
         for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
         button.tap()
-        let result = app.staticTexts.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "外观设置不动播放通过", "外观设置失败")).firstMatch
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "外观设置不动播放通过", "外观设置失败")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 60), app.debugDescription)
+        // The line names the tracks chosen at each step, with subtitles off and with one chosen.
+        print("Appearance evidence: " + result.label)
+        XCTAssertTrue(result.label.hasPrefix("外观设置不动播放通过"), result.label)
+        XCTAssertTrue(result.label.contains("选字幕 基线[") && result.label.contains("sub:"), result.label)
+    }
+
+    /// Codex, Apple stage 4: native/detailPage.js mounts in WKWebView for real,
+    /// on Emby's item page markup (Tests/fixtures/index.html, 验证详情挂载): its
+    /// styles, a backdrop that loads and spreads, then an episode's number and
+    /// name and its still.
+    @MainActor func testTheDetailPageMountsInTheWebView() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证详情挂载"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "详情挂载通过", "详情挂载失败")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertEqual(result.label, "外观设置不动播放通过")
+        print("Detail mount evidence: " + result.label)
+        XCTAssertTrue(result.label.hasPrefix("详情挂载通过"), result.label)
+        keep(app, "detail-mounted")
     }
 
     @MainActor func testSubtitleSettingsReachPlayerAndReset() {

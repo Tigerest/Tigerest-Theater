@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -96,7 +96,85 @@ function signedOutPage(){try{
  }catch(e){status.textContent='登录页失败 '+e.message}}
 async function verifyAssets(){try{await Promise.all(['anime','movies','series','favorites'].map(name=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>img.naturalWidth>100?resolve():reject(Error('尺寸异常'));img.onerror=()=>reject(Error(name+'图片失败'));img.src='tigerest://bundle/home-art/'+name+'.png'})));status.textContent='四张首页图片加载通过'}catch(e){status.textContent='首页图片失败 '+e.message}}
 // The theme colour repaints and nothing else: no quality reset, no danmaku reload, the video plays on.
-async function verifyAppearance(){let updates=0;const updated=(section)=>{if(section==='appearance')updates++};api.settings.sectionValueUpdate.connect(updated);try{await api.settings.setValue('mpv','shaderPreset','liveaction');await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:0},{type:'video',title:'外观设置夹具'},1,-1);await until(async()=>(await api.player.getPosition())>1500);const picked=d=>JSON.stringify((d.tracks||[]).filter(t=>t.selected).map(t=>t.type+':'+t.id));const before=await api.player.mpvDiagnostics(),from=await api.player.getPosition();if(before.accent!=='#FFB638')throw Error('播放器默认主题色 '+before.accent);await api.settings.setValue('appearance','accent','#5CDEC6');if(await api.settings.value('appearance','accent')!=='#5CDEC6')throw Error('主题色未保存');if((await api.player.mpvDiagnostics()).accent!=='#5CDEC6')throw Error('进度条未换色');let rejected=false;try{await api.settings.setValue('appearance','accent','red;x')}catch(_){rejected=true}if(!rejected||await api.settings.value('appearance','accent')!=='#5CDEC6')throw Error('错误颜色未拒绝');await api.settings.resetToDefault('appearance');if(await api.settings.value('appearance','accent')!=='#FFB638'||(await api.player.mpvDiagnostics()).accent!=='#FFB638')throw Error('恢复默认未生效');await sleep(600);const after=await api.player.mpvDiagnostics(),to=await api.player.getPosition();if(after.settingsApplications!==before.settingsApplications)throw Error('外观触发了播放器设置重载');if(after.qualityPreset!==before.qualityPreset||JSON.stringify(after.shaderPaths)!==JSON.stringify(before.shaderPaths))throw Error('画质被改动');if(picked(after)!==picked(before))throw Error('音轨或字幕被改动');if(!(to>from))throw Error('进度没有继续 '+from+'→'+to);if(updates<2)throw Error('页面没有收到设置更新 '+updates);await api.settings.setValue('audio','normalize',true);if((await api.player.mpvDiagnostics()).settingsApplications!==before.settingsApplications+1)throw Error('其他设置不再应用');await api.settings.resetToDefault('audio');await api.settings.resetToDefault('mpv');await api.player.stop();status.textContent='外观设置不动播放通过'}catch(e){await api.player.stop();status.textContent='外观设置失败 '+e.message}finally{api.settings.sectionValueUpdate.disconnect(updated)}}
+// The theme colour repaints and nothing else, with subtitles off and with one chosen: the tracks
+// are compared once they are loaded and chosen, and the line says what they were at each step.
+async function verifyAppearance(){
+ let updates=0;const updated=(section)=>{if(section==='appearance')updates++};api.settings.sectionValueUpdate.connect(updated);
+ const picked=d=>(d.tracks||[]).filter(t=>t.selected).map(t=>t.type+':'+t.id).sort().join(',')||'无';
+ const evidence=[];let first=null;
+ try{
+  await api.settings.setValue('mpv','shaderPreset','liveaction');
+  for(const [name,subtitle] of [['关字幕',-1],['选字幕','#,'+location.origin+'/fixture.srt']]){
+   await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:0},{type:'video',title:'外观设置夹具'},1,subtitle);
+   // Settled: playing, the audio chosen, and the subtitle chosen or not as asked.
+   await until(async()=>{const d=await api.player.mpvDiagnostics(),tracks=d.tracks||[];
+    const audio=tracks.some(t=>t.type==='audio'&&t.selected),sub=tracks.some(t=>t.type==='sub'&&t.selected);
+    return (await api.player.getPosition())>1500&&audio&&sub===(subtitle!==-1)},15000);
+   const before=await api.player.mpvDiagnostics(),from=await api.player.getPosition();first=first||before;
+   if(before.accent!=='#FFB638')throw Error('播放器默认主题色 '+before.accent);
+   await api.settings.setValue('appearance','accent','#5CDEC6');
+   if(await api.settings.value('appearance','accent')!=='#5CDEC6')throw Error('主题色未保存');
+   const middle=await api.player.mpvDiagnostics();
+   if(middle.accent!=='#5CDEC6')throw Error('进度条未换色');
+   let rejected=false;try{await api.settings.setValue('appearance','accent','red;x')}catch(_){rejected=true}
+   if(!rejected||await api.settings.value('appearance','accent')!=='#5CDEC6')throw Error('错误颜色未拒绝');
+   await api.settings.resetToDefault('appearance');
+   if(await api.settings.value('appearance','accent')!=='#FFB638'||(await api.player.mpvDiagnostics()).accent!=='#FFB638')throw Error('恢复默认未生效');
+   await sleep(600);
+   const after=await api.player.mpvDiagnostics(),to=await api.player.getPosition();
+   evidence.push(name+' 基线['+picked(before)+'] 改色后['+picked(middle)+'] 恢复后['+picked(after)+']');
+   if(after.settingsApplications!==before.settingsApplications)throw Error('外观触发了播放器设置重载');
+   if(after.qualityPreset!==before.qualityPreset||JSON.stringify(after.shaderPaths)!==JSON.stringify(before.shaderPaths))throw Error('画质被改动');
+   if(picked(middle)!==picked(before)||picked(after)!==picked(before))throw Error('音轨或字幕被改动 '+evidence.join('；'));
+   if(!(to>from))throw Error('进度没有继续 '+from+'→'+to);
+  }
+  if(updates<4)throw Error('页面没有收到设置更新 '+updates);
+  const applied=(await api.player.mpvDiagnostics()).settingsApplications;
+  await api.settings.setValue('audio','normalize',true);
+  if((await api.player.mpvDiagnostics()).settingsApplications!==applied+1)throw Error('其他设置不再应用');
+  await api.settings.resetToDefault('audio');await api.settings.resetToDefault('mpv');await api.player.stop();
+  status.textContent='外观设置不动播放通过 · '+evidence.join('；');
+ }catch(e){await api.player.stop();status.textContent='外观设置失败 '+e.message+(evidence.length?' · '+evidence.join('；'):'')}
+ finally{api.settings.sectionValueUpdate.disconnect(updated)}
+}
+// native/detailPage.js mounted for real in this web view: Emby's item page (item/item.html,
+// 4.9.3, only what the script and its styles look at), a film with a backdrop, then an episode.
+async function verifyDetailMount(){
+ const saved=window.ApiClient;let view=null;
+ try{
+  if(!window.TigerestDetailPage)throw Error('detailPage.js 没有注入');
+  window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',
+   getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag)+'&maxWidth='+o.maxWidth};
+  document.querySelector('#detail-mount')?.remove();
+  document.body.insertAdjacentHTML('beforeend',`<div class="itemView view page scrollY view-item-item" id="detail-mount" style="position:fixed;inset:0;overflow:auto;z-index:20;background:#0b0d12">
+   <div class="scrollSlider itemMainScrollSlider verticalSections" style="padding-top:80px">
+    <div class="topDetailsContainer"><div class="flex-grow topDetailsMain">
+     <div class="itemBackdropContainer"><div class="itemBackdrop"></div></div>
+     <div class="detailMainContainerParent verticalSections"><div class="verticalSection detailMainContainer" style="display:flex;gap:40px;padding-left:44px">
+      <div class="detailImageContainer detailImageContainer-main"><div class="card"><img class="cardImage" src="tigerest://bundle/home-art/movies.png" style="width:200px;height:300px;display:block"></div></div>
+      <div class="flex-grow detailTextContainer">
+       <div class="detailNameContainer"><div class="itemPrimaryNameContainer"><h1 class="itemName-primary">详情挂载夹具</h1></div><div class="itemSecondaryNameContainer"><h3 class="itemName-secondary"></h3></div></div>
+       <div class="mediaInfo detail-mediaInfoPrimary mediaInfoItems" style="display:flex"><div class="mediaInfoItem">2026</div></div>
+       <div class="detailButtons mainDetailButtons" style="display:flex"><button type="button" class="btnPlay btnMainPlay raised detailButton"><span>播放</span></button></div>
+       <div class="overview-container"><div class="overview-text">真实挂载路径的夹具简介。</div></div>
+      </div></div></div></div></div>
+    <div class="details-additionalContent"><div style="height:600px"></div></div>
+   </div></div>`);
+  view=document.querySelector('#detail-mount');
+  const show=item=>{view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item}}));};
+  show({Id:'detail-film',Type:'Movie',Name:'详情挂载夹具',ServerId:'srv',BackdropImageTags:['art1']});
+  await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.naturalWidth>0,12000);
+  const image=view.querySelector('.tg-detail-art img'),box=image.getBoundingClientRect();
+  if(!view.classList.contains('tg-detail-has-art')||!document.getElementById('tigerest-detail-page-style'))throw Error('详情样式没有挂上');
+  if(!(box.width>100&&box.height>50))throw Error('背景图没有铺开 '+Math.round(box.width)+'x'+Math.round(box.height));
+  const film='电影 背景图 '+image.naturalWidth+'x'+image.naturalHeight+' 铺开 '+Math.round(box.width)+'x'+Math.round(box.height)+' 顶 '+view.style.getPropertyValue('--tg-detail-top');
+  show({Id:'detail-episode',Type:'Episode',Name:'第二集的名字',ServerId:'srv',ParentIndexNumber:1,IndexNumber:2,ImageTags:{Primary:'still1'}});
+  await until(()=>view.querySelector('.tg-episode-index')?.textContent==='第 1 季 · 第 2 集'&&view.querySelector('.tg-episode-title')?.textContent==='第二集的名字',8000);
+  await until(()=>view.querySelector('.tg-detail-art.is-ready img')?.src.includes('detail-episode'),8000);
+  status.textContent='详情挂载通过 · '+film+' · 单集 '+view.querySelector('.tg-episode-index').textContent+' '+view.querySelector('.tg-episode-title').textContent;
+ }catch(e){status.textContent='详情挂载失败 '+e.message}
+ finally{window.ApiClient=saved}
+}
 async function verifyQuality(){try{const setting=jmpInfo.settingsDescriptions.mpv.find(x=>x.key==='shaderPreset');if(!setting||setting.options.length!==4)throw Error('主设置缺少选项');await api.settings.setValue('mpv','shaderPreset','liveaction');if((await api.player.mpvDiagnostics()).qualityPreset!=='tigerest-liveaction')throw Error('选择未应用');await api.settings.resetToDefault('mpv');if((await api.player.mpvDiagnostics()).qualityPreset!=='native')throw Error('恢复无效');status.textContent='主设置画质校验通过'}catch(e){status.textContent='主设置画质失败 '+e.message}}
 async function verifyDanmaku(){try{await api.settings.setValue('danmaku','apiServer',location.origin);await api.settings.setValue('mpv','enableDanmaku',false);await api.player.load(location.origin+'/fixture.mp4',{autoplay:false,startMilliseconds:4000},{type:'video',title:'弹幕验收',metadata:{Id:'danmaku-fixture',SeriesName:'弹幕验收作品',ParentIndexNumber:'1',IndexNumber:'1',Name:'开始'}},1,-1);await api.danmaku.setEnabled(true);await until(async()=>{const sources=await api.danmaku.sources();return sources.length===1&&sources[0].count===3});await api.danmaku.setSource(location.origin+'/1230001',false,1.5);let sources=await api.danmaku.sources();if(sources[0].enabled||sources[0].delay!==1.5)throw Error('来源设置无效');await api.danmaku.setSource(location.origin+'/1230001',true,0);status.textContent='弹幕匹配开关与偏移通过'}catch(e){await api.player.stop();status.textContent='弹幕失败 '+e.message}}
 async function verifyTransition(){
