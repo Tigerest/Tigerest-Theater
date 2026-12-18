@@ -757,6 +757,55 @@ extension WebHostTests {
         print("Episode actions taps: " + status.label.components(separatedBy: " · 动作 ").last!)
     }
 
+    /// Shared bb5a900/2036607 (Codex): Emby's "hide episode spoilers" setting, read from its
+    /// usersettings module, hides an unwatched episode's still, title and synopsis in the season
+    /// grid and at the top of its page (its art never asked for), keeps its number, the whole
+    /// season and the tracks, and follows the setting after a return and when it changes; a
+    /// watched episode, the setting off and a server without the module show everything
+    /// (Tests/fixtures/index.html, verifySpoilers).
+    @MainActor func testEpisodeSpoilerSettingHidesOnlyUnwatched() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证防剧透"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        func status(_ prefix: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", prefix, "防剧透失败")).firstMatch
+        }
+        for (n, name) in [(1, "防剧透-选集-开"), (2, "防剧透-单集-未看"), (3, "防剧透-单集-已看")] {
+            let shown = status("防剧透 第\(n)步")
+            XCTAssertTrue(shown.waitForExistence(timeout: 40), name + " · " + app.debugDescription)
+            print("Spoiler step \(n): " + shown.label)
+            XCTAssertFalse(shown.label.hasPrefix("防剧透失败"), shown.label)
+            keep(app, name)
+        }
+        let done = status("防剧透就绪")
+        XCTAssertTrue(done.waitForExistence(timeout: 40), app.debugDescription)
+        print("Spoiler evidence: " + done.label)
+        XCTAssertTrue(done.label.hasPrefix("防剧透就绪"), done.label)
+        let hidden = "共28 未看隐藏 25/25 已看照常 3/3"
+        for part in ["选集 开 " + hidden + " 标题一行 28/28 未看剧照请求 0", "返回后 " + hidden, "关 共28 未看隐藏 0/25 已看照常 3/3",
+                     "再开 " + hidden + " 标题一行 28/28 未看剧照请求 0",
+                     "单集 未看开 隐藏 标题 第 1 季 · 第 4 集 集号行 无 不显示 简介/横幅/剧照/顶图 剧照请求 0 选轨 3 项 主钮 有 顶距 "] {
+            XCTAssertTrue(done.label.contains(part), part + " · " + done.label)
+        }
+        // On a phone the protected episode starts right below the bar (shared test: -1...16 px).
+        let gap = done.label.range(of: "未看开 隐藏 标题 第 1 季 · 第 4 集 集号行 无 [^·]* 顶距 -?[0-9]+ · 再进入 隐藏", options: .regularExpression)
+        XCTAssertNotNil(gap, done.label)
+        if let gap, app.windows.firstMatch.frame.width < 600,
+           let value = Int(done.label[gap].split(separator: " ").drop(while: { $0 != "顶距" }).dropFirst().first ?? "") {
+            XCTAssertTrue((-1...16).contains(value), "顶距 \(value) · " + done.label)
+        }
+        for state in ["已看开", "未看无设置", "未看关"] {
+            let pattern = "单集 " + state + " 显示 标题 灵魂长眠之地 集号行 第 1 季 · 第 4 集 不显示 [^·]*剧照请求 [1-9][0-9]* 选轨 3 项 主钮 有 顶距 -?[0-9]+ · 再进入 显示"
+            XCTAssertNotNil(done.label.range(of: pattern, options: .regularExpression), state + " · " + done.label)
+        }
+    }
+
     /// Codex, Apple stage 4 supplement (task d): the app's 16 pt back strip
     /// lies over the web view's left edge (WebHost.swift). On the real home
     /// (Tests/fixtures/gallery.html), taps at screen coordinates on the left

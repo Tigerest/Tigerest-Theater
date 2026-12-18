@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -240,6 +240,10 @@ let seriesBase='',seriesLog=[];
 const seriesTouch={start:0,move:0,end:0,cancel:0,scroll:0,doc:0,prevented:0,targets:{},trace:[]};
 function seriesRender(){const v=document.querySelector('#series-mount'),t=seriesTouch;status.textContent=seriesBase+(v?' · 滚动 '+Math.round(v.scrollTop)+'/'+(v.scrollHeight-v.clientHeight):'')+' · 触摸 '+t.start+'/'+t.move+'/'+t.end+'/'+t.cancel+' 拦下'+t.prevented+' 滚动事件 '+t.scroll+' 文档 '+t.doc+' 起点 '+Object.entries(t.targets).map(([k,n])=>k+'×'+n).join(',')+' · 轨迹 '+t.trace.slice(-24).join(',')+(seriesLog.length?' · 动作 '+seriesLog.join(' / '):'')}
 function seriesNote(text){seriesLog.push(text);seriesRender()}
+// Emby's usersettings module as detailPage.js reads it (bb5a900): spoiler protection off, on, or no
+// module at all (no Emby.importModule). The answer is read at each call, so it can change mid-page.
+let spoilerMode='off';const fixtureImages=[];
+function fixtureEmby(){return spoilerMode==='none'?undefined:{importModule:async()=>({hideEpisodeSpoilerInfo:()=>spoilerMode==='on'})}}
 async function verifySeriesDetail(withoutCopy=false){
  let view=null;seriesLog=[];
  try{
@@ -255,10 +259,10 @@ async function verifySeriesDetail(withoutCopy=false){
   window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',accessToken:()=>'fixture',serverAddress:()=>location.origin,
    getUserViews:async()=>({Items:[]}),getSeasons:async()=>({Items:seasons}),getResumableItemsFromSeries:async()=>({Items:[]}),
    getItem:async(user,id)=>{const [s,n]=id.slice(1).split('-').map(Number);return row(n,s)},
-   getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth,
+   getImageUrl:(id,o)=>(fixtureImages.push(id+':'+o.type),location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth),
    async getEpisodes(id,o){const s=Number(String(o.SeasonId).slice(1)),total=totals[s];
     const items=Array.from({length:total},(_,i)=>row(total-i,s));return {Items:items.slice(o.StartIndex,o.StartIndex+10),TotalRecordCount:total}}};
-  window.Emby={importModule:async()=>({hideEpisodeSpoilerInfo:()=>false})};
+  window.Emby=fixtureEmby();
   const where=id=>{const r=document.querySelector('#series-mount [data-id="'+id+'"]')?.getBoundingClientRect();return r?' 卡 y'+Math.round(r.top)+'-'+Math.round(r.bottom)+'/'+innerHeight:''};
   window.TigerestDetailPage.attach({
    router:{back(){seriesNote('返回')},show(path){seriesNote('转到 '+path)},goHome(){seriesNote('首页')},
@@ -352,12 +356,44 @@ async function verifySeriesDetail(withoutCopy=false){
 // or they would override the page script's.
 let episodeBase='',episodeLog=[];
 function episodeNote(text){episodeLog.push(text);status.textContent=episodeBase+(episodeLog.length?' · 动作 '+episodeLog.join(' / '):'')}
-async function verifyEpisodeActions(){
+async function verifySpoilers(){
+ const step=async(n,text)=>{status.textContent='防剧透 第'+n+'步 '+text;await sleep(4000)};
  try{
+  spoilerMode='on';fixtureImages.length=0;
+  await verifySeriesDetail();
+  if(!status.textContent.startsWith('剧集详情就绪'))throw Error('剧集页 '+status.textContent.slice(0,80));
+  const view=document.querySelector('#series-mount'),watched=['e1-1','e1-2','e1-3'];
+  seriesRender=()=>{};
+  const grid=()=>{const all=[...view.querySelectorAll('.tg-ep-card')].map(c=>{const label=c.querySelector('[aria-label]')?.getAttribute('aria-label')||'',name=c.querySelector('strong'),lh=parseFloat(getComputedStyle(name).lineHeight)||20;
+    return {id:c.dataset.id,hidden:label.includes('已隐藏剧透'),img:!!c.querySelector('img.cardImage'),mark:!!c.querySelector('.tg-ep-still > svg'),overview:!!c.querySelector('.tg-ep-overview'),
+     name:name?.textContent||'',line:name.getBoundingClientRect().height<=lh*1.5&&name.scrollWidth<=name.clientWidth+1}});
+   const rest=all.filter(x=>!watched.includes(x.id)),seen=all.filter(x=>watched.includes(x.id));
+   const bad=rest.filter(x=>x.hidden&&(x.img||!x.mark||x.overview||/标题|本季末集/.test(x.name)));
+   const asked=new Set(fixtureImages.map(x=>x.split(':')[0]).filter(id=>id.startsWith('e1-')&&!watched.includes(id))).size;
+   return '共'+all.length+' 未看隐藏 '+rest.filter(x=>x.hidden).length+'/'+rest.length+(bad.length?' 隐藏不全 '+bad.map(x=>x.id).join(','):'')
+    +' 已看照常 '+seen.filter(x=>!x.hidden&&x.img&&x.overview).length+'/'+seen.length+' 标题一行 '+all.filter(x=>x.line).length+'/'+all.length+' 未看剧照请求 '+asked};
+  await sleep(500);const on=grid();
+  // The screenshot shows the watched cards and the first hidden ones together.
+  const c1=view.querySelector('.tg-ep-card[data-id="e1-1"]');if(c1){view.scrollTop+=c1.getBoundingClientRect().top-140;await sleep(400)}
+  await step(1,'选集 开 '+on);
+  view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));await sleep(500);const back=grid();
+  spoilerMode='off';view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));await sleep(500);const off=grid();
+  spoilerMode='on';fixtureImages.length=0;view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));await sleep(500);const again=grid();
+  view.remove();
+  const unseen=await verifyEpisodeActions({mode:'on',played:false});await step(2,'单集 '+unseen);
+  const seenOn=await verifyEpisodeActions({mode:'on',played:true});await step(3,'单集 '+seenOn);
+  const noModule=await verifyEpisodeActions({mode:'none',played:false}),offMode=await verifyEpisodeActions({mode:'off',played:false});
+  for(const x of [unseen,seenOn,noModule,offMode])if(/^失败/.test(x))throw Error('单集 '+x);
+  status.textContent='防剧透就绪 · 选集 开 '+on+' · 返回后 '+back+' · 关 '+off+' · 再开 '+again+' · 单集 '+unseen+' · 单集 '+seenOn+' · 单集 '+noModule+' · 单集 '+offMode;
+ }catch(e){status.textContent='防剧透失败 '+e.message}
+}
+async function verifyEpisodeActions(spoil){
+ try{
+  spoilerMode=spoil?.mode||'none';window.Emby=fixtureEmby();
   if(!window.TigerestDetailPage)throw Error('detailPage.js 没有注入');
   document.querySelector('#ep-mount')?.remove();document.querySelector('#ep-mount-style')?.remove();document.querySelector('#ep-watch-style')?.remove();
   window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',getUserViews:async()=>({Items:[]}),
-   getImageUrl:(id,o)=>location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth};
+   getImageUrl:(id,o)=>(fixtureImages.push(id+':'+o.type),location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth)};
   const field=(name,label)=>`<div class="selectContainer selectContainer-inline select${name}Container trackSelectionFieldContainer fieldItems-item">
    <label class="selectLabel selectLabel-inline"><div class="selectLabelText selectLabelText-inline">${label}</div>
     <div class="emby-select-wrapper emby-select-wrapper-inline"><select is="emby-select" data-menu="custom" label="${label}" class="select${name} detailTrackSelect emby-select emby-select-inline emby-select-nopointer"></select>
@@ -437,7 +473,7 @@ async function verifyEpisodeActions(){
    actions.classList.toggle('tw-watch-on',!!watch);
    actions.innerHTML=`<button type="button" class="btnResume raised detailButton emby-button ${resuming?'detailButton-primary detailButton-stacked':'hide'}" data-mode="resume" title="继续播放">${playIcon}<span class="resumeButtonText detailButton-lowres">继续播放</span><span class="resumeButtonText detailButton-highres">继续播放</span></button>
     <button type="button" class="btnPlay btnMainPlay raised detailButton emby-button ${resuming?'detailButton-highres3':'detailButton-primary'} ${trailer?'detailButton-stacked':''}" data-mode="play" title="播放">${playIcon}<span class="playButtonText">${resuming?'从头播放':'播放'}</span></button>
-    ${watch?'<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看" aria-label="一起看"><i class="md-icon button-icon button-icon-left tw-detail-icon">${groupIcon}</i><span>一起看</span></button>':''}
+    ${watch?'<button type="button" class="raised detailButton emby-button detailButton-stacked tw-detail-entry" title="一起看" aria-label="一起看"><i class="md-icon button-icon button-icon-left tw-detail-icon">'+groupIcon+'</i><span>一起看</span></button>':''}
     <button type="button" class="btnPlayTrailer btnPlayTrailer-main raised detailButton emby-button detailButton-stacked ${trailer?'':'hide'}" title="预告片" aria-label="预告片"><i class="md-icon button-icon button-icon-left">🎞</i><span>预告片</span></button>
     ${fab('btnPlaystate','标记已看','✓')}${fab('btnUserRating','收藏','♡')}${admin?fab('btnDeleteItem','删除','🗑'):''}${fab('btnMoreCommands','更多','⋯')}`;
   }
@@ -469,9 +505,22 @@ async function verifyEpisodeActions(){
    return {rows,bad:bad.map(why),main:mainCheck,lines:tops.size,stamp:stamp?.textContent||'',stampFits:!stamp||stamp.scrollWidth<=stamp.clientWidth+1,
     text:rows.map(b=>b.title+' '+[rect(b).x,rect(b).y,rect(b).width,rect(b).height].map(Math.round).join(',')).join(';')};
   }
+  if(spoil){episode.UserData={Played:!!spoil.played,PlaybackPositionTicks:spoil.played?0:642e7};fixtureImages.length=0;setActions(!spoil.played,false,false,false)}
   view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
   view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item:episode}}));
   try{await until(()=>!!q('.tg-detail-bar')&&!view.matches('.tigerest-page-pending,.tigerest-page-enter'),6000)}catch{throw Error('单集页没有就绪 '+view.className)}
+  if(spoil){
+   // What a viewer would see of the episode, and whether its own art was asked for.
+   const look=()=>{const hide=['.overview-text','.itemBackdropContainer','.detailImageContainer-main','.tg-detail-art'].filter(s=>!shown(q(s))).map(s=>({'.overview-text':'简介','.itemBackdropContainer':'横幅','.detailImageContainer-main':'剧照','.tg-detail-art':'顶图'})[s]);
+    const art=fixtureImages.filter(x=>x.startsWith('ep-4:')||x.startsWith('show:')).length,fields=[...form.querySelectorAll('.trackSelectionFieldContainer')].filter(shown).length;
+    return (view.classList.contains('tg-detail-concealed')?'隐藏':'显示')+' 标题 '+(q('.tg-episode-title')?.textContent||'无')+' 集号行 '+(q('.tg-episode-index')?.textContent||'无')+' 不显示 '+(hide.join('/')||'无')
+     +' 剧照请求 '+art+' 选轨 '+fields+' 项 主钮 '+(shown(q(episode.UserData.Played?'.btnMainPlay':'.btnResume'))?'有':'无')
+     +' 顶距 '+Math.round(q('.detailMainContainer').getBoundingClientRect().top-q('.tg-detail-bar').getBoundingClientRect().bottom)};
+   view.scrollTop=0;await sleep(400);const first=look();
+   view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));await sleep(300);
+   const text=(spoil.played?'已看':'未看')+(spoil.mode==='on'?'开':spoil.mode==='off'?'关':'无设置')+' '+first+' · 再进入 '+(view.classList.contains('tg-detail-concealed')?'隐藏':'显示');
+   status.textContent='防剧透单集 '+text;return text;
+  }
   await image.decode().catch(()=>{});
   view.scrollTop=0;await settled();
   const bar=q('.tg-detail-bar'),nav=rect(bar),art=rect(banner);
@@ -545,7 +594,7 @@ async function verifyEpisodeActions(){
    +' · '+verdict('播放',play,true)+' · '+verdict('预告片',trailer,true)+' · '+verdict('续播管理员',admin,false)+' · '+lateText+' · '+bottomTracks
    +' · 视口 '+innerWidth+'x'+innerHeight+' · 按钮 '+late.text;
   episodeLog=[];episodeNote('');episodeLog=[];status.textContent=episodeBase;
- }catch(e){status.textContent='单集操作失败 '+e.message}
+ }catch(e){status.textContent='单集操作失败 '+e.message;return '失败 '+e.message}
 }
 // Codex, stage 5 (figure 27): the same words in several font stacks, in this page (with the
 // app's injected styles) and in a frame the app injects nothing into; each is drawn on a canvas
