@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'episode'})">验证合并季</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'season'})">验证季页直达</button><button style="font:inherit;padding:20px" onclick="verifyReturnRoutes()">验证返回路线</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -244,21 +244,29 @@ function seriesNote(text){seriesLog.push(text);seriesRender()}
 // module at all (no Emby.importModule). The answer is read at each call, so it can change mid-page.
 let spoilerMode='off';const fixtureImages=[];
 function fixtureEmby(){return spoilerMode==='none'?undefined:{importModule:async()=>({hideEpisodeSpoilerInfo:()=>spoilerMode==='on'})}}
-async function verifySeriesDetail(withoutCopy=false){
+// Shared fab4af7/d532713 (Codex): Emby can merge two folders into one show, its seasons keeping
+// their own SeriesIds (the user's case: season 2 under another folder). verifySeriesDetail(false,
+// {entry}) opens that show from S2E3 ('episode') or from a direct link to season 1 ('season', its
+// cast, related and about sections empty or hidden as a bare season page has them), and reports
+// the picker, the cards and each change of season made through the native picker.
+async function verifySeriesDetail(withoutCopy=false,merged=null){
  let view=null;seriesLog=[];
  try{
   if(!window.TigerestDetailPage||!window.TigerestHomeGallery)throw Error('详情或首页脚本没有注入');
   document.querySelector('#series-mount')?.remove();document.querySelector('#series-mount-style')?.remove();
   const series={Id:'show',Type:'Series',ServerId:'srv',Name:'合成剧集'};
-  const seasons=[0,1,2].map(n=>({...series,Id:'s'+n,SeriesId:'show',Type:'Season',IndexNumber:n,Name:n?'第 '+n+' 季':'特别篇'}));
-  const totals=[2,28,12];
-  const row=(n,s)=>({...series,Type:'Episode',SeriesId:'show',SeasonId:'s'+s,Id:'e'+s+'-'+n,IndexNumber:n,ParentIndexNumber:s,
-   Name:s===1&&n===28?'本季末集':'标题'+n,Overview:'合成简介 '+n,ImageTags:{Primary:'ep'+n},RunTimeTicks:1440e7,
-   UserData:{Played:n<=3,PlaybackPositionTicks:n===4?642e7:0}});
+  const seasons=merged?[{...series,Id:'s1',SeriesId:'show',Type:'Season',IndexNumber:1,Name:'第 1 季'},{...series,Id:'s2',SeriesId:'sibling',Type:'Season',IndexNumber:2,Name:'第 2 季'}]
+   :[0,1,2].map(n=>({...series,Id:'s'+n,SeriesId:'show',Type:'Season',IndexNumber:n,Name:n?'第 '+n+' 季':'特别篇'}));
+  const totals=merged?[0,12,11]:[2,28,12];
+  const row=(n,s)=>({...series,Type:'Episode',SeriesId:merged&&s===2?'sibling':'show',SeasonId:'s'+s,Id:'e'+s+'-'+n,IndexNumber:n,ParentIndexNumber:s,
+   Name:merged?'S'+s+' 标题'+n:s===1&&n===28?'本季末集':'标题'+n,Overview:'合成简介 '+n,ImageTags:{Primary:'ep'+n},RunTimeTicks:1440e7,
+   UserData:{Played:n<=(merged&&s===2?2:3),PlaybackPositionTicks:n===4?642e7:0}});
+  // A merged show's reply also carries a season from another server and a stray episode.
+  const seasonReply=merged?[...seasons,{...series,Id:'s9',SeriesId:'show',Type:'Season',IndexNumber:1,Name:'他服第 1 季',ServerId:'other'},row(1,1)]:seasons;
   // Ten to a reply, as a server that caps its replies: the page reads the whole season first.
   window.ApiClient={serverId:()=>'srv',getCurrentUserId:()=>'user',accessToken:()=>'fixture',serverAddress:()=>location.origin,
-   getUserViews:async()=>({Items:[]}),getSeasons:async()=>({Items:seasons}),getResumableItemsFromSeries:async()=>({Items:[]}),
-   getItem:async(user,id)=>{const [s,n]=id.slice(1).split('-').map(Number);return row(n,s)},
+   getUserViews:async()=>({Items:[]}),getSeasons:async()=>({Items:seasonReply}),getResumableItemsFromSeries:async()=>({Items:[]}),
+   getItem:async(user,id)=>{const season=seasons.find(x=>x.Id===id);if(season)return season;const [s,n]=id.slice(1).split('-').map(Number);return row(n,s)},
    getImageUrl:(id,o)=>(fixtureImages.push(id+':'+o.type),location.origin+'/detail-art.png?id='+encodeURIComponent(id)+'&type='+o.type+'&tag='+encodeURIComponent(o.tag||'')+'&maxWidth='+o.maxWidth),
    async getEpisodes(id,o){const s=Number(String(o.SeasonId).slice(1)),total=totals[s];
     const items=Array.from({length:total},(_,i)=>row(total-i,s));return {Items:items.slice(o.StartIndex,o.StartIndex+10),TotalRecordCount:total}}};
@@ -307,11 +315,17 @@ async function verifySeriesDetail(withoutCopy=false){
     </div>
    </div></div>`);
   view=document.querySelector('#series-mount');
+  const entry=merged?.entry==='episode'?{...row(3,2),Name:'S2 标题3'}:merged?.entry==='season'?seasons[0]:series;
+  if(merged?.entry==='season'){
+   view.querySelector('.itemName-primary').textContent='第 1 季';
+   view.querySelector('.peopleSection').innerHTML='<h2 class="sectionTitle">演员</h2><div class="emby-scroller"><div class="itemsContainer"></div></div>';
+   view.querySelector('.similarSection').classList.add('hide');view.querySelector('.aboutSection').firstElementChild.remove();
+  }
   const stop=frameRecorder();
   view.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
-  view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item:series}}));
-  const cards=()=>[...view.querySelectorAll('.tg-ep-card')];
-  try{await until(()=>cards().length===28,12000)}catch{throw Error('整季没有展开 '+cards().length+' 张')}
+  view.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item:entry}}));
+  const cards=()=>[...view.querySelectorAll('.tg-ep-card')],want=merged?(merged.entry==='episode'?11:12):28;
+  try{await until(()=>cards().length===want,12000)}catch{throw Error('整季没有展开 '+cards().length+' 张')}
   try{await until(()=>!view.matches('.tigerest-page-pending,.tigerest-page-enter'),4000)}catch{throw Error('入场没有结束 '+view.className)}
   const frames=stop();
   const bar=document.querySelector('.tg-detail-bar');if(!bar)throw Error('没有统一顶栏');
@@ -325,10 +339,33 @@ async function verifySeriesDetail(withoutCopy=false){
   const d=document.scrollingElement,wide=view.scrollWidth>view.clientWidth+1||d.scrollWidth>innerWidth+1;
   const messages=bar.querySelector('[data-tigerest-messages]');
   const lr=logo.getBoundingClientRect(),br=bar.getBoundingClientRect();
+  const spacing=()=>{const r=sel=>view.querySelector(sel)?.getBoundingClientRect(),head=r('.tg-detail-section-head'),top=r('.topDetailsContainer'),more=r('.details-additionalContent'),buttons=r('.mainDetailButtons'),tab=tabs.find(t=>!t.hidden)?.getBoundingClientRect();
+   return '间距 标签高 '+(tab?Math.round(tab.height):'无')+' 主区到标签区 '+(more&&top?Math.round(more.top-top.bottom):'无')+' 按钮到标签 '+(head&&buttons?Math.round(head.top-buttons.bottom):'无')};
+  if(merged){
+   seriesRender=()=>{};
+   const sel=view.querySelector('.tg-ep-season'),choose=sel.closest('.tg-ep-choose')||sel;
+   const state=()=>{const c=cards();return '季 '+sel.value+' · 选项 '+[...sel.options].map(o=>o.value+'='+o.textContent).join('/')+' · 可选 '+(sel.disabled?'否':'是')
+    +' · 本季详情入口 '+(view.querySelector('.tg-ep-season-detail')?'有':'无')+' · 共 '+c.length+' 张 首张 '+c[0]?.dataset.id+' 末张 '+c.at(-1)?.dataset.id
+    +' · 已看 '+(view.querySelector('.tg-ep-count')?.textContent||'')+' · 首张标题 '+(c[0]?.querySelector('strong')?.textContent||'')};
+   const pr=choose.getBoundingClientRect(),hit=document.elementFromPoint(pr.x+pr.width/2,pr.y+pr.height/2),tools=view.querySelector('.tg-ep-tools')?.getBoundingClientRect();
+   const shownTabs=tabs.filter(t=>!t.hidden&&t.getBoundingClientRect().width>0).map(t=>t.dataset.tgTab);
+   const base='合并季就绪 · 入口 '+merged.entry+' · 归属 '+['show','sibling','foreign'].map(id=>window.TigerestDetailPage.includesSeries?.(id)?'是':'否').join('/')
+    +' · 选季框 x'+Math.round(pr.left)+'-'+Math.round(pr.right)+' 高'+Math.round(pr.height)+' 中心可点 '+(hit&&choose.contains(hit)?'是':'否')
+    +' · 工具行 '+(tools?'x'+Math.round(tools.left)+'-'+Math.round(tools.right):'无')+' · 横向溢出 '+(wide?'有':'无')+' · 标签 '+shownTabs.join('|')+' 当前 '+active()
+    +' · '+spacing()+' · 视口 '+innerWidth+'x'+innerHeight;
+   const first=state(),log=[];
+   const write=()=>{status.textContent=base+' · 初始 '+first+(log.length?' · 切换 '+log.join(' / '):'')};
+   write();
+   sel.addEventListener('change',async()=>{const id=sel.value;
+    try{await until(()=>!view.querySelector('.tg-ep-cards')?.hasAttribute('aria-busy')&&cards()[0]?.dataset.id?.startsWith('e'+id.slice(1)+'-'),8000)}catch{}
+    await sleep(300);log.push(state());write()});
+   return;
+  }
   seriesBase='剧集详情就绪'+(withoutCopy?'（拦下页面副本）':'')+' · 顶栏 y'+Math.round(br.top)+'-'+Math.round(br.bottom)+' · 原标 '+logo.src.split('/').slice(-2).join('/')+' '+logo.naturalWidth+'x'+logo.naturalHeight+' 显示 '+Math.round(lr.width)+'x'+Math.round(lr.height)
    +' · 选项卡 '+tabs.map(t=>t.textContent).join('|')+(tops.size===1?' 一行':' 分 '+tops.size+' 行')+' 当前 '+active()
    +' · '+view.querySelector('.tg-ep-count')?.textContent+' · 季 '+view.querySelector('.tg-ep-season')?.value+' · 网格 '+columns+' 列 · 共 '+cards().length+' 张 末张 '+cards().at(-1).dataset.id
-   +' · 消息入口 '+(messages?(messages.hidden?'隐藏':'显示'):'无')+' · 横向溢出 '+(wide?'有':'无')+' · 视口 '+innerWidth+'x'+innerHeight+' · 帧入场 '+frames;
+   +' · 消息入口 '+(messages?(messages.hidden?'隐藏':'显示'):'无')+' · 横向溢出 '+(wide?'有':'无')+' · 视口 '+innerWidth+'x'+innerHeight+' · 帧入场 '+frames
+   +' · '+spacing();
   Object.assign(seriesTouch,{start:0,move:0,end:0,cancel:0,scroll:0,doc:0,prevented:0,targets:{}});
   let scrollTimer=0;const later=()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(seriesRender,120)};
   view.addEventListener('scroll',()=>{seriesTouch.scroll++;mark(Math.round(view.scrollTop));later()},{passive:true});
@@ -356,6 +393,76 @@ async function verifySeriesDetail(withoutCopy=false){
 // or they would override the page script's.
 let episodeBase='',episodeLog=[];
 function episodeNote(text){episodeLog.push(text);status.textContent=episodeBase+(episodeLog.length?' · 动作 '+episodeLog.join(' / '):'')}
+async function verifyReturnRoutes(){
+ const holder=document.createElement('div');
+ try{
+  const motion=window.TigerestHomeMotion,renderer=window.TigerestHomeTransitions,detail=window.TigerestDetailPage;
+  if(!motion?.attach||!motion.openItem)throw Error('首页动效脚本没有注入');
+  holder.innerHTML='<style>#rt-holder .hide{display:none}#rt-holder .page{position:fixed;inset:0;background:#101722;color:#fff;z-index:30}</style>'
+   +'<div class="page view-item-item hide" id="rt-series"><h2>番剧</h2></div><div class="page view-item-item hide" id="rt-episode"><h1>第 2 集</h1></div>';
+  holder.id='rt-holder';document.body.append(holder);
+  const series=holder.querySelector('#rt-series'),episode=holder.querySelector('#rt-episode');
+  const wall=document.createElement('div'),title=document.createElement('h1');
+  wall.className='page';wall.style.cssText='height:180px;overflow:auto';
+  wall.innerHTML='<div style="height:700px"><img style="margin-top:160px;width:60px" src="tigerest://bundle/home-art/series.png"></div>';
+  title.className='itemName-primary';title.innerHTML='<a href="#">番剧</a>';episode.append(title);holder.append(wall);
+  const resume=document.createElement('div');
+  resume.className='detailResumeInfo';resume.innerHTML='<div class="resumeName"><a href="/item?id=ep1&serverId=srv&context=tvshows">S2:E3</a></div>';series.append(resume);
+  const link=title.firstChild,stack=['wall'],seriesItem={Id:'series',ServerId:'srv',Type:'Series'};
+  const route=({Id,ServerId})=>'/item?id='+Id+'&serverId='+ServerId+'&context=tvshows';
+  const show=()=>{const id=stack.at(-1);
+   wall.classList.toggle('hide',id!=='wall');series.classList.toggle('hide',id!=='series');episode.classList.toggle('hide',!id.startsWith('ep'));
+   if(id==='wall')wall.scrollTop=0};
+  const router={getRouteUrl:route,showItem(item){stack.push(item.Id);show()},back(){stack.pop();show()},
+   show(path){stack.push(new URL(path,location.href).searchParams.get('id'));show()}};
+  const pageJs={replace(path){stack[stack.length-1]=new URL(path,location.href).searchParams.get('id');show()}};
+  const viewManager={currentViewInfo:()=>({params:{id:stack.at(-1),serverId:'srv'},contextPath:route({...seriesItem,Id:stack.at(-1)})})};
+  const manager={currentApiClient:()=>({serverId:()=>'srv',getCurrentUserId:()=>'one'})};
+  const click=(item=seriesItem,keys={})=>{link.href=route(item);let native=false;
+   link.onclick=e=>{native=!e.defaultPrevented;e.preventDefault()};
+   link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,...keys}));return native};
+  window.TigerestHomeTransitions={cancel(){},async poster({navigate,restoreScroll}){await navigate();restoreScroll?.()}};
+  window.TigerestDetailPage={includesSeries:id=>['series','sibling'].includes(id)};
+  series.classList.add('itemView');episode.classList.add('itemView');
+  const dispose=motion.attach({router,pageJs,manager,viewManager});
+  const results={};
+  try{
+   for(const via of ['title','resume','next','sibling','foreignEpisode','foreignSeries']){
+    motion.reset();stack.splice(0,stack.length,'wall');show();wall.scrollTop=160;
+    const item=via==='foreignSeries'?{...seriesItem,ServerId:'other'}:seriesItem;
+    const trace=results[via]=[];
+    await motion.openItem({origin:'library',card:{item},library:{Id:'tv'},source:wall.querySelector('img'),navigate:()=>router.showItem(item)});
+    const original=motion.entry;
+    if(via==='resume'){const anchor=resume.querySelector('a');anchor.onclick=e=>{e.preventDefault();router.show(anchor.href)};
+     anchor.click();await new Promise(requestAnimationFrame);trace.push([stack.slice(),motion.entry?.itemId])}
+    else await router.showItem({Type:'Episode',Id:'ep1',SeriesId:via==='sibling'?'sibling':'series',ServerId:via==='foreignEpisode'?'other':'srv'});
+    if(via.startsWith('foreign'))trace.push(click());
+    if(via==='title'||via==='resume'){
+     episode.classList.remove('itemView');const outside=click();episode.classList.add('itemView');
+     trace.push({outside,other:click({...seriesItem,Id:'other'}),server:click({...seriesItem,ServerId:'other'}),ctrl:click(seriesItem,{ctrlKey:true})});
+     if(click()){stack.push('series');show()}
+     await new Promise(requestAnimationFrame);
+    }else{
+     await router.showItem({Type:'Episode',Id:'ep2',SeriesId:'series',ServerId:'srv'});
+     if(via.startsWith('foreign')){trace.push(stack.slice());continue}
+     trace.push([stack.slice(),motion.entry?.itemId,motion.entry?.parent===original]);
+     await router.back();
+    }
+    trace.push([stack.slice(),motion.entry===original]);
+    await router.back();
+    trace.push([stack.slice(),motion.entry===null,wall.scrollTop]);
+   }
+  }finally{dispose();window.TigerestHomeTransitions=renderer;window.TigerestDetailPage=detail}
+  const toWall=[[['wall','series'],true],[['wall'],true,160]],switched=[[['wall','series','ep2'],'ep2',true],...toWall],foreign=[true,['wall','series','ep1','ep2']];
+  const expected={title:[{outside:true,other:true,server:true,ctrl:true},...toWall],resume:[[['wall','series','ep1'],'ep1'],{outside:true,other:true,server:true,ctrl:true},...toWall],
+   next:switched,sibling:switched,foreignEpisode:foreign,foreignSeries:foreign};
+  const names={title:'剧名链接',resume:'续看链接',next:'同剧下一集',sibling:'合并季',foreignEpisode:'他服单集',foreignSeries:'他服剧集'};
+  const same=Object.keys(expected).filter(k=>JSON.stringify(results[k])===JSON.stringify(expected[k]));
+  status.textContent='返回路线就绪 · 一致 '+same.length+'/6 · '+Object.keys(expected).map(k=>names[k]+(same.includes(k)?' 一致':' 不同 '+JSON.stringify(results[k]))).join(' · ')
+   +' · 回墙落点 '+results.title.at(-1)[2]+'/'+results.resume.at(-1)[2]+'/'+results.next.at(-1)[2]+'/'+results.sibling.at(-1)[2];
+ }catch(e){status.textContent='返回路线失败 '+e.message}
+ finally{holder.remove()}
+}
 async function verifySpoilers(){
  const step=async(n,text)=>{status.textContent='防剧透 第'+n+'步 '+text;await sleep(4000)};
  try{

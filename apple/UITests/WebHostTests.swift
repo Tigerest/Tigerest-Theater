@@ -641,6 +641,7 @@ extension WebHostTests {
         for part in ["选项卡 剧集|评论|演职人员|作品资料|相关推荐 一行 当前 episodes", "3 / 28 集已看", "共 28 张 末张 e1-28", "横向溢出 无", "原标 home-art/tigerest.png"] {
             XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
         }
+        if app.windows.firstMatch.frame.width < 600 { XCTAssertTrue(status.label.contains("间距 标签高 44 "), status.label) }
         keep(app, "剧集详情-顶部")
         let web = app.webViews.firstMatch
         func named(_ label: String, prefix: Bool = false) -> XCUIElement {
@@ -791,6 +792,86 @@ extension WebHostTests {
         }
         if !phone { XCTAssertTrue(status.label.contains("五控 一起看图标") && status.label.contains("一起看图文 同一行"), status.label) }
         keep(app, "单集操作-五控")
+    }
+
+    @MainActor private func openFixtureCheck(_ name: String, ready: String, failed: String) -> (XCUIApplication, XCUIElement) {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons[name]
+        for _ in 0..<5 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", ready, failed)).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 40), app.debugDescription)
+        return (app, status)
+    }
+
+    /// Shared fab4af7/d532713 (Codex), the user's case: Emby merges two folders into one show and
+    /// season 2 keeps the other folder's SeriesId. Opened from S2E3, the picker lists only the two
+    /// real seasons (no season detail entry); the native picker switches to season 1 (12 episodes)
+    /// and back (11), the watched count and titles following. Fixture: verifySeriesDetail(false, {entry}).
+    @MainActor func testMergedSeasonsSwitchThroughTheNativePicker() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证合并季", ready: "合并季就绪", failed: "剧集详情失败")
+        print("Merged seasons evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("合并季就绪"), status.label)
+        for part in ["入口 episode", "归属 是/是/否", "中心可点 是", "横向溢出 无",
+                     "初始 季 s2 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 11 张 首张 e2-1 末张 e2-11 · 已看 2 / 11 集已看 · 首张标题 01S2 标题1"] {
+            XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
+        }
+        keep(app, "合并季-S2E3")
+        let web = app.webViews.firstMatch
+        func choose(_ season: String, expect: String) {
+            let picker = web.popUpButtons.firstMatch.exists ? web.popUpButtons.firstMatch
+                : web.descendants(matching: .any).matching(NSPredicate(format: "value == %@ OR label == %@", season == "第 1 季" ? "第 2 季" : "第 1 季", season == "第 1 季" ? "第 2 季" : "第 1 季")).firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 5), web.debugDescription)
+            print("Merged seasons picker: \(picker.elementType.rawValue) \(picker.label) \(String(describing: picker.value)) \(picker.frame)")
+            for _ in 0..<4 where !picker.isHittable { web.swipeUp() }
+            picker.tap()
+            let option = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND NOT (elementType IN %@)", season,
+                [XCUIElement.ElementType.popUpButton.rawValue, XCUIElement.ElementType.staticText.rawValue])).firstMatch
+            if !option.waitForExistence(timeout: 5) { print("Merged seasons menu: " + app.debugDescription) }
+            keep(app, "合并季-原生选择器-" + season.replacingOccurrences(of: " ", with: ""))
+            XCTAssertTrue(option.exists, "native picker shows " + season)
+            option.tap()
+            let changed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expect)).firstMatch
+            XCTAssertTrue(changed.waitForExistence(timeout: 10), expect + " · " + status.label)
+        }
+        choose("第 1 季", expect: "切换 季 s1 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 12 张 首张 e1-1 末张 e1-12 · 已看 3 / 12 集已看 · 首张标题 01S1 标题1")
+        keep(app, "合并季-切到第1季")
+        choose("第 2 季", expect: "共 11 张 首张 e2-1 末张 e2-11 · 已看 2 / 11 集已看 · 首张标题 01S2 标题1")
+        keep(app, "合并季-回到第2季")
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "合并季就绪")).firstMatch
+        print("Merged seasons after switching: " + last.label)
+    }
+
+    /// Shared d532713 (Codex): a direct link to a season keeps its episode list and hides the tabs
+    /// whose sections are empty (an empty cast scroller, hidden related items, no about links).
+    @MainActor func testADirectSeasonLinkHidesItsEmptyTabs() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证季页直达", ready: "合并季就绪", failed: "剧集详情失败")
+        print("Direct season evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("合并季就绪"), status.label)
+        for part in ["入口 season", "初始 季 s1 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 12 张", "横向溢出 无"] {
+            XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
+        }
+        XCTAssertNotNil(status.label.range(of: "标签 episodes(\\|comments)? 当前 episodes", options: .regularExpression), status.label)
+        keep(app, "季页直达")
+    }
+
+    /// Shared e791381 (Codex): with the motion script this app injects, a series opened from a wall
+    /// returns there (its poster's scroll restored) after a title link, a resume link, the next
+    /// episode of the same show and an episode of a merged sibling; other servers' links stay native.
+    /// The routes are those of tests/test_episode_motion_ui.cjs. Fixture: verifyReturnRoutes.
+    @MainActor func testEpisodeLinksReturnThroughTheSeriesToTheWall() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证返回路线", ready: "返回路线就绪", failed: "返回路线失败")
+        print("Return routes evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("返回路线就绪 · 一致 6/6"), status.label)
+        XCTAssertTrue(status.label.contains("回墙落点 160/160/160/160"), status.label)
+        keep(app, "返回路线")
     }
 
     /// Shared bb5a900/2036607 (Codex): Emby's "hide episode spoilers" setting, read from its
