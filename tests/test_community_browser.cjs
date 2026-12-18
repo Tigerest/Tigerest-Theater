@@ -76,6 +76,58 @@ test('Windows Edge stays attached to its isolated fixture process', async t => {
     }
 });
 
+test('only macOS WebEngine gets a longer default wait for its first page', async t => {
+    const {EventEmitter} = require('node:events');
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform'), argv = process.argv;
+    const harness = require.resolve('./community_browser.cjs');
+    let clock = 0, stoppedAt, pageAt = Infinity;
+    t.mock.method(Date, 'now', () => clock);
+    t.mock.method(require('node:timers/promises'), 'setTimeout', async ms => { clock += ms; });
+    t.mock.method(os, 'homedir', () => os.tmpdir());
+    // DevTools is already listening, but Qt hasn't published a page target yet.
+    t.mock.method(globalThis, 'fetch', async () => ({json: async () => clock < pageAt ? [] : [{type: 'page'}]}));
+    t.mock.method(require('node:child_process'), 'spawn', () => Object.assign(new EventEmitter(), {
+        stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: null, signalCode: null,
+        kill() { stoppedAt = clock; this.emit('exit'); }
+    }));
+    const socket = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+    try {
+        // This Node-only test also runs on versions without a built-in WebSocket.
+        Object.defineProperty(globalThis, 'WebSocket', {
+            configurable: true, value: function () { throw Error('fixture target found'); }
+        });
+        delete require.cache[harness];
+        const withBrowser = require(harness);
+        for (const [osName, qt, startupTimeout, expected] of [
+            ['darwin', true, undefined, 30000],
+            ['darwin', false, undefined, 12000],
+            ['win32', true, undefined, 12000],
+            ['linux', true, undefined, 12000],
+            ['darwin', true, 0, 0],
+            ['darwin', true, 5000, 5000],
+            ['darwin', true, 45000, 45000],
+        ]) {
+            Object.defineProperty(process, 'platform', {value: osName});
+            process.argv = [process.execPath, __filename, process.execPath, ...(qt ? ['--webengine'] : [])];
+            const start = clock;
+            await assert.rejects(withBrowser({}, null, {startupTimeout}),
+                new RegExp('browser page available: elapsed ' + expected + 'ms, DevTools ' + (expected ? '0ms' : 'unavailable')));
+            assert.equal(stoppedAt - start, expected, JSON.stringify({osName, qt, startupTimeout}));
+        }
+        Object.defineProperty(process, 'platform', {value: 'darwin'});
+        process.argv = [process.execPath, __filename, process.execPath, '--webengine'];
+        pageAt = clock + 15000;
+        await assert.rejects(withBrowser({}, null), /fixture target found/);
+        assert.equal(stoppedAt, pageAt);
+    } finally {
+        if (socket) Object.defineProperty(globalThis, 'WebSocket', socket);
+        else delete globalThis.WebSocket;
+        Object.defineProperty(process, 'platform', platform);
+        process.argv = argv;
+        delete require.cache[harness];
+    }
+});
+
 test('a browser terminated by signal reports its startup error and cleans up', {
     skip: process.platform === 'win32'
 }, () => {
