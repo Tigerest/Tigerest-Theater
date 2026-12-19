@@ -705,6 +705,74 @@ final class AnimeWallTests: XCTestCase {
         print("Wall return evidence: 出发 " + wallAt + " ‖ 路线一 " + first + " ‖ 路线二 " + second + " ‖ 路线三 " + last3)
     }
 
+    /// 3.3.6 (shared 1938811): on an iPad held upright the filters leave the info strip little width, and its two buttons
+    /// keep their words, their padding and their place for a short label (1001 星海旅团, 继续看 第 8 集) and a season's
+    /// (花城物语, 继续看 第 2 季 第 12 集: the fixture's 长文案). Before, the last letter was cut off. Upright, then on its
+    /// side; then a tap near the long label's last letter plays, and 详情 opens the work and 返回 comes back to the wall
+    /// where it was. A phone's strip has no buttons.
+    @MainActor func testTheInfoStripKeepsBothButtonsReadableOnAnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "a phone's info strip has no buttons")
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(); connect(app)
+        wait(app, "The fixture page is up and the two settings are on", timeout: 60) { $0.text.hasPrefix("墙 未打开") }
+        app.webViews.buttons["长文案"].tap()
+        _ = open(app, library: "动效打开剧集库")
+        func value(_ pattern: String, in text: String) -> String {
+            guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let range = Range(match.range(at: 1), in: text) else { return "" }
+            return String(text[range])
+        }
+        func still(_ what: String, _ route: @escaping (String) -> Bool) -> Status {
+            Thread.sleep(forTimeInterval: 0.4)
+            return wait(app, what, timeout: 12) { route(value("栈 (\\S+)", in: $0.text)) && value("忙 (\\S+)", in: $0.text) == "0" }
+        }
+        // The work under a finger, opened and left: the strip then shows it, the wall stands where it stood.
+        func visit(_ name: String) {
+            let card = app.webViews.links.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5) && card.isHittable, name + " is on the wall: " + status(app).text)
+            let before = value("滚 (-?\\d+)", in: status(app).text)
+            card.tap()
+            _ = still(name + " opens") { $0.hasPrefix("首>墙>S") }
+            app.webViews.buttons["返回"].firstMatch.tap()
+            let back = still("返回 reaches the wall") { $0 == "首>墙" }
+            XCTAssertEqual(back.strip, name, back.text)
+            XCTAssertEqual(value("滚 (-?\\d+)", in: back.text), before, "the wall stands where it stood: " + back.text)
+        }
+        func check(_ label: String, _ shot: String) {
+            let now = wait(app, "The strip's button says " + label, timeout: 8) { $0.text.contains("条钮 [" + label + "]") }
+            Thread.sleep(forTimeInterval: 0.6)
+            let line = value("(条钮 .+?) · ", in: status(app).text)
+            print("Info strip evidence " + shot + " 窗 \(now.width)x\(now.height): " + line)
+            keep(app, "信息条-" + shot)
+            XCTAssertTrue(line.hasSuffix("毛病 无"), line)
+            let rooms = line.components(separatedBy: "] ").dropFirst().map { $0.components(separatedBy: " ")[0].components(separatedBy: "/").compactMap(Double.init) }
+            XCTAssertEqual(rooms.count, 2, "继续看 and 详情: " + line)
+            for room in rooms { XCTAssertTrue(room.count == 2 && room[0] >= 8 && room[1] >= 8, "the words keep their padding: " + line) }
+            let resume = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch, details = app.webViews.buttons["详情"].firstMatch
+            XCTAssertTrue(resume.isHittable && details.isHittable, line)
+        }
+        let short = "继续看 第 8 集", long = "继续看 第 2 季 第 12 集"
+        visit("星海旅团"); check(short, "竖屏-第8集")
+        visit("花城物语"); check(long, "竖屏-第2季第12集")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        wait(app, "The page turned", timeout: 10) { $0.width > $0.height }
+        check(long, "横屏-第2季第12集")
+        XCUIDevice.shared.orientation = .portrait
+        wait(app, "The page turned back", timeout: 10) { $0.width < $0.height }
+        check(long, "竖屏-转回")
+        let played = status(app).played, resume = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", long)).firstMatch
+        resume.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -14, dy: 0)).tap()
+        wait(app, "A tap on the label's last letter plays", timeout: 8) { $0.played == played + 1 }
+        app.webViews.buttons["详情"].firstMatch.tap()
+        _ = still("详情 opens the work") { $0.hasPrefix("首>墙>S") }
+        keep(app, "信息条-详情打开的番剧")
+        app.webViews.buttons["返回"].firstMatch.tap()
+        let last = still("返回 reaches the wall") { $0 == "首>墙" }
+        XCTAssertEqual(last.strip, "花城物语", last.text)
+        check(long, "竖屏-详情返回")
+    }
+
     /// 3.3.6 (shared f8e8558): Back from an episode whose work has no card for it fades the work in place at once and
     /// gives the taps back, so 返回 reaches the wall straight away. On the fixture 1001 星海旅团's resume link opens
     /// S1E8 and its work page draws only S1E1 and S1E2 (as a work showing its comments or another season has none):

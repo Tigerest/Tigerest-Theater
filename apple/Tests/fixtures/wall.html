@@ -14,7 +14,10 @@
      (the resume link and episode cards) and an episode's page the show's title
      link and its next episode: the routes of tests/test_episode_motion_ui.cjs
      on the real wall. The line then also says what the router holds and how
-     each flight landed. -->
+     each flight landed.
+     长文案 (before a library is opened) has the user one episode from the end of
+     花城物语's second season, whose last file is S2E12: the info strip's button
+     for it then says 继续看 第 2 季 第 12 集, made by the wall from the library. -->
 <style>
 html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
 .skinHeader{position:fixed;top:0;left:0;right:0;height:56px;background:#223;z-index:5}
@@ -41,7 +44,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
 <div class="skinHeader"></div><div class="mainDrawer"></div><div class="mainAnimatedPages"></div>
 <p id="wall-status">墙 准备中</p><i id="wall-safe"></i>
 <div id="wall-menu" class="hide"><button id="wall-menu-close">关闭菜单</button></div>
-<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-open-motion">动效打开剧集库</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
+<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-open-motion">动效打开剧集库</button><button id="wall-long">长文案</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
 <script src="data.js"></script><script src="fixture.js"></script>
 <script>
 (() => {
@@ -148,6 +151,24 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
             // Why the last flight gave way to a fade, if it did (homeTransitions' fallback: missing-target, no-episode-card, …).
             + ' 因 ' + (window.TigerestHomeTransitions?.last?.fallback || '无') + ' 挡 ' + Math.round(held) + 'ms';
     };
+    // The info strip's two buttons as they are drawn: each one's words, the room between them and the button's own edges
+    // (left/right), and what is wrong: 字出界 (words outside the button), 出条 (a button past the strip), 相叠 (over the
+    // next one), 点不到 (the words' last letter does not take a tap). 无 where the strip has no buttons (a phone).
+    const stripButtons = () => {
+        const strip = document.querySelector('.tw-strip'), buttons = [...document.querySelectorAll('.tw-strip-actions button')].filter(one => one.getClientRects().length);
+        if (!buttons.length) return '条钮 无';
+        const edge = strip.getBoundingClientRect(), boxes = buttons.map(one => one.getBoundingClientRect()), wrong = [];
+        const words = buttons.map((one, at) => {
+            const range = document.createRange(); range.selectNodeContents(one);
+            const text = range.getBoundingClientRect(), box = boxes[at], name = one.textContent;
+            if (text.left < box.left || text.right > box.right) wrong.push('字出界');
+            if (box.left < edge.left || box.right > edge.right) wrong.push('出条');
+            if (at && box.left < boxes[at - 1].right) wrong.push('相叠');
+            if (document.elementFromPoint(text.right - 3, text.top + text.height / 2) !== one) wrong.push('点不到');
+            return '[' + name + '] ' + (text.left - box.left).toFixed(1) + '/' + (box.right - text.right).toFixed(1);
+        });
+        return '条钮 ' + words.join(' ') + ' 右余 ' + (edge.right - boxes[boxes.length - 1].right).toFixed(1) + ' 毛病 ' + (wrong.join(',') || '无');
+    };
     async function report() {
         if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');
         if (!ready) return say('墙 等设置 ' + [fixture.store.enabled(), fixture.store.metadata()].join('/'));
@@ -168,6 +189,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
             '页 ' + (page?.state?.page || fixture.stack[fixture.stack.length - 1]?.path || '—'),
             '资料条 ' + strip,
             '播放 ' + fixture.state.played.length,
+            stripButtons(),
             ...(moving ? [routeLine()] : []),
             // Requests for a context menu the page saw, how often the wall asked Emby for its menu, whether that is open, the work it was for, and where the last request was.
             '菜单 ' + asked + '/' + fixture.state.menus.length + ' ' + (fixture.state.menu ? '开' : '关') + ' ' + (fixture.state.menus[fixture.state.menus.length - 1]?.ids[0] || '—') + ' [' + askedAt + ']',
@@ -190,6 +212,11 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
     document.getElementById('wall-watch').onclick = () => {
         const next = fixture.items.find(item => item.Type === 'Episode' && !item.UserData?.Played);
         if (next) fixture.watch(next.Id);
+    };
+    document.getElementById('wall-long').onclick = () => {
+        const show = fixture.items.find(item => item.Type === 'Series' && item.Name === '花城物语'), second = episodesOf(show.Id).filter(item => item.ParentIndexNumber === 2), last = second.pop();
+        last.IndexNumber = 12; last.UserData = {Played: false};
+        fixture.watch(...second.map(item => item.Id));
     };
     document.getElementById('wall-menu-close').onclick = () => fixture.state.menu?.close();
     document.getElementById('wall-signout').onclick = () => { fixture.state.signedOut = true; fixture.handlers.localusersignedout?.({}, {}); };
