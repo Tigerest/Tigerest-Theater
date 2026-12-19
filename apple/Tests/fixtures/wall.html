@@ -104,13 +104,25 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
     }
     new MutationObserver(records => { if (moving) for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('view-item-item')) dress(node); })
         .observe(document.querySelector('.mainAnimatedPages'), {childList: true});
+    // Emby's view manager follows viewbeforeshow with viewshow once the page stands; the shared page fixture sends only
+    // the first. detailPage.js times its short wait for Emby to name a page's item from viewshow (without it, from the
+    // first time a flight asks, so a wide window's first Back from a page opened by the resume link takes the plain fade).
+    // Only for a new page: a restored one was named by Emby on its first visit (dataset.tgItem), which this made-up
+    // Emby never does, so a viewshow there would make detailPage wait again where the real page does not.
+    document.addEventListener('viewbeforeshow', event => {
+        const view = event.target;
+        if (moving && !event.detail?.isRestored && view.classList?.contains('view-item-item'))
+            requestAnimationFrame(() => requestAnimationFrame(() => view.dispatchEvent(new CustomEvent('viewshow', {detail: event.detail, bubbles: true}))));
+    });
     // Whether a flight is under way, and for how long (a flight that never ends shows here); and the
     // longest the page's own timers stood still since the last flight began (停): a page that was held up
     // shows a long one, a flight that waited for something with the page running does not.
-    let tick = performance.now(), gap = 0, flying = false;
+    // How long the last flight held the taps off (挡: busy from start to end, to the 50 ms tick).
+    let tick = performance.now(), gap = 0, flying = false, heldFrom = 0, held = 0;
     setInterval(() => {
         const now = performance.now(), on = Boolean(window.TigerestHomeMotion?.busy);
-        if (on && !flying) gap = 0;
+        if (on && !flying) { gap = 0; heldFrom = now; }
+        if (!on && flying) held = now - heldFrom;
         flying = on; gap = Math.max(gap, now - tick); tick = now;
     }, 50);
     const busy = () => {
@@ -132,7 +144,9 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const band = box ? Math.round(box.top + wall.inset + wall.lead) + '-' + Math.round(box.top + wall.scroll.clientHeight - 8) : '0-0';
         return '动效 栈 ' + where + ' 飞 ' + (flights.slice(-6).join(',') || '无') + ' 共 ' + flights.length
             + ' 滚 ' + (wall?.scroll ? Math.round(wall.scroll.scrollTop) : -1) + ' 显示 ' + (fixture.page()?.shown?.length ?? -1)
-            + ' 忙 ' + busy() + ' 停 ' + Math.round(gap) + 'ms 区 ' + band;
+            + ' 忙 ' + busy() + ' 停 ' + Math.round(gap) + 'ms 区 ' + band
+            // Why the last flight gave way to a fade, if it did (homeTransitions' fallback: missing-target, no-episode-card, …).
+            + ' 因 ' + (window.TigerestHomeTransitions?.last?.fallback || '无') + ' 挡 ' + Math.round(held) + 'ms';
     };
     async function report() {
         if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');

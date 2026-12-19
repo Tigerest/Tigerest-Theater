@@ -704,4 +704,129 @@ final class AnimeWallTests: XCTestCase {
         print("Wall return bands: route 1 " + (firstInBand ? "in" : "outside") + ", route 2 " + (secondInBand ? "in" : "outside") + ", route 3 " + (thirdInBand ? "in" : "outside"))
         print("Wall return evidence: 出发 " + wallAt + " ‖ 路线一 " + first + " ‖ 路线二 " + second + " ‖ 路线三 " + last3)
     }
+
+    /// 3.3.6 (shared f8e8558): Back from an episode whose work has no card for it fades the work in place at once and
+    /// gives the taps back, so 返回 reaches the wall straight away. On the fixture 1001 星海旅团's resume link opens
+    /// S1E8 and its work page draws only S1E1 and S1E2 (as a work showing its comments or another season has none):
+    /// A, the show's title from that episode; B, the next episode in its place, then the system's Back. Before
+    /// f8e8558 both waited out 2.4 s (missing-target) with the taps ignored. C, 1030 光梦第5话: its resume episode
+    /// has its card on the work, and the flight back lands on that card as before.
+    @MainActor func testBackFromAnEpisodeWithNoCardOnItsWorkGivesTheTapsBackAtOnce() throws {
+        let app = launch(); connect(app)
+        _ = open(app, library: "动效打开剧集库")
+        func line() -> String { status(app).text }
+        func value(_ name: String) -> String {
+            let text = line()
+            guard let match = try? NSRegularExpression(pattern: name + " (\\S+)").firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let range = Range(match.range(at: 1), in: text) else { return "" }
+            return String(text[range])
+        }
+        func flown() -> Int { Int(value("共")) ?? -1 }
+        func lastFlight() -> String { value("飞").split(separator: ",").last.map(String.init) ?? "" }
+        func landing() -> Double { Double(lastFlight().split(separator: ":").last ?? "") ?? 99 }
+        /// Until this step's flight is counted and over and the route is where it should be; how long that took, as the test sees it.
+        func settled(_ what: String, after count: Int, timeout: TimeInterval = 10, _ done: (String) -> Bool) -> TimeInterval {
+            let start = Date(), end = start.addingTimeInterval(timeout)
+            while Date() < end {
+                if flown() > count, value("忙") == "0", done(value("栈")) { return Date().timeIntervalSince(start) }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            keep(app, "无集卡-超时-" + what)
+            XCTFail(what + " (not within \(Int(timeout)) s): " + line())
+            return timeout
+        }
+        func swipeBack() {
+            let web = app.webViews.firstMatch.frame
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + 4, dy: web.midY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 320, dy: 0)))
+        }
+        // The work's poster, the wall moved by a finger until it is in view.
+        func openWork(_ name: String) -> String {
+            let card = app.webViews.links.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            let web = app.webViews.firstMatch.frame
+            let low = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.midX + web.width * 0.15, dy: web.minY + web.height * 0.7))
+            for turn in 0..<16 where !(card.exists && card.isHittable && card.frame.minY > web.minY + 80 && card.frame.maxY < web.maxY - 60) {
+                let up = turn < 8
+                low.press(forDuration: 0.05, thenDragTo: low.withOffset(CGVector(dx: 0, dy: (up ? -1 : 1) * web.height * 0.25)))
+                Thread.sleep(forTimeInterval: 0.8)
+            }
+            XCTAssertTrue(card.isHittable, name + " is on the wall: " + line())
+            let count = flown()
+            card.tap()
+            _ = settled("A tap on " + name + " opens the work", after: count) { $0.hasPrefix("首>墙>S") && $0.split(separator: ">").count == 3 }
+            return value("栈")
+        }
+        func tapLink(_ prefix: String) {
+            let link = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+            link.tap()
+        }
+        /// Back from the episode to the work (by `how`), then 返回 with no pause: the fallback, how long the taps were
+        /// held off (挡, timed by the page), how long the step took as the test sees it, and how the wall was reached.
+        func back(_ label: String, work: String, _ how: () -> Void) -> (fallback: String, held: Int, seen: TimeInterval, line: String, flight: String) {
+            // A moment on the episode first, as a person takes: on an iPad (a wide window) detailPage.js treats the poster
+            // of a page Emby has not named yet as pending for 1.2 s after it appeared, and Back then takes the plain fade.
+            Thread.sleep(forTimeInterval: 1.5)
+            let count = flown()
+            how()
+            let seen = settled(label + ": back to the work", after: count) { $0 == work }
+            Thread.sleep(forTimeInterval: 0.4)
+            let fallback = value("因"), held = Int(value("挡").replacingOccurrences(of: "ms", with: "")) ?? -1, flight = lastFlight()
+            keep(app, "无集卡-" + label + "-番剧")
+            let returned = app.webViews.buttons["返回"].firstMatch
+            XCTAssertTrue(returned.exists, line())
+            let again = flown()
+            returned.tap()
+            _ = settled(label + ": 返回 at once reaches the wall", after: again) { $0 == "首>墙" }
+            Thread.sleep(forTimeInterval: 0.5)
+            keep(app, "无集卡-" + label + "-回墙")
+            let now = line()
+            XCTAssertTrue(lastFlight().hasPrefix("poster:"), label + ": the poster flew back to the wall: " + now)
+            XCTAssertLessThan(landing(), 3, label + ": it lands on its card: " + now)
+            print("No-card evidence " + label + ": 因 \(fallback) 挡 \(held)ms 测试所见 " + String(format: "%.2f", seen) + "s 回番剧飞 " + flight + " ‖ " + now)
+            return (fallback, held, seen, now, flight)
+        }
+
+        // A. 1001: the resume link, the show's title, 返回.
+        let a = openWork("星海旅团")
+        let resumeA = flown()
+        tapLink("续看 ")
+        _ = settled("A: the resume link opens the episode", after: resumeA) { $0.hasPrefix(a + ">E") }
+        Thread.sleep(forTimeInterval: 0.4)
+        let resultA = back("A-1001续看剧名", work: a) { tapLink("剧名 ") }
+        XCTAssertEqual(resultA.fallback, "no-episode-card", resultA.line)
+        XCTAssertLessThan(resultA.held, 1000, "the taps come back within a second: " + resultA.line)
+        XCTAssertLessThan(resultA.seen, 2.5, resultA.line)
+
+        // B. 1001: the resume link, the next episode in its place, the system's Back, 返回.
+        let b = openWork("星海旅团")
+        let resumeB = flown()
+        tapLink("续看 ")
+        _ = settled("B: the resume link opens the episode", after: resumeB) { $0.hasPrefix(b + ">E") }
+        let episode = value("栈")
+        let next = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '下一集 '")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        let beforeNext = flown()
+        next.tap()
+        _ = settled("B: the next episode takes its place", after: beforeNext) { $0.hasPrefix(b + ">E") && $0 != episode }
+        Thread.sleep(forTimeInterval: 0.6)
+        let resultB = back("B-1001换集返回", work: b) { swipeBack() }
+        XCTAssertEqual(resultB.fallback, "no-episode-card", resultB.line)
+        XCTAssertLessThan(resultB.held, 1000, "the taps come back within a second: " + resultB.line)
+        XCTAssertLessThan(resultB.seen, 2.5, resultB.line)
+
+        // C. 1030: the resume episode has its card on the work; the show's title flies back onto it.
+        let c = openWork("光梦第5话")
+        let cards = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '集卡 '")).count
+        let resumeC = flown()
+        tapLink("续看 ")
+        _ = settled("C: the resume link opens the episode", after: resumeC) { $0.hasPrefix(c + ">E") }
+        Thread.sleep(forTimeInterval: 0.4)
+        let resultC = back("C-1030续看剧名", work: c) { tapLink("剧名 ") }
+        XCTAssertEqual(resultC.fallback, "无", resultC.line)
+        XCTAssertTrue(resultC.flight.hasPrefix("poster:"), "C flew back onto the episode card: " + resultC.flight + " ‖ " + resultC.line)
+        XCTAssertLessThan(Double(resultC.flight.split(separator: ":").last ?? "") ?? 99, 3, "C lands on the episode card: " + resultC.flight)
+        XCTAssertGreaterThan(cards, 0, "1030's work page has episode cards")
+        print("No-card evidence C: \(cards) episode cards on the work page")
+    }
 }
