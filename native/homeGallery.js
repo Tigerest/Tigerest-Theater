@@ -185,14 +185,25 @@
     .tg-home-retry { height: 40px; padding: 0 22px !important; border-radius: 20px; background: #ffffff14 !important; border: 1px solid #ffffff2a !important; }
 
     .tg-today { grid-area: today; display: flex; flex-direction: column; min-width: 0; height: clamp(320px, 26vw, 480px); margin-top: 6px; overflow: hidden;
-        border-radius: 20px; background: #1a1e27; padding: 0 clamp(14px, 1.6vw, 30px) 10px; }
+        border-radius: 20px; background: #1a1e27; --side: clamp(14px, 1.6vw, 30px); padding: 0 var(--side) 10px; }
     .tg-today-head { display: flex; align-items: center; gap: 12px; min-height: 58px; flex: none; padding-top: 6px; }
     .tg-today-head h2 { font-size: clamp(17px, 1.37vw, 25px); font-weight: 650; white-space: nowrap; }
     .tg-today-date { min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tg-week { margin-left: auto; min-height: 40px; gap: 3px !important; color: var(--sub); font-size: 14px; white-space: nowrap; }
     .tg-week:hover { color: var(--accent); }
-    .tg-broadcasts { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); /* a long title ends in an ellipsis, not past the edge */ grid-auto-rows: 25%; overflow-y: auto; scrollbar-width: none; }
+    .tg-broadcasts { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); /* a long title ends in an ellipsis, not past the edge */ grid-auto-rows: 25%; overflow: hidden auto; scrollbar-width: none; }
     .tg-broadcasts::-webkit-scrollbar { display: none; }
+    /* More than fit: the next one shows its top half, and a scrollbar of our
+       own stays in sight on the left, where the system's would hide itself. */
+    .tg-today-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .tg-today-body.is-more .tg-broadcasts { grid-auto-rows: max(48px, 22.2%); }
+    .tg-today-body.is-more .tg-broadcast { min-height: 48px; }
+    .tg-today-bar { position: absolute; left: calc(var(--side) / -2 - 8px); top: 4px; bottom: 4px; width: 16px; cursor: pointer; touch-action: none; }
+    .tg-today-bar[hidden] { display: none; }
+    .tg-today-bar::before, .tg-today-bar i { content: ''; position: absolute; left: 6px; width: 4px; border-radius: 2px; }
+    .tg-today-bar::before { top: 0; bottom: 0; background: #ffffff17; }
+    .tg-today-bar i { min-height: 24px; background: var(--accent); opacity: .85; }
+    .tg-today-bar:hover i, .tg-today-bar.is-held i { opacity: 1; }
     .tg-today-note { align-self: center; color: var(--sub); font-size: 13px; }
     .tg-broadcast { position: relative; width: 100%; min-height: 56px; justify-content: flex-start !important; gap: clamp(10px, 1vw, 20px) !important; text-align: left; }
     .tg-broadcast + .tg-broadcast { border-top: 1px solid #ffffff10; }
@@ -390,11 +401,12 @@
         .tg-home .tg-library { height: clamp(63px, 17vw, 98px); border-radius: 11px; }
         .tg-library-label { font-size: clamp(14px, 4vw, 18px); gap: 2px; }
         .tg-library::before { background: linear-gradient(90deg, #10131dbd, #10131d66 50%, transparent 84%); }
-        .tg-today { height: auto; margin-top: 12px; padding: 0 15px 7px; border-radius: 15px; }
+        .tg-today { height: auto; margin-top: 12px; --side: 16px; padding: 0 var(--side) 7px; border-radius: 15px; }
         .tg-today-head { min-height: 48px; gap: 10px; }
         .tg-today-head h2 { font-size: 17px; }
         .tg-today-date { font-size: 12px; }
         .tg-broadcasts { display: block; max-height: 252px; }
+        .tg-today-body.is-more .tg-broadcasts { max-height: 284px; }
         .tg-broadcast { height: 63px; }
         .tg-broadcast > svg { display: block; }
         .tg-broadcast strong { font-size: 14px; }
@@ -621,7 +633,7 @@
     }
     // The drawings are named once for every stylesheet rule; the paths are the
     // client's own, never anything from a server.
-    const DRAWINGS = ['sky', 'river', 'reel', 'parcel', 'tv', 'album', 'nap', 'empty'];
+    const DRAWINGS = ['sky', 'river', 'reel', 'parcel', 'tv', 'album', 'nap', 'empty', 'lounge'];
     function mountStyle(options) {
         if (document.getElementById(styleId)) return;
         const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style);
@@ -863,7 +875,21 @@
         const week = button('tg-week'); week.append(element('span', '', '整周')); week.insertAdjacentHTML('beforeend', icon('next', 15)); week.setAttribute('aria-label', '查看整周时间表');
         todayHead.append(drawing('tg-sticker', 'tv'), element('h2', '', '今日放送'), this.todayDate, week);
         this.todayList = element('div', 'tg-broadcasts');
-        this.today.append(todayHead, this.todayList);
+        this.todayBar = element('div', 'tg-today-bar'); this.todayBar.setAttribute('aria-hidden', 'true'); this.todayBar.hidden = true; this.todayBar.append(element('i'));
+        this.todayBody = element('div', 'tg-today-body'); this.todayBody.append(this.todayBar, this.todayList);
+        this.today.append(todayHead, this.todayBody);
+        this.todayList.addEventListener('scroll', () => this.syncToday(), {passive: true});
+        this.todayBar.onpointerdown = event => {
+            if (event.button) return;
+            event.preventDefault(); event.stopPropagation();
+            const bar = this.todayBar, list = this.todayList, thumb = bar.firstChild.getBoundingClientRect();
+            // Beside the thumb, the press brings it there.
+            const grip = event.clientY >= thumb.top && event.clientY <= thumb.bottom ? event.clientY - thumb.top : thumb.height / 2;
+            const move = at => { const box = bar.getBoundingClientRect(); list.scrollTop = (at.clientY - grip - box.top) / (box.height - thumb.height) * (list.scrollHeight - list.clientHeight); };
+            bar.setPointerCapture(event.pointerId); bar.classList.add('is-held'); bar.onpointermove = move;
+            bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = () => { bar.classList.remove('is-held'); bar.onpointermove = bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = null; };
+            move(event);
+        };
         root.classList.add('tg-no-today');
 
         // The media folders.
@@ -895,7 +921,8 @@
         this.on(window, 'resize', this.resize);
         this.on(host, 'scroll', () => bar.classList.toggle('is-scrolled', host.scrollTop > 12), {passive: true});
         this.resizeObserver = new ResizeObserver(this.resize); this.resizeObserver.observe(host);
-        this.rowSizes = new ResizeObserver(() => { Object.values(this.rows).forEach(row => this.measureRow(row)); this.fitFolders(); });
+        this.rowSizes = new ResizeObserver(() => { Object.values(this.rows).forEach(row => this.measureRow(row)); this.fitFolders(); this.syncToday(); });
+        this.rowSizes.observe(this.todayList);
         Object.values(this.rows).forEach(row => this.rowSizes.observe(row.track));
         this.rowSizes.observe(this.libraryList);
         try { localStorage.removeItem('tigerest-home-style'); } catch (error) {}
@@ -1928,6 +1955,7 @@
         const items = today?.day?.items || [];
         this.todayEntries = items; this.todayLibrary = today?.library || this.todayLibrary;
         this.today.hidden = !items.length; this.root.classList.toggle('tg-no-today', !items.length);
+        this.todayBody.classList.toggle('is-more', items.length > 4);
         if (!items.length) { this.todayList.replaceChildren(); return; }
         const [, month, date] = today.day.day.split('-').map(Number);
         this.todayDate.textContent = month + ' 月 ' + date + ' 日 · ' + (window.TigerestAnimeIndex.WEEKDAYS[today.day.weekday] || '');
@@ -1950,6 +1978,14 @@
             node.setAttribute('aria-label', [entry.time || '时间待定', entry.title, entry.number ? '第 ' + entry.number + ' 集' : '', entry.state?.[1]].filter(Boolean).join('，'));
             return node;
         }));
+        this.syncToday();
+    };
+    Gallery.prototype.syncToday = function () {
+        const list = this.todayList, bar = this.todayBar, more = list.scrollHeight - list.clientHeight;
+        bar.hidden = more < 2;
+        if (bar.hidden) return;
+        const room = bar.clientHeight, size = Math.max(24, room * list.clientHeight / list.scrollHeight), thumb = bar.firstChild;
+        thumb.style.height = size + 'px'; thumb.style.top = Math.max(0, Math.min(1, list.scrollTop / more)) * (room - size) + 'px';
     };
     Gallery.prototype.openBroadcast = function (entry, node) {
         if (!entry?.card) { this.openSchedule(); return; }

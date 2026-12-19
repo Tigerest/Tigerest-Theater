@@ -394,9 +394,8 @@
     .tgw .sc-state.in { color: var(--green); }
     .tgw .sc-state.new { color: #ff9aa2; font-weight: 600; }
     .tgw .sc-state.wait { color: var(--gold); }
-    .tgw .sc-item.mine { background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.13), #ffffff08 72%); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.2); }
-    .tgw .sc-item.mine::before { content: ""; position: absolute; left: 0; top: 20%; bottom: 20%; width: 3px; border-radius: 0 2px 2px 0; background: var(--gold); }
-    .tgw .sc-item.mine:hover { background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.2), #ffffff14 72%); box-shadow: inset 0 0 0 1px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.55), 0 12px 26px #00000073; }
+    /* Said in words: a gold frame looked like part of today's gold column. */
+    .tgw .sc-mine { position: absolute; left: 7px; top: 7px; padding: 0 5px; border-radius: 5px 0 5px 0; background: var(--gold); color: var(--tgs-accent-ink, #14161c); font-size: 11px; font-style: normal; font-weight: 700; line-height: 16px; }
     .tgw .sc-item.absent { background: none; box-shadow: inset 0 0 0 1px #ffffff0a; }
     .tgw .sc-item.absent img { filter: grayscale(1) brightness(.55); }
     .tgw .sc-item.absent b { color: var(--mute); font-weight: 400; }
@@ -586,20 +585,21 @@
         ? `<button class="${name}${sort === key ? ' on' : ''}" data-sort="${key}">${label}${sort === key ? ' ↓' : ''}</button>` : `<span class="${name || ''}">${label}</span>`).join('');
 
     function scheduleHtml(model, image) {
-        const {week, totals} = model, WEEKDAYS = A().WEEKDAYS;
+        const {week, totals} = model, WEEKDAYS = A().WEEKDAYS, MINE = '看了一部分，还没看完';
+        const mine = `<span title="${MINE}">我在追 <b>${totals.mine}</b> 部</span>`;
         const item = entry => {
             const classes = 'sc-item' + (entry.mine ? ' mine' : '') + (entry.card ? '' : ' absent');
             const time = [entry.time, entry.number ? `第 ${entry.number} 集` : ''].filter(Boolean).join(' · '), picture = image(entry);
             return `<div class="${classes}" data-sc="${entry.at}" tabindex="0"${entry.card ? ` role="link" data-id="${esc(entry.card.id)}"` : ''}>`
                 + (picture ? `<img loading="lazy" alt="" src="${esc(picture)}">` : '<span class="blank"></span>')
-                + `<div><b>${esc(entry.title)}</b>${time ? `<span class="sc-time" title="${esc(entry.timeTitle)}">${esc(time)}</span>` : ''}<span class="sc-state ${entry.state[0]}">${esc(entry.state[1])}</span></div></div>`;
+                + `<div><b>${esc(entry.title)}</b>${time ? `<span class="sc-time" title="${esc(entry.timeTitle)}">${esc(time)}</span>` : ''}<span class="sc-state ${entry.state[0]}">${esc(entry.state[1])}</span></div>${entry.mine ? `<i class="sc-mine" title="${MINE}">在追</i>` : ''}</div>`;
         };
         const columns = week.map(day => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
             + (day.items.map(item).join('') || '<div class="sc-none">没有</div>') + '</section>').join('');
         const span = `<span>本周 <b>${md(week[0].day)} – ${md(week[6].day)}</b></span><button type="button" class="sc-time-help" aria-expanded="false">时间说明</button>`;
         const summary = model.enriched
-            ? `${span}<span>这一季在播 <b>${totals.all}</b> 部 · 片库里有 <b>${totals.library}</b> 部 · 我在追 <b>${totals.mine}</b> 部</span><small>一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。</small>`
-            : `${span}<span>片库里正在放送 <b>${totals.all}</b> 部 · 我在追 <b>${totals.mine}</b> 部</span><small>只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。</small>`;
+            ? `${span}<span>这一季在播 <b>${totals.all}</b> 部 · 片库里有 <b>${totals.library}</b> 部 · ${mine}</span><small>一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。</small>`
+            : `${span}<span>片库里正在放送 <b>${totals.all}</b> 部 · ${mine}</span><small>只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。</small>`;
         const loose = [model.finished.length ? `这一季已经播完：${model.finished.map(esc).join('、')}` : '', model.later.length ? `还没开播：${model.later.map(esc).join('、')}` : ''].filter(Boolean).join('　·　');
         return `<div class="sc"><div class="sc-summary">${summary}</div><div class="sc-grid">${columns}</div>${loose ? `<div class="sc-loose">${loose}</div>` : ''}</div>`;
     }
