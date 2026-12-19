@@ -341,10 +341,17 @@
     .tgw .tw-strip-tags button:not(:disabled):hover { background: var(--gold-soft); box-shadow: inset 0 0 0 1px var(--gold-line); color: var(--gold); }
     .tgw .tw-strip-tags button:disabled { cursor: default; }
     .tgw .tw-strip-summary { margin: 0; font-size: 13px; line-height: 1.55; color: #aba69c; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .tgw .tw-strip-side { flex: none; width: min(400px, 34%); display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+    /* Reserve the natural width of both actions. Progress and season labels
+       may wrap or truncate, so they need not enlarge the action column. */
+    .tgw .tw-strip-side { flex: none; width: min(400px, 34%); display: flex; flex-direction: column; gap: 9px; min-width: min-content; }
+    .tgw .tw-strip-progress, .tgw .tw-strip-seasons { contain: inline-size; }
     .tgw .tw-strip-progress { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tgw .tw-strip-progress b { color: var(--text); }
-    .tgw .tw-strip-actions { display: flex; gap: 8px; }
+    .tgw .tw-strip-actions { display: flex; gap: 8px; min-width: max-content; }
+    @media (min-width: 761px) and (max-width: 960px) {
+        .tgw .tw-strip { padding-inline: 16px; gap: 14px; }
+        .tgw .tw-strip-actions .tw-btn { padding-inline: 10px; }
+    }
     .tgw .tw-btn { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--glass); color: var(--dim); font-size: 13px; white-space: nowrap; transition: background .18s, color .18s, box-shadow .2s, transform .2s var(--ease), filter .2s; }
     .tgw .tw-btn:hover { background: var(--glass-2); color: var(--text); }
     .tgw .tw-btn.primary { border: 0; background: linear-gradient(135deg, var(--tgs-accent-hi, #FFD58C), var(--gold-deep)); color: var(--gold-ink); font-weight: 650; box-shadow: 0 6px 18px rgb(var(--tgs-accent-rgb, 255 182 56) / 0.16); }

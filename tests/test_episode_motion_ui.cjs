@@ -87,23 +87,25 @@ async function episodeRoutes(){
   // A text resume link stays active on the comments tab and after a season
   // change. Neither page has a visible card to fly back to. Use the real
   // transition (including the input shield), even on software renderers.
+  // The episode's own card, when it is shown, still receives the poster.
   const season=document.querySelector('#season'),card=season.querySelector('[data-id="ep1"]');
   const idle=async()=>{do{await new Promise(requestAnimationFrame);}while(motion.busy);};
-  results.absent=[];
+  results.resumeReturns=[];
   try{
-   for(const hidden of [true,false]){
+   for(const state of ['hidden','otherSeason','visible']){
     await openSeries();
-    season.style.display=hidden?'none':'';
-    card.dataset.id=hidden?'ep1':'ep9';
+    season.style.display=state==='hidden'?'none':'';
+    card.dataset.id=state==='otherSeason'?'ep9':'ep1';
     window.TigerestHomeTransitions=renderer;
     anchor.click();await idle();
     const from=stack.at(-1),start=performance.now();
     click();await idle();
     const back={from,to:stack.at(-1),elapsed:performance.now()-start,fallback:renderer.last.fallback,
+     targetFound:Number.isFinite(renderer.last.targetMs),
      blocked:!!document.querySelector('.tigerest-motion-input')};
     window.TigerestHomeTransitions=instant;
     await router.back();
-    results.absent.push({...back,wall:stack.at(-1),scroll:wall.scrollTop});
+    results.resumeReturns.push({state,...back,wall:stack.at(-1),scroll:wall.scrollTop});
    }
   }finally{season.style.display='';card.dataset.id='ep1';}
   return results;
@@ -122,10 +124,16 @@ withBrowser(routes,async({evaluate,call})=>{
  assert.deepEqual(actual.resume,[[['wall','series','ep1'],'ep1'],...actual.title]);
  assert.deepEqual(actual.next,switched);assert.deepEqual(actual.sibling,switched);
  assert.deepEqual(actual.foreignEpisode,foreign);assert.deepEqual(actual.foreignSeries,foreign);
- console.log('Resume without a visible episode card:',actual.absent);
- for(const {elapsed,...result} of actual.absent){
+ console.log('Resume and return with and without a visible episode card:',actual.resumeReturns);
+ for(const {state,elapsed,targetFound,fallback,...result} of actual.resumeReturns){
+  assert.deepEqual(result,{from:'ep1',to:'series',blocked:false,wall:'wall',scroll:160});
+  if(state==='visible'){
+   // A slow renderer can miss the flight deadline after locating the card.
+   assert.ok(targetFound && (!fallback || fallback==='late-target'),'Expected a visible episode target: '+fallback);
+   continue;
+  }
   assert.ok(elapsed<1000,'No invisible card should hold the input shield for '+elapsed+' ms');
-  assert.deepEqual(result,{from:'ep1',to:'series',fallback:'no-episode-card',blocked:false,wall:'wall',scroll:160});
+  assert.equal(fallback,'no-episode-card');
  }
  console.log('Native title, episode replacement and merged series return to the original wall');
  if(routesOnly)return;
