@@ -301,7 +301,7 @@
     .tg-sticker[data-art=tv] { background-image: var(--tg-art-tv); }
     .tg-sticker[data-art=album] { background-image: var(--tg-art-album); }
     .tg-today-head .tg-sticker { width: 34px; height: 34px; margin: -2px -3px -2px -4px; }
-    .tg-home-maid { display: none; position: absolute; z-index: 2; right: clamp(64px, 9%, 170px); bottom: 100%; width: clamp(104px, 8vw, 156px); aspect-ratio: 3 / 2; pointer-events: none;
+    .tg-home-maid { display: none; position: absolute; z-index: 2; right: clamp(64px, 9%, 170px); bottom: 100%; width: clamp(104px, 8vw, 120px); /* fits between the folders and the posters */ aspect-ratio: 3 / 2; pointer-events: none;
         background: var(--tg-art-nap) center / contain no-repeat; transform: translateY(9.5%); /* the edge she leans on, in the drawing */ }
     .tg-home-row:has(.tg-cover) .tg-home-maid { display: block; }
 
