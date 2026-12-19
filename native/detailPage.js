@@ -868,8 +868,9 @@
             const missing = row.IsMissing || row.LocationType === 'Virtual' || row.IsVirtualUnaired;
             const n = number(row.IndexNumber), end = number(row.IndexNumberEnd);
             const index = n === null ? '' : String(n).padStart(2,'0') + (end > n ? '–' + end : '');
-            const title = !hidden && row.Name || (index ? '第 ' + index + ' 集' : '单集');
-            const full = index && !hidden && row.Name ? '第 ' + index + ' 集 ' + title : title;
+            const own = hidden ? '' : row.Name && (window.TigerestHomeGallery?.episodeTitle?.(row) ?? row.Name);
+            const title = own || (index ? '第 ' + index + ' 集' : '单集');
+            const full = index && own ? '第 ' + index + ' 集 ' + title : title;
             const article = node('article','card'), link = button('link',full), still = node('span','still');
             article.dataset.id = row.Id;
             if (current) link.setAttribute('aria-current','true');
@@ -904,7 +905,7 @@
             const state = missing ? '尚未入库' : seen ? '已看完' : !begun ? '未观看' :
                 '已看 ' + Math.max(1,Math.min(Math.round(pct),99)) + '%' + (left ? ' · 还剩 ' + left + ' 分钟' : '');
             const text = node('span','text'), name = node('strong');
-            if (index && !hidden && row.Name) name.append(node('span','number',index));
+            if (index && own) name.append(node('span','number',index));
             name.append(title);
             const status = node('small',null,state);
             status.classList.toggle('is-begun',begun && !missing);
