@@ -723,9 +723,10 @@ extension WebHostTests {
         // widths the page meets nowhere real, so there the phone's one-line rows aren't judged.
         let glyphs = !status.label.contains("中文字形缺失")
         if !glyphs { print("Episode actions: this runtime has no Chinese glyphs; row counts not judged") }
-        for name in ["播放", "预告片", "续播管理员", "续播管理员加一起看"] {
+        // On an iPad every set stays on one row, the administrator's six with an hour on the clock too (eb4dcb1).
+        for name in ["播放", "预告片", "续播管理员", "续播管理员加一起看", "六控长进度"] {
             let reachable = "(全可点|点不中 [^·]* 稍后全可点)"
-            let rows = glyphs && phone && (name == "播放" || name == "预告片") ? " 1 行" : " [0-9]+ 行"
+            let rows = glyphs && (!phone || name == "播放" || name == "预告片") ? " 1 行" : " [0-9]+ 行"
             let pattern = " · " + name + " " + reachable + rows + "[^·]* 主钮 图标[^·]* 正常"
             XCTAssertNotNil(status.label.range(of: pattern, options: .regularExpression), name + " · " + status.label)
         }

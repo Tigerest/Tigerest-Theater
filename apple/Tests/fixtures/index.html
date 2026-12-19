@@ -531,7 +531,10 @@ async function verifyEpisodeActions(spoil){
    @media not all and (min-width:80em){ :where(#ep-mount) .detailButton-highres3{display:none!important} }
    :where(#ep-mount) .verticalFieldItems{display:flex;flex-direction:column;row-gap:.75em}
    :where(#ep-mount) .fieldItems{display:flex;align-items:center;flex-wrap:wrap;gap:.5em 2.25ch}
-   :where(#ep-mount) .detailTextContainer{width:100%;box-sizing:border-box;padding-inline:22px}
+   :where(#ep-mount) .detailTextContainer{width:100%;box-sizing:border-box}
+   @media not all and (min-width:50em){ :where(#ep-mount) .detailTextContainer{padding-inline:22px} }
+   /* A raised button's icon and the space after it on a real Emby 4.10 page (read by Codex's side for eb4dcb1): 22.3px and 7.8px. */
+   @media all and (min-width:50em){ :where(#ep-mount) .mainDetailButtons .button-icon-left{display:inline-block;font-size:22.3px;width:1em;height:1em;line-height:1;margin-inline-end:.35em;overflow:hidden;font-style:normal;vertical-align:middle} }
    :where(#ep-mount) .trackSelectionFieldContainer{max-width:100%;position:relative;flex-shrink:0}
    :where(#ep-mount) .selectContainer-inline,:where(#ep-mount) .selectLabel-inline{display:inline-flex;align-items:center}
    :where(#ep-mount) .selectLabel-inline{flex-shrink:0}#ep-mount .selectLabelText-inline{margin-inline-end:.5em}
@@ -690,10 +693,13 @@ async function verifyEpisodeActions(spoil){
   const spill=()=>[...actions.querySelectorAll('.detailButton-autotext')].filter(shown).filter(b=>{const r=rect(b);return [...b.querySelectorAll('*')].some(c=>shown(c)&&rect(c).width>2&&!(rect(c).left>=r.left-1&&rect(c).right<=r.right+1&&rect(c).top>=r.top-1&&rect(c).bottom<=r.bottom+1))}).map(b=>b.title);
   const fit=()=>'续播文字 '+copies()+' 份 圆钮出界 '+(spill().join('/')||'无');
   const lateDrawn=watchDrawn(),lateFit=fit();
+  // The same six with an hour on the clock (eb4dcb1), and how far the row reaches beside the text and from the window's edge.
+  window.TigerestDetailPage.show(view,{...episode,RunTimeTicks:7200e7,UserData:{PlaybackPositionTicks:5025e7}});await settled();
+  const hour=await look(),hourRow=' 行宽 '+Math.round(rect(actions).width)+' 文字栏 '+Math.round(rect(q('.detailTextContainer')).width)+' 右余 '+Math.round(innerWidth-Math.max(...hour.rows.map(b=>rect(b).right)));
   // A viewer without the admin's delete: resume, watch together, watched, favourite, more.
   const viewer=await measure(true,false,false,true),viewerDrawn=watchDrawn(),viewerFit=fit();
   setActions(true,false,true,true);window.TigerestDetailPage.show(view,{...episode,UserData:{PlaybackPositionTicks:642e7}});await settled();
-  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false)+' · '+lateDrawn+' · '+verdict('续播普通加一起看',viewer,false)+' · 五控 '+viewerDrawn+' · 六控 '+lateFit+' · 五控 '+viewerFit;
+  const lateText='一起看延后 '+Math.round(er.width)+'x'+Math.round(er.height)+(er.width>er.height*1.6?' 椭圆':' 圆')+' · '+verdict('续播管理员加一起看',late,false)+' · '+lateDrawn+' · '+verdict('续播普通加一起看',viewer,false)+' · 五控 '+viewerDrawn+' · 六控 '+lateFit+' · 五控 '+viewerFit+' · '+verdict('六控长进度',hour,false)+hourRow;
   // The track row near the bottom edge, where a long title leaves it: Emby announces its sheet
   // with a non-bubbling "open" before placing it, and a track's sheet then opens above its
   // selector (627a84e). Other menus, and a row with room below, keep Emby's placement.

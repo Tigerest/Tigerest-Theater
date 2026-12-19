@@ -745,7 +745,9 @@ final class AnimeWallTests: XCTestCase {
             let line = value("(条钮 .+?) · ", in: status(app).text)
             print("Info strip evidence " + shot + " 窗 \(now.width)x\(now.height): " + line)
             keep(app, "信息条-" + shot)
-            XCTAssertTrue(line.hasSuffix("毛病 无"), line)
+            XCTAssertTrue(line.contains("毛病 无"), line)
+            // eb4dcb1: the long label no longer costs the left column a letter (1200人评 for 1200人评分).
+            XCTAssertTrue(line.hasSuffix("评分 完整 标题 完整"), line)
             let rooms = line.components(separatedBy: "] ").dropFirst().map { $0.components(separatedBy: " ")[0].components(separatedBy: "/").compactMap(Double.init) }
             XCTAssertEqual(rooms.count, 2, "继续看 and 详情: " + line)
             for room in rooms { XCTAssertTrue(room.count == 2 && room[0] >= 8 && room[1] >= 8, "the words keep their padding: " + line) }
