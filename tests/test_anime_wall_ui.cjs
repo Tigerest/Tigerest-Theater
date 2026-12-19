@@ -155,6 +155,33 @@ const run = async ({evaluate, call}) => {
             [], 'the denser poster row keeps the season and episode total visible');
     }
 
+    // The fixed filter rail leaves little width on a portrait tablet. Both
+    // buttons must keep their text and padding, including a season number.
+    if (!process.env.TIGEREST_ANDROID_FIXTURE) {
+        for (const width of [768, 834]) {
+            await size(width, 1080); await frames();
+            const clipped = await evaluate(`(() => {
+                const row = document.querySelector('.tw-strip-actions'), play = row.querySelector('.primary');
+                const original = play.textContent, errors = [];
+                try {
+                    for (const label of [original, '继续看 第 8 集', '继续看 第 12 季 第 123 集']) {
+                        play.textContent = label;
+                        const strip = row.closest('.tw-strip').getBoundingClientRect();
+                        for (const button of row.querySelectorAll('button')) {
+                            const range = document.createRange(); range.selectNodeContents(button);
+                            const text = range.getBoundingClientRect(), box = button.getBoundingClientRect();
+                            if (!box.width || text.right > box.right - 6 || text.left < box.left + 6 || box.right > strip.right)
+                                errors.push(button.textContent);
+                        }
+                    }
+                } finally { play.textContent = original; }
+                return errors;
+            })()`);
+            assert.deepEqual(clipped, [], 'the wall preserves both action labels at ' + width);
+        }
+        await size(1440, 900); await frames();
+    }
+
     // ---- filters, shortcuts, order and view ----
     const options = facet => evaluate(`[...document.querySelectorAll('.tw-opt[data-facet="${facet}"]')].map(node => [node.dataset.value, Number(node.querySelector('em').textContent), node.classList.contains('on')])`);
     const tags = await options('tag'), first = tags[0];
