@@ -90,10 +90,10 @@
     .tg-home { --edge: clamp(20px, 3.65vw, 90px); --gutter: clamp(14px, 1.55vw, 30px); --gap: clamp(12px, 1.4vw, 26px);
         --pad-l: calc(var(--edge) + var(--tgs-safe-left, 0px)); --pad-r: calc(var(--edge) + var(--tgs-safe-right, 0px));
         --accent: var(--tgs-accent, #FFB638); --accent-rgb: var(--tgs-accent-rgb, 255 182 56); --on: var(--tgs-text, #F6F8FC); --sub: var(--tgs-text-muted, #A6AEBD);
-        box-sizing: border-box; position: relative; isolation: isolate; width: 100%; max-width: 2100px; margin: 0 auto; min-height: var(--home-viewport, 100%);
+        box-sizing: border-box; position: relative; isolation: isolate; flex: none; width: 100%; max-width: 2100px; margin: 0 auto; min-height: var(--home-viewport, 100%);
         display: grid; grid-template-columns: minmax(0, 2.12fr) minmax(300px, 1fr); column-gap: var(--gutter); align-content: start;
         grid-template-areas: "bar bar" "stage today" "nav nav" "rail rail" "tabs tabs"; grid-template-rows: auto auto auto 1fr auto;
-        padding: 0 var(--pad-r) calc(28px + var(--tgs-safe-bottom, 0px)) var(--pad-l);
+        padding: 0 var(--pad-r) calc(clamp(96px, 11.5vw, 250px) + var(--tgs-safe-bottom, 0px)) var(--pad-l);
         color: var(--on); text-align: left; font: 15px/1.5 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif;
         font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
     .tg-home.tg-no-today { grid-template-areas: "bar bar" "stage stage" "nav nav" "rail rail" "tabs tabs"; }
@@ -109,6 +109,9 @@
     .tg-home-bar { grid-area: bar; position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: clamp(20px, 4vw, 80px);
         min-height: calc(74px + var(--tgs-safe-top, 0px)); padding: var(--tgs-safe-top, 0px) var(--pad-r) 0 var(--pad-l);
         margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); background: rgb(16 19 26 / .94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+    /* At the top of the page the bar lies on the night sky. */
+    .tg-home-bar { transition: background-color .18s ease; }
+    .tg-home-host > .tg-home > .tg-home-bar:not(.is-scrolled), .tg-home-frame > .tg-home-bar:not(.is-scrolled) { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
     .tg-home-brand { display: flex; align-items: center; gap: 10px; font-size: 23px; letter-spacing: -.65px; white-space: nowrap; }
     .tg-home-brand img { display: block; flex: none; width: 30px; height: 30px; }
     .tg-home-brand b { font-weight: 690; }
@@ -116,6 +119,12 @@
     .tg-home-links button { position: relative; height: 40px; color: #d1d6df; font-weight: 500; white-space: nowrap; }
     .tg-home-links button:hover, .tg-home-links button[aria-current=page] { color: #fff; }
     .tg-home-links button[aria-current=page]::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 20px; height: 3px; transform: translateX(-50%); border-radius: 3px; background: var(--accent); }
+    /* A menu of the bar hangs from the button that opens it. */
+    .tg-bar-menu { position: absolute; z-index: 2; top: calc(100% - 4px); right: var(--pad-r); width: min(272px, calc(100% - 32px)); overflow: auto; overscroll-behavior: contain;
+        max-height: calc(100vh - 100px - var(--tgs-safe-top, 0px) - var(--tgs-safe-bottom, 0px)); padding: 7px; border: 1px solid #ffffff20; border-radius: 16px; background: #20252f; box-shadow: 0 18px 60px #0008; }
+    .tg-bar-menu button { justify-content: flex-start; width: 100%; min-height: 42px; padding: 8px 13px; border-radius: 10px; text-align: left; overflow-wrap: anywhere; }
+    .tg-bar-menu button:is(:hover, :focus-visible) { background: #ffffff12; color: #fff; }
+    .tg-bar-menu hr { border: 0; border-top: 1px solid #ffffff18; margin: 6px 10px; }
     .tg-home-tools { margin-left: auto; display: flex; align-items: center; gap: clamp(4px, .7vw, 12px); min-width: 0; }
     .tg-home-tool { width: 40px; min-width: 36px; height: 40px; border-radius: 12px; color: #e7ebf3; }
     .tg-home-tool:hover { background: #ffffff17; }
@@ -141,7 +150,6 @@
     .tg-hero-label::before { content: ''; position: absolute; inset: -4px -9px; z-index: -1; pointer-events: none; border-radius: 10px; background: #070d1ca8; }
     .tg-hero-label svg { color: var(--accent); stroke-width: 2.7; }
     .tg-hero-kicker { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .tg-hero-counter { flex: none; margin-left: 4px; font-size: 12px; letter-spacing: .06em; color: #e4e9f6; }
     /* Follow the copy as it wraps. Keep the bright side of the still clear. */
     .tg-hero-copy { position: relative; isolation: isolate; min-width: 0; max-width: min(82%, 820px); }
     .tg-hero-copy::before { content: ''; position: absolute; inset: -102px -185px -56px -56px; z-index: -1; pointer-events: none;
@@ -159,11 +167,19 @@
     .tg-hero-actions .tg-hero-primary:hover { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .38); }
     .tg-hero-actions .tg-hero-secondary { background: #e1edff1f; color: #fff; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
     .tg-hero-actions .tg-hero-secondary:hover { background: #e1edff40; }
-    .tg-hero-nav { position: absolute; right: 26px; bottom: clamp(26px, 2.6vw, 50px); display: flex; gap: 9px; }
-    .tg-hero-nav button { width: 36px; height: 36px; border-radius: 50%; color: #fff; background: #151b31a8; border: 1px solid #ffffff20; }
-    .tg-hero-nav button:hover { background: #253151de; color: var(--accent); }
-    .tg-hero-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #d1dbfd2d; pointer-events: none; }
-    .tg-hero-meter > i { display: block; width: 0; height: 100%; background: var(--accent); }
+    /* How far the work has been watched, by the button that goes on with it. */
+    .tg-hero-watch { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: #e4e9f6; font-size: 13px; line-height: 16px; white-space: nowrap; text-shadow: 0 1px 4px #0a0d28b0; }
+    .tg-hero-watch > span:first-child { flex: 0 1 220px; min-width: 90px; height: 5px; overflow: hidden; border-radius: 3px; background: #dfe6fb4a; }
+    .tg-hero-watch i { display: block; min-width: 5px; height: 100%; border-radius: 3px; background: var(--accent); }
+    .tg-hero-watch:not([hidden]) + .tg-hero-actions { margin-top: clamp(14px, 1.3vw, 24px); }
+    /* Turning the pictures: the buttons, the number and the mark between them are one control. */
+    .tg-hero-nav { position: absolute; right: 22px; bottom: clamp(24px, 2.5vw, 46px); display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid #ffffff20; border-radius: 22px; background: #10162cb8; }
+    .tg-hero-nav button { width: 36px; height: 36px; border-radius: 50%; color: #fff; }
+    .tg-hero-nav button:hover { background: #ffffff1f; color: var(--accent); }
+    .tg-hero-page { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 52px; padding: 0 4px; }
+    .tg-hero-counter { font-size: 12px; line-height: 14px; letter-spacing: .04em; color: #e4e9f6; white-space: nowrap; }
+    .tg-hero-track { position: relative; width: 100%; height: 3px; overflow: hidden; border-radius: 2px; background: #dfe6fb3d; }
+    .tg-hero-track i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; background: var(--accent); transition: left .32s cubic-bezier(.2,.8,.2,1); }
     .tg-home-status { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
         padding: 24px; text-align: center; color: #c7ccd8; background: #141a2b; cursor: default; }
     .tg-home-retry { height: 40px; padding: 0 22px !important; border-radius: 20px; background: #ffffff14 !important; border: 1px solid #ffffff2a !important; }
@@ -251,8 +267,9 @@
     .tg-watch-badge { position: absolute; z-index: 1; top: 8px; right: 8px; padding: 0 6px; border-radius: 5px; background: #10131ad9; color: #fff; font-size: 11px; line-height: 21px;
         backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
     .tg-watch-badge.is-dot { width: 9px; height: 9px; padding: 0; border-radius: 50%; background: #ff6b7d; }
-    .tg-resume-progress { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 4px; background: #ffffff47; }
-    .tg-resume-progress > i { display: block; height: 100%; background: var(--accent); }
+    .tg-cover-poster:has(> .tg-resume-progress)::before { content: ''; position: absolute; inset: auto 0 0; z-index: 1; height: 44px; background: linear-gradient(transparent, #06080dc7); }
+    .tg-resume-progress { position: absolute; z-index: 1; left: 9px; right: 9px; bottom: 9px; height: 5px; overflow: hidden; border-radius: 3px; background: #ffffff5c; }
+    .tg-resume-progress > i { display: block; min-width: 5px; height: 100%; border-radius: 3px; background: var(--accent); }
     .tg-row-empty { padding: 14px 0 4px; color: var(--sub); font-size: 14px; }
     .tg-home-row.is-loading .tg-cover-list:empty { min-height: 60px; }
     .tg-home .tg-row-arrow { position: absolute; z-index: 3; top: var(--rail-middle); translate: 0 -50%; width: clamp(44px, 3.2vw, 52px); height: clamp(44px, 3.2vw, 52px);
@@ -271,11 +288,55 @@
     }
     .tg-home-tabs { grid-area: tabs; display: none; }
 
+    /* The drawings: a night sky behind the top of the page, the river at its
+       end, a small thing beside each heading, and the maid asleep on the posters. */
+    .tg-home-sky, .tg-home-river { position: absolute; left: 50%; z-index: -1; width: var(--home-width, 100%); transform: translateX(-50%); pointer-events: none; background-repeat: no-repeat; }
+    .tg-home-sky { top: 0; height: clamp(300px, 34vw, 760px); background-image: var(--tg-art-sky); background-position: 50% 0; background-size: max(100%, 1200px) auto;
+        -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+    .tg-home-river { bottom: 0; height: clamp(170px, 21vw, 460px); background-image: var(--tg-art-river); background-position: 60% 100%; background-size: max(100%, 1100px) auto;
+        -webkit-mask-image: linear-gradient(transparent, #000 62%); mask-image: linear-gradient(transparent, #000 62%); }
+    .tg-sticker { flex: none; width: 40px; height: 40px; margin: -4px 10px -4px 0; background: center / contain no-repeat; pointer-events: none; }
+    .tg-sticker[data-art=reel] { background-image: var(--tg-art-reel); }
+    .tg-sticker[data-art=parcel] { background-image: var(--tg-art-parcel); }
+    .tg-sticker[data-art=tv] { background-image: var(--tg-art-tv); }
+    .tg-sticker[data-art=album] { background-image: var(--tg-art-album); }
+    .tg-today-head .tg-sticker { width: 34px; height: 34px; margin: -2px -3px -2px -4px; }
+    .tg-home-maid { display: none; position: absolute; z-index: 2; right: clamp(64px, 9%, 170px); bottom: 100%; width: clamp(104px, 8vw, 156px); aspect-ratio: 3 / 2; pointer-events: none;
+        background: var(--tg-art-nap) center / contain no-repeat; transform: translateY(9.5%); /* the edge she leans on, in the drawing */ }
+    .tg-home-row:has(.tg-cover) .tg-home-maid { display: block; }
+
+    /* The favorites: Emby's own page and cards, in the home's frame. */
+    body.tg-favorites-active .skinHeader, body.tg-favorites-active .mainDrawer, body.tg-favorites-active .appFooter, body.tg-favorites-active .appfooter, body.tg-favorites-active #tigerest-update-button.tg-update-fallback { display: none !important; }
+    body.tg-favorites-active .view-home-home { left: 0 !important; right: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: var(--tgs-bg, #10131A); }
+    body:not(.tg-favorites-active) :is(.tg-home-frame, .view-home-home > .tg-home-sky) { display: none; }
+    .tg-home.tg-home-frame { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 0; pointer-events: none; }
+    .tg-home-frame > * { pointer-events: auto; }
+    .tg-home.tg-home-frame > :is(.tg-home-bar, .tg-home-tabs) { position: relative; margin: 0; }
+    .view-home-home > .tg-home-sky { z-index: 0; }
+    .tg-favorites { --edge: clamp(20px, 3.65vw, 90px); --pad-l: calc(max(var(--edge), 50vw - 1050px + var(--edge)) + var(--tgs-safe-left, 0px)); --pad-r: calc(max(var(--edge), 50vw - 1050px + var(--edge)) + var(--tgs-safe-right, 0px));
+        --card-gap: min(.74em, max(.38em, 1.06vw)); /* the margin Emby gives its cards */ background: none !important; scrollbar-width: thin; scrollbar-color: #434954 transparent; }
+    .tg-favorites > .sections { position: relative; min-height: 100%; padding: calc(98px + var(--tgs-safe-top, 0px)) 0 calc(34px + var(--tgs-safe-bottom, 0px)) !important; }
+    .tg-favorites > .sections::before { content: '我的收藏'; display: block; margin: 0 var(--pad-r) 8px calc(var(--pad-l) - 4px); padding-left: 64px; background: var(--tg-art-album) 0 50% / 52px 52px no-repeat;
+        color: var(--tgs-text, #F6F8FC); font: 700 clamp(24px, 2.1vw, 38px)/56px 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; letter-spacing: .02em; }
+    .tg-favorites .padded-left-page { padding-inline-start: calc(var(--pad-l) - var(--card-gap)) !important; padding-inline-end: calc(var(--pad-r) - var(--card-gap)) !important; }
+    .tg-favorites .sectionTitleContainer { margin: 14px 0 4px !important; padding-inline: var(--pad-l) var(--pad-r) !important; }
+    .tg-favorites .sectionTitle { margin: 0; font-size: clamp(18px, 1.45vw, 27px); font-weight: 650; }
+    .tg-favorites .verticalSection { margin: 0 !important; }
+    .tg-favorites :is(.countIndicator, .playedIndicator) { background: #0b0e16d1 !important; color: #fff !important; }
+    .tg-favorites .cardText { text-align: start; }
+    .tg-favorites .cardText-first { font-weight: 600; }
+    /* Every section came back empty; they stay hidden until they have something. */
+    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::after { content: '还没有收藏。在作品页点一下爱心，它就会出现在这里。'; display: block; width: min(100% - 48px, 420px); margin: 8vh auto 0; padding-top: 230px;
+        background: var(--tg-art-empty) 50% 0 / 220px 220px no-repeat; color: var(--tgs-text-muted, #A6AEBD); font: 15px/1.7 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; text-align: center;
+        animation: tg-appear .3s .9s both; }
+    @keyframes tg-appear { from { opacity: 0; } }
+
     @media (min-width: 1750px) { .tg-cover-list { --columns: 9; } .tg-broadcast time { font-size: 16px; } .tg-broadcast small { font-size: 14px; } }
     @media (max-width: 1280px) { .tg-cover-list { --columns: 7; } .tg-today-date { font-size: 12px; } }
-    @media (min-width: 1101px) and (max-width: 1366px) { .tg-home-hero { padding-block: 22px; } }
+    @media (min-width: 1101px) and (max-width: 1366px) { .tg-home-hero { padding-block: 22px; } .tg-hero-copy:has(.tg-hero-watch:not([hidden])) .tg-hero-overview { -webkit-line-clamp: 1; } }
     @media (max-width: 1100px) {
         .tg-home { --edge: 26px; grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr); }
+        .tg-favorites { --edge: 26px; }
         .tg-cover-list { --columns: 6; } .tg-broadcast > svg { display: none; } .tg-hero-overview { display: none !important; } .tg-hero-copy { max-width: 94%; }
     }
     @media (max-width: 920px) {
@@ -283,7 +344,9 @@
         .tg-home-hero, .tg-today { height: 285px; }
         .tg-home-hero { padding: 22px; }
         .tg-cover-list { --columns: 5; }
-        .tg-hero-nav { bottom: auto; top: 18px; right: 18px; }
+        .tg-hero-nav { bottom: auto; top: 14px; right: 14px; }
+        .tg-hero-label { max-width: calc(100% - 152px); }
+        .tg-hero-watch { margin-top: 10px; }
         .tg-hero-title { font-size: 31px; }
         .tg-hero-actions button { height: 42px; padding: 0 16px; }
         .tg-home-links { gap: 16px; }
@@ -309,15 +372,18 @@
         .tg-home-links { display: none; }
         .tg-home-hero { height: clamp(250px, 53vw, 305px); margin-top: 8px; border-radius: 16px; padding: 20px; }
         .tg-hero-shade { background: linear-gradient(12deg, #0a102ad6, transparent 78%); }
-        .tg-hero-nav { top: 12px; right: 12px; gap: 5px; }
+        .tg-hero-nav { top: 12px; right: 12px; }
         .tg-hero-nav button { width: 38px; height: 38px; }
-        .tg-hero-label { max-width: 62%; font-size: 13px; }
+        .tg-hero-page { min-width: 46px; padding: 0 1px; }
+        .tg-hero-label { max-width: calc(100% - 146px); font-size: 13px; }
+        .tg-hero-watch { gap: 9px; font-size: 12px; }
+        .tg-hero-watch > span:first-child { flex-basis: 150px; }
         .tg-hero-title { font-size: clamp(24px, 7vw, 35px); margin-bottom: 8px; }
         .tg-hero-subtitle { font-size: 13px; }
         .tg-hero-copy { width: 100%; max-width: 100%; }
         .tg-hero-copy::before { inset: -72px -20px -35px; -webkit-mask-image: none; mask-image: none;
             background: linear-gradient(0deg, #080d1a26 20px, #080d1a9f 136px, #080d1a84 calc(100% - 72px), transparent); }
-        .tg-hero-actions { margin-top: 15px; gap: 8px; }
+        .tg-hero-actions, .tg-hero-watch:not([hidden]) + .tg-hero-actions { margin-top: 12px; gap: 8px; }
         .tg-hero-actions button { height: 41px; padding: 0 15px; font-size: 13px; }
         .tg-home-nav { margin: 12px 0 0; }
         .tg-library-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -332,7 +398,15 @@
         .tg-broadcast { height: 63px; }
         .tg-broadcast > svg { display: block; }
         .tg-broadcast strong { font-size: 14px; }
-        .tg-home-rail { margin-top: 22px; gap: 22px; padding-bottom: 18px; }
+        .tg-home-rail { margin-top: 22px; gap: 22px; padding-bottom: 116px; }
+        .tg-home-river { bottom: calc(62px + var(--tgs-safe-bottom, 0px)); background-position: 74% 100%; background-size: auto 150%; }
+        .tg-sticker { width: 32px; height: 32px; margin: -2px 8px -2px -2px; }
+        .tg-today-head .tg-sticker { width: 30px; height: 30px; }
+        .tg-home-maid { right: 88px; width: 96px; }
+        .tg-home-row[data-showing=favorites] .tg-home-maid { display: none; }
+        .tg-favorites { --edge: max(16px, 4.5vw); }
+        .tg-favorites > .sections { padding: calc(72px + var(--tgs-safe-top, 0px)) 0 calc(84px + var(--tgs-safe-bottom, 0px)) !important; }
+        .tg-favorites > .sections::before { margin-bottom: 2px; padding-left: 50px; background-size: 42px 42px; line-height: 44px; }
         .tg-home .tg-cover { width: clamp(104px, 32vw, 172px); }
         .tg-row-head { margin-bottom: 12px; }
         .tg-home-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: sticky; bottom: 0; z-index: 5;
@@ -344,6 +418,7 @@
     @media (max-width: 355px) { .tg-hero-actions button { font-size: 12px; padding: 0 12px; } .tg-broadcast small { font-size: 11px; } }
     @media (prefers-reduced-motion: reduce) {
         .tg-home *, .tg-home *::before { transition: none !important; }
+        .tg-home-bar, .tg-hero-track i { transition: none !important; }
         .tg-library:hover .tg-library-art, .tg-cover:hover .tg-cover-poster img, .tg-row-arrow:enabled:is(:hover, :active) { transform: none !important; }
     }
 
@@ -528,6 +603,19 @@
             throw new Error('这张图片压缩后仍然太大，请换一张。');
         } finally { URL.revokeObjectURL(url); }
     }
+    // The drawings are named once for every stylesheet rule; the paths are the
+    // client's own, never anything from a server.
+    const DRAWINGS = ['sky', 'river', 'reel', 'parcel', 'tv', 'album', 'nap', 'empty'];
+    function mountStyle(options) {
+        if (document.getElementById(styleId)) return;
+        const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style);
+        for (const name of DRAWINGS) {
+            // As an address it comes out encoded once, whatever folder the client is in.
+            let address; try { address = new URL(artBase(options) + '/' + name + '.png', document.baseURI).href; } catch (error) { continue; }
+            document.documentElement.style.setProperty('--tg-art-' + name, 'url("' + address + '")');
+        }
+    }
+    function drawing(className, art) { const node = element('div', className); if (art) node.dataset.art = art; node.setAttribute('aria-hidden', 'true'); return node; }
     function saveHomeSetting(key, value) {
         const home = window.jmpInfo?.settings?.home;
         if (!home) return false;
@@ -549,7 +637,7 @@
     }
     // Details can be opened directly, without constructing a home gallery.
     Gallery.createHeader = function (options, current) {
-        if (!document.getElementById(styleId)) { const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style); }
+        mountStyle(options);
         // The top bar. The shell fills the host placeholders (messages, update,
         // window mode) and puts the server switch before the window mode.
         const bar = element('header', 'tg-home-bar');
@@ -559,7 +647,7 @@
         logo.src = artBase(options) + '/tigerest.png';
         brand.append(logo, element('b', '', 'Tigerest'));
         const links = makeLinks('tg-home-links', false, current);
-        const tools = element('div', current === 'home' ? 'tg-home-tools tg-home-nav-heading' : 'tg-home-tools');
+        const tools = element('div', current === 'home' || current === 'favorites' ? 'tg-home-tools tg-home-nav-heading' : 'tg-home-tools');
         const searchButton = button('tg-home-tool', icon('search', 21), '搜索'); searchButton.dataset.go = 'search';
         const messages = element('button', 'tg-home-tool'); messages.type = 'button'; messages.dataset.tigerestMessages = ''; messages.hidden = true;
         const update = element('button', 'tg-home-tool'); update.type = 'button'; update.dataset.tigerestUpdate = ''; update.hidden = true;
@@ -574,6 +662,140 @@
         bar.append(brand, links, tools);
         return {bar, links, tools, searchButton, paletteButton};
     };
+    // A menu of the bar. It opens under the tab that was pressed, with the
+    // entries below that tab's name, or at the right under one of the tools.
+    Gallery.barMenu = function (bar, signal, fallback) {
+        const menu = element('div', 'tg-bar-menu'); menu.hidden = true; bar.append(menu);
+        let opener = null;
+        const close = (focus = false) => {
+            menu.hidden = true;
+            opener?.setAttribute('aria-expanded', 'false');
+            if (focus) opener?.focus({preventScroll: true});
+            opener = null;
+            menu.replaceChildren();
+        };
+        const add = (label, action) => {
+            if (label == null) { menu.append(element('hr')); return; }
+            const item = element('button', '', label); item.type = 'button';
+            item.onclick = event => { event.stopPropagation(); close(); action(); };
+            menu.append(item);
+        };
+        // Pressed again, the button that opened the menu closes it.
+        const open = (anchor, fill) => {
+            const again = opener === anchor;
+            close();
+            if (again) return;
+            opener = anchor; opener.setAttribute('aria-expanded', 'true');
+            fill(add);
+            if (!menu.childElementCount) fallback(add);
+            menu.hidden = false;
+            menu.style.left = menu.style.right = '';
+            const frame = bar.getBoundingClientRect(), from = anchor.getBoundingClientRect();
+            if (anchor.closest('.tg-home-links')) {
+                menu.style.left = Math.max(12, Math.min(from.left - frame.left - 21, frame.width - menu.offsetWidth - 12)) + 'px';
+                menu.style.right = 'auto';
+            } else menu.style.right = Math.max(12, frame.right - from.right) + 'px';
+            menu.querySelector('button')?.focus({preventScroll: true});
+        };
+        bar.addEventListener('keydown', event => {
+            if (!menu.hidden && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
+        });
+        const outside = event => { if (opener && !opener.contains(event.target) && !menu.contains(event.target)) close(); };
+        document.addEventListener('pointerdown', outside, {capture: true, signal});
+        document.addEventListener('focusin', outside, {signal});
+        window.addEventListener('resize', () => close(), {signal});
+        return {menu, open, close};
+    };
+    Gallery.FAVORITES = FAVORITES;
+    const leave = (library, navigate, to, from) => window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({library, navigate, to, from}) : navigate();
+    const searchable = router => typeof router?.showSearch === 'function' || !!document.querySelector('.mainDrawer .drawer-search, .headerSearchButton');
+    const showSearch = router => typeof router?.showSearch === 'function' ? router.showSearch() : document.querySelector('.mainDrawer .drawer-search, .headerSearchButton')?.click();
+    const APPEARANCE = '/plugins/tigerest-native-settings/settings/appearance.html';
+
+    // Emby's favorites are the second tab of its home. The page stays Emby's,
+    // with its cards, menus and refreshes; it gets the home's bar, heading and
+    // colours. A version of Emby that marks its tabs otherwise keeps its own look.
+    Gallery.favorites = (() => {
+        let services = null, watched = [], frame = null, leaving = null;
+        const tabOf = view => view?.querySelector(':scope > .tabContent[data-index="1"]');
+        const current = () => {
+            if (!services || document.documentElement.classList.contains('layout-tv')) return null;
+            const view = [...document.querySelectorAll('.view-home-home')].find(node => !node.classList.contains('hide'));
+            return tabOf(view)?.classList.contains('is-active') ? view : null;
+        };
+        const observer = new MutationObserver(() => sync());
+        // The tab's element takes the place of an empty one once its page is loaded.
+        function watch() {
+            const nodes = [...document.querySelectorAll('.view-home-home, .view-home-home > .tabContent')];
+            if (nodes.length === watched.length && nodes.every((node, index) => node === watched[index])) return;
+            watched = nodes; observer.disconnect();
+            for (const node of nodes) observer.observe(node, {attributes: true, attributeFilter: ['class'], childList: node.matches('.view-home-home')});
+        }
+        function sync() {
+            if (!document.body) return;
+            watch();
+            const view = current(), tab = tabOf(view);
+            // Adding a class that is there already is a change to an observer.
+            if (tab && !tab.classList.contains('tg-favorites')) tab.classList.add('tg-favorites');
+            if (document.body.classList.contains('tg-favorites-active') !== !!view) document.body.classList.toggle('tg-favorites-active', !!view);
+            if (!view) { frame?.menu.close(); return; }
+            if (frame?.node.parentElement !== view || frame.tab !== tab) mount(view, tab);
+        }
+        function mount(view, tab) {
+            leaving?.abort(); frame?.node.remove(); frame?.sky.remove();
+            const {router, manager} = services, api = manager.currentApiClient?.(), signal = (leaving = new AbortController()).signal;
+            const header = Gallery.createHeader({}, 'favorites'), {bar, links} = header, tabs = makeLinks('tg-home-tabs', true, 'favorites');
+            const node = element('section', 'tg-home tg-home-frame'); node.setAttribute('aria-label', '我的收藏');
+            node.append(bar, tabs);
+            let folders = [], week = null;
+            const home = () => router.goHome ? router.goHome() : router.show('/home');
+            const run = action => Promise.resolve().then(action).catch(error => console.warn('Tigerest Theater: unable to leave the favorites', error));
+            const open = folder => leave(folder, () => router.showItem({...folder, ServerId: api.serverId()}, api.serverId()), 'library', 'favorites');
+            const menu = Gallery.barMenu(bar, signal, add => add('返回首页', () => run(home)));
+            const library = links.querySelector('[data-go=library]');
+            library.setAttribute('aria-haspopup', 'true'); library.setAttribute('aria-expanded', 'false');
+            header.searchButton.hidden = !searchable(router);
+            header.paletteButton.hidden = typeof router.show !== 'function';
+            const actions = {
+                home, search: () => showSearch(router), appearance: () => router.show(APPEARANCE),
+                favorites: () => tab.scrollTo?.({top: 0, behavior: reduced() ? 'auto' : 'smooth'}),
+                schedule: () => week && leave(week, () => window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()}), 'schedule', 'favorites')
+            };
+            node.addEventListener('click', event => {
+                const link = event.target.closest('[data-go]');
+                if (!link || window.TigerestHomeMotion?.busy) return;
+                const name = link.dataset.go;
+                if (name !== 'library') { menu.close(); run(actions[name]); return; }
+                // The phone's tabs go straight to the first folder, as they do on the home.
+                if (tabs.contains(link)) { run(() => folders.length ? open(folders[0]) : home()); return; }
+                menu.open(link, add => { for (const folder of folders) add(folder.Name, () => run(() => open(folder))); });
+            });
+            const scrolled = () => bar.classList.toggle('is-scrolled', tab.scrollTop > 12);
+            tab.addEventListener('scroll', scrolled, {passive: true, signal});
+            // The bar ends where the page does, beside its scrollbar, as on the home.
+            const width = new ResizeObserver(() => { node.style.right = tab.offsetWidth - tab.clientWidth + 'px'; });
+            width.observe(tab); if (tab.firstElementChild) width.observe(tab.firstElementChild);
+            signal.addEventListener('abort', () => width.disconnect());
+            const sky = drawing('tg-home-sky');
+            frame = {node, sky, tab, menu};
+            view.prepend(sky); view.append(node);
+            scrolled();
+            document.dispatchEvent(new Event('tigerest-message-entry-mounted'));
+            if (api && window.TigerestHomeData) new window.TigerestHomeData(api).candidates(signal).then(rows => {
+                if (signal.aborted) return;
+                folders = rows.filter(row => !row.kind && row.Id && row.Name);
+                week = Gallery.scheduleLibrary(folders);
+                const ready = week && window.TigerestAnimeIndex?.instance?.enabled?.() && window.TigerestAnimeWall?.showSchedule;
+                for (const link of node.querySelectorAll('[data-go=schedule]')) link.hidden = !ready;
+            }).catch(() => { /* The other tabs still work. */ });
+        }
+        for (const type of ['viewbeforeshow', 'viewshow', 'viewhide']) document.addEventListener(type, sync);
+        return {
+            attach(options) { services = options; sync(); },
+            // Something of the page is there: enough to bring it in.
+            get ready() { return !!tabOf(current())?.querySelector('.verticalSection:not(.hide)'); }
+        };
+    })();
 
     function Gallery(host, options) {
         this.host = host; this.options = options || {};
@@ -595,29 +817,34 @@
         this.heroImages = element('div', 'tg-hero-images');
         this.art = new Crossfade(this.heroImages);
         const label = element('div', 'tg-hero-label'); label.innerHTML = icon('bars', 18);
-        this.kicker = element('span', 'tg-hero-kicker'); this.counter = element('span', 'tg-hero-counter'); label.append(this.kicker, this.counter);
+        this.kicker = element('span', 'tg-hero-kicker'); label.append(this.kicker);
         this.heroCopy = element('div', 'tg-hero-copy');
         this.title = element('h2', 'tg-hero-title'); this.subtitle = element('div', 'tg-hero-subtitle'); this.overview = element('p', 'tg-hero-overview'); this.overview.hidden = true;
         const actions = element('div', 'tg-hero-actions');
         this.primary = button('tg-hero-primary'); this.secondary = button('tg-hero-secondary'); this.tertiary = button('tg-hero-secondary');
         actions.append(this.primary, this.secondary, this.tertiary);
-        this.heroCopy.append(this.title, this.subtitle, this.overview, actions);
-        const heroNav = element('div', 'tg-hero-nav');
+        // How far the work has been watched belongs to its text; how far the
+        // pictures have been turned belongs between the buttons that turn them.
+        this.meter = element('div', 'tg-hero-watch'); this.meterFill = element('i'); this.meterText = element('span');
+        const watched = element('span'); watched.append(this.meterFill); this.meter.append(watched, this.meterText); this.meter.hidden = true;
+        this.heroCopy.append(this.title, this.subtitle, this.overview, this.meter, actions);
+        const heroNav = this.heroNav = element('div', 'tg-hero-nav'); heroNav.setAttribute('role', 'group'); heroNav.setAttribute('aria-label', '切换作品');
         const previous = button('', icon('back', 17), '上一部'), following = button('', icon('next', 17), '下一部');
-        previous.dataset.hero = 'prev'; following.dataset.hero = 'next'; heroNav.append(previous, following);
-        this.heroNav = heroNav;
-        this.meter = element('div', 'tg-hero-meter'); this.meterFill = element('i'); this.meter.append(this.meterFill); this.meter.hidden = true;
+        previous.dataset.hero = 'prev'; following.dataset.hero = 'next';
+        const place = element('span', 'tg-hero-page'), track = element('span', 'tg-hero-track');
+        this.counter = element('span', 'tg-hero-counter'); this.mark = element('i');
+        track.append(this.mark); place.append(this.counter, track); heroNav.append(previous, place, following);
         this.status = element('div', 'tg-home-status'); this.message = element('span', '', '正在载入媒体库…');
         this.retry = button('tg-home-retry'); this.retry.textContent = '重试'; this.retry.hidden = true;
         this.status.append(this.message, this.retry);
-        hero.append(this.heroImages, element('div', 'tg-hero-shade'), label, this.heroCopy, heroNav, this.meter, this.status);
+        hero.append(this.heroImages, element('div', 'tg-hero-shade'), label, this.heroCopy, heroNav, this.status);
 
         // Today's broadcasts, from the poster wall's schedule.
         this.today = element('aside', 'tg-today tg-home-today'); this.today.setAttribute('aria-label', '今日放送'); this.today.hidden = true;
         const todayHead = element('div', 'tg-today-head');
         this.todayDate = element('span', 'tg-today-date');
         const week = button('tg-week'); week.append(element('span', '', '整周')); week.insertAdjacentHTML('beforeend', icon('next', 15)); week.setAttribute('aria-label', '查看整周时间表');
-        todayHead.append(element('h2', '', '今日放送'), this.todayDate, week);
+        todayHead.append(drawing('tg-sticker', 'tv'), element('h2', '', '今日放送'), this.todayDate, week);
         this.todayList = element('div', 'tg-broadcasts');
         this.today.append(todayHead, this.todayList);
         root.classList.add('tg-no-today');
@@ -632,7 +859,7 @@
         this.rows = {keep: this.makeRow('keep'), recent: this.makeRow('recent')};
         this.rail.append(this.rows.keep.node, this.rows.recent.node);
         this.tabs = makeLinks('tg-home-tabs', true);
-        root.append(bar, hero, this.today, this.nav, this.rail, this.tabs);
+        root.append(drawing('tg-home-sky'), bar, hero, this.today, this.nav, this.rail, this.tabs, drawing('tg-home-river'));
         host.append(root);
         document.dispatchEvent(new Event('tigerest-message-entry-mounted'));
         this.listen();
@@ -645,8 +872,11 @@
         this.resize = () => {
             const height = Math.max(320, window.innerHeight - settledTop(this.host, settle));
             this.host.style.height = height + 'px'; this.root.style.setProperty('--home-viewport', height + 'px');
+            // The scenery reaches past the page's own widest measure, never under the scrollbar.
+            this.root.style.setProperty('--home-width', this.host.clientWidth + 'px');
         };
         this.on(window, 'resize', this.resize);
+        this.on(host, 'scroll', () => bar.classList.toggle('is-scrolled', host.scrollTop > 12), {passive: true});
         this.resizeObserver = new ResizeObserver(this.resize); this.resizeObserver.observe(host);
         this.rowSizes = new ResizeObserver(() => { Object.values(this.rows).forEach(row => this.measureRow(row)); this.fitFolders(); });
         Object.values(this.rows).forEach(row => this.rowSizes.observe(row.track));
@@ -662,7 +892,7 @@
         const node = element('section', 'tg-home-row'); node.dataset.row = kind;
         const head = element('div', 'tg-row-head'), heading = element('h2', 'tg-row-title');
         const row = {kind, node, cards: [], library: null, token: 0};
-        row.label = element('span');
+        row.label = element('span'); row.sticker = drawing('tg-sticker', kind === 'keep' ? 'reel' : 'parcel'); heading.append(row.sticker);
         row.more = button('tg-row-more'); row.more.dataset.rowAction = 'more';
         row.moreText = element('span'); row.more.append(row.moreText); row.more.insertAdjacentHTML('beforeend', icon('next', 16));
         if (kind === 'keep') {
@@ -691,6 +921,7 @@
         row.next = button('tg-row-arrow', icon('next', 24)); row.next.dataset.dir = '1';
         row.prev.disabled = row.next.disabled = true;
         row.track.append(row.prev, row.list, row.next);
+        if (kind === 'keep') row.track.append(drawing('tg-home-maid'));
         row.empty = element('p', 'tg-row-empty'); row.empty.hidden = true;
         node.append(head, row.track, row.empty);
         return row;
@@ -948,7 +1179,7 @@
             if (!this.valid(generation)) return;
             this.markFolders();
             this.finishRows(request, 'keep');
-            this.timer = setInterval(() => this.tick(generation), ROTATE_MS);
+            this.rotate(generation);
             this.todayTimer = setTimeout(() => {
                 const run = () => this.loadToday(generation);
                 if (window.requestIdleCallback) window.requestIdleCallback(run, {timeout: 1500}); else run();
@@ -984,7 +1215,7 @@
     };
     Gallery.prototype.prepareTools = function () {
         const router = this.options.router;
-        this.searchButton.hidden = typeof router?.showSearch !== 'function' && !document.querySelector('.mainDrawer .drawer-search, .headerSearchButton');
+        this.searchButton.hidden = !searchable(router);
         // The client's settings pages are routes of the Emby client only.
         this.paletteButton.hidden = !!window.TigerestServer?.isJellyfin?.() || typeof router?.show !== 'function';
     };
@@ -994,7 +1225,8 @@
         this.animations.forEach(animation => animation.cancel());
         const entrance = ++this.entrance;
         const done = () => { if (this.valid(generation) && entrance === this.entrance) this.root.classList.add('tg-entered'); };
-        if (reduced() || !this.hero.animate) { this.animations = []; done(); return; }
+        // Slid or faded in, the page arrives as a whole.
+        if (reduced() || !this.hero.animate || window.TigerestHomeTransitions?.carrying) { this.animations = []; done(); return; }
         const rise = (node, delay) => node.animate([{opacity: 0, transform: 'translate3d(0,18px,0)'}, {opacity: 1, transform: 'none'}],
             {duration: 420, delay, easing: FADE_EASE, fill: 'backwards'});
         this.animations = [rise(this.hero, 0), rise(this.today, 40), rise(this.nav, 80), rise(this.rail, 140)];
@@ -1380,6 +1612,7 @@
         if (row.kind === 'keep') {
             const favorites = library?.kind === 'favorites';
             row.label.textContent = favorites ? '我的收藏' : '继续观看';
+            row.sticker.dataset.art = favorites ? 'album' : 'reel'; row.node.dataset.showing = favorites ? 'favorites' : 'continue';
             row.switch.setAttribute('aria-label', '首页这一行显示：' + row.label.textContent + '，可切换');
             row.menu.querySelectorAll('[data-summary]').forEach(item => item.setAttribute('aria-checked', String(item.dataset.summary === (favorites ? 'favorites' : 'continue'))));
             row.more.hidden = !favorites; row.moreText.textContent = '查看收藏';
@@ -1387,6 +1620,7 @@
             return;
         }
         const favorites = library?.kind === 'favorites';
+        row.sticker.dataset.art = favorites ? 'album' : 'parcel';
         row.label.textContent = !library ? '' : favorites ? '我的收藏' : (library.Name || '媒体库') + ' · ' + Home.orders[this.order];
         row.moreText.textContent = favorites ? '查看收藏' : '进入媒体库';
         row.more.hidden = !library;
@@ -1513,6 +1747,12 @@
         const count = this.cards?.length || 0;
         if (count < 2 || !this.valid()) return;
         this.select((this.index + delta + count) % count, true, 0, this.source);
+        // A picture turned by hand stays its full time.
+        if (this.timer) this.rotate(this.generation);
+    };
+    Gallery.prototype.rotate = function (generation) {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = setInterval(() => this.tick(generation), ROTATE_MS);
     };
     // settle delays the artwork (never the text or the marks) until the
     // selection has rested that long; a later selection within it takes over.
@@ -1534,9 +1774,12 @@
         const row = this.rows[this.source], library = row.library, keep = this.source === 'keep';
         const resume = card.resumeItem, ticks = Number(resume?.UserData?.PlaybackPositionTicks) || 0;
         const playable = !!(resume && typeof this.options.playback?.play === 'function');
+        const count = this.cards.length;
+        this.heroNav.hidden = count < 2;
+        this.mark.style.width = 100 / count + '%'; this.mark.style.left = 100 * this.index / count + '%';
         this.kicker.textContent = keep ? (library?.kind === 'favorites' ? '我的收藏' : this.index === 0 && resume ? '上次播放' : '继续观看')
             : library?.kind === 'favorites' ? '我的收藏' : (library?.Name || '媒体库');
-        this.counter.textContent = pad2(this.index + 1) + ' / ' + pad2(this.cards.length);
+        this.counter.textContent = pad2(this.index + 1) + ' / ' + pad2(count);
         this.title.textContent = card.item.Name || '未命名作品';
         this.subtitle.textContent = (keep && episodeLine(resume)) || subtitle(card);
         this.overview.textContent = plainText(card.item.Overview);
@@ -1557,6 +1800,9 @@
         const state = counted(card), percent = resume ? Number(resume.UserData?.PlayedPercentage) || 0 : state ? 100 * state.played / state.total : 0;
         this.meter.hidden = !(percent > 0);
         this.meterFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
+        const length = Number(resume?.RunTimeTicks) || 0;
+        this.meterText.textContent = resume ? (length > ticks && ticks > 0 ? '还剩 ' + Math.max(1, Math.floor((length - ticks) / 6e8)) + ' 分钟' : '已看 ' + Math.max(1, Math.round(percent)) + '%')
+            : state ? (state.total > state.played ? '还剩 ' + (state.total - state.played) + ' 集' : '已看完') : '';
         this.hero.setAttribute('aria-label', '正在观看：' + this.title.textContent + (watchDescription(card) ? '，' + watchDescription(card) : ''));
     };
     Gallery.prototype.loadArt = function (card, selection, settle) {
@@ -1702,6 +1948,15 @@
         }
         return null;
     };
+    // Where the poster of a work opened from the home flies back to.
+    Gallery.prototype.pictureOf = function (id) {
+        for (const kind of ['keep', 'recent']) {
+            const row = this.rows[kind], index = row.cards.findIndex(card => String(card.item.Id) === String(id));
+            const picture = index >= 0 && row.list.children[index]?.querySelector('img');
+            if (picture) return picture;
+        }
+        return null;
+    };
     Gallery.prototype.open = function (card, source, library) {
         if (!card || !this.valid() || window.TigerestHomeMotion?.busy) return;
         const found = this.coverOf(card);
@@ -1718,11 +1973,13 @@
         return Promise.resolve(playback.play({ids: [item.Id], serverId: this.api.serverId(), fullscreen: true, ...(ticks > 0 ? {startPositionTicks: ticks} : {})}))
             .catch(error => { console.warn('Tigerest Theater: unable to resume from the home', String(error?.message || error)); this.open(card); });
     };
-    Gallery.prototype.openLibrary = function (library) {
+    // to: the tab of the bar that was pressed. The favorites and the week are
+    // tabs wherever they are opened from; a folder's banner opens into it.
+    Gallery.prototype.openLibrary = function (library, to = library?.kind === 'favorites' ? 'favorites' : undefined) {
         if (!library || library.kind === 'continue' || !this.valid() || window.TigerestHomeMotion?.busy) return;
         const navigate = () => library.kind === 'favorites' ? (this.options.openFavorites || (() => this.options.router.showFavorites()))()
             : this.options.router.showItem({...library, ServerId: this.api.serverId()}, this.api.serverId());
-        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate}) : navigate();
+        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate, to}) : navigate();
         return Promise.resolve(result).catch(error => console.warn('Tigerest Theater: unable to open home library', error));
     };
     // The week of the poster wall's schedule, fresh.
@@ -1731,21 +1988,20 @@
         if (!library || !this.valid() || window.TigerestHomeMotion?.busy) return;
         if (typeof wall?.showSchedule !== 'function') return this.openLibrary(library);
         const navigate = () => wall.showSchedule({...library, ServerId: this.api.serverId()});
-        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate}) : navigate();
+        const result = window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({gallery: this, library, navigate, to: 'schedule'}) : navigate();
         return Promise.resolve(result).catch(error => console.warn('Tigerest Theater: unable to open the schedule', error));
     };
     Gallery.prototype.go = function (name) {
         if (name === 'home') { this.host.scrollTo?.({top: 0, behavior: reduced() ? 'auto' : 'smooth'}); return; }
         if (!this.valid()) return;
-        if (name === 'library') return this.openLibrary(this.rows.recent.library || this.firstFolder());
+        if (name === 'library') {
+            const folder = this.rows.recent.library;
+            return this.openLibrary(folder && folder.kind !== 'favorites' ? folder : this.firstFolder(), 'library');
+        }
         if (name === 'schedule') return this.openSchedule();
         if (name === 'favorites') return this.openLibrary(this.libraries.find(library => library.kind === 'favorites') || FAVORITES);
-        if (name === 'search') {
-            const router = this.options.router;
-            if (typeof router?.showSearch === 'function') return router.showSearch();
-            return document.querySelector('.mainDrawer .drawer-search, .headerSearchButton')?.click();
-        }
-        if (name === 'appearance') return this.options.router?.show?.('/plugins/tigerest-native-settings/settings/appearance.html');
+        if (name === 'search') return showSearch(this.options.router);
+        if (name === 'appearance') return this.options.router?.show?.(APPEARANCE);
     };
     Gallery.prototype.scrollToBeginning = function () {
         this.host.scrollTop = 0; this.libraryList.scrollLeft = 0;

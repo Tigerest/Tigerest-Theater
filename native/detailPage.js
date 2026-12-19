@@ -248,6 +248,7 @@
         --tg-detail-left: calc(var(--tg-detail-edge) + var(--tgs-safe-left, 0px));
         --tg-detail-right: calc(var(--tg-detail-edge) + var(--tgs-safe-right, 0px));
         --tg-detail-bar-height: calc(74px + var(--tgs-safe-top, 0px));
+        --tg-back-x: calc(28px + var(--tgs-safe-left, 0px));
         left: 0 !important; right: 0 !important; inset-inline: 0 !important; width: 100% !important; max-width: none !important;
         margin-inline: 0 !important; padding-inline: 0 !important; box-sizing: border-box;
         scroll-padding-top: calc(var(--tg-detail-bar-height) + 12px);
@@ -375,6 +376,7 @@
       .tg-detail-bar.tg-home-bar {
         --accent: var(--tgs-accent, #FFB638); --pad-l: var(--tg-detail-left); --pad-r: var(--tg-detail-right);
         order: -1; flex: none; box-sizing: border-box; height: var(--tg-detail-bar-height); min-height: 0;
+        padding-left: max(var(--pad-l), calc(var(--tg-back-x) + 52px));
         margin: 0 0 calc(-1 * var(--tg-detail-bar-height)); z-index: 12;
         backdrop-filter: none; -webkit-backdrop-filter: none;
         color: #f6f8fc; font: 15px/1.5 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
@@ -390,25 +392,12 @@
       .tg-detail-bar [data-go="appearance"]::before { content: ''; position: absolute; left: -10px; height: 18px; border-left: 1px solid #ffffff38; }
       .tg-detail-bar .tg-detail-menu-button { border-radius: 50%; width: 34px; height: 34px; min-width: 34px; background: #ffffff18; border: 1px solid #ffffff40; }
       .tg-detail-bar .tg-detail-menu-button:is(:hover,[aria-expanded=true]) { border-color: var(--accent); }
-      .tg-detail-bar .tg-detail-menu {
-        position: absolute; top: calc(100% - 4px); right: var(--pad-r); width: min(272px, calc(100% - var(--pad-l) - var(--pad-r)));
-        max-height: calc(100vh - var(--tg-detail-bar-height) - 18px - var(--tgs-safe-bottom, 0px));
-        padding: 7px; overflow: auto; overscroll-behavior: contain; background: #20252f; border: 1px solid #ffffff20;
-        box-shadow: 0 18px 60px #0008; border-radius: 16px;
+      .tg-detail-bar .tg-detail-back {
+        position: absolute; left: var(--tg-back-x); top: calc(var(--tgs-safe-top, 0px) + 18px); width: 36px; height: 36px;
+        border: 1px solid #ffffff1f; border-radius: 50%; background: #10131a7a; color: #d1d6df; transition: background-color .18s ease, color .18s ease;
       }
-      .tg-detail-menu button { justify-content: flex-start; text-align: left; width: 100%; min-height: 42px; padding: 8px 13px; border-radius: 10px; overflow-wrap: anywhere; }
-      .tg-detail-menu button:is(:hover,:focus-visible) { background: #ffffff12; color: white; }
-      .tg-detail-menu hr { border: 0; border-top: 1px solid #ffffff18; margin: 6px 10px; }
-      .tg-detail-live .tg-detail-back {
-        display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; line-height: 24px; min-height: 36px; max-width: 100%;
-        border: none; background: none; color: #c1c9d6; font-size: 14px; padding: 0; margin: 0 0 12px; cursor: pointer;
-      }
-      .tg-detail-back::before { content: ''; width: 7px; height: 7px; margin-left: 3px; transform: rotate(45deg); border: solid currentColor; border-width: 0 0 1.5px 1.5px; }
-      .tg-detail-back:focus-visible { outline: 2px solid var(--tgs-accent, #FFB638); outline-offset: 2px; }
-      .tg-detail-back:hover { color: white; }
-      .tg-detail-live .itemPrimaryNameContainer:has(> .tg-detail-back) { display: flex; align-items: center; gap: 0; }
-      .tg-detail-live .itemPrimaryNameContainer > .tg-detail-back { margin: 0; min-width: 26px; font-size: 0; }
-      .tg-detail-live .itemPrimaryNameContainer:has(> .tg-detail-back) .itemName-primary a::before { display: none; }
+      .tg-detail-bar .tg-detail-back:hover { background: #ffffff24; color: #fff; }
+      .tg-detail-live .detailNameContainer:has(.itemName-secondary) .itemName-primary a::before { display: none; }
       @media (min-width: 50em) {
         .itemView.tg-detail-live.tg-detail-has-art .detailMainContainer { padding-inline: var(--tg-detail-left) var(--tg-detail-right) !important; padding-top: clamp(14px, 1.8vw, 42px) !important; }
         .itemView.tg-detail-live.tg-detail-has-art .detailTextContainer { display: flex; flex-direction: column; align-items: flex-start; max-width: min(54vw, 790px); }
@@ -432,18 +421,18 @@
         .tg-detail-bar .tg-home-tools { gap: 3px; }
       }
       @media (max-width: 760px) {
-        .itemView.tg-detail-live { --tg-detail-bar-height: calc(60px + var(--tgs-safe-top, 0px)); --tg-detail-edge: 16px; }
+        .itemView.tg-detail-live { --tg-detail-bar-height: calc(60px + var(--tgs-safe-top, 0px)); --tg-detail-edge: 16px; --tg-back-x: calc(12px + var(--tgs-safe-left, 0px)); }
+        .tg-detail-bar.tg-home-bar { padding-left: calc(var(--tg-back-x) + 46px); }
+        .tg-detail-bar .tg-detail-back { top: calc(var(--tgs-safe-top, 0px) + 12px); }
         .tg-detail-bar .tg-home-brand b { display: block; }
         .tg-detail-bar.tg-home-bar { gap: 6px; }
         .tg-detail-bar .tg-home-tool, .tg-detail-bar .tg-home-window-mode { width: 36px; }
         .tg-detail-bar [data-go="appearance"] { margin-left: 0; }
         .tg-detail-bar [data-go="appearance"]::before { display: none; }
-        .tg-detail-live .tg-detail-back { margin: 0 4px 0 0; min-width: 28px; font-size: 0; align-self: center; justify-content: center; }
-        .tg-detail-back::before { width: 10px; height: 10px; }
       }
       @media (max-width: 530px) { .tg-detail-bar .tg-home-brand b { display: none; } }
       @media (max-width: 389px) { .tg-detail-bar .tg-home-window-mode { display: none; } }
-      @media (prefers-reduced-motion: reduce) { .tg-detail-bar.tg-home-bar { transition: none; } }
+      @media (prefers-reduced-motion: reduce) { .tg-detail-bar.tg-home-bar, .tg-detail-bar .tg-detail-back { transition: none; } }
     `;
 
     let style = null;
@@ -519,22 +508,15 @@
         bar.setAttribute(OWNED, 'detail-page');
         const signal = new AbortController();
         const live = () => !signal.signal.aborted && shown.get(view) === state && state.account === session()?.key;
+        // Always at the top left, where the poster wall and the schedule have it.
         const back = document.createElement('button');
         back.type = 'button';
         back.className = 'tg-detail-back';
-        back.setAttribute(OWNED, 'detail-page');
-        back.setAttribute('aria-label', '返回上一页');
-        back.textContent = '返回';
+        back.setAttribute('aria-label', back.title = '返回');
+        back.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>';
         back.onclick = () => { if (live()) router.back(); };
+        bar.prepend(back);
         const compact = matchMedia('(max-width: 760px)');
-        const positionBack = () => {
-            const text = view.querySelector('.detailTextContainer');
-            const parent = text?.querySelector('.itemPrimaryNameContainer:has(.itemName-primary a)');
-            const host = compact.matches || !text ? bar : parent || text;
-            if (back.parentElement !== host) host.prepend(back);
-        };
-        compact.addEventListener('change', positionBack, {signal: signal.signal});
-        positionBack();
 
         const menuButton = document.createElement('button');
         menuButton.className = 'tg-home-tool tg-detail-menu-button';
@@ -544,55 +526,40 @@
         menuButton.title = '账户与更多菜单';
         menuButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 6.5 0 0 1 15 0" stroke-linecap="round"/></svg>';
         tools.append(menuButton);
-        const menu = document.createElement('div');
-        menu.className = 'tg-detail-menu';
-        menu.hidden = true;
-        bar.append(menu);
+        const hanging = Gallery.barMenu(bar, signal.signal, add => add('返回首页', () => run(home)));
+        hanging.menu.classList.add('tg-detail-menu');
         const schedule = links.querySelector('[data-go=schedule]');
         const library = links.querySelector('[data-go=library]');
         const home = () => router.goHome ? router.goHome() : router.show('/home');
         const search = () => router.showSearch ? router.showSearch() : document.querySelector('.drawer-search, .headerSearchButton')?.click();
         searchButton.hidden = !router.showSearch && !document.querySelector('.drawer-search, .headerSearchButton');
         paletteButton.hidden = !router.show;
-        let folders = [], week = null, opener = null;
-        const close = (focus = false) => {
-            menu.hidden = true;
-            opener?.setAttribute('aria-expanded', 'false');
-            if (focus) opener?.focus({preventScroll: true});
-            opener = null;
-            menu.replaceChildren();
-        };
+        let folders = [], week = null;
         const run = action => {
             if (!live()) return;
-            close();
+            hanging.close();
             Promise.resolve().then(action).catch(error => console.warn('Tigerest Theater: item navigation failed', error));
         };
-        const add = (label, action) => {
-            const button = document.createElement('button');
-            button.type = 'button'; button.textContent = label;
-            button.onclick = event => { event.stopPropagation(); run(action); };
-            menu.append(button);
-        };
-        const openFolder = item => router.showItem({...item, ServerId: api.serverId()}, api.serverId());
+        // The tabs of the bar go to the side they stand on; a folder is the
+        // same tab as this page and takes its place.
+        const visit = (to, item, navigate) => window.TigerestHomeMotion
+            ? window.TigerestHomeMotion.openLibrary({library: item, navigate, to, from: 'detail'}) : navigate();
+        const openFolder = item => visit('library', item, () => router.showItem({...item, ServerId: api.serverId()}, api.serverId()));
         const actions = {
             home, search,
-            favorites: () => router.show('/home?tab=favorites'),
-            schedule: () => week && window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()}),
+            favorites: () => visit('favorites', Gallery.FAVORITES, () => router.show('/home?tab=favorites')),
+            schedule: () => week && visit('schedule', week, () => window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()})),
             appearance: () => router.show('/plugins/tigerest-native-settings/settings/appearance.html'),
         };
-        const choices = (anchor, foldersOnly) => {
-            const wasOpen = opener === anchor;
-            close();
-            if (wasOpen || !live()) return;
-            opener = anchor;
-            opener.setAttribute('aria-expanded', 'true');
+        const choices = (anchor, foldersOnly) => live() && hanging.open(anchor, entry => {
+            const add = (label, action) => entry(label, () => run(action));
             if (!foldersOnly) {
                 if (compact.matches) {
                     add('首页', home);
                     add('媒体库', () => choices(menuButton, true));
                     if (!schedule.hidden) add('新番时间表', actions.schedule);
                     add('收藏', actions.favorites);
-                    menu.append(document.createElement('hr'));
+                    entry(null);
                 }
                 if (router.showUserMenu) add('账户', () => router.showUserMenu({positionTo: menuButton, positionX: 'right', positionY: 'bottom', transformOrigin: 'right top'}));
                 // Delegate server-specific commands (casting, client settings,
@@ -610,12 +577,10 @@
             } else {
                 for (const folder of folders) add(folder.Name, () => openFolder(folder));
             }
-            if (!menu.childElementCount) add('返回首页', home);
-            menu.hidden = false;
-            menu.querySelector('button').focus({preventScroll: true});
-        };
+        });
         menuButton.onclick = () => choices(menuButton, false);
         library.setAttribute('aria-expanded', 'false');
+        library.setAttribute('aria-haspopup', 'true');
         bar.addEventListener('click', event => {
             const target = event.target.closest('[data-go]');
             if (!target) return;
@@ -623,12 +588,6 @@
             if (name === 'library') choices(target, true);
             else if (actions[name]) run(actions[name]);
         });
-        bar.addEventListener('keydown', event => {
-            if (!menu.hidden && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
-        });
-        const outside = event => { if (opener && !opener.contains(event.target) && !menu.contains(event.target)) close(); };
-        document.addEventListener('pointerdown', outside, {capture: true, signal: signal.signal});
-        document.addEventListener('focusin', outside, {signal: signal.signal});
         const scroll = () => bar.classList.toggle('is-scrolled', view.scrollTop > 12);
         view.addEventListener('scroll', scroll, {passive: true, signal: signal.signal});
         scroll();
@@ -641,11 +600,9 @@
                 folders = rows.filter(row => !row.kind && row.Id && row.Name);
                 week = Gallery.scheduleLibrary(folders);
                 schedule.hidden = !(week && window.TigerestAnimeIndex?.instance?.enabled?.() && window.TigerestAnimeWall?.showSchedule);
-                const parent = folders.find(folder => folder.Id === state.item.ParentId);
-                if (parent) back.textContent = parent.Name;
             }).catch(() => { /* The home and original drawer commands still work offline. */ });
         }
-        return () => { signal.abort(); bar.remove(); back.remove(); view.classList.remove('tg-detail-live'); };
+        return () => { signal.abort(); bar.remove(); view.classList.remove('tg-detail-live'); };
     }
 
     function deactivate(view) {
@@ -741,10 +698,14 @@
           }
           .tg-detail-episodes .tg-ep-runtime { right:9px; bottom:9px; padding:1px 6px; font-variant-numeric:tabular-nums }
           .tg-detail-episodes .tg-ep-tick { border-radius:50%; width:22px; height:22px; left:9px; top:9px }
-          .tg-detail-episodes .tg-ep-progress { position:absolute; inset:auto 0 0; height:4px; background:#ffffff40 }
-          .tg-detail-episodes .tg-ep-progress i { display:block; height:100%; background:var(--ep-accent); border-radius:0 2px 2px 0 }
+          /* Begun: where it stopped, the way a player draws it. */
+          .tg-detail-episodes .tg-ep-progress { position:absolute; inset:auto 0 0; display:flex; align-items:center; gap:8px; padding:26px 10px 9px; color:#fff; background:linear-gradient(transparent,#06080dd9 78%); font-size:12px; font-weight:600; line-height:16px; font-variant-numeric:tabular-nums }
+          .tg-detail-episodes .tg-ep-progress b { flex:1; min-width:0; height:5px; overflow:hidden; border-radius:3px; background:#ffffff5c }
+          .tg-detail-episodes .tg-ep-progress i { display:block; min-width:5px; height:100%; background:var(--ep-accent); border-radius:3px }
+          .tg-detail-episodes .tg-ep-progress span:last-child { font-weight:500; color:#d6dce8 }
+          .tg-detail-episodes .tg-ep-current { position:absolute; right:9px; top:9px; padding:1px 8px; border-radius:5px; background:var(--ep-accent); color:var(--tgs-accent-ink,#14161c); font-size:12px; font-weight:600; line-height:20px }
+          .tg-detail-episodes .tg-ep-text small.is-begun { color:var(--ep-accent) }
           .tg-detail-episodes [aria-current=true] .tg-ep-still { outline:2px solid var(--ep-accent); outline-offset:2px }
-          .tg-detail-episodes [aria-current=true] .tg-ep-runtime { background:var(--ep-accent); color:var(--tgs-accent-ink,#14161c); font-weight:600 }
           .tg-detail-episodes .tg-ep-text { display:block; min-width:0 }
           .tg-detail-episodes .tg-ep-text strong, .tg-detail-episodes .tg-ep-text small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.45 }
           .tg-detail-episodes .tg-ep-text strong { font-size:clamp(15px,1.1vw,19px); font-weight:600; margin-top:12px }
@@ -773,6 +734,9 @@
             .tg-detail-episodes .tg-ep-count, .tg-detail-episodes .tg-ep-text small { font-size:12px }
             .tg-detail-episodes .tg-ep-still { border-radius:9px }
             .tg-detail-episodes .tg-ep-runtime { right:5px; bottom:6px; padding:0 4px; font-size:11px; line-height:18px }
+            .tg-detail-episodes .tg-ep-current { right:6px; top:6px; padding:0 6px; font-size:11px; line-height:18px }
+            .tg-detail-episodes .tg-ep-progress { gap:6px; padding:20px 8px 6px; font-size:11px }
+            .tg-detail-episodes .tg-ep-progress b { height:4px }
             .tg-detail-episodes .tg-ep-tick { left:6px; top:6px; width:19px; height:19px }
             .tg-detail-episodes .tg-ep-number { margin-right:6px }
             .tg-detail-episodes .tg-ep-text strong { margin-top:9px; font-size:14px }
@@ -923,24 +887,30 @@
             const ticks = Number(row.RunTimeTicks), pos = Number(row.UserData?.PlaybackPositionTicks);
             const pct = ticks > 0 && pos > 0 ? pos * 100 / ticks : Number(row.UserData?.PlayedPercentage);
             const duration = ticks > 0 ? clock(ticks) : '';
-            if (duration || current) still.append(node('span','runtime',current ? '当前集' + (duration ? ' · ' + duration : '') : duration));
+            const begun = !seen && pct > 0, left = ticks > 0 && pos > 0 && pos < ticks ? Math.max(1, Math.floor((ticks - pos) / 600000000)) : 0;
+            if (current) still.append(node('span','current','当前集'));
+            if (duration && !begun) still.append(node('span','runtime',duration));
             if (seen) {
                 const tick = node('span','tick');
                 tick.append(icon('M5 12l4 4L19 6',16));
                 still.append(tick);
-            } else if (pct > 0) {
-                const progress = node('span','progress'), bar = node('i');
+            } else if (begun) {
+                const progress = node('span','progress'), track = node('b'), bar = node('i');
                 bar.style.width = Math.min(pct,100) + '%';
-                progress.append(bar); still.append(progress);
+                track.append(bar);
+                progress.append(...(pos > 0 ? [node('span',null,clock(pos))] : []), track, ...(duration ? [node('span',null,duration)] : []));
+                still.append(progress);
             }
-            const state = missing ? '尚未入库' : seen ? '已看完' : pos > 0 ? '已看到 ' + clock(pos) :
-                pct > 0 ? '已看到 ' + Math.min(Math.round(pct),100) + '%' : '未观看';
+            const state = missing ? '尚未入库' : seen ? '已看完' : !begun ? '未观看' :
+                '已看 ' + Math.max(1,Math.min(Math.round(pct),99)) + '%' + (left ? ' · 还剩 ' + left + ' 分钟' : '');
             const text = node('span','text'), name = node('strong');
             if (index && !hidden && row.Name) name.append(node('span','number',index));
             name.append(title);
-            text.append(name,node('small',null,state));
+            const status = node('small',null,state);
+            status.classList.toggle('is-begun',begun && !missing);
+            text.append(name,status);
             if (row.Overview && !hidden) text.append(node('span','overview',row.Overview));
-            link.setAttribute('aria-label', [full, hidden && '已隐藏剧透', current && '当前集', duration, state].filter(Boolean).join('，'));
+            link.setAttribute('aria-label', [full, hidden && '已隐藏剧透', current && '当前集', duration, pos > 0 && begun && '看到 ' + clock(pos), state].filter(Boolean).join('，'));
             link.append(still,text);
             link.onclick = event => open(row, event);
             article.append(link);
@@ -1535,6 +1505,15 @@
         return performance.now() - appeared.get(view) < 1200;
     }
 
+    // The page shows this item, with its art decoded where it has some: what
+    // the dissolve from another item page waits for, briefly.
+    function settled(view, id) {
+        const state = shown.get(view);
+        if (!state || (id && state.id !== String(id))) return false;
+        const art = view.querySelector('.tg-detail-art');
+        return !art?.getClientRects().length || art.classList.contains('is-ready');
+    }
+
     function onTrackSheetOpen(event) {
         // Emby positions the sheet after dispatching its non-bubbling open
         // event. Use the native "above" placement so the page stays still
@@ -1573,6 +1552,7 @@
         },
         show,
         waiting,
+        settled,
         includesSeries(id) {
             const detail = shown.get(activeView);
             return !!detail && detail.account === session()?.key && detail.seriesIds?.has(String(id)) === true;

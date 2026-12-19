@@ -62,7 +62,9 @@ withBrowser(routes, async ({call, evaluate}) => {
                 const box = gallery.host.getBoundingClientRect();
                 check(Math.abs(box.bottom - innerHeight) < .5 && Math.abs(parseFloat(gallery.host.style.height) - height()) < .5, `${label}: bottom ${box.bottom}, expected ${innerHeight}`);
                 const bar = getComputedStyle(gallery.bar).paddingTop, bottom = getComputedStyle(gallery.root).paddingBottom;
-                check(bar === '43px' && bottom === '44px', `${label}: the gallery keeps its safe area ${bar}/${bottom}`);
+                // The river stands under the rows: its room comes on top of the safe area.
+                const river = Math.min(250, Math.max(96, innerWidth * .115));
+                check(bar === '43px' && Math.abs(parseFloat(bottom) - 16 - river) < .1, `${label}: the gallery keeps its safe area ${bar}/${bottom}`);
             },
             // Jellyfin shows the page; the plugin starts the gallery at viewshow
             // and the appearance script starts the page entrance shortly after.

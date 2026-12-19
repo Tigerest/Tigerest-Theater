@@ -699,6 +699,10 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_touch_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_home_touch_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  add_test(NAME test_home_tabs_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_tabs_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_home_tabs_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # The first-run usage tour on a fixture home and item page (no Emby account),
   # with the native new/upgrade decision.
   add_test(NAME test_onboarding_tour_webengine

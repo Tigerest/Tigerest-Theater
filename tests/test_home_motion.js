@@ -46,10 +46,10 @@ test('a failed detail route restores its previous context and permits retry',asy
  await s.motion.openItem({card,library,navigate:()=>s.router.showItem(card.item)});await s.router.back();assert.equal(s.calls.at(-1)[0],'replace');
 });
 test('navigation effects wrap real route calls and Home delegates to the original goHome',async()=>{
- const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async options=>{effects.push('poster');return options.navigate();},homeReturn:async options=>{effects.push('home');return options.navigate();},library:async options=>{effects.push('library');return options.navigate();},cancel(){effects.push('cancel');}};
+ const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async options=>{effects.push('poster');return options.navigate();},homeReturn:async options=>{effects.push('home');return options.navigate();},slide:async options=>{effects.push('slide '+options.direction);return options.navigate();},library:async options=>{effects.push('library');return options.navigate();},cancel(){effects.push('cancel');}};
  await s.motion.openItem({card,library,navigate:()=>s.router.showItem(card.item)});await s.router.back();await s.router.goHome();
  await s.motion.openLibrary({library,navigate:async()=>s.calls.push(['library'])});
- assert.deepEqual(effects,['poster','poster','home','library']);assert.ok(s.calls.some(c=>c[0]==='home'));
+ assert.deepEqual(effects,['poster','poster','slide -1','library'],'the home is the first tab: it comes in from the left');assert.ok(s.calls.some(c=>c[0]==='home'));
  s.motion.reset();assert.equal(s.motion.entry,null);assert.equal(effects.at(-1),'cancel');
 });
 test('disposing hooks preserves other wrappers installed after it',()=>{
@@ -73,14 +73,14 @@ function onPage(s,detail){
  return item=>{const image={isConnected:true},list={getItemFromElement:()=>item},card={dataset:{},querySelector:selector=>selector==='img.cardImage'?image:null,closest:selector=>selector==='.itemsContainer'?list:card};
   s.listeners.pointerdown({target:{closest:()=>card}});return image;};
 }
-test('an episode pressed on its series page flies in, then back to the series, then back to the library',async()=>{
- const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async o=>{effects.push([o.direction,o.itemId,!!o.prepareTarget,o.source]);return o.navigate();},cancel(){}};
+test('an episode pressed on its series page dissolves in, then back to the series, then flies back to the library',async()=>{
+ const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async o=>{effects.push([o.direction,o.itemId,!!o.prepareTarget,o.source]);return o.navigate();},dissolve:async o=>{effects.push(['dissolve']);return o.navigate();},cancel(){}};
  await s.motion.openItem({card:{item:{Id:'series',Type:'Series'}},library,navigate:()=>s.router.showItem({Id:'series',Type:'Series'})});
- const episode={Id:'episode',Type:'Episode'},image=onPage(s,true)(episode);
+ const episode={Id:'episode',Type:'Episode'};onPage(s,true)(episode);
  await s.router.showItem(episode);
- assert.deepEqual(effects.at(-1),['enter','episode',false,image]);assert.equal(s.state.params.id,'episode');
+ assert.deepEqual(effects.at(-1),['dissolve']);assert.equal(s.state.params.id,'episode');
  await s.router.back();
- assert.deepEqual(effects.at(-1).slice(0,3),['return','episode',false],'a detail page has no virtual library list to prepare');
+ assert.deepEqual(effects.slice(1),[['dissolve'],['dissolve']],'no thumbnail flies between episodes and their series');
  assert.deepEqual(s.calls.at(-1),['back']);assert.equal(s.state.params.id,'series');assert.equal(s.motion.entry.itemId,'series');
  await s.router.back();
  assert.deepEqual(effects.at(-1).slice(0,3),['return','series',true]);assert.deepEqual(s.calls.at(-1),['replace','/library?id=library&serverId=server']);
@@ -162,9 +162,35 @@ test('layouts that were not measured fly from a lift instead of a guessed landin
  assert.equal(await none('jellyfin',1920,1080,['layout-desktop'],{Type:'Movie',PrimaryImageAspectRatio:1}),null,'square image');
 });
 test('an episode opened from a page without a return flight returns with the original back only once it leaves',async()=>{
- const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async o=>{effects.push(o.direction);return o.navigate();},cancel(){}};
+ const s=setup(),effects=[];s.c.TigerestHomeTransitions={dissolve:async o=>{effects.push('dissolve');return o.navigate();},cancel(){}};
  s.state.params={id:'series'};s.state.contextPath='/item?id=series';s.history.push(s.state.contextPath);
  const episode={Id:'episode',Type:'Episode'};onPage(s,true)(episode);await s.router.showItem(episode);
- await s.router.back();assert.deepEqual(effects,['enter','return']);assert.equal(s.motion.entry,null);
- await s.router.back();assert.deepEqual(effects,['enter','return']);assert.deepEqual(s.calls.at(-1),['back']);
+ await s.router.back();assert.deepEqual(effects,['dissolve','dissolve']);assert.equal(s.motion.entry,null);
+ await s.router.back();assert.deepEqual(effects,['dissolve','dissolve']);assert.deepEqual(s.calls.at(-1),['back']);
+});
+// The row has no page of its own: a return that looked for one never ended,
+// with the poster alone over a black page.
+const continuing={Id:'tigerest-continue',Name:'继续观看',kind:'continue'};
+test('a work opened from Continue Watching returns to the home it was on',async()=>{
+ const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async o=>{effects.push([o.direction,o.cold,o.findTarget()]);return o.navigate();},cancel(){}};
+ const cover={id:'cover'};s.motion.setGallery({pictureOf:id=>id==='work'?cover:null,libraries:[library]});
+ await s.motion.openItem({card,library:continuing,navigate:()=>s.router.showItem(card.item)});
+ await s.router.back();
+ assert.deepEqual(s.calls,[['item','work'],['back']],'the browser history leads back, nothing is replaced');
+ assert.deepEqual(effects.at(-1),['return',true,cover]);assert.deepEqual(s.history,['/home']);
+ assert.equal(s.motion.entry,null);assert.equal(s.motion.handleNativeBack(),false,'the home keeps its own back');
+});
+test('an episode under a work from Continue Watching goes back step by step to the home',async()=>{
+ const s=setup(),effects=[];s.c.TigerestHomeTransitions={poster:async o=>{effects.push('poster '+o.direction);return o.navigate();},dissolve:async o=>{effects.push('dissolve');return o.navigate();},cancel(){}};
+ await s.motion.openItem({card:{item:{Id:'series',Type:'Series'}},library:continuing,navigate:()=>s.router.showItem({Id:'series',Type:'Series'})});
+ const episode={Id:'episode',Type:'Episode'};onPage(s,true)(episode);await s.router.showItem(episode);
+ await s.router.back();assert.equal(s.state.params.id,'series');
+ await s.router.back();assert.deepEqual(s.history,['/home']);assert.equal(s.motion.entry,null);
+ assert.deepEqual(effects,['poster enter','dissolve','dissolve','poster return']);
+});
+test('the home after signing in comes without a transition',async()=>{
+ for(const path of ['','/startup/login','/startup/manuallogin']){
+  const s=setup();s.state.contextPath=path;s.c.TigerestHomeTransitions={slide(){throw Error('nothing to slide away');},homeReturn(){throw Error('nothing to leave');}};
+  await s.router.goHome();assert.deepEqual(s.calls,[['home']],path);
+ }
 });

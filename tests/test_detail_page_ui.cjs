@@ -482,9 +482,9 @@ withBrowser(routes, async ({evaluate, call}) => {
             const box=bar.getBoundingClientRect();
             return [v.getBoundingClientRect().left,box.top,bar.scrollWidth<=bar.clientWidth+1,
                 document.querySelectorAll('.tg-detail-bar').length,document.querySelectorAll('.tg-detail-back').length,
-                bar.contains(back),!!back.getClientRects().length,...['.skinHeader','.mainDrawer'].map(s=>getComputedStyle(document.querySelector(s)).display)];
+                back.offsetWidth===36&&back.offsetHeight===36?[back.getBoundingClientRect().left,back.getBoundingClientRect().top]:null,!!back.getClientRects().length,...['.skinHeader','.mainDrawer'].map(s=>getComputedStyle(document.querySelector(s)).display)];
         })()`);
-        assert.deepEqual(data,[0,0,true,1,1,width<=760,true,'none','none'],'one full-width header, return reachable at '+width+' '+JSON.stringify(data));
+        assert.deepEqual(data,[0,0,true,1,1,width<=760?[12,12]:[28,18],true,'none','none'],'one full-width header, the return in its one place at '+width+' '+JSON.stringify(data));
     }
     await size(1440);
     await evaluate(`document.querySelector('#a').scrollTop=240`);
