@@ -29,6 +29,11 @@ assert.ok(packed < 9e6, 'the pictures stay a small part of the package: ' + pack
 withBrowser(routes, async ({evaluate, call}) => {
     await call('Emulation.setDeviceMetricsOverride', {width: 1280, height: 800, deviceScaleFactor: 1, mobile: false});
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
+    // The resize event comes late, and a resize ends a transition under way.
+    await evaluate(`(async () => { const until = performance.now() + 4000;
+        while (innerWidth !== 1280 && performance.now() < until) await new Promise(requestAnimationFrame);
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); })()`);
+    assert.equal(await evaluate('innerWidth'), 1280, 'the window has its size');
     const slide = (from, to, direction) => evaluate(`(async () => {
         const node = id => document.getElementById(id), from = node('${from}'), to = node('${to}'), seen = [];
         let running = true;
@@ -75,10 +80,11 @@ withBrowser(routes, async ({evaluate, call}) => {
         home.classList.remove('is-active'); home.classList.add('hide'); favorites.classList.remove('hide'); favorites.classList.add('is-active'); })()`);
     const settled = await evaluate(`(async () => {
         for (let i = 0; i < 100 && !document.querySelector('.tg-home-frame'); i++) await new Promise(r => setTimeout(r, 10));
-        await new Promise(r => setTimeout(r, 150));
-        // An observer that answers its own changes would never let the page rest.
+        // The client adds its own buttons once. An observer that answers its
+        // own changes would never let the page rest after that.
         let changes = 0; const watch = new MutationObserver(list => changes += list.length); watch.observe(document.body, {subtree: true, childList: true, attributes: true});
-        await new Promise(r => setTimeout(r, 300)); watch.disconnect();
+        for (const until = performance.now() + 4000; performance.now() < until;) { changes = 0; await new Promise(r => setTimeout(r, 300)); if (!changes) break; }
+        watch.disconnect();
         const frame = document.querySelector('.tg-home-frame'), current = frame.querySelector('.tg-home-links [aria-current=page]');
         return {changes, active: document.body.classList.contains('tg-favorites-active'), frames: document.querySelectorAll('.tg-home-frame').length, skies: document.querySelectorAll('#home > .tg-home-sky').length, current: current.textContent,
             bar: frame.querySelector('.tg-home-bar').getBoundingClientRect().top, kept: document.querySelector('.tg-favorites .card').textContent};

@@ -589,10 +589,11 @@ withBrowser(routes,async({evaluate,call})=>{
    return {overflow:g.root.scrollWidth-g.host.clientWidth,hero:box(g.hero).toJSON(),today:box(g.today).toJSON(),nav:box(g.nav).toJSON(),tabs:getComputedStyle(g.tabs).display,links:getComputedStyle(g.links).display,
     columns:getComputedStyle(g.libraryList).gridTemplateColumns.split(' ').length,folder:box(g.libraryList.firstElementChild).width,cover:box(cover).toJSON(),badge:badge?box(badge).toJSON():null,poster:box(cover.querySelector('.tg-cover-poster')).toJSON(),
     arrow:box(g.rows.recent.next).width,host:g.host.getBoundingClientRect().height,bar:box(g.bar).toJSON(),brandFits:g.bar.querySelector('.tg-home-brand').scrollWidth<=g.bar.querySelector('.tg-home-brand').clientWidth+1,
-    logo:box(g.bar.querySelector('.tg-home-brand img')).toJSON(),toolsFit:g.tools.scrollWidth<=g.tools.clientWidth+1}})()`);
+    logo:box(g.bar.querySelector('.tg-home-brand img')).toJSON(),maid:[...g.root.querySelectorAll('.tg-home-maid')].filter(n=>n.getClientRects().length).map(n=>box(n).top-box(g.libraryList).bottom),toolsFit:g.tools.scrollWidth<=g.tools.clientWidth+1}})()`);
   const where=width+'x'+height+' '+JSON.stringify(m);
   assert.ok(m.overflow<=1,'nothing runs off the side at '+where);
   assert.equal(Math.round(m.host),height,'the home takes the window height at '+where);
+  assert.ok(m.maid.length===1&&m.maid[0]>=0,'the maid on the posters keeps clear of the folders at '+where);
   assert.ok(m.brandFits&&m.toolsFit,'the top bar fits at '+where);
   assert.equal(m.logo.width,width>760?30:26,'brand size at '+where);
   assert.equal(m.logo.height,m.logo.width,'square brand at '+where);
