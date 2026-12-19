@@ -191,7 +191,7 @@
     .tg-today-date { min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tg-week { margin-left: auto; min-height: 40px; gap: 3px !important; color: var(--sub); font-size: 14px; white-space: nowrap; }
     .tg-week:hover { color: var(--accent); }
-    .tg-broadcasts { flex: 1; min-height: 0; display: grid; grid-auto-rows: 25%; overflow-y: auto; scrollbar-width: none; }
+    .tg-broadcasts { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); /* a long title ends in an ellipsis, not past the edge */ grid-auto-rows: 25%; overflow-y: auto; scrollbar-width: none; }
     .tg-broadcasts::-webkit-scrollbar { display: none; }
     .tg-today-note { align-self: center; color: var(--sub); font-size: 13px; }
     .tg-broadcast { position: relative; width: 100%; min-height: 56px; justify-content: flex-start !important; gap: clamp(10px, 1vw, 20px) !important; text-align: left; }
@@ -500,8 +500,24 @@
     function watchDescription(card) {
         return [card.watchState?.unwatched === true ? '未看' : '', watchProgress(card)].filter(Boolean).join('，');
     }
+    // An episode the server has not identified is called by its file name. Its
+    // title, if it has one, stands behind the number and before the release.
+    function episodeTitle(item) {
+        const name = String(item.Name || '').replace(/[\[{(]\s*(?:tmdb|tvdb|imdb)(?:id)?\s*[=-][^\]})]*[\]})]/gi, ' ').trim();
+        const file = /(?:^|[^a-z0-9])S(\d{1,3})[ ._-]*E(\d{1,4})(?![0-9])(.*)$/i.exec(name);
+        if (!file || Number(file[2]) !== item.IndexNumber || (Number.isInteger(item.ParentIndexNumber) && Number(file[1]) !== item.ParentIndexNumber)) return name.replace(/\s{2,}/g, ' ');
+        let rest = file[3].replace(/\.(?:mkv|mp4|m4v|avi|ts|m2ts|mov|wmv|flv|webm|strm|iso)$/i, '').replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ');
+        if (!/\s/.test(rest.trim())) rest = rest.replace(/[._]/g, ' ');
+        const release = /(?:^|[^a-z0-9])(?:\d{3,4}[pi]|[248]k|uhd|web[ .-]?(?:dl|rip)|blu-?ray|bd(?:rip|remux)?|dvd(?:rip)?|hdtv|remux|[xh][ .]?26[45]|hevc|avc|av1|aac|flac|hdr(?:10)?|(?:8|10)bit)(?![a-z0-9])/i.exec(rest);
+        if (release) rest = rest.slice(0, release.index);
+        const trim = text => text.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+        rest = trim(rest);
+        const again = /^第\s*(\d+)\s*[集话話]/.exec(rest);
+        if (again && Number(again[1]) === item.IndexNumber) rest = trim(rest.slice(again[0].length));
+        return rest.replace(/\s{2,}/g, ' ');
+    }
     function episodeName(item) {
-        const name = String(item.Name || '').trim();
+        const name = episodeTitle(item);
         // A filename-derived title can just repeat the number already shown.
         const match = /^(?:第\s*(\d+)\s*[集话話]|ep(?:isode)?\s*(\d+))$/i.exec(name);
         return match && Number(match[1] ?? match[2]) === item.IndexNumber ? '' : name;
@@ -636,6 +652,7 @@
         return nav;
     }
     // Details can be opened directly, without constructing a home gallery.
+    Gallery.episodeTitle = episodeTitle;
     Gallery.createHeader = function (options, current) {
         mountStyle(options);
         // The top bar. The shell fills the host placeholders (messages, update,

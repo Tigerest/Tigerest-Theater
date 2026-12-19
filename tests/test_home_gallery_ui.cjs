@@ -156,6 +156,13 @@ withBrowser(routes,async({evaluate,call})=>{
    g.fillHero({...initialCard,resumeItem:{...episode,Name:name}});
    check(g.subtitle.textContent.endsWith('　'+name),'a distinct title survives: '+name);
   }
+  // An unidentified episode carries its file name.
+  for(const [name,title] of [['灯火之海 (2023) [tmdbid=100001] S00E03 第3集 - 冬日的约定','冬日的约定'],['灯火之海 (2023) [tmdbid=100001] S00E03 第03集',''],
+   ['Sea.of.Lamps.S00E03.1080p.WEB-DL.x265-GROUP.mkv',''],['Sea.of.Lamps.S00E03.A.Winter.Promise.1080p.BluRay.mkv','A Winter Promise'],['Sea of Lamps - S00E03 - A Web of Lights [BD 1080p]','A Web of Lights'],
+   ['灯火之海 S01E07 另一集','灯火之海 S01E07 另一集'],['冬日的约定 {tmdb-100001}','冬日的约定']]) {
+   g.fillHero({...initialCard,resumeItem:{...episode,Name:name}});
+   check(g.subtitle.textContent==='特别篇 · 第 3 集'+(title&&'　'+title),'a file name is not a title: '+name+' → '+g.subtitle.textContent);
+  }
   g.fillHero({...initialCard,resumeItem:null,latestEpisode:{...episode,Name:'第3集'}});
   check(g.subtitle.textContent.includes('S0:E3')&&!g.subtitle.textContent.includes('第3集'),'recent specials keep their own season: '+g.subtitle.textContent);
   g.fillHero(initialCard);
@@ -426,7 +433,7 @@ withBrowser(routes,async({evaluate,call})=>{
   check(g.rows.keep.node.querySelector('.tg-row-organize').getAttribute('aria-label')==='整理首页','organize button is named');`);
 
  await step('today’s broadcasts from the poster wall',`
-  const g=gallery,listeners=[],items=[0,1,2,3].map(i=>({title:['世界尽头的灯','海风来信','星屑电台','钟楼少年'][i],time:['22:00','22:00','22:30','23:45'][i],number:10,
+  const g=gallery,listeners=[],items=[0,1,2,3].map(i=>({title:['世界尽头的灯','海风来信','星屑电台','在钟楼上等了很久很久的少年与他从未寄出的一百封长长的信'][i],time:['22:00','22:00','22:30','23:45'][i],number:10,
    state:[['new','已入库 · 还有 1 集没看'],['new','已入库 · 还有 1 集没看'],['in','已入库'],['wait','今天 23:45 播出']][i],card:{id:'today'+i,name:'作品'+i,kind:'series'},poster:{id:'today'+i,tag:'t'}}));
   const shelf={index:{enriched:false,clock:{today:'2026-12-17'}},on:listener=>{listeners.push(listener);return ()=>{listeners.length=0;};}};
   window.TigerestAnimeIndex={WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{enabled:()=>true,open:library=>{fx.scheduleLibrary=library;return shelf;},schedule:async()=>null},
@@ -444,6 +451,8 @@ withBrowser(routes,async({evaluate,call})=>{
   const first=gallery.todayList.querySelector('.tg-broadcast');
   check(first.querySelector('time').textContent==='22:00'&&first.querySelector('.is-new')&&first.getAttribute('aria-label').includes('世界尽头的灯'),'an entry: time, title, state');
   check(gallery.root.querySelector('.tg-home-links [data-go=schedule]:not([hidden])'),'新番时间表 joins the links');
+  const last=gallery.todayList.lastElementChild,long=last.querySelector('strong');
+  check(last.getBoundingClientRect().right<=gallery.todayList.getBoundingClientRect().right+1&&long.scrollWidth>long.clientWidth&&getComputedStyle(long).textOverflow==='ellipsis','a long title ends inside the panel: '+last.offsetWidth+' of '+gallery.todayList.clientWidth);
   first.click();check(fx.opened.at(-1).id==='today0','an entry opens its series');
   today.querySelector('.tg-week').click();check(fx.schedules.at(-1)?.Id==='library3'&&fx.schedules.at(-1).ServerId==='fixture-server','整周 opens the week of that library');
   gallery.root.querySelector('.tg-home-links [data-go=schedule]').click();check(fx.schedules.length===2,'the link opens it too');
