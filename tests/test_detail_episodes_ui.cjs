@@ -244,8 +244,10 @@ withBrowser({
     assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,q('.tg-ep-count').textContent,cards()[0].dataset.id,
         cards()[0].querySelector('.tg-ep-runtime').textContent,cards()[3].querySelector('small').textContent,
         !!cards()[0].querySelector('.tg-ep-tick'),cards()[7].querySelectorAll('img').length,
-        getComputedStyle(q('.seriesItemsSection')).display]`),['s1','3 / 28 集已看','e1-1','24:00','已看到 10:42',true,1,'none']);
+        getComputedStyle(q('.seriesItemsSection')).display]`),['s1','3 / 28 集已看','e1-1','24:00','已看 45% · 还剩 13 分钟',true,1,'none']);
     assert.ok(await evaluate(`Math.abs(parseFloat(q('.tg-ep-progress i').style.width)-44.58)<.02`));
+    assert.deepEqual(await evaluate(`(()=>{const at=cards()[3].querySelector('.tg-ep-progress'),box=at.getBoundingClientRect(),still=cards()[3].querySelector('.tg-ep-link').getBoundingClientRect();
+        return [cards()[3].textContent.includes('10:42'),at.querySelector('b').getBoundingClientRect().height>=4,box.left>=still.left&&box.right<=still.right+1]})()`),[true,true,true],'the bar tells the place, and stays inside the picture');
     assert.ok(await evaluate('state.images.length===28 && state.images.every(image=>image.maxWidth===640)'));
     for(const [width,columns] of [[1440,5],[820,3],[390,2]]) {
         await call('Emulation.setDeviceMetricsOverride',{width,height:740,deviceScaleFactor:1,mobile:false});

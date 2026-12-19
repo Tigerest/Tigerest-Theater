@@ -446,6 +446,7 @@
                     const services = {router: moduleValue(appRouter), manager, playback: moduleValue(playbackManager)};
                     wall?.attach(services);
                     window.TigerestDetailPage?.attach?.({...services, events: moduleValue(events)});
+                    window.TigerestHomeGallery?.favorites?.attach(services);
                 }
                 getRoutes() {
                     if (!wall || !this.store) return [];

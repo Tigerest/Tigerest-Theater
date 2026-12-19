@@ -411,7 +411,7 @@
         .tgw .tw-line .c-rank, .tgw .tw-line .c-studio, .tgw .tw-line .c-updated, .tgw .tw-listhead .c-rank, .tgw .tw-listhead .c-studio, .tgw .tw-listhead .c-updated { display: none; }
     }
     @media (max-width: 760px) {
-        .tgw .tw-top { padding: 10px 12px; gap: 8px; }
+        .tgw .tw-top { padding: 12px 12px 8px; gap: 8px; }
         /* The top of the page, down to the wall, lies over the wall, which reaches up under it, and goes
            away with it (see Tuck). Over cards it has a ground of its own; gone, it stays out of the status bar. */
         .tgw .tw { clip-path: inset(0 -100vw -100vh); }
@@ -438,7 +438,7 @@
         .tgw .tw-link { order: 6; flex: none; padding: 0 12px; }
         .tgw .sc-actions { order: 4; display: flex; gap: 8px; flex: 1 0 100%; }
         .tgw .sc-actions .tw-toggle { flex: 1; justify-content: center; padding-inline: 4px; font-size: 13px; height: 40px; }
-        .tgw .sc-actions [data-page="wall"] { display: none; }
+        .tgw .tw-top:not(.direct) .sc-actions [data-page="wall"] { display: none; }
         .tgw .tw-rail { display: none; }
         .tgw .tw-opts { grid-template-columns: repeat(max(var(--cols, 2), 3), minmax(0, 1fr)); }
         .tgw .tw-presets { padding: 10px 12px 0; }
@@ -1054,7 +1054,8 @@
             // Emby's menu is open over the page: Back closes that, and it is Emby's to do.
             if (this.menuFor) return false;
             if (this.filters) { this.filters.close(); return true; }
-            if (this.state?.page !== 'schedule') return false;
+            // Opened as a page of its own, the schedule goes back to where it was opened from.
+            if (this.state?.page !== 'schedule' || this.state.direct) return false;
             this.swap(() => { this.state.page = 'wall'; });
             return true;
         }
@@ -1078,6 +1079,7 @@
             const saved = back ? kept.get(shelf.key) : null, chosen = prefs.get(shelf.key);
             kept.delete(shelf.key);
             this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false};
+            if (!saved) this.state.direct = this.state.page === 'schedule';
             this.restore = saved || null;
             this.shelf = shelf;
             this.unsubscribe = shelf.on(() => this.updated());
@@ -1107,9 +1109,11 @@
 
         // The poster that flies back from a work's page asks for its card: it is brought
         // into view and named by the id it has on this wall; '' when the wall does not show it.
-        async reveal(id, limit = 1500) {
+        // signal: the viewer has started to look around by themselves.
+        async reveal(id, limit = 1500, signal = null) {
             const until = performance.now() + limit;
-            while (this.active && !this.wall && this.state?.page !== 'schedule' && performance.now() < until) await new Promise(done => setTimeout(done, 32));
+            while (this.active && !signal?.aborted && !this.wall && this.state?.page !== 'schedule' && performance.now() < until) await new Promise(done => setTimeout(done, 32));
+            if (signal?.aborted) return '';
             const own = this.shelf?.index?.byId.has(String(id)) ? String(id) : this.shelf?.hidden?.[String(id)] || '';
             const at = this.wall && own ? this.shown.findIndex(entry => entry.card.id === own) : -1;
             if (at < 0) return '';
@@ -1347,7 +1351,7 @@
                 this.model = A().schedule(index, answer, {mine: state.mine, all: state.all});
                 const today = index.clock.today, month = Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1;
                 const picture = entry => entry.card ? this.image(entry.poster, 100) : store.imageUrl(entry.subjectId) || '';
-                this.app.innerHTML = `<header class="tw-top"><button class="tw-back" data-page="wall" title="回海报墙" aria-label="回海报墙"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                this.app.innerHTML = `<header class="tw-top${state.direct ? ' direct' : ''}"><button class="tw-back" ${state.direct ? 'data-act="back" title="返回" aria-label="返回"' : 'data-page="wall" title="回海报墙" aria-label="回海报墙"'}><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                     <div class="tw-brand"><small>On air</small><b>${scheduleName(index.enriched)}</b><span>${esc(today.slice(0, 4) + ' ' + (A().SEASON_NAMES[month] || ''))}</span></div>
                     <div class="tw-tools"><div class="sc-actions"><button class="tw-toggle${state.mine ? ' on' : ''}" aria-pressed="${state.mine}" data-toggle="mine">只看我在追的</button>
                     ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" aria-pressed="${state.all}" data-toggle="all">展示全部当季新番</button>` : ''}
@@ -1709,7 +1713,7 @@
                 if (entry?.card) this.openWork({card: entry.card, season: entry.season});
                 return;
             }
-            if (set.page) return this.swap(() => { state.page = set.page; });
+            if (set.page) return this.swap(() => { state.page = set.page; state.direct = false; });
             if (set.toggle) { state[set.toggle] = !state[set.toggle]; return this.mountSchedule(true); }
             if (set.sheet || set.more) return this.openFilters(set.more, target, event.detail > 0);
             if (set.facet) {

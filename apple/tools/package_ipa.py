@@ -60,7 +60,7 @@ def verify_tv_resources(app):
         ("SubtitleFonts/SourceHanSansSC-Regular.otf", "apple/Resources/SubtitleFonts/SourceHanSansSC-Regular.otf"),
         ("Web/licenses/SourceHanSans-LICENSE.txt", "apple/Resources/SubtitleFonts/LICENSE.txt"),
         ("Web/third_party_licenses.txt", "resources/misc/licenses.txt"),
-        *[(f"home-art/{name}.png", f"native/home-art/{name}.png") for name in ["anime", "movies", "series", "favorites"]],
+        *[(f"home-art/{art.name}", f"native/home-art/{art.name}") for art in sorted((ROOT / "native/home-art").glob("*.png"))],
     ]:
         require((app / bundled).is_file() and digest(app / bundled) == digest(ROOT / source), f"TV resource differs: {bundled}")
         checked += 1

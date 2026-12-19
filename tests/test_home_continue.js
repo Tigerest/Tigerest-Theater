@@ -96,7 +96,7 @@ test('the gallery, the settings page and the three platforms know the entry',()=
  assert.match(gallery,/row\.label\.textContent = favorites \? '我的收藏' : '继续观看'/);assert.match(gallery,/还没有看了一半的作品/);
  assert.match(gallery,/saveHomeSetting\('summaryEntry', next\.kind === 'favorites' \? 'favorites' : 'continue'\)/,'the row heading switches the entry');
  assert.match(gallery,/if \(!library \|\| library\.kind === 'continue' \|\|/,'it has no page of its own to open');
- assert.match(read('native/homeMotion.js'),/library\.kind === 'continue'\) return 'tigerest:no-page'/);
+ assert.match(read('native/homeMotion.js'),/library\.kind === 'continue'\) return null/,'and no address a return could wait at');
  const shell=read('native/nativeshell.js');
  const list=shell.slice(shell.indexOf('function createHomeLibraryControl('),shell.indexOf('const TIGEREST_ACCENT_DEFAULT'));
  assert.match(list,/\['continue', 'favorites'\]\.includes\(row\.library\.kind\)\s*\? '我的收藏'/,'the folder checkbox always names the favorites banner');

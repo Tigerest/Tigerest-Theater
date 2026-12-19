@@ -1,5 +1,7 @@
 (function () {
     'use strict';
+    // The tabs of the top bar, from the left. An item page stands under 媒体库.
+    const TABS = Object.freeze({home: 0, library: 1, detail: 1, schedule: 2, favorites: 3});
     let bindings = null, entry = null, libraryContext = null, gallery = null, pressedPoster = null, revision = 0;
     const account = () => {
         const api = bindings?.manager.currentApiClient?.();
@@ -15,8 +17,8 @@
     // so a transition cover never waits on it forever.
     const settle = result => bindings?.settle ? bindings.settle(result) : result;
     const libraryUrl = library => {
-        // Continue Watching has no page of its own; no route is ever at this path.
-        if (library.kind === 'continue') return 'tigerest:no-page';
+        // Continue Watching has no page of its own.
+        if (library.kind === 'continue') return null;
         if (bindings.libraryUrl) return bindings.libraryUrl(library);
         if (library.kind === 'favorites') return '/home?tab=favorites';
         const route = bindings.router.getRouteUrl({...library, ServerId: bindings.manager.currentApiClient().serverId()});
@@ -140,13 +142,13 @@
             } finally { if (walls.reading === abort) walls.reading = null; }
         }), delay);
     }
-    async function prepareLibraryPoster(id, signal, presentationKey, library) {
-        const until = Date.now() + 1600;
+    async function prepareLibraryPoster(id, signal, presentationKey, library, limit = 1600) {
+        const until = Date.now() + limit;
         let lists = [];
         while (!signal.aborted && Date.now() < until) {
             // The client's own wall brings the card into view itself, under the id it has there.
             const own = window.TigerestAnimeWall?.pageIn(visibleRoot());
-            if (own) return await own.reveal(id, until - Date.now()) || undefined;
+            if (own) return await own.reveal(id, until - Date.now(), signal) || undefined;
             lists = Array.from(visibleRoot().querySelectorAll('.virtualItemsContainer')).filter(list => list._itemSource?.length && list.fetchItems);
             if (lists.length) break;
             // Jellyfin renders the loaded page of cards without a virtual list.
@@ -283,6 +285,30 @@
         const card = cards.find(node => node.getBoundingClientRect?.().width > 1) || cards[0];
         return card?.querySelector('img.cardImage') || card?.querySelector('img') || card?.querySelector('.cardImageContainer') || card?.querySelector('.listItemImage') || (card?.matches('.cardImageContainer') ? card : null);
     }
+    const shows = name => !!document.body?.classList.contains(name);
+    const pageOf = node => node && node !== document ? node : null;
+    // One item page over another: the next one is there once the client shows
+    // another view, or the same view says it now holds another item.
+    function itemPage(id) {
+        const before = pageOf(visibleRoot()), held = before?.dataset?.tgItem;
+        return {
+            arrived: () => {
+                const now = pageOf(visibleRoot());
+                return now && (now !== before || (id && held !== String(id) && now.dataset?.tgItem === String(id))) ? now : null;
+            },
+            ready: root => {
+                const page = window.TigerestServer?.kind === 'jellyfin' ? null : window.TigerestDetailPage;
+                if (page?.settled) return page.settled(root, id);
+                // A page opened elsewhere is known by no id: it is taken as it comes.
+                if (!id) return true;
+                const poster = posterNode(id, true);
+                return !!poster && (poster.tagName !== 'IMG' || poster.complete);
+            }
+        };
+    }
+    // What a tab needs before it is worth sliding in; the slide waits briefly.
+    const tabReady = () => shows('tg-home-active') ? !!gallery?.root?.classList.contains('tg-ready')
+        : shows('tg-favorites-active') ? window.TigerestHomeGallery?.favorites?.ready !== false : true;
     const motion = {
         get entry() { return entry; },
         get gallery() { return gallery; },
@@ -306,47 +332,65 @@
                     const ticket = ++revision;
                     const returning = entry, fromHome = returning.origin === 'home', nested = returning.origin === 'detail';
                     const navigate = () => fromHome ? options.pageJs.replace(returning.libraryPath, {}, true) : settle(originals.back.apply(router, args));
+                    if (nested) {
+                        // The page below is one of the same work, as it was left.
+                        await effect('dissolve', {navigate, ...itemPage(returning.parent?.itemId)});
+                        if (ticket === revision && returning.account === account()) entry = returning.parent;
+                        return;
+                    }
+                    // Opened from Continue Watching, which is no page: back is the home it was on.
+                    if (fromHome && !returning.libraryPath) {
+                        await effect('poster', {source: posterNode(returning.itemId, true), itemId: returning.itemId, findTarget: () => gallery?.pictureOf?.(returning.itemId), complete: tabReady,
+                            navigate: () => settle(originals.back.apply(router, args)), direction: 'return', cold: true, returnCard: returning.returnCard});
+                        if (ticket === revision && returning.account === account()) entry = libraryContext = null;
+                        return;
+                    }
                     let targetId = returning.itemId;
                     if (fromHome) sendWallQueries(returning.library, returning.itemId, returning.presentationKey);
-                    // A restored detail page keeps the pressed card; another card for the same episode may precede it.
-                    const pressed = () => returning.source?.isConnected && visibleRoot().contains(returning.source) ? returning.source : null;
-                    // Fly back to where the card was left; a library opened from home
-                    // was never shown, so it reuses where this work's card was before.
+                    // A wall the client no longer holds is loaded again; so is the
+                    // one a work opened from the home belongs to.
+                    const cold = fromHome || !returning.sourceScroll?.node.isConnected;
+                    // Fly back to where the card was left.
                     await effect('poster', {source: posterNode(returning.itemId, true), itemId: returning.itemId,
-                        // Resume links and episode switches have no originating card.
-                        // The restored series can be showing comments or another season.
-                        optionalEpisodeCard: nested && returning.type === 'Episode' && !returning.source,
-                        findTarget: () => pressed() || posterNode(targetId), prepareTarget: nested ? undefined : async signal => {
-                            targetId = await prepareLibraryPoster(returning.itemId,signal,returning.presentationKey,fromHome ? returning.library : null) || targetId;
-                        }, navigate, direction: 'return', landingRect: returning.sourceRect, returnCard: returning.returnCard, revealCards: !nested,
+                        findTarget: () => posterNode(targetId), prepareTarget: async signal => {
+                            targetId = await prepareLibraryPoster(returning.itemId, signal, returning.presentationKey, fromHome ? returning.library : null, cold ? 6000 : 1600) || targetId;
+                        }, navigate, direction: 'return', cold, landingRect: returning.sourceRect, returnCard: returning.returnCard, revealCards: true,
                         // Emby restores the wall up to a card row off where it was left (87 px on iPad).
                         restoreScroll: () => {
                             const kept = returning.sourceScroll;
                             if (kept?.node.isConnected && Math.abs(kept.node.scrollTop - kept.top) > .5) kept.node.scrollTop = kept.top;
-                        },
-                        landingKey: fromHome ? ['wall', window.TigerestServer?.kind || '', returning.libraryPath, returning.itemId].join('|') : undefined});
+                        }});
                     if (ticket === revision && returning.account === account()) {
                         entry = returning.parent;
-                        if (!nested) libraryContext = returning.homeOwned ? {library: returning.library, path: returning.libraryPath, account: returning.account,
-                            favoritesReturn: fromHome ? 'pop' : returning.favoritesReturn} : null;
+                        libraryContext = returning.context || (returning.homeOwned ? {library: returning.library, path: returning.libraryPath, account: returning.account,
+                            slide: 1, favoritesReturn: fromHome ? 'pop' : returning.favoritesReturn} : null);
                     }
                     return;
                 }
                 if (matchesLibrary()) {
-                    if (libraryContext.library.kind === 'favorites') return home.apply(router, args);
+                    const context = libraryContext, previous = context.previous;
+                    // The favorites tab took the home's own place in the history.
+                    if (context.library.kind === 'favorites' && !previous) return home.apply(router, args);
                     const ticket = ++revision;
-                    const result = await effect('homeReturn', {navigate: () => settle(originals.back.apply(router, args)), findGallery: () => gallery});
-                    if (ticket === revision) entry = libraryContext = null;
+                    const result = await effect(context.slide ? 'slide' : previous ? 'dissolve' : 'homeReturn',
+                        {navigate: () => settle(originals.back.apply(router, args)), findGallery: () => gallery,
+                            ...(context.slide ? {direction: -context.slide, ready: tabReady} : {})});
+                    if (ticket === revision) { entry = previous?.entry || null; libraryContext = previous?.libraryContext || null; }
                     return result;
                 }
                 return originals.back.apply(router, args);
             };
             const home = async function (...args) {
                 if (motion.busy) return;
-                const ticket = ++revision, favorites = matchesLibrary() && libraryContext.library.kind === 'favorites';
-                const navigate = favorites ? (libraryContext.favoritesReturn === 'pop' ? () => options.pageJs.back() : () => options.pageJs.replace('/home', {}, true))
+                const context = matchesLibrary() ? libraryContext : null, favorites = context?.library.kind === 'favorites';
+                const navigate = favorites ? (context.favoritesReturn === 'pop' ? () => options.pageJs.back() : () => options.pageJs.replace('/home', {}, true))
                     : () => settle(originals.goHome.apply(router, args));
-                const result = await effect('homeReturn', {navigate, findGallery: () => gallery});
+                // Signing in or starting up: there is no page to leave yet.
+                if (shows('tg-home-active') || !/^\/(?!startup\b)\w/.test(path())) return navigate();
+                const ticket = ++revision;
+                // The home is the first tab. Only a folder entered by its banner closes the way it opened.
+                const dived = context && !context.slide && !context.previous;
+                const result = await effect(dived ? 'homeReturn' : 'slide', {navigate, findGallery: () => gallery, ...(dived ? {} : {direction: -1, ready: tabReady})});
                 if (ticket === revision) entry = libraryContext = null;
                 return result;
             };
@@ -450,30 +494,38 @@
             // preset or the previous item's landing is not a safe prediction.
             const wide = window.TigerestDetailPage && window.TigerestServer?.kind !== 'jellyfin'
                 && window.matchMedia('(min-width: 50em)').matches && ['Series','Movie','Season','Episode'].includes(card.item.Type);
-            entry = {itemId: card.item.Id, presentationKey: card.item.PresentationUniqueKey, library, account: account(), origin,
+            const context = !nested && origin !== 'home' && matchesLibrary() ? libraryContext : null;
+            entry = {itemId: card.item.Id, presentationKey: card.item.PresentationUniqueKey, library, account: account(), origin, context,
                 type: card.item.Type, seriesId: card.item.SeriesId, serverId: card.item.ServerId,
                 homeOwned: !nested && (origin === 'home' || !!matchesLibrary()), favoritesReturn: libraryContext?.favoritesReturn,
-                libraryPath: origin === 'home' ? libraryUrl(library) : path(), parent, source: nested && !replaceEpisode ? source : null,
+                libraryPath: origin === 'home' ? library ? libraryUrl(library) : null : path(), parent,
                 sourceRect: origin === 'home' || replaceEpisode || !bounds ? null : {x:bounds.x, y:bounds.y, width:bounds.width, height:bounds.height},
                 returnCard: {url: source?.currentSrc || source?.src, aspect: bounds?.width && bounds.height
                     ? bounds.width / bounds.height : {portrait:2/3, thumb:16/9, square:1}[shape]},
                 sourceScroll: origin === 'home' || nested || !source ? null : (node => node && {node, top: node.scrollTop})(scrollerOf(source))};
             try {
+                // Seasons and episodes of a work follow each other in place.
+                if (nested) return await effect('dissolve', {navigate, ...itemPage(card.item.Id)});
                 return await effect('poster', {source, itemId: card.item.Id, findTarget: () => posterNode(card.item.Id, true), navigate, direction: 'enter',
                     landingKey: wide ? undefined : ['detail', window.TigerestServer?.kind || '', card.item.Type || '', shape].join('|'),
                     presetRect: wide ? null : detailPreset(card.item, shape)});
             } catch (error) { if (ticket === revision) entry = previous; throw error; }
         },
-        async openLibrary({gallery: home, library, navigate}) {
+        // `to` names a tab of the top bar, `from` the one it is pressed on: the
+        // pages slide past each other as the tabs stand. Without it the folder
+        // is entered through its banner on the home.
+        async openLibrary({gallery: home, library, navigate, to, from = 'home'}) {
             if (motion.busy) return;
             // Without attached route services the transition renderer cannot
             // restore the return context; navigate directly.
             if (!bindings) return navigate();
-            const ticket = ++revision, session = account();
+            const ticket = ++revision, session = account(), slide = to ? Math.sign(TABS[to] - TABS[from]) : 0;
+            const previous = from === 'home' ? null : {entry: matchesEntry() ? entry : null, libraryContext: matchesLibrary() ? libraryContext : null};
             learnWall(library);
-            const result = await effect('library', {gallery: home, navigate, samePage: library.kind === 'favorites'});
+            const result = await (slide ? effect('slide', {navigate, direction: slide, ready: tabReady}) : previous ? effect('dissolve', {navigate})
+                : effect('library', {gallery: home, navigate, samePage: library.kind === 'favorites'}));
             if (bindings && ticket === revision && session === account()) {
-                libraryContext = {library, path: path() || libraryUrl(library), account: session, favoritesReturn: 'replace'}; entry = null;
+                libraryContext = {library, path: path() || libraryUrl(library), account: session, favoritesReturn: 'replace', slide, previous}; entry = null;
             }
             return result;
         },

@@ -85,9 +85,8 @@ async function episodeRoutes(){
    trace.push([stack.slice(),motion.entry===null,wall.scrollTop]);
   }
   // A text resume link stays active on the comments tab and after a season
-  // change. Neither page has a visible card to fly back to. Use the real
-  // transition (including the input shield), even on software renderers.
-  // The episode's own card, when it is shown, still receives the poster.
+  // change. The return dissolves whether or not the episode's card is shown.
+  // Use the real transition (including the input shield), even on software renderers.
   const season=document.querySelector('#season'),card=season.querySelector('[data-id="ep1"]');
   const idle=async()=>{do{await new Promise(requestAnimationFrame);}while(motion.busy);};
   results.resumeReturns=[];
@@ -100,8 +99,7 @@ async function episodeRoutes(){
     anchor.click();await idle();
     const from=stack.at(-1),start=performance.now();
     click();await idle();
-    const back={from,to:stack.at(-1),elapsed:performance.now()-start,fallback:renderer.last.fallback,
-     targetFound:Number.isFinite(renderer.last.targetMs),
+    const back={from,to:stack.at(-1),elapsed:performance.now()-start,kind:renderer.last.kind,fallback:renderer.last.fallback,
      blocked:!!document.querySelector('.tigerest-motion-input')};
     window.TigerestHomeTransitions=instant;
     await router.back();
@@ -125,15 +123,9 @@ withBrowser(routes,async({evaluate,call})=>{
  assert.deepEqual(actual.next,switched);assert.deepEqual(actual.sibling,switched);
  assert.deepEqual(actual.foreignEpisode,foreign);assert.deepEqual(actual.foreignSeries,foreign);
  console.log('Resume and return with and without a visible episode card:',actual.resumeReturns);
- for(const {state,elapsed,targetFound,fallback,...result} of actual.resumeReturns){
-  assert.deepEqual(result,{from:'ep1',to:'series',blocked:false,wall:'wall',scroll:160});
-  if(state==='visible'){
-   // A slow renderer can miss the flight deadline after locating the card.
-   assert.ok(targetFound && (!fallback || fallback==='late-target'),'Expected a visible episode target: '+fallback);
-   continue;
-  }
-  assert.ok(elapsed<1000,'No invisible card should hold the input shield for '+elapsed+' ms');
-  assert.equal(fallback,'no-episode-card');
+ for(const {state,elapsed,fallback,...result} of actual.resumeReturns){
+  assert.deepEqual(result,{from:'ep1',to:'series',kind:'dissolve',blocked:false,wall:'wall',scroll:160},state);
+  assert.ok(elapsed<1500,'The input shield is gone after '+elapsed+' ms ('+state+')');
  }
  console.log('Native title, episode replacement and merged series return to the original wall');
  if(routesOnly)return;
@@ -154,55 +146,32 @@ withBrowser(routes,async({evaluate,call})=>{
    const sample=()=>{if(!node.isConnected)return;flight.last=node.getBoundingClientRect().toJSON();requestAnimationFrame(sample);};sample();}))).observe(document.body,{childList:true});
   true`);
  await evaluate(`Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})))`);
- const pressed=await evaluate(`(()=>{const image=document.querySelector('#season [data-id="ep2"] img');image.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));window.opening=router.showItem({Id:'ep2',Type:'Episode'});return image.getBoundingClientRect().toJSON();})()`);
- await evaluate('opening');
- const opened=await evaluate(`({metric:TigerestHomeTransitions.last,flight:flights.at(-1),target:document.querySelector('#episode .detailImageContainer img').getBoundingClientRect().toJSON(),
-  leaks:document.querySelectorAll('.tigerest-motion-layer,.tigerest-motion-poster,[data-tigerest-poster-held]').length,busy:TigerestHomeTransitions.busy,id:fixture.state.params.id,entry:TigerestHomeMotion.entry?.itemId})`);
- const near=(a,b)=>Math.max(...['x','y','width','height'].map(k=>Math.abs(a[k]-b[k])));
- assert.equal(opened.id,'ep2');assert.equal(opened.busy,false);assert.equal(opened.leaks,0,'no transition layer remains');
- assert.ok(opened.flight,'pressing an episode thumbnail starts a poster flight');
- assert.ok(near(opened.flight.first,pressed)<1,'the flight starts from the pressed thumbnail: '+JSON.stringify(opened.flight.first));
- assert.ok(opened.metric.kind==='poster'&&!opened.metric.fallback&&opened.metric.landingErrorPx<2,'the thumbnail lands on the episode still: '+JSON.stringify(opened.metric));
- assert.ok(near(opened.flight.last,opened.target)<2,'last poster frame covers the episode still');
- assert.equal(opened.entry,'ep2');
- await evaluate('router.back()');
- const returned=await evaluate(`({metric:TigerestHomeTransitions.last,flight:flights.at(-1),pressed:document.querySelector('#season [data-id="ep2"] img').getBoundingClientRect().toJSON(),
-  first:document.querySelector('#next [data-id="ep2"] img').getBoundingClientRect().toJSON(),leaks:document.querySelectorAll('.tigerest-motion-layer,.tigerest-motion-poster,[data-tigerest-poster-held]').length,
-  id:fixture.state.params.id,entry:TigerestHomeMotion.entry,flights:flights.length})`);
- assert.equal(returned.id,'series');assert.equal(returned.leaks,0);assert.equal(returned.flights,2,'one flight each way');
- assert.ok(returned.metric.kind==='poster'&&!returned.metric.fallback&&returned.metric.landingErrorPx<2,'the still flies back: '+JSON.stringify(returned.metric));
- assert.ok(near(returned.flight.last,returned.pressed)<2&&near(returned.flight.last,returned.first)>20,'the return lands on the pressed season card, not the earlier next-up card');
- assert.equal(returned.entry,null,'no return flight is invented for a series page opened elsewhere');
- // Below 50em Emby hides the episode's own image and shows the still only as
- // the page's top backdrop. The thumbnail lands there and flies back from it.
- await evaluate(`(()=>{const episode=document.querySelector('#episode');episode.querySelector('.detailImageContainer').style.display='none';
-  episode.insertAdjacentHTML('afterbegin','<div class="itemBackdropContainer" style="position:relative;height:300px"><div class="itemBackdrop" style="position:absolute;inset:60px 0 0;background:url(/thumb.svg) center/cover"></div></div>');
-  const image=document.querySelector('#season [data-id="ep1"] img');image.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));window.opening=router.showItem({Id:'ep1',Type:'Episode'});return true;})()`);
- await evaluate('opening');
- const compact=await evaluate(`({metric:TigerestHomeTransitions.last,flight:flights.at(-1),target:document.querySelector('#episode .itemBackdrop').getBoundingClientRect().toJSON(),id:fixture.state.params.id})`);
- assert.equal(compact.id,'ep1');
- assert.ok(compact.metric.kind==='poster'&&!compact.metric.fallback&&compact.metric.landingErrorPx<2,'the thumbnail lands on the compact backdrop: '+JSON.stringify(compact.metric));
- assert.ok(near(compact.flight.last,compact.target)<2,'last poster frame covers the backdrop still: '+JSON.stringify({last:compact.flight.last,target:compact.target}));
- await evaluate('router.back()');
- const back=await evaluate(`({metric:TigerestHomeTransitions.last,flight:flights.at(-1),pressed:document.querySelector('#season [data-id="ep1"] img').getBoundingClientRect().toJSON(),
-  leaks:document.querySelectorAll('.tigerest-motion-layer,.tigerest-motion-poster,[data-tigerest-poster-held]').length,id:fixture.state.params.id})`);
- assert.equal(back.id,'series');assert.equal(back.leaks,0);
- assert.ok(back.metric.kind==='poster'&&!back.metric.fallback&&near(back.flight.last,back.pressed)<2,'the backdrop still flies back to its card: '+JSON.stringify(back.metric));
- // Emby 4.9 shows the backdrop about 100 ms before it puts the card in the
- // main image. The poster waits for that card instead of taking the backdrop.
- await evaluate(`(()=>{const episode=document.querySelector('#episode');
-  episode.innerHTML='<div class="itemBackdropContainer" style="position:relative;height:300px"><div class="itemBackdrop" style="position:absolute;inset:60px 0 0;background:url(/thumb.svg) center/cover"></div></div>'
-   +'<div class="detailImageContainer detailImageContainer-main" style="width:auto;height:auto"></div><h1>第 1 集</h1>';
-  const observer=new MutationObserver(()=>{if(episode.classList.contains('hide'))return;observer.disconnect();
-   setTimeout(()=>episode.querySelector('.detailImageContainer-main').innerHTML='<div class="card"><img class="cardImage" src="/thumb.svg" style="width:240px;height:135px"></div>',150);});
-  observer.observe(episode,{attributes:true,attributeFilter:['class']});
-  const image=document.querySelector('#season [data-id="ep1"] img');image.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));window.opening=router.showItem({Id:'ep1',Type:'Episode'});return true;})()`);
- await evaluate('opening');
- const late=await evaluate(`({metric:TigerestHomeTransitions.last,flight:flights.at(-1),target:document.querySelector('#episode .detailImageContainer-main img').getBoundingClientRect().toJSON(),
-  backdrop:document.querySelector('#episode .itemBackdrop').getBoundingClientRect().toJSON(),id:fixture.state.params.id})`);
- assert.equal(late.id,'ep1');
- assert.ok(late.metric.kind==='poster'&&!late.metric.fallback&&late.metric.landingErrorPx<2,'the thumbnail waits for the late main image: '+JSON.stringify(late.metric));
- assert.ok(near(late.flight.last,late.target)<2&&near(late.flight.last,late.backdrop)>20,'last poster frame covers the main image, not the backdrop: '+JSON.stringify({last:late.flight.last,target:late.target}));
- await evaluate('router.back()');
- console.log('episode motion fixture:',JSON.stringify({opened:opened.metric.landingErrorPx,returned:returned.metric.landingErrorPx,compact:compact.metric.landingErrorPx,compactReturn:back.metric.landingErrorPx,lateMain:late.metric.landingErrorPx}));
+ // Episodes change over in place: the page on show fades while the next one is
+ // already under it. No thumbnail flies, and no frame is without a page.
+ const change=async(act,label)=>{
+  const result=await evaluate(`(async()=>{
+   let running=true,frames=0,empty=0;const visible=node=>!!node&&!node.classList.contains('hide')&&Number(getComputedStyle(node).opacity)>.9;
+   const watch=()=>{if(!running)return;frames++;
+    const layer=document.querySelector('.tigerest-motion-layer'),covered=layer&&[...layer.querySelectorAll('*')].some(node=>Number(getComputedStyle(node).opacity)>.9&&node.getBoundingClientRect().width>=innerWidth-1);
+    if(!covered&&![...document.querySelectorAll('.page')].some(visible))empty++;
+    requestAnimationFrame(watch);};
+   requestAnimationFrame(watch);
+   ${act};
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));running=false;
+   return {frames,empty,metric:TigerestHomeTransitions.last,flights:flights.length,busy:TigerestHomeTransitions.busy,id:fixture.state.params.id,entry:TigerestHomeMotion.entry?.itemId??null,
+    leaks:document.querySelectorAll('.tigerest-motion-layer,.tigerest-motion-poster,.tigerest-motion-input,[data-tigerest-poster-held]').length};})()`);
+  assert.equal(result.metric.kind,'dissolve',label+': '+JSON.stringify(result.metric));
+  assert.ok(!result.metric.fallback,label+' needs no way out: '+result.metric.fallback);
+  assert.equal(result.flights,0,label+' flies no thumbnail');assert.equal(result.leaks,0,label+' leaves no layer');assert.equal(result.busy,false);
+  assert.ok(result.frames>3&&result.empty===0,label+' never shows an empty screen: '+result.empty+' of '+result.frames);
+  return result;
+ };
+ const press=id=>`const image=document.querySelector('#season [data-id="${id}"] img');image.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await router.showItem({Id:'${id}',Type:'Episode'})`;
+ const opened=await change(press('ep2'),'opening an episode');assert.equal(opened.id,'ep2');assert.equal(opened.entry,'ep2');
+ const returned=await change('await router.back()','back to the series');assert.equal(returned.id,'series');assert.equal(returned.entry,null,'a series page opened elsewhere gets no return of its own');
+ // Without the main image (narrow Emby pages) it is the same change.
+ await evaluate(`document.querySelector('#episode .detailImageContainer').style.display='none';true`);
+ const compact=await change(press('ep1'),'opening an episode on a narrow page');assert.equal(compact.id,'ep1');
+ const back=await change('await router.back()','back from a narrow page');assert.equal(back.id,'series');
+ console.log('episode motion fixture:',JSON.stringify([opened,returned,compact,back].map(({metric,frames})=>({totalMs:Math.round(metric.totalMs),frames}))));
 },{gpu:!routesOnly,visible:!routesOnly}).catch(error=>{console.error(error);process.exitCode=1;});

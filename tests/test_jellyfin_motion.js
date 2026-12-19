@@ -78,6 +78,8 @@ function jellyfin({modern = true, ipad = false} = {}) {
             poster: async options => { sources.push(options.source); effects.push(['poster', options.direction, options.itemId]); return options.navigate(); },
             library: async options => { effects.push(['library']); return options.navigate(); },
             homeReturn: async options => { effects.push(['home']); return options.navigate(); },
+            slide: async options => { effects.push(['slide', options.direction]); return options.navigate(); },
+            dissolve: async options => { effects.push(['dissolve']); return options.navigate(); },
             cancel() {}
         }
     };
@@ -138,7 +140,7 @@ test('a poster opened on the home returns to its library, which then returns hom
     assert.deepEqual(s.entries, ['/home', libraryAddress], 'the library replaces the detail entry');
     await s.router.back();
     assert.deepEqual(s.entries, ['/home']);
-    assert.deepEqual(s.effects, [['poster', 'enter', 'work'], ['poster', 'return', 'work'], ['home']]);
+    assert.deepEqual(s.effects, [['poster', 'enter', 'work'], ['poster', 'return', 'work'], ['slide', -1]]);
 });
 
 test('an episode opened on its series returns to the series, then to the library', async () => {
@@ -151,7 +153,7 @@ test('an episode opened on its series returns to the series, then to the library
     assert.equal(s.address, '/details?id=series&serverId=s');
     await s.router.back();
     assert.deepEqual(s.entries, ['/home', libraryAddress]);
-    assert.deepEqual(s.effects, [['poster', 'enter', 'series'], ['poster', 'enter', 'episode'], ['poster', 'return', 'episode'], ['poster', 'return', 'series']]);
+    assert.deepEqual(s.effects, [['poster', 'enter', 'series'], ['dissolve'], ['dissolve'], ['poster', 'return', 'series']]);
     assert.equal(s.motion.entry, null);
 });
 
@@ -170,8 +172,7 @@ for (const artwork of ['both', 'neither', 'episode']) test(`series, season and e
     await s.router.back();
     assert.deepEqual(s.entries, ['/home', libraryAddress]);
     assert.deepEqual(s.effects.map(value => value.slice(0, 3)), [
-        ['poster','enter','series'], ['poster','enter','season'], ['poster','enter','episode'],
-        ['poster','return','episode'], ['poster','return','season'], ['poster','return','series']
+        ['poster','enter','series'], ['dissolve'], ['dissolve'], ['dissolve'], ['dissolve'], ['poster','return','series']
     ]);
 });
 
@@ -198,7 +199,7 @@ for (const modern of [true, false]) {
         if (modern) assert.deepEqual(s.entries, ['/home', '/home?tab=1']); else assert.equal(s.legacyTab, 1);
         await s.router.back();
         assert.deepEqual(s.entries, ['/home']); assert.equal(s.legacyTab, 0);
-        assert.deepEqual(s.effects, [['poster', 'enter', 'work'], ['poster', 'return', 'work'], ['home']]);
+        assert.deepEqual(s.effects, [['poster', 'enter', 'work'], ['poster', 'return', 'work'], ['slide', -1]]);
     });
 }
 
@@ -234,12 +235,12 @@ test('WK hash replacement preserves the document and router history state', asyn
     await s.router.back();await s.openLibrary(favorites);await s.router.back();
     assert.equal(s.address,'/home');assert.equal(s.documentLoads,0);
 });
-test('Jellyfin episode list rows keep their artwork as the flight source', async () => {
+test('a Jellyfin episode list row dissolves and keeps its season as the parent', async () => {
     const s=jellyfin();await s.openItem({Id:'season',Type:'Season'},movies);
-    const image=s.pressEpisodeRow('episode');
+    s.pressEpisodeRow('episode');
     s.router.showItem({Id:'episode',Type:'Episode',ServerId:'s'});
     await new Promise(resolve=>setTimeout(resolve,0));
-    assert.equal(s.sources.at(-1),image);
+    assert.deepEqual(s.effects.at(-1),['dissolve']);
     assert.equal(s.motion.entry.parent.itemId,'season');
 });
 

@@ -18,7 +18,10 @@
         !node.classList.contains('hide') && usable(node) && getComputedStyle(node).visibility !== 'hidden').at(-1);
     let cached=null,warming=null,warmTimer=null,epoch=0,observer=null;
     const motionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
-    const backgroundRoot=()=>document.body.classList.contains('tg-home-active')?document.querySelector('.tg-home-host'):page();
+    // Emby opens a new home view for some returns and keeps the old one hidden
+    // before it: a copy of that one is an empty screen.
+    const homeHost=()=>{const hosts=[...document.querySelectorAll('.tg-home-host')];return hosts.find(usable)||hosts[0]||null;};
+    const backgroundRoot=()=>document.body.classList.contains('tg-home-active')?homeHost():page();
     const stamp=()=>[innerWidth,innerHeight,location.href,document.body.className.split(/\s+/).filter(n=>n&&n!=='tigerest-motion-busy').sort().join(' '),document.body.style.cssText].join('|');
     const rasterRoot=()=>document.body.classList.contains('tg-home-active')?backgroundRoot():document.body;
     const cacheReady=()=>!!cached&&cached.root===backgroundRoot()&&cached.epoch===epoch&&cached.stamp===stamp();
@@ -114,7 +117,7 @@
     // on a canvas, which needs no raster.
     let art=null,preparing=null;
     function prepareArt(){
-        const node=document.querySelector('.tg-home .tg-cover.is-selected img'),source=node?.complete&&node.naturalWidth&&url(node);
+        const node=homeHost()?.querySelector('.tg-home .tg-cover.is-selected img'),source=node?.complete&&node.naturalWidth&&url(node);
         if(!source||art?.source===source||preparing?.source===source||!window.TigerestHomeBackdrop?.decode)return;
         preparing?.controller.abort();
         const task=preparing={source,controller:new AbortController()},signal=task.controller.signal;
@@ -183,6 +186,8 @@
       .tigerest-motion-veil{background:#0b0d12}
       .tigerest-motion-frozen{filter:blur(var(--tigerest-motion-blur,7px))}
       .tigerest-motion-lens{-webkit-backdrop-filter:blur(var(--tigerest-motion-blur,7px));backdrop-filter:blur(var(--tigerest-motion-blur,7px))}
+      .tigerest-motion-tab{position:absolute;left:0;top:0;width:20px;height:3px;border-radius:3px}
+      .tigerest-motion-bar .tg-home-links [aria-current=page]::after{visibility:hidden}
       .tigerest-motion-scene>canvas{position:absolute;inset:0;width:100%;height:100%}
       .tigerest-motion-flight{position:fixed;left:0;top:0;z-index:2147483001;pointer-events:none!important}
       .tigerest-motion-part,.tigerest-motion-poster{position:absolute;left:0;top:0;transform-origin:0 0}
@@ -341,7 +346,7 @@
         job.done = true;
         if(!job.signal.aborted)job.controller.abort('complete');
         job.animations.forEach(a => a.cancel()); job.layers.forEach(n => n.remove());
-        job.held.forEach(release);
+        job.held.forEach(release);job.undo?.();
         job.canvases.forEach(n => { n.width = n.height = 1; });
         cancelAnimationFrame(job.frame);
         if (active === job) { active = null; document.body.classList.remove('tigerest-motion-busy'); }
@@ -400,7 +405,7 @@
     function finishArriving() { for (const a of arriving.splice(0)) { try { a.finish(); } catch {} } }
     async function run(kind, perform) {
         if (active || disposed) return;
-        endPan(); dropTail(); finishArriving();
+        endPan(); stopFinding(); dropTail(); finishArriving();
         changes(observer?.takeRecords()||[]);
         ensureStyle();
         // Only poster transitions consume a pending raster. Other routes must
@@ -452,7 +457,7 @@
         if (job.metric) job.metric.domCopies = (job.metric.domCopies || 0) + 1;
         const host = document.createElement('div'); host.className = 'tigerest-motion-frozen';
         if (!blur) { host.style.filter = 'none'; host.style.transform = 'none'; }
-        const home = document.body.classList.contains('tg-home-active') ? document.querySelector('.tg-home-host') : null;
+        const home = document.body.classList.contains('tg-home-active') ? homeHost() : null;
         const pairs = [], plainPrototypes = new Map();
         function customizedBuiltin(node) {
             if (node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || node.localName.includes('-')) return false;
@@ -632,8 +637,8 @@
     }
     function sync(job) { job.syncs?.forEach(fn => fn()); }
     async function simple(job,navigate) {
-        const before=page(), result=await navigate();
-        const target=await wait(job,()=>{const n=page();return n!==before?n:null;},1200);
+        const before=where(), result=await navigate();
+        const target=await wait(job,()=>{const now=where();return now!==before?page():null;},1200);
         if (target) await animate(job,target,[{opacity:0},{opacity:1}],{duration:110});
         job.metric.fallback=reduced()?'reduced-motion':'missing-poster';return result;
     }
@@ -717,11 +722,119 @@
     }
     // Keep the landed transforms when the animations are cancelled.
     function freeze(flight){for(const [node,transform] of flight.final)node.style.transform=transform;}
+    // The home and the favorites are two tabs of one Emby view: the page alone
+    // does not tell them apart.
+    const where=()=>homeActive()?'home':document.body.classList.contains('tg-favorites-active')?'favorites':page();
+    const finishEntrance=target=>{for (const a of target?.getAnimations?.()||[]) if (Number.isFinite(a.effect?.getComputedTiming().endTime)) {try{a.finish();}catch{}}};
+    const soft='cubic-bezier(.4,0,.6,1)';
+    // A window that is not shown draws no frames: it is not waited for.
+    const frames=async(job,n)=>{for(let i=0;i<n;i++)await Promise.race([new Promise(resolve=>requestAnimationFrame(resolve)),sleep(job,50)]);};
+    // A crisp opaque copy of the page on show, drawn before it is relied on.
+    // Its pictures come from the cache a moment after it is added, and each
+    // has the copy drawn again: let them in first, or the copy is still blank
+    // when the next page is being built or the animation is already running.
+    async function still(job,prepare){
+        const {cover,copy}=outgoing(job);
+        if(job.signal.aborted)return {cover,copy};
+        cover.style.willChange='transform, opacity';cover.style.opacity='.01';prepare?.(copy);
+        const pictures=[...copy.shadowRoot?.querySelectorAll('img[src]')||[]].filter(node=>node.decode);
+        await Promise.race([Promise.all(pictures.map(node=>node.decode().catch(()=>{}))),sleep(job,PICTURES_MS)]);
+        job.metric.picturesMs=performance.now()-job.start;
+        await primed(job,cover,nativeGlass()||android()?3:2);cover.style.opacity='1';
+        return {cover,copy};
+    }
+    // Changes the route under that copy. A slow route dims the copy, so the
+    // press is seen to have worked; nothing dark ever replaces the page.
+    async function routeUnder(job,cover,copy,navigate,arrived){
+        const dim=setTimeout(()=>animate(job,copy,[{opacity:1},{opacity:.62}],{duration:260,easing:'ease-out'}),DIM_AFTER_MS);
+        job.metric.routeStartMs=performance.now()-job.start;
+        try{
+            const result=await navigate();
+            const target=job.signal.aborted?null:await wait(job,arrived,2400,16);
+            job.metric.pageMs=performance.now()-job.start;
+            return {result,target};
+        }finally{clearTimeout(dim);}
+    }
+    const PICTURES_MS=180,DIM_AFTER_MS=260,DISSOLVE_MS=260,READY_MS=700,SLIDE_MS=420,SLIDE_READY_MS=340,LAND_WAIT_MS=700,COLD_WAIT_MS=620,SLIDE_EASE='cubic-bezier(.32,.72,0,1)';
+    // A page that a return brings back may still be bringing the work into
+    // view when the animation is over. It goes on until then, or until the
+    // viewer does something, or another transition starts.
+    let finding=null;
+    function stopFinding(){const f=finding;finding=null;f?.();}
+    function find(job,prepare){
+        stopFinding();
+        const controller=new AbortController(),types=['wheel','touchstart','pointerdown','keydown'];
+        const stop=()=>{controller.abort('superseded');for(const type of types)removeEventListener(type,stop,true);if(finding===stop)finding=null;};
+        for(const type of types)addEventListener(type,stop,{capture:true,passive:true});
+        finding=stop;
+        return Promise.resolve().then(()=>prepare(controller.signal)).catch(()=>{}).finally(stop);
+    }
+    // Back to a wall that has to be loaded first: one a work opened from the
+    // home belongs to, or one Emby has dropped since. The page stays as it is
+    // until the wall is there. The poster flies only to a card that is on
+    // screen by then; otherwise the pages dissolve, and the wall finishes
+    // loading and finding the work in full view.
+    async function settleBack(job,options,from,artwork,radius){
+        const before=page();
+        const {cover,copy}=await still(job);
+        if (job.signal.aborted && job.signal.reason !== 'resize') return;
+        const {result,target:shown}=await routeUnder(job,cover,copy,options.navigate,()=>{const n=page();return n!==before?n:null;});
+        job.metric.aim='settle';
+        if (job.signal.aborted) return result;
+        options.restoreScroll?.();
+        finishEntrance(shown);
+        if (shown && options.prepareTarget) find(job,options.prepareTarget);
+        // Most of the card has to show; a page that is complete without it is not waited for.
+        const onScreen=()=>{const n=options.findTarget(),b=usable(n)&&box(n);return b&&b.top>=0&&b.top+b.height*.6<=innerHeight&&b.left>=0&&b.right<=innerWidth?n:null;};
+        let target=null;
+        if(shown)await wait(job,()=>(target=onScreen())||options.complete?.(),COLD_WAIT_MS,16);
+        if (job.signal.aborted) return result;
+        if (!target) {
+            job.metric.fallback='missing-target';
+            await animate(job,cover,[{opacity:1},{opacity:0}],{duration:DISSOLVE_MS,easing:soft});
+            return result;
+        }
+        job.metric.targetMs=job.metric.posterFlightStartsMs=performance.now()-job.start;
+        const flight=stack(job,from,artwork,radius);
+        job.poster=flight.poster;job.posterFrom=from;hold(job,target);
+        const to=cardBox(target,from.width/from.height);
+        animate(job,flight.root,[{opacity:0},{opacity:1}],{duration:90});
+        const flying=fly(job,flight,'base',from,to,{duration:FLIGHT_MS+60,easing:'cubic-bezier(.32,.05,.2,1)'});
+        animate(job,cover,[{opacity:1},{opacity:0}],{duration:FLIGHT_MS,easing:soft});
+        const landAt=performance.now()+FLIGHT_MS+60;
+        job.metric.plannedEndMs=landAt-job.start;
+        await sleep(job,landAt-LATE_MS-performance.now());
+        if(job.signal.aborted)return result;
+        const late=usable(target)?cardBox(target,from.width/from.height):to;
+        if(differs(late,to)){job.metric.lateCorrection=true;fly(job,flight,'B',to,late,{duration:landAt-performance.now(),easing:'cubic-bezier(.4,0,.2,1)'});}
+        await sleep(job,landAt-PREDRAW_MS-performance.now());
+        if(!job.signal.aborted&&artworkReady(target))predraw(job,target);
+        await flying;
+        if(job.signal.aborted)return result;
+        return landed(job,flight,target,node=>cardBox(node,from.width/from.height),null,result);
+    }
+    // The last frame of a flight: hand the place over to the real card.
+    function landed(job,flight,target,landing,key,result){
+        const end=box(flight.poster),actual=landing(target);
+        job.metric.landedMs=performance.now()-job.start;
+        job.metric.landingErrorPx=Math.max(...['x','y','width','height'].map(k=>Math.abs(end[k]-actual[k])));
+        // A backdrop isn't a card placeholder. Never leave the old
+        // poster hovering above an interactive page while it loads.
+        if(detailArt(target))return result;
+        remember(key,actual);
+        freeze(flight);
+        job.metric.artworkPending=!artworkReady(target);
+        if (job.metric.artworkPending) handOver(job,flight,target);
+        else if (android()) handOver(job,flight,target,6);
+        return result;
+    }
     const transitions = {
         get busy() { return !!active; }, get last() { return last; },
+        // Brought in as a whole, the home leaves its own entrance out.
+        get carrying() { return ['slide','dissolve','poster'].includes(active?.metric.kind); },
         get cacheState(){changes(observer?.takeRecords()||[]);return {ready:cacheReady(),snapshot:cacheReady()&&!!cached.light,warming:!!warming,bytes:cacheReady()?cached.width*cached.height*4:0};},
         prewarm,invalidate,
-        cancel(reason = 'reset') { invalidate(false);dropTail();finishArriving();if (active) { const job=active;job.controller.abort(reason);clean(job); } },
+        cancel(reason = 'reset') { invalidate(false);stopFinding();dropTail();finishArriving();if (active) { const job=active;job.controller.abort(reason);clean(job); } },
         dispose(){
             disposed=true;transitions.cancel();observer?.disconnect();
             document.removeEventListener('DOMContentLoaded',observe);
@@ -740,6 +853,7 @@
             if (reduced() || !usable(source) || !artwork) return simple(job,options.navigate);
             const from=cardBox(source,options.returnCard?.aspect||2/3), previous=page(), begin=performance.now(), returning=options.direction==='return';
             if (from.width<1 || from.height<1) return simple(job,options.navigate);
+            if (returning && options.cold) return settleBack(job,options,from,artwork,getComputedStyle(source).borderRadius);
             const landing=node=>cardBox(node,from.width/from.height);
             const flight=stack(job,from,artwork,getComputedStyle(source).borderRadius);
             if (fromArt) animate(job,flight.root,[{opacity:0},{opacity:1}],{duration:COVER_MS});
@@ -773,7 +887,6 @@
             let glass=null;
             if(!hot){veil.style.opacity='0';glass=lens(job,cover);}
             job.metric.prepareMs=performance.now()-begin;
-            const soft='cubic-bezier(.4,0,.6,1)';
             // Reach an opaque blur before changing the real page. Slow routes stay
             // covered. Emby swaps a cached view at once, so a route started with
             // the fade showed the sharp new page through the half-faded cover.
@@ -796,20 +909,14 @@
             const result=await options.navigate();
             if (job.signal.aborted) return result;
             const missing=async(reason='missing-target')=>{job.metric.fallback=reason;await Promise.all([cover,glass,flight.root].map(n=>animate(job,n,[{opacity:1},{opacity:0}],{duration:220,easing:soft})));return result;};
-            // Give the router its full budget. Once the series is back, allow
-            // a short layout pass for an optional card, then reveal the page
-            // in place without scrolling to unrelated artwork.
-            if (options.optionalEpisodeCard) {
-                const restored=await wait(job,()=>{const next=page();return next!==previous && next;},2400,16);
-                if (!restored) return missing();
-            }
             if (options.prepareTarget) {
                 await wait(job,()=>page()!==previous && page());
                 if (!job.signal.aborted) options.restoreScroll?.();
-                if (!job.signal.aborted && !usable(options.findTarget())) await options.prepareTarget(job.signal);
+                // Bring the card into view, but never hold the page back for it:
+                // a wall that is still reading shows itself and goes on finding it.
+                if (!job.signal.aborted && !usable(options.findTarget())) await Promise.race([find(job,options.prepareTarget),sleep(job,LAND_WAIT_MS)]);
             }
-            let target=await wait(job,()=>{const n=options.findTarget();return page()!==previous && usable(n)?n:null;},options.optionalEpisodeCard?150:2400,16);
-            if (!target && options.optionalEpisodeCard) return missing('no-episode-card');
+            let target=await wait(job,()=>{const n=options.findTarget();return page()!==previous && usable(n)?n:null;},!returning||page()===previous?2400:LAND_WAIT_MS,16);
             if (target && returning) {
                 // Keep a visible card where it was left, so the predicted landing
                 // holds; only bring a card outside the window into view.
@@ -903,17 +1010,61 @@
             if(artworkReady(target))predraw(job,target);
             await Promise.all([reveal,sleep(job,landAt-performance.now())]);
             if(job.signal.aborted)return result;
-            const landed=box(flight.poster), actual=landing(target);
-            job.metric.landedMs=performance.now()-job.start;
-            job.metric.landingErrorPx=Math.max(...['x','y','width','height'].map(key=>Math.abs(landed[key]-actual[key])));
-            // A backdrop isn't a card placeholder. Never leave the old
-            // poster hovering above an interactive page while it loads.
-            if(detailArt(target))return result;
-            remember(key,actual);
-            freeze(flight);
-            job.metric.artworkPending=!artworkReady(target);
-            if (job.metric.artworkPending) handOver(job,flight,target);
-            else if (android()) handOver(job,flight,target,6);
+            return landed(job,flight,target,landing,key,result);
+        }); },
+        // Between two item pages: one picture fades into the next, in place.
+        // `arrived` gives the next page once the route has changed, `ready`
+        // says that its own picture is there.
+        dissolve({navigate,arrived,ready}) { return run('dissolve',async job => {
+            if (reduced()) return simple(job,navigate);
+            const before=page(), {cover,copy}=await still(job);
+            if (job.signal.aborted && job.signal.reason !== 'resize') return;
+            const {result,target}=await routeUnder(job,cover,copy,navigate,arrived||(()=>{const n=page();return n!==before?n:null;}));
+            if (job.signal.aborted) return result;
+            if (target && ready) await wait(job,()=>ready(target),READY_MS,16);
+            job.metric.readyMs=performance.now()-job.start;
+            if (job.signal.aborted) return result;
+            finishEntrance(target);
+            await animate(job,cover,[{opacity:1},{opacity:0}],{duration:DISSOLVE_MS,easing:soft});
+            return result;
+        }); },
+        // Between the tabs of the top bar: they stand side by side, so the
+        // pages do too. direction 1 brings the next page in from the right.
+        slide({navigate,direction=1,ready}) { return run('slide',async job => {
+            if (reduced()) return simple(job,navigate);
+            const from=where(), tabs=root=>[...root?.querySelectorAll('.tg-home-bar')||[]].find(usable), tab=bar=>bar?.querySelector('.tg-home-links [aria-current=page]');
+            const bar=tabs(backgroundRoot()||document), old=bar&&box(bar), mark=tab(bar)&&box(tab(bar)), accent=bar&&getComputedStyle(tab(bar)||bar,'::after').backgroundColor;
+            const {cover,copy}=await still(job,copy=>{const bar=tabs(copy.shadowRoot);if(bar)bar.style.willChange='transform';});
+            if (job.signal.aborted && job.signal.reason !== 'resize') return;
+            const {result,target}=await routeUnder(job,cover,copy,navigate,()=>{const now=where();return now&&now!==from?page():null;});
+            if (job.signal.aborted) return result;
+            if (!target) { job.metric.fallback='missing-page';await animate(job,cover,[{opacity:1},{opacity:0}],{duration:DISSOLVE_MS,easing:soft});return result; }
+            // In a layer of its own from here on, the page is drawn once and then only moved.
+            const layered=target.style.willChange;
+            target.style.willChange='transform';job.undo=()=>{target.style.willChange=layered;};
+            const wall=window.TigerestAnimeWall?.pageIn(target);
+            await Promise.race([Promise.all([wall?.drawn(SLIDE_READY_MS),ready&&wait(job,ready,SLIDE_READY_MS,16)]),sleep(job,SLIDE_READY_MS)]);
+            await frames(job,2);
+            if (job.signal.aborted) return result;
+            finishEntrance(target);
+            const way=direction<0?-1:1, shift=innerWidth*way, timing={duration:SLIDE_MS,easing:SLIDE_EASE}, moves=[];
+            job.metric.slideMs=performance.now()-job.start;job.metric.direction=way;
+            const across=(node,a,b)=>moves.push(animate(job,node,[{transform:`translate3d(${a}px,0,0)`},{transform:`translate3d(${b}px,0,0)`}],timing));
+            // A bar both pages have, in the same place, stays where it is: it
+            // moves against its page, and the pages pass behind it.
+            const next=tabs(backgroundRoot()||target), copied=tabs(copy.shadowRoot), there=next&&box(next), now=tab(next)&&box(tab(next));
+            if (old && there && copied && mark && now && !differs(old,there) && Math.abs(mark.y-now.y)<1) {
+                job.metric.bar='shared';
+                across(copied,0,shift);across(next,shift,0);
+                const line=document.createElement('div');line.className='tigerest-motion-tab';line.style.background=accent;
+                layer(job).append(line);
+                for(const node of [copied,next])node.classList.add('tigerest-motion-bar');
+                const undo=job.undo;job.undo=()=>{undo();next.classList.remove('tigerest-motion-bar');};
+                const at=r=>`translate3d(${r.x+r.width/2-10}px,${r.bottom-3}px,0)`;
+                moves.push(animate(job,line,[{transform:at(mark)},{transform:at(now)}],timing));
+            }
+            across(cover,0,-shift);across(target,shift,0);
+            await Promise.all(moves);
             return result;
         }); },
         library({gallery,navigate,samePage = false}) { return run('library',async job => {
