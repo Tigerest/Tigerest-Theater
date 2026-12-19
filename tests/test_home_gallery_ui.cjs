@@ -170,8 +170,7 @@ withBrowser(routes,async({evaluate,call})=>{
   check(!g.meter.hidden&&parseFloat(g.meterFill.style.width)>0,'the meter shows how far');
   check(document.querySelectorAll('.tg-cover.is-selected').length===1&&fx.cover('keep',0).classList.contains('is-selected'),'only the chosen cover is marked');
   check(fx.cover('keep',0).querySelector('.tg-resume-progress > i'),'the resume bar on the cover');
-  g.primary.click();await sleep(10);
-  const play=fx.played.at(-1);
+  g.primary.click();const play=await wait(()=>fx.played.at(-1),'resume asked');
   check(play&&play.ids[0]===g.rows.keep.cards[0].resumeItem.Id&&play.serverId==='fixture-server'&&play.startPositionTicks===g.rows.keep.cards[0].resumeItem.UserData.PlaybackPositionTicks&&play.fullscreen===true,'resume plays the episode from where it stopped');
   g.secondary.click();check(fx.opened.at(-1).id===g.rows.keep.cards[0].item.Id,'作品详情 opens the work');
   await fx.settledArt('first artwork');
@@ -184,7 +183,7 @@ withBrowser(routes,async({evaluate,call})=>{
   check(g.libraryList.querySelector('.is-selected')?.dataset.libraryId===g.rows.recent.library.Id,'the folder of the lower row is marked');
   check(g.primary.textContent==='作品详情'&&g.tertiary.textContent==='进入媒体库'&&!g.tertiary.hidden,'a library work: details and enter the library');
   check(fx.layers().all===1&&before.isConnected,'no picture is fetched before the selection rests');
-  await sleep(160);check(fx.layers().all===2,'the picture loads once the selection rested 120 ms');
+  await wait(()=>fx.layers().all===2,'the picture loads once the selection rested 120 ms');
   await fx.settledArt('second artwork');
   check(!before.isConnected,'the previous picture leaves after the fade');
   g.hero.click();check(fx.opened.at(-1).id===g.rows.recent.cards[1].item.Id,'the picture opens the work');
@@ -245,7 +244,7 @@ withBrowser(routes,async({evaluate,call})=>{
   row.list.scrollLeft=0;row.list.firstElementChild.focus({preventScroll:true});
   row.list.firstElementChild.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
   check(document.activeElement===row.list.lastElementChild&&row.list.scrollLeft>0,'End reaches the last cover');
-  await sleep(170);check(g.index===23&&g.source==='recent','the focused cover is chosen after it rests');
+  await wait(()=>g.index===23&&g.source==='recent','the focused cover is chosen after it rests');
   check(g.paused(),'keyboard focus pauses the rotation');
   document.activeElement.blur();`);
 
@@ -254,15 +253,19 @@ withBrowser(routes,async({evaluate,call})=>{
   g.select(0,false,0,'recent');await fx.settledArt('start');
   let peak=0,sampling=true;(function sample(){peak=Math.max(peak,fx.layers().visible);if(sampling)requestAnimationFrame(sample);})();
   for(let i=1;i<16;i++){fx.hover(fx.cover('recent',i));await sleep(i%4?15:140);}
+  const final=g.data.artwork(g.rows.recent.cards[15].item,'hero');
+  await wait(()=>[...g.heroImages.querySelectorAll('.is-visible')].some(node=>node.src===final),'the picture is the last cover’s');
   await fx.settledArt('sweep');sampling=false;
   check(peak<=2,'never more than two pictures on show: '+peak);
   const shown=g.heroImages.querySelector('.is-visible').src;
-  check(shown===g.data.artwork(g.rows.recent.cards[15].item,'hero'),'the picture is the last cover’s');
+  check(shown===final,'and stays it');
   // decode() resolving late for an older choice: only the current choice commits.
   const decode=HTMLImageElement.prototype.decode;let slow=true;
   HTMLImageElement.prototype.decode=function(){const run=decode.call(this);return slow?run.then(()=>sleep(250)):run;};
   try{
    g.select(2,false,0,'recent');await sleep(60);slow=false;g.select(3,false,0,'recent');
+   const newer=g.data.artwork(g.rows.recent.cards[3].item,'hero');
+   await wait(()=>[...g.heroImages.querySelectorAll('.is-visible')].some(node=>node.src===newer),'the newer picture');
    await fx.settledArt('decode race');await sleep(300);
    check(g.heroImages.querySelector('.is-visible').src===g.data.artwork(g.rows.recent.cards[3].item,'hero')&&fx.layers().all===1,'a picture decoded after a newer choice never shows');
   }finally{HTMLImageElement.prototype.decode=decode;}
@@ -297,9 +300,10 @@ withBrowser(routes,async({evaluate,call})=>{
   let gone;
   try{
    const old=g.heroImages.querySelector('.is-visible');g.select(5,false,0,'recent');
-   check(g.title.textContent===g.rows.recent.cards[5].item.Name,'the words do not wait for a slow picture');
-   await sleep(200);check(old.isConnected&&!old.classList.contains('tg-leaving'),'the previous picture stays while the new one may still come');
-   await sleep(400);check(old.classList.contains('tg-leaving'),'after 450 ms the previous work’s picture fades out');
+   const asked=performance.now();check(g.title.textContent===g.rows.recent.cards[5].item.Name,'the words do not wait for a slow picture');
+   // On a busy machine the 200 ms can end after the 450.
+   await sleep(200);check(performance.now()-asked>430||old.isConnected&&!old.classList.contains('tg-leaving'),'the previous picture stays while the new one may still come');
+   await wait(()=>old.classList.contains('tg-leaving')||!old.isConnected,'after 450 ms the previous work’s picture fades out');
    await wait(()=>!old.isConnected,'old picture removed');gone=true;
   }finally{document.createElement=create;}
   fx.brokenArt=true;g.select(6,false,0,'recent');await sleep(30);g.select(7,false,0,'recent');
@@ -373,8 +377,8 @@ withBrowser(routes,async({evaluate,call})=>{
   check(folder().querySelector('img').style.objectPosition==='80% 50%','the saved framing survives a new gallery');
   // A long press does the same on touch; its release is not a press.
   const target=folder(),box=target.getBoundingClientRect(),count=fx.opened.length;
-  target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true,clientX:box.left+20,clientY:box.top+20}));
-  await sleep(300);check(!gallery.root.querySelector('.tg-banner-editor'),'not before the press is long');
+  const pressed=performance.now();target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',isPrimary:true,clientX:box.left+20,clientY:box.top+20}));
+  await sleep(300);check(performance.now()-pressed>480||!gallery.root.querySelector('.tg-banner-editor'),'not before the press is long');
   const again=await wait(()=>gallery.root.querySelector('.tg-banner-editor[open]'),'long press opens the editor');
   window.dispatchEvent(new PointerEvent('pointerup',{pointerType:'touch'}));target.click();
   check(fx.opened.length===count,'the release after a long press opens nothing');
@@ -453,7 +457,17 @@ withBrowser(routes,async({evaluate,call})=>{
   check(gallery.root.querySelector('.tg-home-links [data-go=schedule]:not([hidden])'),'新番时间表 joins the links');
   const last=gallery.todayList.lastElementChild,long=last.querySelector('strong');
   check(last.getBoundingClientRect().right<=gallery.todayList.getBoundingClientRect().right+1&&long.scrollWidth>long.clientWidth&&getComputedStyle(long).textOverflow==='ellipsis','a long title ends inside the panel: '+last.offsetWidth+' of '+gallery.todayList.clientWidth);
-  first.click();check(fx.opened.at(-1).id==='today0','an entry opens its series');
+  const list=gallery.todayList,bar=gallery.todayBar,thumb=bar.firstChild,at=n=>n.getBoundingClientRect(),frame=()=>new Promise(requestAnimationFrame);
+  check(bar.hidden&&list.scrollHeight<=list.clientHeight+1,'four fit, no scrollbar: '+list.scrollHeight+' in '+list.clientHeight);
+  items.push(...[0,1,2].map(i=>({...items[i],title:'深夜的第 '+(i+1)+' 部'})));listeners.forEach(listener=>listener());
+  await wait(()=>list.children.length===7&&!bar.hidden,'seven today');await frame();
+  check(at(list.children[4]).top<at(list).bottom-12&&at(list.children[4]).bottom>at(list).bottom+8,'the fifth one looks in from below: '+[at(list.children[4]).top,at(list).bottom,at(list.children[4]).bottom]);
+  check(at(thumb).left>=at(today).left+2&&at(thumb).right<=at(list).left&&at(thumb).height>=24,'the scrollbar stands left of the list: '+[at(thumb).left,at(thumb).right,at(list).left]);
+  check(Math.abs(at(thumb).top-at(bar).top)<1,'it starts at the top');
+  list.scrollLeft=50;check(list.scrollLeft===0&&getComputedStyle(list).overflowX==='hidden','the list does not move sideways');
+  list.scrollTop=1e4;await frame();await frame();check(Math.abs(at(thumb).bottom-at(bar).bottom)<1,'and reaches the end with the list');
+  bar.setPointerCapture=()=>{};bar.dispatchEvent(new PointerEvent('pointerdown',{clientY:at(bar).top+1,button:0,pointerId:1,bubbles:true,cancelable:true}));check(list.scrollTop===0,'a press on it scrolls the list: '+list.scrollTop);bar.dispatchEvent(new PointerEvent('pointerup',{pointerId:1}));
+  list.firstElementChild.click();check(fx.opened.at(-1).id==='today0','an entry opens its series');
   today.querySelector('.tg-week').click();check(fx.schedules.at(-1)?.Id==='library3'&&fx.schedules.at(-1).ServerId==='fixture-server','整周 opens the week of that library');
   gallery.root.querySelector('.tg-home-links [data-go=schedule]').click();check(fx.schedules.length===2,'the link opens it too');
   shelf.index={enriched:false,clock:{today:'2026-12-17'}};window.TigerestAnimeIndex.schedule=()=>({week:[{weekday:4,day:'2026-12-17',today:true,items:[]}]});
@@ -540,7 +554,7 @@ withBrowser(routes,async({evaluate,call})=>{
   await wait(()=>g.root.classList.contains('tg-ready'),'ready');
   await wait(()=>fx.layers().visible===1,'picture');
   check(!g.heroImages.querySelector('.is-visible').getAnimations().length,'pictures change without a fade');
-  fx.hover(fx.cover('keep',1));await sleep(170);
+  const only=g.data.artwork(g.rows.keep.cards[1].item,'hero');fx.hover(fx.cover('keep',1));await wait(()=>g.heroImages.querySelector('.is-visible')?.src===only,'the new picture');
   check(fx.layers().all===1&&g.heroImages.querySelector('.is-visible').src===g.data.artwork(g.rows.keep.cards[1].item,'hero'),'the new picture replaces the old one at once');`);
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
 

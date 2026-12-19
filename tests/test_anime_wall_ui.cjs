@@ -510,6 +510,9 @@ const run = async ({evaluate, call}) => {
     assert.deepEqual(week.days, ['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
     assert.match(week.today, /周三.*今天/, 'the day the cases are set on');
     assert.deepEqual([week.title, week.absent, week.toggles], ['新番时间表', 0, ['只看我在追的', '展示全部当季新番', '回海报墙']], 'only what the library holds, until asked: ' + JSON.stringify(week));
+    // A plain frame in the colour of today said nothing about what it marks.
+    const marks = await evaluate(`[...document.querySelectorAll('.sc-item')].map(node => [node.classList.contains('mine'), node.querySelector('.sc-mine')?.textContent || ''])`);
+    assert.ok(marks.some(([mine]) => mine) && marks.every(([mine, tag]) => tag === (mine ? '在追' : '')), 'what is being followed says so: ' + JSON.stringify(marks));
     await shot('04-schedule');
     // A window too narrow for seven readable days (a tablet held upright) scrolls sideways, today in view.
     await size(834, 1100);

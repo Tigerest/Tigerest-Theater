@@ -198,6 +198,17 @@ withBrowser({
     assert.deepEqual(await evaluate('hero(6)'),hidden,'no still requested while waiting for settings');
     await evaluate('state.releaseSettings()');
     await wait('cards().length===28');
+    // The maid lies on the line under the tabs, clear of them and of every press.
+    for (const [width, shows] of [[834,true],[390,false],[1440,true]]) {
+        await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+        await wait('innerWidth==='+width);
+        const maid = await evaluate(`(()=>{const box=n=>n.getBoundingClientRect(),head=q('.tg-detail-section-head'),maid=q('.tg-detail-maid'),tabs=[...head.children].filter(n=>n.offsetWidth);
+            return {shows:!!maid.getClientRects().length,above:Math.round(box(head).bottom-box(maid).bottom),room:box(maid).left-box(tabs.at(-1)).right,right:box(head).right-box(maid).right,
+                events:getComputedStyle(maid).pointerEvents,hidden:maid.getAttribute('aria-hidden')}})()`);
+        assert.equal(maid.shows,shows,'the maid at '+width+': '+JSON.stringify(maid));
+        assert.deepEqual([maid.events,maid.hidden],['none','true']);
+        if (shows) assert.ok(maid.above>=0&&maid.above<=2&&maid.room>16&&maid.right>=0,'on the line, right of the tabs at '+width+': '+JSON.stringify(maid));
+    }
     assert.deepEqual(await evaluate('hero(6)'),hidden,'protected episode header');
     const card = visible => ({title:visible,still:visible,overview:visible,label:visible,protected:!visible});
     assert.deepEqual(await evaluate('cardInfo(6)'),card(false));

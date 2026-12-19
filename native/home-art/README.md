@@ -1,6 +1,6 @@
 # 首页图片
 
-3.3.6 起首页用的图，全部为本项目原创，由内置 imagegen 生成。图中没有文字和箭头，名称由首页按服务器上的真实名称绘制；图片不绑定服务器、媒体库 ID 或作品。桌面从 Qt 资源加载，Android 通过 WebViewAssetLoader，iPhone / iPad 和 Apple TV 由 `apple/tools` 下的脚本拷进包里。这个文件夹里的 PNG 会全部打包，不要把草稿放进来。
+3.3.6 起首页和作品页用的图，全部为本项目原创，由内置 imagegen 生成。图中没有文字和箭头，名称由首页按服务器上的真实名称绘制；图片不绑定服务器、媒体库 ID 或作品。桌面从 Qt 资源加载，Android 通过 WebViewAssetLoader，iPhone / iPad 和 Apple TV 由 `apple/tools` 下的脚本拷进包里。这个文件夹里的 PNG 会全部打包，不要把草稿放进来。
 
 ## 媒体夹横幅
 
@@ -27,6 +27,7 @@
 | river | 1800 × 600 | 首页页尾的河岸 |
 | nap | 480 × 320 | 趴在「继续观看」海报上沿打盹 |
 | empty | 480 × 480 | 还没有作品时 |
+| lounge | 720 × 374 | 作品页和单集页，趴在「剧集 / 评论」那条线上；手机不显示 |
 | reel | 160 × 160 | 「继续观看」标题旁 |
 | parcel | 160 × 160 | 「最近入库」标题旁 |
 | tv | 160 × 160 | 「今日放送」标题旁 |
@@ -81,3 +82,7 @@ Create ONE borderless full bleed panoramic artwork for an ultra-wide media libra
 ## album
 
 正方形 1:1 原生透明 PNG。为深蓝黑底的日系动画影院画一枚 Q 版小道具图标，只有一个实物。仿手绘赛璐璐，圆润厚实，外轮廓是粗而流畅的深蓝紫线，内部线条更细，干净大色块、两阶阴影，左上暖白高光，右下紫蓝暗面。轻微俯视的四分之三视角，正面朝左前方，露出一点右侧面。整件道具在正中心，长边约占画布 80%，四周均匀透明留空，缩到 40px 必须轮廓直观、重点突出。没有背景、地面、落地投影、贴纸白边、外发光、漂浮符号、文字、字母、数字、品牌标志、水印、界面或边框。两张参考图仅用来统一系列的线条、上色、樱粉和深靛蓝。只画一本合着的厚实硬壳小相册，略微倾斜，露出大面积封面，左边是圆弧书脊，下面和右边看得到厚厚的奶油色纸页断面。深靛蓝偏紫的圆角封面正中一枚大大的樱粉色猫爪印，一块肉垫加四个圆趾垫，造型简洁。靠近书本下缘右侧，从页间伸出一截樱粉丝带书签，带同色小蝴蝶结和短燕尾，蝴蝶结不遮挡爪印。只保留这两处装饰。不要纸箱、光盘、放映机、猫脸、任何标题、照片或其他物品。
+
+## lounge
+
+Landscape panoramic 2:1 canvas, exactly twice as wide as tall. Draw one finished Japanese anime chibi mascot cutout in native transparent RGBA PNG. Reference 1 maid.png defines this original character. Reference 2 maid-nap.png and reference 3 maid-empty.png define the exact chibi art series to match: same huge round head, tiny body, plump rosy cheeks with fine blush ticks, big luminous amethyst gradient eyes with bright catchlights, small delicate mouth, rich precise dark plum ink outlines, smooth layered cel shading with pink and mauve reflected light. Reproduce her scalloped white ruffled maid headband, violet-black bangs with glossy pink facets, a single hollow pink cat-head silhouette barrette with two pins on HER LEFT fringe (viewer RIGHT), exactly two long flowing dark purple ponytails, one tied with a large rose-pink bow on each side, black puff sleeve maid dress with white frilled cuffs and shoulder ruffles, white apron and large pink bow at her throat. Clean warm peach and cool lavender rim highlights painted INSIDE the dark hair and fabric contours so the edges read on a very dark UI. No exterior glow, no sticker border. New pose: she lies fully prone on her tummy watching her favorite anime off frame to the LEFT. Her large head is in the left third, turned three-quarter toward screen LEFT, BOTH beautiful eyes wide open gazing left, smiling sweetly. Her chin is raised. BOTH hands gently cup her cheeks, one hand on each cheek, with small relaxed fingers. Both forearms rise from two elbows planted side by side on the same level. Her short chibi body lies horizontally toward the RIGHT, fully dressed, voluminous dark skirt and white frilly apron neatly draped over hips, thighs and knees. At far RIGHT two small white-stockinged lower legs bend upward behind her at the knees, ankles gently crossed, two distinct black round-toe Mary Jane shoes, toes pointing up. Wholesome modest pose, no exposed thighs or underskirt. Far ponytail spills down behind the left side of her face, near ponytail flows from the right pink bow over her back and curls onto the baseline beside the skirt. At the far left just beside the elbow place a small unbranded pink-and-cream vertically striped popcorn tub filled with golden popcorn, its flat bottom exactly aligned to both elbows, bottom of torso, skirt hem and hair tips. Very important: align all lowest contact points on ONE perfectly level invisible horizontal baseline at 98% canvas height, like a character resting directly on the top edge of a webpage divider. Nothing hangs below that level. Eye-level view with no ground perspective. Fill the frame to within 1-2% of the four edges while keeping every contour intact. All space outside the figure and bucket must be fully transparent. Absolutely NO drawn baseline, floor, cast shadow, contact shadow, ambient haze, glow, backdrop, gradient background, loose crumbs, symbols, text, logos, watermarks or other props. No book, no screen. One single illustration.

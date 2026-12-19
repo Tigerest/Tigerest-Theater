@@ -1077,7 +1077,7 @@
         root.setAttribute('data-tigerest-owned', 'detail-page');
         style.textContent = `
             .tg-detail-sections {
-                box-sizing:border-box; width:100%; min-width:0; margin:0;
+                position:relative; box-sizing:border-box; width:100%; min-width:0; margin:0;
                 padding-left:var(--tg-detail-left,4vw); padding-right:var(--tg-detail-right,4vw);
                 color:var(--tgs-text,#f6f8fc); font-family:inherit; text-align:start;
             }
@@ -1114,6 +1114,13 @@
                 .tg-detail-section-head { gap:20px; }
                 .tg-detail-section-head [role="tab"] { height:44px; font-size:15px; }
             }
+            /* She lies on the line under the tabs, where the picture has faded out. */
+            .tg-detail-maid {
+                position:absolute; right:calc(var(--tg-detail-right,4vw) + 1.6vw); top:calc(clamp(60px,7.6vw,76px) - 1px); z-index:1;
+                width:clamp(210px,21vw,330px); aspect-ratio:720/374; transform:translateY(-100%); pointer-events:none;
+                background:var(--tg-art-lounge) 50% 100% / contain no-repeat;
+            }
+            @media (max-width:760px), (max-height:520px) { .tg-detail-maid { display:none; } }
             .tg-detail-section-empty { padding-block:28px 44px; line-height:1.75; color:#aab7cb; overflow-wrap:anywhere; }
             /* Only the comment panel is visible beside the tab list in this state.
                Leave Emby's row spacing alone when other native sections are active. */
@@ -1131,7 +1138,9 @@
         episodes.className = 'tg-detail-episodes'; episodes.id = prefix + 'episodes';
         empty.className = 'tg-detail-section-empty'; empty.id = prefix + 'empty';
         empty.setAttribute('role', 'status'); empty.hidden = true;
-        root.append(style, head, episodes, empty);
+        const maid = document.createElement('div');
+        maid.className = 'tg-detail-maid'; maid.setAttribute('aria-hidden', 'true');
+        root.append(style, head, maid, episodes, empty);
         const count = document.createElement('small');
         const tabs = Object.keys(labels).map(key => {
             const tab = document.createElement('button');
