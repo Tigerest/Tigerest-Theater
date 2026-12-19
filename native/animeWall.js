@@ -333,6 +333,8 @@
     .tgw .tw-strip-title span { font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tgw .tw-strip-facts { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; max-height: 21px; overflow: hidden; font-size: 13px; color: var(--dim); }
     .tgw .tw-strip-facts .score { color: var(--gold); font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+    /* The facts row clips at one line. Move the separator and count together. */
+    .tgw .tw-strip-votes { display: inline-block; white-space: nowrap; }
     .tgw .tw-strip-facts label { color: var(--mute); margin-right: 5px; }
     .tgw .tw-strip button.add { border: 0; background: none; padding: 0; color: inherit; border-bottom: 1px dashed #ffffff40; transition: color .15s, border-color .15s; }
     .tgw .tw-strip button.add:hover { color: var(--gold); border-bottom: 1px solid var(--gold); }
@@ -350,6 +352,8 @@
     .tgw .tw-strip-actions { display: flex; gap: 8px; min-width: max-content; }
     @media (min-width: 761px) and (max-width: 960px) {
         .tgw .tw-strip { padding-inline: 16px; gap: 14px; }
+        .tgw .tw-strip-thumb { width: 68px; height: 102px; align-self: center; }
+        .tgw .tw-strip-title b { flex-shrink: 0; max-width: 100%; }
         .tgw .tw-strip-actions .tw-btn { padding-inline: 10px; }
     }
     .tgw .tw-btn { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--glass); color: var(--dim); font-size: 13px; white-space: nowrap; transition: background .18s, color .18s, box-shadow .2s, transform .2s var(--ease), filter .2s; }
@@ -522,7 +526,10 @@
     const adder = (key, value) => `<button class="add" data-facet="${key}" data-value="${esc(value)}" data-add="1">${esc(value)}</button>`;
     function facts(info, enriched, hasFacet) {
         const out = [];
-        if (enriched && info.score) out.push(`<span><span class="score">${Number(info.score).toFixed(1)}</span> Bangumi${info.rank ? ' #' + info.rank : ''}${info.votes ? ' · ' + people(info.votes) + '人评分' : ''}</span>`);
+        if (enriched && info.score) {
+            const votes = info.votes ? ` <span class="tw-strip-votes">· ${people(info.votes)}人评分</span>` : '';
+            out.push(`<span><span class="score">${Number(info.score).toFixed(1)}</span> Bangumi${info.rank ? ' #' + info.rank : ''}${votes}</span>`);
+        }
         else if (info.tmdbRating) out.push(`<span><span class="score">${Number(info.tmdbRating).toFixed(1)}</span> TMDB</span>`);
         if (enriched && info.source) out.push(`<span><label>原作</label>${hasFacet('source') ? adder('source', info.source) : esc(info.source)}</span>`);
         if (info.studios?.length) out.push(`<span><label>${info.kind === 'movie' ? '制作' : '动画制作'}</label>${info.studios.map(name => hasFacet('studio') ? adder('studio', name) : esc(name)).join('、')}</span>`);

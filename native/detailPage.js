@@ -414,6 +414,10 @@
         .itemView.tg-detail-live.tg-detail-has-art .detailTextContainer { display: flex; flex-direction: column; align-items: flex-start; max-width: min(54vw, 790px); }
         .tg-detail-live.tg-detail-has-art .detailTextContainer > * { max-width: 100%; }
         .tg-detail-live.tg-detail-has-art .mainDetailButtons { flex-wrap: wrap; }
+        /* Keep the episode copy narrow, but let the admin actions use the remaining hero width. */
+        .tg-detail-live.tg-detail-has-art[data-tg-type="Episode"] .detailTextContainer > .mainDetailButtons {
+          width: max-content; max-width: calc(100vw - var(--tg-detail-left) - var(--tg-detail-right));
+        }
         .tg-detail-live.tg-detail-has-art .detailResumeInfo { order: 2; flex-basis: 100%; }
         .tg-detail-live .tg-detail-art::after { background: linear-gradient(180deg,#080b10bc,transparent 32%,transparent 56%,var(--tgs-bg,#10131A) 99.5%); }
       }

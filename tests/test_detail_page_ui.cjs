@@ -503,6 +503,41 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
     await evaluate(`document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
+    // Emby 4.10 puts the administrator's delete action beside More. Its
+    // 22.3px icons plus 7.8px spacing make six controls wider than the copy.
+    for (const width of [800,834,1024]) {
+        await size(width, 1080);
+        await until("document.querySelector('#a.tg-detail-has-art[data-tg-type=Episode]')", 'wide episode art');
+        const rows = await evaluate(`(() => {
+            const text = document.querySelector('#a .detailTextContainer'), row = document.createElement('div');
+            row.className = 'mainDetailButtons tw-watch-on';
+            row.style.display = 'flex';
+            row.innerHTML = '<button class="detailButton raised btnResume">继续播放<span class="tg-track-time"></span></button>' +
+                '<button class="detailButton raised tw-detail-entry">一起看</button>' +
+                ['已看','收藏','删除','更多'].map(t => '<button class="detailButton fab" title="'+t+'">●</button>').join('');
+            for (const button of row.querySelectorAll('.raised')) {
+                button.style.cssText = 'display:inline-flex;align-items:center;white-space:nowrap;flex:none';
+                button.insertAdjacentHTML('afterbegin','<i style="width:22.3px;margin-right:7.8px"></i>');
+            }
+            text.append(row);
+            try {
+                const measure = (time, limited = false) => {
+                    if (limited) row.style.setProperty('--tg-detail-right', '50vw');
+                    row.querySelector('.tg-track-time').textContent = time;
+                    const boxes = [...row.children].map(n => n.getBoundingClientRect());
+                    const available = limited ? innerWidth / 2 : text.closest('.detailMainContainer').getBoundingClientRect().right;
+                    return {copy: text.offsetWidth, actions: row.offsetWidth, limited,
+                        fits: boxes.every(b => b.width >= 44 && b.right <= available + 1) && row.scrollWidth <= row.clientWidth + 1,
+                        oneRow: boxes.every(b => b.top === boxes[0].top)};
+                };
+                return [measure('10:42'), measure('1:23:45'), measure('1:23:45', true)];
+            } finally { row.remove(); }
+        })()`);
+        for (const {copy, actions, limited, fits, oneRow} of rows) {
+            assert.ok(copy <= Math.round(width * .54) && fits && (limited ? !oneRow : actions > copy && oneRow),
+                'episode actions use available width and respect the right inset at ' + width + ': ' + JSON.stringify(rows));
+        }
+    }
     for (const [width, height, safe] of [[390,844,38], [360,800,0], [320,690,0], [768,1024,0]]) {
         await size(width, height);
         const {play, trailer, admin, longActions, ...m} = await evaluate('(' + compactEpisode.toString() + ')(' + safe + ',' + JSON.stringify(EPISODE) + ')');
