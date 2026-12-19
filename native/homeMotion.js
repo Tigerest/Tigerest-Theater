@@ -313,6 +313,9 @@
                     // Fly back to where the card was left; a library opened from home
                     // was never shown, so it reuses where this work's card was before.
                     await effect('poster', {source: posterNode(returning.itemId, true), itemId: returning.itemId,
+                        // Resume links and episode switches have no originating card.
+                        // The restored series can be showing comments or another season.
+                        optionalEpisodeCard: nested && returning.type === 'Episode' && !returning.source,
                         findTarget: () => pressed() || posterNode(targetId), prepareTarget: nested ? undefined : async signal => {
                             targetId = await prepareLibraryPoster(returning.itemId,signal,returning.presentationKey,fromHome ? returning.library : null) || targetId;
                         }, navigate, direction: 'return', landingRect: returning.sourceRect, returnCard: returning.returnCard, revealCards: !nested,
