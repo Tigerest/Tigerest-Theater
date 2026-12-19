@@ -158,13 +158,13 @@ const run = async ({evaluate, call}) => {
     // The fixed filter rail leaves little width on a portrait tablet. Both
     // buttons must keep their text and padding, including a season number.
     if (!process.env.TIGEREST_ANDROID_FIXTURE) {
-        for (const width of [768, 834]) {
+        for (const width of [768, 820, 834]) {
             await size(width, 1080); await frames();
             const clipped = await evaluate(`(() => {
                 const row = document.querySelector('.tw-strip-actions'), play = row.querySelector('.primary');
                 const original = play.textContent, errors = [];
                 try {
-                    for (const label of [original, '继续看 第 8 集', '继续看 第 12 季 第 123 集']) {
+                    for (const label of [original, '继续看 第 8 集', '继续看 第 2 季 第 12 集', '继续看 第 12 季 第 123 集']) {
                         play.textContent = label;
                         const strip = row.closest('.tw-strip').getBoundingClientRect();
                         for (const button of row.querySelectorAll('button')) {
@@ -174,10 +174,29 @@ const run = async ({evaluate, call}) => {
                                 errors.push(button.textContent);
                         }
                     }
+                    // Reproduce the iPad case without changing the fixture's ranking or filter data.
+                    play.textContent = '继续看 第 2 季 第 12 集';
+                    const main = row.closest('.tw-strip').querySelector('.tw-strip-main');
+                    const copy = main.cloneNode(true);
+                    main.replaceWith(copy);
+                    try {
+                        const title = copy.querySelector('.tw-strip-title b'), facts = copy.querySelector('.tw-strip-facts');
+                        title.textContent = '花城物语';
+                        copy.querySelector('.tw-strip-title span').textContent = 'はなまち物語';
+                        const votes = facts.querySelector('.tw-strip-votes');
+                        if (!votes) return ['missing vote count'];
+                        votes.previousSibling.textContent = ' Bangumi #520 ';
+                        votes.textContent = '· 1200人评分';
+                        const bounds = facts.getBoundingClientRect(), group = votes.getBoundingClientRect();
+                        if (title.scrollWidth > title.clientWidth) errors.push(title.textContent);
+                        const visible = group.top < bounds.bottom;
+                        const fits = group.right <= bounds.right + 0.5 && group.bottom <= bounds.bottom + 0.5;
+                        if ((visible && !fits) || (!visible && innerWidth >= 834)) errors.push(votes.textContent);
+                    } finally { copy.replaceWith(main); }
                 } finally { play.textContent = original; }
                 return errors;
             })()`);
-            assert.deepEqual(clipped, [], 'the wall preserves both action labels at ' + width);
+            assert.deepEqual(clipped, [], 'the wall preserves both actions and never shows a partial vote count at ' + width);
         }
         await size(1440, 900); await frames();
     }
