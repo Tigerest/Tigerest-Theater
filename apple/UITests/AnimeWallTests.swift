@@ -507,7 +507,8 @@ final class AnimeWallTests: XCTestCase {
         XCTAssertEqual(status(app).kept, 0, "and nothing is written back afterwards: " + gone.text)
     }
 
-    /// Shared e791381 on the real wall, with the app's poster flight: a work opened from a filtered,
+    /// Shared e791381 on the real wall, with the app's page changes: the poster flies between the wall and
+    /// a work, and the pages of one work dissolve into each other (shared 5723d1e). A work opened from a filtered,
     /// scrolled wall, an episode reached by its card, the show's title link back to the work and Back
     /// to the wall; then the resume link, the next episode (it takes the place of the first) and the
     /// system's Back twice; then the resume link, the show's title and the system's Back. Each Back
@@ -522,8 +523,8 @@ final class AnimeWallTests: XCTestCase {
                   let range = Range(match.range(at: 1), in: text) else { return "" }
             return String(text[range])
         }
-        // Every step below flies once. The route can reach its page a moment before that flight starts (忙 still 0),
-        // so a step is over when its flight has been counted as well, not on the route alone.
+        // Every step below is one transition, a flight or a dissolve. The route can reach its page a moment before it
+        // starts (忙 still 0), so a step is over when its transition has been counted as well, not on the route alone.
         var awaited = 0
         func settled(_ what: String, timeout: TimeInterval = 10, _ done: @escaping (String) -> Bool) {
             awaited += 1
@@ -531,7 +532,7 @@ final class AnimeWallTests: XCTestCase {
             func over() -> Bool { (Int(value("共")) ?? -1) >= awaited && value("忙") == "0" && done(value("栈")) }
             while !over(), Date() < end { Thread.sleep(forTimeInterval: 0.3) }
             if over() { return }
-            // Late: what the page shows, then whether the flight ends at all within 30 s more.
+            // Late: what the page shows, then whether the transition ends at all within 30 s more.
             let late = line()
             keep(app, "回墙-超时-" + what)
             let more = Date().addingTimeInterval(30)
@@ -540,6 +541,13 @@ final class AnimeWallTests: XCTestCase {
         }
         func flights() -> [String] { value("飞").split(separator: ",").map(String.init) }
         func flown() -> Int { Int(value("共")) ?? -1 }
+        // A route's transitions: the poster out, a plain dissolve for each step among the work's own pages, the poster back.
+        func route(_ what: String, dissolves: Int) {
+            let last = Array(flights().suffix(dissolves + 2)), text = what + ": " + line()
+            XCTAssertEqual(last.count, dissolves + 2, text)
+            XCTAssertTrue(last.first?.hasPrefix("poster") == true && last.last?.hasPrefix("poster:") == true, text)
+            XCTAssertEqual(Array(last.dropFirst().dropLast()), Array(repeating: "dissolve:-", count: dissolves), text)
+        }
         // A poster on the screen that is not the work the strip shows, and whether it stands wholly inside the band
         // the wall leaves alone when it brings a card back into view (区 on the line). A card outside it is brought
         // in by design (animeWall's setFocus), so the wall then moves and the card must be in view.
@@ -628,7 +636,8 @@ final class AnimeWallTests: XCTestCase {
         back.tap()
         settled("返回 reaches the wall") { $0 == "首>墙" }
         Thread.sleep(forTimeInterval: 0.5)
-        XCTAssertEqual(flown(), before + 4, "a flight out, one into the episode, one back to the work, one back to the wall: " + line())
+        XCTAssertEqual(flown(), before + 4, "a flight out, a dissolve into the episode, one back to the work, a flight back to the wall: " + line())
+        route("route 1", dissolves: 2)
         keep(app, "回墙-路线一回到墙")
         let first = line()
         XCTAssertTrue(flights().last?.hasPrefix("poster:") == true, "the poster flew back to the wall: " + first)
@@ -663,6 +672,7 @@ final class AnimeWallTests: XCTestCase {
         settled("The second Back reaches the wall") { $0 == "首>墙" }
         Thread.sleep(forTimeInterval: 0.5)
         XCTAssertEqual(flown(), again + 5, "out, into the episode, to the next one, back to the work, back to the wall: " + line())
+        route("route 2", dissolves: 3)
         keep(app, "回墙-路线二回到墙")
         let second = line()
         XCTAssertTrue(flights().last?.hasPrefix("poster:") == true, "the poster flew back to the wall: " + second)
@@ -695,6 +705,7 @@ final class AnimeWallTests: XCTestCase {
         keep(app, "回墙-路线三回到墙")
         let last3 = line()
         XCTAssertEqual(flown(), third + 4, "out, into the episode, back to the work, back to the wall: " + last3)
+        route("route 3", dissolves: 2)
         XCTAssertTrue(flights().last?.hasPrefix("poster:") == true, "the poster flew back to the wall: " + last3)
         XCTAssertLessThan(Double(flights().last?.split(separator: ":").last ?? "") ?? 99, 3, "it lands on its card: " + last3)
         XCTAssertEqual(value("显示"), shown, "the filter holds: " + last3)
@@ -775,12 +786,12 @@ final class AnimeWallTests: XCTestCase {
         check(long, "竖屏-详情返回")
     }
 
-    /// 3.3.6 (shared f8e8558): Back from an episode whose work has no card for it fades the work in place at once and
-    /// gives the taps back, so 返回 reaches the wall straight away. On the fixture 1001 星海旅团's resume link opens
-    /// S1E8 and its work page draws only S1E1 and S1E2 (as a work showing its comments or another season has none):
-    /// A, the show's title from that episode; B, the next episode in its place, then the system's Back. Before
-    /// f8e8558 both waited out 2.4 s (missing-target) with the taps ignored. C, 1030 光梦第5话: its resume episode
-    /// has its card on the work, and the flight back lands on that card as before.
+    /// 3.3.6: Back from an episode dissolves into its work and gives the taps back, so 返回 reaches the wall straight
+    /// away, whether or not the work shows the episode's card (shared 5723d1e; before f8e8558 a work without it held
+    /// the taps off for 2.4 s). On the fixture 1001 星海旅团's resume link opens S1E8 and its work page draws only
+    /// S1E1 and S1E2 (as a work showing its comments or another season has none): A, the show's title from that
+    /// episode; B, the next episode in its place, then the system's Back. C, 1030 光梦第5话: its resume episode has
+    /// its card on the work, and Back is the same dissolve.
     @MainActor func testBackFromAnEpisodeWithNoCardOnItsWorkGivesTheTapsBackAtOnce() throws {
         let app = launch(); connect(app)
         _ = open(app, library: "动效打开剧集库")
@@ -794,7 +805,7 @@ final class AnimeWallTests: XCTestCase {
         func flown() -> Int { Int(value("共")) ?? -1 }
         func lastFlight() -> String { value("飞").split(separator: ",").last.map(String.init) ?? "" }
         func landing() -> Double { Double(lastFlight().split(separator: ":").last ?? "") ?? 99 }
-        /// Until this step's flight is counted and over and the route is where it should be; how long that took, as the test sees it.
+        /// Until this step's transition is counted and over and the route is where it should be; how long that took, as the test sees it.
         func settled(_ what: String, after count: Int, timeout: TimeInterval = 10, _ done: (String) -> Bool) -> TimeInterval {
             let start = Date(), end = start.addingTimeInterval(timeout)
             while Date() < end {
@@ -831,18 +842,21 @@ final class AnimeWallTests: XCTestCase {
             XCTAssertTrue(link.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
             link.tap()
         }
-        /// Back from the episode to the work (by `how`), then 返回 with no pause: the fallback, how long the taps were
-        /// held off (挡, timed by the page), how long the step took as the test sees it, and how the wall was reached.
-        func back(_ label: String, work: String, _ how: () -> Void) -> (fallback: String, held: Int, seen: TimeInterval, line: String, flight: String) {
-            // A moment on the episode first, as a person takes: on an iPad (a wide window) detailPage.js treats the poster
-            // of a page Emby has not named yet as pending for 1.2 s after it appeared, and Back then takes the plain fade.
+        /// Back from the episode to the work (by `how`), then 返回 with no pause: a dissolve that needed no way out and
+        /// soon gave the taps back (挡, timed by the page; and the step as the test sees it), then the poster's flight.
+        func back(_ label: String, work: String, _ how: () -> Void) {
+            // A moment on the episode first, as a person takes.
             Thread.sleep(forTimeInterval: 1.5)
             let count = flown()
             how()
             let seen = settled(label + ": back to the work", after: count) { $0 == work }
             Thread.sleep(forTimeInterval: 0.4)
-            let fallback = value("因"), held = Int(value("挡").replacingOccurrences(of: "ms", with: "")) ?? -1, flight = lastFlight()
+            let fallback = value("因"), held = Int(value("挡").replacingOccurrences(of: "ms", with: "")) ?? -1, change = lastFlight(), there = line()
             keep(app, "无集卡-" + label + "-番剧")
+            XCTAssertEqual(change, "dissolve:-", label + ": the episode dissolves into its work: " + there)
+            XCTAssertEqual(fallback, "无", label + ": and needs no way out: " + there)
+            XCTAssertTrue(held >= 0 && held < 1000, label + ": the taps come back within a second: " + there)
+            XCTAssertLessThan(seen, 2.5, label + ": " + there)
             let returned = app.webViews.buttons["返回"].firstMatch
             XCTAssertTrue(returned.exists, line())
             let again = flown()
@@ -853,8 +867,7 @@ final class AnimeWallTests: XCTestCase {
             let now = line()
             XCTAssertTrue(lastFlight().hasPrefix("poster:"), label + ": the poster flew back to the wall: " + now)
             XCTAssertLessThan(landing(), 3, label + ": it lands on its card: " + now)
-            print("No-card evidence " + label + ": 因 \(fallback) 挡 \(held)ms 测试所见 " + String(format: "%.2f", seen) + "s 回番剧飞 " + flight + " ‖ " + now)
-            return (fallback, held, seen, now, flight)
+            print("No-card evidence " + label + ": 因 \(fallback) 挡 \(held)ms 测试所见 " + String(format: "%.2f", seen) + "s 回番剧 " + change + " ‖ " + now)
         }
 
         // A. 1001: the resume link, the show's title, 返回.
@@ -863,10 +876,7 @@ final class AnimeWallTests: XCTestCase {
         tapLink("续看 ")
         _ = settled("A: the resume link opens the episode", after: resumeA) { $0.hasPrefix(a + ">E") }
         Thread.sleep(forTimeInterval: 0.4)
-        let resultA = back("A-1001续看剧名", work: a) { tapLink("剧名 ") }
-        XCTAssertEqual(resultA.fallback, "no-episode-card", resultA.line)
-        XCTAssertLessThan(resultA.held, 1000, "the taps come back within a second: " + resultA.line)
-        XCTAssertLessThan(resultA.seen, 2.5, resultA.line)
+        back("A-1001续看剧名", work: a) { tapLink("剧名 ") }
 
         // B. 1001: the resume link, the next episode in its place, the system's Back, 返回.
         let b = openWork("星海旅团")
@@ -880,22 +890,16 @@ final class AnimeWallTests: XCTestCase {
         next.tap()
         _ = settled("B: the next episode takes its place", after: beforeNext) { $0.hasPrefix(b + ">E") && $0 != episode }
         Thread.sleep(forTimeInterval: 0.6)
-        let resultB = back("B-1001换集返回", work: b) { swipeBack() }
-        XCTAssertEqual(resultB.fallback, "no-episode-card", resultB.line)
-        XCTAssertLessThan(resultB.held, 1000, "the taps come back within a second: " + resultB.line)
-        XCTAssertLessThan(resultB.seen, 2.5, resultB.line)
+        back("B-1001换集返回", work: b) { swipeBack() }
 
-        // C. 1030: the resume episode has its card on the work; the show's title flies back onto it.
+        // C. 1030: the resume episode has its card on the work; the show's title is the same dissolve.
         let c = openWork("光梦第5话")
         let cards = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '集卡 '")).count
         let resumeC = flown()
         tapLink("续看 ")
         _ = settled("C: the resume link opens the episode", after: resumeC) { $0.hasPrefix(c + ">E") }
         Thread.sleep(forTimeInterval: 0.4)
-        let resultC = back("C-1030续看剧名", work: c) { tapLink("剧名 ") }
-        XCTAssertEqual(resultC.fallback, "无", resultC.line)
-        XCTAssertTrue(resultC.flight.hasPrefix("poster:"), "C flew back onto the episode card: " + resultC.flight + " ‖ " + resultC.line)
-        XCTAssertLessThan(Double(resultC.flight.split(separator: ":").last ?? "") ?? 99, 3, "C lands on the episode card: " + resultC.flight)
+        back("C-1030续看剧名", work: c) { tapLink("剧名 ") }
         XCTAssertGreaterThan(cards, 0, "1030's work page has episode cards")
         print("No-card evidence C: \(cards) episode cards on the work page")
     }

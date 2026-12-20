@@ -9,12 +9,13 @@
      index between launches, and whether Emby's menu for a work was asked for
      (the made-up Emby's menu is a sheet with one button, which closes it).
      The skeleton is that of tests/test_anime_wall_ui.cjs.
-     动效打开剧集库 opens the same wall with the app's poster flight (homeMotion)
+     动效打开剧集库 opens the same wall with the app's page changes (homeMotion:
+     the poster's flight to a work and back, a dissolve between a work's pages)
      on this page's router, and gives a work's page Emby's ways to an episode
      (the resume link and episode cards) and an episode's page the show's title
      link and its next episode: the routes of tests/test_episode_motion_ui.cjs
      on the real wall. The line then also says what the router holds and how
-     each flight landed.
+     each flight landed (a dissolve has no landing: dissolve:-).
      长文案 (before a library is opened) has the user one episode from the end of
      花城物语's second season, whose last file is S2E12: the info strip's button
      for it then says 继续看 第 2 季 第 12 集, made by the wall from the library. -->
@@ -151,7 +152,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         return '动效 栈 ' + where + ' 飞 ' + (flights.slice(-6).join(',') || '无') + ' 共 ' + flights.length
             + ' 滚 ' + (wall?.scroll ? Math.round(wall.scroll.scrollTop) : -1) + ' 显示 ' + (fixture.page()?.shown?.length ?? -1)
             + ' 忙 ' + busy() + ' 停 ' + Math.round(gap) + 'ms 区 ' + band
-            // Why the last flight gave way to a fade, if it did (homeTransitions' fallback: missing-target, no-episode-card, …).
+            // Why the last flight gave way to a fade, if it did (homeTransitions' fallback: missing-target, late-target, …).
             + ' 因 ' + (window.TigerestHomeTransitions?.last?.fallback || '无') + ' 挡 ' + Math.round(held) + 'ms';
     };
     // The info strip's two buttons as they are drawn: each one's words, the room between them and the button's own edges
