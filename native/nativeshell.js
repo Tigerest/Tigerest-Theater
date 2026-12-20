@@ -2862,9 +2862,11 @@ function installMpvSettingsEntry() {
     observer.observe(document.documentElement, {childList: true, subtree: true});
 
     document.addEventListener('keydown', event => {
+        // ⌘, / Ctrl+, opens the settings like the gear, at the page open last. With the
+        // window up it stays on its page (the Mac menu item sends the same keys).
         if ((event.ctrlKey || event.metaKey) && event.key === ',') {
             event.preventDefault();
-            openTigerestSettings();
+            if (!document.getElementById('tigerest-settings-overlay')) window.tigerestOpenSettings();
         } else if ((window.api?.system?.isMacos === true ? event.metaKey && !event.ctrlKey : event.ctrlKey) &&
                    !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'o' &&
                    window.tigerestLocalPlayerAvailable?.()) {

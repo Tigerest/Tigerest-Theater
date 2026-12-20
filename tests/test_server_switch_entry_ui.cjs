@@ -50,6 +50,10 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
     assert.deepEqual(header.ids, ['cast', 'tigerest-settings-button', 'tigerest-mpv-settings-button', 'headerButton headerUserButton'], 'the settings and one client menu are added to the toolbar');
     await evaluate(`document.querySelector('#tigerest-settings-button').click()`);
     assert.deepEqual(await evaluate('opened.splice(0)'), ['settings'], 'the gear opens the settings at once');
+    const comma = `document.dispatchEvent(new KeyboardEvent('keydown', {key: ',', ctrlKey: true, bubbles: true, cancelable: true}))`;
+    assert.deepEqual(await evaluate(`[${comma}, opened.splice(0)]`), [false, ['settings']], 'Ctrl+, opens them like the gear');
+    assert.deepEqual(await evaluate(`(() => { const open = document.body.appendChild(Object.assign(document.createElement('div'), {id: 'tigerest-settings-overlay'})); const result = [${comma}, opened.splice(0)]; open.remove(); return result; })()`),
+        [false, []], 'with the window up it stays on its page');
     assert.equal(header.text, '客户端');
     assert.equal(header.popup, 'menu');
     assert.match(header.label, /切换服务器/);

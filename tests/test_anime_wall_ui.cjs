@@ -290,13 +290,47 @@ const run = async ({evaluate, call}) => {
     assert.deepEqual(seen.selection, {tag: [first[0]]});
     assert.equal(seen.count, `${first[1]} / 34 部`);
     assert.deepEqual(await texts('.tw-chip:not(.suggest)'), [first[0]], 'the choice shows above the wall');
-    // Tags narrow: a second one counts only what has both.
+    // One tag at a time: a second one takes the first one's place, as its count said.
+    const tagButton = value => `.tw-opt[data-facet="tag"][data-value="${value}"]`, tagMode = value => `.tw-rail [data-tag-mode="${value}"]`;
+    const modes = selector => evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(node => node.getAttribute('aria-pressed') === 'true')`);
+    const holding = rule => evaluate(`fixture.page().current.index.cards.filter(card => [${JSON.stringify(first[0])}, ${JSON.stringify(second[0])}].${rule}(tag => card.tags.includes(tag))).length`);
+    assert.deepEqual(await modes('.tw-rail [data-tag-mode]'), [true, false, false], 'tags start one at a time');
     const second = (await options('tag')).find(option => !option[2] && option[1] > 0);
-    await click(`.tw-opt[data-facet="tag"][data-value="${second[0]}"]`);
-    assert.equal((await view()).total, second[1], 'the count beside an option is what choosing it leaves');
+    await click(tagButton(second[0]));
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.total], [{tag: [second[0]]}, second[1]], 'a second tag takes the place of the first');
+    // Several: all of them, then any of them.
+    await click(tagMode('all'));
+    await click(tagButton(first[0]));
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.total], [{tag: [second[0], first[0]]}, await holding('every')], 'all of the tags');
+    await shot('02-tag-modes');
+    await click(tagMode('any'));
+    assert.deepEqual([(await view()).total, await modes('.tw-rail [data-tag-mode]')], [await holding('some'), [false, false, true]], 'any of the tags');
+    assert.ok(await evaluate(`Object.values(JSON.parse(localStorage.getItem('tigerest-wall-prefs'))).some(prefs => prefs.tagMode === 'any')`), 'the way of choosing is remembered');
     await click('.tw-chip[data-facet="tag"]');
-    assert.deepEqual((await view()).selection, {tag: [second[0]]}, 'a chip takes its filter away');
-    assert.equal((await view()).total, (await options('tag')).find(option => option[0] === second[0])[1]);
+    assert.deepEqual((await view()).selection, {tag: [first[0]]}, 'a chip takes its filter away');
+    await click(tagButton(second[0]));
+    // Back to one at a time: the tag chosen last stays.
+    await click(tagMode('one'));
+    assert.deepEqual([(await view()).selection, (await view()).total], [{tag: [second[0]]}, second[1]], 'back to one, the last tag stays');
+    // The full editor has the same switch, and it is part of the draft there.
+    await click('.tw-facet h3 [data-more="tag"]');
+    assert.deepEqual(await modes(full + ' [data-filter-mode]'), [true, false, false]);
+    await click(pick(first[0]));
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-filters [data-option][aria-pressed=true]')].map(node => node.dataset.option)`), [first[0]], 'one at a time in the editor too');
+    await click(full + ' [data-filter-mode="all"]');
+    await click(pick(second[0]));
+    assert.equal(await draftTotal(), await holding('every'));
+    await shot('03-tag-modes-editor');
+    assert.equal(await evaluate('fixture.page().state.tagMode'), 'one', 'the wall keeps its way until the draft is applied');
+    await click(full + ' [data-filter-group="year"]');
+    assert.equal(await evaluate(`document.querySelector('.tw-filters .tw-filter-mode').hidden`), true, 'only tags have the switch');
+    await click(full + ' [data-filter-group="tag"]');
+    await click(full + ' [data-filter-apply]');
+    seen = await view();
+    assert.deepEqual([seen.selection, seen.total, await evaluate('fixture.page().state.tagMode')], [{tag: [first[0], second[0]]}, await holding('every'), 'all'], 'applied with the draft');
+    await click(tagMode('one'));
     await click('.tw-reset');
     assert.deepEqual([(await view()).total, (await view()).selection], [34, {}], 'everything is cleared at once');
     // A year narrows a show to its season of that year. The card tells that season, under the poster of the show: the one

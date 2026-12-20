@@ -189,6 +189,12 @@
     .tgw .tw-facet h3 small { font-size: 10px; font-weight: 400; letter-spacing: 0; color: var(--faint); }
     .tgw .tw-clear { margin-left: auto; border: 0; background: none; padding: 0; font-size: 11px; letter-spacing: 0; color: var(--gold); opacity: .8; transition: opacity .15s; }
     .tgw .tw-clear:hover { opacity: 1; text-decoration: underline; }
+    .tgw .tw-mode { display: flex; width: max-content; max-width: 100%; gap: 2px; margin: -2px 0 8px; padding: 2px; border-radius: 9px; background: var(--glass-2); }
+    .tgw .tw-mode button { flex: none; border: 0; border-radius: 7px; padding: 3px 9px; background: none; color: var(--mute); font-size: 11px; line-height: 16px; white-space: nowrap; transition: background .15s, color .15s; }
+    .tgw .tw-mode button:hover { color: var(--text); }
+    .tgw .tw-mode button[aria-pressed=true] { background: var(--gold-soft); color: var(--gold); font-weight: 600; }
+    .tgw .tw-filter-mode .tw-mode { margin: 2px 0 4px; }
+    .tgw .tw-filter-mode .tw-mode button { padding: 5px 12px; font-size: 13px; line-height: 18px; }
     .tgw .tw-opts { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 5px; }
     .tgw .tw-opt { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; padding: 4px 10px; border: 0; border-radius: 6px; background: #ffffff09; box-shadow: inset 0 0 0 1px #ffffff0b; color: var(--dim); text-align: left; min-width: 0; transition: background .16s, color .16s, box-shadow .16s, transform .16s var(--ease); }
     .tgw .tw-opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -480,6 +486,12 @@
     //
     // context: {index, selection, text, total, image(poster, width)}
 
+    // Tags: one at a time, unless several are asked for, and then all of them or any.
+    const TAG_MODES = [['one', '单选'], ['all', '同时满足'], ['any', '满足其一']];
+    const tagModes = mode => ({tag: mode === 'all' ? 'all' : 'any'});
+    const modeHtml = (mode, name) => `<div class="tw-mode" role="group" aria-label="标签的选法">${TAG_MODES.map(([value, label]) =>
+        `<button aria-pressed="${value === mode}" ${name}="${value}">${label}</button>`).join('')}</div>`;
+
     function railHtml(context, counts) {
         const {index, selection} = context;
         const groups = index.facets.map(facet => {
@@ -494,7 +506,9 @@
             const cells = (facet.columns || 2) >= 4;
             const buttons = options.map(option => `<button class="tw-opt${option.on ? ' on' : ''}${!option.count && !option.on ? ' zero' : ''}${cells && option.label.length > 5 ? ' wide' : ''}" data-facet="${facet.key}" data-value="${esc(option.value)}" title="${esc(option.label)}${option.hint ? '（' + esc(option.hint) + '）' : ''}：${option.count} 部">`
                 + `<span>${esc(option.label)}${option.hint && !cells ? ` <i>${esc(option.hint)}</i>` : ''}</span><em>${option.count}</em></button>`).join('');
-            return `<section class="tw-facet"><h3><button class="tw-facet-title" data-more="${facet.key}" aria-haspopup="dialog">${esc(facet.label)}</button>${facet.note ? `<small>${esc(facet.note)}</small>` : ''}${chosen.size ? `<button class="tw-clear" data-clear="${facet.key}">清除</button>` : ''}</h3>`
+            const tags = facet.key === 'tag';
+            return `<section class="tw-facet"><h3><button class="tw-facet-title" data-more="${facet.key}" aria-haspopup="dialog">${esc(facet.label)}</button>${facet.note && !tags ? `<small>${esc(facet.note)}</small>` : ''}${chosen.size ? `<button class="tw-clear" data-clear="${facet.key}">清除</button>` : ''}</h3>`
+                + (tags ? modeHtml(context.tagMode, 'data-tag-mode') : '')
                 + `<div class="tw-opts${cells ? ' cells' : ''}" style="--cols:${facet.columns || 2}">${buttons}</div>`
                 + (facet.open && total > facet.shown ? `<button class="tw-more" aria-haspopup="dialog" data-more="${facet.key}">更多（${total}）</button>` : '') + '</section>';
         });
@@ -1079,7 +1093,8 @@
             if (!shelf) return this.original(true);
             const saved = back ? kept.get(shelf.key) : null, chosen = prefs.get(shelf.key);
             kept.delete(shelf.key);
-            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false};
+            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false,
+                tagMode: TAG_MODES.some(([value]) => value === chosen.tagMode) ? chosen.tagMode : 'one'};
             if (!saved) this.state.direct = this.state.page === 'schedule';
             this.restore = saved || null;
             this.shelf = shelf;
@@ -1145,6 +1160,7 @@
                 const facet = index.facets.find(candidate => candidate.key === key), valid = facet ? selection[key].filter(value => facet.index.has(value)) : [];
                 if (valid.length) selection[key] = valid; else delete selection[key];
             }
+            this.narrowTags(selection, this.tagMode());
             return this.current = {index, titles, presets, episodes: index.complete ? index.cards.reduce((sum, card) => sum + (card.kind === 'series' ? card.count : 0), 0) : 0};
         }
 
@@ -1261,10 +1277,10 @@
             if (!wall) return;
             const sorts = this.sortsFor(index);
             if (!sorts.some(rule => rule.value === state.sort)) state.sort = sorts[0].value === 'match' ? 'match' : 'recent';
-            const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed);
+            const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed, tagModes(this.tagMode()));
             const list = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection});
             this.shown = list;
-            const context = this.context = {index, failed: Boolean(this.shelf?.failed), selection: state.selection, text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
+            const context = this.context = {index, failed: Boolean(this.shelf?.failed), selection: state.selection, tagMode: this.tagMode(), text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
             const groupOf = state.sort === 'premiere' && state.view === 'poster' ? entry => A().groupOf(entry.premiere || '') : null;
             this.find('.tw-rail').innerHTML = railHtml(context, result.counts);
             this.find('.tw-chips').innerHTML = chipsHtml(context, this.suggestions(index));
@@ -1474,7 +1490,10 @@
 
         // ---- what the user does ----
 
-        remember() { if (this.record) prefs.set(this.record, {sort: this.state.sort === 'match' ? this.sortBeforeSearch || 'recent' : this.state.sort, view: this.state.view}); }
+        remember() { if (this.record) prefs.set(this.record, {sort: this.state.sort === 'match' ? this.sortBeforeSearch || 'recent' : this.state.sort, view: this.state.view, tagMode: this.tagMode()}); }
+        tagMode() { return this.state?.tagMode || 'one'; }
+        // From several tags back to one: the one chosen last stays.
+        narrowTags(selection, mode) { if (mode === 'one' && selection.tag?.length > 1) selection.tag = selection.tag.slice(-1); }
 
         typed(value) {
             const state = this.state, had = Boolean(state.text.trim());
@@ -1491,17 +1510,18 @@
             if (this.filters || !this.wall || !this.current.index.facets.length) return;
             const state = this.state, dialog = document.createElement('dialog'), pageSize = 48;
             let draft = Object.fromEntries(Object.entries(state.selection).map(([name, values]) => [name, values.slice()]));
+            let draftMode = this.tagMode();
             let group, result, page = 0;
             dialog.className = 'tw-filters';
             dialog.setAttribute('aria-labelledby', 'tw-filters-title');
             dialog.innerHTML = '<header><strong id="tw-filters-title"></strong><button aria-label="关闭筛选" data-filter-close>×</button></header>'
                 + '<div class="tw-filter-body"><nav aria-label="筛选分组"></nav><section>'
-                + '<h3><span></span><small></small><button data-filter-clear>清除此组</button></h3>'
+                + '<h3><span></span><small></small><button data-filter-clear>清除此组</button></h3><div class="tw-filter-mode" hidden></div>'
                 + '<input type="search" autocomplete="off" spellcheck="false"><div class="tw-filter-options"></div>'
                 + '<div class="tw-filter-pages" hidden><button data-filter-prev>上一页</button><span></span><button data-filter-next>下一页</button></div>'
                 + '</section></div><footer><button data-filter-reset>重置条件</button><button data-filter-apply aria-live="polite"></button></footer>';
             const find = selector => dialog.querySelector(selector);
-            const input = find('input'), nav = find('nav'), list = find('.tw-filter-options'), pages = find('.tw-filter-pages');
+            const input = find('input'), nav = find('nav'), list = find('.tw-filter-options'), pages = find('.tw-filter-pages'), modes = find('.tw-filter-mode');
             find('strong').textContent = '筛选' + (this.library.name || '媒体库');
             const drawOptions = () => {
                 const term = input.value.trim().toLowerCase(), counts = result.counts.get(group.key);
@@ -1535,14 +1555,17 @@
                 }
                 group = index.facets.find(item => item.key === key) || index.facets[0];
                 key = group.key;
-                result = A().query(index, draft, this.searchAllowed());
+                result = A().query(index, draft, this.searchAllowed(), tagModes(draftMode));
                 nav.innerHTML = index.facets.map(item => {
                     const count = draft[item.key]?.length;
                     return '<button data-filter-group="' + esc(item.key) + '" aria-pressed="' + (item === group) + '">' + esc(item.label)
                         + (count ? '<em>' + count + '</em>' : '') + '</button>';
                 }).join('');
                 find('h3 span').textContent = group.label;
-                find('h3 small').textContent = group.note || '';
+                const tags = group.key === 'tag';
+                find('h3 small').textContent = tags ? '' : group.note || '';
+                modes.hidden = !tags;
+                modes.innerHTML = tags ? modeHtml(draftMode, 'data-filter-mode') : '';
                 find('[data-filter-clear]').disabled = !draft[key]?.length;
                 find('[data-filter-reset]').disabled = !Object.keys(draft).length;
                 find('[data-filter-apply]').textContent = '查看 ' + result.list.length + ' 部';
@@ -1584,6 +1607,8 @@
                 if ('filterApply' in set) {
                     if (!this.active || this.state !== state || state.page !== 'wall') return close(false);
                     state.selection = draft;
+                    state.tagMode = draftMode;
+                    this.remember();
                     this.refresh();
                     return close(true, pointer);
                 }
@@ -1592,8 +1617,15 @@
                     drawOptions(); list.scrollTop = 0;
                     return;
                 }
+                if (set.filterMode) {
+                    draftMode = set.filterMode;
+                    this.narrowTags(draft, draftMode);
+                    sync();
+                    modes.querySelector(`[data-filter-mode="${draftMode}"]`)?.focus({preventScroll: true});
+                    return;
+                }
                 if (set.option !== undefined) {
-                    if (!this.toggle(key, set.option, 'toggle', draft)) return;
+                    if (!this.toggle(key, set.option, 'toggle', draft, draftMode)) return;
                     sync();
                     Array.from(list.children).find(item => item.dataset.option === set.option)?.focus({preventScroll: true});
                     return;
@@ -1621,13 +1653,15 @@
                 {duration: 170, easing: 'cubic-bezier(.2,.8,.2,1)'});
         }
 
-        toggle(key, value, mode, selection = this.state.selection) {
+        // A tag typed in the search or picked on a work's strip is added the same way:
+        // in place of the chosen one while tags go one at a time.
+        toggle(key, value, mode, selection = this.state.selection, tagMode = this.tagMode()) {
             const facet = this.current.index.facets.find(candidate => candidate.key === key);
             if (!facet || !facet.index.has(value)) return false;
-            const chosen = selection[key] || [], has = chosen.includes(value);
-            if (mode === 'add') { if (!has) selection[key] = facet.single ? [value] : [...chosen, value]; }
+            const chosen = selection[key] || [], has = chosen.includes(value), single = facet.single || (key === 'tag' && tagMode === 'one');
+            if (mode === 'add') { if (!has) selection[key] = single ? [value] : [...chosen, value]; }
             else if (has) selection[key] = chosen.filter(one => one !== value);
-            else selection[key] = facet.single ? [value] : [...chosen, value];
+            else selection[key] = single ? [value] : [...chosen, value];
             if (!selection[key].length) delete selection[key];
             return true;
         }
@@ -1701,7 +1735,7 @@
                 help.setAttribute('aria-expanded', String(help.getAttribute('aria-expanded') !== 'true'));
                 return;
             }
-            const target = event.target.closest('[data-act],[data-facet],[data-clear],[data-more],[data-reset],[data-clear-text],[data-sheet],[data-sort],[data-preset],[data-view],[data-page],[data-toggle],[data-sc]');
+            const target = event.target.closest('[data-act],[data-facet],[data-clear],[data-more],[data-reset],[data-clear-text],[data-sheet],[data-sort],[data-preset],[data-view],[data-page],[data-toggle],[data-tag-mode],[data-sc]');
             if (!target || !this.state) return;
             const set = target.dataset, state = this.state;
             if (set.act === 'back') return void services?.router.back();
@@ -1727,6 +1761,15 @@
             }
             if (state.page !== 'wall') return;
             if (set.clear) delete state.selection[set.clear];
+            else if (set.tagMode) {
+                state.tagMode = set.tagMode;
+                this.narrowTags(state.selection, set.tagMode);
+                this.remember();
+                this.refresh();
+                // The rail is drawn again: from the keyboard or a remote the choice keeps the focus.
+                if (!event.detail) this.find(`.tw-rail [data-tag-mode="${set.tagMode}"]`)?.focus({preventScroll: true});
+                return;
+            }
             else if (set.reset || set.clearText) {
                 if (set.reset) state.selection = {};
                 state.text = '';
