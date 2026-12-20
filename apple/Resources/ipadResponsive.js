@@ -87,3 +87,32 @@
     // here is not the web view's and passes.)
     addEventListener('contextmenu', event => { if (event.isTrusted && event.target === document.documentElement) secondary(event); }, true);
 })();
+
+// The client's settings window (native/nativeshell.js) ends where the keyboard begins. The keyboard lies over
+// this web view without making the page smaller, so the window's lower rows were behind it and could not be
+// scrolled out: on the account page 保存密码 and the PIN were reached only after the keyboard was put away.
+(()=>{
+    const view = window.visualViewport;
+    if (!view) return;
+    let field = null;
+    const fit = () => {
+        const settings = document.getElementById('tigerest-settings-overlay');
+        if (!settings) { field = null; return; }
+        // A keyboard, or only its bar when a hardware one is used; a page zoomed in does not count.
+        // Measured against the page's own height: innerHeight shrinks too once WebKit has moved the page up.
+        const up = view.scale < 1.01 && document.documentElement.clientHeight - view.height > 20;
+        // WebKit moves the page up by the keyboard's height, and the window goes back to where the screen shows it.
+        settings.style.top = up ? Math.max(0, view.offsetTop) + 'px' : '';
+        settings.style.bottom = up ? 'auto' : '';
+        settings.style.height = up ? view.height + 'px' : '';
+        // Nothing of the screen's lower edge is left to keep clear of.
+        settings.style.paddingBottom = up ? '0px' : '';
+        const now = up && settings.contains(document.activeElement) ? document.activeElement : null;
+        // Once for each field: the window grew shorter under it. Afterwards the scrolling is the finger's.
+        if (now && now !== field && now.matches('input,textarea,select')) now.scrollIntoView({block: 'center'});
+        field = now;
+    };
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    document.addEventListener('focusin', () => requestAnimationFrame(fit));
+})();

@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>设置夹具</title>
+<!-- The client's settings window with an Emby account's options in it, on iPhone and iPad.
+     The window, the account pages and the settings route are the client's own
+     (nativeshell.js, embySettings.js, embycompat.js); Emby's router, modules and server are
+     made up here, and nothing leaves the page. -->
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#101216;color:#eee;font:16px system-ui}
+main{padding:calc(90px + env(safe-area-inset-top)) 20px 20px}
+main button{display:block;min-height:44px;margin:0 0 16px;padding:0 18px;border:1px solid #59697e;border-radius:10px;background:#1b1e24;color:inherit;font:inherit}
+#inset{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+</style>
+<main><h1>夹具首页</h1><button id="open">打开设置</button><button id="other">打开另一页</button><p id="state">设置夹具 准备中</p><p id="measured"></p></main><div id="inset"></div>
+<script>
+// Emby's module registry as far as embycompat.js needs it: it registers its modules at `define`.
+const registry=new Map();
+window.define=(name,needs,factory)=>registry.set(name,factory);
+const sent=[];
+const me={Id:'me',Name:'夹具账号',HasConfiguredPassword:true,Policy:{IsAdministrator:true},Configuration:{AudioLanguagePreference:'jpn',SubtitleMode:'Smart',OrderedViews:[],LatestItemsExcludes:[]}};
+const server={getCurrentUserId:()=>'me',serverId:()=>'fixture',serverName:()=>'夹具服务器',isLoggedIn:()=>true,
+ isMinServerVersion:wanted=>{const a=[4,10,0,40],b=wanted.split('.').map(Number);for(let i=0;i<4;i++)if(a[i]!==(b[i]||0))return a[i]>(b[i]||0);return true;},
+ getCurrentUser:async()=>structuredClone(me),getUser:async()=>structuredClone(me),getUserViews:async()=>({Items:[{Id:'1',Guid:'anime',Name:'番剧',CollectionType:'tvshows'}]}),
+ getCultures:async()=>[['Japanese','ja','jpn'],['Chinese','zh','chi']].map(([Name,TwoLetterISOLanguageName,ThreeLetterISOLanguageName])=>({Name,DisplayName:Name,TwoLetterISOLanguageName,ThreeLetterISOLanguageName,ThreeLetterISOLanguageNames:[ThreeLetterISOLanguageName]})),
+ getConfigurationPages:async()=>[],updatePartialUserConfiguration:async(id,change)=>{sent.push('配置 '+JSON.stringify(change));},
+ // What was typed is only counted, never shown.
+ updateUserPassword:async(id,current,next)=>{sent.push('密码 '+next.length+' 位');},updateProfilePin:async(id,pin)=>{sent.push('PIN '+pin.length+' 位');},
+ getUserImageUrl:()=>'data:,',getUrl:name=>name,getJSON:async()=>[],getNotificationTypes:async()=>[]};
+const connections={currentApiClient:()=>server,getApiClient:()=>server,isLoggedIntoConnect:()=>false,getSignedInUsers:async()=>[me]};
+const option=fallback=>{let kept=fallback;return (...args)=>{if(args.length)kept=args[0];return kept;};};
+function BaseView(){}
+for(const name of ['onResume','onPause','destroy'])BaseView.prototype[name]=function(){};
+// One page at a time, as Emby shows them: the settings route is a page like the others.
+const pages=[{name:'首页'}];
+const arrive=()=>setTimeout(()=>{pages.at(-1).view?.onResume({});document.dispatchEvent(new CustomEvent('viewshow'));},60);
+const router={setTitle(){},canGoBack:()=>pages.length>1,goHome(){pages.splice(1);arrive();},
+ getRoutes:()=>routes,getRouteInfo:()=>undefined,getRouteUrl:()=>'#',logout(){sent.push('退出登录');},
+ async show(path){const route=routes.find(route=>route.path===path);pages.at(-1).view?.onPause({});
+  if(route){const View=registry.get(route.controller)({default:BaseView},{default:router},{default:connections});pages.push({name:'设置',view:new View(document.createElement('div'),{})});}
+  else pages.push({name:path});
+  arrive();},
+ back(){if(pages.length<2)return;pages.pop().view?.onPause({});arrive();}};
+let routes=[];
+const modules={'./modules/approuter.js':router,'./modules/emby-apiclient/connectionmanager.js':connections,
+ './modules/common/appsettings.js':{language:option('zh-cn'),enableBackdrops:option(true),autoLogin:option('lastuser'),maxStreamingBitrate:()=>200000000,enableAutomaticBitrateDetection:()=>true},
+ './modules/common/usersettings/usersettings.js':{hideEpisodeSpoilerInfo:option(false),enableAutoFolderJumpThrough:option(false),enableStillWatching:option(false),skipForwardLength:option(10000),skipBackLength:option(10000),get(){},set(){}},
+ './modules/common/qualityoptions.js':{getVideoQualityOptions:()=>[{name:'Auto',bitrate:0}],getAudioQualityOptions:()=>[{name:'Auto',bitrate:0}]},
+ './modules/common/pluginmanager.js':{allowPluginPages:()=>false}};
+window.Emby={Page:router,importModule:async name=>{if(!modules[name])throw Error('no '+name);return {default:modules[name]};}};
+const state=document.getElementById('state'),measured=document.getElementById('measured');
+Promise.resolve(window.initCompleted).then(()=>{
+ routes=new (registry.get('tigerest/settings.js')())().getRoutes();
+ state.textContent='设置夹具 就绪';
+},error=>{state.textContent='设置夹具 失败 '+error.message;});
+document.getElementById('open').addEventListener('click',()=>window.tigerestOpenSettings());
+document.getElementById('other').addEventListener('click',()=>router.show('另一页'));
+// What the window looked like while it was open. It is modal, so a line of the page under it
+// cannot be read by a test until it has closed.
+let seen=null;
+setInterval(()=>{
+ const window_=document.getElementById('tigerest-settings-overlay');
+ if(window_){
+  const inset=getComputedStyle(document.getElementById('inset')),edge=name=>Math.round(parseFloat(inset['padding'+name])||0);
+  const shown=[...window_.querySelectorAll('button,input,select,h1,h2,h3,.tgs-setting')].map(node=>node.getBoundingClientRect()).filter(box=>box.width>0&&box.height>0);
+  const close=window_.querySelector('.tgs-close').getBoundingClientRect();
+  const over=Math.max(0,...[...window_.querySelectorAll('.tgs-dialog,.tgs-content,.tgs-nav')].map(node=>node.scrollWidth-node.clientWidth));
+  seen={top:Math.round(close.top),left:Math.round(Math.min(...shown.map(box=>box.left))),right:Math.round(innerWidth-Math.max(...shown.map(box=>box.right))),
+   inset:['Top','Right','Bottom','Left'].map(edge),over:Math.max(seen?.over||0,over),width:innerWidth};
+ }
+ const now='页 '+pages.at(-1).name+' · 层 '+pages.length+' · 窗口 '+(window_?'开':'关')+' · 发出 '+(sent.join('、')||'无');
+ if(state.textContent.startsWith('页 ')||state.textContent==='设置夹具 就绪')state.textContent=now;
+ if(seen)measured.textContent=`返回键上 ${seen.top} 左 ${seen.left} 右 ${seen.right} · 留边 ${seen.inset.join('/')} · 横向溢出 ${seen.over} · 宽 ${seen.width}`;
+},200);
+</script>

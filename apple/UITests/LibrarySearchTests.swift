@@ -93,6 +93,12 @@ final class LibrarySearchTests: XCTestCase {
         box.tap(); self.keyboard(app, reading: before)
     }
 
+    /// The switch itself: VoiceOver's frame for it runs from the top of the row's title to the
+    /// switch's lower right corner, and the middle of that frame is the row's explanation.
+    @MainActor private func turn(_ setting: XCUIElement) {
+        setting.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -22, dy: -14)).tap()
+    }
+
     @MainActor func testTheTitleListIsKeptBetweenLaunchesAndTheClientSettingSwitchesTheSearch() {
         let app = launch(); connect(app)
 
@@ -124,8 +130,8 @@ final class LibrarySearchTests: XCTestCase {
         XCTAssertTrue(setting.waitForExistence(timeout: 10), "The client settings show 增强媒体库搜索\n" + again.webViews.firstMatch.debugDescription)
         keep(again, "library-search-setting")
         Thread.sleep(forTimeInterval: 0.8)
-        setting.tap()
-        button(again, "完成").tap()
+        turn(setting)
+        button(again, "返回").tap()
         XCTAssertTrue(text(again, "片名列表 已关闭").waitForExistence(timeout: 10))
         XCTAssertTrue(text(again, "本机记录 0 条").waitForExistence(timeout: 10), "Switched off, the list is not kept either")
         search(again, "jjdjr", finds: "无", "Off: the server's own search")
@@ -134,8 +140,8 @@ final class LibrarySearchTests: XCTestCase {
         button(again, "打开客户端设置").tap()
         XCTAssertTrue(setting.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 0.8)
-        setting.tap()
-        button(again, "完成").tap()
+        turn(setting)
+        button(again, "返回").tap()
         XCTAssertTrue(text(again, "片名列表 7 部").waitForExistence(timeout: 15))
         XCTAssertTrue(text(again, "本机记录 1 条").waitForExistence(timeout: 10))
         search(again, "jjdjr", finds: "进击的巨人、进击的巨人 剧场版 前篇", "On again")

@@ -125,7 +125,7 @@ final class OnboardingTourTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
         confirm.tap()
         Thread.sleep(forTimeInterval: 1.5) // The settings page is rebuilt with the defaults.
-        let close = button(app, "完成")
+        let close = button(app, "返回")
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         close.tap()
         XCTAssertTrue(text(app, "引导状态 skipped").waitForExistence(timeout: 10), "恢复本页默认值 keeps the tour's progress")

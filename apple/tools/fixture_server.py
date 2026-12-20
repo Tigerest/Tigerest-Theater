@@ -74,6 +74,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/tour/web/index.html'):
             # The home and item pages the first-run usage tour explains.
             data=(ROOT/'Tests/fixtures/tour.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/settings/System/Info/Public'):
+            data=json.dumps({'Id':'settings-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
+        elif self.path.startswith('/settings/web/index.html'):
+            # The client's settings window with a made-up Emby account's options.
+            data=(ROOT/'Tests/fixtures/settings.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path.startswith('/search/System/Info/Public'):
             data=json.dumps({'Id':'search-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/search/web/index.html'):
