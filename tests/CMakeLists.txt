@@ -876,6 +876,10 @@ if(Node_EXECUTABLE)
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_settings_ui.cjs
                       $<TARGET_FILE:${MAIN_TARGET}> --webengine)
     set_tests_properties(test_settings_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+    add_test(NAME test_emby_settings_webengine
+             COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_emby_settings_ui.cjs
+                      $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+    set_tests_properties(test_emby_settings_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     add_test(NAME test_android_content_insets_webengine
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_android_content_insets.cjs
                       $<TARGET_FILE:${MAIN_TARGET}> --webengine)

@@ -3,7 +3,8 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const withBrowser = require('./community_browser.cjs');
 const shell = fs.readFileSync(path.join(__dirname, '../native/nativeshell.js'), 'utf8');
 const history = fs.readFileSync(path.join(__dirname, '../native/serverHistory.js'), 'utf8');
-const entries = shell.slice(shell.indexOf('function installHorizontalShelfDragging()'), shell.indexOf('\ninstallServerSwitchEntry();'));
+const entries = shell.slice(shell.indexOf('const TIGEREST_SETTINGS_GLYPHS'), shell.indexOf('// The window\'s list.'))
+    + shell.slice(shell.indexOf('function installHorizontalShelfDragging()'), shell.indexOf('\ninstallServerSwitchEntry();'));
 const makePage = windowControls => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{margin:0;background:#151923;color:#fff;font:16px sans-serif}.headerRight{display:flex;justify-content:flex-end;gap:4px}.headerButton{min-width:44px;height:40px}</style><body>
 <script>
@@ -12,6 +13,7 @@ ${history}
 window.switches = 0; window.opened = []; window.saved = [];
 window.tigerestSwitchServer = () => switches++;
 window.tigerestOpenMpvSettings = section => opened.push(section);
+window.tigerestOpenSettings = () => opened.push('settings');
 window.tigerestOpenOfflineLibrary = () => opened.push('offline');
 // The page is served from the remembered server's base path.
 const current = window.current = location.origin + '/jellyfin/';
@@ -45,7 +47,9 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
     const header = await evaluate(`({ids: [...document.querySelectorAll('.headerRight > *')].map(n => n.id || n.className),
         text: document.querySelector('#tigerest-mpv-settings-button').textContent, popup: document.querySelector('#tigerest-mpv-settings-button').getAttribute('aria-haspopup'),
         label: document.querySelector('#tigerest-mpv-settings-button').getAttribute('aria-label')})`);
-    assert.deepEqual(header.ids, ['cast', 'tigerest-mpv-settings-button', 'headerButton headerUserButton'], 'only one client entry is added to the toolbar');
+    assert.deepEqual(header.ids, ['cast', 'tigerest-settings-button', 'tigerest-mpv-settings-button', 'headerButton headerUserButton'], 'the settings and one client menu are added to the toolbar');
+    await evaluate(`document.querySelector('#tigerest-settings-button').click()`);
+    assert.deepEqual(await evaluate('opened.splice(0)'), ['settings'], 'the gear opens the settings at once');
     assert.equal(header.text, '客户端');
     assert.equal(header.popup, 'menu');
     assert.match(header.label, /切换服务器/);
@@ -162,7 +166,7 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
       legacy: document.querySelectorAll('.skinHeader [id^=tigerest-]').length, windows: document.querySelectorAll('#tigerest-window-mode-button').length,
       visible: ['#tigerest-window-mode-button', '#tigerest-mpv-settings-button'].every(s => document.querySelector(s)?.getBoundingClientRect().width > 0),
       label: document.querySelector('#tigerest-window-mode-button')?.textContent})`);
-    const modernIds = ['search', 'tigerest-window-mode-button', 'tigerest-mpv-settings-button', 'app-user-menu'];
+    const modernIds = ['search', 'tigerest-window-mode-button', 'tigerest-settings-button', 'tigerest-mpv-settings-button', 'app-user-menu'];
     let modern = await toolbar();
     assert.deepEqual(modern, {errors: [], ids: modernIds, legacy: 0, windows: 1, visible: true, label: '全屏'}, 'both controls move to the visible app bar');
     // Window button removed while the client menu already sits in the app bar.

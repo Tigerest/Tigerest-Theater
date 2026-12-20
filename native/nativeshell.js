@@ -883,10 +883,16 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
 const TIGEREST_ACCENT_DEFAULT = '#FFB638';
 const TIGEREST_ACCENT_PRESETS = Object.freeze([
     Object.freeze({name: '日光橙', value: '#FFB638'}),
+    Object.freeze({name: '柠檬黄', value: '#FFE45C'}),
+    Object.freeze({name: '嫩芽绿', value: '#B4E66A'}),
+    Object.freeze({name: '翡翠绿', value: '#62DB8C'}),
     Object.freeze({name: '薄荷青', value: '#5CDEC6'}),
+    Object.freeze({name: '湖水蓝', value: '#55D3F5'}),
     Object.freeze({name: '海盐蓝', value: '#74B5FF'}),
     Object.freeze({name: '紫藤', value: '#B8A1FF'}),
+    Object.freeze({name: '丁香', value: '#F094E8'}),
     Object.freeze({name: '樱桃粉', value: '#FF89A6'}),
+    Object.freeze({name: '珊瑚红', value: '#FF8A6B'}),
     Object.freeze({name: '雾白', value: '#E4E9F4'}),
 ]);
 const TIGEREST_ACCENT_CACHE = 'tigerest-accent';
@@ -911,8 +917,8 @@ function tigerestAccentLuminance(channels) {
         .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
 }
 
-// A colour too dark to read on the dark surfaces is lifted until it is (the
-// person's own choice is kept as chosen; only what is drawn changes).
+// The presets are all light enough. A value written by hand that is too dark
+// for the dark surfaces is lifted until it can be read; it is kept as written.
 function tigerestAccentTone(value) {
     let channels = tigerestAccentChannels(tigerestAccentValue(value));
     for (let step = 0; step < 64 && tigerestAccentLuminance(channels) < .36; step++)
@@ -927,9 +933,9 @@ function tigerestAccentMix(channels, toward, amount) {
 function tigerestAccentPalette(value) {
     const chosen = tigerestAccentValue(value), accent = tigerestAccentTone(chosen), channels = tigerestAccentChannels(accent);
     const hi = tigerestAccentMix(channels, [255, 255, 255], .42), deep = tigerestAccentMix(channels, [0, 0, 0], .12);
-    // The luminance floor above makes dark text readable even on lifted custom colours.
+    // The luminance floor above keeps dark text readable on every accent.
     const preset = TIGEREST_ACCENT_PRESETS.find(entry => entry.value === chosen);
-    return {chosen, accent, name: preset ? preset.name : '自定义', lifted: accent !== chosen,
+    return {chosen, accent, name: preset ? preset.name : '当前颜色', lifted: accent !== chosen,
         properties: {
             '--tgs-accent': accent,
             '--tgs-accent-rgb': channels.join(' '),
@@ -969,7 +975,7 @@ window.TigerestAppearance = Object.freeze({
     accent: () => tigerestAccentChosen || tigerestAccentValue(initialTigerestAccent()),
 });
 
-// 设置 → 外观 → 主题色. Preview the effective colour alongside the saved value.
+// 设置 → 外观 → 主题色: a row of ready colours.
 function createTigerestAccentControl({element, value, save}) {
     const appearance = window.TigerestAppearance;
     const node = element('div', 'tgs-accent');
@@ -977,12 +983,6 @@ function createTigerestAccentControl({element, value, save}) {
     const swatches = element('div', 'tgs-accent-swatches');
     swatches.setAttribute('role', 'radiogroup');
     swatches.setAttribute('aria-label', '主题色预设');
-    const custom = element('label', 'tgs-accent-custom');
-    const picker = element('input', '');
-    picker.type = 'color';
-    picker.dataset.tgsUnlabelled = '';
-    picker.setAttribute('aria-label', '自定义主题色');
-    custom.append(picker, element('span', '', '自定义'));
     const status = element('div', 'tgs-accent-status');
     status.setAttribute('aria-live', 'polite');
     const reset = element('button', 'tgs-accent-reset', '恢复默认');
@@ -1014,10 +1014,7 @@ function createTigerestAccentControl({element, value, save}) {
             button.setAttribute('aria-checked', String(on));
             button.tabIndex = on || (!buttons.some(other => other.dataset.value === palette.chosen) && button === buttons[0]) ? 0 : -1;
         });
-        custom.classList.toggle('on', palette.name === '自定义');
-        custom.style.setProperty('--sw', palette.chosen);
-        picker.value = palette.chosen.toLowerCase();
-        status.textContent = `${palette.name} ${palette.chosen}` + (palette.lifted ? `，界面里调亮为 ${palette.accent}，便于在深色背景上辨认` : '');
+        status.textContent = `${palette.name} ${palette.chosen}`;
         reset.disabled = palette.chosen === appearance.defaultAccent;
     };
     const choose = chosen => {
@@ -1026,13 +1023,10 @@ function createTigerestAccentControl({element, value, save}) {
         save(normalized);
         show(normalized);
     };
-    // Dragging in the system colour picker previews; the colour is kept when it closes.
-    picker.addEventListener('input', () => { appearance.applyAccent(picker.value, {remember: false}); show(picker.value); });
-    picker.addEventListener('change', () => choose(picker.value));
     reset.addEventListener('click', () => choose(appearance.defaultAccent));
-    const row = element('div', 'tgs-accent-row');
-    row.append(swatches, custom);
-    node.append(row, status, reset);
+    const foot = element('div', 'tgs-accent-foot');
+    foot.append(status, reset);
+    node.append(swatches, foot);
     show(value);
     return node;
 }
@@ -1041,46 +1035,55 @@ function getTigerestSettingsCategories() {
     const sectionMeta = {
         main: {
             title: '客户端',
+            glyph: 'desktop',
             icon: '&#xe30c;', // desktop_windows
             subtitle: '窗口、启动与系统集成'
         },
         appearance: {
             title: '外观',
+            glyph: 'palette',
             icon: '&#xe40a;', // palette
             subtitle: '主题色'
         },
         home: {
             title: '首页设置',
+            glyph: 'home',
             icon: '&#xe88a;', // home
             subtitle: '启动全屏、展示顺序、汇总栏目与主题曲'
         },
         audio: {
             title: '音频',
+            glyph: 'audio',
             icon: '&#xe050;', // volume_up
             subtitle: '输出设备、声道与直通'
         },
         video: {
             title: '视频',
+            glyph: 'video',
             icon: '&#xe04b;', // videocam
             subtitle: '硬件解码、同步与转码策略'
         },
         subtitles: {
             title: '字幕',
+            glyph: 'subtitles',
             icon: '&#xe01c;', // closed_caption
             subtitle: '字体、样式、位置与 ASS 行为'
         },
         mpv: {
             title: 'MPV 画质与插件',
+            glyph: 'sliders',
             icon: '&#xe024;', // high_quality
             subtitle: '渲染后端、插件与 mpv.conf 编辑器'
         },
         danmaku: {
             title: '弹幕样式',
+            glyph: 'chat',
             icon: '&#xe0b7;', // chat
             subtitle: '弹幕服务地址与内置 uosc_danmaku 的长期默认外观'
         },
         shortcuts: {
             title: '快捷键',
+            glyph: 'keyboard',
             icon: '&#xe312;', // keyboard
             subtitle: '播放视频时的键盘快捷键'
         }
@@ -1245,7 +1248,6 @@ function installTigerestSettingsMenu() {
             list.replaceChildren(...wanted);
     };
     const refresh = () => {
-        const active = document.querySelector('#tigerest-settings-inline .tgs-section.active')?.dataset.section;
         const playerRows = new Map(), pageRows = new Map();
         for (const row of document.querySelectorAll('.mainDrawer .navMenuOption, .dynamicRoutes .navMenuOption')) {
             if (row.closest('.tigerest-player-settings, .tigerest-player-settings-page')) continue;
@@ -1266,19 +1268,10 @@ function installTigerestSettingsMenu() {
                 (onPage ? pageRows : playerRows).set(match[1], row);
                 const copy = copyRow(row);
                 copy.dataset.settingsCategory = match[1];
-                copy.classList.toggle('navMenuOption-selected', active ? match[1] === active : row.classList.contains('navMenuOption-selected'));
-                if (active === match[1]) copy.setAttribute('aria-current', 'page');
-                else copy.removeAttribute('aria-current');
-            } else if (match) {
-                row.dataset.settingsCategory = match[1];
-                if (active) row.classList.toggle('navMenuOption-selected', match[1] === active);
-                if (active === match[1]) row.setAttribute('aria-current', 'page');
-                else row.removeAttribute('aria-current');
-            } else if (row.hasAttribute('data-settings-category')) {
-                // Virtualized native rows may be reused for an unrelated item.
-                delete row.dataset.settingsCategory;
-                row.removeAttribute('aria-current');
-            }
+                copy.classList.toggle('navMenuOption-selected', row.classList.contains('navMenuOption-selected'));
+            } else if (match) row.dataset.settingsCategory = match[1];
+            // Virtualized native rows may be reused for an unrelated item.
+            else delete row.dataset.settingsCategory;
         }
         if (playerRows.size) groupPlayerRows(playerRows);
         if (pageRows.size) groupPagePlayerRows(pageRows);
@@ -1297,23 +1290,364 @@ function installTigerestSettingsMenu() {
     refresh();
 }
 
+// The settings window's own drawings, so that they show where Emby's icon
+// font does not (the first run, Jellyfin, over the Android player).
+const TIGEREST_SETTINGS_GLYPHS = Object.freeze({
+    gear: '<circle cx="12" cy="12" r="3.1"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.9-1.5-2-3.4-2.2.9a7.6 7.6 0 0 0-2.6-1.5L14.2 2.7H9.8L9.5 5a7.6 7.6 0 0 0-2.6 1.5l-2.2-.9-2 3.4 1.9 1.5a7.6 7.6 0 0 0 0 3l-1.9 1.5 2 3.4 2.2-.9A7.6 7.6 0 0 0 9.5 19l.3 2.3h4.4l.3-2.3a7.6 7.6 0 0 0 2.6-1.5l2.2.9 2-3.4z"/>',
+    palette: '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1 0 1.6-.7 1.6-1.5 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.5 1.6-1.5h1.9a4.4 4.4 0 0 0 4.4-4.4c0-4-3.8-7.4-8.5-7.4z"/><path stroke-width="2.4" d="M7.6 11h.01M10.4 7.6h.01M14.6 7.6h.01"/>',
+    home: '<path d="M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5z"/>',
+    play: '<circle cx="12" cy="12" r="8.5"/><path d="M10 8.6v6.8l5.4-3.4z"/>',
+    video: '<rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="M15.5 10.500 21 7.500v9l-5.500-3"/>',
+    audio: '<path d="M4 9.500v5h3.200L12 18.500v-13L7.200 9.500z"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/>',
+    subtitles: '<rect x="3" y="5.500" width="18" height="13" rx="2.500"/><path d="M7 14.500h5M15 14.500h2M7 11h2M12 11h5"/>',
+    chat: '<path d="M4 6.500A1.500 1.500 0 0 1 5.500 5h13A1.500 1.500 0 0 1 20 6.500v8a1.500 1.500 0 0 1-1.500 1.500H11l-4.500 3.500V16h-1A1.500 1.500 0 0 1 4 14.500z"/><path d="M8 9.200h8M8 12.200h5"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    keyboard: '<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><path d="M6.500 10h.01M10 10h.01M13.500 10h.01M17 10h.01M8 14h8"/>',
+    person: '<circle cx="12" cy="8.200" r="3.700"/><path d="M4.500 20a7.500 6.500 0 0 1 15 0"/>',
+    bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15z"/><path d="M10 20.500h4"/>',
+    desktop: '<rect x="3" y="4.500" width="18" height="12" rx="2"/><path d="M8.500 20h7M12 16.500V20"/>',
+    plugin: '<path d="M9 4.500h4v2.300a1.700 1.700 0 1 0 3.300 0h3.200v4.700h-2a1.800 1.800 0 1 0 0 3.600h2v4.400H4.500v-15z"/>',
+    server: '<rect x="3.500" y="4.500" width="17" height="6" rx="1.800"/><rect x="3.500" y="13.500" width="17" height="6" rx="1.800"/><path d="M7 7.500h.01M7 16.500h.01"/>',
+    search: '<circle cx="10.800" cy="10.800" r="6.300"/><path d="M15.500 15.500 20 20"/>',
+    back: '<path d="M14.500 5.500 8 12l6.500 6.500"/>',
+    next: '<path d="m9.500 6 6 6-6 6"/>',
+    out: '<path d="M8.500 5H19v10.500M19 5 6 18"/>',
+    list: '<path d="M8.500 6.500H20M8.500 12H20M8.500 17.500H20M4.500 6.500h.01M4.500 12h.01M4.500 17.500h.01"/>'
+});
+const tigerestSettingsGlyph = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TIGEREST_SETTINGS_GLYPHS[name] || TIGEREST_SETTINGS_GLYPHS.sliders}</svg>`;
+
+// The window's list. 播放, 账号 and 通知 belong to the server's account
+// (embySettings.js) and are there only while someone is signed in to Emby.
+const TIGEREST_SETTINGS_NAV = Object.freeze([
+    ['界面', ['appearance', 'home']],
+    ['播放', ['playback', 'video', 'audio', 'subtitles', 'danmaku', 'mpv', 'shortcuts']],
+    ['账号与客户端', ['account', 'notifications', 'main']]
+]);
+// Which settings stand together on a page. A setting that is not named here
+// comes in a last card of its own, so a new one is never lost.
+const TIGEREST_SETTINGS_CARDS = Object.freeze({
+    main: [
+        ['窗口', ['alwaysOnTop', 'forceFSScreen', 'allowBrowserZoom', 'enableInputRepeat']],
+        ['系统集成', ['enableWindowsMediaIntegration', 'enableWindowsTaskbarIntegration', 'enableWindowsTrayIcon']],
+        ['媒体库', ['localSearch', 'animeWall', 'animeMetadata']],
+        ['更新与诊断', ['checkForUpdates', 'autoFaultReports']],
+        ['兼容性', ['enableMPV', 'useOpenGL', 'autodetectCertBundle']]
+    ],
+    appearance: [['', ['accent']]],
+    home: [['首页内容', ['displayOrder', 'summaryEntry', 'themeSongs']], ['启动', ['startupFullscreen']]],
+    audio: [
+        ['输出', ['devicetype', 'device', 'channels', 'normalize', 'exclusive']],
+        ['直通到功放', ['passthrough.ac3', 'passthrough.dts', 'passthrough.eac3', 'passthrough.dts-hd', 'passthrough.truehd']]
+    ],
+    video: [
+        ['AI 补帧', ['aiRife', 'aiRifeModel', 'aiRifeTarget']],
+        ['系统原生补帧', ['nativeInterpolation', 'nativeInterpolationTarget']],
+        ['NVIDIA 画面增强', ['vfg', 'vfgFactor', 'rtxVsr', 'rtxHdr']],
+        ['显示器', ['refreshrate.auto_switch', 'hdr.auto_switch', 'iccProfile']],
+        ['播放', ['hardwareDecoding', 'deinterlace', 'sync_mode', 'cache', 'aspect', 'default_playback_speed', 'autoPictureInPicture']],
+        ['服务器转码', ['always_force_transcode', 'force_transcode_4k', 'force_transcode_hdr', 'force_transcode_dovi', 'force_transcode_hevc', 'force_transcode_av1', 'force_transcode_hi10p', 'prefer_transcode_to_h265', 'allow_transcode_to_hevc']]
+    ],
+    subtitles: [
+        ['文字', ['font', 'size', 'bold', 'color', 'border_color', 'border_size', 'background_color', 'background_transparency']],
+        ['位置', ['placement', 'vertical_position']],
+        ['ASS 特效字幕', ['ass_style_override', 'ass_scale_border_and_shadow']]
+    ],
+    danmaku: [['样式', ['fontsize', 'bold', 'outline', 'shadow', 'opacity', 'scrolltime', 'displayarea']], ['弹幕服务', ['apiServer']]],
+    mpv: [['播放界面与插件', ['enableUosc', 'enableConsole', 'enableDanmaku']], ['渲染', ['renderBackend', 'configMode', 'systemConfigDir']]]
+});
+// Settings whose control needs the whole width of the card.
+const TIGEREST_WIDE_SETTINGS = new Set(['appearance.accent', 'audio.device', 'danmaku.apiServer', 'mpv.systemConfigDir', 'mpv.screenshotDirectory']);
+// What people may call a page whose own rows do not say it.
+const TIGEREST_SETTINGS_WORDS = Object.freeze({
+    mpv: 'mpv.conf 配置 着色器 shader 画质预设 缩放 scale 去色带 deband 色调映射 hdr 滤镜',
+    shortcuts: '键盘 按键 热键', video: 'rife 补帧 插帧 vfg rtx', main: '更新 切换服务器 引导 离线 下载',
+    account: '头像 用户 密码 pin 退出登录 注销', notifications: '消息 推送 邮件 telegram webhook'
+});
+
+const TIGEREST_SETTINGS_CSS = `
+    #tigerest-settings-overlay {
+        position: fixed; inset: 0; z-index: 100000; box-sizing: border-box; display: flex; color-scheme: dark;
+        padding: max(var(--tgs-safe-top, 0px), env(safe-area-inset-top, 0px)) max(var(--tgs-safe-right, 0px), env(safe-area-inset-right, 0px)) max(var(--tgs-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) max(var(--tgs-safe-left, 0px), env(safe-area-inset-left, 0px));
+        background: var(--tgs-bg, #10131A); color: var(--tgs-text, #F6F8FC); text-align: left;
+        font: 15px/1.5 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; -webkit-font-smoothing: antialiased;
+        --tgs-sub: var(--tgs-text-muted, #A6AEBD); --tgs-card: var(--tgs-surface, #191E28); --tgs-line: #ffffff12; --tgs-field: #ffffff0f; --tgs-field-line: #ffffff1f;
+    }
+    #tigerest-settings-overlay.is-leaving { pointer-events: none; }
+    #tigerest-settings-overlay [hidden] { display: none !important; }
+    :where(#tigerest-settings-overlay) button { margin: 0; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .tgs-dialog {
+        box-sizing: border-box; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
+        display: grid; grid-template-columns: clamp(236px, 19vw, 300px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head content" "nav content";
+    }
+    /* A phone or tablet focuses the dialog itself when it opens; a ring around the whole page says nothing. */
+    .tgs-dialog:focus { outline: none; }
+    .tgs-header { grid-area: head; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px 10px; padding: 20px 18px 12px; border-right: 1px solid var(--tgs-line); }
+    #tigerest-settings-overlay .tgs-close { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: #ffffff14; color: #E3E7F0; transition: background .16s; }
+    #tigerest-settings-overlay .tgs-close:hover { background: #ffffff26; color: #fff; }
+    .tgs-title, .tgs-page-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 21px; line-height: 1.3; font-weight: 680; letter-spacing: 0; }
+    .tgs-page-title, #tigerest-settings-overlay .tgs-all { display: none; }
+    .tgs-find { grid-column: 1 / -1; position: relative; display: block; }
+    .tgs-find svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--tgs-sub); pointer-events: none; }
+    .tgs-search { box-sizing: border-box; width: 100%; height: 40px; margin: 0; padding: 0 14px 0 40px; color: inherit; background: var(--tgs-field); border: 1px solid transparent; border-radius: 20px; outline: none; font: inherit; font-size: 14px; }
+    .tgs-search::placeholder { color: #8E97A8; }
+    .tgs-search:focus { border-color: var(--tgs-accent, #FFB638); background: #ffffff14; }
+    .tgs-nav { grid-area: nav; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 2px 12px 16px; border-right: 1px solid var(--tgs-line); scrollbar-width: thin; scrollbar-color: #434954 transparent; }
+    .tgs-nav-title { flex: none; margin: 16px 12px 6px; color: #8E97A8; font-size: 12px; line-height: 1.5; font-weight: 600; }
+    .tgs-nav-title:first-child { margin-top: 6px; }
+    .tgs-nav-group { flex: none; }
+    #tigerest-settings-overlay .tgs-nav-item { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; box-sizing: border-box; width: 100%; min-height: 42px; padding: 8px 12px; border: 0; border-radius: 12px; background: none; text-align: left; font-size: 15px; color: #D7DCE6; }
+    .tgs-nav-item svg { color: #A6AEBD; }
+    #tigerest-settings-overlay .tgs-nav-item:hover { background: #ffffff0d; color: #fff; }
+    #tigerest-settings-overlay .tgs-nav-item.active { background: rgb(var(--tgs-accent-rgb, 255 182 56) / .15); color: var(--tgs-accent-hi, #FFD58C); font-weight: 620; }
+    .tgs-nav-item.active svg { color: var(--tgs-accent, #FFB638); }
+    #tigerest-settings-overlay .is-searching .tgs-nav-item.active { background: none; color: #D7DCE6; font-weight: inherit; }
+    .is-searching .tgs-nav-item.active svg { color: #A6AEBD; }
+    .tgs-nav-item small, .tgs-nav-item .tgs-nav-go { display: none; }
+    .tgs-nav-item[data-leaves] .tgs-nav-go { display: block; line-height: 0; }
+    .tgs-nav-item[data-leaves] .tgs-nav-go svg { color: #7F8899; }
+    .tgs-nav-art { flex: 1 1 0; min-height: 0; max-height: 190px; margin: auto 0 -16px; container-type: size; pointer-events: none; }
+    .tgs-nav-art::before { content: ''; display: block; height: 100%; background: var(--tg-art-lounge) 50% 100% / contain no-repeat; }
+    @container (max-height: 88px) { .tgs-nav-art::before { display: none; } }
+    .tgs-content { grid-area: content; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; box-sizing: border-box; padding: 30px clamp(20px, 4vw, 64px) 72px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #434954 transparent; }
+    .tgs-section { display: none; max-width: 820px; margin: 0 auto; }
+    .tgs-section.active, .is-searching .tgs-section.has-matches { display: block; }
+    .is-searching .tgs-section.active:not(.has-matches) { display: none; }
+    .tgs-section-head { display: flex; align-items: flex-end; gap: 16px; margin: 0 0 22px; }
+    .tgs-section-head > div { min-width: 0; }
+    .tgs-section-head h2 { margin: 0; font-size: 27px; line-height: 1.3; font-weight: 700; letter-spacing: 0; }
+    .tgs-section-head p { margin: 4px 0 0; color: var(--tgs-sub); font-size: 14px; line-height: 1.6; }
+    #tigerest-settings-overlay .tgs-reset { flex: none; margin-left: auto; min-height: 36px; padding: 0 14px; border: 1px solid #ffffff24; border-radius: 18px; background: none; color: #D7DCE6; font-size: 13px; white-space: nowrap; }
+    #tigerest-settings-overlay .tgs-reset:hover:not(:disabled) { border-color: var(--tgs-accent, #FFB638); color: var(--tgs-accent-hi, #FFD58C); }
+    .tgs-reset:disabled { opacity: .5; cursor: default; }
+    .tgs-card { margin: 0 0 22px; }
+    .tgs-card-title { margin: 0 0 8px 6px; color: #C6CCD8; font-size: 14px; line-height: 1.5; font-weight: 620; }
+    .tgs-card-note { margin: -4px 0 10px 6px; color: var(--tgs-sub); font-size: 13px; line-height: 1.6; }
+    .tgs-rows { border-radius: 18px; background: var(--tgs-card); }
+    .tgs-rows > :not(:last-child) { border-bottom: 1px solid var(--tgs-line); }
+    .tgs-setting { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(300px, 44%)); align-items: center; gap: 2px 24px; min-height: 60px; margin: 0; padding: 13px 18px; }
+    .tgs-setting > .tgs-setting-title { grid-column: 1; align-self: end; }
+    .tgs-setting > .tgs-setting-title:nth-last-child(2) { align-self: center; grid-row: 1 / span 2; }
+    .tgs-setting > .tgs-help { grid-column: 1; align-self: start; }
+    .tgs-setting > .tgs-control, .tgs-setting > .tgs-switch-wrap, .tgs-setting > .tgs-field { grid-column: 2; grid-row: 1 / span 2; }
+    .tgs-setting-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 0; color: inherit; font-size: 15px; font-weight: 500; line-height: 1.5; }
+    .tgs-help { margin: 0; color: var(--tgs-sub); font-size: 13px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+    .tgs-restart { display: inline-block; padding: 0 7px; border-radius: 9px; background: rgb(var(--tgs-accent-rgb, 255 182 56) / .16); color: var(--tgs-accent-hi, #FFD58C); font-size: 11px; line-height: 18px; font-weight: 500; }
+    .tgs-control { box-sizing: border-box; width: 100%; min-width: 0; height: 40px; margin: 0; padding: 0 14px; color: inherit; background: var(--tgs-field); border: 1px solid var(--tgs-field-line); border-radius: 12px; outline: none; font: inherit; font-size: 14px; }
+    select.tgs-control { appearance: none; -webkit-appearance: none; padding-right: 36px; text-overflow: ellipsis; cursor: pointer;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23A6AEBD' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") right 14px center / 12px 8px no-repeat, var(--tgs-field); }
+    .tgs-control option, .tgs-control optgroup { color: #F6F8FC; background: #20252F; }
+    .tgs-control:hover { border-color: #ffffff38; }
+    .tgs-control:focus { border-color: var(--tgs-accent, #FFB638); }
+    .tgs-control:disabled { opacity: .5; cursor: default; }
+    .tgs-control[aria-invalid="true"] { border-color: #ff8b84; }
+    textarea.tgs-control { height: auto; min-height: 150px; padding: 12px 14px; resize: vertical; font-family: Consolas, Menlo, monospace; }
+    .tgs-setting-wide { grid-template-columns: minmax(0, 1fr); align-content: start; }
+    .tgs-setting-wide > .tgs-setting-title, .tgs-setting-wide > .tgs-setting-title:nth-last-child(2) { grid-row: auto; align-self: start; }
+    .tgs-setting-wide > .tgs-help { order: 1; }
+    .tgs-setting-wide > .tgs-control, .tgs-setting-wide > .tgs-field { grid-column: 1; grid-row: auto; order: 2; margin-top: 8px; }
+    .tgs-setting-boolean { grid-template-columns: minmax(0, 1fr) auto; }
+    .tgs-setting-boolean .tgs-setting-title { cursor: pointer; }
+    .tgs-switch-wrap { display: flex; align-items: center; justify-content: flex-end; }
+    .tgs-switch-state { display: none; }
+    #tigerest-settings-overlay .tgs-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 46px; height: 28px; margin: 0; border: 0; border-radius: 14px; background: #ffffff2b; cursor: pointer; transition: background .18s; }
+    #tigerest-settings-overlay .tgs-switch::before { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #E7EAF1; box-shadow: 0 1px 3px #0006; transition: transform .2s cubic-bezier(.3, 1.2, .5, 1), background .18s; }
+    #tigerest-settings-overlay .tgs-switch:checked { background: var(--tgs-accent, #FFB638); }
+    #tigerest-settings-overlay .tgs-switch:checked::before { transform: translateX(18px); background: #fff; }
+    #tigerest-settings-overlay .tgs-switch:disabled { opacity: .45; cursor: default; }
+    .tgs-callout { margin: 0 0 22px; padding: 14px 18px; border-radius: 18px; background: #ffffff0a; color: #BFC6D3; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+    .tgs-callout strong { display: block; margin-bottom: 2px; color: var(--tgs-text, #F6F8FC); font-size: 15px; font-weight: 620; }
+    .tgs-callout > .tgs-help:empty { display: none; }
+    .tgs-callout > .tgs-control { max-width: 360px; margin: 6px 0 8px; }
+    .tgs-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 22px; }
+    .tgs-callout .tgs-actions, .tgs-setting .tgs-actions { margin: 10px 0 0; }
+    .tgs-setting > .tgs-actions.tgs-field { justify-content: flex-end; margin: 0; }
+    .tgs-actions:empty { display: none; }
+    #tigerest-settings-overlay .tgs-action { min-height: 40px; padding: 8px 18px; border: 0; border-radius: 20px; background: #ffffff14; color: #F6F8FC; font-size: 14px; line-height: 1.5; }
+    #tigerest-settings-overlay .tgs-action:hover:not(:disabled) { background: #ffffff24; }
+    #tigerest-settings-overlay .tgs-action:disabled { opacity: .4; cursor: default; }
+    #tigerest-settings-overlay .tgs-action.is-primary { background: var(--tgs-accent, #FFB638); color: var(--tgs-accent-ink, #14161C); font-weight: 620; }
+    #tigerest-settings-overlay .tgs-action.is-primary:hover:not(:disabled) { background: var(--tgs-accent-hi, #FFD58C); }
+    #tigerest-settings-overlay .tgs-action.is-danger { color: #FF9D97; }
+    #tigerest-settings-overlay :is(button, .tgs-switch):focus-visible { outline: 2px solid var(--tgs-accent, #FFB638); outline-offset: 2px; }
+    .tgs-accent { display: grid; gap: 14px; justify-items: start; }
+    .tgs-accent-swatches { display: grid; grid-template-columns: repeat(12, 42px); gap: 12px; padding: 5px 5px 0; }
+    #tigerest-settings-overlay .tgs-accent-swatch { position: relative; box-sizing: border-box; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px #0000003d; transition: transform .16s ease, box-shadow .16s ease; }
+    #tigerest-settings-overlay .tgs-accent-swatch:hover { transform: scale(1.06); }
+    #tigerest-settings-overlay .tgs-accent-swatch:focus-visible { outline: 2px solid #fff; outline-offset: 5px; }
+    #tigerest-settings-overlay .tgs-accent-swatch[aria-checked="true"] { box-shadow: 0 0 0 3px var(--tgs-card), 0 0 0 5px var(--sw); }
+    .tgs-accent-swatch[aria-checked="true"]::after { content: ''; position: absolute; left: 50%; top: 46%; width: 12px; height: 7px; border: solid #14161c; border-width: 0 0 3px 3px; transform: translate(-50%, -50%) rotate(-45deg); }
+    .tgs-accent-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-left: 5px; }
+    .tgs-accent-status { color: #D7DCE6; font-size: 14px; }
+    #tigerest-settings-overlay .tgs-accent-reset { min-height: 32px; padding: 0 14px; border: 1px solid #ffffff30; border-radius: 16px; background: none; font-size: 13px; }
+    .tgs-accent-reset:disabled { opacity: .4; cursor: default; }
+    .tgs-setting.tgs-home-libraries { display: block; padding: 16px 18px; }
+    .tgs-home-libraries .tgs-help { margin-top: 2px; }
+    .tgs-library-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+    .tgs-library-row { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 10px 0 14px; border-radius: 14px; background: #ffffff0a; }
+    .tgs-library-check { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 44px; cursor: pointer; }
+    .tgs-library-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+    #tigerest-settings-overlay .tgs-library-move { flex: none; min-width: 52px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: #ffffff12; color: #D7DCE6; font-size: 13px; }
+    #tigerest-settings-overlay .tgs-library-move:hover:not(:disabled) { background: #ffffff24; }
+    #tigerest-settings-overlay .tgs-library-move:disabled { opacity: .3; cursor: default; }
+    .tgs-empty { max-width: 820px; margin: 0 auto; padding: 236px 0 0; text-align: center; color: var(--tgs-sub); line-height: 1.7; background: var(--tg-art-empty) 50% 24px / auto 200px no-repeat; }
+    .tgs-found { max-width: 820px; margin: 0 auto 18px; color: var(--tgs-sub); font-size: 14px; }
+    .is-searching .tgs-section { margin-bottom: 30px; }
+    .is-searching .tgs-section-head { align-items: center; margin-bottom: 12px; }
+    .is-searching .tgs-section-head h2 { font-size: 18px; }
+    .is-searching .tgs-section-head p, #tigerest-settings-overlay .is-searching .tgs-reset, .is-searching .tgs-card-note { display: none; }
+    #tigerest-settings-overlay .tgs-open-section { display: none; flex: none; margin-left: auto; min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: #ffffff12; font-size: 13px; }
+    #tigerest-settings-overlay .is-searching .tgs-open-section { display: block; }
+    #tigerest-settings-overlay .tgs-unmatched { display: none; }
+    .tgs-status { position: absolute; left: 50%; bottom: calc(26px + max(var(--tgs-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))); z-index: 5; box-sizing: border-box; width: max-content; max-width: min(560px, calc(100% - 32px)); padding: 11px 20px; border-radius: 22px; background: #2A303C; box-shadow: 0 12px 36px #0007; color: #F6F8FC; font-size: 14px; line-height: 1.5; text-align: center; overflow-wrap: anywhere;
+        visibility: hidden; opacity: 0; transform: translate(-50%, 10px); transition: opacity .18s, transform .18s, visibility 0s .18s; pointer-events: none; }
+    .tgs-status.is-shown { visibility: visible; opacity: 1; transform: translate(-50%, 0); transition-delay: 0s; }
+    /* The editors that live in a page of their own keep their layout and take the window's surfaces. */
+    #tigerest-settings-overlay .tgs-mpvconf { margin-top: 0; }
+    #tigerest-settings-overlay .tgs-mpvconf h3 { font-size: 17px; font-weight: 640; }
+    #tigerest-settings-overlay .tgs-conf-help { border: 0; border-radius: 16px; background: #ffffff0a; }
+    #tigerest-settings-overlay .tgs-conf-editor { border-color: #ffffff1c; border-radius: 14px; }
+    #tigerest-settings-overlay .tsc-group { padding: 12px 18px; border-radius: 18px; background: var(--tgs-card); }
+    #tigerest-settings-overlay .tsc-group > .tsc-row:last-child { border-bottom: 0; }
+    #tigerest-settings-overlay .tsc-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; padding: 9px 0; }
+    #tigerest-settings-overlay .tsc-root :is(.tsc-key, .tsc-add, .tsc-button, input[type=text]) { border-radius: 9px; }
+    @media (min-width: 761px) and (max-width: 1080px) { .tgs-accent-swatches { grid-template-columns: repeat(6, 42px); } }
+    /* A phone: the list first, then one page at a time. */
+    @media (max-width: 760px) {
+        .tgs-dialog { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head" "main"; }
+        .tgs-header { gap: 12px 10px; padding: 12px 16px 10px; border-right: 0; }
+        #tigerest-settings-overlay .tgs-close { width: 40px; height: 40px; }
+        .tgs-title { font-size: 20px; }
+        .tgs-nav, .tgs-content { grid-area: main; }
+        .tgs-dialog[data-view="page"] :is(.tgs-nav, .tgs-title, .tgs-find) { display: none; }
+        .tgs-dialog[data-view="list"]:not(.is-searching) .tgs-content, .tgs-dialog.is-searching .tgs-nav { display: none; }
+        .tgs-dialog[data-view="page"] .tgs-page-title { display: block; font-size: 20px; }
+        #tigerest-settings-overlay .tgs-dialog[data-view="page"] .tgs-all { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: #C6CCD8; }
+        .tgs-search { height: 44px; border-radius: 22px; font-size: 16px; }
+        .tgs-nav { display: block; border-right: 0; padding: 4px 16px 32px; }
+        .tgs-nav-title { margin: 20px 4px 8px; font-size: 13px; }
+        .tgs-nav-group { border-radius: 18px; background: var(--tgs-card); overflow: hidden; }
+        #tigerest-settings-overlay .tgs-nav-item { grid-template-columns: 24px minmax(0, 1fr) auto; min-height: 62px; padding: 10px 14px; border-radius: 0; font-size: 16px; color: var(--tgs-text, #F6F8FC); }
+        .tgs-nav-item:not(:last-child)::after { content: ''; position: absolute; left: 50px; right: 0; bottom: 0; border-bottom: 1px solid var(--tgs-line); }
+        #tigerest-settings-overlay .tgs-nav-item.active { background: none; color: inherit; font-weight: inherit; }
+        .tgs-nav-item svg { color: var(--tgs-accent, #FFB638); }
+        .tgs-nav-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tgs-sub); font-size: 13px; line-height: 1.5; font-weight: 400; }
+        .tgs-nav-item .tgs-nav-go { display: block; line-height: 0; }
+        .tgs-nav-item .tgs-nav-go svg { color: #6E7787; }
+        .tgs-nav-art { display: none; }
+        .tgs-content { padding: 6px 16px 48px; scrollbar-gutter: auto; }
+        .tgs-dialog[data-view="page"] .tgs-section-head h2 { display: none; }
+        .tgs-section-head { align-items: center; margin-bottom: 16px; }
+        .tgs-section-head p { margin: 0; }
+        .tgs-setting { padding: 13px 16px; }
+        .tgs-setting:not(.tgs-setting-boolean) { grid-template-columns: minmax(0, 1fr); }
+        .tgs-setting:not(.tgs-setting-boolean) > .tgs-setting-title { grid-row: auto; align-self: start; }
+        .tgs-setting:not(.tgs-setting-boolean) > .tgs-help { order: 1; }
+        .tgs-setting:not(.tgs-setting-boolean) > :is(.tgs-control, .tgs-field) { grid-column: 1; grid-row: auto; order: 2; margin-top: 8px; }
+        .tgs-setting > .tgs-actions.tgs-field { justify-content: flex-start; }
+        .tgs-control { height: 44px; font-size: 16px; }
+        .tgs-accent-swatches { box-sizing: border-box; width: 100%; grid-template-columns: repeat(6, minmax(0, 46px)); justify-content: space-between; }
+        #tigerest-settings-overlay .tgs-accent-swatch { width: 100%; height: auto; aspect-ratio: 1; }
+        .tgs-library-row { padding: 0 8px 0 12px; }
+        #tigerest-settings-overlay .tsc-row { grid-template-columns: minmax(0, 1fr); }
+        #tigerest-settings-overlay .tsc-keys { justify-content: flex-start; }
+    }
+    @media (pointer: coarse) { #tigerest-settings-overlay :is(.tgs-nav-item) { min-height: 46px; } #tigerest-settings-overlay .tgs-library-move { min-height: 44px; } #tigerest-settings-overlay :is(.tgs-reset, .tgs-accent-reset) { min-height: 40px; } }
+    @media (prefers-reduced-motion: reduce) { #tigerest-settings-overlay :is(.tgs-switch, .tgs-switch::before, .tgs-status, .tgs-accent-swatch, .tgs-close) { transition: none; } }
+`;
+
+const tigerestSettingsElement = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+};
+let tigerestSettingsIds = 0;
+// The parts a settings page is made of: a card, a row in it, and the controls.
+// embySettings.js builds the account's pages from the same parts.
+const tigerestSettingsParts = Object.freeze({
+    element: tigerestSettingsElement,
+    glyph: tigerestSettingsGlyph,
+    card(title, note) {
+        const node = tigerestSettingsElement('div', 'tgs-card'), rows = tigerestSettingsElement('div', 'tgs-rows');
+        if (title) node.appendChild(tigerestSettingsElement('h3', 'tgs-card-title', title));
+        if (note) node.appendChild(tigerestSettingsElement('p', 'tgs-card-note', note));
+        node.appendChild(rows);
+        return {node, rows};
+    },
+    row({setting, title, help, control, words = '', restart = false, wide = false, id}) {
+        const row = tigerestSettingsElement('div', 'tgs-setting');
+        row.dataset.setting = setting;
+        row.dataset.search = `${words} ${title} ${help || ''}`.toLowerCase();
+        const label = tigerestSettingsElement('label', 'tgs-setting-title');
+        label.appendChild(tigerestSettingsElement('span', '', title));
+        if (restart) label.appendChild(tigerestSettingsElement('span', 'tgs-restart', '需重启'));
+        const input = control.matches('input,select,textarea') ? control : control.querySelector('input,select,textarea');
+        if (input) {
+            input.id ||= id || `tgs-input-${++tigerestSettingsIds}`;
+            label.htmlFor = input.id;
+            if (control.matches('.tgs-switch-wrap')) row.classList.add('tgs-setting-boolean');
+        }
+        if (wide || control.matches('textarea')) row.classList.add('tgs-setting-wide');
+        if (!control.matches('.tgs-control,.tgs-switch-wrap')) control.classList.add('tgs-field');
+        row.append(label, control);
+        if (help) {
+            const text = tigerestSettingsElement('div', 'tgs-help', help);
+            text.id = `tgs-help-${++tigerestSettingsIds}`;
+            input?.setAttribute('aria-describedby', text.id);
+            row.appendChild(text);
+        }
+        return row;
+    },
+    toggle(checked, change) {
+        const node = tigerestSettingsElement('div', 'tgs-switch-wrap'), state = tigerestSettingsElement('span', 'tgs-switch-state', checked ? '开启' : '关闭');
+        const input = tigerestSettingsElement('input', 'tgs-switch');
+        input.type = 'checkbox'; input.checked = checked;
+        input.addEventListener('change', () => { state.textContent = input.checked ? '开启' : '关闭'; change(input.checked, input); });
+        node.append(state, input);
+        return node;
+    },
+    // options: [{value, title}]
+    choice(options, current, change) {
+        const select = tigerestSettingsElement('select', 'tgs-control');
+        const unset = current === undefined || current === null;
+        const chosen = options.findIndex(option => unset || current === '' ? option.value === '' : option.value == current);
+        options.forEach((option, index) => {
+            const item = tigerestSettingsElement('option', '', option.title);
+            item.value = String(index);
+            item.selected = index === chosen;
+            select.appendChild(item);
+        });
+        // A value from elsewhere (a font picked in professional mode) is shown as it is.
+        if (!unset && chosen < 0) {
+            const item = tigerestSettingsElement('option', '', `当前：${current}`);
+            item.value = ''; item.selected = true; item.disabled = true;
+            select.appendChild(item);
+        }
+        select.addEventListener('change', () => { if (select.value !== '') change(options[Number(select.value)].value, select); });
+        return select;
+    }
+});
+
+// The settings window. It covers the whole page, Emby's header and drawer
+// included. onReturn(close) leaves through the router when a page of Emby's
+// lies under the window; without it the window just closes.
 async function mountTigerestSettings(host = null, initialSection = null, onReturn = null, signal = null, options = {}) {
     await initCompleted;
-    if (signal?.aborted) return;
+    if (signal?.aborted || document.getElementById('tigerest-settings-overlay')) return;
 
-    let mpvDiagnostics = {};
-    try {
-        mpvDiagnostics = await window.api.player.mpvDiagnostics();
-    } catch (error) {
-        console.warn('Unable to read MPV diagnostics', error);
-    }
-
-    if (signal?.aborted) return;
-    const previous = host ? host.querySelector('#tigerest-settings-inline') : document.getElementById('tigerest-settings-overlay');
-    if (previous) return;
+    const {element, card: makeCard, row: makeRow, toggle, choice} = tigerestSettingsParts;
     const returnFocus = document.activeElement;
     const priorBodyOverflow = document.body.style.overflow;
-    const orderedSections = getTigerestSettingsCategories();
+    const api = options.apiProvider?.() || null;
+    const accountPages = window.TigerestEmbySettings?.supports?.(api) ? window.TigerestEmbySettings : null;
+    // An administrator may open another person's pages: then only the
+    // account's options are here, and this device's stay out of it.
+    const person = accountPages && options.userId && options.userId !== api.getCurrentUserId?.() ? options.userId : null;
+    const categories = new Map(person ? [] : getTigerestSettingsCategories().map(entry => [entry.key, {...entry, client: true}]));
+    for (const entry of accountPages?.categories() || []) {
+        const client = categories.get(entry.key);
+        categories.set(entry.key, {...entry, ...client, subtitle: client ? entry.together : entry.subtitle, account: true});
+    }
     const restartSettings = new Set([
         'home.startupFullscreen',
         'main.enableMPV',
@@ -1367,263 +1701,107 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         'screenshotFormat',
         'screenshotDirectory'
     ]);
-    let mpvConfEditor = null;
 
     const css = document.createElement('style');
     css.id = 'tigerest-settings-style';
-    css.textContent = `
-        #tigerest-settings-overlay {
-            position: fixed; inset: 0; z-index: 100000;
-            display: flex; background: #141414;
-        }
-        .tgs-dialog {
-            box-sizing: border-box; width: 100%; height: 100%; min-width: 0;
-            display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-            color: inherit; background: #141414; color-scheme: dark;
-            border: 0; border-radius: 0; overflow: hidden; font: inherit;
-        }
-        #tigerest-settings-overlay .tgs-dialog { color: #eee; }
-        /* A phone or tablet focuses the dialog itself when it opens; a ring around the whole page says nothing. */
-        .tgs-dialog:focus { outline: none; }
-        .tgs-header {
-            display: flex; align-items: center; gap: 24px; padding: 24px clamp(20px, 4vw, 56px);
-            border-bottom: 1px solid rgba(255,255,255,.09);
-        }
-        .tgs-title { margin: 0; font-size: 26px; line-height: 1.3; font-weight: 500; }
-        .tgs-subtitle { margin-top: 8px; color: #aaa; font-size: 13px; line-height: 1.5; }
-        .tgs-search {
-            box-sizing: border-box; margin-left: auto; width: min(310px, 31vw); min-height: 44px; padding: 10px 12px;
-            color: inherit; background: #252525; border: 1px solid #555;
-            border-radius: 3px; outline: none; font: inherit; font-size: 14px;
-        }
-        .tgs-search:focus { border-color: var(--tgs-accent, #FFB638); }
-        .tgs-body { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-        .tgs-category-select { max-width: 240px; }
-        .tgs-with-nav .tgs-body { grid-template-columns: 240px minmax(0, 1fr); }
-        .tgs-with-nav .tgs-category-select { display: none; }
-        .tgs-nav { min-height: 0; overflow-y: auto; padding: 24px 12px 32px clamp(12px, 2vw, 32px); border-right: 1px solid rgba(255,255,255,.08); }
-        .tgs-nav-title { margin: 20px 12px 8px; color: #aaa; font-size: 13px; font-weight: 500; }
-        .tgs-nav-title:first-child { margin-top: 0; }
-        .tgs-nav-item {
-            display: block; box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 12px; color: inherit;
-            background: none; border: 0; border-radius: 3px; text-align: left; font: inherit; font-size: 15px; cursor: pointer;
-        }
-        .tgs-nav-item:hover { background: rgba(255,255,255,.06); }
-        .tgs-nav-item.active { color: var(--tgs-accent, #FFB638); background: rgb(var(--tgs-accent-rgb, 255 182 56) / .1); }
-        .tgs-content { min-width: 0; overflow-y: auto; padding: 30px clamp(20px, 4vw, 56px) 48px; scrollbar-gutter: stable; }
-        .tgs-section { display: none; max-width: 760px; margin: 0 auto 32px; }
-        .tgs-section.active { display: block; }
-        .tgs-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 24px; }
-        .tgs-section-head h2 { margin: 0; font-size: 24px; font-weight: 400; }
-        .tgs-section-head p { margin: 8px 0 0; color: #aaa; font-size: 14px; line-height: 1.5; }
-        .tgs-reset {
-            margin-left: auto; min-height: 44px; padding: 8px 12px; color: var(--tgs-accent, #FFB638); font: inherit; font-size: 13px;
-            background: transparent; border: 0; border-radius: 3px; cursor: pointer;
-        }
-        .tgs-callout {
-            margin: 0 0 24px; padding: 0 0 0 14px; color: #bbb;
-            border: 0; border-left: 2px solid #6d582a; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
-        }
-        .tgs-setting {
-            display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 0; margin-bottom: 28px;
-        }
-        .tgs-setting-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; font-weight: 400; line-height: 1.5; }
-        .tgs-help { margin-top: 0; color: #aaa; font-size: 13px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
-        .tgs-restart {
-            display: inline-block; color: var(--tgs-accent-deep, #E0A031); font-size: 11px; font-weight: 400;
-        }
-        .tgs-scope {
-            display: inline-block; color: #aaa; font-size: 11px; font-weight: 400;
-        }
-        .tgs-control {
-            box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px;
-            color: inherit; background: #252525; border: 1px solid #555; border-radius: 3px; outline: none; font: inherit; font-size: 15px;
-        }
-        .tgs-control:focus { border-color: var(--tgs-accent, #FFB638); }
-        textarea.tgs-control { min-height: 150px; resize: vertical; font-family: Consolas, Menlo, monospace; }
-        .tgs-setting-boolean { grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; }
-        .tgs-setting-boolean .tgs-setting-title { grid-column: 2; grid-row: 1; min-height: 32px; cursor: pointer; }
-        .tgs-setting-boolean .tgs-switch-wrap { grid-column: 1; grid-row: 1; }
-        .tgs-setting-boolean .tgs-help { grid-column: 2; }
-        .tgs-switch-wrap { display: flex; align-items: center; }
-        .tgs-switch { width: 22px; height: 22px; margin: 0; accent-color: var(--tgs-accent, #FFB638); cursor: pointer; }
-        .tgs-accent { display: grid; gap: 10px; justify-items: start; }
-        .tgs-accent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-        .tgs-accent-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
-        .tgs-accent-swatch, .tgs-accent-custom { position: relative; box-sizing: border-box; width: 44px; height: 44px; padding: 0; border: 2px solid transparent; border-radius: 50%;
-            background: var(--sw); box-shadow: inset 0 0 0 1px #0000003d; cursor: pointer; transition: transform .16s ease, border-color .16s ease; }
-        .tgs-accent-swatch:hover { transform: scale(1.06); }
-        .tgs-accent-swatch:focus-visible, .tgs-accent-custom:focus-within { outline: 2px solid #fff; outline-offset: 3px; }
-        .tgs-accent-swatch[aria-checked="true"], .tgs-accent-custom.on { border-color: #fff; }
-        .tgs-accent-swatch[aria-checked="true"]::after { content: ''; position: absolute; left: 50%; top: 46%; width: 12px; height: 7px; border: solid #14161c; border-width: 0 0 3px 3px; transform: translate(-50%, -50%) rotate(-45deg); }
-        .tgs-accent-custom { width: auto; min-width: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px 0 6px; border-radius: 22px; background: #ffffff12; color: inherit; font-size: 14px; }
-        .tgs-accent-custom::before { content: ''; width: 30px; height: 30px; border-radius: 50%; background: conic-gradient(#ff6b6b, #ffd93d, #6bff95, #4dd9ff, #9b7bff, #ff6bd6, #ff6b6b); flex: 0 0 auto; }
-        .tgs-accent-custom.on::before { background: var(--sw); box-shadow: 0 0 0 2px #ffffff40; }
-        .tgs-accent-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-        .tgs-accent-status { font-size: 13px; color: #ffffffb0; }
-        .tgs-accent-reset { min-height: 36px; padding: 0 14px; border: 1px solid #ffffff30; border-radius: 18px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
-        .tgs-accent-reset:disabled { opacity: .45; cursor: default; }
-        .tgs-switch-state { display: none; }
-        .tgs-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
-        .tgs-home-libraries .tgs-actions { margin-top: 4px; }
-        .tgs-library-list { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
-        .tgs-library-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 12px; background: #1f1f1f; border: 1px solid #333; border-radius: 3px; }
-        .tgs-library-check { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
-        .tgs-library-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
-        .tgs-library-move { flex: none; min-width: 56px; min-height: 36px; padding: 6px 10px; color: #ddd; background: #303030; border: 0; border-radius: 3px; cursor: pointer; font: inherit; font-size: 13px; }
-        .tgs-library-move:disabled { opacity: .35; cursor: default; }
-        .tgs-action { min-height: 44px; padding: 10px 20px; color: #eee; background: #303030; border: 0; border-radius: 3px; cursor: pointer; font: inherit; font-size: 14px; }
-        .tgs-dialog button:focus-visible, .tgs-switch:focus-visible { outline: 2px solid var(--tgs-accent, #FFB638); outline-offset: 2px; }
-        .tgs-empty { max-width: 760px; margin: 20px auto; color: #aaa; line-height: 1.6; }
-        .tgs-footer {
-            display: flex; align-items: center; gap: 14px; padding: 14px clamp(20px, 4vw, 56px);
-            border-top: 1px solid rgba(255,255,255,.08);
-        }
-        .tgs-status { color: #aaa; font-size: 12px; line-height: 1.5; }
-        .tgs-close { margin-left: auto; min-width: 96px; min-height: 44px; padding: 10px 18px; color: #171717; background: var(--tgs-accent, #FFB638); border: 0; border-radius: 3px; font: inherit; cursor: pointer; }
-        @media (max-width: 760px) {
-            .tgs-header { flex-wrap: wrap; gap: 14px; padding: 18px 20px; }
-            .tgs-title { font-size: 22px; }
-            .tgs-subtitle { font-size: 12px; }
-            .tgs-search { width: 100%; margin: 0; font-size: 16px; }
-            .tgs-content { padding: 24px 20px 32px; }
-            .tgs-control { font-size: 16px; }
-            .tgs-section-head { gap: 8px; }
-            .tgs-section-head h2 { font-size: 22px; }
-            .tgs-reset { margin-left: 0; padding-left: 0; }
-            .tgs-footer { padding: 12px 20px; }
-            .tgs-with-nav .tgs-body { grid-template-columns: minmax(0, 1fr); }
-            .tgs-with-nav .tgs-nav { display: none; }
-            .tgs-with-nav .tgs-category-select { display: block; }
-        }
-        /* Emby does not center .readOnlyContent here, so wide windows left half the page empty. */
-        .tigerest-settings-host { width: 100%; max-width: 1200px; margin-left: auto; margin-right: auto; }
-        #tigerest-settings-inline .tgs-dialog {
-            width: 100%; height: auto; min-height: 520px;
-            background: transparent;
-        }
-        #tigerest-settings-inline .tgs-body { overflow: visible; }
-        #tigerest-settings-inline .tgs-content { overflow: visible; min-width: 0; }
-        #tigerest-settings-inline .tgs-search { min-width: 0; }
-        @media (max-width: 760px) {
-            #tigerest-settings-inline .tgs-dialog { min-height: 0; }
-            #tigerest-settings-inline .tgs-header { flex-wrap: wrap; }
-            #tigerest-settings-inline .tgs-search { width: 100%; }
-        }
-    `;
-    const element = (tag, className, text) => {
-        const node = document.createElement(tag);
-        if (className) node.className = className;
-        if (text != null) node.textContent = text;
-        return node;
-    };
+    css.textContent = TIGEREST_SETTINGS_CSS;
 
     const overlay = element('div');
-    overlay.id = host ? 'tigerest-settings-inline' : 'tigerest-settings-overlay';
+    overlay.id = 'tigerest-settings-overlay';
     const dialog = element('div', 'tgs-dialog');
-    dialog.setAttribute('role', host ? 'region' : 'dialog');
-    if (!host) dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', 'tgs-settings-title');
     overlay.appendChild(dialog);
 
     const header = element('div', 'tgs-header');
-    const heading = element('div');
-    const headingTitle = element('h2', 'tgs-title', tigerestSettingsGroupTitle(initialSection || 'mpv'));
+    const closeButton = element('button', 'tgs-close');
+    closeButton.type = 'button';
+    closeButton.title = '返回';
+    closeButton.setAttribute('aria-label', '返回');
+    closeButton.innerHTML = tigerestSettingsGlyph('back', 20);
+    const headingTitle = element('h1', 'tgs-title', '设置');
     headingTitle.id = 'tgs-settings-title';
-    heading.appendChild(headingTitle);
-    heading.appendChild(element('div', 'tgs-subtitle', '常规配置即时应用；带“需重启”标记的项目在下次启动生效'));
-    header.appendChild(heading);
+    const pageTitle = element('h1', 'tgs-page-title');
+    const allButton = element('button', 'tgs-all');
+    allButton.type = 'button';
+    allButton.title = '全部设置';
+    allButton.setAttribute('aria-label', '全部设置');
+    allButton.innerHTML = tigerestSettingsGlyph('list', 22);
+    const find = element('label', 'tgs-find');
+    find.innerHTML = tigerestSettingsGlyph('search', 17);
     const search = element('input', 'tgs-search');
     search.type = 'search';
-    search.placeholder = '搜索当前分类的设置…';
-    search.setAttribute('aria-label', '搜索当前分类的设置');
-    header.appendChild(search);
-    dialog.appendChild(header);
+    search.placeholder = '搜索设置';
+    search.setAttribute('aria-label', '搜索设置');
+    find.appendChild(search);
+    header.append(closeButton, headingTitle, pageTitle, allButton, find);
 
-    const body = element('div', 'tgs-body');
+    const nav = element('nav', 'tgs-nav');
+    nav.setAttribute('aria-label', '设置分类');
+    const navArt = element('div', 'tgs-nav-art');
+    navArt.setAttribute('aria-hidden', 'true');
+    nav.appendChild(navArt);
     const content = element('main', 'tgs-content');
-    body.appendChild(content);
-    dialog.appendChild(body);
-
-    // Before the server UI exists there is no Emby drawer. Keep a compact
-    // selector in that standalone dialog only; integrated pages use native routes.
-    const categorySelect = host ? null : element('select', 'tgs-control tgs-category-select');
-    if (categorySelect) {
-        categorySelect.setAttribute('aria-label', '设置分类');
-        for (const entry of orderedSections) {
-            const option = element('option', '', entry.title);
-            option.value = entry.key;
-            categorySelect.appendChild(option);
-        }
-        header.insertBefore(categorySelect, search);
-        categorySelect.addEventListener('change', () => { search.value = ''; activate(categorySelect.value); applySearch(); });
-    }
-
-    // On the desktop the categories stand beside the page in the server
-    // settings menu's groups: the player's first, then the library's. Narrow
-    // windows keep the selector, grouped the same way.
-    const navButtons = new Map();
-    if (categorySelect && !window.tigerestAndroidApi && !window.tigerestIPadApi) {
-        dialog.classList.add('tgs-with-nav');
-        const nav = element('nav', 'tgs-nav');
-        nav.setAttribute('aria-label', '设置分类');
-        const navGroups = [
-            [TIGEREST_PLAYER_SETTINGS_TITLE, TIGEREST_PLAYER_SETTINGS.map(key => orderedSections.find(entry => entry.key === key)).filter(Boolean)],
-            [TIGEREST_LIBRARY_SETTINGS_TITLE, orderedSections.filter(entry => !TIGEREST_PLAYER_SETTINGS.includes(entry.key))]
-        ];
-        categorySelect.replaceChildren();
-        for (const [title, entries] of navGroups) {
-            if (!entries.length) continue;
-            nav.appendChild(element('h3', 'tgs-nav-title', title));
-            const options = element('optgroup');
-            options.label = title;
-            for (const entry of entries) {
-                const button = element('button', 'tgs-nav-item', entry.title);
-                button.type = 'button';
-                button.dataset.section = entry.key;
-                button.addEventListener('click', () => { search.value = ''; activate(entry.key); applySearch(); });
-                nav.appendChild(button);
-                navButtons.set(entry.key, button);
-                const option = element('option', '', entry.title);
-                option.value = entry.key;
-                options.appendChild(option);
-            }
-            categorySelect.appendChild(options);
-        }
-        body.insertBefore(nav, content);
-    }
-
-    const footer = element('div', 'tgs-footer');
-    const status = element('div', 'tgs-status', '设置保存在当前客户端配置中，不会包含媒体服务器密码或令牌。');
+    const status = element('div', 'tgs-status');
     status.setAttribute('role', 'status');
-    const closeButton = element('button', 'tgs-close', host ? '返回设置' : '完成');
-    footer.append(status, closeButton);
-    dialog.appendChild(footer);
+    dialog.append(header, nav, content);
+    overlay.appendChild(status);
 
-    const groups = new Map();
-    let activeSection = initialSection || sessionStorage.getItem('tigerestSettingsTab') || 'mpv';
-    if (!orderedSections.some(entry => entry.key === activeSection)) {
-        activeSection = orderedSections[0]?.key || 'main';
-    }
-
-    const showSaved = message => {
-        status.textContent = message;
-        clearTimeout(showSaved.timer);
-        showSaved.timer = setTimeout(() => {
-            status.textContent = '设置保存在当前客户端配置中，不会包含媒体服务器密码或令牌。';
-        }, 2200);
+    const phone = window.matchMedia('(max-width: 760px)');
+    const navButtons = new Map(), groups = new Map();
+    const navGroup = (title, entries, build) => {
+        if (!entries.length) return;
+        const group = element('div', 'tgs-nav-group');
+        for (const entry of entries) group.appendChild(build(entry));
+        navArt.before(element('h2', 'tgs-nav-title', title), group);
     };
+    const navItem = (entry, leaves = false) => {
+        const button = element('button', 'tgs-nav-item');
+        button.type = 'button';
+        button.innerHTML = tigerestSettingsGlyph(entry.glyph, 20);
+        const text = element('span'), go = element('span', 'tgs-nav-go');
+        text.append(element('span', 'tgs-nav-text', entry.title), element('small', '', entry.subtitle));
+        go.innerHTML = tigerestSettingsGlyph(leaves ? 'out' : 'next', leaves ? 15 : 17);
+        if (leaves) button.dataset.leaves = '';
+        button.append(text, go);
+        return button;
+    };
+    const orderedSections = [];
+    const placed = new Set(TIGEREST_SETTINGS_NAV.flatMap(([, keys]) => keys));
+    TIGEREST_SETTINGS_NAV.forEach(([title, keys], index) => {
+        // A section this window has not heard of goes into the last group.
+        const unplaced = index === TIGEREST_SETTINGS_NAV.length - 1 ? [...categories.keys()].filter(key => !placed.has(key)) : [];
+        const entries = [...keys, ...unplaced].map(key => categories.get(key)).filter(Boolean);
+        orderedSections.push(...entries);
+        navGroup(title, entries, entry => {
+            const button = navItem(entry);
+            button.dataset.section = entry.key;
+            button.addEventListener('click', () => { clearSearch(); activate(entry.key); });
+            navButtons.set(entry.key, button);
+            return button;
+        });
+    });
 
+    const known = key => orderedSections.some(entry => entry.key === key);
+    const remembered = (() => { try { return sessionStorage.getItem('tigerestSettingsTab'); } catch (error) { return null; } })();
+    let activeSection = [initialSection, remembered].find(known) || orderedSections[0]?.key || 'main';
+    // A phone opens on the list unless a page was asked for by name.
+    let listSeen = !known(initialSection);
+    dialog.dataset.view = listSeen ? 'list' : 'page';
+
+    let disposed = false, cleaned = false, statusTimer = 0;
+    const notify = (message, lasting = 2400) => {
+        status.textContent = message;
+        status.classList.add('is-shown');
+        clearTimeout(statusTimer);
+        statusTimer = setTimeout(() => status.classList.remove('is-shown'), lasting);
+    };
+    const showSaved = message => notify(message);
     // Messages from the player about the user's mpv.conf (RIFE pausing or
     // restoring conflicting lines) and rejected input stay visible longer
     // than a plain save.
-    const showMpvConfMessage = message => {
-        showSaved(message);
-        clearTimeout(showSaved.timer);
-        showSaved.timer = setTimeout(() => {
-            status.textContent = '设置保存在当前客户端配置中，不会包含媒体服务器密码或令牌。';
-        }, 8000);
-    };
+    const showMpvConfMessage = message => notify(message, 8000);
     // The page's own confirmation. A native confirm() blocks the page until
     // its dialog closes, and the Qt dialog can open where the user cannot
     // see it, which leaves the settings page frozen.
@@ -1631,16 +1809,16 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     const confirmInPage = (title, message, okLabel) => new Promise(resolve => {
         cancelConfirmation?.();
         const modal = element('div', 'tgs-confirm-modal');
-        modal.style.cssText = 'position:fixed;inset:0;z-index:100002;display:flex;align-items:center;justify-content:center;background:#000a';
-        const box = element('div', 'tgs-confirm-dialog');
+        modal.style.cssText = 'position:fixed;inset:0;z-index:100002;display:flex;align-items:center;justify-content:center;background:#05070cb8';
+        const box = element('div');
         box.setAttribute('role', 'alertdialog');
         box.setAttribute('aria-modal', 'true');
         box.setAttribute('aria-label', title);
-        box.style.cssText = 'box-sizing:border-box;width:min(520px,calc(100vw - 32px));padding:20px 22px;color:#eee;background:#1d1d1d;border:1px solid #444;border-radius:4px;font-size:14px;line-height:1.6';
-        box.appendChild(element('div', '', title)).style.cssText = 'font-size:18px;margin-bottom:8px';
-        if (message) box.appendChild(element('div', '', message)).style.color = '#bbb';
+        box.style.cssText = 'box-sizing:border-box;width:min(440px,calc(100vw - 40px));padding:24px;color:#F6F8FC;background:#20252F;border-radius:22px;box-shadow:0 24px 70px #000a;font:14px/1.7 system-ui,"Microsoft YaHei UI",sans-serif;text-align:left';
+        box.appendChild(element('div', '', title)).style.cssText = 'font-size:18px;line-height:1.5;font-weight:640';
+        if (message) box.appendChild(element('div', '', message)).style.cssText = 'margin-top:8px;color:#B7BECB;white-space:pre-line';
         const actions = element('div');
-        actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:18px';
+        actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:22px';
         const finish = value => {
             cancelConfirmation = null;
             modal.remove();
@@ -1651,23 +1829,28 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         const onKey = event => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(false); }
         };
-        const cancel = element('button', 'tgs-action', '取消');
-        const ok = element('button', 'tgs-action', okLabel);
-        ok.style.cssText = 'color:var(--tgs-accent-ink, #14161C);background:var(--tgs-accent, #FFB638)';
-        cancel.type = ok.type = 'button';
-        cancel.addEventListener('click', () => finish(false));
-        ok.addEventListener('click', () => finish(true));
-        actions.append(cancel, ok);
+        const button = (label, value, colours) => {
+            const node = element('button', '', label);
+            node.type = 'button';
+            node.style.cssText = 'min-height:40px;margin:0;padding:8px 20px;border:0;border-radius:20px;font:inherit;cursor:pointer;' + colours;
+            node.addEventListener('click', () => finish(value));
+            actions.appendChild(node);
+            return node;
+        };
+        button('取消', false, 'color:#F6F8FC;background:#ffffff17');
+        const ok = button(okLabel, true, 'color:var(--tgs-accent-ink, #14161C);background:var(--tgs-accent, #FFB638);font-weight:620');
         box.appendChild(actions);
         modal.appendChild(box);
-        modal.addEventListener('click', event => { if (event.target === modal) finish(false); });
         document.addEventListener('keydown', onKey, true);
         document.body.appendChild(modal);
         ok.focus();
     });
 
     const settingControls = new Map();
-    let rifeExtensionPanel = null, homeLibraries = null, shortcutEditor = null;
+    let account = null;
+    const accountAbort = new AbortController();
+    let mpvDiagnostics = {};
+    let mpvConfEditor = null, rifeExtensionPanel = null, shortcutEditor = null;
     const saveSetting = (section, key, value) => {
         jmpInfo.settings[section][key] = value;
         if (section === 'appearance' && key === 'accent') window.TigerestAppearance?.applyAccent(value);
@@ -1685,7 +1868,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
 
     let rifeCallout = null;
     const updateRifeStatus = () => {
-        if (!rifeCallout) return;
+        if (!rifeCallout || !mpvDiagnostics.rife) return;
         const enabled = Boolean(jmpInfo.settings.video.aiRife);
         const rife = mpvDiagnostics.rife;
         if (enabled && !rife.runtimeAvailable) {
@@ -1701,29 +1884,30 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         }
     };
 
-    const activate = async section => {
-        if (!groups.has(section)) return;
-        if (activeSection === 'mpv' && section !== 'mpv' && mpvConfEditor?.pendingErrors()) {
-            if (await mpvConfEditor.confirmLeave() === 'stay') {
-                if (categorySelect) categorySelect.value = 'mpv';
-                return;
-            }
-        }
-        activeSection = section;
-        headingTitle.textContent = tigerestSettingsGroupTitle(section);
-        sessionStorage.setItem('tigerestSettingsTab', section);
-        if (categorySelect) categorySelect.value = section;
+    const show = section => {
         for (const [key, button] of navButtons) {
             button.classList.toggle('active', key === section);
             if (key === section) button.setAttribute('aria-current', 'page');
             else button.removeAttribute('aria-current');
         }
-        for (const [key, group] of groups) {
-            group.classList.toggle('active', key === section);
-            group.setAttribute('aria-hidden', String(key !== section));
-        }
+        for (const [key, group] of groups) group.node.classList.toggle('active', key === section);
+        pageTitle.textContent = categories.get(section)?.title || '设置';
+        account?.pages?.shown(section);
+    };
+    const showView = view => {
+        if (view === 'list') listSeen = true;
+        dialog.dataset.view = view;
+    };
+    const activate = async section => {
+        if (!known(section)) return;
+        if (activeSection === 'mpv' && section !== 'mpv' && mpvConfEditor?.pendingErrors()
+            && await mpvConfEditor.confirmLeave() === 'stay') return;
+        if (disposed) return;
+        activeSection = section;
+        try { sessionStorage.setItem('tigerestSettingsTab', section); } catch (error) { /* private window */ }
+        show(section);
+        showView('page');
         content.scrollTop = 0;
-        if (host) installTigerestSettingsMenu();
     };
 
     const makeControl = (section, setting, currentValue) => {
@@ -1737,25 +1921,9 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             return input;
         }
         if (setting.options) {
-            const select = element('select', 'tgs-control');
-            setting.options.forEach((option, index) => {
-                const item = element('option', '', option.title.replace(`${section}.${key}.`, '').replace(`${section}.`, ''));
-                item.value = String(index);
-                item.selected = option.value == currentValue;
-                select.appendChild(item);
-            });
-            // A value from elsewhere (a font picked in professional mode) is shown as it is.
-            if (currentValue !== undefined && currentValue !== null && !setting.options.some(option => option.value == currentValue)) {
-                const item = element('option', '', `当前：${currentValue}`);
-                item.value = '';
-                item.selected = true;
-                item.disabled = true;
-                select.appendChild(item);
-            }
-            select.addEventListener('change', () => {
-                if (select.value === '') return;
-                saveSetting(section, key, setting.options[Number(select.value)].value);
-            });
+            const titled = setting.options.map(option => ({value: option.value,
+                title: option.title.replace(`${section}.${key}.`, '').replace(`${section}.`, '')}));
+            const select = choice(titled, currentValue, value => saveSetting(section, key, value));
             if (section === 'video') settingControls.set(key, {select, options: setting.options});
             return select;
         }
@@ -1768,19 +1936,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             return textarea;
         }
 
-        if (typeof currentValue === 'boolean') {
-            const wrapper = element('div', 'tgs-switch-wrap');
-            const state = element('span', 'tgs-switch-state', currentValue ? '开启' : '关闭');
-            const checkbox = element('input', 'tgs-switch');
-            checkbox.type = 'checkbox';
-            checkbox.checked = currentValue;
-            checkbox.addEventListener('change', () => {
-                state.textContent = checkbox.checked ? '开启' : '关闭';
-                saveSetting(section, key, checkbox.checked);
-            });
-            wrapper.append(state, checkbox);
-            return wrapper;
-        }
+        if (typeof currentValue === 'boolean') return toggle(currentValue, value => saveSetting(section, key, value));
 
         const input = element('input', 'tgs-control');
         input.type = setting.inputType === 'number' || typeof currentValue === 'number' ? 'number' : 'text';
@@ -1810,354 +1966,506 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         return input;
     };
 
-    for (const entry of orderedSections) {
-        const section = entry.key;
-        const meta = entry;
+    // The player's present state, for the MPV page.
+    const mpvSummary = () => {
+        const activeRoot = jmpInfo.mpvConfigDir || '尚未解析';
+        const shaderFiles = Array.isArray(mpvDiagnostics.shaderFiles) ? mpvDiagnostics.shaderFiles : [];
+        const shaderNames = shaderFiles
+            .slice(0, 4)
+            .map(path => String(path).replaceAll('\\', '/').split('/').pop())
+            .join('、');
+        const profileName = mpvDiagnostics.configuredProfile || '未声明（使用 mpv 默认）';
+        const shaderSummary = shaderFiles.length
+            ? `${shaderFiles.length} 个：${shaderNames}${shaderFiles.length > 4 ? '…' : ''}`
+            : '0 个';
+        const rendererName = mpvDiagnostics.renderBackend === 'gpu-next-native'
+            ? '原生 GPU-Next 嵌入'
+            : 'libmpv Render API 兼容模式';
+        const activeVo = mpvDiagnostics.currentVo || mpvDiagnostics.configuredVo || '等待播放';
+        const actualScale = [
+            `亮度 ${mpvDiagnostics.scale || '未知'}`,
+            `色度 ${mpvDiagnostics.cscale || '未知'}`,
+            `缩小 ${mpvDiagnostics.dscale || '未知'}`
+        ].join(' / ');
+        const sourceSize = mpvDiagnostics.sourceWidth && mpvDiagnostics.sourceHeight
+            ? `${mpvDiagnostics.sourceWidth}×${mpvDiagnostics.sourceHeight}`
+            : '等待播放';
+        const outputSize = mpvDiagnostics.outputWidth && mpvDiagnostics.outputHeight
+            ? `${mpvDiagnostics.outputWidth}×${mpvDiagnostics.outputHeight}`
+            : '等待播放';
+        const passSummary = mpvDiagnostics.voPassesAvailable
+            ? `可用（Fresh ${mpvDiagnostics.freshPassCount || 0} / Redraw ${mpvDiagnostics.redrawPassCount || 0} 项）`
+            : '等待视频开始渲染';
+        return `当前播放器：配置目录 ${activeRoot}。渲染后端：${rendererName}（当前 VO：${activeVo}）；当前画质档：${profileName}；视频 ${sourceSize} → 输出 ${outputSize}；实际缩放：${actualScale}；当前加载着色器：${shaderSummary}；完整帧流水线：${passSummary}。播放中按 Ctrl+J 开关统计总览、按数字 2 查看完整处理页，或按 Ctrl+Shift+J 直接显示完整页。GPU-Next 模式会把 mpv 子窗口绑定到客户端窗口；兼容模式则锁定 vo=libmpv，防止 profile 另开播放窗口。`;
+    };
+    const readDiagnostics = async () => {
+        try {
+            mpvDiagnostics = await window.api.player.mpvDiagnostics() || {};
+        } catch (error) {
+            console.warn('Unable to read MPV diagnostics', error);
+        }
+    };
 
+    const clientActions = () => {
+        const actions = element('div', 'tgs-actions');
+        const add = (label, action) => {
+            const button = element('button', 'tgs-action', label);
+            button.type = 'button';
+            button.addEventListener('click', action);
+            actions.appendChild(button);
+        };
+        if (window.TigerestUpdate) add('检查客户端更新', () => window.TigerestUpdate.check().catch(() => {}));
+        add('切换服务器', () => window.tigerestSwitchServer());
+        // Starts on the home page; from the first-run page, once a server's home page opens.
+        if (window.TigerestTour) add('重新打开引导', async () => { if (await leave()) window.TigerestTour.replay(); });
+        if (!window.tigerestAndroidApi) add('打开下载与离线媒体管理', async () => { if (await leave()) window.tigerestOpenOfflineLibrary(); });
+        if (window.tigerestIPadApi) add('管理配置档', async () => { if (await leave()) window.api.system.openProfiles(); });
+        return actions;
+    };
+    const resetSection = async (entry, button) => {
+        const section = entry.key;
+        if (section === 'shortcuts') {
+            // The bindings are one hidden setting, which the generic reset keeps.
+            if (await confirmInPage('把全部快捷键恢复为默认按键？', '', '恢复默认')) shortcutEditor?.resetAll();
+            return;
+        }
+        const note = section === 'mpv' && desktopMpvEditor
+            ? '只恢复本页的开关和渲染后端；mpv.conf 不会改动，要还原它请用下方编辑器里的「恢复默认配置」。'
+            : entry.account ? '只恢复这台设备上的客户端设置，服务器账号里的选项不变。' : '';
+        if (!(await confirmInPage(`恢复“${entry.title}”的默认设置？`, note, '恢复默认')) || cleaned) return;
+        button.disabled = true;
+        try {
+            await window.api.settings.resetToDefault(section);
+            if (section === 'video' || section === 'mpv') await readDiagnostics();
+        } catch (error) {
+            if (cleaned) return;
+            button.disabled = false;
+            showSaved('恢复默认值失败，请重试。');
+            return;
+        }
+        if (cleaned) return;
+        // QWebChannel has updated the settings snapshot: build the page again from it.
+        const previous = groups.get(section);
+        previous.dispose();
+        const next = buildSection(entry);
+        groups.set(section, next);
+        previous.node.replaceWith(next.node);
+        show(activeSection);
+        fillAccount(section);
+        next.node.querySelector('.tgs-reset')?.focus({preventScroll: true});
+        showSaved('已恢复默认值。');
+    };
+
+    const buildSection = entry => {
+        const section = entry.key, disposers = [];
         const group = element('section', 'tgs-section');
         group.dataset.section = section;
+        group.dataset.search = `${entry.title} ${entry.subtitle} ${TIGEREST_SETTINGS_WORDS[section] || ''}`.toLowerCase();
         group.id = `tgs-section-${section}`;
         group.setAttribute('aria-labelledby', `tgs-section-title-${section}`);
         const groupHead = element('div', 'tgs-section-head');
         const groupTitle = element('div');
-        const title = element('h2', '', meta.title);
+        const title = element('h2', '', entry.title);
         title.id = `tgs-section-title-${section}`;
-        groupTitle.append(title, element('p', '', meta.subtitle));
-        const reset = element('button', 'tgs-reset', '恢复本页默认值');
-        reset.type = 'button';
-        reset.addEventListener('click', async () => {
-            const note = section === 'mpv' && desktopMpvEditor
-                ? '只恢复本页的开关和渲染后端；mpv.conf 不会改动，要还原它请用下方编辑器里的「恢复默认配置」。'
-                : '';
-            if (section === 'shortcuts') {
-                // The bindings are one hidden setting, which the generic reset keeps.
-                if (await confirmInPage('把全部快捷键恢复为默认按键？', '', '恢复默认')) shortcutEditor?.resetAll();
-                return;
-            }
-            if (!(await confirmInPage(`恢复“${meta.title}”的默认设置？`, note, '恢复默认'))) return;
-            reset.disabled = true;
-            try {
-                await window.api.settings.resetToDefault(section);
-            } catch (error) {
-                if (disposed || cleaned || signal?.aborted) return;
-                reset.disabled = false;
-                showSaved('恢复默认值失败，请重试。');
-                return;
-            }
-            if (disposed || cleaned || signal?.aborted) return;
-            showSaved('已恢复默认值。正在刷新设置页…');
-            // QWebChannel updates the settings snapshot before rebuilding.
-            const sectionToRestore = activeSection;
-            cleanup();
-            if (!host && returnFocus?.isConnected) returnFocus.focus({preventScroll: true});
-            try {
-                const refreshed = await mountTigerestSettings(host, sectionToRestore, onReturn, resetAbort.signal, options);
-                if (disposed || signal?.aborted) { refreshed?.dispose(); return; }
-                if (!refreshed) { close(); return; }
-                replacementMount = refreshed;
-            } catch (error) {
-                console.warn('Unable to reopen settings after reset', error);
-                close();
-            }
-        });
-        groupHead.append(groupTitle, reset);
+        groupTitle.append(title, element('p', '', entry.subtitle));
+        const open = element('button', 'tgs-open-section', '打开这一页');
+        open.type = 'button';
+        open.addEventListener('click', () => { clearSearch(); activate(section); });
+        groupHead.append(groupTitle, open);
         group.appendChild(groupHead);
+        // Where the account's options of this page go: the choice of a track
+        // before the sound's output, the rest after the client's own.
+        const before = element('div', 'tgs-account-first'), after = element('div', 'tgs-account-last');
+        if (entry.client) {
+            const reset = element('button', 'tgs-reset', '恢复本页默认值');
+            reset.type = 'button';
+            reset.addEventListener('click', () => resetSection(entry, reset));
+            groupHead.appendChild(reset);
+            if (section === 'main') group.appendChild(clientActions());
+            if (section === 'mpv' && window.tigerestIPadApi) {
+                const advanced = element('button', 'tgs-action', '导入着色器与播放诊断');
+                advanced.type = 'button';
+                advanced.addEventListener('click', () => window.api.system.openQualitySettings());
+                const actions = element('div', 'tgs-actions');
+                actions.appendChild(advanced);
+                group.appendChild(actions);
+            }
+            if (section === 'video' && mpvDiagnostics.rife) {
+                rifeCallout = element('div', 'tgs-callout');
+                updateRifeStatus();
+                group.appendChild(rifeCallout);
+            }
+            if (section === 'video') {
+                const panel = rifeExtensionPanel = createRifeExtensionPanel({element, player: window.api.player,
+                    settings: jmpInfo.settings.video, save: (key, value) => saveSetting('video', key, value), notify: showSaved});
+                if (panel) { group.appendChild(panel.node); disposers.push(() => panel.dispose()); }
+            }
+            if (section === 'mpv' && !window.tigerestAndroidApi && !window.tigerestIPadApi)
+                group.appendChild(element('div', 'tgs-callout', mpvSummary()));
+        }
+        group.appendChild(before);
 
-        if (section === 'mpv' && window.tigerestIPadApi) {
-            const advanced = element('button', 'tgs-reset', '导入着色器与播放诊断');
-            advanced.type = 'button';
-            advanced.addEventListener('click', () => window.api.system.openQualitySettings());
-            group.appendChild(advanced);
-        }
-        if (section === 'video' && mpvDiagnostics.rife) {
-            rifeCallout = element('div', 'tgs-callout');
-            updateRifeStatus();
-            group.appendChild(rifeCallout);
-        }
-        if (section === 'video') {
-            rifeExtensionPanel = createRifeExtensionPanel({element, player: window.api.player,
-                settings: jmpInfo.settings.video, save: (key, value) => saveSetting('video', key, value), notify: showSaved});
-            if (rifeExtensionPanel) group.appendChild(rifeExtensionPanel.node);
-        }
-        if (section === 'mpv' && !window.tigerestAndroidApi && !window.tigerestIPadApi) {
-            const activeRoot = jmpInfo.mpvConfigDir || '尚未解析';
-            const shaderFiles = Array.isArray(mpvDiagnostics.shaderFiles) ? mpvDiagnostics.shaderFiles : [];
-            const shaderNames = shaderFiles
-                .slice(0, 4)
-                .map(path => String(path).replaceAll('\\', '/').split('/').pop())
-                .join('、');
-            const profileName = mpvDiagnostics.configuredProfile || '未声明（使用 mpv 默认）';
-            const shaderSummary = shaderFiles.length
-                ? `${shaderFiles.length} 个：${shaderNames}${shaderFiles.length > 4 ? '…' : ''}`
-                : '0 个';
-            const rendererName = mpvDiagnostics.renderBackend === 'gpu-next-native'
-                ? '原生 GPU-Next 嵌入'
-                : 'libmpv Render API 兼容模式';
-            const activeVo = mpvDiagnostics.currentVo || mpvDiagnostics.configuredVo || '等待播放';
-            const actualScale = [
-                `亮度 ${mpvDiagnostics.scale || '未知'}`,
-                `色度 ${mpvDiagnostics.cscale || '未知'}`,
-                `缩小 ${mpvDiagnostics.dscale || '未知'}`
-            ].join(' / ');
-            const sourceSize = mpvDiagnostics.sourceWidth && mpvDiagnostics.sourceHeight
-                ? `${mpvDiagnostics.sourceWidth}×${mpvDiagnostics.sourceHeight}`
-                : '等待播放';
-            const outputSize = mpvDiagnostics.outputWidth && mpvDiagnostics.outputHeight
-                ? `${mpvDiagnostics.outputWidth}×${mpvDiagnostics.outputHeight}`
-                : '等待播放';
-            const passSummary = mpvDiagnostics.voPassesAvailable
-                ? `可用（Fresh ${mpvDiagnostics.freshPassCount || 0} / Redraw ${mpvDiagnostics.redrawPassCount || 0} 项）`
-                : '等待视频开始渲染';
-            group.appendChild(element(
-                'div',
-                'tgs-callout',
-                `当前播放器：配置目录 ${activeRoot}。渲染后端：${rendererName}（当前 VO：${activeVo}）；当前画质档：${profileName}；视频 ${sourceSize} → 输出 ${outputSize}；实际缩放：${actualScale}；当前加载着色器：${shaderSummary}；完整帧流水线：${passSummary}。播放中按 Ctrl+J 开关统计总览、按数字 2 查看完整处理页，或按 Ctrl+Shift+J 直接显示完整页。GPU-Next 模式会把 mpv 子窗口绑定到客户端窗口；兼容模式则锁定 vo=libmpv，防止 profile 另开播放窗口。`
-            ));
-        }
-
-        const values = jmpInfo.settings[section];
-        for (const setting of jmpInfo.settingsDescriptions[section]) {
-            if (section === 'mpv' && desktopMpvEditor && editorMpvSettings.has(setting.key)) continue;
-            // Frame generation needs its plugin, script and NVIDIA's runtime next to the
-            // program; a build without them does not offer it.
-            if (section === 'video' && setting.key.startsWith('vfg') && !mpvDiagnostics.vfg?.configured) continue;
-            const row = element('div', 'tgs-setting');
-            row.dataset.setting = `${section}.${setting.key}`;
-            row.dataset.search = `${meta.title} ${setting.displayName || setting.key} ${setting.key} ${setting.help || ''}`.toLowerCase();
-            const labelTitle = element('label', 'tgs-setting-title inputLabel');
-            labelTitle.appendChild(element('span', '', setting.displayName || setting.key));
-            if (restartSettings.has(`${section}.${setting.key}`)) {
-                labelTitle.appendChild(element('span', 'tgs-restart', '需重启'));
+        if (entry.client) {
+            const values = jmpInfo.settings[section];
+            const descriptions = new Map(jmpInfo.settingsDescriptions[section].map(setting => [setting.key, setting]));
+            const offered = setting => setting && !(section === 'mpv' && desktopMpvEditor && editorMpvSettings.has(setting.key))
+                // Frame generation needs its plugin, script and NVIDIA's runtime next to the
+                // program; a build without them does not offer it.
+                && !(section === 'video' && setting.key.startsWith('vfg') && !mpvDiagnostics.vfg?.configured);
+            const cards = [...(TIGEREST_SETTINGS_CARDS[section] || [])];
+            const named = new Set(cards.flatMap(([, keys]) => keys));
+            cards.push([cards.length ? '更多' : '', [...descriptions.keys()].filter(key => !named.has(key))]);
+            for (const [name, keys] of cards) {
+                const settings = keys.map(key => descriptions.get(key)).filter(offered);
+                if (!settings.length) continue;
+                const {node, rows} = makeCard(name);
+                for (const setting of settings) {
+                    const path = `${section}.${setting.key}`;
+                    const row = makeRow({setting: path, title: setting.displayName || setting.key, help: setting.help,
+                        control: makeControl(section, setting, values[setting.key]), words: `${entry.title} ${name} ${setting.key}`,
+                        restart: restartSettings.has(path), wide: TIGEREST_WIDE_SETTINGS.has(path), id: `tgs-input-${section}-${setting.key}`});
+                    // The player's own reason: no VapourSynth runtime, or not an RTX 40/50 card.
+                    if (path === 'video.vfg' && (mpvDiagnostics.vfg.gpuSupported === false || !mpvDiagnostics.vfg.runtime))
+                        row.appendChild(element('div', 'tgs-help', `当前不可用：${mpvDiagnostics.vfg.reason}。`));
+                    rows.appendChild(row);
+                }
+                group.appendChild(node);
             }
-            const control = makeControl(section, setting, values[setting.key]);
-            const input = control.matches('input,select,textarea') ? control : control.querySelector('input:not([data-tgs-unlabelled])');
-            if (input) {
-                input.id = `tgs-input-${section}-${setting.key}`;
-                labelTitle.htmlFor = input.id;
-                if (input.type === 'checkbox') row.classList.add('tgs-setting-boolean');
+            if (section === 'mpv' && desktopMpvEditor) {
+                const editor = mpvConfEditor = window.tigerestCreateMpvConfEditor({element, player: window.api.player, settings: jmpInfo.settings.mpv,
+                    saveSetting: (sectionName, key, value) => { jmpInfo.settings[sectionName][key] = value; },
+                    notify: showSaved});
+                group.appendChild(editor.node);
+                disposers.push(() => editor.dispose());
             }
-            row.append(labelTitle, control);
-            if (setting.help) {
-                const help = element('div', 'tgs-help fieldDescription', setting.help);
-                help.id = `tgs-help-${section}-${setting.key}`;
-                input?.setAttribute('aria-describedby', help.id);
-                row.appendChild(help);
+            if (section === 'shortcuts') {
+                const editor = shortcutEditor = window.TigerestShortcuts?.createEditor({player: window.api.player,
+                    save: json => saveSetting('shortcuts', 'bindings', json), notify: showSaved,
+                    rowClass: 'tgs-setting', searchPrefix: entry.title}) || null;
+                group.appendChild(editor ? editor.node
+                    : element('div', 'tgs-callout', '这个版本的播放器不支持修改快捷键。'));
+                if (editor) disposers.push(() => editor.dispose());
             }
-            // The player's own reason: no VapourSynth runtime, or not an RTX 40/50 card.
-            if (section === 'video' && setting.key === 'vfg' && (mpvDiagnostics.vfg.gpuSupported === false || !mpvDiagnostics.vfg.runtime))
-                row.appendChild(element('div', 'tgs-help', `当前不可用：${mpvDiagnostics.vfg.reason}。`));
-            group.appendChild(row);
+            if (section === 'home') {
+                const libraries = createHomeLibraryControl({element, apiProvider: options.apiProvider,
+                    save: text => saveSetting('home', 'libraryLayout', text), notify: showSaved});
+                if (libraries) {
+                    const {node, rows} = makeCard('');
+                    rows.appendChild(libraries.node);
+                    group.appendChild(node);
+                    disposers.push(libraries.dispose);
+                }
+            }
         }
-
-        if (section === 'mpv' && desktopMpvEditor) {
-            mpvConfEditor = window.tigerestCreateMpvConfEditor({element, player: window.api.player, settings: jmpInfo.settings.mpv,
-                saveSetting: (sectionName, key, value) => { jmpInfo.settings[sectionName][key] = value; },
-                notify: showSaved});
-            group.appendChild(mpvConfEditor.node);
-        }
-
-        if (section === 'shortcuts') {
-            shortcutEditor = window.TigerestShortcuts?.createEditor({player: window.api.player,
-                save: json => saveSetting('shortcuts', 'bindings', json), notify: showSaved,
-                rowClass: 'tgs-setting', searchPrefix: meta.title});
-            group.appendChild(shortcutEditor ? shortcutEditor.node
-                : element('div', 'tgs-callout', '这个版本的播放器不支持修改快捷键。'));
-        }
-
-        if (section === 'home') {
-            homeLibraries = createHomeLibraryControl({element, apiProvider: options.apiProvider,
-                save: text => saveSetting('home', 'libraryLayout', text), notify: showSaved});
-            if (homeLibraries) group.appendChild(homeLibraries.node);
-        }
-
-        if (section === 'main') {
-            const actions = element('div', 'tgs-actions');
-            if (window.TigerestUpdate) {
-                const checkUpdate = element('button', 'tgs-action', '检查客户端更新');
-                checkUpdate.addEventListener('click', () => window.TigerestUpdate.check().catch(() => {}));
-                actions.appendChild(checkUpdate);
-            }
-            {
-                const resetServer = element('button', 'tgs-action', '切换服务器');
-                resetServer.addEventListener('click', window.tigerestSwitchServer);
-                actions.appendChild(resetServer);
-            }
-            if (window.TigerestTour) {
-                // Starts on the home page; from the first-run page, once a server's home page opens.
-                const tour = element('button', 'tgs-action', '重新打开引导');
-                tour.addEventListener('click', () => { close(); window.TigerestTour.replay(); });
-                actions.appendChild(tour);
-            }
-            const offline = element('button', 'tgs-action', '打开下载与离线媒体管理');
-            offline.addEventListener('click', () => {
-                close();
-                window.tigerestOpenOfflineLibrary();
-            });
-            if (!window.tigerestAndroidApi) actions.appendChild(offline);
-            if (window.tigerestIPadApi) {
-                const profiles = element('button', 'tgs-action', '管理配置档');
-                profiles.addEventListener('click', () => { close(); window.api.system.openProfiles(); });
-                actions.appendChild(profiles);
-            }
-            group.appendChild(actions);
-        }
-
-        content.appendChild(group);
-        groups.set(section, group);
-    }
-
-    const empty = element('div', 'tgs-empty', '没有找到匹配的设置，请尝试其他关键词。');
-    empty.hidden = true;
-    empty.setAttribute('role', 'status');
-    content.appendChild(empty);
-    const applySearch = () => {
-        const query = search.value.trim().toLowerCase();
-        empty.hidden = true;
-        if (!query) {
-            activate(activeSection);
-            for (const group of groups.values()) {
-                for (const row of group.querySelectorAll('.tgs-setting')) row.style.display = '';
-            }
-            return;
-        }
-        let matchCount = 0;
-        for (const [section, group] of groups) {
-            let matches = 0;
-            for (const row of group.querySelectorAll('.tgs-setting')) {
-                const visible = section === activeSection && row.dataset.search.includes(query);
-                row.style.display = visible ? '' : 'none';
-                if (visible) matches += 1;
-            }
-            matchCount += matches;
-        }
-        empty.hidden = matchCount > 0;
-        status.textContent = `已找到 ${matchCount} 项设置。`;
+        group.appendChild(after);
+        return {node: group, before, after, dispose: () => { for (const dispose of disposers.splice(0)) dispose(); }};
     };
-    search.addEventListener('input', applySearch);
 
-    let replacementMount = null;
-    let disposed = false;
-    let cleaned = false;
-    const resetAbort = new AbortController();
+    // The account's options. They come from the server, so the client's own
+    // settings do not wait for them.
+    const fillAccount = section => {
+        const group = groups.get(section), entry = categories.get(section);
+        if (group && entry?.account && account) {
+            const before = [], after = [];
+            if (account.pages) for (const card of account.pages.cards(section)) (card.first ? before : after).push(card.node);
+            else if (account.failed) {
+                const note = element('div', 'tgs-callout', '没有读到服务器账号里的选项。');
+                const actions = element('div', 'tgs-actions'), retry = element('button', 'tgs-action', '重新读取');
+                retry.type = 'button';
+                retry.addEventListener('click', loadAccount);
+                actions.appendChild(retry);
+                note.appendChild(actions);
+                after.push(note);
+            } else if (!entry.client) after.push(element('div', 'tgs-callout', '正在读取服务器账号里的选项…'));
+            group.before.replaceChildren(...before);
+            group.after.replaceChildren(...after);
+        }
+        applySearch();
+    };
+    const loadAccount = async () => {
+        const attempt = account = {pages: null, failed: false};
+        for (const section of groups.keys()) fillAccount(section);
+        try {
+            const pages = await accountPages.open({api, userId: person, parts: tigerestSettingsParts, notify, confirm: confirmInPage,
+                signal: accountAbort.signal, router: options.router, connections: options.connections,
+                refill: section => { if (!cleaned) fillAccount(section); }});
+            if (cleaned || account !== attempt) { pages.dispose(); return; }
+            attempt.pages = pages;
+            pages.shown(activeSection);
+            if (pages.person) headingTitle.textContent = `${pages.person}的设置`;
+            navGroup('服务器', pages.links, link => {
+                const button = navItem(link, true);
+                button.addEventListener('click', async () => {
+                    if (mpvConfEditor?.pendingErrors() && await mpvConfEditor.confirmLeave() === 'stay') return;
+                    link.open();
+                });
+                return button;
+            });
+        } catch (error) {
+            if (cleaned || account !== attempt) return;
+            console.warn('Tigerest Theater: unable to read the account settings', error);
+            attempt.failed = true;
+        }
+        for (const section of groups.keys()) fillAccount(section);
+    };
+
+    const empty = element('div', 'tgs-empty', '没有找到匹配的设置，换个词试试。');
+    empty.hidden = true;
+    const found = element('div', 'tgs-found');
+    found.hidden = true;
+    found.setAttribute('role', 'status');
+    content.append(found, empty);
+    const applySearch = () => {
+        const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean), searching = words.length > 0;
+        dialog.classList.toggle('is-searching', searching);
+        let count = 0, any = false;
+        for (const {node, before, after} of groups.values()) {
+            let matches = 0;
+            for (const row of node.querySelectorAll('.tgs-setting')) {
+                const visible = !searching || words.every(word => (row.dataset.search || '').includes(word));
+                row.classList.toggle('tgs-unmatched', !visible);
+                if (visible) ++matches;
+            }
+            // A card, a group of shortcuts or a note without a match steps aside.
+            for (const part of [...node.children, ...before.children, ...after.children, ...node.querySelectorAll('.tsc-group')]) {
+                if (part === before || part === after || part.matches('.tgs-section-head')) continue;
+                part.classList.toggle('tgs-unmatched', searching && !part.querySelector('.tgs-setting:not(.tgs-unmatched)'));
+            }
+            const listed = searching && (matches > 0 || words.every(word => node.dataset.search.includes(word)));
+            node.classList.toggle('has-matches', listed);
+            any ||= listed;
+            count += matches;
+        }
+        empty.hidden = !searching || any;
+        found.hidden = !any;
+        found.textContent = count ? `找到 ${count} 项设置` : '在这些页面里';
+    };
+    const clearSearch = () => { if (search.value) { search.value = ''; applySearch(); } };
+    search.addEventListener('input', () => { applySearch(); content.scrollTop = 0; });
+
     const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
         cancelConfirmation?.();
-        clearTimeout(showSaved.timer);
+        clearTimeout(statusTimer);
+        accountAbort.abort();
+        account?.pages?.dispose();
         // Leaving through the Emby navigation cannot be held back; keep the
         // draft and offer it once the page is gone.
         if (mpvConfEditor?.pendingErrors()) setTimeout(() => window.tigerestOfferMpvConfDraft?.(window.api.player), 0);
-        mpvConfEditor?.dispose();
-        mpvConfEditor = null;
+        for (const group of groups.values()) group.dispose();
         window.api.player?.mpvConfMessage?.disconnect?.(showMpvConfMessage);
-        rifeExtensionPanel?.dispose();
-        homeLibraries?.dispose();
-        shortcutEditor?.dispose();
-        shortcutEditor = null;
         document.removeEventListener('keydown', onKeyDown);
-        if (!host) document.body.style.overflow = priorBodyOverflow;
+        document.body.style.overflow = priorBodyOverflow;
         overlay.remove();
         css.remove();
     };
     const close = () => {
         if (disposed) return;
         disposed = true;
-        if (options.nativeBack && clientSettingsBack === handleBack) clientSettingsBack = null;
-        resetAbort.abort();
-        replacementMount?.dispose();
+        if (clientSettingsBack === handleBack) clientSettingsBack = null;
         signal?.removeEventListener('abort', close);
         cleanup();
-        if (!host && returnFocus?.isConnected) returnFocus.focus({preventScroll: true});
-        if (!host && !signal?.aborted) options.onClose?.();
+        if (returnFocus?.isConnected) returnFocus.focus({preventScroll: true});
+        if (!signal?.aborted) options.onClose?.();
     };
     const leave = async () => {
         if (mpvConfEditor?.pendingErrors() && await mpvConfEditor.confirmLeave() === 'stay') return false;
-        close();
+        if (onReturn) onReturn(close);
+        else close();
         return true;
     };
+    // A phone goes from a page back to the list it was chosen from.
     const handleBack = () => {
         if (cancelConfirmation) cancelConfirmation();
+        else if (phone.matches && dialog.classList.contains('is-searching')) clearSearch();
+        else if (phone.matches && listSeen && dialog.dataset.view === 'page') showView('list');
         else leave();
     };
     const onKeyDown = event => {
-        if (event.key === 'Escape') { event.preventDefault(); leave(); }
-        if (event.key === 'Tab' && !host) {
+        const inside = overlay.contains(event.target);
+        // Emby's own keys (back, the arrows of its television layout) stay out of the window.
+        if (inside) event.stopPropagation();
+        // Another dialog above the window has its own keys.
+        else if (event.target.closest?.('dialog,[role="dialog"],[role="alertdialog"]')
+            || [...document.querySelectorAll('dialog[open]')].some(node => !overlay.contains(node))) return;
+        if (event.defaultPrevented) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            if (search.value) { clearSearch(); search.focus({preventScroll: true}); }
+            else handleBack();
+        }
+        if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey
+            && (event.target === dialog || !inside) && find.getClientRects().length) search.focus({preventScroll: true});
+        if (event.key === 'Tab') {
             const focusable = [...dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')]
                 .filter(node => node.tabIndex >= 0 && node.getClientRects().length);
             const first = focusable[0], last = focusable[focusable.length - 1];
             // The dialog itself has the focus when it opens on a phone or tablet.
-            if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last?.focus(); }
-            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog || !inside)) { event.preventDefault(); last?.focus(); }
+            else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first?.focus(); }
         }
     };
-    closeButton.addEventListener('click', async () => { if (await leave() && host) onReturn?.(); });
-    // Install page-wide resources only once the settings have been built.
-    document.head.appendChild(css);
-    window.api.player?.mpvConfMessage?.connect?.(showMpvConfMessage);
-    if (!host) {
-        overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
-        document.addEventListener('keydown', onKeyDown);
-    }
-    (host || document.body).appendChild(overlay);
-    if (!host) document.body.style.overflow = 'hidden';
+    // Not the search field: on phones and tablets that raises the on-screen
+    // keyboard over the lower half of the settings. Typing goes there anyway.
+    dialog.tabIndex = -1;
+    const focus = () => dialog.focus({preventScroll: true});
+    closeButton.addEventListener('click', handleBack);
+    allButton.addEventListener('click', () => showView('list'));
+    overlay.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
     signal?.addEventListener('abort', close, {once: true});
-    if (signal?.aborted) { close(); return; }
-    activate(activeSection);
-    if (!host) {
-        // Keep the old handler during a reset so Back can abort the remount.
-        if (options.nativeBack) clientSettingsBack = handleBack;
-        // Phones and tablets: a focused search field raises the on-screen keyboard
-        // over the lower half of the settings, its buttons included.
-        if (window.tigerestIPadApi || window.tigerestAndroidApi) { dialog.tabIndex = -1; dialog.focus({preventScroll: true}); }
-        else search.focus();
-    }
-    return {dispose: close, activate};
+
+    // The window stands before its pages are ready, so nothing of the page
+    // underneath shows through while the player answers.
+    document.head.appendChild(css);
+    (host || document.body).appendChild(overlay);
+    document.body.style.overflow = 'hidden';
+    if (options.nativeBack) clientSettingsBack = handleBack;
+    show(activeSection);
+    focus();
+
+    await readDiagnostics();
+    if (disposed) return;
+    try {
+        for (const entry of orderedSections) {
+            const group = buildSection(entry);
+            groups.set(entry.key, group);
+            empty.before(group.node);
+        }
+    } catch (error) { close(); throw error; }
+    window.api.player?.mpvConfMessage?.connect?.(showMpvConfMessage);
+    show(activeSection);
+    applySearch();
+    if (accountPages) loadAccount();
+    return {
+        dispose: close, activate, focus, node: overlay,
+        get section() { return phone.matches && dialog.dataset.view === 'list' ? null : activeSection; }
+    };
 }
 
-// Jellyfin's web client has no Emby settings route, so its settings open in
-// the overlay below. The Jellyfin plugin keeps its connection manager in
-// window.tigerestSessionConnections, and the overlay asks it for the signed-in
+// Jellyfin's web client has no Emby settings route, so its settings open
+// without one. The Jellyfin plugin keeps its connection manager in
+// window.tigerestSessionConnections, and the window asks it for the signed-in
 // account each time it loads: a sign-out or server switch never leaves an old
 // account in the settings.
 function currentSessionApiClient() {
     return window.tigerestSessionConnections?.currentApiClient?.() || null;
 }
 
+// The one settings window over Emby's pages. Emby's settings route is opened
+// under it, so history, links and back keep working. The window is there
+// before the route is, and stays until the page that follows has come: Emby's
+// own header and drawer are never seen in between.
+let settingsWindow = null;
+window.tigerestSettingsWindow = {
+    // A route is on its way. Should it never come, the window does not stay.
+    prepare(request) {
+        if (settingsWindow) return;
+        const current = this.open(request);
+        current.ready.catch(() => {});
+        setTimeout(() => { if (!current.owner && settingsWindow === current) current.abort.abort(); }, 4000);
+    },
+    // owner: the route's view, once it is there; onReturn leaves that route.
+    open({section = null, owner = null, onReturn = null, options = {}} = {}) {
+        let current = settingsWindow;
+        if (current) {
+            current.stay?.();
+            if (section && current.panel && section !== current.panel.section) current.panel.activate(section);
+        } else {
+            const abort = new AbortController();
+            current = settingsWindow = {owner: null, onReturn: null, panel: null, abort, stay: null, arrived: null};
+            const gone = () => { current.stay?.(); if (settingsWindow === current) settingsWindow = null; };
+            abort.signal.addEventListener('abort', gone, {once: true});
+            // Back pressed before the route has come waits for it, or the
+            // route would open the window once more.
+            const arrived = new Promise(resolve => { current.arrived = resolve; setTimeout(resolve, 3000); });
+            const leave = async close => {
+                await arrived;
+                const left = current.owner;
+                if (!current.onReturn) { close(); return; }
+                // The route takes the window with it as it goes; should it stay, the window still closes.
+                setTimeout(() => { if (current.owner === left) close(); }, 2500);
+                try { await current.onReturn(); }
+                catch (error) { console.warn('Tigerest Theater: unable to leave the settings', error); close(); }
+            };
+            current.ready = mountTigerestSettings(null, section, leave, abort.signal, {...options, nativeBack: true, onClose: gone}).then(panel => {
+                current.panel = panel || null;
+                if (!panel) gone();
+                return panel;
+            }, error => { gone(); throw error; });
+        }
+        if (owner) {
+            current.owner = owner;
+            current.onReturn = onReturn;
+            current.arrived();
+            // The route's page may have taken the focus as it came.
+            if (current.panel && !current.panel.node.contains(document.activeElement)) current.panel.focus();
+        }
+        return current;
+    },
+    // The settings route is being left: the window goes once the next page
+    // shows. Returns the page that was open.
+    release(owner) {
+        const current = settingsWindow;
+        if (!current || current.owner !== owner) return null;
+        current.owner = null;
+        const overlay = document.getElementById('tigerest-settings-overlay');
+        overlay?.classList.add('is-leaving');
+        let fade = null, end = 0;
+        const gone = () => {
+            clearTimeout(timer);
+            document.removeEventListener('viewshow', gone);
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches || !overlay?.animate) { current.abort.abort(); return; }
+            fade = overlay.animate([{opacity: 1}, {opacity: 0}], {duration: 150, easing: 'ease-out', fill: 'forwards'});
+            end = setTimeout(() => current.abort.abort(), 170);
+        };
+        const timer = setTimeout(gone, 900);
+        document.addEventListener('viewshow', gone);
+        // Opened again before it had gone.
+        current.stay = () => {
+            clearTimeout(timer); clearTimeout(end);
+            document.removeEventListener('viewshow', gone);
+            fade?.cancel();
+            current.stay = null;
+            overlay?.classList.remove('is-leaving');
+        };
+        return current.panel?.section;
+    }
+};
+
 async function openTigerestSettings(section = 'mpv') {
     if (window.Emby?.importModule) {
         try {
-            const module = await Emby.importModule('./modules/approuter.js');
-            const router = module.default || module;
+            const value = module => module?.default || module;
+            const router = value(await Emby.importModule('./modules/approuter.js'));
             const routes = router.getRoutes();
-            const category = routes.find(route => route.tigerestSettingsSection === section);
-            if (category) return router.show(category.path);
-            const route = routes.find(route => route.controller === 'tigerest/settings-view.js');
-            if (route) return router.show(route.path + '?section=' + encodeURIComponent(section));
+            const route = routes.find(entry => section && entry.tigerestSettingsSection === section)
+                || routes.find(entry => entry.controller === 'tigerest/settings-view.js');
+            if (route) {
+                const connections = value(await Emby.importModule('./modules/emby-apiclient/connectionmanager.js').catch(() => null));
+                const here = Boolean(settingsWindow?.owner);
+                const opened = window.tigerestSettingsWindow.open({section,
+                    options: {router, connections, apiProvider: () => connections?.currentApiClient?.()}});
+                // Already on a settings route: the window turned to the page, and history stays as it is.
+                if (!here) Promise.resolve(router.show(section && !route.tigerestSettingsSection
+                    ? route.path + '?section=' + encodeURIComponent(section) : route.path))
+                    .catch(() => console.warn('Unable to open the Emby settings route'));
+                return await opened.ready;
+            }
         } catch (error) { console.warn('Unable to open the Emby settings route'); }
     }
     // Jellyfin and the first-run/server selection pages have no Emby router.
-    // The Jellyfin home stays mounted below the overlay. Reconcile it once
-    // on close, including after a reset remount, before a drag can save stale rows.
+    // The Jellyfin home stays mounted below the window. Reconcile it once
+    // on close, including after a reset, before a drag can save stale rows.
     const gallery = window.TigerestHomeMotion?.gallery;
     const generation = gallery?.generation;
-    const options = {apiProvider: currentSessionApiClient, onClose: () => {
+    return mountTigerestSettings(null, section, null, null, {apiProvider: currentSessionApiClient, nativeBack: true, onClose: () => {
         if (gallery && gallery === window.TigerestHomeMotion?.gallery) gallery.refreshPreferences?.(generation);
-    }};
-    if (!window.tigerestAndroidApi) return mountTigerestSettings(null, section, null, null, options);
-    // Claim Android Back while diagnostics are pending, before the overlay
-    // can take over. An old request must not release a newer session's handler.
-    if (clientSettingsBack) return;
-    const controller = new AbortController();
-    const cancel = () => { clientSettingsBack = null; controller.abort(); };
-    clientSettingsBack = cancel;
-    try {
-        return await mountTigerestSettings(null, section, null, controller.signal, {...options, nativeBack: true});
-    } finally {
-        if (clientSettingsBack === cancel) clientSettingsBack = null;
-    }
+    }});
 }
-// The Android player owns one settings session across every reset. Removing
-// the old overlay during a refresh is not a request to show the video again.
+// The Android player owns one settings session. Taking the window away from
+// its side is not a request to show the video again.
 let playerSettingsAbort = null;
 window.tigerestClosePlayerSettings = () => {
     const session = playerSettingsAbort;
@@ -2188,6 +2496,8 @@ window.tigerestSettingsGroupTitle = tigerestSettingsGroupTitle;
 window.tigerestSettingsCategories = getTigerestSettingsCategories;
 window.tigerestInstallSettingsMenu = installTigerestSettingsMenu;
 window.tigerestOpenMpvSettings = openTigerestSettings;
+// 设置 in a bar of the client's own: the page that was open last.
+window.tigerestOpenSettings = () => openTigerestSettings(null);
 
 // Paint early while the native settings are in flight. Refresh again when
 // the bridge is ready, or when the user resets the section.
@@ -2488,7 +2798,38 @@ function installMpvSettingsEntry() {
             else openClientMenu(button);
         });
     };
+    // 设置 beside it, and in the pages that bring a bar of their own (the
+    // poster wall's copy).
+    const mountSettings = () => {
+        const client = document.getElementById('tigerest-mpv-settings-button'), host = client?.parentElement;
+        let entry = document.getElementById('tigerest-settings-button');
+        if (host && entry?.parentElement !== host) {
+            if (!entry) {
+                entry = document.createElement('button');
+                entry.id = 'tigerest-settings-button'; entry.type = 'button';
+                entry.className = 'headerButton headerSectionItem paper-icon-button-light emby-button-focusscale';
+            }
+            host.insertBefore(entry, client);
+        }
+        for (const button of document.querySelectorAll('#tigerest-settings-button,[data-tigerest-settings]')) {
+            if (bound.has(button)) continue;
+            bound.add(button);
+            button.innerHTML = tigerestSettingsGlyph('gear', 20);
+            button.title = '设置';
+            button.setAttribute('aria-label', '设置');
+            button.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                window.tigerestOpenSettings();
+            });
+            button.hidden = false;
+        }
+    };
     const mount = () => {
+        mountClient();
+        mountSettings();
+    };
+    const mountClient = () => {
         const existing = document.getElementById('tigerest-mpv-settings-button');
         if (existing) bind(existing);
         if (existing && window.TigerestServer?.kind === 'emby') return;
@@ -2601,8 +2942,8 @@ function installWindowModeEntry() {
                 button.id = 'tigerest-window-mode-button'; button.type = 'button';
                 button.className = 'headerButton headerSectionItem paper-icon-button-light emby-button-focusscale';
             }
-            const settingsButton = document.getElementById('tigerest-mpv-settings-button');
-            host.insertBefore(button, settingsButton?.parentElement === host ? settingsButton : userButton);
+            const next = ['tigerest-settings-button', 'tigerest-mpv-settings-button'].map(id => document.getElementById(id)).find(node => node?.parentElement === host);
+            host.insertBefore(button, next || userButton);
         }
         for (const button of buttons()) {
             if (bound.has(button)) continue;

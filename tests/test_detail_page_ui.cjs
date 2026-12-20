@@ -457,7 +457,7 @@ withBrowser(routes, async ({evaluate, call}) => {
         const view=document.querySelector('#a');
         Object.assign(view.style,{left:'238px',width:'calc(100% - 238px)',display:'flex',flexDirection:'column'});
         view.querySelector('.itemMainScrollSlider').style.flexShrink='0';
-        window.eventsSeen=[];
+        window.eventsSeen=[];window.tigerestOpenSettings=()=>eventsSeen.push('settings');
         document.querySelector('.navMenuOption').onclick=()=>eventsSeen.push('metadata');
         document.querySelector('.headerRight button').onclick=()=>eventsSeen.push('cast');
         window.TigerestAnimeIndex={instance:{enabled:()=>true}};
@@ -491,14 +491,14 @@ withBrowser(routes, async ({evaluate, call}) => {
     await until('document.querySelector(".tg-detail-bar.is-scrolled")?.getBoundingClientRect().top===0','header stays readable on scroll');
     await evaluate(`(()=>{
         const click=s=>document.querySelector('#a '+s).click(), choose=label=>[...document.querySelectorAll('.tg-detail-menu button')].find(b=>b.textContent===label).click();
-        for(const name of ['home','favorites','search','schedule','appearance'])click('[data-go='+name+']');
+        for(const name of ['home','favorites','search','schedule','settings'])click('[data-go='+name+']');
         click('[data-go=library]');choose('番剧');
         click('.tg-detail-menu-button');choose('元数据管理器');
         click('.tg-detail-menu-button');choose('投屏');
         click('.tg-detail-back');
     })()`);
     assert.deepEqual(await evaluate('eventsSeen.slice().sort()'),['home','/home?tab=favorites','search','week:anime',
-        '/plugins/tigerest-native-settings/settings/appearance.html','item:anime','metadata','cast','back'].sort());
+        'settings','item:anime','metadata','cast','back'].sort());
     await evaluate(`fixture.show(${JSON.stringify(EPISODE)});document.getElementById('a').dispatchEvent(new CustomEvent('viewhide',{bubbles:true}))`);
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
     await evaluate(`document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);

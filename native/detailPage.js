@@ -388,8 +388,8 @@
       .tg-detail-bar .tg-home-window-mode { width: 40px; height: 40px; border-radius: 12px; }
       .tg-detail-bar .tg-home-window-mode:hover { background: #ffffff17; }
       .tg-detail-bar .tigerest-window-label { display: none; }
-      .tg-detail-bar [data-go="appearance"] { position: relative; margin-left: 10px; }
-      .tg-detail-bar [data-go="appearance"]::before { content: ''; position: absolute; left: -10px; height: 18px; border-left: 1px solid #ffffff38; }
+      .tg-detail-bar [data-go="settings"] { position: relative; margin-left: 10px; }
+      .tg-detail-bar [data-go="settings"]::before { content: ''; position: absolute; left: -10px; height: 18px; border-left: 1px solid #ffffff38; }
       .tg-detail-bar .tg-detail-menu-button { border-radius: 50%; width: 34px; height: 34px; min-width: 34px; background: #ffffff18; border: 1px solid #ffffff40; }
       .tg-detail-bar .tg-detail-menu-button:is(:hover,[aria-expanded=true]) { border-color: var(--accent); }
       .tg-detail-bar .tg-detail-back {
@@ -427,8 +427,8 @@
         .tg-detail-bar .tg-home-brand b { display: block; }
         .tg-detail-bar.tg-home-bar { gap: 6px; }
         .tg-detail-bar .tg-home-tool, .tg-detail-bar .tg-home-window-mode { width: 36px; }
-        .tg-detail-bar [data-go="appearance"] { margin-left: 0; }
-        .tg-detail-bar [data-go="appearance"]::before { display: none; }
+        .tg-detail-bar [data-go="settings"] { margin-left: 0; }
+        .tg-detail-bar [data-go="settings"]::before { display: none; }
       }
       @media (max-width: 530px) { .tg-detail-bar .tg-home-brand b { display: none; } }
       @media (max-width: 389px) { .tg-detail-bar .tg-home-window-mode { display: none; } }
@@ -503,7 +503,7 @@
     function navigation(view, state, api) {
         const {router} = services;
         const Gallery = window.TigerestHomeGallery;
-        const {bar, links, tools, paletteButton, searchButton} = Gallery.createHeader({}, 'library');
+        const {bar, links, tools, searchButton} = Gallery.createHeader({}, 'library');
         bar.classList.add('tg-detail-bar');
         bar.setAttribute(OWNED, 'detail-page');
         const signal = new AbortController();
@@ -533,7 +533,6 @@
         const home = () => router.goHome ? router.goHome() : router.show('/home');
         const search = () => router.showSearch ? router.showSearch() : document.querySelector('.drawer-search, .headerSearchButton')?.click();
         searchButton.hidden = !router.showSearch && !document.querySelector('.drawer-search, .headerSearchButton');
-        paletteButton.hidden = !router.show;
         let folders = [], week = null;
         const run = action => {
             if (!live()) return;
@@ -549,7 +548,7 @@
             home, search,
             favorites: () => visit('favorites', Gallery.FAVORITES, () => router.show('/home?tab=favorites')),
             schedule: () => week && visit('schedule', week, () => window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()})),
-            appearance: () => router.show('/plugins/tigerest-native-settings/settings/appearance.html'),
+            settings: () => window.tigerestOpenSettings(),
         };
         const choices = (anchor, foldersOnly) => live() && hanging.open(anchor, entry => {
             const add = (label, action) => entry(label, () => run(action));
@@ -566,7 +565,7 @@
                 // metadata etc.) to their own handlers. Never copy HTML or IDs.
                 const selectors = '.skinHeader .headerRight button, .mainDrawer .navMenuOption';
                 for (const node of document.querySelectorAll(selectors)) {
-                    if (node.matches('#tigerest-message-entry,#tigerest-update-button,.headerSearchButton,.drawer-search,.drawer-home') ||
+                    if (node.matches('#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,.headerSearchButton,.drawer-search,.drawer-home') ||
                         (node.matches('.headerUserButton') && router.showUserMenu) ||
                         (node.id === 'tigerest-window-mode-button' && tools.querySelector('[data-tigerest-window-mode]')?.getClientRects().length) ||
                         node.disabled || node.closest('.hide,[hidden],.tigerest-moved-settings-row') ||

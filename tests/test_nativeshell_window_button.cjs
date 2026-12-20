@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const withBrowser=require('./community_browser.cjs');
 const root=path.resolve(__dirname,'..'),source=fs.readFileSync(path.join(root,'native/nativeshell.js'),'utf8');
 const start=source.indexOf('function installHeaderControlsStyle()')>=0?source.indexOf('function installHeaderControlsStyle()'):source.indexOf('function installMpvSettingsEntry()');
-const controls=source.slice(start,source.indexOf('\ninstallMpvSettingsEntry();',start));
+const glyphs=source.slice(source.indexOf('const TIGEREST_SETTINGS_GLYPHS'),source.indexOf('// The window\'s list.'));
+const controls=glyphs+source.slice(start,source.indexOf('\ninstallMpvSettingsEntry();',start));
 const iconFont=process.env.TIGEREST_SETTINGS_ICON_FONT;
 const updateSource=fs.readFileSync(path.join(root,'native/updatePlugin.js'),'utf8');
 const updateStyle=updateSource.slice(updateSource.indexOf('          #tigerest-update-button {'),updateSource.indexOf('          #tigerest-update-dialog {'));

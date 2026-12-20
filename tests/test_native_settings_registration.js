@@ -31,7 +31,7 @@ test('a new or previously visited server reads the current home layout before re
     await open('a');
 });
 
-function modules() {
+function modules(accountPages) {
     const registrations = new Map();
     // Drive the route list from the shared catalog so a newly exposed page
     // cannot silently lack a controller. Also emulate the retired other page.
@@ -40,7 +40,7 @@ function modules() {
         .map(({section:key,order}) => ({key,order}));
     sections.push({key:'other',order:99});
     const context = {console, AbortController, setInterval:()=>1, clearInterval(){}, setTimeout:()=>1,
-        location:{origin:'http://test.invalid'}, jmpInfo:{version:'test',sections,
+        location:{origin:'http://test.invalid'}, TigerestEmbySettings:accountPages, jmpInfo:{version:'test',sections,
             settingsDescriptions:Object.fromEntries(sections.map(({key})=>[key,[]]))}, NativeShell:{AppHost:{}}};
     context.window = context; context.globalThis = context;
     const shell=fs.readFileSync(__dirname+'/../native/nativeshell.js','utf8');
@@ -155,7 +155,8 @@ test('default MPV shortcut selects its category while legacy deep links remain s
     const router={getRoutes:()=>routes,show:path=>shown.push(path)};
     context.Emby={importModule:async()=>router};
     const shell=fs.readFileSync(__dirname+'/../native/nativeshell.js','utf8');
-    vm.runInNewContext(shell.slice(shell.indexOf('async function openTigerestSettings('),shell.indexOf('window.tigerestMountSettings =')),context);
+    context.mountTigerestSettings=async()=>({activate(){}});
+    vm.runInNewContext(shell.slice(shell.indexOf('let settingsWindow = null;'),shell.indexOf('window.tigerestMountSettings =')),context);
     await context.openTigerestSettings();
     await context.openTigerestSettings('main');
     assert.deepEqual(shown,['/plugins/tigerest-native-settings/settings/mpv.html','/plugins/tigerest-native-settings/settings/main.html']);
@@ -188,30 +189,61 @@ test('Jellyfin settings overlay reads the signed-in account each time it opens',
     assert.equal(opened[1].options.apiProvider(),null,'first-run pages have no account');
 });
 
-test('native category controllers keep the selected category through pause and resume', async () => {
+test('a settings route opens the window at its page, and again at the page that was open', async () => {
     const {context,registrations}=modules();
     const plugin=new (registrations.get('tigerest/settings.js').factory())();
     const route=plugin.getRoutes().find(route=>route.tigerestSettingsSection==='video');
     assert.ok(route,'video is a native settings route');
-    const mounted=[],target={classList:{add(){}}},view={querySelector:()=>target};
-    context.tigerestMountSettings=async(host,section)=>{mounted.push(section);return {dispose(){}};};
+    const calls=[];
+    context.tigerestSettingsWindow={prepare:request=>calls.push(['prepare',request.section]),
+        open:request=>{calls.push(['open',request.section]);context.request=request;return {ready:Promise.resolve()};},
+        release:owner=>{calls.push(['release',owner===controller]);return 'audio';}};
     function Base(){} Base.prototype.onResume=function(){};Base.prototype.onPause=function(){};
-    const Controller=registrations.get(route.controller).factory({default:Base},{default:{}});
-    const controller=new Controller(view,{});
-    controller.onResume({});await Promise.resolve();controller.onPause({});controller.onResume({});await Promise.resolve();
-    assert.deepEqual(mounted,['video','video']);
+    const left=[],router={back:()=>left.push('back'),goHome:()=>left.push('home'),canGoBack:()=>router.can,can:true};
+    const Controller=registrations.get(route.controller).factory({default:Base},{default:router});
+    const controller=new Controller({},{});
+    controller.onResume({});controller.onPause({});controller.onResume({});
+    assert.deepEqual(calls,[['prepare','video'],['open','video'],['release',true],['open','audio']]);
+    assert.equal(context.request.owner,controller);
+    context.request.onReturn();router.can=false;context.request.onReturn();
+    assert.deepEqual(left,['back','home'],'a settings page that was opened first returns to the home');
 });
 
-test('settings view releases mounted controls on navigation, including a pending mount', async () => {
-    const {context,registrations}=modules();
-    const mounts=[], target={classList:{add(){}}}, view={querySelector:()=>target};
-    context.tigerestMountSettings=()=>new Promise(resolve=>mounts.push(resolve));
-    function Base() {} Base.prototype.onResume=function(){}; Base.prototype.onPause=function(){};
-    const Controller=registrations.get('tigerest/settings-view.js').factory({default:Base},{default:{}});
-    const controller=new Controller(view,{section:'video'});
-    controller.onResume({}); controller.onPause({});
-    let disposed=0; mounts[0]({dispose(){disposed++;}}); await Promise.resolve(); await Promise.resolve();
-    assert.equal(disposed,1);
-    controller.onResume({}); mounts[1]({dispose(){disposed++;}}); await Promise.resolve(); await Promise.resolve();
-    controller.onPause({}); assert.equal(disposed,2);
+test('Emby\'s own settings pages open the window once their options are in it', () => {
+    const pages=['settings','appgeneral','display','homescreen','appplayback','playback','subtitles','profile','notifications'].map(page=>`settings/${page}.js`);
+    assert.deepEqual(pages.filter(page=>modules().registrations.has(page)),[],'without the account pages Emby keeps its own');
+    const {context,registrations}=modules({}),opened=[];
+    context.tigerestSettingsWindow={prepare:request=>opened.push(request.section)};
+    for(const page of pages)new (registrations.get(page).factory({default:function Base(){}},{default:{}}))({},{});
+    assert.deepEqual(opened,[undefined,'appearance','appearance','home','playback','playback','subtitles','account','notifications']);
+});
+
+test('the settings window goes with its route and stays for the next one', async () => {
+    const {context}=modules(),shell=fs.readFileSync(__dirname+'/../native/nativeshell.js','utf8');
+    const shown=new Set(),mounts=[],activated=[];
+    Object.assign(context,{matchMedia:()=>({matches:true}),clearTimeout(){},
+        document:{getElementById:()=>null,addEventListener:(type,listener)=>shown.add(listener),removeEventListener:(type,listener)=>shown.delete(listener)},
+        mountTigerestSettings:(host,section,leave,signal)=>new Promise(resolve=>mounts.push({section,leave,signal,
+            finish:()=>resolve({section,activate:next=>activated.push(next),node:{contains:()=>true},focus(){}})}))});
+    vm.runInNewContext(shell.slice(shell.indexOf('let settingsWindow = null;'),shell.indexOf('async function openTigerestSettings(')),context);
+    const view=context.tigerestSettingsWindow,nextPage=()=>{for(const listener of [...shown])listener();};
+    const first={},second={};
+    // Left before it was ready.
+    view.prepare({section:'video'});
+    view.open({section:'video',owner:first});
+    assert.equal(mounts.length,1,'the route takes the window that was already there');
+    view.release(first);
+    assert.equal(mounts[0].signal.aborted,false,'the window covers the page until the next one shows');
+    nextPage();
+    assert.equal(mounts[0].signal.aborted,true);
+    // From one settings route to another: the same window turns the page.
+    const current=view.open({section:'video',owner:first});
+    mounts[1].finish();await current.ready;
+    assert.equal(view.release(first),'video','the route keeps the page for coming back');
+    view.open({section:'audio',owner:second});
+    nextPage();
+    assert.deepEqual([mounts.length,activated.join(),mounts[1].signal.aborted],[2,'audio',false]);
+    assert.equal(view.release(first),null,'a route that was left no longer owns it');
+    view.release(second);nextPage();
+    assert.equal(mounts[1].signal.aborted,true);
 });

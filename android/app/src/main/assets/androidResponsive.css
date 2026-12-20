@@ -30,7 +30,6 @@ body .padded-left.scroller-scroll-snap-x,body .padded-left-page.scroller-scroll-
 body .mainDrawer { padding-top:var(--tgs-safe-top); padding-bottom:var(--tgs-safe-bottom); }
 body .appfooter { padding-bottom:var(--tgs-safe-bottom); padding-left:var(--tgs-safe-left); padding-right:var(--tgs-safe-right); }
 body .dialogContainer { padding:var(--tgs-safe-top) var(--tgs-safe-right) var(--tgs-safe-bottom) var(--tgs-safe-left); box-sizing:border-box; }
-body #tigerest-settings-overlay { padding:var(--tgs-safe-top) var(--tgs-safe-right) var(--tgs-safe-bottom) var(--tgs-safe-left) !important; box-sizing:border-box; }
 body:has(#server-choice) { box-sizing:border-box; padding:calc(var(--tgs-safe-top) + 24px) calc(var(--tgs-safe-right) + 16px) calc(var(--tgs-safe-bottom) + 24px) calc(var(--tgs-safe-left) + 16px); }
 @media(pointer:coarse) {
  body .paper-icon-button-light,body .headerButton,#tigerest-community .tc-button { min-height:44px !important; min-width:44px !important; }
@@ -47,9 +46,6 @@ body:has(#server-choice) { box-sizing:border-box; padding:calc(var(--tgs-safe-to
  body .headerRight::-webkit-scrollbar,body .headerLeft::-webkit-scrollbar { display:none; }
  body .headerRight > *,body .headerLeft > .headerButton { flex-shrink:0; }
  body #tigerest-update-button { min-width:44px; flex-basis:44px; }
- .tgs-header { flex-wrap:wrap; }.tgs-search { width:100% !important; margin:12px 0 0 !important; }
- #tigerest-settings-overlay .tgs-dialog { width:100% !important; height:100% !important; max-height:100% !important; border-radius:0 !important; }
- .tgs-setting { gap:12px; flex-wrap:wrap; }.tgs-control { max-width:100%; }
  #tigerest-community .tc-actions { gap:8px; }
  #tigerest-community textarea { scroll-margin-bottom:90px; }
 }

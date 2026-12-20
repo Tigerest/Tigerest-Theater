@@ -839,6 +839,11 @@ def test_local_player_file_types() -> None:
             "the Mac does not hand Finder's files to the local player")
     system = read("src/system/SystemComponent.cpp")
     require('":/web-client/extension/localPlayer.js"' in system, "localPlayer.js is not injected")
+    android_files = read("android/app/src/main/java/top/tigerest/theater/WebHost.kt")
+    for order in ([system.find(f"/extension/{name}.js") for name in ("nativeshell", "embySettings", "embycompat")],
+                  [android_files.find(f'"{name}.js"') for name in ("nativeshell", "embySettings", "embycompat")]):
+        require(-1 not in order and order == sorted(order),
+                "embySettings.js must load before embycompat.js, which puts Emby's settings pages into the window")
     # Android and iPad bundle offline.js without the local player.
     apple = read("apple/tools/sync_resources.py")
     android = read("android/app/src/main/java/top/tigerest/theater/WebHost.kt")

@@ -275,6 +275,9 @@
             };
         });
 
+        // A settings route only holds its place in Emby's history. What people
+        // see is the client's settings window (nativeshell.js), which covers
+        // the page from before the route has come until the next one shows.
         const settingsViewDependencies = [
             'modules/viewmanager/baseview.js', 'appRouter', 'connectionManager'
         ];
@@ -282,35 +285,24 @@
             const BaseView = moduleValue(baseView), router = moduleValue(appRouter), manager = moduleValue(connectionManager);
             function SettingsView(view, params) {
                 BaseView.apply(this, arguments);
-                this.settingsHost = view.querySelector('.readOnlyContent');
-                this.settingsHost?.classList.add('tigerest-settings-host');
                 this.settingsSection = section || params?.section;
-                this.mountGeneration = 0;
+                this.settingsOptions = {
+                    router, connections: manager, userId: params?.userId,
+                    apiProvider: () => (params?.serverId && manager?.getApiClient?.(params.serverId)) || manager?.currentApiClient?.()
+                };
+                window.tigerestSettingsWindow?.prepare({section: this.settingsSection, options: this.settingsOptions});
             }
             Object.assign(SettingsView.prototype, BaseView.prototype);
             SettingsView.prototype.onResume = function () {
                 BaseView.prototype.onResume.apply(this, arguments);
-                const generation = ++this.mountGeneration;
-                router.setTitle?.(window.tigerestSettingsGroupTitle?.(this.settingsSection || 'mpv') || '播放器设置');
-                this.settingsMount?.dispose();
-                this.mountAbort?.abort();
-                this.mountAbort = new AbortController();
-                this.settingsMount = null;
-                window.tigerestMountSettings(this.settingsHost, this.settingsSection,
-                    () => router.show('/settings'), this.mountAbort.signal,
-                    {apiProvider: () => manager?.currentApiClient?.()}).then(mount => {
-                    if (generation !== this.mountGeneration) mount?.dispose();
-                    else this.settingsMount = mount;
-                }).catch(() => {
-                    if (generation === this.mountGeneration && this.settingsHost)
-                        this.settingsHost.textContent = '设置加载失败，请返回后重试。';
-                });
+                router.setTitle?.('设置');
+                window.tigerestSettingsWindow?.open({section: this.settingsSection, owner: this, options: this.settingsOptions,
+                    onReturn: () => router.canGoBack?.() === false ? (router.goHome ? router.goHome() : router.show('/home')) : router.back()
+                }).ready.catch(error => console.warn('Tigerest Theater: unable to open the settings', error));
             };
             SettingsView.prototype.onPause = function () {
-                ++this.mountGeneration;
-                this.mountAbort?.abort();
-                this.settingsMount?.dispose();
-                this.settingsMount = null;
+                // Coming back to this route shows the page that was open.
+                this.settingsSection = window.tigerestSettingsWindow?.release(this) || this.settingsSection;
                 BaseView.prototype.onPause.apply(this, arguments);
             };
             return SettingsView;
@@ -318,6 +310,13 @@
         defineModule('tigerest/settings-view.js', settingsViewDependencies, createSettingsView());
         for (const section of ['main', 'appearance', 'home', 'audio', 'video', 'subtitles', 'mpv', 'danmaku', 'shortcuts', 'other'])
             defineModule(`tigerest/settings-${section}-view.js`, settingsViewDependencies, createSettingsView(section));
+        // Emby's own settings pages. Their options are in the same window
+        // (embySettings.js), so every link to them opens it at the right page.
+        // An Emby version that names its pages otherwise keeps its own.
+        if (window.TigerestEmbySettings) for (const [page, section] of Object.entries({
+            settings: undefined, appgeneral: 'appearance', display: 'appearance', homescreen: 'home',
+            appplayback: 'playback', playback: 'playback', subtitles: 'subtitles', profile: 'account', notifications: 'notifications'
+        })) defineModule(`settings/${page}.js`, settingsViewDependencies, createSettingsView(section));
 
         defineModule('tigerest/mpv-video.js', [
             'events', 'loading', 'appRouter', 'globalize', 'apphost', 'appSettings', 'confirm', 'connectionManager'

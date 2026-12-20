@@ -24,10 +24,11 @@
 
     // The page hides Emby's header, and with it the client's own buttons there. The client's
     // scripts fill and show these copies by their attribute: the message centre
-    // (communityMessages.js), the client update (updatePlugin.js) and the window mode
-    // (nativeshell.js, desktop only). One a platform lacks stays hidden.
+    // (communityMessages.js), the client update (updatePlugin.js), the settings and the window
+    // mode (nativeshell.js; the latter desktop only). One a platform lacks stays hidden.
     const HOST_ACTIONS = '<button type="button" class="tw-host" data-tigerest-messages hidden></button>'
         + '<button type="button" class="tw-host tw-host-icon" data-tigerest-update hidden></button>'
+        + '<button type="button" class="tw-host tw-host-icon" data-tigerest-settings hidden></button>'
         + '<button type="button" class="tw-host" data-tigerest-window-mode hidden></button>';
 
     // Every rule is under .tgw, so nothing here reaches Emby's pages and Emby's

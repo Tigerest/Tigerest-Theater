@@ -9,6 +9,12 @@ FixtureBaseView.prototype.onResume = function () {};
 FixtureBaseView.prototype.onPause = function () {};
 window.settingsRouter = {
     setTitle() {},
+    back() {
+        window.returned = true;
+        settingsController?.onPause({});
+        window.settingsController = null;
+        document.dispatchEvent(new CustomEvent('viewshow'));
+    },
     async show(path) {
         window.settingsController?.onPause({});
         const route = settingsRoutes.find(route => route.path === path);
