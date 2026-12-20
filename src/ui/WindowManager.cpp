@@ -122,6 +122,7 @@ void WindowManager::initializeWindow(QQuickWindow* window)
     else
       endMacProMode();
   });
+  OSXUtils::InstallSettingsMenuItem(m_window);
 #endif
 
   // Install event filter to track cursor enter/leave
