@@ -120,7 +120,7 @@ import AppleCore
         position = 0; duration = 0; paused = false; buffering = true; error = nil
         let season = playback.item["ParentIndexNumber"].number, episode = playback.item["IndexNumber"].number
         let label = season.map { $0.isFinite && (0...9999).contains($0) } == true && episode.map { $0.isFinite && (0...9999).contains($0) } == true ? String(format: "S%02dE%02d · ", Int(season!), Int(episode!)) : ""
-        title = label + (playback.item["Name"].string ?? "正在播放")
+        title = label + (EmbyHomeData.displayName(playback.item) ?? "正在播放")
         watchdog = PlaybackWatchdog(); active = true
         danmakuEpoch &+= 1
         if let session, !isLocalFixture(playback) {

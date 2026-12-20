@@ -337,6 +337,30 @@ import AppleCore
         let encoded = String(decoding: try JSONEncoder().encode(probe), as: UTF8.self)
         for secret in ["secret.example", "credential", "SECRET TITLE", "/private", "/app"] { XCTAssertFalse(encoded.contains(secret)) }
     }
+    /// The title on screen is cleaned of a file name; danmaku, reports and the
+    /// way back still get the item as the server named it.
+    func testAFileNameIsOnlyCleanedOnTheScreen() throws {
+        let player = TVPlaybackController(arguments: [])
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        func item(_ name: String, type: String = "Episode") -> JSONValue {
+            .object(["Type": .string(type), "Name": .string(name), "SeriesName": .string("灯火之海"), "ParentIndexNumber": .number(1), "IndexNumber": .number(2)])
+        }
+        // The local fixture loads and stops without a server to report to.
+        let local = TVPlaybackController(arguments: ["--tv-fixture"])
+        var stopped: [JSONValue] = []
+        local.onStopped = { item, _, _ in stopped.append(item) }
+        for (name, title) in [("灯火之海 (2023) [tmdbid=100001] S01E02 第02集 - 冬日的约定 1080p.mkv", "S01E02 · 冬日的约定"),
+                              ("Sea.of.Lamps.S01E02.1080p.WEB-DL.x265-GROUP.mkv", "S01E02 · 第 2 集"), ("冬日  的约定", "S01E02 · 冬日  的约定")] {
+            let playback = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/second.mp4"), headers: [:], item: item(name), mediaSourceID: "next", playSessionID: "next", startSeconds: 0)
+            try player.play(playback, client: EmbyClient(session: session), session: session)
+            XCTAssertEqual(player.title, title)
+            XCTAssertEqual(player.danmaku?.matched, item(name), "Danmaku are matched by the server's own name")
+            try local.play(playback, client: EmbyClient(session: session))
+            XCTAssertEqual(local.title, title)
+            local.engine!.pendingEvents = [.loaded]; local.tick(); local.stop()
+            XCTAssertEqual(stopped.last, item(name), "What was played is handed back with the server's own name")
+        }
+    }
     func testEpisodeReplacementClosesOldEngineAndDiscardsPendingSubtitles() throws {
         let player = TVPlaybackController(arguments: [])
         let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")

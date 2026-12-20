@@ -68,6 +68,44 @@ final class TVDetailPageTests: XCTestCase {
         XCTAssertEqual(app.buttons["tv.detail.season.fixture.season.0"].value as? String, "当前季")
     }
 
+    /// Episodes the server calls by their file names: each place shows the
+    /// title in the name, or 第 N 集 when there is none. The player's part
+    /// needs the bundled fixture clip (FIXTURE_MEDIA).
+    func testFileNamesShowTheirTitlesEverywhere() throws {
+        let app = launch(media: true)
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        let named = app.buttons["tv.item.fixture.episode.2"], unnamed = app.buttons["tv.item.fixture.episode.s2.1"]
+        XCTAssertTrue(named.waitForExistence(timeout: 5))
+        XCTAssertTrue(named.label.hasPrefix("S01E02，群星之间，"), named.label)
+        XCTAssertTrue(app.buttons["tv.item.fixture.episode.1"].label.hasPrefix("S01E01，启程，"), "An ordinary title stays")
+        attach(app, "文件名-季页")
+        try select("tv.item.fixture.episode.2", in: app)
+        XCTAssertTrue(app.buttons["tv.play"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["tv.detail.title"].label, "群星之间")
+        attach(app, "文件名-单集页")
+        try select("tv.detail.season.fixture.season.2", in: app)
+        XCTAssertTrue(unnamed.waitForExistence(timeout: 5))
+        XCTAssertTrue(unnamed.label.hasPrefix("S02E01，第 1 集，"), unnamed.label)
+        try select("tv.item.fixture.episode.s2.1", in: app)
+        expect("The page of an episode without a title says its number") { app.staticTexts["tv.detail.title"].label == "第 1 集" }
+        attach(app, "文件名-单集页-没有标题")
+
+        try select("tv.play", in: app)
+        let pause = app.buttons["tv.player.pause"]
+        guard pause.waitForExistence(timeout: 20) else { throw XCTSkip("No fixture clip in this build (FIXTURE_MEDIA)") }
+        expect("The player names it the same way", timeout: 15) { app.staticTexts["tv.player.title"].label == "S02E01 · 第 1 集" }
+        XCUIRemote.shared.press(.playPause)
+        expect("Pause holds the controls") { pause.label.contains("播放") }
+        try select("tv.player.episodes", in: app)
+        let row = app.buttons["tv.episodes.item.fixture.episode.s2.1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(row.label.contains("S02E01 · 第 1 集"), row.label)
+        XCTAssertTrue(app.buttons["tv.episodes.item.fixture.episode.s2.2"].label.contains("S02E02 · 新的航线"))
+        attach(app, "文件名-播放器选集")
+    }
+
     func testMarkingASeasonWatchedAsksFirst() throws {
         let app = launch()
         try select("tv.library.fixture.series", in: app)

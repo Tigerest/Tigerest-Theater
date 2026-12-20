@@ -1434,7 +1434,8 @@ private enum TVError: LocalizedError {
 
 enum TVMedia {
     static func id(_ item: JSONValue) -> String { item["Id"].string ?? "unknown" }
-    static func title(_ item: JSONValue) -> String { item["Name"].string ?? "未命名媒体" }
+    /// For the screen only; matching and reporting read the item's own Name.
+    static func title(_ item: JSONValue) -> String { EmbyHomeData.displayName(item) ?? "未命名媒体" }
     static func plainText(_ value: String) -> String {
         value.replacingOccurrences(of: "<[^>]*>", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "&nbsp;", with: " ")
@@ -1501,9 +1502,9 @@ private enum TVFixtures {
         .object(["Id": .string("fixture.series"), "Name": .string("剧集"), "Type": .string("CollectionFolder"), "CollectionType": .string("tvshows")]),
     ]
     /// --tv-fixture-showcase adds what the detail pages must also lay out:
-    /// a specials season, a long title and a long description; on the home,
-    /// an episode the server calls by its file name; on the anime wall, a
-    /// first row of cards with every mark at once.
+    /// a specials season, a long title and a long description, and episodes
+    /// the server calls by their file names, with a title in it and without;
+    /// on the anime wall, a first row of cards with every mark at once.
     static let showcase = ProcessInfo.processInfo.arguments.contains("--tv-fixture-showcase")
     static let movie: JSONValue = .object(metadata.merging([
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
@@ -1512,6 +1513,8 @@ private enum TVFixtures {
     ], uniquingKeysWith: { _, new in new }))
     private static func episodeName(_ number: Int, season: Int) -> String {
         switch season {
+        case 1 where showcase && number == 2: "星海纪事 (2026) [tmdbid=100001] S01E02 第02集 - 群星之间 1080p WEB-DL.mkv"
+        case 2 where showcase && number == 1: "Xinghai.Jishi.S02E01.1080p.WEB-DL.x265-GROUP.mkv"
         case 0: "特别篇：在群星尽头写给下一位旅人的长信，以及那些没有来得及说出口的话"
         case 1: number == 1 ? "启程" : "群星之间"
         default: number == 1 ? "归航" : "新的航线"
@@ -1561,9 +1564,7 @@ private enum TVFixtures {
     }
     static func homeCards(library: JSONValue) -> [EmbyHomeCard] {
         if TVMedia.id(library) == "fixture.movies" { return [EmbyHomeCard(item: movie)] }
-        var latest = episode(2).object!
-        if showcase { latest["Name"] = .string("星海纪事 (2026) [tmdbid=100001] S01E02 第02集 - 群星之间 1080p WEB-DL.mkv") }
-        var series = EmbyHomeCard(item: container(id: "fixture.show", name: "星海纪事", type: "Series"), latestEpisode: .object(latest), resumeItem: episode(1))
+        var series = EmbyHomeCard(item: container(id: "fixture.show", name: "星海纪事", type: "Series"), latestEpisode: episode(2), resumeItem: episode(1))
         series.watchState = .init(unwatched: true, played: 0, total: 2)
         return TVMedia.id(library) == "tigerest-favorites" ? [series, EmbyHomeCard(item: movie)] : [series]
     }

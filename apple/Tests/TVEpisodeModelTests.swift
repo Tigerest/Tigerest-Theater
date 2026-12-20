@@ -13,6 +13,20 @@ import XCTest
         addTeardownBlock { URLProtocol.unregisterClass(EpisodeFixtureProtocol.self) }
         return model
     }
+    /// A list shows an episode's title for its file name; the queue, what is
+    /// played and the requests keep the server's own name and id.
+    func testFileNamesAreCleanedInListsAndKeptInTheQueue() async throws {
+        let model = await model()
+        EpisodeFixtureProtocol.fileNames = true
+        await model.open(EpisodeFixtureProtocol.episode(1))
+        XCTAssertEqual(model.episodeQueue.prefix(2).map(TVMedia.title), ["冬日的约定 1", "第 2 集"])
+        let names = model.episodeQueue.prefix(2).map { $0["Name"].string }
+        XCTAssertEqual(names, ["灯火之海 [tmdbid=100001] S01E01 - 冬日的约定 1 1080p.mkv", "Sea.of.Lamps.S01E02.1080p.WEB-DL.x265-GROUP.mkv"])
+        await model.playNextEpisode()
+        XCTAssertEqual(model.player.played.last?.item["Id"].string, "ep2")
+        XCTAssertEqual(model.player.played.last?.item["Name"].string, names[1], "What is played keeps the server's own name")
+        XCTAssertEqual(model.episodeSeasons.map(TVMedia.title), ["第 1 季", "第 2 季"])
+    }
     func testDeepEpisodeLoadsBoundedContextAndCorrectAdjacentEpisodes() async throws {
         let model = await model()
         await model.open(EpisodeFixtureProtocol.episode(500))
@@ -199,15 +213,22 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static var delayPlayback = false
     static var delaySeason = false
     static var failPlayback = false
-    private static var _oddThird: String?, _requested: [String] = []
+    private static var _oddThird: String?, _fileNames = false, _requested: [String] = []
     static var episodeOffsets: [Int] { lock.withLock { offsets } }
     /// Episode 3 of season 1 (and a third season) as one that cannot play: "dotted" (an id the client will not send) or "virtual" (missing).
     static var oddThird: String? { get { lock.withLock { _oddThird } } set { lock.withLock { _oddThird = newValue } } }
     /// Every request's path and query, in order.
     static var requested: [String] { lock.withLock { _requested } }
-    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _requested = [] } }
+    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _fileNames = false; _requested = [] } }
+    /// The server calls the episodes by their file names: the odd ones with a title in it.
+    static var fileNames: Bool { get { lock.withLock { _fileNames } } set { lock.withLock { _fileNames = newValue } } }
     static func episode(_ n: Int, season: Int = 1) -> JSONValue {
-        let plain = episode(plain: n, season: season)
+        var plain = episode(plain: n, season: season)
+        if fileNames, case .object(var object) = plain {
+            let place = String(format: "S%02dE%02d", season, n)
+            object["Name"] = .string(n % 2 == 1 ? "灯火之海 [tmdbid=100001] \(place) - 冬日的约定 \(n) 1080p.mkv" : "Sea.of.Lamps.\(place).1080p.WEB-DL.x265-GROUP.mkv")
+            plain = .object(object)
+        }
         guard season == 1, n == 3, let odd = oddThird, case .object(var object) = plain else { return plain }
         if odd == "dotted" { object["Id"] = .string("ep.3") } else { object["LocationType"] = .string("Virtual") }
         return .object(object)

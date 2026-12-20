@@ -1,6 +1,25 @@
 import Foundation
 
 extension EmbyHomeData {
+    /// What the screen calls an item, nil when it has no name: an episode by
+    /// its title, or 第 N 集 when its file name holds none. Only for showing:
+    /// matching danmaku, reporting, searching and caching read the item's own
+    /// Name. A name with nothing to remove comes back as it is, spaces included.
+    public static func displayName(_ item: JSONValue) -> String? {
+        let name = item["Name"].string
+        guard item["Type"].string == "Episode", let number = whole(item["IndexNumber"]) else { return name }
+        let title = episodeTitle(item)
+        if title.isEmpty {
+            let last = whole(item["IndexNumberEnd"]).flatMap { $0 > number ? "–\($0)" : nil } ?? ""
+            return "第 \(number)\(last) 集"
+        }
+        return title == replace(spaces, in: strip(outerSpace, from: name ?? ""), with: " ") ? name : title
+    }
+    private static func whole(_ value: JSONValue) -> Int? {
+        guard let number = value.number, number.isFinite, number >= 0, number <= 9999, number.rounded() == number else { return nil }
+        return Int(number)
+    }
+
     /// An episode the server has not identified is called by its file name. Its
     /// title, if it has one, stands behind the number and before the release;
     /// empty when the name holds nothing but the number. A port of

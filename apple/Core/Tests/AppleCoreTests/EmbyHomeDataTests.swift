@@ -293,6 +293,40 @@ private func episodeTitle(_ name: String?, season: Int? = 0, number: Int? = 3) -
     #expect(episodeTitle(nil) == "")
 }
 
+private func shown(_ name: String?, type: String = "Episode", season: Int? = 0, number: Double? = 3, through last: Int? = nil) -> String? {
+    var item: [String: JSONValue] = ["Type": .string(type)]
+    if let name { item["Name"] = .string(name) }
+    if let season { item["ParentIndexNumber"] = .number(Double(season)) }
+    if let number { item["IndexNumber"] = .number(number) }
+    if let last { item["IndexNumberEnd"] = .number(Double(last)) }
+    return EmbyHomeData.displayName(.object(item))
+}
+
+@Test func anEpisodeIsShownByItsTitleOrItsNumber() {
+    #expect(shown("灯火之海 (2023) [tmdbid=100001] S00E03 第3集 - 冬日的约定") == "冬日的约定")
+    for empty in ["灯火之海 (2023) [tmdbid=100001] S00E03 第03集", "Sea.of.Lamps.S00E03.1080p.WEB-DL.x265-GROUP.mkv", "", "  ", nil] {
+        #expect(shown(empty) == "第 3 集", "\(empty ?? "no name")")
+    }
+    #expect(shown("Sea.of.Lamps.S00E03.1080p.mkv", through: 4) == "第 3–4 集")
+    #expect(shown("Sea.of.Lamps.S00E03.1080p.mkv", through: 3) == "第 3 集")
+}
+
+@Test func aNameWithoutAnEpisodeNumberStaysAsItIs() {
+    let file = "灯火之海 (2023) [tmdbid=100001]  S00E03 第03集.mkv"
+    for number in [nil, 3.5, -1, .nan, .infinity] as [Double?] { #expect(shown(file, number: number) == file) }
+    #expect(shown(nil, number: nil) == nil)
+    // Only episodes are called by file names: a library, a film, a season or a series keeps its own.
+    for type in ["Movie", "Series", "Season", "CollectionFolder", "Video"] { #expect(shown(file, type: type) == file) }
+    #expect(shown(nil, type: "Movie") == nil)
+}
+
+@Test func anOrdinaryTitleIsShownToTheLetter() {
+    for name in ["启程", "第 3 集", "第3话 冬日", "Episode 3", "雨　　夜", "A  Winter  Promise", " 冬日的约定 ", "3.5", "S级任务", "E03", "[前篇] 冬日的约定",
+                 "冬日的约定 {修正版}", "4K", "1080p", "WEB-DL 的秘密", "x264", "A.Winter.Promise", "冬日的约定.mkv", "- 序章 -", "S1E4", "灯火之海 S01E07 另一集", "👨‍👩‍👧 的夜", "e\u{301}t\u{e9}"] {
+        #expect(shown(name).map { Array($0.utf8) } == Array(name.utf8), "\(name)")
+    }
+}
+
 /// What native/homeGallery.js answered for made-up names
 /// (apple/tools/episode_title_cases.cjs). EPISODE_TITLE_CASES names a larger
 /// file for a one-off comparison.
@@ -302,5 +336,13 @@ private func episodeTitle(_ name: String?, season: Int? = 0, number: Int? = 3) -
         ?? Bundle.module.url(forResource: "episode-title-cases", withExtension: "json", subdirectory: "Fixtures")
     let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: try #require(file))).cases
     #expect(cases.count >= 200)
-    for one in cases { #expect(EmbyHomeData.episodeTitle(one.item) == one.title, "\(one.item["Name"].string ?? "")") }
+    func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
+    for one in cases {
+        #expect(EmbyHomeData.episodeTitle(one.item) == one.title, "\(one.item["Name"].string ?? "")")
+        var item = one.item.object!; item["Type"] = .string("Episode")
+        let name = item["Name"]!.string!, shown = EmbyHomeData.displayName(.object(item))
+        if item["IndexNumber"] == nil { #expect(shown == name) }
+        else if one.title.isEmpty { #expect(shown?.hasPrefix("第 ") == true, "\(name)") }
+        else { #expect(shown == one.title || shown == name && words(one.title) == words(name), "\(name)") }
+    }
 }
