@@ -1116,7 +1116,7 @@
             /* She lies on the line under the tabs, where the picture has faded out. */
             .tg-detail-maid {
                 position:absolute; right:calc(var(--tg-detail-right,4vw) + 1.6vw); top:calc(clamp(60px,7.6vw,76px) - 1px); z-index:1;
-                width:clamp(210px,21vw,330px); aspect-ratio:720/379; transform:translateY(-100%); pointer-events:none;
+                width:clamp(210px,21vw,330px); aspect-ratio:720/378; transform:translateY(-100%); pointer-events:none;
                 background:var(--tg-art-lounge) 50% 100% / contain no-repeat;
             }
             @media (max-width:760px), (max-height:520px) { .tg-detail-maid { display:none; } }
