@@ -1367,7 +1367,9 @@ const TIGEREST_SETTINGS_WORDS = Object.freeze({
 const TIGEREST_SETTINGS_CSS = `
     #tigerest-settings-overlay {
         position: fixed; inset: 0; z-index: 100000; box-sizing: border-box; display: flex; color-scheme: dark;
-        padding: max(var(--tgs-safe-top, 0px), env(safe-area-inset-top, 0px)) max(var(--tgs-safe-right, 0px), env(safe-area-inset-right, 0px)) max(var(--tgs-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) max(var(--tgs-safe-left, 0px), env(safe-area-inset-left, 0px));
+        /* Below, the lists scroll on under the home indicator and end above it (--tgs-bottom). */
+        --tgs-bottom: max(var(--tgs-safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
+        padding: max(var(--tgs-safe-top, 0px), env(safe-area-inset-top, 0px)) max(var(--tgs-safe-right, 0px), env(safe-area-inset-right, 0px)) 0 max(var(--tgs-safe-left, 0px), env(safe-area-inset-left, 0px));
         background: var(--tgs-bg, #10131A); color: var(--tgs-text, #F6F8FC); text-align: left;
         font: 15px/1.5 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; -webkit-font-smoothing: antialiased;
         --tgs-sub: var(--tgs-text-muted, #A6AEBD); --tgs-card: var(--tgs-surface, #191E28); --tgs-line: #ffffff12; --tgs-field: #ffffff0f; --tgs-field-line: #ffffff1f;
@@ -1391,7 +1393,7 @@ const TIGEREST_SETTINGS_CSS = `
     .tgs-search { box-sizing: border-box; width: 100%; height: 40px; margin: 0; padding: 0 14px 0 40px; color: inherit; background: var(--tgs-field); border: 1px solid transparent; border-radius: 20px; outline: none; font: inherit; font-size: 14px; }
     .tgs-search::placeholder { color: #8E97A8; }
     .tgs-search:focus { border-color: var(--tgs-accent, #FFB638); background: #ffffff14; }
-    .tgs-nav { grid-area: nav; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 2px 12px 16px; border-right: 1px solid var(--tgs-line); scrollbar-width: thin; scrollbar-color: #434954 transparent; }
+    .tgs-nav { grid-area: nav; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 2px 12px calc(16px + var(--tgs-bottom)); border-right: 1px solid var(--tgs-line); scrollbar-width: thin; scrollbar-color: #434954 transparent; }
     .tgs-nav-title { flex: none; margin: 16px 12px 6px; color: #8E97A8; font-size: 12px; line-height: 1.5; font-weight: 600; }
     .tgs-nav-title:first-child { margin-top: 6px; }
     .tgs-nav-group { flex: none; }
@@ -1408,7 +1410,7 @@ const TIGEREST_SETTINGS_CSS = `
     .tgs-nav-art { flex: 1 1 0; min-height: 0; max-height: 190px; margin: auto 0 -16px; container-type: size; pointer-events: none; }
     .tgs-nav-art::before { content: ''; display: block; height: 100%; background: var(--tg-art-lounge) 50% 100% / contain no-repeat; }
     @container (max-height: 88px) { .tgs-nav-art::before { display: none; } }
-    .tgs-content { grid-area: content; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; box-sizing: border-box; padding: 30px clamp(20px, 4vw, 64px) 72px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #434954 transparent; }
+    .tgs-content { grid-area: content; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; box-sizing: border-box; padding: 30px clamp(20px, 4vw, 64px) calc(72px + var(--tgs-bottom)); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #434954 transparent; }
     .tgs-section { display: none; max-width: 820px; margin: 0 auto; }
     .tgs-section.active, .is-searching .tgs-section.has-matches { display: block; }
     .is-searching .tgs-section.active:not(.has-matches) { display: none; }
@@ -1498,7 +1500,7 @@ const TIGEREST_SETTINGS_CSS = `
     #tigerest-settings-overlay .tgs-open-section { display: none; flex: none; margin-left: auto; min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: #ffffff12; font-size: 13px; }
     #tigerest-settings-overlay .is-searching .tgs-open-section { display: block; }
     #tigerest-settings-overlay .tgs-unmatched { display: none; }
-    .tgs-status { position: absolute; left: 50%; bottom: calc(26px + max(var(--tgs-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))); z-index: 5; box-sizing: border-box; width: max-content; max-width: min(560px, calc(100% - 32px)); padding: 11px 20px; border-radius: 22px; background: #2A303C; box-shadow: 0 12px 36px #0007; color: #F6F8FC; font-size: 14px; line-height: 1.5; text-align: center; overflow-wrap: anywhere;
+    .tgs-status { position: absolute; left: 50%; bottom: calc(26px + var(--tgs-bottom)); z-index: 5; box-sizing: border-box; width: max-content; max-width: min(560px, calc(100% - 32px)); padding: 11px 20px; border-radius: 22px; background: #2A303C; box-shadow: 0 12px 36px #0007; color: #F6F8FC; font-size: 14px; line-height: 1.5; text-align: center; overflow-wrap: anywhere;
         visibility: hidden; opacity: 0; transform: translate(-50%, 10px); transition: opacity .18s, transform .18s, visibility 0s .18s; pointer-events: none; }
     .tgs-status.is-shown { visibility: visible; opacity: 1; transform: translate(-50%, 0); transition-delay: 0s; }
     /* The editors that live in a page of their own keep their layout and take the window's surfaces. */
@@ -1523,7 +1525,7 @@ const TIGEREST_SETTINGS_CSS = `
         .tgs-dialog[data-view="page"] .tgs-page-title { display: block; font-size: 20px; }
         #tigerest-settings-overlay .tgs-dialog[data-view="page"] .tgs-all { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: #C6CCD8; }
         .tgs-search { height: 44px; border-radius: 22px; font-size: 16px; }
-        .tgs-nav { display: block; border-right: 0; padding: 4px 16px 32px; }
+        .tgs-nav { display: block; border-right: 0; padding: 4px 16px calc(32px + var(--tgs-bottom)); }
         .tgs-nav-title { margin: 20px 4px 8px; font-size: 13px; }
         .tgs-nav-group { border-radius: 18px; background: var(--tgs-card); overflow: hidden; }
         #tigerest-settings-overlay .tgs-nav-item { grid-template-columns: 24px minmax(0, 1fr) auto; min-height: 62px; padding: 10px 14px; border-radius: 0; font-size: 16px; color: var(--tgs-text, #F6F8FC); }
@@ -1534,7 +1536,7 @@ const TIGEREST_SETTINGS_CSS = `
         .tgs-nav-item .tgs-nav-go { display: block; line-height: 0; }
         .tgs-nav-item .tgs-nav-go svg { color: #6E7787; }
         .tgs-nav-art { display: none; }
-        .tgs-content { padding: 6px 16px 48px; scrollbar-gutter: auto; }
+        .tgs-content { padding: 6px 16px calc(48px + var(--tgs-bottom)); scrollbar-gutter: auto; }
         .tgs-dialog[data-view="page"] .tgs-section-head h2 { display: none; }
         .tgs-section-head { align-items: center; margin-bottom: 16px; }
         .tgs-section-head p { margin: 0; }

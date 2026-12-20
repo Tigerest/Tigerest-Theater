@@ -138,12 +138,11 @@ withBrowser({
     // Libraries: their order, their first page, and what stays out of the home.
     await go('home');
     const libraries = () => evaluate(`[...document.querySelectorAll('.tgs-fold-name')].map(node => node.textContent)`);
-    // The client's own list of home folders is on this page too, with buttons of the same names.
-    await evaluate(`document.querySelector('.tgs-fold [aria-label="下移：番剧"]').click()`);
+    await evaluate(`document.querySelector('[aria-label="下移：番剧（账号里的顺序）"]').click()`);
     await wait(20);
     assert.deepEqual(await sent(), saved({OrderedViews: ['music-guid', 'anime-guid', 'sets-guid']}));
     assert.deepEqual(await libraries(), ['音乐', '番剧', '合集']);
-    assert.equal(await evaluate(`document.activeElement.getAttribute('aria-label')`), '下移：番剧', 'the moved library keeps the keyboard');
+    assert.equal(await evaluate(`document.activeElement.getAttribute('aria-label')`), '下移：番剧（账号里的顺序）', 'the moved library keeps the keyboard');
     await choose('home.landing-music-guid', '艺术家');
     assert.equal(await evaluate(`stored.me['landing-music-guid']`), 'artists');
     assert.match(await evaluate(`document.querySelector('.tgs-fold-state').textContent`), /先看「艺术家」/);
