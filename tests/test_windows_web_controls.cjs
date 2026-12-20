@@ -59,20 +59,19 @@ async function run(){
   }
   if(stage==='all'||stage==='ui'||stage==='settings'){
    await evaluate(`(async()=>{const host=document.createElement('div');host.id='settingsHost';host.className='tigerest-settings-host';document.body.prepend(host);window.settingsMount=await tigerestMountSettings(host,'video');})()`);
-   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false,'settings render in the supplied Emby page');
-   assert.equal(await evaluate('document.querySelector("#tigerest-settings-inline .tgs-section.active").dataset.section'),'video');
+   assert.equal(await evaluate('document.querySelector("#tigerest-settings-overlay .tgs-section.active").dataset.section'),'video');
    const setting='video.aiRife';
    const original=await evaluate(`document.querySelector('[data-setting="${setting}"] input').checked`);
    await evaluate(`(()=>{const input=document.querySelector('[data-setting="${setting}"] input');input.checked=!input.checked;input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
    await delay(200);
    await evaluate(`(async()=>{settingsMount.dispose();settingsMount=await tigerestMountSettings(document.querySelector('#settingsHost'),'video');})()`);
-   assert.equal(await evaluate(`document.querySelector('[data-setting="${setting}"] input').checked`),!original,'inline settings save through the actual native API');
-   await evaluate(`(()=>{const original=api.settings.resetToDefault;window.confirm=()=>true;api.settings.resetToDefault=section=>new Promise(resolve=>{window.finishReset=async()=>{await original(section);resolve();};});document.querySelector('#tigerest-settings-inline .tgs-section.active .tgs-reset').click();})()`);
+   assert.equal(await evaluate(`document.querySelector('[data-setting="${setting}"] input').checked`),!original,'settings save through the actual native API');
+   await evaluate(`(()=>{const original=api.settings.resetToDefault;window.confirm=()=>true;api.settings.resetToDefault=section=>new Promise(resolve=>{window.finishReset=async()=>{await original(section);resolve();};});document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset').click();})()`);
    await evaluate(`new Promise(resolve=>setTimeout(resolve,50)).then(()=>{[...document.querySelectorAll('.tgs-confirm-modal button')].find(b=>b.textContent==='恢复默认').click();return new Promise(resolve=>setTimeout(resolve,0));}).then(()=>{settingsMount.dispose();finishReset();})`);
    await delay(400);
-   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-inline")'),false,'navigation disposes the inline settings page');
+   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false,'leaving disposes the settings window');
    await evaluate(`(async()=>{const original=api.player.mpvDiagnostics;api.player.mpvDiagnostics=()=>new Promise(resolve=>window.finishDiagnostics=async()=>resolve(await original()));const abort=new AbortController();window.pendingMount=tigerestMountSettings(document.querySelector('#settingsHost'),'video',null,abort.signal);await new Promise(r=>setTimeout(r,30));abort.abort();finishDiagnostics();await pendingMount;api.player.mpvDiagnostics=original;})()`);
-   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-inline")'),false,'cancelled pending mount cannot reappear');
+   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false,'cancelled pending mount cannot reappear');
    await evaluate(`document.querySelector('#settingsHost').remove()`);
   }
   if(stage==='all'||stage==='filepicker'){

@@ -2,7 +2,6 @@ html { -webkit-text-size-adjust:100%; }
 body { overscroll-behavior:none; }
 .mainDrawer { padding-bottom:env(safe-area-inset-bottom); }
 .headerTop { padding-top:env(safe-area-inset-top); }
-#tigerest-settings-overlay .tgs-dialog { max-height:calc(100dvh - 32px); }
 button,input,select { touch-action:manipulation; }
 /* The anime wall (native/animeWall.js) keeps clear of the screen's edges by
    --tgs-safe-*, which only the Android client tells its page; on a phone they
@@ -17,7 +16,6 @@ button,input,select { touch-action:manipulation; }
 .tgw .tw-canvas, .tgw [data-sc], .tgw img { -webkit-touch-callout:none; }
 .tgw img { -webkit-user-drag:none; }
 .tgw .tw-canvas, .tgw [data-sc] { -webkit-user-select:none; user-select:none; }
-@media(max-width:700px){ .tgs-layout{display:block!important} .tgs-sidebar{display:flex;overflow:auto;width:100%!important} .tgs-main{min-width:0} }
 
 /* Blur in CSS pixels at full resolution, without magnifying a thumbnail. */
 html { --tigerest-motion-blur: 5px; }

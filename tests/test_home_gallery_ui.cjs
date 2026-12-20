@@ -681,7 +681,7 @@ withBrowser(routes,async({evaluate,call})=>{
    const panel=document.getElementById('tigerest-settings-overlay');
    panel.querySelector('.tgs-section.active .tgs-reset').click();
    document.querySelector('.tgs-confirm-modal button:last-child').click();
-   await wait(()=>!panel.isConnected&&document.querySelector('#tigerest-settings-overlay .tgs-section.active .tgs-reset'),'remount after a reset');
+   await wait(()=>panel.querySelector('.tgs-status').textContent==='已恢复默认值。','the page is drawn again after a reset');
    check(await api.settings.value('appearance','accent')==='#FFB638','native reset');
    check(jmpInfo.settings.appearance.accent==='#FFB638','reset reached the page mirror');
    check(getComputedStyle(document.documentElement).getPropertyValue('--tgs-accent').trim()==='#FFB638','the page uses the reset colour');

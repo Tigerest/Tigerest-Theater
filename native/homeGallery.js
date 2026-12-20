@@ -33,7 +33,7 @@
         next: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
         play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
-        palette: '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1 0 1.6-.7 1.6-1.5 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.5 1.6-1.5h1.9a4.4 4.4 0 0 0 4.4-4.4c0-4-3.8-7.4-8.5-7.4z"/><circle cx="7.6" cy="11" r=".9" fill="currentColor"/><circle cx="10.4" cy="7.6" r=".9" fill="currentColor"/><circle cx="14.6" cy="7.6" r=".9" fill="currentColor"/>',
+        gear: '<circle cx="12" cy="12" r="3.1"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.9-1.5-2-3.4-2.2.9a7.6 7.6 0 0 0-2.6-1.5L14.2 2.7H9.8L9.5 5a7.6 7.6 0 0 0-2.6 1.5l-2.2-.9-2 3.4 1.9 1.5a7.6 7.6 0 0 0 0 3l-1.9 1.5 2 3.4 2.2-.9A7.6 7.6 0 0 0 9.5 19l.3 2.3h4.4l.3-2.3a7.6 7.6 0 0 0 2.6-1.5l2.2.9 2-3.4z"/>',
         tune: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
         bars: '<path d="M5 10v4M9 6v12M13 8.5v7M17 11v2"/>',
         check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -680,8 +680,9 @@
         const searchButton = button('tg-home-tool', icon('search', 21), '搜索'); searchButton.dataset.go = 'search';
         const messages = element('button', 'tg-home-tool'); messages.type = 'button'; messages.dataset.tigerestMessages = ''; messages.hidden = true;
         const update = element('button', 'tg-home-tool'); update.type = 'button'; update.dataset.tigerestUpdate = ''; update.hidden = true;
-        const paletteButton = button('tg-home-tool', icon('palette', 21), '外观与主题色'); paletteButton.dataset.go = 'appearance';
-        tools.append(searchButton, messages, update, paletteButton);
+        const settingsButton = button('tg-home-tool', icon('gear', 21), '设置'); settingsButton.dataset.go = 'settings';
+        settingsButton.hidden = typeof window.tigerestOpenSettings !== 'function';
+        tools.append(searchButton, messages, update, settingsButton);
         if (window.jmpInfo?.capabilities?.desktopWindowControls !== false && !window.tigerestAndroidApi && !window.api?.system?.isAndroid) {
             const windowMode = element('button', 'tg-home-window-mode');
             windowMode.type = 'button'; windowMode.dataset.tigerestWindowMode = '';
@@ -689,7 +690,7 @@
             tools.append(windowMode);
         }
         bar.append(brand, links, tools);
-        return {bar, links, tools, searchButton, paletteButton};
+        return {bar, links, tools, searchButton};
     };
     // A menu of the bar. It opens under the tab that was pressed, with the
     // entries below that tab's name, or at the right under one of the tools.
@@ -739,7 +740,6 @@
     const leave = (library, navigate, to, from) => window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({library, navigate, to, from}) : navigate();
     const searchable = router => typeof router?.showSearch === 'function' || !!document.querySelector('.mainDrawer .drawer-search, .headerSearchButton');
     const showSearch = router => typeof router?.showSearch === 'function' ? router.showSearch() : document.querySelector('.mainDrawer .drawer-search, .headerSearchButton')?.click();
-    const APPEARANCE = '/plugins/tigerest-native-settings/settings/appearance.html';
 
     // Emby's favorites are the second tab of its home. The page stays Emby's,
     // with its cards, menus and refreshes; it gets the home's bar, heading and
@@ -784,9 +784,8 @@
             const library = links.querySelector('[data-go=library]');
             library.setAttribute('aria-haspopup', 'true'); library.setAttribute('aria-expanded', 'false');
             header.searchButton.hidden = !searchable(router);
-            header.paletteButton.hidden = typeof router.show !== 'function';
             const actions = {
-                home, search: () => showSearch(router), appearance: () => router.show(APPEARANCE),
+                home, search: () => showSearch(router), settings: () => window.tigerestOpenSettings(),
                 favorites: () => tab.scrollTo?.({top: 0, behavior: reduced() ? 'auto' : 'smooth'}),
                 schedule: () => week && leave(week, () => window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()}), 'schedule', 'favorites')
             };
@@ -1260,8 +1259,6 @@
     Gallery.prototype.prepareTools = function () {
         const router = this.options.router;
         this.searchButton.hidden = !searchable(router);
-        // The client's settings pages are routes of the Emby client only.
-        this.paletteButton.hidden = !!window.TigerestServer?.isJellyfin?.() || typeof router?.show !== 'function';
     };
     // The entrance: the parts rise into place once, quickly; the library
     // transition and the way back wait for it (tg-entered).
@@ -2054,7 +2051,7 @@
         if (name === 'schedule') return this.openSchedule();
         if (name === 'favorites') return this.openLibrary(this.libraries.find(library => library.kind === 'favorites') || FAVORITES);
         if (name === 'search') return showSearch(this.options.router);
-        if (name === 'appearance') return this.options.router?.show?.(APPEARANCE);
+        if (name === 'settings') return window.tigerestOpenSettings();
     };
     Gallery.prototype.scrollToBeginning = function () {
         this.host.scrollTop = 0; this.libraryList.scrollLeft = 0;
