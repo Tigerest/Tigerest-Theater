@@ -263,3 +263,44 @@ private let homeLibrary: JSONValue = .object(["Id": .string("library"), "Collect
         #expect(cards[0].id == "favorite-100")
     }
 }
+
+// The title of an episode the server calls by its file name is a port of
+// `episodeTitle` in native/homeGallery.js. The names of the first test are
+// those of tests/test_home_gallery_ui.cjs; the second reads what the script
+// itself answered.
+
+private func episodeTitle(_ name: String?, season: Int? = 0, number: Int? = 3) -> String {
+    var item: [String: JSONValue] = [:]
+    if let name { item["Name"] = .string(name) }
+    if let season { item["ParentIndexNumber"] = .number(Double(season)) }
+    if let number { item["IndexNumber"] = .number(Double(number)) }
+    return EmbyHomeData.episodeTitle(.object(item))
+}
+
+@Test func aFileNameIsNotAnEpisodeTitle() {
+    for (name, expected) in [
+        ("灯火之海 (2023) [tmdbid=100001] S00E03 第3集 - 冬日的约定", "冬日的约定"),
+        ("灯火之海 (2023) [tmdbid=100001] S00E03 第03集", ""),
+        ("Sea.of.Lamps.S00E03.1080p.WEB-DL.x265-GROUP.mkv", ""),
+        ("Sea.of.Lamps.S00E03.A.Winter.Promise.1080p.BluRay.mkv", "A Winter Promise"),
+        ("Sea of Lamps - S00E03 - A Web of Lights [BD 1080p]", "A Web of Lights"),
+        ("灯火之海 S01E07 另一集", "灯火之海 S01E07 另一集"),
+        ("第3话 冬日", "第3话 冬日"),
+        ("冬日的约定 {tmdb-100001}", "冬日的约定"),
+    ] { #expect(episodeTitle(name) == expected, "\(name)") }
+    #expect(episodeTitle("灯火之海 S02E03 冬日的约定", season: nil) == "冬日的约定", "no season: the number alone decides")
+    #expect(episodeTitle("灯火之海 S00E03 冬日的约定", number: nil) == "灯火之海 S00E03 冬日的约定", "no number: the name stays")
+    #expect(episodeTitle(nil) == "")
+}
+
+/// What native/homeGallery.js answered for made-up names
+/// (apple/tools/episode_title_cases.cjs). EPISODE_TITLE_CASES names a larger
+/// file for a one-off comparison.
+@Test func episodeTitlesMatchTheHomePagesOwn() throws {
+    struct Cases: Decodable { struct One: Decodable { let item: JSONValue; let title: String }; let cases: [One] }
+    let file = ProcessInfo.processInfo.environment["EPISODE_TITLE_CASES"].map { URL(filePath: $0) }
+        ?? Bundle.module.url(forResource: "episode-title-cases", withExtension: "json", subdirectory: "Fixtures")
+    let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: try #require(file))).cases
+    #expect(cases.count >= 200)
+    for one in cases { #expect(EmbyHomeData.episodeTitle(one.item) == one.title, "\(one.item["Name"].string ?? "")") }
+}

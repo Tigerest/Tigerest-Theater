@@ -8,6 +8,10 @@ import XCTest
 final class TVDetailPageTests: XCTestCase {
     func testSeriesSeasonAndEpisodePagesAndTheWayBack() throws {
         let app = launch()
+        // The home's line for a work names its latest episode by its title, not by its file.
+        try focus("tv.library.fixture.series", in: app)
+        expect("The big picture shows the series") { app.buttons["tv.home.hero"].label.contains("星海纪事") }
+        attach(app, "首页-文件名单集")
         try select("tv.library.fixture.series", in: app)
         try select("tv.item.fixture.show", in: app)
         // The series page: 继续观看 names the episode it plays; under the

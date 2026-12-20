@@ -5,6 +5,8 @@ from pathlib import Path
 import generate_project as g
 from quality_resources import sync_quality
 ROOT = Path(__file__).resolve().parents[1]
+# The banners the TV home draws (EmbyHomeData.libraryArtwork). The web home's decorations stay out of the app.
+HOME_ART = ('anime', 'favorites', 'movies', 'series')
 
 def generate(fixture_media=None):
     g.objects.clear()
@@ -30,7 +32,8 @@ def generate(fixture_media=None):
         shutil.copyfile(ROOT.parent/'resources/mpv'/shader,target)
     catalog.write_text(json.dumps([*presets,light],ensure_ascii=False,indent=2)+'\n')
     art=ROOT/'Generated/TV/home-art'
-    shutil.copytree(ROOT.parent/'native/home-art', art, dirs_exist_ok=True)
+    shutil.rmtree(art,ignore_errors=True);art.mkdir(parents=True)
+    for name in HOME_ART:shutil.copyfile(ROOT.parent/f'native/home-art/{name}.png',art/f'{name}.png')
     fonts=ROOT/'Generated/TV/SubtitleFonts';fonts.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(ROOT/'Resources/SubtitleFonts/SourceHanSansSC-Regular.otf', fonts/'SourceHanSansSC-Regular.otf')
     licenses=web/'licenses';licenses.mkdir(parents=True,exist_ok=True)

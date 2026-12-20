@@ -1501,8 +1501,9 @@ private enum TVFixtures {
         .object(["Id": .string("fixture.series"), "Name": .string("剧集"), "Type": .string("CollectionFolder"), "CollectionType": .string("tvshows")]),
     ]
     /// --tv-fixture-showcase adds what the detail pages must also lay out:
-    /// a specials season, a long title and a long description; on the anime
-    /// wall, a first row of cards with every mark at once.
+    /// a specials season, a long title and a long description; on the home,
+    /// an episode the server calls by its file name; on the anime wall, a
+    /// first row of cards with every mark at once.
     static let showcase = ProcessInfo.processInfo.arguments.contains("--tv-fixture-showcase")
     static let movie: JSONValue = .object(metadata.merging([
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
@@ -1560,7 +1561,9 @@ private enum TVFixtures {
     }
     static func homeCards(library: JSONValue) -> [EmbyHomeCard] {
         if TVMedia.id(library) == "fixture.movies" { return [EmbyHomeCard(item: movie)] }
-        var series = EmbyHomeCard(item: container(id: "fixture.show", name: "星海纪事", type: "Series"), latestEpisode: episode(2), resumeItem: episode(1))
+        var latest = episode(2).object!
+        if showcase { latest["Name"] = .string("星海纪事 (2026) [tmdbid=100001] S01E02 第02集 - 群星之间 1080p WEB-DL.mkv") }
+        var series = EmbyHomeCard(item: container(id: "fixture.show", name: "星海纪事", type: "Series"), latestEpisode: .object(latest), resumeItem: episode(1))
         series.watchState = .init(unwatched: true, played: 0, total: 2)
         return TVMedia.id(library) == "tigerest-favorites" ? [series, EmbyHomeCard(item: movie)] : [series]
     }
