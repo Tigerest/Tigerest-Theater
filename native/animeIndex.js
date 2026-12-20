@@ -469,12 +469,15 @@
     }
 
     // selection: {group key: [values]}. allowed: null, or a set (or map) of the
-    // card ids a search found. Returns the cards that pass, each with the
+    // card ids a search found. modes: {group key: 'all' or 'any'} for a group
+    // the person switches between wanting all its choices and any of them
+    // (the tags); a group left out keeps its own rule. Returns the cards that pass, each with the
     // season that made it pass when a season-level group is in use, and for
     // every option how many cards there would be with it chosen. Season-level
     // choices have to hold for one and the same season.
-    function query(index, selection = {}, allowed = null) {
+    function query(index, selection = {}, allowed = null, modes = {}) {
         const {cards, facets} = index;
+        const wantsAll = facet => modes[facet.key] ? modes[facet.key] === 'all' : Boolean(facet.all);
         const cardFacets = facets.filter(facet => facet.level !== 'season'), seasonFacets = facets.filter(facet => facet.level === 'season');
         const chosen = new Map();
         for (const facet of facets) {
@@ -488,7 +491,7 @@
             if (want === undefined) return true;
             if (!facet.open) return (card.bits[facet.key] & want) !== 0;
             const has = card.lists[facet.key];
-            return facet.all ? want.every(at => has.includes(at)) : want.some(at => has.includes(at));
+            return wantsAll(facet) ? want.every(at => has.includes(at)) : want.some(at => has.includes(at));
         };
         const list = [];
         for (const card of cards) {
@@ -524,7 +527,7 @@
                 if (facet.open) {
                     const has = card.lists[facet.key], want = chosen.get(facet.key);
                     // With "all of these", a further option only counts for cards that hold the chosen ones.
-                    if (facet.all && want && !want.every(at => has.includes(at))) continue;
+                    if (wantsAll(facet) && want && !want.every(at => has.includes(at))) continue;
                     for (const at of has) row[at]++;
                 } else {
                     for (let at = 0, bits = card.bits[facet.key]; bits; at++, bits >>>= 1) if (bits & 1) row[at]++;

@@ -175,6 +175,17 @@ test('tags must all hold, the other groups any of them', () => {
     assert.equal(names(found(embyOnly, {score: ['7']})).includes('梦之岛'), true, 'without Bangumi the score is TMDB\'s');
 });
 
+test('the person can ask for any of the tags, or for all of a film\'s genres', () => {
+    const tagged = (modes, ...tags) => names(A.query(anime, {tag: tags}, null, modes).list).sort();
+    same(tagged({tag: 'any'}, '奇幻', '战斗'), anime.cards.filter(one => one.tags.includes('奇幻') || one.tags.includes('战斗')).map(one => one.name).sort());
+    same(tagged({tag: 'all'}, '奇幻', '战斗'), tagged({}, '奇幻', '战斗'));
+    const genres = A.build(libraryOf(1), null, clock), [a, b] = genres.facets.find(facet => facet.key === 'tag').options.map(option => option.value);
+    same(names(A.query(genres, {tag: [a, b]}, null, {tag: 'all'}).list).sort(), genres.cards.filter(one => one.genres.includes(a) && one.genres.includes(b)).map(one => one.name).sort());
+    // One tag at a time counts like "any": the number beside a tag is what choosing it instead would leave.
+    const {counts} = A.query(anime, {tag: ['奇幻']}, null, {tag: 'any'}), facet = anime.facets.find(one => one.key === 'tag');
+    facet.options.forEach((option, at) => assert.equal(counts.get('tag')[at], A.query(anime, {tag: [option.value]}).list.length, option.value));
+});
+
 test('the number beside an option is how many cards choosing it would leave', () => {
     const check = (index, selection, allowed = null) => {
         const {counts} = A.query(index, selection, allowed);

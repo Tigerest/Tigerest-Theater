@@ -236,7 +236,8 @@
                             draw([index + offset, offset]);
                             if (!await saveConfig('OrderedViews', list.map(libraryId))) { list.splice(0, list.length, ...prior); draw(); }
                         });
-                        node.setAttribute('aria-label', `${label}：${view.Name}`);
+                        // The client's own list of home folders above has buttons named like these.
+                        node.setAttribute('aria-label', `${label}：${view.Name}（账号里的顺序）`);
                         node.disabled = index + offset < 0 || index + offset >= list.length;
                         return node;
                     };
