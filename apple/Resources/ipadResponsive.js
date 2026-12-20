@@ -105,8 +105,8 @@
         settings.style.top = up ? Math.max(0, view.offsetTop) + 'px' : '';
         settings.style.bottom = up ? 'auto' : '';
         settings.style.height = up ? view.height + 'px' : '';
-        // Nothing of the screen's lower edge is left to keep clear of.
-        settings.style.paddingBottom = up ? '0px' : '';
+        // Nothing of the screen's lower edge is left to keep clear of: the lists end at the keyboard.
+        settings.style.setProperty('--tgs-bottom', up ? '0px' : '');
         const now = up && settings.contains(document.activeElement) ? document.activeElement : null;
         // Once for each field: the window grew shorter under it. Afterwards the scrolling is the finger's.
         if (now && now !== field && now.matches('input,textarea,select')) now.scrollIntoView({block: 'center'});
