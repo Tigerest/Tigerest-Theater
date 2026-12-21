@@ -187,11 +187,27 @@ const run = async ({evaluate, call}) => {
                         if (!votes) return ['missing vote count'];
                         votes.previousSibling.textContent = ' Bangumi #520 ';
                         votes.textContent = '· 1200人评分';
-                        const bounds = facts.getBoundingClientRect(), group = votes.getBoundingClientRect();
+                        // Judge the glyphs, not the line box: the row clips at 21px and
+                        // its line box is taller, so the box's empty descent can reach
+                        // past the clip by a pixel with fonts like Arial or DejaVu
+                        // while every glyph is whole. A zero-size inline-block sits
+                        // on the baseline; the canvas gives the ink above and below it.
+                        const style = getComputedStyle(votes), pen = document.createElement('canvas').getContext('2d');
+                        pen.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+                        const ink = pen.measureText(votes.textContent), mark = document.createElement('span');
+                        mark.style.cssText = 'display:inline-block;width:0;height:0';
+                        votes.append(mark);
+                        const bounds = facts.getBoundingClientRect(), group = votes.getBoundingClientRect(), baseline = mark.getBoundingClientRect().bottom;
                         if (title.scrollWidth > title.clientWidth) errors.push(title.textContent);
-                        const visible = group.top < bounds.bottom;
-                        const fits = group.right <= bounds.right + 0.5 && group.bottom <= bounds.bottom + 0.5;
-                        if ((visible && !fits) || (!visible && innerWidth >= 834)) errors.push(votes.textContent);
+                        const visible = baseline - ink.actualBoundingBoxAscent < bounds.bottom;
+                        const fits = group.right <= bounds.right + 0.5 && baseline + ink.actualBoundingBoxDescent <= bounds.bottom + 0.5;
+                        if ((visible && !fits) || (!visible && innerWidth >= 834)) {
+                            const at = value => Math.round((value - bounds.top) * 10) / 10;
+                            errors.push(votes.textContent + ' ' + JSON.stringify({
+                                inkTop: at(baseline - ink.actualBoundingBoxAscent), inkBottom: at(baseline + ink.actualBoundingBoxDescent),
+                                boxBottom: at(group.bottom), clip: at(bounds.bottom), overRight: Math.round((group.right - bounds.right) * 10) / 10,
+                                font: style.fontFamily }));
+                        }
                     } finally { copy.replaceWith(main); }
                 } finally { play.textContent = original; }
                 return errors;
