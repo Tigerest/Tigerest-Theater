@@ -80,16 +80,23 @@ withBrowser(routes, async ({call, evaluate, url}) => {
         const waitFor=async(expression,message)=>{const end=Date.now()+3000;
             while(!(await isolated(expression))){if(Date.now()>end)throw Error(message);await new Promise(r=>setTimeout(r,40));}};
         assert.equal(await evaluate('typeof updateTigerestAmbient'),'undefined','the main world shares no functions with the background');
-        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient',${JSON.stringify(url+'/a.svg')});true`);
+        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient-art',${JSON.stringify(url+'/a.svg')});true`);
         await waitFor(`ambientState().active.includes('/a.svg')`,'a picture named from the main world reaches the background');
-        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient','');true`);
+        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient-art','');true`);
         await waitFor(`document.documentElement.classList.contains('tigerest-ambient-bare-'+ambientState().phase)`,'an empty name leaves the glow alone');
-        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient',${JSON.stringify(url+'/b.svg')});true`);
+        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient-art',${JSON.stringify(url+'/b.svg')});true`);
         await waitFor(`ambientState().active.includes('/b.svg')&&!document.documentElement.classList.contains('tigerest-ambient-bare-'+ambientState().phase)`,'a picture named again shows again');
         await evaluate(`(()=>{const hidden=document.createElement('section');hidden.className='page hide';document.body.append(hidden);
-            hidden.setAttribute('data-tigerest-ambient',${JSON.stringify(url+'/a.svg')});return true})()`);
+            hidden.setAttribute('data-tigerest-ambient-art',${JSON.stringify(url+'/a.svg')});return true})()`);
         await new Promise(r=>setTimeout(r,700));
         assert.ok((await isolated('ambientState()')).active.includes('/b.svg'),'a hidden page does not change the background');
+        // The Mac and Android renderer marks its canvases data-tigerest-ambient=a|b,
+        // again on every picture: not a page naming one, nor a reason to drop one.
+        await evaluate(`(()=>{const canvas=document.createElement('canvas');canvas.setAttribute('data-tigerest-ambient','a');
+            document.querySelector('.backgroundContainer').append(canvas);
+            document.querySelector('main').setAttribute('data-tigerest-ambient-art',${JSON.stringify(url+'/a.svg')});
+            canvas.setAttribute('data-tigerest-ambient','a');return true})()`);
+        await waitFor(`ambientState().active.includes('/a.svg')`,'a renderer canvas does not cancel the picture a page names');
     }
     if(process.env.TIGEREST_AMBIENT_BASELINE_RESULT) {
         const reference=JSON.parse(fs.readFileSync(process.env.TIGEREST_AMBIENT_BASELINE_RESULT,'utf8'));

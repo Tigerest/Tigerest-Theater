@@ -852,14 +852,14 @@ function preloadTigerestAmbient(image, request, generation) {
     loader.src = source;
 }
 
-// The client's own pages name their picture: the shown [data-tigerest-ambient]
+// The client's own pages name their picture: the shown [data-tigerest-ambient-art]
 // holds the artwork's address, or nothing for the glow alone. null: none named.
 function pinnedTigerestAmbient(root) {
     const scope = root?.querySelectorAll ? root : document;
-    const nodes = [...(root?.matches?.('[data-tigerest-ambient]') ? [root] : []), ...scope.querySelectorAll('[data-tigerest-ambient]')];
+    const nodes = [...(root?.matches?.('[data-tigerest-ambient-art]') ? [root] : []), ...scope.querySelectorAll('[data-tigerest-ambient-art]')];
     const pinned = nodes.find(node => node.isConnected && !node.closest('.hide, [hidden]'));
     if (!pinned) return null;
-    const source = pinned.getAttribute('data-tigerest-ambient');
+    const source = pinned.getAttribute('data-tigerest-ambient-art');
     return source ? `url(${JSON.stringify(source)})` : 'none';
 }
 
@@ -999,7 +999,7 @@ function observeTigerestPages() {
                 // artwork, a work's page reused for another. The client injects
                 // this script in its own world, apart from the pages' scripts;
                 // the attribute is what both worlds see.
-                if (record.attributeName === 'data-tigerest-ambient') {
+                if (record.attributeName === 'data-tigerest-ambient-art') {
                     if (!record.target.closest?.('.hide, [hidden]')) scheduleTigerestAmbient(record.target);
                     continue;
                 }
@@ -1035,7 +1035,7 @@ function observeTigerestPages() {
     });
     observer.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ['class', 'data-tigerest-ambient'],
+        attributeFilter: ['class', 'data-tigerest-ambient-art'],
         attributeOldValue: true,
         childList: true,
         subtree: true,

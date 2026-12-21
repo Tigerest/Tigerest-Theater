@@ -972,7 +972,7 @@
             this.root = document.createElement('div');
             this.root.className = 'tgw';
             // The wall draws its own picture behind it: the page's shared one stays bare.
-            this.root.setAttribute('data-tigerest-ambient', '');
+            this.root.setAttribute('data-tigerest-ambient-art', '');
             this.root.tabIndex = -1;
             this.root.innerHTML = '<div class="tw-ambient" aria-hidden="true"><i></i><i></i></div><div class="tw"><div class="tw-loading">正在读取片库…</div></div>';
             view.replaceChildren(this.root);

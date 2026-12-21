@@ -263,7 +263,7 @@ withBrowser(routes, async ({evaluate, call}) => {
         return {cls:v.className,type:v.dataset.tgType,src:art.querySelector('img').getAttribute('src'),asked:ApiClient.asked.at(-1),r:[r.left,r.top,r.width,r.height],vw:innerWidth,
           poster:getComputedStyle(v.querySelector('.detailImageContainer-main')).display,font:title.fontFamily,size:parseFloat(title.fontSize),
           playBg:play.backgroundColor,playInk:play.color,fab:[fab.width,fab.height],first:art.parentElement===v.querySelector('.itemMainScrollSlider')&&art===art.parentElement.firstElementChild,
-          bg:getComputedStyle(v).backgroundColor,ambient:v.getAttribute('data-tigerest-ambient')}})()`);
+          bg:getComputedStyle(v).backgroundColor,ambient:v.getAttribute('data-tigerest-ambient-art')}})()`);
     assert.ok(series.cls.includes('tg-detail') && series.cls.includes('tg-detail-has-art') && series.type === 'Series', JSON.stringify(series));
     assert.deepEqual(series.asked, ['show-1', 'Backdrop', 'bd1'], 'the series asks for its own backdrop');
     assert.match(series.src, /\/Items\/show-1\/Images\/Backdrop\?tag=bd1&maxWidth=\d+&quality=90$/);
