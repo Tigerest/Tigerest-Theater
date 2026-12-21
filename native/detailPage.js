@@ -199,19 +199,24 @@
       @media (min-width: 50em) and (max-width: 1200px) {
         .itemView.tg-detail-live.tg-detail-has-art .overview-text { max-width: 47vw; }
         .itemView.tg-detail-live.tg-detail-has-art .tg-detail-art::before {
-          background: linear-gradient(90deg, var(--tgs-bg, #10131A), rgba(16,19,26,.83) 15%, rgba(16,19,26,.63) 36%, transparent 66%);
+          background: linear-gradient(90deg, rgba(12,15,21,.62), rgba(12,15,21,.5) 15%, rgba(12,15,21,.36) 36%, transparent 66%);
         }
       }
 
-      /* The art: wide windows only. The page turns to the plain surface so
-         the art meets it without the blurred page backdrop behind. */
+      /* The art: wide windows only. The page itself is see-through: the same
+         picture lies behind it far out of focus, and the art's left and lower
+         edges fade into it. */
       .tg-detail-art { display: none; }
       @media (min-width: 50em) {
-        .itemView.tg-detail-has-art { background: var(--tgs-bg, #10131A); }
+        .itemView.tg-detail-has-art { background: transparent; }
         .itemView.tg-detail-has-art .itemMainScrollSlider { position: relative; isolation: isolate; }
         .itemView.tg-detail-has-art .tg-detail-art {
           display: block; position: absolute; z-index: -1; top: 0; right: 0; pointer-events: none; overflow: hidden;
           width: 73%; height: clamp(475px, 36vw, 738px); contain: strict;
+          -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%), linear-gradient(180deg, #000 52%, transparent 99%);
+          -webkit-mask-composite: source-in;
+          mask-image: linear-gradient(90deg, transparent, #000 30%), linear-gradient(180deg, #000 52%, transparent 99%);
+          mask-composite: intersect;
         }
         .itemView.tg-detail-has-art[data-tg-type="Episode"] .tg-detail-art { width: 67%; }
         .tg-detail-art img {
@@ -222,10 +227,10 @@
         .tg-detail-art.is-ready img { opacity: 1; }
         .tg-detail-art::before, .tg-detail-art::after { content: ''; position: absolute; inset: 0; z-index: 1; }
         .tg-detail-art::before {
-          background: linear-gradient(90deg, var(--tgs-bg, #10131A) 0%, rgba(16, 19, 26, .86) 13%, rgba(16, 19, 26, .48) 32%, rgba(16, 19, 26, .06) 64%);
+          background: linear-gradient(90deg, rgba(12, 15, 21, .66) 0%, rgba(12, 15, 21, .52) 13%, rgba(12, 15, 21, .3) 32%, rgba(12, 15, 21, .04) 64%);
         }
         .tg-detail-art::after {
-          background: linear-gradient(180deg, rgba(8, 11, 16, .72), rgba(12, 15, 21, .08) 24%, transparent 51%, rgba(16, 19, 26, .24) 68%, var(--tgs-bg, #10131A) 99.5%);
+          background: linear-gradient(180deg, rgba(8, 11, 16, .72), rgba(12, 15, 21, .08) 24%, transparent 51%);
         }
         .itemView.tg-detail-has-art .detailImageContainer-main,
         .itemView.tg-detail-has-art .item-fixed-side { display: none !important; }
@@ -258,8 +263,10 @@
         /* The slider already clears our sticky bar and the system inset.
            Emby's hidden header must not push the same picture down again. */
         .tg-detail-live .itemBackdropContainer:not(.itemBackdropContainer-small) { --header-height: 0px; }
+        /* See-through, as on wide windows: the still fades into the blurred
+           picture behind the page. */
         .tg-detail-live[data-tg-type="Episode"] {
-          --tg-episode-surface: var(--tgs-bg,#10131a);
+          --tg-episode-surface: transparent;
           background: var(--tg-episode-surface);
         }
         .tg-detail-live[data-tg-type="Episode"]:not(.tg-detail-concealed) .topDetailsMain:has(
@@ -382,7 +389,7 @@
         color: #f6f8fc; font: 15px/1.5 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
         background: linear-gradient(#090c12a6, transparent); transition: background-color .18s ease;
       }
-      .tg-detail-bar.is-scrolled { background-color: var(--tgs-bg, #10131A); }
+      .tg-detail-bar.is-scrolled { background-color: rgb(14 18 27 / .74); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); }
       .tg-detail-bar .tg-home-brand, .tg-detail-bar .tg-home-links { flex-shrink: 0; }
       .tg-detail-bar .tg-home-tool, .tg-detail-bar .tg-home-window-mode { flex: none; }
       .tg-detail-bar .tg-home-window-mode { width: 40px; height: 40px; border-radius: 12px; }
@@ -408,7 +415,7 @@
           width: max-content; max-width: calc(100vw - var(--tg-detail-left) - var(--tg-detail-right));
         }
         .tg-detail-live.tg-detail-has-art .detailResumeInfo { order: 2; flex-basis: 100%; }
-        .tg-detail-live .tg-detail-art::after { background: linear-gradient(180deg,#080b10bc,transparent 32%,transparent 56%,var(--tgs-bg,#10131A) 99.5%); }
+        .tg-detail-live .tg-detail-art::after { background: linear-gradient(180deg,#080b10bc,transparent 32%); }
       }
       @media (min-width: 50em) and (max-width: 1000px) {
         .itemView.tg-detail-live .mainDetailButtons { gap: 8px; }
@@ -1447,6 +1454,13 @@
         view.classList.toggle('tg-detail-concealed', state.concealed);
         if (item.Type === 'Episode') paintEpisode(view, item, state.concealed);
         const address = state.concealed ? '' : imageAddress(item, api);
+        // The same picture, small, behind the whole page; none while it is concealed.
+        let ambient = '';
+        if (address) { const small = new URL(address); small.searchParams.set('maxWidth', '320'); small.searchParams.set('quality', '70'); ambient = small.href; }
+        if (view.getAttribute('data-tigerest-ambient') !== ambient) {
+            view.setAttribute('data-tigerest-ambient', ambient);
+            window.TigerestAmbient?.refresh(view);
+        }
         const slider = view.querySelector('.itemMainScrollSlider') || view.querySelector('.scrollSlider');
         let art = view.querySelector('.tg-detail-art');
         if (!address || !slider) {

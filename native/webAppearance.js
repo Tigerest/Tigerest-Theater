@@ -49,7 +49,24 @@ function mountTigerestAppearanceStyles() {
                 --tgs-accent-deep: #E0A031;
                 --tgs-accent-deep-rgb: 224 160 49;
                 --tgs-accent-ink: #14161C;
+                --tgs-accent-cool-rgb: 127 132 195;
                 --tgs-bg: #10131A;
+                /* The glow every page stands on: soft pools of the theme colour,
+                   gradients only, painted once. Pages with artwork lay it, blurred,
+                   over this; windows and covers that hide the page use it alone. */
+                --tgs-backdrop:
+                    radial-gradient(max(680px, 48vw) max(420px, 30vw) at 6% -6%, rgb(var(--tgs-accent-rgb, 255 182 56) / .3) 0%, rgb(var(--tgs-accent-rgb, 255 182 56) / .1) 46%, transparent 75%),
+                    radial-gradient(max(620px, 44vw) max(400px, 28vw) at 96% 4%, rgb(var(--tgs-accent-cool-rgb, 127 132 195) / .3) 0%, rgb(var(--tgs-accent-cool-rgb, 127 132 195) / .1) 50%, transparent 78%),
+                    radial-gradient(max(600px, 42vw) max(340px, 24vw) at 76% 106%, rgb(var(--tgs-accent-deep-rgb, 224 160 49) / .2) 0%, transparent 74%),
+                    radial-gradient(max(520px, 36vw) max(300px, 22vw) at 8% 98%, rgb(var(--tgs-accent-cool-rgb, 127 132 195) / .15) 0%, transparent 72%),
+                    radial-gradient(72% 38% at 46% 44%, rgb(var(--tgs-accent-hi-rgb, 255 213 140) / .05) 0%, transparent 100%),
+                    linear-gradient(170deg, #141c2c 0%, #10172a 42%, #0c1019 100%);
+                /* Panels over it: see-through, with a lit edge. */
+                --tgs-glass: rgba(26, 31, 44, .44);
+                --tgs-glass-hover: rgba(40, 46, 62, .52);
+                --tgs-glass-strong: rgba(18, 22, 32, .74);
+                --tgs-glass-border: rgba(255, 255, 255, .09);
+                --tgs-glass-edge: inset 0 1px 0 rgba(255, 255, 255, .06);
                 --tgs-surface: #191E28;
                 --tgs-surface-raised: #1D222C;
                 --tgs-text: #F6F8FC;
@@ -152,8 +169,8 @@ function mountTigerestAppearanceStyles() {
                 --tgs-ambient-image-b: none;
                 position: fixed;
                 overflow: hidden;
-                background-color: #0b0d12 !important;
-                background-image: none !important;
+                background-color: #0c1019 !important;
+                background-image: var(--tgs-backdrop) !important;
                 isolation: isolate;
             }
 
@@ -166,27 +183,20 @@ function mountTigerestAppearanceStyles() {
                 right: -12%;
                 bottom: -12%;
                 left: -12%;
-                background-image:
-                    linear-gradient(180deg, rgba(7, 10, 16, .32), rgba(8, 11, 17, .58)),
-                    var(--tgs-ambient-image-a),
-                    radial-gradient(circle at 10% -10%, rgb(var(--tgs-accent-rgb, 255 182 56) / .08), transparent 32rem),
-                    radial-gradient(circle at 90% 12%, rgba(67, 133, 255, .18), transparent 38rem),
-                    linear-gradient(145deg, #111927 0%, #17263b 54%, #11151d 100%);
+                /* The artwork, darkened and far out of focus; the glow below
+                   shows through it. ambientBackdrop.js paints the same on the
+                   Mac and Android. */
+                background-image: linear-gradient(180deg, rgba(7, 10, 16, .3), rgba(8, 11, 17, .56)), var(--tgs-ambient-image-a);
                 background-position: center;
                 background-size: cover;
                 filter: blur(58px) saturate(1.42) brightness(.78);
                 transform: scale(1.16);
-                opacity: .92;
+                opacity: .72;
                 transition: opacity 850ms var(--tgs-ease), filter 850ms ease, transform 850ms var(--tgs-ease);
             }
 
             .backgroundContainer::after {
-                background-image:
-                    linear-gradient(180deg, rgba(7, 10, 16, .32), rgba(8, 11, 17, .58)),
-                    var(--tgs-ambient-image-b),
-                    radial-gradient(circle at 88% -8%, rgb(var(--tgs-accent-rgb, 255 182 56) / .07), transparent 32rem),
-                    radial-gradient(circle at 12% 16%, rgba(67, 133, 255, .18), transparent 38rem),
-                    linear-gradient(215deg, #111927 0%, #17263b 54%, #11151d 100%);
+                background-image: linear-gradient(180deg, rgba(7, 10, 16, .3), rgba(8, 11, 17, .56)), var(--tgs-ambient-image-b);
                 opacity: 0;
             }
 
@@ -196,8 +206,14 @@ function mountTigerestAppearanceStyles() {
             }
 
             html.tigerest-ambient-phase-b .backgroundContainer::after {
-                opacity: .92;
+                opacity: .72;
                 transform: scale(1.16);
+            }
+
+            /* A layer without artwork stays clear: the glow shows as it is. */
+            html.tigerest-ambient-bare-a .backgroundContainer::before,
+            html.tigerest-ambient-bare-b .backgroundContainer::after {
+                opacity: 0;
             }
 
             .backgroundContainer.withBackdrop {
@@ -800,6 +816,9 @@ function applyTigerestAmbient(image, request, generation) {
     const root = document.documentElement;
     if (tigerestAmbientPhase === 'b') root.classList.add('tigerest-ambient-phase-b');
     else root.classList.remove('tigerest-ambient-phase-b');
+    // A layer without artwork shows no shade either (see the CSS above).
+    if (image === 'none') root.classList.add(`tigerest-ambient-bare-${tigerestAmbientPhase}`);
+    else root.classList.remove(`tigerest-ambient-bare-${tigerestAmbientPhase}`);
     tigerestAmbientImage = image;
 }
 
@@ -833,9 +852,30 @@ function preloadTigerestAmbient(image, request, generation) {
     loader.src = source;
 }
 
+// The client's own pages name their picture: the shown [data-tigerest-ambient]
+// holds the artwork's address, or nothing for the glow alone. null: none named.
+function pinnedTigerestAmbient(root) {
+    const scope = root?.querySelectorAll ? root : document;
+    const nodes = [...(root?.matches?.('[data-tigerest-ambient]') ? [root] : []), ...scope.querySelectorAll('[data-tigerest-ambient]')];
+    const pinned = nodes.find(node => node.isConnected && !node.closest('.hide, [hidden]'));
+    if (!pinned) return null;
+    const source = pinned.getAttribute('data-tigerest-ambient');
+    return source ? `url(${JSON.stringify(source)})` : 'none';
+}
+
 function updateTigerestAmbient(root, generation) {
     if (generation === undefined) generation = ++tigerestAmbientGeneration;
     if (generation !== tigerestAmbientGeneration) return false;
+
+    const pinned = pinnedTigerestAmbient(root);
+    if (pinned !== null) {
+        if (pinned !== tigerestAmbientImage) {
+            const request = ++tigerestAmbientRequest;
+            if (pinned === 'none') applyTigerestAmbient(pinned, request, generation);
+            else preloadTigerestAmbient(pinned, request, generation);
+        }
+        return true;
+    }
 
     const candidates = [];
     if (root?.matches?.(TIGEREST_ARTWORK_SELECTOR)) candidates.push(root);
@@ -1327,7 +1367,13 @@ function initializeTigerestAppearance() {
     mountTigerestAppearanceStyles();
     observeTigerestPages();
     observeTigerestHeaderGlass();
+    // Until a page names its picture, neither layer has one.
+    document.documentElement.classList.add('tigerest-ambient-bare-a');
+    document.documentElement.classList.add('tigerest-ambient-bare-b');
     scheduleTigerestAmbient(document);
+    // A page that changes its picture while shown (the home's turning
+    // artwork, a work's page reused for another) asks for it again.
+    window.TigerestAmbient = Object.freeze({refresh: root => scheduleTigerestAmbient(root || document)});
 
     document.addEventListener('click', handleTigerestTabClick, true);
 

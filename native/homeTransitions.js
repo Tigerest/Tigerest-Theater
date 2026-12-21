@@ -2,6 +2,9 @@
     'use strict';
     window.TigerestHomeTransitions?.dispose?.();
     let active = null, last = null;
+    // A cover that hides the page while it changes stands on the same glow as
+    // the pages (webAppearance.js), not on a flat colour.
+    const GROUND = 'var(--tgs-backdrop, none), #0c1019';
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Desktop pages render a batch well inside a frame: the poster flies once
     // its target exists, late sections load during the flight and its rejoin
@@ -183,7 +186,7 @@
       .tigerest-motion-input{position:fixed;inset:0;z-index:2147483002;pointer-events:auto!important;touch-action:none}
       .tigerest-motion-layer{position:fixed;inset:0;z-index:2147483000;pointer-events:none!important;overflow:hidden;contain:layout paint}
       .tigerest-motion-veil,.tigerest-motion-scene,.tigerest-motion-frozen{position:absolute;inset:0}
-      .tigerest-motion-veil{background:#0b0d12}
+      .tigerest-motion-veil{background:var(--tgs-backdrop,none),#0c1019}
       .tigerest-motion-frozen{filter:blur(var(--tigerest-motion-blur,7px))}
       .tigerest-motion-lens{-webkit-backdrop-filter:blur(var(--tigerest-motion-blur,7px));backdrop-filter:blur(var(--tigerest-motion-blur,7px))}
       .tigerest-motion-tab{position:absolute;left:0;top:0;width:20px;height:3px;border-radius:3px}
@@ -584,11 +587,11 @@
             const {light,wrapper}=cached;cached.light=cached.wrapper=null;
             // Promote the prepared offscreen copy in place. Moving it would
             // discard its layout and scroll offsets and restyle it on click.
-            wrapper.classList.add('tigerest-motion-layer');Object.assign(wrapper.style,{opacity:'1',zIndex:'2147483000',background:'#0b0d12'});job.layers.push(wrapper);
+            wrapper.classList.add('tigerest-motion-layer');Object.assign(wrapper.style,{opacity:'1',zIndex:'2147483000',background:GROUND});job.layers.push(wrapper);
             job.metric.lightCacheHit=true;return {cover:wrapper,copy:light};
         }
         job.metric.lightCacheHit=false;
-        const cover=layer(job),copy=frozen(job,false);cover.style.background='#0b0d12';cover.append(copy);sync(job);
+        const cover=layer(job),copy=frozen(job,false);cover.style.background=GROUND;cover.append(copy);sync(job);
         return {cover,copy};
     }
     async function bitmap(job,view,source=false){
@@ -1072,7 +1075,7 @@
             // Fly the live gallery parts out; the cover darkens over the last
             // part. Copying the home first delayed the first frame on click.
             const scope=gallery.root||backgroundRoot()||document, part=name=>gallery[name]||scope.querySelector('.tg-home-'+name);
-            const nav=part('nav'), rail=part('rail'), stage=part('stage'), cover=layer(job);cover.style.background='#0b0d12';
+            const nav=part('nav'), rail=part('rail'), stage=part('stage'), cover=layer(job);cover.style.background=GROUND;
             const accelerated='cubic-bezier(.65,0,.85,.25)';
             // A press during the gallery's entrance (Android hands input back
             // before it ends) starts the parts from where they are.
@@ -1085,7 +1088,7 @@
                 animate(job,cover,[{opacity:0,offset:0},{opacity:0,offset:.58},{opacity:1,offset:1}],{duration:410})
             ]);
             if (job.signal.aborted && job.signal.reason !== 'resize') return;
-            cover.style.background='#0b0d12';job.metric.routeStartMs=performance.now()-job.start;const previous=page(),result=await navigate();
+            cover.style.background=GROUND;job.metric.routeStartMs=performance.now()-job.start;const previous=page(),result=await navigate();
             const target=await wait(job,()=>{const n=page();return n && (n!==previous || (samePage && !gallery.active)) ? n : null;});
             job.metric.pageMs=performance.now()-job.start;
             const zoom=[{opacity:0,transform:'scale(.82)',offset:0},{opacity:1,transform:'scale(1.008)',offset:.82},{opacity:1,transform:'none',offset:1}],zoomTiming={duration:460,easing:'cubic-bezier(.16,.8,.22,1)'};
@@ -1141,7 +1144,7 @@
             // gallery's entrance keeps running. Emby's back() returns nothing, so
             // whether the route has started is kept apart from its result.
             const early=android();let routed=false;
-            const route=()=>{routed=true;cover.style.background='#0b0d12';job.metric.routeStartMs=performance.now()-job.start;return navigate();};
+            const route=()=>{routed=true;cover.style.background=GROUND;job.metric.routeStartMs=performance.now()-job.start;return navigate();};
             const routing=early?route():null;
             await animate(job,copy,[{opacity:1,transform:'none'},{opacity:0,transform:'scale(.82)'}],{duration:320,easing:'cubic-bezier(.6,0,.8,.4)'});
             if (job.signal.aborted && job.signal.reason !== 'resize') return routing;

@@ -376,7 +376,8 @@
     HomeData.prototype.artwork = function (item, purpose) {
         if (!item) return '';
         const tags = item.ImageTags || {};
-        const options = { maxWidth: purpose === 'hero' ? 1920 : purpose === 'poster' ? 960 : 480, quality: 90 };
+        // 'ambient': the picture behind the whole page, blurred far out of focus.
+        const options = { maxWidth: purpose === 'hero' ? 1920 : purpose === 'poster' ? 960 : purpose === 'ambient' ? 320 : 480, quality: purpose === 'ambient' ? 70 : 90 };
         let id = item.Id;
         if (purpose === 'poster' && tags.Primary) { options.type = 'Primary'; options.tag = tags.Primary; }
         else if (purpose === 'cover' && tags.Thumb) { options.type = 'Thumb'; options.tag = tags.Thumb; }

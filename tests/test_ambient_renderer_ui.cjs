@@ -12,7 +12,7 @@ withBrowser(routes,async({call,evaluate,url})=>{
  }
  await call('Emulation.setDeviceMetricsOverride',viewport);
  await evaluate('window.TigerestAmbientBackdrop?.dispose();true');
- await evaluate(`window.ambientFixtureSet=phase=>{const bg=document.querySelector('.backgroundContainer');for(const n of ['a','b'])bg.style.setProperty('--tgs-ambient-image-'+n,'url("'+${JSON.stringify(url)}+'/'+n+'.png")');document.documentElement.classList.toggle('tigerest-ambient-phase-b',phase==='b');};ambientFixtureSet('a');new Promise(r=>setTimeout(r,1000))`);
+ await evaluate(`window.ambientFixtureSet=phase=>{const bg=document.querySelector('.backgroundContainer');for(const n of ['a','b'])bg.style.setProperty('--tgs-ambient-image-'+n,'url("'+${JSON.stringify(url)}+'/'+n+'.png")');document.documentElement.classList.toggle('tigerest-ambient-phase-b',phase==='b');document.documentElement.classList.remove('tigerest-ambient-bare-a','tigerest-ambient-bare-b');};ambientFixtureSet('a');new Promise(r=>setTimeout(r,1000))`);
  const images={};
  async function capture(name,renderer){
   for(const phase of ['a','b']){

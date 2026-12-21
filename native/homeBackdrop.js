@@ -102,7 +102,9 @@
     // above avoids repeating the main-thread source extraction on later builds.
     function paint(records,width,height,scale) {
           const canvas=new OffscreenCanvas(width,height),ctx=canvas.getContext('2d');
-          ctx.scale(scale,scale);ctx.fillStyle='#0b0d12';ctx.fillRect(0,0,width/scale,height/scale);
+          ctx.scale(scale,scale);
+          // No ground: the page is see-through, and the cover under this copy
+          // paints the theme colour's glow it stands on (webAppearance.js).
           for(const r of records){
             ctx.save();ctx.globalAlpha=r.alpha;
             if(r.background){ctx.fillStyle=r.background;ctx.fillRect(r.x,r.y,r.w,r.h);}

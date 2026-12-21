@@ -64,7 +64,7 @@ withBrowser(routes, async ({call, evaluate, url}) => {
     }
     assert.equal(states[1].phase,'b');
     assert.equal(states[1].styles[0].opacity,'0');
-    assert.equal(states[1].styles[1].opacity,'0.92');
+    assert.equal(states[1].styles[1].opacity,'0.72');
     await isolated(`setAmbient('b').then(()=>new Promise(resolve=>setTimeout(resolve,950)))`);
     const before=await isolated('ambientState()');
     await isolated(`const old=document.querySelector('.backgroundContainer'),wrapper=document.createElement('section');

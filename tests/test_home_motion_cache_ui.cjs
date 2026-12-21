@@ -192,7 +192,7 @@ withBrowser(routes,async({evaluate,call,url})=>{
  // A return home promotes the prepared offscreen copy instead of re-attaching it.
  await evaluate('TigerestHomeTransitions.prewarm()');
  const promoted=await evaluate(`(()=>{const wrapper=document.querySelector('.tigerest-motion-cache');window.homeGallery={active:false,root:document.createElement('div')};window.promotedReturn=TigerestHomeTransitions.homeReturn({findGallery:()=>homeGallery,navigate:()=>{homeGallery.active=true;homeGallery.root.classList.add('tg-entered');}});return {same:!!wrapper&&document.querySelector('.tigerest-motion-layer')===wrapper,connected:!!wrapper?.isConnected,background:wrapper&&getComputedStyle(wrapper).backgroundColor};})()`);
- assert.deepEqual(promoted,{same:true,connected:true,background:'rgb(11, 13, 18)'},'the snapshot wrapper becomes the opaque return cover in place');
+ assert.deepEqual(promoted,{same:true,connected:true,background:'rgb(12, 16, 25)'},'the snapshot wrapper becomes the opaque return cover, on the glow, in place');
  await evaluate('promotedReturn');assert.ok(await evaluate('TigerestHomeTransitions.last.lightCacheHit===true&&TigerestHomeTransitions.last.domCopies===0'));
  assert.equal(await evaluate(`document.querySelectorAll('.tigerest-motion-layer,.tigerest-motion-cache').length`),0);
  await evaluate('TigerestHomeTransitions.prewarm()');
@@ -234,7 +234,7 @@ withBrowser(routes,async({evaluate,call,url})=>{
  const foreignMetric=await evaluate('TigerestHomeTransitions.last');assert.equal(foreignMetric.cacheHit,true);assert.equal(foreignMetric.backgroundPhases[0].rasterThread,'main-small');await evaluate('router.back()');
  await evaluate(`TigerestHomeTransitions.invalidate(false);window.savedWorker=Worker;window.Worker=undefined;window.noRaster=TigerestHomeTransitions.poster({source:libraryRoot.querySelector('img'),findTarget:()=>document.querySelector('#detail .detailImageContainer'),navigate:()=>new Promise(resolve=>{window.releaseNoRaster=()=>{show('detail');resolve();};})});true`);
  await evaluate('motionFrame(()=>!!window.releaseNoRaster)');
- assert.ok(await evaluate(`(()=>{const n=document.querySelector('.tigerest-motion-veil');return +getComputedStyle(n).opacity>.99&&getComputedStyle(n).backgroundColor==='rgb(11, 13, 18)'})()`),'the DOM fallback covers its blur borders before the real route changes');
+ assert.ok(await evaluate(`(()=>{const n=document.querySelector('.tigerest-motion-veil');return +getComputedStyle(n).opacity>.99&&getComputedStyle(n).backgroundColor==='rgb(12, 16, 25)'})()`),'the DOM fallback covers its blur borders, on the glow, before the real route changes');
  assert.equal(await evaluate('state.params.topParentId'),'library');
  await evaluate('releaseNoRaster();true');await evaluate(`noRaster.then(()=>{window.Worker=savedWorker;show('library')})`);
 

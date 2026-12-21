@@ -11,7 +11,7 @@
     // Rasterize the existing CSS background at a resolution appropriate to its
     // 58px blur. A bitmap-renderer canvas can be composited without re-rastering
     // two oversized filtered CSS layers on every route change.
-    async function paint({blob, width, height, scale, padding, slot, rem}) {
+    async function paint({blob, width, height, scale, padding}) {
         const w = Math.ceil(width * scale), h = Math.ceil(height * scale);
         const source = new OffscreenCanvas(w, h), context = source.getContext('2d');
         function linear(angle, stops) {
@@ -22,18 +22,9 @@
             for (const [offset, color] of stops) gradient.addColorStop(offset, color);
             return gradient;
         }
-        function radial(x, y, radius, color) {
-            const gradient = context.createRadialGradient(x * w, y * h, 0, x * w, y * h, radius * rem * scale);
-            gradient.addColorStop(0, color); gradient.addColorStop(1, 'transparent');
-            context.fillStyle = gradient; context.fillRect(0, 0, w, h);
-        }
-        context.fillStyle = linear(slot === 'a' ? 145 : 215, [[0, '#111927'], [.54, '#17263b'], [1, '#11151d']]);
-        context.fillRect(0, 0, w, h);
-        if (slot === 'a') {
-            radial(.9, .12, 38, 'rgba(67,133,255,.18)'); radial(.1, -.1, 32, 'rgba(255,190,56,.08)');
-        } else {
-            radial(.12, .16, 38, 'rgba(67,133,255,.18)'); radial(.88, -.08, 32, 'rgba(255,190,56,.07)');
-        }
+        // Only the artwork and its shade: the glow is the background's own
+        // gradients, under this canvas. Without artwork the canvas stays clear,
+        // as webAppearance.js leaves a bare layer.
         if (blob) {
             const image = await createImageBitmap(blob);
             try {
@@ -41,9 +32,9 @@
                 context.drawImage(image, (w - image.width * factor) / 2, (h - image.height * factor) / 2,
                     image.width * factor, image.height * factor);
             } finally { image.close(); }
+            context.fillStyle = linear(180, [[0, 'rgba(7,10,16,.3)'], [1, 'rgba(8,11,17,.56)']]);
+            context.fillRect(0, 0, w, h);
         }
-        context.fillStyle = linear(180, [[0, 'rgba(7,10,16,.32)'], [1, 'rgba(8,11,17,.58)']]);
-        context.fillRect(0, 0, w, h);
         const pad = Math.ceil(padding * scale), output = new OffscreenCanvas(w + pad * 2, h + pad * 2);
         const filtered = output.getContext('2d');
         filtered.filter = `blur(${58 * scale}px) saturate(1.42) brightness(.78)`;
@@ -98,7 +89,7 @@
                 const timer = setTimeout(stopWorker, 3000);
                 requests.set(id, {resolve, reject, timer});
                 try { target.postMessage({id, blob, slot, width:input.width, height:input.height,
-                    rem:input.rem, scale:input.scale, padding}); }
+                    scale:input.scale, padding}); }
                 catch (error) { clearTimeout(timer); requests.delete(id); reject(error); }
             });
         };
@@ -110,12 +101,13 @@
         .${prepared}::before,.${prepared}::after{visibility:hidden!important}
         .${canvasClass}{position:absolute;left:calc(-12% - 174px);top:calc(-12% - 174px);
             width:calc(124% + 348px);height:calc(124% + 348px);z-index:0;pointer-events:none;
-            visibility:hidden;transform:scale(1.16);opacity:.92;
+            visibility:hidden;transform:scale(1.16);opacity:.72;
             transition:opacity 850ms var(--tgs-ease),transform 850ms var(--tgs-ease);will-change:transform,opacity}
         .${prepared}>.${canvasClass}{visibility:visible}
         .${canvasClass}[data-tigerest-ambient=b]{opacity:0}
         .${prepared}[data-tigerest-ambient-phase=b]>.${canvasClass}[data-tigerest-ambient=a]{opacity:0;transform:scale(1.19)}
-        .${prepared}[data-tigerest-ambient-phase=b]>.${canvasClass}[data-tigerest-ambient=b]{opacity:.92;transform:scale(1.16)}
+        .${prepared}[data-tigerest-ambient-phase=b]>.${canvasClass}[data-tigerest-ambient=b]{opacity:.72;transform:scale(1.16)}
+        html.tigerest-ambient-bare-a .${prepared}>.${canvasClass}[data-tigerest-ambient=a],html.tigerest-ambient-bare-b .${prepared}>.${canvasClass}[data-tigerest-ambient=b]{opacity:0}
         @media(prefers-reduced-motion:reduce){.${canvasClass}{transform:none!important;transition:none!important}}
     `;
     function release(background, state) {
