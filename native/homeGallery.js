@@ -1881,11 +1881,11 @@
     // With less motion asked for, it keeps the first picture while the artwork turns.
     Gallery.prototype.ambient = function (url, selection) {
         clearTimeout(this.ambientSettle);
-        if (this.root.getAttribute('data-tigerest-ambient') === url) return;
-        if (reduced() && this.root.hasAttribute('data-tigerest-ambient')) return;
+        if (this.root.getAttribute('data-tigerest-ambient-art') === url) return;
+        if (reduced() && this.root.hasAttribute('data-tigerest-ambient-art')) return;
         this.ambientSettle = setTimeout(() => {
             if (!this.valid() || selection !== this.selection) return;
-            this.root.setAttribute('data-tigerest-ambient', url);
+            this.root.setAttribute('data-tigerest-ambient-art', url);
         }, 900);
     };
     // The artwork on show fades out, leaving the panel's own colour.
