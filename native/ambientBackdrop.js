@@ -88,7 +88,7 @@
             return new Promise((resolve, reject) => {
                 const timer = setTimeout(stopWorker, 3000);
                 requests.set(id, {resolve, reject, timer});
-                try { target.postMessage({id, blob, width:input.width, height:input.height,
+                try { target.postMessage({id, blob, slot, width:input.width, height:input.height,
                     scale:input.scale, padding}); }
                 catch (error) { clearTimeout(timer); requests.delete(id); reject(error); }
             });
