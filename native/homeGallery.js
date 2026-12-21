@@ -1886,7 +1886,6 @@
         this.ambientSettle = setTimeout(() => {
             if (!this.valid() || selection !== this.selection) return;
             this.root.setAttribute('data-tigerest-ambient', url);
-            window.TigerestAmbient?.refresh(this.root);
         }, 900);
     };
     // The artwork on show fades out, leaving the panel's own colour.

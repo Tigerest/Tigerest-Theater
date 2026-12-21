@@ -63,7 +63,7 @@ withBrowser(routes,async({evaluate,call,url})=>{
  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:30,y:20,button:'left',clickCount:1});
  assert.equal(await evaluate('blockedPageClicks'),1,'the same control accepts input again after the transition');
  const returnBackground=await evaluate(`fixture.show('library');window.returnGallery={active:false,root:document.querySelector('#home')};window.returning=TigerestHomeTransitions.homeReturn({findGallery:()=>returnGallery,navigate:()=>{fixture.show('home');returnGallery.active=true;returnGallery.root.classList.add('tg-entered');}});getComputedStyle(document.querySelector('.tigerest-motion-layer')).backgroundColor`);
- assert.equal(returnBackground,'rgb(11, 13, 18)','the shrinking return copy must cover the stationary real page');
+ assert.equal(returnBackground,'rgb(12, 16, 25)','the shrinking return copy must cover the stationary real page, on the glow');
  await evaluate('returning');
  await evaluate(`window.failure=TigerestHomeMotion.openItem({card:{item:{Id:'work'}},library:{Id:'library'},source:document.querySelector('#source'),navigate:async()=>{throw Error('fixture offline');}}).then(()=>false,()=>true)`);
  assert.equal(await evaluate('failure'),true);assert.equal(await evaluate('TigerestHomeTransitions.busy||!!document.querySelector(".tigerest-motion-layer")'),false);

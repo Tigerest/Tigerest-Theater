@@ -24,8 +24,10 @@ withBrowser(routes, async ({evaluate, call}) => {
       const ctx = canvas.getContext('2d'); ctx.drawImage(r.bitmap, 0, 0); r.bitmap.close();
       return {ms: performance.now() - begin, pixel: [...ctx.getImageData(r.width >> 1, r.height >> 1, 1, 1).data]};
     })()`;
+    // The capture has no ground of its own (the cover under it paints the
+    // glow): without the artwork its middle is clear, with it opaque.
     const background = [11, 13, 18];
-    const showsArtwork = pixel => pixel.slice(0, 3).some((v, i) => Math.abs(v - background[i]) > 12);
+    const showsArtwork = pixel => pixel[3] === 255 && pixel.slice(0, 3).some((v, i) => Math.abs(v - background[i]) > 12);
     const loaded = downloads;
     assert.equal(loaded, 1, 'the page loads its artwork once');
     const cached = await evaluate(capture);
