@@ -1457,10 +1457,7 @@
         // The same picture, small, behind the whole page; none while it is concealed.
         let ambient = '';
         if (address) { const small = new URL(address); small.searchParams.set('maxWidth', '320'); small.searchParams.set('quality', '70'); ambient = small.href; }
-        if (view.getAttribute('data-tigerest-ambient') !== ambient) {
-            view.setAttribute('data-tigerest-ambient', ambient);
-            window.TigerestAmbient?.refresh(view);
-        }
+        if (view.getAttribute('data-tigerest-ambient') !== ambient) view.setAttribute('data-tigerest-ambient', ambient);
         const slider = view.querySelector('.itemMainScrollSlider') || view.querySelector('.scrollSlider');
         let art = view.querySelector('.tg-detail-art');
         if (!address || !slider) {

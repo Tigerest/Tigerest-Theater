@@ -74,6 +74,23 @@ withBrowser(routes, async ({call, evaluate, url}) => {
 
     assert.deepEqual(after.styles,before.styles,'background replacement preserves both layers and their appearance');
     assert.equal(after.active,before.active);
+    if(!process.env.TIGEREST_AMBIENT_REFERENCE) {
+        // The client's pages run in the main world and name their picture with
+        // an attribute; the background, in its own world, follows it.
+        const waitFor=async(expression,message)=>{const end=Date.now()+3000;
+            while(!(await isolated(expression))){if(Date.now()>end)throw Error(message);await new Promise(r=>setTimeout(r,40));}};
+        assert.equal(await evaluate('typeof updateTigerestAmbient'),'undefined','the main world shares no functions with the background');
+        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient',${JSON.stringify(url+'/a.svg')});true`);
+        await waitFor(`ambientState().active.includes('/a.svg')`,'a picture named from the main world reaches the background');
+        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient','');true`);
+        await waitFor(`document.documentElement.classList.contains('tigerest-ambient-bare-'+ambientState().phase)`,'an empty name leaves the glow alone');
+        await evaluate(`document.querySelector('main').setAttribute('data-tigerest-ambient',${JSON.stringify(url+'/b.svg')});true`);
+        await waitFor(`ambientState().active.includes('/b.svg')&&!document.documentElement.classList.contains('tigerest-ambient-bare-'+ambientState().phase)`,'a picture named again shows again');
+        await evaluate(`(()=>{const hidden=document.createElement('section');hidden.className='page hide';document.body.append(hidden);
+            hidden.setAttribute('data-tigerest-ambient',${JSON.stringify(url+'/a.svg')});return true})()`);
+        await new Promise(r=>setTimeout(r,700));
+        assert.ok((await isolated('ambientState()')).active.includes('/b.svg'),'a hidden page does not change the background');
+    }
     if(process.env.TIGEREST_AMBIENT_BASELINE_RESULT) {
         const reference=JSON.parse(fs.readFileSync(process.env.TIGEREST_AMBIENT_BASELINE_RESULT,'utf8'));
         assert.deepEqual(frames,reference.midpointHashes,'crossfade pixels must match the reference implementation');

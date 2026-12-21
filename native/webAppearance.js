@@ -995,6 +995,14 @@ function observeTigerestPages() {
                 appearanceHeadChanged = true;
             }
             if (record.type === 'attributes') {
+                // A shown page that names another picture: the home's turning
+                // artwork, a work's page reused for another. The client injects
+                // this script in its own world, apart from the pages' scripts;
+                // the attribute is what both worlds see.
+                if (record.attributeName === 'data-tigerest-ambient') {
+                    if (!record.target.closest?.('.hide, [hidden]')) scheduleTigerestAmbient(record.target);
+                    continue;
+                }
                 if (record.target.matches?.('.backgroundContainer')) restoreTigerestAmbient(record.target);
                 if (!record.target.matches?.(TIGEREST_PAGE_SELECTOR)) continue;
                 const currentClasses = record.target.classList;
@@ -1027,7 +1035,7 @@ function observeTigerestPages() {
     });
     observer.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ['class'],
+        attributeFilter: ['class', 'data-tigerest-ambient'],
         attributeOldValue: true,
         childList: true,
         subtree: true,
@@ -1371,9 +1379,6 @@ function initializeTigerestAppearance() {
     document.documentElement.classList.add('tigerest-ambient-bare-a');
     document.documentElement.classList.add('tigerest-ambient-bare-b');
     scheduleTigerestAmbient(document);
-    // A page that changes its picture while shown (the home's turning
-    // artwork, a work's page reused for another) asks for it again.
-    window.TigerestAmbient = Object.freeze({refresh: root => scheduleTigerestAmbient(root || document)});
 
     document.addEventListener('click', handleTigerestTabClick, true);
 
