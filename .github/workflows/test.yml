@@ -23,6 +23,10 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install --yes devscripts equivs ninja-build lcov xvfb xauth
+        # The page tests measure Chinese labels (a select sized to a one-character
+        # value, buttons wider than the text beside them). Without a CJK font the runner draws
+        # them as narrow boxes; users have one, as Windows and macOS do.
+        sudo apt-get install --yes fonts-noto-cjk
         sudo mk-build-deps -i -r -t "apt-get --yes" debian/control
         # Runtime libraries the Qt online build loads under xvfb.
         sudo apt-get install --yes \
