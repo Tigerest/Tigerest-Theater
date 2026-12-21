@@ -71,7 +71,7 @@ RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果
 - **RIFE：** Windows 使用 NVIDIA 可选扩展；Mac 和 iPad 随包提供，格式范围不同；Android 和 Apple TV 暂无。
 - **一起看：** Windows、Mac、Android、iPad／iPhone 可用，Apple TV 暂不支持。
 - **离线下载：** Windows、Mac、iPad／iPhone 可用；Android 和 Apple TV 暂无。
-- **界面：** Windows、Mac、Android、iPad／iPhone 使用服务器的 Emby／Jellyfin 网页界面加原生播放器；Apple TV 是独立的原生电视界面，没有「播放器设置」「媒体库设置」页面。
+- **界面：** Windows、Mac、Android、iPad／iPhone 使用服务器的 Emby／Jellyfin 网页界面加原生播放器；Apple TV 是独立的原生电视界面，没有桌面和手机上的设置窗口。
 - **HDR：** Windows 自动开启系统 HDR；Android、Mac 和 iPad 在支持 HDR 的屏幕上直接输出；Apple TV 未专门适配。
 - **小窗播放（画中画）：** Android、iPhone／iPad 3.2.2 起可用，见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。没有小窗时切到后台，iPhone／iPad 只留声音，Android 暂停。
 - 正式 Mac 附件只提供 Apple Silicon。

@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 [下载正式版](https://github.com/Tigerest/Tigerest-Theater/releases/latest) · [使用教程](https://github.com/Tigerest/Tigerest-Theater/wiki) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Tigerest/Tigerest-Theater/issues) · [作者 B站](https://space.bilibili.com/12562485)
 
-**当前版本：Windows、Android、Mac、iPhone／iPad 与 Apple TV 3.3.5。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
+**当前版本：Windows、Android、Mac、iPhone／iPad 与 Apple TV 3.3.6。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
 
-**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.5 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、使用默认的「显示器重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.6 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 客户端不包含影视资源。你需要已有的 Emby 或 Jellyfin 服务器地址和账号；媒体库、播放与下载权限由所连接的服务器提供。本项目是非官方客户端，与 Emby LLC 及 Jellyfin 项目无隶属关系。
 
@@ -37,9 +37,9 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
   </tr>
 </table>
 
-<p align="center"><img src="screenshots/home.webp" alt="桌面沉浸式首页：左侧媒体库入口，右侧作品大图与继续观看轮播"></p>
+<p align="center"><img src="screenshots/home.webp" alt="3.3.5 及早期版本的桌面首页，左侧为媒体库，右侧为作品轮播"></p>
 
-**沉浸式首页：** 大海报、作品轮播和海报飞入详情的转场，红点与「观看进度：8/12」标出还没看完的作品；Windows 与 Mac 界面动画跟随显示器刷新率运行。
+**3.3.6 的首页**把媒体库入口放在大图下方。选中一个媒体库，顶部大图和下方片单一起换。鼠标点击海报进入详情。触屏上轻点未选中的海报可以预览，再点一次进入详情。上图为改版前的界面。
 
 <table>
   <tr>
@@ -111,27 +111,27 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 | 平台 | 安装包 | 系统要求 |
 | --- | --- | --- |
-| Windows 安装版 | [3.3.5 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
-| Windows 便携版 | [3.3.5 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-x64.zip) | 同上；完整解压后运行 |
-| Android | [3.3.5 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-android.apk) | Android 15+，arm64-v8a / x86_64 |
-| Apple Silicon Mac | [3.3.5 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-arm64.dmg) | macOS 26+，M 系列芯片 |
-| iPad / iPhone | [3.3.5 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
-| Apple TV | [3.3.5 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+| Windows 安装版 | [3.3.6 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.6 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.6 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.6 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.6 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.6 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
 包内已包含 MPV 和基础运行库，无需另装播放器。Windows RIFE 大型组件是可选扩展；已有 NVIDIA 1.0.0 扩展可以继续使用。Windows 包里还带有 NVIDIA VFG 帧生成用的 NVIDIA 运行库（约 200 MB，按 NVIDIA 的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx`）；3.1.0 起还带有 VFG 用的 Python 和 VapourSynth（约 32 MB，许可文件在 `licenses\vapoursynth`），VFG 不再需要 RIFE 扩展。正式 Mac 下载仅提供 Apple Silicon 版本。
 
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.3.5 在 `3.3.5` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.3.6 在 `3.3.6` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
-五个平台都使用同一份 [3.3.5 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.5/TigerestTheater-3.3.5-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
+五个平台都使用同一份 [3.3.6 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
 ### 第一次使用
 
 1. 下载对应平台安装包。Windows 安装版运行向导；便携版完整解压；Mac 将应用拖入「应用程序」；Android 安装 APK；iPad／iPhone 与 Apple TV 按上述说明签名并安装对应 IPA。
 2. 打开客户端，选择「连接大河李斯特专属 EMBY 服务器」，或选择连接自建 Emby / Jellyfin 服务器的入口。
 3. 自建 Emby／Jellyfin 服务器填写完整地址，例如 `http://192.168.1.100:8096`、`https://example.com/emby` 或 `https://example.com/jellyfin`，然后使用该服务器账号登录。
-4. 进入作品详情并播放。桌面与移动端在设置左侧菜单的「播放器设置」分组调整播放选项，也可以从顶栏「客户端」菜单进入（桌面快捷键 `Ctrl+,`）；Apple TV 使用原生页面和播放器菜单，画质和播放设置从页面顶部「播放设置」进入。
+4. 进入作品详情并播放。桌面与移动端点顶栏的齿轮打开设置，在「播放」一组里调整播放选项（桌面快捷键 `Ctrl+,`，Mac 上是 `⌘,`）；Apple TV 使用原生页面和播放器菜单，画质和播放设置从页面顶部「播放设置」进入。
 5. 想参与公共讨论时，大河用户可直接进入评论区；自建用户点击「评论账号」注册或登录；Apple TV 请使用已有的公共评论账号登录。
 
 专属服务器的权限与开通说明请查看[作者 B站主页](https://space.bilibili.com/12562485)中的充电说明；下载客户端不会自动获得服务器权限。
@@ -152,9 +152,11 @@ iPad／iPhone 应用内仅检查和提示更新，不自动替换安装；Apple 
 
 ### 浏览与播放
 
-沉浸式首页展示当前账号可访问的媒体库和作品。首页默认按观看记录排列：看过的作品按最近一次观看在前，看过后又有新一集入库的剧集随之提前，从未播放的作品按最近入库在后；也可改为最近入库、发行时间或评分。内置 MPV 支持音轨、字幕、播放队列、选集和观看进度回传。
+在桌面、手机和平板上，点首页第一排作品的标题，可在「继续观看」和「我的收藏」之间切换。第二排展示选中媒体库的作品，可在「首页设置 → 展示顺序」里选择继续观看、最近入库、发行时间或评分。内置 MPV 支持音轨、字幕、播放队列、选集和观看进度回传。
 
-首页海报用红点标记尚有未观看内容的作品；剧集显示「观看进度：8/12」，表示已看 8 集、当前服务器共有 12 集。观看进度在首页显示后加载，播放返回时刷新。
+剧集海报上写着「4 集未看」，下方写着「已看 8 / 12 集」，表示当前服务器已有 12 集，你看完了其中 8 集。播放返回后会刷新进度。窗口较窄时，点海报两侧的箭头，或直接拖动、滑动就能翻看这一排。
+
+**换横幅和主题色（3.3.6 起）：** 右键或长按媒体库横幅，或在「整理首页」里点缩略图，就能换图、调整构图和恢复默认。自选图只存在本机，按服务器、账号和媒体库分别保存。「设置 → 外观 → 主题色」有 12 种预设，默认日光橙；每个页面的背景是主题色的渐变光晕，首页、作品页和海报墙再叠一层模糊的作品图。设置是客户端自己的窗口，每个页面顶栏的齿轮都能打开。
 
 **新海报墙与新番时间表（连接 Emby 时，3.3.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉，关掉新海报墙就回到 Emby 自己的媒体库页面。3.3.1 起在海报上点右键，弹出的是 Emby 自己的作品菜单（标记为已播放、添加到合集或收藏、编辑元数据等）。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
@@ -162,7 +164,7 @@ iPad／iPhone 应用内仅检查和提示更新，不自动替换安装；Apple 
 
 Apple TV 没有 Emby 的搜索页，这项增强用在媒体库海报墙上方的「搜索这个媒体库」里：输入后确认，只在当前媒体库里找。Apple TV 上没有开关，连接 Emby 时一直生效。
 
-桌面默认使用 GPU-Next，并提供 Render API 兼容模式。Windows 播放画面嵌入主窗口，Mac 使用独立播放窗口。设置分「播放器设置」（客户端、视频、音频、字幕、MPV 画质与插件、弹幕样式，Windows 与 Mac 3.1.1 起还有快捷键）和「媒体库设置」两组，支持搜索、即时保存与分类恢复默认值；高级用户可以在 MPV 画质与插件页直接编辑 mpv.conf，见[自定义 MPV 配置](#自定义-mpv-配置)。
+桌面默认使用 GPU-Next，并提供 Render API 兼容模式。Windows 播放画面嵌入主窗口，Mac 使用独立播放窗口。设置是客户端自己的窗口（3.3.6 起），分「界面」「播放」「账号与客户端」三组（播放一组有视频、音频、字幕、弹幕样式、MPV 画质与插件，Windows 与 Mac 3.1.1 起还有快捷键），支持搜索、即时保存与分类恢复默认值；高级用户可以在 MPV 画质与插件页直接编辑 mpv.conf，见[自定义 MPV 配置](#自定义-mpv-配置)。
 
 Android 提供双击暂停、横滑跳转、左右侧亮度／音量调节、长按临时倍速、防误触锁及选集。手机播放视频时自动横屏，播放器里有横竖屏切换按钮，不受系统旋转锁定影响；离开应用时视频缩成系统小窗继续播放（3.2.2 起）。详见 [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
@@ -239,9 +241,9 @@ Apple TV 的轻量增强会在高帧率视频或持续渲染掉帧时暂时降�
 
 ## 自定义 MPV 配置
 
-Windows 与 Mac 版（2.9.4 起）把播放器的配置开放给你：缩放算法、去色带、HDR 色调映射、着色器链、FFmpeg 滤镜和整套画质档位，都用标准的 mpv.conf 语法来写，没有错误时自动保存并立即生效，不用重启。入口在「设置 → 播放器设置 → MPV 画质与插件」页面下方的编辑器。
+Windows 与 Mac 版（2.9.4 起）把播放器的配置开放给你：缩放算法、去色带、HDR 色调映射、着色器链、FFmpeg 滤镜和整套画质档位，都用标准的 mpv.conf 语法来写，没有错误时自动保存并立即生效，不用重启。入口在「设置 → MPV 画质与插件」页面下方的编辑器。
 
-目前开放的是配置、GLSL 着色器、vf 滤镜和画质档位，**不能加载自己的 Lua／JavaScript 脚本**：uosc、弹幕和中文统计这些内置脚本由客户端按设置页的开关加载，相关配置项不开放。Windows 与 Mac 3.1.1 起，快捷键在「设置 → 播放器设置 → 快捷键」或专业模式的「快捷键」页修改，见[修改快捷键](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#修改快捷键windows-与-mac-311-起)；3.3.5 起还可以在 mpv.conf 旁边的 `input-custom.conf` 里用 input.conf 的写法给键盘按键绑定任意 mpv 命令，例如 `1 set window-scale 1.0`，见[自定义按键文件](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#自定义按键文件windows-与-mac-335-起)。
+目前开放的是配置、GLSL 着色器、vf 滤镜和画质档位，**不能加载自己的 Lua／JavaScript 脚本**：uosc、弹幕和中文统计这些内置脚本由客户端按设置页的开关加载，相关配置项不开放。Windows 与 Mac 3.1.1 起，快捷键在「设置 → 快捷键」或专业模式的「快捷键」页修改，见[修改快捷键](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#修改快捷键windows-与-mac-311-起)；3.3.5 起还可以在 mpv.conf 旁边的 `input-custom.conf` 里用 input.conf 的写法给键盘按键绑定任意 mpv 命令，例如 `1 set window-scale 1.0`，见[自定义按键文件](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#自定义按键文件windows-与-mac-335-起)。
 
 ### 一份文件，看得到完整链路
 
@@ -417,7 +419,7 @@ vf-append=@user-1:cas=strength=0.4
 - [iPad / iPhone 安装与构建](docs/apple/INSTALL.md)
 - [Apple TV 安装与构建](apple/TV/README.md)
 - [Windows 测试环境要求](dev/windows/TESTING.md)
-- [版本变化](CHANGELOG.md)与本次发布说明（[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
+- [版本变化](CHANGELOG.md)与本次发布说明（[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
 
 Windows 每次运行原生测试前，都必须在同一个 PowerShell 调用中加载测试环境脚本并完成运行库预检。测试、包启动检查、生产 API 联调和真实媒体播放的覆盖范围分别记录，不能互相替代。
 

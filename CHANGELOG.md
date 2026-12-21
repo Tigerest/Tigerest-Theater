@@ -1,5 +1,36 @@
 # 更新记录
 
+## v3.3.6 — 2026-12-22
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.6 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.6 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.6 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.6 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.6 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.6 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.6/TigerestTheater-3.3.6-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+五个平台一起更新到 3.3.6。这一版重做了整个界面。完整说明见[发布说明](docs/releases/2026-12-22-v3.3.6.md)。
+
+- **新首页（Windows、Mac、Android、iPhone／iPad）：**
+  - 顶部大图轮播正在看的作品，可以直接接着播。连接 Emby 并开着「获取番剧资料」时，大图右边列出今日放送。
+  - 大图下面是一排媒体库横幅，再下面一排作品，点这一排的标题可以在「继续观看」和「我的收藏」之间切换。
+  - 横幅可以换成自己的图片：右键或长按横幅，或在「整理首页」里点缩略图。图片只存在本机。
+  - 加了原创的夜空、河流和妹抖酱装饰图。
+- **作品页（连接 Emby 时）：** 剧集、季、单集和电影用同一套布局，标题、资料和播放按钮放在一起。服务器没认出的单集，不再把文件名当集名显示。单集卡片上用进度条和剩余分钟标出看到哪里。季和单集之间切换时淡入淡出。
+- **主题色和背景：** 「设置 → 外观 → 主题色」有 12 种预设，默认日光橙。选中项、播放进度和键盘焦点都用主题色，桌面播放器的进度条、音量和菜单选中项也跟着变；Android 播放器的进度条也一样。每个页面的背景改为主题色的渐变光晕，有作品图的页面再叠一层模糊的作品图，面板改成半透明。
+- **设置窗口：** 设置不再嵌在 Emby 的页面里，改成客户端自己的窗口：所有分类排在左边，可以一起搜索。Emby 的账号选项（外观、首页、播放、音频、字幕、账号、通知）也在这个窗口里，仍按 Emby 的方式保存。每个页面的顶栏都有齿轮按钮，`Ctrl+,`（Mac 上是 `⌘,`）打开上次看的那一页。
+- **海报墙和新番时间表：**
+  - 标签默认一次选一个，旁边的开关可以改成「同时满足」或「满足其一」。
+  - 「全部筛选」面板里可以跨组组合条件，底部写着能找到几部，点「查看」才会应用。
+  - 新番时间表在海报上写「在追」。
+  - 海报墙顶栏去掉了「原版视图」按钮。
+- **其他：** 顶栏的标签页切换时左右滑动。海报墙、新番时间表和作品页的返回按钮放在同一个位置。弹幕插件没加载或播放本地视频时，桌面播放器不再显示弹幕按钮。
+- **Apple TV：** 主题色、新横幅、新作品页和海报墙卡片，单集用标题显示，标签选法和网页一样。Apple TV 没有毛玻璃背景，见已知问题。
+
+**验证：** Windows 发布构建上完整的 CTest 151 项里 149 项通过：没过的两项，一项单独重跑都通过，另一项只在关掉 GPU 时失败，测试已改成只在有硬件 GPU 时数帧；便携版试运行的九项测试通过。Android 的单元测试没有失败；模拟器上覆盖安装、共用脚本和设置页测试通过，没有在真机上运行。Mac 整套自动测试 121 项全部通过，DMG 里的客户端 8 项界面测试通过，AI 补帧和不补帧各实际播放 25 秒（播放测试脚本的门槛按 60 Hz 屏幕写，在这台 120 Hz 的 Mac 上判了不通过，见发布说明）。iPhone／iPad 和 Apple TV 在模拟器上跑了整套界面测试，iPad 上切换服务器没有核实。各平台都没有装到真机，测试也没有连真实的 Emby 或 Jellyfin 服务器。
+
 ## v3.3.5 — 2026-12-16
 
 | 平台 | 安装包 | 系统要求 |
