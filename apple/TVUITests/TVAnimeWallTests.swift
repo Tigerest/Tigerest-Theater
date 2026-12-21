@@ -92,6 +92,52 @@ final class TVAnimeWallTests: XCTestCase {
         expect("Back again leaves the library for the home") { app.buttons["tv.home.hero"].exists }
     }
 
+    /// Tags go one at a time unless the switch in their group says otherwise, as on the other clients.
+    func testTheTagsSwitchIsReachedWithTheRemote() throws {
+        let app = launch()
+        try select("tv.library.fixture.series", in: app)
+        let count = app.staticTexts["tv.anime.count"]
+        XCTAssertTrue(count.waitForExistence(timeout: 10), app.debugDescription)
+        func number() -> Int { Int(count.label.prefix { $0.isNumber }) ?? -1 }
+        func chosen(_ tag: String) -> Bool { (app.buttons["tv.anime.filter.tag." + tag].value as? String)?.hasPrefix("已选") == true }
+        func mode(_ id: String) -> Bool { app.buttons["tv.anime.tagmode." + id].value as? String == "已选" }
+
+        try select("tv.anime.group.tag", in: app)
+        let heading = app.buttons["tv.anime.group.tag"], one = app.buttons["tv.anime.tagmode.one"], first = app.buttons["tv.anime.filter.tag.日常"]
+        XCTAssertTrue(one.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(mode("one") && !mode("all") && !mode("any"), "单选 is where a wall starts")
+        XCTAssertTrue(one.frame.minY >= heading.frame.maxY - 1 && one.frame.maxY <= first.frame.minY + 1, "The switch is between the heading and the options")
+        for id in ["one", "all", "any"] {
+            let frame = app.buttons["tv.anime.tagmode." + id].frame
+            XCTAssertTrue(frame.minX >= heading.frame.minX - 1 && frame.maxX <= heading.frame.maxX + 1, "\(id) fits in the rail")
+        }
+
+        // One at a time: a second tag takes the first one's place.
+        try select("tv.anime.filter.tag.日常", in: app)
+        try select("tv.anime.filter.tag.奇幻", in: app)
+        expect("Only the second tag is chosen") { chosen("奇幻") && !chosen("日常") }
+        let alone = number()
+        keep("tags-one", of: app)
+
+        // 同时满足, reached with the arrows: works that hold both.
+        try select("tv.anime.tagmode.all", in: app)
+        expect("同时满足 is chosen") { mode("all") && !mode("one") }
+        XCTAssertTrue(chosen("奇幻"), "The tag stays chosen")
+        try select("tv.anime.filter.tag.日常", in: app)
+        expect("Both tags are chosen") { chosen("奇幻") && chosen("日常") }
+        let both = number()
+        XCTAssertLessThanOrEqual(both, alone)
+        keep("tags-all", of: app)
+        // 满足其一: works that hold either.
+        try select("tv.anime.tagmode.any", in: app)
+        expect("满足其一 is chosen") { mode("any") && !mode("all") }
+        expect("At least as many works as with one of them") { number() >= alone && number() >= both }
+
+        // Back to one at a time: the tag chosen last stays.
+        try select("tv.anime.tagmode.one", in: app)
+        expect("日常, chosen last, stays") { mode("one") && chosen("日常") && !chosen("奇幻") }
+    }
+
     func testAFilmLibraryHasItsOwnPresetsAndNoSchedule() throws {
         let app = launch()
         try select("tv.library.fixture.movies", in: app)

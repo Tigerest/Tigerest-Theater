@@ -101,6 +101,22 @@ struct TVAnimeWallView: View {
                     .focused($focused, equals: "tv.anime.group." + group.id)
                     .accessibilityIdentifier("tv.anime.group." + group.id)
                     .accessibilityValue(open ? "展开" : "收起")
+                    if open, !group.modes.isEmpty {
+                        // The tags' switch, between the heading and the options: up and down reach it, left and right go along it.
+                        HStack(spacing: 6) {
+                            ForEach(group.modes) { mode in
+                                Button { if let value = TVAnimeTagMode(rawValue: mode.id) { wall.setTagMode(value) } } label: {
+                                    Text(mode.title).font(.system(size: 16, weight: mode.selected ? .semibold : .regular)).lineLimit(1).fixedSize()
+                                }
+                                .buttonStyle(TVAnimePillStyle(selected: mode.selected, compact: true)).focusEffectDisabled()
+                                .focused($focused, equals: "tv.anime.tagmode." + mode.id)
+                                .accessibilityIdentifier("tv.anime.tagmode." + mode.id)
+                                .accessibilityLabel(group.title + "的选法：" + mode.title)
+                                .accessibilityValue(mode.selected ? "已选" : "")
+                            }
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                    }
                     if open {
                         ForEach(group.options) { option in
                             Button { wall.toggle(filter: option.id) } label: {
@@ -489,15 +505,18 @@ struct TVAnimeListRow: View {
 /// A small button of the wall: a preset, a condition, a tool of the top bar.
 struct TVAnimePillStyle: ButtonStyle {
     var selected = false
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, selected: selected) }
+    /// Narrower, for three side by side in the rail: the tags' switch.
+    var compact = false
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, selected: selected, compact: compact) }
     private struct Face: View {
         @Environment(\.isFocused) private var focused
         @Environment(\.tvAccent) private var accent
         let configuration: Configuration
         let selected: Bool
+        let compact: Bool
         var body: some View {
             configuration.label
-                .padding(.horizontal, 18).padding(.vertical, 10)
+                .padding(.horizontal, compact ? 11 : 18).padding(.vertical, compact ? 7 : 10)
                 .foregroundStyle(focused ? TVAccent.ink : selected ? accent.color : Color.white.opacity(0.86))
                 .background(focused ? accent.color : Color.white.opacity(selected ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected && !focused ? accent.color.opacity(0.7) : .white.opacity(0.09), lineWidth: 1))

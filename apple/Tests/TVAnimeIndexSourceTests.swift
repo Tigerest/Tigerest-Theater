@@ -230,6 +230,78 @@ import XCTest
         XCTAssertEqual(wall.cards.map(\.id), ["a"])
     }
 
+    /// Tags for all three shows: 星海旅人 科幻·冒险, 白夜书店 日常·冒险, 风之庭 日常·治愈.
+    private static func tagged() -> AnimeWorks {
+        var works = AnimeWorks()
+        for (series, subject, name, tags) in [("1", "900", "星海旅人", ["科幻", "冒险"]), ("2", "901", "白夜书店", ["日常", "冒险"]), ("3", "902", "风之庭", ["日常", "治愈"])] {
+            var one = AnimeSubject()
+            one.nameCn = name; one.tags = tags; one.score = 7.5
+            works.tv[series] = [try! JSONDecoder().decode(AnimeSeasonMatch.self, from: Data(#"{"season":1,"subject":"\#(subject)"}"#.utf8))]
+            works.subjects[subject] = one
+        }
+        return works
+    }
+
+    func testTagsGoOneAtATimeUnlessSeveralAreAskedFor() throws {
+        let source = source(), wall = TVAnimeWallModel(source: source)
+        var told: [TVAnimeTagMode] = []
+        wall.tagModeChanged = { told.append($0) }
+        source.show(Self.index(works: Self.tagged()))
+        func tags() throws -> TVAnimeFilterGroup { try XCTUnwrap(wall.arrangement.groups.first { $0.id == "tag" }) }
+        func count(_ tag: String) throws -> Int? { try tags().options.first { $0.id == "tag." + tag }?.count }
+
+        // One at a time by default, with the switch in place of the note.
+        XCTAssertEqual(try tags().title, "标签")
+        XCTAssertEqual(try tags().single, true)
+        XCTAssertEqual(try tags().modes.map(\.title), ["单选", "同时满足", "满足其一"])
+        XCTAssertEqual(try tags().modes.filter(\.selected).map(\.id), ["one"])
+        wall.toggle(filter: "tag.冒险")
+        XCTAssertEqual(Set(wall.cards.map(\.id)), ["a", "b"])
+        // Another tag takes the first one's place, and a tag's number is what is left with it instead.
+        wall.toggle(filter: "tag.日常")
+        XCTAssertEqual(wall.query.filters, ["tag.日常"])
+        XCTAssertEqual(Set(wall.cards.map(\.id)), ["b", "c"])
+        XCTAssertEqual(try count("冒险"), 2)
+        XCTAssertEqual(try count("科幻"), 1)
+        // A name in the info bar does the same.
+        wall.toggle(filter: "tag.科幻")
+        XCTAssertEqual(wall.query.filters, ["tag.科幻"])
+        XCTAssertEqual(wall.cards.map(\.id), ["a"])
+
+        // 同时满足: works that hold every tag chosen, and a further tag counts among them.
+        wall.setTagMode(.all)
+        XCTAssertEqual(try tags().single, false)
+        XCTAssertEqual(try tags().modes.filter(\.selected).map(\.id), ["all"])
+        wall.toggle(filter: "tag.冒险")
+        XCTAssertEqual(wall.query.filters, ["tag.科幻", "tag.冒险"])
+        XCTAssertEqual(wall.cards.map(\.id), ["a"])
+        XCTAssertEqual(try count("日常"), 0)
+        XCTAssertEqual(try count("冒险"), 1)
+        // 满足其一: works that hold any of them.
+        wall.setTagMode(.any)
+        wall.toggle(filter: "tag.治愈")
+        XCTAssertEqual(Set(wall.cards.map(\.id)), ["a", "b", "c"])
+        XCTAssertEqual(try count("日常"), 2)
+        // Back to one at a time: the tag chosen last stays, wherever the group lists it.
+        wall.setTagMode(.one)
+        XCTAssertEqual(wall.query.filters, ["tag.治愈"])
+        XCTAssertEqual(wall.cards.map(\.id), ["c"])
+        wall.setTagMode(.all); wall.toggle(filter: "tag.冒险"); wall.toggle(filter: "tag.治愈"); wall.toggle(filter: "tag.日常")
+        XCTAssertEqual(wall.query.filters, ["tag.冒险", "tag.日常"])
+        wall.setTagMode(.one)
+        XCTAssertEqual(wall.query.filters, ["tag.日常"])
+        XCTAssertEqual(told, [.all, .any, .one, .all, .one])
+
+        // Clearing keeps the 选法; the library's next wall starts with the one it had.
+        wall.setTagMode(.any); wall.clearFilters()
+        XCTAssertEqual(wall.query.tagMode, .any)
+        let next = TVAnimeWallModel(source: source, tagMode: .any)
+        XCTAssertEqual(next.query.tagMode, .any)
+        XCTAssertEqual(next.arrangement.groups.first { $0.id == "tag" }?.modes.filter(\.selected).map(\.id), ["any"])
+        next.toggle(filter: "tag.科幻"); next.toggle(filter: "tag.治愈")
+        XCTAssertEqual(Set(next.cards.map(\.id)), ["a", "c"])
+    }
+
     func testTheScheduleIsTheWeekTheIndexMakes() throws {
         let source = source(), wall = TVAnimeWallModel(source: source), index = Self.index()
         source.show(index)

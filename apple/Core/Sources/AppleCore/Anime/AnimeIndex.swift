@@ -553,12 +553,15 @@ public struct AnimeIndex: Sendable {
     // MARK: Filters and counts
 
     /// selection: the values chosen in each group. allowed: nil, or the ids of
-    /// the cards a search found. Returns the cards that pass, each with the
+    /// the cards a search found. modes: "all" or "any" for a group the person
+    /// switches between wanting all its choices and any of them (the tags); a
+    /// group left out keeps its own rule. Returns the cards that pass, each with the
     /// season that made it pass when a season-level group is in use, and for
     /// every option how many cards there would be with it chosen.
     /// Season-level choices have to hold for one and the same season.
-    public func query(_ selection: Selection = [:], allowed: Set<String>? = nil) -> (list: [AnimeEntry], counts: [String: [Int]]) {
+    public func query(_ selection: Selection = [:], allowed: Set<String>? = nil, modes: [String: String] = [:]) -> (list: [AnimeEntry], counts: [String: [Int]]) {
         enum Chosen { case bits(UInt32), list([Int]) }
+        func wantsAll(_ facet: AnimeFacet) -> Bool { modes[facet.key].flatMap { $0.isEmpty ? nil : $0 == "all" } ?? facet.all }
         let cardFacets = facets.filter { $0.level != .season }, seasonFacets = facets.filter { $0.level == .season }
         var chosen: [String: Chosen] = [:], counts: [String: [Int]] = [:]
         for facet in facets {
@@ -576,7 +579,7 @@ public struct AnimeIndex: Sendable {
             case .bits(let want)?: return (card.bits[facet.key] ?? 0) & want != 0
             case .list(let want)?:
                 let has = card.lists[facet.key] ?? []
-                return facet.all ? want.allSatisfy(has.contains) : want.contains(where: has.contains)
+                return wantsAll(facet) ? want.allSatisfy(has.contains) : want.contains(where: has.contains)
             }
         }
         func count(_ key: String, _ bits: UInt32) {
@@ -624,7 +627,7 @@ public struct AnimeIndex: Sendable {
                 if facet.open {
                     let has = card.lists[facet.key] ?? []
                     // With "all of these", a further option only counts for cards that hold the chosen ones.
-                    if facet.all, case .list(let want)? = chosen[facet.key], !want.allSatisfy(has.contains) { continue }
+                    if wantsAll(facet), case .list(let want)? = chosen[facet.key], !want.allSatisfy(has.contains) { continue }
                     for position in has { counts[facet.key]?[position] += 1 }
                 } else {
                     count(facet.key, card.bits[facet.key] ?? 0)

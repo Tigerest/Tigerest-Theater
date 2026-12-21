@@ -68,15 +68,15 @@ import Foundation
     private func shownGroups() -> [(id: String, title: String, backend: Bool, options: [(String, String)])] {
         Self.groups.filter { (backend || !$0.backend) && (kind == .series || !Self.seriesOnly.contains($0.id)) }
     }
-    /// Several of one group: any of them; of different groups: each; several tags: every one.
-    private func matches(_ work: Work, _ filters: Set<String>, without group: String? = nil) -> Bool {
+    /// Several of one group: any of them; of different groups: each; several tags: every one under 同时满足.
+    private func matches(_ work: Work, _ filters: Set<String>, tags: TVAnimeTagMode, without group: String? = nil) -> Bool {
         var chosen: [String: [String]] = [:]
         for filter in filters {
             let name = String(filter.prefix { $0 != "." })
             if name != group { chosen[name, default: []].append(filter) }
         }
         return chosen.allSatisfy { name, options in
-            name == "tag" ? options.allSatisfy(work.facets.contains) : options.contains(where: work.facets.contains)
+            name == TVAnimeTagMode.group && tags == .all ? options.allSatisfy(work.facets.contains) : options.contains(where: work.facets.contains)
         }
     }
     private func searched(_ work: Work, _ text: String) -> Bool {
@@ -93,16 +93,18 @@ import Foundation
         let preset = Self.presets.first { $0.id == query.preset }
         let inPreset = works.filter { preset == nil || $0.presets.contains(preset!.id) }
         let found = inPreset.filter { searched($0, query.search) }
-        let shown = found.filter { matches($0, filters) }
+        let shown = found.filter { matches($0, filters, tags: query.tagMode) }
         let order = query.sort ?? preset?.sort ?? "updated"
 
         var result = TVAnimeArrangement(total: works.count)
         result.groups = shownGroups().map { group in
-            TVAnimeFilterGroup(id: group.id, title: group.title, single: Self.single.contains(group.id), options: group.options.map { key, title in
+            let tags = group.id == TVAnimeTagMode.group
+            return TVAnimeFilterGroup(id: group.id, title: group.title, single: Self.single.contains(group.id) || (tags && query.tagMode == .one), options: group.options.map { key, title in
                 let id = group.id + "." + key
-                let others = group.id == "tag" ? shown : found.filter { matches($0, filters, without: group.id) }
+                // Under 同时满足 a further tag counts among the works that hold the chosen ones.
+                let others = tags && query.tagMode == .all ? shown : found.filter { matches($0, filters, tags: query.tagMode, without: group.id) }
                 return TVAnimeOption(id: id, title: title, count: others.filter { $0.facets.contains(id) }.count, selected: filters.contains(id))
-            })
+            }, modes: tags ? TVAnimeTagMode.allCases.map { TVAnimeOption(id: $0.rawValue, title: $0.title, selected: $0 == query.tagMode) } : [])
         }
         result.presets = Self.presets.filter { kind == .series || $0.films }.map { preset in
             let counted = !["recent", TVAnimeWallModel.random].contains(preset.id)

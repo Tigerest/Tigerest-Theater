@@ -146,6 +146,9 @@ final class TVAppModel: ObservableObject {
     private var animeBackend: (scope: String, backend: AnimeBackend)?
     /// Pages whose library could not be read for a wall: they stay the plain poster wall.
     private var animeWallFailed: Set<UUID> = []
+    /// The tags' 选法 each library's wall had last (server, user, library), for as long as the app runs:
+    /// the other clients remember it with the library, Apple TV keeps no preferences of the wall.
+    private var animeTagModes: [String: TVAnimeTagMode] = [:]
     /// The character tables every client matches titles with.
     nonisolated static let bundledSearchTables = Bundle.main.resourceURL
         .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
@@ -724,14 +727,19 @@ final class TVAppModel: ObservableObject {
             for page in pages where walls[page.id] == nil && !animeWallFailed.contains(page.id) && EmbyHomeData.summary(page.item) == nil
                 && libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
                 guard let kind = AnimeLibraryKind(collectionType: page.item["CollectionType"].string) else { continue }
+                let library = (session.map { $0.serverURL + "|" + $0.userID } ?? "") + "|" + TVMedia.id(page.item)
                 if fixtureActive {
                     guard animeWallPreview else { continue }
                     let opens = kind == .series ? TVFixtures.children(of: page.item).first : TVFixtures.movie
-                    walls[page.id] = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null,
-                                                                                 poster: { [weak self] in self?.fixturePicture($0, "poster") }, showcase: TVFixtures.showcase))
+                    let wall = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null,
+                                                                           poster: { [weak self] in self?.fixturePicture($0, "poster") }, showcase: TVFixtures.showcase),
+                                                tagMode: animeTagModes[library] ?? .one)
+                    wall.tagModeChanged = { [weak self] in self?.animeTagModes[library] = $0 }
+                    walls[page.id] = wall
                 } else if let source = animeSource(for: page, kind) {
-                    let wall = TVAnimeWallModel(source: source), id = page.id
+                    let wall = TVAnimeWallModel(source: source, tagMode: animeTagModes[library] ?? .one), id = page.id
                     wall.failed = { [weak self] in self?.dropAnimeWall(id) }
+                    wall.tagModeChanged = { [weak self] in self?.animeTagModes[library] = $0 }
                     walls[id] = wall
                     source.start()
                 }

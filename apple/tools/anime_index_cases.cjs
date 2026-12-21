@@ -443,6 +443,21 @@ function make() {
             if (nth % 6 === 0) entry.views = result.list.map(found => plain(A.view(found, {enriched: index.enriched, selection, complete: index.complete})));
             cases.queries.push(entry);
         });
+        // The tags' switch (单选 / 同时满足 / 满足其一): "any" with one tag is how the
+        // wall asks while tags go one at a time, so a tag's number is what is left
+        // with it in place of the chosen one. Picked, not drawn: the draws above stay as they were.
+        const tags = index.facets.find(facet => facet.key === 'tag'), other = index.facets.find(facet => facet.key !== 'tag' && facet.level !== 'season' && facet.options.length);
+        if (tags && tags.options.length >= 3) {
+            const [first, second, third] = tags.options.map(option => option.value), half = ids.slice(0, Math.ceil(ids.length / 2)).sort();
+            const moded = [[{tag: [first]}, 'any'], [{tag: [first]}, 'all'], [{tag: [first, second]}, 'any'], [{tag: [first, second]}, 'all'], [{tag: [first, second, third]}, 'any'], [{}, 'all'], [{}, 'any']];
+            if (other) moded.push([{tag: [first, second], [other.key]: [other.options[0].value]}, 'any'], [{tag: [second, third], [other.key]: [other.options[0].value]}, 'all']);
+            moded.push([{tag: [second]}, 'any', half], [{tag: [first, third]}, 'any', half]);
+            for (const [selection, mode, allowed = null] of moded) {
+                const result = A.query(index, selection, allowed && new Set(allowed), {tag: mode});
+                cases.queries.push({index: number, selection, allowed, modes: {tag: mode}, list: result.list.map(found => [found.card.id, found.season ? found.season.i : null]),
+                    counts: Object.fromEntries([...result.counts].map(([key, row]) => [key, [...row]]))});
+            }
+        }
         if (index.type !== 'tvshows') return;
         for (const [mine, all] of [[false, false], [true, false], [false, true], [true, true]]) {
             const model = A.schedule(index, index.enriched ? data.schedule : null, {mine, all});
