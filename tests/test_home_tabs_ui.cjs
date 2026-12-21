@@ -27,6 +27,11 @@ const packed = fs.readdirSync(path.join(root, 'native/home-art')).filter(name =>
 assert.ok(packed < 9e6, 'the pictures stay a small part of the package: ' + packed);
 
 withBrowser(routes, async ({evaluate, call}) => {
+    // The pages stand on a full-screen glow of gradients (webAppearance.js).
+    // In the client's engine a software renderer paints it at a few frames a
+    // second, so the slide is counted only on a hardware GPU there, as in
+    // test_home_motion_ui; the favourites below are checked either way.
+    const software = embedded ? await withBrowser.softwareRenderer(evaluate) : null;
     await call('Emulation.setDeviceMetricsOverride', {width: 1280, height: 800, deviceScaleFactor: 1, mobile: false});
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
     // The resize event comes late, and a resize ends a transition under way.
@@ -51,7 +56,8 @@ withBrowser(routes, async ({evaluate, call}) => {
         return {seen, last: TigerestHomeTransitions.last, busy: TigerestHomeTransitions.busy, left: Math.round(to.getBoundingClientRect().left), style: to.getAttribute('style') || '',
             layers: document.querySelectorAll('.tigerest-motion-layer').length, bars: document.querySelectorAll('.tigerest-motion-bar').length};
     })()`);
-    for (const [from, to, direction] of [['home', 'schedule', 1], ['schedule', 'home', -1]]) {
+    if (software) console.log('SKIP the slides: frame counts need a hardware GPU (' + software + ')');
+    else for (const [from, to, direction] of [['home', 'schedule', 1], ['schedule', 'home', -1]]) {
         const {seen, last, ...end} = await slide(from, to, direction), label = from + ' to ' + to;
         assert.equal(last.kind, 'slide'); assert.ok(!last.fallback, label + ' ' + last.fallback);
         assert.deepEqual({...end, style: end.style.replace(/\s/g, '').replace('will-change:;', '')}, {busy: false, left: 0, style: '', layers: 0, bars: 0}, label + ' leaves the page as it was');
@@ -62,7 +68,7 @@ withBrowser(routes, async ({evaluate, call}) => {
         assert.ok(moving.every((step, i) => !i || step.next * direction <= moving[i - 1].next * direction + 1), label + ' moves one way only');
         assert.ok(moving.at(-1).old * direction < -200, label + ': the old page makes room on the other side ' + JSON.stringify(moving.at(-1)));
     }
-    console.log('tabs slide the way they stand, with the page that was on screen');
+    if (!software) console.log('tabs slide the way they stand, with the page that was on screen');
 
     // ---- Emby's favourites in the home's frame ----
     await evaluate(`(() => {
@@ -102,4 +108,4 @@ withBrowser(routes, async ({evaluate, call}) => {
         favorites.classList.add('hide'); favorites.classList.remove('is-active'); home.classList.remove('hide'); home.classList.add('is-active');
         await new Promise(r => setTimeout(r, 60)); return !document.body.classList.contains('tg-favorites-active') && !document.querySelector('.tg-home-frame').getClientRects().length; })()`), 'the frame goes with the favourites');
     console.log('the favourites wear the home\'s bar, with the menu under its tab');
-}).catch(error => { console.error(error); process.exitCode = 1; });
+}, embedded ? {gpu: true, visible: true} : {}).catch(error => { console.error(error); process.exitCode = 1; });
