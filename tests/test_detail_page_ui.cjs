@@ -263,7 +263,7 @@ withBrowser(routes, async ({evaluate, call}) => {
         return {cls:v.className,type:v.dataset.tgType,src:art.querySelector('img').getAttribute('src'),asked:ApiClient.asked.at(-1),r:[r.left,r.top,r.width,r.height],vw:innerWidth,
           poster:getComputedStyle(v.querySelector('.detailImageContainer-main')).display,font:title.fontFamily,size:parseFloat(title.fontSize),
           playBg:play.backgroundColor,playInk:play.color,fab:[fab.width,fab.height],first:art.parentElement===v.querySelector('.itemMainScrollSlider')&&art===art.parentElement.firstElementChild,
-          bg:getComputedStyle(v).backgroundColor}})()`);
+          bg:getComputedStyle(v).backgroundColor,ambient:v.getAttribute('data-tigerest-ambient')}})()`);
     assert.ok(series.cls.includes('tg-detail') && series.cls.includes('tg-detail-has-art') && series.type === 'Series', JSON.stringify(series));
     assert.deepEqual(series.asked, ['show-1', 'Backdrop', 'bd1'], 'the series asks for its own backdrop');
     assert.match(series.src, /\/Items\/show-1\/Images\/Backdrop\?tag=bd1&maxWidth=\d+&quality=90$/);
@@ -276,7 +276,8 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.equal(series.playBg, 'rgb(247, 249, 254)', 'the main play button is white');
     assert.equal(series.playInk, 'rgb(16, 19, 26)');
     assert.deepEqual(series.fab, [49, 49], 'round buttons');
-    assert.equal(series.bg, 'rgb(16, 19, 26)', 'the page turns to the plain surface under the art');
+    assert.equal(series.bg, 'rgba(0, 0, 0, 0)', 'the page is see-through over the background');
+    assert.match(series.ambient, /\/Items\/show-1\/Images\/Backdrop\?tag=bd1&maxWidth=320&quality=70$/, 'the background shows the same picture, small, far out of focus');
     console.log('series page');
 
     // Between 50em and 900px the compact poster grid used to reserve an

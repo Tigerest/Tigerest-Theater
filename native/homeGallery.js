@@ -85,7 +85,7 @@
        counterpart already sits in this toolbar, next to the window controls. */
     body.tg-home-active #tigerest-update-button.tg-update-fallback { display: none !important; }
     body.tg-home-active .view-home-home { left: 0 !important; right: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
-    .tg-home-host { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #434954 transparent; background: var(--tgs-bg, #10131A);
+    .tg-home-host { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #434954 transparent; background: transparent;
         scroll-padding-top: calc(78px + var(--tgs-safe-top, 0px)); }
     .tg-home { --edge: clamp(20px, 3.65vw, 90px); --gutter: clamp(14px, 1.55vw, 30px); --gap: clamp(12px, 1.4vw, 26px);
         --pad-l: calc(var(--edge) + var(--tgs-safe-left, 0px)); --pad-r: calc(var(--edge) + var(--tgs-safe-right, 0px));
@@ -108,7 +108,8 @@
 
     .tg-home-bar { grid-area: bar; position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: clamp(20px, 4vw, 80px);
         min-height: calc(74px + var(--tgs-safe-top, 0px)); padding: var(--tgs-safe-top, 0px) var(--pad-r) 0 var(--pad-l);
-        margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); background: rgb(16 19 26 / .94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+        margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); background: rgb(14 18 27 / .74); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+        box-shadow: 0 1px 0 #ffffff12; }
     /* At the top of the page the bar lies on the night sky. */
     .tg-home-bar { transition: background-color .18s ease; }
     .tg-home-host > .tg-home > .tg-home-bar:not(.is-scrolled), .tg-home-frame > .tg-home-bar:not(.is-scrolled) { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -185,7 +186,8 @@
     .tg-home-retry { height: 40px; padding: 0 22px !important; border-radius: 20px; background: #ffffff14 !important; border: 1px solid #ffffff2a !important; }
 
     .tg-today { grid-area: today; display: flex; flex-direction: column; min-width: 0; height: clamp(320px, 26vw, 480px); margin-top: 6px; overflow: hidden;
-        border-radius: 20px; background: #1a1e27; --side: clamp(14px, 1.6vw, 30px); padding: 0 var(--side) 10px; }
+        border-radius: 20px; background: var(--tgs-glass, #1a1e27); border: 1px solid var(--tgs-glass-border, transparent); box-shadow: var(--tgs-glass-edge, none);
+        --side: clamp(14px, 1.6vw, 30px); padding: 0 var(--side) 10px; }
     .tg-today-head { display: flex; align-items: center; gap: 12px; min-height: 58px; flex: none; padding-top: 6px; }
     .tg-today-head h2 { font-size: clamp(17px, 1.37vw, 25px); font-weight: 650; white-space: nowrap; }
     .tg-today-date { min-width: 0; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -223,7 +225,7 @@
     .tg-home-nav { grid-area: nav; margin: var(--gutter) 0 28px; min-width: 0; }
     .tg-library-list { display: grid; grid-template-columns: repeat(var(--visible, 4), minmax(0, 1fr)); gap: var(--gutter); }
     .tg-home .tg-library { position: relative; isolation: isolate; overflow: hidden; height: clamp(88px, 7.6vw, 152px); padding: 0 8%; border-radius: 14px;
-        justify-content: flex-start; text-align: left; background: #171b24; box-shadow: inset 0 0 0 1px #ffffff0a; touch-action: manipulation; -webkit-touch-callout: none; }
+        justify-content: flex-start; text-align: left; background: var(--tgs-glass, #171b24); box-shadow: inset 0 0 0 1px #ffffff12, var(--tgs-glass-edge, 0 0 #0000); touch-action: manipulation; -webkit-touch-callout: none; }
     .tg-library-art { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: 73% 50%; pointer-events: none; transition: transform .26s; }
     .tg-library[data-art=favorites] { container-type: inline-size; }
     .tg-library[data-art=favorites] .tg-library-art:not(.is-custom) { object-position: 92% 50%; }
@@ -318,7 +320,7 @@
 
     /* The favorites: Emby's own page and cards, in the home's frame. */
     body.tg-favorites-active .skinHeader, body.tg-favorites-active .mainDrawer, body.tg-favorites-active .appFooter, body.tg-favorites-active .appfooter, body.tg-favorites-active #tigerest-update-button.tg-update-fallback { display: none !important; }
-    body.tg-favorites-active .view-home-home { left: 0 !important; right: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: var(--tgs-bg, #10131A); }
+    body.tg-favorites-active .view-home-home { left: 0 !important; right: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: transparent; }
     body:not(.tg-favorites-active) :is(.tg-home-frame, .view-home-home > .tg-home-sky) { display: none; }
     .tg-home.tg-home-frame { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 0; pointer-events: none; }
     .tg-home-frame > * { pointer-events: auto; }
@@ -1852,6 +1854,7 @@
         // Invalidate it now, before the new hover's settling delay.
         this.art.cancelPending();
         const url = this.data.artwork(card.item, 'hero');
+        this.ambient(url ? this.data.artwork(card.item, 'ambient') : '', selection);
         if (!url) { this.fadeOutArt(); return; }
         const shown = this.heroImages.lastElementChild;
         if (shown && !shown.classList.contains('tg-leaving') && shown.getAttribute('src') === url) return;
@@ -1872,6 +1875,19 @@
             image.src = url;
         };
         if (settle) this.artworkSettle = setTimeout(load, settle); else load();
+    };
+    // The page's background shows the picture too, far out of focus: once it
+    // has stayed a moment, so passing over covers does not keep it moving.
+    // With less motion asked for, it keeps the first picture while the artwork turns.
+    Gallery.prototype.ambient = function (url, selection) {
+        clearTimeout(this.ambientSettle);
+        if (this.root.getAttribute('data-tigerest-ambient') === url) return;
+        if (reduced() && this.root.hasAttribute('data-tigerest-ambient')) return;
+        this.ambientSettle = setTimeout(() => {
+            if (!this.valid() || selection !== this.selection) return;
+            this.root.setAttribute('data-tigerest-ambient', url);
+            window.TigerestAmbient?.refresh(this.root);
+        }, 900);
     };
     // The artwork on show fades out, leaving the panel's own colour.
     Gallery.prototype.fadeOutArt = function () {

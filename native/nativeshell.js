@@ -933,6 +933,8 @@ function tigerestAccentMix(channels, toward, amount) {
 function tigerestAccentPalette(value) {
     const chosen = tigerestAccentValue(value), accent = tigerestAccentTone(chosen), channels = tigerestAccentChannels(accent);
     const hi = tigerestAccentMix(channels, [255, 255, 255], .42), deep = tigerestAccentMix(channels, [0, 0, 0], .12);
+    // The second glow of the background: the theme colour drawn toward blue.
+    const cool = tigerestAccentMix(channels, [72, 110, 255], .7);
     // The luminance floor above keeps dark text readable on every accent.
     const preset = TIGEREST_ACCENT_PRESETS.find(entry => entry.value === chosen);
     return {chosen, accent, name: preset ? preset.name : '当前颜色', lifted: accent !== chosen,
@@ -944,6 +946,7 @@ function tigerestAccentPalette(value) {
             '--tgs-accent-hi-rgb': hi.map(Math.round).join(' '),
             '--tgs-accent-deep': tigerestAccentHex(deep),
             '--tgs-accent-deep-rgb': deep.map(Math.round).join(' '),
+            '--tgs-accent-cool-rgb': cool.map(Math.round).join(' '),
             '--tgs-accent-ink': '#14161C',
         }};
 }
@@ -1370,9 +1373,10 @@ const TIGEREST_SETTINGS_CSS = `
         /* Below, the lists scroll on under the home indicator and end above it (--tgs-bottom). */
         --tgs-bottom: max(var(--tgs-safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
         padding: max(var(--tgs-safe-top, 0px), env(safe-area-inset-top, 0px)) max(var(--tgs-safe-right, 0px), env(safe-area-inset-right, 0px)) 0 max(var(--tgs-safe-left, 0px), env(safe-area-inset-left, 0px));
-        background: var(--tgs-bg, #10131A); color: var(--tgs-text, #F6F8FC); text-align: left;
+        /* The theme colour's glow (webAppearance.js), with see-through cards on it. */
+        background: var(--tgs-backdrop, none), var(--tgs-bg, #10131A); color: var(--tgs-text, #F6F8FC); text-align: left;
         font: 15px/1.5 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; -webkit-font-smoothing: antialiased;
-        --tgs-sub: var(--tgs-text-muted, #A6AEBD); --tgs-card: var(--tgs-surface, #191E28); --tgs-line: #ffffff12; --tgs-field: #ffffff0f; --tgs-field-line: #ffffff1f;
+        --tgs-sub: var(--tgs-text-muted, #A6AEBD); --tgs-card: var(--tgs-glass, #191E28); --tgs-line: #ffffff12; --tgs-field: #ffffff0f; --tgs-field-line: #ffffff1f;
     }
     #tigerest-settings-overlay.is-leaving { pointer-events: none; }
     #tigerest-settings-overlay [hidden] { display: none !important; }
@@ -1424,7 +1428,7 @@ const TIGEREST_SETTINGS_CSS = `
     .tgs-card { margin: 0 0 22px; }
     .tgs-card-title { margin: 0 0 8px 6px; color: #C6CCD8; font-size: 14px; line-height: 1.5; font-weight: 620; }
     .tgs-card-note { margin: -4px 0 10px 6px; color: var(--tgs-sub); font-size: 13px; line-height: 1.6; }
-    .tgs-rows { border-radius: 18px; background: var(--tgs-card); }
+    .tgs-rows { border-radius: 18px; background: var(--tgs-card); box-shadow: inset 0 0 0 1px var(--tgs-glass-border, transparent), var(--tgs-glass-edge, 0 0 #0000); }
     .tgs-rows > :not(:last-child) { border-bottom: 1px solid var(--tgs-line); }
     .tgs-setting { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(300px, 44%)); align-items: center; gap: 2px 24px; min-height: 60px; margin: 0; padding: 13px 18px; }
     .tgs-setting > .tgs-setting-title { grid-column: 1; align-self: end; }

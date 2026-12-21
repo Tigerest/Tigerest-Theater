@@ -62,14 +62,15 @@
     /* The poster that has the focus, far out of focus, behind the whole page.
        Each layer is a quarter of the window, blurred small and scaled up, so the
        blur costs a sixteenth of what it would at full size. */
-    .tgw .tw-ambient { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--bg); }
+    .tgw .tw-ambient { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--tgs-backdrop, none), var(--bg); }
     .tgw .tw-ambient i { position: absolute; left: -6%; top: -6%; width: 28%; height: 28%; transform: scale(4); transform-origin: 0 0;
         background: center / cover no-repeat; filter: blur(18px) saturate(1.5); opacity: 0; transition: opacity 1.1s ease; }
-    .tgw .tw-ambient i.on { opacity: .6; }
+    .tgw .tw-ambient i.on { opacity: .62; }
+    /* Over the theme colour's glow (webAppearance.js): dark enough to read the
+       filters on the left, light enough to let the colour through. */
     .tgw .tw-ambient::after { content: ""; position: absolute; inset: 0;
-        background: radial-gradient(ellipse at 84% 0%, #87705524, transparent 55%),
-            linear-gradient(90deg, #0b0d12f7, #0b0d12d9 22%, #0b0d12a8 60%, #0b0d12bf),
-            linear-gradient(0deg, #0b0d12, #0b0d1200 45%); }
+        background: linear-gradient(90deg, #0b0d12c2, #0b0d1294 22%, #0b0d1259 60%, #0b0d1270),
+            linear-gradient(0deg, #0b0d12b8, #0b0d1200 45%); }
 
     .tgw .tw { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .tgw .tw-loading { margin: auto; padding: 40px 24px; color: var(--mute); text-align: center; }
@@ -327,7 +328,7 @@
     .tgw .tw-pill.red { background: #e03c4a26; box-shadow: inset 0 0 0 1px #e03c4a99; color: #ff9aa2; }
     .tgw .tw-pill.green { background: #8fd6ad17; box-shadow: inset 0 0 0 1px #8fd6ad59; color: var(--green); }
 
-    .tgw .tw-strip { position: relative; flex: none; display: flex; gap: 22px; height: 160px; padding: 16px 28px; border-top: 1px solid var(--line); background: linear-gradient(180deg, #14171ebf, #0b0d12eb); box-shadow: 0 -24px 30px -14px #0b0d12f2; overflow: hidden; }
+    .tgw .tw-strip { position: relative; flex: none; display: flex; gap: 22px; height: 160px; padding: 16px 28px; border-top: 1px solid var(--line); background: linear-gradient(180deg, rgb(22 26 38 / .52), rgb(11 13 18 / .74)); box-shadow: 0 -24px 30px -14px #0b0d1299, inset 0 1px 0 #ffffff0d; overflow: hidden; }
     .tgw .tw-strip::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: linear-gradient(90deg, rgb(var(--tgs-accent-rgb, 255 182 56) / 0.65), rgb(var(--tgs-accent-rgb, 255 182 56) / 0.15) 32%, rgb(var(--tgs-accent-rgb, 255 182 56) / 0) 62%); }
     .tgw .tw-strip > * { animation: tgw-settle .32s var(--ease) both; }
     @keyframes tgw-settle { from { opacity: 0; transform: translateY(5px); } }
@@ -380,8 +381,8 @@
     .tgw .sc-actions { display: contents; }
     /* A day keeps room for a title: a window too narrow for seven of them (a tablet held upright) scrolls sideways. */
     .tgw .sc-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(160px, 1fr)); gap: 0 10px; overflow: auto; padding: 0 22px 18px; overscroll-behavior: contain; }
-    .tgw .sc-day { min-width: 0; display: flex; flex-direction: column; padding: 0 5px; border-radius: 8px 8px 0 0; }
-    .tgw .sc-day h3 { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 8px; margin: 0 -5px 10px; padding: 10px 11px 9px; border-radius: 8px 8px 0 0; background: #0d0f15e6; backdrop-filter: blur(12px); border-bottom: 1px solid var(--line-2); font-size: 15px; font-weight: 700; }
+    .tgw .sc-day { min-width: 0; display: flex; flex-direction: column; padding: 0 5px; border-radius: 8px 8px 0 0; background: linear-gradient(180deg, #ffffff0b, #ffffff03 70%, transparent); }
+    .tgw .sc-day h3 { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 8px; margin: 0 -5px 10px; padding: 10px 11px 9px; border-radius: 8px 8px 0 0; background: rgb(18 22 32 / .66); backdrop-filter: blur(14px) saturate(1.3); border-bottom: 1px solid var(--line-2); font-size: 15px; font-weight: 700; }
     .tgw .sc-day h3 small { font-size: 11px; font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
     .tgw .sc-day h3 em { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--mute); }
     .tgw .sc-day.today { background: linear-gradient(rgb(var(--tgs-accent-rgb, 255 182 56) / 0.09), rgb(var(--tgs-accent-rgb, 255 182 56) / 0.03) 260px, rgb(var(--tgs-accent-rgb, 255 182 56) / 0) 520px); }
@@ -422,7 +423,7 @@
            away with it (see Tuck). Over cards it has a ground of its own; gone, it stays out of the status bar. */
         .tgw .tw { clip-path: inset(0 -100vw -100vh); }
         .tgw .tw-top, .tgw .tw-presets, .tgw .tw-chips, .tgw .tw-listhead.on, .tgw .sc-summary { position: relative; z-index: 3; transition: background-color .2s, box-shadow .2s; }
-        .tgw .tw-over { background-color: #0b0d12f2; box-shadow: 0 12px 18px -14px #000e; }
+        .tgw .tw-over { background-color: rgb(12 15 23 / .86); box-shadow: 0 12px 18px -14px #000e; }
         .tgw .tw-tucking { transition: translate .22s var(--ease), background-color .2s, box-shadow .2s; }
         .tgw .tw-scroll, .tgw .sc-grid { isolation: isolate; }
         .tgw .tw-brand small { display: none; }
@@ -970,6 +971,8 @@
             view.classList.remove('tigerest-page-pending', 'tigerest-page-enter');
             this.root = document.createElement('div');
             this.root.className = 'tgw';
+            // The wall draws its own picture behind it: the page's shared one stays bare.
+            this.root.setAttribute('data-tigerest-ambient', '');
             this.root.tabIndex = -1;
             this.root.innerHTML = '<div class="tw-ambient" aria-hidden="true"><i></i><i></i></div><div class="tw"><div class="tw-loading">正在读取片库…</div></div>';
             view.replaceChildren(this.root);
