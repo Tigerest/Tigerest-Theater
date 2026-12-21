@@ -17,13 +17,17 @@ import Foundation
     private let absent: [Work]
 
     /// `item`: what every card opens, the fixture having one series and one film.
-    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue) {
+    /// `poster`: a picture for a card from --tv-fixture-art, by the card's id.
+    /// `showcase` (--tv-fixture-showcase): the first row as hard as cards come.
+    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue, poster: @MainActor (String) -> URL? = { _ in nil }, showcase: Bool = false) {
         libraryName = name; self.kind = kind; self.backend = backend
         let all = kind == .series ? Self.series : Self.films
         works = all.map { work in
             var work = work
             work.card.item = item
             if !backend { work = Self.embyOnly(work) }
+            if showcase { work = Self.crowded(work) }
+            work.card.poster = poster(work.card.id)
             return work
         }
         absent = backend && kind == .series ? Self.absent : []
@@ -64,15 +68,15 @@ import Foundation
     private func shownGroups() -> [(id: String, title: String, backend: Bool, options: [(String, String)])] {
         Self.groups.filter { (backend || !$0.backend) && (kind == .series || !Self.seriesOnly.contains($0.id)) }
     }
-    /// Several of one group: any of them; of different groups: each; several tags: every one.
-    private func matches(_ work: Work, _ filters: Set<String>, without group: String? = nil) -> Bool {
+    /// Several of one group: any of them; of different groups: each; several tags: every one under 同时满足.
+    private func matches(_ work: Work, _ filters: Set<String>, tags: TVAnimeTagMode, without group: String? = nil) -> Bool {
         var chosen: [String: [String]] = [:]
         for filter in filters {
             let name = String(filter.prefix { $0 != "." })
             if name != group { chosen[name, default: []].append(filter) }
         }
         return chosen.allSatisfy { name, options in
-            name == "tag" ? options.allSatisfy(work.facets.contains) : options.contains(where: work.facets.contains)
+            name == TVAnimeTagMode.group && tags == .all ? options.allSatisfy(work.facets.contains) : options.contains(where: work.facets.contains)
         }
     }
     private func searched(_ work: Work, _ text: String) -> Bool {
@@ -89,16 +93,18 @@ import Foundation
         let preset = Self.presets.first { $0.id == query.preset }
         let inPreset = works.filter { preset == nil || $0.presets.contains(preset!.id) }
         let found = inPreset.filter { searched($0, query.search) }
-        let shown = found.filter { matches($0, filters) }
+        let shown = found.filter { matches($0, filters, tags: query.tagMode) }
         let order = query.sort ?? preset?.sort ?? "updated"
 
         var result = TVAnimeArrangement(total: works.count)
         result.groups = shownGroups().map { group in
-            TVAnimeFilterGroup(id: group.id, title: group.title, single: Self.single.contains(group.id), options: group.options.map { key, title in
+            let tags = group.id == TVAnimeTagMode.group
+            return TVAnimeFilterGroup(id: group.id, title: group.title, single: Self.single.contains(group.id) || (tags && query.tagMode == .one), options: group.options.map { key, title in
                 let id = group.id + "." + key
-                let others = group.id == "tag" ? shown : found.filter { matches($0, filters, without: group.id) }
+                // Under 同时满足 a further tag counts among the works that hold the chosen ones.
+                let others = tags && query.tagMode == .all ? shown : found.filter { matches($0, filters, tags: query.tagMode, without: group.id) }
                 return TVAnimeOption(id: id, title: title, count: others.filter { $0.facets.contains(id) }.count, selected: filters.contains(id))
-            })
+            }, modes: tags ? TVAnimeTagMode.allCases.map { TVAnimeOption(id: $0.rawValue, title: $0.title, selected: $0 == query.tagMode) } : [])
         }
         result.presets = Self.presets.filter { kind == .series || $0.films }.map { preset in
             let counted = !["recent", TVAnimeWallModel.random].contains(preset.id)
@@ -181,6 +187,22 @@ import Foundation
     }
     fileprivate enum Air { case airing(Int, String), ended, upcoming(String) }
     fileprivate enum Watch { case unseen, following(seen: Int, new: Bool), shelved(seen: Int), done }
+
+    /// Every mark at once on the first row's cards: a title on two lines, a
+    /// score that names its source and an unwatched count of three digits, so
+    /// that the corners, the row's top edge and the white over a light poster
+    /// can be looked at (Codex, Apple stage 3b).
+    private static func crowded(_ work: Work) -> Work {
+        var work = work
+        let long = ["fixture.anime.01": "星海纪事：群星之间寻找回家的航线", "fixture.anime.20": "猫又事务所 第二季 · 尾巴分成两条的委托人"]
+        guard ["fixture.anime.01", "fixture.anime.20", "fixture.anime.05", "fixture.anime.12"].contains(work.card.id) else { return work }
+        if let title = long[work.card.id] { work.card.title = title }
+        if work.card.score != nil { work.card.scoreSource = "TMDB" }
+        work.card.finished = false
+        work.card.unwatched = ["fixture.anime.01": 128, "fixture.anime.20": 112, "fixture.anime.05": 245, "fixture.anime.12": 9][work.card.id]
+        work.card.hasNew = work.card.id == "fixture.anime.01"
+        return work
+    }
 
     /// With Emby's data alone: TMDB's score, no tags, makers or rank, and no count of what is missing.
     private static func embyOnly(_ work: Work) -> Work {

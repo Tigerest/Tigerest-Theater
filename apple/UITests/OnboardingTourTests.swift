@@ -66,11 +66,12 @@ final class OnboardingTourTests: XCTestCase {
         swipeBack(app)
         XCTAssertTrue(button(app, "开始").exists && count(app) == "1 / \(total)", "The first card has nothing to go back to")
         button(app, "开始").tap()
-        XCTAssertTrue(text(app, "媒体库").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "媒体夹").waitForExistence(timeout: 10))
         swipeBack(app)
         XCTAssertTrue(button(app, "开始").waitForExistence(timeout: 10), "The back swipe goes back a card for a new user")
 
-        var titles = ["欢迎使用大河影院", "媒体库", "推荐海报", "作品列表", "作品页", "一起看", "评论区", "客户端菜单", "消息", "播放器"]
+        // The 3.3.6 shared tour (dcbadc9) renamed 媒体库 and 推荐海报.
+        var titles = ["欢迎使用大河影院", "媒体夹", "正在观看", "作品列表", "作品页", "一起看", "评论区", "客户端菜单", "消息", "播放器"]
         if total == 12 { titles.append("补帧") }
         titles.append("引导结束")
         for (index, title) in titles.enumerated() {
@@ -108,7 +109,7 @@ final class OnboardingTourTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "随时可以点 × 退出")).firstMatch.exists)
         keep(app, "tour-upgrade-welcome")
         button(app, "开始").tap()
-        XCTAssertTrue(text(app, "媒体库").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "媒体夹").waitForExistence(timeout: 10))
         button(app, "退出引导").tap()
         XCTAssertTrue(text(app, "引导状态 skipped").waitForExistence(timeout: 10), "× saves skipped")
         XCTAssertFalse(button(app, "下一步").exists)
@@ -124,7 +125,7 @@ final class OnboardingTourTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
         confirm.tap()
         Thread.sleep(forTimeInterval: 1.5) // The settings page is rebuilt with the defaults.
-        let close = button(app, "完成")
+        let close = button(app, "返回")
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         close.tap()
         XCTAssertTrue(text(app, "引导状态 skipped").waitForExistence(timeout: 10), "恢复本页默认值 keeps the tour's progress")
@@ -147,7 +148,7 @@ final class OnboardingTourTests: XCTestCase {
 
         reopen()
         button(app, "开始").tap()
-        XCTAssertTrue(text(app, "媒体库").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "媒体夹").waitForExistence(timeout: 10))
         swipeBack(app)
         XCTAssertTrue(text(app, "引导状态 skipped").waitForExistence(timeout: 10), "The back swipe closes a tour that can be skipped")
         XCTAssertFalse(button(app, "下一步").exists)

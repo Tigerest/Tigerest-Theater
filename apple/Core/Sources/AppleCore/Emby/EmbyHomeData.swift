@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public enum EmbyHomeOrder: String, CaseIterable, Codable, Sendable {
@@ -94,6 +95,26 @@ public struct EmbyHomeArtwork: Sendable, Equatable {
         }
         return image("Thumb") ?? image("Primary")
     }
+    /// The picture a detail page spreads across its top: an episode's own
+    /// still, a work's backdrop, else the parent work's backdrop. A poster is
+    /// never stretched across it; without a wide picture the page stays plain.
+    public static func detail(_ item: JSONValue) -> Self? {
+        guard let id = item["Id"].string else { return nil }
+        func image(_ type: String) -> Self? {
+            guard let tag = item["ImageTags"][type].string, !tag.isEmpty else { return nil }
+            return .init(itemID: id, type: type, index: nil, tag: tag)
+        }
+        var own: Self?
+        if let tag = item["BackdropImageTags"].array?.first?.string, !tag.isEmpty {
+            own = .init(itemID: id, type: "Backdrop", index: 0, tag: tag)
+        }
+        var parent: Self?
+        if let parentID = item["ParentBackdropItemId"].string, let tag = item["ParentBackdropImageTags"].array?.first?.string, !tag.isEmpty {
+            parent = .init(itemID: parentID, type: "Backdrop", index: 0, tag: tag)
+        }
+        if item["Type"].string == "Episode" { return image("Primary") ?? image("Thumb") ?? parent ?? own }
+        return own ?? parent ?? image("Thumb")
+    }
 }
 
 /// Native port of native/homeData.js. Cards are works; episode records provide activity.
@@ -140,8 +161,24 @@ public struct EmbyHomeData: Sendable {
     public static func libraryArtwork(_ library: JSONValue) -> String {
         // Continue Watching borrows the favorites picture until it has one of its own.
         if everywhere(library) { return "favorites" }
-        if (library["Name"].string ?? "").range(of: "动漫|动画|[阿啊]你妹|anime|アニメ", options: .caseInsensitive.union(.regularExpression)) != nil { return "anime" }
+        // The names homeGallery.js picks the anime banner by.
+        if (library["Name"].string ?? "").range(of: "动漫|动画|番剧|新番|[阿啊]你妹|anime|アニメ", options: .caseInsensitive.union(.regularExpression)) != nil { return "anime" }
         return library["CollectionType"].string == "movies" ? "movies" : "series"
+    }
+    /// Where a default banner keeps its subject when a card crops it, as CSS
+    /// object-position (0…1 across, 0…1 down): the album's bookmark sits far
+    /// right, the other pictures hold theirs at 73%.
+    public static func libraryArtworkFocus(_ name: String) -> (x: Double, y: Double) {
+        name == "favorites" ? (0.92, 0.5) : (0.73, 0.5)
+    }
+    /// The frame, in the box's coordinates, of a picture that fills the box
+    /// with its focus point placed as CSS object-position places it.
+    public static func fill(_ image: CGSize, in box: CGSize, focus: (x: Double, y: Double)) -> CGRect {
+        guard image.width > 0, image.height > 0 else { return CGRect(x: 0, y: 0, width: box.width, height: box.height) }
+        let scale: CGFloat = max(box.width / image.width, box.height / image.height)
+        let width: CGFloat = image.width * scale, height: CGFloat = image.height * scale
+        let x: CGFloat = (box.width - width) * CGFloat(focus.x), y: CGFloat = (box.height - height) * CGFloat(focus.y)
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     private struct Scan: Sendable { var cards: [EmbyHomeCard]; var complete: Bool; var oldest: TimeInterval }

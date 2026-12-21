@@ -9,3 +9,6 @@
  /* Detail backdrops take two thirds of a landscape phone; leave room for the poster and actions. */
  .itemBackdropContainer { height:30vh !important; min-height:0 !important; }
 }
+/* The web view runs under the home indicator, which only Android tells the page
+   about: the home's tab bar keeps its buttons above it. */
+.tg-home { --tgs-safe-bottom:env(safe-area-inset-bottom,0px); }

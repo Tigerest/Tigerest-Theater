@@ -1,0 +1,179 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首页边缘夹具</title>
+<style>body{margin:0;background:#0b0d12;color:#fff;font:14px sans-serif}
+#edge-status{position:fixed;z-index:99;left:50%;top:40%;translate:-50% 0;max-width:70vw;padding:4px 8px;border-radius:6px;background:#000c;font:11px/1.35 monospace;pointer-events:none}
+#edge-control[hidden]{display:none!important}
+#edge-probe{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);visibility:hidden;pointer-events:none}
+#edge-deeper{position:fixed;z-index:99;left:50%;top:30%;translate:-50% 0;font:inherit;padding:10px 16px}</style></head>
+<body>
+<!-- The real home (native/homeGallery.js, injected by the app) on a made-up
+     library, to find where its row arrows and tab bar land on the screen
+     against the app's own 16 pt back strip at the web view's left edge. -->
+<div id="home"></div>
+<div id="edge-probe"></div>
+<button id="edge-deeper" onclick="location.hash='#/deeper'">进入下一层</button>
+<button id="edge-nosnap" style="position:fixed;z-index:99;right:8px;top:30%;font:inherit;padding:10px" onclick="window.gallery.rows.recent.list.style.scrollSnapType='none';this.textContent='吸附已关'">关吸附</button>
+<p id="edge-status">首页准备中</p>
+<button id="edge-centre" hidden style="position:fixed;z-index:99;left:8px;top:36%;font:inherit;padding:10px" onclick="centreProbe()">行居中</button>
+<button id="edge-style" hidden style="position:fixed;z-index:99;left:8px;top:30%;font:inherit;padding:10px" onclick="nextProbeStyle()">下一种样式</button>
+<style id="edge-probe-style"></style>
+<div id="edge-control" hidden style="position:fixed;z-index:98;left:5vw;width:90vw;top:15%;height:84px;overflow-x:auto;overflow-y:hidden;display:flex;gap:10px;background:#222a"></div>
+<script>
+const status=document.querySelector('#edge-status');
+// /edgebright/: every picture is a pale sky, to see the home's text over it.
+const bright=location.pathname.startsWith('/edgebright/');
+// /edgeprobe/: a plain overflow-x list beside the home's row, and a record of each touch on
+// either that changes nothing: what was touched, the events, whether anything prevented
+// them, and the scroll position at its peak, at the release and 0.5 s and 1 s after.
+const probe=location.pathname.startsWith('/edgeprobe/');
+// /edgebanner/: the banner editor's safe area (a long press on a library), with nothing of the fixture's over the libraries.
+const bannerMode=/^\/edgebanner(fix)?\//.test(location.pathname);
+// /edgebannerfix/: the same with the editor's text not selectable, the change suggested to the shared page.
+if(location.pathname.startsWith('/edgebannerfix/'))document.head.insertAdjacentHTML('beforeend','<style>.tg-home-dialog{-webkit-user-select:none;user-select:none}</style>');
+let gesture=null,lastTouchEnd=0;
+const short=n=>{const e=n?.closest?.('.tg-cover-poster,.tg-cover-name,.tg-cover,.tg-row-arrow,#edge-control,.tg-cover-list')||n;return e?(e.id?'#'+e.id:(e.classList?.[0]||e.tagName?.toLowerCase()||'?')):'无'};
+const scrollerOf=n=>n?.closest?.('#edge-control')||n?.closest?.('.tg-cover-list');
+if(probe){
+ const count=(type,e)=>{if(!gesture)return;gesture.n[type]=(gesture.n[type]||0)+1};
+ addEventListener('touchstart',e=>{const list=scrollerOf(e.target),t=e.touches[0];
+  // A touch outside both lists is recorded as such, so nothing reads the last drag's figures.
+  if(!list){gesture={list:null,name:'行外',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:0,peak:0,n:{},prevented:[],marks:{}};return}
+  gesture={list,name:list.id?'对照':'行',target:short(e.target),at:[Math.round(t.clientX),Math.round(t.clientY)],start:Math.round(list.scrollLeft),peak:0,n:{},prevented:[],marks:{},since:lastTouchEnd?Math.round(e.timeStamp-lastTouchEnd):-1};
+  list.__probe=gesture},{capture:true,passive:true});
+ for(const type of ['pointerdown','pointerup','pointercancel','touchmove','touchend','touchcancel','click','dblclick','dragstart','contextmenu'])addEventListener(type,e=>count(type,e),{capture:true,passive:true});
+ // How long after the last finger lifted this touch began (a tap soon after another may be taken for a double tap).
+ addEventListener('touchend',e=>{lastTouchEnd=e.timeStamp},{passive:true});
+ // After the page's own listeners: did any of them prevent the default?
+ for(const type of ['touchstart','touchmove','pointerdown','pointermove'])addEventListener(type,e=>{if(gesture&&e.defaultPrevented&&!gesture.prevented.includes(type))gesture.prevented.push(type)},{passive:true});
+ addEventListener('touchend',()=>{const g=gesture;if(!g?.list)return;g.marks.release=Math.round(g.list.scrollLeft);
+  setTimeout(()=>g.marks.half=Math.round(g.list.scrollLeft),500);setTimeout(()=>g.marks.one=Math.round(g.list.scrollLeft),1000)},{capture:true,passive:true});
+ document.addEventListener('scroll',e=>{const g=gesture;if(g&&e.target===g.list){g.n.scroll=(g.n.scroll||0)+1;const d=Math.round(g.list.scrollLeft)-g.start;if(Math.abs(d)>Math.abs(g.peak))g.peak=d}},{capture:true,passive:true});
+}
+let arrowClicks=[],tabClicks=[],opened=[],trail=null;
+// The row's scroll positions during the last touch, to tell a drag that never
+// scrolled from one the page scrolled back.
+addEventListener('pointerdown',e=>{if(e.target.closest?.('.tg-cover-list'))trail={type:e.pointerType,at:[Math.round(window.gallery.rows.recent.list.scrollLeft)],events:[]}},true);
+// What else happened to the row during that touch: a cancelled pointer, a drag the
+// system started, or the page moving the row itself.
+for(const type of ['pointercancel','pointerup','dragstart','touchcancel','touchend'])addEventListener(type,e=>trail?.events.push(type),true);
+for(const name of ['scrollTo','scrollBy','scrollIntoView'])for(const proto of [Element.prototype]){const real=proto[name];proto[name]=function(...a){if(trail&&(this.classList?.contains('tg-cover-list')||this.closest?.('.tg-cover-list')))trail.events.push(name);return real.apply(this,a)}}
+document.addEventListener('click',e=>{
+ const arrow=e.target.closest?.('.tg-row-arrow');if(arrow)arrowClicks.push(arrow.dataset.dir);
+ const tab=e.target.closest?.('.tg-home-tabs button');if(tab)tabClicks.push(tab.textContent.trim());
+},true);
+const items=parent=>Array.from({length:24},(_,i)=>({Id:parent+'-'+i,Type:'Movie',Name:'作品'+i,DateCreated:'2026-10-'+String(28-i).padStart(2,'0'),ImageTags:{Primary:'art'}}));
+const api={serverId:()=>'edge-fixture',serverAddress:()=>location.origin,getCurrentUserId:()=>'one',
+ getUserViews:async()=>({Items:[{Id:'zero',Name:'动漫',CollectionType:'movies'},{Id:'one',Name:'电影',CollectionType:'movies'}]}),
+ getResumableItems:async()=>({Items:[]}),
+ getItems:async(user,q)=>q.Ids||q.IsFavorite||q.IsPlayed||!q.ParentId?{Items:[]}:{Items:items(q.ParentId)},
+ getImageUrl:(id,o)=>location.origin+(bright?'/bright-art.svg':'/detail-art.png')+'?id='+encodeURIComponent(id)};
+const round=n=>Math.round(n);
+// One page style at a time, to find what keeps a finger from scrolling the row.
+const ctlHome=()=>document.querySelector('#edge-control');
+const ctlFixed='position:fixed;z-index:98;left:5vw;width:90vw;top:15%;height:84px;overflow-x:auto;overflow-y:hidden;display:flex;gap:10px;background:#222a';
+const ctlFlow='position:relative;z-index:98;width:90%;height:84px;margin:8px 0;overflow-x:auto;overflow-y:hidden;display:flex;gap:10px;background:#222a';
+const inRail=()=>{const c=ctlHome();c.style.cssText=ctlFlow;window.gallery.rows.recent.track.after(c)};
+const probeStyles=[['原样',''],
+ // What the app's own style (ipadResponsive.css) does, taken away again: does the row stop?
+ ['去掉Apple合成层','.tg-home{will-change:auto!important}'],
+ ['复原','']];
+let probeStyle=0;
+function centreProbe(){const l=window.gallery.rows.recent.list;l.scrollLeft=(l.scrollWidth-l.clientWidth)/2;const c=document.querySelector('#edge-control');c.scrollLeft=(c.scrollWidth-c.clientWidth)/2;gesture=null;setTimeout(report,300)}
+function nextProbeStyle(){probeStyle=(probeStyle+1)%probeStyles.length;document.querySelector('#edge-probe-style').textContent=probeStyles[probeStyle][1];probeStyles[probeStyle][2]?.();report()}
+function probeReport(g,row){
+ const list=row.list,cards=list.children,c0=cards[0]?.getBoundingClientRect(),c1=cards[1]?.getBoundingClientRect(),vv=visualViewport,lr=list.getBoundingClientRect();
+ // The poster and the title of a cover near 70 % across, for the test to start on.
+ const at=x=>[...cards].map(c=>[c,c.getBoundingClientRect()]).filter(([,r])=>r.left>=0&&r.right<=innerWidth).sort((a,b)=>Math.abs((a[1].left+a[1].right)/2-x)-Math.abs((b[1].left+b[1].right)/2-x))[0]?.[0];
+ const cover=at(innerWidth*.7),poster=cover?.querySelector('.tg-cover-poster')?.getBoundingClientRect(),name=cover?.querySelector('.tg-cover-name')?.getBoundingClientRect();
+ const mid=r=>r?round((r.left+r.right)/2)+','+round((r.top+r.bottom)/2):'-1,-1';
+ const cover30=at(innerWidth*.3),poster30=cover30?.querySelector('.tg-cover-poster')?.getBoundingClientRect();
+ const ctl=document.querySelector('#edge-control'),cr=ctl.getBoundingClientRect(),gg=gesture;
+ return ['海报70 '+mid(poster)+' #'+[...cards].indexOf(cover),'海报30 '+mid(poster30)+' #'+[...cards].indexOf(cover30),'标题70 '+mid(name),
+  '选中 '+[...cards].findIndex(c=>c.classList.contains('is-selected')),'选中作品 '+([...cards].find(c=>c.classList.contains('is-selected'))?.dataset.itemId||'无'),'打开 '+(opened.join(',')||'无'),
+  '行尺寸 '+list.scrollWidth+'/'+list.clientWidth+' 卡数'+cards.length+' 卡距'+(c1&&c0?round(c1.left-c0.left):0)+' 吸附'+getComputedStyle(list).scrollSnapType,
+  '行框 y'+round(lr.top)+'-'+round(lr.bottom),
+  '海报中线 '+(poster?round((poster.top+poster.bottom)/2):-1),
+  '标题中线 '+(name?round((name.top+name.bottom)/2):-1),
+  '对照 '+ctl.scrollWidth+'/'+ctl.clientWidth+' y'+round((cr.top+cr.bottom)/2)+' 位置'+round(ctl.scrollLeft),
+  '视口偏移 '+round(vv.offsetLeft)+','+round(vv.offsetTop)+' 缩放'+vv.scale,
+  '探针样式 '+probeStyles[probeStyle][0]+' 悬停媒体'+matchMedia('(hover: hover)').matches+' 卡片touch-action '+getComputedStyle(cards[0]||list).touchAction+' 卡片标签'+(cards[0]?.tagName||'-'),
+  '探针 '+(gg?gg.name+' 起'+gg.target+'@'+gg.at.join(',')+' 起点'+gg.start+' 峰'+gg.peak+' 松手'+(gg.marks.release??'-')+' 半秒'+(gg.marks.half??'-')+' 一秒'+(gg.marks.one??'-')+' 距上次抬起'+(gg.since??'-')+'ms'+' 事件'+Object.entries(gg.n).map(([k,v])=>k+v).join(',')+' 阻止'+(gg.prevented.join(',')||'无'):'无')];
+}
+// The banner editor a long press on a library opens (Codex, stage 5: its safe area), and the
+// second library's banner to press.
+// Codex, stage 5: frame times in WebKit. requestAnimationFrame's intervals while it runs, and the
+// most animations seen at once (so the measured stretch is known to hold the animation).
+function frameRecorder(){const t=[];let on=true,most=0;const step=now=>{t.push(now);most=Math.max(most,document.getAnimations?.().length||0);if(on)requestAnimationFrame(step)};requestAnimationFrame(step);
+ return ()=>{on=false;const d=t.slice(1).map((v,i)=>v-t[i]).sort((a,b)=>a-b);if(!d.length)return '无帧';
+  const med=d[d.length>>1],p95=d[Math.min(d.length-1,Math.floor(d.length*.95))],max=d[d.length-1],lost=d.reduce((n,x)=>n+Math.max(0,Math.round(x/med)-1),0);
+  return d.length+'帧/'+Math.round(t[t.length-1]-t[0])+'ms 中位'+med.toFixed(1)+' p95 '+p95.toFixed(1)+' 最长'+max.toFixed(1)+' 丢'+lost+' 动画'+most}}
+// The banner's crossfade: 下一部, measured for 1.2 s from the click.
+const heroFrames=[];
+addEventListener('click',e=>{if(bannerMode&&e.target.closest?.('[data-hero=next]')){const stop=frameRecorder();setTimeout(()=>{heroFrames.push(stop());report()},1200)}},true);
+// The long home scrolled up and down (Codex, 344bd09): 1.5 s from the first scroll of the page.
+const scrollFrames=[];let scrollStop=null;
+addEventListener('scroll',e=>{if(!bannerMode||scrollStop||e.target.closest?.('.tg-cover-list,#edge-control'))return;
+ scrollStop=frameRecorder();setTimeout(()=>{scrollFrames.push(scrollStop());scrollStop=null;report()},1500)},{capture:true,passive:true});
+let libraryPress=[],lastDown='无',editorLog=[];
+new MutationObserver(list=>{for(const m of list){for(const n of m.addedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('开@'+Math.round(performance.now()%100000));for(const n of m.removedNodes)if(n.classList?.contains('tg-banner-editor'))editorLog.push('关@'+Math.round(performance.now()%100000))}}).observe(document.documentElement,{childList:true,subtree:true});
+addEventListener('pointerdown',e=>{const t=e.target;lastDown=(t.className&&typeof t.className==='string'?t.className.split(' ')[0]:t.tagName)+'@'+Math.round(e.clientX)+','+Math.round(e.clientY)},{capture:true,passive:true});
+for(const type of ['pointerdown','pointerup','pointercancel','contextmenu','touchcancel'])addEventListener(type,e=>{if(e.target.closest?.('.tg-library')){if(type==='pointerdown')libraryPress=[];libraryPress.push(type+(e.pointerType?'/'+e.pointerType:'')+'@'+Math.round(e.timeStamp%100000))}},{capture:true,passive:true});
+function bannerEditor(g,cs){
+ const node=g.root.querySelectorAll('.tg-library')[1],lib=node?.getBoundingClientRect(),ed=document.querySelector('.tg-banner-editor');
+ // A point of the library that nothing lies over.
+ let at=null;
+ if(lib)for(const [fx,fy] of [[.5,.5],[.3,.5],[.7,.5],[.5,.3],[.5,.7],[.2,.3],[.8,.7]]){const x=lib.left+lib.width*fx,y=lib.top+lib.height*fy;
+  if(y>0&&y<innerHeight&&document.elementFromPoint(x,y)?.closest('.tg-library')===node){at=[x,y];break}}
+ const out=['库横幅 '+(at?round(at[0])+','+round(at[1]):lib?'被挡 y'+round(lib.top)+'-'+round(lib.bottom):'无'),'安全上 '+parseFloat(cs.paddingTop),'库按压 '+(libraryPress.join(',')||'无'),'最后按下 '+lastDown,'编辑器记录 '+(editorLog.slice(-4).join(',')||'无'),'帧横幅 '+(heroFrames.join(' | ')||'无'),'帧滚动 '+(scrollFrames.join(' | ')||'无')];
+ if(!ed?.open)return [...out,'横幅编辑 无'];
+ const r=ed.getBoundingClientRect(),buttons=[...ed.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.getBoundingClientRect());
+ const low=Math.max(...buttons.map(b=>b.bottom)),left=Math.min(...buttons.map(b=>b.left)),right=Math.max(...buttons.map(b=>b.right));
+ return [...out,'横幅编辑 x'+round(r.left)+'-'+round(r.right)+' y'+round(r.top)+'-'+round(r.bottom)+' 钮x'+round(left)+'-'+round(right)+' 钮底'+round(low)+' 内容'+ed.scrollHeight+'/'+ed.clientHeight];
+}
+function report(){
+ const g=window.gallery,row=g?.rows?.recent;if(!row)return;
+ const p=row.prev.getBoundingClientRect(),n=row.next.getBoundingClientRect(),tabs=g.root.querySelector('.tg-home-tabs'),t=tabs?.getBoundingClientRect(),cs=getComputedStyle(document.querySelector('#edge-probe'));
+ const tabsShown=tabs&&getComputedStyle(tabs).display!=='none';
+ status.textContent=['首页就绪',
+  '视口 '+innerWidth+'x'+innerHeight,
+  '安全区 左'+parseFloat(cs.paddingLeft)+' 右'+parseFloat(cs.paddingRight)+' 下'+parseFloat(cs.paddingBottom),
+  '左箭头 '+(row.prev.disabled?'停用':'可用')+' x'+round(p.left)+'-'+round(p.right)+' y'+round(p.top)+'-'+round(p.bottom),
+  '右箭头 '+(row.next.disabled?'停用':'可用')+' x'+round(n.left)+'-'+round(n.right)+' y'+round(n.top)+'-'+round(n.bottom),
+  '底栏 '+(tabsShown?'y'+round(t.top)+'-'+round(t.bottom)+' 钮底'+round(tabs.querySelector('button')?.getBoundingClientRect().bottom||0):'无'),
+  ...bannerEditor(g,cs),
+  '行位置 '+round(row.list.scrollLeft),
+  '页位置 '+round(g.root.closest('.tg-home-host')?.scrollTop??document.scrollingElement.scrollTop),
+  ...(probe?probeReport(g,row):[]),
+  '拖动轨迹 '+(trail?trail.type+' '+trail.at.filter((v,i,a)=>i===0||v!==a[i-1]).filter((v,i,a)=>a.length<8||i%Math.ceil(a.length/8)===0||i===a.length-1).join('→')+(trail.events.length?' ['+trail.events.join(',')+']':''):'无'),
+  '箭头点击 '+(arrowClicks.join('')||'无'),
+  '底栏点击 '+(tabClicks.join('|')||'无'),
+  '页面 '+(location.hash||'#')].join(' · ');
+}
+(async()=>{
+ try{
+  const wait=async(check,label)=>{for(let i=0;i<600;i++){if(check())return;await new Promise(r=>setTimeout(r,20));}throw Error(label)};
+  await wait(()=>window.TigerestHomeGallery,'没有注入 homeGallery.js');
+  const gallery=window.gallery=new TigerestHomeGallery(document.getElementById('home'),{apiProvider:()=>api,router:{showItem:item=>opened.push(item.Id)},openFavorites:()=>opened.push('favorites')});
+  await gallery.start();
+  await wait(()=>gallery.root.classList.contains('tg-entered')&&gallery.rows.recent.cards.length,'首页没有出来');
+  clearInterval(gallery.timer);
+  const row=gallery.rows.recent;
+  // Into the middle of the row, so both arrows are live, and onto the screen.
+  row.list.scrollLeft=Math.round((row.list.scrollWidth-row.list.clientWidth)/2);
+  if(probe){const ctl=document.querySelector('#edge-control');ctl.hidden=false;document.querySelector('#edge-style').hidden=false;document.querySelector('#edge-centre').hidden=false;
+   for(let i=0;i<16;i++){const b=document.createElement('div');b.style.cssText='flex:none;width:120px;height:84px;background:hsl('+(i*22)+' 60% 40%)';b.textContent=i;ctl.append(b)}
+   gallery.tick=()=>{}}
+  if(bannerMode){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());
+   const centre=document.createElement('button');centre.id='edge-library';centre.textContent='库居中';centre.style.cssText='position:fixed;z-index:99;right:8px;bottom:22%;font:inherit;padding:10px';
+   centre.onclick=()=>{gallery.root.querySelectorAll('.tg-library')[1]?.scrollIntoView({block:'center'});report()};document.body.append(centre)}
+  if(bright){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());status.style.top='auto';status.style.bottom='4px';status.style.fontSize='8px'}
+  else row.track.scrollIntoView({block:'center'});
+  await wait(()=>!row.prev.disabled&&!row.next.disabled,'箭头没有启用');
+  row.list.addEventListener('scroll',()=>trail?.at.push(Math.round(row.list.scrollLeft)),{passive:true});
+  // Turned on its side, the row comes back into view.
+  if(!bright)addEventListener('resize',()=>setTimeout(()=>row.track.scrollIntoView({block:'center'}),300));
+  report();setInterval(report,250);
+  addEventListener('hashchange',report);
+ }catch(e){status.textContent='首页失败 '+e.message}
+})();
+</script></body></html>

@@ -96,15 +96,18 @@ import Foundation
     }
     /// A filter's id is its group and its value: 「tag.奇幻」. A group's key has no dot in it.
     private static func filter(_ key: String, _ value: String) -> String { key + "." + value }
-    private func selection(_ filters: Set<String>, _ index: AnimeIndex) -> AnimeIndex.Selection {
+    private func selection(_ filters: Set<String>, _ index: AnimeIndex, tags: TVAnimeTagMode) -> AnimeIndex.Selection {
         var selection: AnimeIndex.Selection = [:]
         for facet in index.facets {
             // In the order the group lists them, and only what the index has an option for.
             let chosen = facet.options.map(\.value).filter { filters.contains(Self.filter(facet.key, $0)) }
-            if !chosen.isEmpty { selection[facet.key] = facet.single ? [chosen[chosen.count - 1]] : chosen }
+            let single = facet.single || (facet.key == TVAnimeTagMode.group && tags == .one)
+            if !chosen.isEmpty { selection[facet.key] = single ? [chosen[chosen.count - 1]] : chosen }
         }
         return selection
     }
+    /// One tag at a time asks for "any": a tag's number is then what is left with it in the chosen one's place.
+    private static func modes(_ tags: TVAnimeTagMode) -> [String: String] { [TVAnimeTagMode.group: tags == .all ? "all" : "any"] }
     private func filters(_ selection: AnimeIndex.Selection) -> Set<String> {
         Set(selection.flatMap { key, values in values.map { Self.filter(key, $0) } })
     }
@@ -142,8 +145,8 @@ import Foundation
 
     func arrange(_ query: TVAnimeQuery) -> TVAnimeArrangement {
         guard let index else { return TVAnimeArrangement() }
-        let selection = selection(query.filters, index), allowed = found(query.search, index), order = order(query, index)
-        let result = index.query(selection, allowed: allowed.map { Set($0.keys) })
+        let selection = selection(query.filters, index, tags: query.tagMode), allowed = found(query.search, index), order = order(query, index)
+        let result = index.query(selection, allowed: allowed.map { Set($0.keys) }, modes: Self.modes(query.tagMode))
         let list: [AnimeEntry]
         if order == "match", let allowed {
             list = result.list.sorted { (allowed[index.cards[$0.card].id] ?? .max) < (allowed[index.cards[$1.card].id] ?? .max) }
@@ -164,7 +167,12 @@ import Foundation
                     .sorted { ($0.element.count ?? 0) != ($1.element.count ?? 0) ? ($0.element.count ?? 0) > ($1.element.count ?? 0) : $0.offset < $1.offset }.map(\.element)
                 options = Array((options.filter(\.selected) + rest.prefix(facet.shown)).prefix(max(facet.shown, chosen.count)))
             }
-            return TVAnimeFilterGroup(id: facet.key, title: facet.label + (facet.note.isEmpty ? "" : "（\(facet.note)）"), single: facet.single, options: options)
+            // The tags say how they go together with their switch, not with a note.
+            guard facet.key == TVAnimeTagMode.group else {
+                return TVAnimeFilterGroup(id: facet.key, title: facet.label + (facet.note.isEmpty ? "" : "（\(facet.note)）"), single: facet.single, options: options)
+            }
+            return TVAnimeFilterGroup(id: facet.key, title: facet.label, single: query.tagMode == .one, options: options,
+                                      modes: TVAnimeTagMode.allCases.map { TVAnimeOption(id: $0.rawValue, title: $0.title, selected: $0 == query.tagMode) })
         }
         let chosen = selection.mapValues(Set.init)
         out.presets = presets(index).map { preset in
@@ -200,7 +208,7 @@ import Foundation
     func applying(preset id: String, to query: TVAnimeQuery) -> TVAnimeQuery? {
         guard let index, let preset = presets(index).first(where: { $0.key == id }), !preset.random else { return nil }
         let on = arrange(query).presets.first { $0.id == id }?.selected == true
-        return TVAnimeQuery(filters: on ? [] : filters(preset.selection ?? [:]), preset: nil, sort: on ? nil : preset.sort, search: "")
+        return TVAnimeQuery(filters: on ? [] : filters(preset.selection ?? [:]), tagMode: query.tagMode, preset: nil, sort: on ? nil : preset.sort, search: "")
     }
 
     private func item(_ card: AnimeCard) -> JSONValue {

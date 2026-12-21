@@ -8,6 +8,8 @@ public struct SettingsPolicy: Sendable {
         case (.bool, .bool): break
         case (.string, .string(let text)):
             if section == "main", key == "knownServers" { try ServerHistory.validate(text) }
+            // The theme colour reaches styles only as a colour value, never as other text.
+            else if section == "appearance", key == "accent" { guard AccentPalette.isValid(text) else { throw CoreError.invalidSetting } }
             else { guard text.utf8.count <= 4096 else { throw CoreError.invalidSetting } }
         case (.number, .number(let number)):
             guard number.isFinite else { throw CoreError.invalidSetting }

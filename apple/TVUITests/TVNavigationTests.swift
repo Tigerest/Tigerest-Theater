@@ -324,11 +324,18 @@ final class TVNavigationTests: XCTestCase {
             app.staticTexts["tv.player.title"].label.contains("S01E01")
         }
         XCTAssertTrue(app.buttons["tv.player.pause"].exists)
+        // Back first hides visible controls (since 2.9.4), then leaves playback.
         XCUIRemote.shared.press(.menu)
+        if app.buttons["tv.player.reveal"].waitForExistence(timeout: 2) { XCUIRemote.shared.press(.menu) }
+        expect("Back leaves playback for the episode's details") { !app.buttons["tv.player.reveal"].exists && !app.buttons["tv.player.pause"].exists }
         XCTAssertTrue(app.buttons["tv.play"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["tv.player.pause"].exists)
+        expect("Its details are of the episode playing last") { app.staticTexts["tv.detail.title"].label == "启程" }
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(app.buttons["tv.item.fixture.episode.1"].waitForExistence(timeout: 5))
+        // 3.3.6: the episode list sits under the title of the details, so the
+        // card is checked on the season page, where Back lands on it.
+        let card = app.buttons["tv.item.fixture.episode.1"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        expect("Back lands on the episode's card in its season") { card.hasFocus }
     }
 
     func testEpisodeDetailsOfferOtherSeasonsWithoutGrowingBackStack() throws {
@@ -339,11 +346,19 @@ final class TVNavigationTests: XCTestCase {
         try select("tv.item.fixture.episode.1", in: app)
         XCTAssertTrue(app.buttons["tv.play"].waitForExistence(timeout: 5))
         try select("tv.detail.season.fixture.season.2", in: app)
+        // 3.3.6: the seasons sit under the title; choosing one brings its episodes up.
         let nextSeason = app.buttons["tv.item.fixture.episode.s2.2"]
         XCTAssertTrue(nextSeason.waitForExistence(timeout: 5))
         XCTAssertTrue(nextSeason.label.contains("S02E02"))
         try select("tv.item.fixture.episode.s2.2", in: app)
-        expect("Choosing a sibling updates the selected episode in place") { (nextSeason.value as? String) == "当前集" }
+        // 3.3.6: the page shows the chosen episode from its title down, and
+        // 返回 still names the season it came from.
+        expect("Choosing a sibling updates the selected episode in place") {
+            app.staticTexts["tv.detail.title"].label == "新的航线" && app.staticTexts["tv.header.trail"].label == "返回到 第 1 季"
+        }
+        expect("Its play button takes the focus") { app.buttons["tv.play"].hasFocus }
+        XCUIRemote.shared.press(.down)
+        expect("Its card in the list is the current one") { (nextSeason.value as? String) == "当前集" }
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Episode details and season selection"
         attachment.lifetime = .keepAlways

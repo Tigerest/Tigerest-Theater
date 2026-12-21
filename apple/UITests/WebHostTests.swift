@@ -16,6 +16,78 @@ final class WebHostTests: XCTestCase {
     @MainActor private var fixtureURL: String {
         ProcessInfo.processInfo.environment["TIGEREST_FIXTURE_URL"] ?? "http://127.0.0.1:18768/sub/"
     }
+    /// 3.3.6: native/serverSkinFilter.js in WKWebView. A skin on an Emby server
+    /// of 4.8 to 4.10 adds a script and a stylesheet to the page
+    /// (Tests/fixtures/skin.html); once the version is known the filter removes
+    /// them as the page is parsed, before the script runs. On a first visit
+    /// with no server in the web view's storage embycompat.js asks the server
+    /// before the page is parsed, so that visit is filtered too; a first visit
+    /// after another server's knows no version and is left alone, the next is
+    /// filtered. A stock page keeps its import map and apploader.js; Emby 4.11
+    /// and Jellyfin keep their skins. The web client's own stylesheet, scripts
+    /// and module, which apploader.js adds after parsing (and a page's script
+    /// later), stay and run on every page, Emby 4.10's too (Codex, stage 5).
+    @MainActor func testSkinTagsAreLeftOutOfTheEmbyPagesTheFilterKnows() {
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        let own = ["应用脚本 运行 ", "应用模块 运行 ", "详情脚本 运行 ", "应用样式 生效"]
+        let ran = ["皮肤脚本 运行1次", "样式表 在", "样式 生效", "载入器 运行"] + own
+        let filtered = ["皮肤脚本 未运行", "样式表 已删", "样式 未生效", "导入表 在", "载入器 运行"] + own
+        let stock = ["皮肤脚本 未运行", "导入表 在", "载入器 运行"] + own
+        // Each launch starts with empty storage: the servers visited in turn, and what
+        // the page says on a visit and after a reload.
+        let launches: [[(String, String, [String], [String])]] = [
+            [("skin49", "emby 4.9.1.80", filtered, filtered)],
+            [("skinstock", "emby 4.9.1.80", stock, stock), ("skin49", "emby 4.9.1.80", ran, filtered)],
+            [("skin411", "emby 4.11.0.0", ran, ran)],
+            [("skinjf", "jellyfin 10.11.11", ran, ran)],
+            [("skin410", "emby 4.10.2.0", filtered, filtered)],
+            [("stock410", "emby 4.10.2.0", stock, stock)],
+        ]
+        for visits in launches {
+            let app = makeApplication()
+            app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]
+            app.launch()
+            for (number, (server, version, first, next)) in visits.enumerated() {
+                if number > 0 {
+                    app.webViews.buttons["切换服务器"].tap()
+                    XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
+                    Thread.sleep(forTimeInterval: 0.8)
+                }
+                app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+                let field = app.textFields["服务器地址"]
+                XCTAssertTrue(field.waitForExistence(timeout: 10))
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                let current = field.value as? String ?? ""
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current == "服务器地址" ? 0 : current.count) + base + server)
+                app.buttons["连接服务器"].tap()
+                let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "皮肤夹具 " + server + " ")).firstMatch
+                func reads(_ visit: Int, _ parts: [String]) -> String {
+                    let end = Date().addingTimeInterval(30)
+                    var text = ""
+                    repeat {
+                        text = line.exists ? line.label : ""
+                        if text.contains("第\(visit)次"), text.contains("服务器 " + version), parts.allSatisfy(text.contains) { break }
+                        Thread.sleep(forTimeInterval: 0.3)
+                    } while Date() < end
+                    return text
+                }
+                let label = number == 0 ? server : "after-" + server
+                let one = reads(1, first)
+                XCTAssertTrue(one.contains("服务器 " + version) && first.allSatisfy(one.contains), label + " first visit: " + one)
+                keep(app, "skin-\(label)-first")
+                app.webViews.buttons["重新载入"].tap()
+                let two = reads(2, next)
+                XCTAssertTrue(two.contains("服务器 " + version) && next.allSatisfy(two.contains), label + " visit after a reload: " + two)
+                print("Skin fixture \(label): first «\(one)» next «\(two)»")
+                keep(app, "skin-\(label)-next")
+            }
+            app.terminate()
+        }
+    }
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
     @MainActor func testServerSelectionPreservesOldPageUntilHTMLLoadsAndClearsHistoryOnSuccess() {
         continueAfterFailure = false
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
@@ -461,6 +533,801 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
         app.buttons["验证选集"].tap()
         return app
+    }
+
+    /// A new theme colour repaints the progress bar during playback and leaves the
+    /// quality, the tracks and the position alone; reset and a bad value too (3.3.6).
+    @MainActor func testThemeColourChangesLeavePlaybackAlone() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证外观不动播放"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "外观设置不动播放通过", "外观设置失败")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 60), app.debugDescription)
+        // The line names the tracks chosen at each step, with subtitles off and with one chosen.
+        print("Appearance evidence: " + result.label)
+        XCTAssertTrue(result.label.hasPrefix("外观设置不动播放通过"), result.label)
+        XCTAssertTrue(result.label.contains("选字幕 基线[") && result.label.contains("sub:"), result.label)
+    }
+
+    /// Codex, Apple stage 4: native/detailPage.js mounts in WKWebView for real,
+    /// on Emby's item page markup (Tests/fixtures/index.html, 验证详情挂载): its
+    /// styles, a backdrop that loads and spreads, then an episode's number and
+    /// name and its still.
+    /// Codex, stage 5 (figure 27: on the iOS 26.0 runtime the web text drew as
+    /// boxes): the same words in the default font, the home's stack,
+    /// -apple-system, PingFang SC, system-ui and monospace, in the page and in a
+    /// frame the app injects nothing into. Evidence, printed and kept; asks only
+    /// that the comparison ran.
+    @MainActor func testFontsCompareInThePageAndAFrameWithoutTheAppsStyles() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        // The app's own (native) Chinese, for comparison with the web view's.
+        XCTAssertTrue(app.buttons["连接自建 Emby / Jellyfin 服务器"].waitForExistence(timeout: 10))
+        keep(app, "原生界面文字")
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["字体对比"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "字体对比")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 20), app.debugDescription)
+        print("Font comparison: " + result.label)
+        XCTAssertFalse(result.label.hasPrefix("字体对比失败"), result.label)
+        Thread.sleep(forTimeInterval: 0.5)
+        keep(app, "字体对比")
+    }
+
+    @MainActor func testTheDetailPageMountsInTheWebView() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证详情挂载"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "详情挂载通过", "详情挂载失败")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 30), app.debugDescription)
+        print("Detail mount evidence: " + result.label)
+        for key in ["帧换页电影", "帧换页单集"] {
+            print("Page change frames \(key): " + (result.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") } ?? "无"))
+        }
+        XCTAssertTrue(result.label.hasPrefix("详情挂载通过"), result.label)
+        keep(app, "detail-mounted")
+        // Codex, stage 5: the play button is hit at its centre, in screen coordinates
+        // (the web view's corner, the visual viewport's offset and scale).
+        func numbers(_ key: String) -> [Double] {
+            guard let part = result.label.components(separatedBy: " · ").first(where: { $0.hasPrefix(key + " ") }) else { return [] }
+            return part.dropFirst(key.count + 1).split(whereSeparator: { !"-0123456789.".contains($0) }).compactMap { Double($0) }
+        }
+        let play = numbers("播放键中心"), viewport = numbers("视口")
+        XCTAssertEqual(play.count, 2, result.label); XCTAssertEqual(viewport.count, 5, result.label)
+        guard play.count == 2, viewport.count == 5 else { return }
+        let web = app.webViews.firstMatch.frame, scale = viewport[4]
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + (play[0] - viewport[2]) * scale, dy: web.minY + (play[1] - viewport[3]) * scale)).tap()
+        let played = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "播放点中")).firstMatch
+        XCTAssertTrue(played.waitForExistence(timeout: 5), "the play button takes a tap at its centre: " + result.label)
+    }
+
+    /// Shared f52df49 (Codex): the Emby series page in the web view, with the home's bar and
+    /// the app's mark from the bundle, five tabs in one row and the whole season below
+    /// (Tests/fixtures/index.html, verifySeriesDetail). Real taps on a tab, the list, grid
+    /// and order switches and an episode's play button, then a finger scroll down to the
+    /// season's last episode and a tap on it. Each tap's effect is read from the status line,
+    /// with the scroll's trace (touches, scroll positions, the transitions' page copy coming
+    /// and going). With SERIES_WITHOUT_PAGE_COPY=1 (TEST_RUNNER_ in the environment) the
+    /// fixture keeps homeTransitions.js's offscreen copy of the page out, which tells the item
+    /// page's own scrolling from that copy's effect on it.
+    @MainActor func testTheSeriesPageTapsAndReachesTheSeasonsLastEpisode() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons[ProcessInfo.processInfo.environment["SERIES_WITHOUT_PAGE_COPY"] == "1" ? "剧集详情拦下页面副本" : "验证剧集详情"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "剧集详情就绪", "剧集详情失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        print("Series detail evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("剧集详情就绪"), status.label)
+        for part in ["选项卡 剧集|评论|演职人员|作品资料|相关推荐 一行 当前 episodes", "3 / 28 集已看", "共 28 张 末张 e1-28", "横向溢出 无", "原标 home-art/tigerest.png"] {
+            XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
+        }
+        if app.windows.firstMatch.frame.width < 600 { XCTAssertTrue(status.label.contains("间距 标签高 44 "), status.label) }
+        keep(app, "剧集详情-顶部")
+        let web = app.webViews.firstMatch
+        func named(_ label: String, prefix: Bool = false) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: prefix ? "label BEGINSWITH %@" : "label == %@", label)).firstMatch
+        }
+        func expect(_ effect: String, after what: String) {
+            let done = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", effect)).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), what + " → " + effect + " · " + status.label)
+        }
+        // Tabs, switches and a play button, each a real tap at its place on screen.
+        for (label, effect) in [("演职人员", "标签 cast"), ("剧集", "标签 episodes"), ("列表视图", "视图 列表"), ("网格视图", "视图 网格"),
+                                ("改为倒序", "排序 倒序 首张 e1-28"), ("改为正序", "排序 正序 首张 e1-1")] {
+            let target = named(label)
+            for _ in 0..<6 where !(target.exists && target.isHittable) { web.swipeUp(velocity: .slow) }
+            XCTAssertTrue(target.isHittable, label + " · " + app.debugDescription)
+            target.tap(); expect(effect, after: label)
+        }
+        // On touch (no hover) the quick play button is clear and lets taps through by
+        // design (detailPage.js): a tap where it sits opens that episode's page.
+        // Frames first: asking whether a card takes taps while it still flies can throw.
+        func onScreen(_ element: XCUIElement) -> Bool {
+            element.exists && element.frame.height > 0 && element.frame.minY > web.frame.minY + 60 && element.frame.maxY <= web.frame.maxY + 1
+        }
+        let card = named("第 04 集 标题4", prefix: true), quick = named("播放第 04 集 标题4")
+        for _ in 0..<8 where !(onScreen(card) && quick.frame.maxY < web.frame.maxY - 8) { web.swipeUp(velocity: .slow) }
+        print("Series detail quick play on touch: hittable \(quick.isHittable) at \(quick.frame), card \(card.frame) · " + status.label)
+        keep(app, "剧集详情-第4集")
+        XCTAssertTrue(card.isHittable && quick.frame.maxY < web.frame.maxY - 8, "第 4 集没有滑到屏上 \(card.frame) · " + status.label)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: quick.frame.midX, dy: quick.frame.midY)).tap()
+        expect("打开 e1-4", after: "第 4 集剧照中央（快捷播放键处）")
+        // Down to the season's last card with a finger, until it is whole on screen below the bar.
+        // (The page ends at that card: at the bottom of the scroll it meets the screen's edge.)
+        let last = named("第 28 集 本季末集", prefix: true)
+        var swipes = 0
+        while swipes < 30 && !onScreen(last) {
+            web.swipeUp(velocity: .slow); swipes += 1
+        }
+        print("Series detail last card after \(swipes) swipes: \(last.frame) in \(web.frame) · " + status.label)
+        XCTAssertTrue(last.isHittable && last.frame.maxY <= web.frame.maxY + 1, "本季末集 \(swipes) 次上滑后仍在 \(last.frame) · " + status.label)
+        keep(app, "剧集详情-本季末集")
+        last.tap(); expect("打开 e1-28", after: "本季末集")
+        print("Series detail actions: " + status.label.components(separatedBy: " · 动作 ").last!)
+    }
+
+    /// Shared 2df932a/e4e5fee (Codex): an episode below 50em with the app's own safe areas
+    /// (Tests/fixtures/index.html, verifyEpisodeActions): one wide image right under the bar
+    /// and none left blank without art, the actions on one row and each hit-testable (play;
+    /// resume with a trailer; resume as an administrator), watch together arriving late as a
+    /// round button, and long track choices inside the window. Then real taps on each action
+    /// and on two track fields. On the iPad (wider than 50em) the layout is the wide one: its
+    /// figures are kept, the phone's row rules are not asked of it.
+    @MainActor func testTheEpisodeActionsFitAndTakeTaps() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证单集操作"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "单集操作就绪", "单集操作失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        print("Episode actions evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("单集操作就绪"), status.label)
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        // 627a84e: near the bottom edge each track's sheet opens above it; other menus, a
+        // fullscreen sheet and a row with room below keep Emby's placement.
+        // 1300a51: beside a long version and audio name the subtitle's "关" and "关闭" keep room
+        // between its icon and arrow, and both ends of the field take the tap.
+        var parts = ["超宽 无", "页面横向溢出 无", "字幕关闭态 正常", "版本/音频/字幕 above↑/above↑/above↑ · 其他菜单 bottom 全屏 bottom · 宽松时 bottom/bottom/bottom"]
+        if phone { parts += ["重复图 无", "无图 贴顶栏 藏图 贴顶栏", "圆 · 续播管理员加一起看"] }
+        for part in parts { XCTAssertTrue(status.label.contains(part), part + " · " + status.label) }
+        // Every action takes a tap at its icon, at once or once layout settles (the fixture looks
+        // again 400 ms later and says so), the main button included (2b57a94): its icon whole and
+        // inside it, a tap at its icon and its middle, its clock whole, inside and clear of the
+        // icon. That is geometry, judged on every runtime. Only the row count depends on the
+        // words' widths: a runtime that draws Chinese as boxes (the iOS 26.0 simulator) gives them
+        // widths the page meets nowhere real, so there the phone's one-line rows aren't judged.
+        let glyphs = !status.label.contains("中文字形缺失")
+        if !glyphs { print("Episode actions: this runtime has no Chinese glyphs; row counts not judged") }
+        // On an iPad every set stays on one row, the administrator's six with an hour on the clock too (eb4dcb1).
+        for name in ["播放", "预告片", "续播管理员", "续播管理员加一起看", "六控长进度"] {
+            let reachable = "(全可点|点不中 [^·]* 稍后全可点)"
+            let rows = glyphs && (!phone || name == "播放" || name == "预告片") ? " 1 行" : " [0-9]+ 行"
+            let pattern = " · " + name + " " + reachable + rows + "[^·]* 主钮 图标[^·]* 正常"
+            XCTAssertNotNil(status.label.range(of: pattern, options: .regularExpression), name + " · " + status.label)
+        }
+        // Codex (C review, 2036607): the watch-together icon is the shared SVG as drawn, in the
+        // admin's six controls and the viewer's five.
+        let drawn = "一起看图标 SVG1 图形[1-9][0-9]* [0-9]+x[0-9]+ 正常"
+        XCTAssertNotNil(status.label.range(of: "续播管理员加一起看 [^·]*· " + drawn, options: .regularExpression), status.label)
+        XCTAssertNotNil(status.label.range(of: "五控 " + drawn, options: .regularExpression), status.label)
+        keep(app, "单集操作-顶部")
+        let web = app.webViews.firstMatch
+        // The resume button is named by its icon, words and time (▶ 继续播放 10:42).
+        func named(_ label: String) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: label == "继续播放" ? "label CONTAINS %@" : "label == %@", label)).firstMatch
+        }
+        func expect(_ effects: [String], after what: String) {
+            let done = app.staticTexts.matching(NSCompoundPredicate(orPredicateWithSubpredicates: effects.map { NSPredicate(format: "label CONTAINS %@", $0) })).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), what + " → " + effects.joined(separator: "|") + " · " + status.label)
+        }
+        for (label, effects) in [("一起看", ["点中 一起看"]), ("标记已看", ["点中 标记已看"]), ("收藏", ["点中 收藏"]), ("删除", ["点中 删除"]),
+                                 ("更多", ["点中 更多"]), ("继续播放", ["点中 继续播放", "播放 ep-4"]), ("音频", ["菜单 音频"]), ("版本", ["菜单 版本"]),
+                                 ("字幕", ["菜单 字幕 值 关 点在 右端"])] {
+            // The subtitle field is tapped on its arrow: the fixture marks the field's last 14 px (the
+            // mark takes no hits, so XCUITest never calls it hittable; it must be on screen).
+            let target = label == "字幕" ? named("字幕箭头") : named(label)
+            func ready() -> Bool { label == "字幕" ? target.exists && web.frame.insetBy(dx: 0, dy: 40).contains(CGPoint(x: target.frame.midX, y: target.frame.midY)) : target.exists && target.isHittable }
+            for _ in 0..<3 where !ready() { web.swipeUp(velocity: .slow) }
+            XCTAssertTrue(ready(), label + " · buttons " + web.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minY))" }.joined(separator: ",") + " · " + status.label)
+            if label == "字幕" {
+                print("Episode actions subtitle arrow: \(target.frame)")
+                target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else { target.tap() }
+            expect(effects, after: label)
+        }
+        keep(app, "单集操作-点按后")
+        print("Episode actions taps: " + status.label.components(separatedBy: " · 动作 ").last!)
+    }
+
+    /// Codex (C review, 2036607): a viewer's five controls (resume 10:42, watch together, watched,
+    /// favourite, more) as the last screen. On a phone with Chinese glyphs the resume button keeps
+    /// its words beside the icon and the time; the six-control case folding them is expected. On a
+    /// wide page the watch-together icon and words share one line. Fixture: verifyEpisodeActions.
+    @MainActor func testTheViewersFiveEpisodeControls() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证单集五控"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "单集操作就绪", "单集操作失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 60), app.debugDescription)
+        print("Viewer controls evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("单集操作就绪"), status.label)
+        let five = status.label.components(separatedBy: " · ").first { $0.hasPrefix("续播普通加一起看 ") } ?? ""
+        print("Viewer five controls: " + five)
+        XCTAssertTrue(five.hasPrefix("续播普通加一起看 全可点"), status.label)
+        XCTAssertNotNil(five.range(of: "时间 10:42 主钮 [^·]* 正常 宽[0-9]+ ", options: .regularExpression), five)
+        XCTAssertNotNil(status.label.range(of: "五控 一起看图标 SVG1 图形[1-9][0-9]* [0-9]+x[0-9]+ 正常", options: .regularExpression), status.label)
+        let phone = app.windows.firstMatch.frame.width < 600
+        if phone, !status.label.contains("中文字形缺失") {
+            XCTAssertTrue(five.contains("文案 继续播放 宽"), five)
+        }
+        if !phone { XCTAssertTrue(status.label.contains("五控 一起看图标") && status.label.contains("一起看图文 同一行"), status.label) }
+        // Codex (f92214f review): with Emby's wide rules an iPad shows one 继续播放 and keeps 标记已看 inside its circle.
+        // (A phone's six controls fold the main button's words away, so none there; never two.)
+        XCTAssertNotNil(status.label.range(of: "六控 续播文字 " + (phone ? "[01]" : "1") + " 份 圆钮出界 无 ", options: .regularExpression), status.label)
+        XCTAssertTrue(status.label.contains("五控 续播文字 1 份 圆钮出界 无"), status.label)
+        keep(app, "单集操作-五控")
+    }
+
+    @MainActor private func openFixtureCheck(_ name: String, ready: String, failed: String) -> (XCUIApplication, XCUIElement) {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons[name]
+        for _ in 0..<5 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", ready, failed)).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 40), app.debugDescription)
+        return (app, status)
+    }
+
+    /// Shared fab4af7/d532713 (Codex), the user's case: Emby merges two folders into one show and
+    /// season 2 keeps the other folder's SeriesId. Opened from S2E3, the picker lists only the two
+    /// real seasons (no season detail entry); the native picker switches to season 1 (12 episodes)
+    /// and back (11), the watched count and titles following. Fixture: verifySeriesDetail(false, {entry}).
+    @MainActor func testMergedSeasonsSwitchThroughTheNativePicker() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证合并季", ready: "合并季就绪", failed: "剧集详情失败")
+        print("Merged seasons evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("合并季就绪"), status.label)
+        for part in ["入口 episode", "归属 是/是/否", "中心可点 是", "横向溢出 无",
+                     "初始 季 s2 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 11 张 首张 e2-1 末张 e2-11 · 已看 2 / 11 集已看 · 首张标题 01S2 标题1"] {
+            XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
+        }
+        keep(app, "合并季-S2E3")
+        let web = app.webViews.firstMatch
+        func choose(_ season: String, expect: String) {
+            let picker = web.popUpButtons.firstMatch.exists ? web.popUpButtons.firstMatch
+                : web.descendants(matching: .any).matching(NSPredicate(format: "value == %@ OR label == %@", season == "第 1 季" ? "第 2 季" : "第 1 季", season == "第 1 季" ? "第 2 季" : "第 1 季")).firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 5), web.debugDescription)
+            print("Merged seasons picker: \(picker.elementType.rawValue) \(picker.label) \(String(describing: picker.value)) \(picker.frame)")
+            for _ in 0..<4 where !picker.isHittable { web.swipeUp() }
+            picker.tap()
+            let option = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND NOT (elementType IN %@)", season,
+                [XCUIElement.ElementType.popUpButton.rawValue, XCUIElement.ElementType.staticText.rawValue])).firstMatch
+            if !option.waitForExistence(timeout: 5) { print("Merged seasons menu: " + app.debugDescription) }
+            keep(app, "合并季-原生选择器-" + season.replacingOccurrences(of: " ", with: ""))
+            XCTAssertTrue(option.exists, "native picker shows " + season)
+            option.tap()
+            let changed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expect)).firstMatch
+            XCTAssertTrue(changed.waitForExistence(timeout: 10), expect + " · " + status.label)
+        }
+        choose("第 1 季", expect: "切换 季 s1 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 12 张 首张 e1-1 末张 e1-12 · 已看 3 / 12 集已看 · 首张标题 01S1 标题1")
+        keep(app, "合并季-切到第1季")
+        choose("第 2 季", expect: "共 11 张 首张 e2-1 末张 e2-11 · 已看 2 / 11 集已看 · 首张标题 01S2 标题1")
+        keep(app, "合并季-回到第2季")
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "合并季就绪")).firstMatch
+        print("Merged seasons after switching: " + last.label)
+    }
+
+    /// Shared d532713 (Codex): a direct link to a season keeps its episode list and hides the tabs
+    /// whose sections are empty (an empty cast scroller, hidden related items, no about links).
+    @MainActor func testADirectSeasonLinkHidesItsEmptyTabs() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证季页直达", ready: "合并季就绪", failed: "剧集详情失败")
+        print("Direct season evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("合并季就绪"), status.label)
+        for part in ["入口 season", "初始 季 s1 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 12 张", "横向溢出 无"] {
+            XCTAssertTrue(status.label.contains(part), part + " · " + status.label)
+        }
+        XCTAssertNotNil(status.label.range(of: "标签 episodes(\\|comments)? 当前 episodes", options: .regularExpression), status.label)
+        keep(app, "季页直达")
+    }
+
+    /// Shared e791381 (Codex): with the motion script this app injects, a series opened from a wall
+    /// returns there (its poster's scroll restored) after a title link, a resume link, the next
+    /// episode of the same show and an episode of a merged sibling; other servers' links stay native.
+    /// The routes are those of tests/test_episode_motion_ui.cjs. Fixture: verifyReturnRoutes.
+    @MainActor func testEpisodeLinksReturnThroughTheSeriesToTheWall() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证返回路线", ready: "返回路线就绪", failed: "返回路线失败")
+        print("Return routes evidence: " + status.label)
+        XCTAssertTrue(status.label.hasPrefix("返回路线就绪 · 一致 6/6"), status.label)
+        XCTAssertTrue(status.label.contains("回墙落点 160/160/160/160"), status.label)
+        keep(app, "返回路线")
+    }
+
+    /// Shared bb5a900/2036607 (Codex): Emby's "hide episode spoilers" setting, read from its
+    /// usersettings module, hides an unwatched episode's still, title and synopsis in the season
+    /// grid and at the top of its page (its art never asked for), keeps its number, the whole
+    /// season and the tracks, and follows the setting after a return and when it changes; a
+    /// watched episode, the setting off and a server without the module show everything
+    /// (Tests/fixtures/index.html, verifySpoilers).
+    @MainActor func testEpisodeSpoilerSettingHidesOnlyUnwatched() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        let button = app.buttons["验证防剧透"]
+        for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }
+        button.tap()
+        func status(_ prefix: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", prefix, "防剧透失败")).firstMatch
+        }
+        for (n, name) in [(1, "防剧透-选集-开"), (2, "防剧透-单集-未看"), (3, "防剧透-单集-已看")] {
+            let shown = status("防剧透 第\(n)步")
+            XCTAssertTrue(shown.waitForExistence(timeout: 40), name + " · " + app.debugDescription)
+            print("Spoiler step \(n): " + shown.label)
+            XCTAssertFalse(shown.label.hasPrefix("防剧透失败"), shown.label)
+            keep(app, name)
+        }
+        let done = status("防剧透就绪")
+        XCTAssertTrue(done.waitForExistence(timeout: 40), app.debugDescription)
+        print("Spoiler evidence: " + done.label)
+        XCTAssertTrue(done.label.hasPrefix("防剧透就绪"), done.label)
+        let hidden = "共28 未看隐藏 25/25 已看照常 3/3"
+        for part in ["选集 开 " + hidden + " 标题一行 28/28 未看剧照请求 0", "返回后 " + hidden, "关 共28 未看隐藏 0/25 已看照常 3/3",
+                     "再开 " + hidden + " 标题一行 28/28 未看剧照请求 0",
+                     "单集 未看开 隐藏 标题 第 1 季 · 第 4 集 集号行 无 不显示 简介/横幅/剧照/顶图 剧照请求 0 选轨 3 项 主钮 有 顶距 "] {
+            XCTAssertTrue(done.label.contains(part), part + " · " + done.label)
+        }
+        // On a phone the protected episode starts right below the bar (shared test: -1...16 px).
+        let gap = done.label.range(of: "未看开 隐藏 标题 第 1 季 · 第 4 集 集号行 无 [^·]* 顶距 -?[0-9]+ · 再进入 隐藏", options: .regularExpression)
+        XCTAssertNotNil(gap, done.label)
+        if let gap, app.windows.firstMatch.frame.width < 600,
+           let value = Int(done.label[gap].split(separator: " ").drop(while: { $0 != "顶距" }).dropFirst().first ?? "") {
+            XCTAssertTrue((-1...16).contains(value), "顶距 \(value) · " + done.label)
+        }
+        for state in ["已看开", "未看无设置", "未看关"] {
+            let pattern = "单集 " + state + " 显示 标题 灵魂长眠之地 集号行 第 1 季 · 第 4 集 不显示 [^·]*剧照请求 [1-9][0-9]* 选轨 3 项 主钮 有 顶距 -?[0-9]+ · 再进入 显示"
+            XCTAssertNotNil(done.label.range(of: pattern, options: .regularExpression), state + " · " + done.label)
+        }
+    }
+
+    /// Codex, Apple stage 4 supplement (task d): the app's 16 pt back strip
+    /// lies over the web view's left edge (WebHost.swift). On the real home
+    /// (Tests/fixtures/gallery.html), taps at screen coordinates on the left
+    /// row arrow's own left edge and middle, a drag along the row, a swipe in
+    /// from the left edge and a tap on the tab bar each do what they should,
+    /// upright and, on a phone, on its side.
+    @MainActor func testTheHomesArrowsAndTabsClearTheBackStrip() throws {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edge")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏")] + (phone ? [(.landscapeLeft, "横屏")] : []) {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            try edgeChecks(app, status, name)
+        }
+    }
+
+    /// 7278ded: on a pale picture the home's text stays readable, and on a
+    /// phone a short title's shade spans the hero with no hard edge on its
+    /// right. The pictures are judged from the kept screenshots.
+    @MainActor func testTheHomeOnAPalePictureWithAShortTitle() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edgebright")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        Thread.sleep(forTimeInterval: 2)
+        print("Pale home: web view \(app.webViews.firstMatch.frame)")
+        keep(app, "首页-亮图-短标题")
+    }
+
+    /// 3.3.6 (Codex, stage 5): a finger drags the home's poster row both ways, at
+    /// least half a card each, upright and lying down; a drag opens nothing, and
+    /// the next tap after it still chooses a poster and a second one opens it. A
+    /// plain overflow-x list beside it (the fixture's control) has to scroll too,
+    /// or the simulator, not the home, is at fault. Tests/fixtures/gallery.html at
+    /// /edgeprobe/. (On the iPad the row moved about 10 px and sprang back until
+    /// ipadResponsive.css gave the home a compositing layer of its own.)
+    @MainActor func testAFingerDragsTheHomesRowBothWays() throws {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeprobe")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func numbers(_ key: String) -> [Double] {
+            field(key).split(whereSeparator: { !"-0123456789.".contains($0) }).compactMap { Double($0) }
+        }
+        func probe(_ key: String) -> Double {
+            guard let range = field("探针").range(of: " " + key + "(-?[0-9]+)", options: .regularExpression) else { return .nan }
+            return Double(field("探针")[range].dropFirst(key.count + 1)) ?? .nan
+        }
+        var outcome: [String] = []
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏"), (.landscapeLeft, "横屏")] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            app.buttons["行居中"].tap(); Thread.sleep(forTimeInterval: 0.6)
+            let openedBefore = field("打开")
+            let web = app.webViews.firstMatch.frame, viewport = numbers("视口偏移"), origin = app.coordinate(withNormalizedOffset: .zero)
+            let scale = viewport.count > 2 ? max(viewport[2], 0.01) : 1
+            func point(_ x: Double, _ y: Double) -> XCUICoordinate {
+                origin.withOffset(CGVector(dx: web.minX + (x - viewport[0]) * scale, dy: web.minY + (y - viewport[1]) * scale))
+            }
+            let pitch = numbers("行尺寸").count > 3 ? numbers("行尺寸")[3] : 0
+            XCTAssertGreaterThan(pitch, 40, status.label)
+            print("Drag \(name) setup: web view \(web) · " + status.label)
+            // Each drag: where it starts, how far (the start's x minus where it ends), and what it has to move.
+            func drag(_ what: String, from start: [Double], by distance: Double, least: Double) {
+                point(start[0], start[1]).press(forDuration: 0.05, thenDragTo: point(start[0] - distance, start[1]), withVelocity: 600, thenHoldForDuration: 0.1)
+                Thread.sleep(forTimeInterval: 1.4)
+                let moved = probe("一秒") - probe("起点"), report = field("探针")
+                outcome.append("\(name) \(what) 移\(moved.isFinite ? String(Int(moved)) : "?")：" + report)
+                print("Drag " + outcome.last!)
+                XCTAssertGreaterThanOrEqual(moved * (distance > 0 ? 1 : -1), least, "\(name) \(what) moves at least \(Int(least)) px: " + report)
+                XCTAssertFalse(report.contains("click"), "\(name) \(what) is no tap: " + report)
+            }
+            let width = Double(web.width) / scale
+            // The plain list first, then the row, so the tap below comes right after a drag of the row
+            // (Codex, 344bd09).
+            let control = numbers("对照")
+            drag("对照-左拖", from: [width * 0.7, control[2]], by: width * 0.4, least: 65)
+            drag("对照-右拖", from: [width * 0.3, control[2]], by: -width * 0.4, least: 65)
+            drag("行-海报左拖", from: numbers("海报70"), by: width * 0.4, least: pitch / 2)
+            drag("行-海报右拖", from: numbers("海报30"), by: -width * 0.4, least: pitch / 2)
+            // (A title the tab bar lies over, a phone's lying down, is no place to start.)
+            let bar = field("底栏").range(of: "(?<=^y)[0-9]+", options: .regularExpression).flatMap { Double(field("底栏")[$0]) }, title = numbers("标题70")
+            if bar == nil || title[1] < bar! - 12 { drag("行-标题左拖", from: title, by: width * 0.4, least: pitch / 2) }
+            else { outcome.append("\(name) 行-标题左拖 跳过：标题 y\(Int(title[1])) 在底栏 y\(Int(bar!)) 下") }
+            XCTAssertEqual(field("打开"), openedBefore, "no drag opened a work: " + status.label)
+            XCTAssertEqual(field("页面"), "#", status.label)
+            // The next tap after a drag chooses the poster under it; a second tap opens it.
+            // (Opening only records the work here; the page stays.)
+            let chosen = Int(numbers("选中").first ?? -1)
+            let target = Int(numbers("海报30").last ?? -1) != chosen ? numbers("海报30") : numbers("海报70"), index = Int(target.last ?? -1)
+            XCTAssertNotEqual(chosen, index, status.label)
+            if let bar, target[1] >= bar - 12 {
+                outcome.append("\(name) 松手后点按 跳过：海报中心 y\(Int(target[1])) 在底栏 y\(Int(bar)) 下"); continue
+            }
+            point(target[0], target[1]).tap()
+            XCTAssertTrue(waitFor(3) { Int(numbers("选中").first ?? -1) == index }, "the tap after a drag chooses the poster: " + status.label)
+            XCTAssertEqual(field("打开"), openedBefore, "a first tap only chooses: " + status.label)
+            // A second press, not a double tap: a moment after the first.
+            let first = Date()
+            Thread.sleep(forTimeInterval: 0.8)
+            point(target[0], target[1]).tap()
+            let gap = Date().timeIntervalSince(first)
+            let opened = waitFor(3) { field("打开") != openedBefore }
+            print("Drag \(name) second tap \(String(format: "%.2f", gap)) s after the first: " + field("探针") + " · 打开 " + field("打开"))
+            XCTAssertTrue(opened, "and a second tap opens it: " + status.label)
+            // Only the work chosen is added to what was opened.
+            let work = field("选中作品")
+            XCTAssertEqual(field("打开"), (openedBefore == "无" ? "" : openedBefore + ",") + work, "the second tap opens the work chosen, and only it: " + status.label)
+            outcome.append("\(name) 松手后点按 选中#\(index)（\(work)）打开 " + field("打开"))
+            keep(app, "横滑-" + name)
+            // Noted, not asked: a second tap right after the first (as soon as the choice shows).
+            if name == "竖屏" {
+                let next = numbers("海报70"), quick = Int(next.last ?? -1), before = field("打开")
+                point(next[0], next[1]).tap()
+                let chose = waitFor(3) { Int(numbers("选中").first ?? -1) == quick }, at = Date()
+                point(next[0], next[1]).tap()
+                let gap = Date().timeIntervalSince(at)
+                let quickOpened = waitFor(2) { field("打开") != before }
+                print("Drag 竖屏 quick second tap (chosen \(chose), \(String(format: "%.2f", gap)) s): " + (quickOpened ? "opened" : "not opened") + " · " + field("探针"))
+            }
+        }
+        print("Drag outcome:\n" + outcome.joined(separator: "\n"))
+    }
+
+    /// Codex, stage 5 (iPad 横滑): finger drags along the home's row and along a
+    /// plain overflow-x list (Tests/fixtures/gallery.html at /edgeprobe/), from a
+    /// poster and from a title, both ways, quick, slow and after a long press,
+    /// with what the page saw of each touch. Prints its findings; run with
+    /// EDGE_DRAG_PROBE (TEST_RUNNER_EDGE_DRAG_PROBE=1).
+    @MainActor func testRowDragProbe() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["EDGE_DRAG_PROBE"] != nil, "a probe: EDGE_DRAG_PROBE")
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edgeprobe")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏"), (.landscapeLeft, "横屏")] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            func field(_ key: String) -> String {
+                status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+            }
+            func number(_ key: String, _ index: Int = 0) -> Double {
+                let parts = field(key).split(whereSeparator: { !"-0123456789.".contains($0) }).compactMap { Double($0) }
+                return parts.indices.contains(index) ? parts[index] : -1
+            }
+            let web = app.webViews.firstMatch.frame
+            let offset = (x: number("视口偏移", 0), y: number("视口偏移", 1)), scale = max(number("视口偏移", 2), 0.01)
+            // Page (layout viewport) to screen: the web view's corner, the visual viewport's offset and scale.
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            func point(_ x: Double, _ y: Double) -> XCUICoordinate {
+                origin.withOffset(CGVector(dx: web.minX + (x - offset.x) * scale, dy: web.minY + (y - offset.y) * scale))
+            }
+            let width = Double(web.width) / scale
+            print("Probe \(name) setup: web view \(web) · " + status.label)
+            let poster = number("海报中线"), title = number("标题中线"), control = number("对照", 2)
+            let drags: [(String, Double, Double, Double, TimeInterval, XCUIGestureVelocity, TimeInterval)] = [
+                ("行-海报-左拖", poster, 0.7, 0.3, 0.05, 600, 0.1), ("行-海报-右拖", poster, 0.3, 0.7, 0.05, 600, 0.1),
+                ("行-标题-左拖", title, 0.7, 0.3, 0.05, 600, 0.1), ("行-海报-快扫", poster, 0.7, 0.3, 0, 2500, 0),
+                ("行-海报-长按后拖", poster, 0.7, 0.3, 0.8, 400, 0.1),
+                ("对照-左拖", control, 0.7, 0.3, 0.05, 600, 0.1), ("对照-右拖", control, 0.3, 0.7, 0.05, 600, 0.1),
+            ]
+            var lines: [String] = []
+            for (label, y, from, to, press, velocity, hold) in drags where y > 0 {
+                point(width * from, y).press(forDuration: press, thenDragTo: point(width * to, y), withVelocity: velocity, thenHoldForDuration: hold)
+                Thread.sleep(forTimeInterval: 1.4)
+                lines.append(label + "：" + field("探针"))
+            }
+            // One page style at a time (the fixture's 下一种样式), the same left drag on a poster.
+            if name == "竖屏" {
+                let styles = app.buttons["下一种样式"]
+                for _ in 0..<2 {
+                    styles.tap(); Thread.sleep(forTimeInterval: 0.6)
+                    for key in ["海报中线", "对照"] {
+                        let y = key == "对照" ? number("对照", 2) : number(key)
+                        guard y > 0 else { continue }
+                        point(width * 0.7, y).press(forDuration: 0.05, thenDragTo: point(width * 0.3, y), withVelocity: 600, thenHoldForDuration: 0.1)
+                        Thread.sleep(forTimeInterval: 1.4)
+                        lines.append(field("探针样式") + " · " + key + "：" + field("探针"))
+                    }
+                }
+                styles.tap()
+            }
+            print("Probe \(name) results:\n" + lines.joined(separator: "\n"))
+            keep(app, "横滑探针-" + name)
+        }
+    }
+
+    /// Codex, stage 5: the banner editor a long press on a library opens stays
+    /// inside the safe area, its buttons too, upright and lying down; × closes it.
+    /// Tests/fixtures/gallery.html at /edge/.
+    @MainActor func testTheBannerEditorKeepsInsideTheSafeArea() throws {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + (ProcessInfo.processInfo.environment["BANNER_SELECT_FIX"] == nil ? "edgebanner" : "edgebannerfix"))
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func value(_ key: String, _ name: String) -> Double {
+            guard let range = field(key).range(of: "(?<=" + name + ")-?[0-9.]+", options: .regularExpression) else { return .nan }
+            return Double(field(key)[range]) ?? .nan
+        }
+        func span(_ key: String, _ name: String) -> (Double, Double) {
+            guard let range = field(key).range(of: "(?<=" + name + ")-?[0-9.]+--?[0-9.]+", options: .regularExpression) else { return (.nan, .nan) }
+            let text = String(field(key)[range]), cut = text.dropFirst().firstIndex(of: "-")!
+            return (Double(text[..<cut]) ?? .nan, Double(text[text.index(after: cut)...]) ?? .nan)
+        }
+        var outcome: [String] = []
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "竖屏"), (.landscapeLeft, "横屏")] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            let web = app.webViews.firstMatch.frame, origin = app.coordinate(withNormalizedOffset: .zero)
+            // The second library brought to the middle (a phone lying down shows the row further down).
+            func libraryAt() -> [Double] { field("库横幅").split(separator: ",").compactMap { Double($0) } }
+            app.webViews.buttons["库居中"].tap()
+            Thread.sleep(forTimeInterval: 0.8)
+            let library = libraryAt()
+            XCTAssertEqual(library.count, 2, status.label)
+            let viewport = field("视口").split(separator: "x").compactMap { Double($0) }
+            let top = Double(field("安全上")) ?? 0, bottom = value("安全区", "下"), left = value("安全区", "左"), right = value("安全区", "右")
+            keep(app, "横幅编辑前-" + name)
+            origin.withOffset(CGVector(dx: web.minX + library[0], dy: web.minY + library[1])).press(forDuration: 0.9)
+            // Open, the editor is modal and the page around it (the status line too) is out of reach:
+            // it is measured as the system sees it, in the web view's coordinates.
+            let editor = app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH '更换'")).firstMatch
+            guard editor.waitForExistence(timeout: 5) else {
+                keep(app, "横幅编辑未见-" + name)
+                print("Banner editor not seen, the web view: " + app.webViews.firstMatch.debugDescription)
+                return XCTFail("\(name): a long press at \(library) opens the banner editor: " + status.label)
+            }
+            Thread.sleep(forTimeInterval: 0.6)
+            // The finger still down when the editor opens under it: the system's own long press
+            // can then select the editor's text and show its edit menu (stage 5, iPhone). Logged,
+            // with a picture, for the shared page to decide; not this test's verdict.
+            let menu = ["Copy", "拷贝", "Look Up", "查询"].contains { app.menuItems[$0].exists || app.buttons[$0].exists }
+            func local(_ frame: CGRect) -> CGRect { frame.offsetBy(dx: -web.minX, dy: -web.minY) }
+            let found = editor.buttons.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+            let box = local(editor.frame), buttons = found.map { local($0.frame) }
+            let named = zip(found, buttons).map { "\($0.0.label)@x\(Int($0.1.minX))-\(Int($0.1.maxX)) y\(Int($0.1.minY))-\(Int($0.1.maxY))" }.joined(separator: " ")
+            let low = buttons.map(\.maxY).max() ?? .nan
+            let line = "\(name) 视口 \(viewport.map { Int($0) }) 安全区 上\(top) 下\(bottom) 左\(left) 右\(right) 编辑框 x\(Int(box.minX))-\(Int(box.maxX)) y\(Int(box.minY))-\(Int(box.maxY)) 按钮\(buttons.count)个 最低\(Int(low)) 按住处\(library.map { Int($0) }) 系统选字菜单\(menu ? "出现" : "无")"
+            outcome.append(line); print("Banner editor " + line)
+            keep(app, "横幅编辑-" + name)
+            XCTAssertGreaterThanOrEqual(box.minY, top, line)
+            XCTAssertLessThanOrEqual(box.maxY, viewport[1] - bottom, line)
+            XCTAssertGreaterThanOrEqual(box.minX, left, line)
+            XCTAssertLessThanOrEqual(box.maxX, viewport[0] - right, line)
+            XCTAssertLessThanOrEqual(low, viewport[1] - bottom, "the buttons end above the home indicator: " + line)
+            for button in buttons { XCTAssertTrue(button.minX >= left && button.maxX <= viewport[0] - right, line + " · " + named) }
+            print("Banner editor buttons " + named)
+            let close = editor.buttons["关闭"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 3) && close.isHittable, editor.debugDescription)
+            // With the edit menu up, its selection handle can sit on × (iPhone): a tap on the
+            // editor's empty foot clears the selection first.
+            if menu { editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.985)).tap(); Thread.sleep(forTimeInterval: 0.6) }
+            close.tap()
+            XCTAssertTrue(waitFor(3) { !editor.exists }, "× closes it: " + app.webViews.firstMatch.debugDescription)
+            XCTAssertTrue(status.waitForExistence(timeout: 3) && waitFor(3) { field("横幅编辑").hasPrefix("无") }, "× closes it")
+        }
+        print("Banner editor outcome:\n" + outcome.joined(separator: "\n"))
+    }
+
+    /// Codex, stage 5: frame times of the banner's crossfade in WebKit (下一部, three times,
+    /// each measured for 1.2 s from the click). Simulator figures: relative, not a device's.
+    @MainActor func testTheBannerCrossfadeFrameTimes() throws {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgebanner")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        let next = app.webViews.buttons["下一部"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.webViews.firstMatch.debugDescription)
+        for round in 1...3 {
+            next.tap()
+            XCTAssertTrue(waitFor(4) { field("帧横幅").components(separatedBy: " | ").count >= round && !field("帧横幅").hasPrefix("无") }, status.label)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        print("Banner crossfade frames: " + field("帧横幅"))
+        keep(app, "横幅淡切后")
+        // The long home, scrolled down and back (Codex, 344bd09), from its left edge.
+        let web = app.webViews.firstMatch
+        for (round, (from, to)) in [(0.8, 0.2), (0.8, 0.2), (0.2, 0.8), (0.2, 0.8)].enumerated() {
+            web.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: from)).press(forDuration: 0.02, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: to)), withVelocity: 1500, thenHoldForDuration: 0)
+            _ = waitFor(4) { field("帧滚动").components(separatedBy: " | ").count > round && !field("帧滚动").hasPrefix("无") }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        print("Home scroll frames: " + field("帧滚动"))
+        XCTAssertFalse(field("帧滚动").hasPrefix("无"), status.label)
+    }
+
+    @MainActor private func edgeChecks(_ app: XCUIApplication, _ status: XCUIElement, _ name: String) throws {
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func numbers(_ key: String) -> [Double] {
+            field(key).split(whereSeparator: { !"-0123456789.".contains($0) || $0 == "-" }).compactMap { Double($0) }
+        }
+        func settle(_ seconds: TimeInterval = 0.8) { Thread.sleep(forTimeInterval: seconds) }
+        let web = app.webViews.firstMatch.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func point(_ x: Double, _ y: Double) -> XCUICoordinate { origin.withOffset(CGVector(dx: web.minX + x, dy: web.minY + y)) }
+        let arrow = numbers("左箭头"), tabs = numbers("底栏"), safe = numbers("安全区"), viewport = numbers("视口")
+        XCTAssertEqual(arrow.count, 4, status.label)
+        // Clear of the 16 pt strip, and the full 44 pt.
+        XCTAssertGreaterThanOrEqual(arrow[0], 16, status.label)
+        XCTAssertGreaterThanOrEqual(arrow[1] - arrow[0], 44, status.label)
+        // The tab bar's buttons stay above the home indicator.
+        if tabs.count >= 3, safe.count == 3, viewport.count == 2 { XCTAssertLessThanOrEqual(tabs[2], viewport[1] - safe[2] + 0.5, status.label) }
+        let (left, right, middle) = (arrow[0], arrow[1], (arrow[2] + arrow[3]) / 2)
+        print("Edge \(name): web view \(web) · " + status.label)
+        keep(app, "边缘-" + name + "-首页")
+        var outcome: [String] = []
+        // The arrow's own left edge (3 pt in), then its middle.
+        for (label, x) in [("左缘", left + 3), ("中间", (left + right) / 2)] {
+            let before = field("箭头点击")
+            point(x, middle).tap(); settle()
+            let landed = field("箭头点击") != before
+            outcome.append("箭头\(label) x\(Int(web.minX + x)) " + (landed ? "命中" : "未命中"))
+        }
+        // A drag along the row scrolls it.
+        let from = field("行位置")
+        point(web.width * 0.7, middle).press(forDuration: 0.1, thenDragTo: point(web.width * 0.45, middle), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
+        let moved = abs((Double(field("行位置")) ?? 0) - (Double(from) ?? 0))
+        outcome.append("横向拖动 " + from + "→" + field("行位置") + "（" + field("拖动轨迹") + "）" + (moved > 60 ? "" : " 未拖动"))
+        if ProcessInfo.processInfo.environment["EDGE_DRAG_PROBE"] != nil {
+            for (label, drag) in [("快拖", { point(web.width * 0.7, middle).press(forDuration: 0, thenDragTo: point(web.width * 0.3, middle)) }),
+                                  ("慢拖无停", { point(web.width * 0.7, middle).press(forDuration: 0.05, thenDragTo: point(web.width * 0.3, middle), withVelocity: 250, thenHoldForDuration: 0) }),
+                                  ("列表左滑", { app.webViews.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.width * 0.6, dy: middle)).press(forDuration: 0.3, thenDragTo: point(web.width * 0.2, middle)) }),
+                                  ("左缘内拖", { point(24, middle + 60).press(forDuration: 0.05, thenDragTo: point(web.width * 0.5, middle + 60), withVelocity: 400, thenHoldForDuration: 0.2) })] as [(String, () -> Void)] {
+                let before = field("行位置"); drag(); settle(1.2)
+                outcome.append(label + " " + before + "→" + field("行位置") + "（" + field("拖动轨迹") + "）")
+            }
+            app.buttons["关吸附"].tap(); settle(0.5)
+            let before = field("行位置")
+            point(web.width * 0.7, middle).press(forDuration: 0.05, thenDragTo: point(web.width * 0.3, middle), withVelocity: 300, thenHoldForDuration: 0.2); settle(1.2)
+            outcome.append("关吸附后拖 " + before + "→" + field("行位置") + "（" + field("拖动轨迹") + "）")
+            let page = field("页位置")
+            point(web.width * 0.5, web.height * 0.8).press(forDuration: 0.05, thenDragTo: point(web.width * 0.5, web.height * 0.5), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
+            outcome.append("竖向拖页 " + page + "→" + field("页位置"))
+            point(web.width * 0.5, web.height * 0.5).press(forDuration: 0.05, thenDragTo: point(web.width * 0.5, web.height * 0.8), withVelocity: 400, thenHoldForDuration: 0.2); settle(1.2)
+        }
+        // A swipe in from the left edge goes back a page.
+        app.buttons["进入下一层"].tap()
+        XCTAssertTrue(waitFor { field("页面") == "#/deeper" }, status.label)
+        point(3, web.height * 0.45).press(forDuration: 0.05, thenDragTo: point(180, web.height * 0.45)); settle(1.2)
+        outcome.append("左缘返回 " + (field("页面") == "#/deeper" ? "未返回" : "返回到 " + field("页面")))
+        // The tab bar, where a phone shows one.
+        if tabs.count >= 2 {
+            let before = field("底栏点击")
+            point(web.width * 0.12, (tabs[0] + tabs[1]) / 2).tap(); settle()
+            outcome.append("底栏 y\(Int(tabs[0]))-\(Int(tabs[1])) 钮底\(Int(tabs.count > 2 ? tabs[2] : 0)) 视口高\(Int(web.height)) " + (field("底栏点击") != before ? "点中" : "未点中"))
+        } else { outcome.append("底栏 无") }
+        print("Edge \(name) outcome: " + outcome.joined(separator: "；"))
+        keep(app, "边缘-" + name + "-之后")
+        XCTAssertFalse(outcome.contains { $0.contains("未命中") || $0.contains("未返回") || $0.contains("未点中") || $0.contains("未拖动") }, outcome.joined(separator: "；"))
+    }
+
+    @MainActor private func waitFor(_ timeout: TimeInterval = 5, _ check: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if check() { return true }; Thread.sleep(forTimeInterval: 0.2) }
+        return check()
     }
 
     @MainActor func testSubtitleSettingsReachPlayerAndReset() {

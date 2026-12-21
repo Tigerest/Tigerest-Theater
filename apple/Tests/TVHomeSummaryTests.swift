@@ -282,6 +282,35 @@ import XCTest
         for key in ["tv.home.summaryEntry", "tv.library.animeWall", "tv.library.animeMetadata"] { XCTAssertNil(defaults.object(forKey: key), key) }
         XCTAssertEqual(kept(index), [true, true, true, true], "and nothing on the device is removed")
     }
+
+    /// 主题色 is kept on this Apple TV only as a colour value; a fixture run keeps nothing.
+    func testThemeColourIsKeptOnlyAsAColour() {
+        let defaults = choices()
+        func open(_ defaults: UserDefaults, fixture: Bool = false) -> TVAppModel {
+            TVAppModel(fixtureMode: fixture, store: TVSessionStore(initialSession: session()), searchTables: nil, animeRoot: root, defaults: defaults)
+        }
+        let model = open(defaults)
+        XCTAssertEqual(model.accentChoice, AccentPalette.defaultHex)
+        XCTAssertTrue(model.setAccent(" #5cdec6 "))
+        XCTAssertEqual(model.accentChoice, "#5CDEC6")
+        XCTAssertEqual(defaults.string(forKey: "tv.appearance.accent"), "#5CDEC6")
+        for refused in ["5CDEC6", "#5CDEC", "#5CDEC6;color:red", "url(x)", "", "#ＦＦＢ６３８"] {
+            XCTAssertFalse(model.setAccent(refused), refused)
+        }
+        XCTAssertEqual(model.accentChoice, "#5CDEC6")
+        // Too dark for the dark surfaces: the setting keeps the choice, the interface lightens it.
+        XCTAssertTrue(model.setAccent("#1E3A8A"))
+        XCTAssertEqual(model.accentChoice, "#1E3A8A")
+        XCTAssertTrue(model.accent.lightened)
+        XCTAssertEqual(model.accent.accent, "#84A0F0")
+        XCTAssertEqual(open(defaults).accentChoice, "#1E3A8A")
+        // A saved value that is not a colour is not used.
+        XCTAssertEqual(open(choices(["tv.appearance.accent": "red;}"])).accentChoice, AccentPalette.defaultHex)
+        let fixture = open(defaults, fixture: true)
+        XCTAssertEqual(fixture.accentChoice, AccentPalette.defaultHex)
+        XCTAssertTrue(fixture.setAccent("#B8A1FF"))
+        XCTAssertEqual(defaults.string(forKey: "tv.appearance.accent"), "#1E3A8A")
+    }
 }
 
 /// Two libraries, one film stopped midway, one series with an episode watched,

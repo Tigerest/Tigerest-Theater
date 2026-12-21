@@ -80,6 +80,33 @@ private let homeLibrary: JSONValue = .object(["Id": .string("library"), "Collect
         #expect(EmbyHomeData.libraries(source, serverID: "62526c3bf747439c99327ddec5fed4a8").count == 4)
         #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string("阿你妹"), "CollectionType": .string("movies")])) == "anime")
         #expect(EmbyHomeData.libraryArtwork(.object(["CollectionType": .string("movies")])) == "movies")
+        // The names homeGallery.js gives the anime banner, in any case.
+        for name in ["番剧", "本季新番", "动画电影", "啊你妹", "ANIME", "Anime 2026", "アニメ"] {
+            #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string(name), "CollectionType": .string("tvshows")])) == "anime", "\(name)")
+        }
+        #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string("电视剧"), "CollectionType": .string("tvshows")])) == "series")
+        #expect(EmbyHomeData.libraryArtwork(.object(["Name": .string("番外"), "CollectionType": .string("movies")])) == "movies")
+    }
+
+    @Test func defaultBannersKeepTheirSubjectInACrop() {
+        let album = EmbyHomeData.libraryArtworkFocus("favorites")
+        #expect(album.x == 0.92 && album.y == 0.5)
+        for name in ["anime", "movies", "series"] {
+            let focus = EmbyHomeData.libraryArtworkFocus(name)
+            #expect(focus.x == 0.73 && focus.y == 0.5)
+        }
+        // A 3:1 picture in a 300×200 card: the subject at 73% across lands at 73% of the card.
+        let wide = EmbyHomeData.fill(CGSize(width: 1500, height: 500), in: CGSize(width: 300, height: 200), focus: (0.73, 0.5))
+        #expect(wide.size == CGSize(width: 600, height: 200))
+        #expect(abs(wide.minX - -219) < 0.0001 && wide.minY == 0)
+        #expect(abs((wide.minX + wide.width * 0.73) - 300 * 0.73) < 0.0001)
+        // The album's bookmark at 92% stays in a narrow card.
+        let narrow = EmbyHomeData.fill(CGSize(width: 1500, height: 500), in: CGSize(width: 150, height: 120), focus: (0.92, 0.5))
+        #expect(narrow.minX + narrow.width * 0.92 > 0 && narrow.minX + narrow.width * 0.92 < 150)
+        // A picture taller than the card is placed by the vertical focus.
+        let tall = EmbyHomeData.fill(CGSize(width: 100, height: 400), in: CGSize(width: 100, height: 100), focus: (0.73, 0.5))
+        #expect(tall.minX == 0 && tall.minY == -150)
+        #expect(EmbyHomeData.fill(.zero, in: CGSize(width: 10, height: 10), focus: (0.5, 0.5)) == CGRect(x: 0, y: 0, width: 10, height: 10))
     }
 
     @Test func newestUnwatchedEpisodePromotesWatchedSeriesAheadOfNeverWatchedWorks() async throws {
@@ -234,5 +261,88 @@ private let homeLibrary: JSONValue = .object(["Id": .string("library"), "Collect
         let cards = try await EmbyHomeData(api: api).load(library: EmbyHomeData.favorites, order: .recent)
         #expect(cards.count == 24)
         #expect(cards[0].id == "favorite-100")
+    }
+}
+
+// The title of an episode the server calls by its file name is a port of
+// `episodeTitle` in native/homeGallery.js. The names of the first test are
+// those of tests/test_home_gallery_ui.cjs; the second reads what the script
+// itself answered.
+
+private func episodeTitle(_ name: String?, season: Int? = 0, number: Int? = 3) -> String {
+    var item: [String: JSONValue] = [:]
+    if let name { item["Name"] = .string(name) }
+    if let season { item["ParentIndexNumber"] = .number(Double(season)) }
+    if let number { item["IndexNumber"] = .number(Double(number)) }
+    return EmbyHomeData.episodeTitle(.object(item))
+}
+
+@Test func aFileNameIsNotAnEpisodeTitle() {
+    for (name, expected) in [
+        ("灯火之海 (2023) [tmdbid=100001] S00E03 第3集 - 冬日的约定", "冬日的约定"),
+        ("灯火之海 (2023) [tmdbid=100001] S00E03 第03集", ""),
+        ("Sea.of.Lamps.S00E03.1080p.WEB-DL.x265-GROUP.mkv", ""),
+        ("Sea.of.Lamps.S00E03.A.Winter.Promise.1080p.BluRay.mkv", "A Winter Promise"),
+        ("Sea of Lamps - S00E03 - A Web of Lights [BD 1080p]", "A Web of Lights"),
+        ("灯火之海 S01E07 另一集", "灯火之海 S01E07 另一集"),
+        ("第3话 冬日", "第3话 冬日"),
+        ("冬日的约定 {tmdb-100001}", "冬日的约定"),
+    ] { #expect(episodeTitle(name) == expected, "\(name)") }
+    #expect(episodeTitle("灯火之海 S02E03 冬日的约定", season: nil) == "冬日的约定", "no season: the number alone decides")
+    #expect(episodeTitle("灯火之海 S00E03 冬日的约定", number: nil) == "灯火之海 S00E03 冬日的约定", "no number: the name stays")
+    #expect(episodeTitle(nil) == "")
+}
+
+private func shown(_ name: String?, type: String = "Episode", season: Int? = 0, number: Double? = 3, through last: Int? = nil) -> String? {
+    var item: [String: JSONValue] = ["Type": .string(type)]
+    if let name { item["Name"] = .string(name) }
+    if let season { item["ParentIndexNumber"] = .number(Double(season)) }
+    if let number { item["IndexNumber"] = .number(number) }
+    if let last { item["IndexNumberEnd"] = .number(Double(last)) }
+    return EmbyHomeData.displayName(.object(item))
+}
+
+@Test func anEpisodeIsShownByItsTitleOrItsNumber() {
+    #expect(shown("灯火之海 (2023) [tmdbid=100001] S00E03 第3集 - 冬日的约定") == "冬日的约定")
+    for empty in ["灯火之海 (2023) [tmdbid=100001] S00E03 第03集", "Sea.of.Lamps.S00E03.1080p.WEB-DL.x265-GROUP.mkv", "", "  ", nil] {
+        #expect(shown(empty) == "第 3 集", "\(empty ?? "no name")")
+    }
+    #expect(shown("Sea.of.Lamps.S00E03.1080p.mkv", through: 4) == "第 3–4 集")
+    #expect(shown("Sea.of.Lamps.S00E03.1080p.mkv", through: 3) == "第 3 集")
+}
+
+@Test func aNameWithoutAnEpisodeNumberStaysAsItIs() {
+    let file = "灯火之海 (2023) [tmdbid=100001]  S00E03 第03集.mkv"
+    for number in [nil, 3.5, -1, .nan, .infinity] as [Double?] { #expect(shown(file, number: number) == file) }
+    #expect(shown(nil, number: nil) == nil)
+    // Only episodes are called by file names: a library, a film, a season or a series keeps its own.
+    for type in ["Movie", "Series", "Season", "CollectionFolder", "Video"] { #expect(shown(file, type: type) == file) }
+    #expect(shown(nil, type: "Movie") == nil)
+}
+
+@Test func anOrdinaryTitleIsShownToTheLetter() {
+    for name in ["启程", "第 3 集", "第3话 冬日", "Episode 3", "雨　　夜", "A  Winter  Promise", " 冬日的约定 ", "3.5", "S级任务", "E03", "[前篇] 冬日的约定",
+                 "冬日的约定 {修正版}", "4K", "1080p", "WEB-DL 的秘密", "x264", "A.Winter.Promise", "冬日的约定.mkv", "- 序章 -", "S1E4", "灯火之海 S01E07 另一集", "👨‍👩‍👧 的夜", "e\u{301}t\u{e9}"] {
+        #expect(shown(name).map { Array($0.utf8) } == Array(name.utf8), "\(name)")
+    }
+}
+
+/// What native/homeGallery.js answered for made-up names
+/// (apple/tools/episode_title_cases.cjs). EPISODE_TITLE_CASES names a larger
+/// file for a one-off comparison.
+@Test func episodeTitlesMatchTheHomePagesOwn() throws {
+    struct Cases: Decodable { struct One: Decodable { let item: JSONValue; let title: String }; let cases: [One] }
+    let file = ProcessInfo.processInfo.environment["EPISODE_TITLE_CASES"].map { URL(filePath: $0) }
+        ?? Bundle.module.url(forResource: "episode-title-cases", withExtension: "json", subdirectory: "Fixtures")
+    let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: try #require(file))).cases
+    #expect(cases.count >= 200)
+    func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
+    for one in cases {
+        #expect(EmbyHomeData.episodeTitle(one.item) == one.title, "\(one.item["Name"].string ?? "")")
+        var item = one.item.object!; item["Type"] = .string("Episode")
+        let name = item["Name"]!.string!, shown = EmbyHomeData.displayName(.object(item))
+        if item["IndexNumber"] == nil { #expect(shown == name) }
+        else if one.title.isEmpty { #expect(shown?.hasPrefix("第 ") == true, "\(name)") }
+        else { #expect(shown == one.title || shown == name && words(one.title) == words(name), "\(name)") }
     }
 }

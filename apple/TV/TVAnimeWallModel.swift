@@ -23,9 +23,26 @@ struct TVAnimeOption: Identifiable, Equatable {
 struct TVAnimeFilterGroup: Identifiable, Equatable {
     let id: String
     var title: String
-    /// One option at a time (the score): choosing another lets go of the first.
+    /// One option at a time (the score, and the tags while they go one at a time): choosing another lets go of the first.
     var single = false
     var options: [TVAnimeOption]
+    /// The tags' switch, 单选 / 同时满足 / 满足其一 (each id a `TVAnimeTagMode`); empty for the other groups.
+    var modes: [TVAnimeOption] = []
+}
+
+/// How the tags go together, as on the other clients' wall (native/animeWall.js):
+/// one at a time, or several, a work then holding all of them or any.
+enum TVAnimeTagMode: String, CaseIterable {
+    case one, all, any
+    var title: String {
+        switch self {
+        case .one: "单选"
+        case .all: "同时满足"
+        case .any: "满足其一"
+        }
+    }
+    /// The group whose options it is about: 标签, or 类型 where Emby alone names a film's genres.
+    static let group = "tag"
 }
 
 /// A line of the info bar whose entries can become filters: 标签, 原作, 动画制作, 监督.
@@ -106,6 +123,7 @@ struct TVAnimeSection: Identifiable, Equatable {
 /// What the viewer has asked the wall for.
 struct TVAnimeQuery: Equatable {
     var filters: Set<String> = []
+    var tagMode = TVAnimeTagMode.one
     var preset: String?
     /// nil is the library's own order: 最近更新.
     var sort: String?
@@ -261,12 +279,17 @@ extension TVAnimeWallSource {
     var failed: (() -> Void)?
     /// The order chosen before a search put its own in its place.
     private var sortBeforeSearch: String?
+    /// The tags chosen, in the order they were: from several back to one, the last stays.
+    private var tagsChosen: [String] = []
+    /// Told of another 选法, for the next wall of the same library.
+    var tagModeChanged: ((TVAnimeTagMode) -> Void)?
     private let pick: (Int) -> Int
 
-    /// `pick`: chooses among so many cards, for 随机一部.
-    init(source: any TVAnimeWallSource, pick: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
+    /// `tagMode`: the 选法 the library's wall had last. `pick`: chooses among so many cards, for 随机一部.
+    init(source: any TVAnimeWallSource, tagMode: TVAnimeTagMode = .one, pick: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
         self.source = source
         self.pick = pick
+        query.tagMode = tagMode
         arrangement = source.arrange(query)
         load = source.load; note = source.note
         // The first groups are open; the long ones open when asked.
@@ -301,21 +324,44 @@ extension TVAnimeWallSource {
         if selected == nil { selectedID = cards.first?.id }
     }
 
+    /// A filter's group is what comes before the dot: 「tag.奇幻」 is of 「tag」.
+    private static func group(of id: String) -> String { String(id.prefix { $0 != "." }) }
+
+    /// An option in the rail, or a name in the info bar pressed into a filter.
     func toggle(filter id: String) {
         if query.filters.contains(id) {
             query.filters.remove(id)
         } else {
-            if let group = arrangement.groups.first(where: { group in group.single && group.options.contains { $0.id == id } }) {
-                for option in group.options { query.filters.remove(option.id) }
-            }
+            // Another score, or another tag while they go one at a time, takes the first one's place,
+            // whether or not the first is among the options the rail shows.
+            let key = Self.group(of: id)
+            let single = key == TVAnimeTagMode.group ? query.tagMode == .one : arrangement.groups.first { $0.id == key }?.single == true
+            if single { query.filters = query.filters.filter { Self.group(of: $0) != key } }
             query.filters.insert(id)
         }
+        tagsChosen.removeAll { !query.filters.contains($0) }
+        if query.filters.contains(id), Self.group(of: id) == TVAnimeTagMode.group { tagsChosen.append(id) }
         // A choice made by hand is no longer the preset's.
         rearrange()
     }
+    /// 单选 / 同时满足 / 满足其一. Back to one at a time, the tag chosen last stays.
+    func setTagMode(_ mode: TVAnimeTagMode) {
+        guard query.tagMode != mode else { return }
+        query.tagMode = mode
+        narrowTags()
+        tagModeChanged?(mode)
+        rearrange()
+    }
+    private func narrowTags() {
+        tagsChosen.removeAll { !query.filters.contains($0) }
+        let tags = query.filters.filter { Self.group(of: $0) == TVAnimeTagMode.group }
+        guard query.tagMode == .one, tags.count > 1, let keep = tagsChosen.last ?? tags.sorted().last else { return }
+        query.filters.subtract(tags.subtracting([keep]))
+        tagsChosen = [keep]
+    }
     func clearFilters() {
         guard !query.filters.isEmpty || query.preset != nil || !query.search.isEmpty else { return }
-        query.filters = []; query.preset = nil
+        query.filters = []; query.preset = nil; tagsChosen = []
         setSearchText("")
         rearrange()
     }
@@ -332,7 +378,7 @@ extension TVAnimeWallSource {
             selectedID = card.id; requestFocus(card.id)
             return
         }
-        if let applied = source.applying(preset: id, to: query) { query = applied } else { query.preset = query.preset == id ? nil : id }
+        if let applied = source.applying(preset: id, to: query) { query = applied; narrowTags() } else { query.preset = query.preset == id ? nil : id }
         rearrange()
     }
     func setSort(_ id: String) {

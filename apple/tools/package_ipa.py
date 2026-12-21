@@ -18,6 +18,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from generate_tv_project import HOME_ART
+
 ROOT = Path(__file__).resolve().parents[2]
 MACHO_MAGIC = {bytes.fromhex(value) for value in (
     "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"
@@ -60,10 +62,11 @@ def verify_tv_resources(app):
         ("SubtitleFonts/SourceHanSansSC-Regular.otf", "apple/Resources/SubtitleFonts/SourceHanSansSC-Regular.otf"),
         ("Web/licenses/SourceHanSans-LICENSE.txt", "apple/Resources/SubtitleFonts/LICENSE.txt"),
         ("Web/third_party_licenses.txt", "resources/misc/licenses.txt"),
-        *[(f"home-art/{art.name}", f"native/home-art/{art.name}") for art in sorted((ROOT / "native/home-art").glob("*.png"))],
+        *[(f"home-art/{name}.png", f"native/home-art/{name}.png") for name in HOME_ART],
     ]:
         require((app / bundled).is_file() and digest(app / bundled) == digest(ROOT / source), f"TV resource differs: {bundled}")
         checked += 1
+    require({path.stem for path in (app / "home-art").iterdir()} == set(HOME_ART), "TV package must hold the home's own banners only")
     require(not (app / "RifeModel").exists(), "TV package must not contain RIFE models")
     require(not list(app.rglob("tv-fixture*")), "TV fixture media cannot be released")
     return checked

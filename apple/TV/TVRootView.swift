@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TVRootView: View {
     @ObservedObject var model: TVAppModel
+    @Environment(\.tvAccent) private var accent
     @FocusState private var focused: String?
     @State private var showQuality = false
     @State private var choosingSort = false
@@ -14,14 +15,22 @@ struct TVRootView: View {
     @State private var tourFrames: [String: CGRect] = [:]
     @State private var homeDialog = false
     @State private var homeActivity = 0
+    /// How far the detail page showing now has scrolled; its picture follows.
+    @State private var detailScroll: CGFloat = 0
     private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: 32, alignment: .top)]
 
     var body: some View {
         let exitContext = model.navigationContext
         ZStack {
-            LinearGradient(colors: [Color(red: 0.043, green: 0.051, blue: 0.071), .black],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .ignoresSafeArea()
+            if let work = detailWork {
+                // An episode's still is narrower than a work's backdrop, as on the web pages.
+                TVDetailBackdrop(url: model.detailArtworkURL(for: work), widthFraction: work["Type"].string == "Episode" ? 0.67 : 0.73,
+                                 scroll: detailScroll)
+            } else {
+                LinearGradient(colors: [Color(red: 0.043, green: 0.051, blue: 0.071), .black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+            }
             VStack(alignment: .leading, spacing: 30) {
                 header.focusSection()
                 if let error = model.error {
@@ -29,9 +38,9 @@ struct TVRootView: View {
                 }
                 if model.isAuthenticated {
                     if let item = model.selectedItem {
-                        TVDetailView(model: model, item: item)
+                        TVDetailView(model: model, item: item) { detailScroll = $0 }
                     } else if let page = model.currentPage, ["Series", "Season"].contains(page.item["Type"].string ?? "") {
-                        TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore)
+                        TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore) { detailScroll = $0 }
                     } else if model.currentPage == nil {
                         TVHomeView(model: model) { dialogOpen in homeDialog = dialogOpen; homeActivity += 1 }
                     } else if let wall = model.currentAnimeWall {
@@ -81,6 +90,22 @@ struct TVRootView: View {
         .onChange(of: onHome) { _, home in if !home, tour != nil { presentTour(nil) } }
     }
 
+    /// The work whose detail page is showing, which the picture behind it is of.
+    private var detailWork: JSONValue? {
+        guard model.isAuthenticated else { return nil }
+        if let item = model.selectedItem { return item }
+        guard let page = model.currentPage, ["Series", "Season"].contains(page.item["Type"].string ?? "") else { return nil }
+        return page.item
+    }
+
+    /// Under the app's name: where 返回 goes from a detail page, since the
+    /// page itself names the work, its series and season; elsewhere the path.
+    private var headerTrail: String? {
+        if model.selectedItem != nil { return "返回到 " + (model.pages.last?.title ?? "首页") }
+        if detailWork != nil { return "返回到 " + (model.pages.dropLast().last?.title ?? "首页") }
+        return model.pages.isEmpty ? nil : model.pages.map(\.title).joined(separator: "  /  ")
+    }
+
     /// The tour's clear cover comes and goes without the system's transition.
     private func presentTour(_ next: TVTour?) {
         var instantly = Transaction(); instantly.disablesAnimations = true
@@ -110,9 +135,9 @@ struct TVRootView: View {
             }
             VStack(alignment: .leading, spacing: 7) {
                 Text("大河影院").font(.system(size: model.isAuthenticated ? 29 : 42, weight: .bold, design: .rounded))
-                if !model.pages.isEmpty {
-                    Text(model.pages.map(\.title).joined(separator: "  /  "))
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                if let trail = headerTrail {
+                    Text(trail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .accessibilityIdentifier("tv.header.trail")
                 }
             }
             Spacer()
@@ -238,7 +263,7 @@ struct TVRootView: View {
                     TVMediaCard(item: item, imageURL: model.client?.homeArtworkURL(for: item, purpose: .poster), artworkAspectRatio: 2.0 / 3.0)
                 }
                 .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item.\(TVMedia.id(item))" ? Color(red: 0.94, green: 0.78, blue: 0.47) : .clear, lineWidth: 3))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item.\(TVMedia.id(item))" ? accent.color : .clear, lineWidth: 3))
                 .scaleEffect(focused == "tv.item.\(TVMedia.id(item))" ? 1.025 : 1)
                 .accessibilityLabel([TVMedia.title(item), TVMedia.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
                 .accessibilityIdentifier("tv.item.\(TVMedia.id(item))")
@@ -389,11 +414,11 @@ struct TVMediaCard: View {
 struct TVWatchBadge: View {
     let state: TVWatchState
     var marksUnplayed = false
-    private let gold = Color(red: 0.94, green: 0.78, blue: 0.47)
+    @Environment(\.tvAccent) private var accent
     var body: some View {
         switch state {
         case .remaining(let count):
-            badge("\(count) 集未看", foreground: .black, background: gold).accessibilityLabel("\(count) 集未看")
+            badge("\(count) 集未看", foreground: TVAccent.ink, background: accent.color).accessibilityLabel("\(count) 集未看")
         case .played:
             badge("✓ 已看", foreground: .white, background: Color(red: 0.16, green: 0.55, blue: 0.33)).accessibilityLabel("已看完")
         case .unplayed where marksUnplayed:
@@ -413,12 +438,13 @@ struct TVWatchBadge: View {
 /// Bar along the artwork's bottom edge for partly watched items.
 struct TVWatchProgress: View {
     let state: TVWatchState
+    @Environment(\.tvAccent) private var accent
     var body: some View {
         if case .partial(let fraction) = state {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Rectangle().fill(.black.opacity(0.55))
-                    Rectangle().fill(Color(red: 0.94, green: 0.78, blue: 0.47)).frame(width: geometry.size.width * max(0.02, min(1, fraction)))
+                    Rectangle().fill(accent.color).frame(width: geometry.size.width * max(0.02, min(1, fraction)))
                 }
             }
             .frame(height: 7)

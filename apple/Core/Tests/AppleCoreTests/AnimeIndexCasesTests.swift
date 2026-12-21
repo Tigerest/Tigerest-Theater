@@ -277,15 +277,19 @@ private func report(_ problems: [String], of total: Int) {
     }
 
     @Test func filtersAndCounts() {
-        var problems: [String] = []
+        var problems: [String] = [], moded = 0
         let all = root["queries"].array ?? []
         for (at, one) in all.enumerated() {
             let index = cases.indexes[Int(one["index"].number ?? 0)], chosen = selection(one["selection"])
-            let result = index.query(chosen, allowed: one["allowed"].array.map { Set($0.compactMap(\.string)) })
-            let name = "queries[\(at)] index \(Int(one["index"].number ?? 0)) \(shown(one["selection"]))"
+            // The tags' switch: "all" or "any" in place of the group's own rule.
+            let modes = (one["modes"].object ?? [:]).compactMapValues(\.string)
+            if !modes.isEmpty { moded += 1 }
+            let result = index.query(chosen, allowed: one["allowed"].array.map { Set($0.compactMap(\.string)) }, modes: modes)
+            let name = "queries[\(at)] index \(Int(one["index"].number ?? 0)) \(shown(one["selection"]))" + (modes.isEmpty ? "" : " \(modes)")
             if let where_ = difference(one["list"], .array(result.list.map { entryJSON(index, $0) }), name + ".list") { problems.append(where_) }
             if let where_ = difference(one["counts"], .object(result.counts.mapValues { .array($0.map(int)) }), name + ".counts") { problems.append(where_) }
         }
+        #expect(moded == 55)
         report(problems, of: all.count)
     }
 
