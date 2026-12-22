@@ -126,6 +126,17 @@ withBrowser(routes, async ({call, evaluate}) => {
         await slide.finished.catch(() => {}); homePage.classList.remove('slide-in');
         await fixture.settled('after an ancestor animation ${ending}');`);
 
+    // The iPad client loads the page before its web view is on the screen: the window has no
+    // height yet, and WebKit may send no resize event once it has one.
+    await step('a window that gets its height without an event', `
+        let known = 0; const own = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+        Object.defineProperty(window, 'innerHeight', {configurable: true, get: () => known});
+        try {
+            fixture.remeasure(); await frame();
+            check(gallery.host.style.height === '320px', 'no height yet: ' + gallery.host.style.height);
+        } finally { Object.defineProperty(window, 'innerHeight', own); }
+        await fixture.settled('once the window has its height');`);
+
     // Rotating the device mid-entrance resizes the actual viewport.
     await evaluate(`(async () => { fixture.leaveHome(); await fixture.frame(); fixture.entrance = await fixture.showHome(); })()`);
     await call('Emulation.setDeviceMetricsOverride', {width: 847, height: 948, deviceScaleFactor: 1, mobile: true});
