@@ -469,6 +469,71 @@ extension WebHostTests {
         XCTAssertFalse(app.buttons["下一集"].isEnabled, "最后一集后面没有了")
     }
 
+    /// 3.3.7: a server that needs a minute and a half for a file's header is waited for (the player
+    /// used to stop after 30 seconds), and one that sends nothing still ends. Real player plugin,
+    /// Tests/fixtures/slow.html at /slowstart/.
+    @MainActor func testASlowServerIsWaitedForUntilItsFileOpens() {
+        let (app, status) = openSlowServer("很慢的服务器")
+        let picture = app.descendants(matching: .any)["playerVideo"]
+        Thread.sleep(forTimeInterval: 45)
+        XCTAssertTrue(picture.exists, "45 秒时还在等：" + app.debugDescription)
+        XCTAssertEqual(app.alerts.count, 0)
+        keep(app, "慢服务器-等待中")
+        // It opens after a minute and a half, plays its 12 seconds and leaves the player.
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 110), "打开以后要能播完：" + app.debugDescription)
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        print("Slow server: " + status.label)
+        XCTAssertTrue(status.label.contains("原生播放@"), status.label)
+        XCTAssertFalse(status.label.contains("出错") || status.label.contains("询问"), status.label)
+    }
+
+    /// mpv's own 60 seconds without data end this one.
+    @MainActor func testASilentServerEndsTheWait() {
+        let label = waitForTheEnd("不回数据的服务器")
+        XCTAssertTrue(label.contains("原生出错「无法播放此媒体"), label)
+    }
+
+    /// The page's timer ends this one, although the player was paused and played again meanwhile.
+    @MainActor func testThePageEndsTheWaitForAServerThatHardlySends() {
+        let label = waitForTheEnd("每秒一个字节的服务器") { app, picture in
+            for title in ["暂停", "播放"] {
+                if !app.buttons[title].exists { picture.tap() }
+                XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), app.debugDescription); app.buttons[title].tap()
+            }
+        }
+        XCTAssertTrue(label.contains("播放器启动超时") && label.contains("服务器没有传来视频数据"), label)
+        XCTAssertFalse(label.contains("原生出错"), label)
+    }
+
+    @MainActor private func waitForTheEnd(_ button: String, meanwhile: (XCUIApplication, XCUIElement) -> Void = { _, _ in }) -> String {
+        let (app, status) = openSlowServer(button)
+        let picture = app.descendants(matching: .any)["playerVideo"]
+        meanwhile(app, picture)
+        Thread.sleep(forTimeInterval: 40)
+        XCTAssertTrue(picture.exists, "40 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 90), "不能一直等")
+        keep(app, button + "-结束后")
+        if app.alerts.firstMatch.exists { app.alerts.firstMatch.buttons.firstMatch.tap() }
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        print("Server without data: " + status.label)
+        XCTAssertTrue(status.label.contains("询问「"), "要告诉用户：" + status.label)
+        XCTAssertFalse(status.label.contains("原生播放@"), status.label)
+        return status.label
+    }
+
+    @MainActor private func openSlowServer(_ button: String) -> (XCUIApplication, XCUIElement) {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "slowstart")
+        app.buttons["连接服务器"].tap()
+        XCTAssertTrue(app.staticTexts["慢服务器夹具就绪"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons[button].tap()
+        XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), app.debugDescription)
+        return (app, app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "慢服务器记录")).firstMatch)
+    }
+
     @MainActor func testEpisodeMenuWorksDuringPlayback() {
         let app = openQueueFixture()
         XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))

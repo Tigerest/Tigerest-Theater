@@ -30,5 +30,6 @@ public struct EpisodeQueue: Sendable {
 public struct PlaybackWatchdog: Sendable {
     private var changedAt: Double = 0, position: Double = -1
     public init() {}
-    public mutating func stalled(position: Double, now: Double, paused: Bool) -> Bool { if paused || abs(position - self.position) > 0.01 { changedAt = now; self.position = position }; return !paused && now - changedAt >= 30 }
+    /// `opening`: the file is not open yet and the page waits for its server; the 30 seconds begin once it is.
+    public mutating func stalled(position: Double, now: Double, paused: Bool, opening: Bool = false) -> Bool { if paused || opening || abs(position - self.position) > 0.01 { changedAt = now; self.position = position }; return !paused && !opening && now - changedAt >= 30 }
 }

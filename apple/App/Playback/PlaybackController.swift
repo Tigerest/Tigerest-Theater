@@ -14,7 +14,7 @@ import AppleCore
     private(set) var engine: MPVEngine?
     private(set) var danmakuEpoch: UInt64 = 0
     private var state = PlaybackState(), temporary = TemporarySpeed(), watchdog = PlaybackWatchdog()
-    private var timer: Timer?, startSeconds = 0.0, loaded = false
+    private var timer: Timer?, startSeconds = 0.0, loaded = false, openingUntil = 0.0
     private var audio: JSONValue = .number(1), subtitle: JSONValue = .number(-1)
     private var preferredVolume = 100.0, preferredMuted = false
     private var volumeProfile: UUID?
@@ -128,6 +128,10 @@ import AppleCore
             } catch { next.close(); engine = nil; throw error }
             backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
             model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
+            // The page waits for a video from a server to open: after 75 seconds it asks a slow one
+            // whether it still sends, for 5 minutes at most (mpvVideoPlayer.js), and stops the player.
+            // One that sends nothing at all ends sooner: mpv gives up after 60 seconds without data.
+            openingUntil = video && ["http", "https"].contains(URL(string: url)?.scheme?.lowercased() ?? "") ? ProcessInfo.processInfo.systemUptime + 360 : 0
             UIApplication.shared.isIdleTimerDisabled = video
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
             refreshPictureInPicture()
@@ -208,7 +212,11 @@ import AppleCore
         }
         if engine.flag("eof-reached") { finish(generation); return }
         let nextPaused = engine.flag("pause"), nextDuration = engine.number("duration"), nextRate = engine.number("speed")
-        if nextPaused != paused { paused = nextPaused; emit(paused ? "paused" : "playing"); emit("videoPlaybackActive", [.bool(!paused)]) }
+        if nextPaused != paused {
+            paused = nextPaused
+            // Told once the file is open (`.loaded`): the page takes "playing" for a start and would stop waiting for a slow server.
+            if loaded { emit(paused ? "paused" : "playing"); emit("videoPlaybackActive", [.bool(!paused)]) }
+        }
         if nextDuration != duration { duration = nextDuration; emit("updateDuration", [.number(duration * 1000)]) }
         if nextRate > 0, nextRate != rate { rate = nextRate; emit("playbackRateChanged", [.number(rate)]) }
         let nextPosition = max(0, engine.number("time-pos")), nextBuffering = engine.flag("paused-for-cache") || !loaded
@@ -227,7 +235,10 @@ import AppleCore
             }
         }
         if loaded { pollRifePerformance(engine); pollNativeInterpolation(engine) }
-        if watchdog.stalled(position: position, now: ProcessInfo.processInfo.systemUptime, paused: paused) { fail("播放超过 30 秒没有进展，请检查网络后重试"); return }
+        let now = ProcessInfo.processInfo.systemUptime, opening = !loaded && openingUntil > 0
+        // Only when the page did not end the wait, as when its process is gone.
+        if opening, !paused, now >= openingUntil { fail("视频一直没有打开，请检查网络和服务器后重试"); return }
+        if watchdog.stalled(position: position, now: now, paused: paused, opening: opening) { fail("播放超过 30 秒没有进展，请检查网络后重试"); return }
         updateNowPlaying()
         #if NATIVE_PIP
         pictureInPicture.update()
