@@ -36,8 +36,9 @@
         try { url = new URL(options.url); } catch (error) { return false; }
         // A page may not ask an address with a login in it, nor a plain one from a
         // secure page (the desktop allows that): no answer would say nothing of the server.
+        const {isAndroid, isIPad} = window.api?.system || {};
         return /^https?:$/.test(url.protocol) && !url.username && !url.password &&
-            !(window.api?.system?.isAndroid && url.protocol === 'http:' && window.location?.protocol === 'https:');
+            !((isAndroid || isIPad) && url.protocol === 'http:' && window.location?.protocol === 'https:');
     }
 
     // Resolves with the number of bytes the server sent before the signal aborted.

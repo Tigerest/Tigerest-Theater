@@ -694,13 +694,14 @@ async function main() {
         while (!load.stopped()) { await fireNextTimer(); await settle(); }
         assert.match(slowFaults.at(-1).message, system.isIPad ? /太慢。可以在播放器的「码率」里选低一些，或稍后再试$/ : /太慢。可以稍后再试$/);
     }
-    // Android's web view keeps a secure page from asking a plain address; the desktop does not.
+    // The web views of phones and tablets keep a secure page from asking a plain address; the desktop's does not.
     context.window.location = {protocol: 'https:'};
-    for (const isAndroid of [true, false]) {
-        context.window.api.system = {isAndroid};
+    for (const system of [{isAndroid: true}, {isAndroid: false, isIPad: true}, {isAndroid: false}]) {
+        const mobile = system.isAndroid || system.isIPad;
+        context.window.api.system = system;
         load = await openSlowly(sends([65536]));
-        assert.strictEqual(requests.length, isAndroid ? 0 : 1);
-        if (isAndroid) assert.match(slowFaults.at(-1).message, /视频文件一直没有打开/, 'blamed the server for a question nobody could ask');
+        assert.strictEqual(requests.length, mobile ? 0 : 1);
+        if (mobile) assert.match(slowFaults.at(-1).message, /视频文件一直没有打开/, 'blamed the server for a question nobody could ask');
         await preparationInstance.stop(false);
     }
     delete context.window.location;

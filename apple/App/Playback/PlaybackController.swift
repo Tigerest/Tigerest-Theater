@@ -214,8 +214,8 @@ import AppleCore
         let nextPaused = engine.flag("pause"), nextDuration = engine.number("duration"), nextRate = engine.number("speed")
         if nextPaused != paused {
             paused = nextPaused
-            // Told once the file is open (`.loaded`): the page takes "playing" for a start and would stop waiting for a slow server.
-            if loaded { emit(paused ? "paused" : "playing"); emit("videoPlaybackActive", [.bool(!paused)]) }
+            // Of a video from a server told once it is open (`.loaded`): the page takes "playing" for a start and would stop waiting for a slow one.
+            if loaded || openingUntil == 0 { emit(paused ? "paused" : "playing"); emit("videoPlaybackActive", [.bool(!paused)]) }
         }
         if nextDuration != duration { duration = nextDuration; emit("updateDuration", [.number(duration * 1000)]) }
         if nextRate > 0, nextRate != rate { rate = nextRate; emit("playbackRateChanged", [.number(rate)]) }
