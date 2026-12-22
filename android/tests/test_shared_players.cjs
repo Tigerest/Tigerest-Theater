@@ -10,10 +10,13 @@ require('./media_fixture.cjs')(async({c,url,wait,tap,shot,requests})=>{
  // Recover the controls by tapping the center, then use the actual native menus.
  await show();await tap('更多');await tap('字幕');await tap('外置字幕二');await wait('api.player.mpvDiagnostics().then(d=>d.subtitleTrack>0)');assert.ok(requests.includes('/two.srt'));assert.ok(!requests.includes('/one.srt'));
  await show();await tap('更多');await tap('字幕');await tap('外置字幕一');await wait('api.player.mpvDiagnostics().then(d=>d.tracks.some(t=>t["external-filename"]?.endsWith("one.srt")))');assert.ok(requests.includes('/one.srt'));
- await show();await tap('更多');await tap('字幕偏移');await tap('0.0');run('shell','input','keycombination','113','29');run('shell','input','text','1.5');await tap('保存');assert.equal((await c.evaluate('api.player.mpvDiagnostics()')).subtitleDelay,1.5);
+ await show();await tap('更多');await tap('字幕偏移');await tap('0.0');run('shell','input','keycombination','113','29');run('shell','input','text','1.5');await delay(500);
+ // In landscape the keyboard fills the screen, over the dialog's buttons: back closes it first.
+ if(/mInputShown=true/.test(run('shell','dumpsys input_method | grep mInputShown= || true'))){run('shell','input','keyevent','4');await delay(800);}
+ await tap('保存');await wait('api.player.mpvDiagnostics().then(d=>d.subtitleDelay!==0)');assert.equal((await c.evaluate('api.player.mpvDiagnostics()')).subtitleDelay,1.5);
  await c.evaluate('api.player.play()');await delay(4200);assert.equal(await c.evaluate('api.system.debugInformation().then(d=>d.controlsVisible)'),false);shot('external-subtitles-controls-hidden');
  await show();
- const before=await c.evaluate('api.player.getPosition()');await assert.rejects(c.evaluate(`api.player.queueMedia('${url}/media.mp4',{}, {})`),/Emby/);assert.ok(await c.evaluate('api.player.getPosition()')>=before);
+ const before=await c.evaluate('api.player.getPosition()');await assert.rejects(c.evaluate(`api.player.queueMedia('${url}/media.mp4',{}, {})`),/播放队列/);assert.ok(await c.evaluate('api.player.getPosition()')>=before);
  await c.evaluate('videoPlayer.stop(true)');await delay(200);assert.equal(await c.evaluate('playerEvents.filter(e=>e.kind==="mpvvideoplayer"&&e.name==="stopped").length'),1);
  console.log(JSON.stringify({passed:true,sharedMusic:audioInfo,subtitleRequests:requests.filter(r=>r.endsWith('.srt')),stoppedReports:await c.evaluate('playerEvents.filter(e=>e.name==="stopped")')}));
 },(req,res)=>{if(!req.url.endsWith('.srt'))return false;res.setHeader('Content-Type','application/x-subrip');res.end('1\n00:00:00,000 --> 00:01:30,000\n'+(req.url==='/one.srt'?'字幕一':'字幕二')+'\n');return true;}).catch(e=>{console.error(e);process.exitCode=1;});

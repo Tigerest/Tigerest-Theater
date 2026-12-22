@@ -3,10 +3,12 @@ run('shell','am','force-stop','top.tigerest.theater.debug');run('shell','run-as'
 require('./media_fixture.cjs')(async({c,url,wait,tap,shot})=>{
  const ui=()=>{run('shell','uiautomator','dump','/sdcard/tigerest-ui.xml');return run('shell','cat','/sdcard/tigerest-ui.xml');};
  await c.evaluate(`api.player.load('${url}/media.mp4',{autoplay:true,startMilliseconds:10000},{type:'video',metadata:{Name:'播放手势验收'}},1,-1)`);await delay(1200);
- assert.ok(ui().includes('播放手势'),'first playback must show gesture tutorial');shot('gestures-tutorial');await tap('知道了');await wait('api.player.getPosition().then(p=>p>10000)');
- const d=await c.evaluate('api.system.debugInformation()'),w=d.width,h=d.height,x=Math.round(w/2),y=Math.round(h*.48);
+ let shown=false;for(let i=0;i<8&&!shown;i++){shown=ui().includes('播放手势');if(!shown)await delay(500);}
+ assert.ok(shown,'first playback must show gesture tutorial');shot('gestures-tutorial');await tap('知道了');await wait('api.player.getPosition().then(p=>p>10000)');
+ const d=await c.evaluate('api.system.debugInformation()'),w=d.width,h=d.height,x=Math.round(w/2),y=Math.round(h*(h<w?.3:.48)); // on its side a phone has the controls up to the middle
  const touch=(action,a,b)=>run('shell','input','motionevent',action,String(Math.round(a)),String(Math.round(b)));
- const double=async()=>{touch('DOWN',x,y);touch('UP',x,y);touch('DOWN',x,y);touch('UP',x,y);await delay(500);};
+ // In one command, with a finger's pause between: Android takes 40 to 300 ms between two taps for a double tap.
+ const double=async()=>{const once=['DOWN','UP'].map(action=>`input motionevent ${action} ${x} ${y}`).join(';');run('shell',`${once};sleep 0.1;${once}`);await delay(500);};
  await double();assert.equal(await c.evaluate('api.system.debugInformation().then(d=>d.paused)'),true,'double tap pauses');await double();assert.equal(await c.evaluate('api.system.debugInformation().then(d=>d.paused)'),false,'double tap resumes');
  let visible=await c.evaluate('api.system.debugInformation()');if(!visible.controlsVisible){run('shell','input','tap',String(x),String(y));await wait('api.system.debugInformation().then(d=>d.controlsVisible)');}
  const more=(await c.evaluate('api.system.debugInformation()')).controls.buttons.find(b=>b.label==='更多');run('shell','input','tap',String(Math.round((more.left+more.right)/2)),String(Math.round((more.top+more.bottom)/2)));
@@ -17,10 +19,12 @@ require('./media_fixture.cjs')(async({c,url,wait,tap,shot})=>{
  // Cancel a preview, and keep vertical gestures on their original side.
  const cancelAt=await c.evaluate('api.player.getPosition()');touch('DOWN',x,y);touch('MOVE',w*.8,y);touch('CANCEL',w*.8,y);await delay(200);assert.ok(Math.abs(await c.evaluate('api.player.getPosition()')-cancelAt)<200);
  const original=await c.evaluate('api.system.debugInformation()');
+ // Paused, the controls stay: on its side a phone has room for a swipe only above them.
+ const [low,high]=h<w?[.4,.2]:[.6,.4];
  try{
-  touch('DOWN',w*.2,h*.5);touch('MOVE',w*.2,h*.35);await delay(100);const bright=await c.evaluate('api.system.debugInformation()');assert.ok(bright.windowBrightness>original.effectiveBrightness,'left swipe increases window brightness');assert.equal(bright.mediaVolume,original.mediaVolume);touch('UP',w*.2,h*.35);
-  touch('DOWN',w*.8,h*.4);touch('MOVE',w*.8,h*.6);touch('UP',w*.8,h*.6);await delay(100);const quieter=await c.evaluate('api.system.debugInformation()');assert.ok(quieter.mediaVolume<original.mediaVolume||original.mediaVolume===0,'right downward swipe decreases media volume');assert.equal(quieter.windowBrightness,bright.windowBrightness);
-  touch('DOWN',w*.8,h*.6);touch('MOVE',w*.8,h*.35);touch('UP',w*.8,h*.35);await delay(100);assert.ok((await c.evaluate('api.system.debugInformation()')).mediaVolume>quieter.mediaVolume,'right upward swipe increases media volume');
+  touch('DOWN',w*.2,h*low);touch('MOVE',w*.2,h*(low-.15));await delay(100);const bright=await c.evaluate('api.system.debugInformation()');assert.ok(bright.windowBrightness>original.effectiveBrightness,'left swipe increases window brightness');assert.equal(bright.mediaVolume,original.mediaVolume);touch('UP',w*.2,h*(low-.15));
+  touch('DOWN',w*.8,h*high);touch('MOVE',w*.8,h*low);touch('UP',w*.8,h*low);await delay(100);const quieter=await c.evaluate('api.system.debugInformation()');assert.ok(quieter.mediaVolume<original.mediaVolume||original.mediaVolume===0,'right downward swipe decreases media volume');assert.equal(quieter.windowBrightness,bright.windowBrightness);
+  touch('DOWN',w*.8,h*low);touch('MOVE',w*.8,h*(low-.25));touch('UP',w*.8,h*(low-.25));await delay(100);assert.ok((await c.evaluate('api.system.debugInformation()')).mediaVolume>quieter.mediaVolume,'right upward swipe increases media volume');
  }finally{run('shell','cmd','media_session','volume','--stream','3','--set',String(original.mediaVolume));}
  await c.evaluate('api.player.stop()');await delay(300);assert.equal((await c.evaluate('api.system.debugInformation()')).windowBrightness,-1,'brightness restores on leaving player');
  await c.evaluate(`api.player.load('${url}/media.mp4',{autoplay:false,startMilliseconds:5000},{type:'video',metadata:{Name:'第二次播放'}},1,-1)`);await delay(1000);assert.ok(!ui().includes('播放手势'),'tutorial is only automatic once');await tap('更多');await tap('手势教程');assert.ok(ui().includes('播放手势'));await tap('知道了');assert.equal(await c.evaluate('api.system.debugInformation().then(d=>d.paused)'),true,'tutorial preserves paused playback');

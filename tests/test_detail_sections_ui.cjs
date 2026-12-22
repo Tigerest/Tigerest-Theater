@@ -216,6 +216,8 @@ withBrowser(routes, async ({call, evaluate}) => {
                 const toolbar = rect('#tigerest-community .tc-content > .tc-toolbar');
                 check(toolbar.height > 0 && head.height > 0, 'visible toolbar and tabs');
                 const layout = {
+                    // In the client the page has its own frame around the buttons.
+                    live:Boolean(document.querySelector('.tg-detail-live')),
                     width:innerWidth, spaced, single, height:head.height,
                     gap:rect('.details-additionalContent').top - top.bottom,
                     controls:head.top - rect('.mainDetailButtons').bottom,
@@ -252,7 +254,7 @@ withBrowser(routes, async ({call, evaluate}) => {
             const m = await evaluate(`window.measureSections(${spaced},${single})`);
             const label = JSON.stringify(m), nativeGap = spaced ? 28.848 : 0;
             if (m.width <= 760) {
-                assert.ok(m.gap >= 10 && m.gap <= 14 && m.controls >= 0 && m.controls <= 18, 'phone hero gap ' + label);
+                assert.ok(m.gap >= 10 && m.gap <= 14 && m.controls >= 0 && m.controls <= (m.live ? 46 : 18), 'phone hero gap ' + label);
                 assert.ok(Math.abs(m.height - 44) < 1, 'phone tab height ' + label);
             } else {
                 assert.ok(Math.abs(m.gap - nativeGap) < 1, 'preserve wide hero gap ' + label);

@@ -92,6 +92,9 @@ require('./media_fixture.cjs')(async ({c, url, wait, shot}) => {
     await wait('api.system.debugInformation().then(d=>!d.controls.temporarySpeed&&d.controls.speed===3)');
     console.log('cancel preserved 3x');
 
+    // Home pauses only when the small window does not take the video over (test_small_window.cjs).
+    const automatic = await c.evaluate('api.settings.value("video","autoPictureInPicture")');
+    await c.evaluate('api.settings.setValue("video","autoPictureInPicture",false)');
     await rate(1.5);
     await hold(2);
     console.log('held before Home');
@@ -109,6 +112,7 @@ require('./media_fixture.cjs')(async ({c, url, wait, shot}) => {
     console.log('restored after Home');
     await c.evaluate('api.player.play()');
     await wait('api.system.debugInformation().then(d=>!d.paused)');
+    await c.evaluate(`api.settings.setValue("video","autoPictureInPicture",${automatic})`);
     console.log('resumed after Home');
 
     await hold(2);

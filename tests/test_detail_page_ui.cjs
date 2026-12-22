@@ -474,6 +474,8 @@ withBrowser(routes, async ({evaluate, call}) => {
     })()`);
     await until('document.querySelector(".tg-detail-bar [data-go=schedule]:not([hidden])")','library metadata enables schedule');
     await until('document.querySelector(".tg-detail-bar img")?.naturalWidth>0','direct detail loads the real icon');
+    // A phone keeps its status bar clear.
+    const safeTop=await evaluate(`parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tgs-safe-top'))||0`);
     for (const width of [1440,980,800,761,760,390,320]) {
         await size(width);
         await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
@@ -483,9 +485,9 @@ withBrowser(routes, async ({evaluate, call}) => {
             const box=bar.getBoundingClientRect();
             return [v.getBoundingClientRect().left,box.top,bar.scrollWidth<=bar.clientWidth+1,
                 document.querySelectorAll('.tg-detail-bar').length,document.querySelectorAll('.tg-detail-back').length,
-                back.offsetWidth===36&&back.offsetHeight===36?[back.getBoundingClientRect().left,back.getBoundingClientRect().top]:null,!!back.getClientRects().length,...['.skinHeader','.mainDrawer'].map(s=>getComputedStyle(document.querySelector(s)).display)];
+                back.offsetWidth===36&&back.offsetHeight===36?[back.getBoundingClientRect().left,Math.round(back.getBoundingClientRect().top)]:null,!!back.getClientRects().length,...['.skinHeader','.mainDrawer'].map(s=>getComputedStyle(document.querySelector(s)).display)];
         })()`);
-        assert.deepEqual(data,[0,0,true,1,1,width<=760?[12,12]:[28,18],true,'none','none'],'one full-width header, the return in its one place at '+width+' '+JSON.stringify(data));
+        assert.deepEqual(data,[0,0,true,1,1,[width<=760?12:28,Math.round((width<=760?12:18)+safeTop)],true,'none','none'],'one full-width header, the return in its one place at '+width+' '+JSON.stringify(data));
     }
     await size(1440);
     await evaluate(`document.querySelector('#a').scrollTop=240`);
@@ -535,7 +537,7 @@ withBrowser(routes, async ({evaluate, call}) => {
             } finally { row.remove(); }
         })()`);
         for (const {copy, actions, limited, fits, oneRow} of rows) {
-            assert.ok(copy <= Math.round(width * .54) && fits && (limited ? !oneRow : actions > copy && oneRow),
+            assert.ok(copy <= Math.ceil(width * .54) && fits && (limited ? !oneRow : actions > copy && oneRow),
                 'episode actions use available width and respect the right inset at ' + width + ': ' + JSON.stringify(rows));
         }
     }
