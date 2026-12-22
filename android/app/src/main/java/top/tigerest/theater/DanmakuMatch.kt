@@ -93,6 +93,8 @@ object DanmakuMatch {
             if(score>=0.85) Work(anime,score) else null
         }.sortedWith(compareByDescending<Work> { it.anime.optString("bangumiId")==saved }
             .thenByDescending { it.score }.thenBy { it.anime.optString("bangumiId") })
+            // A work listed under several names is asked for once: every request counts against the shared daily budget.
+            .distinctBy { it.anime.optString("bangumiId") }
     }
 
     private fun similarity(a: String,b: String): Double {

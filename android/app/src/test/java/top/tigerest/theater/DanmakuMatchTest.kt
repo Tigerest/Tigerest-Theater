@@ -18,6 +18,16 @@ class DanmakuMatchTest {
  @Test fun duplicateWorkResultsChooseAStableAvailableCandidate() {
   assertEquals(1,DanmakuMatch.select(listOf(anime(2,"作品"),anime(1,"作品")),"作品",1)!!.getInt("bangumiId"))
  }
+ @Test fun aWorkListedUnderSeveralNamesIsAskedForOnce() {
+  val asked=mutableListOf<Int>()
+  val records=listOf(anime(1,"作品甲"),anime(1,"作品"),anime(2,"作品"),anime(1,"作品"))
+  val found=DanmakuMatch.resolve(records,"作品",1,1,"开始") { work ->
+   asked+=work.getInt("bangumiId")
+   if(work.getInt("bangumiId")==1) listOf(JSONObject().put("episodeId",101).put("episodeNumber","1").put("episodeTitle","第1话 开始")) else emptyList()
+  }
+  assertEquals(listOf(1,2),asked)
+  assertEquals("作品",found!!.anime.getString("animeTitle"))
+ }
  @Test fun quotationDifferencesDoNotHideTheRequestedWork() {
   val title="「凭你也想讨伐魔王？」被勇者小队逐出队伍，只好在王都自在过活"
   assertEquals(19310,DanmakuMatch.select(listOf(anime(19310,"凭你也想讨伐魔王？被勇者小队逐出队伍，只好在王都自在过活")),title,1)!!.getInt("bangumiId"))
