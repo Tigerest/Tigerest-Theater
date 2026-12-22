@@ -35,6 +35,24 @@ const {pathToFileURL} = require('node:url');
 const {setTimeout: delay} = require('node:timers/promises');
 const withBrowser = require('./community_browser.cjs');
 
+// ---- the share of refreshes missed, reckoned from what mpv had to skip -----------------------
+{
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../native/proMode.js'), 'utf8').replace(/\r/g, '');
+    const share = new Function(source.match(/function proMissedShare[\s\S]*?\n}\n/)[0] + 'return proMissedShare')();
+    const screen = {sync: 'display-resample', sync_active: true, fps: 240, ratio: 4};
+    assert.equal(share(screen, 0, 10), 0);
+    assert.equal(share(screen, 6, 10), 0.01, 'at 240 Hz a 60 fps frame is four refreshes, and each time all of them go');
+    assert.equal(share({...screen, ratio: 10}, 6, 10), 0.01, 'no more than those of 20 ms');
+    assert.equal(share({...screen, fps: 60, ratio: 2.5}, 6, 10), 0.01, 'one at 60 Hz');
+    assert.equal(share({...screen, measured: 220}, 0, 10), 0, "mpv's own reading of the refresh rate does not count");
+    assert.equal(share(screen, 100000, 10), 1);
+    for (const sync of ['audio', 'desync', 'display-desync', 'display-resample-desync', undefined])
+        assert.equal(share({...screen, sync}, 6, 10), null, 'nothing is caught up under ' + sync);
+    assert.equal(share({...screen, sync: 'display-vdrop'}, 6, 10), 0.01);
+    assert.equal(share({...screen, sync_active: false}, 6, 10), null);
+    assert.equal(share(null, 6, 10), null);
+}
+
 const clip = process.env.TIGEREST_TEST_CLIP ? path.resolve(process.env.TIGEREST_TEST_CLIP) : '';
 if (clip) assert.ok(fs.existsSync(clip), 'TIGEREST_TEST_CLIP does not exist: ' + clip);
 const shots = process.env.TIGEREST_PRO_SHOTS ? path.resolve(process.env.TIGEREST_PRO_SHOTS) : '';
@@ -367,11 +385,11 @@ async function until(check, label, limit = 150) {
                 /^(—|…|够|停|\d+%)补帧\|\d+%渲染\|(—|[\d.]+%)呈现掉拍\|(\d+%|—)GPU 占用\|\d+%CPU 占用\|(0|[\d.]+\/s)丢帧$/, 'the six rings show figures');
             assert.match(await evaluate('window.proTest.root().querySelector(".load h4").textContent'), /^各环节负载(没有丢帧|丢帧出在.+|丢帧不在这几环)$/,
                 'the heading says whether frames are lost and where');
-            // Two graphs: the frames that reach the screen, and the refreshes it was given.
+            // Three graphs: the frames that reach the screen, and the refreshes it was given.
             const graphs = await evaluate('[...window.proTest.root().querySelectorAll(".pace > div")].map(node => ({' +
                 'label: node.querySelector(".label").textContent, big: node.querySelector(".big").textContent, caption: node.querySelector(".caption").textContent,' +
                 'points: node.querySelector("polyline").getAttribute("points").split(" ").length}))');
-            assert.equal(graphs.length, 2, 'two graphs in the pace card');
+            assert.equal(graphs.length, 3, 'three graphs in the pace card');
             assert.match(graphs[0].big, /^[\d.]+fps$/, 'frames shown: ' + JSON.stringify(graphs[0]));
             assert.match(graphs[0].label, /^视频帧率 · 应为 [\d.]+$/, 'against frames due');
             assert.match(graphs[1].big, /^([\d.]+|—)Hz$/, 'refreshes given: ' + JSON.stringify(graphs[1]));

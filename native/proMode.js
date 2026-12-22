@@ -10,6 +10,19 @@
 // page cannot draw over the video (it is a native window above the page), so
 // everything, dialogs and hints included, stays inside the panels.
 
+// The share of the display's refreshes that went by without the picture they
+// were due. mpv's own measured refresh rate is no use for it here: where
+// Windows composes the window, as beside this panel, the times it reads back
+// jitter, mpv drops the samples that come out too short and keeps the long
+// ones, and the rate reads several percent low while nothing is missing. What
+// is really missed makes the picture fall behind the sound, and mpv then skips
+// refreshes to catch up: once 20 ms are behind, those of one frame at most.
+// `events` is how often it had to. Null where it does not catch up at all.
+function proMissedShare(screen, events, seconds) {
+    if (!/^display-(?!desync|resample-desync)/.test(String(screen?.sync || '')) || !screen.sync_active || !(screen.fps > 0) || !(seconds > 0)) return null;
+    const each = Math.max(1, Math.min(screen.ratio > 0 ? screen.ratio : Infinity, Math.floor(screen.fps * 0.02)));
+    return Math.min(1, Math.max(0, events) * each / (screen.fps * seconds));
+}
 const PRO_HISTORY = 120;          // statistics samples kept for the graph (one minute)
 const PRO_SEND_INTERVAL = 70;     // ms between two writes of a slider being dragged
 const PRO_PENDING_MS = 1200;      // how long a control waits for mpv to report its new value
@@ -140,6 +153,9 @@ const PRO_STAGES = [
     ['color', '色彩'], ['motion', '补帧'], ['output', '输出'], ['other', '其他']
 ];
 
+// In the order of the steps; checked for colour blindness next to each other on the card.
+const PRO_STAGE_COLOURS = {input: '#338ced', shader: '#d28e05', scale: '#00a888', deband: '#9887ef', color: '#e24d8b'};
+
 function proStageOf(description) {
     if (/^\[[^\]]+\]/.test(description)) return 'shader';
     if (/upscal|downscal|scaling/i.test(description)) return 'scale';
@@ -170,23 +186,33 @@ button { cursor: pointer; }
 .tool:disabled { opacity: .4; cursor: default; }
 .tool.primary, .tool.held { color: #171717; background: var(--tgs-accent, #FFB638); border-color: var(--tgs-accent, #FFB638); }
 .stage { grid-column: 1; grid-row: 2; min-height: 0; border-radius: 4px; background: #000; }
-.stats { grid-column: 1; grid-row: 3; display: grid; grid-template-columns: 1.15fr 1.2fr 1.15fr auto; gap: 8px; height: 188px; }
+.stats { grid-column: 1; grid-row: 3; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.05fr) minmax(0, 1.6fr) auto; gap: 8px; height: 196px; }
 @media (max-height: 620px) { .stats { display: none; } }
 .card { min-width: 0; padding: 10px 12px; border: 1px solid #262628; border-radius: 4px; background: #161617; overflow: hidden; }
 .card h4 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 6px; overflow: hidden; color: #9a9792; font-size: 11px; font-weight: 400; white-space: nowrap; }
 .card h4 .over { color: #ff8b84; }
 .rows { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 1px; margin: 0; font-size: 12px; }
 .stats .rows { column-gap: 8px; row-gap: 0; font-size: 11px; line-height: 17px; }
+@media (max-width: 1500px) { .stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) auto; } .words { display: none; }
+    .stats .big { font-size: 15px; } .stats .big small { margin-left: 3px; } .stats .pace { gap: 0 12px; } .stats .step { grid-template-columns: 10px minmax(0, 1.7fr) minmax(24px, 1fr) 56px; gap: 4px; } }
+.signal .rows { grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; line-height: 19px; }
+.signal .rows dd { text-align: left; }
 .rows dt { color: #8f8c87; }
 .rows dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right;
     font-family: Consolas, "Microsoft YaHei", monospace; font-variant-numeric: tabular-nums; }
-.passes { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.passes { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .passes .note { margin: 4px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .steps { overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #3a3a3c transparent; }
 .step { display: grid; grid-template-columns: 12px minmax(0, 1.1fr) minmax(40px, 1fr) 58px; gap: 6px; align-items: center;
     width: 100%; padding: 0; border: 0; background: none; font-size: 12px; line-height: 19px; text-align: left; cursor: default; }
 .step.open, .step.closed { cursor: pointer; }
 .step.open:hover, .step.closed:hover { background: #1f1f21; }
+.budget { display: flex; gap: 2px; height: 10px; margin: 1px 0 7px; border-radius: 2px; background: #2a2a2c; overflow: hidden; }
+.budget b { flex: none; min-width: 2px; background: var(--stage, #8f8c87); }
+.budget b:hover, .budget b.lit { filter: brightness(1.3); }
+.step i b { background: var(--stage, #8f8c87) !important; }
+.step.apart i b { background: repeating-linear-gradient(115deg, #8f8c87 0 3px, #55534f 3px 6px) !important; }
+.step.sub i b { opacity: .6; }
 .step u { color: #8f8c87; font-size: 9px; text-decoration: none; }
 .step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step i { display: block; height: 4px; border-radius: 2px; background: #2a2a2c; overflow: hidden; }
@@ -200,9 +226,21 @@ button { cursor: pointer; }
 .big small { margin-left: 5px; color: #8f8c87; font: 11px "Segoe UI", "Microsoft YaHei", sans-serif; }
 .big.warm { color: var(--tgs-accent, #FFB638); }
 .big.hot { color: #ff8b84; }
-.pace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; }
+.pacing { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.pace { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 18px; min-height: 0; }
+.pace > div { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; }
+.pacing .rows { display: flex; flex-wrap: wrap; gap: 0 22px; padding-top: 5px; }
+.pacing .rows div { display: flex; gap: 7px; white-space: nowrap; }
+.pacing .rows dd { overflow: visible; }
+.pacing h4 .tool { min-height: 0; margin: -3px 0 -3px 10px; padding: 1px 9px; font-size: 11px; color: #d9d6d0; }
+.pacing h4 .tool.busy { color: var(--tgs-accent, #FFB638); }
 .pace .label { color: #9a9792; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.spark { display: block; width: 100%; height: 24px; margin: 3px 0 1px; }
+.spark { display: block; width: 100%; height: calc(100% - 7px); min-height: 20px; margin: 5px 0 2px; }
+.spark .wash { stroke: none; fill: #7ee0a2; opacity: .1; }
+.spark.warm .wash { fill: var(--tgs-accent, #FFB638); }
+.spark.hot .wash { fill: #ff8b84; }
+.spark .lost { stroke: #e5534b; stroke-width: 2; stroke-dasharray: none; }
+.spark .at { stroke: #b9b6b0; stroke-dasharray: none; }
 .spark polyline { fill: none; stroke: #7ee0a2; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .spark.warm polyline { stroke: var(--tgs-accent, #FFB638); }
 .spark.hot polyline { stroke: #ff8b84; }
@@ -218,6 +256,7 @@ button { cursor: pointer; }
 .gauge circle { fill: none; stroke-width: 5; }
 .gauge .track { stroke: #2a2a2c; }
 .gauge .value { stroke: #7ee0a2; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.gauge .peak { stroke: #e8e6e1; stroke-width: 5; transform-origin: 50% 50%; }
 .gauge.warm .value { stroke: var(--tgs-accent, #FFB638); }
 .gauge.hot .value { stroke: #e5534b; }
 .gauge text { fill: #e8e6e1; font: 600 12px Consolas, monospace; text-anchor: middle; dominant-baseline: central; }
@@ -233,6 +272,26 @@ button { cursor: pointer; }
 .group:last-child { border-bottom: 0; }
 .group > h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
 .note { margin: 0 0 6px; color: #8f8c87; font-size: 11px; }
+.ctl:has(> select.wide) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 48%); }
+.ctl:has(> select.wide) > select.wide { grid-column: 3; grid-row: 1; }
+.look { display: flex; align-items: center; gap: 8px; color: #9a9792; font-size: 12px; white-space: nowrap; }
+.zoom { display: flex; border: 1px solid #3a3a3c; border-radius: 3px; overflow: hidden; }
+.zoom button { min-height: 26px; padding: 2px 10px; border: 0; border-left: 1px solid #3a3a3c; background: #1c1c1e; font-size: 12px; }
+.zoom button:first-child { border-left: 0; }
+.zoom button:hover { background: #252528; }
+.zoom button[aria-pressed="true"] { color: #171717; background: var(--tgs-accent, #FFB638); }
+.where { display: grid; grid-template-columns: repeat(3, 9px); gap: 1px; padding: 0; }
+.where button { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 1px; background: #3a3a3c; }
+.where button:hover { background: #8f8c87; }
+.where button[aria-pressed="true"] { background: var(--tgs-accent, #FFB638); }
+.where.idle { opacity: .35; pointer-events: none; }
+.result { width: 100%; border-collapse: collapse; font-size: 12px; }
+.result th { padding: 4px 0; color: #9a9792; font-weight: 400; text-align: right; }
+.result th:first-child, .result td:first-child { text-align: left; }
+.result td { padding: 5px 0; border-top: 1px solid #222224; text-align: right; font-family: Consolas, "Microsoft YaHei", monospace; font-variant-numeric: tabular-nums; }
+.result td:first-child { color: #b9b6b0; font-family: inherit; }
+.result .better { color: #7ee0a2; }
+.result .worse { color: #ff8b84; }
 .flow { display: flex; flex-wrap: wrap; gap: 4px 0; align-items: center; font-size: 11px; color: #b9b6b0; }
 .flow span { padding: 1px 7px; border: 1px solid #333; border-radius: 3px; }
 .flow span.on { border-color: #6b5a2c; color: var(--tgs-accent-hi, #FFD58C); }
@@ -370,6 +429,7 @@ function createProMode(player) {
     let nativeChoice = null;                  // {mode, target} chosen here; the settings until it is changed
     const history = [];
     const paceSamples = [];                   // {at, dropped, decoder}: the last three seconds of the drop counters
+    const lateSamples = [];                   // {at, late}: ten seconds of how often mpv had to catch up
     const rateHistory = [];                   // {shown, refresh}: frames and refreshes a second, one minute of them
     // What the last statistics said about pace: frames lost a second (and by
     // the decoder alone), and the share of refreshes the screen did not get
@@ -401,15 +461,73 @@ function createProMode(player) {
     };
     compareBaseline.title = '按住时画面回到这些改动之前的参数，松开恢复当前改动。';
     compareRaw.title = '按住时卸下全部着色器，关闭去色带和画面调整，缩放改用双线性；色彩管理保持不变。松开恢复。';
-    bar.append(el('span', 'badge', '专业模式'), name, chips, el('span', 'spring'), compareBaseline, compareRaw, leave);
+    // Looking closely: one video pixel on one, two or four screen pixels, at one
+    // of nine places. The same three mpv options as the sliders of the 「画面」 tab.
+    const look = el('div', 'look'), zoomGroup = el('div', 'zoom'), where = el('div', 'where idle');
+    let looking = {scale: 0, x: 0, y: 0};
+    const lookAt = next => {
+        looking = Object.assign({}, looking, next);
+        const video = stats?.video || {}, output = stats?.output || {};
+        let factor = 1;
+        if (looking.scale && video.w && output.w) factor = looking.scale * video.w / Math.min(output.w, output.h * video.w / video.h);
+        const free = Math.max(0, (1 - 1 / factor) / 2);
+        const send = (key, value) => {
+            const text = String(Number(value.toFixed(4)));
+            // Looking is not a change to keep: the list of changes leaves it out.
+            if (mirror.has(key) && proSame(mirror.get(key), text)) return;
+            player.proSet(key, text);
+            controls.get(key)?.set(text);
+        };
+        send('video-zoom', Math.log2(factor));
+        send('video-pan-x', -looking.x * free);
+        send('video-pan-y', -looking.y * free);
+        showLook();
+    };
+    const showLook = () => {
+        for (const button of zoomGroup.children) button.setAttribute('aria-pressed', String(Number(button.dataset.scale) === looking.scale));
+        for (const button of where.children) button.setAttribute('aria-pressed', String(looking.scale > 0 && Number(button.dataset.x) === looking.x && Number(button.dataset.y) === looking.y));
+        where.classList.toggle('idle', !looking.scale);
+    };
+    for (const [scale, text, hint] of [[0, '适应', '整幅画面'], [1, '1:1', '视频的一个像素对应屏幕的一个像素'], [2, '2×', '视频的一个像素放大到 2×2'], [4, '4×', '视频的一个像素放大到 4×4，看清缩放和着色器对线条做了什么']]) {
+        const button = el('button', '', text);
+        button.dataset.scale = scale;
+        button.title = hint;
+        button.addEventListener('click', () => lookAt({scale}));
+        zoomGroup.appendChild(button);
+    }
+    for (const y of [-1, 0, 1]) for (const x of [-1, 0, 1]) {
+        const button = el('button');
+        button.dataset.x = x; button.dataset.y = y;
+        button.title = '看画面的' + (x || y ? {'-1': '上', 0: '', 1: '下'}[y] + {'-1': '左', 0: '', 1: '右'}[x] : '正中');
+        button.setAttribute('aria-label', button.title);
+        button.addEventListener('click', () => lookAt({x, y}));
+        where.appendChild(button);
+    }
+    look.append('细节', zoomGroup, where);
+    const whole = el('button', 'tool', '按住看全屏');
+    whole.title = '按住时画面占满整个窗口，松开回到专业模式。';
+    whole.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        whole.setPointerCapture(event.pointerId);
+        whole.classList.add('held');
+        player.setProVideoRect(0, 0, window.innerWidth, window.innerHeight);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) whole.addEventListener(type, () => {
+        if (!whole.classList.contains('held')) return;
+        whole.classList.remove('held');
+        reportStage();
+    });
+    showLook();
+    bar.append(el('span', 'badge', '专业模式'), name, chips, el('span', 'spring'), look, whole, compareBaseline, compareRaw, leave);
 
     const stage = el('div', 'stage');
     const statsRow = el('div', 'stats');
-    const signalCard = el('div', 'card'), passCard = el('div', 'card passes'), paceCard = el('div', 'card'), loadCard = el('div', 'card load');
+    const signalCard = el('div', 'card signal'), passCard = el('div', 'card passes'), paceCard = el('div', 'card pacing'), loadCard = el('div', 'card load');
     const passHead = el('h4'), passTotal = el('span'), passList = el('div', 'steps'), passNote = el('p', 'note');
     passHead.append('GPU 渲染耗时', passTotal);
     passHead.title = '每个处理步骤最近的平均耗时；点击带箭头的步骤展开其中各项。';
-    passCard.append(passHead, passList, passNote);
+    const passBudget = el('div', 'budget');
+    passCard.append(passHead, passBudget, passList, passNote);
     statsRow.append(signalCard, passCard, paceCard, loadCard);
 
     const side = el('div', 'side');
@@ -507,12 +625,21 @@ function createProMode(player) {
         const picture = svg('svg', {viewBox: '0 0 54 54'});
         const ring = svg('circle', {class: 'value', cx: 27, cy: 27, r: 22, 'stroke-dasharray': (2 * Math.PI * 22).toFixed(2)});
         const figure = svg('text', {x: 27, y: 27});
-        picture.append(svg('circle', {class: 'track', cx: 27, cy: 27, r: 22}), ring, figure);
+        const notch = svg('line', {class: 'peak', x1: 27, x2: 27, y1: 2.5, y2: 7.5});
+        const recent = [];
+        notch.style.display = 'none';
+        picture.append(svg('circle', {class: 'track', cx: 27, cy: 27, r: 22}), ring, notch, figure);
         node.append(picture, el('small', '', caption));
         return {node, set: (fraction, words, hint, level) => {
             const filled = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
             const state = level ?? (filled >= 0.9 ? 'hot' : filled >= 0.7 ? 'warm' : '');
             ring.setAttribute('stroke-dashoffset', (2 * Math.PI * 22 * (1 - filled)).toFixed(2));
+            const now = performance.now();
+            recent.push([now, filled]);
+            while (recent.length && now - recent[0][0] > 60000) recent.shift();
+            const highest = Math.max(...recent.map(sample => sample[1]));
+            notch.style.display = highest - filled > 0.03 ? '' : 'none';
+            notch.style.transform = `rotate(${highest * 360}deg)`;
             if (figure.textContent !== words) figure.textContent = words;
             node.classList.toggle('warm', state === 'warm');
             node.classList.toggle('hot', state === 'hot');
@@ -536,36 +663,127 @@ function createProMode(player) {
         const caption = el('div', 'caption');
         const picture = svg('svg', {class: 'spark', viewBox: `0 0 ${PRO_HISTORY - 1} 100`, preserveAspectRatio: 'none'});
         const goalLine = svg('line', {x1: 0, x2: PRO_HISTORY - 1});
-        const line = svg('polyline');
+        const line = svg('polyline'), wash = svg('path', {class: 'wash'}), lost = svg('g'), at = svg('line', {class: 'at', y1: 0, y2: 100});
+        at.style.display = 'none';
         big.append(figure, of);
-        picture.append(goalLine, line);
+        picture.append(wash, goalLine, lost, line, at);
+        // Pointing at the graph reads it: the caption gives the moment and its value.
+        let plotted = [], noted = '', pointed = null;
+        const read = () => {
+            const sample = pointed === null ? null : plotted.reduce((best, point) => (!best || Math.abs(point[0] - pointed) < Math.abs(best[0] - pointed) ? point : best), null);
+            at.style.display = sample ? '' : 'none';
+            if (sample) for (const end of ['x1', 'x2']) at.setAttribute(end, sample[0]);
+            caption.textContent = sample ? `${Math.round((PRO_HISTORY - 1 - sample[0]) / 2)} 秒前 ${sample[1].toFixed(2)} ${of.textContent}` : noted;
+        };
+        picture.addEventListener('pointermove', event => {
+            const box = picture.getBoundingClientRect();
+            pointed = (event.clientX - box.left) / box.width * (PRO_HISTORY - 1);
+            read();
+        });
+        picture.addEventListener('pointerleave', () => { pointed = null; read(); });
         const title = el('div', 'label', label);
         node.append(title, big, picture, caption);
-        return {node, set: (values, goal, words, unit, due, note, level, hint) => {
+        return {node, set: (values, goal, words, unit, due, note, level, hint, {marks = [], fromZero = false} = {}) => {
             figure.nodeValue = words;
             of.textContent = unit;
             title.textContent = `${label} · ${due}`;
             big.className = `big ${level}`;
             caption.className = `caption ${level}`;
             picture.setAttribute('class', `spark ${level}`);
-            caption.textContent = note;
-            if (node.dataset.tip !== hint) node.title = hint;
+            noted = note;
+            if (title.dataset.tip !== hint) title.title = hint;
             const known = values.map((value, index) => [PRO_HISTORY - values.length + index, value]).filter(point => Number.isFinite(point[1]));
             // The goal sits near the top; the scale opens downwards as far as the lowest value.
-            const low = Math.min(goal * 0.8, ...known.map(point => point[1] * 0.97)), high = goal * 1.04;
+            const low = fromZero ? 0 : Math.min(goal * 0.8, ...known.map(point => point[1] * 0.97));
+            const high = Math.max(goal * 1.04, ...(fromZero ? known.map(point => point[1] * 1.04) : []));
             const y = value => (96 - (value - low) / Math.max(high - low, 1e-6) * 92).toFixed(1);
             goalLine.setAttribute('y1', y(goal));
             goalLine.setAttribute('y2', y(goal));
             line.setAttribute('points', known.map(point => `${point[0]},${y(point[1])}`).join(' '));
+            wash.setAttribute('d', known.length > 1 ? `M${known[0][0]},100L${known.map(point => `${point[0]},${y(point[1])}`).join('L')}L${known[known.length - 1][0]},100Z` : '');
+            lost.replaceChildren(...marks.map((mark, index) => mark ? PRO_HISTORY - marks.length + index : -1).filter(x => x >= 0)
+                .map(x => svg('line', {class: 'lost', x1: x, x2: x, y1: 86, y2: 100})));
+            plotted = known;
+            read();
         }};
     };
     const paceHead = el('h4', '', '帧率与节奏');
     const paceNote = el('span');
     paceHead.appendChild(paceNote);
     const paceColumns = el('div', 'pace');
-    const paceShown = paceGraph('视频帧率'), paceRefresh = paceGraph('实际呈现');
+    const paceShown = paceGraph('视频帧率'), paceRefresh = paceGraph('实际呈现'), paceRender = paceGraph('渲染一帧');
     const paceRows = el('dl', 'rows');
-    paceColumns.append(paceShown.node, paceRefresh.node);
+    paceColumns.append(paceShown.node, paceRefresh.node, paceRender.node);
+
+    // A measurement: fifteen seconds of these figures in one table, next to
+    // the one before, so two profiles can be compared on the same scene.
+    const measures = [];
+    let measuring = null;
+    const measureButton = el('button', 'tool', '测 15 秒');
+    measureButton.title = '记录 15 秒的帧率、渲染耗时、占用和丢帧，和上一次并排比较。换档位或改着色器前后各测一次，就知道多花了多少。';
+    paceNote.after(measureButton);
+    const MEASURED = [
+        ['render', '渲染一帧（平均）', 'ms', 2, -1], ['renderPeak', '渲染一帧（最高）', 'ms', 2, -1], ['budgetShare', '占一帧时间', '%', 0, -1],
+        ['shown', '视频帧率（平均）', 'fps', 2, 1], ['shownLow', '视频帧率（最低）', 'fps', 2, 1], ['missed', '掉拍', '%', 2, -1],
+        ['lost', '丢帧', '帧', 0, -1], ['motion', '补帧推理', 'ms', 2, -1], ['gpu', 'GPU 占用', '%', 0, -1], ['cpu', 'CPU 占用', '%', 0, -1]];
+    const mean = values => { const known = values.filter(Number.isFinite); return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : NaN; };
+    const measureSample = (data, shown, missed, budget) => {
+        if (!measuring || data.pause) return;
+        const frames = data.frames || {}, render = (data.passes?.fresh_total || 0) / 1e6;
+        const lost = (frames.dropped || 0) + (frames.decoder_dropped || 0);
+        if (!measuring.samples.length) { measuring.at = data.time; measuring.lost = lost; measuring.late = frames.mistimed || 0; }
+        measuring.samples.push({render, budget: budget / 1e6, shown,
+            motion: interpolationMs() || vfgLive()?.ms || NaN, gpu: Number(load?.gpu), cpu: Number(load?.cpu)});
+        const gone = data.time - measuring.at;
+        measureButton.textContent = `还要 ${Math.max(0, Math.ceil(15 - gone))} 秒`;
+        if (gone < 15) return;
+        const all = measuring.samples, of = key => all.map(sample => sample[key]);
+        measures.unshift({
+            name: profileTitle(profile),
+            shaders: enabledShaders().length, changed: changes().length + (shadersDirty() ? 1 : 0), time: new Date(),
+            render: mean(of('render')), renderPeak: Math.max(...of('render')), budgetShare: mean(of('render')) / mean(of('budget')) * 100,
+            shown: mean(of('shown')), shownLow: Math.min(...of('shown')), missed: missed === null ? NaN : proMissedShare(data.display, (frames.mistimed || 0) - measuring.late, gone) * 100, lost: Math.max(0, lost - measuring.lost),
+            motion: mean(of('motion')), gpu: mean(of('gpu')), cpu: mean(of('cpu'))});
+        measures.length = Math.min(measures.length, 6);
+        measuring = null;
+        measureButton.classList.remove('busy');
+        measureButton.textContent = '测 15 秒';
+        showMeasures();
+    };
+    const measureTitle = item => `${item.name} · 着色器 ×${item.shaders}${item.changed ? ` · 改动 ${item.changed}` : ''}`;
+    function showMeasures() {
+        const [now, before] = measures, table = el('table', 'result'), content = el('div');
+        // The TensorRT pipeline, for one, gives no time for its inference.
+        const given = MEASURED.filter(([key]) => Number.isFinite(now[key]) || (before && Number.isFinite(before[key])));
+        const figure = (item, key, unit, digits) => Number.isFinite(item[key]) ? `${item[key].toFixed(digits)} ${unit}` : '—';
+        const head = el('tr');
+        head.append(el('th', '', ''), ...(before ? [el('th', '', '上一次')] : []), el('th', '', '这一次'), ...(before ? [el('th', '', '差')] : []));
+        table.appendChild(head);
+        for (const [key, title, unit, digits, good] of given) {
+            const row = el('tr');
+            row.append(el('td', '', title));
+            if (before) row.append(el('td', '', figure(before, key, unit, digits)));
+            row.append(el('td', '', figure(now, key, unit, digits)));
+            if (before) {
+                const difference = now[key] - before[key], shown = Number.isFinite(difference) ? difference.toFixed(digits) : '—';
+                // Two runs of the same thing differ this much by themselves.
+                const same = !Number.isFinite(difference) || Math.abs(difference) <= ({'%': 3, '帧': 0}[unit] ?? Math.abs(before[key]) * 0.03);
+                row.append(el('td', same ? '' : difference * good > 0 ? 'better' : 'worse', same ? (shown === '—' ? '—' : '相近') : `${difference > 0 ? '+' : ''}${shown}`));
+            }
+            table.appendChild(row);
+        }
+        content.append(el('p', 'note', `这一次：${measureTitle(now)}`), ...(before ? [el('p', 'note', `上一次：${measureTitle(before)}`)] : []), table,
+            el('p', 'note', before ? '两次要播同一段才好比：画面内容不同，耗时也会不同。' : '再测一次就能并排比较。'));
+        const words = [measureTitle(now), ...given.map(([key, title, unit, digits]) => `${title}\t${figure(now, key, unit, digits)}`)];
+        if (before) words.push('', measureTitle(before), ...given.map(([key, title, unit, digits]) => `${title}\t${figure(before, key, unit, digits)}`));
+        openSheet('测量结果', content, [['复制', '', async () => notify(await player.mpvConfCopyText(words.join('\n') + '\n') ? '已复制。' : '复制失败。')],
+            ['再测一次', 'primary', close => { close(); measureButton.click(); }]]);
+    }
+    measureButton.addEventListener('click', () => {
+        measuring = measuring ? null : {samples: []};
+        measureButton.classList.toggle('busy', Boolean(measuring));
+        measureButton.textContent = measuring ? '还要 15 秒' : '测 15 秒';
+    });
 
     // ---- values ---------------------------------------------------------
     // The choices of a client setting, as its settings page lists them.
@@ -819,6 +1037,13 @@ function createProMode(player) {
         list.replaceChildren();
         for (const [term, text] of rows) list.append(el('dt', '', term), el('dd', '', text));
     };
+
+    // The same rows with each pair in a box of its own, for a line of them.
+    const pairRows = (list, rows) => list.replaceChildren(...rows.map(([term, text]) => {
+        const pair = el('div');
+        pair.append(el('dt', '', term), el('dd', '', text));
+        return pair;
+    }));
 
     function renderFlow() {
         const steps = [];
@@ -1753,9 +1978,23 @@ function createProMode(player) {
                 parts: ['插件生成一帧新画面花的时间，在渲染之前运行']});
         }
         const shown = [...stages.values()].filter(stage => stage.steps.length);
-        const top = Math.max(1, ...shown.map(stage => stage.total));
+        // Interpolation runs before the renderer, at its own pace: its time is
+        // no part of the budget and does not set the scale of the steps.
+        const apart = motionMs => Boolean(inference || nativeRun?.status === 'active' || (generation && generation.ms > 0)) && motionMs;
+        const inside = shown.filter(stage => !apart(stage.id === 'motion'));
+        const top = Math.max(1, ...inside.map(stage => stage.total));
         const total = passes.fresh_total || 0;
-        passTotal.textContent = `合计 ${(total / 1e6).toFixed(2)} / 预算 ${ms(budget)}`;
+        const scale = Math.max(budget, total, 1);
+        passBudget.title = `整条是一帧能用的时间 ${ms(budget)}，有颜色的是渲染用掉的。\n`
+            + inside.map(stage => `${stage.title} ${ms(stage.total)}`).join('\n') + `\n余量 ${ms(Math.max(0, budget - total))}`;
+        passBudget.replaceChildren(...inside.map(stage => {
+            const part = el('b');
+            part.style.width = `${stage.total / scale * 100}%`;
+            if (PRO_STAGE_COLOURS[stage.id]) part.style.setProperty('--stage', PRO_STAGE_COLOURS[stage.id]);
+            return part;
+        }));
+        passTotal.replaceChildren(el('span', 'words', '合计 '), `${(total / 1e6).toFixed(2)} / `, el('span', 'words', '预算 '),
+            `${(budget / 1e6).toFixed(2)}`, el('span', 'words', ' ms'), ` · ${total > budget ? '超出' : '余'} ${Math.round(Math.abs(1 - total / budget) * 100)}%`);
         passTotal.className = total > budget ? 'over' : '';
         passList.classList.toggle('over', total > budget);
 
@@ -1775,10 +2014,12 @@ function createProMode(player) {
                 });
                 stepRows.set(key, row);
             }
-            row.node.className = `step ${className}`;
+            const stageId = key.split('/')[0];
+            row.node.className = `step ${className}${apart(stageId === 'motion') ? ' apart' : ''}`;
+            row.node.style.setProperty('--stage', PRO_STAGE_COLOURS[stageId] || '#8f8c87');
             row.caret.textContent = caret;
             row.label.textContent = label;
-            row.fill.style.width = `${Math.max(2, value / top * 100)}%`;
+            row.fill.style.width = `${Math.min(100, Math.max(2, value / top * 100))}%`;
             row.value.textContent = ms(value);
             row.node.title = tip;
             wanted.push(row.node);
@@ -1858,11 +2099,11 @@ function createProMode(player) {
 
         // Presentation: the refreshes the screen did not get.
         if (pace.missed === null) {
-            gauges.present.set(0, '—', '只有 display-* 同步模式统计屏幕的每次刷新；当前同步模式下没有这个数字。', '');
+            gauges.present.set(0, '—', '只有会追赶声音的 display-* 同步模式能算出掉拍；当前同步模式下没有这个数字。', '');
         } else {
             const screen = stats?.display || {};
             gauges.present.set(pace.missed / 0.15, `${(pace.missed * 100).toFixed(pace.missed < 0.0995 ? 1 : 0)}%`,
-                `屏幕每秒刷新 ${Number(screen.fps).toFixed(0)} 次，画面实际送出 ${Number(screen.measured).toFixed(1)} 次：${(pace.missed * 100).toFixed(1)}% 的刷新没赶上。\n画面要按屏幕的每次刷新送出；视频和面板一起由系统合成时，显卡再忙一点就会掉拍，掉得多了播放器就丢帧。`,
+                `屏幕每秒刷新 ${Number(screen.fps).toFixed(0)} 次，最近十秒有 ${(pace.missed * 100).toFixed(1)}% 没等到该换的画面。\n按播放器为追上声音而跳过的刷新算。显卡忙不过来时先掉拍，再丢帧。\nmpv 自己报的刷新率（现在 ${Number(screen.measured || 0).toFixed(1)} Hz）在专业模式里偏低：窗口和面板由系统合成，它读到的时间有抖动，不能当掉拍看。`,
                 level(pace.missed, 0.02, 0.05));
         }
 
@@ -1941,24 +2182,29 @@ function createProMode(player) {
         renderPasses(passes, budget);
 
         // Frames lost a second over the last three seconds, and the refreshes
-        // the screen did not get. The measured refresh rate means something
-        // only while a display-sync mode counts refreshes; under audio it
-        // goes stale.
+        // the screen did not get over the last ten.
         const last = paceSamples[paceSamples.length - 1];
-        if (last && ((frames.dropped || 0) < last.dropped || (frames.decoder_dropped || 0) < last.decoder || data.time < last.at)) paceSamples.length = 0;
+        if (last && ((frames.dropped || 0) < last.dropped || (frames.decoder_dropped || 0) < last.decoder || data.time < last.at)) paceSamples.length = lateSamples.length = 0;
         paceSamples.push({at: data.time, dropped: frames.dropped || 0, decoder: frames.decoder_dropped || 0});
         if (paceSamples.length > 7) paceSamples.shift();
         const first = paceSamples[0], span = data.time - first.at;
         const settled = !data.pause && span > 0.9;
         const decoderRate = settled ? ((frames.decoder_dropped || 0) - first.decoder) / span : 0;
         const dropRate = settled ? ((frames.dropped || 0) - first.dropped) / span + decoderRate : 0;
-        const counted = String(screen.sync || '').startsWith('display-') && screen.sync_active && screen.fps > 0 && screen.measured > 0;
-        const missed = counted ? Math.max(0, 1 - screen.measured / screen.fps) : null;
+        const late = frames.mistimed || 0;
+        // A new file counts from nothing again; a pause is no time to count.
+        if (data.pause || (lateSamples.length && late < lateSamples[lateSamples.length - 1].late)) lateSamples.length = 0;
+        lateSamples.push({at: data.time, late});
+        if (lateSamples.length > 21) lateSamples.shift();
+        // One event in a very short time would read as a disaster.
+        const missed = proMissedShare(screen, late - lateSamples[0].late, Math.max(3, data.time - lateSamples[0].at));
+        const counted = missed !== null, refreshed = counted ? screen.fps * (1 - missed) : NaN;
         pace = {dropRate, decoderRate, missed};
         const outputRate = video.output_fps || video.fps || 0;
         const shown = Math.max(0, outputRate - dropRate);
         if (!data.pause) {
-            rateHistory.push({shown, refresh: counted ? screen.measured : NaN});
+            const lostNow = last ? (frames.dropped || 0) + (frames.decoder_dropped || 0) > last.dropped + last.decoder : false;
+            rateHistory.push({shown, refresh: refreshed, render: (passes.fresh_total || 0) / 1e6, lost: lostNow});
             if (rateHistory.length > PRO_HISTORY) rateHistory.shift();
         }
 
@@ -1966,13 +2212,18 @@ function createProMode(player) {
         const state = (value, warm, hot) => (value >= hot ? 'hot' : value >= warm ? 'warm' : '');
         paceShown.set(rateHistory.map(sample => sample.shown), outputRate || 24, shown.toFixed(2), 'fps', `应为 ${outputRate.toFixed(2)}`,
             dropRate >= 0.5 ? `每秒丢 ${dropRate.toFixed(1)} 帧` : '没有丢帧', state(dropRate, 0.5, 2),
-            '每秒真正送到屏幕的视频帧数：滤镜后的帧率减去丢掉的帧。\n曲线是最近一分钟，虚线是应有的帧率。');
-        paceRefresh.set(rateHistory.map(sample => sample.refresh), screen.fps || 60, counted ? screen.measured.toFixed(1) : '—',
+            '每秒真正送到屏幕的视频帧数：滤镜后的帧率减去丢掉的帧。\n曲线是最近一分钟，虚线是应有的帧率，底下的红线是丢帧的时刻。', {marks: rateHistory.map(sample => sample.lost)});
+        paceRefresh.set(rateHistory.map(sample => sample.refresh), screen.fps || 60, counted ? refreshed.toFixed(1) : '—',
             'Hz', `屏幕 ${(screen.fps || 0).toFixed(0)}`,
-            !counted ? `${screen.sync || '当前模式'} 下不统计` : missed >= 0.005 ? `掉拍 ${(missed * 100).toFixed(1)}%` : '没有掉拍',
+            !counted ? `${screen.sync || '当前模式'} 下不统计` : missed >= 0.0005 ? `掉拍 ${(missed * 100).toFixed(1)}%` : '没有掉拍',
             counted ? state(missed, 0.02, 0.05) : '',
-            '画面每秒实际交给屏幕多少次，对比屏幕的刷新率。\n只有 display-* 同步模式统计它；曲线是最近一分钟，虚线是屏幕刷新率。');
-        setRows(paceRows, [
+            '屏幕每秒有多少次刷新等到了该换的画面，对比它的刷新率，按最近十秒算。\n只有会追赶声音的 display-* 同步模式能算；曲线是最近一分钟，虚线是屏幕刷新率。');
+        const renderNow = (passes.fresh_total || 0) / 1e6, renderBudget = budget / 1e6, renderShare = renderNow / renderBudget;
+        paceRender.set(rateHistory.map(sample => sample.render || NaN), renderBudget, renderNow.toFixed(2), 'ms', `预算 ${renderBudget.toFixed(2)}`,
+            `最高 ${Math.max(...rateHistory.map(sample => sample.render), 0).toFixed(2)} ms`, state(renderShare, 0.7, 0.9),
+            '显卡渲染一帧新画面的时间。\n曲线是最近一分钟，虚线是一帧能用的时间，碰到它就要丢帧。', {fromZero: true});
+        measureSample(data, shown, missed, budget);
+        pairRows(paceRows, [
             ['丢帧 / 解码丢帧', `${frames.dropped || 0} / ${frames.decoder_dropped || 0}`],
             ['延迟帧 / 错时帧', `${frames.delayed || 0} / ${frames.mistimed || 0}`],
             ['音画差', `${((data.sync?.av || 0) * 1000).toFixed(1)} ms`]
@@ -2028,7 +2279,7 @@ function createProMode(player) {
         generated = null; generatedRate = null;
         mirror.clear(); pending.clear(); touched.clear(); baseline.values.clear(); baseline.shaders = [];
         history.length = 0; shaderRows = []; shadersTouched = false; frozenUntil = 0; rebaselineUntil = 0;
-        paceSamples.length = 0; rateHistory.length = 0; pace = {dropRate: 0, decoderRate: 0, missed: null}; vfgFactorChoice = null; rtxWanted = null;
+        paceSamples.length = lateSamples.length = 0; rateHistory.length = 0; pace = {dropRate: 0, decoderRate: 0, missed: null}; vfgFactorChoice = null; rtxWanted = null;
         hideTip();
         // Emby's page stays loaded underneath; it must not take focus or keys.
         inerted = [...document.body.children].filter(node => node !== host && !node.inert);
@@ -2077,6 +2328,11 @@ function createProMode(player) {
 
     function exit() {
         if (!active) return;
+        if (looking.scale) {
+            looking = {scale: 0, x: 0, y: 0};
+            showLook();
+            for (const key of ['video-zoom', 'video-pan-x', 'video-pan-y']) player.proSet(key, '0');
+        }
         active = false;
         ready = false;
         endHold();
