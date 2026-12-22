@@ -13,6 +13,154 @@ const remap = {
     "enter": "select",
 }
 
+// ---- the order of a show's specials ----
+// Emby lists season 0 by air date, and episodes released on one day (an OVA
+// with two to a disc) come in no particular order.
+const isSpecial = item => item?.Type === 'Episode' && item.ParentIndexNumber === 0;
+
+// Every unbroken run of specials by episode number. A special Emby lists
+// between two regular episodes stays between them.
+function sortSpecials(items, special = isSpecial) {
+    const out = [];
+    for (let at = 0; at < items.length;) {
+        if (!special(items[at])) { out.push(items[at++]); continue; }
+        const run = [];
+        while (at < items.length && special(items[at])) run.push(items[at++]);
+        const number = item => Number.isInteger(item.IndexNumber) ? item.IndexNumber : 1e9;
+        out.push(...run.sort((a, b) => number(a) - number(b)));
+    }
+    return out;
+}
+
+// Move specials that carry on from a season to the end of that season.
+// `answer` is the backend's (docs/backend-anime-metadata.md): which Bangumi
+// subject each range of episodes is, and which subject is whose sequel. What
+// the relations or the library's own air dates do not bear out stays put.
+const AIR_SLACK = 21 * 86400e3;
+function placeSpecials(items, show, subjects) {
+    const aired = item => Date.parse(item.PremiereDate || '');
+    const parts = Object.entries(show?.seasons || {}).flatMap(([season, matches]) => (matches || [])
+        .filter(match => subjects?.[match.subject] && match.match !== 'low')
+        .map(match => {
+            const from = match.episodes?.[0] || 1, to = match.episodes?.[1] || Infinity;
+            return {id: String(match.subject), special: Number(season) === 0, manual: match.match === 'manual',
+                begins: Date.parse(match.airs?.[0] || ''), ends: Date.parse(match.airs?.[1] || ''), relations: subjects[match.subject].relations || [],
+                own: items.filter(item => item.Type === 'Episode' && item.ParentIndexNumber === Number(season) && item.IndexNumber >= from && item.IndexNumber <= to)};
+        })).filter(part => part.own.length);
+    const fits = (part, item) => part.manual || (aired(item) >= part.begins - AIR_SLACK && aired(item) <= part.ends + AIR_SLACK);
+    const related = (part, type, id) => part.relations.some(one => one.type === type && String(one.subject) === id);
+    let out = items;
+    const tails = new Map();        // subject -> the episode the next sequel goes after
+    for (const part of parts.filter(one => one.special).sort((a, b) => a.begins - b.begins)) {
+        if (!part.own.every(item => fits(part, item))) continue;
+        const before = parts.find(one => one !== part && (!one.special || tails.has(one.id)) &&
+            (related(part, '前传', one.id) || related(one, '续集', part.id)));
+        if (!before) continue;
+        const last = before.own[before.own.length - 1];
+        if (!fits(before, last) || !(aired(last) <= aired(part.own[0]))) continue;
+        const rest = out.filter(item => !part.own.includes(item)), at = rest.indexOf(tails.get(before.id) || last) + 1;
+        // Released after the next season had begun: whether it is watched before that one is not known.
+        const next = rest.slice(at).find(item => !isSpecial(item));
+        if (next && !(aired(next) >= aired(part.own[0]))) continue;
+        out = [...rest.slice(0, at), ...part.own, ...rest.slice(at)];
+        const tail = part.own[part.own.length - 1];
+        tails.set(part.id, tail);
+        tails.set(before.id, tail);
+    }
+    return out;
+}
+
+// Puts Emby's own play queue in order, so that the episode list, previous /
+// next and what plays by itself after an episode all agree. Only a queue Emby
+// filled in from one episode, season or show is touched, once, as it starts;
+// playlists, hand-picked episodes and shuffled queues keep their order.
+class SpecialOrder {
+    constructor(playbackManager, connectionManager) {
+        Object.assign(this, {playbackManager, connectionManager, started: null, shows: new Map()});
+        this.play = playbackManager.play;
+        if (typeof this.play !== 'function') return;
+        const order = this;
+        this.wrapped = playbackManager.play = function(options) {
+            const asked = options?.items?.map(item => item?.Id) || options?.ids || [];
+            order.started = asked.length === 1 && asked[0] && !options.shuffle
+                ? {id: String(asked[0]), before: new Set(order.items().map(item => item.PlaylistItemId))} : null;
+            return order.play.apply(this, arguments);
+        };
+    }
+    destroy() {
+        this.started = null;
+        if (this.wrapped && this.playbackManager.play === this.wrapped) this.playbackManager.play = this.play;
+    }
+    items() { return this.playbackManager._playQueueManager?.getPlaylist?.() || []; }
+
+    // Called whenever the queue may have changed; `changed` is told of an order that comes later.
+    check(changed) {
+        const started = this.started, queue = this.playbackManager._playQueueManager;
+        if (!started || typeof queue?.movePlaylistItem !== 'function') return;
+        const items = this.items(), current = items.find(item => item.PlaylistItemId === this.playbackManager.getCurrentPlaylistItemId());
+        // The queue before this one is still there, or an intro is playing ahead of the episode.
+        if (!current || current.Type !== 'Episode' || started.before.has(current.PlaylistItemId)) return;
+        this.started = null;
+        const episodes = items.filter(item => item.Type === 'Episode');
+        if (!current.SeriesId || episodes.length < 2 || !episodes.some(isSpecial) || queue.getShuffle?.() ||
+            ![current.Id, current.SeasonId, current.SeriesId].map(String).includes(started.id) ||
+            episodes.some(item => item.SeriesId !== current.SeriesId) || new Set(episodes.map(item => item.Id)).size !== episodes.length) return;
+        const sorted = sortSpecials(items);
+        this.arrange(items, sorted);
+        if (episodes.every(isSpecial)) return;
+        this.ask(current, episodes).then(answer => {
+            if (!answer || queue.getShuffle?.() || this.started) return;
+            const now = this.items();
+            // Changed by the user, or another queue, in the meantime.
+            if (now.length !== sorted.length || now.some((item, i) => item.PlaylistItemId !== sorted[i].PlaylistItemId)) return;
+            if (this.arrange(now, placeSpecials(now, answer.show, answer.subjects))) changed();
+        }).catch(error => console.info('PlayerMedia: no anime data for the order of the specials', String(error?.message || error)));
+    }
+    arrange(items, target) {
+        const queue = this.playbackManager._playQueueManager, held = items.map(item => item.PlaylistItemId);
+        let moved = false;
+        target.forEach(({PlaylistItemId: id}, at) => {
+            if (held[at] === id) return;
+            queue.movePlaylistItem(id, at);
+            held.splice(at, 0, held.splice(held.indexOf(id), 1)[0]);
+            moved = true;
+        });
+        // Emby's own screens and its report to the server read the queue again.
+        const player = this.playbackManager._currentPlayer;
+        if (moved && player) window.Events?.trigger?.(player, 'playlistitemmove', []);
+        return moved;
+    }
+    // What the backend knows about this show, or null. Only its TMDB id and
+    // season numbers are sent, and nothing with 「获取番剧资料」 switched off.
+    ask(episode, episodes) {
+        if (window.jmpInfo?.settings?.main?.animeMetadata === false || typeof window.fetch !== 'function') return Promise.resolve(null);
+        const api = this.connectionManager?.getApiClient?.(episode), base = window.TigerestCommunityClient?.baseFor?.(api?.serverAddress?.());
+        if (!base || typeof api.getItem !== 'function') return Promise.resolve(null);
+        const seasons = [...new Set(episodes.map(item => item.ParentIndexNumber))].filter(n => Number.isInteger(n) && n >= 0 && n <= 999).sort((a, b) => a - b).slice(0, 200);
+        const key = [episode.ServerId, episode.SeriesId, seasons.join()].join('/');
+        if (!this.shows.has(key)) {
+            const asking = (async () => {
+                const series = await api.getItem(api.getCurrentUserId(), episode.SeriesId);
+                const id = String(Object.entries(series?.ProviderIds || {}).find(([name]) => name.toLowerCase() === 'tmdb')?.[1] || '');
+                if (!/^[1-9]\d{0,9}$/.test(id)) return null;
+                // The backend knows anime only.
+                if (series.Genres?.length && !series.Genres.some(name => /anim|动画|動畫|アニメ|卡通/i.test(name))) return null;
+                const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20000);
+                try {
+                    const response = await window.fetch(base + '/anime/works', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({tv: [{id, seasons}], movie: []}), credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal});
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    const body = await response.json(), data = body?.data || body;
+                    return data?.tv?.[id] ? {show: data.tv[id], subjects: data.subjects || {}} : null;
+                } finally { clearTimeout(timer); }
+            })();
+            this.shows.set(key, asking);
+            asking.catch(() => this.shows.delete(key));
+        }
+        return this.shows.get(key);
+    }
+}
+
 class inputPlugin {
     constructor({ inputManager, playbackManager, connectionManager }) {
         this.name = 'Input Plugin';
@@ -25,6 +173,7 @@ class inputPlugin {
         this.streamingBitrateSignal = null;
         this.onStreamingBitrateRequested = null;
         this.streamingBitratePending = false;
+        const specials = this.specials = new SpecialOrder(playbackManager, connectionManager);
 
         (async () => {
             const api = await window.apiPromise;
@@ -98,7 +247,7 @@ class inputPlugin {
                 season = {key, episodes: []};
                 Promise.resolve().then(() => apiClient.getEpisodes(episode.SeriesId, query)).then(result => {
                     if (season.key !== key) return;
-                    season.episodes = (result?.Items || []).filter(entry => entry?.Id && entry.LocationType !== 'Virtual')
+                    season.episodes = sortSpecials((result?.Items || []).filter(entry => entry?.Id && entry.LocationType !== 'Virtual'), entry => entry.ParentIndexNumber === 0)
                         .map(({Id, Name, IndexNumber, ParentIndexNumber}) => ({Id, Name, IndexNumber, ParentIndexNumber}));
                     loaded();
                 }).catch(error => {
@@ -185,6 +334,7 @@ class inputPlugin {
                         return;
                     }
 
+                    specials.check(updateQueueState);
                     const rawPlaylist = playbackManager._playQueueManager?.getPlaylist();
                     const playlist = Array.isArray(rawPlaylist) ? rawPlaylist : [];
                     loadSeason(playlist, updateQueueState);
@@ -474,6 +624,7 @@ class inputPlugin {
     }
 
     destroy() {
+        this.specials.destroy();
         if (this.streamingBitrateSignal && this.onStreamingBitrateRequested) {
             this.streamingBitrateSignal.disconnect(this.onStreamingBitrateRequested);
             this.streamingBitrateSignal = null;

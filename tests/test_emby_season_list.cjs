@@ -39,7 +39,7 @@ const episode = (id, n, season = 'season1', extra = {}) => ({Id: id, Name: 'Epis
     const api = {
         system: {hello() {}},
         player: new Proxy({streamingBitrateRequested: new Signal(), playbackRateChanged: new Signal(),
-            setWebPlaylist: (list, id) => snapshots.push({ids: list.map(item => item.PlaylistItemId), names: list.map(item => item.Name), id}),
+            setWebPlaylist: (list, id) => snapshots.push({ids: Array.from(list, item => item.PlaylistItemId), names: Array.from(list, item => item.Name), id}),
             notifyQueueChange: (next, previous) => queueStates.push([next, previous])}, {get: (target, key) => target[key] || (() => {})}),
         input: {hostInput: new Signal(), volumeChanged: new Signal(), rateChanged: new Signal(), positionSeek: new Signal()},
     };
