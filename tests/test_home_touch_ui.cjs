@@ -120,7 +120,7 @@ withBrowser(routes,async({evaluate,call})=>{
     if(id==='zero')throw Error('offline');
     return {Items:[]};
    };
-   gallery.cache.delete(id);
+   gallery.forget();
    const before=opened.length;
    tap(folder(id));
    await wait(()=>row.library.Id===id&&!row.loading,'unavailable folder');

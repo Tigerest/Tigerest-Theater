@@ -17,6 +17,11 @@
     // that has not arrived after STALL_MS lets the previous work fade out.
     const FADE_MS = 320, STALL_MS = 450, ROTATE_MS = 6500, PRESS_MS = 520;
     const FADE_EASE = 'cubic-bezier(.2,.8,.2,1)';
+    // A row turns to another folder in one step, once the posters in view are
+    // decoded or POSTER_MS have passed. What a folder showed last is kept: older
+    // than FRESH_MS it is shown and read again behind it, and the folders not
+    // looked at yet are read ahead unless that was done in the last AHEAD_MS.
+    const POSTER_MS = 250, FRESH_MS = 60000, AHEAD_MS = 600000, AHEAD_WAIT = 1800;
     const FAVORITES = Object.freeze({Id: 'tigerest-favorites', Name: '我的收藏', kind: 'favorites'});
     // The default banners keep their subject at 73% across; the favorites
     // album keeps its bookmark in frame at 92%.
@@ -285,6 +290,8 @@
     .tg-resume-progress > i { display: block; min-width: 5px; height: 100%; border-radius: 3px; background: var(--accent); }
     .tg-row-empty { padding: 14px 0 4px; color: var(--sub); font-size: 14px; }
     .tg-home-row.is-loading .tg-cover-list:empty { min-height: 60px; }
+    /* The folder before this one stays, dimmed, until the new works are there. */
+    .tg-home-row.is-loading .tg-cover-list:not(:empty) { opacity: .38; transition: opacity .2s ease .12s; }
     .tg-home .tg-row-arrow { position: absolute; z-index: 3; top: var(--rail-middle); translate: 0 -50%; width: clamp(44px, 3.2vw, 52px); height: clamp(44px, 3.2vw, 52px);
         border-radius: 32%; color: var(--accent); background: #202532eb; border: 1px solid rgb(var(--accent-rgb) / .5); box-shadow: 0 4px 16px #080c1670;
         backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); transition: opacity .14s, background-color .14s, transform .14s; touch-action: manipulation; }
@@ -504,8 +511,8 @@
         return hours ? hours + ':' + pad2(minutes) + ':' + pad2(seconds) : minutes + ':' + pad2(seconds);
     }
     function counted(card) {
-        const state = card.watchState;
-        return state && Number.isInteger(state.played) && Number.isInteger(state.total) && state.total > 0 ? state : null;
+        // Until the server has counted again, the count known from before.
+        return [card.watchState, card.lastCount].find(state => state && Number.isInteger(state.played) && Number.isInteger(state.total) && state.total > 0) || null;
     }
     function watchProgress(card) {
         const state = counted(card);
@@ -830,7 +837,7 @@
     function Gallery(host, options) {
         this.host = host; this.options = options || {};
         this.generation = 0; this.selection = 0; this.heroRequest = 0; this.entrance = 0; this.timer = null;
-        this.cache = new Map(); this.banners = new Map(); this.animations = []; this.listeners = [];
+        this.cache = new Map(); this.counts = new Map(); this.banners = new Map(); this.animations = []; this.listeners = [];
         this.libraries = []; this.candidates = []; this.cards = []; this.index = 0; this.source = 'keep';
         host.classList.add('tg-home-host');
         host.replaceChildren();
@@ -1195,7 +1202,11 @@
     Gallery.prototype.start = async function (options = {}) {
         this.stop(); this.active = true; const generation = ++this.generation;
         document.body.classList.add('tg-home-active');
-        this.api = this.options.apiProvider(); this.session = identity(this.api); this.cache.clear();
+        this.api = this.options.apiProvider();
+        const session = identity(this.api), shown = window.TigerestHomeData.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder);
+        // Another account or another order: nothing kept from before applies.
+        if (session !== this.session || shown !== this.order) this.forget();
+        this.session = session;
         this.abort = new AbortController(); this.root.classList.remove('tg-entered', 'tg-ready');
         this.resize();
         this.showStatus('正在载入媒体库…');
@@ -1220,11 +1231,12 @@
             this.prepareToday();
             this.enter(generation);
             const first = this.firstFolder(), request = ++this.heroRequest;
-            await Promise.all([this.loadRow('keep', this.summary), first ? this.loadRow('recent', first) : null]);
+            await Promise.all([this.loadRow('keep', this.summary, true), first ? this.loadRow('recent', first, true) : null]);
             if (!this.valid(generation)) return;
             this.markFolders();
             this.finishRows(request, 'keep');
             this.rotate(generation);
+            this.aheadTimer = setTimeout(() => this.readAhead(generation), AHEAD_WAIT);
             this.todayTimer = setTimeout(() => {
                 const run = () => this.loadToday(generation);
                 if (window.requestIdleCallback) window.requestIdleCallback(run, {timeout: 1500}); else run();
@@ -1335,6 +1347,8 @@
         if (!library) return;
         const row = this.rows.recent;
         if (!refresh && row.library?.Id === id && row.cards.length && !row.loading) {
+            // Back before the row turned to the folder passed over.
+            if (row.turning) { row.abort.abort(); row.token++; row.turning = false; }
             if (this.source !== 'recent') this.select(0, true, 0, 'recent');
             return;
         }
@@ -1610,44 +1624,118 @@
     };
 
     // ---- the rows ---------------------------------------------------------------
+    Gallery.prototype.forget = function () { this.cache.clear(); this.counts.clear(); };
+    const shelfKey = (kind, library) => kind + ' ' + library.Id;
     Gallery.prototype.loadRow = async function (kind, library, refresh = false) {
-        const row = this.rows[kind];
-        row.abort?.abort(); row.abort = new AbortController();
+        const row = this.rows[kind], key = shelfKey(kind, library);
+        row.abort?.abort(); row.abort = new AbortController(); row.turning = false;
         const generation = this.generation, signal = row.abort.signal, token = ++row.token;
+        const current = () => this.valid(generation) && !signal.aborted && token === row.token;
+        const known = refresh ? null : this.cache.get(key);
+        if (known) {
+            // Until its posters are ready the row stays as it is, and works.
+            row.turning = true;
+            const nodes = this.coverNodes(row, known);
+            if (row.list.childElementCount) await this.postersReady(row, nodes, POSTER_MS);
+            if (!current()) return false;
+            row.turning = false;
+            this.turnRow(row, library, known);
+            if (Date.now() - known.at >= FRESH_MS) this.renewRow(row, library, signal, current);
+            else this.countRow(known.cards, signal, generation);
+            return true;
+        }
         if (this.source === kind && this.cards.length) {
             // Retain just the backdrop for the crossfade. Old actions must
             // never resolve against the new library, even if the request fails.
             this.cards = []; this.index = 0; ++this.selection;
             clearTimeout(this.artworkSettle); clearTimeout(this.artworkStall);
             this.artworkStall = setTimeout(() => this.fadeOutArt(), STALL_MS);
-            this.showStatus('正在载入作品…');
+            // The words change once; a wait worth telling is told.
+            clearTimeout(row.slow);
+            row.slow = setTimeout(() => { if (current() && row.loading && this.source === kind && !this.cards.length) this.showStatus('正在载入作品…'); }, 300);
         }
         row.library = library; row.cards = []; row.failed = false; row.loading = true;
-        row.list.replaceChildren(); row.empty.hidden = true; row.node.classList.add('is-loading');
+        row.list.inert = true; row.empty.hidden = true; row.node.classList.add('is-loading');
         this.headRow(row);
         if (kind === 'recent') this.markFolders();
-        this.syncRow(row);
+        this.markCovers();
         try {
-            const cached = this.cache.get(library.Id);
-            const cards = !refresh && cached && Date.now() - cached.at < 60000 ? cached.cards : await this.data.load(library, signal, this.order);
-            if (!this.valid(generation) || signal.aborted || token !== row.token) return false;
-            this.cache.set(library.Id, {cards, at: Date.now()});
-            row.cards = cards;
-            this.renderCards(row);
-            if (!cards.length) {
-                row.empty.textContent = library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品，去上面的媒体夹挑一部吧。' : '这个媒体库还没有可展示的作品。';
-                row.empty.hidden = false;
-            }
-            this.data.loadWatchProgress(cards, signal, card => {
-                if (this.valid(generation) && !signal.aborted) this.updateWatchState(card);
-            }).catch(error => { if (error.name !== 'AbortError') console.warn('Tigerest Theater: unable to refresh home watch progress', error); });
+            const cards = await (this.ahead?.key === key && !refresh ? this.ahead.cards : this.data.load(library, signal, this.order));
+            if (!current()) return false;
+            const shelf = {cards, at: Date.now()};
+            this.cache.set(key, shelf);
+            const nodes = this.coverNodes(row, shelf);
+            if (row.list.childElementCount) await this.postersReady(row, nodes, POSTER_MS);
+            if (!current()) return false;
+            this.turnRow(row, library, shelf);
+            this.countRow(cards, signal, generation);
             return true;
         } catch (error) {
-            if (!this.valid(generation) || signal.aborted || token !== row.token) return false;
+            if (!current()) return false;
+            row.list.replaceChildren(); this.syncRow(row);
             row.failed = true; row.empty.textContent = '作品加载失败。'; row.empty.hidden = false;
             return false;
         } finally {
-            if (token === row.token) { row.loading = false; row.node.classList.remove('is-loading'); }
+            if (token === row.token) { row.loading = false; row.list.inert = false; row.node.classList.remove('is-loading'); clearTimeout(row.slow); }
+        }
+    };
+    Gallery.prototype.turnRow = function (row, library, shelf) {
+        row.library = library; row.cards = shelf.cards; row.failed = row.loading = false;
+        this.headRow(row);
+        if (row.kind === 'recent') this.markFolders();
+        this.renderCards(row, shelf);
+        row.empty.hidden = !!shelf.cards.length;
+        if (!shelf.cards.length) row.empty.textContent = library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品，去上面的媒体夹挑一部吧。' : '这个媒体库还没有可展示的作品。';
+    };
+    Gallery.prototype.countRow = function (cards, signal, generation) {
+        return this.data.loadWatchProgress(cards, signal, card => {
+            if (card.watchState) this.counts.set(card.item.Id, card.watchState);
+            if (this.valid(generation) && !signal.aborted) this.updateWatchState(card);
+        }).catch(error => { if (error.name !== 'AbortError') console.warn('Tigerest Theater: unable to refresh home watch progress', error); });
+    };
+    // What the folder has by now, behind the works shown from before: only what
+    // differs changes, and the work on show stays on show.
+    Gallery.prototype.renewRow = async function (row, library, signal, current) {
+        const generation = this.generation, before = this.cache.get(shelfKey(row.kind, library));
+        try {
+            const cards = await this.data.load(library, signal, this.order);
+            if (!current()) return;
+            const shelf = {cards, at: Date.now(), nodes: before?.nodes};
+            this.cache.set(shelfKey(row.kind, library), shelf);
+            await this.postersReady(row, this.coverNodes(row, shelf), POSTER_MS);
+            if (!current() || this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')) return;
+            const showing = this.source === row.kind, chosen = showing ? this.cards[this.index]?.item.Id : null;
+            this.turnRow(row, library, shelf);
+            if (showing) {
+                const at = cards.findIndex(card => card.item.Id === chosen);
+                if (at >= 0) { this.cards = cards; this.index = at; this.markCovers(); this.fillHero(cards[at]); }
+                else if (cards.length) this.select(0, false, 0, row.kind);
+                else this.finishRows(this.heroRequest, 'keep');
+            }
+            this.countRow(cards, signal, generation);
+        } catch (error) { /* The works from before stay; the next look asks again. */ }
+    };
+    // With a mouse a row turns as fast as the pointer passes over the folders,
+    // so their works and first posters are read while the home rests: one folder
+    // at a time, and none after a failure.
+    Gallery.prototype.readAhead = async function (generation) {
+        if (!hoverable()) return;
+        const row = this.rows.recent;
+        for (const library of this.libraries.slice()) {
+            await new Promise(resolve => window.requestIdleCallback ? window.requestIdleCallback(resolve, {timeout: 1500}) : setTimeout(resolve, 50));
+            if (!this.valid(generation)) return;
+            const key = shelfKey('recent', library), known = this.cache.get(key);
+            if (row.library?.Id === library.Id || (known && Date.now() - known.read < AHEAD_MS)) continue;
+            try {
+                const cards = this.data.load(library, this.abort.signal, this.order);
+                this.ahead = {key, cards};
+                const shelf = {cards: await cards, at: Date.now()};
+                shelf.read = shelf.at;
+                if (!this.valid(generation)) return;
+                if (this.cache.get(key) !== known) continue;   // looked at in the meantime
+                this.cache.set(key, shelf);
+                await this.postersReady(row, this.coverNodes(row, shelf));
+            } catch (error) { return; } finally { if (this.ahead?.key === key) this.ahead = null; }
         }
     };
     Gallery.prototype.headRow = function (row) {
@@ -1670,19 +1758,55 @@
         row.more.setAttribute('aria-label', (favorites ? '查看收藏' : '进入媒体库：' + (library?.Name || '')));
         row.list.setAttribute('aria-label', row.label.textContent);
     };
-    Gallery.prototype.renderCards = function (row) {
-        row.list.replaceChildren(...row.cards.map((card, index) => {
-            const node = element('button', 'tg-cover'); node.type = 'button';
-            node.dataset.itemId = card.item.Id; node.dataset.index = index; node.dataset.row = row.kind;
-            const poster = element('span', 'tg-cover-poster');
+    // As many covers as the row shows at once.
+    Gallery.prototype.inView = function (row) {
+        const first = row.list.firstElementChild, wide = first?.offsetWidth;
+        return wide ? Math.ceil(row.list.clientWidth / wide) + 1 : 10;
+    };
+    // The covers of a shelf. A work it already had keeps its cover, so its poster is not drawn anew.
+    Gallery.prototype.coverNodes = function (row, shelf) {
+        if (shelf.nodes?.cards === shelf.cards) return shelf.nodes;
+        const old = new Map((shelf.nodes || []).map(node => [node.dataset.itemId, node])), inView = this.inView(row);
+        shelf.nodes = shelf.cards.map((card, index) => {
             const url = this.data.artwork(card.item, 'poster');
-            if (url) { const image = element('img'); image.src = url; image.alt = ''; image.loading = 'lazy'; image.draggable = false; poster.append(image); }
-            const label = element('span', 'tg-cover-label');
-            label.append(element('span', 'tg-cover-name', card.item.Name || '未命名作品'), element('span', 'tg-watch-progress'));
-            node.append(poster, label);
-            this.paintWatch(node, card);
+            let node = old.get(card.item.Id);
+            if (!node || node.tgPoster !== url) {
+                node = element('button', 'tg-cover'); node.type = 'button'; node.tgPoster = url;
+                const poster = element('span', 'tg-cover-poster');
+                if (url) {
+                    const image = element('img'); image.alt = ''; image.draggable = false;
+                    image.loading = index < inView ? 'eager' : 'lazy'; image.src = url; poster.append(image);
+                }
+                const label = element('span', 'tg-cover-label');
+                label.append(element('span', 'tg-cover-name'), element('span', 'tg-watch-progress'));
+                node.append(poster, label);
+                node.dataset.itemId = card.item.Id; node.dataset.row = row.kind;
+            }
             return node;
-        }));
+        });
+        shelf.nodes.cards = shelf.cards;
+        return shelf.nodes;
+    };
+    // Decoded, the posters in view are drawn together with their row instead of one by one after it.
+    Gallery.prototype.postersReady = function (row, nodes, limit) {
+        const images = nodes.slice(0, this.inView(row)).map(node => node.querySelector('.tg-cover-poster img')).filter(image => image?.decode);
+        const all = Promise.all(images.map(image => { image.loading = 'eager'; return image.decode().catch(() => {}); }));
+        return limit ? Promise.race([all, new Promise(resolve => setTimeout(resolve, limit))]) : all;
+    };
+    Gallery.prototype.renderCards = function (row, shelf) {
+        const nodes = this.coverNodes(row, shelf), list = row.list;
+        nodes.forEach((node, index) => {
+            const card = shelf.cards[index];
+            node.dataset.index = index;
+            node.querySelector('.tg-cover-name').textContent = card.item.Name || '未命名作品';
+            if (!counted(card)) card.lastCount = this.counts.get(card.item.Id);
+            this.paintWatch(node, card);
+        });
+        if (list.childElementCount !== nodes.length || nodes.some((node, index) => node !== list.children[index])) {
+            const focused = list.contains(document.activeElement) ? document.activeElement : null;
+            list.replaceChildren(...nodes);
+            if (focused?.isConnected) focused.focus({preventScroll: true});
+        }
         this.markCovers();
         requestAnimationFrame(() => this.measureRow(row));
     };
@@ -1710,7 +1834,7 @@
     Gallery.prototype.markCovers = function () {
         for (const row of Object.values(this.rows)) {
             for (const node of row.list.children) {
-                const on = row.kind === this.source && Number(node.dataset.index) === this.index;
+                const on = row.kind === this.source && !!row.cards.length && Number(node.dataset.index) === this.index;
                 node.classList.toggle('is-selected', on);
                 node.setAttribute('aria-current', on ? 'true' : 'false');
             }
@@ -2079,7 +2203,7 @@
         document.body.classList.remove('tg-home-active');
         this.animations.forEach(animation => animation.cancel()); this.animations = [];
         if (this.timer) clearInterval(this.timer); this.timer = null;
-        for (const timer of [this.folderSettle, this.pressTimer, this.todayTimer]) clearTimeout(timer);
+        for (const timer of [this.folderSettle, this.pressTimer, this.todayTimer, this.aheadTimer]) clearTimeout(timer);
         this.todayLeave?.(); this.todayLeave = null;
         this.closeMenu();
         for (const dialog of this.root.querySelectorAll('dialog')) { if (dialog.open) dialog.close(); dialog.remove(); }
@@ -2087,10 +2211,14 @@
         for (const row of Object.values(this.rows)) {
             clearTimeout(row.wheelTimer); row.list.style.scrollSnapType = '';
             row.abort?.abort(); row.token++; row.cards = []; row.library = null; row.failed = false; row.loading = false;
+            row.turning = row.list.inert = false; clearTimeout(row.slow);
             row.list.replaceChildren(); row.empty.hidden = true; row.node.classList.remove('is-loading');
             this.headRow(row); this.syncRow(row);
         }
-        this.cache.clear(); this.clear();
+        // The works stay known for the way back, to be read again when they are
+        // looked at; their pictures do not stay in memory.
+        for (const shelf of this.cache.values()) { shelf.at = 0; shelf.nodes = null; }
+        this.ahead = null; this.clear();
         this.hero.removeAttribute('aria-label');
         this.candidates = []; this.layoutRows = null; this.todayLibrary = null;
         this.setLibraryControls(false);
@@ -2100,7 +2228,7 @@
         this.today.hidden = true; this.root.classList.add('tg-no-today'); this.todayEntries = [];
     };
     Gallery.prototype.destroy = function () {
-        this.stop(); this.resizeObserver.disconnect(); this.rowSizes.disconnect();
+        this.stop(); this.forget(); this.resizeObserver.disconnect(); this.rowSizes.disconnect();
         this.listeners.forEach(remove => remove()); this.listeners = [];
         for (const entry of this.banners.values()) entry.then(banner => { if (banner) URL.revokeObjectURL(banner.url); });
         this.banners.clear();

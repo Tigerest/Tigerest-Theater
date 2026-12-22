@@ -99,6 +99,8 @@ withBrowser(routes,async({evaluate,call})=>{
   fx.options={apiProvider:()=>fx.api,router:{showItem:(item,server)=>fx.opened.push({id:item.Id,server}),show:url=>fx.opened.push({url})},openFavorites:()=>fx.opened.push({favorites:true}),
    playback:{play:options=>{fx.played.push(options);return Promise.resolve();}},artBase:embedded?undefined:location.origin+'/art'};
   fx.make=()=>{window.gallery?.destroy();window.gallery=new TigerestHomeGallery(document.getElementById('home'),fx.options);return window.gallery;};
+  // Reading the folders ahead has a step of its own; elsewhere it would answer the held requests.
+  fx.readAhead=TigerestHomeGallery.prototype.readAhead;TigerestHomeGallery.prototype.readAhead=async()=>{};
   fx.open=async()=>{const g=window.gallery;await g.start({});g.finishEntrance();await wait(()=>g.root.classList.contains('tg-ready')||!g.status.hidden,'home ready');return g;};
   fx.cover=(row,index)=>gallery.rows[row].list.children[index];
   fx.hover=node=>node.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
@@ -206,6 +208,59 @@ withBrowser(routes,async({evaluate,call})=>{
   check(!document.querySelector('[data-item-id="stale"]'),'a slow earlier folder cannot overwrite the chosen one');
   fx.hover(folder('tigerest-favorites'));await wait(()=>g.rows.recent.library?.kind==='favorites'&&g.rows.recent.cards.length===2,'favorites in the lower row');
   check(g.rows.recent.label.textContent==='我的收藏'&&g.rows.recent.moreText.textContent==='查看收藏','favorites heading');`);
+
+ // Each frame while a row turns: never empty, never a poster that is not drawn yet.
+ await step('a row turns without a flash',`
+  const g=gallery,row=g.rows.recent,get=fx.api.getItems,ids=()=>[...row.list.children].map(node=>node.dataset.itemId).join();
+  const watch=async(turn,until,label)=>{
+   const seen=[],height=row.node.offsetHeight;let on=true;
+   const look=()=>{if(!on)return;const images=[...row.list.querySelectorAll('img')].slice(0,2);
+    seen.push({count:row.list.children.length,drawn:images.every(image=>image.complete&&image.naturalWidth>0),height:row.node.offsetHeight,dim:Number(getComputedStyle(row.list).opacity),status:!g.status.hidden});requestAnimationFrame(look);};
+   requestAnimationFrame(look);turn();await wait(until,label);await sleep(80);on=false;
+   check(seen.length>2&&seen.every(f=>f.count>0&&f.drawn&&f.height===height&&!f.status),label+': '+JSON.stringify(seen.filter(f=>!f.count||!f.drawn||f.height!==height||f.status).slice(0,3)));
+   return seen;
+  };
+  g.forget();await g.preview('library2');
+  // Not known yet: the old works stay, dimmed and out of reach, until the new ones are there.
+  let release;fx.api.getItems=async(user,q,signal)=>{if(q.ParentId==='library3')await new Promise(r=>release=r);return get(user,q,signal);};
+  try{
+   const first=watch(()=>g.preview('library3'),()=>ids().includes('library3-new'),'first look');
+   await wait(()=>release,'folder asked');await sleep(200);
+   check(ids().includes('library2-new')&&row.list.inert&&!row.cards.length&&g.markCovers()===undefined&&!row.list.querySelector('.is-selected'),'the old works wait, not usable');
+   const count=fx.opened.length;row.list.children[0].click();g.hero.click();check(fx.opened.length===count,'neither they nor the picture open anything');
+   release();const frames=await first;check(frames.some(f=>f.dim<1)&&!row.list.inert,'dimmed while waiting, usable again after');
+  }finally{fx.api.getItems=get;}
+  // Known: at once, without asking, and with the very same covers.
+  const asked=fx.requests.length,cover=row.list.children[0];
+  await watch(()=>g.preview('library2'),()=>ids().includes('library2-new'),'back to a known folder');
+  await watch(()=>g.preview('library3'),()=>ids().includes('library3-new'),'and again');
+  check(row.list.children[0]===cover&&!fx.requests.slice(asked).some(r=>r.query?.ParentId?.startsWith('library')),'kept covers, nothing read twice within a minute');
+  check(g.source==='recent'&&g.title.textContent===row.cards[0].item.Name,'the big picture follows');
+  // Turning back at once: the folder passed over does not come in later.
+  g.preview('library2');g.preview('library3');await sleep(300);
+  check(row.library.Id==='library3'&&ids().includes('library3-new')&&!row.turning,'the last choice stays');
+  // Older than a minute: shown at once, read again behind it, and only what differs changes.
+  for(const shelf of g.cache.values())shelf.at-=120000;
+  fx.api.getItems=async(user,q,signal)=>{const page=await get(user,q,signal);
+   if(q.ParentId==='library2'&&page.Items.length)return {Items:[{Id:'library2-extra',Name:'刚入库',Type:'Movie',DateCreated:'2026-12-22',ImageTags:{Primary:'p'},BackdropImageTags:['b']},...page.Items]};return page;};
+  try{
+   const kept=g.cache.get('recent library2').nodes[0];
+   await watch(()=>g.preview('library2'),()=>ids().includes('library2-new'),'an older one at once');
+   await wait(()=>ids().startsWith('library2-extra'),'and what is new behind it');
+   check(row.list.children[1]===kept&&kept.dataset.index==='1'&&kept.classList.contains('is-selected')&&g.index===1&&g.title.textContent===row.cards[1].item.Name,'the same covers, and the work on show stays on show');
+  }finally{fx.api.getItems=get;}
+  // Read ahead: each other folder once, one at a time, before anyone looks.
+  g.forget();await g.preview('library2');fx.heldResolve=null;fx.requests.length=0;
+  const ahead=fx.readAhead.call(g,g.generation);
+  await wait(()=>fx.heldResolve,'the held folder is read ahead');
+  const turn=g.preview('library1');await sleep(30);
+  check(fx.requests.filter(r=>r.query?.ParentId==='library1'&&!r.query.IsPlayed&&!r.query.Filters&&r.query.Limit!==0).length===1,'a look at it joins that request');
+  fx.heldResolve({Items:[{Id:'ahead',Type:'Movie',Name:'预读的作品',DateCreated:'2026-12-10'}]});await turn;await ahead;
+  check(ids()==='ahead'&&g.libraries.every(library=>g.cache.has('recent '+library.Id)),'and all are known');
+  const reads=fx.requests.length;await fx.readAhead.call(g,g.generation);check(fx.requests.length===reads,'not again right after');
+  await watch(()=>g.preview('library4'),()=>ids().includes('library4-new'),'a folder never looked at');
+  check(!fx.requests.slice(reads).some(r=>r.query?.ParentId==='library4'),'without a request');
+  await g.preview('tigerest-favorites');`);
 
  await step('the summary row switches',`
   const g=gallery,row=g.rows.keep;
@@ -524,7 +579,7 @@ withBrowser(routes,async({evaluate,call})=>{
   try{
    for(const hasContinue of [true,false]){
     fx.api.getResumableItems=hasContinue?resume:async()=>({Items:[]});
-    await fx.open();await g.preview('library3');
+    await fx.open();g.forget();await g.preview('library3');
     check(g.cards[g.index]?.item.Id==='library3-new','start from a different library');
     await g.preview('library2');
     check(g.rows.recent.failed&&g.rows.recent.library.Id==='library2','the requested folder failed');
