@@ -63,6 +63,11 @@ private:
   // Checks the package's size and SHA-256 on a worker thread. done runs on this thread, and not at all
   // once the transfer was cleared or the updater is gone.
   void verify(const QString& path, std::function<void(bool)> done);
+  // Gives the checked download its final name, on a worker thread as well: the rename waits for whoever
+  // holds the installer, such as a virus scanner. Reports show it freezing the window for 14 to 16 seconds.
+  void savePackage(std::function<void(bool)> done);
+  // Runs work on a worker thread and done(result) on this one, unless stopVerifying() came first.
+  void runInBackground(std::function<bool(const std::atomic_bool&)> work, std::function<void(bool)> done);
   void stopVerifying();
   // A finished package of the offered size; only verify() tells whether it is the right one.
   bool hasPackage() const;
@@ -103,8 +108,9 @@ private:
   QString m_metadataPath;
   QByteArray m_etag;
   std::unique_ptr<QLockFile> m_cacheLock;
-  // Set while a package is being checked; stops that check when true.
+  // Set while a package is being checked or saved; stops that check when true.
   std::shared_ptr<std::atomic_bool> m_verifying;
+  bool m_saving = false; // the checked package waits for its final name
   QTimer m_retryTimer;
   QElapsedTimer m_transferClock;
   QElapsedTimer m_progressClock;

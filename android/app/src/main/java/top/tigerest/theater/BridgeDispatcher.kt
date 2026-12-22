@@ -17,10 +17,16 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
     private val http = OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).followRedirects(false).build()
     private var proxy: JavaScriptReplyProxy? = null
     @Volatile private var epoch = 0L
+    private var leaving = false
     private var connection = 0L
     private val community=CommunityBridge(activity,{id,result->emit("system","communityResponse",JSONArray().put(id).put(result))},{headers,legacyEligible->activity.danmaku.setMappingSession(headers,legacyEligible)})
     init { DiagnosticsLog.app.setScope("") }
-    fun pageStarted() { epoch++; proxy = null; community.clear(); DiagnosticsLog.app.setScope("") }
+    fun pageStarted() { leaving = false; epoch++; proxy = null; community.clear(); DiagnosticsLog.app.setScope("") }
+    /**
+     * The page's listener gives way to one for another server. Until that server's page starts, the page
+     * still shown asks through the new listener, which has nobody to answer to: an answer crashes the WebView.
+     */
+    fun listenerReplaced() { leaving = true; epoch++; proxy = null }
     fun emit(component: String, signal: String, args: JSONArray = JSONArray()) {
         val target = proxy ?: return
         val generation = epoch
@@ -28,7 +34,7 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
     }
     /** [fromAssets]: the page is one of the app's own (the server chooser), not a server's. */
     fun request(text: String, reply: JavaScriptReplyProxy, fromAssets: Boolean = false) {
-        if(text.length > 1024*1024) return
+        if(leaving || text.length > 1024*1024) return
         proxy = reply; val generation = epoch
         val request = runCatching { JSONObject(text) }.getOrNull() ?: return
         val component = request.optString("component")

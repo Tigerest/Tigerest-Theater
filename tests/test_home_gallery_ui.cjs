@@ -135,7 +135,8 @@ withBrowser(routes,async({evaluate,call})=>{
   check(getComputedStyle(last.querySelector('img')).objectPosition==='92% 50%','the favorites album keeps its bookmark in frame (92% 50%)');
   check(getComputedStyle(libraries[0].querySelector('img')).objectPosition==='73% 50%','the other banners keep their subject at 73%');
   await wait(()=>last.querySelector('img').complete,'banner art');check(last.querySelector('img').naturalWidth>0,'packaged banner art loads in this browser');
-  check(g.tools.matches('.tg-home-nav-heading')&&g.tools.querySelector(':scope > .tg-home-window-mode'),'the window control is a direct child of the shell heading');
+  // A phone has no window to switch.
+  check(g.tools.matches('.tg-home-nav-heading')&&Boolean(g.tools.querySelector(':scope > .tg-home-window-mode'))===!window.api?.system?.isAndroid,'the window control is a direct child of the shell heading');
   check(rotateOnce&&g.timer,'the rotation is scheduled every 6.5 s');
   check(g.tools.querySelector('[data-tigerest-messages]')&&g.tools.querySelector('[data-tigerest-update]'),'host placeholders for messages and updates');
   check(!g.root.querySelector('[data-go=schedule]:not([hidden])')&&g.today.hidden,'no schedule link or today panel without the poster wall');
@@ -216,7 +217,9 @@ withBrowser(routes,async({evaluate,call})=>{
    const seen=[],height=row.node.offsetHeight;let on=true;
    const look=()=>{if(!on)return;const images=[...row.list.querySelectorAll('img')].slice(0,2);
     seen.push({count:row.list.children.length,drawn:images.every(image=>image.complete&&image.naturalWidth>0),height:row.node.offsetHeight,dim:Number(getComputedStyle(row.list).opacity),status:!g.status.hidden});requestAnimationFrame(look);};
-   requestAnimationFrame(look);turn();await wait(until,label);await sleep(80);on=false;
+   requestAnimationFrame(look);turn();await wait(until,label);await sleep(80);
+   // A slow device draws fewer frames in that time.
+   for(let i=0;i<50&&seen.length<3;i++)await sleep(20);on=false;
    check(seen.length>2&&seen.every(f=>f.count>0&&f.drawn&&f.height===height&&!f.status),label+': '+JSON.stringify(seen.filter(f=>!f.count||!f.drawn||f.height!==height||f.status).slice(0,3)));
    return seen;
   };
@@ -249,7 +252,11 @@ withBrowser(routes,async({evaluate,call})=>{
    await wait(()=>ids().startsWith('library2-extra'),'and what is new behind it');
    check(row.list.children[1]===kept&&kept.dataset.index==='1'&&kept.classList.contains('is-selected')&&g.index===1&&g.title.textContent===row.cards[1].item.Name,'the same covers, and the work on show stays on show');
   }finally{fx.api.getItems=get;}
-  // Read ahead: each other folder once, one at a time, before anyone looks.
+  // Read ahead: each other folder once, one at a time, before anyone looks. Fingers ask for nothing ahead.
+  if(!matchMedia('(hover: hover)').matches){
+   g.forget();await g.preview('library2');const reads=fx.requests.length,known=[...g.cache.keys()].join();await fx.readAhead.call(g,g.generation);
+   check(fx.requests.length===reads&&[...g.cache.keys()].join()===known,'nothing is read ahead without a mouse');await g.preview('tigerest-favorites');return {touch:true};
+  }
   g.forget();await g.preview('library2');fx.heldResolve=null;fx.requests.length=0;
   const ahead=fx.readAhead.call(g,g.generation);
   await wait(()=>fx.heldResolve,'the held folder is read ahead');
@@ -697,10 +704,10 @@ withBrowser(routes,async({evaluate,call})=>{
  const spans=await evaluate('(async()=>{const host=document.getElementById("home"),widths={};for(const display of ["block","flex"]){host.style.display=display;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));widths[display]=[host.clientWidth,gallery.root.getBoundingClientRect().width];}host.style.display="";return widths;})()');
  for(const [display,[host,home]] of Object.entries(spans))assert.ok(Math.abs(host-home)<=1,'the home spans a '+display+' host '+JSON.stringify(spans));
  // Phones: no window control on Android, 44 px targets on touch.
- for(const android of [false,true]){
+ for(const android of process.env.TIGEREST_ANDROID_FIXTURE?[true]:[false,true]){
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
-  const layout=await evaluate(`(async()=>{window.tigerestAndroidApi=${android?'{}':'null'};fx.make();await fx.open();await new Promise(r=>setTimeout(r,200));
+  const layout=await evaluate(`(async()=>{${process.env.TIGEREST_ANDROID_FIXTURE?'':`window.tigerestAndroidApi=${android?'{}':'null'};`}fx.make();await fx.open();await new Promise(r=>setTimeout(r,200));
    const button=gallery.root.querySelector('.tg-home-window-mode');return {window:!!button,height:button&&!button.hidden?button.getBoundingClientRect().height:null};})()`);
   assert.equal(layout.window,!android,'the window control follows the platform');
   if(layout.height!==null)assert.ok(layout.height>=40,'the window control is large enough to touch');
