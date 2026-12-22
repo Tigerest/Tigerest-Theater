@@ -76,14 +76,16 @@ function placeSpecials(items, show, subjects) {
 // playlists, hand-picked episodes and shuffled queues keep their order.
 class SpecialOrder {
     constructor(playbackManager, connectionManager) {
-        Object.assign(this, {playbackManager, connectionManager, started: null, shows: new Map()});
+        Object.assign(this, {playbackManager, connectionManager, started: null, asked: null, asked_before: null, shows: new Map()});
         this.play = playbackManager.play;
         if (typeof this.play !== 'function') return;
         const order = this;
         this.wrapped = playbackManager.play = function(options) {
             const asked = options?.items?.map(item => item?.Id) || options?.ids || [];
-            order.started = asked.length === 1 && asked[0] && !options.shuffle
-                ? {id: String(asked[0]), before: new Set(order.items().map(item => item.PlaylistItemId))} : null;
+            const one = asked.length === 1 && asked[0] && !options.shuffle ? String(asked[0]) : null;
+            order.asked_before = order.asked;
+            order.asked = {id: one, before: new Set(order.items().map(item => item.PlaylistItemId))};
+            order.started = one ? order.asked : null;
             return order.play.apply(this, arguments);
         };
     }
@@ -92,6 +94,17 @@ class SpecialOrder {
         if (this.wrapped && this.playbackManager.play === this.wrapped) this.playbackManager.play = this.play;
     }
     items() { return this.playbackManager._playQueueManager?.getPlaylist?.() || []; }
+
+    // The episodes of a queue Emby filled in by itself from one episode, season
+    // or show, or null: not a playlist, episodes picked by hand or a shuffled queue.
+    filledIn(items) {
+        const episodes = items.filter(item => item.Type === 'Episode'), first = episodes[0];
+        // While the next queue is being fetched the old one is still there.
+        const asked = this.asked?.before.has(items[0]?.PlaylistItemId) ? this.asked_before : this.asked;
+        if (!first?.SeriesId || !asked?.id || this.playbackManager._playQueueManager.getShuffle?.()) return null;
+        if (episodes.some(item => item.SeriesId !== first.SeriesId) || new Set(episodes.map(item => item.Id)).size !== episodes.length) return null;
+        return [first.SeriesId, ...episodes.flatMap(item => [item.Id, item.SeasonId])].some(id => String(id) === asked.id) ? episodes : null;
+    }
 
     // Called whenever the queue may have changed; `changed` is told of an order that comes later.
     check(changed) {
@@ -315,19 +328,23 @@ class inputPlugin {
             };
             this.streamingBitrateSignal.connect(this.onStreamingBitrateRequested);
 
-            // Emby queues a single episode when playback starts from a series'
-            // next-up item. The episode list then offers the rest of its
-            // season; choosing one starts that episode as Emby's new queue.
+            // Started from a show, Emby queues the episode that is next to watch
+            // and those after it, or that one alone. The episode list then offers
+            // the rest of its season as well; choosing one of these starts that
+            // episode as Emby's new queue.
             const seasonItemPrefix = 'season-episode:';
             let season = {key: '', episodes: []};
-            const loneEpisode = (playlist) => {
-                const item = playlist.length === 1 ? playlist[0] : null;
-                return item?.Type === 'Episode' && item.SeriesId ? item : null;
+            const queuedEpisodes = (playlist) => {
+                if (playlist.length === 1) return playlist[0].Type === 'Episode' && playlist[0].SeriesId ? playlist : [];
+                return specials.filledIn(playlist) || [];
             };
             const seasonKey = (episode) => [episode.ServerId, episode.SeriesId, episode.SeasonId || ''].join('/');
             const loadSeason = (playlist, loaded) => {
-                const episode = loneEpisode(playlist);
+                const episode = queuedEpisodes(playlist)[0];
                 if (!episode || season.key === seasonKey(episode)) return;
+                // Begun in the middle of its queue: the earlier episodes are in it.
+                const current = playlist.find(item => item.PlaylistItemId === playbackManager.getCurrentPlaylistItemId());
+                if (current?.Type === 'Episode' && current !== episode) return;
                 const apiClient = connectionManager?.getApiClient?.(episode);
                 if (!apiClient) return;
                 const key = seasonKey(episode);
@@ -343,15 +360,21 @@ class inputPlugin {
                     console.error('PlayerMedia: season episode list failed:', error);
                 });
             };
-            // The offered season with the queued episode under its queue
-            // identity, or null while Emby's own queue is the list.
+            // Emby's queue with what it lacks of the season around it, or null
+            // while the queue itself is the list.
             const seasonEntries = (playlist) => {
-                const episode = loneEpisode(playlist);
-                if (!episode || season.key !== seasonKey(episode) || !season.episodes.some(entry => entry.Id === episode.Id)) return null;
-                return season.episodes.map(entry => Object.assign({}, entry,
-                    {PlaylistItemId: entry.Id === episode.Id ? episode.PlaylistItemId : seasonItemPrefix + entry.Id}));
+                const episodes = queuedEpisodes(playlist), first = episodes[0];
+                if (!first || season.key !== seasonKey(first)) return null;
+                const at = season.episodes.findIndex(entry => entry.Id === first.Id);
+                if (at < 0) return null;
+                const queued = new Set(episodes.map(item => item.Id));
+                const missing = (entries) => entries.filter(entry => !queued.has(entry.Id))
+                    .map(entry => Object.assign({}, entry, {PlaylistItemId: seasonItemPrefix + entry.Id}));
+                const before = missing(season.episodes.slice(0, at));
+                const after = episodes.length === 1 ? missing(season.episodes.slice(at + 1)) : [];
+                return playlist.length > 1 && !before.length && !after.length ? null : [...before, ...playlist, ...after];
             };
-            const seasonPosition = (entries) => entries.findIndex(entry => !entry.PlaylistItemId.startsWith(seasonItemPrefix));
+            const currentPosition = (entries) => entries.findIndex(entry => entry.PlaylistItemId === playbackManager.getCurrentPlaylistItemId());
 
             const selectPlaylistItem = (id) => {
                 const player = playbackManager._currentPlayer;
@@ -369,11 +392,12 @@ class inputPlugin {
                     console.error('PlayerMedia: episode selection failed:', error);
                 });
             };
-            // Previous / next move through the offered season as well.
+            // Previous / next move through the offered season as well. Within its
+            // own queue Emby moves by itself.
             const stepSeason = (delta) => {
                 const entries = seasonEntries(playbackManager._playQueueManager?.getPlaylist() || []);
-                const target = entries?.[seasonPosition(entries) + delta];
-                if (!target) return false;
+                const at = entries ? currentPosition(entries) : -1, target = at < 0 ? null : entries[at + delta];
+                if (!target?.PlaylistItemId.startsWith(seasonItemPrefix)) return false;
                 selectPlaylistItem(target.PlaylistItemId);
                 return true;
             };
@@ -450,7 +474,7 @@ class inputPlugin {
                     }
 
                     if (offered) {
-                        const position = seasonPosition(offered);
+                        const position = currentPosition(offered);
                         api.player.notifyQueueChange(position < offered.length - 1, position > 0);
                         return;
                     }

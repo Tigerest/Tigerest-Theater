@@ -1,4 +1,5 @@
-// A lone queued episode offers the rest of its season in the native episode list.
+// The native episode list offers what the queue lacks of the season: around a lone episode,
+// and before the one Emby starts a show from.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -118,9 +119,54 @@ const episode = (id, n, season = 'season1', extra = {}) => ({Id: id, Name: 'Epis
     assert.deepEqual(snapshots.at(-1).ids, ['playlistItem11']);
     assert.equal(requests.length, 2, 'the season already read is not read again');
 
+    // Started from the show: Emby queues the episode that is next to watch and
+    // those after it, on into the next season. The list has the ones before too.
+    const start = async (asked, items, at) => {
+        manager.play(asked);
+        playlist = items.map((item, i) => ({...item, PlaylistItemId: 'show' + ++started + '-' + i}));
+        current = playlist[at].PlaylistItemId;
+        plays.length = commands.length = 0;
+        events.trigger(manager, 'playbackstart', manager._currentPlayer);
+        await settle();
+    };
+    let started = 0;
+    const own = () => playlist.map(item => item.PlaylistItemId), all = [...seasons.season1.slice(0, 3), ...seasons.season2];
+    await start({items: [{Id: 'series', Type: 'Series'}], fullscreen: true}, all.slice(1), 0);
+    assert.deepEqual(snapshots.at(-1), {ids: ['season-episode:e1', ...own()], names: ['Episode 1', 'Episode 2', 'Episode 3', 'Episode 1', 'Episode 2'], id: own()[0]},
+        'the earlier episodes of the season lead the queue, the current one in its place');
+    assert.deepEqual(queueStates.at(-1), [true, true]);
+    api.input.hostInput.emit(['next', 'previous', 'playlist-item:' + own()[2], 'playlist-item:season-episode:e1']);
+    await settle();
+    assert.deepEqual(commands, ['next'], 'on through its queue Emby goes by itself');
+    assert.deepEqual(plays, [['play', {ids: ['e1'], serverId: 'server', fullscreen: true}], ['queue', own()[2]], ['play', {ids: ['e1'], serverId: 'server', fullscreen: true}]],
+        'an earlier episode starts as a new queue, the others are chosen within this one');
+    // On to the third episode: still in its place, and back within the queue is Emby's.
+    await start({ids: ['series']}, all.slice(1), 0);
+    current = own()[1];
+    events.trigger(manager, 'playlistitemchange');
+    await settle();
+    assert.deepEqual([snapshots.at(-1).ids, snapshots.at(-1).id], [['season-episode:e1', ...own()], own()[1]]);
+    commands.length = plays.length = 0;
+    api.input.hostInput.emit(['previous']);
+    await settle();
+    assert.deepEqual([commands, plays], [['previousTrack'], []]);
+    // The old queue is still there while Emby fetches the next one.
+    manager.play({ids: ['e1']});
+    events.trigger(manager._currentPlayer, 'playing');
+    assert.deepEqual(snapshots.at(-1).ids, ['season-episode:e1', ...own()], 'the list stays until the next queue comes');
+    // From an episode Emby queues the whole show and starts in the middle: nothing is missing.
+    await start({ids: ['e2']}, all, 1);
+    assert.deepEqual(snapshots.at(-1).ids, own());
+    // Not filled in by Emby from one work: picked by hand, a playlist, shuffled, or another show in it.
+    for (const [asked, items] of [[{ids: ['e2', 'e3']}, all.slice(1, 3)], [{ids: ['playlist']}, all.slice(1)], [{ids: ['series'], shuffle: true}, [all[2], all[1]]],
+        [{ids: ['series']}, [all[1], {...all[2], SeriesId: 'other'}]]]) {
+        await start(asked, items, 0);
+        assert.deepEqual(snapshots.at(-1).ids, own(), JSON.stringify(asked));
+    }
+
     playlist = []; current = '';
     events.trigger(manager, 'playbackstop', {});
     assert.deepEqual(snapshots.at(-1).ids, [], 'stopping clears the list');
     plugin.destroy();
-    console.log('PASS: a lone queued episode offers its season');
+    console.log('PASS: the list offers what a queue lacks of its season');
 })().catch(error => { console.error(error); process.exitCode = 1; });
