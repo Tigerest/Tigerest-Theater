@@ -129,6 +129,8 @@ void MpvVideoItem::setPlayerComponent(PlayerComponent* player)
         if (!on && m_nativeCursorInsideHost && m_cursorAutohide >= 0)
             m_nativeCursorIdleTimer.start();
     });
+#elif defined(Q_OS_MACOS)
+    connect(m_player, &PlayerComponent::pointerOnControlChanged, this, [this](bool on) { m_pointerOnControl = on; });
 #endif
 
     // When mpv is ready, give controller to PlayerComponent

@@ -524,6 +524,8 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/options", MPV_FORMAT_NODE);
 #ifdef Q_OS_WIN
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/cursor-autohide", MPV_FORMAT_NODE);
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pointer-on-control", MPV_FORMAT_NODE);
 #endif
   // uosc shows the mode's button only where the mode exists.
@@ -1870,7 +1872,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_PROPERTY_CHANGE:
     {
       auto *prop = static_cast<mpv_event_property*>(event->data);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
       const bool onControl = strcmp(prop->name, "user-data/tigerest/pointer-on-control") == 0;
       if (onControl || strcmp(prop->name, "user-data/tigerest/cursor-autohide") == 0)
       {

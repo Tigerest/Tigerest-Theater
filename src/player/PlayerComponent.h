@@ -412,6 +412,7 @@ Q_SIGNALS:
   // Windows: the client hides the pointer over the video itself (MpvVideoItem),
   // by mpv.conf's cursor-autohide and not on one of uosc's controls.
   void cursorAutohideChanged(const QVariant& value);
+  // Windows and Mac: a second quick click there is a click, not the picture's pause.
   void pointerOnControlChanged(bool on);
   void proStats(const QVariantMap& stats);
   // The watched properties, whenever one of them changes.

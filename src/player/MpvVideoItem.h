@@ -140,9 +140,11 @@ private:
     QTimer m_nativeCursorTrackingTimer;
     QPointF m_nativeCursorPosition;
     bool m_nativeCursorInsideHost = false;
-    bool m_pointerOnControl = false;
     int m_cursorAutohide = 800;    // milliseconds; below 0 it is never hidden
     void setCursorAutohide(const QVariant& value);
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    bool m_pointerOnControl = false;
 #endif
     QPointer<QQuickWindow> m_trackedWindow;
     QPointer<QScreen> m_trackedScreen;

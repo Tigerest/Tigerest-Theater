@@ -422,9 +422,15 @@ void MpvVideoItem::installMacInputMonitor()
         // host handles it. The separate Cocoa window needs the same treatment:
         // consume the second press AND release to avoid duplicate mpv/UOSC input.
         // Two quick clicks on a control (forward 10 seconds, twice) are two
-        // clicks and go on to mpv, as in the Qt item.
-        if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2 &&
-            !getProperty(QStringLiteral("user-data/tigerest/pointer-on-control")).toBool()) {
+        // clicks and go on to mpv, as in the Qt item. mpv lets go at once of a
+        // press that counts as a second one, so a slider could not be held:
+        // each counts as the first.
+        if (event.type == NSEventTypeLeftMouseDown && event.clickCount > 1 && m_pointerOnControl)
+            return [NSEvent mouseEventWithType:event.type location:event.locationInWindow
+                modifierFlags:event.modifierFlags timestamp:event.timestamp
+                windowNumber:event.windowNumber context:nil eventNumber:event.eventNumber
+                clickCount:1 pressure:event.pressure];
+        if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2) {
             NSView* content = event.window.contentView;
             const NSPoint point = [content convertPoint:event.locationInWindow fromView:nil];
             if (NSPointInRect(point, content.bounds)) {
