@@ -2903,7 +2903,7 @@ void PlayerComponent::play()
     return;
   }
 #ifdef Q_OS_MAC
-  if (queueDuringNativeTeardown(QStringLiteral("pause"), false)) return;
+  if (m_nativeVideoOutput) { setNativePause(false); return; }
 #endif
   QStringList args = (QStringList() << "set" << "pause" << "no");
   m_mpv->command( args);
@@ -3140,6 +3140,18 @@ bool PlayerComponent::queueDuringNativeTeardown(const QString& property, const Q
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
+// The page may ask at any moment, also when the video has just ended and mpv already waits for
+// this thread to close its window, before END_FILE has been handled here. So never wait for mpv.
+void PlayerComponent::setNativePause(bool paused)
+{
+  // Said of the next item, which waits for that window: its load sets the pause itself.
+  if (!m_deferredMediaLoads.isEmpty())
+    m_deferredMediaLoads.last().options[QStringLiteral("autoplay")] = !paused;
+  else
+    m_mpv->setPropertyAsync(QStringLiteral("pause"), paused);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::completeNativeVoTransition()
 {
   if (!m_nativeVideoOutput || !m_nativeVoTeardownPending)
@@ -3252,7 +3264,7 @@ void PlayerComponent::pause()
     return;
   }
 #ifdef Q_OS_MAC
-  if (queueDuringNativeTeardown(QStringLiteral("pause"), true)) return;
+  if (m_nativeVideoOutput) { setNativePause(true); return; }
 #endif
   QStringList args = (QStringList() << "set" << "pause" << "yes");
   m_mpv->command( args);
@@ -3268,12 +3280,11 @@ void PlayerComponent::seekTo(qint64 ms)
     qWarning() << "PlayerComponent::seekTo: mpv not initialized yet";
     return;
   }
-#ifdef Q_OS_MAC
-  // The video is over, and mpv waits for this thread to close its window.
-  if (m_nativeVideoOutput && m_nativeVoTeardownPending) return;
-#endif
   double timeSecs = ms / 1000.0;
   QStringList args = (QStringList() << "seek" << QString::number(timeSecs) << "absolute+exact");
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput) { m_mpv->commandAsync(args); return; } // see setNativePause
+#endif
   m_mpv->command( args);
 }
 
@@ -4828,12 +4839,12 @@ bool PlayerComponent::danmakuMessage(const QStringList& words)
 #endif
   if (!m_mpv || words.isEmpty() || words.size() > 8)
     return false;
-#ifdef Q_OS_MAC
-  if (m_nativeVideoOutput && m_nativeVoTeardownPending) return false; // as in seekTo
-#endif
   QStringList command{"script-message-to", "uosc_danmaku"};
   for (const QString& word : words)
     command << word.left(4096);
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput) { m_mpv->commandAsync(command); return true; } // see setNativePause
+#endif
   const auto result = m_mpv->command(command);
   return result.metaType() != QMetaType::fromType<ErrorReturn>();
 }

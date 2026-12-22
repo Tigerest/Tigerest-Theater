@@ -633,6 +633,7 @@ private:
   QList<DeferredMediaLoad> m_deferredMediaLoads;
   void completeNativeVoTransition();
   bool queueDuringNativeTeardown(const QString& property, const QVariant& value);
+  void setNativePause(bool paused);
 #endif
 
   State m_state;
