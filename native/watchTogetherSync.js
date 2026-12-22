@@ -163,7 +163,10 @@
             if (!this.attached) return;
             // A hold that stops in place takes its target from this pause.
             if (this.expect.pause > this.now()) { this.expect.pause = 0; return this.hold ? this.control() : this.publish(); }
-            if (this.suspended || wasPaused === true || !this.settled() || this.gesture) return this.publish();
+            // A slow file says that it is paused once it is open, long after this engine asked
+            // for that. The viewer pressed nothing in a player that has not played yet.
+            const neverPlayed = wasPaused === null && !this.local.advanceAt;
+            if (this.suspended || wasPaused === true || neverPlayed || !this.settled() || this.gesture) return this.publish();
             const state = this.room?.playback?.state;
             if (state === 'playing' || state === 'waiting')
                 this.userAction('pause', {positionMs: Math.round(this.position())});

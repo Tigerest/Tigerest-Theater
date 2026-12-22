@@ -293,6 +293,46 @@ test('a user pause becomes one room command and its own signals are not echoed',
     assert.ok(Math.abs(a.player.pos - b.player.pos) <= 100);
 });
 
+// iPhone and iPad: the position (0) is reported while a file is still being opened, but a
+// pause asked for meanwhile is only reported once the file is open.
+test('a slow file that opens paused does not pause the room', () => {
+    for (const state of ['waiting', 'playing']) for (let openAt = 2500; openAt < 9000; openAt += 130) {
+        const world = new World(), room = new Room(world);
+        const b = client(world, room, {id: 'b'});
+        b.sync.setRoom({media: room.media, playback: room.playback}); b.sync.attach('item1');
+        const a = client(world, room), {player} = a;
+        let open = false;
+        player.paused = false; player.stalled = true;
+        player.pause = () => { player.log.push('pause'); if (!player.paused) { player.paused = true; if (open) a.sync.onPaused(); } };
+        player.play = () => { player.log.push('play'); if (player.paused) { player.paused = false; if (open) a.sync.onPlaying(); } };
+        player.seek = () => player.log.push('seek');
+        const report = () => { if (!open) { a.sync.onPosition(0); world.at(100, report); } };
+        world.at(100, report);
+        if (state === 'waiting') room.wait(0, 'media'); else room.start();
+        a.sync.setRoom({media: room.media, playback: room.playback}); a.sync.attach('item1');
+        world.run(openAt);
+        open = true; if (player.paused) a.sync.onPaused(); else a.sync.onPlaying();
+        world.run(100);
+        assert.deepEqual(room.commands.filter(c => c.client === 'a'), [], `room ${state}, open after ${openAt} ms`);
+        assert.notEqual(room.playback.state, 'paused');
+    }
+});
+
+test('a pause by a viewer whose film ran before the room was joined reaches the room', () => {
+    const world = new World(), room = new Room(world);
+    const a = client(world, room);
+    // The film was playing already: its "playing" came before anybody listened.
+    room.start(); a.sync.setRoom({media: room.media, playback: room.playback});
+    a.player.lastAdvance = world.time;
+    world.run(500); a.sync.attach('item1');
+    world.run(6000);
+    assert.equal(a.player.paused, false);
+    a.sync.expect.pause = 0; a.sync.local.paused = null;
+    a.player.paused = true; a.sync.onPaused();
+    world.run(100);
+    assert.deepEqual(room.commands.map(c => c.type), ['pause']);
+});
+
 test('a user play starts everyone together from the paused position', () => {
     const world = new World(), room = new Room(world);
     room.playback = {...room.playback, revision: 2, state: 'paused', positionMs: 60000};
