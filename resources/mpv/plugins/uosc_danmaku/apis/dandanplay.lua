@@ -375,18 +375,23 @@ local function match_anime()
             :gsub('[sS][pP][eE][cC][iI][aA][lL]', ''):gsub('特别篇', ''):gsub('特別篇', ''):gsub('番外', ''))
         local score = ((explicit_season and base == candidate) or (season == 0 and special_title == base)) and 1
             or math.min(1, jaro_winkler(base, candidate))
-        return score
+        return score, base == candidate
     end
 
     local function finish()
         if not searches_finished or pending_candidates ~= 0 or matched then return end
-        local best_score, best_title, supported = -1, false, {}
+        -- jaro_winkler() counts one letter too many, so a sequel one letter longer reaches the
+        -- full score as well (天降之物 and 天降之物f). Between equals the very same name decides:
+        -- the release's own before one of its aliases.
+        local function compare(a, b)
+            if a.score ~= b.score then return a.score - b.score end
+            if a.by_title ~= b.by_title then return a.by_title and 1 or -1 end
+            return a.same_name - b.same_name
+        end
+        local supported = {}
         for _, candidate in pairs(candidates) do
-            if candidate.score > best_score or (candidate.score == best_score and candidate.by_title and not best_title) then
-                best_score, best_title, supported = candidate.score, candidate.by_title, {candidate}
-            elseif candidate.score == best_score and candidate.by_title == best_title then
-                supported[#supported + 1] = candidate
-            end
+            local order = supported[1] and compare(candidate, supported[1]) or 1
+            if order > 0 then supported = {candidate} elseif order == 0 then supported[#supported + 1] = candidate end
         end
         if #supported == 1 then
             local selected = supported[1]
@@ -411,13 +416,13 @@ local function match_anime()
         for search_order, anime in ipairs(data.animes) do
             if type(anime) ~= 'table' then incomplete = true
             elseif anime.type == anime_type then
-                local score = title_score(anime.animeTitle)
+                local score, same_name = title_score(anime.animeTitle)
                 if score then
                     if valid_api_id(anime.bangumiId) then
                         local id = tostring(anime.bangumiId)
                         if not seen[id] then
                             seen[id] = true
-                            works[#works + 1] = {anime = anime, score = score, search_order = search_order}
+                            works[#works + 1] = {anime = anime, score = score, same_name = same_name and 2 or 0, search_order = search_order}
                         end
                     else incomplete = true end
                 end
@@ -446,13 +451,16 @@ local function match_anime()
                 -- Only aliases from this release's detail endpoint are authoritative.
                 for _, alias in ipairs(type(release) == 'table' and type(release.titles) == 'table' and release.titles or {}) do
                     if type(alias) == 'table' and type(alias.title) == 'string' then
-                        work.score = math.max(work.score, title_score(alias.title, work.anime.animeTitle) or 0)
+                        local score, same_name = title_score(alias.title, work.anime.animeTitle)
+                        work.score = math.max(work.score, score or 0)
+                        if same_name then work.same_name = math.max(work.same_name, 1) end
                     end
                 end
                 for _, episode in ipairs(work.score >= 0.85 and episodes or {}) do
                     -- IDs are deployment-local: only duplicate rows from this release/provider collapse.
                     local key = server .. '\0' .. tostring(work.anime.bangumiId) .. '\0' .. tostring(episode.episodeId)
-                    candidates[key] = {anime = work.anime, episode = episode, server = server, score = work.score, by_title = by_title}
+                    candidates[key] = {anime = work.anime, episode = episode, server = server, score = work.score,
+                        by_title = by_title, same_name = work.same_name}
                 end
                 try_candidate(index + 1)
             end)

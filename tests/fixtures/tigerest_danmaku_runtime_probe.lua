@@ -1067,6 +1067,31 @@ function cases.authoritative_alias_matches_blue_box_without_crossing_seasons()
         'Official release aliases must allow 青之箱 S1E1 to select 蓝箱 without reading season two')
 end
 
+function cases.the_same_name_wins_over_a_sequel_one_letter_longer()
+    -- What the catalogue has for S01E01 of 天降之物, whose sequel is 天降之物f; no title fits Emby's.
+    local function play(first_name, second_name, second_alias)
+        local s = sandbox(true)
+        s.props['user-data/tigerest/emby/series-name'] = '天降之物'
+        s.props['user-data/tigerest/emby/season-number'] = 1
+        s.props['user-data/tigerest/emby/episode-number'] = 1
+        s.props['user-data/tigerest/emby/episode-name'] = '全裸王君临世界！（勇者）'
+        s.emit('file-loaded')
+        s.respond(1, {animes = {{type = 'tvseries', animeTitle = first_name, bangumiId = '6658'},
+            {type = 'tvseries', animeTitle = second_name, bangumiId = '7628'}}})
+        for index = 2, 3 do
+            local sequel = s.request_args[index][#s.request_args[index]]:find('/bangumi/7628', 1, true)
+            s.respond(index, {bangumi = {titles = {{title = sequel and second_alias or first_name}},
+                episodes = {{episodeNumber = '1', episodeTitle = sequel and '第1话 你也脱吧！' or '第1话 全裸王（勇者）站在世界上！',
+                    episodeId = sequel and 76280001 or 66580001}}}})
+        end
+        return s.request_args[4] and s.request_args[4][#s.request_args[4]]:match('/comment/(%d+)?')
+    end
+    assert(play('天降之物', '天降之物f ', '天降之物f') == '66580001', 'The release of the very same name must win')
+    assert(play('天降之物f ', '天降之物', '天降之物') == '76280001', 'whichever the search lists first')
+    assert(play('天降之物', '天降之物f', '天降之物') == '66580001', 'A sequel carrying the first one\'s name as an alias comes second')
+    assert(play('天降之物', '天降之物', '天降之物') == nil, 'Two releases of the same name stay for the viewer to choose')
+end
+
 function cases.alias_detail_reads_are_bounded_below_the_title_threshold()
     local s = sandbox(true)
     s.emit('file-loaded')
