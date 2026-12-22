@@ -872,7 +872,8 @@ extension WebHostTests {
 
     /// 3.3.7: fourteen seasons side by side. On a phone they are one line a finger moves, without
     /// the page or the chosen season moving with it; a wider page gives them lines of their own.
-    /// One tap chooses a season, also right after a swipe. Fixture: verifyManySeasons.
+    /// One tap chooses a season, also the first one after a swipe, and the page stays where it is.
+    /// Fixture: verifyManySeasons.
     @MainActor func testManySeasonsSwipeOnAPhoneAndWrapOnAPad() {
         continueAfterFailure = false
         let (app, status) = openFixtureCheck("验证多季", ready: "多季就绪", failed: "剧集详情失败")
@@ -887,11 +888,13 @@ extension WebHostTests {
         print("Many seasons: " + status.label)
         keep(app, "多季-开始")
         func choose(_ id: Int) {
-            let before = number("点按")
+            let before = number("点按"), at = number("页位置")
             web.switches["第 \(id) 季"].firstMatch.tap()
             let done = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "选中 s\(id) ", "首张 e\(id)-1 ")
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: done, object: status)], timeout: 10), .completed, "点一下就切换：" + status.label)
             XCTAssertEqual(number("点按"), before + 1, status.label)
+            XCTAssertEqual(number("页位置"), at, "点选季不能带动整页：" + status.label)
+            XCTAssertEqual(number("页横移"), 0, status.label)
         }
         XCTAssertEqual(number("页横移"), 0, status.label)
         if UIDevice.current.userInterfaceIdiom == .phone {
@@ -914,6 +917,7 @@ extension WebHostTests {
             let kept = number("行位置")
             swipe(from: 0.15, to: 0.85)
             XCTAssertLessThan(number("行位置"), kept - 60, "往回滑：" + status.label)
+            XCTAssertEqual(number("页位置"), page, "往回滑也不能带动整页：" + status.label)
             // A finger that starts on the line and goes up moves the page.
             let begun = line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             begun.press(forDuration: 0.05, thenDragTo: begun.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: 600, thenHoldForDuration: 0.1)
@@ -1084,6 +1088,7 @@ extension WebHostTests {
             let seen = turn(id, n + 1)
             XCTAssertEqual(seen.count, 4, status.label)
             XCTAssertEqual(seen[1], 0, "换到 \(id) 时那一排不能空：" + status.label)
+            XCTAssertGreaterThanOrEqual(seen[2], 24, "新的到之前原来的作品都在：" + status.label)
             XCTAssertGreaterThan(seen[3], 40, "每一帧都看过：" + status.label)
             if n < 2 { XCTAssertGreaterThan(seen[0], 600, "没看过的要等服务器：" + status.label) }
             else { XCTAssertLessThan(seen[0], 450, "看过的马上换：" + status.label) }
