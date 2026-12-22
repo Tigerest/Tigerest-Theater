@@ -445,6 +445,30 @@ extension WebHostTests {
         XCTAssertFalse(app.buttons["上一集"].isEnabled, "首项不能继续向前跳转")
     }
 
+    /// 3.3.7: a show continued from its page lists the whole season. Emby queues the fourth episode
+    /// and those after it; the earlier ones can be chosen, and previous / next go through all of
+    /// them in the same order. Fixture: verifySeasonQueue.
+    @MainActor func testContinuingAShowListsItsWholeSeason() {
+        let app = openQueueFixture("验证整季选集")
+        XCTAssertTrue(app.staticTexts["第4集标题"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["上一集"].isEnabled, "前面还有看过的集")
+        app.buttons["选集"].tap()
+        XCTAssertTrue(app.buttons["S01E01 · 第1集标题"].waitForExistence(timeout: 5), app.debugDescription)
+        let listed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "S01E")).allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(listed.map { String($0.prefix(6)) }, (1...6).map { "S01E0\($0)" }, listed.joined(separator: " | "))
+        keep(app, "整季选集")
+        app.buttons["S01E02 · 第2集标题"].tap()
+        XCTAssertTrue(app.staticTexts["第2集标题"].waitForExistence(timeout: 10), "点前面的集要能播")
+        app.buttons["上一集"].tap()
+        XCTAssertTrue(app.staticTexts["第1集标题"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["上一集"].isEnabled, "第一集前面没有了")
+        for n in 2...6 {
+            app.buttons["下一集"].tap()
+            XCTAssertTrue(app.staticTexts["第\(n)集标题"].waitForExistence(timeout: 10), "下一集按同一个顺序走到第 \(n) 集")
+        }
+        XCTAssertFalse(app.buttons["下一集"].isEnabled, "最后一集后面没有了")
+    }
+
     @MainActor func testEpisodeMenuWorksDuringPlayback() {
         let app = openQueueFixture()
         XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
@@ -523,7 +547,7 @@ extension WebHostTests {
             .descendants(matching: .any).matching(NSPredicate(format: "label != ''")).firstMatch
     }
 
-    @MainActor private func openQueueFixture() -> XCUIApplication {
+    @MainActor private func openQueueFixture(_ button: String = "验证选集") -> XCUIApplication {
         continueAfterFailure = false
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         XCTAssertTrue(statusBarContent.waitForExistence(timeout: 5))
@@ -531,7 +555,7 @@ extension WebHostTests {
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
         XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
-        app.buttons["验证选集"].tap()
+        app.buttons[button].tap()
         return app
     }
 
@@ -846,6 +870,63 @@ extension WebHostTests {
         print("Merged seasons after switching: " + last.label)
     }
 
+    /// 3.3.7: fourteen seasons side by side. On a phone they are one line a finger moves, without
+    /// the page or the chosen season moving with it; a wider page gives them lines of their own.
+    /// One tap chooses a season, also right after a swipe. Fixture: verifyManySeasons.
+    @MainActor func testManySeasonsSwipeOnAPhoneAndWrapOnAPad() {
+        continueAfterFailure = false
+        let (app, status) = openFixtureCheck("验证多季", ready: "多季就绪", failed: "剧集详情失败")
+        XCTAssertTrue(status.label.hasPrefix("多季就绪"), status.label)
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func number(_ key: String) -> Int { Int(field(key)) ?? -1 }
+        let web = app.webViews.firstMatch, line = web.otherElements["选择季"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5), web.debugDescription)
+        Thread.sleep(forTimeInterval: 0.6)
+        print("Many seasons: " + status.label)
+        keep(app, "多季-开始")
+        func choose(_ id: Int) {
+            let before = number("点按")
+            web.switches["第 \(id) 季"].firstMatch.tap()
+            let done = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "选中 s\(id) ", "首张 e\(id)-1 ")
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: done, object: status)], timeout: 10), .completed, "点一下就切换：" + status.label)
+            XCTAssertEqual(number("点按"), before + 1, status.label)
+        }
+        XCTAssertEqual(number("页横移"), 0, status.label)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertEqual(number("行数"), 1, status.label)
+            let chosen = field("选中"), page = number("页位置"), start = number("行位置")
+            func swipe(from: Double, to: Double) {
+                line.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5)).press(forDuration: 0.05, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)), withVelocity: 600, thenHoldForDuration: 0.1)
+                Thread.sleep(forTimeInterval: 1.2)
+            }
+            swipe(from: 0.85, to: 0.15); swipe(from: 0.85, to: 0.15)
+            print("Many seasons swiped: " + status.label)
+            XCTAssertGreaterThan(number("行位置"), start + 150, "横滑带动这一行：" + status.label)
+            XCTAssertEqual(number("页位置"), page, "横滑不能带动整页：" + status.label)
+            XCTAssertEqual(number("页横移"), 0, status.label)
+            XCTAssertEqual(field("选中"), chosen, "横滑不算点按：" + status.label)
+            keep(app, "多季-横滑后")
+            let shown = field("露出").split(separator: ",").compactMap { Int($0.dropFirst()) }.filter { "s\($0)" != chosen }
+            XCTAssertGreaterThanOrEqual(shown.count, 2, status.label)
+            choose(shown[1])
+            let kept = number("行位置")
+            swipe(from: 0.15, to: 0.85)
+            XCTAssertLessThan(number("行位置"), kept - 60, "往回滑：" + status.label)
+            // A finger that starts on the line and goes up moves the page.
+            let begun = line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            begun.press(forDuration: 0.05, thenDragTo: begun.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: 600, thenHoldForDuration: 0.1)
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertGreaterThan(number("页位置"), page + 80, "从这一行往上滑仍然滚动页面：" + status.label)
+        } else {
+            XCTAssertGreaterThan(number("行数"), 1, "季多时换行：" + status.label)
+            XCTAssertEqual(field("露出").split(separator: ",").count, 14, "每一季都看得到：" + status.label)
+            choose(13); choose(9)
+        }
+        keep(app, "多季-选过")
+    }
+
     /// Shared d532713 (Codex): a direct link to a season keeps its episode list and hides the tabs
     /// whose sections are empty (an empty cast scroller, hidden related items, no about links).
     @MainActor func testADirectSeasonLinkHidesItsEmptyTabs() {
@@ -963,6 +1044,52 @@ extension WebHostTests {
         Thread.sleep(forTimeInterval: 2)
         print("Pale home: web view \(app.webViews.firstMatch.frame)")
         keep(app, "首页-亮图-短标题")
+    }
+
+    /// 3.3.7: from one library to another on a server that answers after 0.7 s. The row below keeps
+    /// the works it has until the new ones are there and never stands empty, one looked at before
+    /// comes back at once, and a touch screen reads nothing ahead. Tests/fixtures/gallery.html at
+    /// /edgeswitch/.
+    @MainActor func testTheHomesRowNeverStandsEmptyBetweenLibraries() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeswitch")
+        app.buttons["连接服务器"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        // Longer than the pause after which a home with a mouse begins to read ahead.
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertEqual(field("悬停"), "false", status.label)
+        XCTAssertEqual(field("文档位置"), "0", status.label)
+        XCTAssertEqual(field("请求"), "zero×1 one×0 two×0", "触屏不预读：" + status.label)
+        let web = app.webViews.firstMatch.frame
+        func turn(_ id: String, _ count: Int) -> [Int] {
+            let at = field("库位置").components(separatedBy: " | ").first { $0.hasPrefix(id + " ") }!.dropFirst(id.count + 1).split(separator: ",").compactMap { Double($0) }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + at[0], dy: web.minY + at[1])).tap()
+            let done = NSPredicate { _, _ in field("切换").components(separatedBy: " | ").count == count && field("切换") != "无" }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: done, object: nil)], timeout: 10), .completed, status.label)
+            let last = field("切换").components(separatedBy: " | ").last!
+            XCTAssertTrue(last.hasPrefix(id + " "), last)
+            print("Home turned: " + last + " · " + field("请求"))
+            return last.split(whereSeparator: { !"0123456789".contains($0) }).compactMap { Int($0) }
+        }
+        // Each: how long until the new works were there, frames with an empty row, the fewest covers, frames looked at.
+        for (n, id) in ["one", "two", "zero", "one"].enumerated() {
+            let seen = turn(id, n + 1)
+            XCTAssertEqual(seen.count, 4, status.label)
+            XCTAssertEqual(seen[1], 0, "换到 \(id) 时那一排不能空：" + status.label)
+            XCTAssertGreaterThan(seen[3], 40, "每一帧都看过：" + status.label)
+            if n < 2 { XCTAssertGreaterThan(seen[0], 600, "没看过的要等服务器：" + status.label) }
+            else { XCTAssertLessThan(seen[0], 450, "看过的马上换：" + status.label) }
+            if n == 0 { keep(app, "首页-换到电影") }
+        }
+        XCTAssertEqual(field("请求"), "zero×1 one×1 two×1", "看过的一分钟内不再读：" + status.label)
     }
 
     /// 3.3.6 (Codex, stage 5): a finger drags the home's poster row both ways, at
