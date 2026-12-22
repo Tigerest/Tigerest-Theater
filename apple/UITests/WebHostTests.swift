@@ -829,12 +829,14 @@ extension WebHostTests {
         keep(app, "合并季-S2E3")
         let web = app.webViews.firstMatch
         func choose(_ season: String, expect: String) {
-            let button = web.buttons[season].firstMatch
+            // A button with aria-pressed is a switch to the system.
+            let button = web.switches[season].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 5), web.debugDescription)
             for _ in 0..<4 where !button.isHittable { web.swipeUp() }
             button.tap()
             let changed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expect)).firstMatch
             XCTAssertTrue(changed.waitForExistence(timeout: 10), expect + " · " + status.label)
+            XCTAssertEqual(button.value as? String, "1", season)
         }
         choose("第 1 季", expect: "切换 季 s1 · 选项 s1=第 1 季/s2=第 2 季 · 可选 是 · 本季详情入口 无 · 共 12 张 首张 e1-1 末张 e1-12 · 已看 3 / 12 集已看 · 首张标题 01S1 标题1")
         keep(app, "合并季-切到第1季")
