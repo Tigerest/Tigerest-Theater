@@ -421,7 +421,10 @@ void MpvVideoItem::installMacInputMonitor()
         // input.conf suppresses mpv's own double-click action because the Qt
         // host handles it. The separate Cocoa window needs the same treatment:
         // consume the second press AND release to avoid duplicate mpv/UOSC input.
-        if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2) {
+        // Two quick clicks on a control (forward 10 seconds, twice) are two
+        // clicks and go on to mpv, as in the Qt item.
+        if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2 &&
+            !getProperty(QStringLiteral("user-data/tigerest/pointer-on-control")).toBool()) {
             NSView* content = event.window.contentView;
             const NSPoint point = [content convertPoint:event.locationInWindow fromView:nil];
             if (NSPointInRect(point, content.bounds)) {
