@@ -51,7 +51,21 @@ function fixture() {
         events:{on(target,name,fn){events.set(name,fn);},off(target,name,fn){if(events.get(name)===fn)events.delete(name);}}
     });
     const show = item => v.dispatchEvent(new CustomEvent('itemshow',{bubbles:true,detail:{item}}));
-    const choose = id => {q('.tg-ep-season').value=id;q('.tg-ep-season').dispatchEvent(new Event('change',{bubbles:true}));};
+    const choose = id => q('.tg-ep-season[data-id="'+id+'"]').click();
+    // The season that is on: the pressed one, or the only one by its name.
+    const season = () => (q('.tg-ep-season[aria-pressed=true]') || q('span.tg-ep-season'))?.dataset.id;
+    // Their places: how many lines, and whether each can be pressed where it is seen.
+    const seasonRow = async () => {
+        q('.tg-ep-tools').scrollIntoView({block:'center',behavior:'instant'});
+        await settled();
+        const box = q('.tg-ep-seasons').getBoundingClientRect(), parts = all('.tg-ep-season').map(el=>({el,rect:el.getBoundingClientRect()}));
+        const seen = parts.filter(({rect})=>rect.left>=box.left-1 && rect.right<=box.right+1), views = q('.tg-ep-switch').getBoundingClientRect();
+        return {lines:new Set(parts.map(({rect})=>Math.round(rect.top))).size, seen:seen.length, on:seen.some(({el})=>el.dataset.id===season()),
+            hit:seen.every(({el,rect})=>document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)===el),
+            together:Math.abs(q('.tg-ep-count').getBoundingClientRect().top+q('.tg-ep-count').offsetHeight/2-views.top-views.height/2)<3 && views.right>v.clientWidth*.8,
+            beside:Math.abs(box.top+box.height/2-views.top-views.height/2)<3,
+            fits:v.scrollWidth<=v.clientWidth+1 && views.right<=v.clientWidth};
+    };
     const cards = () => all('.tg-ep-card');
     // The packaged client animates the entire view (including a restored
     // view). Measure layout and hit targets only after that transform ends.
@@ -65,13 +79,12 @@ function fixture() {
         await new Promise(requestAnimationFrame);
     };
     const seasonMenu = async () => {
-        // A disabled single-season select must not swallow the right-click.
-        const picker = q('.tg-ep-choose');
+        const picker = q('.tg-ep-season[data-id="'+season()+'"]');
         picker.scrollIntoView({block:'center',behavior:'instant'});
         await settled();
         const rect = picker.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-        return picker.contains(hit) && !hit.disabled &&
+        return picker.contains(hit) &&
             !hit.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
     };
     const measure = async () => {
@@ -113,7 +126,7 @@ function fixture() {
         v.classList.remove('hide');
         v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true}));
     }
-    Object.assign(window,{v,q,state,series,seasons,row,show,choose,seasonMenu,cards,measure,settled,hero,cardInfo,restore});
+    Object.assign(window,{v,q,all,state,series,seasons,row,show,choose,season,seasonRow,seasonMenu,cards,measure,settled,hero,cardInfo,restore});
     v.dispatchEvent(new CustomEvent('viewshow',{bubbles:true})); show(row(6));
 }
 
@@ -128,9 +141,10 @@ async function mergedSeasons(evaluate, wait) {
     assert.deepEqual(await evaluate("['show','sibling','foreign'].map(id=>TigerestDetailPage.includesSeries(id))"),
         [true,true,false], 'only the current merged work belongs to this navigation chain');
     const checkPicker = async (selected, ids=['s1','s2']) => {
-        assert.deepEqual(await evaluate(`[Array.from(q('.tg-ep-season').options,o=>o.value),
-            q('.tg-ep-season').value,q('.tg-ep-season').disabled,!!q('.tg-ep-season-detail')]`),
-            [ids,selected,ids.length===1,false],'only real seasons and no separate season detail link');
+        const many = ids.length > 1;
+        assert.deepEqual(await evaluate(`[all('.tg-ep-season').map(el=>el.dataset.id),season(),all('button.tg-ep-season').length,
+            all('.tg-ep-season[aria-pressed=true]').length,!!q('.tg-ep-season-detail')]`),
+            [ids,selected,many ? ids.length : 0,many ? 1 : 0,false],'only real seasons, one of them on, and no separate season detail link');
     };
     await checkPicker('s2'); // Keep the resumable season.
     await evaluate("choose('s1')");
@@ -252,7 +266,7 @@ withBrowser({
     await evaluate('state.pages.length=state.images.length=0;state.hidden=false;show(series)');
     await wait('cards().length===28');
     assert.deepEqual(await evaluate('state.pages'),[0,10,20].map(i=>['show','s1','one',i]));
-    assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,q('.tg-ep-count').textContent,cards()[0].dataset.id,
+    assert.deepEqual(await evaluate(`[season(),q('.tg-ep-count').textContent,cards()[0].dataset.id,
         cards()[0].querySelector('.tg-ep-runtime').textContent,cards()[3].querySelector('small').textContent,
         !!cards()[0].querySelector('.tg-ep-tick'),cards()[7].querySelectorAll('img').length,
         getComputedStyle(q('.seriesItemsSection')).display]`),['s1','3 / 28 集已看','e1-1','24:00','已看 45% · 还剩 13 分钟',true,1,'none']);
@@ -266,6 +280,31 @@ withBrowser({
         console.log(width, measured);
         assert.deepEqual(measured,{id:'e1-28',columns,hit:true,fits:true,all:true});
     }
+    // A few seasons share the line with the count and the views; many have lines of their own,
+    // on a phone one line that begins at the season that is on.
+    await call('Emulation.setDeviceMetricsOverride',{width:1440,height:740,deviceScaleFactor:1,mobile:false});
+    assert.deepEqual(await evaluate('seasonRow()'),{lines:1,seen:3,on:true,hit:true,together:true,beside:true,fits:true});
+    await evaluate(`state.seasons=[...seasons,...Array.from({length:29},(_,i)=>({...seasons[1],Id:'x'+i,IndexNumber:i+3,Name:i===5?'一个相当长的季名，长到一行里放不下的那种，后面还有副标题':'第 '+(i+3)+' 季'}))];show(row(1))`);
+    await wait(`all('.tg-ep-season').length===32 && cards().length===28`);
+    const wide = await evaluate('seasonRow()');
+    assert.ok(wide.lines>1 && wide.lines<5,'many seasons wrap: '+JSON.stringify(wide));
+    assert.deepEqual({...wide,lines:0},{lines:0,seen:32,on:true,hit:true,together:true,beside:false,fits:true});
+    await call('Emulation.setDeviceMetricsOverride',{width:390,height:740,deviceScaleFactor:1,mobile:false});
+    await evaluate(`state.release=null;state.delayed='x20';choose('x20')`);
+    assert.equal(await evaluate('season()'),'x20','the season lights up at once');
+    await wait('state.release');
+    await evaluate(`state.delayed=null;state.release()`);
+    await wait(`!q('.tg-ep-error').hidden && season()==='s1'`);   // the fixture has no such season
+    await evaluate(`choose('s2')`);
+    await wait('cards().length===31');
+    const narrow = await evaluate('seasonRow()');
+    assert.ok(narrow.seen>=2,'a phone shows some of them: '+JSON.stringify(narrow));
+    assert.deepEqual({...narrow,seen:0},{lines:1,seen:0,on:true,hit:true,together:true,beside:false,fits:true});
+    await evaluate(`delete state.seasons;show(series)`);
+    await wait(`all('.tg-ep-season').length===3 && cards().length===28`);
+    // Three names and the rest are too much for a phone's line: the rest goes under them as a whole.
+    assert.deepEqual(await evaluate('seasonRow()'),{lines:1,seen:3,on:true,hit:true,together:true,beside:false,fits:true});
+    await evaluate('measure()');
     assert.ok(await evaluate(`(async()=>{
         const last=cards().at(-1), top=v.scrollTop;
         v.dispatchEvent(new CustomEvent('viewhide',{bubbles:true}));
@@ -291,7 +330,7 @@ withBrowser({
     assert.equal(await evaluate('cards()[0].dataset.id'),'e0-2');
     await evaluate(`state.delayed=null;state.failed='s2';choose('s2')`);
     await wait(`!q('.tg-ep-error').hidden`);
-    assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,cards().length]`),['s0',2]);
+    assert.deepEqual(await evaluate(`[season(),cards().length]`),['s0',2]);
     await evaluate(`state.failed='';show(seasons[2])`);
     await wait('cards().length===31');
     assert.deepEqual(await evaluate(`[cards().at(-1).dataset.id,getComputedStyle(q('.trackListSection')).display]`),['e2-31','none']);
@@ -310,12 +349,12 @@ withBrowser({
     assert.ok(await evaluate(`!cards().length && getComputedStyle(q('.seriesItemsSection')).display!=='none'`));
     await evaluate(`state.failed='';state.user='three';state.hidden=false;state.resume=true;state.long=true;show(series)`);
     await wait('cards().length===253');
-    assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,q('.tg-ep-count').textContent,cards().at(-1).dataset.id]`),
+    assert.deepEqual(await evaluate(`[season(),q('.tg-ep-count').textContent,cards().at(-1).dataset.id]`),
         ['s2','4 / 253 集已看','e2-253']);
     assert.deepEqual(await evaluate('measure()'),{id:'e2-253',columns:2,hit:true,fits:true,all:true});
     await evaluate(`delete ApiClient.getSeasons;show(row(1))`);
     await wait('cards().length===28');
-    assert.deepEqual(await evaluate(`[q('.tg-ep-season').value,q('.tg-ep-season').disabled,q('.tg-ep-season').options.length]`),['s1',true,1]);
+    assert.deepEqual(await evaluate(`[season(),all('button.tg-ep-season').length,q('.tg-ep-season').textContent]`),['s1',0,'第 1 季']);
     // Activating the current episode jumps to the top. Tab must not carry
     // the viewer all the way back down to that card's quick play button.
     await evaluate(`q('.detailTextContainer').insertAdjacentHTML('beforeend',

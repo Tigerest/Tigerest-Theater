@@ -671,21 +671,19 @@
           .itemView[data-tg-episodes="Season"] .trackListSection,
           .itemView[data-tg-episodes="Episode"] .moreFromSeasonSection { display:none !important }
           .tg-detail-episodes { --ep-ink:#f5f7fc; --ep-sub:#acb7c8; --ep-accent:var(--tgs-accent,#ffb638); min-width:0 }
-          .tg-detail-episodes .tg-ep-tools { display:flex; align-items:center; gap:clamp(8px,1.2vw,18px); padding-top:16px; margin-bottom:18px; color:var(--ep-ink) }
-          .tg-detail-episodes button, .tg-detail-episodes select {
+          .tg-detail-episodes .tg-ep-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px clamp(8px,1.2vw,18px); padding-top:16px; margin-bottom:18px; color:var(--ep-ink) }
+          .tg-detail-episodes button {
             appearance:none; -webkit-appearance:none; cursor:pointer; font:inherit; color:inherit; border:0; background:none; margin:0; padding:0; box-sizing:border-box;
           }
-          .tg-detail-episodes :is(button,select):focus-visible { outline:2px solid var(--ep-accent); outline-offset:3px }
+          .tg-detail-episodes button:focus-visible { outline:2px solid var(--ep-accent); outline-offset:3px }
           .tg-detail-episodes svg { display:block; pointer-events:none }
-          .tg-detail-episodes .tg-ep-choose { display:flex; min-width:0; max-width:min(36%,22em); align-items:center; position:relative; font-size:16px; font-weight:600 }
-          .tg-detail-episodes .tg-ep-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding-right:24px; line-height:40px }
-          .tg-detail-episodes .tg-ep-season { position:absolute; inset:0; width:100%; height:100%; opacity:0; color-scheme:dark }
-          .tg-detail-episodes .tg-ep-choose:has(:focus-visible) { outline:2px solid var(--ep-accent); outline-offset:3px; border-radius:6px }
-          .tg-detail-episodes .tg-ep-season:disabled { cursor:default; pointer-events:none }
-          .tg-detail-episodes .tg-ep-choose:has(:disabled) .tg-ep-label { padding-right:0 }
-          .tg-detail-episodes .tg-ep-season option, .tg-detail-episodes .tg-ep-season optgroup { background:#222731; color:var(--ep-ink) }
-          .tg-detail-episodes .tg-ep-choose svg { position:absolute; right:0 }
-          .tg-detail-episodes .tg-ep-season:disabled+svg { display:none }
+          /* All seasons side by side. Too many for the line, they have lines of their own above the rest. */
+          .tg-detail-episodes .tg-ep-seasons { display:flex; flex-wrap:wrap; gap:8px; min-width:0; max-width:100% }
+          .tg-detail-episodes .tg-ep-seasons .tg-ep-season { display:block; flex:none; width:auto; max-width:min(100%,20em); height:36px; padding:0 14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+            border-radius:10px; background:#ffffff14; color:#d6dce8; font-size:15px; font-weight:500; line-height:36px }
+          .tg-detail-episodes .tg-ep-seasons .tg-ep-season[aria-pressed=true] { background:var(--ep-accent); color:var(--tgs-accent-ink,#14161c); font-weight:600 }
+          .tg-detail-episodes .tg-ep-seasons span.tg-ep-season { padding:0; background:none; color:inherit; font-size:16px; font-weight:600 }
+          .tg-detail-episodes .tg-ep-side { display:flex; flex:1 0 auto; align-items:center; gap:inherit }
           .tg-detail-episodes .tg-ep-count { color:var(--ep-sub); white-space:nowrap; margin-right:auto; font-size:14px; font-variant-numeric:tabular-nums }
           .tg-detail-episodes .tg-ep-switch { display:flex; flex:none; padding:3px; border-radius:10px; background:#ffffff10 }
           .tg-detail-episodes .tg-ep-tools button { display:grid; place-items:center; width:36px; height:32px; border-radius:7px; color:var(--ep-sub) }
@@ -723,7 +721,8 @@
           @media (hover:hover) {
             .tg-detail-episodes .tg-ep-card:hover .tg-ep-play { opacity:1; pointer-events:auto }
             .tg-detail-episodes .tg-ep-card:hover img.cardImage { transform:scale(1.04); filter:brightness(.85) }
-            .tg-detail-episodes .tg-ep-tools button:hover, .tg-detail-episodes .tg-ep-choose:has(:enabled:hover) { color:var(--ep-accent) }
+            .tg-detail-episodes .tg-ep-tools button:hover { color:var(--ep-accent) }
+            .tg-detail-episodes .tg-ep-seasons .tg-ep-season[aria-pressed=false]:hover { background:#ffffff26; color:#fff }
           }
           @media (prefers-reduced-motion:no-preference) {
             .tg-detail-episodes .tg-ep-still img.cardImage { transition:transform .22s ease, filter .18s ease }
@@ -735,8 +734,10 @@
             .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px }
             .tg-detail-episodes .tg-ep-tools { gap:6px; margin-bottom:14px }
             .tg-detail-episodes .tg-ep-tools .tg-ep-sort { flex:none }
-            .tg-detail-episodes .tg-ep-choose { font-size:15px }
-            .tg-detail-episodes .tg-ep-label { padding-right:17px }
+            /* On a phone they are one line to swipe. */
+            .tg-detail-episodes .tg-ep-seasons { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain; touch-action:pan-x pan-y }
+            .tg-detail-episodes .tg-ep-seasons::-webkit-scrollbar { display:none }
+            .tg-detail-episodes .tg-ep-seasons .tg-ep-season { max-width:15em; height:34px; line-height:34px; padding:0 12px; font-size:14px }
             .tg-detail-episodes .tg-ep-count, .tg-detail-episodes .tg-ep-text small { font-size:12px }
             .tg-detail-episodes .tg-ep-still { border-radius:9px }
             .tg-detail-episodes .tg-ep-runtime { right:5px; bottom:6px; padding:0 4px; font-size:11px; line-height:18px }
@@ -780,22 +781,19 @@
             if (path) el.append(icon(path));
             return el;
         };
-        const tools = node('div','tools'), choose = node('div','choose'), selector = node('select','season');
+        const tools = node('div','tools'), choose = node('div','seasons');
         const count = node('span','count'), error = node('div','error'), cards = node('div','cards');
         const sort = button('sort','改为倒序','M3 5h11M3 11h8M3 17h5M18 8v12m-4-4 4 4 4-4');
         const grid = button('grid','网格视图','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
         const list = button('list','列表视图','M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13');
-        const toggle = node('div','switch');
-        selector.setAttribute('aria-label','选择季');
+        const toggle = node('div','switch'), side = node('div','side');
+        choose.setAttribute('role','group');
+        choose.setAttribute('aria-label','选择季');
         error.setAttribute('role','status');
         error.hidden = true;
-        // Only the selected name sets the width. The actual native picker covers it,
-        // retaining keyboard and mobile selection even on WebKit without field-sizing.
-        const choice = node('span','label');
-        choice.setAttribute('aria-hidden','true');
-        choose.append(choice,selector,icon('M5 9l7 7 7-7', 15));
         toggle.append(grid,list);
-        tools.append(choose,count,sort,toggle);
+        side.append(count,sort,toggle);
+        tools.append(choose,side);
 
         const detail = shown.get(view);
         let disposed = false, menuOpen = false, descending = false;
@@ -859,7 +857,7 @@
                 ]);
                 const actions = loaded?.show ? loaded : loaded?.default;
                 if (!live() || !anchor.isConnected || !onServer(fresh) || fresh.Id !== row.Id ||
-                    (fresh.Type && row.Type && fresh.Type !== row.Type) || (choose.contains(anchor) && row !== selected)) return;
+                    (fresh.Type && row.Type && fresh.Type !== row.Type)) return;
                 const did = await actions?.show?.({items:[fresh], user:currentUser, play:true, queue:true, programInfo:true,
                     positionTo:anchor, positionY:'bottom', positionX:'after', ...(event.clientX || event.clientY
                         ? {positionClientX:event.clientX, positionClientY:event.clientY} : {})});
@@ -950,8 +948,25 @@
             count.replaceChildren(episodes.filter(row => row.UserData?.Played).length + ' / ' + episodes.length, node('span',null,' 集已看'));
         }
         sort.onclick = () => { descending = !descending; arrange(); };
-        selector.onchange = () => load(seasons.find(row => row.Id === selector.value));
-        choose.oncontextmenu = e => menu(e, selected, choose);
+        // Every season is a button; a show with one has its name there.
+        function offer() {
+            choose.replaceChildren(...seasons.map(season => {
+                const el = seasons.length > 1 ? button('season',label(season)) : node('span','season');
+                el.textContent = label(season);
+                el.dataset.id = season.Id;
+                el.onclick = seasons.length > 1 ? () => load(season) : null;
+                el.oncontextmenu = e => menu(e, season, el);
+                return el;
+            }));
+        }
+        function mark(season) {
+            for (const el of choose.children) {
+                const on = el.dataset.id === season.Id;
+                if (seasons.length > 1) el.setAttribute('aria-pressed',String(on));
+                // Only their own line moves, never the page.
+                if (on && choose.scrollWidth > choose.clientWidth) choose.scrollLeft = el.offsetLeft - choose.offsetLeft - (choose.clientWidth - el.offsetWidth) / 2;
+            }
+        }
 
         // Some servers cap each response. Only take over from the original page
         // once every advertised item has been read, with no nested scroller.
@@ -963,6 +978,7 @@
             const active = () => live() && pending === request;
             cards.setAttribute('aria-busy','true');
             error.hidden = true;
+            mark(season);
             try {
                 const rows = [], ids = new Set();
                 let total;
@@ -988,17 +1004,16 @@
                     rows.every((row,i) => JSON.stringify(row) === JSON.stringify(episodes[i]))) return;
                 episodes = rows;
                 selected = season;
-                selector.value = id;
-                choice.textContent = selector.selectedOptions[0].text;
                 arrange();
                 if (!style.parentNode) {
                     host.append(style,tools,error,cards);
                     host.dataset.tgEpisodesReady = 'true';
                     view.dataset.tgEpisodes = item.Type;
+                    mark(season);   // it has a size only now
                 }
             } catch {
                 if (active() && selected) {
-                    selector.value = selected.Id;
+                    mark(selected);
                     error.hidden = false;
                     error.textContent = '暂时无法加载，已保留' + label(selected) + '。';
                 }
@@ -1029,8 +1044,7 @@
             const season = seasons.find(row => row.Id === preferred) || seasons.find(row => index !== null && row.IndexNumber === index)
                 || seasons.find(row => row.IndexNumber !== 0 && !row.IsSpecialSeason) || seasons[0];
             if (item.Type === 'Episode' && !current && (index === null || season.IndexNumber !== index)) return;
-            for (const row of seasons) selector.append(new Option(label(row),row.Id));
-            selector.disabled = seasons.length === 1;
+            offer();
             await load(season);
         }
         function refresh() {

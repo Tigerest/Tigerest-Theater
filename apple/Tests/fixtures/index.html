@@ -343,8 +343,8 @@ async function verifySeriesDetail(withoutCopy=false,merged=null){
    return '间距 标签高 '+(tab?Math.round(tab.height):'无')+' 主区到标签区 '+(more&&top?Math.round(more.top-top.bottom):'无')+' 按钮到标签 '+(head&&buttons?Math.round(head.top-buttons.bottom):'无')};
   if(merged){
    seriesRender=()=>{};
-   const sel=view.querySelector('.tg-ep-season'),choose=sel.closest('.tg-ep-choose')||sel;
-   const state=()=>{const c=cards();return '季 '+sel.value+' · 选项 '+[...sel.options].map(o=>o.value+'='+o.textContent).join('/')+' · 可选 '+(sel.disabled?'否':'是')
+   const choose=view.querySelector('.tg-ep-seasons'),seasons=()=>[...choose.children],on=()=>seasons().find(s=>s.getAttribute('aria-pressed')==='true')||seasons()[0];
+   const state=()=>{const c=cards();return '季 '+on().dataset.id+' · 选项 '+seasons().map(s=>s.dataset.id+'='+s.textContent).join('/')+' · 可选 '+(seasons().length>1?'是':'否')
     +' · 本季详情入口 '+(view.querySelector('.tg-ep-season-detail')?'有':'无')+' · 共 '+c.length+' 张 首张 '+c[0]?.dataset.id+' 末张 '+c.at(-1)?.dataset.id
     +' · 已看 '+(view.querySelector('.tg-ep-count')?.textContent||'')+' · 首张标题 '+(c[0]?.querySelector('strong')?.textContent||'')};
    const pr=choose.getBoundingClientRect(),hit=document.elementFromPoint(pr.x+pr.width/2,pr.y+pr.height/2),tools=view.querySelector('.tg-ep-tools')?.getBoundingClientRect();
@@ -356,14 +356,14 @@ async function verifySeriesDetail(withoutCopy=false,merged=null){
    const first=state(),log=[];
    const write=()=>{status.textContent=base+' · 初始 '+first+(log.length?' · 切换 '+log.join(' / '):'')};
    write();
-   sel.addEventListener('change',async()=>{const id=sel.value;
+   choose.addEventListener('click',async e=>{const id=e.target.closest('button.tg-ep-season')?.dataset.id;if(!id)return;
     try{await until(()=>!view.querySelector('.tg-ep-cards')?.hasAttribute('aria-busy')&&cards()[0]?.dataset.id?.startsWith('e'+id.slice(1)+'-'),8000)}catch{}
     await sleep(300);log.push(state());write()});
    return;
   }
   seriesBase='剧集详情就绪'+(withoutCopy?'（拦下页面副本）':'')+' · 顶栏 y'+Math.round(br.top)+'-'+Math.round(br.bottom)+' · 原标 '+logo.src.split('/').slice(-2).join('/')+' '+logo.naturalWidth+'x'+logo.naturalHeight+' 显示 '+Math.round(lr.width)+'x'+Math.round(lr.height)
    +' · 选项卡 '+tabs.map(t=>t.textContent).join('|')+(tops.size===1?' 一行':' 分 '+tops.size+' 行')+' 当前 '+active()
-   +' · '+view.querySelector('.tg-ep-count')?.textContent+' · 季 '+view.querySelector('.tg-ep-season')?.value+' · 网格 '+columns+' 列 · 共 '+cards().length+' 张 末张 '+cards().at(-1).dataset.id
+   +' · '+view.querySelector('.tg-ep-count')?.textContent+' · 季 '+view.querySelector('.tg-ep-season[aria-pressed=true],span.tg-ep-season')?.dataset.id+' · 网格 '+columns+' 列 · 共 '+cards().length+' 张 末张 '+cards().at(-1).dataset.id
    +' · 消息入口 '+(messages?(messages.hidden?'隐藏':'显示'):'无')+' · 横向溢出 '+(wide?'有':'无')+' · 视口 '+innerWidth+'x'+innerHeight+' · 帧入场 '+frames
    +' · '+spacing();
   Object.assign(seriesTouch,{start:0,move:0,end:0,cancel:0,scroll:0,doc:0,prevented:0,targets:{}});

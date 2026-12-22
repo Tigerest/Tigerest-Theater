@@ -814,10 +814,10 @@ extension WebHostTests {
     }
 
     /// Shared fab4af7/d532713 (Codex), the user's case: Emby merges two folders into one show and
-    /// season 2 keeps the other folder's SeriesId. Opened from S2E3, the picker lists only the two
-    /// real seasons (no season detail entry); the native picker switches to season 1 (12 episodes)
+    /// season 2 keeps the other folder's SeriesId. Opened from S2E3, the row lists only the two
+    /// real seasons side by side (no season detail entry); a tap switches to season 1 (12 episodes)
     /// and back (11), the watched count and titles following. Fixture: verifySeriesDetail(false, {entry}).
-    @MainActor func testMergedSeasonsSwitchThroughTheNativePicker() {
+    @MainActor func testMergedSeasonsSwitchByATap() {
         continueAfterFailure = false
         let (app, status) = openFixtureCheck("验证合并季", ready: "合并季就绪", failed: "剧集详情失败")
         print("Merged seasons evidence: " + status.label)
@@ -829,18 +829,10 @@ extension WebHostTests {
         keep(app, "合并季-S2E3")
         let web = app.webViews.firstMatch
         func choose(_ season: String, expect: String) {
-            let picker = web.popUpButtons.firstMatch.exists ? web.popUpButtons.firstMatch
-                : web.descendants(matching: .any).matching(NSPredicate(format: "value == %@ OR label == %@", season == "第 1 季" ? "第 2 季" : "第 1 季", season == "第 1 季" ? "第 2 季" : "第 1 季")).firstMatch
-            XCTAssertTrue(picker.waitForExistence(timeout: 5), web.debugDescription)
-            print("Merged seasons picker: \(picker.elementType.rawValue) \(picker.label) \(String(describing: picker.value)) \(picker.frame)")
-            for _ in 0..<4 where !picker.isHittable { web.swipeUp() }
-            picker.tap()
-            let option = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND NOT (elementType IN %@)", season,
-                [XCUIElement.ElementType.popUpButton.rawValue, XCUIElement.ElementType.staticText.rawValue])).firstMatch
-            if !option.waitForExistence(timeout: 5) { print("Merged seasons menu: " + app.debugDescription) }
-            keep(app, "合并季-原生选择器-" + season.replacingOccurrences(of: " ", with: ""))
-            XCTAssertTrue(option.exists, "native picker shows " + season)
-            option.tap()
+            let button = web.buttons[season].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5), web.debugDescription)
+            for _ in 0..<4 where !button.isHittable { web.swipeUp() }
+            button.tap()
             let changed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expect)).firstMatch
             XCTAssertTrue(changed.waitForExistence(timeout: 10), expect + " · " + status.label)
         }
