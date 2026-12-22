@@ -624,6 +624,35 @@ async function main() {
     await settle();
     assert.ok(question.aborted, 'leaving left the question running');
     assert.strictEqual(timers.size, 0, 'a late answer armed the watchdog of a load that is gone');
+    // The same with a part of the answer there already.
+    load = await openSlowly(async (url, request) => {
+        let first = true;
+        return {ok: true, status: 206, body: {getReader: () => ({read: () => {
+            if (first) { first = false; return Promise.resolve({done: false, value: {length: 100}}); }
+            return new Promise((resolve, reject) => request.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+        }})}};
+    });
+    await preparationInstance.stop(false);
+    await settle();
+    assert.strictEqual(timers.size, 0, 'half an answer armed the watchdog of a load that is gone');
+    assert.strictEqual(body.notices.length, 0, 'half an answer showed the notice of a load that is gone');
+
+    // The video covers the page while another quality loads: said on the video, until it plays.
+    const osd = [];
+    player.showOsdText = (text, ms) => { osd.push([text, ms]); };
+    player.windowVisible.emit(true);
+    load = await openSlowly(sends([65536]));
+    assert.strictEqual(body.notices.length, 0, 'a notice under the video was shown');
+    assert.deepStrictEqual(osd, [['服务器传来的数据很慢，还在继续等视频打开，按 Esc 不等了', 35000]]);
+    await fireNextTimer();
+    await settle();
+    assert.strictEqual(osd.length, 2, 'the text runs out while the wait goes on');
+    preparationInstance.onPlaying();
+    assert.deepStrictEqual(osd.at(-1), ['', 0], 'the text stays over the video that plays');
+    await preparationInstance.stop(false);
+    assert.strictEqual(osd.length, 3, 'a text that is gone was taken away again');
+    player.windowVisible.emit(false);
+    delete player.showOsdText;
 
     // Asking for these would start work on the server.
     for (const extra of [
@@ -632,6 +661,7 @@ async function main() {
         {mediaSource: {...options.mediaSource, IsInfiniteStream: true}},
         {mediaSource: {...options.mediaSource, LiveStreamId: 'tuner'}},
         {url: 'file:///D:/offline.mkv'},
+        {url: 'http://viewer:secret@127.0.0.1/film.mkv'}, // no page may ask this one
     ]) {
         load = await openSlowly(sends([65536]), extra);
         assert.strictEqual(requests.length, 0, `asked the server for ${JSON.stringify(extra)}`);
@@ -660,6 +690,16 @@ async function main() {
         preparationInstance.onPlaying();
         await preparationInstance.stop(false);
     }
+    // Android's web view keeps a secure page from asking a plain address; the desktop does not.
+    context.window.location = {protocol: 'https:'};
+    for (const isAndroid of [true, false]) {
+        context.window.api.system = {isAndroid};
+        load = await openSlowly(sends([65536]));
+        assert.strictEqual(requests.length, isAndroid ? 0 : 1);
+        if (isAndroid) assert.match(slowFaults.at(-1).message, /视频文件一直没有打开/, 'blamed the server for a question nobody could ask');
+        await preparationInstance.stop(false);
+    }
+    delete context.window.location;
     player.rifeExtensionStatus = rifeExtensionStatus;
     delete context.window.api.system;
     delete context.window.TigerestFaultReports;
@@ -898,6 +938,10 @@ async function main() {
     context.window.jmpInfo.settings.mpv = {...interfaceBefore, enableUosc: false};
     assert.deepStrictEqual(preview({item: episode}), [], 'nobody would show them');
     context.window.jmpInfo.settings.mpv = interfaceBefore;
+    previews.length = 0;
+    await instance.play({...options, item: episode});
+    assert.strictEqual(previews.length, 1, 'a load does not hand over the address');
+    await instance.stop(false);
     delete player.setSeekPreviews;
     instance.publishSeekPreviews({...options, item: episode}); // Android and iPad hosts have no such call
 

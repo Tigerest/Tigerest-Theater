@@ -353,7 +353,7 @@ private slots:
     QFile file(package); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), "abc");
     QVERIFY(!QFile::exists(package + ".part"));
   }
-  void cancelWhileSavingKeepsThePackageUsable()
+  void cancelWhileSavingLeavesTheFinishedPackage()
   {
     QTemporaryDir dir; FixtureNetwork network; network.responses = {{metadata()}, {"abc"}};
     std::unique_ptr<NameHolder> scanner;
@@ -365,11 +365,13 @@ private slots:
       if (!scanner && state.value("status") == "downloading" && state.value("received") == state.value("size"))
         scanner = std::make_unique<NameHolder>(package + ".part"); });
     updater.download(); QTRY_VERIFY_WITH_TIMEOUT(scanner && scanner->asked, 10000);
-    updater.cancel(); QCOMPARE(updater.state().value("status").toString(), "available");
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(package), 10000);
-    QTest::qWait(100); QCOMPARE(updater.state().value("status").toString(), "available");
-    // The finished file is found again: nothing is downloaded twice.
-    updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+    // Pause and continue while the scanner still holds it: neither runs into the rename.
+    QVERIFY(updater.state().value("installAfterDownload").toBool());
+    updater.cancel(); updater.download();
+    QVERIFY(updater.state().value("error").toString().isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(updater.state().value("status").toString(), "ready", 10000);
+    QVERIFY(QFile::exists(package)); QVERIFY(!QFile::exists(package + ".part"));
+    QVERIFY(!updater.state().value("installAfterDownload").toBool());
     QCOMPARE(network.requests.size(), 2);
   }
 #endif

@@ -88,6 +88,7 @@ void AppUpdater::clearTransfer(bool discard)
 {
   m_retryTimer.stop();
   stopVerifying();
+  m_saving = false;
   m_silentRefresh = false;
   m_feedRequest = false;
   if (m_reply)
@@ -507,7 +508,9 @@ void AppUpdater::completeDownload()
     }
     m_readyPath = m_downloadDirectory + "/" + m_candidate.fileName;
     if (!plainPath(m_readyPath)) { fail("无法保存已校验的更新文件。"); return; }
+    m_saving = true;
     savePackage([this](bool saved) {
+      m_saving = false;
       if (!saved) { fail("无法保存已校验的更新文件。"); return; }
       QFile::remove(m_metadataPath);
       packageReady();
@@ -725,6 +728,14 @@ void AppUpdater::cancel()
 {
   const QString status = m_state.value("status").toString();
   if (status != "checking" && status != "downloading") return;
+  if (m_saving)
+  {
+    // The rename cannot be called back, and until it is through nobody can open the file. The package is
+    // whole: it only is not installed unasked.
+    m_state["installAfterDownload"] = false;
+    emit changed(m_state);
+    return;
+  }
   clearTransfer();
   publish(m_candidate.valid() ? "available" : "idle");
 }

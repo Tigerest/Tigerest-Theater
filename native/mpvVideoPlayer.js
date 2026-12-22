@@ -24,13 +24,20 @@
     const SERVER_PROBE_BYTES = 65536;
     const SERVER_PROBE_TIMEOUT_MS = 15000;
     const SERVER_PROBE_INTERVAL_MS = 20000;
+    const SLOW_NOTICE = '服务器传来的数据很慢，还在继续等视频打开';
 
     // Asking for a transcode, a playlist or a live channel would start work on
     // the server, so only plain files are asked for.
     function canProbe(options) {
         const source = options.mediaSource;
-        return /^https?:/i.test(options.url) && !/\.m3u8(\?|$)/i.test(options.url) &&
-            options.playMethod !== 'Transcode' && !source?.IsInfiniteStream && !source?.LiveStreamId;
+        if (options.playMethod === 'Transcode' || source?.IsInfiniteStream || source?.LiveStreamId ||
+            /\.m3u8(\?|$)/i.test(options.url)) return false;
+        let url;
+        try { url = new URL(options.url); } catch (error) { return false; }
+        // A page may not ask an address with a login in it, nor a plain one from a
+        // secure page (the desktop allows that): no answer would say nothing of the server.
+        return /^https?:$/.test(url.protocol) && !url.username && !url.password &&
+            !(window.api?.system?.isAndroid && url.protocol === 'http:' && window.location?.protocol === 'https:');
     }
 
     // Resolves with the number of bytes the server sent before the signal aborted.
@@ -297,7 +304,10 @@
             };
             this.onStateChanged = (newState, oldState) => console.log(`[MPV Signal] stateChanged: ${oldState} -> ${newState}`);
             this.onVideoPlaybackActive = (active) => console.log(`[MPV Signal] videoPlaybackActive: ${active}`);
-            this.onWindowVisible = (visible) => console.log(`[MPV Signal] windowVisible: ${visible}`);
+            this.onWindowVisible = (visible) => {
+                this._videoCoversPage = visible;
+                console.log(`[MPV Signal] windowVisible: ${visible}`);
+            };
             this.onVideoRectangleChanged = () => console.log('[MPV Signal] onVideoRecangleChanged');
             this.onMetadata = (meta) => console.log(`[MPV Signal] onMetaData: ${meta?.Name || meta?.name || 'media'}`);
             this.onVolumeChanged = (value) => {
@@ -491,6 +501,10 @@
             this._startupProbe = null;
             this._slowNotice?.remove();
             this._slowNotice = null;
+            if (this._slowOsd) {
+                this._slowOsd = false;
+                window.api.player.showOsdText('', 0);
+            }
         }
 
         /**
@@ -500,8 +514,16 @@
          * @private
          */
         showSlowNotice(stopWaiting) {
-            const system = window.api?.system;
-            if (this._slowNotice || system?.isAndroid || system?.isIPad) return;
+            const {system, player} = window.api;
+            if (system?.isAndroid || system?.isIPad) return;
+            if (this._videoCoversPage && typeof player.showOsdText === 'function') {
+                // Another quality of what plays, or a file whose first picture is out:
+                // the page cannot be seen. Lasts until the next time the server is asked.
+                this._slowOsd = true;
+                player.showOsdText(`${SLOW_NOTICE}，按 Esc 不等了`, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
+                return;
+            }
+            if (this._slowNotice) return;
             const notice = this._slowNotice = document.createElement('div');
             notice.className = 'tigerest-slow-start';
             notice.setAttribute('role', 'status');
@@ -511,7 +533,7 @@
                 'padding:10px 10px 10px 18px;border-radius:12px;background:#141d2bee;border:1px solid #3a4b62;' +
                 'color:#e9eff8;font-size:14px;line-height:1.5;box-shadow:0 12px 40px #0008';
             const text = document.createElement('span');
-            text.textContent = '服务器传来的数据很慢，还在继续等视频打开';
+            text.textContent = SLOW_NOTICE;
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '不等了';
@@ -1108,6 +1130,7 @@
             player.stateChanged.disconnect(this.onStateChanged);
             player.videoPlaybackActive.disconnect(this.onVideoPlaybackActive);
             player.windowVisible.disconnect(this.onWindowVisible);
+            this._videoCoversPage = false;
             player.onVideoRecangleChanged.disconnect(this.onVideoRectangleChanged);
             player.onMetaData.disconnect(this.onMetadata);
             player.volumeChanged?.disconnect(this.onVolumeChanged);

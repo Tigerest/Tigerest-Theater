@@ -110,6 +110,7 @@ private:
   std::unique_ptr<QLockFile> m_cacheLock;
   // Set while a package is being checked or saved; stops that check when true.
   std::shared_ptr<std::atomic_bool> m_verifying;
+  bool m_saving = false; // the checked package waits for its final name
   QTimer m_retryTimer;
   QElapsedTimer m_transferClock;
   QElapsedTimer m_progressClock;
