@@ -18,6 +18,7 @@ local TILE = {w = 288, h = 162, step = 307.8, y = 290} -- y: from the bottom
 local ROW, FOCUS, NEXT, ROW_END = 20, 21, 22, 23
 local REST = 0.3
 local COUNTDOWN = 10
+local GAP, PAD = stage.GAP, stage.PAD
 local SERIF = stage.SERIF
 
 function TigerestPages:new() return Class.new(self) --[[@as TigerestPages]] end
@@ -163,16 +164,19 @@ end
 -- is playing; under it are the line and the buttons, so that a setting can be tried at another
 -- moment, or in the next episode, without closing it.
 
--- Words that can be clicked, with a symbol before them.
-local function action(pen, x, y, symbol, words, size, press)
-	local wide = size * 1.7 + stage.width(words, size)
-	local hot = pen:zone('primary_down', x - 10, y - 23, wide + 20, 46, function() mp.add_timeout(0.01, press) end)
-	pen:icon(x + size * 0.6, y, symbol, size * 1.35, {alpha = hot and 1 or 0.86})
-	pen:text(x + size * 1.7, y, words, size, {alpha = hot and 1 or 0.86, bold = hot})
-end
-
 function TigerestPages:series()
 	return type(self.details.series) == 'string' and self.details.series or ''
+end
+
+-- From the words over the picture to the buttons under it, which is how high a panel beside it is.
+local OVER, UNDER = 130, GAP + 114
+local LITTLE = {over = 62, under = 98, from = 10} -- the same where the picture leaves less
+---@return number top, number bottom
+function TigerestPages:beside()
+	local _, top, _, bottom = Elements.tigerest_stage:seat(stage.page)
+	local _, vh = stage.page_size()
+	if vh - bottom < 150 then return math.max(16, top - LITTLE.over), math.min(vh - 10, bottom + LITTLE.under) end
+	return top - OVER, bottom + UNDER
 end
 
 function TigerestPages:draw_around(pen, vh)
@@ -183,14 +187,16 @@ function TigerestPages:draw_around(pen, vh)
 	if self.at then title, number, series = self:name_of(self.at), self:number_words(self.at), self:series() end
 	if title and top >= 84 then
 		local size = top >= 150 and 46 or 32
-		local y = top - (top >= 150 and 50 or 40)
+		local y = top - (top >= 150 and 54 or 40)
 		local room = wide
 		if number then
-			pen:text(right, y + size * 0.14, number, 25, {an = 6, font = SERIF, alpha = 0.9})
-			room = wide - stage.width(number, 25) - 48
+			local w = stage.width(number, 21) + 26
+			pen:frame(right - w, y - 16, w, 36, {alpha = 0.3})
+			pen:text(right - w / 2, y + 2, number, 21, {an = 5, font = SERIF, alpha = 0.9})
+			room = wide - w - 32
 		end
 		pen:text(left, y, stage.short(title, size, room), size, {font = SERIF})
-		if top >= 150 and series ~= '' then pen:text(left + 2, y - 52, stage.short(series, 21, wide), 21, {alpha = 0.72}) end
+		if top >= 150 and series ~= '' then pen:text(left + 2, y - 54, stage.short(series, 21, wide), 21, {alpha = 0.72}) end
 	end
 
 	local below = vh - bottom
@@ -198,8 +204,13 @@ function TigerestPages:draw_around(pen, vh)
 	if below < 84 or not timeline or not state.time then return end
 	local roomy = below >= 150
 	local seekable = (state.duration or 0) > 0
-	local line, row = bottom + (roomy and 46 or 30), bottom + (roomy and 112 or 72)
-	if not seekable then row = bottom + below / 2 end
+	local line, row = bottom + (roomy and GAP + 32 or 30), bottom + (roomy and GAP + 77 or 66)
+	if not seekable then row = bottom + (roomy and GAP + 57 or 54) end
+	if roomy or below >= LITTLE.under + 8 then
+		local from, to = roomy and GAP or LITTLE.from, roomy and UNDER or LITTLE.under
+		pen:frame(left, bottom + from, wide, to - from)
+		left, right, wide = left + 24, right - 24, wide - 48
+	end
 
 	local function control(x, symbol, size, press)
 		local hot = pen:zone('primary_down', x - 34, row - 30, 68, 60, press)
@@ -242,8 +253,10 @@ function TigerestPages:draw_around(pen, vh)
 		local label = format_time(seconds, state.duration)
 		local half = stage.width(label, 22) / 2
 		pen:box(at - 1, line - 9, 2, 18, 0.9)
-		pictured = seek_picture.show('page', seconds, at, bottom - 10, left, right, pen.k)
-		pen:text(clamp(left + half, at, right - half), line - (roomy and 25 or 18), label, 22, {an = 5, bold = true})
+		-- Both on the picture's lower edge, as over the control bar
+		pictured = seek_picture.show('page', seconds, at, bottom - 44, left, right, pen.k)
+		if pictured then seek_picture.edge(pen) end
+		pen:text(clamp(left + half, at, right - half), bottom - 22, label, 24, {an = 5, bold = true, halo = true})
 	end
 	if not pictured then seek_picture.hide('page') end
 end
@@ -366,7 +379,9 @@ function TigerestPages:scroll_by(by)
 end
 
 ---@param pen table
-function TigerestPages:draw_title_card(pen, i, x1, top, tall, big)
+---@param room? number how wide it may be; what has no place then is the number
+---@return number x, boolean set, boolean|nil numbered
+function TigerestPages:draw_title_card(pen, i, x1, top, tall, big, room)
 	local title = self:name_of(i)
 	local number = self:number_words(i)
 	local x
@@ -387,7 +402,8 @@ function TigerestPages:draw_title_card(pen, i, x1, top, tall, big)
 				at = at + 1
 				if at <= cut then a = a .. c else b = b .. c end
 			end
-			size = clamp(26, tall / ((math.max(cut, n - cut) + 1) * 1.14), big)
+			size = clamp(26, tall / ((math.max(cut, n - cut) + 1) * 1.14), room and math.min(big, room / 2.45) or big)
+			if room then number = nil end
 			x = x1 - size / 2
 			pen:column(x, top, a, size)
 			x = x - size * 1.45
@@ -400,7 +416,7 @@ function TigerestPages:draw_title_card(pen, i, x1, top, tall, big)
 			pen:column(x, top + 5, number, 24, {alpha = 0.9, track = 1.3})
 			x = x - 48
 		end
-		return x, true
+		return x, true, number ~= nil
 	end
 	return x1, false
 end
@@ -423,25 +439,32 @@ end
 function TigerestPages:draw_list_actions(pen, i, x, y, wide, heading)
 	if wide < 200 then return y end
 	if heading then
-		y = y + 14
+		y = y + 12
 		pen:text(x, y, '选集', 27, {font = SERIF})
 		local seen = 0
 		for n = 1, #self.queue do if self:detail(n).played == true then seen = seen + 1 end end
 		-- Of a long queue only what is near is known.
 		pen:text(x + 74, y + 2, '共 ' .. #self.queue .. ' 集' .. (#self.queue <= 30 and seen > 0 and '，看过 ' .. seen .. ' 集' or ''), 18, {alpha = 0.6})
-		y = y + 62
+		pen:rule(x, y + 34, wide)
+		y = y + 76
 	end
+	local first, second
 	if i == self.at then
-		action(pen, x, y, 'play_arrow', '继续播放', 21, function() self:close() end)
-		action(pen, x, y + 48, 'replay', '从头播放', 21, function()
+		first = {'继续播放', 'play_arrow', function() self:close() end}
+		second = {'从头播放', 'replay', function()
 			mp.commandv('seek', 0, 'absolute')
 			self:close()
-		end)
+		end}
 	else
-		action(pen, x, y, 'play_arrow', '播放这一集', 21, function() self:choose(i) end)
-		if self.at then action(pen, x, y + 48, 'my_location', '回到正在播放的', 21, function() self:move_focus(self.at - self.focus) end) end
+		first = {'播放这一集', 'play_arrow', function() self:choose(i) end}
+		if self.at then second = {'回到正在播放的', 'my_location', function() self:move_focus(self.at - self.focus) end} end
 	end
-	return y + 78
+	local w = pen:button(x, y, first[1], first[3], {symbol = first[2], primary = true})
+	if not second then return y + 50 end
+	-- Side by side where there is room
+	local beside = w + 12 + stage.width(second[1], 20) + 61 <= wide
+	pen:button(beside and x + w + 12 or x, beside and y or y + 52, second[1], second[3], {symbol = second[2]})
+	return y + (beside and 50 or 102)
 end
 
 function TigerestPages:draw_list(pen, vw, vh, upright)
@@ -452,15 +475,18 @@ function TigerestPages:draw_list(pen, vw, vh, upright)
 	local series = self:series()
 	local plot = type(detail.plot) == 'string' and detail.plot or ''
 	if upright then
-		local y = bottom + 66
-		pen:text(EDGE, y, number or '', 26, {font = SERIF, alpha = 0.9})
-		pen:text(vw - EDGE, y, stage.short(series, 20, vw * 0.6), 20, {an = 6, alpha = 0.72})
-		pen:text(EDGE, y + 62, stage.short(title, 48, vw - 2 * EDGE), 48, {font = SERIF})
-		for n, line in ipairs(stage.lines(plot, 22, vw - 2 * EDGE, 3)) do pen:text(EDGE, y + 124 + (n - 1) * 37, line, 22, {alpha = 0.82}) end
+		local x, y, wide = EDGE + PAD, bottom + GAP + 40, vw - 2 * (EDGE + PAD)
+		pen:frame(EDGE, bottom + GAP, vw - 2 * EDGE, 268)
+		pen:text(x, y, number or '', 26, {font = SERIF, alpha = 0.9})
+		pen:text(x + wide, y, stage.short(series, 20, vw * 0.6), 20, {an = 6, alpha = 0.72})
+		pen:text(x, y + 58, stage.short(title, 46, wide), 46, {font = SERIF})
+		for n, line in ipairs(stage.lines(plot, 22, wide, 3)) do pen:text(x, y + 118 + (n - 1) * 37, line, 22, {alpha = 0.82}) end
 	else
+		pen:frame(right + GAP, top, vw - EDGE - right - GAP, bottom - top)
+		top, bottom = top + PAD, bottom - PAD
 		local tall = bottom - top
-		local x, set = self:draw_title_card(pen, i, vw - EDGE, top, tall, 64)
-		local words = right + 56
+		local x, set = self:draw_title_card(pen, i, vw - EDGE - PAD, top, tall, 64)
+		local words = right + GAP + PAD
 		local wide, floor
 		if set then
 			if series ~= '' and stage.upright_title(series) and stage.width(series, 20) * 1.26 <= tall then
@@ -471,8 +497,8 @@ function TigerestPages:draw_list(pen, vw, vh, upright)
 			floor = self:draw_list_actions(pen, i, words, top, wide, true)
 		else
 			-- Latin letters read left to right
-			wide = vw - EDGE - words
-			local y = top + 20
+			wide = vw - EDGE - PAD - words
+			local y = top + 12
 			pen:text(words, y, (number and number .. '　' or '') .. stage.short(series, 20, wide * 0.7), 20, {alpha = 0.72})
 			local broken = stage.lines(title, 44, wide, 4)
 			for n, line in ipairs(broken) do pen:text(words, y + 62 + (n - 1) * 58, line, 44, {font = SERIF}) end
@@ -538,6 +564,7 @@ function TigerestPages:draw_list(pen, vw, vh, upright)
 				self.focus = n
 				request_render()
 			end
+			if on then pen:frame(x - 8, y - 8, w + 16, h + 66, {alpha = 0.9, color = fga}) end
 			if n == self.at then
 				pen:box(x, y + h + 7, w, 3, 0.3)
 				local part = (state.duration or 0) > 0 and clamp(0, (state.time or 0) / state.duration, 1) or 0
@@ -556,7 +583,7 @@ end
 
 -- ---- settings ---------------------------------------------------------------------------------
 
-local PITCH = 52
+local PITCH = 52 -- from one row to the next, where there is room for it
 
 function TigerestPages:start_drag(slide, drop)
 	self.drag, self.dropped = slide, drop
@@ -582,11 +609,12 @@ local Column = {}
 Column.__index = Column
 
 function Column:heading(words, y_gap)
-	self.y = self.y + (self.first and 0 or y_gap or 26)
+	self.y = self.y + (self.first and 0 or y_gap)
+	if not self.first then self.pen:rule(self.x, self.y - (y_gap + self.pitch) / 2, self.w) end
 	self.first = false
 	self.pen:text(self.x, self.y, words, 27, {font = SERIF})
 	self.heading_y = self.y
-	self.y = self.y + PITCH + 2
+	self.y = self.y + self.pitch + 2
 end
 function Column:label(words) self.pen:text(self.x, self.y, words, 20, {alpha = 0.72}) end
 
@@ -599,17 +627,31 @@ end
 
 ---@param list {[1]: string, [2]: any}[]
 function Column:choices(words, list, current, pick)
-	local pen, x = self.pen, self.x + self.w
+	local pen, y, h = self.pen, self.y, 36
 	self:label(words)
-	for i = #list, 1, -1 do
-		local name, on = list[i][1], list[i][2] == current
-		local w = stage.width(name, 20)
-		local hot = pen:zone('primary_down', x - w - 13, self.y - 22, w + 26, 44, function() pick(list[i][2]) request_render() end)
-		pen:text(x - w / 2, self.y, name, 20, {an = 5, alpha = on and 1 or hot and 0.85 or 0.5, bold = on})
-		if on then pen:box(x - w, self.y + 18, w, 2, 1, {color = fga}) end
-		x = x - w - 28
+	-- Names too long for the room are cut, all of them alike.
+	local room, most, names, sum = self.w - stage.width(words, 20) - 24, 120, nil, nil
+	repeat
+		names, sum = {}, 0
+		for i, one in ipairs(list) do
+			names[i] = stage.short(one[1], 20, most)
+			sum = sum + stage.width(names[i], 20)
+		end
+		most = most - 10
+	until sum + 14 * #list <= room or most < 50
+	local pad = clamp(7, (room - sum) / (2 * #list), 14)
+	local wide = sum + 2 * pad * #list
+	local x, at, cells = self.x + self.w - wide, 0, {}
+	for i, name in ipairs(names) do
+		local w, on = stage.width(name, 20) + 2 * pad, list[i][2] == current
+		local hot = pen:zone('primary_down', x + at, y - 22, w, 44, function() pick(list[i][2]) request_render() end)
+		if on then pen:box(x + at, y - h / 2, w, h, 0.95, {round = 5, color = fga}) end
+		pen:text(x + at + w / 2, y, name, 20, {an = 5, alpha = (on or hot) and 1 or 0.72, bold = on, color = on and fgt or nil})
+		at = at + w
+		if i < #names then cells[i] = at end
 	end
-	self.y = self.y + PITCH
+	pen:frame(x, y - h / 2, wide, h, {alpha = 0.3, cells = cells})
+	self.y = self.y + self.pitch
 end
 
 ---@param o {low: number; high: number; value: number; step: number; words: fun(v: number): string; set: fun(v: number); late?: boolean; zero?: number; reset?: number}
@@ -644,22 +686,17 @@ function Column:slider(words, o)
 	pen:box(x0 + (x1 - x0) * math.min(at, zero), y - 1.5, (x1 - x0) * math.abs(at - zero), 3, 1, {color = fga})
 	local r = (hot or page.preview[words]) and 10 or 8
 	pen:box(x0 + (x1 - x0) * at - r, y - r, r * 2, r * 2, 1, {round = r, color = fga})
-	self.y = self.y + PITCH
+	self.y = self.y + self.pitch
 end
 
 -- A row that opens one of the menus: everything this page has no room for.
 function Column:more(words, list)
-	local pen, x = self.pen, self.x + self.w
+	local x = self.x + self.w
 	self:label(words)
 	for i = #list, 1, -1 do
-		local w = stage.width(list[i][1], 20)
-		local hot = pen:zone('primary_down', x - w - 13, self.y - 22, w + 26, 44, function()
-			mp.add_timeout(0.01, function() mp.command(list[i][2]) end)
-		end)
-		pen:text(x - w / 2, self.y, list[i][1], 20, {an = 5, alpha = hot and 1 or 0.78})
-		x = x - w - 28
+		x = x - self.pen:button(x, self.y, list[i][1], function() mp.command(list[i][2]) end, {right = true, h = 36}) - 10
 	end
-	self.y = self.y + PITCH
+	self.y = self.y + self.pitch
 end
 
 local LANGUAGES = {zh = '中文', chi = '中文', zho = '中文', ja = '日语', jpn = '日语', en = '英语', eng = '英语', ko = '韩语', kor = '韩语'}
@@ -693,20 +730,30 @@ end
 local function danmaku_style(key, value) mp.commandv('script-message-to', 'uosc_danmaku', 'tigerest-style', key, tostring(value)) end
 local function percent(v) return round(v * 100) .. '%' end
 
+-- From the middle of the first line to that of the last one, and how far apart they are for it.
+local FIRST, LAST = 42, 38 -- from the card's edges to those
 ---@param comments integer rows
-local function set_height(comments, subs, audio)
+---@param room? number
+---@return number height, number pitch, number gap
+local function set_height(comments, subs, audio, room)
 	local rows = comments + (subs and 3 or 0) + 2 + (audio and 2 or 1) + 2
 	local headings = (comments > 0 and 1 or 0) + (subs and 1 or 0) + 3
-	return rows * PITCH + headings * (PITCH + 2) + (headings - 1) * 26 - PITCH, headings
+	local function height(pitch, gap) return (rows + headings - 1) * pitch + headings * 2 + (headings - 1) * gap end
+	local pitch, gap = PITCH, 26
+	if room and height(pitch, gap) > room then
+		gap = 14
+		pitch = clamp(44, (room - headings * 2 - (headings - 1) * gap) / (rows + headings - 1), PITCH)
+	end
+	return height(pitch, gap), pitch, gap
 end
 -- What an upright window has to leave free under the picture
-function TigerestPages:set_room() return (set_height(5, true, true)) + 110 end
+function TigerestPages:set_room() return (set_height(5, true, true)) + GAP + FIRST + LAST + 40 end
 
 function TigerestPages:draw_set(pen, vw, vh, upright)
 	local _, _, right, bottom = Elements.tigerest_stage:seat('set')
-	local x = upright and EDGE or right + 64
-	local w = vw - EDGE - x
-	if w > 620 and not upright then x, w = x + (w - 620) / 2, 620 end
+	local x = (upright and EDGE or right + GAP) + PAD
+	local w = vw - EDGE - PAD - x
+	if not upright then w = math.min(w, 900) end
 	local column = setmetatable({pen = pen, page = self, x = x, w = w, y = 0, first = true}, Column)
 	if not upright then self:draw_around(pen, vh) end
 
@@ -717,11 +764,21 @@ function TigerestPages:draw_set(pen, vw, vh, upright)
 	local subs, sub_count = tracks('sub', mp.get_property_native('sid'), 3)
 	local audio, audio_count = tracks('audio', mp.get_property_native('aid'), 3)
 	local on = comments and mp.get_property_bool('user-data/uosc_danmaku/danmaku-switch-on', true)
-	-- How high all of it is, to stand in the middle
-	local tall, headings = set_height(comments and (on and 5 or 1) or 0, sub_count > 0, audio_count > 1)
-	column.y = upright and bottom + 70 or math.max(56, (vh - tall) / 2)
-	local squeeze = not upright and tall > vh - 100
-	local gap = squeeze and math.max(4, 26 - (tall - vh + 100) / (headings - 1)) or nil
+	-- As high as what is beside it, or higher where all of it needs more. Turning the comments
+	-- off leaves the rest of the card empty: nothing in it moves away from the cursor.
+	local over, under = bottom + GAP, nil
+	local tall, gap
+	if upright then
+		tall, column.pitch, gap = set_height(comments and 5 or 0, sub_count > 0, audio_count > 1)
+		under = over + tall + FIRST + LAST
+	else
+		over, under = self:beside()
+		tall, column.pitch, gap = set_height(comments and 5 or 0, sub_count > 0, audio_count > 1, math.max(vh - 2 * EDGE, under - over) - FIRST - LAST)
+		local more = tall + FIRST + LAST - (under - over)
+		if more > 0 then over, under = over - more / 2, under + more / 2 end
+	end
+	pen:frame(x - PAD, over, w + 2 * PAD, under - over)
+	column.y = over + FIRST
 
 	if comments then
 		column:heading('弹幕', gap)
@@ -832,30 +889,40 @@ function TigerestPages:play_next()
 	if self.at and self.queue[self.at + 1] then self:choose(self.at + 1) end
 end
 
+local NEXT_TITLE = 174 -- how wide the card with its name is
+
 function TigerestPages:draw_next(pen, vw, vh, upright)
 	local i = self.at and self.queue[self.at + 1] and self.at + 1
 	if not i then return end
 	local x, y, w, h = Elements.tigerest_stage:next_still()
 	local _, _, right, bottom = Elements.tigerest_stage:seat('next')
-	local tx, ty = EDGE, bottom + 34
-	if upright then tx, ty = right + 44, bottom - 62 end
-	pen:text(tx, ty, (self:number_words(self.at) or '这一集') .. '快放完了', 21, {alpha = 0.72})
-	local function word(wx, wy, words, size, bold, press, right_side)
-		local wide = stage.width(words, size)
-		local left = right_side and wx - wide or wx
-		local hot = pen:zone('primary_down', left - 14, wy - 24, wide + 28, 48, function() mp.add_timeout(0.01, press) end)
-		pen:text(right_side and wx or left, wy, words, size, {an = right_side and 6 or 4, alpha = hot and 1 or 0.86, bold = bold})
+	local under = y + h + GAP -- the card with the count
+	local floor = under + 92
+	local tx, ty = EDGE + 24, bottom + GAP + 38
+	if upright then
+		tx, ty = right + GAP + 24, (EDGE + bottom) / 2 - 26
+		pen:frame(right + GAP, EDGE, vw - EDGE - right - GAP, bottom - EDGE)
+	else
+		pen:frame(EDGE, bottom + GAP, right - EDGE, floor - bottom - GAP)
 	end
-	word(tx, ty + 46, '留在片尾', 23, false, function() self:stay() end)
+	pen:text(tx, ty, (self:number_words(self.at) or '这一集') .. '快放完了', 21, {alpha = 0.72})
+	pen:button(tx, ty + 50, '留在片尾', function() self:stay() end)
+	local title, number = self:name_of(i), self:number_words(i)
+	local set, numbered = false, false
 	if not upright then
+		if stage.upright_title(title) then
+			-- All three columns end on the same line.
+			pen:frame(x + w + GAP, y, NEXT_TITLE, floor - y)
+			_, set, numbered = self:draw_title_card(pen, i, x + w + GAP + NEXT_TITLE - PAD, y + PAD, floor - y - 2 * PAD, 62, NEXT_TITLE - 2 * 22)
+		end
 		-- The column under the small picture has what there is to say about the next one.
-		local detail, floor = self:detail(i), y + h
-		local lines = stage.lines(type(detail.plot) == 'string' and detail.plot or '', 20, right - tx, clamp(0, math.floor((floor - ty - 130) / 35), 8))
-		for n, line in ipairs(lines) do pen:text(tx, floor - 12 - (#lines - n) * 35, line, 20, {alpha = 0.82}) end
-		pen:text(tx, floor - 12 - #lines * 35 - (#lines > 0 and 10 or 0), self:facts(detail), 18, {alpha = 0.6})
+		local detail, last = self:detail(i), floor - 24 - 10
+		local lines = stage.lines(type(detail.plot) == 'string' and detail.plot or '', 20, right - 44 - tx, clamp(0, math.floor((last - ty - 116) / 35), 8))
+		for n, line in ipairs(lines) do pen:text(tx, last - (#lines - n) * 35, line, 20, {alpha = 0.82}) end
+		pen:text(tx, last - #lines * 35 - (#lines > 0 and 10 or 0), self:facts(detail), 18, {alpha = 0.6})
 		if y > 90 then
-			pen:text(tx, y - 40, stage.short(self:series(), 25, right - tx), 25, {font = SERIF, alpha = 0.9})
-			if stage.upright_title((self:name_of(i))) then pen:text(x, y - 40, '下一集', 25, {font = SERIF, alpha = 0.9}) end
+			pen:text(EDGE, y - 40, stage.short(self:series(), 25, right - EDGE), 25, {font = SERIF, alpha = 0.9})
+			if set then pen:text(x, y - 40, '下一集' .. (not numbered and number and '　' .. number or ''), 25, {font = SERIF, alpha = 0.9}) end
 		end
 	end
 
@@ -868,22 +935,24 @@ function TigerestPages:draw_next(pen, vw, vh, upright)
 		pen:text(x + w / 2, y + h / 2, self:number_words(i) or '下一集', 60, {an = 5, font = SERIF, alpha = 0.6})
 	end
 	local left = clamp(0, self:remaining() or 0, COUNTDOWN)
+	local row = under + 46
+	pen:frame(x, under, w, floor - under)
 	if self.details.auto_next ~= false then
-		pen:box(x, y + h + 16, w, 3, 0.3)
-		pen:box(x, y + h + 16, w * left / COUNTDOWN, 3, 1, {color = fga})
-		pen:text(x, y + h + 52, math.ceil(left) .. ' 秒后播放', 22, {alpha = 0.82})
+		local wide = w - 48
+		row = under + 57
+		pen:box(x + 24, under + 20, wide, 3, 0.3)
+		pen:box(x + 24, under + 20, wide * left / COUNTDOWN, 3, 1, {color = fga})
+		pen:text(x + 24, row, math.ceil(left) .. ' 秒后播放', 22, {alpha = 0.82})
 	else
-		pen:text(x, y + h + 52, '下一集', 22, {alpha = 0.82})
+		pen:text(x + 24, row, '下一集', 22, {alpha = 0.82})
 	end
-	word(x + w, y + h + 52, '现在就看', 24, true, function() self:play_next() end, true)
-	local title, number = self:name_of(i), self:number_words(i)
+	pen:button(x + w - 24, row, '现在就看', function() self:play_next() end, {right = true, primary = true, symbol = 'play_arrow'})
 	if upright then
-		pen:text(x, y + h + 124, number or '', 26, {font = SERIF, alpha = 0.9})
-		pen:text(x, y + h + 186, stage.short(title, 48, vw - 2 * EDGE), 48, {font = SERIF})
-		return
+		pen:text(x, floor + 48, number or '', 26, {font = SERIF, alpha = 0.9})
+		pen:text(x, floor + 110, stage.short(title, 48, vw - 2 * EDGE), 48, {font = SERIF})
+	elseif not set then
+		pen:text(x, y - 40, stage.short((number and number .. '　' or '') .. title, 34, w), 34, {font = SERIF})
 	end
-	local _, set = self:draw_title_card(pen, i, vw - EDGE, y, h, 62)
-	if not set then pen:text(x, y - 40, stage.short((number and number .. '　' or '') .. title, 34, w), 34, {font = SERIF}) end
 end
 
 -- ---- all of them ----------------------------------------------------------------------------------
@@ -895,6 +964,7 @@ function TigerestPages:render()
 	if not page or page == 'menu' or stage.moving then return end
 	local vw, vh, k, upright = stage.page_size()
 	local pen = stage.pen(k, stage.fade)
+	Elements.tigerest_stage:begin_lines()
 	-- Clicks beside the page's own things end here instead of reaching the player's bindings;
 	-- one on the picture goes back to it.
 	cursor:zone('primary_down', display, function() end)
@@ -909,6 +979,7 @@ function TigerestPages:render()
 	elseif page == 'next' then
 		self:draw_next(pen, vw, vh, upright)
 	end
+	page_lines.finish()
 	-- The way back, for the mouse
 	local hot = pen:zone('primary_down', 6, 6, 52, 52, function()
 		mp.add_timeout(0.01, function() if page == 'next' then self:stay() else self:close() end end)

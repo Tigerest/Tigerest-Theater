@@ -25,6 +25,7 @@ defaults = {
 	bar_shade = false,
 	seek_pictures = true,
 	page_gradient = true,
+	page_frames = true,
 	progress_line_width = 20,
 	timeline_persistency = '',
 	timeline_border = 1,
@@ -493,6 +494,7 @@ require('lib/text')
 require('lib/ass')
 stage = require('lib/stage')
 seek_picture = require('lib/seek_picture')
+page_lines = require('lib/page_lines')
 require('lib/menus')
 local emby_playlist = require('lib/emby_playlist')
 

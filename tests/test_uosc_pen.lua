@@ -41,3 +41,62 @@ local pen = stage.bar_pen(1, 1)
 pen:text(10, 10, '06:49', 28, {halo = true})
 assert(tonumber(pen.ass.text:match('\\bord([%d.]+)')) > 1, pen.ass.text)
 print('PASS a sign on the picture is one line with a soft edge')
+
+-- A plot: Latin words stay whole, Chinese breaks anywhere, and nothing is lost.
+local plot = "Tomoki lives alone at his parents' house, since his childhood; an angel-like girl falls from the sky."
+local broken, words = stage.lines(plot, 20, 220, 99), {}
+for word in plot:gmatch('[^ ]+') do words[#words + 1] = word end
+assert(#broken > 4 and table.concat(broken, ' '):gsub('%- ', '-') == plot, table.concat(broken, '/'))
+for _, line in ipairs(broken) do
+  assert(stage.width(line, 20) <= 240, line)
+  for word in line:gmatch('[^ ]+') do
+    local whole = false
+    for _, w in ipairs(words) do whole = whole or w == word or (w == 'angel-like' and (word == 'angel-' or word == 'like')) end
+    assert(whole, 'a word in two: ' .. line)
+  end
+end
+local mixed = stage.lines('平凡的少年樱井智树遇见了从天而降的Ikaros，日常从此改变。', 20, 200, 9)
+assert(#mixed >= 3 and table.concat(mixed) == '平凡的少年樱井智树遇见了从天而降的Ikaros，日常从此改变。', table.concat(mixed, '/'))
+assert(table.concat(mixed, '/'):find('Ikaros', 1, true), table.concat(mixed, '/'))
+assert(stage.width(mixed[1], 20) > 170, 'Chinese fills its line: ' .. mixed[1])
+local long = stage.lines(('w'):rep(80), 20, 200, 9)
+assert(#long > 3 and table.concat(long) == ('w'):rep(80), 'a word wider than a line breaks')
+local cut = stage.lines(plot, 20, 300, 2)
+assert(#cut == 2 and cut[2]:sub(-3) == '…', table.concat(cut, '/'))
+print('PASS words are not broken between lines')
+
+-- mpv uploads every shape as a picture of the shape's size: a frame may not be one of a card's size.
+local shapes
+function ass_mt:draw_start() shapes[#shapes + 1] = {math.huge, math.huge, -math.huge, -math.huge} end
+function ass_mt:draw_stop() end
+local function points(_, ...)
+  local all, box = {...}, shapes[#shapes]
+  for i = 1, #all - 1, 2 do
+    box[1], box[2] = math.min(box[1], all[i]), math.min(box[2], all[i + 1])
+    box[3], box[4] = math.max(box[3], all[i]), math.max(box[4], all[i + 1])
+  end
+end
+ass_mt.move_to, ass_mt.line_to, ass_mt.bezier_curve, ass_mt.rect_cw = points, points, points, points
+function ass_mt:round_rect_cw(ax, ay, bx, by) points(self, ax, ay, bx, by) end
+ass_mt.round_rect_ccw = ass_mt.round_rect_cw
+local function frame(k, on, ...)
+  options.page_frames, shapes = on, {}
+  local on_page = stage.pen(k, 1)
+  on_page:frame(...)
+  return shapes, on_page.ass.text
+end
+for _, k in ipairs({1, 1.5, 2}) do
+  local card = frame(k, true, 1309, 64, 547, 952)
+  assert(#card == 4, 'four sides, got ' .. #card)
+  local ax, ay, bx, by = math.huge, math.huge, -math.huge, -math.huge
+  for _, s in ipairs(card) do
+    assert((s[3] - s[1]) * (s[4] - s[2]) <= 12000 * k, 'a thin one: ' .. table.concat(s, ' '))
+    for i = 1, 4 do assert(s[i] == round(s[i]), 'on whole pixels: ' .. s[i]) end
+    ax, ay, bx, by = math.min(ax, s[1]), math.min(ay, s[2]), math.max(bx, s[3]), math.max(by, s[4])
+  end
+  assert(ax == round(1309 * k) and ay == round(64 * k) and bx == round(1856 * k) and by == round(1016 * k), 'as large as the card')
+  assert(#frame(k, true, 1480, 900, 340, 36, {cells = {60, 130}}) == 1, 'a small one, with its cells, is one shape')
+end
+local none, text = frame(1, false, 1309, 64, 547, 952)
+assert(#none == 0 and text == '', 'page_frames=no draws none')
+print('PASS a frame is four thin strips and nothing as large as the card')

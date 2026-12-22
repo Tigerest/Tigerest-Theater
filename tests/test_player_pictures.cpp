@@ -282,6 +282,40 @@ private slots:
     QVERIFY2(near(seen, first, 9), qPrintable(seen.name() + " " + first.name()));
   }
 
+  void linesOfAPage()
+  {
+    for (const bool pq : {false, true})
+    {
+      auto request = ground(pq ? "pq" : "sdr", "pq");
+      QVERIFY(PageGround::edging(request).isEmpty()); // not asked for
+      request.line = 2;
+      request.corner = 10;
+      const QByteArray made = PageGround::edging(request);
+      const int straight = PageGround::REACH * 2;
+      QCOMPARE(made.size(), qsizetype(2 * straight + 4 * 100) * 4);
+      const auto* at = reinterpret_cast<const uchar*>(made.constData());
+      const int light = pq ? int(std::lround(PlayerPixels::pq(1, 1, 1)[0] * 51)) : 51;
+      for (const int i : {0, straight - 1})
+      {
+        QCOMPARE(int(at[i * 4 + 3]), 51);
+        QCOMPARE(int(at[i * 4]), light);
+      }
+      QCOMPARE(int(at[straight * 4 + 3]), 33);
+      // Each corner is the first one turned over, meets the straight lines and leaves the outside alone.
+      const auto alpha = [&](int corner, int x, int y) { return int(at[(2 * straight + corner * 100 + y * 10 + x) * 4 + 3]); };
+      for (int y = 0; y < 10; ++y)
+        for (int x = 0; x < 10; ++x)
+        {
+          QCOMPARE(alpha(1, 9 - x, y), alpha(0, x, y));
+          QCOMPARE(alpha(2, x, 9 - y), alpha(0, x, y));
+          QCOMPARE(alpha(3, 9 - x, 9 - y), alpha(0, x, y));
+        }
+      QCOMPARE(alpha(0, 0, 0), 0);
+      QCOMPARE(alpha(0, 9, 9), 0);
+      QVERIFY(alpha(0, 9, 0) > 45 && alpha(0, 0, 9) > 45);
+    }
+  }
+
   void groundIsHandedOut()
   {
     QTemporaryDir directory;
@@ -293,7 +327,7 @@ private slots:
     QCOMPARE(changed.size(), 0);
     const auto ask = [](int right) {
       return QJsonDocument(QJsonObject{{"w", 1920}, {"h", 1080}, {"left", 64}, {"top", 64}, {"right", right}, {"bottom", 700}, {"tone", "26221F"},
-                                       {"space", "sdr"}, {"key", QString::number(right)}}).toJson();
+                                       {"space", "sdr"}, {"key", QString::number(right)}, {"line", 2}, {"corner", 10}}).toJson();
     };
     // Two in a row: only the newer one is of use.
     page.request(ask(1000));
@@ -304,7 +338,9 @@ private slots:
     const auto out = changed.first().first().toJsonObject();
     QCOMPARE(out.value("key").toString(), QStringLiteral("1200"));
     const QString file = out.value("file").toString();
-    QCOMPARE(QFileInfo(file).size(), qint64(out.value("w").toInt()) * out.value("h").toInt() * 4 * out.value("steps").toInt());
+    const auto lines = out.value("lines").toObject();
+    QCOMPARE(lines.value("from").toInt(), out.value("w").toInt() * out.value("h").toInt() * 4 * out.value("steps").toInt());
+    QCOMPARE(QFileInfo(file).size(), qint64(lines.value("from").toInt()) + (2 * lines.value("reach").toInt() * 2 + 4 * 100) * 4);
     page.clear();
     QVERIFY(!QFile::exists(file));
   }

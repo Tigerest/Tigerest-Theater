@@ -409,6 +409,10 @@ Q_SIGNALS:
   void proLayoutChanged(bool active, int x, int y, int w, int h);
   void proFocusRequested(bool video);
   // Published by plugins/tigerest_pro.lua twice a second while the mode is on.
+  // Windows: the client hides the pointer over the video itself (MpvVideoItem),
+  // by mpv.conf's cursor-autohide and not on one of uosc's controls.
+  void cursorAutohideChanged(const QVariant& value);
+  void pointerOnControlChanged(bool on);
   void proStats(const QVariantMap& stats);
   // The watched properties, whenever one of them changes.
   void proOptions(const QVariantMap& options);
@@ -478,6 +482,7 @@ private:
 private:
   friend class RifePlayerPlayback;
   friend class TestPlayerAsyncMpv;
+  friend class TestWindowManager;
   // A command line for mpv, from the client's input map (host:player) and userCommand.
   bool runMpvCommand(const QString& command);
 #ifdef Q_OS_WIN

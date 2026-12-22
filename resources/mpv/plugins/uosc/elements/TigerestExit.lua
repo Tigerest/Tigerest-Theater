@@ -13,10 +13,11 @@ function TigerestExit:init()
 		on_click = function() mp.command('stop') end,
 		render_order = 9998,
 		anchor_id = 'controls',
+		in_bar = true,
 		ignores_curtain = true,
 	})
-	-- Follow UOSC's own controls visibility. A separate idle timer can expire
-	-- independently of the controls and make the escape hatch appear missing.
+	-- It comes with the control bar. No timer of its own: one can run out while the bar is
+	-- there, and the way out then seems to be missing.
 	self:update_dimensions()
 end
 

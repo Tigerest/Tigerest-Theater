@@ -13,7 +13,7 @@ local Element = require('elements/Element')
 local TigerestStage = class(Element)
 
 local EDGE = 64 -- a page's margin, in page units
-local IDLE = 2.5 -- seconds until the bar goes
+local FADE = 0.09 -- seconds the bar takes to come or go when the cursor is there, or gone, at once
 local MOVE = 0.3 -- seconds the picture is on its way
 local GROUND = 19 -- overlay-add's number for the light on the ground; the page's pictures lie over it
 -- Lua: {l, t, s, clip} for the comments, in parts of the window. See uosc_danmaku's render.lua.
@@ -25,9 +25,10 @@ function TigerestStage:init()
 	Element.init(self, 'tigerest_stage', {render_order = 2, ignores_curtain = true})
 	self.aspect = 16 / 9
 	self.rotated = false
-	self.shown = false -- what the bar is heading for
-	---@type fun()|nil
-	self.stop_bar = nil
+	self.aim = 0 -- how much of the bar there should be, `stage.bar` is on its way there
+	self.clear = false -- whether there is enough of it for the subtitles to make room
+	self.bar_timer = mp.add_timeout(state.render_delay, function() self:step_bar() end)
+	self.bar_timer:kill()
 	self.mover = nil
 	---@type table<string, any>|nil What the scalers were before a move.
 	self.full_quality = nil
@@ -39,10 +40,15 @@ function TigerestStage:init()
 	self.hues = nil
 	self.ours = {} -- every value lent since the user's own was last seen: word of one can come late
 
-	self.idle_timer = mp.add_timeout(IDLE, function() self:rest() end)
-	self.idle_timer:kill()
 	self.menu_timer = mp.add_timeout(0.06, function() if stage.page == 'menu' then self:leave() end end)
 	self.menu_timer:kill()
+	self.over_title, self.on_timeline = false, false
+	self.rest_timer = mp.add_timeout(0.2, function()
+		self.on_timeline = self.rests
+		if self.raised then self:fit_subtitles() end
+	end)
+	self.rest_timer:kill()
+	self:observe_mp_property('sub-text', 'string', function() if self.raised and not stage.page then self:fit_subtitles() end end)
 
 	self:observe_mp_property('video-out-params', 'native', function(_, params)
 		if not params or not params.aspect or params.aspect <= 0 then return end
@@ -64,6 +70,7 @@ function TigerestStage:init()
 		local data = type(value) == 'string' and value ~= '' and utils.parse_json(value)
 		self.ground = type(data) == 'table' and data or {}
 		self:show_ground()
+		request_render()
 	end)
 	for _, name in ipairs({'sub-pos', 'sub-scale', 'sub-use-margins', 'background-color', 'image-subs-hdr-peak'}) do
 		self.home[name] = mp.get_property_native(name)
@@ -111,38 +118,65 @@ function TigerestStage:lend(name, value)
 end
 
 -- ---- the bar ---------------------------------------------------------------------------
+-- A row at the bottom of the window and one at the top. The nearer the cursor is to one of them,
+-- the more there is of both; away from them there is nothing.
 
+---@param to number 0-1
 function TigerestStage:show_bar(to)
-	if self.shown == to then return end
-	self.shown = to
-	if self.stop_bar then self.stop_bar() end
-	self.stop_bar = tween(stage.bar, to and 1 or 0, function(value) stage.bar = value end, to and 90 or 180, function() self.stop_bar = nil end)
-	self:fit_subtitles()
-	if to then Elements:trigger('tigerest_bar') end
+	if self.aim == to then return end
+	local comes = self.aim <= 0
+	self.aim = to
+	-- Two marks, so that they do not jump to and fro while the cursor rests on one.
+	if to >= 0.35 then self.clear = true elseif to <= 0.15 then self.clear = false end
+	if self.raised ~= self:bar_there() then self:fit_subtitles() end
+	if not self.bar_timer:is_enabled() then
+		self.stepped = mp.get_time() - state.render_delay
+		self:step_bar()
+	end
+	if comes then Elements:trigger('tigerest_bar') end
 end
 
-function TigerestStage:wake()
-	if stage.page or state.is_idle or cursor.hidden then return end
-	self:show_bar(true)
-	self.idle_timer:kill()
-	self.idle_timer:resume()
+-- It follows the cursor, but not faster than FADE for all of it.
+function TigerestStage:step_bar()
+	local now = mp.get_time()
+	local most = math.min(now - self.stepped, 0.05) / FADE
+	self.stepped = now
+	stage.bar = stage.bar + clamp(-most, self.aim - stage.bar, most)
+	self.bar_timer.timeout = state.render_delay
+	if stage.bar ~= self.aim then self.bar_timer:resume() end
+	request_render()
 end
 
--- Not while something in the bar is held or pointed at.
-function TigerestStage:rest()
+---@param at_once? boolean
+function TigerestStage:hide_bar(at_once)
+	self:show_bar(0)
+	if at_once then
+		self.bar_timer:kill()
+		stage.bar = 0
+	end
+end
+
+---@return number How near the cursor is to one of the two rows, 0-1.
+function TigerestStage:near()
+	if cursor.hidden then return 0 end
 	local m = stage.measures()
-	local busy = Elements:v('timeline', 'pressed') or Elements:v('speed', 'dragging') or Elements:v('speed', 'open') or Elements:v('tigerest_volume', 'pressed')
-		or not cursor.hidden and (cursor.y > m.line - 30 * m.u
-			or cursor.y < Elements:v('controls', 'upper_by', 0) and cursor.x > Elements:v('controls', 'upper_ax', display.width)
-			or Elements:v('tigerest_exit', 'proximity_raw', 1) <= 0)
-	if busy and self.shown then self.idle_timer:resume() else self:show_bar(false) end
+	local upper = Elements:v('controls', 'upper_by') or m.upper + 26 * m.u
+	if Elements:v('top_bar', 'enabled') then upper = math.max(upper, Elements:v('top_bar', 'by', 0)) end
+	local away = math.min(m.top - cursor.y, cursor.y - upper) / m.u
+	local range = options.proximity_out - options.proximity_in
+	return 1 - clamp(0, away - options.proximity_in, range) / range
 end
 
-function TigerestStage:on_global_mouse_move() self:wake() end
-function TigerestStage:on_global_mouse_leave()
-	self.idle_timer:kill()
-	self:show_bar(false)
+-- Only a cursor that moves brings the bar: not one that was left there when a page closed.
+---@param moved boolean
+function TigerestStage:follow(moved)
+	if stage.page or not moved and self.aim <= 0 then return end
+	local to = Elements:maybe('controls', 'is_held') and 1 or self:near()
+	if to < self.aim or moved and not state.is_idle then self:show_bar(to) end
 end
+
+function TigerestStage:on_global_mouse_move() self:follow(true) end
+function TigerestStage:on_global_mouse_leave() self:follow(false) end
 
 -- ---- places ----------------------------------------------------------------------------
 
@@ -163,9 +197,10 @@ function TigerestStage:next_still()
 		return EDGE, y, w, w * 9 / 16
 	end
 	local x = EDGE + 0.25 * vw + 72
-	local w = math.min(vw - EDGE - 150 - x, 1180)
+	-- Beside it is a card with the name, under it one with the count.
+	local w = math.min(vw - EDGE - 190 - x, (vh - 330) * 16 / 9)
 	local h = w * 9 / 16
-	return x, (vh - h) / 2 - 24, w, h
+	return x, (vh - h - 108) / 2 + 14, w, h
 end
 
 -- The picture's place on a page: left, top, width, height in parts of the window.
@@ -218,6 +253,53 @@ function TigerestStage:place(r)
 	))
 end
 
+-- The bottom margin of the subtitles on show and the width of their longest line, in pixels.
+-- mpv moves them by sub-pos from where their style puts them.
+function TigerestStage:subtitle_box()
+	local h, text, longest = display.height, mp.get_property('sub-text', ''), 0
+	local function measure(size)
+		for line in (text .. '\n'):gmatch('(.-)\n') do longest = math.max(longest, stage.width(line, size * 0.9)) end
+		return longest
+	end
+	if mp.get_property('current-tracks/sub/codec', '') ~= 'ass' then
+		local size = mp.get_property_number('sub-font-size', 38) * mp.get_property_number('sub-scale', 1)
+		return mp.get_property_number('sub-margin-y', 34) * h / 720, measure(size * h / 720)
+	end
+	-- The styles at the foot of the picture; the smallest margin is the one that may touch the bar.
+	local header = mp.get_property('sub-ass-extradata', '')
+	if header ~= self.ass_header then
+		self.ass_header, self.ass_margin, self.ass_size = header, nil, nil
+		local tall, fields = tonumber(header:match('PlayResY:%s*(%d+)')) or 288, {}
+		for line in header:gmatch('[^\r\n]+') do
+			local names, values = line:match('^Format:%s*(.+)'), line:match('^Style:%s*(.+)')
+			if names and names:find('MarginV', 1, true) then
+				fields = {}
+				for name in names:gmatch('[^,]+') do fields[#fields + 1] = name:match('^%s*(.-)%s*$') end
+			elseif values and #fields > 0 then
+				local style, n = {}, 0
+				for value in (values .. ','):gmatch('([^,]*),') do n = n + 1 if fields[n] then style[fields[n]] = tonumber(value) end end
+				if style.Alignment and style.Alignment <= 3 and style.MarginV then
+					self.ass_margin = math.min(self.ass_margin or 1, style.MarginV / tall)
+					self.ass_size = math.max(self.ass_size or 0, (style.Fontsize or 0) / tall)
+				end
+			end
+		end
+	end
+	return (self.ass_margin or 0) * h, measure((self.ass_size or 0.07) * h)
+end
+
+-- Where they stand while the lower bar is there: right above the timeline. One that would reach
+-- into the title or the number stands above these, and so do the next ones until the bar goes.
+-- So it is as long as the cursor rests on the timeline, whose time and picture need the place.
+function TigerestStage:subtitle_pos()
+	local m, ends = stage.measures(), Elements:maybe('timeline', 'title_ends')
+	local margin, width = self:subtitle_box()
+	local left = (display.width - width) / 2
+	if ends and (left < ends[1] + 24 * m.u or display.width - left > ends[2] - 24 * m.u) then self.over_title = true end
+	local foot = (self.over_title or self.on_timeline) and m.top or m.line - 16 * m.u
+	return math.floor(100 * (foot + margin) / display.height)
+end
+
 -- Text subtitles are laid out for the window, ASS ones follow the picture already. Over the bar
 -- they stand a little higher.
 function TigerestStage:fit_subtitles()
@@ -231,10 +313,16 @@ function TigerestStage:fit_subtitles()
 	else
 		self:lend('sub-use-margins', nil)
 		self:lend('sub-scale', nil)
-		local m, home = stage.measures(), self.home['sub-pos'] or 100
-		local over = 100 * (m.top / display.height)
-		self:lend('sub-pos', self.shown and state.is_video and home > over and home <= 100 and math.floor(over) or nil)
+		local home = self.home['sub-pos'] or 100
+		self.raised = self:bar_there()
+		if not self.raised then self.over_title, self.on_timeline = false, false end
+		local over = self.raised and state.is_video and home <= 100 and self:subtitle_pos()
+		self:lend('sub-pos', over and home > over and over or nil)
 	end
+end
+-- There by the pointer, or held by the key that shows everything.
+function TigerestStage:bar_there()
+	return self.clear or (Elements.controls and Elements.controls.min_visibility or 0) > 0.5
 end
 function TigerestStage:on_display()
 	self.fit_after = true
@@ -324,9 +412,7 @@ function TigerestStage:enter(page)
 	if not stage.can_open() then return false end
 	self.menu_timer:kill()
 	if stage.page == page then return true end
-	self.idle_timer:kill()
-	self:show_bar(false)
-	if self.stop_bar then self.stop_bar() end
+	self:hide_bar(true)
 	stage.page = page
 	if self.stop_fade then self.stop_fade() end
 	stage.fade = 0
@@ -365,7 +451,7 @@ end
 function TigerestStage:reset()
 	self.menu_timer:kill()
 	self:leave(true)
-	if self.shown then self:show_bar(false) end
+	self:hide_bar()
 end
 
 -- A menu has the side of the window, with the picture beside it. False where there is no room
@@ -402,9 +488,11 @@ function TigerestStage:ask_ground()
 		return self:hide_ground()
 	end
 	local r, w, h = self:room(stage.page), display.width, display.height
+	local _, _, k = stage.page_size()
 	local ask = {w = w, h = h, left = round(r[1] * w), top = round(r[2] * h), right = round((r[1] + r[3]) * w), bottom = round((r[2] + r[4]) * h),
-		tone = stage.tone, hues = self.hues, space = space, screen = mp.get_property('video-target-params/gamma', '') == 'pq' and 'pq' or 'sdr'}
-	ask.key = table.concat({w, h, ask.left, ask.top, ask.right, ask.bottom, ask.tone, space, ask.screen, table.concat(self.hues or {}, ',')}, ' ')
+		tone = stage.tone, hues = self.hues, space = space, screen = mp.get_property('video-target-params/gamma', '') == 'pq' and 'pq' or 'sdr',
+		line = math.max(1, round(k)), corner = round(stage.CORNER * k)}
+	ask.key = table.concat({w, h, ask.line, ask.corner, ask.left, ask.top, ask.right, ask.bottom, ask.tone, space, ask.screen, table.concat(self.hues or {}, ',')}, ' ')
 	if ask.key == self.ground_asked then return self:show_ground() end
 	self.ground_asked = ask.key
 	mp.commandv('script-message', 'tigerest-page-ground', utils.format_json(ask))
@@ -428,7 +516,15 @@ function TigerestStage:show_ground()
 	end)
 end
 
+-- The page's long lines come with it.
+function TigerestStage:begin_lines()
+	local fits = self.ground_asked and self.ground.key == self.ground_asked and not stage.moving
+	page_lines.give(fits and self.ground or nil)
+	page_lines.begin()
+end
+
 function TigerestStage:hide_ground()
+	page_lines.clear()
 	if not self.ground_shown then return end
 	self.ground_shown = nil
 	mp.commandv('overlay-remove', GROUND)
@@ -437,6 +533,16 @@ end
 -- ---- the bar's shade -------------------------------------------------------------------
 
 function TigerestStage:render()
+	if not stage.page and self.raised ~= self:bar_there() then self:fit_subtitles() end
+	local timeline = Elements.timeline
+	local rests = timeline and (timeline.is_hovered or timeline.pressed) and true or false
+	if rests ~= self.rests then
+		self.rests = rests
+		self.rest_timer:kill()
+		self.rest_timer:resume()
+	end
+	-- Something held may have been let go with the cursor outside of the bar.
+	self:follow(false)
 	-- The second click of two on the picture finds it on its way: it is not a click on the player.
 	if stage.moving then cursor:zone('primary_down', display, function() end) end
 	if stage.page or not state.is_video or not stage.shaded then return end

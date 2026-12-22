@@ -36,6 +36,7 @@ public:
     double hues[4] = {};
     bool pq = false;    // the colours mpv reads the picture in: those of the video
     bool screen = false; // the screen gets PQ
+    int line = 0, corner = 0; // how thick the thin lines are, and the radius of their corners; 0: none
     static Request parse(const QByteArray& json); // width 0: not understood
   };
   struct Picture
@@ -46,6 +47,13 @@ public:
   };
   static constexpr int STEPS = 6;
   static Picture compose(const Request& request);
+
+  // What the thin frames on those pages are put together from: REACH x `line` pixels to be
+  // stretched along the edge of a card, as many for the fainter line between two groups, and the
+  // four corners. As ASS a line is a picture of its full length, and one as high as the window
+  // made mpv upload twice as much with every refresh.
+  static constexpr int REACH = 256;
+  static QByteArray edging(const Request& request);
 
   // What the script asks for, as it sent it.
   void request(const QByteArray& json);

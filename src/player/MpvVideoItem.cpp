@@ -64,10 +64,11 @@ MpvVideoItem::MpvVideoItem(QQuickItem *parent)
     setNativeVideoOutput(m_nativeGpuNext);
 #if defined(Q_OS_WIN)
     m_nativeCursorIdleTimer.setSingleShot(true);
-    m_nativeCursorIdleTimer.setInterval(3000);
+    m_nativeCursorIdleTimer.setInterval(800);
     connect(&m_nativeCursorIdleTimer, &QTimer::timeout, this, [this]() {
+        // On a button or the timeline it stays, however long it rests there.
         if (m_nativeGpuNext && m_nativeHostWindow && m_nativeHostWindow->isVisible() &&
-            m_nativeCursorInsideHost)
+            m_nativeCursorInsideHost && !m_pointerOnControl)
             m_nativeHostWindow->setCursor(QCursor(Qt::BlankCursor));
     });
     // Once GPU-Next creates its own child HWND, its thread receives pointer
@@ -121,6 +122,14 @@ void MpvVideoItem::setPlayerComponent(PlayerComponent* player)
 {
     qDebug() << "MpvVideoItem::setPlayerComponent called, mpvController():" << mpvController();
     m_player = player;
+#if defined(Q_OS_WIN)
+    connect(m_player, &PlayerComponent::cursorAutohideChanged, this, &MpvVideoItem::setCursorAutohide);
+    connect(m_player, &PlayerComponent::pointerOnControlChanged, this, [this](bool on) {
+        m_pointerOnControl = on;
+        if (!on && m_nativeCursorInsideHost && m_cursorAutohide >= 0)
+            m_nativeCursorIdleTimer.start();
+    });
+#endif
 
     // When mpv is ready, give controller to PlayerComponent
     connect(this, &MpvAbstractItem::ready, this, [this]() {
@@ -418,6 +427,33 @@ void MpvVideoItem::restoreNativeHostCursor()
 #endif
 }
 
+#if defined(Q_OS_WIN)
+// As mpv reads its cursor-autohide: milliseconds, "no" (never hidden) or
+// "always". Anything else leaves the time as it was.
+void MpvVideoItem::setCursorAutohide(const QVariant& value)
+{
+    const QString text = value.toString();
+    bool number = false;
+    int wait = text.toInt(&number);
+    if (text == QStringLiteral("no") || text == QStringLiteral("false"))
+        wait = -1;
+    else if (text == QStringLiteral("always"))
+        wait = 0;
+    else if (!number || wait < 0)
+        return;
+    m_cursorAutohide = wait;
+    m_nativeCursorIdleTimer.stop();
+    if (wait < 0) {
+        if (m_nativeCursorInsideHost && m_nativeHostWindow)
+            m_nativeHostWindow->setCursor(QCursor(Qt::ArrowCursor));
+        return;
+    }
+    m_nativeCursorIdleTimer.setInterval(wait);
+    if (m_nativeCursorInsideHost)
+        m_nativeCursorIdleTimer.start();
+}
+#endif
+
 void MpvVideoItem::noteNativeHostPointerActivity(const QPointF& position)
 {
 #if defined(Q_OS_WIN)
@@ -431,7 +467,8 @@ void MpvVideoItem::noteNativeHostPointerActivity(const QPointF& position)
     // already-unset native cursor untouched). A resize/link cursor from the
     // page must never carry into the video surface.
     m_nativeHostWindow->setCursor(QCursor(Qt::ArrowCursor));
-    m_nativeCursorIdleTimer.start();
+    if (m_cursorAutohide >= 0)
+        m_nativeCursorIdleTimer.start();
 #else
     Q_UNUSED(position);
 #endif
@@ -498,6 +535,9 @@ void MpvVideoItem::initializeController()
 #if defined(Q_OS_WIN)
         // Input can arrive at either the Qt host or mpv's child HWND. Keep a
         // single local cursor owner for both; UOSC still receives pointer input.
+        // It hides after the time mpv.conf asks for (setCursorAutohide).
+        const QVariant autohide = getProperty(QStringLiteral("cursor-autohide"));
+        setPropertyBlocking(QStringLiteral("user-data/tigerest/cursor-autohide"), autohide.toString());
         setPropertyBlocking(QStringLiteral("cursor-autohide"), QStringLiteral("no"));
 #endif
         if (widResult < 0 || voResult < 0) {

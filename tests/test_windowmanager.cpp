@@ -763,7 +763,7 @@ void TestWindowManager::testNativePlaybackNormalizesActualWindowsCursor()
   movePointer(window.mapToGlobal(QPoint(20, 20)));
   QTRY_VERIFY(!item.m_nativeCursorInsideHost);
   QTRY_COMPARE(currentCursor(), pageHandle);
-  QTest::qWait(3200);
+  QTest::qWait(1500);
   QCOMPARE(currentCursor(), pageHandle);
   movePointer(host->mapToGlobal(QPoint(100, 100)));
   QTRY_COMPARE_WITH_TIMEOUT(currentCursor(), arrow, 1500);
@@ -821,9 +821,44 @@ void TestWindowManager::testNativePlaybackHidesActualWindowsCursor()
   QTRY_COMPARE(host->cursor().shape(), Qt::ArrowCursor);
   QTRY_COMPARE(currentCursor(), LoadCursor(nullptr, IDC_ARROW));
   QTRY_COMPARE_WITH_TIMEOUT(host->cursor().shape(), Qt::BlankCursor, 15000);
+
+  // The time is mpv.conf's, also when it is edited while a video plays; mpv's own hiding stays off.
+  QCOMPARE(item.getProperty("cursor-autohide").toString(), QStringLiteral("false"));
+  const auto hiddenAfter = [&] {
+    movePointer(controlledPosition + QPoint(5, 0));
+    QElapsedTimer clock;
+    clock.start();
+    while (host->cursor().shape() != Qt::ArrowCursor && clock.elapsed() < 1000)
+      QTest::qWait(5);
+    clock.restart();
+    while (host->cursor().shape() != Qt::BlankCursor && clock.elapsed() < 4000)
+      QTest::qWait(5);
+    return clock.elapsed();
+  };
+  player.resetMpvConfOption(QStringLiteral("cursor-autohide"), MpvConf::parse(QStringLiteral("cursor-autohide=300")));
+  QTRY_COMPARE(item.m_cursorAutohide, 300);
+  const qint64 quick = hiddenAfter();
+  QVERIFY2(quick >= 200 && quick < 700, qPrintable(QString::number(quick)));
+  player.resetMpvConfOption(QStringLiteral("cursor-autohide"), MpvConf::parse(QStringLiteral("cursor-autohide=no")));
+  QTRY_COMPARE(item.m_cursorAutohide, -1);
+  movePointer(controlledPosition + QPoint(5, 0));
+  QTRY_COMPARE(host->cursor().shape(), Qt::ArrowCursor);
+  QTest::qWait(1500);
+  QCOMPARE(host->cursor().shape(), Qt::ArrowCursor);
+  player.resetMpvConfOption(QStringLiteral("cursor-autohide"), {});
+  QTRY_COMPARE(item.m_cursorAutohide, 1000);   // mpv's own default without the line
+  // On a control it stays; off it, the time runs.
+  item.setPropertyBlocking("user-data/tigerest/pointer-on-control", true);
+  QTRY_VERIFY(item.m_pointerOnControl);
+  movePointer(controlledPosition + QPoint(5, 0));
+  QTRY_COMPARE(host->cursor().shape(), Qt::ArrowCursor);
+  QTest::qWait(1600);
+  QCOMPARE(host->cursor().shape(), Qt::ArrowCursor);
+  item.setPropertyBlocking("user-data/tigerest/pointer-on-control", false);
+  QTRY_COMPARE_WITH_TIMEOUT(host->cursor().shape(), Qt::BlankCursor, 3000);
   movePointer(window.mapToGlobal(QPoint(-20, -20)));
   QTRY_COMPARE(host->cursor().shape(), Qt::ArrowCursor);
-  QTest::qWait(3200);
+  QTest::qWait(1500);
   QCOMPARE(host->cursor().shape(), Qt::ArrowCursor);
   movePointer(host->mapToGlobal(QPoint(100, 100)));
   QTRY_COMPARE_WITH_TIMEOUT(host->cursor().shape(), Qt::BlankCursor, 15000);

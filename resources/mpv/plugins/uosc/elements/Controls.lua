@@ -226,6 +226,7 @@ function Controls:init_options()
 		end
 
 		if control.element then
+			control.element.in_bar = true
 			for _, prop in ipairs(disposition_props) do
 				control.element:observe_mp_property(prop, function() self:reflow() end)
 			end
@@ -311,9 +312,13 @@ function Controls:register_badge_updater(badge, element)
 	end
 end
 
+-- A drag that began in the bar keeps the bar, wherever the cursor goes.
+function Controls:is_held()
+	return Elements:v('speed', 'dragging') or Elements:v('timeline', 'pressed') or Elements:v('tigerest_volume', 'pressed')
+end
+
 function Controls:get_visibility()
-	-- A drag that began in the bar keeps the bar, wherever the cursor goes.
-	if Elements:v('speed', 'dragging') or Elements:v('timeline', 'pressed') or Elements:v('tigerest_volume', 'pressed') then return 1 end
+	if self:is_held() then return 1 end
 	return Element.get_visibility(self)
 end
 

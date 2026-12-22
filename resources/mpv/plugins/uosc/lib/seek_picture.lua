@@ -2,7 +2,10 @@
 -- takes it from the previews the server has made (SeekPreviews.cpp): told a time and a size, it
 -- answers with a file of raw pixels.
 --   user-data/tigerest/seek-picture   JSON {there, file, w, h, space, at, every}; empty: none
-local seek = {}
+local seek = {
+	---@type {x: number; y: number; w: number; h: number}|nil Where it is, in the units it was asked for in.
+	place = nil,
+}
 
 local OVERLAY = 24 -- overlay-add's number for it; the pages have those before
 local WIDE, HIGH = 256, 144
@@ -28,7 +31,7 @@ end
 ---@param who string
 function seek.hide(who)
 	if owner ~= who then return end
-	owner, asked, live = nil, nil, false
+	owner, asked, live, seek.place = nil, nil, false, nil
 	if not shown then return end
 	shown = nil
 	mp.commandv('overlay-remove', OVERLAY)
@@ -65,11 +68,18 @@ function seek.show(who, seconds, x, bottom, low, high, u)
 		if space == 'pq' then Elements:maybe('tigerest_stage', 'lend', 'image-subs-hdr-peak', 'sdr') end
 		shown = look
 		if not mp.commandv('overlay-add', OVERLAY, px, py, given.file, 0, 'bgra', given.w, given.h, given.w * 4) then
-			shown, asked = nil, nil -- the file has just made room for newer ones
+			shown, asked, seek.place = nil, nil, nil -- the file has just made room for newer ones
 			return false
 		end
 	end
+	seek.place = {x = px / u, y = py / u, w = given.w / u, h = given.h / u}
 	return true
+end
+
+-- A thin line around it. It lies under the picture, like everything a pen draws.
+function seek.edge(pen)
+	local at, line = seek.place, math.max(1, round(pen.k)) / pen.k
+	if at then pen:frame(at.x - line, at.y - line, at.w + 2 * line, at.h + 2 * line, {alpha = 0.6}) end
 end
 
 return seek

@@ -330,7 +330,7 @@ function cursor:move(x, y)
 			-- Slowly fadeout elements that are currently visible
 			for _, id in ipairs(config.cursor_leave_fadeout_elements) do
 				local element = Elements[id]
-				if element then
+				if element and not element.in_bar then -- the bar goes by itself
 					local visibility = element:get_visibility()
 					if visibility > 0 then
 						element:tween_property('forced_visibility', visibility, 0, function()

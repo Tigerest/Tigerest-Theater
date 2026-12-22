@@ -522,6 +522,10 @@ void PlayerComponent::initializeMpv()
   // Published by plugins/tigerest_pro.lua while professional mode is on.
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/stats", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/options", MPV_FORMAT_NODE);
+#ifdef Q_OS_WIN
+  mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/cursor-autohide", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pointer-on-control", MPV_FORMAT_NODE);
+#endif
   // uosc shows the mode's button only where the mode exists.
   m_mpv->setPropertyAsync("user-data/tigerest/pro/available", proModeAvailable());
   publishAccent();
@@ -1866,6 +1870,19 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_PROPERTY_CHANGE:
     {
       auto *prop = static_cast<mpv_event_property*>(event->data);
+#ifdef Q_OS_WIN
+      const bool onControl = strcmp(prop->name, "user-data/tigerest/pointer-on-control") == 0;
+      if (onControl || strcmp(prop->name, "user-data/tigerest/cursor-autohide") == 0)
+      {
+        const QVariant value = prop->format == MPV_FORMAT_NODE
+          ? mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)) : QVariant();
+        if (onControl)
+          emit pointerOnControlChanged(value.toBool());
+        else if (value.isValid())
+          emit cursorAutohideChanged(value);
+        break;
+      }
+#endif
       if (strncmp(prop->name, "user-data/tigerest/pro/", 23) == 0)
       {
         if (m_proMode && prop->format == MPV_FORMAT_NODE)
@@ -4430,6 +4447,17 @@ struct MpvConfRequest {
   QString value;
 };
 
+// On Windows mpv's own cursor-autohide stays off and the client follows the
+// value, so an edit goes to the client.
+QString mpvConfProperty(const QString& option)
+{
+#ifdef Q_OS_WIN
+  if (option == QStringLiteral("cursor-autohide"))
+    return QStringLiteral("user-data/tigerest/cursor-autohide");
+#endif
+  return option;
+}
+
 MpvConfRequest mpvConfRequest(const QString& key, const QString& value)
 {
   static const QStringList listSuffixes = {
@@ -4443,12 +4471,12 @@ MpvConfRequest mpvConfRequest(const QString& key, const QString& value)
   if (base != key)
   {
     if (key == QStringLiteral("no-") + base)
-      return {{}, base, QStringLiteral("no")};
+      return {{}, mpvConfProperty(base), QStringLiteral("no")};
     for (const QString& suffix : listSuffixes)
       if (key == base + suffix)
         return {QStringList() << "change-list" << base << suffix.mid(1) << value, {}, {}};
   }
-  return {{}, key, value};
+  return {{}, mpvConfProperty(key), value};
 }
 }
 
@@ -4480,7 +4508,7 @@ void PlayerComponent::resetMpvConfOption(const QString& key, const QList<MpvConf
   }
   const QVariant fallback = m_mpv->getProperty(QStringLiteral("option-info/%1/default-value").arg(base));
   if (fallback.isValid() && fallback.metaType() != QMetaType::fromType<ErrorReturn>())
-    m_mpv->setProperty(base, fallback);
+    m_mpv->setProperty(mpvConfProperty(base), fallback);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

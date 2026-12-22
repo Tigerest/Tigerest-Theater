@@ -1416,6 +1416,7 @@ function Menu:render()
 
 	local ass = assdraw.ass_new()
 	-- What stands around the picture beside it. A click there is no click outside of the menu.
+	if stage.page == 'menu' then Elements:maybe('tigerest_stage', 'begin_lines') end
 	local around = stage.page == 'menu' and Elements:maybe('tigerest_pages', 'beside_menu')
 	if around then ass.text = around.text end
 	local icon_size = self.font_size
@@ -1455,6 +1456,13 @@ function Menu:render()
 			opacity = menu_opacity * (beside and 0.96 or config.opacity.menu),
 			radius = state.radius > 0 and math.min(state.radius + self.padding, state.radius * 3) or 0,
 		}) end
+		if beside and not stage.moving then
+			local _, _, k = stage.page_size()
+			local pen = stage.pen(k, menu_opacity)
+			pen:frame(bg_rect.ax / k, bg_rect.ay / k, (bg_rect.bx - bg_rect.ax) / k, (bg_rect.by - bg_rect.ay) / k)
+			ass:new_event()
+			ass:merge(pen.ass)
+		end
 
 		if is_parent then
 			cursor:zone('primary_down', bg_rect, self:create_action(function() self:slide_in_menu(menu.id, x) end))
@@ -1865,6 +1873,7 @@ function Menu:render()
 		parent_horizontal_index = parent_horizontal_index - 1
 		parent_menu = parent_menu.parent_menu
 	end
+	if stage.page == 'menu' then page_lines.finish() end
 
 	return ass
 end

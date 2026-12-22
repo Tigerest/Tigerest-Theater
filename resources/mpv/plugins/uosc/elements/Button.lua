@@ -40,9 +40,9 @@ function Button:render()
 	cursor:zone('primary_down', self, function() self:handle_cursor_click() end)
 
 	local is_hover = self.proximity_raw <= 0 and self.is_clickable and self.on_click ~= nil
-	local pen = stage.bar_pen(stage.unit(), visibility)
-	local k = pen.k
+	local k = stage.unit()
 	local x, y = (self.ax + self.bx) / 2 / k, (self.ay + self.by) / 2 / k
+	local pen = stage.bar_pen(k, visibility, y < 120)
 	-- Those in the row at the top lie on the picture itself, the others on the bar's shade.
 	local colour, halo = self.active and fga or fg, self.halo or y < 120
 

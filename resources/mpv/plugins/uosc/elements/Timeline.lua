@@ -55,7 +55,7 @@ function Timeline:update_title()
 end
 
 function Timeline:get_visibility()
-	-- The bar shows as one: the cursor near the line is a cursor in the bar.
+	-- The bar shows as one, also while something in it is held.
 	return math.max(Elements:maybe('controls', 'get_visibility') or 0, Element.get_visibility(self))
 end
 
@@ -63,6 +63,15 @@ function Timeline:decide_enabled()
 	local previous = self.enabled
 	self.enabled = not self.obstructed and state.duration ~= nil and state.duration > 0 and state.time ~= nil
 	if self.enabled ~= previous then Elements:trigger('timeline_enabled', self.enabled) end
+end
+
+-- How far the title reaches from the left, and where the number at the other end begins.
+---@return {[1]: number, [2]: number}|nil
+function Timeline:title_ends()
+	if not (self.title_y and self.title and state.is_video) then return nil end
+	local number = self.number and stage.width(self.number, 21) + 40 or 0
+	local title = stage.width(stage.short(self.title, 38, self.width / self.unit - number), 38)
+	return {self.line_ax + title * self.unit, self.line_bx - math.max(0, number - 40) * self.unit}
 end
 
 function Timeline:get_is_hovered() return self.enabled and self.is_hovered end
@@ -224,6 +233,7 @@ function Timeline:render()
 	end
 
 	pen.fade = visibility
+	pen:slide()
 	local ass, u = pen.ass, self.unit
 	local x0, wide, y = self.line_ax / u, self.width / u, self.line_y / u
 	local tall = 4 + 4 * math.max(self.thick, self.pressed and 1 or 0)
@@ -232,7 +242,7 @@ function Timeline:render()
 
 	-- Youtube heatmap
 	if options.timeline_heatmap ~= 'no' and self.heatmap and config.opacity.heatmap > 0 then
-		ass:smooth_curve(self.line_ax, self.line_y - 40 * u, self.line_bx, self.line_y - 4 * u, self.heatmap, {
+		ass:smooth_curve(self.line_ax, self.line_y - 40 * u + pen.lift, self.line_bx, self.line_y - 4 * u + pen.lift, self.heatmap, {
 			color = config.color.heatmap, opacity = config.opacity.heatmap * visibility,
 			clip = string.format('\\clip(%d,%d,%d,%d)', self.line_ax, self.line_y - 50 * u, self.line_bx, self.line_y),
 		})
@@ -325,6 +335,7 @@ function Timeline:render()
 		-- What it shows there, from the server's previews or a viewer's own thumbfast
 		if seek_picture.show('timeline', seconds, at, y - 62, x0, x0 + wide, u) then
 			pictured = true
+			seek_picture.edge(pen)
 		elseif not thumbnail.disabled
 			and (not self.pressed or self.pressed.distance < 5)
 			and thumbnail.width ~= 0

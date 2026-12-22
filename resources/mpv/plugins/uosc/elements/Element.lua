@@ -23,7 +23,8 @@ function Element:init(id, props)
 	self.forced_visibility = nil
 	---@type boolean Show this element even when curtain is visible.
 	self.ignores_curtain = false
-	---@type boolean Whether it shows with the control bar (`stage.bar`).
+	---@type boolean Whether it belongs to the control bar: it shows with that (`stage.bar`), and not
+	-- by how near the cursor is to itself.
 	self.in_bar = false
 	---@type nil|string ID of an element from which this one should inherit visibility.
 	self.anchor_id = nil
@@ -123,7 +124,7 @@ function Element:get_visibility()
 	local anchor = self.anchor_id and Elements[self.anchor_id]
 	local anchor_visibility = anchor and anchor:get_visibility() or 0
 
-	return anchor_visibility == -1 and 0 or math.max(self.proximity, anchor_visibility, self.min_visibility, bar)
+	return anchor_visibility == -1 and 0 or math.max(self.in_bar and bar or self.proximity, anchor_visibility, self.min_visibility)
 end
 
 -- Call method if it exists

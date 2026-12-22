@@ -185,6 +185,10 @@ PageGround::Request PageGround::Request::parse(const QByteArray& json)
   const QString space = asked.value(QStringLiteral("space")).toString();
   out.pq = space == QLatin1String("pq");
   out.screen = asked.value(QStringLiteral("screen")).toString() == QLatin1String("pq");
+  out.line = std::clamp(number("line"), 0, 16);
+  out.corner = std::clamp(number("corner"), 0, 64);
+  if (out.corner < out.line)
+    out.line = out.corner = 0;
   const bool good = colour && tone.size() == 6 && (out.pq || space == QLatin1String("sdr")) && out.width >= 64 && out.width <= 16384 &&
                     out.height >= 64 && out.height <= 16384 && out.left >= 0 && out.top >= 0 && out.right - out.left >= 16 &&
                     out.bottom - out.top >= 16 && out.right <= out.width && out.bottom <= out.height;
@@ -261,6 +265,38 @@ PageGround::Picture PageGround::compose(const Request& r)
   return out;
 }
 
+QByteArray PageGround::edging(const Request& r)
+{
+  if (r.line <= 0)
+    return {};
+  constexpr double CARD = 0.2, RULE = 0.13, FINE = 8;
+  const double white = r.pq ? pq(1, 1, 1)[0] : 1.0;
+  QByteArray out;
+  const auto put = [&out, white](double alpha) {
+    const char light = char(uchar(std::lround(white * alpha * 255)));
+    out.append(3, light).append(char(uchar(std::lround(alpha * 255))));
+  };
+  for (const double alpha : {CARD, RULE})
+    for (int i = 0; i < REACH * r.line; ++i)
+      put(alpha);
+  // Top left, top right, bottom left, bottom right
+  for (int corner = 0; corner < 4; ++corner)
+    for (int y = 0; y < r.corner; ++y)
+      for (int x = 0; x < r.corner; ++x)
+      {
+        int inside = 0;
+        for (int i = 0; i < FINE * FINE; ++i)
+        {
+          const double across = (corner & 1 ? x : r.corner - 1 - x) + (i % int(FINE) + 0.5) / FINE;
+          const double down = (corner & 2 ? y : r.corner - 1 - y) + (i / int(FINE) + 0.5) / FINE;
+          const double far = std::hypot(across, down);
+          inside += far <= r.corner && far >= r.corner - r.line;
+        }
+        put(CARD * inside / (FINE * FINE));
+      }
+  return out;
+}
+
 PageGround::PageGround(const QString& directory, QObject* parent) : QObject(parent), m_directory(directory) {}
 
 void PageGround::request(const QByteArray& json)
@@ -287,10 +323,14 @@ void PageGround::request(const QByteArray& json)
   QPointer<PageGround> self(this);
   QThreadPool::globalInstance()->start([self, asked, turn, file, key]() {
     const Picture picture = compose(asked);
-    const bool good = write(file, picture.pixels);
-    const QJsonObject out{{QStringLiteral("file"), file}, {QStringLiteral("w"), picture.width}, {QStringLiteral("h"), picture.height},
+    const QByteArray edges = edging(asked);
+    const bool good = write(file, picture.pixels + edges);
+    QJsonObject out{{QStringLiteral("file"), file}, {QStringLiteral("w"), picture.width}, {QStringLiteral("h"), picture.height},
                           {QStringLiteral("x"), picture.x}, {QStringLiteral("y"), picture.y}, {QStringLiteral("dw"), picture.across},
                           {QStringLiteral("dh"), picture.down}, {QStringLiteral("steps"), STEPS}, {QStringLiteral("key"), key}};
+    if (!edges.isEmpty())
+      out.insert(QStringLiteral("lines"), QJsonObject{{QStringLiteral("from"), picture.pixels.size()}, {QStringLiteral("reach"), REACH},
+                                                      {QStringLiteral("line"), asked.line}, {QStringLiteral("corner"), asked.corner}});
     QMetaObject::invokeMethod(QCoreApplication::instance(), [self, out, turn, file, good]() {
       if (!self || self->m_turn != turn || !good)
       {

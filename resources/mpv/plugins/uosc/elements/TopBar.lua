@@ -219,6 +219,7 @@ function TopBar:render()
 	if visibility <= 0 then return end
 	local u = self.unit
 	local pen = stage.pen(u, visibility)
+	pen:slide(true)
 	local x, right, y = self.ax / u, self.bx / u, (self.ay + self.size) / 2 / u
 
 	-- Window controls
