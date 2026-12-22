@@ -577,7 +577,7 @@ async function main() {
         await settle();
     }
     assert.ok(now - load.startedAt >= 300000, 'the wait ended before a slow line could deliver the header');
-    assert.match(slowFaults.at(-1).message, /^播放器启动超时（\d+ 秒）：视频文件一直没有打开，服务器传来的数据太慢。/);
+    assert.match(slowFaults.at(-1).message, /^播放器启动超时（\d+ 秒）：视频文件一直没有打开，服务器传来的数据太慢。可以在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试$/);
     assert.strictEqual(body.notices.length, 0, 'the timeout left the notice on the screen');
 
     // The user can end it at any time; the usual dialog offers the transcode.
@@ -689,6 +689,10 @@ async function main() {
         assert.strictEqual(body.notices.length, 0, 'a notice nobody can see was shown');
         preparationInstance.onPlaying();
         await preparationInstance.stop(false);
+        // What to do about it is said in the words of that player's own menu.
+        load = await openSlowly(sends([65536]));
+        while (!load.stopped()) { await fireNextTimer(); await settle(); }
+        assert.match(slowFaults.at(-1).message, system.isIPad ? /太慢。可以在播放器的「码率」里选低一些，或稍后再试$/ : /太慢。可以稍后再试$/);
     }
     // Android's web view keeps a secure page from asking a plain address; the desktop does not.
     context.window.location = {protocol: 'https:'};

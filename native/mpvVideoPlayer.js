@@ -559,7 +559,9 @@
             const fail = () => {
                 if (!isCurrent()) return;
                 const waited = `播放器启动超时（${Math.round((Date.now() - startedAt) / 1000)} 秒）`;
-                const isAndroid = window.api?.system?.isAndroid;
+                const {isAndroid, isIPad} = window.api?.system || {};
+                // Where the player of this platform has its lower qualities; the Android one has none.
+                const lower = isAndroid ? '' : isIPad ? '在播放器的「码率」里选低一些' : '在播放菜单的「流媒体品质」里选低一些的码率';
                 let message = waited;
                 if (preparing) message = 'RIFE 准备超时，请重试播放';
                 else if (serverBytes === 0) {
@@ -567,14 +569,12 @@
                 } else if (!this._mediaOpened) {
                     // Still opening: the file's header (an MKV with many embedded
                     // fonts can need megabytes of it) has not arrived yet.
-                    message = `${waited}：视频文件一直没有打开，服务器传来的数据太慢。${isAndroid
-                        ? '可以稍后再试' : '可以在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试'}`;
+                    message = `${waited}：视频文件一直没有打开，服务器传来的数据太慢。可以${lower && `${lower}，或`}稍后再试`;
                 } else if (serverBytes) {
                     // A file without an index is read from its start to the resume position.
                     const resumed = this._currentPlayOptions?.playerStartPositionTicks > 0;
                     message = `${waited}：视频已经打开，但一直没有开始播放，可能是服务器传来的数据太慢。${resumed
-                        ? '有些文件从中间继续播放时要先读完前面的内容，可以从头播放' : '可以稍后再试'}${isAndroid
-                        ? '' : '，或在播放菜单的「流媒体品质」里选低一些的码率'}`;
+                        ? '有些文件从中间继续播放时要先读完前面的内容，可以从头播放' : '可以稍后再试'}${lower && `，或${lower}`}`;
                 }
                 window.TigerestFaultReports?.record({kind: 'startup-timeout', message, nativeDelayMs,
                     elapsedMs: Date.now() - startedAt});
