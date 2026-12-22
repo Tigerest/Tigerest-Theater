@@ -20,6 +20,12 @@ function makeElement() {
         },
         parentNode: null,
         innerHTML: '',
+        children: [],
+        listeners: {},
+        setAttribute() {},
+        addEventListener(name, listener) { this.listeners[name] = listener; },
+        append(...children) { this.children.push(...children); },
+        remove() { this.parentNode?.removeChild(this); },
     };
 }
 
@@ -36,11 +42,17 @@ async function main() {
             add: name => bodyClasses.add(name),
             remove: name => bodyClasses.delete(name),
         },
+        notices: [],
         insertBefore(element) {
             element.parentNode = body;
             videoDialog = element;
         },
+        appendChild(element) {
+            element.parentNode = body;
+            body.notices.push(element);
+        },
         removeChild(element) {
+            body.notices = body.notices.filter(notice => notice !== element);
             if (videoDialog === element) videoDialog = null;
             element.parentNode = null;
         },
@@ -503,6 +515,154 @@ async function main() {
     assert.strictEqual(nativeStops, stopsBeforeStuckPreparation + 1,
         'a stale native elapsed value allowed an unlimited preparation hold');
     await preparationInstance.stop(true);
+
+    // Reports 45e72bdb, bc5aeabd, 16b2e2ce, 81be97b7 and 20447485: the deadline
+    // ended loads whose data was still arriving. The server is asked first.
+    const requests = [];
+    let serverAnswer = null;
+    context.AbortController = AbortController;
+    context.fetch = async (url, request = {}) => {
+        requests.push({url, ...request});
+        return serverAnswer(url, request);
+    };
+    const sends = (chunks, extra = {}) => () => {
+        const left = [...chunks];
+        return {ok: true, status: 206, type: 'basic', ...extra, body: {getReader: () => ({
+            read: async () => left.length ? {done: false, value: {length: left.shift()}} : {done: true},
+        })}};
+    };
+    const hangs = (url, request) => new Promise((resolve, reject) =>
+        request.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    const slowFaults = [];
+    context.window.TigerestFaultReports = {record: fault => slowFaults.push(fault), setPlayback() {}};
+    player.rifeExtensionStatus = async () => ({runtime: {startupWaiting: false, preparationElapsedMs: 0}});
+    const settle = async () => { for (let turn = 0; turn < 4; turn++) await flush(); };
+    async function openSlowly(answer, extra = {}) {
+        requests.length = 0;
+        serverAnswer = answer;
+        await preparationInstance.play({...options, ...extra});
+        const startedAt = now, stops = nativeStops;
+        await fireNextTimer();
+        await settle();
+        return {startedAt, stopped: () => nativeStops - stops};
+    }
+
+    preparationInstance.connectionManager = instance.connectionManager;
+    let load = await openSlowly(sends([40000, 40000]));
+    assert.strictEqual(load.stopped(), 0, 'a load whose data still arrives was stopped at the deadline');
+    assert.strictEqual(requests.length, 1);
+    assert.strictEqual(requests[0].url, 'http://127.0.0.1/video.mkv?api_key=lifecycle-token',
+        'the server must be asked for the same file the player opens');
+    assert.strictEqual(requests[0].headers.Range, 'bytes=0-65535', 'the question must stay small');
+    assert.ok(requests[0].signal.aborted, 'the rest of the answer was left running beside the player');
+    assert.deepStrictEqual([...timerDelays.values()], [20000], 'the server is not asked again');
+    assert.strictEqual(body.notices.length, 1, 'the longer wait is not shown');
+    assert.strictEqual(body.notices[0].children[0].textContent, '服务器传来的数据很慢，还在继续等视频打开');
+    await fireNextTimer();
+    await settle();
+    assert.strictEqual(requests.length, 2);
+    assert.strictEqual(body.notices.length, 1, 'the notice was shown twice');
+    preparationInstance.onPlaying();
+    assert.strictEqual(body.notices.length, 0, 'playing left the notice on the screen');
+    assert.strictEqual(timers.size, 0, 'playing left the longer wait armed');
+    assert.strictEqual(slowFaults.length, 0, 'a load that started was reported');
+    await preparationInstance.stop(false);
+
+    // The wait has an end, and the message says what was seen.
+    load = await openSlowly(sends([65536]));
+    while (!load.stopped()) {
+        assert.ok(now - load.startedAt < 330000, 'a file that never opens is waited for without end');
+        await fireNextTimer();
+        await settle();
+    }
+    assert.ok(now - load.startedAt >= 300000, 'the wait ended before a slow line could deliver the header');
+    assert.match(slowFaults.at(-1).message, /^播放器启动超时（\d+ 秒）：视频文件一直没有打开，服务器传来的数据太慢。/);
+    assert.strictEqual(body.notices.length, 0, 'the timeout left the notice on the screen');
+
+    // The user can end it at any time; the usual dialog offers the transcode.
+    load = await openSlowly(sends([65536]));
+    const errorsBefore = triggered.filter(event => event.name === 'error').length;
+    body.notices[0].children[1].listeners.click();
+    await settle();
+    assert.strictEqual(load.stopped(), 1, 'the button does not end the wait');
+    assert.strictEqual(triggered.filter(event => event.name === 'error').length, errorsBefore + 1);
+    assert.strictEqual(timers.size, 0);
+    assert.strictEqual(body.notices.length, 0);
+
+    // A resume position in a file without an index: opened, but not playing.
+    load = await openSlowly(sends([65536]), {playerStartPositionTicks: 2646300000});
+    player.updateDuration.emit(1420000);
+    body.notices[0].children[1].listeners.click();
+    await settle();
+    assert.match(slowFaults.at(-1).message, /：视频已经打开，但一直没有开始播放，可能是服务器传来的数据太慢。有些文件从中间继续播放时要先读完前面的内容，可以从头播放，或在播放菜单的「流媒体品质」里选低一些的码率$/);
+
+    // No data: ended as before, without blaming the speed.
+    for (const answer of [sends([]), sends([10], {ok: false, status: 404}), async () => { throw new Error('refused'); }]) {
+        load = await openSlowly(answer);
+        assert.strictEqual(load.stopped(), 1, 'a server that sends nothing was waited for');
+        assert.match(slowFaults.at(-1).message, /（75 秒）：服务器没有传来视频数据。请检查网络和服务器，或稍后再试$/);
+        assert.strictEqual(timers.size, 0);
+    }
+    load = await openSlowly(hangs);
+    assert.strictEqual(load.stopped(), 0);
+    assert.deepStrictEqual([...timerDelays.values()], [15000], 'a server that never answers has no deadline');
+    await fireNextTimer();
+    await settle();
+    assert.strictEqual(load.stopped(), 1, 'a server that never answers hung the load');
+    // Another host whose answer the page may not read.
+    load = await openSlowly(async (url, request) => {
+        if (request.mode !== 'no-cors') throw new TypeError('Failed to fetch');
+        return {ok: false, status: 0, type: 'opaque'};
+    });
+    assert.strictEqual(load.stopped(), 0, 'media on another host is never waited for');
+    // Leaving during the question ends it and never revives the old load.
+    await preparationInstance.stop(false);
+    load = await openSlowly(hangs);
+    const question = requests[0].signal;
+    await preparationInstance.stop(false);
+    await settle();
+    assert.ok(question.aborted, 'leaving left the question running');
+    assert.strictEqual(timers.size, 0, 'a late answer armed the watchdog of a load that is gone');
+
+    // Asking for these would start work on the server.
+    for (const extra of [
+        {playMethod: 'Transcode'},
+        {url: 'http://127.0.0.1/videos/1/master.m3u8?PlaySessionId=2'},
+        {mediaSource: {...options.mediaSource, IsInfiniteStream: true}},
+        {mediaSource: {...options.mediaSource, LiveStreamId: 'tuner'}},
+        {url: 'file:///D:/offline.mkv'},
+    ]) {
+        load = await openSlowly(sends([65536]), extra);
+        assert.strictEqual(requests.length, 0, `asked the server for ${JSON.stringify(extra)}`);
+        assert.strictEqual(load.stopped(), 1);
+    }
+
+    // The engine was ready long before a slow file opened: not its fault.
+    player.rifeExtensionStatus = async () => ({runtime: {startupWaiting: true, preparationElapsedMs: 30000}});
+    load = await openSlowly(sends([65536]));
+    player.rifeExtensionStatus = async () => ({runtime: {startupWaiting: false, preparationElapsedMs: 0}});
+    await fireNextTimer();
+    await settle();
+    assert.strictEqual(load.stopped(), 0, 'a finished RIFE preparation ended a slow load');
+    assert.strictEqual(body.notices.length, 1);
+    await preparationInstance.stop(false);
+    assert.strictEqual(body.notices.length, 0, 'stopping left the notice on the screen');
+
+    // Phones and tablets have no RIFE status and show their own loading sign.
+    const rifeExtensionStatus = player.rifeExtensionStatus;
+    delete player.rifeExtensionStatus;
+    for (const system of [{isAndroid: true}, {isAndroid: false, isIPad: true}]) {
+        context.window.api.system = system;
+        load = await openSlowly(sends([65536]));
+        assert.strictEqual(load.stopped(), 0, `${JSON.stringify(system)} still stops a load whose data arrives`);
+        assert.strictEqual(body.notices.length, 0, 'a notice nobody can see was shown');
+        preparationInstance.onPlaying();
+        await preparationInstance.stop(false);
+    }
+    player.rifeExtensionStatus = rifeExtensionStatus;
+    delete context.window.api.system;
+    delete context.window.TigerestFaultReports;
+    delete context.fetch;
 
     // Emby unbinds its stopped handler, awaits stop(false), then rebinds and
     // loads the selected episode. Resolving early lets an old cancel end it.

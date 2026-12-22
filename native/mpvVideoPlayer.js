@@ -15,6 +15,50 @@
     // to be reported.
     const STARTUP_TIMEOUT_MS = 75000;
 
+    // Past that deadline a slow server is told from a dead one by asking it for
+    // the first bytes of the file: mpv gives no sign of progress while it reads
+    // the header or looks for the resume position. Reports show 7-23 of 25 MB of
+    // embedded fonts received when the deadline ended the load; at 100 KB/s they
+    // take over 4 minutes.
+    const SLOW_SERVER_LIMIT_MS = 300000;
+    const SERVER_PROBE_BYTES = 65536;
+    const SERVER_PROBE_TIMEOUT_MS = 15000;
+    const SERVER_PROBE_INTERVAL_MS = 20000;
+
+    // Asking for a transcode, a playlist or a live channel would start work on
+    // the server, so only plain files are asked for.
+    function canProbe(options) {
+        const source = options.mediaSource;
+        return /^https?:/i.test(options.url) && !/\.m3u8(\?|$)/i.test(options.url) &&
+            options.playMethod !== 'Transcode' && !source?.IsInfiniteStream && !source?.LiveStreamId;
+    }
+
+    // Resolves with the number of bytes the server sent before the signal aborted.
+    async function probeServer(url, signal) {
+        let bytes = 0;
+        try {
+            const response = await fetch(url,
+                {headers: {Range: `bytes=0-${SERVER_PROBE_BYTES - 1}`}, cache: 'no-store', signal});
+            if (!response.ok) return 0;
+            const reader = response.body.getReader();
+            while (bytes < SERVER_PROBE_BYTES) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                bytes += value.length;
+            }
+            return bytes;
+        } catch (error) {
+            if (bytes || signal.aborted) return bytes;
+        }
+        try {
+            // Another host that does not share its answers with the page still gives one.
+            const response = await fetch(url, {mode: 'no-cors', cache: 'no-store', signal});
+            return response.ok || response.type === 'opaque' ? 1 : 0;
+        } catch (error) {
+            return 0;
+        }
+    }
+
     // Emby returns same-server stream URLs without credentials when
     // AddApiKeyToDirectStreamUrl is off. Add the session token for the item's
     // own server only; the native player moves it from the URL into a header.
@@ -442,6 +486,40 @@
                 clearTimeout(this._startupTimer);
                 this._startupTimer = null;
             }
+            this._startupUrl = null;
+            this._startupProbe?.abort();
+            this._startupProbe = null;
+            this._slowNotice?.remove();
+            this._slowNotice = null;
+        }
+
+        /**
+         * Tells that a slow load is still being waited for, and lets the user
+         * end the wait. The Android and iPhone/iPad players cover the page and
+         * show their own loading sign; leaving the player ends the wait there.
+         * @private
+         */
+        showSlowNotice(stopWaiting) {
+            const system = window.api?.system;
+            if (this._slowNotice || system?.isAndroid || system?.isIPad) return;
+            const notice = this._slowNotice = document.createElement('div');
+            notice.className = 'tigerest-slow-start';
+            notice.setAttribute('role', 'status');
+            notice.lang = 'zh-CN';
+            notice.style.cssText = 'position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:100000;' +
+                'box-sizing:border-box;max-width:min(560px,calc(100vw - 32px));display:flex;align-items:center;gap:16px;' +
+                'padding:10px 10px 10px 18px;border-radius:12px;background:#141d2bee;border:1px solid #3a4b62;' +
+                'color:#e9eff8;font-size:14px;line-height:1.5;box-shadow:0 12px 40px #0008';
+            const text = document.createElement('span');
+            text.textContent = '服务器传来的数据很慢，还在继续等视频打开';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = '不等了';
+            button.style.cssText = 'flex:none;padding:6px 14px;border:0;border-radius:8px;background:#ffffff24;' +
+                'color:inherit;font:inherit;cursor:pointer';
+            button.addEventListener('click', stopWaiting);
+            notice.append(text, button);
+            document.body.appendChild(notice);
         }
 
         startStartupTimer() {
@@ -452,20 +530,59 @@
             let preparing = false;
             let nativeDelayMs = 0;
             let graceUsed = false;
+            // Bytes the server sent when it was last asked; null: not asked.
+            let serverBytes = null;
             const isCurrent = () => this._sessionId === startupSessionId &&
                 this._startupCheckId === startupCheckId && this._sessionActive && !this._started;
             const fail = () => {
                 if (!isCurrent()) return;
                 const waited = `播放器启动超时（${Math.round((Date.now() - startedAt) / 1000)} 秒）`;
-                // Still opening: the file's header (an MKV with many embedded
-                // fonts can need megabytes of it) has not arrived yet.
-                const message = preparing ? 'RIFE 准备超时，请重试播放'
-                    : this._mediaOpened ? waited
-                        : `${waited}：视频文件一直没有打开，服务器传来的数据太慢。${window.api?.system?.isAndroid
-                            ? '可以稍后再试' : '可以在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试'}`;
+                const isAndroid = window.api?.system?.isAndroid;
+                let message = waited;
+                if (preparing) message = 'RIFE 准备超时，请重试播放';
+                else if (serverBytes === 0) {
+                    message = `${waited}：服务器没有传来视频数据。请检查网络和服务器，或稍后再试`;
+                } else if (!this._mediaOpened) {
+                    // Still opening: the file's header (an MKV with many embedded
+                    // fonts can need megabytes of it) has not arrived yet.
+                    message = `${waited}：视频文件一直没有打开，服务器传来的数据太慢。${isAndroid
+                        ? '可以稍后再试' : '可以在播放菜单的「流媒体品质」里选低一些的码率，或稍后再试'}`;
+                } else if (serverBytes) {
+                    // A file without an index is read from its start to the resume position.
+                    const resumed = this._currentPlayOptions?.playerStartPositionTicks > 0;
+                    message = `${waited}：视频已经打开，但一直没有开始播放，可能是服务器传来的数据太慢。${resumed
+                        ? '有些文件从中间继续播放时要先读完前面的内容，可以从头播放' : '可以稍后再试'}${isAndroid
+                        ? '' : '，或在播放菜单的「流媒体品质」里选低一些的码率'}`;
+                }
                 window.TigerestFaultReports?.record({kind: 'startup-timeout', message, nativeDelayMs,
                     elapsedMs: Date.now() - startedAt});
                 this.onError(message);
+            };
+            const waitForServer = async () => {
+                const url = this._startupUrl;
+                if (preparing || !url || typeof fetch !== 'function' ||
+                    Date.now() - startedAt >= SLOW_SERVER_LIMIT_MS) {
+                    fail();
+                    return;
+                }
+                const asked = Date.now();
+                const probe = this._startupProbe = new AbortController();
+                this._startupTimer = setTimeout(() => probe.abort(), SERVER_PROBE_TIMEOUT_MS);
+                const bytes = await probeServer(url, probe.signal);
+                probe.abort();
+                if (!isCurrent()) return;
+                clearTimeout(this._startupTimer);
+                this._startupTimer = null;
+                serverBytes = bytes;
+                // Kept in the diagnostic log: it tells a slow line from a stuck player.
+                console.log(`[MPV] Not playing after ${Math.round((asked - startedAt) / 1000)} s (${this._mediaOpened
+                    ? 'file opened' : 'file not opened'}); the server sent ${bytes} bytes in ${Date.now() - asked} ms`);
+                if (!bytes) {
+                    fail();
+                    return;
+                }
+                this.showSlowNotice(fail);
+                this._startupTimer = setTimeout(check, SERVER_PROBE_INTERVAL_MS);
             };
             const check = async () => {
                 if (!isCurrent()) return;
@@ -488,7 +605,7 @@
                     return;
                 }
                 if (!player.rifeExtensionStatus) {
-                    fail();
+                    await waitForServer();
                     return;
                 }
                 // The native side answers at once unless its main thread is
@@ -519,7 +636,9 @@
                     graceUsed = true;
                     this._startupTimer = setTimeout(check, 10000);
                 } else {
-                    fail();
+                    // An engine that got ready while the file was still opening held nothing up.
+                    preparing = preparing && this._mediaOpened;
+                    await waitForServer();
                 }
             };
             this._startupTimer = setTimeout(check, STARTUP_TIMEOUT_MS);
@@ -745,7 +864,9 @@
                 }
                 // 一起看 loads room items stopped; the room starts them together.
                 const autoplay = !window.TigerestWatch?.loadPaused?.(options.item?.Id);
-                player.load(authorizedStreamUrl(val, options.item, this.connectionManager),
+                const streamUrl = authorizedStreamUrl(val, options.item, this.connectionManager);
+                if (this._startupTimer != null && canProbe(options)) this._startupUrl = streamUrl;
+                player.load(streamUrl,
                     { startMilliseconds: ms, autoplay },
                     streamdata,
                     audioRelIndex,
