@@ -2902,6 +2902,9 @@ void PlayerComponent::play()
     qWarning() << "PlayerComponent::play: mpv not initialized yet";
     return;
   }
+#ifdef Q_OS_MAC
+  if (queueDuringNativeTeardown(QStringLiteral("pause"), false)) return;
+#endif
   QStringList args = (QStringList() << "set" << "pause" << "no");
   m_mpv->command( args);
 }
@@ -3248,6 +3251,9 @@ void PlayerComponent::pause()
     qWarning() << "PlayerComponent::pause: mpv not initialized yet";
     return;
   }
+#ifdef Q_OS_MAC
+  if (queueDuringNativeTeardown(QStringLiteral("pause"), true)) return;
+#endif
   QStringList args = (QStringList() << "set" << "pause" << "yes");
   m_mpv->command( args);
 }
@@ -3262,6 +3268,10 @@ void PlayerComponent::seekTo(qint64 ms)
     qWarning() << "PlayerComponent::seekTo: mpv not initialized yet";
     return;
   }
+#ifdef Q_OS_MAC
+  // The video is over, and mpv waits for this thread to close its window.
+  if (m_nativeVideoOutput && m_nativeVoTeardownPending) return;
+#endif
   double timeSecs = ms / 1000.0;
   QStringList args = (QStringList() << "seek" << QString::number(timeSecs) << "absolute+exact");
   m_mpv->command( args);
@@ -4818,6 +4828,9 @@ bool PlayerComponent::danmakuMessage(const QStringList& words)
 #endif
   if (!m_mpv || words.isEmpty() || words.size() > 8)
     return false;
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput && m_nativeVoTeardownPending) return false; // as in seekTo
+#endif
   QStringList command{"script-message-to", "uosc_danmaku"};
   for (const QString& word : words)
     command << word.left(4096);
