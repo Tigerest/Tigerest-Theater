@@ -64,15 +64,18 @@ function PauseIndicator:render()
 	end
 
 	-- Icon
-	local size = round(math.min(display.width, display.height) * (self.fadeout and 0.20 or 0.15))
+	-- In the middle of the picture, wherever a page has put it
+	local r = stage.rect
+	local size = round(math.min(display.width * r[3], display.height * r[4]) * (self.fadeout and 0.20 or 0.15))
 	size = size + size * (1 - self.opacity)
+	local x, y = display.width * (r[1] + r[3] / 2), display.height * (r[2] + r[4] / 2)
 
 	if self.paused then
-		ass:icon(display.width / 2, display.height / 2, size, 'pause',
+		ass:icon(x, y, size, 'pause',
 			{border = 1, opacity = self.base_icon_opacity * self.opacity}
 		)
 	else
-		ass:icon(display.width / 2, display.height / 2, size * 1.2, 'play_arrow',
+		ass:icon(x, y, size * 1.2, 'play_arrow',
 			{border = 1, opacity = self.base_icon_opacity * self.opacity}
 		)
 	end

@@ -626,7 +626,7 @@ function cases.rife_clock_owner_survives_comment_and_window_transitions()
     assert(s.overlays[1].updates - before == 240, 'Exactly one OSD update per video frame')
     s.set('video-sync', 'display-vdrop') -- An explicit display-clock owner is respected too.
     before = s.overlays[1].updates
-    s.advance(1)
+    for i = 1, 5 do s.advance(0.2); s.set('time-pos', pos + i * 0.2) end
     assert(s.overlays[1].updates - before >= 238, 'Fullscreen retains high refresh animation')
     s.set('video-sync', 'audio')
     s.env.hide_danmaku_func(); s.env.show_danmaku_func()
@@ -1608,7 +1608,8 @@ end
 function cases.timer_wakeup_drift()
     local s = sandbox(); s.start_render()
     local count = s.overlays[1].updates
-    s.advance(1, 0.001)
+    -- The video goes on meanwhile: a comment that has not moved is not sent again.
+    for i = 1, 5 do s.advance(0.2, 0.001); s.set('time-pos', 10 + i * 0.2) end
     assert(s.overlays[1].updates - count >= 119,
         'Small wakeup delays must not accumulate and turn 120Hz into roughly 107Hz')
 end

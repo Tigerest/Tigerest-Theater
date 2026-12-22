@@ -203,6 +203,20 @@ target_compile_definitions(test_emby_uosc_playlist PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_emby_uosc_playlist COMMAND test_emby_uosc_playlist)
 set_tests_properties(test_emby_uosc_playlist PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(test_episode_stills test_episode_stills.cpp)
+target_link_libraries(test_episode_stills jmp_core Qt6::Test Qt6::Network Qt6::Gui)
+target_include_directories(test_episode_stills PRIVATE ${TEST_INCLUDE_DIRS})
+target_compile_definitions(test_episode_stills PRIVATE ${TEST_COMPILE_DEFS})
+add_test(NAME test_episode_stills COMMAND test_episode_stills)
+set_tests_properties(test_episode_stills PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(test_player_pictures test_player_pictures.cpp)
+target_link_libraries(test_player_pictures jmp_core Qt6::Test Qt6::Network Qt6::Gui)
+target_include_directories(test_player_pictures PRIVATE ${TEST_INCLUDE_DIRS})
+target_compile_definitions(test_player_pictures PRIVATE ${TEST_COMPILE_DEFS})
+add_test(NAME test_player_pictures COMMAND test_player_pictures)
+set_tests_properties(test_player_pictures PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(test_player_async_mpv test_player_async_mpv.cpp)
 qt_add_resources(test_player_async_mpv "test_player_async_mpv_resources"
   PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
@@ -922,6 +936,8 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_emby_season_list.cjs)
   add_test(NAME test_special_episode_order
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_special_episode_order.cjs)
+  add_test(NAME test_queue_details
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_queue_details.cjs)
   add_test(NAME test_session_navigation
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_session_navigation.js)
   add_test(NAME test_web_appearance
@@ -947,4 +963,10 @@ if(LUAJIT_EXECUTABLE)
   add_test(NAME test_danmaku_backslash
            COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_backslash.lua
                    ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc_danmaku)
+  add_test(NAME test_danmaku_render
+           COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_danmaku_render.lua
+                   ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc_danmaku)
+  add_test(NAME test_uosc_pen
+           COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_uosc_pen.lua
+                   ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc)
 endif()

@@ -675,6 +675,8 @@ void MpvVideoItem::mousePressEvent(QMouseEvent* event)
     const QString button = mouseButtonName(event->button());
     if (!button.isEmpty())
         commandAsync({QStringLiteral("keydown"), button});
+    if (event->button() == Qt::LeftButton)
+        m_leftDownSent = true;
     forceActiveFocus();
     event->accept();
 }
@@ -682,14 +684,18 @@ void MpvVideoItem::mousePressEvent(QMouseEvent* event)
 void MpvVideoItem::mouseReleaseEvent(QMouseEvent* event)
 {
     sendMousePosition(event->position());
-    if (event->button() == Qt::LeftButton && m_leftDoubleClickHandledLocally) {
-        // Qt delivers a double-click event instead of the second press, but it
-        // still delivers the matching release.  The double-click is handled
-        // directly below, so forwarding this unmatched keyup can make mpv/UOSC
-        // interpret one gesture twice.
+    if (event->button() == Qt::LeftButton) {
+        // The double-click is handled directly below. Where Qt delivered the
+        // second press as well, mpv has the button down and must hear of the
+        // release: it would take no notice of the next press otherwise. A
+        // release without a press can make mpv/UOSC interpret one gesture twice.
+        const bool unmatched = m_leftDoubleClickHandledLocally && !m_leftDownSent;
         m_leftDoubleClickHandledLocally = false;
-        event->accept();
-        return;
+        m_leftDownSent = false;
+        if (unmatched) {
+            event->accept();
+            return;
+        }
     }
     const QString button = mouseButtonName(event->button());
     if (!button.isEmpty())
@@ -700,6 +706,15 @@ void MpvVideoItem::mouseReleaseEvent(QMouseEvent* event)
 void MpvVideoItem::mouseDoubleClickEvent(QMouseEvent* event)
 {
     sendMousePosition(event->position());
+    // Two quick clicks on a control (forward 10 seconds, twice) are two clicks.
+    if (event->button() == Qt::LeftButton &&
+        getProperty(QStringLiteral("user-data/tigerest/pointer-on-control")).toBool()) {
+        if (!m_leftDownSent)
+            commandAsync({QStringLiteral("keydown"), mouseButtonName(event->button())});
+        m_leftDownSent = true;
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         // Do not combine mpv's own click timing with an explicitly injected
         // double-click.  That can toggle pause twice and appear to do nothing.

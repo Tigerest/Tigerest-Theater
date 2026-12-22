@@ -161,6 +161,94 @@ class SpecialOrder {
     }
 }
 
+// ---- what the player's episode page shows ----
+// uosc draws the season beside the picture. The queue gives it names and
+// numbers; this asks Emby for each episode's plot, length and still. Addresses
+// go to the client, which hands uosc pixels and never an address.
+class QueueDetails {
+    constructor(playbackManager, connectionManager) {
+        this.playbackManager = playbackManager;
+        this.connectionManager = connectionManager;
+        this.items = new Map();     // item id -> what Emby said about it
+        this.key = '';
+    }
+
+    static async settings() {
+        const module = await window.Emby.importModule('./modules/common/usersettings/usersettings.js');
+        return module.default || module;
+    }
+
+    // `entries` is the offered list, `playlist` Emby's queue with full items.
+    async update(player, entries, currentId, playlist, force) {
+        if (typeof player.setPlaylistDetails !== 'function' || window.jmpInfo?.settings?.mpv?.enableUosc === false) return;
+        const key = JSON.stringify([entries.map(entry => entry.PlaylistItemId), currentId]);
+        if (key === this.key && force !== true) return;
+        this.key = key;
+        const at = entries.findIndex(entry => entry.PlaylistItemId === currentId);
+        const full = playlist.find(item => item.PlaylistItemId === currentId) || playlist[0];
+        if (at < 0 || !full || full.MediaType === 'Audio' || !full.ServerId) return player.setPlaylistDetails({});
+        try {
+            const apiClient = this.connectionManager?.getApiClient?.(full);
+            if (!apiClient) return;
+            // A long queue is asked for in part; it moves along with playback.
+            if (this.watching && this.watching !== entries[at].Id) this.items.delete(this.watching);    // it may be watched now
+            this.watching = entries[at].Id;
+            const near = entries.slice(Math.max(0, at - 30), at + 31);
+            const unknown = [...new Set(near.map(entry => entry.Id))].filter(id => id && !this.items.has(id));
+            const [settings, user, answer] = await Promise.all([
+                QueueDetails.settings().catch(() => null),
+                apiClient.getCurrentUser().catch(() => null),
+                unknown.length ? apiClient.getItems(apiClient.getCurrentUserId(), {Ids: unknown.join(','), Fields: 'Overview,PremiereDate', EnableImageTypes: 'Primary,Thumb,Backdrop', EnableUserData: true}) : {Items: []}
+            ]);
+            for (const item of answer?.Items || []) this.items.set(item.Id, item);
+            if (this.key !== key) return;       // the queue moved on meanwhile
+            const hide = !!settings?.hideEpisodeSpoilerInfo?.();
+            const items = {};
+            near.forEach(entry => {
+                const item = this.items.get(entry.Id);
+                if (!item) return;
+                const played = !!item.UserData?.Played || !!item.UserData?.PlaybackPositionTicks;
+                const secret = hide && item.Type === 'Episode' && !played && entry.PlaylistItemId !== currentId;
+                const detail = items[entry.PlaylistItemId] = {played: !!item.UserData?.Played};
+                if (item.RunTimeTicks > 0) detail.minutes = item.RunTimeTicks / 600000000;
+                const day = QueueDetails.day(item.PremiereDate);
+                if (day) detail.date = day;
+                if (!secret && item.Overview) detail.plot = item.Overview.replace(/<[^>]*>/g, ' ').trim().slice(0, 600);
+                const still = secret ? null : QueueDetails.still(item);
+                if (still) {
+                    detail.picture = apiClient.getImageUrl(item.Id, Object.assign({maxWidth: 640}, still));
+                    detail.large = apiClient.getImageUrl(item.Id, Object.assign({maxWidth: 1920}, still));
+                }
+            });
+            const current = this.items.get(entries[at].Id) || full;
+            player.setPlaylistDetails({
+                series: current.SeriesName || '',
+                // The conditions of Emby's own "next video" panel.
+                offerNext: current.Type === 'Episode' && settings?.enableNextVideoInfoOverlay?.() !== false && this.playbackManager.getRepeatMode?.() !== 'RepeatOne',
+                autoNext: user?.Configuration?.EnableNextEpisodeAutoPlay !== false,
+                items
+            });
+        } catch (error) {
+            // The list works without; the next change of the queue asks again.
+            console.warn('PlayerMedia: episode details are unavailable:', error?.message || error);
+        }
+    }
+
+    // The local day of a premiere, as Emby's own pages have it.
+    static day(value) {
+        const date = value ? new Date(value) : null;
+        return date && date > 0 ? [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0')).join('-') : '';
+    }
+
+    // An episode's own picture is a still. A film's is a poster: it has wide ones beside it.
+    static still(item) {
+        if (item.Type === 'Episode' || item.Type === 'Video' || item.Type === 'MusicVideo')
+            return item.ImageTags?.Primary ? {type: 'Primary', tag: item.ImageTags.Primary} : null;
+        if (item.ImageTags?.Thumb) return {type: 'Thumb', tag: item.ImageTags.Thumb};
+        return item.BackdropImageTags?.[0] ? {type: 'Backdrop', index: 0, tag: item.BackdropImageTags[0]} : null;
+    }
+}
+
 class inputPlugin {
     constructor({ inputManager, playbackManager, connectionManager }) {
         this.name = 'Input Plugin';
@@ -174,6 +262,7 @@ class inputPlugin {
         this.onStreamingBitrateRequested = null;
         this.streamingBitratePending = false;
         const specials = this.specials = new SpecialOrder(playbackManager, connectionManager);
+        const details = new QueueDetails(playbackManager, connectionManager);
 
         (async () => {
             const api = await window.apiPromise;
@@ -351,6 +440,7 @@ class inputPlugin {
                             lastQueueSnapshot = snapshot;
                             api.player.setWebPlaylist(items, currentId);
                         }
+                        details.update(api.player, items, currentId, playlist, force);
                     }
 
                     const currentIndex = playbackManager._playQueueManager?.getCurrentPlaylistIndex();
@@ -663,5 +753,6 @@ class inputPlugin {
     }
 }
 
+inputPlugin.QueueDetails = QueueDetails;
 window._inputPlugin = inputPlugin;
 })();

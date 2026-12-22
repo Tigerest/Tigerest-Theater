@@ -672,7 +672,7 @@ def test_native_player_composition() -> None:
             "anchor_id = 'controls'" in exit_button and
             "self.idle_timer" not in exit_button and
             "cursor:on('move'" not in exit_button and
-            "self:set_coordinates(margin, margin" in exit_button and
+            "stage.measures()" in exit_button and "self:set_coordinates(m.ax" in exit_button and
             "mp.command('stop')" in exit_button,
             "controls-anchored UOSC upper-left exit button is missing")
     require("{title = t('Quit'), value = 'stop'}" in uosc_main and

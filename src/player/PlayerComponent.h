@@ -39,6 +39,9 @@ class SystemLoad;
 
 class MpvController;
 class AlbumArtProvider;
+class EpisodeStills;
+class SeekPreviews;
+class PageGround;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 class PlayerComponent : public ComponentBase
@@ -216,6 +219,12 @@ public:
   // and auto for skipping without the button. Anything else clears it, as
   // does loading an item.
   Q_INVOKABLE void setIntroSkip(const QVariantMap& intro);
+  // What the player's own pages show beside the names of the queue:
+  // {series, offerNext, autoNext, items: {<PlaylistItemId>: {plot, minutes, played, picture, large}}}
+  Q_INVOKABLE void setPlaylistDetails(const QVariantMap& details);
+  // Where the pictures over the seek line come from: the address of the server's BIF file for the
+  // item loaded last. Empty for none. As for the queue, uosc never sees it.
+  Q_INVOKABLE void setSeekPreviews(const QString& address);
   // A watch-together room times every start: all members begin at the same
   // instant. While playback follows one, a resume plays at once and is not
   // held to refill the interpolation graph (Windows). The page sets it for
@@ -795,6 +804,12 @@ private:
 
   QVariantList m_webPlaylist;
   QString m_currentWebPlaylistItemId;
+  QVariantMap m_playlistDetails;
+  EpisodeStills* m_episodeStills = nullptr;
+  SeekPreviews* m_seekPreviews = nullptr;
+  PageGround* m_pageGround = nullptr;
+  QString m_seekPicture; // what uosc was told last, JSON
+  void publishPlaylistDetails();
   // JSON for user-data/tigerest/intro-skip; empty until the page has
   // published the marker of the item it loaded last.
   QString m_introSkip;

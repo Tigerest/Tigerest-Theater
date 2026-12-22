@@ -162,6 +162,7 @@ async function main() {
             getApiClient(id) {
                 return id === 'lifecycle-server'
                     ? {serverAddress: () => 'http://127.0.0.1', accessToken: () => 'lifecycle-token',
+                        getUrl: (name, query) => 'http://127.0.0.1/emby/' + name + '?' + new URLSearchParams(query),
                         getCurrentUser: async () => ({Configuration: {IntroSkipMode: introSkipMode}})} : null;
             },
         },
@@ -718,6 +719,27 @@ async function main() {
     // Android and iPad hosts have no such call.
     delete player.setIntroSkip;
     await instance.publishIntroSkip(withChapters(marked));
+
+    // The server's own previews for the seek line: their address, for the item that plays.
+    const previews = [];
+    player.setSeekPreviews = address => { previews.push(address); };
+    const preview = more => { previews.length = 0; instance.publishSeekPreviews({...options, ...more}); return [...previews]; };
+    const episode = {...options.item, Id: 'item-1'};
+    assert.deepStrictEqual(preview({item: episode}), ['http://127.0.0.1/emby/Videos/item-1/index.bif?Width=320&api_key=lifecycle-token']);
+    assert.deepStrictEqual(preview({item: episode, mediaSource: {...options.mediaSource, ItemId: 'version-2'}}),
+        ['http://127.0.0.1/emby/Videos/version-2/index.bif?Width=320&api_key=lifecycle-token'], 'another version has pictures of its own');
+    assert.deepStrictEqual(preview({item: {...episode, MediaType: 'Audio'}}), []);
+    assert.deepStrictEqual(preview({item: episode, transcodingOffsetTicks: ticks(600)}), [], 'another clock than the pictures');
+    assert.deepStrictEqual(preview({}), [], 'a file without an item has none');
+    context.window.TigerestServer = {isJellyfin: () => true};
+    assert.deepStrictEqual(preview({item: episode}), [], 'Jellyfin has another form of them');
+    delete context.window.TigerestServer;
+    const interfaceBefore = context.window.jmpInfo.settings.mpv;
+    context.window.jmpInfo.settings.mpv = {...interfaceBefore, enableUosc: false};
+    assert.deepStrictEqual(preview({item: episode}), [], 'nobody would show them');
+    context.window.jmpInfo.settings.mpv = interfaceBefore;
+    delete player.setSeekPreviews;
+    instance.publishSeekPreviews({...options, item: episode}); // Android and iPad hosts have no such call
 
     console.log('player lifecycle: all checks passed');
 }

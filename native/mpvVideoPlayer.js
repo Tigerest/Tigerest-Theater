@@ -754,8 +754,9 @@
                         if (loaded) resolve();
                         else reject(new Error('mpv 拒绝了媒体加载命令'));
                     });
-                // The load has cleared the previous item's marker.
+                // The load has cleared the previous item's marker and pictures.
                 this.publishIntroSkip(options);
+                this.publishSeekPreviews(options);
             });
         }
 
@@ -785,6 +786,28 @@
             } catch (error) {
                 // Emby rejects without a reason when the server has no Premiere.
                 console.warn('[MPV] Intro skip is unavailable: ' + (error?.message || 'Emby Premiere was not confirmed'));
+            }
+        }
+
+        /**
+         * The pictures over the seek line: Emby keeps the ones it made for an
+         * item in one BIF file. The client fetches it once the control bar
+         * shows, and hands uosc single pictures.
+         * @private
+         */
+        publishSeekPreviews(options) {
+            const player = window.api.player, item = options.item;
+            if (typeof player.setSeekPreviews !== 'function' || window.jmpInfo?.settings?.mpv?.enableUosc === false) return;
+            // Jellyfin has another form of these. A transcode from an offset runs on its own clock.
+            if (!item?.Id || !item.ServerId || item.MediaType === 'Audio' || options.transcodingOffsetTicks || window.TigerestServer?.isJellyfin?.()) return;
+            try {
+                const apiClient = this.connectionManager?.getApiClient?.(item.ServerId) || window.ApiClient;
+                // Another version of a film is an item of its own.
+                const id = options.mediaSource?.ItemId || item.Id;
+                const url = apiClient.getUrl('Videos/' + encodeURIComponent(id) + '/index.bif', {Width: 320});
+                player.setSeekPreviews(authorizedStreamUrl(url, item, this.connectionManager));
+            } catch (error) {
+                console.warn('[MPV] Seek previews are unavailable: ' + (error?.message || error));
             }
         }
 

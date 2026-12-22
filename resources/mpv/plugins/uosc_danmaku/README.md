@@ -961,7 +961,7 @@ message_y
 想要使用此选项，请在mpv配置文件夹下的 `script-opts`中创建 `uosc_danmaku.conf`文件并自定义如下内容：
 
 ```
-message_y=30
+message_y=84
 ```
 
 </details>

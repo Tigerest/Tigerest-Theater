@@ -69,6 +69,8 @@ function CycleButton:init(id, props)
 		self.current_state_index = index or 1
 		self.icon = self.states[self.current_state_index].icon
 		self.active = self.states[self.current_state_index].active
+		-- A word has no second icon to say that what it names is off.
+		self.off = self.label ~= nil and self.current_state_index > 1
 		request_render()
 	end
 

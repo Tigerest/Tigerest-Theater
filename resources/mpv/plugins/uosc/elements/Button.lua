@@ -1,6 +1,6 @@
 local Element = require('elements/Element')
 
----@alias ButtonProps {icon: string; on_click?: function; is_clickable?: boolean; anchor_id?: string; active?: boolean; badge?: string|number; foreground?: string; background?: string; tooltip?: string}
+---@alias ButtonProps {icon: string; on_click?: function; is_clickable?: boolean; anchor_id?: string; active?: boolean; badge?: string|number; tooltip?: string; label?: string; size?: number; halo?: boolean}
 
 ---@class Button : Element
 local Button = class(Element)
@@ -15,15 +15,16 @@ function Button:init(id, props)
 	self.active = props.active
 	self.tooltip = props.tooltip
 	self.badge = props.badge
-	self.foreground = props.foreground or fg
-	self.background = props.background or bg
+	-- Shown in place of the icon, unless the bar is short of room (`compact`).
+	self.label = props.label
+	self.compact = false
+	self.off = false
 	self.is_clickable = true
 	---@type fun()|nil
 	self.on_click = props.on_click
 	Element.init(self, id, props)
 end
 
-function Button:on_coordinates() self.font_size = round((self.by - self.ay) * 0.7) end
 function Button:handle_cursor_click()
 	if not self.on_click or not self.is_clickable then return end
 	-- We delay the callback to next tick, otherwise we are risking race
@@ -38,63 +39,30 @@ function Button:render()
 	if visibility <= 0 then return end
 	cursor:zone('primary_down', self, function() self:handle_cursor_click() end)
 
-	local ass = assdraw.ass_new()
-	local is_clickable = self.is_clickable and self.on_click ~= nil
-	local is_hover = self.proximity_raw <= 0
-	local foreground = self.active and self.background or self.foreground
-	local background = self.active and self.foreground or self.background
-	local background_opacity = self.active and 1 or config.opacity.controls
+	local is_hover = self.proximity_raw <= 0 and self.is_clickable and self.on_click ~= nil
+	local pen = stage.bar_pen(stage.unit(), visibility)
+	local k = pen.k
+	local x, y = (self.ax + self.bx) / 2 / k, (self.ay + self.by) / 2 / k
+	-- Those in the row at the top lie on the picture itself, the others on the bar's shade.
+	local colour, halo = self.active and fga or fg, self.halo or y < 120
 
-	if is_hover and is_clickable and background_opacity < 0.3 then background_opacity = 0.3 end
-
-	-- Background
-	if background_opacity > 0 then
-		ass:rect(self.ax, self.ay, self.bx, self.by, {
-			color = (self.active or not is_hover) and background or foreground,
-			radius = state.radius,
-			opacity = visibility * background_opacity,
-		})
+	if self.label and not self.compact then
+		pen:text(x, y, self.label, 22, {an = 5, alpha = self.off and (is_hover and 0.7 or 0.42) or is_hover and 1 or 0.88, color = colour, halo = halo})
+		return pen.ass
 	end
 
-	-- Tooltip on hover
-	if is_hover and self.tooltip then ass:tooltip(self, self.tooltip) end
+	local size = self.size or 31
+	if is_hover then size = size * 1.08 end
+	pen:icon(x, y, self.icon, size, {alpha = self.off and 0.42 or is_hover and 1 or 0.86, color = colour, halo = halo})
+	-- A switch that is on: the accent may be white, so a dot says it too.
+	if self.active then pen:box(x - 2.5, y + size / 2 + 3, 5, 5, 1, {round = 2.5, color = fga}) end
+	if self.badge then pen:text(x + size * 0.46, y - size * 0.36, self.badge, 14, {an = 5, bold = true, halo = true}) end
 
-	-- Badge
-	local icon_clip
-	if self.badge then
-		local badge_font_size = self.font_size * 0.6
-		local badge_opts = {size = badge_font_size, color = background, opacity = visibility}
-		local badge_width = text_width(self.badge, badge_opts)
-		local width, height = math.ceil(badge_width + (badge_font_size / 7) * 2), math.ceil(badge_font_size * 0.93)
-		local bx, by = self.bx - 1, self.by - 1
-		ass:rect(bx - width, by - height, bx, by, {
-			color = foreground,
-			radius = state.radius,
-			opacity = visibility,
-			border = self.active and 0 or 1,
-			border_color = background,
-		})
-		ass:txt(bx - width / 2, by - height / 2, 5, self.badge, badge_opts)
-
-		local clip_border = math.max(self.font_size / 20, 1)
-		local clip_path = assdraw.ass_new()
-		clip_path:round_rect_cw(
-			math.floor((bx - width) - clip_border), math.floor((by - height) - clip_border), bx, by, 3
-		)
-		icon_clip = '\\iclip(' .. clip_path.scale .. ', ' .. clip_path.text .. ')'
+	if is_hover then
+		local tooltip = self.tooltip or self.label
+		if tooltip then pen.ass:tooltip(self, tooltip, {size = round(17 * k), offset = round(3 * k)}) end
 	end
-
-	-- Icon
-	local x, y = round(self.ax + (self.bx - self.ax) / 2), round(self.ay + (self.by - self.ay) / 2)
-	ass:icon(x, y, self.font_size, self.icon, {
-		color = foreground,
-		border = self.active and 0 or options.text_border * state.scale,
-		border_color = background,
-		opacity = visibility,
-		clip = icon_clip,
-	})
-
-	return ass
+	return pen.ass
 end
 
 return Button

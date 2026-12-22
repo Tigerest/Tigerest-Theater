@@ -139,6 +139,8 @@ function Menu:init(data, callback, opts)
 		utils.shared_script_property_set('uosc-menu-type', self.type or 'undefined')
 	end
 	mp.set_property_native('user-data/uosc/menu/type', self.type or 'undefined')
+	-- The picture makes room for the menu, or lies darkened behind it where it cannot.
+	if not Elements:maybe('tigerest_stage', 'menu_opened') then Elements:maybe('curtain', 'register', self.id) end
 	self:update(data)
 
 	for _, menu in ipairs(self.all) do self:scroll_to_index(menu.selected_index, menu.id) end
@@ -146,7 +148,7 @@ function Menu:init(data, callback, opts)
 
 	self:tween_property('opacity', 0, 1)
 	self:enable_key_bindings()
-	Elements:maybe('curtain', 'register', self.id)
+	self:update_coordinates()
 
 	if data.search_submit then
 		-- We have to defer this so that menu callbacks don't fire before the menu
@@ -160,7 +162,10 @@ end
 function Menu:destroy()
 	Element.destroy(self)
 	self.is_closing = false
-	if not self.is_being_replaced then Elements:maybe('curtain', 'unregister', self.id) end
+	if not self.is_being_replaced then
+		Elements:maybe('curtain', 'unregister', self.id)
+		Elements:maybe('tigerest_stage', 'menu_closed')
+	end
 	if utils.shared_script_property_set then
 		utils.shared_script_property_set('uosc-menu-type', nil)
 	end
@@ -292,13 +297,31 @@ function Menu:update_items(items)
 	self:update(data)
 end
 
+-- Beside the picture a menu is as large as the settings there, unless its lines are too long.
 function Menu:update_content_dimensions()
-	self.item_height = round(options.menu_item_height * state.scale)
-	self.min_width = round(options.menu_min_width * state.scale)
-	self.separator_size = round(1 * state.scale)
-	self.scrollbar_size = round(2 * state.scale)
-	self.padding = round(options.menu_padding * state.scale)
-	self.gap = round(2 * state.scale)
+	local scale = state.scale
+	if stage.page == 'menu' then
+		local vw, _, k, upright = stage.page_size()
+		local _, _, right = Elements.tigerest_stage:seat('menu')
+		local large, room = k * 1.15, ((upright and vw - 128 or vw - 24 - right - 40)) * k
+		if large > scale then
+			self:measure_content(large)
+			local widest = 0
+			for _, menu in ipairs(self.all) do widest = math.max(widest, menu.max_width) end
+			scale = clamp(scale, large * room / math.max(widest, 1), large)
+		end
+	end
+	self:measure_content(scale)
+	self:update_dimensions()
+end
+
+function Menu:measure_content(scale)
+	self.item_height = round(options.menu_item_height * scale)
+	self.min_width = round(options.menu_min_width * scale)
+	self.separator_size = round(1 * scale)
+	self.scrollbar_size = round(2 * scale)
+	self.padding = round(options.menu_padding * scale)
+	self.gap = round(2 * scale)
 	self.font_size = round(self.item_height * 0.48 * options.font_scale)
 	self.font_size_hint = self.font_size - 1
 	self.item_padding = round((self.item_height - self.font_size) * 0.6)
@@ -325,8 +348,6 @@ function Menu:update_content_dimensions()
 
 		menu.max_width = max_width
 	end
-
-	self:update_dimensions()
 end
 
 function Menu:update_dimensions()
@@ -365,9 +386,21 @@ function Menu:update_dimensions()
 	self:update_coordinates()
 end
 
+-- The middle of the menu: the window's, or that of the room beside the picture. A menu too wide
+-- for the room reaches over the picture rather than out of the window.
+---@param width number
+function Menu:center_x(width)
+	if stage.page ~= 'menu' then return display.width / 2 end
+	local vw, _, k, upright = stage.page_size()
+	if upright then return display.width / 2 end
+	local _, _, right = Elements.tigerest_stage:seat('menu')
+	local margin = round(self.item_height / 2) + self.padding
+	return math.min((right + 40 + vw - 24) / 2 * k, display.width - margin - width / 2)
+end
+
 -- Updates element coordinates to match padding box of currently open (sub)menu.
 function Menu:update_coordinates()
-	local ax = round((display.width - self.current.width) / 2 - self.padding) + self.offset_x
+	local ax = round(self:center_x(self.current.width) - self.current.width / 2 - self.padding) + self.offset_x
 	self:set_coordinates(
 		ax, self.current.top - self.padding,
 		ax + self.current.width + self.padding * 2, self.current.top + self.current.height + self.padding
@@ -610,7 +643,7 @@ function Menu:slide_in_menu(id, x)
 	local menu = self:get_menu(id)
 	if not menu then return end
 	self:activate_menu(id)
-	self:tween(-(display.width / 2 - menu.width / 2 - x), 0, function(offset) self:set_offset_x(offset) end)
+	self:tween(-(self:center_x(menu.width) - menu.width / 2 - x), 0, function(offset) self:set_offset_x(offset) end)
 	self.opacity = 1 -- in case tween above canceled fade in animation
 end
 
@@ -621,7 +654,7 @@ function Menu:back()
 	local parent = current.parent_menu
 
 	if parent then
-		self:slide_in_menu(parent.id, display.width / 2 - current.width / 2 - parent.width / 2 + self.offset_x)
+		self:slide_in_menu(parent.id, self:center_x(current.width) - current.width / 2 - parent.width / 2 + self.offset_x)
 	else
 		self.callback({type = 'back'})
 	end
@@ -1382,6 +1415,9 @@ function Menu:render()
 	cursor:zone('wheel_up', self, function() self:handle_wheel_up() end)
 
 	local ass = assdraw.ass_new()
+	-- What stands around the picture beside it. A click there is no click outside of the menu.
+	local around = stage.page == 'menu' and Elements:maybe('tigerest_pages', 'beside_menu')
+	if around then ass.text = around.text end
 	local icon_size = self.font_size
 
 	---@param menu MenuStack
@@ -1411,11 +1447,14 @@ function Menu:render()
 		local blur_action_index = self.mouse_nav and menu.action_index ~= nil
 
 		-- Background
-		ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
-			color = bg,
-			opacity = menu_opacity * config.opacity.menu,
+		-- Beside the picture it stands on the page's own colour; only what lies on the picture
+		-- needs a ground.
+		local beside = stage.page == 'menu'
+		if not beside or bg_rect.ax < display.width * (stage.rect[1] + stage.rect[3]) then ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
+			color = beside and stage.tone:gsub('(%x%x)(%x%x)(%x%x)', '%3%2%1') or bg,
+			opacity = menu_opacity * (beside and 0.96 or config.opacity.menu),
 			radius = state.radius > 0 and math.min(state.radius + self.padding, state.radius * 3) or 0,
-		})
+		}) end
 
 		if is_parent then
 			cursor:zone('primary_down', bg_rect, self:create_action(function() self:slide_in_menu(menu.id, x) end))

@@ -3,23 +3,23 @@ local Button = require('elements/Button')
 local CycleButton = require('elements/CycleButton')
 local ManagedButton = require('elements/ManagedButton')
 local Speed = require('elements/Speed')
+local TigerestTime = require('elements/TigerestTime')
+local TigerestVolume = require('elements/TigerestVolume')
 
 -- sizing:
---   static - shrink, have highest claim on available space, disappear when there's not enough of it
---   dynamic - shrink to make room for static elements until they reach their ratio_min, then disappear
---   gap - shrink if there's no space left
---   space - expands to fill available space, shrinks as needed
--- scale - `options.controls_size` scale factor.
--- ratio - Width/height ratio of a static or dynamic element.
--- ratio_min Min ratio for 'dynamic' sized element.
----@alias ControlItem {element?: Element; kind: string; sizing: 'space' | 'static' | 'dynamic' | 'gap'; scale: number; ratio?: number; ratio_min?: number; hide: boolean; dispositions?: {[string]: boolean}[]}
+--   static - `width` units of the bar, hidden when there is no room for it
+--   gap - `ratio` of a button
+--   space - takes what is left
+-- A `~word` at the end of an item shows the word in place of the icon: `command:tune:...~设置`.
+-- Items after `top` go into the row at the top of the window.
+---@alias ControlItem {element?: Element; kind: string; name: string; sizing: 'space' | 'static' | 'gap'; width?: number; least?: number; ratio?: number; upper?: boolean; hide: boolean; dispositions?: {[string]: boolean}[]}
 
 ---@class Controls : Element
 local Controls = class(Element)
 
 function Controls:new() return Class.new(self) --[[@as Controls]] end
 function Controls:init()
-	Element.init(self, 'controls', {render_order = 6})
+	Element.init(self, 'controls', {render_order = 6, in_bar = true})
 	---@type ControlItem[] All control elements serialized from `options.controls`.
 	self.controls = {}
 	---@type ControlItem[] Only controls that match current dispositions.
@@ -36,7 +36,7 @@ end
 function Controls:init_options()
 	-- Serialize control elements
 	local shorthands = {
-		['play-pause'] = 'cycle:pause:pause:no/yes=play_arrow?' .. t('Play/Pause'),
+		['play-pause'] = 'cycle:pause:pause:no/yes=play_arrow',
 		menu = 'command:menu:script-binding uosc/menu-blurred?' .. t('Menu'),
 		subtitles = 'command:subtitles:script-binding uosc/subtitles#sub>0?' .. t('Subtitles'),
 		audio = 'command:graphic_eq:script-binding uosc/audio#audio>1?' .. t('Audio'),
@@ -48,15 +48,15 @@ function Controls:init_options()
 		['stream-quality'] = 'command:high_quality:script-binding uosc/stream-quality?' .. t('Stream quality'),
 		['open-file'] = 'command:file_open:script-binding uosc/open-file?' .. t('Open file'),
 		['items'] = 'command:list_alt:script-binding uosc/items?' .. t('Playlist/Files'),
-		prev = 'command:arrow_back_ios:script-binding uosc/prev?' .. t('Previous'),
-		next = 'command:arrow_forward_ios:script-binding uosc/next?' .. t('Next'),
+		prev = 'command:skip_previous:script-binding uosc/prev?' .. t('Previous'),
+		next = 'command:skip_next:script-binding uosc/next?' .. t('Next'),
 		first = 'command:first_page:script-binding uosc/first?' .. t('First'),
 		last = 'command:last_page:script-binding uosc/last?' .. t('Last'),
 		['loop-playlist'] = 'cycle:repeat:loop-playlist:no/inf!?' .. t('Loop playlist'),
 		['loop-file'] = 'cycle:repeat_one:loop-file:no/inf!?' .. t('Loop file'),
 		shuffle = 'toggle:shuffle:shuffle?' .. t('Shuffle'),
 		autoload = 'toggle:hdr_auto:autoload@uosc?' .. t('Autoload'),
-		fullscreen = 'cycle:crop_free:fullscreen:no/yes=fullscreen_exit!?' .. t('Fullscreen'),
+		fullscreen = 'cycle:fullscreen:fullscreen:no/yes=fullscreen_exit?' .. t('Fullscreen'),
 	}
 
 	-- Parse out disposition/config pairs
@@ -81,7 +81,10 @@ function Controls:init_options()
 
 	-- Create controls
 	self.controls = {}
+	local upper = false
 	for i, item in ipairs(items) do
+		local raw, label = item.config:match('^(.-)~([^?]+)')
+		if raw then item.config = raw .. item.config:sub(#raw + #label + 2) end
 		local config = shorthands[item.config] and shorthands[item.config] or item.config
 		local config_tooltip = split(config, ' *%? *')
 		local tooltip = config_tooltip[2]
@@ -123,12 +126,19 @@ function Controls:init_options()
 		end
 
 		-- Create a control element
-		local control = {dispositions = dispositions, kind = kind}
+		local name = item.config:gsub('%?.*$', '')
+		if kind == 'command' and params[1] then name = 'command:' .. params[1] end
+		if shorthands[item.config] then name = item.config end
+		local control = {dispositions = dispositions, kind = kind, name = name, upper = upper, width = 50}
 
-		if kind == 'space' then
+		if kind == 'top' then
+			upper = true
+			control.sizing = 'gap'
+			control.ratio = 0
+		elseif kind == 'space' then
 			control.sizing = 'space'
 		elseif kind == 'gap' then
-			table_assign(control, {sizing = 'gap', scale = 1, ratio = params[1] or 0.3, ratio_min = 0})
+			table_assign(control, {sizing = 'gap', ratio = tonumber(params[1]) or 0.3})
 		elseif kind == 'command' then
 			if #params ~= 2 then
 				mp.error(string.format(
@@ -141,9 +151,9 @@ function Controls:init_options()
 					anchor_id = 'controls',
 					on_click = function() mp.command(params[2]) end,
 					tooltip = tooltip,
-					count_prop = 'sub',
+					label = label,
 				})
-				table_assign(control, {element = element, sizing = 'static', scale = 1, ratio = 1})
+				table_assign(control, {element = element, sizing = 'static'})
 				if badge then self:register_badge_updater(badge, element) end
 			end
 		elseif kind == 'cycle' then
@@ -173,8 +183,11 @@ function Controls:init_options()
 					anchor_id = 'controls',
 					states = states,
 					tooltip = tooltip,
+					label = label,
+					size = item.config == 'play-pause' and 44 or nil,
 				})
-				table_assign(control, {element = element, sizing = 'static', scale = 1, ratio = 1})
+				table_assign(control, {element = element, sizing = 'static'})
+				if item.config == 'play-pause' then control.width = 56 end
 				if badge then self:register_badge_updater(badge, element) end
 			end
 		elseif kind == 'button' then
@@ -187,20 +200,26 @@ function Controls:init_options()
 					name = params[1],
 					render_order = self.render_order,
 					anchor_id = 'controls',
+					label = label,
 					on_hide = function() self:reflow() end,
 				})
-				table_assign(control, {element = element, sizing = 'static', scale = 1, ratio = 1})
+				table_assign(control, {element = element, sizing = 'static'})
 			end
 		elseif kind == 'speed' then
 			if not Elements.speed then
 				local element = Speed:new({anchor_id = 'controls', render_order = self.render_order})
-				local scale = tonumber(params[1]) or 1.3
-				table_assign(control, {
-					element = element, sizing = 'dynamic', scale = scale, ratio = 3.5, ratio_min = 2,
-				})
+				table_assign(control, {element = element, sizing = 'static', width = 72})
 			else
 				msg.error('there can only be 1 speed slider')
 			end
+		elseif kind == 'time' then
+			table_assign(control, {
+				element = TigerestTime:new({anchor_id = 'controls', render_order = self.render_order}), sizing = 'static',
+			})
+		elseif kind == 'volume' then
+			table_assign(control, {
+				element = TigerestVolume:new({anchor_id = 'controls', render_order = self.render_order}), sizing = 'static',
+			})
 		else
 			msg.error('unknown element kind "' .. kind .. '"')
 			break
@@ -254,7 +273,6 @@ function Controls:reflow()
 	end
 
 	self:update_dimensions()
-	Elements:trigger('controls_reflow')
 end
 
 ---@param badge string
@@ -294,119 +312,127 @@ function Controls:register_badge_updater(badge, element)
 end
 
 function Controls:get_visibility()
-	return Elements:v('speed', 'dragging') and 1 or Elements:maybe('timeline', 'get_is_hovered')
-		and -1 or Element.get_visibility(self)
+	-- A drag that began in the bar keeps the bar, wherever the cursor goes.
+	if Elements:v('speed', 'dragging') or Elements:v('timeline', 'pressed') or Elements:v('tigerest_volume', 'pressed') then return 1 end
+	return Element.get_visibility(self)
 end
 
-function Controls:update_dimensions()
-	local window_border = Elements:v('window_border', 'size', 0)
-	local size = round(options.controls_size * state.scale)
-	local spacing = round(options.controls_spacing * state.scale)
-	local margin = round(options.controls_margin * state.scale)
+-- What gives way in a narrow window, first to last. Everything left out is still in the menu.
+local GIVES_WAY = {
+	'loop-file', 'loop-playlist', 'shuffle', 'button:diagnostics', 'speed', 'audio', 'command:replay_10', 'command:forward_10', 'prev',
+	'subtitles', 'next', 'time', 'volume', 'button:pro-mode',
+}
 
-	-- Disable when not enough space
-	local available_space = display.height - window_border * 2 - Elements:v('top_bar', 'size', 0)
-		- Elements:v('timeline', 'size', 0)
-	self.enabled = available_space > size + 10
+---@param control ControlItem
+---@return number width in units
+local function width_of(control)
+	if control.sizing == 'space' then return 0 end
+	if control.sizing == 'gap' then return control.ratio * 40 end
+	local element = control.element
+	if element.label then return element.compact and 48 or stage.width(element.label, 22) + 30 end
+	return control.width
+end
+
+-- The buttons are one row under the timeline, those of less use a second one at the top right
+-- of the window. Both are laid out in the bar's units.
+function Controls:update_dimensions()
+	local m = stage.measures()
+	local u = m.u
+	self.enabled = display.height > 190 * u
 
 	-- Reset hide/enabled flags
-	for c, control in ipairs(self.layout) do
+	for _, control in ipairs(self.layout) do
 		control.hide = false
-		if control.element then control.element.enabled = self.enabled end
+		if control.element then
+			control.element.enabled = self.enabled
+			control.element.compact = false
+		end
 	end
-
 	if not self.enabled then return end
 
-	-- Container
-	self.bx = display.width - window_border - margin
-	self.by = Elements:v('timeline', 'ay', display.height - window_border) - margin
-	self.ax, self.ay = window_border + margin, self.by - size
+	-- The bar's own rectangle, for the cursor
+	self.ax, self.bx, self.by = m.ax - round(14 * u), m.bx + round(14 * u), m.row + round(28 * u)
+	self.ay = m.row - round(28 * u)
 
-	-- Controls
-	local available_width, statics_width = self.bx - self.ax, 0
-	local min_content_width = statics_width
-	local max_dynamics_width, dynamic_units, spaces, gaps = 0, 0, 0, 0
-
-	-- Calculate statics_width, min_content_width, and count spaces & gaps
-	for c, control in ipairs(self.layout) do
-		if control.sizing == 'space' then
-			spaces = spaces + 1
-		elseif control.sizing == 'gap' then
-			gaps = gaps + control.scale * control.ratio
-		elseif control.sizing == 'static' then
-			local width = size * control.scale * control.ratio + (c ~= #self.layout and spacing or 0)
-			statics_width = statics_width + width
-			min_content_width = min_content_width + width
-		elseif control.sizing == 'dynamic' then
-			local spacing = (c ~= #self.layout and spacing or 0)
-			statics_width = statics_width + spacing
-			min_content_width = min_content_width + size * control.scale * control.ratio_min + spacing
-			max_dynamics_width = max_dynamics_width + size * control.scale * control.ratio
-			dynamic_units = dynamic_units + control.scale * control.ratio
-		end
+	local lower, upper = {}, {}
+	for _, control in ipairs(self.layout) do
+		local row = control.upper and upper or lower
+		row[#row + 1] = control
 	end
 
-	-- Hide & disable elements in the middle until we fit into available width
-	if min_content_width > available_width then
-		local i = math.ceil(#self.layout / 2 + 0.1)
-		for a = 0, #self.layout - 1, 1 do
-			i = i + (a * (a % 2 == 0 and 1 or -1))
-			local control = self.layout[i]
-
-			if control.sizing ~= 'gap' and control.sizing ~= 'space' then
-				control.hide = true
-				if control.element then control.element.enabled = false end
-				if control.sizing == 'static' then
-					local width = size * control.scale * control.ratio
-					min_content_width = min_content_width - width - spacing
-					statics_width = statics_width - width - spacing
-				elseif control.sizing == 'dynamic' then
-					statics_width = statics_width - spacing
-					min_content_width = min_content_width - size * control.scale * control.ratio_min - spacing
-					max_dynamics_width = max_dynamics_width - size * control.scale * control.ratio
-					dynamic_units = dynamic_units - control.scale * control.ratio
+	local function total(row)
+		local sum = 0
+		for _, control in ipairs(row) do if not control.hide then sum = sum + width_of(control) end end
+		return sum
+	end
+	local function fit(row, room)
+		if total(row) <= room then return end
+		-- Words become icons first
+		for _, control in ipairs(row) do if control.element and control.element.label then control.element.compact = true end end
+		for _, name in ipairs(GIVES_WAY) do
+			for _, control in ipairs(row) do
+				if total(row) <= room then return end
+				if control.name == name and not control.hide then
+					-- The time gives up what is left, and the volume its line, before they go.
+					if control.least and control.width > control.least and total(row) - control.width + control.least <= room then
+						control.width = control.least
+						return
+					end
+					control.hide = true
+					control.element.enabled = false
 				end
-
-				if min_content_width < available_width then break end
+			end
+		end
+		for i = #row, 1, -1 do
+			if total(row) <= room then return end
+			local control = row[i]
+			if control.element and not control.hide and control.name ~= 'play-pause' then
+				control.hide = true
+				control.element.enabled = false
+			end
+		end
+	end
+	local function place(row, x, room, y)
+		fit(row, room)
+		local spaces, free = 0, room - total(row)
+		for _, control in ipairs(row) do if control.sizing == 'space' then spaces = spaces + 1 end end
+		for _, control in ipairs(row) do
+			if not control.hide then
+				local width = control.sizing == 'space' and math.max(0, free / spaces) or width_of(control)
+				if control.element then
+					control.element:set_coordinates(round(x * u), y - round(26 * u), round((x + width) * u), y + round(26 * u))
+				end
+				x = x + width
 			end
 		end
 	end
 
-	-- Lay out the elements
-	local current_x = self.ax
-	local width_for_dynamics = available_width - statics_width
-	local empty_space_width = width_for_dynamics - max_dynamics_width
-	local width_for_gaps = math.min(empty_space_width, size * gaps)
-	local individual_space_width = spaces > 0 and ((empty_space_width - width_for_gaps) / spaces) or 0
-
-	for c, control in ipairs(self.layout) do
-		if not control.hide then
-			local sizing, element, scale, ratio = control.sizing, control.element, control.scale, control.ratio
-			local width, height = 0, 0
-
-			if sizing == 'space' then
-				if individual_space_width > 0 then width = individual_space_width end
-			elseif sizing == 'gap' then
-				if width_for_gaps > 0 then width = width_for_gaps * (ratio / gaps) end
-			elseif sizing == 'static' then
-				height = size * scale
-				width = height * ratio
-			elseif sizing == 'dynamic' then
-				height = size * scale
-				width = max_dynamics_width < width_for_dynamics
-					and height * ratio or width_for_dynamics * ((scale * ratio) / dynamic_units)
-			end
-
-			local bx = current_x + width
-			if element then element:set_coordinates(round(current_x), round(self.by - height), bx, self.by) end
-			current_x = element and bx + spacing or bx
+	for _, control in ipairs(self.layout) do
+		if control.name == 'time' then
+			local first, rest = control.element:widths()
+			control.width, control.least = first + rest, first
+		elseif control.name == 'volume' then
+			control.width, control.least = control.element.WIDE, control.element.NARROW
 		end
 	end
 
+	-- An icon stands in the middle of its box, so the outer boxes reach over the margin to
+	-- bring the icons themselves in line with the timeline.
+	local x, room = m.ax / u - 14, (m.bx - m.ax) / u + 28
+	place(lower, x, room, m.row)
+	local want = math.min(total(upper), room * 0.6)
+	fit(upper, want)
+	want = total(upper)
+	self.upper_ax = round((x + room - want) * u)
+	place(upper, x + room - want, want, m.upper)
+	self.upper_by = m.upper + round(26 * u)
+
+	Elements:trigger('controls_reflow')
 	Elements:update_proximities()
 	request_render()
 end
 
+function Controls:on_prop_duration() self:update_dimensions() end
 function Controls:on_dispositions() self:reflow() end
 function Controls:on_display() self:update_dimensions() end
 function Controls:on_prop_border() self:update_dimensions() end

@@ -28,11 +28,13 @@ function BufferingIndicator:on_prop_cache_buffering() self:decide_enabled() end
 function BufferingIndicator:on_prop_cache_underrun() self:decide_enabled() end
 
 function BufferingIndicator:render()
-	local ass = assdraw.ass_new()
-	ass:rect(0, 0, display.width, display.height, {color = bg, opacity = config.opacity.buffering_indicator})
-	local size = round(30 + math.min(display.width, display.height) / 10)
-	local opacity = (Elements.menu and Elements.menu:is_alive()) and 0.3 or 0.8
-	ass:spinner(display.width / 2, display.height / 2, size, {color = fg, opacity = opacity})
+	-- A disc behind the spinner, not a shade over the window: mpv uploads all that is drawn
+	-- again with every step of the comments, and a full window of it costs frames.
+	local ass, r = assdraw.ass_new(), stage.rect
+	local x, y = display.width * (r[1] + r[3] / 2), display.height * (r[2] + r[4] / 2)
+	local size = round(30 + math.min(display.width * r[3], display.height * r[4]) / 10)
+	ass:circle(x, y, size * 0.62, {color = bg, opacity = 0.45})
+	ass:spinner(x, y, size, {color = fg, opacity = 0.85})
 	return ass
 end
 

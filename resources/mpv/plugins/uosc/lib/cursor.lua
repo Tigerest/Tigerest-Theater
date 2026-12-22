@@ -262,6 +262,13 @@ function cursor:decide_keybinds()
 	-- Window dragging only gets prevented when on top of an element, which is when double clicks should be ignored.
 	new_levels.mbtn_left_dbl = new_levels.mbtn_left == 2 and 2 or 0
 
+	-- For the host: a double click there is two clicks on a control, not the picture's pause.
+	local on_control = new_levels.mbtn_left == 2
+	if on_control ~= self.on_control then
+		self.on_control = on_control
+		mp.set_property_native('user-data/tigerest/pointer-on-control', on_control)
+	end
+
 	for name, level in pairs(new_levels) do
 		if level ~= self.binding_levels[name] then
 			local flags = level == 1 and 'allow-vo-dragging+allow-hide-cursor' or ''

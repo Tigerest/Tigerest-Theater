@@ -284,8 +284,9 @@
         };
         const playback = () => {
             const mobile = Boolean(connection?.supportsConnectionTypeDetection?.());
-            // uosc and the phones' players draw these themselves.
+            // uosc and the phones' players draw their own; the next episode is uosc's too.
             const webControls = window.jmpInfo?.settings?.mpv?.enableUosc === false;
+            const uosc = !webControls && typeof window.api?.player?.setPlaylistDetails === 'function';
             return [
                 group('接着播', [
                     switched('playback', onConfig('EnableNextEpisodeAutoPlay', true), '自动播放下一集', '', '连播'),
@@ -294,7 +295,7 @@
                     chosen('playback', onConfig('ResumeRewindSeconds', 0), durations([0, 5, 10, 15, 20]), '继续观看时退回', '从上次停下的位置往前退一点，方便接上剧情。'),
                     switched('playback', onAccount('enableStillWatching'), '长时间没有操作时询问', '连续播放很久后暂停，问一句「还在看吗」。', '您还在看吗'),
                     switched('playback', onDevice('enableCinemaMode'), '正片前播放预告和片头', '服务器装有影院片头时生效。', 'cinema intros 影院模式'),
-                    webControls && switched('playback', onAccount('enableNextVideoInfoOverlay'), '片尾显示下一集预告', ''),
+                    (webControls || uosc) && switched('playback', onAccount('enableNextVideoInfoOverlay'), '片尾显示下一集预告', '最后十秒显示下一集的画面和标题，可以马上看，也可以留在片尾。'),
                     webControls && switched('playback', onAccount('enableRatingInfoOnPlaybackStart'), '开始播放时显示分级', '')
                 ]),
                 group('清晰度上限', [

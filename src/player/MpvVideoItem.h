@@ -128,6 +128,7 @@ private:
 
     PlayerComponent* m_player = nullptr;
     bool m_leftDoubleClickHandledLocally = false;
+    bool m_leftDownSent = false;
     // Qt key codes whose press ran a shortcut here; their release is not
     // forwarded to mpv either.
     QSet<int> m_localKeys;

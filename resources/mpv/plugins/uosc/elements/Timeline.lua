@@ -1,24 +1,26 @@
 local Element = require('elements/Element')
 
+-- A thin line above the buttons, with the title over it. While the cursor is on the line, the
+-- time under the cursor, its chapter and its thumbnail take the title's place.
 ---@class Timeline : Element
 local Timeline = class(Element)
 
 function Timeline:new() return Class.new(self) --[[@as Timeline]] end
 function Timeline:init()
-	Element.init(self, 'timeline', {render_order = 5})
+	Element.init(self, 'timeline', {render_order = 5, in_bar = true})
 	---@type false|{pause: boolean, distance: number, last: {x: number, y: number}}
 	self.pressed = false
 	self.obstructed = false
-	self.size = 0
 	self.progress_size = 0
 	self.min_progress_size = 0 -- used for `flash-progress`
-	self.font_size = 0
-	self.top_border = 0
-	self.line_width = 0
-	self.progress_line_width = 0
 	self.is_hovered = false
 	self.has_thumbnail = false
+	self.thick = 0 -- 0-1, the line grows under the cursor
 	self.heatmap = nil
+	---@type string|nil, string|nil
+	self.title, self.number = nil, nil
+	---@type {ax: number, width: number}|nil A page's own line, while there is one (TigerestPages).
+	self.elsewhere = nil
 
 	self:decide_progress_size()
 	self:update_dimensions()
@@ -32,9 +34,28 @@ function Timeline:init()
 		self.pressed = false
 		self.heatmap = nil
 	end)
+	-- The queue names the episode; anything else goes by mpv's title.
+	self:observe_mp_property('user-data/tigerest/web-playlist', 'native', function() self:update_title() end)
+	self:observe_mp_property('media-title', 'string', function() self:update_title() end)
+end
+
+function Timeline:update_title()
+	local queue = require('lib/emby_playlist').read()
+	self.title, self.number = nil, nil
+	for _, item in ipairs(queue and queue.items or {}) do
+		if item.PlaylistItemId == queue.currentItemId then
+			if type(item.Name) == 'string' and item.Name ~= '' then self.title = item.Name end
+			if type(item.IndexNumber) == 'number' then
+				self.number = item.ParentIndexNumber == 0 and '特别篇 ' .. item.IndexNumber or '第 ' .. item.IndexNumber .. ' 集'
+			end
+		end
+	end
+	self.title = self.title or mp.get_property('media-title')
+	request_render()
 end
 
 function Timeline:get_visibility()
+	-- The bar shows as one: the cursor near the line is a cursor in the bar.
 	return math.max(Elements:maybe('controls', 'get_visibility') or 0, Element.get_visibility(self))
 end
 
@@ -44,32 +65,21 @@ function Timeline:decide_enabled()
 	if self.enabled ~= previous then Elements:trigger('timeline_enabled', self.enabled) end
 end
 
-function Timeline:get_effective_size()
-	if Elements:v('speed', 'dragging') then return self.size end
-	local progress_size = math.max(self.min_progress_size, self.progress_size)
-	return progress_size + math.ceil((self.size - self.progress_size) * self:get_visibility())
-end
-
 function Timeline:get_is_hovered() return self.enabled and self.is_hovered end
 
 function Timeline:update_dimensions()
-	self.size = round(options.timeline_size * state.scale)
-	self.top_border = round(options.timeline_border * state.scale)
-	self.line_width = round(options.timeline_line_width * state.scale)
-	self.progress_line_width = round(options.progress_line_width * state.scale)
-	self.font_size = math.floor(math.min((self.size + 60 * state.scale) * 0.2, self.size * 0.96) * options.font_scale)
-	local window_border_size = Elements:v('window_border', 'size', 0)
-	self.ax = window_border_size
-	self.ay = display.height - window_border_size - self.size - self.top_border
-	self.bx = display.width - window_border_size
-	self.by = display.height - window_border_size
-	self.width = self.bx - self.ax
-	self.chapter_size = math.max((self.by - self.ay) / 10, 3)
-	self.chapter_size_hover = self.chapter_size * 2
+	local m = stage.measures()
+	self.unit = m.u
+	self.font_size = round(20 * m.u * options.font_scale)
+	self.line_y = m.line
+	self.title_y = m.titled and m.title or nil
+	self.line_ax, self.line_bx = m.ax, m.bx
+	self.width = m.bx - m.ax
+	-- What the cursor has to hit is much larger than the line.
+	self:set_coordinates(m.ax - round(12 * m.u), m.line - round(20 * m.u), m.bx + round(12 * m.u), m.line + round(16 * m.u))
 
 	-- Disable if not enough space
-	local available_space = display.height - window_border_size * 2 - Elements:v('top_bar', 'size', 0)
-	self.obstructed = available_space < self.size + 10
+	self.obstructed = display.height < 190 * m.u or self.width < 100 * m.u
 	self:decide_enabled()
 end
 
@@ -105,19 +115,8 @@ function Timeline:flash_progress()
 end
 
 function Timeline:get_time_at_x(x)
-	local line_width = (options.timeline_style == 'line' and self.line_width - 1 or 0)
-	local time_width = self.width - line_width - 1
-	local fax = (time_width) * state.time / state.duration
-	local fbx = fax + line_width
-	-- time starts 0.5 pixels in
-	x = x - self.ax - 0.5
-	if x > fbx then
-		x = x - line_width
-	elseif x > fax then
-		x = fax
-	end
-	local progress = clamp(0, x / time_width, 1)
-	return state.duration * progress
+	local line = self.elsewhere
+	return state.duration * clamp(0, (x - (line and line.ax or self.line_ax)) / (line and line.width or self.width), 1)
 end
 
 ---@param fast? boolean
@@ -165,7 +164,8 @@ function Timeline:handle_cursor_up()
 	end
 end
 function Timeline:on_global_mouse_leave()
-	self.pressed = false
+	-- The button is let go outside of the window: play on as before.
+	self:handle_cursor_up()
 end
 
 function Timeline:on_global_mouse_move()
@@ -180,346 +180,172 @@ function Timeline:on_global_mouse_move()
 	end
 end
 
+function Timeline:on_tigerest_bar() seek_picture.warm() end
+function Timeline:on_mouse_enter() self:grow(1) end
+function Timeline:on_mouse_leave() self:grow(0) end
+function Timeline:grow(to)
+	if self.stop_growing then self.stop_growing() end
+	self.stop_growing = tween(self.thick, to, function(value) self.thick = value end, 90, function() self.stop_growing = nil end)
+end
+
+-- The line at the bottom edge of the window while the bar is away.
+function Timeline:draw_progress(pen, hidden)
+	local size = math.max(self.min_progress_size, self.progress_size) * state.scale
+	if size < 0.5 or hidden <= 0 then return end
+	local k, border = pen.k, Elements:v('window_border', 'size', 0)
+	local ax, bx, y = border, display.width - border, display.height - border - size
+	pen:box(ax / k, y / k, (bx - ax) / k, size / k, 0.5 * hidden, {color = bg})
+	pen:box(ax / k, y / k, round((bx - ax) * clamp(0, state.time / state.duration, 1)) / k, size / k, hidden, {color = fga})
+end
+
 function Timeline:render()
-	if self.size == 0 then
-		self:clear_thumbnail()
-		return
-	end
-
-	local size = self:get_effective_size()
 	local visibility = self:get_visibility()
+	local pen = stage.bar_pen(self.unit)
 	self.is_hovered = false
-
-	if size < 1 then
+	if not stage.page then self:draw_progress(pen, 1 - visibility) end
+	if visibility <= 0 then
 		self:clear_thumbnail()
-		return
+		seek_picture.hide('timeline')
+		return pen.ass
 	end
 
-	if self.proximity_raw <= 0 then
-		self.is_hovered = true
-	end
-	if visibility > 0 then
-		cursor:zone('primary_down', self, function()
-			self:handle_cursor_down()
-			cursor:once('primary_up', function() self:handle_cursor_up() end)
+	self.is_hovered = self.proximity_raw <= 0 and not Elements:maybe('speed', 'holds_cursor')
+	cursor:zone('primary_down', self, function()
+		self:handle_cursor_down()
+		cursor:once('primary_up', function() self:handle_cursor_up() end)
+	end)
+	if config.timeline_step ~= 0 then
+		cursor:zone('wheel_down', self, function()
+			mp.commandv('seek', -config.timeline_step, config.timeline_step_flag)
 		end)
-		if config.timeline_step ~= 0 then
-			cursor:zone('wheel_down', self, function()
-				mp.commandv('seek', -config.timeline_step, config.timeline_step_flag)
-			end)
-			cursor:zone('wheel_up', self, function()
-				mp.commandv('seek', config.timeline_step, config.timeline_step_flag)
-			end)
-		end
+		cursor:zone('wheel_up', self, function()
+			mp.commandv('seek', config.timeline_step, config.timeline_step_flag)
+		end)
 	end
 
-	local ass = assdraw.ass_new()
-	local progress_size = math.max(self.min_progress_size, self.progress_size)
-
-	-- Text opacity rapidly drops to 0 just before it starts overflowing, or before it reaches progress_size
-	local hide_text_below = math.max(self.font_size * 0.8, progress_size * 2)
-	local hide_text_ramp = hide_text_below / 2
-	local text_opacity = clamp(0, size - hide_text_below, hide_text_ramp) / hide_text_ramp
-
-	local tooltip_gap = round(2 * state.scale)
-	local timestamp_gap = tooltip_gap
-
-	local spacing = math.max(math.floor((self.size - self.font_size) / 2.5), 4)
-	local progress = state.time / state.duration
-	local is_line = options.timeline_style == 'line'
-
-	-- Foreground & Background bar coordinates
-	local bax, bay, bbx, bby = self.ax, self.by - size - self.top_border, self.bx, self.by
-	local fax, fay, fbx, fby = 0, bay + self.top_border, 0, bby
-	local fcy = fay + (size / 2)
-
-	local line_width = 0
-
-	if is_line then
-		local minimized_fraction = 1 - math.min((size - progress_size) / ((self.size - progress_size) / 8), 1)
-		local progress_delta = progress_size > 0 and self.progress_line_width - self.line_width or 0
-		line_width = self.line_width + (progress_delta * minimized_fraction)
-		fax = bax + (self.width - line_width) * progress
-		fbx = fax + line_width
-		line_width = line_width - 1
-	else
-		fax, fbx = bax, bax + self.width * progress
-	end
-
-	local foreground_size = fby - fay
-	local foreground_coordinates = round(fax) .. ',' .. fay .. ',' .. round(fbx) .. ',' .. fby -- for clipping
-
-	-- time starts 0.5 pixels in
-	local time_ax = bax + 0.5
-	local time_width = self.width - line_width - 1
-
-	-- time to x: calculates x coordinate so that it never lies inside of the line
-	local function t2x(time)
-		local x = time_ax + time_width * time / state.duration
-		return time <= state.time and x or x + line_width
-	end
-
-	-- Background
-	ass:new_event()
-	ass:pos(0, 0)
-	ass:append('{\\rDefault\\an7\\blur0\\bord0\\1c&H' .. bg .. '}')
-	ass:opacity(config.opacity.timeline)
-	ass:draw_start()
-	ass:rect_cw(bax, bay, fax, bby) --left of progress
-	ass:rect_cw(fbx, bay, bbx, bby) --right of progress
-	ass:rect_cw(fax, bay, fbx, fay) --above progress
-	ass:draw_stop()
-
-	-- Progress
-	local function draw_progress()
-		ass:rect(fax, fay, fbx, fby, {color = fga, opacity = config.opacity.position})
-	end
+	pen.fade = visibility
+	local ass, u = pen.ass, self.unit
+	local x0, wide, y = self.line_ax / u, self.width / u, self.line_y / u
+	local tall = 4 + 4 * math.max(self.thick, self.pressed and 1 or 0)
+	local top = y - tall / 2
+	local function t2x(time) return x0 + wide * clamp(0, time / state.duration, 1) end
 
 	-- Youtube heatmap
-	local function draw_heatmap()
-		if options.timeline_heatmap ~= 'no' and self.heatmap and config.opacity.heatmap > 0 and visibility > 0 then
-			local is_above = options.timeline_heatmap == 'above'
-			local height = math.min(40, size / self.size * 40)
-			local ax, ay = bax, is_above and (bay - height) or (bay + self.top_border)
-			local bx, by = bbx, is_above and bay or bby
-			local opts = {color = config.color.heatmap, opacity = config.opacity.heatmap * visibility}
-			local clip_ay = is_above and (ay - 10) or ay
-			opts.clip = string.format('\\clip(%d,%d,%d,%d)', ax, clip_ay, bx, by)
-			ass:smooth_curve(ax, ay, bx, by, self.heatmap, opts)
+	if options.timeline_heatmap ~= 'no' and self.heatmap and config.opacity.heatmap > 0 then
+		ass:smooth_curve(self.line_ax, self.line_y - 40 * u, self.line_bx, self.line_y - 4 * u, self.heatmap, {
+			color = config.color.heatmap, opacity = config.opacity.heatmap * visibility,
+			clip = string.format('\\clip(%d,%d,%d,%d)', self.line_ax, self.line_y - 50 * u, self.line_bx, self.line_y),
+		})
+	end
+
+	-- The track: brighter where it is loaded already
+	pen:box(x0, top, wide, tall, 0.3, {halo = pen.soft})
+	if state.uncached_ranges and options.timeline_cache then
+		local from = 0
+		local function loaded(to)
+			if to - from > 0.5 then pen:box(t2x(from), top, t2x(to) - t2x(from), tall, 0.22) end
 		end
-	end
-
-	-- Change draw order based on 'timeline_style' to keep the heatmap visible
-	if is_line then
-		draw_heatmap()
-		draw_progress()
-	else
-		draw_progress()
-		draw_heatmap()
-	end
-
-	-- Uncached ranges
-	if state.uncached_ranges then
-		local opts = {size = 80, anchor_y = fby}
-		local texture_char = visibility > 0 and 'b' or 'a'
-		local offset = opts.size / (visibility > 0 and 24 or 28)
 		for _, range in ipairs(state.uncached_ranges) do
-			if options.timeline_cache then
-				local ax = range[1] < 0.5 and bax or math.floor(t2x(range[1]))
-				local bx = range[2] > state.duration - 0.5 and bbx or math.ceil(t2x(range[2]))
-				opts.color, opts.opacity, opts.anchor_x = 'ffffff', 0.4 - (0.2 * visibility), bax
-				ass:texture(ax, fay, bx, fby, texture_char, opts)
-				opts.color, opts.opacity, opts.anchor_x = '000000', 0.6 - (0.2 * visibility), bax + offset
-				ass:texture(ax, fay, bx, fby, texture_char, opts)
+			loaded(range[1])
+			from = math.max(from, range[2])
+		end
+		loaded(state.duration)
+	end
+
+	-- Openings and endings
+	for _, range in ipairs(state.chapter_ranges) do
+		local ax, bx = t2x(range.start < 0.1 and 0 or range.start), t2x(math.min(range['end'], state.duration))
+		pen:box(ax, top, bx - ax, tall, clamp(0, range.opacity * 2, 0.7), {color = range.color})
+	end
+
+	-- By whole pixels: where nothing has moved nothing is drawn anew, which would otherwise be
+	-- the entire interface, for every frame of the video.
+	local now = round(t2x(state.time) * u) / u
+	pen:box(x0, top, now - x0, tall, 1, {color = fga})
+	if self.thick > 0.05 or self.pressed then
+		local r = 8 * math.max(self.thick, self.pressed and 1 or 0)
+		pen:box(now - r, y - r, r * 2, r * 2, 1, {round = r, color = fga})
+	end
+
+	-- Chapters: a gap in the line, and a mark over it that can be clicked
+	local hovered_chapter, reach = nil, 9
+	if config.opacity.chapters > 0 and #state.chapters > 0 then
+		local closest = math.huge
+		if self.is_hovered and not self.pressed then
+			for _, chapter in ipairs(state.chapters) do
+				local delta = math.abs(cursor.x / u - t2x(chapter.time))
+				if delta <= reach and delta < closest then hovered_chapter, closest = chapter, delta end
 			end
 		end
-	end
-
-	-- Custom ranges
-	for _, chapter_range in ipairs(state.chapter_ranges) do
-		local rax = chapter_range.start < 0.1 and bax or t2x(chapter_range.start)
-		local rbx = chapter_range['end'] > state.duration - 0.1 and bbx
-			or t2x(math.min(chapter_range['end'], state.duration))
-		ass:rect(rax, fay, rbx, fby, {color = chapter_range.color, opacity = chapter_range.opacity})
-	end
-
-	-- Chapters
-	local hovered_chapter = nil
-	if (config.opacity.chapters > 0 and (#state.chapters > 0 or state.ab_loop_a or state.ab_loop_b)) then
-		local diamond_radius = math.min(math.max(1, foreground_size * 0.8), self.chapter_size)
-		local diamond_radius_hovered = diamond_radius * 2
-		local diamond_border = options.timeline_border and math.max(options.timeline_border, 1) or 1
-
-		if diamond_radius > 0 then
-			local function draw_chapter(time, radius)
-				local chapter_x, chapter_y = t2x(time), fay - 1
-				ass:new_event()
-				ass:append(string.format(
-					'{\\pos(0,0)\\rDefault\\an7\\blur0\\yshad0.01\\bord%f\\1c&H%s\\3c&H%s\\4c&H%s\\1a&H%X&\\3a&H00&\\4a&H00&}',
-					diamond_border, fg, bg, bg, opacity_to_alpha(config.opacity.chapters)
-				))
-				ass:draw_start()
-				ass:move_to(chapter_x - radius, chapter_y)
-				ass:line_to(chapter_x, chapter_y - radius)
-				ass:line_to(chapter_x + radius, chapter_y)
-				ass:line_to(chapter_x, chapter_y + radius)
-				ass:draw_stop()
+		for _, chapter in ipairs(state.chapters) do
+			if chapter.time > 0.5 then
+				local x, hot = t2x(chapter.time), chapter == hovered_chapter
+				pen:box(x - 1.5, top - (hot and 10 or 5), 3, tall + (hot and 14 or 6), hot and 1 or 0.85, {color = hot and fga or fg})
 			end
-
-			if #state.chapters > 0 then
-				-- Find hovered chapter indicator
-				local closest_delta = math.huge
-
-				if self.proximity_raw < diamond_radius_hovered then
-					for i, chapter in ipairs(state.chapters) do
-						local chapter_x, chapter_y = t2x(chapter.time), fay - 1
-						local cursor_chapter_delta = math.sqrt((cursor.x - chapter_x) ^ 2 + (cursor.y - chapter_y) ^ 2)
-						if cursor_chapter_delta <= diamond_radius_hovered and cursor_chapter_delta < closest_delta then
-							hovered_chapter, closest_delta = chapter, cursor_chapter_delta
-							self.is_hovered = true
-						end
-					end
-				end
-
-				for i, chapter in ipairs(state.chapters) do
-					if chapter ~= hovered_chapter then draw_chapter(chapter.time, diamond_radius) end
-					local circle = {point = {x = t2x(chapter.time), y = fay - 1}, r = diamond_radius_hovered}
-					if visibility > 0 and chapter == hovered_chapter then
-						cursor:zone('primary_down', circle, function()
-							mp.commandv('seek', chapter.time, 'absolute+exact')
-						end)
-					end
-				end
-
-				-- Render hovered chapter above others
-				if hovered_chapter then
-					draw_chapter(hovered_chapter.time, diamond_radius_hovered)
-					timestamp_gap = tooltip_gap + round(diamond_radius_hovered)
-				else
-					timestamp_gap = tooltip_gap + round(diamond_radius)
-				end
-			end
-
-			-- A-B loop indicators
-			local has_a, has_b = state.ab_loop_a and state.ab_loop_a >= 0, state.ab_loop_b and state.ab_loop_b > 0
-			local ab_radius = round(math.min(math.max(8, foreground_size * 0.25), foreground_size))
-
-			---@param time number
-			---@param kind 'a'|'b'
-			local function draw_ab_indicator(time, kind)
-				local x = t2x(time)
-				ass:new_event()
-				ass:append(string.format(
-					'{\\pos(0,0)\\rDefault\\an7\\blur0\\yshad0.01\\bord%f\\1c&H%s\\3c&H%s\\4c&H%s\\1a&H%X&\\3a&H00&\\4a&H00&}',
-					diamond_border, fg, bg, bg, opacity_to_alpha(config.opacity.chapters)
-				))
-				ass:draw_start()
-				ass:move_to(x, fby - ab_radius)
-				if kind == 'b' then ass:line_to(x + 3, fby - ab_radius) end
-				ass:line_to(x + (kind == 'a' and 0 or ab_radius), fby)
-				ass:line_to(x - (kind == 'b' and 0 or ab_radius), fby)
-				if kind == 'a' then ass:line_to(x - 3, fby - ab_radius) end
-				ass:draw_stop()
-			end
-
-			if has_a then draw_ab_indicator(state.ab_loop_a, 'a') end
-			if has_b then draw_ab_indicator(state.ab_loop_b, 'b') end
+		end
+		if hovered_chapter then
+			cursor:zone('primary_down', {
+				ax = (t2x(hovered_chapter.time) - reach) * u, bx = (t2x(hovered_chapter.time) + reach) * u, ay = self.ay, by = self.by,
+			}, function() mp.commandv('seek', hovered_chapter.time, 'absolute+exact') end)
 		end
 	end
 
-	local function draw_timeline_timestamp(x, y, align, timestamp, opts)
-		opts.color, opts.border_color = fgt, fga
-		opts.clip = '\\clip(' .. foreground_coordinates .. ')'
-		local func = options.time_precision > 0 and ass.timestamp or ass.txt
-		func(ass, x, y, align, timestamp, opts)
-		opts.color, opts.border_color = bgt, bg
-		opts.clip = '\\iclip(' .. foreground_coordinates .. ')'
-		func(ass, x, y, align, timestamp, opts)
+	-- A-B loop
+	local has_a, has_b = state.ab_loop_a and state.ab_loop_a >= 0, state.ab_loop_b and state.ab_loop_b > 0
+	if has_a and has_b then
+		local a, b = t2x(math.min(state.ab_loop_a, state.ab_loop_b)), t2x(math.max(state.ab_loop_a, state.ab_loop_b))
+		pen:box(a, y + tall / 2 + 3, b - a, 2, 0.9, {color = fga})
 	end
-
-	-- Time values
-	if text_opacity > 0 then
-		local time_opts = {size = self.font_size, opacity = text_opacity, border = 2 * state.scale}
-		-- Upcoming cache time
-		local cache_duration = state.cache_duration and state.cache_duration / state.speed or nil
-		if cache_duration and options.buffered_time_threshold > 0
-			and cache_duration < options.buffered_time_threshold then
-			local margin = 5 * state.scale
-			local x, align = fbx + margin, 4
-			local cache_opts = {
-				size = self.font_size * 0.8, opacity = text_opacity * 0.6, border = options.text_border * state.scale,
-			}
-			local human = round(cache_duration) .. 's'
-			local width = text_width(human, cache_opts)
-			local time_width = timestamp_width(state.time_human, time_opts)
-			local time_width_end = timestamp_width(state.destination_time_human, time_opts)
-			local min_x, max_x = bax + spacing + margin + time_width, bbx - spacing - margin - time_width_end
-			if x < min_x then x = min_x elseif x + width > max_x then x, align = max_x, 6 end
-			draw_timeline_timestamp(x, fcy, align, human, cache_opts)
-		end
-
-		-- Elapsed time
-		if state.time_human then
-			draw_timeline_timestamp(bax + spacing, fcy, 4, state.time_human, time_opts)
-		end
-
-		-- End time
-		if state.destination_time_human then
-			draw_timeline_timestamp(bbx - spacing, fcy, 6, state.destination_time_human, time_opts)
+	for _, mark in ipairs({{has_a and state.ab_loop_a, 'A'}, {has_b and state.ab_loop_b, 'B'}}) do
+		if mark[1] then
+			pen:box(t2x(mark[1]) - 1, top - 6, 2, tall + 14, 1, {color = fga})
+			pen:text(t2x(mark[1]) + (mark[2] == 'A' and -10 or 10), y + 14, mark[2], 15, {an = 5, bold = true})
 		end
 	end
 
-	-- Hovered time and chapter
-	local rendered_thumbnail = false
-	if (self.proximity_raw <= 0 or self.pressed or hovered_chapter) and not Elements:v('speed', 'dragging') then
-		local cursor_x = hovered_chapter and t2x(hovered_chapter.time) or cursor.x
-		local hovered_seconds = hovered_chapter and hovered_chapter.time or self:get_time_at_x(cursor.x)
+	-- What the cursor points at, or the title
+	local rendered_thumbnail, pictured = false, false
+	if (self.is_hovered or self.pressed) and not Elements:v('speed', 'dragging') then
+		local seconds = hovered_chapter and hovered_chapter.time or self:get_time_at_x(cursor.x)
+		local at = hovered_chapter and t2x(hovered_chapter.time) or clamp(x0, cursor.x / u, x0 + wide)
+		if not hovered_chapter then pen:box(at - 1, y - 10, 2, 20, 0.9) end
 
-		-- Cursor line
-		-- 0.5 to switch when the pixel is half filled in
-		local color = ((fax - 0.5) < cursor_x and cursor_x < (fbx + 0.5)) and bg or fg
-		local ax, ay, bx, by = cursor_x - 0.5, fay, cursor_x + 0.5, fby
-		ass:rect(ax, ay, bx, by, {color = color, opacity = 0.33})
-		local tooltip_anchor = {ax = ax, ay = ay - self.top_border, bx = bx, by = by}
+		local label, name = format_time(seconds, state.duration), nil
+		if config.opacity.chapters > 0 and #state.chapters > 0 then
+			local _, chapter = itable_find(state.chapters, function(c) return seconds >= c.time end, #state.chapters, 1)
+			if chapter and not chapter.is_end_only then name = stage.short(chapter.title, 20, 460) end
+		end
+		local size = 26
+		local label_width = stage.width(label, size)
+		local total = label_width + (name and stage.width(name, 20) + 16 or 0)
+		local left = clamp(x0, at - total / 2, x0 + wide - total)
+		pen:text(left, y - 38, label, size, {bold = true, halo = true})
+		if name then pen:text(left + label_width + 16, y - 37, name, 20, {alpha = 0.9, halo = true}) end
 
-		-- Timestamp
-		local opts = {
-			size = self.font_size, offset = timestamp_gap, margin = tooltip_gap, timestamp = options.time_precision > 0,
-		}
-		local hovered_time_human = format_time(hovered_seconds, state.duration)
-		opts.width_overwrite = timestamp_width(hovered_time_human, opts)
-		tooltip_anchor = ass:tooltip(tooltip_anchor, hovered_time_human, opts)
-
-		-- Thumbnail
-		if not thumbnail.disabled
+		-- What it shows there, from the server's previews or a viewer's own thumbfast
+		if seek_picture.show('timeline', seconds, at, y - 62, x0, x0 + wide, u) then
+			pictured = true
+		elseif not thumbnail.disabled
 			and (not self.pressed or self.pressed.distance < 5)
 			and thumbnail.width ~= 0
 			and thumbnail.height ~= 0
 		then
-			local border = math.ceil(math.max(2, state.radius / 2) * state.scale)
-			local thumb_x_margin, thumb_y_margin = border + tooltip_gap + bax, border + tooltip_gap
-			local thumb_width, thumb_height = thumbnail.width, thumbnail.height
-			local thumb_x = round(clamp(
-				thumb_x_margin,
-				cursor_x - thumb_width / 2,
-				display.width - thumb_width - thumb_x_margin
-			))
-			local thumb_y = round(tooltip_anchor.ay - thumb_y_margin - thumb_height)
-			local ax, ay = (thumb_x - border), (thumb_y - border)
-			local bx, by = (thumb_x + thumb_width + border), (thumb_y + thumb_height + border)
-			ass:rect(ax, ay, bx, by, {
-				color = bg,
-				border = 1,
-				opacity = {main = config.opacity.thumbnail, border = 0.08 * config.opacity.thumbnail},
-				border_color = fg,
-				radius = state.radius,
-			})
-			local thumb_seconds = (state.rebase_start_time == false and state.start_time) and
-				(hovered_seconds - state.start_time) or hovered_seconds
-			mp.commandv('script-message-to', 'thumbfast', 'thumb', thumb_seconds, thumb_x, thumb_y)
+			local w, h = thumbnail.width / u, thumbnail.height / u
+			local x, top = clamp(x0, at - w / 2, x0 + wide - w), y - 62 - h
+			pen:box(x - 2, top - 2, w + 4, h + 4, 0.6, {color = bg})
+			local thumb_seconds = (state.rebase_start_time == false and state.start_time) and (seconds - state.start_time) or seconds
+			mp.commandv('script-message-to', 'thumbfast', 'thumb', thumb_seconds, round(x * u), round(top * u))
 			self.has_thumbnail, rendered_thumbnail = true, true
-			tooltip_anchor.ay = ay
 		end
-
-		-- Chapter title
-		if config.opacity.chapters > 0 and #state.chapters > 0 then
-			local _, chapter = itable_find(state.chapters, function(c) return hovered_seconds >= c.time end,
-				#state.chapters, 1)
-			if chapter and not chapter.is_end_only then
-				ass:tooltip(tooltip_anchor, chapter.title_wrapped, {
-					size = self.font_size,
-					offset = tooltip_gap,
-					responsive = false,
-					bold = true,
-					width_overwrite = chapter.title_wrapped_width * self.font_size,
-					lines = chapter.title_lines,
-					margin = tooltip_gap,
-				})
-			end
+	elseif self.title_y and self.title and state.is_video then
+		local ty, room = self.title_y / u, wide
+		if self.number then
+			pen:text(x0 + wide, ty + 4, self.number, 21, {an = 6, alpha = 0.9, halo = true})
+			room = room - stage.width(self.number, 21) - 40
 		end
+		pen:text(x0, ty, stage.short(self.title, 38, room), 38, {font = stage.SERIF, halo = true})
 	end
-
-	-- Clear thumbnail
+	if not pictured then seek_picture.hide('timeline') end
 	if not rendered_thumbnail then self:clear_thumbnail() end
 
 	return ass

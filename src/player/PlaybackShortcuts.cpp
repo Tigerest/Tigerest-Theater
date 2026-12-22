@@ -108,6 +108,9 @@ QList<Action> buildActions()
       "script-message tigerest-apply-profile tigerest-liveaction", keys({"Alt+2"}), "quality");
   add("quality-aggressive", "picture", QStringLiteral("切换到激进测试画质"),
       "script-message tigerest-apply-profile tigerest-aggressive-test", keys({"Alt+3"}), "quality");
+  add("brightness-up", "picture", QStringLiteral("画面调亮"), "no-osd add brightness 2", {}, "", QString(),
+      QStringLiteral("画面左边的滑杆也可以调亮度，右键单击滑杆恢复。"));
+  add("brightness-down", "picture", QStringLiteral("画面调暗"), "no-osd add brightness -2", {});
   add("deband", "picture", QStringLiteral("开关去色带"), "cycle deband", keys({"Alt+d"}));
   add("interpolation", "picture", QStringLiteral("开关 mpv 时间插帧"), "cycle interpolation", keys({"Alt+i"}));
   add("screenshot", "picture", QStringLiteral("截图（含字幕）"), "screenshot", keys({"s"}));

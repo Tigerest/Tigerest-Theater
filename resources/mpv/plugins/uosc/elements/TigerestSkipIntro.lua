@@ -29,7 +29,6 @@ function TigerestSkipIntro:init()
 	self.seeking = false
 	---@type string|false|nil The rectangle last published; nil before the first.
 	self.published = nil
-	self.font_size = 0
 	self:publish()
 	-- Read natively: as a string, a user-data value arrives JSON-encoded once more.
 	self:observe_mp_property(PROPERTY, 'native', function(_, value) self:set_intro(value) end)
@@ -104,18 +103,14 @@ function TigerestSkipIntro:publish()
 		shown and {ax = self.ax, ay = self.ay, bx = self.bx, by = self.by} or false)
 end
 
--- Above the controls and clear of the volume slider on the right edge. Worked
+-- Above the bar and clear of the volume slider on the right edge. Worked
 -- out when the button is shown, from where those elements are now: the events
 -- that announce their layout reach this element before some of them have moved.
 function TigerestSkipIntro:layout()
-	local scale = state.scale
-	self.font_size = round(18 * scale)
-	local height, padding, margin = round(42 * scale), round(20 * scale), round(20 * scale)
-	-- Four full-width characters, each one em wide.
-	local width = self.font_size * 4 + padding * 2
-	local border = Elements:v('window_border', 'size', 0)
-	local bottom = (Elements:v('controls', 'ay') or Elements:v('timeline', 'ay') or display.height - border) - margin
-	local right = (options.volume == 'right' and Elements:v('volume', 'ax') or display.width - border) - margin
+	local m = stage.measures()
+	local width, height = round(150 * m.u), round(52 * m.u)
+	local bottom = m.top - round(12 * m.u)
+	local right = m.bx - round(options.volume == 'right' and 50 * m.u or 0)
 	local ax, ay = right - width, bottom - height
 	if ax ~= self.ax or ay ~= self.ay or right ~= self.bx or bottom ~= self.by then
 		self:set_coordinates(ax, ay, right, bottom)
@@ -127,28 +122,20 @@ function TigerestSkipIntro:on_prop_time() self:decide() end
 
 function TigerestSkipIntro:render()
 	-- A menu owns the screen while its curtain is up.
-	if not self:has_button() or Elements.curtain.opacity > 0 then return end
+	if not self:has_button() or Elements.curtain.opacity > 0 or stage.page then return end
 	self:publish()
 
 	-- The callback runs on the next tick, as for UOSC's own buttons: a handler
 	-- that changes the element stack must not see the click that started it.
 	cursor:zone('primary_down', self, function() mp.add_timeout(0.01, function() self:skip() end) end)
 
-	local ass = assdraw.ass_new()
 	local hover = self.proximity_raw <= 0
-	ass:rect(self.ax, self.ay, self.bx, self.by, {
-		color = hover and fg or bg,
-		radius = state.radius,
-		opacity = hover and 0.95 or 0.72,
-		border = 1,
-		border_color = fg,
-	})
-	ass:txt(round((self.ax + self.bx) / 2), round((self.ay + self.by) / 2), 5, LABEL, {
-		size = self.font_size,
-		bold = true,
-		color = hover and bg or fg,
-	})
-	return ass
+	local u = stage.unit()
+	local pen = stage.pen(u)
+	local x, y, w, h = self.ax / u, self.ay / u, (self.bx - self.ax) / u, (self.by - self.ay) / u
+	pen:box(x, y, w, h, hover and 0.96 or 0.62, {color = hover and fg or bg, round = 8})
+	pen:text(x + w / 2, y + h / 2, LABEL, 22, {an = 5, bold = true, color = hover and bg or fg})
+	return pen.ass
 end
 
 return TigerestSkipIntro

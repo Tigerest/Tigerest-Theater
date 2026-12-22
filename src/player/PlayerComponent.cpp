@@ -54,6 +54,10 @@
 #include "interpolation/NativeInterpolationPolicy.h"
 #endif
 #include "AlbumArtProvider.h"
+#include "EpisodeStills.h"
+#include "SeekPreviews.h"
+#include "PageGround.h"
+#include "utils/AddressFamilyRace.h"
 #include "input/InputComponent.h"
 #include <MpvController>
 
@@ -922,6 +926,8 @@ bool PlayerComponent::load(const QString& url, const QVariantMap& options, const
   // The previous item's intro. The page publishes this item's after the
   // load, which can be before a deferred load reaches mpv.
   m_introSkip.clear();
+  if (m_seekPreviews)
+    m_seekPreviews->setSource({});
   return loadMedia(url, options, metadata, audioStream, subtitleStream,
                    loadMode);
 }
@@ -1150,6 +1156,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   // Local playback uses no online service; the danmaku script stays idle.
   setIdentityProperty(QStringLiteral("user-data/tigerest/local-playback"), localPlayback);
   setIdentityProperty(QStringLiteral("user-data/tigerest/intro-skip"), m_introSkip);
+  setIdentityProperty(QStringLiteral("user-data/tigerest/seek-picture"), m_seekPicture);
   bool identityReady = true;
   identityReady = setIdentityProperty(identityRoot + QStringLiteral("item-id"),
                                       playbackIdentity.itemId) && identityReady;
@@ -2205,6 +2212,31 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       if (msg->num_args >= 1 && strcmp(msg->args[0], "tigerest-pro-toggle") == 0)
       {
         setProMode(!m_proMode);
+        break;
+      }
+      if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-stills") == 0)
+      {
+        if (m_episodeStills)
+          m_episodeStills->request(QByteArray(msg->args[1]));
+        break;
+      }
+      if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-page-ground") == 0)
+      {
+        if (!m_pageGround)
+        {
+          m_pageGround = new PageGround(ProfileManager::activeProfile().cacheDir("stills"), this);
+          connect(m_pageGround, &PageGround::changed, this, [this](const QJsonObject& ground) {
+            if (m_mpv)
+              m_mpv->setPropertyAsync("user-data/tigerest/page-ground", QString::fromUtf8(QJsonDocument(ground).toJson(QJsonDocument::Compact)));
+          });
+        }
+        m_pageGround->request(QByteArray(msg->args[1]));
+        break;
+      }
+      if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-seek-picture") == 0)
+      {
+        if (m_seekPreviews)
+          m_seekPreviews->request(QByteArray(msg->args[1]));
         break;
       }
       if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-playlist-item") == 0)
@@ -4916,7 +4948,99 @@ void PlayerComponent::setWebPlaylist(const QVariantList& playlist, const QString
     m_mpv->setPropertyAsync("user-data/tigerest/web-playlist",
                             QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
   }
+  publishPlaylistDetails();
   emit webPlaylistChanged(playlist, currentItemId);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+static void prepareServerRequest(QNetworkRequest& request)
+{
+  raceAddressFamilies(request);
+  request.setRawHeader("User-Agent", SystemComponent::Get().getUserAgent().toUtf8());
+  request.setSslConfiguration(SystemComponent::Get().getSSLConfiguration());
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::setSeekPreviews(const QString& address)
+{
+  if (!m_seekPreviews)
+  {
+    if (address.isEmpty())
+      return;
+    m_seekPreviews = new SeekPreviews(ProfileManager::activeProfile().cacheDir("stills"), prepareServerRequest, this);
+    m_seekPreviews->setIgnoreTlsErrors([]() { return SettingsComponent::Get().ignoreSSLErrors(); });
+    connect(m_seekPreviews, &SeekPreviews::changed, this, [this](const QJsonObject& state) {
+      // A deferred load sets it again, as it does the intro marker.
+      m_seekPicture = state.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
+      if (m_mpv)
+        m_mpv->setPropertyAsync("user-data/tigerest/seek-picture", m_seekPicture);
+    });
+  }
+  m_seekPreviews->setSource(address);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::setPlaylistDetails(const QVariantMap& details)
+{
+  m_playlistDetails = details;
+  if (!m_mpv)
+    return;
+  QJsonObject items;
+  const auto given = details.value(QStringLiteral("items")).toMap();
+  for (auto entry = given.cbegin(); entry != given.cend(); ++entry)
+  {
+    const auto item = entry.value().toMap();
+    QJsonObject lean;
+    // As for the queue: no addresses.
+    for (const auto& key : {QStringLiteral("plot"), QStringLiteral("minutes"), QStringLiteral("played"), QStringLiteral("date")})
+    {
+      if (item.contains(key))
+        lean.insert(key, QJsonValue::fromVariant(item.value(key)));
+    }
+    items.insert(entry.key(), lean);
+  }
+  const QJsonObject data{{QStringLiteral("series"), details.value(QStringLiteral("series")).toString()},
+                         {QStringLiteral("offer_next"), details.value(QStringLiteral("offerNext")).toBool()},
+                         {QStringLiteral("auto_next"), details.value(QStringLiteral("autoNext"), true).toBool()},
+                         {QStringLiteral("items"), items}};
+  m_mpv->setPropertyAsync("user-data/tigerest/episodes",
+                          QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+  publishPlaylistDetails();
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::publishPlaylistDetails()
+{
+  if (m_webPlaylist.isEmpty() || m_playlistDetails.isEmpty())
+  {
+    if (m_episodeStills)
+      m_episodeStills->clear();
+    return;
+  }
+  if (!m_episodeStills)
+  {
+    m_episodeStills = new EpisodeStills(ProfileManager::activeProfile().cacheDir("stills"), prepareServerRequest, this);
+    m_episodeStills->setIgnoreTlsErrors([]() { return SettingsComponent::Get().ignoreSSLErrors(); });
+    connect(m_episodeStills, &EpisodeStills::ready, this, [this](const QJsonObject& stills) {
+      if (m_mpv)
+        m_mpv->setPropertyAsync("user-data/tigerest/stills",
+                                QString::fromUtf8(QJsonDocument(stills).toJson(QJsonDocument::Compact)));
+    });
+  }
+  const auto details = m_playlistDetails.value(QStringLiteral("items")).toMap();
+  QVector<EpisodeStills::Picture> pictures;
+  int current = -1;
+  for (const auto& entry : std::as_const(m_webPlaylist))
+  {
+    const QString id = entry.toMap().value(QStringLiteral("PlaylistItemId")).toString();
+    if (id.isEmpty())
+      continue;
+    if (id == m_currentWebPlaylistItemId)
+      current = int(pictures.size());
+    const auto detail = details.value(id).toMap();
+    pictures.append({id, detail.value(QStringLiteral("picture")).toString(), detail.value(QStringLiteral("large")).toString()});
+  }
+  m_episodeStills->setPictures(pictures, current);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

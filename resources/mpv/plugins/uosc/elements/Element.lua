@@ -23,6 +23,8 @@ function Element:init(id, props)
 	self.forced_visibility = nil
 	---@type boolean Show this element even when curtain is visible.
 	self.ignores_curtain = false
+	---@type boolean Whether it shows with the control bar (`stage.bar`).
+	self.in_bar = false
 	---@type nil|string ID of an element from which this one should inherit visibility.
 	self.anchor_id = nil
 	---@type fun()[] Disposer functions called when element is destroyed.
@@ -103,18 +105,25 @@ function Element:get_visibility()
 	local min_order = (Elements.curtain.opacity > 0 and not self.ignores_curtain) and Elements.curtain.render_order or 0
 	if self.render_order < min_order then return 0 end
 
+	-- A page has the window to itself; what is changed by key or wheel still shows for a moment.
+	if stage.page and not self.ignores_curtain and self.render_order < 900 then
+		return self.is_side and stage.page ~= 'set' and self.forced_visibility or 0
+	end
+
 	-- Persistency
 	if self:is_persistent() then return 1 end
 
 	-- Forced visibility
-	if self.forced_visibility then return math.max(self.forced_visibility, self.min_visibility) end
+	-- What belongs to the control bar comes and goes with it.
+	local bar = self.in_bar and stage.bar or 0
+	if self.forced_visibility then return math.max(self.forced_visibility, self.min_visibility, bar) end
 
 	-- Anchor inheritance
 	-- If anchor returns -1, it means all attached elements should force hide.
 	local anchor = self.anchor_id and Elements[self.anchor_id]
 	local anchor_visibility = anchor and anchor:get_visibility() or 0
 
-	return anchor_visibility == -1 and 0 or math.max(self.proximity, anchor_visibility, self.min_visibility)
+	return anchor_visibility == -1 and 0 or math.max(self.proximity, anchor_visibility, self.min_visibility, bar)
 end
 
 -- Call method if it exists

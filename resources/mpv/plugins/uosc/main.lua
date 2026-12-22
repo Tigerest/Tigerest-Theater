@@ -22,6 +22,9 @@ defaults = {
 	timeline_size = 40,
 	progress = 'windowed',
 	progress_size = 2,
+	bar_shade = false,
+	seek_pictures = true,
+	page_gradient = true,
 	progress_line_width = 20,
 	timeline_persistency = '',
 	timeline_border = 1,
@@ -236,7 +239,7 @@ config = {
 	end)(),
 	color = table_copy(config_defaults.color),
 	opacity = table_copy(config_defaults.opacity),
-	cursor_leave_fadeout_elements = {'timeline', 'volume', 'top_bar', 'controls'},
+	cursor_leave_fadeout_elements = {'timeline', 'volume', 'brightness', 'top_bar', 'controls'},
 	timeline_step = 5,
 	timeline_step_flag = '',
 }
@@ -488,6 +491,8 @@ Menu = require('elements/Menu')
 require('lib/utils')
 require('lib/text')
 require('lib/ass')
+stage = require('lib/stage')
+seek_picture = require('lib/seek_picture')
 require('lib/menus')
 local emby_playlist = require('lib/emby_playlist')
 
@@ -560,10 +565,9 @@ function update_margins()
 	-- margins are normalized to window size
 	local left, right, top, bottom = 0, 0, 0, 0
 
-	if causes_margin(controls) then
-		bottom = (display.height - controls.ay) / display.height
-	elseif causes_margin(timeline) then
-		bottom = (display.height - timeline.ay) / display.height
+	-- The timeline lies above the buttons, so it is what ends the free part of the window.
+	if causes_margin(controls) or causes_margin(timeline) then
+		bottom = (display.height - stage.measures().top) / display.height
 	end
 
 	if causes_margin(top_bar) then top = top_bar.title_by / display.height end
@@ -862,7 +866,10 @@ bind_command('toggle-ui', function() Elements:toggle({'timeline', 'controls', 'v
 bind_command('flash-ui', function() Elements:flash({'timeline', 'controls', 'volume', 'top_bar'}) end)
 bind_command('flash-timeline', function() Elements:flash({'timeline'}) end)
 bind_command('flash-top-bar', function() Elements:flash({'top_bar'}) end)
-bind_command('flash-volume', function() Elements:flash({'volume'}) end)
+-- The host sends this with every turn of the wheel, also where the wheel does something else.
+bind_command('flash-volume', function()
+	if not stage.page and not cursor:find_zone('wheel_up') then Elements:flash({'volume'}) end
+end)
 bind_command('flash-speed', function() Elements:flash({'speed'}) end)
 bind_command('flash-pause-indicator', function() Elements:flash({'pause_indicator'}) end)
 bind_command('flash-progress', function() Elements:flash({'progress'}) end)
@@ -1016,13 +1023,18 @@ local open_emby_playlist = create_self_updating_menu_opener({
 })
 bind_command('items', function()
 	if emby_playlist.read() then
-		open_emby_playlist()
+		-- The page with the season's pictures, or the plain list where it has no room.
+		if not Elements:maybe('tigerest_pages', 'toggle', 'list') then open_emby_playlist() end
 	elseif state.has_playlist then
 		mp.command('script-binding uosc/playlist')
 	else
 		mp.command('script-binding uosc/open-file')
 	end
 end)
+bind_command('settings', function()
+	if not Elements:maybe('tigerest_pages', 'toggle', 'set') then mp.command('script-binding uosc/menu') end
+end)
+bind_command('flash-brightness', function() Elements:flash({'brightness'}) end)
 bind_command('next', function() if not emby_playlist.navigate(1) then navigate_item(1) end end)
 bind_command('prev', function() if not emby_playlist.navigate(-1) then navigate_item(-1) end end)
 bind_command('next-file', function() navigate_directory(1) end)
@@ -1213,6 +1225,9 @@ local constructors = {
 	window_border = require('elements/WindowBorder'),
 	buffering_indicator = require('elements/BufferingIndicator'),
 	pause_indicator = require('elements/PauseIndicator'),
+	tigerest_stage = require('elements/TigerestStage'),
+	tigerest_pages = require('elements/TigerestPages'),
+	brightness = require('elements/TigerestBrightness'),
 	tigerest_exit = require('elements/TigerestExit'),
 	tigerest_skip_intro = require('elements/TigerestSkipIntro'),
 	top_bar = require('elements/TopBar'),

@@ -7,6 +7,8 @@ function TigerestExit:new() return Class.new(self) --[[@as TigerestExit]] end
 function TigerestExit:init()
 	Button.init(self, 'tigerest_exit', {
 		icon = 'close',
+		halo = true,
+		size = 34,
 		tooltip = '退出播放并返回媒体库',
 		on_click = function() mp.command('stop') end,
 		render_order = 9998,
@@ -19,9 +21,9 @@ function TigerestExit:init()
 end
 
 function TigerestExit:update_dimensions()
-	local margin = round(12 * state.scale)
-	local size = round(44 * state.scale)
-	self:set_coordinates(margin, margin, margin + size, margin + size)
+	local m = stage.measures()
+	local half = round(26 * m.u)
+	self:set_coordinates(m.ax - round(12 * m.u), m.upper - half, m.ax + round(40 * m.u), m.upper + half)
 end
 
 function TigerestExit:on_display() self:update_dimensions() end

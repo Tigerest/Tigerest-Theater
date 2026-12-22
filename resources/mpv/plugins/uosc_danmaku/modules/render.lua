@@ -51,14 +51,55 @@ local function update_presentation()
     end
 end
 
+-- Tigerest: a page of the player interface gives the picture a place of its own, and the
+-- comments go with it. `user-data/tigerest/stage/rect` says where the window they are laid out
+-- for would lie now (l, t and the size s, in parts of the window) and where they end (clip).
+-- The overlay is made larger instead of the text smaller: size, outline and spacing all follow.
+local stage = {l = 0, t = 0, s = 1, ox = 0, oy = 0, clip = ''}
+
+local function place_stage(width, height)
+    if stage.s == 1 then
+        stage.ox, stage.oy, stage.clip = 0, 0, ''
+        return width, height
+    end
+    local w, h = width / stage.s, height / stage.s
+    local edge = stage.edge
+    stage.ox, stage.oy = stage.l * w, stage.t * h
+    stage.clip = edge and string.format('\\clip(%.1f,%.1f,%.1f,%.1f)', edge[1] * w, edge[2] * h, edge[3] * w, edge[4] * h) or ''
+    return w, h
+end
+
+-- A fixed comment carries its place in its text.
+local function placed(text)
+    if stage.s == 1 then return text end
+    return (text:gsub('\\pos%((%-?[%d.]+), *(%-?[%d.]+)%)', function(x, y)
+        return string.format('\\pos(%.1f,%.1f)', x + stage.ox, y + stage.oy)
+    end))
+end
+
+-- What a comment says stays the same while it crosses the screen: worked out once, not at
+-- every refresh.
+local function prepared(event)
+    if event.prepared_from ~= event.text then
+        local text = event.text
+        if event.move then text = text:gsub("\\move%(.-%)", "") end
+        text = text:gsub("&#%d+;", "")
+        event.prepared = text:gsub("\\fs(%d+)", function(size)
+            return string.format("\\fs%d", math.floor((tonumber(size) or 0) * 1.5))
+        end)
+        event.prepared_from = event.text
+    end
+    return event.prepared
+end
+
 local function realtime_position_text(event, pos, displayarea)
     if not event.move then
         local _, current_y = unpack(event.pos)
         if not current_y or tonumber(current_y) > displayarea then return end
         if event.style ~= "SP" and event.style ~= "MSG" then
-            return string.format("{\\an8}%s", event.text)
+            return "{\\an8}" .. placed(prepared(event))
         else
-            return string.format("{\\an7}%s", event.text)
+            return "{\\an7}" .. placed(prepared(event))
         end
     end
 
@@ -71,14 +112,29 @@ local function realtime_position_text(event, pos, displayarea)
     local current_x = tonumber(x1 + (x2 - x1) * progress)
     local current_y = tonumber(y1 + (y2 - y1) * progress)
 
-    -- 移除 \move 标签并应用当前坐标
-    local clean_text = event.text:gsub("\\move%(.-%)", "")
     if current_y > displayarea then return end
+    local clean_text = prepared(event)
     if event.style ~= "SP" and event.style ~= "MSG" then
-        return string.format("{\\pos(%.1f,%.1f)\\an8}%s", current_x, current_y, clean_text)
+        return string.format("{\\pos(%.1f,%.1f)\\an8}%s", current_x + stage.ox, current_y + stage.oy, clean_text)
     else
-        return string.format("{\\pos(%.1f,%.1f)\\an7}%s", current_x, current_y, clean_text)
+        return string.format("{\\pos(%.1f,%.1f)\\an7}%s", current_x + stage.ox, current_y + stage.oy, clean_text)
     end
+end
+
+-- Comments at the top and bottom stand still, and mostly there are none: mpv lays all of its
+-- overlays out again whenever one of them changes.
+local on_screen = {} -- not kept in the overlay: mpv is sent every field of it
+local function present(overlay, res_x, res_y, z, data)
+    if on_screen[overlay] == data and overlay.res_x == res_x and overlay.res_y == res_y then return end
+    overlay.res_x, overlay.res_y, overlay.z, overlay.data = res_x, res_y, z, data
+    on_screen[overlay] = data
+    overlay:update()
+end
+
+local function clear()
+    overlay_low:remove()
+    overlay_high:remove()
+    on_screen = {}
 end
 
 function render(pos_arg)
@@ -95,8 +151,7 @@ function render(pos_arg)
     end
 
     if not pos then
-        overlay_low:remove()
-        overlay_high:remove()
+        clear()
         return
     end
 
@@ -112,6 +167,7 @@ function render(pos_arg)
         fontsize = options.fontsize - ratio * 2
     end
 
+    local res_x, res_y = place_stage(width, height)
     local ass_events_low = {}
     local ass_events_high = {}
     local max_display = math.max(options.scrolltime, options.fixtime)
@@ -120,10 +176,8 @@ function render(pos_arg)
     -- 跳过已结束的弹幕
     local lo = binary_search(COMMENTS, window_start, function(item) return item.start_time end)
 
-    local re_entity = "&#%d+;"
-    local re_fs = "\\fs(%d+)"
-    local ass_prefix = string.format("{\\rDefault\\fn%s\\fs%d\\c&HFFFFFF&\\alpha&H%s\\bord%s\\shad%s\\b%s\\q2}",
-        fontname, fontsize, alpha, options.outline, options.shadow, options.bold and "1" or "0")
+    local ass_prefix = string.format("{\\rDefault\\fn%s\\fs%d\\c&HFFFFFF&\\alpha&H%s\\bord%s\\shad%s\\b%s\\q2%s}",
+        fontname, fontsize, alpha, options.outline, options.shadow, options.bold and "1" or "0", stage.clip)
 
     for i = lo, #COMMENTS do
         local event = COMMENTS[i]
@@ -133,17 +187,6 @@ function render(pos_arg)
         if event.end_time >= pos then
             -- The bottom fifth of the picture stays clear for subtitles.
             local text = realtime_position_text(event, pos, height * math.min(options.displayarea, 0.8))
-            if text then
-                text = text:gsub(re_entity, "")
-            end
-
-            if text and text:match(re_fs) then
-                text = text:gsub(re_fs, function(size)
-                    local n = tonumber(size) or 0
-                    return string.format("\\fs%d", math.floor(n * 1.5))
-                end)
-            end
-
             -- 构建 ASS 字符串
             local ass_text = text and (ass_prefix .. text)
             if ass_text then
@@ -157,17 +200,8 @@ function render(pos_arg)
     end
 
     -- 写入低层（滚动）和高层（顶/底）overlay，并设置 z 值以控制堆叠
-    overlay_low.res_x = width
-    overlay_low.res_y = height
-    overlay_low.z = 0
-    overlay_low.data = table.concat(ass_events_low, '\n')
-    overlay_low:update()
-
-    overlay_high.res_x = width
-    overlay_high.res_y = height
-    overlay_high.z = 1
-    overlay_high.data = table.concat(ass_events_high, '\n')
-    overlay_high:update()
+    present(overlay_low, res_x, res_y, 0, table.concat(ass_events_low, '\n'))
+    present(overlay_high, res_x, res_y, 1, table.concat(ass_events_high, '\n'))
     if trace_pacing then msg.log('stats', string.format('value %.6f danmaku-pos', pos)) end
 end
 
@@ -202,8 +236,7 @@ local function time_pos_callback(_, time_pos)
             frame_timer:resume()
         end
     else
-        overlay_low:remove()
-        overlay_high:remove()
+        clear()
     end
 end
 
@@ -352,8 +385,7 @@ function hide_danmaku_func()
     stop_time_observer()
     mp.set_property_bool(HAS_DANMAKU, false)
     set_danmaku_visibility(false)
-    overlay_low:remove()
-    overlay_high:remove()
+    clear()
     if filter_state("danmaku") then
         mp.commandv("vf", "remove", "@danmaku")
     end
@@ -368,7 +400,7 @@ function show_message(text, time)
     message_timer.timeout = time or 3
     message_timer:kill()
     message_overlay:remove()
-    local message = string.format("{\\an%d\\pos(%d,%d)}%s", options.message_anlignment,
+    local message = string.format("{\\fn%s\\an%d\\pos(%d,%d)}%s", options.fontname, options.message_anlignment,
        options.message_x, options.message_y, text)
     local width, height = 1920, 1080
     local ratio = osd_width / osd_height
@@ -382,6 +414,12 @@ function show_message(text, time)
     message_timer:resume()
 end
 
+mp.observe_property('user-data/tigerest/stage/rect', 'native', function(_, rect)
+    if type(rect) ~= 'table' or type(rect.s) ~= 'number' or rect.s <= 0 then rect = {l = 0, t = 0, s = 1} end
+    if rect.s == stage.s and rect.l == stage.l and rect.t == stage.t then return end
+    stage.l, stage.t, stage.s, stage.edge = tonumber(rect.l) or 0, tonumber(rect.t) or 0, rect.s, rect.clip
+    if ENABLED and COMMENTS ~= nil and shown and osd_height > 0 then render() end
+end)
 mp.observe_property('osd-width', 'number', function(_, value) osd_width = value or osd_width end)
 mp.observe_property('osd-height', 'number', function(_, value) osd_height = value or osd_height end)
 mp.observe_property('pause', 'bool', function(_, value)
@@ -437,8 +475,7 @@ mp.add_hook("on_unload", 50, function()
     mp.set_property_bool(HAS_DANMAKU, false)
     COMMENTS, DELAY = nil, 0
     stop_time_observer()
-    overlay_low:remove()
-    overlay_high:remove()
+    clear()
     mp.set_property_native(DELAY_PROPERTY, 0)
     if filter_state("danmaku") then
         mp.commandv("vf", "remove", "@danmaku")
