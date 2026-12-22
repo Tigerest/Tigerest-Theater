@@ -5,6 +5,12 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include "system/AppUpdater.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <winioctl.h>
+#include <atomic>
+#include <thread>
+#endif
 
 // Network I/O is the external boundary. The real updater still owns request
 // policy, parsing, state transitions, filesystem writes and digest validation.
@@ -75,6 +81,34 @@ static void useFeed(AppUpdater& updater)
   updater.setReleaseFeed(Feed, {{cases.value("keyId").toString(), QByteArray::fromBase64(cases.value("publicKey").toString().toLatin1())}},
                          [now] { return now; });
 }
+#ifdef Q_OS_WIN
+// Holds a file's name the way a virus scanner does: a rename waits until the holder lets go, reading does not.
+class NameHolder
+{
+public:
+  explicit NameHolder(const QString& path)
+  {
+    m_file = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    m_wait.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    REQUEST_OPLOCK_INPUT_BUFFER in{REQUEST_OPLOCK_CURRENT_VERSION, sizeof(in), OPLOCK_LEVEL_CACHE_READ | OPLOCK_LEVEL_CACHE_HANDLE,
+      REQUEST_OPLOCK_INPUT_FLAG_REQUEST};
+    held = m_file != INVALID_HANDLE_VALUE && !DeviceIoControl(m_file, FSCTL_REQUEST_OPLOCK, &in, sizeof(in), &m_out, sizeof(m_out), nullptr, &m_wait) &&
+      GetLastError() == ERROR_IO_PENDING;
+    m_thread = std::thread([this] {
+      if (held && WaitForSingleObject(m_wait.hEvent, 20000) == WAIT_OBJECT_0) { asked = true; Sleep(1500); }
+      if (m_file != INVALID_HANDLE_VALUE) CloseHandle(m_file);
+    });
+  }
+  ~NameHolder() { m_thread.join(); CloseHandle(m_wait.hEvent); }
+  std::atomic_bool held{false}, asked{false};
+private:
+  HANDLE m_file = INVALID_HANDLE_VALUE;
+  OVERLAPPED m_wait{};
+  REQUEST_OPLOCK_OUTPUT_BUFFER m_out{};
+  std::thread m_thread;
+};
+#endif
 class TestAppUpdater : public QObject
 {
   Q_OBJECT
@@ -296,6 +330,49 @@ private slots:
     QCOMPARE(network.requests.size(), 5);
     QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), "abc");
   }
+#ifdef Q_OS_WIN
+  void savingThePackageNeverHoldsTheWindow()
+  {
+    QTemporaryDir dir; FixtureNetwork network; network.responses = {{metadata()}, {"abc"}};
+    std::unique_ptr<NameHolder> scanner;
+    AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network,
+      [](const QString&, AppUpdatePolicy::Package) { return true; });
+    updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    const QString package = offeredPackage(dir.filePath("cache")) + "/TigerestTheater-2.0.0-x64.exe";
+    // The last "downloading" of a complete package comes before it is saved.
+    connect(&updater, &AppUpdater::changed, &updater, [&](const QVariantMap& state) {
+      if (!scanner && state.value("status") == "downloading" && state.value("received") == state.value("size"))
+        scanner = std::make_unique<NameHolder>(package + ".part"); });
+    QElapsedTimer beat; qint64 longest = 0; QTimer heart; heart.setInterval(10);
+    connect(&heart, &QTimer::timeout, &updater, [&] { longest = qMax(longest, beat.restart()); });
+    beat.start(); heart.start();
+    updater.download(); QTRY_COMPARE_WITH_TIMEOUT(updater.state().value("status").toString(), "ready", 15000);
+    longest = qMax(longest, beat.elapsed());
+    QVERIFY(scanner); QVERIFY(scanner->held); QVERIFY2(scanner->asked, "the rename was never held");
+    QVERIFY2(longest < 700, qPrintable(QString("the window stood still for %1 ms").arg(longest)));
+    QFile file(package); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), "abc");
+    QVERIFY(!QFile::exists(package + ".part"));
+  }
+  void cancelWhileSavingKeepsThePackageUsable()
+  {
+    QTemporaryDir dir; FixtureNetwork network; network.responses = {{metadata()}, {"abc"}};
+    std::unique_ptr<NameHolder> scanner;
+    AppUpdater updater("1.0.0", AppUpdatePolicy::Package::WindowsInstaller, dir.filePath("cache"), dir.filePath("skip.json"), &network,
+      [](const QString&, AppUpdatePolicy::Package) { return true; });
+    updater.check(true, true); QTRY_COMPARE(updater.state().value("status").toString(), "available");
+    const QString package = offeredPackage(dir.filePath("cache")) + "/TigerestTheater-2.0.0-x64.exe";
+    connect(&updater, &AppUpdater::changed, &updater, [&](const QVariantMap& state) {
+      if (!scanner && state.value("status") == "downloading" && state.value("received") == state.value("size"))
+        scanner = std::make_unique<NameHolder>(package + ".part"); });
+    updater.download(); QTRY_VERIFY_WITH_TIMEOUT(scanner && scanner->asked, 10000);
+    updater.cancel(); QCOMPARE(updater.state().value("status").toString(), "available");
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(package), 10000);
+    QTest::qWait(100); QCOMPARE(updater.state().value("status").toString(), "available");
+    // The finished file is found again: nothing is downloaded twice.
+    updater.download(); QTRY_COMPARE(updater.state().value("status").toString(), "ready");
+    QCOMPARE(network.requests.size(), 2);
+  }
+#endif
   // A package directory as an earlier version left it: named after the package's digest, with a lock nobody holds.
   static QString oldPackage(const QString& cache, char digit, const QString& name)
   {
