@@ -4803,9 +4803,11 @@ bool PlayerComponent::showOsdText(const QString& text, int durationMs)
 #endif
   if (!m_mpv)
     return false;
-  // An argument list, not a command line: the text is never read as more commands.
-  const auto result = m_mpv->command(QStringList{"show-text", text.left(500), QString::number(qBound(0, durationMs, 60000))});
-  return result.metaType() != QMetaType::fromType<ErrorReturn>();
+  // An argument list, not a command line: the text is never read as more commands. Not waited
+  // for: the page takes its notice back while playback ends, when on a Mac mpv's core waits for
+  // the VO, which waits for this main thread to close the window. Both then hung for good.
+  m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), text.left(500), QString::number(qBound(0, durationMs, 60000))});
+  return true;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
