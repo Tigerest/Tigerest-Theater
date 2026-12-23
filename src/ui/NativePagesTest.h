@@ -12,7 +12,9 @@
 //                                  in window coordinates
 //   evaluate(expression, name)     a QML expression in the scope of the stage, or of the first item with that name: {value} or {error}
 //   move(x, y)  press(x, y, button, modifiers)  release(...)  click(x, y, button, modifiers)  wheel(x, y, steps, modifiers)
-//   pinch(x, y, factor)            two fingers on a touchpad, as a Mac tells it (sent on Windows only)
+//   pinch(x, y, by, piece)         two fingers on a touchpad, as a Mac tells it (sent on Windows and macOS); by: a factor, in ten equal
+//                                  parts, or the parts themselves; piece: "start" leaves out the end, "rest" the beginning,
+//                                  "middle" both
 //   clickItem(name, button)        in the middle of the item; false when there is none
 //   key(name, modifiers)           "Escape", "Alt+Left"'s "Left" with "alt", "F5", "/"; a window shortcut takes it first, as for a real key
 //   type(text)                     into whatever has the focus
@@ -52,7 +54,7 @@ public:
   Q_INVOKABLE bool click(double x, double y, const QString& button = {}, const QString& modifiers = {});
   Q_INVOKABLE bool clickItem(const QString& name, const QString& button = {});
   Q_INVOKABLE bool wheel(double x, double y, double steps, const QString& modifiers = {});
-  Q_INVOKABLE bool pinch(double x, double y, double factor);
+  Q_INVOKABLE bool pinch(double x, double y, const QVariant& by, const QString& piece = {});
   Q_INVOKABLE bool key(const QString& name, const QString& modifiers = {});
   Q_INVOKABLE bool type(const QString& text);
   Q_INVOKABLE bool host(const QStringList& actions);

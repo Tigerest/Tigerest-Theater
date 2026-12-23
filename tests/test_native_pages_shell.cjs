@@ -119,7 +119,35 @@ async function shell({call,evaluate,native,url,profile}){
         assert.deepEqual([now.web.zoom,now.stage.zoom],[1.5,1.5]);
         await native.pinch(600,400,1/1.5);
         await native.until(s=>s.web.zoom===1&&s.stage.zoom===1,'and back');
-    }else assert.notEqual(process.platform,'win32','the pinch was not sent');
+        // Fingers that rest between two steps do not throw the page to and fro.
+        await native.pinch(600,400,[1.0516]);
+        assert.equal((await native.state()).web.zoom,1);
+        await native.pinch(600,400,[1.08,1/1.04]);
+        assert.equal((await native.state()).web.zoom,1.1);
+        await native.key('0','ctrl');
+        await native.until(s=>s.web.zoom===1,'Ctrl+0 after the pinch');
+        // A mouse button in the middle of one, or after one that the system takes back. Again and again: each leaves its mark in Qt.
+        for(const goesOn of [true,true,false,false,true]){
+            await native.pinch(600,400,[1.1,1.1,1.1,1.1],'start');
+            assert.equal((await native.state()).web.zoom,1.5);
+            await native.press(600,400,'right');
+            await native.pinch(600,400,[.95,.95,.95,.95,.95],'middle');
+            assert.equal((await native.state()).web.zoom,1.5,'the page rests while the button is down');
+            await native.move(601,400);
+            assert.equal((await native.state()).web.zoom,1.5,'and does not jump when the mouse moves');
+            await native.release(600,400,'right');
+            assert.equal((await native.state()).web.zoom,1.5);
+            if(goesOn)await native.pinch(600,400,[1.02],'rest');
+            assert.equal((await native.state()).web.zoom,1.5);
+            await native.key('0','ctrl');
+            await native.until(s=>s.web.zoom===1,'Ctrl+0 after the button');
+        }
+        // As far as it goes.
+        await native.pinch(600,400,0.1);
+        assert.equal((await native.state()).web.zoom,0.25);
+        await native.key('0','ctrl');
+        await native.until(s=>s.web.zoom===1,'Ctrl+0 after the smallest');
+    }else assert.ok(!['win32','darwin'].includes(process.platform),'the pinch was not sent');
 
     // ---- the pointer in the TV layout ----
     assert.equal((await native.state()).window.pointer,true);

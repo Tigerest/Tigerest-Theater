@@ -803,12 +803,28 @@ Window
     PinchHandler
     {
       target: null
-      property real before: 1
-      onActiveChanged: if (active) before = web.zoomFactor
-      onActiveScaleChanged: {
-        const step = Math.round((before * activeScale - web.zoomFactor) * 10) / 10
-        if (active && step)
-          mainWindow.zoomPage(step)
+      // `active` is no help: a wheel event in between or a turn of the fingers that ends first takes it away in the middle, and
+      // a pinch that the system takes back leaves it on. So this counts for itself, from the zoom there is.
+      property real wanted: 1
+      property real zoom: 1
+      onActiveChanged: if (active) wanted = zoom = web.zoomFactor
+      onScaleChanged: function(delta) {
+        // A mouse button pressed while Qt believes in the pinch makes activeScale -1.7e308. What comes until it is up again is not
+        // the fingers. Qt adds it to its own count too, and then the next button would give something that looks possible: so that
+        // count stays at 1.
+        if (persistentScale !== 1)
+          persistentScale = 1
+        if (!(activeScale > 0 && delta > 0 && delta < 100))
+          return
+        if (zoom !== web.zoomFactor)
+          wanted = web.zoomFactor
+        // A little past the limits, or the last step would never be missing enough.
+        wanted = Math.max(0.2, Math.min(5.05, wanted * delta))
+        // Three quarters of a step, or fingers that rest between two of them would throw the page to and fro.
+        const missing = wanted - web.zoomFactor
+        if (Math.abs(missing) >= 0.075)
+          mainWindow.zoomPage(Math.round(missing * 10) / 10)
+        zoom = web.zoomFactor
       }
     }
 

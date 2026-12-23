@@ -203,24 +203,28 @@ bool NativePagesTest::wheel(double x, double y, double steps, const QString& mod
 #endif
 }
 
-bool NativePagesTest::pinch(double x, double y, double factor)
+bool NativePagesTest::pinch(double x, double y, const QVariant& by, const QString& piece)
 {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
   if (!window())
     return false;
   const QPointF at(x, y), global = window()->mapToGlobal(at);
   const auto send = [&](Qt::NativeGestureType type, qreal value) {
     QWindowSystemInterface::handleGestureEventWithRealValue(window(), 0, QPointingDevice::primaryPointingDevice(), type, value, at, global);
   };
-  send(Qt::BeginNativeGesture, 0);
+  if (piece.isEmpty() || piece == QLatin1String("start"))
+    send(Qt::BeginNativeGesture, 0);
   // As the fingers do it: in small parts.
-  for (int part = 0; part < 10; ++part)
-    send(Qt::ZoomNativeGesture, std::pow(factor, .1) - 1);
-  send(Qt::EndNativeGesture, 0);
+  const bool whole = by.canConvert<double>();
+  const QVariantList parts = whole ? QVariantList(10, std::pow(by.toDouble(), .1)) : by.toList();
+  for (const QVariant& part : parts)
+    send(Qt::ZoomNativeGesture, part.toDouble() - 1);
+  if (piece.isEmpty() || piece == QLatin1String("rest"))
+    send(Qt::EndNativeGesture, 0);
   QWindowSystemInterface::flushWindowSystemEvents();
   return true;
 #else
-  Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(factor);
+  Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(by); Q_UNUSED(piece);
   return false;
 #endif
 }
