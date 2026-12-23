@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>慢服务器夹具</title></head>
+<body style="background:#0b0d12;color:#fff;font:16px sans-serif">
+<!-- The real player plugin (native/mpvVideoPlayer.js, injected by the app) on a server that takes
+     a minute and a half to send a file's header, on one that sends nothing, and on one that sends next to nothing (3.3.7). -->
+<p id="status">慢服务器夹具准备中</p>
+<button style="font:inherit;padding:20px" onclick="start('slow')">很慢的服务器</button>
+<button style="font:inherit;padding:20px" onclick="start('dead')">不回数据的服务器</button>
+<button style="font:inherit;padding:20px" onclick="start('drip')">每秒一个字节的服务器</button>
+<script>
+const status=document.querySelector('#status'),events=[];let from=0,plugin;
+const note=text=>{if(from)events.push(text+'@'+Math.round((performance.now()-from)/1000));status.textContent=(from?'慢服务器记录 · ':'慢服务器夹具就绪')+events.join(' · ')};
+(async()=>{try{
+ const api=await window.apiPromise;
+ await api.settings.setValue('mpv','enableDanmaku',false);
+ const noop=()=>{};
+ plugin=new window._mpvVideoPlayer({
+  events:{trigger:(player,name,args)=>{if(name==='playing'||name==='stopped'||name==='error')note(name)}},
+  loading:{show:noop,hide:noop},appRouter:{showVideoOsd:noop},globalize:{translate:text=>text},appHost:{},
+  appSettings:{get:()=>null,set:noop},dashboard:{default:{setBackdropTransparency:noop}},
+  confirm:async options=>{note('询问「'+options.text+'」');throw Error('declined')}});
+ api.player.playing.connect(()=>note('原生播放'));api.player.error.connect(text=>note('原生出错「'+text+'」'));
+ note('');
+}catch(e){status.textContent='慢服务器夹具失败 '+e.message}})();
+function start(kind){events.length=0;from=performance.now();
+ plugin.play({url:location.origin+'/slowstart/'+kind+'.mp4',fullscreen:true,playMethod:'DirectPlay',item:{Id:kind,Name:kind,Type:'Movie',MediaType:'Video'},
+  mediaSource:{Id:kind,MediaStreams:[]}}).catch(e=>note('播放被拒「'+e.message+'」'))}
+</script></body></html>

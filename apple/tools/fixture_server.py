@@ -61,12 +61,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data=json.dumps({'success':True,'bangumi':{'episodes':[{'episodeId':1230001,'episodeNumber':'1','episodeTitle':'第1话 开始'}]}}).encode();mime='application/json'
         elif self.path.startswith('/api/v2/comment/1230001'):
             data=json.dumps({'success':True,'comments':[{'p':'0,1,16777215','m':'滚动弹幕验收'},{'p':'1,5,16776960','m':'顶部弹幕验收'},{'p':'1,4,65280','m':'底部弹幕验收'}]},ensure_ascii=False).encode();mime='application/json'
-        elif self.path.startswith(('/edge/System/Info/Public','/edgebright/System/Info/Public','/edgeprobe/System/Info/Public','/edgebanner/System/Info/Public','/edgebannerfix/System/Info/Public')):
+        elif self.path.startswith(('/edge/System/Info/Public','/edgebright/System/Info/Public','/edgeprobe/System/Info/Public','/edgeswitch/System/Info/Public','/edgebanner/System/Info/Public','/edgebannerfix/System/Info/Public')):
             data=json.dumps({'Id':'edge-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/bright-art.svg'):
             # A pale sky with a white cloud: the worst case for white text.
             data=b'<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe8ff"/><stop offset="1" stop-color="#fdfdf8"/></linearGradient></defs><rect width="1600" height="900" fill="url(#s)"/><ellipse cx="420" cy="620" rx="380" ry="150" fill="#fff"/><ellipse cx="1180" cy="300" rx="300" ry="110" fill="#fff"/></svg>';mime='image/svg+xml'
-        elif self.path.startswith(('/edge/web/index.html','/edgebright/web/index.html','/edgeprobe/web/index.html','/edgebanner/web/index.html','/edgebannerfix/web/index.html')):
+        elif self.path.startswith(('/edge/web/index.html','/edgebright/web/index.html','/edgeprobe/web/index.html','/edgeswitch/web/index.html','/edgebanner/web/index.html','/edgebannerfix/web/index.html')):
             # The real home on a made-up library, measured against the app's back strip.
             data=(ROOT/'Tests/fixtures/gallery.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path.startswith('/tour/System/Info/Public'):
@@ -74,6 +74,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/tour/web/index.html'):
             # The home and item pages the first-run usage tour explains.
             data=(ROOT/'Tests/fixtures/tour.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/slowstart/System/Info/Public'):
+            data=json.dumps({'Id':'slow-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
+        elif self.path.startswith('/slowstart/web/index.html'):
+            data=(ROOT/'Tests/fixtures/slow.html').read_bytes();mime='text/html; charset=utf-8'
+        elif self.path.startswith('/slowstart/dead.mp4'):
+            # Takes the request and sends nothing: mpv gives up after 60 seconds.
+            time.sleep(200);return
+        elif self.path.startswith('/slowstart/drip.mp4'):
+            # A byte a second keeps mpv waiting; the page's question gets no answer, so the page must end it.
+            if self.headers.get('Range','')=='bytes=0-65535':time.sleep(60);return
+            self.send_response(200);self.send_header('Content-Type','video/mp4');self.send_header('Content-Length','9000000');self.end_headers()
+            try:
+                for n in range(200):self.wfile.write(b'\0');self.wfile.flush();time.sleep(1)
+            except (BrokenPipeError,ConnectionResetError):pass
+            return
+        elif self.path.startswith('/slowstart/slow.mp4'):
+            data=args.media.read_bytes();mime='video/mp4'
         elif self.path.startswith('/settings/System/Info/Public'):
             data=json.dumps({'Id':'settings-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
         elif self.path.startswith('/settings/web/index.html'):
@@ -159,7 +176,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code);self.send_header('Content-Type',mime);self.send_header('ETag','"fixture-v1"');self.send_header('Accept-Ranges','bytes');self.send_header('Content-Length',str(end-start+1))
         if code==206:self.send_header('Content-Range',f'bytes {start}-{end}/{len(data)}')
         self.end_headers()
-        try:self.wfile.write(data[start:end+1])
+        try:
+            # A slow line: the player gets the file's first bytes over 95 seconds. The page's own
+            # question for the first 64 KB (mpvVideoPlayer.js) is answered at once.
+            if self.path.startswith('/slowstart/slow.mp4') and start==0 and end!=65535:
+                for n in range(95):self.wfile.write(data[n*8:n*8+8]);self.wfile.flush();time.sleep(1)
+                start=95*8
+            self.wfile.write(data[start:end+1])
         except (BrokenPipeError,ConnectionResetError):pass
     def log_message(self,*args):pass
 class Server(http.server.ThreadingHTTPServer):

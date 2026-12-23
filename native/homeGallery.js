@@ -925,6 +925,10 @@
             this.host.style.height = height + 'px'; this.root.style.setProperty('--home-viewport', height + 'px');
             // The scenery reaches past the page's own widest measure, never under the scrollbar.
             this.root.style.setProperty('--home-width', this.host.clientWidth + 'px');
+            // A web view not on the screen yet has no height, and WebKit may not say when it gets
+            // one: look again with the next frame. None come while it is hidden.
+            if (this.heightFrame) cancelAnimationFrame(this.heightFrame);
+            this.heightFrame = window.innerHeight === 0 ? requestAnimationFrame(this.resize) : 0;
         };
         this.on(window, 'resize', this.resize);
         this.on(host, 'scroll', () => bar.classList.toggle('is-scrolled', host.scrollTop > 12), {passive: true});
@@ -2229,6 +2233,7 @@
     };
     Gallery.prototype.destroy = function () {
         this.stop(); this.forget(); this.resizeObserver.disconnect(); this.rowSizes.disconnect();
+        if (this.heightFrame) cancelAnimationFrame(this.heightFrame);
         this.listeners.forEach(remove => remove()); this.listeners = [];
         for (const entry of this.banners.values()) entry.then(banner => { if (banner) URL.revokeObjectURL(banner.url); });
         this.banners.clear();
