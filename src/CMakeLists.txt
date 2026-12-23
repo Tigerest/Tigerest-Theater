@@ -146,6 +146,13 @@ set_target_properties(${MAIN_TARGET} PROPERTIES
   OUTPUT_NAME ${MAIN_NAME}
 )
 copy_resources(${MAIN_TARGET})
+if(APPLE)
+  # A library of its own: dyld looks for replacements in libraries only.
+  add_library(tigerest_connect SHARED utils/osx/RefusedConnection.c)
+  set_target_properties(tigerest_connect PROPERTIES OUTPUT_NAME "tigerest-connect")
+  target_link_libraries(${MAIN_TARGET} PRIVATE tigerest_connect)
+  install(TARGETS tigerest_connect LIBRARY DESTINATION "${MAIN_NAME}.app/Contents/Frameworks")
+endif()
 if(WIN32)
   add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:tigerest_rife>" "$<TARGET_FILE_DIR:${MAIN_TARGET}>")

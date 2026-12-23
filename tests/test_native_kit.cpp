@@ -31,6 +31,13 @@
 #include <QtTest>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
+#ifdef Q_OS_MACOS
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 // What the native pages are made of, without a window: the shaders, the pictures, the repeater, the
 // wall's data. How the parts look and behave is tests/native_pages_preview's business.
@@ -454,6 +461,76 @@ private slots:
         QVERIFY(!second->got.image.isNull());
     }
 
+#ifdef Q_OS_MACOS
+    // src/utils/osx/RefusedConnection.c: what connect() says when it is asked how it went, as Qt asks it.
+    void aConnectionSaysHowItWent()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto answers = [](quint16 port) {
+            sockaddr_in to{};
+            to.sin_family = AF_INET;
+            to.sin_port = htons(port);
+            to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            const int one = ::socket(AF_INET, SOCK_STREAM, 0);
+            ::fcntl(one, F_SETFL, O_NONBLOCK);
+            QList<int> said;
+            for (int time = 0; time < 4; ++time) {
+                said << (::connect(one, reinterpret_cast<const sockaddr*>(&to), sizeof to) == 0 ? 0 : errno);
+                pollfd ready{one, POLLOUT, 0};
+                ::poll(&ready, 1, 1000);
+            }
+            ::close(one);
+            return said;
+        };
+        QCOMPARE(answers(server.serverPort()), (QList<int>{EINPROGRESS, EISCONN, EISCONN, EISCONN}));
+        const quint16 nobody = server.serverPort();
+        server.close();
+        QCOMPARE(answers(nobody), (QList<int>{EINPROGRESS, ECONNREFUSED, EINVAL, EINVAL}));
+    }
+
+    // A refused connection is known at once, and the server's other address is tried.
+    void aServerAtOneOfTwoAddresses_data()
+    {
+        QTest::addColumn<QHostAddress>("address");
+        QTest::newRow("IPv4") << QHostAddress(QHostAddress::LocalHost);
+        QTest::newRow("IPv6") << QHostAddress(QHostAddress::LocalHostIPv6);
+    }
+    void aServerAtOneOfTwoAddresses()
+    {
+        QFETCH(QHostAddress, address);
+        Server server;
+        QVERIFY(server.listen(address));
+        PictureStore store({});
+        const auto one = ask(store, QStringLiteral("http://localhost:%1/red-10x10.png").arg(server.serverPort()), {10, 10});
+        QTRY_VERIFY_WITH_TIMEOUT(one->done, 2000);
+        QVERIFY(!one->got.image.isNull());
+    }
+
+    // One that only takes long to connect is not refused.
+    void aServerThatIsSlowToConnect()
+    {
+        Server server;
+        server.setListenBacklogSize(1);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        server.pauseAccepting();
+        std::vector<std::unique_ptr<QTcpSocket>> queue;
+        do {
+            queue.push_back(std::make_unique<QTcpSocket>());
+            queue.back()->connectToHost(QHostAddress::LocalHost, server.serverPort());
+        } while (queue.back()->waitForConnected(300) && queue.size() < 20);
+        QVERIFY2(queue.size() < 20, "it still takes connections");
+        PictureStore store({});
+        const auto one = ask(store, server.at("red-10x10.png"), {10, 10});
+        QTest::qWait(2500);
+        QVERIFY(!one->done && !store.away());
+        QCOMPARE(::listen(int(server.socketDescriptor()), 50), 0);      // room for all who wait
+        server.resumeAccepting();
+        QTRY_VERIFY_WITH_TIMEOUT(one->done, 10000);
+        QVERIFY(!one->got.image.isNull());
+    }
+#endif
+
     // The community's service hangs, Emby does not.
     void aSilentServerHoldsUpNoOther()
     {
@@ -582,6 +659,9 @@ private slots:
         const auto refused = ask(plain, source, {10, 10});
         QTRY_VERIFY(refused->done);
         QVERIFY(refused->got.image.isNull());
+#ifdef Q_OS_MACOS
+        QSKIP("macOS trusts no server's certificate that is good for 79 years; there the client uses the system's own list");
+#endif
         PictureStore store({.tls = [certificate] { QSslConfiguration tls = QSslConfiguration::defaultConfiguration(); tls.setCaCertificates({certificate}); return tls; }});
         const auto one = ask(store, source, {10, 10});
         QTRY_VERIFY(one->done);
