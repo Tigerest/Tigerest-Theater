@@ -31,6 +31,7 @@ FocusScope {
     readonly property var said: wall.view
     readonly property var controls: said.controls || ({})
     readonly property bool shown: wall.ready && !blank          // there is a wall
+    onShownChanged: if (shown && refused.held) { area.focus = true; list.feed() }      // read after all: the keys go from the button to the works
     property bool blank: false                                  // it is being read again, or could not be
     property var opened: ({})                                   // wall.open
     property var status: ({})                                   // wall.status
@@ -599,6 +600,7 @@ FocusScope {
             Label { height: parent.height; text: page.status.text || "正在读取片库…"; font.pixelSize: 13; color: Theme.muted }
         }
         Notice {
+            id: refused
             objectName: "wall-notice"
             anchors.centerIn: parent; width: Math.min(420, parent.width - 40)
             visible: page.status.state === "failed"

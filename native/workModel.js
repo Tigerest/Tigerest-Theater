@@ -703,7 +703,7 @@
             if (known?.state === 'ready' && !again) { this.sync(page, 'data'); return this.section(page, name); }
             const whole = local && this.whole(page, again), section = page.sections[name] = {state: local && !whole ? 'ready' : 'loading', items: known?.items};
             if (whole) {
-                section.reading = whole.then(() => { section.state = 'ready'; }, () => { section.state = 'failed'; });
+                section.reading = whole.then(() => { section.state = 'ready'; }, () => { section.state = 'failed'; section.lacks = true; });
                 await section.reading;
                 section.reading = null;
             }
@@ -804,6 +804,8 @@
                 sent.open = head;
             }
             if (page.item.Type !== 'Movie') this.syncEpisodes(page, reason, change);
+            // Not read only because the item was not: it is here by now, and what they show is in it.
+            if (page.stage === 'full') for (const section of Object.values(page.sections)) if (section.lacks) Object.assign(section, {state: 'ready', lacks: false});
             for (const name of Object.keys(page.sections)) {
                 const now = this.section(page, name), old = sent.sections?.[name];
                 (sent.sections ||= {})[name] = now;

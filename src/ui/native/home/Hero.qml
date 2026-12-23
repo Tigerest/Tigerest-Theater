@@ -27,6 +27,7 @@ FocusScope {
     signal menuWanted(point at)
 
     readonly property bool ready: status.state === "ready" && shown !== null
+    onStatusChanged: if (notice.held && !["loading", "failed"].includes(status.state)) focus = false      // read after all: the page has the keys as ever
     readonly property real side: phone ? 20 : Math.round(Theme.scaled(22, 2.45, 50))
     readonly property real pad: phone ? 20 : Theme.width > 1100 && Theme.width <= 1366 ? 22 : side
     readonly property bool navAbove: Theme.width <= 920      // the turning buttons are at the top right

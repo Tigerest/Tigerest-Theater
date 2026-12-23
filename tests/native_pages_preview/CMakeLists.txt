@@ -44,9 +44,9 @@ foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1
   set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 # The home: what the mouse does, what the keys do, its ways to a work and back with its states, the big picture that
-# turns by itself and comes to rest, a library chosen while the upper row is read again, a work that goes while it has the focus, a narrow window and a very wide one, and
+# turns by itself and comes to rest, a library chosen while the upper row is read again, a work that goes while it has the focus, another program in front for a while, a narrow window and a very wide one, and
 # somebody quick and careless, also where every answer takes a second and a half, and the menus there.
-foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-gone:1000x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160)
+foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-gone:1000x900 home-returned:1000x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)

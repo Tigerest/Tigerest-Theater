@@ -659,9 +659,11 @@ FocusScope {
     Notice {
         objectName: "work-lost"
         visible: page.silent
-        anchors.centerIn: parent; width: 420
-        text: (page.now.title ? "《" + page.now.title + "》" : "这部作品") + "没有读到"; retry: "再试一次"
-        onVisibleChanged: if (visible && page.current) nextItemInFocusChain().forceActiveFocus()      // the only thing there is to press
+        anchors.centerIn: parent; width: Math.min(420, parent.width - 40)
+        readonly property int most: Math.floor(width / 15) * 6          // of the title, about six lines: what became of it is said in any window
+        text: (page.now.title ? "《" + (page.now.title.length > most ? page.now.title.slice(0, most - 1) + "…" : page.now.title) + "》" : "这部作品") + "没有读到"; retry: "再试一次"
+        // It is the only thing there is to press. When it goes the page has the keys as ever.
+        onVisibleChanged: if (!visible) { if (held) scroll.focus = true } else if (page.current) nextItemInFocusChain().forceActiveFocus()
         onAgain: { page.lost = false; page.get() }
     }
 

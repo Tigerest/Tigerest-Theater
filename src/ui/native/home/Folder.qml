@@ -28,8 +28,12 @@ T.AbstractButton {
     Keys.onEnterPressed: event => { if (event.isAutoRepeat) return; swallows = false; click() }
     Keys.onMenuPressed: if (host) host.edit(modelData.id)
     Keys.onPressed: event => { if (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier && host) { host.edit(modelData.id); event.accepted = true } }
-    onHotChanged: { if (host) host.look(modelData.id, hot, visualFocus); if (hot) sweeps.restart() }
-    onActiveFocusChanged: if (host && activeFocus) host.reached(index)
+    // The pointer by itself, see ShelfCover.qml. The keyboard goes as well.
+    readonly property bool pointed: hot && hovered
+    onPointedChanged: if (host) host.look(modelData.id, pointed)
+    onHotChanged: if (hot) sweeps.restart(); else if (host) host.look(modelData.id, false)
+    // The keyboard came here. Not when only the ring is shown again, see ShelfCover.qml.
+    onActiveFocusChanged: if (host && activeFocus) { host.reached(index); if (visualFocus) host.look(modelData.id, true, true) }
     onPressed: { touched = finger.active; swallows = false }
     onClicked: if (host && !swallows) host.pressed(modelData.id, touched)
     onPressAndHold: if (host && touched) host.edit(modelData.id)

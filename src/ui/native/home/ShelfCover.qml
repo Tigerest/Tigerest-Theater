@@ -44,10 +44,12 @@ Cover {
     NumberAnimation { id: fills; target: cover; property: "filled"; duration: Theme.time(700); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } }
 
     opacity: host ? host.seen(index) : 1
-    onHotChanged: if (host) host.look(modelData.id, hot, visualFocus)
-    // Tab goes on past the edge, and the row with it.
-    onVisualFocusChanged: if (host && visualFocus) { host.look(modelData.id, true, true); host.rail.reveal(index) }
-    onActiveFocusChanged: if (host && activeFocus) host.reached(index)
+    // The pointer by itself: a cover with the ring is hot before it comes.
+    readonly property bool pointed: hot && hovered
+    onPointedChanged: if (host) host.look(modelData.id, pointed)
+    // The keyboard came here: Tab goes on past the edge, and the row with it. Not when visualFocus alone changes: the window is the
+    // active one again and shows the ring where it was (markFocus in webview.qml), nobody moved.
+    onActiveFocusChanged: if (host && activeFocus) { host.reached(index); if (visualFocus) { host.look(modelData.id, true, true); host.rail.reveal(index) } }
     HoverHandler { id: rests; onPointChanged: if (cover.host && cover.host.still) cover.host.nudge(rests.point.scenePosition) }
     property bool touched: false                   // by a finger
     PointHandler { id: finger; acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus }

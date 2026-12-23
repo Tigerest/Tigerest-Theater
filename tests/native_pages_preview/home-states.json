@@ -33,7 +33,7 @@
  {"send": ["home.status", {"state": "failed", "text": "媒体库加载失败，请重试。", "retry": true, "retryText": "重试", "hero": ""}]}, {"until": "ready", "is": false, "in": "hero"}, {"wait": 450},
  {"shot": "failed"},
  {"click": [525, 300]}, {"until": "Ui.last.calls.some(one => one === 'home.retry {}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true}, {"until": "ready", "is": true, "in": "hero"},
- {"until": "ready", "is": true, "in": "hero"}, {"wait": 500},
+ {"until": "ready", "is": true, "in": "hero"}, {"eval": "page.Window.activeFocusItem.visible + ' ' + page.zone()", "is": "true "}, {"wait": 500},
  {"send": ["home.row", {"reason": "data", "row": "keep", "state": "empty", "library": {"id": "tigerest-continue", "name": "继续观看", "kind": "continue", "type": ""}, "title": "继续观看", "sticker": "reel", "more": "", "text": "还没有看了一半的作品，去上面的媒体夹挑一部吧。", "retry": false, "ids": [], "cards": []}]},
  {"until": "page.shelf.name", "is": "recent"}, {"wait": 700}, {"shot": "nokeep"},
  {"send": ["home.row", {"reason": "retry", "row": "recent", "state": "failed", "library": {"id": "films", "name": "电影", "kind": "", "type": "movies"}, "title": "电影 · 继续观看", "sticker": "parcel", "more": "进入媒体库", "text": "作品加载失败。", "retry": true, "ids": [], "cards": []}]},

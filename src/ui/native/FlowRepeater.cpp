@@ -375,6 +375,7 @@ bool FlowRepeater::fill(double budget)
     }
     QElapsedTimer clock;
     clock.start();
+    const int round = ++m_rounds;
     std::vector<bool> have(size_t(count()), false);
     for (const Cell &cell : m_cells) if (cell.index >= 0) have[size_t(cell.index)] = true;
     int from = 0, to = count() - 1;
@@ -403,6 +404,8 @@ bool FlowRepeater::fill(double budget)
             // One a frame beside it while the page moves: letters that were not drawn before cost the other thread even more.
             if (reach > 0 && budget < 5 && beside++) { more = true; break; }
             if (!create(at, wave)) return false;
+            // Who heard of it has put the view elsewhere, and what belongs there was made in a round of its own: `have` knows nothing of it.
+            if (round != m_rounds) return true;
             have[size_t(at)] = true;
         }
         if (m_view.isEmpty() || more) break;                             // beside it only when all that is in sight is there

@@ -975,6 +975,32 @@ private slots:
         QVERIFY2(flow->made() - made < 12, qPrintable(QString::number(flow->made() - made)));      // they were used again
     }
 
+    // Who hears that an item is there may put the view elsewhere at once: a row does with motion off, when the keyboard's one comes in half
+    // out of sight. What that brings into sight is made once, and all of it.
+    void anItemMovesTheViewAsItComes()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        auto row = itemOf(engine, "Item { property int at: 0; FlowRepeater { objectName: 'flow'; motion: Kit.Off; layout: FlowRepeater.Row; cellWidth: 100; cellHeight: 50; view: Qt.rect(parent.at, 0, 350, 50); onItemShown: index => { if (index === 3) parent.at += 60 } delegate: Item { property var modelData; property int index } } }", window);
+        auto *flow = row ? row->findChild<FlowRepeater *>("flow") : nullptr;
+        QVERIFY(flow);
+        for (const int first : {0, 100, 200}) {                            // others each time
+            QVariantList all;
+            for (int at = 0; at < 40; ++at) all << QVariantMap{{"id", QString::number(first + at)}};
+            row->setProperty("at", 0);
+            flow->show(all, FlowRepeater::Quiet);
+            control.polishItems();
+            QCOMPARE(row->property("at").toInt(), 60);
+            for (int at = 0; at < 200 && flow->advance(0.016f); ++at) QCoreApplication::processEvents();
+            QMap<int, int> many;
+            for (const QQuickItem *box : flow->childItems()) if (box->isVisible()) ++many[box->childItems().first()->property("index").toInt()];
+            for (int at = 0; at <= 5; ++at) QVERIFY2(many.value(at) == 1, qPrintable(QString("%1 is there %2 times").arg(at).arg(many.value(at))));
+            QCOMPARE(flow->alive(), int(many.size()));
+        }
+    }
+
     // The keyboard was at an entry, then the wheel took it far out of sight, or it is not in the list any more: whoever is given its item
     // has not been chosen by anybody.
     void theKeyboardStaysWithItsEntry()

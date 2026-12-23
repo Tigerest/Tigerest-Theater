@@ -2,5 +2,9 @@
  {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 9000}, {"wait": 300},
  {"send": ["view", {"name": "item", "seq": 900, "phase": "before", "itemId": "ghost", "itemType": "Series"}]}, {"until": "keyNow", "is": "work:ghost"}, {"eval": "page.lostAfter = 500", "is": 500}, {"wait": 1500}, {"eval": "page.asks + ' ' + page.lost", "is": "false false"},
  {"send": ["view", {"name": "item", "seq": 900, "phase": "shown", "itemId": "ghost", "itemType": "Series", "viewId": 77}]}, {"wait": 200}, {"eval": "page.asks + ' ' + page.lost", "is": "true false"}, {"until": "page.lost", "ms": 2000}, {"until": "page.heard", "is": 0}, {"wait": 300}, {"shot": "lost"},
- {"key": "Return"}, {"until": "page.lost", "is": false, "ms": 1000}, {"until": "page.heard", "is": 1}, {"until": "page.lost", "ms": 2000}
+ {"key": "Return"}, {"until": "page.lost", "is": false, "ms": 1000}, {"until": "page.heard", "is": 1}, {"until": "page.lost", "ms": 2000},
+ {"size": [180, 380]}, {"eval": "(page.card = {title: '山'.repeat(300), type: 'Series'}, page.tell(), true)", "is": true}, {"wait": 200},
+ {"eval": "width + ' ' + (height < page.height - Theme.bar - Theme.foot) + ' ' + text.endsWith('…》没有读到')", "in": "work-lost", "is": "140 true true"}, {"shot": "lost-narrow"}, {"size": [1600, 900]}, {"wait": 200},
+ {"eval": "page.Window.activeFocusItem.text", "is": "再试一次"}, {"eval": "(Ui.hear('work.open', Object.assign({}, Ui.last['work.open'], {id: 'ghost', view: 77})), page.silent)", "is": false},
+ {"eval": "page.Window.activeFocusItem.objectName + ' ' + page.Window.activeFocusItem.visible", "is": "work-play true"}, {"until": "page.heard", "is": 1}, {"key": "Down"}, {"until": "page.Window.activeFocusItem.objectName", "is": "tab-episodes"}
 ]

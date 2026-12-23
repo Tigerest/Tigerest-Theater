@@ -294,6 +294,15 @@ test('people who are not known yet are not said to be none', async () => {
     assert.equal((await away.call('work.load', {section: 'info', again: true})).state, 'failed'); away.take();
     away.api.gate = null; const again = await away.call('work.load', {section: 'people', again: true}); assert.equal(again.state, 'ready'); assert.ok(again.rows.length > 0);
     assert.equal(page(away.take(), {open: {}}).open.stage, 'full', 'the head has the rest too');
+    // Emby's page brings it later on: what waited for it comes with it, what failed by itself waits for the viewer.
+    const late = open({data: library(), works: library.works()}); late.api.gate = () => { throw new Error('offline'); };
+    await late.visit('film', {seen: film, half: true});
+    for (const section of ['people', 'info', 'chapters', 'similar']) assert.equal((await late.call('work.load', {section, again: true})).state, 'failed', section);
+    late.api.gate = null; late.take(); late.api.asked.length = 0;
+    await late.arrive(); let view = page(late.take(), {open: {}});
+    for (const section of ['people', 'info', 'chapters']) { assert.equal(view.sections[section]?.state, 'ready', section); assert.ok(view.sections[section].rows.length > 0, section); }
+    assert.equal(view.sections.similar, undefined); assert.equal((await late.call('work.load', {section: 'similar'})).state, 'ready');
+    await late.settle(60); assert.equal(late.api.asked.some(one => one[0] === 'item'), false, 'nothing is read for it');
     // The page is left meanwhile.
     const left = open({data: library(), works: library.works()}); await left.visit('film', {seen: film, half: true});
     const gone = assert.rejects(left.call('work.load', {section: 'people'}), {code: 'gone'}); left.signOut(); await gone;

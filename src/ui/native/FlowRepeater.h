@@ -125,7 +125,7 @@ private:
     QPointer<QQmlComponent> m_delegate;
     QString m_keyRole = QStringLiteral("id");
     Layout m_layout = Grid;
-    int m_columns = 0, m_fitting = 1, m_motion = -1, m_made = 0;
+    int m_columns = 0, m_fitting = 1, m_motion = -1, m_made = 0, m_rounds = 0;
     qreal m_cellW = 0, m_cellH = 0, m_gapX = 0, m_gapY = 0, m_width = 0;
     QRectF m_view;
     QPointF m_carry;                                                      // how far the view was put away from its place for the next model

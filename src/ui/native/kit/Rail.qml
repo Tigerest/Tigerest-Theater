@@ -44,7 +44,7 @@ FocusScope {
         if (index < 0 || index >= row.count) return false;
         focusIndex = index;
         how = reason === undefined ? Qt.TabFocusReason : reason;
-        reveal(index);
+        if (how === Qt.TabFocusReason) reveal(index);          // who used the mouse finds the row where it was left
         const item = row.itemAt(index);
         if (item) item.forceActiveFocus(how);
         return item !== null;
