@@ -29,7 +29,8 @@ Item {
         else Ui.menu(item, folders.map(one => ({id: one.id, text: one.name, icon: one.collectionType === "movies" ? "video" : one.collectionType === "music" ? "audio" : "library"})), id => Ui.call("open", {to: "library", id: id, origin: "bar"}));
     }
 
-    // Over the page: a slope at rest, a plate once something runs under it.
+    // Over the page: a slope at rest, a plate once something runs under it. What is under the plate does not feel the pointer.
+    MouseArea { anchors.fill: parent; visible: bar.solid; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }
     Rectangle {
         anchors.fill: parent; height: parent.height
         gradient: Gradient { GradientStop { position: 0; color: "#a6090c12" } GradientStop { position: 1; color: "#00090c12" } }

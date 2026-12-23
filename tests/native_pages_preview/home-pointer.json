@@ -4,5 +4,9 @@
  {"move": "folder-anime"}, {"wait": 60}, {"cursor": "hand"},
  {"move": "today-anime-0/0"}, {"wait": 60}, {"cursor": "hand"},
  {"move": "keep-anime-0"}, {"wait": 60}, {"cursor": "hand"},
- {"move": "bar-settings"}, {"wait": 60}, {"cursor": "hand"}
+ {"move": "bar-settings"}, {"wait": 60}, {"cursor": "hand"},
+ {"eval": "(i => { area.jumpTo(area.contentY + i.mapToItem(null, 0, 0).y + i.height / 2 - 30); return 1 })(page.shelfOf('keep').coverOf('anime-2'))", "in": "hero"}, {"wait": 500}, {"eval": "(i => { const p = i.mapToItem(null, 0, 0); return p.x < 520 && p.x + i.width > 520 && p.y < 30 && p.y + i.height > 30 })(page.shelfOf('keep').coverOf('anime-2'))", "is": true}, {"move": [520, 30]}, {"wait": 80}, {"cursor": "arrow"}, {"click": [520, 30]}, {"wait": 600}, {"eval": "keyNow", "is": "home"},
+ {"eval": "(Ui.last = {at: area.contentY}, 1)", "in": "hero"}, {"wheel": -2, "at": [520, 30]}, {"wait": 500}, {"eval": "area.contentY < Ui.last.at - 50", "is": true, "in": "hero"},
+ {"eval": "(i => { const p = i.mapToItem(null, 0, 0); area.jumpTo(area.contentY + p.y + i.height / 2 - (area.height - 57)); Ui.said('已经加入收藏，随时可以在我的收藏里找到它', '撤销', () => {}); return 1 })(page.shelfOf('keep').coverOf('anime-6'))", "in": "hero"}, {"wait": 600}, {"eval": "(i => { const p = i.mapToItem(null, 0, 0); return p.x < 840 && p.x + i.width > 860 && p.y < 843 && p.y + i.height > 843 })(page.shelfOf('keep').coverOf('anime-6'))", "is": true},
+ {"move": [850, 843]}, {"wait": 80}, {"cursor": "arrow"}, {"eval": "over.containsMouse", "is": true, "in": "notice"}, {"wait": 7000}, {"eval": "up", "is": true, "in": "notice"}, {"click": [850, 843]}, {"wait": 600}, {"eval": "keyNow", "is": "home"}, {"move": [20, 450]}, {"wait": 7000}, {"eval": "page.shelfOf('keep').inSight('anime-6')", "is": true}
 ]

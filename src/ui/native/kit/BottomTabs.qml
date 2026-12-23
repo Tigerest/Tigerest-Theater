@@ -9,6 +9,7 @@ Rectangle {
     color: "#f5161a23"
     Accessible.role: Accessible.ToolBar
 
+    MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }          // not what is under it
     Rectangle { width: parent.width; height: 1; color: "#10ffffff" }
     Row {
         anchors { fill: parent; leftMargin: Theme.homeEdge; rightMargin: Theme.homeEdge }
