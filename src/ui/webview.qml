@@ -495,6 +495,9 @@ Window
     enabled: mainWindow.nativeVideoVisible && mainWindow.useUoscPlaybackUi
     z: 200
     focus: mainWindow.nativeVideoVisible && mainWindow.useUoscPlaybackUi
+    // The video keeps every key, Tab too. In professional mode Tab would go from the last control of the page to it, and
+    // there is no way back with the keyboard.
+    activeFocusOnTab: Qt.platform.os !== "osx"
 
     onFullscreenRequested: function(fullscreen) {
       // MPV reports its initial fullscreen=false before any video is shown.

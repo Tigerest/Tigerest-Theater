@@ -9,6 +9,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QRawFont>
+#include <QStyleHints>
 #include <QWheelEvent>
 #include <QtQml/qqmlextensionplugin.h>
 #include <algorithm>
@@ -128,6 +129,11 @@ bool NativeKit::takesStroke(QQuickItem *who, bool sideways, bool wants)
 
 void NativeKit::install(QQmlEngine *engine, Options options)
 {
+#ifdef Q_OS_MACOS
+    // Unless "Keyboard navigation" is switched on in the system's settings, Tab stops at text fields only, and so does
+    // nextItemInFocusChain(). In the web pages it goes to everything.
+    QGuiApplication::styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
+#endif
     prepareResources();
     chooseFonts();
     qml_register_types_Tigerest_Native();
