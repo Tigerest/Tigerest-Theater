@@ -378,7 +378,8 @@ withBrowser(routes,async({evaluate,call})=>{
   check(!row.more.hidden&&row.moreText.textContent==='查看收藏','查看收藏 beside the favorites row');
   row.switch.click();row.menu.querySelector('[data-summary=continue]').click();
   await wait(()=>row.label.textContent==='继续观看'&&row.cards.length===3&&!row.loading,'back to continue');
-  check(jmpInfo.settings.home.summaryEntry==='continue'&&row.more.hidden,'continue has no page of its own');
+  // On Android the app's answer to the first choice can come after the second one was made.
+  await wait(()=>jmpInfo.settings.home.summaryEntry==='continue','the choice back is saved');check(row.more.hidden,'continue has no page of its own');
   row.switch.click();g.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   check(row.menu.hidden,'Escape closes the menu');`);
 
