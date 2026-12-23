@@ -1068,8 +1068,8 @@ window.TigerestSearchData = {
 //               chips: [['facet', key, value, label], ['group', key, label], ['text', label], ['suggest', key, value, label], ...],
 //               total: '共 731 部', active: how many choices, clear: there is something to clear}}
 //     reason        'open' first cards of a visit: the entrance. 'back': no motion, stand at scroll (null: at the focus).
-//                   'data': newer data, no motion. 'page': from the schedule. 'facet', 'preset', 'text',
-//                   'sort', 'view': what was done.
+//                   'data': newer data, no motion. 'page': back from the schedule. 'facet', 'preset', 'text',
+//                   'sort', 'view': what was done ('facet' on the schedule too, which leads to the wall).
 //     keep          stay where the wall is scrolled to ('data', 'page', 'view'); otherwise go to the top
 //     over          what a card says while it stands for one season. Holds until the next wall.view.
 //                   poster is a whole address where wall.works has addresses.
@@ -1106,7 +1106,8 @@ window.TigerestSearchData = {
 //    counts: {key: [number of each option]}, result: how many works, apply: '查看 153 部'}
 //   {lib, open: false}
 //
-// wall.reveal    {lib, id, why: 'random'|'back'}  bring this card into view; it has the focus
+// wall.reveal    {lib, id, why: 'random'|'back'}  bring this card into view; it has the focus. For a page
+//                without its cards yet a wall.view 'back' says the same.
 // wall.pause     {lib}  another page is in front
 // wall.resume    {lib}  shown again as it was left; what changed meanwhile follows
 // wall.leave     {lib, why: 'gone'|'original'}  the page is dropped; original: Emby's own page follows
@@ -1547,11 +1548,12 @@ window.TigerestSearchData = {
         // What the button of the strip plays: the next episode, or the film. '' for nothing.
         playable(card) { return !card ? '' : card.kind === 'movie' ? card.id : card.next ? this.shelf.episodeId(card.id, card.next.s, card.next.e) : ''; }
         // Straight into playback, from where it was left. Without anything to play, or when it fails, the work opens.
-        // play(id) and go(item) take the place of Emby's player and router.
+        // play(id, instead) and go(item) take the place of Emby's player and router. instead: called when it did not
+        // start after all, for that is known only after play has answered.
         playWork(entry, place, play, go) {
             const api = this.api, playback = this.services()?.playback, id = api ? this.playable(entry?.card) : '';
             if (!id || (!play && typeof playback?.play !== 'function')) return Promise.resolve(this.openWork(entry, place, go));
-            return (play ? new Promise(done => done(play(id))) : Promise.resolve(api.getItem(api.getCurrentUserId(), id)).then(item => {
+            return (play ? new Promise(done => done(play(id, () => this.openWork(entry, place, go)))) : Promise.resolve(api.getItem(api.getCurrentUserId(), id)).then(item => {
                 const position = item?.UserData?.PlaybackPositionTicks || 0;
                 return playback.play(Object.assign({ids: [id], serverId: api.serverId(), fullscreen: true}, position ? {startPositionTicks: position} : {}));
             })).catch(error => {
@@ -1631,15 +1633,15 @@ window.TigerestSearchData = {
     // The methods the web page's own Page has for the rest of the client (resume, pause, destroy, back, reveal, drawn,
     // enter, active), with a native page to draw it. It never waits for a frame and never measures anything.
     class NativeWall {
-        // hooks: send(name, data) to the native page; call(method, args, signal), a method of the bridge itself;
+        // hooks: send(name, data) to the native page; call(method, args, signal, instead), a method of the bridge itself;
         // template() the address of a poster with {id}, {tag} and {width}; show(on) this wall has the window or gives
         // it back; turned() the schedule took the wall's place, or the wall the schedule's.
         constructor(model, hooks) {
-            Object.assign(this, {model, hooks, native: true, unheard: false, active: false, index: null, rev: 0, sent: 0, seq: 0, visit: 'open', due: '', stale: false, focus: '', at: 0, top: 0, typing: null, strip: '', picked: '', up: false, editor: null, timer: 0, images: '', places: null, rows: null});
+            Object.assign(this, {model, hooks, native: true, unheard: false, active: false, index: null, rev: 0, sent: 0, seq: 0, visit: 'open', due: '', stale: false, focus: '', at: 0, top: 0, typing: null, strip: '', more: {}, picked: '', up: false, editor: null, timer: 0, images: '', places: null, rows: null, refused: false});
         }
         get id() { return this.model.library?.id || ''; }
         get state() { return this.model.state; }
-        send(name, data) { this.hooks.send(name, Object.assign({lib: this.id}, data)); }
+        send(name, data) { return this.hooks.send(name, Object.assign({lib: this.id}, data)); }
 
         // ---- as Emby shows, hides and drops the page ----
 
@@ -1652,7 +1654,8 @@ window.TigerestSearchData = {
             if (options.refresh === false && model.library?.id === id && model.state && model.shelf?.live()) {
                 this.send('resume', {});
                 const turned = model.turned();
-                if (this.unheard) this.again(); else if (!turned && this.stale) this.draw('data');
+                // A summary may have come while another page was in front.
+                if (this.unheard) this.again(); else if (!turned) { if (this.stale) this.draw('data'); else this.tell(model.peeked, false, this.more); }
                 model.shelf.refresh();
                 return;
             }
@@ -1713,6 +1716,11 @@ window.TigerestSearchData = {
                     if (this.active && !this.sent && this.model.state?.page !== 'schedule' && Date.now() < until) return void setTimeout(look, 32);
                     const own = this.sent && this.model.state?.page === 'wall' ? this.model.idOf(id) : '';
                     if (!own || !this.point(own)) return resolve('');
+                    // A native page that has yet to ask for everything (ready) is told to stand there too.
+                    this.visit = 'back';
+                    this.top = null;
+                    // It may not have read its cards yet, and does not hear then where to stand. The cards say it too.
+                    if (!this.up) this.view('back');
                     this.send('reveal', {id: own, why: 'back'});
                     resolve(own);
                 };
@@ -1737,13 +1745,14 @@ window.TigerestSearchData = {
         status() {
             const {library, shelf, current} = this.model, name = library.name;
             if (!shelf.index) return this.send('status', {name, state: shelf.error ? 'failed' : 'loading', text: shelf.error ? '读不到这个片库：' + shelf.error : '正在读取片库…', count: '', failed: ''});
+            if (this.refused) return this.send('status', {name, state: 'failed', text: '这个片库太大，海报墙放不下', count: '', failed: ''});
             this.send('status', {name, state: 'cards', text: '', count: current ? this.model.count() : '', failed: this.failed()});
         }
         failed() { const shelf = this.model.shelf; return shelf.failed && !shelf.index?.complete ? shelf.error || '集数没有读完' : ''; }
 
         // From the wall to the schedule, or back.
-        turn() {
-            this.draw('page');
+        turn(reason = 'page') {
+            this.draw(reason);
             this.hooks.turned();
             return {seq: this.seq};
         }
@@ -1770,10 +1779,13 @@ window.TigerestSearchData = {
             this.rows = index.cards.map(card => this.row({card, season: null}, context));
             this.places = new Map(index.cards.map((card, at) => [card.id, at]));
             this.sent = this.rev;
-            this.send('works', Object.assign({rev: this.rev, complete: index.complete, enriched: index.enriched, failed: this.failed(), count: model.count(), scheduleName: index.type === 'tvshows' ? scheduleName(index.enriched) : '', hint: hintOf(index.enriched),
+            const sent = this.send('works', Object.assign({rev: this.rev, complete: index.complete, enriched: index.enriched, failed: this.failed(), count: model.count(), scheduleName: index.type === 'tvshows' ? scheduleName(index.enriched) : '', hint: hintOf(index.enriched),
                 cards: this.rows, facets: index.facets.map(facet => [facet.key, facet.label, facet.columns || 2, facet.key === 'tag' ? '' : facet.note || '', facet.open ? 1 : 0, facet.shown || 0, facet.single ? 1 : 0,
                     facet.options.map(option => option.hint ? [option.value, option.label, option.hint] : [option.value, option.label])]),
                 columns: listColumns('', model.sortsFor(index)).map(one => [one.key, one.label, one.name]), tagModes: TAG_MODES}, this.images ? {} : {addresses: index.cards.map(card => model.image(A().posterOf(card, null), 300))}));
+            // The bridge takes no text without end. Said, or the page would stay empty.
+            this.refused = sent === false;
+            if (this.refused) this.status();
         }
 
         view(reason) {
@@ -1812,6 +1824,7 @@ window.TigerestSearchData = {
         tell(entry, force = false, more = {}) {
             const {model} = this;
             model.peeked = entry;
+            this.more = more;
             const data = !entry ? {id: '', none: true} : Object.assign(stripData(entry, {index: model.current.index, failed: Boolean(model.shelf.failed)}, model.overviews.get(entry.card.id) || ''), more);
             if (entry) {
                 for (const season of data.seasons) season.tip = season.tip || '';
@@ -1819,7 +1832,8 @@ window.TigerestSearchData = {
                 data.poster = data.poster ? [data.poster.id, data.poster.tag] : null;
             }
             this.strips(data, force);
-            if (entry) model.overview(entry.card, () => { if (this.active) this.tell(entry, false, more); });
+            // The index may be a newer one by the time the summary is here: what is told then is what the strip is about then.
+            if (entry) model.overview(entry.card, () => { if (this.active) this.tell(model.peeked, false, this.more); });
         }
         strips(data, force) {
             const text = JSON.stringify(data);
@@ -1900,7 +1914,7 @@ window.TigerestSearchData = {
             }
             // Everything else is about works, and there are none yet.
             if (!model.current || !this.index) throw fault('unavailable', 'the library is still being read');
-            const draw = (what, reason) => what === 'view' ? this.view(reason) : what === 'page' ? this.turn() : what === 'schedule' ? this.schedule() : {seq: this.seq};
+            const draw = (what, reason) => what === 'view' ? this.view(reason) : what === 'page' ? this.turn(reason) : what === 'schedule' ? this.schedule() : {seq: this.seq};
             const work = id => { const card = this.index.byId.get(String(id || model.peeked?.card.id || '')); if (!card) throw fault('invalid', 'no such work'); return model.peeked?.card === card ? model.peeked : model.find(card.id) || {card, season: null}; };
             const place = {scroll: this.top, native: true}, go = item => this.hooks.call('open', {to: 'item', id: item.Id, item, origin: state.page === 'schedule' ? 'schedule' : 'wall'}, signal);
             switch (name) {
@@ -1918,7 +1932,7 @@ window.TigerestSearchData = {
                 case 'focus': return {found: state.page === 'wall' && this.point(String(args.id), true)};
                 case 'scheduleFocus': return {found: state.page === 'schedule' && (args.rev === undefined || args.rev === this.rev) && this.pick(Number(args.at), true)};
                 case 'open': return Promise.resolve(model.openWork(work(args.id), place, go)).then(() => ({opened: true}));
-                case 'play': return model.playWork(work(args.id), place, id => this.hooks.call('play', {id, position: 'resume'}, signal), go).then(() => ({accepted: true}));
+                case 'play': return model.playWork(work(args.id), place, (id, instead) => this.hooks.call('play', {id, position: 'resume'}, signal, instead), go).then(() => ({accepted: true}));
                 case 'menu': return this.hooks.call('menu', {id: work(args.id).card.id, context: 'card'}, signal);
                 case 'menuCommand': return this.command(work(args.id).card, String(args.command || ''), args.rect, signal);
                 case 'schedule': {
@@ -1976,7 +1990,7 @@ window.TigerestSearchData = {
 
     const bridge = pages => ({
         send: (name, data) => pages.send('wall.' + name, data),
-        call: (method, args, signal) => typeof pages.methods[method] === 'function' ? pages.methods[method](args, signal || new AbortController().signal) : Promise.reject(fault('unavailable', method)),
+        call: (method, args, signal, instead) => typeof pages.methods[method] === 'function' ? pages.methods[method](args, signal || new AbortController().signal, instead) : Promise.reject(fault('unavailable', method)),
         template: () => pages.imageTemplate('Primary'), turned: () => pages.refreshView(), show() {},
     });
     // The calls go to the wall on show. A few come when it was left already, and are for that one.
@@ -2088,6 +2102,8 @@ function makeWall(data) {
             else if (name === 'preview.pause') wall.pause();
             else if (name === 'preview.resume') wall.resume({parentId: data.library.id, type: data.library.type}, {refresh: false});
             else if (name === 'preview.reveal') wall.reveal(args.id);
+            // Back from a work that was not opened here: the cards say where to stand, no place is known.
+            else if (name === 'preview.back') { wall.focus = args.id; wall.top = null; wall.view('back'); }
             else if (name === 'preview.later') { world.now += (args.hours || 24) * 3600000; wall.model.turned(); }
             else if (world.answers[name] && name !== 'back' || name === 'host') out = world.answers[name === 'host' ? 'ui' : name](args);
             else if (name === 'menuCommand') out = world.answers.menuRun(args);

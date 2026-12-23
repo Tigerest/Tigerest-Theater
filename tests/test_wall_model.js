@@ -180,6 +180,37 @@ test('the strip follows the focus, and says again what it says only when asked',
     assert.deepEqual([strips[0].summary, strips.at(-1).summary, strips.at(-1).tags], ['', '这是服务器上的简介，第三方资料没有的时候用它。', []]);
 });
 
+test('a summary that comes late changes nothing but the summary', () => {
+    const one = page(shows), {world, wall} = one, api = wall.model.services().manager.currentApiClient(), asked = [];
+    for (const subject of Object.values(world.works.subjects)) delete subject.summary;
+    api.getItem = (user, id) => ({then: done => { asked.push([id, done]); return {catch() {}}; }});
+    const answer = id => asked.splice(0).filter(([asked]) => asked === id).forEach(([, done]) => done({Id: id, Overview: '简介来了。'}));
+    one.keep(one.open({stage: 'part'}));
+    assert.equal(of(one.call('focus', {id: '4002'}).sent, 'strip')[0].progress.text, '正在读取集数和观看进度…');
+    // Every episode is read by the time the server says what the work is about.
+    world.shelf.stage('full');
+    const before = of(one.keep(one.take()), 'strip').at(-1);
+    assert.equal(before.progress.text, '看了 5 / 24 集 · 还有 19 集没看');
+    answer('4002');
+    const [after, ...more] = of(one.take(), 'strip');
+    assert.deepEqual([{...after, seq: 0}, more], [{...before, seq: 0, summary: '简介来了。'}, []]);
+    assert.equal(wall.model.peeked.card, wall.index.byId.get('4002'), 'and what is played or opened next is of the newest index');
+    // Behind the page of the work it waits for the way back.
+    one.call('focus', {id: '4003'}); wall.pause(); answer('4003'); one.take();
+    wall.resume({parentId: '11', type: 'tvshows'}, {refresh: false});
+    assert.deepEqual(one.take().map(message => [message.topic, message.data.id, message.data.summary]), [['wall.resume', undefined, undefined], ['wall.strip', '4003', '简介来了。']]);
+    wall.pause(); wall.resume({parentId: '11', type: 'tvshows'}, {refresh: false});
+    assert.deepEqual(topics(one.take()), ['pause', 'resume'], 'and is said once');
+    // On the schedule, where the entry has another place by then.
+    one.call('schedule', {on: true}); one.call('scheduleToggle', {all: true});
+    const at = wall.model.week.entries.findLastIndex(entry => entry.card && !wall.model.overviews.has(entry.card.id)), {id} = wall.model.week.entries[at].card;
+    one.call('scheduleFocus', {at});
+    const [week] = of(one.call('scheduleToggle', {all: false}).sent, 'schedule');
+    assert.notEqual(week.focus, at);
+    answer(id);
+    assert.deepEqual(of(one.take(), 'strip').map(strip => [strip.id, strip.at, strip.summary]), [[id, week.focus, '简介来了。']]);
+});
+
 test('the filter panel: a draft with live numbers, taken over only when it is applied', () => {
     const one = opened(), facetOf = key => one.works.facets.find(facet => facet[0] === key);
     one.call('facet', {key: 'year', value: '2026'});
@@ -243,6 +274,13 @@ test('the schedule: the week, the two switches, an entry chosen, and the way bac
     one.call('schedule', {on: true});
     const tagged = one.keep(one.call('facet', {key: 'tag', value: '治愈', mode: 'add'}).sent);
     assert.deepEqual(of(tagged, 'view')[0].controls.chips, [['facet', 'tag', '治愈', '治愈']]);
+    // It begins at the top, wherever the wall was left before the schedule was opened.
+    const far = opened();
+    far.call('focus', {id: far.ids(of(far.first, 'view')[0])[40]}); far.call('scrolled', {top: 2400});
+    far.call('schedule', {on: true});
+    const anew = far.view('facet', {key: 'tag', value: '治愈', mode: 'add'});
+    assert.deepEqual([anew.reason, anew.keep, anew.focus, far.wall.at], ['facet', false, far.ids(anew)[0], 0]);
+    assert.equal(far.world.calls.filter(([name]) => name === 'turned').length, 3, 'the bridge is told which page this is');
     // Opened as a page of its own it goes back to where it was opened from.
     const direct = opened({page: 'schedule'});
     assert.deepEqual([topics(direct.first).filter(topic => topic !== 'strip'), of(direct.first, 'open')[0].page, of(direct.first, 'schedule')[0].direct, direct.wall.back()], [['open', 'schedule'], 'schedule', true, false]);
@@ -282,10 +320,31 @@ test('into a work and back: the wall stands as it was left; a fresh visit starts
     assert.deepEqual([of(fresh, 'open')[0].back, of(fresh, 'view').at(-1).controls.chips.length], [false, 0], 'what was kept is used once: this is a fresh visit');
 });
 
+test('a library the bridge does not take is said to be too large', () => {
+    const one = page(), {send} = one.wall.hooks;
+    one.wall.hooks.send = (name, data) => name === 'works' ? false : send(name, data);
+    const state = messages => of(messages, 'status').at(-1)?.state;
+    assert.equal(state(one.open()), 'failed');
+    one.wall.draw('data');
+    assert.equal(state(one.take()), 'failed', 'and newer data do not take that back');
+    one.wall.hooks.send = send;
+    one.call('ready', {}); one.wall.draw('data');
+    assert.equal(state(one.take()), 'cards');
+});
+
 test('a film of the way back: the card is brought into view, by the id it has here', async () => {
-    const one = opened();
+    const one = opened(), places = messages => of(messages, 'view').map(({reason, keep, focus, scroll}) => [reason, keep, focus, scroll]);
     assert.equal(await one.wall.reveal('4003', 100), '4003');
-    assert.deepEqual(one.take().filter(message => message.topic === 'wall.reveal').map(message => [message.data.id, message.data.why]), [['4003', 'back']]);
+    let sent = one.take();
+    assert.deepEqual(of(sent, 'reveal').map(reveal => [reveal.id, reveal.why]), [['4003', 'back']]);
+    // The native page reads its cards beside the interface: while it has none, a card cannot be brought into view.
+    assert.deepEqual(places(sent), [['back', false, '4003', null]], 'so the cards say where to stand, too');
+    // One made only after that asks for everything, and stands at the same card.
+    assert.deepEqual(places(one.call('ready', {}).sent), [['back', false, '4003', null]]);
+    one.call('drawn', {});
+    assert.equal(await one.wall.reveal('4002', 100), '4002');
+    sent = one.take();
+    assert.deepEqual([of(sent, 'reveal').map(reveal => reveal.id), places(sent)], [['4002'], []], 'the cards are there: nothing is dealt anew');
     assert.equal(await one.wall.reveal('999999', 100), '', 'not on this wall');
     one.world.shelf.hidden = {777: '4003'};
     assert.equal(await one.wall.reveal('777', 100), '4003', 'the item of another folder');
@@ -312,6 +371,13 @@ test('playing: the next episode through the bridge; without one, or when it fail
     await one.wall.handle('play', {id: '4002'});
     assert.equal(last()[0], 'open');
     assert.ok(one.context.warned.length);
+    // The bridge says yes before Emby has started anything, and tells later that it could not.
+    let failed = null;
+    one.wall.hooks.call = (method, args, signal, instead) => { one.world.calls.push([method, args]); failed = instead || failed; return Promise.resolve({accepted: true}); };
+    await one.wall.handle('play', {id: '4002'});
+    assert.equal(last()[0], 'play');
+    failed(new Error('502'));
+    assert.deepEqual([last()[0], last()[1].id, last()[1].origin], ['open', '4002', 'wall']);
     const film = opened({}, films), id = film.works.cards[0][0];
     await film.wall.handle('play', {id});
     assert.deepEqual(plain(film.world.calls.at(-1)), ['play', {id, position: 'resume'}]);

@@ -10,7 +10,8 @@
     const current = () => bindings?.viewManager?.currentViewInfo?.() || {};
     const path = () => current().contextPath || current().path || bindings?.router.currentViewPath?.() || '';
     // Under a native page nobody sees a flight, and the next click would wait for its end.
-    const effect = (kind, options) => !window.TigerestNativePages?.covering?.() && window.TigerestHomeTransitions?.[kind]
+    const covered = () => !!window.TigerestNativePages?.covering?.();
+    const effect = (kind, options) => !covered() && window.TigerestHomeTransitions?.[kind]
         ? window.TigerestHomeTransitions[kind](options) : Promise.resolve().then(options.navigate);
     // Emby and Jellyfin item detail pages; only Emby has virtual library lists.
     const isDetail = node => !!(node.matches?.('.view-item-item') || node.matches?.('.itemDetailPage'));
@@ -214,6 +215,15 @@
             }
         }
     }
+    // A flight back brings its target into sight. Without one the page that comes in place of `left` is still
+    // brought to the work: nobody waits for it, and whatever is done next gives it up.
+    let seeking = null;
+    const step = () => { seeking?.abort(); seeking = null; return ++revision; };
+    async function seek(left, find) {
+        const {signal} = seeking = new AbortController(), until = performance.now() + 6000;
+        while (visibleRoot() === left && !signal.aborted && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 32));
+        if (visibleRoot() !== left && !signal.aborted) await find(signal);
+    }
     // The element that scrolls a card: Emby's library is its own scroller, Jellyfin's the document.
     function scrollerOf(node) {
         for (let n = node?.parentElement; n && n !== document.body; n = n.parentElement) {
@@ -318,7 +328,7 @@
         get library() { return bindings ? currentLibrary() : null; },
         setGallery(value) { gallery = value; if (value) readIndexes(); },
         reset() {
-            ++revision; entry = libraryContext = pressedPoster = null; window.TigerestHomeTransitions?.cancel();
+            step(); entry = libraryContext = pressedPoster = null; window.TigerestHomeTransitions?.cancel();
             clearTimeout(walls.timer); walls.reading?.abort(); walls.learning = null; walls.index.clear(); walls.sent.clear();
         },
         attach(options) {
@@ -332,7 +342,7 @@
                 if (window.TigerestAnimeWall?.back()) return;
                 if (entry && entry.account !== account()) motion.reset();
                 if (matchesEntry()) {
-                    const ticket = ++revision;
+                    const ticket = step();
                     const returning = entry, fromHome = returning.origin === 'home', nested = returning.origin === 'detail';
                     const navigate = () => fromHome ? options.pageJs.replace(returning.libraryPath, {}, true) : settle(originals.back.apply(router, args));
                     if (nested) {
@@ -353,20 +363,28 @@
                     // A wall the client no longer holds is loaded again; so is the
                     // one a work opened from the home belongs to.
                     const cold = fromHome || !returning.sourceScroll?.node.isConnected;
+                    const prepareTarget = async signal => {
+                        targetId = await prepareLibraryPoster(returning.itemId, signal, returning.presentationKey, fromHome ? returning.library : null, cold ? 6000 : 1600) || targetId;
+                    };
+                    // Emby restores the wall up to a card row off where it was left (87 px on iPad).
+                    const restoreScroll = () => {
+                        const kept = returning.sourceScroll;
+                        if (kept?.node.isConnected && Math.abs(kept.node.scrollTop - kept.top) > .5) kept.node.scrollTop = kept.top;
+                    };
+                    const left = covered() ? visibleRoot() : null;
                     // Fly back to where the card was left.
                     await effect('poster', {source: posterNode(returning.itemId, true), itemId: returning.itemId,
-                        findTarget: () => posterNode(targetId), prepareTarget: async signal => {
-                            targetId = await prepareLibraryPoster(returning.itemId, signal, returning.presentationKey, fromHome ? returning.library : null, cold ? 6000 : 1600) || targetId;
-                        }, navigate, direction: 'return', cold, landingRect: returning.sourceRect, returnCard: returning.returnCard, revealCards: true,
-                        // Emby restores the wall up to a card row off where it was left (87 px on iPad).
-                        restoreScroll: () => {
-                            const kept = returning.sourceScroll;
-                            if (kept?.node.isConnected && Math.abs(kept.node.scrollTop - kept.top) > .5) kept.node.scrollTop = kept.top;
-                        }});
+                        findTarget: () => posterNode(targetId), prepareTarget, navigate, direction: 'return', cold, landingRect: returning.sourceRect, returnCard: returning.returnCard, revealCards: true,
+                        restoreScroll});
                     if (ticket === revision && returning.account === account()) {
                         entry = returning.parent;
                         libraryContext = returning.context || (returning.homeOwned ? {library: returning.library, path: returning.libraryPath, account: returning.account,
                             slide: 1, favoritesReturn: fromHome ? 'pop' : returning.favoritesReturn} : null);
+                        if (left) seek(left, signal => {
+                            restoreScroll();
+                            // The client's own wall stands as it was left when the work was opened from it.
+                            if (fromHome || !window.TigerestAnimeWall?.pageIn(visibleRoot())) return prepareTarget(signal);
+                        }).catch(() => {});
                     }
                     return;
                 }
@@ -374,7 +392,7 @@
                     const context = libraryContext, previous = context.previous;
                     // The favorites tab took the home's own place in the history.
                     if (context.library.kind === 'favorites' && !previous) return home.apply(router, args);
-                    const ticket = ++revision;
+                    const ticket = step();
                     const result = await effect(context.slide ? 'slide' : previous ? 'dissolve' : 'homeReturn',
                         {navigate: () => settle(originals.back.apply(router, args)), findGallery: () => gallery,
                             ...(context.slide ? {direction: -context.slide, ready: tabReady} : {})});
@@ -390,7 +408,7 @@
                     : () => settle(originals.goHome.apply(router, args));
                 // Signing in or starting up: there is no page to leave yet.
                 if (shows('tg-home-active') || !/^\/(?!startup\b)\w/.test(path())) return navigate();
-                const ticket = ++revision;
+                const ticket = step();
                 // The home is the first tab. Only a folder entered by its banner closes the way it opened.
                 const dived = context && !context.slide && !context.previous;
                 const result = await effect(dived ? 'homeReturn' : 'slide', {navigate, findGallery: () => gallery, ...(dived ? {} : {direction: -1, ready: tabReady})});
@@ -488,7 +506,7 @@
         async openItem({card, library, source, navigate, origin = 'home', replaceEpisode = false}) {
             if (motion.busy) return;
             if (!bindings) return navigate();
-            const previous = entry, ticket = ++revision, nested = origin === 'detail';
+            const previous = entry, ticket = step(), nested = origin === 'detail';
             // Returning from a nested detail page restores the flight back from the page below it.
             const parent = nested && matchesEntry() ? (replaceEpisode ? previous.parent : previous) : null;
             const shape = posterShape(card.item), bounds = source?.getBoundingClientRect?.();
@@ -522,7 +540,7 @@
             // Without attached route services the transition renderer cannot
             // restore the return context; navigate directly.
             if (!bindings) return navigate();
-            const ticket = ++revision, session = account(), slide = to ? Math.sign(TABS[to] - TABS[from]) : 0;
+            const ticket = step(), session = account(), slide = to ? Math.sign(TABS[to] - TABS[from]) : 0;
             const previous = from === 'home' ? null : {entry: matchesEntry() ? entry : null, libraryContext: matchesLibrary() ? libraryContext : null};
             learnWall(library);
             const result = await (slide ? effect('slide', {navigate, direction: slide, ready: tabReady}) : previous ? effect('dissolve', {navigate})

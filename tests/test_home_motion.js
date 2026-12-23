@@ -129,6 +129,21 @@ test('an Emby return deep in a wall sends every chunk on the screen around the w
  await s.motion.openItem({card,library,navigate:()=>s.router.showItem(card.item)});await s.router.back();
  assert.deepEqual(sent.slice(-4).map(q=>q.StartIndex),[0,50,100,150],'the rows above the work and a chunk below it');
 });
+test('a work drawn by a native page flies nowhere, and the list behind it is still brought to the work',async()=>{
+ const {api}=wallServer(),seen=[],page=(name,list)=>({name,classList:{contains:one=>one==='hide'&&!shown.includes(name)},matches:()=>false,getBoundingClientRect:()=>({width:800,height:600}),
+  querySelector:()=>null,querySelectorAll:query=>list&&query==='.virtualItemsContainer'?[list]:[]});
+ const list={_itemSource:Array(80),fetchItems:async()=>({Items:[]}),indexOfItemId:id=>id==='work'?61:-1,scrollToIndex:index=>seen.push(index)};
+ let shown=['item'];const pages=[page('item'),page('library',list)];
+ const s=setup(api,{TigerestNativePages:{covering:()=>true},document:{addEventListener(){},removeEventListener(){},querySelector:()=>null,querySelectorAll:query=>query.includes('mainAnimatedPage')?pages:[],body:{classList:{contains:()=>false}}}});
+ s.c.TigerestHomeTransitions={poster(){throw Error('nobody would see it');},cancel(){}};
+ const later=ms=>new Promise(r=>setTimeout(r,ms));
+ await s.motion.openItem({card,library,navigate:()=>s.router.showItem(card.item)});await s.router.back();
+ assert.deepEqual(s.calls.at(-1),['replace','/library?id=library&serverId=server']);await later(50);assert.deepEqual(seen,[],'the library is not there yet');
+ shown=['library'];await later(80);assert.deepEqual(seen,[61]);
+ // What is done next gives it up.
+ shown=['item'];await s.motion.openItem({card,library,navigate:()=>s.router.showItem(card.item)});await s.router.back();
+ await s.motion.openItem({card,library,navigate:()=>s.router.showItem(card.item)});shown=['library'];await later(80);assert.deepEqual(seen,[61]);
+});
 // Expected rectangles are the posters measured on Emby 4.10 and Jellyfin 10.11.
 function presetPage(kind,width,height,classes){
  const s=setup(undefined,{innerWidth:width,innerHeight:height,TigerestServer:{kind},document:{addEventListener(){},removeEventListener(){},documentElement:{classList:{contains:name=>classes.includes(name)}}}}),seen=[];

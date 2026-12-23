@@ -340,7 +340,7 @@
             page.error = '';
             if (reason !== 'data') this.sync(page, reason);
             try {
-                const rows = await rules().readSeason({api: page.api, series: page.parent, season, seasons: page.seasons, user: page.user, server: page.server, signal: page.abort.signal, active,
+                const rows = await rules().readSeason({api: page.api, series: page.parent, season, seasons: page.seasons, user: page.user, server: page.server, signal: page.abort.signal, active, lenient: true,
                     fields: rules().EPISODE_FIELDS + ',PremiereDate'});
                 if (!rows) return false;
                 Object.assign(page, {selected: season, episodes: rows, failed: false});
@@ -418,7 +418,10 @@
             const source = this.source(page), now = this.chosen(page), fields = [];
             if (!source) return null;
             const video = streams(source, 'Video')[0], audio = streams(source, 'Audio'), subtitle = streams(source, 'Subtitle');
-            const note = stream => stream.Title && !(stream.DisplayTitle || '').includes(stream.Title) ? stream.Title : '';
+            const note = stream => {
+                const name = stream.DisplayTitle || '', title = stream.Title && !name.includes(stream.Title) ? stream.Title : '';
+                return stream.IsHearingImpaired && !/SDH/i.test(name + title) ? [title, 'SDH'].filter(Boolean).join(' · ') : title;
+            };
             if (page.sources.length > 1) fields.push({kind: 'version', label: '版本', text: source.Name || (video ? quality(video, source) : ''), tip: source.Name || '', value: source.Id, can: true,
                 options: page.sources.map(one => ({value: one.Id, text: one.Name || '', note: streams(one, 'Video')[0] ? quality(streams(one, 'Video')[0], one) : ''}))});
             else if (video) fields.push({kind: 'video', label: '视频', text: quality(video, source), tip: video.DisplayTitle || '', value: video.Index, can: false, options: []});

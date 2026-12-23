@@ -252,6 +252,26 @@ test('failures: with retry the first time, silent behind what is shown', async (
     away.model.stop();
 });
 
+test('back on the home while the folders cannot be read: the rows are read again all the same, the folders a little later', async () => {
+    const data = fixture(), home = open({data}), waits = [];
+    await home.model.start({}); await home.settle(); home.take(); home.model.stop();
+    data.resume = [stopped('b', '夏日来信', 2)];
+    data.views.push({Id: 'more', Name: '更多', CollectionType: 'tvshows', Type: 'CollectionFolder'});
+    let down = true;
+    home.api.gate = query => { if (query.views && down) throw new Error('offline'); };
+    home.window.setTimeout = (work, wait) => { if (wait < 5000) return setTimeout(work, wait); waits.push([work, wait]); return 0; };
+    await home.model.start({}); await home.settle();
+    let list = home.take();
+    assert.deepEqual([rowOf(list, 'keep').ids, rowOf(list, 'keep').reason, of(list, 'home.status'), of(list, 'home.folders')], [['b'], 'data', [], []], 'what was watched meanwhile is told, and nothing else');
+    assert.equal(waits.length, 1);
+    waits.shift()[0](); await home.settle();
+    assert.deepEqual(home.take(), []); assert.equal(waits.length, 1, 'still down: once more');
+    down = false; const [again] = waits.shift(); again(); await home.settle();
+    list = home.take();
+    assert.deepEqual([last(list, 'home.folders').reason, last(list, 'home.folders').items.map(one => one.id), waits.length], ['data', ['anime', 'films', 'more', 'tigerest-favorites'], 0]);
+    home.model.stop();
+});
+
 test('empty rows, an empty home and nobody signed in', async () => {
     const data = {...fixture(), resume: []}, home = open({data});
     await home.model.start({}); await home.settle();
@@ -339,12 +359,33 @@ test('leaving: every way goes through the page, with the way back kept', async (
     assert.deepEqual(JSON.parse(JSON.stringify(home.calls)), [['play', {ids: ['a-r'], serverId: 'fixture', fullscreen: true, startPositionTicks: 642e7}]]);
     home.window.TigerestNativePages.methods.play = async args => ({accepted: true, args});
     assert.deepEqual((await home.call('home.play', {id: 'a'})).args, {id: 'a-r', position: 642e7}, 'the bridge plays when it can');
+    // The bridge says yes before Emby has started anything: when that fails the work opens, as on the web page.
+    let failed = null; home.calls.length = 0;
+    home.window.TigerestNativePages.methods.play = async (args, signal, instead) => { failed = instead; return {accepted: true}; };
+    assert.deepEqual(await home.call('home.play', {id: 'a', row: 'keep'}), {accepted: true}); assert.deepEqual(home.calls, []);
+    failed(); await home.settle(5);
+    assert.deepEqual(home.calls, [['item', 'a', 'Series', 'fixture']]); assert.deepEqual(kept.at(-1), ['item', 'tigerest-continue', null]);
     assert.deepEqual(await home.call('home.play', {id: 'b', row: 'recent'}), {opened: true});
     home.window.TigerestHomeMotion.busy = true;
     await assert.rejects(home.call('home.open', {id: 'a'}), {code: 'busy'});
     await assert.rejects(home.call('home.open', {id: 'nothing'}), {code: 'invalid'});
-    home.model.stop();
+    home.model.stop(); home.calls.length = 0; home.window.TigerestHomeMotion.busy = false;
     await assert.rejects(home.call('home.open', {id: 'a'}), {code: 'unavailable'});
+    failed(); await home.settle(5); assert.deepEqual(home.calls, [], 'the home was left meanwhile: nobody is led away');
+});
+
+test('the button of a row leads into its folder although that is not among the folders shown', async () => {
+    const home = open({data: fixture(), settings: {summaryEntry: 'favorites'}});
+    await home.model.start({}); await home.settle();
+    await home.call('home.layout', {items: [{id: 'anime', visible: true}, {id: 'films', visible: true}, {id: 'tigerest-favorites', visible: false}]}); await home.settle();
+    const keep = rowOf(home.take(), 'keep');
+    assert.deepEqual([keep.more, keep.library.id, keep.cards[0].hero.tertiary], ['查看收藏', 'tigerest-favorites', {act: 'library', text: '查看收藏'}]);
+    assert.deepEqual(await home.call('home.library', {id: keep.library.id}), {opened: true});
+    assert.deepEqual(home.calls, [['favorites']]);
+    await assert.rejects(home.call('home.library', {id: 'nothing'}), {code: 'invalid'});
+    await home.call('home.summary', {value: 'continue'});
+    await assert.rejects(home.call('home.library', {id: 'tigerest-continue'}), {code: 'invalid'}, 'which has no page');
+    home.model.stop();
 });
 
 test('what the server tells: marks at once, a position far away later, another account from the beginning', async () => {

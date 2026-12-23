@@ -90,7 +90,8 @@
     // home.retry   {}                 what failed or is empty is read again.
     // home.refresh {}                 both rows are read again behind what is shown.
     // home.open    {id, row?}         -> {opened:true} when the work's page is there
-    // home.play    {id, row?}         -> {accepted:true}; the course: topic playback
+    // home.play    {id, row?}         -> {accepted:true}; the course: topic playback.
+    //     Without anything to go on with, or when it does not start, the work opens.
     // home.library {id}               -> {opened:true}
     // home.broadcast {key}            -> {opened:true}; the work, or the schedule
     // home.go      {to}               -> {opened:true}; library: the folder of row
@@ -107,6 +108,9 @@
     if (!Shared || !Home) return;
     // As on the page: a row older than FRESH_MS is read again behind what it
     // shows, and folders are read ahead at most once in AHEAD_MS.
+    // The list of the folders that did not come behind what is shown is asked for
+    // again after LIST_WAIT, then after twice as long, up to LIST_MOST.
+    const LIST_WAIT = 10000, LIST_MOST = 300000;
     const FRESH_MS = 60000, AHEAD_MS = 600000, AHEAD_WAIT = 1800, TODAY_WAIT = 300, CHANGED_WAIT = 1200, POSITION_WAIT = 30000, BUSY_MS = 2500, AHEAD_POSTERS = 10, OVERVIEW = 400;
     const fail = (code, message = code) => Object.assign(new Error(message), {code});
     const settings = () => window.jmpInfo?.settings?.home || {};
@@ -126,7 +130,7 @@
         }
         // Nothing kept from one account is shown to another.
         clear() {
-            Object.assign(this, {candidates: [], layoutRows: null, libraries: [], layoutText: '', ahead: null, week: null, today: null, state: 'loading', stateText: '', hero: '',
+            Object.assign(this, {candidates: [], layoutRows: null, libraries: [], layoutText: '', ahead: null, week: null, today: null, state: 'loading', stateText: '', hero: '', missed: 0,
                 rows: {keep: blank('keep'), recent: blank('recent')}});
             for (const known of [this.said, this.cache, this.counts, this.banners, this.marks]) known.clear();
         }
@@ -144,14 +148,18 @@
             const first = !this.layoutRows;
             if (first || this.state === 'failed') this.status('loading', '正在载入媒体库…');
             this.tellPrefs(); this.tellBar();
-            let candidates;
+            let candidates = null;
             try { candidates = await this.data.candidates(this.abort.signal); } catch (error) {
-                // Works that are shown stay; the next look asks again.
-                if (this.valid(generation) && this.state === 'loading' && error.name !== 'AbortError') this.status('failed', '媒体库加载失败，请重试。');
-                return;
+                if (!this.valid(generation) || error.name === 'AbortError') return;
+                if (first) { this.status('failed', '媒体库加载失败，请重试。'); return; }
             }
             if (!this.valid(generation)) return;
-            this.candidates = candidates; this.listed = generation;
+            if (candidates) { this.listed = generation; this.missed = 0; } else {
+                // The folders known from before serve, and what is in them is read again all the same.
+                candidates = this.candidates.map(library => Shared.everywhere(library) ? this.summary : library);
+                this.listTimer = setTimeout(() => this.start(), Math.min(LIST_WAIT * 2 ** this.missed++, LIST_MOST));
+            }
+            this.candidates = candidates;
             const layout = this.savedLayout();
             this.arrange(Home.arrange(candidates, Home.readLayout(Home.layoutKey(api))), first ? 'open' : layout === this.layoutText ? 'data' : 'order');
             this.prepareToday();
@@ -167,7 +175,7 @@
         }
         halt() {
             this.abort?.abort();
-            for (const timer of [this.aheadTimer, this.todayTimer, this.changedTimer]) clearTimeout(timer);
+            for (const timer of [this.aheadTimer, this.todayTimer, this.changedTimer, this.listTimer]) clearTimeout(timer);
             this.todayLeave?.(); this.todayLeave = this.ahead = null; this.changedDue = 0;
             for (const row of Object.values(this.rows)) { row.abort?.abort(); row.token++; }
         }
@@ -527,9 +535,11 @@
             const {card, library} = this.find(id, row), item = card.resumeItem, {playback} = this.options, shell = window.TigerestNativePages?.methods?.play;
             if (!item || (!shell && typeof playback?.play !== 'function')) return this.openCard(card, library);
             const ticks = Number(item.UserData?.PlaybackPositionTicks) || 0;
-            if (shell) return shell({id: item.Id, position: ticks > 0 ? ticks : 'resume'}, signal);
+            // When it does not start the work opens instead, unless the home was left by then.
+            const instead = () => { if (this.valid()) this.openCard(card, library).catch(() => {}); };
+            if (shell) return shell({id: item.Id, position: ticks > 0 ? ticks : 'resume'}, signal, instead);
             Promise.resolve(playback.play({ids: [item.Id], serverId: this.api.serverId(), fullscreen: true, ...(ticks > 0 ? {startPositionTicks: ticks} : {})}))
-                .catch(error => { console.warn('Tigerest Theater: unable to resume from the home', String(error?.message || error)); return this.openCard(card, library); }).catch(() => {});
+                .catch(error => { console.warn('Tigerest Theater: unable to resume from the home', String(error?.message || error)); instead(); });
             return {accepted: true};
         }
         async go({to}) {
@@ -564,7 +574,8 @@
         'home.refresh': quick(model => model.refresh()),
         'home.open': live((model, {id, row}) => { const {card, library} = model.find(id, row); return model.openCard(card, library); }),
         'home.play': live((model, args, signal) => model.play(args, signal)),
-        'home.library': live((model, {id}) => model.openLibrary(model.folderById(id))),
+        // The folder of a row may be one that is not shown among the folders.
+        'home.library': live((model, {id}) => model.openLibrary(model.folderById(id) || Object.values(model.rows).map(row => row.library).find(library => library?.Id === id))),
         'home.broadcast': live((model, args) => model.openBroadcast(args)),
         'home.go': live((model, args) => model.go(args))
     };

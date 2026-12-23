@@ -126,9 +126,18 @@ test('a film with two versions: the choice, its parts and its extras', async () 
     assert.deepEqual(view.open.tracks.fields.map(one => [one.kind, one.text, one.options.length]), [['version', '4K HDR', 2], ['audio', '日语 · TrueHD 7.1', 1], ['subtitle', '简体中文', 2]]);
     const {tracks} = await home.call('work.track', {kind: 'version', value: 'film-1080'});
     assert.deepEqual(tracks.fields.map(one => [one.kind, one.value]), [['version', 'film-1080'], ['audio', 1], ['subtitle', -1]]);
+    assert.equal(tracks.fields[2].text, '字幕关', 'next to the language of the sound, 关 alone says nothing');
     const list = home.take(); assert.equal(last(list, 'work.change').reason, 'track'); assert.deepEqual(last(list, 'work.change').set.tracks, tracks);
     home.calls.length = 0; await home.call('work.play', {what: 'item', id: 'film-x'}); assert.deepEqual(home.calls[0][1], {id: 'film-x', position: 'resume'});
     assert.deepEqual(button(view, 'download').call, ['download', {id: 'film', mediaSourceId: 'film-4k'}]);
+});
+
+test('subtitles for the hard of hearing say so', async () => {
+    const data = library(), list = data.sources['show-s1-e4'][0].MediaStreams.filter(one => one.Type === 'Subtitle');
+    list[0].IsHearingImpaired = true; list[1].IsHearingImpaired = true; list[1].DisplayTitle = '繁體中文 SDH (ASS)';
+    const home = await start('show-s1-e4', {data}), field = page(home.take()).open.tracks.fields.find(one => one.kind === 'subtitle');
+    assert.deepEqual(field.options.map(one => /SDH/.test(one.text + one.note)), [false, true, true, false]);
+    assert.equal(field.options[1].note, 'SDH'); assert.equal(field.options[2].note, '');
 });
 
 test('a season page is about that season', async () => {
@@ -181,6 +190,23 @@ test('a season the server cuts into pages is read whole or not at all', async ()
     home.api.gate = null; other.episodes['show-s2'] = [];
     await home.call('work.season', {season: 'show-s2'}); view = page(home.take(), view); assert.deepEqual([view.episodes.state, view.episodes.error, view.episodes.season], ['empty', '', 'show-s2']);
     await home.call('work.season', {season: 'show-s1'}); view = page(home.take(), view); assert.deepEqual([view.episodes.state, view.episodes.rows.length], ['ready', 28]);
+});
+
+test('episodes the server gives for a season are shown, though one is of another folder, given twice or no episode at all', async () => {
+    const data = library(), rows = data.episodes['show-s1'], ids = rows.map(row => row.Id);
+    // Two folders of one show, merged by Emby: the other one's seasons are not among those listed.
+    rows.splice(5, 0, {...rows[4]}, {...rows[4], Id: 'trailer', Type: 'Video'});
+    rows.push({...rows[4], Id: 'copy-s1-e29', IndexNumber: 29, SeasonId: 'copy-s1', SeriesId: 'copy'});
+    const home = open({data}); await home.visit('show');
+    let view = page(home.take());
+    assert.deepEqual([view.episodes.state, view.episodes.error], ['ready', '']);
+    assert.deepEqual(view.episodes.rows.map(row => row.id), [...ids, 'copy-s1-e29']);
+    // In pieces, what was left out still counts for where the next piece begins.
+    home.api.asked.length = 0; data.episodes['show-s1'] = [...Array.from({length: 130}, () => rows[0]), ...rows.slice(1)];
+    assert.ok(await home.call('work.season', {})); view = page(home.take(), view);
+    assert.deepEqual([view.episodes.error, view.episodes.rows.map(row => row.id)], ['', [...ids, 'copy-s1-e29']]);
+    data.episodes['show-s1'] = [{...rows[0], Type: 'Video'}];
+    const other = open({data}); await other.visit('show'); assert.equal(page(other.take()).episodes.state, 'empty', 'nothing to show is not a failure');
 });
 
 test('an unwatched episode gives nothing away until it is watched', async () => {

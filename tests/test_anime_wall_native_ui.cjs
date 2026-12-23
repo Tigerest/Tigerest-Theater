@@ -6,7 +6,7 @@
 //   node tests/test_anime_wall_native_ui.cjs <browser or client> [--webengine]
 const assert = require('node:assert/strict'), path = require('node:path');
 const withBrowser = require('./community_browser.cjs'), cases = require('../apple/tools/anime_index_cases.cjs');
-const root = path.resolve(__dirname, '..'), scripts = ['homeData.js', 'librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'animeWall.js', 'nativePages.js', 'wallModel.js'];
+const root = path.resolve(__dirname, '..'), scripts = ['homeData.js', 'librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'animeWall.js', 'homeTransitions.js', 'homeMotion.js', 'nativePages.js', 'wallModel.js'];
 const stage = `
     // The client has put its own copies in, without native pages.
     for (const name of ['TigerestNativePages', '_nativePagesPlugin', 'TigerestAnimeIndex', '_animeIndexPlugin', 'TigerestAnimeWall', 'TigerestWallModel', 'TigerestHomeMotion', 'TigerestHomeTransitions', 'TigerestHomeGallery']) delete window[name];
@@ -19,14 +19,14 @@ const stage = `
     window.ask = async (method, args = {}) => { const id = 'q' + ++count; signals.requested(1, id, method, JSON.stringify(args)); while (!answered.has(id)) await new Promise(r => setTimeout(r, 5)); return answered.get(id); };
     window.last = topic => published.filter(one => one.topic === topic).at(-1)?.data;
     window.until = async test => { for (let i = 0; i < 400; i++) { const value = await test(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } return null; };
-    window.apiPromise = new Promise(done => setTimeout(() => done({nativePages: native}), 50));   // the web channel answers after all scripts ran
+    window.apiPromise = new Promise(done => addEventListener('load', () => setTimeout(() => done({nativePages: native}), 50)));   // the web channel answers after all scripts ran
     window.TigerestServer = {kind: 'emby', version: '4.9', identity: {name: 'fixture'}, ready: Promise.resolve('emby')};
     window.jmpInfo = {settings: {main: {animeWall: true, animeMetadata: true}}, settingsUpdate: [], scriptPath: ''};`;
 const routes = {
     '/': {type: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%}.view{position:absolute;inset:0}.hide{display:none!important}</style><div class="mainAnimatedPages"></div>
 <script>${stage}</script><script src="/data.js"></script>${scripts.map(name => `<script src="/native/${name}"></script>`).join('')}<script src="/fixture.js"></script>
 <script>if (!slow) fixture.api.getImageUrl = (id, options) => location.origin + '/Items/' + id + '/Images/' + options.type + '?maxWidth=' + options.maxWidth + '&tag=' + options.tag;
-new window._nativePagesPlugin({connectionManager: fixture.connectionManager, events: {on() {}, off() {}}, playbackManager: {play: async options => { fixture.state.played.push(options); }}, viewManager: fixture.viewManager, appRouter: fixture.router});</script>`},
+new window._nativePagesPlugin({connectionManager: fixture.connectionManager, events: {on() {}, off() {}}, playbackManager: {play: async options => { fixture.state.played.push(options); if (fixture.state.fails) throw fixture.state.fails; }}, viewManager: fixture.viewManager, appRouter: fixture.router});</script>`},
     '/data.js': {body: 'window.WALL_DATA=' + JSON.stringify({...cases.fixture(), zone: cases.ZONE}) + ';'},
     '/fixture.js': {path: path.join(__dirname, 'fixtures/anime_wall_page.js')},
 };
@@ -74,6 +74,35 @@ withBrowser(routes, async ({evaluate, call}) => {
     const played = await evaluate('fixture.state.played.at(-1)'), at = await evaluate('fixture.stack.at(-1).path');
     assert.ok(played ? played.serverId === 'S' && played.ids.length === 1 : at === '/item', 'the next episode plays, or the work opens');
     console.log('a work opens, plays, and the way back finds the wall as it was');
+
+    // ---- what could not be started opens the work instead ----
+    const playing = fails => evaluate(`(async () => {
+        await fixture.router.show('/home'); published.length = 0; await fixture.openLibrary(0); await until(() => last('wall.view'));
+        const {model} = fixture.page(), entry = await until(() => model.shown.find(one => model.playable(one.card))), before = fixture.state.played.length;
+        fixture.state.fails = ${fails};
+        const answer = await ask('wall.play', {lib: '11', id: entry.card.id});
+        await until(() => fixture.state.played.length > before); await new Promise(done => setTimeout(done, 100));
+        fixture.state.fails = null;
+        return [answer.ok, fixture.state.played.length - before, fixture.stack.at(-1).url === '/item?id=' + entry.card.id + '&serverId=S'];
+    })()`);
+    assert.deepEqual(await playing('null'), [true, 1, false]);
+    assert.deepEqual(await playing(`Object.assign(new Error('no source'), {errorCode: 'NoCompatibleStream'})`), [true, 1, true], 'Emby could not start it: the work opens');
+    assert.deepEqual(await playing(`{errorCode: 'intercept-cancel'}`), [true, 1, false], 'given up on purpose: the wall stays');
+    console.log('a film or an episode that does not start leads to its work');
+
+    // ---- back from a work of the home's lower row ----
+    const work = await evaluate(`(async () => {
+        fixture.motion(); await fixture.router.show('/home'); signals.covering(1, true, 'home'); published.length = 0;
+        const {Id, Name} = fixture.items.find(one => one.Id === '1018'), card = {Id, Name, Type: 'Series', ServerId: 'S'};
+        await TigerestHomeMotion.openItem({card: {item: card}, library: fixture.library(0), source: null, origin: 'home', navigate: () => fixture.router.showItem(card, 'S')});
+        signals.covering(1, true, 'item'); await fixture.router.back();
+        return Id;
+    })()`);
+    assert.deepEqual(await evaluate(`until(() => last('wall.reveal')).then(reveal => [reveal?.id, reveal?.why, last('wall.view')?.reason, last('wall.view')?.focus, last('wall.strip')?.id])`), [work, 'back', 'back', work, work], 'its library is brought to the work');
+    // A native page that is made only now asks for everything, and is told the same.
+    await evaluate(`published.length = 0; ask('wall.ready', {lib: '11'})`);
+    assert.deepEqual(await evaluate(`(({reason, focus, scroll}) => [reason, focus, scroll])(last('wall.view'))`), ['back', work, null]);
+    console.log('back from a work of the lower row: the wall stands at the work');
 
     // ---- the client says late that it draws ----
     await call('Page.navigate', {url: (await evaluate('location.origin')) + '/?late=2200'});

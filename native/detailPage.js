@@ -245,6 +245,8 @@
       @media (prefers-reduced-motion: reduce) {
         .tg-detail-art img { transition: none; }
       }
+      /* The same when the user has switched movement off in the client. */
+      html[data-tigerest-motion="off"] .tg-detail-art img { transition: none; }
       /* Only replace the Emby chrome while a live item has our navigation.
          The native drawer and header remain mounted for their real actions. */
       body:has(.itemView.tg-detail-live:not(.hide):not([hidden])) :is(.mainDrawer, .skinHeader, #tigerest-update-button.tg-update-fallback) { display: none !important; }
@@ -440,6 +442,7 @@
       @media (max-width: 530px) { .tg-detail-bar .tg-home-brand b { display: none; } }
       @media (max-width: 389px) { .tg-detail-bar .tg-home-window-mode { display: none; } }
       @media (prefers-reduced-motion: reduce) { .tg-detail-bar.tg-home-bar, .tg-detail-bar .tg-detail-back { transition: none; } }
+      html[data-tigerest-motion="off"] :is(.tg-detail-bar.tg-home-bar, .tg-detail-bar .tg-detail-back) { transition: none; }
     `;
 
     let style = null;
@@ -542,21 +545,27 @@
     }
     // Some servers cap each response. A season counts only once every
     // advertised item has been read; null when nobody waits for it any more.
-    async function readSeason({api, series, season, seasons, user, server, signal, active, fields = EPISODE_FIELDS}) {
+    // An answer that is not as expected leaves the web page with Emby's own list. Where there
+    // is none (lenient), what the server gives for the season is shown: only what is no episode
+    // or comes twice is left out.
+    async function readSeason({api, series, season, seasons, user, server, signal, active, fields = EPISODE_FIELDS, lenient = false}) {
         const rows = [], ids = new Set();
-        let total;
+        let total, read = 0;
         do {
             const result = await api.getEpisodes(series, {UserId:user, SeasonId:season.Id, EnableUserData:true, ImageTypeLimit:1,
-                Fields:fields, StartIndex:rows.length, Limit:250}, signal);
+                Fields:fields, StartIndex:read, Limit:250}, signal);
             if (!active()) return null;
-            if (!result?.Items?.length) throw Object.assign(Error('Empty season'), {empty: !rows.length && !!result?.Items});
+            if (!result?.Items?.length) throw Object.assign(Error('Empty season'), {empty: !read && !!result?.Items});
+            read += result.Items.length;
             for (const row of result.Items) {
-                if (!onServer(row, server) || (row.Type && row.Type !== 'Episode') || !inSeason(row, season, seasons, series) || ids.has(row.Id)) throw Error('Unexpected episode');
+                if (lenient && onServer(row, server) && ((row.Type && row.Type !== 'Episode') || ids.has(row.Id))) continue;
+                if (!onServer(row, server) || (row.Type && row.Type !== 'Episode') || !(lenient || inSeason(row, season, seasons, series)) || ids.has(row.Id)) throw Error('Unexpected episode');
                 ids.add(row.Id);
                 rows.push(row);
             }
             total = Number(result.TotalRecordCount);
-        } while (rows.length < total);
+        } while (read < total);
+        if (!rows.length) throw Object.assign(Error('Empty season'), {empty: true});
         // Preserve the server's interleaved specials and multi-episode files.
         if (rows.every(row => number(row.IndexNumber) !== null && (!row.SeasonId || row.SeasonId === season.Id))) {
             rows.sort((a,b) => a.IndexNumber - b.IndexNumber);
@@ -796,6 +805,7 @@
             .tg-detail-episodes .tg-ep-still img.cardImage { transition:transform .22s ease, filter .18s ease }
             .tg-detail-episodes .tg-ep-play { transition:opacity .15s ease }
           }
+          html[data-tigerest-motion="off"] .tg-detail-episodes :is(.tg-ep-still img.cardImage, .tg-ep-play) { transition:none }
           @media (max-width:1279px) { .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(4,minmax(0,1fr)) } }
           @media (max-width:920px) { .tg-detail-episodes .tg-ep-cards { grid-template-columns:repeat(3,minmax(0,1fr)) } }
           @media (max-width:600px) {
@@ -1152,6 +1162,7 @@
             @media (prefers-reduced-motion:no-preference) {
                 .tg-detail-section-head [role="tab"]::after { transition:transform .16s ease-out; }
             }
+            html[data-tigerest-motion="off"] .tg-detail-section-head [role="tab"]::after { transition:none; }
             @media (max-width:760px) {
                 .itemView .itemMainScrollSlider.verticalSections:has(> .topDetailsContainer + .details-additionalContent > .tg-detail-sections) {
                     row-gap:12px;

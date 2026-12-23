@@ -95,6 +95,8 @@ function makeWall(data) {
             else if (name === 'preview.pause') wall.pause();
             else if (name === 'preview.resume') wall.resume({parentId: data.library.id, type: data.library.type}, {refresh: false});
             else if (name === 'preview.reveal') wall.reveal(args.id);
+            // Back from a work that was not opened here: the cards say where to stand, no place is known.
+            else if (name === 'preview.back') { wall.focus = args.id; wall.top = null; wall.view('back'); }
             else if (name === 'preview.later') { world.now += (args.hours || 24) * 3600000; wall.model.turned(); }
             else if (world.answers[name] && name !== 'back' || name === 'host') out = world.answers[name === 'host' ? 'ui' : name](args);
             else if (name === 'menuCommand') out = world.answers.menuRun(args);
