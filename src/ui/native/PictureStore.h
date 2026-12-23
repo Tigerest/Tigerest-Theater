@@ -1,6 +1,7 @@
 #pragma once
 #include "PosterLoader.h"
 #include <QCache>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QMutex>
 #include <QNetworkAccessManager>
@@ -31,6 +32,7 @@ public:
         std::function<bool()> ignoreTlsErrors;               // asked on the GUI thread with every request
         std::function<QSslConfiguration()> tls;              // as well: whom the client trusts. None: Qt's own
         QHash<QString, std::function<QImage(const QString &, QSize)>> makers;    // by scheme, before anything else: the preview's pictures
+        int second = 1000;                                   // ms: for a test, how fast a server that is away is asked again
     };
     enum Treat {
         Whole,          // the whole picture, no larger than it takes to cover `size`
@@ -78,13 +80,14 @@ private:
     // Each server for itself: one that says nothing must not hold up the pictures of another.
     struct Missed { int times = 0, turn = -1; };
     struct Server {
-        int running = 0, wait = 2000, wrong = 0;             // wrong: errors in a row
+        int running = 0, wait = 0, wrong = 0;                // wait: seconds until the next probe; wrong: errors in a row
         bool away = false, held = false;                     // held: we asked too much (429), nothing is sent until the probe
         int turn = 0;                                        // how often it has come back
         QHash<QString, Missed> missed;
         QString probed;
         Tls tls;
         QTimer *probe = nullptr;
+        QElapsedTimer since;                                 // it went away
     };
     static QString memoryKey(const Want &want) { return want.source + u'|' + QString::number(want.size.width()) + u'x' + QString::number(want.size.height()) + u'|' + QString::number(want.treat); }
     void finish(const Want &want, Got got);

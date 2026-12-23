@@ -324,7 +324,8 @@ void PictureStore::gone(const QString &name, const QString &source, const Tls &t
     Server &server = m_servers[name];
     if (server.away && !hold) return;
     if (!server.away) {
-        server.away = true; server.wait = 2000; server.probed = source; server.tls = tls;
+        server.away = true; server.wait = 2; server.probed = source; server.tls = tls;
+        server.since.start();
         ++m_away;
         qWarning("pictures: %s", hold ? "too many at once for the server" : "a server does not answer");
     }
@@ -334,7 +335,7 @@ void PictureStore::gone(const QString &name, const QString &source, const Tls &t
         server.probe->setSingleShot(true);
         connect(server.probe, &QTimer::timeout, server.probe, [this, name] { probe(name); });
     }
-    server.probe->start(std::max(hold, server.wait));
+    server.probe->start(std::max(hold, server.wait * m_options.second));
 }
 
 void PictureStore::back(const QString &name)
@@ -358,7 +359,10 @@ void PictureStore::probe(const QString &name)
         reply->deleteLater();
         if (!noAnswer(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt())) { back(name); return next(); }
         Server &server = m_servers[name];
-        if (server.away) server.probe->start(server.wait = std::min(server.wait * 2, 30000));
+        if (!server.away) return;
+        // For two minutes somebody sits before empty covers, and most servers are back by then. One that has had too much is left alone.
+        server.wait = std::min(server.wait * 2, server.held || server.since.hasExpired(120ll * m_options.second) ? 30 : 8);
+        server.probe->start(server.wait * m_options.second);
     });
 }
 
