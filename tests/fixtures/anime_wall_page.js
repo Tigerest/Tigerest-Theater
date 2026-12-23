@@ -178,8 +178,8 @@
 
     window.fixture = {
         data, state, log, backend, api, router, viewManager, pageJs, store, stack, handlers, items, byId, library, connectionManager,
-        // The wall's page when it is the one shown.
-        page: () => top()?.controller || null,
+        // The wall's page when it is the one shown; a client that has native pages wraps it.
+        page: () => { const made = top()?.controller; return (made && 'page' in made ? made.page : made) || null; },
         openLibrary: at => router.showItem(library(at)),
         // From the home into a library, with no other page left behind in the document.
         async fresh(at) { await router.show('/home'); await router.showItem(library(at)); window.fixture.dropHidden(); },

@@ -557,6 +557,54 @@
     }
     const hasBackdrop = item => !!(item.BackdropImageTags?.length || item.ParentBackdropImageTags?.length || item.ImageTags?.Thumb);
 
+    // What a cover, the big picture, a row and a broadcast say, as plain data:
+    // drawn below by this page, and in Qt Quick by the native one (homeModel.js).
+    function coverText(card) {
+        const state = counted(card), left = state ? state.total - state.played : 0, seen = watchDescription(card), name = card.item.Name || '未命名作品';
+        return {name, line: watchProgress(card) || (card.item.ProductionYear ? String(card.item.ProductionYear) : ''),
+            badge: left > 0 ? left + ' 集未看' : '', dot: !state && card.watchState?.unwatched === true,
+            percent: card.resumeItem ? Math.max(0, Math.min(100, Number(card.resumeItem.UserData?.PlayedPercentage) || 0)) : 0,
+            label: '查看作品：' + name + (seen ? '，' + seen : '')};
+    }
+    // act: resume, detail or library. A meter at 0 is not shown.
+    function heroText(card, {keep, library, index, playable}) {
+        const resume = card.resumeItem, ticks = Number(resume?.UserData?.PlaybackPositionTicks) || 0, favorites = library?.kind === 'favorites';
+        const title = card.item.Name || '未命名作品', seen = watchDescription(card);
+        const detail = {act: 'detail', text: '作品详情'};
+        const state = counted(card), percent = resume ? Number(resume.UserData?.PlayedPercentage) || 0 : state ? 100 * state.played / state.total : 0;
+        const length = Number(resume?.RunTimeTicks) || 0;
+        return {
+            kicker: favorites ? '我的收藏' : keep ? (index === 0 && resume ? '上次播放' : '继续观看') : (library?.Name || '媒体库'),
+            title, subtitle: (keep && episodeLine(resume)) || subtitle(card), overview: plainText(card.item.Overview),
+            primary: playable ? {act: 'resume', text: ticks > 0 ? '从 ' + clock(ticks) + ' 继续' : '继续播放', icon: 'play'} : {...detail, icon: 'next'},
+            secondary: playable ? detail : null,
+            tertiary: library && (!keep || favorites) && !(playable && keep) ? {act: 'library', text: favorites ? '查看收藏' : '进入媒体库'} : null,
+            meter: {percent: Math.max(0, Math.min(100, percent)), text: resume ? (length > ticks && ticks > 0 ? '还剩 ' + Math.max(1, Math.floor((length - ticks) / 6e8)) + ' 分钟' : '已看 ' + Math.max(1, Math.round(percent)) + '%')
+                : state ? (state.total > state.played ? '还剩 ' + (state.total - state.played) + ' 集' : '已看完') : ''},
+            label: '正在观看：' + title + (seen ? '，' + seen : '')
+        };
+    }
+    // more: the button at the right end of the row, '' when it has none.
+    function rowText(kind, library, order) {
+        const favorites = library?.kind === 'favorites';
+        if (kind === 'keep') return {title: favorites ? '我的收藏' : '继续观看', sticker: favorites ? 'album' : 'reel', more: favorites ? '查看收藏' : ''};
+        return {title: !library ? '' : favorites ? '我的收藏' : (library.Name || '媒体库') + ' · ' + window.TigerestHomeData.orders[order],
+            sticker: favorites ? 'album' : 'parcel', more: !library ? '' : favorites ? '查看收藏' : '进入媒体库'};
+    }
+    const emptyText = library => library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品，去上面的媒体夹挑一部吧。' : '这个媒体库还没有可展示的作品。';
+    const folderName = (library, index) => library.Name || '媒体库 ' + (index + 1);
+    function broadcastText(entry) {
+        const number = entry.number ? '第 ' + entry.number + ' 集' : '', state = entry.state?.[1] || '';
+        return {time: entry.time || '待定', tip: entry.timeTitle || '', title: entry.title || '', number, state, tone: entry.state?.[0] || '',
+            label: [entry.time || '时间待定', entry.title, number, state].filter(Boolean).join('，')};
+    }
+    function dayText(day) {
+        const [, month, date] = day.day.split('-').map(Number);
+        return month + ' 月 ' + date + ' 日 · ' + (window.TigerestAnimeIndex.WEEKDAYS[day.weekday] || '');
+    }
+    // How the banner is cropped, in percent, for a drawing or a picture of the viewer's own.
+    const artFocus = art => ART_FOCUS[art].split(' ').map(parseFloat);
+
     // Fades one layer in at a time above the layers already shown and removes
     // those once it covers them. A layer that loads during a fade waits for it
     // to end (the fade still running finishes three times faster), and a newer
@@ -640,6 +688,22 @@
             throw new Error('这张图片压缩后仍然太大，请换一张。');
         } finally { URL.revokeObjectURL(url); }
     }
+    // For the native pages, as a JPEG: Qt does not read WebP on every system.
+    // known: what was made of it before; mark tells whether it is still that one.
+    async function bannerPicture(key, known, width = 1280) {
+        const record = await bannerStore.read(key);
+        if (!record) return null;
+        const mark = [record.blob.type, record.blob.size, record.x, record.y].join(' ');
+        if (known?.mark === mark) return known;
+        const source = await createImageBitmap(record.blob);
+        try {
+            const scale = Math.min(1, width / source.width), canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(source.width * scale)); canvas.height = Math.max(1, Math.round(source.height * scale));
+            const context = canvas.getContext('2d', {alpha: false});
+            context.imageSmoothingQuality = 'high'; context.drawImage(source, 0, 0, canvas.width, canvas.height);
+            return {picture: canvas.toDataURL('image/jpeg', .9), x: record.x, y: record.y, mark};
+        } finally { source.close(); }
+    }
     // The drawings are named once for every stylesheet rule; the paths are the
     // client's own, never anything from a server.
     const DRAWINGS = ['sky', 'river', 'reel', 'parcel', 'tv', 'album', 'nap', 'empty', 'lounge'];
@@ -659,9 +723,10 @@
         try { home[key] = value; return true; } catch (error) { return false; }
     }
 
+    const LINKS = Object.freeze([['home', '首页', 'home'], ['library', '媒体库', 'library'], ['schedule', '新番时间表', 'calendar'], ['favorites', '收藏', 'heart']]);
     function makeLinks(className, withIcons, current = 'home') {
         const nav = element('nav', className); nav.setAttribute('aria-label', '页面');
-        for (const [go, text, name] of [['home', '首页', 'home'], ['library', '媒体库', 'library'], ['schedule', '新番时间表', 'calendar'], ['favorites', '收藏', 'heart']]) {
+        for (const [go, text, name] of LINKS) {
             const link = button('');
             link.dataset.go = go;
             if (withIcons) link.innerHTML = icon(name, 21);
@@ -734,6 +799,7 @@
                 menu.style.left = Math.max(12, Math.min(from.left - frame.left - 21, frame.width - menu.offsetWidth - 12)) + 'px';
                 menu.style.right = 'auto';
             } else menu.style.right = Math.max(12, frame.right - from.right) + 'px';
+            window.TigerestMotion?.menu(menu, anchor, menu.children);
             menu.querySelector('button')?.focus({preventScroll: true});
         };
         bar.addEventListener('keydown', event => {
@@ -836,11 +902,16 @@
 
     function Gallery(host, options) {
         this.host = host; this.options = options || {};
-        this.generation = 0; this.selection = 0; this.heroRequest = 0; this.entrance = 0; this.timer = null;
+        this.starting = 0; this.generation = 0; this.selection = 0; this.heroRequest = 0; this.entrance = 0; this.timer = null;
         this.cache = new Map(); this.counts = new Map(); this.banners = new Map(); this.animations = []; this.listeners = [];
         this.libraries = []; this.candidates = []; this.cards = []; this.index = 0; this.source = 'keep';
         host.classList.add('tg-home-host');
         host.replaceChildren();
+        // With native pages it is known at the start whether this page is drawn here.
+        if (!window.TigerestNativePages) this.build();
+    }
+    Gallery.prototype.build = function () {
+        const {host} = this;
         const root = this.root = element('section', 'tg-home'); root.setAttribute('aria-label', '媒体首页');
         root.dataset.style = 'v3'; root.dataset.source = 'keep';
 
@@ -922,9 +993,9 @@
         // The host scrolls the home: it takes the window's height below where it settles.
         this.resize = () => {
             const height = Math.max(320, window.innerHeight - settledTop(this.host, settle));
-            this.host.style.height = height + 'px'; this.root.style.setProperty('--home-viewport', height + 'px');
+            this.host.style.height = height + 'px'; root.style.setProperty('--home-viewport', height + 'px');
             // The scenery reaches past the page's own widest measure, never under the scrollbar.
-            this.root.style.setProperty('--home-width', this.host.clientWidth + 'px');
+            root.style.setProperty('--home-width', this.host.clientWidth + 'px');
         };
         this.on(window, 'resize', this.resize);
         this.on(host, 'scroll', () => bar.classList.toggle('is-scrolled', host.scrollTop > 12), {passive: true});
@@ -935,7 +1006,81 @@
         this.rowSizes.observe(this.libraryList);
         try { localStorage.removeItem('tigerest-home-style'); } catch (error) {}
         this.resize();
+    };
+    Gallery.prototype.unbuild = function () {
+        this.resizeObserver?.disconnect(); this.rowSizes?.disconnect(); this.resizeObserver = this.rowSizes = null;
+        this.listeners.forEach(remove => remove()); this.listeners = [];
+        this.host.replaceChildren(); this.host.style.removeProperty('height');
+    };
+
+    // ---- the home drawn by the native pages (homeModel.js) ------------------------
+    // Nothing is built, read or drawn here. What other scripts look at stays: the
+    // class on the body, a page element with tg-entered and tg-ready, the folders,
+    // and the two dialogs.
+    let live = null;
+    Gallery.prototype.goNative = async function (options) {
+        const pages = window.TigerestNativePages, ticket = ++this.starting;
+        document.body.classList.add('tg-home-active');
+        try { await pages.ready; } catch (error) {}
+        if (ticket !== this.starting) return true;   // left, or started again, in the meantime
+        const native = !!(pages.enabled?.() && window.TigerestHomeModel);
+        if (this.root && !!this.native !== native) { this.stop(); this.unbuild(); this.root = this.rows = this.native = null; }
+        if (!native) { if (!this.root) this.build(); awaitNative(pages); return false; }
+        this.stop();
+        if (options.signal?.aborted) return true;
+        if (!this.root) {
+            this.native = true; mountStyle(this.options);
+            this.root = element('section', 'tg-home tg-home-native tg-entered'); this.root.style.display = 'none';
+            this.host.append(this.root);
+        }
+        this.active = true; ++this.generation; live = this;
+        document.body.classList.add('tg-home-active');
+        this.session = identity(this.api = this.options.apiProvider());
+        this.model = window.TigerestHomeModel.attach({...this.options, changed: model => this.followModel(model)});
+        await this.model.start(options);
+        return true;
+    };
+    Gallery.prototype.followModel = function (model) {
+        if (!this.native || !this.active) return;
+        Object.assign(this, {api: model.api, order: model.order, candidates: model.candidates, layoutRows: model.layoutRows, libraries: model.libraries});
+        this.root.classList.toggle('tg-ready', model.state === 'ready');
+    };
+    Gallery.prototype.stopNative = function () {
+        const active = this.active;
+        this.active = false; ++this.generation;
+        if (live && live !== this) return;   // another view of the home has started already
+        document.body.classList.remove('tg-home-active');
+        if (!active) return;
+        for (const dialog of document.querySelectorAll('body > .tg-home-dialog')) { if (dialog.open) dialog.close(); dialog.remove(); }
+        this.organizeRefresh = null; this.root.classList.remove('tg-ready');
+        this.candidates = []; this.layoutRows = null; this.libraries = [];
+        this.model.stop(); live = null;
+    };
+    // The native side answered after pages.ready had given up: draw the home the other
+    // way. Switching it off, or a failure of it, loads the page anew.
+    let awaited = null;
+    function awaitNative(pages) {
+        if (awaited === pages) return;
+        awaited = pages;
+        pages.on?.('attach', () => {
+            if (live && !live.native && document.body.classList.contains('tg-home-active'))
+                live.start({}).catch(error => console.warn('Tigerest Theater: unable to change over the home', error));
+        });
     }
+    // The two dialogs of the home, over whichever home is shown. ratio is the
+    // width of the folder's card by its height, for the preview. True once open.
+    Gallery.editBanner = async function (id, ratio) {
+        const home = live, library = home?.valid() && home.folder(id);
+        if (!library) return false;
+        await home.editBanner(library, null, ratio);
+        return !!document.querySelector('.tg-banner-editor');
+    };
+    Gallery.organize = function () {
+        if (!live?.valid()) return false;
+        live.organize();
+        return !!document.querySelector('.tg-organize');
+    };
+
     Gallery.prototype.on = function (node, event, fn, options) {
         node.addEventListener(event, fn, options);
         this.listeners.push(() => node.removeEventListener(event, fn, options));
@@ -1200,7 +1345,8 @@
     };
 
     Gallery.prototype.start = async function (options = {}) {
-        this.stop(); this.active = true; const generation = ++this.generation;
+        if (window.TigerestNativePages && await this.goNative(options)) return;
+        this.stop(); this.active = true; const generation = ++this.generation; live = this;
         document.body.classList.add('tg-home-active');
         this.api = this.options.apiProvider();
         const session = identity(this.api), shown = window.TigerestHomeData.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder);
@@ -1307,7 +1453,7 @@
             const node = element('button', 'tg-library'); node.type = 'button'; node.dataset.libraryId = library.Id;
             const art = node.dataset.art = artKey(library);
             node.draggable = true;
-            const name = library.Name || '媒体库 ' + (index + 1);
+            const name = folderName(library, index);
             const image = element('img', 'tg-library-art'); image.alt = ''; image.draggable = false;
             image.dataset.default = base + '/' + art + '.png'; image.src = image.dataset.default;
             const label = element('span', 'tg-library-label');
@@ -1359,7 +1505,7 @@
         if (row.cards.length || !this.cards.length) this.finishRows(request, 'recent');
     };
     Gallery.prototype.refreshPreferences = function (generation) {
-        if (!this.valid(generation)) return;
+        if (!this.valid(generation) || this.native) return;   // the model hears of them itself
         const Home = window.TigerestHomeData;
         if (Home.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder) !== this.order ||
             Home.summaryEntry().Id !== this.summary?.Id) {
@@ -1382,6 +1528,7 @@
     };
     Gallery.prototype.applyLayout = function (rows, save) {
         if (!this.valid() || !this.layoutRows) return;
+        if (this.native) { this.model.applyLayout(rows, save); return; }
         const Home = window.TigerestHomeData;
         if (save) saveHomeSetting('libraryLayout', Home.writeLayout(Home.layoutKey(this.api), rows));
         this.layoutRows = rows;
@@ -1416,6 +1563,7 @@
         image.src = url;
     };
     Gallery.prototype.paintBanners = function () {
+        if (this.native) { this.model.bannersChanged(); return; }
         const generation = this.generation;
         for (const node of this.libraryList.children) {
             const library = this.folder(node.dataset.libraryId);
@@ -1423,15 +1571,20 @@
             this.banner(this.bannerKey(library)).then(entry => { if (this.valid(generation) && node.isConnected) this.paintBanner(node.querySelector('img'), entry); });
         }
     };
-    Gallery.prototype.editBanner = async function (library, returnTo) {
+    // Under the native home the page is hidden; its dialogs stand beside it.
+    Gallery.prototype.dialogHome = function () { return this.native ? document.body : this.root; };
+    // A dialog goes with its close event, or, when it is seen leaving (liveMotion.js), after it.
+    const shut = dialog => window.TigerestMotion ? window.TigerestMotion.close(dialog, () => { if (dialog.tgClosed) dialog.remove(); }) : dialog.close();
+    const gone = dialog => { if (dialog.classList.contains('tg-leaving')) dialog.tgClosed = true; else dialog.remove(); };
+    Gallery.prototype.editBanner = async function (library, returnTo, ratio) {
         // A long press can arrive twice (the pointer timer and a shell's own
         // contextmenu): one editor at a time, decided before the first await.
-        if (!library || !this.valid() || this.bannerOpening || this.root.querySelector('.tg-banner-editor')) return;
+        if (!library || !this.valid() || this.bannerOpening || this.dialogHome().querySelector('.tg-banner-editor:not(.tg-leaving)')) return;
         const generation = this.generation, key = this.bannerKey(library), art = artKey(library), name = library.Name || '媒体库';
         this.bannerOpening = true;
         let saved;
         try { saved = await this.banner(key); } finally { this.bannerOpening = false; }
-        if (!this.valid(generation) || this.root.querySelector('.tg-banner-editor')) return;
+        if (!this.valid(generation) || this.dialogHome().querySelector('.tg-banner-editor:not(.tg-leaving)')) return;
         let draft = saved && {...saved}, busy = false, saving = false, drag = null, revision = 0, kept = null;
         const created = [];
         const dialog = element('dialog', 'tg-home-dialog tg-banner-editor');
@@ -1449,8 +1602,9 @@
         find('.tg-banner-label > span').textContent = name;
         find('#tg-banner-title').textContent = '更换「' + name + '」横幅';
         image.dataset.default = artBase(this.options) + '/' + art + '.png';
-        const card = Array.from(this.libraryList.children).find(node => node.dataset.libraryId === library.Id);
-        if (card?.offsetHeight) preview.style.aspectRatio = card.offsetWidth + ' / ' + card.offsetHeight;
+        const card = !this.native && Array.from(this.libraryList.children).find(node => node.dataset.libraryId === library.Id);
+        if (ratio > 0) preview.style.aspectRatio = String(ratio);
+        else if (card?.offsetHeight) preview.style.aspectRatio = card.offsetWidth + ' / ' + card.offsetHeight;
         const stop = new AbortController();
         const position = () => {
             const ratio = image.naturalWidth / image.naturalHeight, box = preview.clientWidth / preview.clientHeight;
@@ -1486,8 +1640,8 @@
             } catch (failure) { error = failure?.message || '无法读取这张图片，请换一张重试。'; }
             if (current === revision && dialog.open) { busy = false; render(error); }
         };
-        const close = () => { if (dialog.open && !saving) dialog.close(); };
-        dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+        const close = () => { if (dialog.open && !saving) shut(dialog); };
+        dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
         dialog.querySelectorAll('[data-dismiss]').forEach(node => node.addEventListener('click', close));
         dialog.addEventListener('keydown', event => event.stopPropagation());
         dialog.addEventListener('click', event => {
@@ -1498,7 +1652,7 @@
         dialog.addEventListener('close', () => {
             stop.abort(); revision++;
             for (const url of created) if (url !== kept) URL.revokeObjectURL(url);
-            dialog.remove();
+            gone(dialog);
             if (returnTo?.isConnected) returnTo.focus({preventScroll: true});
         });
         image.addEventListener('load', position);
@@ -1545,14 +1699,15 @@
             if (this.valid(generation)) { this.paintBanners(); this.organizeRefresh?.(); }
             close();
         });
-        this.root.append(dialog);
+        this.dialogHome().append(dialog);
         dialog.showModal();
         render();
+        window.TigerestMotion?.open(dialog);
     };
 
     // ---- 整理首页: which folders show, their order, their banners --------------
     Gallery.prototype.organize = function (returnTo) {
-        if (!this.valid() || !this.layoutRows || this.root.querySelector('.tg-organize')) return;
+        if (!this.valid() || !this.layoutRows || this.dialogHome().querySelector('.tg-organize:not(.tg-leaving)')) return;
         const Home = window.TigerestHomeData, generation = this.generation;
         let rows = this.layoutRows.map(row => ({...row}));
         const dialog = element('dialog', 'tg-home-dialog tg-organize');
@@ -1564,8 +1719,8 @@
         const base = artBase(this.options);
         const draw = focus => {
             list.replaceChildren(...rows.map((row, index) => {
-                const library = folderOf(row.library), name = library.Name || '媒体库 ' + (index + 1);
-                const item = element('li', 'tg-organize-row'); item.dataset.index = index;
+                const library = folderOf(row.library), name = folderName(library, index);
+                const item = element('li', 'tg-organize-row'); item.dataset.index = index; item.dataset.key = library.Id;
                 const show = button('tg-organize-show', icon('check', 15), '在首页显示' + name); show.dataset.edit = 'show'; show.setAttribute('aria-pressed', String(row.visible));
                 const banner = button('tg-organize-banner', '', '更换' + name + '横幅'); banner.dataset.edit = 'banner';
                 const image = element('img'); image.alt = ''; image.draggable = false; image.dataset.default = base + '/' + artKey(library) + '.png'; image.src = image.dataset.default;
@@ -1582,6 +1737,7 @@
                 (target && !target.disabled ? target : list.children[focus.index]?.querySelector('[data-edit="show"]'))?.focus();
             }
         };
+        const flow = (change, moved) => window.TigerestMotion ? window.TigerestMotion.flow(list, row => row.dataset.key, change, {moved}) : change();
         this.organizeRefresh = () => draw();
         list.addEventListener('click', event => {
             const control = event.target.closest('[data-edit]');
@@ -1598,11 +1754,12 @@
             const to = index + (edit === 'up' ? -1 : 1);
             if (to < 0 || to >= rows.length) return;
             [rows[index], rows[to]] = [rows[to], rows[index]];
-            draw({index: to, edit});
+            flow(() => draw({index: to, edit}), folderOf(rows[to].library).Id);
         });
-        const close = () => { if (dialog.open) dialog.close(); };
+        const close = () => { if (dialog.open) shut(dialog); };
+        dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
         dialog.querySelectorAll('[data-dismiss]').forEach(node => node.addEventListener('click', close));
-        dialog.querySelector('[data-reset]').addEventListener('click', () => { rows = Home.arrange(this.candidates, null); tip.textContent = ''; draw(); });
+        dialog.querySelector('[data-reset]').addEventListener('click', () => { rows = Home.arrange(this.candidates, null); tip.textContent = ''; flow(() => draw()); });
         dialog.querySelector('[data-done]').addEventListener('click', () => {
             if (this.valid(generation)) {
                 const plain = Home.arrange(this.candidates, null);
@@ -1615,12 +1772,13 @@
         dialog.addEventListener('keydown', event => event.stopPropagation());
         dialog.addEventListener('close', () => {
             if (this.organizeRefresh) this.organizeRefresh = null;
-            dialog.remove();
+            gone(dialog);
             if (returnTo?.isConnected) returnTo.focus({preventScroll: true});
         });
-        this.root.append(dialog);
+        this.dialogHome().append(dialog);
         draw();
         dialog.showModal();
+        window.TigerestMotion?.open(dialog);
     };
 
     // ---- the rows ---------------------------------------------------------------
@@ -1685,7 +1843,7 @@
         if (row.kind === 'recent') this.markFolders();
         this.renderCards(row, shelf);
         row.empty.hidden = !!shelf.cards.length;
-        if (!shelf.cards.length) row.empty.textContent = library.kind === 'favorites' ? '还没有收藏作品。' : library.kind === 'continue' ? '还没有看了一半的作品，去上面的媒体夹挑一部吧。' : '这个媒体库还没有可展示的作品。';
+        if (!shelf.cards.length) row.empty.textContent = emptyText(library);
     };
     Gallery.prototype.countRow = function (cards, signal, generation) {
         return this.data.loadWatchProgress(cards, signal, card => {
@@ -1739,24 +1897,17 @@
         }
     };
     Gallery.prototype.headRow = function (row) {
-        const library = row.library, Home = window.TigerestHomeData;
+        const library = row.library, favorites = library?.kind === 'favorites', text = rowText(row.kind, library, this.order);
+        row.label.textContent = text.title; row.sticker.dataset.art = text.sticker;
+        row.more.hidden = !text.more; row.moreText.textContent = text.more || (row.kind === 'keep' ? '查看收藏' : '进入媒体库');
+        row.list.setAttribute('aria-label', text.title);
         if (row.kind === 'keep') {
-            const favorites = library?.kind === 'favorites';
-            row.label.textContent = favorites ? '我的收藏' : '继续观看';
-            row.sticker.dataset.art = favorites ? 'album' : 'reel'; row.node.dataset.showing = favorites ? 'favorites' : 'continue';
+            row.node.dataset.showing = favorites ? 'favorites' : 'continue';
             row.switch.setAttribute('aria-label', '首页这一行显示：' + row.label.textContent + '，可切换');
             row.menu.querySelectorAll('[data-summary]').forEach(item => item.setAttribute('aria-checked', String(item.dataset.summary === (favorites ? 'favorites' : 'continue'))));
-            row.more.hidden = !favorites; row.moreText.textContent = '查看收藏';
-            row.list.setAttribute('aria-label', row.label.textContent);
             return;
         }
-        const favorites = library?.kind === 'favorites';
-        row.sticker.dataset.art = favorites ? 'album' : 'parcel';
-        row.label.textContent = !library ? '' : favorites ? '我的收藏' : (library.Name || '媒体库') + ' · ' + Home.orders[this.order];
-        row.moreText.textContent = favorites ? '查看收藏' : '进入媒体库';
-        row.more.hidden = !library;
         row.more.setAttribute('aria-label', (favorites ? '查看收藏' : '进入媒体库：' + (library?.Name || '')));
-        row.list.setAttribute('aria-label', row.label.textContent);
     };
     // As many covers as the row shows at once.
     Gallery.prototype.inView = function (row) {
@@ -1798,7 +1949,6 @@
         nodes.forEach((node, index) => {
             const card = shelf.cards[index];
             node.dataset.index = index;
-            node.querySelector('.tg-cover-name').textContent = card.item.Name || '未命名作品';
             if (!counted(card)) card.lastCount = this.counts.get(card.item.Id);
             this.paintWatch(node, card);
         });
@@ -1813,16 +1963,16 @@
     Gallery.prototype.paintWatch = function (node, card) {
         const poster = node.querySelector('.tg-cover-poster');
         poster.querySelector('.tg-watch-badge')?.remove(); poster.querySelector('.tg-resume-progress')?.remove();
-        const state = counted(card), left = state ? state.total - state.played : 0;
-        if (left > 0) poster.append(element('span', 'tg-watch-badge', left + ' 集未看'));
-        else if (card.watchState?.unwatched === true && !state) poster.append(element('span', 'tg-watch-badge is-dot'));
-        const percent = Number(card.resumeItem?.UserData?.PlayedPercentage) || 0;
-        if (card.resumeItem && percent > 0) {
+        const text = coverText(card);
+        node.querySelector('.tg-cover-name').textContent = text.name;
+        if (text.badge) poster.append(element('span', 'tg-watch-badge', text.badge));
+        else if (text.dot) poster.append(element('span', 'tg-watch-badge is-dot'));
+        if (text.percent > 0) {
             const bar = element('span', 'tg-resume-progress'), fill = element('i');
-            fill.style.width = Math.max(0, Math.min(100, percent)) + '%'; bar.append(fill); poster.append(bar);
+            fill.style.width = text.percent + '%'; bar.append(fill); poster.append(bar);
         }
-        node.querySelector('.tg-watch-progress').textContent = watchProgress(card) || (card.item.ProductionYear ? String(card.item.ProductionYear) : ' ');
-        node.setAttribute('aria-label', '查看作品：' + (card.item.Name || '未命名作品') + (watchDescription(card) ? '，' + watchDescription(card) : ''));
+        node.querySelector('.tg-watch-progress').textContent = text.line || ' ';
+        node.setAttribute('aria-label', text.label);
     };
     Gallery.prototype.updateWatchState = function (card) {
         for (const row of Object.values(this.rows)) {
@@ -1938,39 +2088,23 @@
         this.loadArt(card, selection, settle);
     };
     Gallery.prototype.fillHero = function (card) {
-        const row = this.rows[this.source], library = row.library, keep = this.source === 'keep';
-        const resume = card.resumeItem, ticks = Number(resume?.UserData?.PlaybackPositionTicks) || 0;
-        const playable = !!(resume && typeof this.options.playback?.play === 'function');
-        const count = this.cards.length;
+        const count = this.cards.length, text = heroText(card, {keep: this.source === 'keep', library: this.rows[this.source].library, index: this.index,
+            playable: !!(card.resumeItem && typeof this.options.playback?.play === 'function')});
         this.heroNav.hidden = count < 2;
         this.mark.style.width = 100 / count + '%'; this.mark.style.left = 100 * this.index / count + '%';
-        this.kicker.textContent = keep ? (library?.kind === 'favorites' ? '我的收藏' : this.index === 0 && resume ? '上次播放' : '继续观看')
-            : library?.kind === 'favorites' ? '我的收藏' : (library?.Name || '媒体库');
         this.counter.textContent = pad2(this.index + 1) + ' / ' + pad2(count);
-        this.title.textContent = card.item.Name || '未命名作品';
-        this.subtitle.textContent = (keep && episodeLine(resume)) || subtitle(card);
-        this.overview.textContent = plainText(card.item.Overview);
-        this.overview.hidden = !this.overview.textContent;
-        const label = (node, text, iconName) => { node.replaceChildren(); if (iconName) node.insertAdjacentHTML('beforeend', icon(iconName, 16)); node.append(text); };
-        if (playable) {
-            this.primary.dataset.hero = 'resume';
-            label(this.primary, ticks > 0 ? '从 ' + clock(ticks) + ' 继续' : '继续播放', 'play');
-            this.secondary.dataset.hero = 'detail'; label(this.secondary, '作品详情'); this.secondary.hidden = false;
-        } else {
-            this.primary.dataset.hero = 'detail'; label(this.primary, '作品详情', 'next');
-            this.secondary.hidden = true;
+        this.kicker.textContent = text.kicker; this.title.textContent = text.title; this.subtitle.textContent = text.subtitle;
+        this.overview.textContent = text.overview; this.overview.hidden = !text.overview;
+        for (const [node, action] of [[this.primary, text.primary], [this.secondary, text.secondary], [this.tertiary, text.tertiary]]) {
+            node.hidden = !action;
+            if (!action) continue;
+            node.dataset.hero = action.act; node.replaceChildren();
+            if (action.icon) node.insertAdjacentHTML('beforeend', icon(action.icon, 16));
+            node.append(action.text);
         }
-        const roomy = !keep || library?.kind === 'favorites';
-        this.tertiary.dataset.hero = 'library';
-        label(this.tertiary, library?.kind === 'favorites' ? '查看收藏' : '进入媒体库');
-        this.tertiary.hidden = !roomy || !library || (playable && keep);
-        const state = counted(card), percent = resume ? Number(resume.UserData?.PlayedPercentage) || 0 : state ? 100 * state.played / state.total : 0;
-        this.meter.hidden = !(percent > 0);
-        this.meterFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
-        const length = Number(resume?.RunTimeTicks) || 0;
-        this.meterText.textContent = resume ? (length > ticks && ticks > 0 ? '还剩 ' + Math.max(1, Math.floor((length - ticks) / 6e8)) + ' 分钟' : '已看 ' + Math.max(1, Math.round(percent)) + '%')
-            : state ? (state.total > state.played ? '还剩 ' + (state.total - state.played) + ' 集' : '已看完') : '';
-        this.hero.setAttribute('aria-label', '正在观看：' + this.title.textContent + (watchDescription(card) ? '，' + watchDescription(card) : ''));
+        this.meter.hidden = !(text.meter.percent > 0);
+        this.meterFill.style.width = text.meter.percent + '%'; this.meterText.textContent = text.meter.text;
+        this.hero.setAttribute('aria-label', text.label);
     };
     Gallery.prototype.loadArt = function (card, selection, settle) {
         clearTimeout(this.artworkStall); clearTimeout(this.artworkSettle);
@@ -2093,11 +2227,10 @@
         this.today.hidden = !items.length; this.root.classList.toggle('tg-no-today', !items.length);
         this.todayBody.classList.toggle('is-more', items.length > 4);
         if (!items.length) { this.todayList.replaceChildren(); return; }
-        const [, month, date] = today.day.day.split('-').map(Number);
-        this.todayDate.textContent = month + ' 月 ' + date + ' 日 · ' + (window.TigerestAnimeIndex.WEEKDAYS[today.day.weekday] || '');
+        this.todayDate.textContent = dayText(today.day);
         this.todayList.replaceChildren(...items.map((entry, index) => {
-            const node = button('tg-broadcast'); node.dataset.entry = index;
-            const time = element('time', '', entry.time || '待定'); if (entry.timeTitle) time.title = entry.timeTitle;
+            const node = button('tg-broadcast'), said = broadcastText(entry); node.dataset.entry = index;
+            const time = element('time', '', said.time); if (said.tip) time.title = said.tip;
             const art = element('span', 'tg-broadcast-art');
             if (entry.poster && this.api) {
                 try {
@@ -2107,11 +2240,11 @@
                 } catch (error) {}
             }
             const text = element('span', 'tg-broadcast-text'), small = element('small');
-            if (entry.number) small.append('第 ' + entry.number + ' 集　');
-            small.append(element('span', {new: 'is-new', in: 'is-in', wait: 'is-wait'}[entry.state?.[0]] || '', entry.state?.[1] || ''));
-            text.append(element('strong', '', entry.title || ''), small);
+            if (said.number) small.append(said.number + '　');
+            small.append(element('span', {new: 'is-new', in: 'is-in', wait: 'is-wait'}[said.tone] || '', said.state));
+            text.append(element('strong', '', said.title), small);
             node.append(time, art, text); node.insertAdjacentHTML('beforeend', icon('next', 16));
-            node.setAttribute('aria-label', [entry.time || '时间待定', entry.title, entry.number ? '第 ' + entry.number + ' 集' : '', entry.state?.[1]].filter(Boolean).join('，'));
+            node.setAttribute('aria-label', said.label);
             return node;
         }));
         this.syncToday();
@@ -2139,6 +2272,7 @@
     };
     // Where the poster of a work opened from the home flies back to.
     Gallery.prototype.pictureOf = function (id) {
+        if (!this.rows) return null;
         for (const kind of ['keep', 'recent']) {
             const row = this.rows[kind], index = row.cards.findIndex(card => String(card.item.Id) === String(id));
             const picture = index >= 0 && row.list.children[index]?.querySelector('img');
@@ -2193,10 +2327,14 @@
         if (name === 'settings') return window.tigerestOpenSettings();
     };
     Gallery.prototype.scrollToBeginning = function () {
+        if (!this.rows) { this.model?.toTop(); return; }
         this.host.scrollTop = 0; this.libraryList.scrollLeft = 0;
         Object.values(this.rows).forEach(row => { row.list.scrollLeft = 0; });
     };
     Gallery.prototype.stop = function () {
+        ++this.starting;
+        if (!this.rows) { this.stopNative(); return; }
+        if (live === this) live = null;
         this.touchPress = this.press = this.swipe = this.tappedFolder = null;
         this.touching = false; this.moving = null; this.suppressUntil = this.swipeUntil = 0;
         this.active = false; ++this.generation; this.abort?.abort();
@@ -2228,11 +2366,13 @@
         this.today.hidden = true; this.root.classList.add('tg-no-today'); this.todayEntries = [];
     };
     Gallery.prototype.destroy = function () {
-        this.stop(); this.forget(); this.resizeObserver.disconnect(); this.rowSizes.disconnect();
-        this.listeners.forEach(remove => remove()); this.listeners = [];
+        this.stop(); this.forget(); this.unbuild();
         for (const entry of this.banners.values()) entry.then(banner => { if (banner) URL.revokeObjectURL(banner.url); });
         this.banners.clear();
-        this.host.replaceChildren(); this.host.classList.remove('tg-home-host'); this.host.style.removeProperty('height');
+        this.host.classList.remove('tg-home-host');
     };
+    // The words and rules the native home shares with this one.
+    Gallery.shared = Object.freeze({identity, everywhere, folderOf, folderName, artKey, artFocus, counted, hasBackdrop, coverText, heroText, rowText, emptyText,
+        broadcastText, dayText, bannerPicture, saveHomeSetting, searchable, showSearch, LINKS});
     window.TigerestHomeGallery = Gallery;
 }());

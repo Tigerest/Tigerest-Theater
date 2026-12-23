@@ -501,7 +501,75 @@
         return season === null ? numbers : `第 ${season} 季 · ${numbers}`;
     }
 
+    // Seasons and episodes as Emby gives them: what this page and the native one
+    // (workModel.js) both go by. No document in here.
+    const EPISODE_FIELDS = 'Overview,PrimaryImageAspectRatio,RunTimeTicks,SpecialEpisodeNumbers';
+    const seasonLabel = season => season.Name || (season.IndexNumber === 0 ? '特别篇' :
+        number(season.IndexNumber) !== null ? '第 ' + season.IndexNumber + ' 季' : '本季');
+    const clock = ticks => {
+        const seconds = Math.floor(ticks / 10000000), minutes = Math.floor(seconds / 60);
+        const pair = n => String(n).padStart(2, '0');
+        return (minutes >= 60 ? Math.floor(minutes / 60) + ':' : '') + pair(minutes % 60) + ':' + pair(seconds % 60);
+    };
+    const onServer = (row, server) => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server);
+    // Emby merges series folders: the requested show's seasons can have
+    // different SeriesIds. Prefer the selected season's ID over its folder.
+    function inSeason(row, season, seasons, series) {
+        if (row.SeasonId === season.Id) return true;
+        if (!row.SeasonId) return !row.SeriesId || row.SeriesId === (season.SeriesId || series);
+        // A server can interleave specials from S00 with regular episodes.
+        const special = row.ParentIndexNumber === 0 || row.IsSpecialEpisode ||
+            seasons.some(s => s.Id === row.SeasonId && (s.IndexNumber === 0 || s.IsSpecialSeason));
+        return special && (!row.SeriesId || row.SeriesId === series || seasons.some(s => s.SeriesId === row.SeriesId));
+    }
+    // The seasons of the show an item belongs to. The item's own is always one of them.
+    function seasonsOf(answer, item, series, server) {
+        const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
+        const seasons = (answer?.Items || []).filter(row => onServer(row, server) && (!row.Type || row.Type === 'Season'));
+        if (current && !seasons.some(row => row.Id === current)) {
+            seasons.push(item.Type === 'Season' ? item : {Id:current, Type:'Season', Name:item.SeasonName, IndexNumber:item.ParentIndexNumber, SeriesId:series});
+        }
+        return seasons;
+    }
+    // The season a page opens with; next is the show's next episode, for a series.
+    function firstSeason(seasons, item, next) {
+        const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
+        const preferred = current || next?.SeasonId;
+        const index = number(item.Type === 'Episode' ? item.ParentIndexNumber : next?.ParentIndexNumber);
+        const season = seasons.find(row => row.Id === preferred) || seasons.find(row => index !== null && row.IndexNumber === index)
+            || seasons.find(row => row.IndexNumber !== 0 && !row.IsSpecialSeason) || seasons[0];
+        return !season || (item.Type === 'Episode' && !current && (index === null || season.IndexNumber !== index)) ? null : season;
+    }
+    // Some servers cap each response. A season counts only once every
+    // advertised item has been read; null when nobody waits for it any more.
+    async function readSeason({api, series, season, seasons, user, server, signal, active, fields = EPISODE_FIELDS}) {
+        const rows = [], ids = new Set();
+        let total;
+        do {
+            const result = await api.getEpisodes(series, {UserId:user, SeasonId:season.Id, EnableUserData:true, ImageTypeLimit:1,
+                Fields:fields, StartIndex:rows.length, Limit:250}, signal);
+            if (!active()) return null;
+            if (!result?.Items?.length) throw Object.assign(Error('Empty season'), {empty: !rows.length && !!result?.Items});
+            for (const row of result.Items) {
+                if (!onServer(row, server) || (row.Type && row.Type !== 'Episode') || !inSeason(row, season, seasons, series) || ids.has(row.Id)) throw Error('Unexpected episode');
+                ids.add(row.Id);
+                rows.push(row);
+            }
+            total = Number(result.TotalRecordCount);
+        } while (rows.length < total);
+        // Preserve the server's interleaved specials and multi-episode files.
+        if (rows.every(row => number(row.IndexNumber) !== null && (!row.SeasonId || row.SeasonId === season.Id))) {
+            rows.sort((a,b) => a.IndexNumber - b.IndexNumber);
+        }
+        return rows;
+    }
+
     const shown = new WeakMap();
+    // The native page draws these items itself. Emby's page then stays as Emby
+    // made it, under the native one; the last item of each view is kept for
+    // when that changes.
+    const held = new WeakMap();
+    const native = () => window.TigerestNativePages?.enabled?.() === true && !!window.TigerestWorkModel;
 
     // The wall plugin receives Emby's real router, including the poster-flight
     // wrapper. Keep native navigation until those services are available.
@@ -802,24 +870,7 @@
         const {events, playback} = services || {};
         const live = () => !disposed && host.isConnected && view.contains(host) && session()?.key === account?.key
             && (!view.dataset.tgItem || view.dataset.tgItem === String(item.Id));
-        const onServer = row => token(row?.Id) && (!row.ServerId || String(row.ServerId) === server);
-        // Emby merges series folders: the requested show's seasons can have
-        // different SeriesIds. Prefer the selected season's ID over its folder.
-        function inSeason(row, season) {
-            if (row.SeasonId === season.Id) return true;
-            if (!row.SeasonId) return !row.SeriesId || row.SeriesId === (season.SeriesId || series);
-            // A server can interleave specials from S00 with regular episodes.
-            const special = row.ParentIndexNumber === 0 || row.IsSpecialEpisode ||
-                seasons.some(s => s.Id === row.SeasonId && (s.IndexNumber === 0 || s.IsSpecialSeason));
-            return special && (!row.SeriesId || row.SeriesId === series || seasons.some(s => s.SeriesId === row.SeriesId));
-        }
-        const label = season => season.Name || (season.IndexNumber === 0 ? '特别篇' :
-            number(season.IndexNumber) !== null ? '第 ' + season.IndexNumber + ' 季' : '本季');
-        const clock = ticks => {
-            const seconds = Math.floor(ticks / 10000000), minutes = Math.floor(seconds / 60);
-            const pair = n => String(n).padStart(2, '0');
-            return (minutes >= 60 ? Math.floor(minutes / 60) + ':' : '') + pair(minutes % 60) + ':' + pair(seconds % 60);
-        };
+        const label = seasonLabel;
         const open = (row, event) => {
             if (!live() || !row || window.TigerestHomeMotion?.busy) return;
             if (row.Id === item.Id) {
@@ -856,7 +907,7 @@
                     api.getItem(user, row.Id), window.Emby.importModule('./modules/itemcontextmenu.js'), api.getCurrentUser?.()
                 ]);
                 const actions = loaded?.show ? loaded : loaded?.default;
-                if (!live() || !anchor.isConnected || !onServer(fresh) || fresh.Id !== row.Id ||
+                if (!live() || !anchor.isConnected || !onServer(fresh, server) || fresh.Id !== row.Id ||
                     (fresh.Type && row.Type && fresh.Type !== row.Type)) return;
                 const did = await actions?.show?.({items:[fresh], user:currentUser, play:true, queue:true, programInfo:true,
                     positionTo:anchor, positionY:'bottom', positionX:'after', ...(event.clientX || event.clientY
@@ -968,11 +1019,10 @@
             }
         }
 
-        // Some servers cap each response. Only take over from the original page
-        // once every advertised item has been read, with no nested scroller.
+        // Take over from the original page only with a whole season, with no
+        // nested scroller.
         async function load(season) {
             if (!live() || !season) return;
-            const id = season.Id;
             pending?.abort();
             const request = pending = new AbortController();
             const active = () => live() && pending === request;
@@ -980,24 +1030,8 @@
             error.hidden = true;
             mark(season);
             try {
-                const rows = [], ids = new Set();
-                let total;
-                do {
-                    const result = await api.getEpisodes(series, {UserId:user, SeasonId:id, EnableUserData:true, ImageTypeLimit:1,
-                        Fields:'Overview,PrimaryImageAspectRatio,RunTimeTicks,SpecialEpisodeNumbers', StartIndex:rows.length, Limit:250}, request.signal);
-                    if (!active()) return;
-                    if (!result?.Items?.length) throw Error('Empty season');
-                    for (const row of result.Items) {
-                        if (!onServer(row) || (row.Type && row.Type !== 'Episode') || !inSeason(row, season) || ids.has(row.Id)) throw Error('Unexpected episode');
-                        ids.add(row.Id);
-                        rows.push(row);
-                    }
-                    total = Number(result.TotalRecordCount);
-                } while (rows.length < total);
-                // Preserve the server's interleaved specials and multi-episode files.
-                if (rows.every(row => number(row.IndexNumber) !== null && (!row.SeasonId || row.SeasonId === id))) {
-                    rows.sort((a,b) => a.IndexNumber - b.IndexNumber);
-                }
+                const rows = await readSeason({api, series, season, seasons, user, server, signal: request.signal, active});
+                if (!rows) return;
                 // A cached detail can reappear during the return animation. Do not
                 // replace the target image when its episode data hasn't changed.
                 if (selected === season && episodes.length === rows.length &&
@@ -1031,19 +1065,10 @@
                 detail.settingsReady
             ]);
             if (!live()) return;
-            const current = item.Type === 'Season' ? item.Id : item.Type === 'Episode' ? token(item.SeasonId) : '';
-            seasons = (result?.Items || []).filter(row => onServer(row) && (!row.Type || row.Type === 'Season'));
+            seasons = seasonsOf(result, item, series, server);
             detail.seriesIds = new Set([series, ...seasons.map(row => token(row.SeriesId)).filter(Boolean)]);
-            if (current && !seasons.some(row => row.Id === current)) {
-                seasons.push(item.Type === 'Season' ? item : {Id:current, Type:'Season', Name:item.SeasonName, IndexNumber:item.ParentIndexNumber, SeriesId:series});
-            }
-            if (!seasons.length) return;
-            const next = resume?.Items?.[0];
-            const preferred = current || next?.SeasonId;
-            const index = number(item.Type === 'Episode' ? item.ParentIndexNumber : next?.ParentIndexNumber);
-            const season = seasons.find(row => row.Id === preferred) || seasons.find(row => index !== null && row.IndexNumber === index)
-                || seasons.find(row => row.IndexNumber !== 0 && !row.IsSpecialSeason) || seasons[0];
-            if (item.Type === 'Episode' && !current && (index === null || season.IndexNumber !== index)) return;
+            const season = firstSeason(seasons, item, resume?.Items?.[0]);
+            if (!season) return;
             offer();
             await load(season);
         }
@@ -1431,12 +1456,19 @@
         const id = token(item?.Id);
         if (!id || !TYPES.has(item.Type)) {
             clear(view);
+            held.delete(view);
             if (id) view.dataset.tgItem = id;
             return;
         }
         const server = current.server || String(item.ServerId || '');
         if (previous && (previous.id !== id || previous.server !== server || previous.type !== item.Type)) clear(view);
         view.dataset.tgItem = id;
+        held.set(view, item);
+        if (native()) {
+            if (previous) { clear(view); view.dataset.tgItem = id; }
+            view.removeAttribute('data-tigerest-ambient-art');
+            return;
+        }
         mountStyle();
         view.classList.add('tg-detail');
         view.dataset.tgType = item.Type;
@@ -1524,6 +1556,8 @@
         if (!view?.classList?.contains('itemView')) return;
         const state = shown.get(view), current = session();
         if (state && state.account !== current?.key) clear(view);
+        // The native pages have come or gone since it was left.
+        else if (window.TigerestNativePages && view.dataset.tgItem && held.has(view) && native() === !!state) show(view, held.get(view));
         else if (state) {
             syncSpoilers(view, state);
             if (state.concealed !== concealed(state)) paintHeader(view, state, current.api);
@@ -1542,6 +1576,7 @@
     // The page shows this item, with its art decoded where it has some: what
     // the dissolve from another item page waits for, briefly.
     function settled(view, id) {
+        if (native()) return !!view?.dataset?.tgItem && (!id || view.dataset.tgItem === String(id));
         const state = shown.get(view);
         if (!state || (id && state.id !== String(id))) return false;
         const art = view.querySelector('.tg-detail-art');
@@ -1581,18 +1616,25 @@
         artSelector: '.itemView.tg-detail-has-art .tg-detail-art img',
         attach(bindings) {
             services = bindings;
+            window.TigerestWorkModel?.attach(bindings);
             const state = shown.get(activeView);
             if (state && state.account === session()?.key) activate(activeView, state, session());
         },
         show,
         waiting,
         settled,
+        // The native pages have come or gone: every page there is, once more.
+        refresh() {
+            document.querySelectorAll('.itemView[data-tg-item]').forEach(view => { if (held.has(view)) show(view, held.get(view)); });
+        },
         includesSeries(id) {
+            if (native()) return window.TigerestWorkModel.includesSeries(id);
             const detail = shown.get(activeView);
             return !!detail && detail.account === session()?.key && detail.seriesIds?.has(String(id)) === true;
         },
         episodeIndex,
         artOf,
+        rules: Object.freeze({token, number, clock, seasonLabel, onServer, seasonsOf, firstSeason, readSeason, EPISODE_FIELDS}),
         dispose() {
             document.removeEventListener('itemshow', onItemShow, true);
             document.removeEventListener('viewshow', onViewShow, true);

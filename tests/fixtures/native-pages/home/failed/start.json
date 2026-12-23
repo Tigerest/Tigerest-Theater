@@ -1,0 +1,6 @@
+[
+{"topic":"home.prefs","data":{"order":"resume","orders":[{"value":"resume","text":"继续观看"},{"value":"recent","text":"最近入库"},{"value":"release","text":"发行时间"},{"value":"rating","text":"评分"}],"summary":"continue","summaries":[{"value":"continue","text":"继续观看"},{"value":"favorites","text":"我的收藏"}],"wall":false,"organize":"整理首页"}},
+{"topic":"home.bar","data":{"links":[{"go":"home","text":"首页","shown":true,"enabled":true},{"go":"library","text":"媒体库","shown":true,"enabled":false},{"go":"schedule","text":"新番时间表","shown":false,"enabled":true},{"go":"favorites","text":"收藏","shown":true,"enabled":true}],"search":true}},
+{"topic":"home.today","data":{"state":"none","title":"今日放送","more":"整周","text":"","date":"","items":[]}},
+{"topic":"home.status","data":{"state":"failed","text":"媒体库加载失败，请重试。","retry":true,"retryText":"重试","hero":""}}
+]

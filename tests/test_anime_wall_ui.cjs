@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..'), native = name => ({path: path.join(r
 // The client and the Android app bring their own copies of the scripts.
 const embedded = process.argv.includes('--webengine') || Boolean(process.env.TIGEREST_ANDROID_FIXTURE);
 const data = {...cases.fixture(), zone: cases.ZONE}, shots = process.env.TIGEREST_WALL_SHOTS || '';
-const scripts = ['librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'animeWall.js', 'homeTransitions.js', 'homeMotion.js'];
+const scripts = ['librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'wallModel.js', 'animeWall.js', 'homeTransitions.js', 'homeMotion.js'];
 const routes = {
     '/': {type: 'text/html', body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}

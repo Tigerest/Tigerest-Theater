@@ -1,0 +1,9 @@
+[
+{"topic":"home.prefs","data":{"order":"resume","orders":[{"value":"resume","text":"继续观看"},{"value":"recent","text":"最近入库"},{"value":"release","text":"发行时间"},{"value":"rating","text":"评分"}],"summary":"continue","summaries":[{"value":"continue","text":"继续观看"},{"value":"favorites","text":"我的收藏"}],"wall":true,"organize":"整理首页"}},
+{"topic":"home.bar","data":{"links":[{"go":"home","text":"首页","shown":true,"enabled":true},{"go":"library","text":"媒体库","shown":true,"enabled":true},{"go":"schedule","text":"新番时间表","shown":true,"enabled":true},{"go":"favorites","text":"收藏","shown":true,"enabled":true}],"search":true}},
+{"topic":"home.folders","data":{"reason":"start","items":[{"id":"anime","name":"番剧","label":"番剧，进入媒体库","kind":"","type":"tvshows","art":"anime","focus":[73,50],"visible":true},{"id":"films","name":"电影","label":"电影，进入媒体库","kind":"","type":"movies","art":"movies","focus":[73,50],"visible":true},{"id":"series","name":"电视剧","label":"电视剧，进入媒体库","kind":"","type":"tvshows","art":"series","focus":[73,50],"visible":true},{"id":"tigerest-favorites","name":"我的收藏","label":"我的收藏，查看收藏","kind":"favorites","type":"","art":"favorites","focus":[92,50],"visible":true}]}},
+{"topic":"home.row","data":{"reason":"start","row":"keep","state":"failed","library":{"id":"tigerest-continue","name":"继续观看","kind":"continue","type":""},"title":"继续观看","sticker":"reel","more":"","text":"作品加载失败。","retry":true,"ids":[],"cards":[]}},
+{"topic":"home.row","data":{"reason":"start","row":"recent","state":"failed","library":{"id":"anime","name":"番剧","kind":"","type":"tvshows"},"title":"番剧 · 继续观看","sticker":"parcel","more":"进入媒体库","text":"作品加载失败。","retry":true,"ids":[],"cards":[]}},
+{"topic":"home.today","data":{"state":"loading","title":"今日放送","more":"整周","text":"正在读取今日放送…","date":"","items":[]}},
+{"topic":"home.status","data":{"state":"failed","text":"作品加载失败，请重试。","retry":true,"retryText":"重试","hero":""}}
+]

@@ -112,7 +112,7 @@ withBrowser(routes, async ({call, evaluate}) => {
     await step('tab entrance', `
         tab.classList.add('tigerest-tab-enter-forward');
         const entrance = await animation(tab, 'tigerestTabEnterForward');
-        check(Math.abs(tab.getBoundingClientRect().top) > 1, 'the tab entrance scales the home while it is measured');
+        check(Math.abs(tab.getBoundingClientRect().left) > 1, 'the tab entrance offsets the home while it is measured');
         fixture.remeasure(); expectHeight('during the tab entrance');
         await entrance.finished.catch(() => {}); tab.classList.remove('tigerest-tab-enter-forward');
         await fixture.settled('after the tab entrance');`);
@@ -134,4 +134,4 @@ withBrowser(routes, async ({call, evaluate}) => {
         check(rotation.duringEntrance, 'the rotation arrives during the entrance');
         expectHeight('rotated during the entrance');
         await fixture.entranceDone(fixture.entrance); await fixture.settled('after rotating during the entrance');`);
-}).catch(error => { console.error(error); process.exitCode = 1; });
+}, {settings: {appearance: {motion: 'full'}}}).catch(error => { console.error(error); process.exitCode = 1; });

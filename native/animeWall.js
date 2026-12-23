@@ -1,26 +1,22 @@
 // The poster wall and the weekly schedule: the client's own page for a
-// library of shows or films. What it shows is computed by animeIndex.js; this
-// script draws it, keeps what the user chose, and takes the place of Emby's
-// library page wherever a library is opened.
+// library of shows or films. What it shows is computed by animeIndex.js, what
+// it says and what a choice does by wallModel.js; this script draws it, and
+// takes the place of Emby's library page wherever a library is opened. Where
+// the client draws the page itself (Qt Quick), it only hands the visit over.
 (function () {
     'use strict';
 
     const PLUGIN = 'tigerest-anime-wall', PATH = '/plugins/' + PLUGIN + '/wall.html', TYPES = ['tvshows', 'movies'];
-    const PREFS = 'tigerest-wall-prefs', SOFT = 'cubic-bezier(.2,.8,.2,1)';
+    const SOFT = 'cubic-bezier(.2,.8,.2,1)';
     // How long the pointer stays on a card or a schedule entry before the info strip turns to it,
     // and how far it may drift meanwhile and still count as resting (the schedule's entries).
     const REST_MS = 280, REST_DRIFT = 8;
-    // After a command of Emby's menu that the server goes on working at (a refresh of the metadata), the library is read once more.
-    const MENU_AGAIN = 20e3;
     // The phone's layout (the same width as the style sheet's), where the top of the page goes away
     // with the wall (Tuck); and whether the scroller says when it has come to rest.
     const NARROW = '(max-width: 760px)', SCROLL_ENDS = 'onscrollend' in window;
     const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
-    const pad = number => String(number).padStart(2, '0');
-    const people = count => count >= 10000 ? (count / 10000).toFixed(1).replace(/[.]0$/, '') + ' 万' : String(count);
-    const md = day => Number(day.slice(5, 7)) + '/' + Number(day.slice(8, 10));
     const still = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    const A = () => window.TigerestAnimeIndex;
+    const A = () => window.TigerestAnimeIndex, M = () => window.TigerestWallModel;
 
     // The page hides Emby's header, and with it the client's own buttons there. The client's
     // scripts fill and show these copies by their attribute: the message centre
@@ -485,139 +481,82 @@
 
     // ---- what the parts of the page say ---------------------------------------
     //
-    // context: {index, selection, text, total, image(poster, width)}
+    // The words are wallModel.js's. context: {index, selection, tagMode, text, total, failed, image(poster, width)}
 
-    // Tags: one at a time, unless several are asked for, and then all of them or any.
-    const TAG_MODES = [['one', '单选'], ['all', '同时满足'], ['any', '满足其一']];
-    const tagModes = mode => ({tag: mode === 'all' ? 'all' : 'any'});
-    const modeHtml = (mode, name) => `<div class="tw-mode" role="group" aria-label="标签的选法">${TAG_MODES.map(([value, label]) =>
+    const modeHtml = (mode, name) => `<div class="tw-mode" role="group" aria-label="标签的选法">${M().TAG_MODES.map(([value, label]) =>
         `<button aria-pressed="${value === mode}" ${name}="${value}">${label}</button>`).join('')}</div>`;
+    const partsHtml = parts => parts.map(([text, bold]) => bold ? `<b>${esc(text)}</b>` : esc(text)).join('');
 
     function railHtml(context, counts) {
-        const {index, selection} = context;
-        const groups = index.facets.map(facet => {
-            const chosen = new Set(selection[facet.key] || []), row = counts.get(facet.key);
-            let options = facet.options.map((option, at) => ({...option, count: row[at], on: chosen.has(option.value)}));
-            const total = options.length;
-            if (facet.open) {
-                // Keep the rail compact even for a large selection. The full set is in the editor.
-                const limit = facet.shown;
-                options = options.filter(option => option.on).concat(options.filter(option => !option.on).sort((a, b) => b.count - a.count).slice(0, limit)).slice(0, limit);
-            }
-            const cells = (facet.columns || 2) >= 4;
-            const buttons = options.map(option => `<button class="tw-opt${option.on ? ' on' : ''}${!option.count && !option.on ? ' zero' : ''}${cells && option.label.length > 5 ? ' wide' : ''}" data-facet="${facet.key}" data-value="${esc(option.value)}" title="${esc(option.label)}${option.hint ? '（' + esc(option.hint) + '）' : ''}：${option.count} 部">`
-                + `<span>${esc(option.label)}${option.hint && !cells ? ` <i>${esc(option.hint)}</i>` : ''}</span><em>${option.count}</em></button>`).join('');
-            const tags = facet.key === 'tag';
-            return `<section class="tw-facet"><h3><button class="tw-facet-title" data-more="${facet.key}" aria-haspopup="dialog">${esc(facet.label)}</button>${facet.note && !tags ? `<small>${esc(facet.note)}</small>` : ''}${chosen.size ? `<button class="tw-clear" data-clear="${facet.key}">清除</button>` : ''}</h3>`
-                + (tags ? modeHtml(context.tagMode, 'data-tag-mode') : '')
-                + `<div class="tw-opts${cells ? ' cells' : ''}" style="--cols:${facet.columns || 2}">${buttons}</div>`
-                + (facet.open && total > facet.shown ? `<button class="tw-more" aria-haspopup="dialog" data-more="${facet.key}">更多（${total}）</button>` : '') + '</section>';
+        const groups = M().railData(context, counts).map(group => {
+            const buttons = group.options.map(option => `<button class="tw-opt${option.on ? ' on' : ''}${!option.count && !option.on ? ' zero' : ''}${group.cells && option.label.length > 5 ? ' wide' : ''}" data-facet="${group.key}" data-value="${esc(option.value)}" title="${esc(option.label)}${option.hint ? '（' + esc(option.hint) + '）' : ''}：${option.count} 部">`
+                + `<span>${esc(option.label)}${option.hint && !group.cells ? ` <i>${esc(option.hint)}</i>` : ''}</span><em>${option.count}</em></button>`).join('');
+            return `<section class="tw-facet"><h3><button class="tw-facet-title" data-more="${group.key}" aria-haspopup="dialog">${esc(group.label)}</button>${group.note ? `<small>${esc(group.note)}</small>` : ''}${group.chosen ? `<button class="tw-clear" data-clear="${group.key}">清除</button>` : ''}</h3>`
+                + (group.tags ? modeHtml(context.tagMode, 'data-tag-mode') : '')
+                + `<div class="tw-opts${group.cells ? ' cells' : ''}" style="--cols:${group.columns}">${buttons}</div>`
+                + (group.more ? `<button class="tw-more" aria-haspopup="dialog" data-more="${group.key}">更多（${group.more}）</button>` : '') + '</section>';
         });
         return '<button class="tw-all-filters" data-sheet="open" aria-haspopup="dialog">全部筛选</button>' + groups.join('');
     }
 
     function chipsHtml(context, suggestions) {
-        const {index, selection, text} = context, parts = [];
-        let active = 0;
-        for (const facet of index.facets) {
-            const selected = (selection[facet.key] || []).filter(value => facet.index.has(value));
-            active += selected.length;
-            if (selected.length > 3) {
-                parts.push(`<button class="tw-chip" data-more="${facet.key}" aria-haspopup="dialog">${esc(facet.label)} · ${selected.length} 项</button>`);
-                continue;
-            }
-            for (const value of selected) {
-                const option = facet.options[facet.index.get(value)];
-                parts.push(`<button class="tw-chip" data-facet="${facet.key}" data-value="${esc(value)}"><span>${esc(option.label)}${option.hint && facet.key === 'quarter' ? ' ' + esc(option.hint) : ''}</span></button>`);
-            }
-        }
-        if (text) parts.push(`<button class="tw-chip" data-clear-text="1"><span>搜索：${esc(text)}</span></button>`);
-        for (const suggestion of suggestions) parts.push(`<button class="tw-chip suggest" data-facet="${suggestion.facet.key}" data-value="${esc(suggestion.value)}" data-suggest="1"><span>${esc(suggestion.facet.label)}：${esc(suggestion.value)}</span></button>`);
-        return `<button class="tw-filter-button" data-sheet="open">筛选${active ? ' · ' + active : ''}</button>` + parts.join('')
-            + (active || text ? '<button class="tw-reset" data-reset="1">清除全部</button>' : '')
-            + `<span class="tw-count">${context.total === index.cards.length ? `共 ${context.total} 部` : `${context.total} / ${index.cards.length} 部`}</span>`;
+        const data = M().chipsData(context, suggestions);
+        const chip = {
+            facet: (key, value, label) => `<button class="tw-chip" data-facet="${key}" data-value="${esc(value)}"><span>${esc(label)}</span></button>`,
+            group: (key, label) => `<button class="tw-chip" data-more="${key}" aria-haspopup="dialog">${esc(label)}</button>`,
+            text: label => `<button class="tw-chip" data-clear-text="1"><span>${esc(label)}</span></button>`,
+            suggest: (key, value, label) => `<button class="tw-chip suggest" data-facet="${key}" data-value="${esc(value)}" data-suggest="1"><span>${esc(label)}</span></button>`,
+        };
+        return `<button class="tw-filter-button" data-sheet="open">筛选${data.active ? ' · ' + data.active : ''}</button>` + data.chips.map(([kind, ...rest]) => chip[kind](...rest)).join('')
+            + (data.clear ? '<button class="tw-reset" data-reset="1">清除全部</button>' : '') + `<span class="tw-count">${data.total}</span>`;
     }
 
     const adder = (key, value) => `<button class="add" data-facet="${key}" data-value="${esc(value)}" data-add="1">${esc(value)}</button>`;
-    function facts(info, enriched, hasFacet) {
-        const out = [];
-        if (enriched && info.score) {
-            const votes = info.votes ? ` <span class="tw-strip-votes">· ${people(info.votes)}人评分</span>` : '';
-            out.push(`<span><span class="score">${Number(info.score).toFixed(1)}</span> Bangumi${info.rank ? ' #' + info.rank : ''}${votes}</span>`);
-        }
-        else if (info.tmdbRating) out.push(`<span><span class="score">${Number(info.tmdbRating).toFixed(1)}</span> TMDB</span>`);
-        if (enriched && info.source) out.push(`<span><label>原作</label>${hasFacet('source') ? adder('source', info.source) : esc(info.source)}</span>`);
-        if (info.studios?.length) out.push(`<span><label>${info.kind === 'movie' ? '制作' : '动画制作'}</label>${info.studios.map(name => hasFacet('studio') ? adder('studio', name) : esc(name)).join('、')}</span>`);
-        if (info.directors?.length) out.push(`<span><label>${info.kind === 'movie' ? '导演' : '监督'}</label>${info.directors.map(name => hasFacet('director') ? adder('director', name) : esc(name)).join('、')}</span>`);
-        return out.join('');
+    // The left of the strip, about a work of the library (data: stripData) or a title it lacks (absentData).
+    function aboutHtml(data, image) {
+        const can = key => data.canFilter.includes(key), facts = [], score = data.score, {labels} = data, linked = (key, list) => list.map(name => can(key) ? adder(key, name) : esc(name)).join('、');
+        if (score) facts.push(`<span><span class="score">${score.value}</span> ${score.source}${score.rank ? ' #' + score.rank : ''}${score.votes ? ` <span class="tw-strip-votes">· ${score.votes}</span>` : ''}</span>`);
+        if (data.source) facts.push(`<span><label>原作</label>${linked('source', [data.source])}</span>`);
+        if (data.studios.length) facts.push(`<span><label>${labels[0]}</label>${linked('studio', data.studios)}</span>`);
+        if (data.directors.length) facts.push(`<span><label>${labels[1]}</label>${linked('director', data.directors)}</span>`);
+        return `<div class="tw-strip-thumb">${image ? `<img alt="" src="${esc(image)}">` : ''}</div>`
+            + `<div class="tw-strip-main"><div class="tw-strip-title"><b>${esc(data.name)}</b><span>${esc(data.original)}</span></div>`
+            + `<div class="tw-strip-facts">${facts.join('')}</div>`
+            + (data.tags.length ? `<div class="tw-strip-tags">${data.tags.map(tag => can('tag') ? `<button data-facet="tag" data-value="${esc(tag)}" data-add="1">${esc(tag)}</button>` : `<button disabled>${esc(tag)}</button>`).join('')}</div>` : '')
+            + `<p class="tw-strip-summary">${esc(data.summary)}</p></div>`;
     }
 
     // The strip under the wall, about the card that has the focus.
     function stripHtml(entry, context, overview) {
-        const card = entry.card, index = context.index, enriched = index.enriched, season = entry.season || card.latest, movie = card.kind === 'movie';
-        const hasFacet = key => index.facets.some(facet => facet.key === key);
-        const info = enriched ? {...card, score: entry.season?.score || card.score, rank: entry.season?.rank || card.rank, votes: entry.season?.votes || card.votes}
-            : {...card, studios: movie ? card.studios : [], directors: movie ? card.directors : []};
-        const tags = enriched ? card.tags : (movie ? card.genres || [] : []);
-        let progress = '', action = '打开', act = 'open';
-        if (movie) { progress = card.watched ? '<b>看过了</b>' : '还没看'; action = card.watched ? '再看一遍' : '播放'; act = 'play'; }
-        else if (!index.complete) progress = context.failed ? '集数和观看进度没有读完，点上方的「重试」' : '正在读取集数和观看进度…';
-        else if (card.next) {
-            progress = card.next.started ? `看了 <b>${card.watched}</b> / ${card.files} 集 · 还有 <b>${card.unwatched}</b> 集没看` : `<b>${card.files}</b> 集 · 还没开始看`;
-            action = card.next.started ? `继续看 ${card.seasons.length > 1 ? `第 ${card.next.s} 季 ` : ''}第 ${card.next.e} 集` : '从第 1 集开始';
-            act = 'play';
-        } else progress = `<b>${card.files}</b> 集 · 全部看完`;
-        const pills = (card.seasons || []).map(one => {
-            const many = card.seasons.length > 1, quarters = one.quarters.map(quarter => quarter.label).join(' / ');
-            if (!index.complete) return `<span class="tw-pill ${one === season && many ? 'gold' : ''}">${[many ? `第 ${one.i} 季` : '', quarters].filter(Boolean).map(esc).join(' · ')}</span>`;
-            const state = one.airing ? ['gold', `更新至 ${pad(one.maxIndex)}`] : one.missing ? ['red', `${one.count}/${one.expected} 集`] : ['', `${one.count} 集`];
-            const seen = one.watched && !one.unwatched ? ' ✓' : one.watched ? ` · 看到 ${one.watched}` : '';
-            return `<span class="tw-pill ${one === season && many ? 'gold' : state[0]}" title="${one.missing ? `Bangumi 记的是 ${one.expected} 集，片库里有 ${one.count} 集` : ''}">${many ? `第 ${one.i} 季 · ` : ''}${esc(quarters)}${quarters ? ' · ' : ''}${state[1]}${seen}</span>`;
-        }).join('');
-        const image = context.image(A().posterOf(card, entry.season), 200);
-        return `<div class="tw-strip-thumb">${image ? `<img alt="" src="${esc(image)}">` : ''}</div>`
-            + `<div class="tw-strip-main"><div class="tw-strip-title"><b>${esc(card.name)}</b><span>${esc(card.original && card.original !== card.name ? card.original : '')}</span></div>`
-            + `<div class="tw-strip-facts">${facts(info, enriched, hasFacet)}</div>`
-            + (tags.length ? `<div class="tw-strip-tags">${tags.map(tag => hasFacet('tag') ? `<button data-facet="tag" data-value="${esc(tag)}" data-add="1">${esc(tag)}</button>` : `<button disabled>${esc(tag)}</button>`).join('')}</div>` : '')
-            + `<p class="tw-strip-summary">${esc((enriched && card.summary) || overview || '')}</p></div>`
-            + `<div class="tw-strip-side"><div class="tw-strip-progress">${progress}</div>`
-            + `<div class="tw-strip-actions"><button class="tw-btn primary${act === 'play' ? ' play' : ''}" data-act="${act}">${action}</button>${act === 'play' ? '<button class="tw-btn" data-act="open">详情</button>' : ''}</div>`
-            + `<div class="tw-strip-seasons">${pills}</div></div>`;
+        const data = M().stripData(entry, context, overview), {main} = data;
+        return aboutHtml(data, context.image(data.poster, 200))
+            + `<div class="tw-strip-side"><div class="tw-strip-progress">${partsHtml(data.progress.parts)}</div>`
+            + `<div class="tw-strip-actions"><button class="tw-btn primary${main.act === 'play' ? ' play' : ''}" data-act="${main.act}">${main.text}</button>${data.detail ? '<button class="tw-btn" data-act="open">详情</button>' : ''}</div>`
+            + `<div class="tw-strip-seasons">${data.seasons.map(one => `<span class="tw-pill ${one.tone}"${one.tip === null ? '' : ` title="${one.tip}"`}>${esc(one.text)}</span>`).join('')}</div></div>`;
     }
 
     // A title that is not in the library (the schedule shows those greyed).
-    function stripSubject(subject, entry, image) {
-        const info = {...subject, kind: 'series', tmdbRating: 0};
-        return `<div class="tw-strip-thumb">${image ? `<img alt="" src="${esc(image)}">` : ''}</div>`
-            + `<div class="tw-strip-main"><div class="tw-strip-title"><b>${esc(subject.nameCn || subject.name || entry.title)}</b><span>${esc(subject.nameCn ? subject.name : '')}</span></div>`
-            + `<div class="tw-strip-facts">${facts(info, true, () => false)}</div>`
-            + (subject.tags?.length ? `<div class="tw-strip-tags">${subject.tags.map(tag => `<button disabled>${esc(tag)}</button>`).join('')}</div>` : '')
-            + `<p class="tw-strip-summary">${esc(subject.summary || '')}</p></div>`
-            + '<div class="tw-strip-side"><div class="tw-strip-progress">片库里没有这部</div></div>';
+    function stripAbsent(subject, entry, image) {
+        const data = M().absentData(subject, entry), side = `<div class="tw-strip-side"><div class="tw-strip-progress">${data.progress.text}</div></div>`;
+        return subject ? aboutHtml(data, image) + side : `<div class="tw-strip-main"><div class="tw-strip-title"><b>${esc(data.name)}</b></div></div>` + side;
     }
 
-    const LIST_COLUMNS = [['', ''], ['name', '片名', 'c-name'], ['premiere', '季度', 'c-quarter'], ['', '集数', 'c-eps'], ['score', '评分', 'c-score'], ['rank', '排名', 'c-rank'], ['', '制作', 'c-studio'], ['recent', '最近更新', 'c-updated'], ['', '状态', 'c-state']];
-    const listHead = (sort, sorts) => LIST_COLUMNS.map(([key, label, name]) => key && sorts.some(rule => rule.value === key)
-        ? `<button class="${name}${sort === key ? ' on' : ''}" data-sort="${key}">${label}${sort === key ? ' ↓' : ''}</button>` : `<span class="${name || ''}">${label}</span>`).join('');
+    const listHead = (sort, sorts) => M().listColumns(sort, sorts).map(({key, label, name, on}) => key
+        ? `<button class="${name}${on ? ' on' : ''}" data-sort="${key}">${label}${on ? ' ↓' : ''}</button>` : `<span class="${name}">${label}</span>`).join('');
 
     function scheduleHtml(model, image) {
-        const {week, totals} = model, WEEKDAYS = A().WEEKDAYS, MINE = '看了一部分，还没看完';
-        const mine = `<span title="${MINE}">我在追 <b>${totals.mine}</b> 部</span>`;
+        const WEEKDAYS = A().WEEKDAYS, texts = M().weekTexts(model), [airing, mine] = texts.summary.map(partsHtml);
         const item = entry => {
             const classes = 'sc-item' + (entry.mine ? ' mine' : '') + (entry.card ? '' : ' absent');
-            const time = [entry.time, entry.number ? `第 ${entry.number} 集` : ''].filter(Boolean).join(' · '), picture = image(entry);
+            const time = M().timeOf(entry), picture = image(entry);
             return `<div class="${classes}" data-sc="${entry.at}" tabindex="0"${entry.card ? ` role="link" data-id="${esc(entry.card.id)}"` : ''}>`
                 + (picture ? `<img loading="lazy" alt="" src="${esc(picture)}">` : '<span class="blank"></span>')
-                + `<div><b>${esc(entry.title)}</b>${time ? `<span class="sc-time" title="${esc(entry.timeTitle)}">${esc(time)}</span>` : ''}<span class="sc-state ${entry.state[0]}">${esc(entry.state[1])}</span></div>${entry.mine ? `<i class="sc-mine" title="${MINE}">在追</i>` : ''}</div>`;
+                + `<div><b>${esc(entry.title)}</b>${time ? `<span class="sc-time" title="${esc(entry.timeTitle)}">${esc(time)}</span>` : ''}<span class="sc-state ${entry.state[0]}">${esc(entry.state[1])}</span></div>${entry.mine ? `<i class="sc-mine" title="${M().MINE}">在追</i>` : ''}</div>`;
         };
-        const columns = week.map(day => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
+        const columns = model.week.map(day => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${M().md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
             + (day.items.map(item).join('') || '<div class="sc-none">没有</div>') + '</section>').join('');
-        const span = `<span>本周 <b>${md(week[0].day)} – ${md(week[6].day)}</b></span><button type="button" class="sc-time-help" aria-expanded="false">时间说明</button>`;
-        const summary = model.enriched
-            ? `${span}<span>这一季在播 <b>${totals.all}</b> 部 · 片库里有 <b>${totals.library}</b> 部 · ${mine}</span><small>一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。</small>`
-            : `${span}<span>片库里正在放送 <b>${totals.all}</b> 部 · ${mine}</span><small>只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。</small>`;
-        const loose = [model.finished.length ? `这一季已经播完：${model.finished.map(esc).join('、')}` : '', model.later.length ? `还没开播：${model.later.map(esc).join('、')}` : ''].filter(Boolean).join('　·　');
-        return `<div class="sc"><div class="sc-summary">${summary}</div><div class="sc-grid">${columns}</div>${loose ? `<div class="sc-loose">${loose}</div>` : ''}</div>`;
+        const summary = `<span>${partsHtml(texts.span)}</span><button type="button" class="sc-time-help" aria-expanded="false">时间说明</button><span>${airing} · <span title="${M().MINE}">${mine}</span></span><small>${texts.note}</small>`;
+        return `<div class="sc"><div class="sc-summary">${summary}</div><div class="sc-grid">${columns}</div>${texts.loose ? `<div class="sc-loose">${esc(texts.loose)}</div>` : ''}</div>`;
     }
 
     // ---- the grid ---------------------------------------------------------------
@@ -803,18 +742,15 @@
         }
 
         lineHtml(entry) {
-            const context = this.context, index = context.index, enriched = index.enriched, card = entry.card, season = entry.season || card.latest, movie = card.kind === 'movie';
-            const view = A().view(entry, {enriched, selection: context.selection, complete: index.complete}), image = context.image(view.poster, 100);
-            const state = movie ? (card.watched ? ['green', '看过'] : ['', '没看'])
-                : card.my.includes('new') ? ['red', '有新集'] : card.my.includes('following') ? ['gold', '在追'] : card.my.includes('done') ? ['green', '看完'] : card.my.includes('shelved') ? ['', '搁置'] : index.complete ? ['', '没看过'] : ['', ''];
-            const episodes = movie ? (card.minutes ? card.minutes + ' 分' : '') : season?.airing ? `更新至 ${pad(season.maxIndex)}` : !index.complete ? '' : season?.missing && (entry.season || card.seasons.length === 1) ? `${season.count}/${season.expected}` : `${entry.season ? season.count : card.count} 集`;
+            const context = this.context, index = context.index, card = entry.card;
+            const view = A().view(entry, {enriched: index.enriched, selection: context.selection, complete: index.complete}), image = context.image(view.poster, 100), line = M().lineData(entry, context, view), [tone, state] = line.state;
             return `<div class="tw-line${entry.at === this.focus ? ' focus' : ''}" role="link" tabindex="0" data-at="${entry.at}" data-id="${esc(card.id)}">`
                 + (image ? `<img loading="lazy" alt="" src="${esc(image)}">` : '<span class="blank"></span>')
-                + `<span class="name"><b>${esc(card.name)}</b><span>${esc(enriched && card.tags.length ? card.tags.slice(0, 4).join(' · ') : card.original)}</span></span>`
-                + `<span class="cell c-quarter">${esc(view.meta)}</span><span class="cell c-eps${index.complete && season?.missing ? ' warn' : ''}">${esc(episodes)}</span>`
-                + `<span class="cell c-score${view.score && !view.score.tmdb ? ' gold' : ''}">${view.score ? view.score.text : '—'}</span><span class="cell c-rank">${enriched && card.rank ? '#' + card.rank : '—'}</span>`
-                + `<span class="cell c-studio">${esc(enriched || movie ? (card.studios || []).join('、') : '')}</span><span class="cell c-updated">${esc((card.lastAdded || '').slice(0, 10))}</span>`
-                + `<span class="cell c-state">${state[1] ? `<span class="tw-pill ${state[0]}">${state[1]}</span>` : ''}</span></div>`;
+                + `<span class="name"><b>${esc(card.name)}</b><span>${esc(line.second)}</span></span>`
+                + `<span class="cell c-quarter">${esc(view.meta)}</span><span class="cell c-eps${line.warn ? ' warn' : ''}">${esc(line.episodes)}</span>`
+                + `<span class="cell c-score${line.gold ? ' gold' : ''}">${view.score ? view.score.text : '—'}</span><span class="cell c-rank">${line.rank ? '#' + line.rank : '—'}</span>`
+                + `<span class="cell c-studio">${esc(line.studios)}</span><span class="cell c-updated">${esc(line.updated)}</span>`
+                + `<span class="cell c-state">${state ? `<span class="tw-pill ${tone}">${state}</span>` : ''}</span></div>`;
         }
 
         setFocus(at, reveal) {
@@ -947,19 +883,10 @@
 
     // ---- one library's page ---------------------------------------------------------
 
-    const names = new Map();        // library id -> its name, learned from the links that lead here
-    const kept = new Map();         // library -> what its page was showing when a work was opened from it
     let services = null;            // {router, manager, playback, original: {getRouteUrl, showItem}}
-    const pages = new WeakMap();    // Emby's view element -> Page
-    let showing = null;             // the page Emby is showing now
-    const hintOf = enriched => enriched ? '片名、拼音、别名，也可以搜标签和制作公司' : '片名、拼音';
-    const scheduleName = enriched => enriched ? '新番时间表' : '更新时间表';
-
-    const prefs = {
-        all() { try { return JSON.parse(localStorage.getItem(PREFS) || '{}') || {}; } catch { return {}; } },
-        get(key) { return this.all()[key] || {}; },
-        set(key, value) { const all = this.all(); all[key] = value; try { localStorage.setItem(PREFS, JSON.stringify(all)); } catch { /* no room: the choice lasts as long as the page */ } },
-    };
+    const pages = new WeakMap();    // Emby's view element -> Page or Visit
+    let showing = null;             // the page Emby is showing now: Page or NativeWall
+    let visit = null;               // the Visit it belongs to
 
     class Page {
         constructor(view) {
@@ -978,15 +905,14 @@
             view.replaceChildren(this.root);
             this.app = this.root.querySelector('.tw');
             this.layers = [...this.root.querySelectorAll('.tw-ambient i')];
-            Object.assign(this, {state: null, library: null, shelf: null, unsubscribe: null, current: null, wall: null, context: null, shown: [], model: null, answer: null, entrance: [], dealt: false,
-                ambientAt: 0, ambientUrl: null, ambientTimer: 0, hoverTimer: 0, resting: null, peeked: null, peekedHtml: null, overviews: new Map(), sortBeforeSearch: null, active: false,
-                left: null, restore: null, enterDue: false, tuck: null});
+            this.model = new (M().WallModel)(() => services);
+            Object.assign(this, {wall: null, context: null, entrance: [], dealt: false, ambientAt: 0, ambientUrl: null, ambientTimer: 0, hoverTimer: 0, resting: null, peekedHtml: null, active: false, left: null, enterDue: false, tuck: null});
             this.root.addEventListener('click', event => this.click(event));
             // A right click, the menu key or a finger's long press on a work: Emby's own menu for it.
             this.root.addEventListener('contextmenu', event => this.contextmenu(event));
             this.root.addEventListener('keydown', event => this.keydown(event));
             this.root.addEventListener('input', event => { if (event.target.matches('.tw-search input')) this.typed(event.target.value); });
-            this.root.addEventListener('change', event => { if (event.target.matches('.tw-sort')) { this.state.sort = event.target.value; this.remember(); this.refresh(); } });
+            this.root.addEventListener('change', event => { if (event.target.matches('.tw-sort')) { this.model.act('sort', {value: event.target.value}); this.refresh(); } });
             // The schedule's strip follows the pointer only once it has come to rest on an
             // entry, as the wall's does on a card. On its way down to the strip's buttons the
             // pointer crosses other entries, slowly at times: the strip keeps what it showed.
@@ -1017,10 +943,7 @@
             }, {capture: true, passive: true});
         }
 
-        get api() { return services?.manager.currentApiClient?.() || null; }
-        get store() { return A()?.instance || null; }
-        // The name this library's records go by: server, user and library.
-        get record() { return this.shelf?.key || ''; }
+        get store() { return this.model.store; }
         find(selector) { return this.root.querySelector(selector); }
         // Keys reach the page through what has the focus: with nothing chosen, the page itself has it.
         hold() { if (this.active && !this.root.contains(document.activeElement)) this.root.focus({preventScroll: true}); }
@@ -1042,7 +965,7 @@
                 this.hold();
                 return;
             }
-            this.open({id, type: TYPES.includes(params.type) ? params.type : '', name: names.get(id) || ''}, options.back !== false, params.page === 'schedule' ? 'schedule' : 'wall');
+            this.open({id, type: TYPES.includes(params.type) ? params.type : '', name: M().names.get(id) || ''}, options.back !== false, params.page === 'schedule' ? 'schedule' : 'wall');
         }
         pause() {
             this.settle();
@@ -1060,7 +983,7 @@
         }
         destroy() {
             this.pause();
-            this.unsubscribe?.();
+            this.model.close();
             this.wall?.destroy();
             this.tuck?.destroy();
             clearTimeout(this.ambientTimer); clearTimeout(this.hoverTimer); this.resting = null;
@@ -1074,56 +997,30 @@
             if (this.filters) { this.filters.close(); return true; }
             // Opened as a page of its own, the schedule goes back to where it was opened from.
             if (this.state?.page !== 'schedule' || this.state.direct) return false;
-            this.swap(() => { this.state.page = 'wall'; });
+            this.swap(() => this.model.act('page', {page: 'wall'}));
             return true;
         }
 
         // back: the page is being returned to, so what it showed when a work was opened from it comes back.
         // page: where a fresh visit starts (the home's 今日放送 opens the week).
         async open(library, back = true, page = 'wall') {
-            const store = this.store, api = this.api;
-            this.unsubscribe?.();
+            const model = this.model;
             this.wall?.destroy();
             this.tuck?.destroy();
-            Object.assign(this, {library, shelf: null, unsubscribe: null, current: null, wall: null, tuck: null, model: null, answer: null, dealt: false, peeked: null, left: null, restore: null});
-            if (!library.type && api && library.id) {
-                // Opened by an address alone: ask what kind of library this is.
-                try { const item = await api.getItem(api.getCurrentUserId(), library.id); library.type = item.CollectionType || ''; library.name ||= item.Name || ''; } catch { /* Emby's own page says what is wrong */ }
-                if (this.library !== library) return;
-            }
-            const shelf = store && TYPES.includes(library.type) ? store.open(library) : null;
+            Object.assign(this, {wall: null, tuck: null, dealt: false, left: null});
+            let opened = model.open(library, back, page, () => this.updated());
+            if (typeof opened?.then === 'function') opened = await opened;
+            if (opened === null) return;
             // Switched off, or no library of shows or films: Emby's own page takes this one's place.
-            if (!shelf) return this.original(true);
-            const saved = back ? kept.get(shelf.key) : null, chosen = prefs.get(shelf.key);
-            kept.delete(shelf.key);
-            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false,
-                tagMode: TAG_MODES.some(([value]) => value === chosen.tagMode) ? chosen.tagMode : 'one'};
-            if (!saved) this.state.direct = this.state.page === 'schedule';
-            this.restore = saved || null;
-            this.shelf = shelf;
-            this.unsubscribe = shelf.on(() => this.updated());
+            if (!opened) return model.original(true);
+            const saved = model.restore;
             this.mount();
             // A page that comes back is not brought in again: the poster flying back to it is the motion.
             // When the home is bringing the page in, its transition says when to start.
             if (this.enterDue || (!saved && !window.TigerestHomeTransitions?.busy)) this.enter();
             this.enterDue = false;
             this.hold();
-            if (!library.name && api) api.getItem(api.getCurrentUserId(), library.id).then(item => {
-                if (this.library !== library || !item?.Name) return;
-                library.name = item.Name;
-                names.set(library.id, item.Name);
-                const name = this.find('.tw-brand b');
-                if (name && this.state.page === 'wall') name.textContent = item.Name;
-            }).catch(() => {});
-        }
-
-        // The library's own page in Emby, in this one's place: the wall is switched off or
-        // cannot show this library. (3.3.6 has no button for it any more; 设置 → 新海报墙 turns the wall off.)
-        original(replace = false) {
-            const router = services?.router, library = this.library;
-            if (!router || !library?.id) return;
-            const url = services.original.getRouteUrl.call(router, {Id: library.id, Name: library.name, Type: 'CollectionFolder', CollectionType: library.type || undefined, IsFolder: true, ServerId: this.api?.serverId?.()});
-            if (replace && typeof router.replaceState === 'function') router.replaceState(url, true); else router.show(url);
+            model.learnName(text => { const name = this.find('.tw-brand b'); if (name && this.state.page === 'wall') name.textContent = text; });
         }
 
         // The poster that flies back from a work's page asks for its card: it is brought
@@ -1133,82 +1030,14 @@
             const until = performance.now() + limit;
             while (this.active && !signal?.aborted && !this.wall && this.state?.page !== 'schedule' && performance.now() < until) await new Promise(done => setTimeout(done, 32));
             if (signal?.aborted) return '';
-            const own = this.shelf?.index?.byId.has(String(id)) ? String(id) : this.shelf?.hidden?.[String(id)] || '';
+            const own = this.model.idOf(id);
             const at = this.wall && own ? this.shown.findIndex(entry => entry.card.id === own) : -1;
             if (at < 0) return '';
             this.wall.setFocus(at, true);
             return own;
         }
 
-        // ---- what the index gives this page ----
-
-        derive() {
-            const index = this.shelf.index, Search = window.TigerestLibrarySearch;
-            if (this.current?.index === index) return this.current;
-            let titles = null;
-            if (Search?.TitleIndex) {
-                const items = [];
-                for (const card of index.cards) {
-                    items.push({Id: card.id, Type: card.kind === 'movie' ? 'Movie' : 'Series', Name: card.name, OriginalTitle: card.original});
-                    // The backend's other names find the card too: each is one more line of the index.
-                    if (index.enriched) (card.aliases || []).forEach((alias, at) => { if (alias !== card.name && alias !== card.original) items.push({Id: card.id + '|' + at, Type: 'Series', Name: alias}); });
-                }
-                titles = Search.TitleIndex.fromItems(items);
-            }
-            // Until every episode is read nobody knows what is being followed: those shortcuts wait.
-            const presets = A().presets(index).filter(preset => index.complete || !preset.selection?.my);
-            // A choice the newer index has no option for is dropped.
-            const selection = this.state.selection;
-            for (const key of Object.keys(selection)) {
-                const facet = index.facets.find(candidate => candidate.key === key), valid = facet ? selection[key].filter(value => facet.index.has(value)) : [];
-                if (valid.length) selection[key] = valid; else delete selection[key];
-            }
-            this.narrowTags(selection, this.tagMode());
-            return this.current = {index, titles, presets, episodes: index.complete ? index.cards.reduce((sum, card) => sum + (card.kind === 'series' ? card.count : 0), 0) : 0};
-        }
-
-        searchAllowed() {
-            const term = this.state.text.trim(), current = this.current;
-            if (!term) return null;
-            const allowed = new Map();
-            if (current.titles) {
-                for (const position of current.titles.search(term, {limit: 20000})) {
-                    const id = current.titles.ids[position].split('|')[0];
-                    if (!allowed.has(id)) allowed.set(id, allowed.size);
-                }
-            } else {
-                const low = term.toLowerCase();
-                for (const card of current.index.cards) if ((card.name + ' ' + (card.original || '')).toLowerCase().includes(low)) allowed.set(card.id, allowed.size);
-            }
-            return allowed;
-        }
-
-        // Typing a tag, a studio or a director offers it as a filter.
-        suggestions(index) {
-            const term = this.state.text.trim().toLowerCase(), out = [];
-            if (!term) return out;
-            for (const key of ['tag', 'studio', 'director']) {
-                const facet = index.facets.find(candidate => candidate.key === key);
-                if (!facet) continue;
-                const chosen = this.state.selection[key] || [];
-                const hits = facet.options.filter(option => option.label.toLowerCase().includes(term) && !chosen.includes(option.value));
-                hits.sort((a, b) => (a.label.toLowerCase() === term ? 0 : 1) - (b.label.toLowerCase() === term ? 0 : 1));
-                for (const option of hits.slice(0, 2)) out.push({facet, value: option.value});
-            }
-            return out.slice(0, 4);
-        }
-
-        sortsFor(index) {
-            const list = A().SORTS.filter(rule => !rule.enriched || index.enriched).map(rule => ({value: rule.value, label: rule.value === 'premiere' && index.type !== 'tvshows' ? '上映时间' : rule.value === 'score' && !index.enriched ? '评分（TMDB）' : rule.label}));
-            if (this.state.text.trim()) list.unshift({value: 'match', label: '匹配度'});
-            return list;
-        }
-
-        image(poster, width) {
-            const api = this.api;
-            if (!poster || !api) return '';
-            try { return api.getImageUrl(poster.id, {type: 'Primary', maxWidth: width, tag: poster.tag, quality: 90}); } catch { return ''; }
-        }
+        image(poster, width) { return this.model.image(poster, width); }
 
         // ---- drawing ----
 
@@ -1235,7 +1064,7 @@
                     : '<div class="tw-loading">正在读取片库…</div>');
                 return;
             }
-            const index = this.derive().index, state = this.state;
+            const index = this.model.derive().index, state = this.state;
             if (state.page === 'schedule' && index.type !== 'tvshows') state.page = 'wall';
             if (state.page === 'schedule') return this.mountSchedule(false);
             this.app.innerHTML = this.topHtml(index)
@@ -1245,52 +1074,41 @@
             const wall = this.wall = new Wall(this.find('.tw-scroll'), this.find('.tw-canvas'), {peek: entry => this.peek(entry), open: entry => this.openWork(entry)});
             this.tuck = new Tuck(wall.scroll, ['.tw-top', '.tw-presets', '.tw-chips', '.tw-listhead'].map(selector => this.find(selector)), height => { wall.inset = height; wall.draw(); });
             // Back where the page was when a work was opened from it, the top of the page as it was too.
-            const restore = this.restore;
-            this.restore = null;
+            const restore = this.model.restore;
+            this.model.restore = null;
             this.refresh(false, restore?.scroll !== undefined ? {top: restore.scroll, focus: restore.focus} : null);
             this.tuck.reset(restore?.tucked || 0);
             if (this.dealt === 'due') this.deal();
             this.hold();
         }
 
-        // How many works, and whether the episodes are all read (or failed to be: then a way to try again).
-        countHtml(index) {
-            if (index.complete) return `${index.cards.length} 部${this.current?.episodes ? ` · ${this.current.episodes} 集` : ''}`;
-            if (this.shelf?.failed) return `${index.cards.length} 部 · 集数没有读完 <button class="tw-retry" data-act="retry" title="${esc(this.shelf.error)}">重试</button>`;
-            return `${index.cards.length} 部 · 正在读取集数`;
-        }
+        countHtml(index) { return this.model.count() + (!index.complete && this.shelf?.failed ? ` <button class="tw-retry" data-act="retry" title="${esc(this.shelf.error)}">重试</button>` : ''); }
 
         topHtml(index) {
-            const library = this.library, current = this.current;
+            const library = this.library;
             const count = !index ? '' : this.countHtml(index);
             const back = '<button class="tw-back" data-act="back" title="返回" aria-label="返回"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
             if (!index) return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span></span></div><div class="tw-tools">${HOST_ACTIONS}</div></header>`;
             return `<header class="tw-top">${back}<div class="tw-brand"><small>Library</small><b>${esc(library.name)}</b><span>${count}</span></div>
                 <label class="tw-search"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-                    <input type="search" autocomplete="off" spellcheck="false" placeholder="${hintOf(index.enriched)}"><kbd>/</kbd></label>
+                    <input type="search" autocomplete="off" spellcheck="false" placeholder="${M().hintOf(index.enriched)}"><kbd>/</kbd></label>
                 <div class="tw-tools"><select class="tw-sort" title="排序"></select>
                     <span class="tw-seg"><button data-view="poster" title="海报" aria-label="海报"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>海报</span></button><button data-view="list" title="列表" aria-label="列表"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5h8M5.5 8h8M5.5 12.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="2.6" cy="3.5" r="1" fill="currentColor"/><circle cx="2.6" cy="8" r="1" fill="currentColor"/><circle cx="2.6" cy="12.5" r="1" fill="currentColor"/></svg><span>列表</span></button></span>
-                    ${index.type === 'tvshows' ? `<button class="tw-link" data-page="schedule"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>${scheduleName(index.enriched)}</button>` : ''}${HOST_ACTIONS}</div></header>`;
+                    ${index.type === 'tvshows' ? `<button class="tw-link" data-page="schedule"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>${M().scheduleName(index.enriched)}</button>` : ''}${HOST_ACTIONS}</div></header>`;
         }
 
         // Filters, order or search changed, or (keep) the same view has newer data.
         // place: where an earlier visit left the wall, to stand there again.
         refresh(keep = false, place = null) {
-            const index = this.derive().index, state = this.state, wall = this.wall;
+            const {model, wall, state} = this;
+            model.derive();
             if (!wall) return;
-            const sorts = this.sortsFor(index);
-            if (!sorts.some(rule => rule.value === state.sort)) state.sort = sorts[0].value === 'match' ? 'match' : 'recent';
-            const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed, tagModes(this.tagMode()));
-            const list = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection});
-            this.shown = list;
-            const context = this.context = {index, failed: Boolean(this.shelf?.failed), selection: state.selection, tagMode: this.tagMode(), text: state.text.trim(), total: list.length, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
-            const groupOf = state.sort === 'premiere' && state.view === 'poster' ? entry => A().groupOf(entry.premiere || '') : null;
-            this.find('.tw-rail').innerHTML = railHtml(context, result.counts);
-            this.find('.tw-chips').innerHTML = chipsHtml(context, this.suggestions(index));
+            const {index, sorts, list, counts, suggestions, groupOf, empty, presets, context} = model.compute();
+            this.context = Object.assign(context, {posterWidth: 300, image: (poster, width) => this.image(poster, width)});
+            this.find('.tw-rail').innerHTML = railHtml(context, counts);
+            this.find('.tw-chips').innerHTML = chipsHtml(context, suggestions);
             this.filters?.sync();
-            const chosen = JSON.stringify(Object.entries(state.selection).filter(([, values]) => values.length).sort());
-            const same = preset => !state.text.trim() && state.sort === preset.sort && JSON.stringify(Object.entries(preset.selection).sort()) === chosen;
-            this.find('.tw-presets').innerHTML = this.current.presets.map(preset => `<button class="tw-preset${!preset.random && same(preset) ? ' on' : ''}${preset.count === undefined ? ' bare' : ''}" data-preset="${preset.key}">${esc(preset.label)}${preset.count !== undefined ? `<em>${preset.count}</em>` : ''}</button>`).join('');
+            this.find('.tw-presets').innerHTML = presets.map(preset => `<button class="tw-preset${preset.on ? ' on' : ''}${preset.count === undefined ? ' bare' : ''}" data-preset="${preset.key}">${esc(preset.label)}${preset.count !== undefined ? `<em>${preset.count}</em>` : ''}</button>`).join('');
             this.find('.tw-sort').innerHTML = sorts.map(rule => `<option value="${rule.value}"${rule.value === state.sort ? ' selected' : ''}>${esc(rule.label)}</option>`).join('');
             for (const button of this.root.querySelectorAll('[data-view]')) button.classList.toggle('on', button.dataset.view === state.view);
             const head = this.find('.tw-listhead');
@@ -1299,10 +1117,10 @@
             const count = this.find('.tw-brand span');
             if (count) count.innerHTML = this.countHtml(index);
             const search = this.find('.tw-search input'), link = this.find('.tw-link[data-page="schedule"]');
-            if (search) search.placeholder = hintOf(index.enriched);
+            if (search) search.placeholder = M().hintOf(index.enriched);
             // Only the words change; the calendar before them stays.
-            if (link) link.lastChild.textContent = scheduleName(index.enriched);
-            wall.set(list, {view: state.view, groupOf, empty: index.cards.length ? '' : '这个片库里还没有作品。'}, context, keep, place);
+            if (link) link.lastChild.textContent = M().scheduleName(index.enriched);
+            wall.set(list, {view: state.view, groupOf, empty}, context, keep, place);
             if (list.length) this.peek(list[Math.max(0, wall.focus)], keep);
             else { const strip = this.find('.tw-strip'); strip.className = 'tw-strip empty'; strip.textContent = ''; this.peeked = null; this.ambient(''); }
         }
@@ -1332,51 +1150,45 @@
         peek(entry, quiet = false) {
             const strip = this.find('.tw-strip');
             if (!strip || !entry) return;
-            const card = entry.card, index = this.context.index;
+            const card = entry.card;
             // Newer data for the card the strip is already about: nothing to draw again unless it says something else.
-            const html = stripHtml(entry, this.context, this.overviews.get(card.id) || '');
+            const html = stripHtml(entry, this.context, this.model.overviews.get(card.id) || '');
             if (quiet && this.peeked?.card.id === card.id && this.peekedHtml === html) return;
             this.peeked = entry;
             this.peekedHtml = html;
             strip.className = 'tw-strip';
             strip.innerHTML = html;
             this.ambient(this.image(A().posterOf(card, entry.season), 100));
-            // Without the backend's summary Emby's own is fetched for the card in view.
-            if (!(index.enriched && card.summary) && !this.overviews.has(card.id)) this.overview(card);
+            this.overview(card);
         }
+        // Without the backend's summary Emby's own is fetched for the card in view.
         overview(card) {
-            const api = this.api;
-            if (!api) return;
-            this.overviews.set(card.id, '');
-            api.getItem(api.getCurrentUserId(), card.id).then(item => {
-                const text = String(item?.Overview || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-                this.overviews.set(card.id, text);
-                const summary = this.peeked?.card.id === card.id ? this.find('.tw-strip-summary') : null;
-                if (summary && text) { summary.textContent = text; this.peekedHtml = null; }
-            }).catch(() => this.overviews.delete(card.id));
+            this.model.overview(card, text => {
+                const summary = this.find('.tw-strip-summary');
+                if (summary) { summary.textContent = text; this.peekedHtml = null; }
+            });
         }
 
         // ---- the schedule ----
 
         mountSchedule(keep) {
-            const index = this.derive().index, state = this.state, store = this.store;
+            const {model, state, store} = this, index = model.derive().index;
             const draw = () => {
                 if (this.state.page !== 'schedule' || this.current?.index !== index) return;
                 const old = this.find('.sc-grid'), top = keep ? old?.scrollTop || 0 : 0, left = keep ? old?.scrollLeft || 0 : null;
                 // The top of the page as the schedule had it (Tuck), and how far down the days began then.
                 const tucked = keep ? this.tuck?.hidden || 0 : 0, before = this.tuck?.height || 0;
                 this.tuck?.destroy();
-                const answer = index.enriched ? this.answer : null;
+                const answer = index.enriched ? model.answer : null;
                 this.context = {index, selection: {}, text: '', total: 0, posterWidth: 300, image: (poster, width) => this.image(poster, width)};
-                this.model = A().schedule(index, answer, {mine: state.mine, all: state.all});
-                const today = index.clock.today, month = Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1;
+                const week = model.schedule();
                 const picture = entry => entry.card ? this.image(entry.poster, 100) : store.imageUrl(entry.subjectId) || '';
                 this.app.innerHTML = `<header class="tw-top${state.direct ? ' direct' : ''}"><button class="tw-back" ${state.direct ? 'data-act="back" title="返回" aria-label="返回"' : 'data-page="wall" title="回海报墙" aria-label="回海报墙"'}><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                    <div class="tw-brand"><small>On air</small><b>${scheduleName(index.enriched)}</b><span>${esc(today.slice(0, 4) + ' ' + (A().SEASON_NAMES[month] || ''))}</span></div>
+                    <div class="tw-brand"><small>On air</small><b>${M().scheduleName(index.enriched)}</b><span>${esc(M().quarterLabel(index.clock.today))}</span></div>
                     <div class="tw-tools"><div class="sc-actions"><button class="tw-toggle${state.mine ? ' on' : ''}" aria-pressed="${state.mine}" data-toggle="mine">只看我在追的</button>
                     ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" aria-pressed="${state.all}" data-toggle="all">展示全部当季新番</button>` : ''}
                     <button class="tw-toggle" data-page="wall">回海报墙</button></div>${HOST_ACTIONS}</div></header>`
-                    + scheduleHtml(this.model, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
+                    + scheduleHtml(week, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
                 // On a phone the bar and the summary go away with the days, and the days' names stay right below them.
                 this.tuck = new Tuck(grid, [this.find('.tw-top'), this.find('.sc-summary')], undefined, grid.querySelectorAll('.sc-day h3'));
@@ -1391,12 +1203,11 @@
             this.wall?.destroy();
             this.wall = null;
             draw();
-            // The backend's list for this quarter, when there is one and it was not asked for yet.
-            if (index.enriched && !this.answer) Promise.resolve(store.schedule()).then(answer => { if (answer && !this.answer) { this.answer = answer; keep = true; draw(); } }).catch(() => {});
+            model.askSchedule(() => { keep = true; draw(); });
         }
 
         peekSchedule(at) {
-            const entry = this.model?.entries[at], strip = this.find('.tw-strip');
+            const entry = this.model.week?.entries[at], strip = this.find('.tw-strip');
             if (!entry || !strip || this.state.page !== 'schedule') return;
             for (const node of this.root.querySelectorAll('.sc-item.focus')) node.classList.remove('focus');
             this.find(`[data-sc="${at}"]`)?.classList.add('focus');
@@ -1404,14 +1215,13 @@
             if (entry.card) {
                 const pair = {card: entry.card, season: entry.season};
                 this.peeked = pair;
-                strip.innerHTML = stripHtml(pair, this.context, this.overviews.get(entry.card.id) || '');
+                strip.innerHTML = stripHtml(pair, this.context, this.model.overviews.get(entry.card.id) || '');
                 this.ambient(this.image(entry.poster, 100));
-                if (!(this.context.index.enriched && entry.card.summary) && !this.overviews.has(entry.card.id)) this.overview(entry.card);
+                this.overview(entry.card);
             } else {
-                // The schedule's own entry carries what the backend knows of a title the library does not hold.
-                const subject = this.answer?.items.find(item => String(item.subject) === entry.subjectId) || this.store.worksFor()?.subjects?.[entry.subjectId], image = this.store.imageUrl(entry.subjectId);
+                const image = this.store.imageUrl(entry.subjectId);
                 this.peeked = null;
-                strip.innerHTML = subject ? stripSubject(subject, entry, image) : `<div class="tw-strip-main"><div class="tw-strip-title"><b>${esc(entry.title)}</b></div></div><div class="tw-strip-side"><div class="tw-strip-progress">片库里没有这部</div></div>`;
+                strip.innerHTML = stripAbsent(this.model.subjectOf(entry), entry, image);
                 this.ambient(image || '');
             }
         }
@@ -1493,28 +1303,14 @@
 
         // ---- what the user does ----
 
-        remember() { if (this.record) prefs.set(this.record, {sort: this.state.sort === 'match' ? this.sortBeforeSearch || 'recent' : this.state.sort, view: this.state.view, tagMode: this.tagMode()}); }
-        tagMode() { return this.state?.tagMode || 'one'; }
-        // From several tags back to one: the one chosen last stays.
-        narrowTags(selection, mode) { if (mode === 'one' && selection.tag?.length > 1) selection.tag = selection.tag.slice(-1); }
-
-        typed(value) {
-            const state = this.state, had = Boolean(state.text.trim());
-            state.text = value;
-            const has = Boolean(state.text.trim());
-            if (has && !had) { this.sortBeforeSearch = state.sort; state.sort = 'match'; }
-            if (!has && had && state.sort === 'match') state.sort = this.sortBeforeSearch || 'recent';
-            this.refresh();
-        }
+        typed(value) { this.model.typed(value); this.refresh(); }
 
         // The rail is immediate. Only the full editor owns a draft; both
         // paths share the index's season, tag and search semantics.
         openFilters(key, trigger, pointer = false) {
             if (this.filters || !this.wall || !this.current.index.facets.length) return;
-            const state = this.state, dialog = document.createElement('dialog'), pageSize = 48;
-            let draft = Object.fromEntries(Object.entries(state.selection).map(([name, values]) => [name, values.slice()]));
-            let draftMode = this.tagMode();
-            let group, result, page = 0;
+            const editor = new (M().Editor)(this.model, key), dialog = document.createElement('dialog'), pageSize = 48;
+            let page = 0;
             dialog.className = 'tw-filters';
             dialog.setAttribute('aria-labelledby', 'tw-filters-title');
             dialog.innerHTML = '<header><strong id="tw-filters-title"></strong><button aria-label="关闭筛选" data-filter-close>×</button></header>'
@@ -1525,10 +1321,10 @@
                 + '</section></div><footer><button data-filter-reset>重置条件</button><button data-filter-apply aria-live="polite"></button></footer>';
             const find = selector => dialog.querySelector(selector);
             const input = find('input'), nav = find('nav'), list = find('.tw-filter-options'), pages = find('.tw-filter-pages'), modes = find('.tw-filter-mode');
-            find('strong').textContent = '筛选' + (this.library.name || '媒体库');
+            find('strong').textContent = editor.title;
             const drawOptions = () => {
-                const term = input.value.trim().toLowerCase(), counts = result.counts.get(group.key);
-                const chosen = new Set(draft[group.key]), options = [];
+                const {group} = editor, term = input.value.trim().toLowerCase(), counts = editor.result.counts.get(group.key);
+                const chosen = new Set(editor.draft[group.key]), options = [];
                 // Search all names, but materialize just one page even for a
                 // studio or director index with thousands of entries.
                 group.options.forEach((option, at) => {
@@ -1548,17 +1344,8 @@
                 }).join('') || '<p>没有匹配的选项</p>';
             };
             const sync = () => {
-                const index = this.current.index;
-                if (!index.facets.length) { close(); return; }
-                // An index refresh can remove a group while a draft is open.
-                for (const name of Object.keys(draft)) {
-                    const facet = index.facets.find(item => item.key === name);
-                    draft[name] = draft[name].filter(value => facet?.index.has(value));
-                    if (!draft[name].length) delete draft[name];
-                }
-                group = index.facets.find(item => item.key === key) || index.facets[0];
-                key = group.key;
-                result = A().query(index, draft, this.searchAllowed(), tagModes(draftMode));
+                if (!editor.sync()) { close(); return; }
+                const {index} = this.current, {draft, group, result, mode} = editor;
                 nav.innerHTML = index.facets.map(item => {
                     const count = draft[item.key]?.length;
                     return '<button data-filter-group="' + esc(item.key) + '" aria-pressed="' + (item === group) + '">' + esc(item.label)
@@ -1568,8 +1355,8 @@
                 const tags = group.key === 'tag';
                 find('h3 small').textContent = tags ? '' : group.note || '';
                 modes.hidden = !tags;
-                modes.innerHTML = tags ? modeHtml(draftMode, 'data-filter-mode') : '';
-                find('[data-filter-clear]').disabled = !draft[key]?.length;
+                modes.innerHTML = tags ? modeHtml(mode, 'data-filter-mode') : '';
+                find('[data-filter-clear]').disabled = !draft[group.key]?.length;
                 find('[data-filter-reset]').disabled = !Object.keys(draft).length;
                 find('[data-filter-apply]').textContent = '查看 ' + result.list.length + ' 部';
                 input.placeholder = '搜索' + group.label;
@@ -1579,8 +1366,8 @@
             const close = (refocus = true, pointer = false) => {
                 if (this.filters?.close !== close) return;
                 this.filters = null;
-                if (dialog.open) dialog.close();
-                dialog.remove();
+                // Without a way back to its opener the page itself is going.
+                if (window.TigerestMotion && refocus) window.TigerestMotion.close(dialog); else { dialog.close(); dialog.remove(); }
                 if (!refocus) return;
                 const target = trigger.isConnected ? trigger : this.find(matchMedia(NARROW).matches ? '.tw-filter-button' : '.tw-all-filters');
                 // Closed by a tap or a click, the opener takes the focus back unringed:
@@ -1608,10 +1395,7 @@
                 const set = button.dataset;
                 if ('filterClose' in set) return close(true, pointer);
                 if ('filterApply' in set) {
-                    if (!this.active || this.state !== state || state.page !== 'wall') return close(false);
-                    state.selection = draft;
-                    state.tagMode = draftMode;
-                    this.remember();
+                    if (!this.active || !editor.apply()) return close(false);
                     this.refresh();
                     return close(true, pointer);
                 }
@@ -1621,21 +1405,20 @@
                     return;
                 }
                 if (set.filterMode) {
-                    draftMode = set.filterMode;
-                    this.narrowTags(draft, draftMode);
+                    editor.choose(set.filterMode);
                     sync();
-                    modes.querySelector(`[data-filter-mode="${draftMode}"]`)?.focus({preventScroll: true});
+                    modes.querySelector(`[data-filter-mode="${editor.mode}"]`)?.focus({preventScroll: true});
                     return;
                 }
                 if (set.option !== undefined) {
-                    if (!this.toggle(key, set.option, 'toggle', draft, draftMode)) return;
+                    if (!editor.toggle(set.option)) return;
                     sync();
                     Array.from(list.children).find(item => item.dataset.option === set.option)?.focus({preventScroll: true});
                     return;
                 }
-                if (set.filterGroup) key = set.filterGroup;
-                else if ('filterClear' in set) delete draft[key];
-                else if ('filterReset' in set) draft = {};
+                if (set.filterGroup) editor.key = set.filterGroup;
+                else if ('filterClear' in set) editor.clear();
+                else if ('filterReset' in set) editor.reset();
                 else return;
                 input.value = ''; page = 0; sync(); list.scrollTop = 0;
                 const selected = nav.querySelector('[aria-pressed=true]');
@@ -1652,85 +1435,41 @@
             // the keyboard or a remote (a click with no count) × keeps it, ring and all.
             if (pointer) { dialog.tabIndex = -1; dialog.focus({preventScroll: true}); }
             revealGroup();
-            if (!still()) dialog.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
-                {duration: 170, easing: 'cubic-bezier(.2,.8,.2,1)'});
+            window.TigerestMotion?.open(dialog, {from: trigger});
         }
 
-        // A tag typed in the search or picked on a work's strip is added the same way:
-        // in place of the chosen one while tags go one at a time.
-        toggle(key, value, mode, selection = this.state.selection, tagMode = this.tagMode()) {
-            const facet = this.current.index.facets.find(candidate => candidate.key === key);
-            if (!facet || !facet.index.has(value)) return false;
-            const chosen = selection[key] || [], has = chosen.includes(value), single = facet.single || (key === 'tag' && tagMode === 'one');
-            if (mode === 'add') { if (!has) selection[key] = single ? [value] : [...chosen, value]; }
-            else if (has) selection[key] = chosen.filter(one => one !== value);
-            else selection[key] = single ? [value] : [...chosen, value];
-            if (!selection[key].length) delete selection[key];
-            return true;
-        }
-
-        item(card) {
-            return {Id: card.id, Name: card.name, Type: card.kind === 'movie' ? 'Movie' : 'Series', IsFolder: card.kind !== 'movie', ServerId: this.api?.serverId?.(), PrimaryImageAspectRatio: 2 / 3};
-        }
         // On a card, a line of the list or a work of the schedule that the library holds.
         contextmenu(event) {
             const card = event.target.closest?.('.tw-canvas [data-at]'), slot = card ? null : event.target.closest?.('[data-sc]');
-            const entry = card ? this.shown[Number(card.dataset.at)] : slot && !slot.dataset.facet ? this.model?.entries[Number(slot.dataset.sc)] : null;
+            const entry = card ? this.shown[Number(card.dataset.at)] : slot && !slot.dataset.facet ? this.model.week?.entries[Number(slot.dataset.sc)] : null;
             if (!entry?.card || typeof window.Emby?.importModule !== 'function') return;
             event.preventDefault();
             if (card) this.wall?.setFocus(Number(card.dataset.at), false);
             void this.menu(entry.card, card || slot, event);
         }
-        // Emby's own menu for a work, the one a card of its library pages opens: play, mark as watched,
-        // favourite, edit the metadata and the pictures, identify, refresh, delete, whatever this server
-        // lets this user do. The item is read afresh, for the menu is made from what the server says of it.
+        // Emby's own menu for a work, drawn by Emby (see WallModel).
         async menu(card, anchor, event) {
-            const api = this.api, shelf = this.shelf;
-            if (!api || this.menuFor) return;
+            const {model, shelf} = this;
+            if (!this.api || model.menuFor) return;
             // The hold belongs to this menu alone: an older one that answers late does not lift it.
-            const mine = this.menuFor = {id: card.id};
+            const mine = model.menuFor = {id: card.id};
             let did = null;
             try {
-                const [item, loaded, user] = await Promise.all([api.getItem(api.getCurrentUserId(), card.id), window.Emby.importModule('./modules/itemcontextmenu.js'),
-                    typeof api.getCurrentUser === 'function' ? api.getCurrentUser() : null]);
+                const [options, loaded] = await Promise.all([model.menuOptions(card), window.Emby.importModule('./modules/itemcontextmenu.js')]);
                 const menu = typeof loaded?.show === 'function' ? loaded : loaded?.default;
                 if (typeof menu?.show !== 'function' || !this.active || this.shelf !== shelf) return;
                 // Where the pointer is; the menu key gives no place, and the menu opens by the card.
                 const pointed = event && (event.clientX || event.clientY);
-                did = await menu.show({items: [item], play: true, queue: true, playAllFromHere: false, queueAllFromHere: false, user, programInfo: true, positionTo: anchor, positionY: 'bottom', positionX: 'after',
-                    ...(pointed ? {positionClientX: event.clientX, positionClientY: event.clientY} : {})});
+                did = await menu.show({...options, positionTo: anchor, positionY: 'bottom', positionX: 'after', ...(pointed ? {positionClientX: event.clientX, positionClientY: event.clientY} : {})});
             } catch (error) {
                 // Closed without a choice: Emby rejects with nothing then. Anything else is worth a line.
                 if (error) console.warn('Tigerest Theater: the menu of Emby for a work did not open or did not finish', String(error?.message || error));
-            } finally { if (this.menuFor === mine) this.menuFor = null; }
-            if (!did || this.shelf !== shelf) return;
-            // Watched, favourite, new metadata, gone: what the command did is read from the server. A refresh of
-            // the metadata goes on over there after the command has returned, so that is looked at once more.
-            await shelf.refresh(true);
-            if (['refresh', 'identify', 'edit', 'editimages'].includes(did.command)) setTimeout(() => { if (this.shelf === shelf && shelf.live()) shelf.refresh(true); }, MENU_AGAIN);
+            } finally { if (model.menuFor === mine) model.menuFor = null; }
+            if (did) await model.menuDid(did.command, shelf);
         }
-        // Into the work's own page. What this page shows is kept, should Emby drop the page meanwhile.
-        openWork(entry) {
-            const router = services?.router;
-            if (!entry?.card || !router) return;
-            if (this.record) kept.set(this.record, {state: JSON.parse(JSON.stringify(this.state)), scroll: this.wall?.scroll.scrollTop, tucked: this.tuck?.hidden, focus: entry.card.id});
-            const item = this.item(entry.card);
-            return router.showItem(item, item.ServerId);
-        }
-        // The next episode, or the film: straight into playback, from where it was left.
-        async playWork(entry) {
-            const api = this.api, playback = services?.playback, card = entry?.card;
-            if (!card || !api || typeof playback?.play !== 'function') return this.openWork(entry);
-            const id = card.kind === 'movie' ? card.id : card.next ? this.shelf.episodeId(card.id, card.next.s, card.next.e) : '';
-            if (!id) return this.openWork(entry);
-            try {
-                const item = await api.getItem(api.getCurrentUserId(), id), position = item?.UserData?.PlaybackPositionTicks || 0;
-                await playback.play({ids: [id], serverId: api.serverId(), fullscreen: true, ...(position ? {startPositionTicks: position} : {})});
-            } catch (error) {
-                console.warn('Tigerest Theater: could not start playback from the poster wall', String(error?.message || error));
-                this.openWork(entry);
-            }
-        }
+        get place() { return {scroll: this.wall?.scroll.scrollTop, tucked: this.tuck?.hidden}; }
+        openWork(entry) { return this.model.openWork(entry, this.place); }
+        playWork(entry) { return this.model.playWork(entry, this.place); }
 
         click(event) {
             const help = event.target.closest('.sc-time-help');
@@ -1740,57 +1479,40 @@
             }
             const target = event.target.closest('[data-act],[data-facet],[data-clear],[data-more],[data-reset],[data-clear-text],[data-sheet],[data-sort],[data-preset],[data-view],[data-page],[data-toggle],[data-tag-mode],[data-sc]');
             if (!target || !this.state) return;
-            const set = target.dataset, state = this.state;
+            const set = target.dataset, {model, state} = this;
             if (set.act === 'back') return void services?.router.back();
             if (set.act === 'retry') { this.shelf.retry(); return this.mount(); }
             if (set.act === 'open') return void this.openWork(this.peeked);
             if (set.act === 'play') return void this.playWork(this.peeked);
             if (set.sc !== undefined && !set.facet) {
-                const entry = this.model?.entries[Number(set.sc)];
+                const entry = model.week?.entries[Number(set.sc)];
                 this.peekSchedule(Number(set.sc));
                 if (entry?.card) this.openWork({card: entry.card, season: entry.season});
                 return;
             }
-            if (set.page) return this.swap(() => { state.page = set.page; state.direct = false; });
-            if (set.toggle) { state[set.toggle] = !state[set.toggle]; return this.mountSchedule(true); }
+            if (set.page) return this.swap(() => model.act('page', {page: set.page}));
+            if (set.toggle) { model.act('scheduleToggle', {[set.toggle]: !state[set.toggle]}); return this.mountSchedule(true); }
             if (set.sheet || set.more) return this.openFilters(set.more, target, event.detail > 0);
             if (set.facet) {
                 event.preventDefault();
-                if (!this.toggle(set.facet, set.value, set.add || set.suggest ? 'add' : 'toggle')) return;
-                if (set.suggest) { state.text = ''; if (state.sort === 'match') state.sort = this.sortBeforeSearch || 'recent'; }
-                if (state.page !== 'wall') { state.page = 'wall'; this.dealt = true; return this.mount(); }
+                const what = model.act('facet', {key: set.facet, value: set.value, mode: set.suggest ? 'suggest' : set.add ? 'add' : 'toggle'});
+                if (what === 'page') { this.dealt = true; return this.mount(); }
+                if (!what) return;
                 if (set.suggest) this.find('.tw-search input').value = '';
                 return this.refresh();
             }
             if (state.page !== 'wall') return;
-            if (set.clear) delete state.selection[set.clear];
-            else if (set.tagMode) {
-                state.tagMode = set.tagMode;
-                this.narrowTags(state.selection, set.tagMode);
-                this.remember();
-                this.refresh();
-                // The rail is drawn again: from the keyboard or a remote the choice keeps the focus.
-                if (!event.detail) this.find(`.tw-rail [data-tag-mode="${set.tagMode}"]`)?.focus({preventScroll: true});
+            if (set.preset && this.current.presets.find(one => one.key === set.preset)?.random) {
+                if (this.shown.length) this.wall.setFocus(Math.floor(Math.random() * this.shown.length), true);
                 return;
             }
-            else if (set.reset || set.clearText) {
-                if (set.reset) state.selection = {};
-                state.text = '';
-                this.find('.tw-search input').value = '';
-                if (state.sort === 'match') state.sort = this.sortBeforeSearch || 'recent';
-            } else if (set.sort) { state.sort = set.sort; this.remember(); }
-            else if (set.view) { state.view = set.view; this.remember(); }
-            else if (set.preset) {
-                const preset = this.current.presets.find(one => one.key === set.preset);
-                if (!preset) return;
-                if (preset.random) { if (this.shown.length) this.wall.setFocus(Math.floor(Math.random() * this.shown.length), true); return; }
-                const on = target.classList.contains('on');
-                state.selection = on ? {} : JSON.parse(JSON.stringify(preset.selection));
-                state.sort = on ? (prefs.get(this.record).sort || 'recent') : preset.sort;
-                state.text = '';
-                this.find('.tw-search input').value = '';
-            } else return;
+            const what = set.clear ? model.act('clear', {key: set.clear}) : set.tagMode ? model.act('tagMode', {mode: set.tagMode}) : set.reset ? model.act('reset') : set.clearText ? model.act('clearText')
+                : set.sort ? model.act('sort', {value: set.sort}) : set.view ? model.act('view', {value: set.view}) : set.preset ? model.act('preset', {key: set.preset}) : '';
+            if (!what) return;
+            if (set.reset || set.clearText || set.preset) this.find('.tw-search input').value = '';
             this.refresh();
+            // The rail is drawn again: from the keyboard or a remote the choice keeps the focus.
+            if (set.tagMode && !event.detail) this.find(`.tw-rail [data-tag-mode="${set.tagMode}"]`)?.focus({preventScroll: true});
         }
 
         keydown(event) {
@@ -1805,7 +1527,7 @@
             if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
             const scheduled = active?.closest?.('[data-sc]');
             if (scheduled && (event.key === 'Enter' || event.key === ' ')) {
-                const entry = this.model?.entries[Number(scheduled.dataset.sc)];
+                const entry = this.model.week?.entries[Number(scheduled.dataset.sc)];
                 event.preventDefault(); event.stopPropagation();
                 if (entry?.card) this.openWork({card: entry.card, season: entry.season});
                 return;
@@ -1827,13 +1549,63 @@
             }
         }
     }
+    // What the page shows is the model's; it goes by the same names here.
+    for (const name of ['state', 'library', 'shelf', 'current', 'shown', 'answer', 'peeked', 'menuFor'])
+        Object.defineProperty(Page.prototype, name, {get() { return this.model[name]; }, set(value) { this.model[name] = value; }});
+    Object.defineProperty(Page.prototype, 'api', {get() { return this.model.api; }});
+
+    // The page on a client that has native pages: drawn by them, or here where they are not used
+    // (the client says which once, a moment after it has started).
+    class Visit {
+        constructor(view) {
+            // See Page: this page brings itself in.
+            view.classList.add('tigerest-wall-view');
+            view.classList.remove('tigerest-page-pending', 'tigerest-page-enter');
+            view.replaceChildren();
+            Object.assign(this, {view, page: null, on: false, turn: 0, params: {}, hooks: {...M().bridge(window.TigerestNativePages), show: on => this.show(on)}});
+        }
+        get state() { return this.page?.state || null; }
+        get active() { return Boolean(this.page?.active); }
+        show(on) {
+            if (on) { showing = this.page; document.body.classList.add('tigerest-wall-active'); }
+            else if (showing === this.page) { showing = null; document.body.classList.remove('tigerest-wall-active'); }
+        }
+        resume(params = {}, options = {}) {
+            const pages = window.TigerestNativePages, turn = ++this.turn, start = () => { if (turn === this.turn) this.draw(pages.enabled(), params, options); };
+            Object.assign(this, {on: true, params});
+            visit = this;
+            if (this.page || pages.enabled()) start(); else pages.ready.then(start, start);
+        }
+        draw(native, params, options) {
+            // Drawn here until the native pages had an answer: they go on from what it shows.
+            if (native && this.page && !this.page.native) {
+                this.page.model.keep(this.page.model.peeked?.card.id || '');
+                this.page.destroy();
+                this.page = null;
+                this.view.classList.add('tigerest-wall-view');
+                options = {back: true};
+            }
+            this.page ||= native ? new (M().NativeWall)(new (M().WallModel)(() => services), this.hooks) : new Page(this.view);
+            this.page.resume(params, options);
+        }
+        follow() { if (this.on && this.page && !this.page.native && window.TigerestNativePages.enabled()) this.resume(this.params, {}); }
+        pause() { this.on = false; this.turn++; if (visit === this) visit = null; this.page?.pause(); }
+        destroy() { this.pause(); this.page?.destroy(); this.page = null; this.view.classList.remove('tigerest-wall-view'); }
+        back() { return Boolean(this.page?.back()); }
+        async made(until) { while (this.on && !this.page && performance.now() < until) await new Promise(done => setTimeout(done, 16)); return this.page; }
+        async reveal(id, limit = 1500, signal = null) { const until = performance.now() + limit, page = await this.made(until); return page && !signal?.aborted ? page.reveal(id, until - performance.now(), signal) : ''; }
+        async drawn(limit) { const until = performance.now() + limit; await (await this.made(until))?.drawn(until - performance.now()); }
+        enter() { this.page?.enter(); }
+    }
+    document.addEventListener('tigerest-native-pages', () => visit?.follow());
+
     // ---- taking the place of Emby's library page --------------------------------------
 
-    const enabled = () => Boolean(A()?.instance?.enabled?.());
+    const enabled = () => Boolean(M() && A()?.instance?.enabled?.());
     const isLibrary = (item, options) => Boolean(item && typeof item === 'object' && item.Id && TYPES.includes(item.CollectionType)
         && (item.Type === 'CollectionFolder' || item.Type === 'UserView') && !(options && (options.section || options.start || options.tab)));
     function routeFor(item) {
-        if (item.Name) names.set(String(item.Id), item.Name);
+        if (item.Name) M().names.set(String(item.Id), item.Name);
         const server = item.ServerId || services?.manager.currentApiClient?.()?.serverId?.() || '';
         return PATH + '?serverId=' + encodeURIComponent(server) + '&parentId=' + encodeURIComponent(item.Id) + '&type=' + item.CollectionType;
     }
@@ -1848,7 +1620,7 @@
             if (!enabled() || !isLibrary(item, rest[0])) return original.showItem.call(this, item, ...rest);
             // A fresh visit starts from the library's own view, not from where an earlier one was left.
             const api = options.manager.currentApiClient?.();
-            if (api) kept.delete([api.serverId(), api.getCurrentUserId(), item.Id].join('|'));
+            if (api) M().kept.delete([api.serverId(), api.getCurrentUserId(), item.Id].join('|'));
             return router.show(routeFor(item));
         };
         router.getRouteUrl = getRouteUrl;
@@ -1866,7 +1638,7 @@
     // page that was hidden for a moment loses it: the keys are the wall's all the same.
     document.addEventListener('keydown', event => {
         const page = showing;
-        if (!page?.active || (event.target !== document.body && event.target !== document.documentElement)) return;
+        if (!page?.active || page.native || (event.target !== document.body && event.target !== document.documentElement)) return;
         if (page.entrance.length) page.settle();
         page.keydown(event);
     }, true);
@@ -1874,7 +1646,7 @@
     window.TigerestAnimeWall = {
         PLUGIN, PATH, attach, routeFor, isLibrary, enabled,
         // view: the element Emby made for the route. Returns the page that lives in it.
-        create(view) { const page = new Page(view); pages.set(view, page); return page; },
+        create(view) { const page = window.TigerestNativePages ? new Visit(view) : new Page(view); pages.set(view, page); return page; },
         // The page in one of Emby's views: the home's transition into a library and the
         // poster flying back from a work ask it to come in and to show a card.
         pageIn(view) { return (view && pages.get(view)) || null; },
@@ -1882,11 +1654,11 @@
         showSchedule(item) {
             if (!services?.router || !enabled() || !isLibrary(item)) return false;
             const api = services.manager.currentApiClient?.();
-            if (api) kept.delete([api.serverId(), api.getCurrentUserId(), item.Id].join('|'));
+            if (api) M().kept.delete([api.serverId(), api.getCurrentUserId(), item.Id].join('|'));
             return services.router.show(routeFor(item) + '&page=schedule');
         },
         // Back, while one of these pages is shown: true when the page used it up.
         back() { return Boolean(showing?.active && showing.back()); },
-        _parts: {Wall, Page, railHtml, chipsHtml, stripHtml, scheduleHtml, listHead, css},
+        _parts: {Wall, Page, Visit, railHtml, chipsHtml, stripHtml, scheduleHtml, listHead, css},
     };
 })();
