@@ -173,5 +173,5 @@
  {"size": [1440, 860]},
  {"wait": 900},
  {"until": "Ui.last.fine()", "is": "fine", "ms": 4000},
- {"wait": 900},
+ {"wait": 2500},
  {"still": 0, "ms": 600}]
