@@ -452,7 +452,8 @@ withBrowser(routes, async ({evaluate, call}) => {
     const fade = () => evaluate(`getComputedStyle(document.querySelector('#a .tg-detail-art img')).transitionDuration`);
     assert.equal(await fade(), '0s');
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
-    assert.equal(await fade(), '0.36s');
+    // liveMotion.js may have answered to the switch above and hears of this one a little later.
+    await until(`getComputedStyle(document.querySelector('#a .tg-detail-art img')).transitionDuration==='0.36s'`, 'the fade is back');
     await withBrowser.setMotion(evaluate, 'off'); assert.equal(await fade(), '0s', 'and so with movement switched off in the settings'); await withBrowser.setMotion(evaluate);
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
     // Attach the same services as the wall plugin, including direct opens
