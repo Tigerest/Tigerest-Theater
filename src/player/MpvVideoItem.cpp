@@ -815,6 +815,9 @@ void MpvVideoItem::keyPressEvent(QKeyEvent* event)
         event->accept();
         return;
     }
+    // The release of a key that stopped playback never came: this window had gone. Kept, it would
+    // swallow the release of this press, and mpv would take the key for held.
+    m_localKeys.remove(event->key());
 
     // Shortcuts the host runs itself (pause with RIFE preparation intent,
     // fullscreen, stop, the stats pages, quality profiles) are looked up in
