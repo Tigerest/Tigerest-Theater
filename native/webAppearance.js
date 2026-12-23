@@ -101,6 +101,13 @@ function mountTigerestAppearanceStyles() {
             body.tigerest-appearance-ready :is(.scrollX-mini, .scrollY-mini):not(.hiddenScrollX, .hiddenScrollY) {
                 scrollbar-width: auto;
             }
+${/Mac/.test(globalThis.navigator?.platform || '') ? '' : `
+            /* Our own lists ask for a thin bar in their colour. The rule above takes
+               the colour away and leaves the grey bar of the system, with arrows.
+               A Mac has no such bar: its own fades away by itself. */
+            @media not all and (pointer: coarse) {
+                body.tigerest-appearance-ready :is(.tg-home-host, .tg-favorites, .tgs-nav, .tgs-content, .tw-rail, #tigerest-community-drawer .tc-drawer-body) { scrollbar-width: auto; }
+            }`}
 
             /* Touch screens keep their own overlay scrollbar: a styled bar is a
                9px lane, which narrowed Emby's scrolling item view on a phone and
@@ -301,6 +308,7 @@ function mountTigerestAppearanceStyles() {
                 border-radius: 999px;
                 background: var(--tgs-accent);
                 box-shadow: 0 0 14px rgb(var(--tgs-accent-rgb, 255 182 56) / .44);
+                animation: tigerestMark 260ms var(--tgs-ease) both;
             }
 
             .dialog,
@@ -663,6 +671,54 @@ ${TIGEREST_BACKDROP_ROOTS ? `
                 }
             }
 
+            /* Over a native page (nativePages.js) there is nothing of this page behind a
+               window that a blur could take up: it stands on a ground of its own, in the
+               colours the native windows and menus have. */
+            html.tg-native-cover :is(.dialog, .promptDialog, .paperList) {
+                -webkit-backdrop-filter: none !important;
+                backdrop-filter: none !important;
+                background: #1a1f29 !important;
+            }
+            html.tg-native-cover :is(.actionSheet, .toast) {
+                -webkit-backdrop-filter: none !important;
+                backdrop-filter: none !important;
+                background: #20252f !important;
+            }
+            html.tg-native-cover :is(.formDialogHeader, .formDialogFooter) {
+                -webkit-backdrop-filter: none !important;
+                backdrop-filter: none !important;
+                background: #1d222c !important;
+            }
+
+            /* Emby's own windows and menus open and close as the client's do (liveMotion.js).
+               Emby waits for the end of an animation whose name has changed, so each has one.
+               On a touch screen and in a small window they come up from the edge and are
+               pulled down again: that is left alone. */
+            @media (pointer: fine) and (min-width: 37em) and (min-height: 36em) {
+                .dialog-animated:not(.dialog-noanimation) { animation: tigerestDialogOpen 240ms cubic-bezier(.2, .8, .2, 1) both !important; }
+                .dialog-animated.dialog-close:not(.dialog-noanimation) { animation: tigerestDialogClose 140ms cubic-bezier(.4, 0, 1, 1) both !important; }
+                .dialog-animated.dialog-fullscreen:not(.dialog-noanimation) { animation: tigerestWindowOpen 220ms cubic-bezier(.2, .8, .2, 1) both !important; }
+                .dialog-animated.dialog-fullscreen.dialog-close:not(.dialog-noanimation) { animation: tigerestWindowClose 140ms cubic-bezier(.4, 0, 1, 1) both !important; }
+                .dialog-animated[class*="dialog-transformorigin-"]:not(.dialog-noanimation) { animation: tigerestMenuOpen 150ms cubic-bezier(.2, .8, .2, 1) both !important; }
+                .dialog-animated.dialog-close[class*="dialog-transformorigin-"]:not(.dialog-noanimation) { animation: tigerestFadeLeave 90ms ease-in both !important; }
+
+                html[${TIGEREST_MOTION_ATTRIBUTE}="calm"] .dialog-animated:not(.dialog-noanimation) { animation: tigerestFadeEnter 160ms ease-out both !important; }
+                html[${TIGEREST_MOTION_ATTRIBUTE}="calm"] .dialog-animated.dialog-close:not(.dialog-noanimation) { animation: tigerestFadeLeave 120ms ease-in both !important; }
+                html[${TIGEREST_MOTION_ATTRIBUTE}="off"] .dialog-animated:not(.dialog-noanimation) { animation: tigerestFadeEnter 60ms ease-out both !important; }
+                html[${TIGEREST_MOTION_ATTRIBUTE}="off"] .dialog-animated.dialog-close:not(.dialog-noanimation) { animation: tigerestFadeLeave 60ms ease-in both !important; }
+            }
+            /* A message of Emby's goes when its animations are over: it keeps the fades. */
+            html[${TIGEREST_MOTION_ATTRIBUTE}="calm"] output.toast { animation: toast-fade-in .2s ease, toast-fade-out .2s ease 3s !important; }
+            html[${TIGEREST_MOTION_ATTRIBUTE}="off"] output.toast { animation: toast-fade-in .06s ease, toast-fade-out .06s ease 3s !important; }
+
+            @keyframes tigerestDialogOpen { from { opacity: 0; translate: 0 14px; scale: .94; } }
+            @keyframes tigerestDialogClose { to { opacity: 0; scale: .97; } }
+            @keyframes tigerestWindowOpen { from { opacity: 0; scale: .985; } }
+            @keyframes tigerestWindowClose { to { opacity: 0; scale: .985; } }
+            @keyframes tigerestMenuOpen { from { opacity: 0; scale: .92; } }
+            @keyframes tigerestFadeLeave { to { opacity: 0; } }
+            @keyframes tigerestMark { from { opacity: 0; scale: .3 1; } }
+
             @media (prefers-reduced-motion: reduce) {
                 .emby-tab-button,
                 .cardBox,
@@ -690,6 +746,7 @@ ${TIGEREST_BACKDROP_ROOTS ? `
                 .tigerest-page-enter,
                 .tigerest-tab-enter-forward,
                 .tigerest-tab-enter-backward,
+                .emby-tab-button-active::after,
                 .backdropImage {
                     animation: none !important;
                     transform: none !important;
@@ -713,6 +770,7 @@ ${TIGEREST_BACKDROP_ROOTS ? `
                 transition: none !important;
             }
 
+            html:is([${TIGEREST_MOTION_ATTRIBUTE}="off"], [${TIGEREST_MOTION_ATTRIBUTE}="calm"]) .emby-tab-button-active::after { animation: none !important; }
             html[${TIGEREST_MOTION_ATTRIBUTE}="off"] .backdropImage {
                 animation: none !important;
                 transform: none !important;
@@ -993,6 +1051,58 @@ function handleTigerestTabClick(event) {
         scheduleTigerestAmbient(content || page || document);
     };
     setTimeout(finishSwitch, 32);
+}
+
+// Emby and Jellyfin draw the list of a library again, all at once, when its order,
+// its filters or its view were chosen. What stands in the window then rises in a
+// short wave, as on the client's own pages. Watched only after such a choice.
+const TIGEREST_LIST_CHOICE = '.btnSort, .btnSortText, .btnFilter, .btnSelectView, .itemsViewSettingsContainer button';
+const TIGEREST_LIST_CARD = '.card, .listItem';
+// Scrolling puts cards into the list as well: whoever goes on by wheel, finger or key has chosen nothing.
+const TIGEREST_LIST_LEFT = ['wheel', 'pointerdown', 'keydown'];
+let tigerestChosenPage = null;
+let tigerestUnwatchList = null;
+
+function raiseTigerestList(list) {
+    if (tigerestStill()) return;
+    const calm = document.documentElement.getAttribute(TIGEREST_MOTION_ATTRIBUTE) === 'calm';
+    let raised = 0;
+    for (const card of list.querySelectorAll(TIGEREST_LIST_CARD)) {
+        const box = card.getBoundingClientRect();
+        if (box.top > window.innerHeight || raised >= 40) break;
+        if (!box.width || box.bottom < 0) continue;
+        card.animate([calm ? {opacity: 0} : {opacity: 0, translate: '0 12px'}, {}],
+            {duration: calm ? 160 : 300, delay: calm ? 0 : 24 * Math.min(raised, 11), easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards'});
+        raised++;
+    }
+}
+
+function watchTigerestList(page) {
+    tigerestUnwatchList?.();
+    const observer = new MutationObserver(records => {
+        const drawn = records.find(record => [...record.addedNodes].some(node => node.nodeType === Node.ELEMENT_NODE
+            && (node.matches(TIGEREST_LIST_CARD) || node.querySelector(TIGEREST_LIST_CARD))));
+        const list = drawn?.target.closest('.itemsContainer');
+        if (!list) return;
+        stop();
+        raiseTigerestList(list);
+    });
+    const stop = tigerestUnwatchList = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        for (const type of TIGEREST_LIST_LEFT) document.removeEventListener(type, stop, true);
+        tigerestUnwatchList = null;
+    };
+    const timer = setTimeout(stop, 5000);
+    for (const type of TIGEREST_LIST_LEFT) document.addEventListener(type, stop, {capture: true, passive: true});
+    observer.observe(page, {childList: true, subtree: true});
+}
+
+function handleTigerestListClick(event) {
+    const target = event.target;
+    if (target?.closest?.(TIGEREST_LIST_CHOICE)) tigerestChosenPage = currentTigerestPage();
+    else if (!target?.closest?.('.dialogContainer')) tigerestChosenPage = null;
+    else if (tigerestChosenPage?.isConnected) watchTigerestList(tigerestChosenPage);
 }
 
 function observeTigerestPages() {
@@ -1399,6 +1509,7 @@ function initializeTigerestAppearance() {
     scheduleTigerestAmbient(document);
 
     document.addEventListener('click', handleTigerestTabClick, true);
+    document.addEventListener('click', handleTigerestListClick, true);
 
     document.addEventListener('viewshow', event => {
         const page = event.target?.matches?.(TIGEREST_PAGE_SELECTOR) ? event.target : null;

@@ -120,6 +120,9 @@
         HTMLAnchorElement.prototype.dispatchEvent = hookedAnchorDispatch;
     }
 
+    // As the download manager calls them.
+    const STATES = {queued: '等待下载', downloading: '正在下载', paused: '已暂停', completed: '已下载', error: '下载失败', missing: '找不到文件'};
+
     function formatBytes(value) {
         const bytes = Number(value || 0);
         if (bytes < 1024) return `${bytes} B`;
@@ -168,16 +171,29 @@
         const overlay = document.createElement('div');
         overlay.id = 'tigerestOfflineLibrary';
         Object.assign(overlay.style, {
-            position: 'fixed', inset: '0', zIndex: '999999', overflow: 'auto',
-            background: 'rgba(10,10,12,.97)', color: '#eee', padding: 'min(5vw,48px)',
+            position: 'fixed', inset: '0', zIndex: '999999', overflow: 'auto', outline: 'none',
+            background: 'var(--tgs-backdrop, none), var(--tgs-bg, #10131A)', color: '#eee', padding: 'min(5vw,48px)',
             fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'
         });
+        for (const [name, value] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-label', '离线媒体']]) overlay.setAttribute(name, value);
+        overlay.tabIndex = -1;
+        const opener = document.activeElement;
         const close = () => {
             if (motion) motion.close(overlay, undefined, {whole: true}); else overlay.remove();
+            if (opener?.isConnected) opener.focus({preventScroll: true});
             if (window.__tigerestOfflineRender === render) {
                 window.__tigerestOfflineRender = null;
             }
         };
+
+        // The page below hears none of the keys: Escape is Back to it.
+        overlay.addEventListener('keydown', event => {
+            event.stopPropagation();
+            if (event.key === 'Escape') { event.preventDefault(); close(); }
+            if (event.key !== 'Tab') return;
+            const buttons = overlay.querySelectorAll('button'), first = buttons[0], last = buttons[buttons.length - 1], at = document.activeElement;
+            if (event.shiftKey ? at === first || at === overlay : at === last) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); }
+        });
 
         const heading = document.createElement('h1');
         heading.textContent = '离线媒体';
@@ -190,7 +206,16 @@
         overlay.appendChild(list);
         overlay.appendChild(createButton('关闭', close));
         document.body.appendChild(overlay);
+        overlay.focus({preventScroll: true});
         motion?.open(overlay, {whole: true});
+
+        // The keys are heard while the focus is in here: it does not fall to the
+        // page below with the button or the row it stood on.
+        const keepFocus = (part, change, next) => {
+            const held = document.activeElement, inside = part.contains(held);
+            change();
+            if (inside && document.activeElement !== held) (held.isConnected ? held : next?.() || overlay).focus({preventScroll: true});
+        };
 
         // A row stays while its download goes on; only the text, the bar and,
         // when the state changes, the buttons are new.
@@ -199,7 +224,7 @@
             const row = document.createElement('section'), title = document.createElement('h3'), progress = document.createElement('div'),
                 bar = document.createElement('div'), done = document.createElement('div'), controls = document.createElement('div');
             Object.assign(row.style, {
-                margin: '1em 0', padding: '1em', borderRadius: '10px', background: '#202126'
+                margin: '1em 0', padding: '1em', borderRadius: '14px', background: 'var(--tgs-glass, #202126)'
             });
             title.style.margin = '0 0 .5em';
             Object.assign(bar.style, {height: '4px', margin: '.6em 0 0', borderRadius: '2px', background: '#ffffff1f', overflow: 'hidden'});
@@ -213,26 +238,27 @@
             title.textContent = item.title || item.fileName;
             const total = Number(item.total || -1);
             const received = Number(item.received || 0);
-            progress.textContent = `${item.status} · ${formatBytes(received)}` +
+            progress.textContent = `${STATES[item.status] || item.status} · ${formatBytes(received)}` +
                 (total > 0 ? ` / ${formatBytes(total)}` : '') +
                 (item.error ? ` · ${item.error}` : '');
             bar.style.display = total > 0 && item.status !== 'completed' ? '' : 'none';
             done.style.transition = motion && !motion.still() ? 'transform .25s linear' : '';
             done.style.transform = `scaleX(${total > 0 ? Math.min(1, received / total) : 0})`;
-            if (!changed) return;
-            controls.replaceChildren();
-            if (item.status === 'completed' && SUBTITLE_FILE.test(item.fileName || '')) {
-                // A subtitle is not played on its own: show where it was saved.
-                if (window.api.system.revealDownload)
-                    controls.appendChild(createButton('打开所在文件夹', () => window.api.system.revealDownload(item.id)));
-            } else if (item.status === 'completed') {
-                controls.appendChild(createButton('播放', () => playOffline(item.id, close)));
-            } else if (item.status === 'downloading') {
-                controls.appendChild(createButton('暂停', () => window.api.system.pauseDownload(item.id)));
-            } else if (item.status === 'paused') {
-                controls.appendChild(createButton('继续', () => window.api.system.resumeDownload(item.id)));
-            }
-            controls.appendChild(createButton('删除', () => window.api.system.removeDownload(item.id), true));
+            if (changed) keepFocus(controls, () => {
+                controls.replaceChildren();
+                if (item.status === 'completed' && SUBTITLE_FILE.test(item.fileName || '')) {
+                    // A subtitle is not played on its own: show where it was saved.
+                    if (window.api.system.revealDownload)
+                        controls.appendChild(createButton('打开所在文件夹', () => window.api.system.revealDownload(item.id)));
+                } else if (item.status === 'completed') {
+                    controls.appendChild(createButton('播放', () => playOffline(item.id, close)));
+                } else if (item.status === 'downloading') {
+                    controls.appendChild(createButton('暂停', () => window.api.system.pauseDownload(item.id)));
+                } else if (item.status === 'paused') {
+                    controls.appendChild(createButton('继续', () => window.api.system.resumeDownload(item.id)));
+                }
+                controls.appendChild(createButton('删除', () => window.api.system.removeDownload(item.id), true));
+            }, () => controls.firstChild);
         };
         let shown = null;
         const render = async supplied => {
@@ -248,7 +274,7 @@
             shown = order;
             const ids = new Set(items.map(item => item.id));
             for (const id of [...rows.keys()]) if (!ids.has(id)) rows.delete(id);
-            const place = () => {
+            const place = () => keepFocus(list, () => {
                 list.replaceChildren();
                 if (!items.length) {
                     const empty = document.createElement('p');
@@ -256,7 +282,7 @@
                     list.appendChild(empty);
                 }
                 for (const item of items) list.appendChild(rows.get(item.id).row);
-            };
+            });
             if (first || !motion) { place(); motion?.arrive(list.children); return; }
             const names = new Map(items.map(item => [rows.get(item.id).row, item.id]));
             motion.flow(list, row => names.get(row), place);

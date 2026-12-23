@@ -253,7 +253,7 @@
                 const data=kind==='reports'?await this.client.reports('all',cursor):await this.client.messages(kind,cursor);
                 if(!this.valid(state)||version!==state.version)return;
                 if(!more){state.avatarView?.clear();state.ids.clear();state.list.replaceChildren();}
-                const first=state.loadedKind!==kind;
+                const first=state.loadedKind!==kind,shown=more?state.list.childElementCount:0;
                 state.loadedKind=kind;
                 if(kind==='replies'){
                     this.updateUnread(data);this.lastSummary=Date.now();
@@ -266,7 +266,7 @@
                 }
                 if(!state.ids.size)state.list.appendChild(node('p',kind==='sent'?'还没有发言，去喜欢的作品聊聊吧。':kind==='reports'?'还没有提交报错。':'还没有收到消息。','tm-empty'));
                 state.cursor=data.nextCursor;state.more.hidden=!state.cursor;
-                if(first)window.TigerestMotion?.arrive(state.list.children);
+                if(first||more)window.TigerestMotion?.arrive([...state.list.children].slice(shown));
                 state.status.textContent=kind==='replies'?'未读消息 '+this.unread+' 条':kind==='reports'?'你提交过的问题与处理结果':'你发表过的评论和回复';
             }catch(error){if(version===state.version||error.status===401)this.error(state,error);}
             finally{if(this.valid(state)&&version===state.version){state.loading=false;this.controls(state);}}

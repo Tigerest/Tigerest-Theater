@@ -155,6 +155,7 @@
             const id=event.detail?.params?.id;
             if(!view || !id || String(id).startsWith('local'))return;
             if(this.state?.view===view && this.state.item.Id===id && this.valid(this.state))return;
+            if(this.keepDrawer(view,id))return;
             this.close();
             const api=this.connectionManager.currentApiClient?.();
             const session=this.session();
@@ -173,6 +174,7 @@
         onItem(event) {
             const item = event.detail?.item;
             const view = event.target.closest?.(ITEM_VIEW) || event.target;
+            if (this.keepDrawer(view, item?.Id, event.detail?.signal)) return;
             this.close();
             if (!item?.Id || !['Movie','Series','Season','Episode'].includes(item.Type)) return;
             const session = this.session();
@@ -259,6 +261,20 @@
             if(window.ResizeObserver){state.resizeObserver=new ResizeObserver(()=>this.schedulePanelAlignment(state));state.resizeObserver.observe(view);}
             this.load(state);
             if(focus&&view.matches(ITEM_VIEW)&&window.TigerestNativePages?.covering?.())this.openDrawer(item);
+        }
+        // The page behind may be through with loading only after its comments were
+        // opened. They stay as they are, and the page gets them when they close.
+        keepDrawer(view,id,signal) {
+            const state=this.drawer?.state;
+            if(!state||!id||this.pendingFocus||String(state.item.Id)!==String(id)||!this.valid(state))return false;
+            signal?.addEventListener('abort',()=>{if(this.state===state)this.close();},{once:true});
+            if(signal?.aborted){this.close();return true;}
+            if(state.view!==view){
+                state.view=view;this.drawer.kept=null;
+                state.placementObserver.disconnect();state.placementObserver.observe(view,{childList:true,subtree:true});
+                state.resizeObserver?.disconnect();state.resizeObserver?.observe(view);
+            }
+            return true;
         }
         // The panel of the page, or one for another item: the page then gets its own back, drafts included.
         openDrawer(item) {
@@ -534,6 +550,8 @@
             const loginRequired=state.channel==='public'&&(error.status===401||['LOGIN_REQUIRED','AUTH_REQUIRED','AUTH_INVALID','COMMUNITY_LEFT'].includes(error.code));
             state.status.textContent=error.code==='COMMUNITY_LEFT'?error.message:loginRequired?'注册或登录评论账号后查看评论':error.message+(error.requestId?'（请求编号：'+error.requestId+'）':'');
             if(error.status===401||loginRequired){this.clearContent(state);state.input.value='';state.reply=null;state.drafts.clear();state.pages.clear();state.dialog.replaceChildren();this.client.pendingSend=null;this.updateComposer(state);}
+            // Nothing is on its way any more.
+            if(!state.topic)state.topicLabel.textContent='';
         }
         async submit(state) {
             if(!this.valid(state)||state.send.disabled||state.busy)return;
@@ -587,20 +605,28 @@
             finally{if(this.valid(state)&&version===state.version){state.busy=false;this.updateComposer(state);}}
             if(accepted&&state.retryAfterTerms&&this.valid(state)&&version===state.version){state.retryAfterTerms=false;await this.submit(state);}
         }
-        renderRoots(state,data) {
+        renderRoots(state,data,turned=false) {
             const first=!state.list.childElementCount;
             this.clearAvatars(state);
-            state.list.replaceChildren();state.rootIds.clear();
-            for(const comment of data.items || []) {
-                if(state.rootIds.has(comment.id))continue;
-                state.rootIds.add(comment.id);
-                state.list.appendChild(this.card(state,comment));
-            }
-            if(!state.rootIds.size)state.list.appendChild(node('p','暂无评论，来聊聊这部作品吧。','tc-empty tc-muted'));
+            const fill=()=>{
+                state.list.replaceChildren();state.rootIds.clear();
+                for(const comment of data.items || []) {
+                    if(state.rootIds.has(comment.id))continue;
+                    state.rootIds.add(comment.id);
+                    state.list.appendChild(this.card(state,comment));
+                }
+                if(!state.rootIds.size)state.list.appendChild(node('p','暂无评论，来聊聊这部作品吧。','tc-empty tc-muted'));
+            };
+            // The same page again: with a comment more or less the others make room, a new reply rises in its place.
+            const cards=()=>[...state.list.querySelectorAll('[data-comment-id]')],known=new Set(cards().map(card=>card.dataset.commentId));
+            const ids=(data.items||[]).map(comment=>comment.id),same=ids.length===state.rootIds.size&&ids.every(id=>state.rootIds.has(id));
+            if(first||turned||!window.TigerestMotion)fill();
+            else if(same){fill();window.TigerestMotion.arrive(cards().filter(card=>!known.has(card.dataset.commentId)));}
+            else window.TigerestMotion.flow(state.list,card=>card.dataset.commentId,fill);
             state.cursor=data.nextCursor;
             if(Number.isInteger(data.rootCount))state.page.rootCount=data.rootCount;
             state.pagination.hidden=false;this.updatePagination(state);
-            // Only what fills an empty list: after a page change or a reply the reader is already looking.
+            // Only what fills an empty list: after a page change the reader is already looking.
             if(first)window.TigerestMotion?.arrive(state.list.children);
         }
         async changePage(state,direction) {
@@ -615,7 +641,7 @@
                 const data=await this.client.comments(state.topic.id,entry.cursor,entry.anchorId);
                 if(!this.valid(state)||version!==state.version)return;
                 page.index=index;page.entries[index]=entry;page.entries.length=index+1;
-                this.renderRoots(state,data);
+                this.renderRoots(state,data,true);
                 state.status.textContent=state.me.muted?'你已被禁言，可浏览评论和删除自己的评论。':'以 '+state.me.author.name+' 的身份发言';
                 state.list.scrollIntoView({block:'start',behavior:'smooth'});
             }catch(error){if(version===state.version)this.showError(state,error);}
@@ -668,7 +694,7 @@
             const body=node('div',text,'tc-body');card.appendChild(body);
             if(comment.viewerFlagged&&comment.state==='visible'){
                 body.hidden=true;
-                const reveal=button('你已举报这条评论 · 显示内容',()=>{body.hidden=false;reveal.remove();});card.appendChild(reveal);
+                const reveal=button('你已举报这条评论 · 显示内容',()=>{body.hidden=false;reveal.remove();window.TigerestMotion?.enter(body,{y:-6});});card.appendChild(reveal);
             }
             const actions=node('div',null,'tc-actions');
             const own=!!author&&author.id===state.me?.author?.id,moderation=state.channel==='public'?this.account?.session.moderation():null;
@@ -695,7 +721,8 @@
                     if(!this.valid(state)||state.loading||state.busy||more.disabled)return;
                     const version=state.version;more.disabled=true;
                     try {state.avatarView?.beginRead();const data=await this.client.replies(comment.id,cursor);
-                        if(this.valid(state)&&version===state.version){append(data.items);cursor=data.nextCursor;more.hidden=!cursor;}
+                        if(this.valid(state)&&version===state.version){const shown=replies.childElementCount;append(data.items);cursor=data.nextCursor;more.hidden=!cursor;
+                            window.TigerestMotion?.arrive([...replies.children].slice(shown));}
                     }catch(error){this.showError(state,error);}
                     finally {more.disabled=false;}
                 });
@@ -706,7 +733,7 @@
         dialog(state,title) {
             if(!this.valid(state)||state.loading||state.busy)return null;
             const box=node('div',null,'tc-dialog');box.setAttribute('role','group');box.setAttribute('aria-label',title);box.appendChild(node('h3',title));
-            state.dialog.replaceChildren(box);box.scrollIntoView({block:'nearest',behavior:'smooth'});return box;
+            state.dialog.replaceChildren(box);window.TigerestMotion?.enter(box,{y:8});box.scrollIntoView({block:'nearest',behavior:'smooth'});return box;
         }
         async mutation(state,operation,refresh=true,done='操作完成') {
             if(!this.valid(state)||state.loading||state.busy)return;

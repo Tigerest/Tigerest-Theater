@@ -247,6 +247,9 @@ const run = async ({evaluate, call}) => {
     assert.equal(await draftTotal(), first[1], 'the draft count uses the index');
     await shot('01-filter-draft');
     await click(full + ' [data-filter-group="year"]');
+    // In the client, which brings TigerestMotion along, the options of another group come in.
+    assert.equal(await evaluate(`(() => { if (window.TigerestMotion?.level() !== 'full') return true;
+        document.querySelector('.tw-filters [data-filter-group="year"]').click(); return document.querySelector('.tw-filters .tw-filter-options').getAnimations().length > 0; })()`), true, 'the options come in');
     await click(pick('2024'));
     await click(full + ' [data-filter-group="tag"]');
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(pick(first[0]))}).getAttribute('aria-pressed')`), 'true', 'switching groups keeps the draft');

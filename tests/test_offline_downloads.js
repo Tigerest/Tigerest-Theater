@@ -26,9 +26,9 @@ test('a .strm link never keeps the link extension when the stream is unknown',as
 });
 // Opens the offline library and presses 播放 on a finished download; returns the player calls.
 async function openLibrary(entries,localPlayer){
- const calls=[],clicks=[];
- const node=()=>({style:{},appendChild(child){return child;},replaceChildren(){},remove(){},
-  addEventListener(type,handler){if(type==='click')clicks.push({node:this,handler});}});
+ const calls=[],clicks=[],keys=[];
+ const node=()=>({style:{},setAttribute(){},focus(){},querySelectorAll:()=>[],contains:()=>false,appendChild(child){return child;},replaceChildren(){},remove(){calls.push(['gone',this.id]);},
+  addEventListener(type,handler){if(type==='click')clicks.push({node:this,handler});if(type==='keydown')keys.push(handler);}});
  const player={setVideoOnlyMode:value=>calls.push(['videoOnly',value]),load:(url,options,metadata)=>calls.push(['load',url,metadata.title]),
   stopped:{connect:()=>calls.push(['stop hook'])}};
  const api={player,system:{downloads:async()=>entries,downloadInfo:async()=>({localUrl:'file:///D:/v/1.mkv',title:'第1集'}),revealDownload:id=>calls.push(['reveal',id])}};
@@ -38,12 +38,12 @@ async function openLibrary(entries,localPlayer){
  if(localPlayer)window.tigerestPlayLocalMedia=entries=>calls.push(['local',entries]);
  vm.runInNewContext(fs.readFileSync(__dirname+'/../native/offline.js','utf8'),window);
  await window.tigerestOpenOfflineLibrary();
- return {calls,clicks};
+ return {calls,clicks,keys};
 }
 async function playDownload(localPlayer){
  const {calls,clicks}=await openLibrary([{id:'d1',status:'completed',title:'第1集',fileName:'第1集.mkv'}],localPlayer);
  await clicks.find(click=>click.node.textContent==='播放').handler();
- return JSON.parse(JSON.stringify(calls));
+ return JSON.parse(JSON.stringify(calls.filter(call=>call[0]!=='gone')));
 }
 test('a finished download plays through the desktop local player',async()=>{
  assert.deepEqual(await playDownload(true),[['local',[{url:'file:///D:/v/1.mkv',title:'第1集'}]]]);
@@ -77,4 +77,13 @@ test('a finished subtitle offers its folder instead of playing',async()=>{
  assert.deepEqual(clicks.map(click=>click.node.textContent).filter(text=>text!=='关闭'),['打开所在文件夹','删除']);
  clicks.find(click=>click.node.textContent==='打开所在文件夹').handler();
  assert.deepEqual(calls,[['reveal','d2']]);
+});
+test('Escape closes the page of offline media, and the page below hears no key',async()=>{
+ const {calls,keys}=await openLibrary([],true),said=[];
+ const press=key=>keys.forEach(handler=>handler({key,stopPropagation:()=>said.push('kept '+key),preventDefault:()=>said.push('taken '+key)}));
+ press('ArrowDown');
+ assert.deepEqual(calls,[]);
+ press('Escape');
+ assert.deepEqual(calls,[['gone','tigerestOfflineLibrary']]);
+ assert.deepEqual(said,['kept ArrowDown','kept Escape','taken Escape']);
 });

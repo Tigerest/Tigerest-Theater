@@ -32,6 +32,8 @@ withBrowser({...iconFont?{'/emby-icons.woff2':{type:'font/woff2',path:path.resol
  await evaluate('release();await settle()');state=await states();for(const button of state){assert.equal(button.pressed,'true');assert.match(button.text,/窗口/);}
  assert.equal(await evaluate('fixture.jmpInfo.settings.home.startupFullscreen'),false,'manual toggles do not alter the startup preference');
  await evaluate('fullscreen=false;signal(false);await settle()');assert.equal((await states()).every(b=>b.pressed==='false'),true,'F11/native changes update both buttons');
+ const tip=()=>evaluate(`q('#tigerest-window-mode-button').title`);assert.match(await tip(),/^切换为全屏（F11）$/);
+ await evaluate('fixture.api.system={isMacos:true};signal(false);await settle()');assert.match(await tip(),/^切换为全屏（⌃⌘F）$/,"the key of a Mac");await evaluate('delete fixture.api.system');
  await evaluate(`rejectNext=true;q('#tigerest-window-mode-button').click();release();await settle()`);
  assert.equal((await states()).every(b=>!b.disabled&&b.pressed==='false'),true,'rejected native call restores usable controls');
  await evaluate(`q('[data-tigerest-window-mode]').click();release();await settle()`);assert.equal((await states()).every(b=>b.pressed==='true'),true,'retry succeeds after failure');

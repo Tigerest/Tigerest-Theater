@@ -227,6 +227,6 @@ withBrowser({
     await press('重新读取');
     await ready();
     await evaluate('panel.dispose()');
-    assert.deepEqual(await evaluate(`[document.querySelectorAll('#tigerest-settings-overlay').length, [...document.querySelectorAll('style')].filter(node => node.textContent.includes('.tgs-')).length]`), [0, 0], 'nothing is left behind');
+    assert.deepEqual(await evaluate(`[document.querySelectorAll('#tigerest-settings-overlay').length, [...document.querySelectorAll('style')].filter(node => node.id !== 'tigerest-appearance-style' && node.textContent.includes('.tgs-')).length]`), [0, 0], 'nothing is left behind');
     console.log('Emby settings: languages, refusals, quality, libraries, account, notifications, search, server pages, another person, older servers and retry passed');
 }).catch(error => { console.error(error); process.exitCode = 1; });

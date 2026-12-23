@@ -3,6 +3,22 @@
     let singleton;
     const element=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
     const openUrl=url=>window.NativeShell?.openUrl?window.NativeShell.openUrl(url):window.open(url,'_blank','noopener');
+    // Like the messages, the comments and 一起看.
+    function style(){
+        if(document.getElementById('tigerest-account-style'))return;
+        const sheet=element('style');sheet.id='tigerest-account-style';
+        sheet.textContent=`
+        #tigerest-community-account{box-sizing:border-box;width:min(440px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 48px);overflow:auto;padding:22px 26px 24px;color:#e9eff8;background:#141d2b;border:1px solid #3a4b62;border-radius:18px;box-shadow:0 24px 90px #0008;color-scheme:dark}
+        #tigerest-community-account::backdrop{background:#0009}
+        #tigerest-community-account h2{margin:0 0 14px;font-size:22px}
+        #tigerest-community-account p{margin:10px 0;line-height:1.6}
+        #tigerest-community-account button{font:inherit;font-size:14px;background:#24344a;color:#e9eff8;border:1px solid #43556e;border-radius:9px;padding:9px 15px;cursor:pointer}
+        #tigerest-community-account button:hover{background:#304c6d}#tigerest-community-account button:disabled{opacity:.45;cursor:default}
+        #tigerest-community-account :is(button,input):focus-visible{outline:2px solid #79c5ff;outline-offset:2px}
+        #tigerest-community-account input:not([type=checkbox]){box-sizing:border-box;display:block;width:100%;padding:10px;margin-top:6px;border:1px solid #59697e;border-radius:8px;background:#1d293b;color:inherit;font:inherit}
+        `;
+        (document.head||document.documentElement).append(sheet);
+    }
     class Account {
         constructor(connectionManager){
             this.connectionManager=connectionManager;
@@ -64,15 +80,18 @@
         }
         reset(){this.blockedKey=JSON.stringify(window.TigerestCommunityClient.session(this.connectionManager.currentApiClient?.()));this.session.setSession(null);this.dialog?.close();}
         async show(onDone=()=>{},notice=''){
+            // The next step of the same window stands where the last one stood.
+            const again=!!this.dialog?.open;
             this.dialog?.close();this.dialog?.remove();
+            style();
             const dialog=element('dialog');this.dialog=dialog;dialog.id='tigerest-community-account';
-            dialog.style.cssText='color:#e9eff8;background:#172335;border:1px solid #526882;border-radius:14px;padding:24px;width:min(420px,calc(100vw - 64px));max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box';
             const title=element('h2','公共评论账号'),summary=element('p'),status=element('p',notice||'正在连接评论服务…'),body=element('div'),controls=element('div');
             summary.hidden=true;summary.style.whiteSpace='pre-wrap';
             status.setAttribute('role','status');status.style.whiteSpace='pre-wrap';body.style.cssText='display:grid;gap:22px';controls.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-top:18px';
             const shut=()=>window.TigerestMotion?window.TigerestMotion.close(dialog,()=>{}):dialog.close();
             const close=element('button','关闭');close.type='button';close.onclick=()=>shut();controls.append(close);
-            dialog.append(title,summary,status,body,controls);document.body.append(dialog);dialog.showModal();window.TigerestMotion?.open(dialog);
+            dialog.addEventListener('cancel',event=>{event.preventDefault();shut();});
+            dialog.append(title,summary,status,body,controls);document.body.append(dialog);dialog.showModal();if(!again)window.TigerestMotion?.open(dialog);
             const current=()=>this.dialog===dialog&&dialog.open;
             const addButton=(label,action,parent=null)=>{const b=element('button',label);b.type='button';b.className='tc-button';b.onclick=action;if(parent)parent.append(b);else controls.prepend(b);return b;};
             // One request at a time: every control waits for it to settle.
@@ -89,7 +108,7 @@
             };
             const field=(form,label,type,autocomplete,required=true)=>{
                 const wrap=element('label',label),input=element('input');input.type=type;input.autocomplete=autocomplete;input.required=required;
-                input.setAttribute('aria-label',label);input.style.cssText='box-sizing:border-box;display:block;width:100%;padding:9px;margin-top:5px;font:inherit';wrap.append(input);form.append(wrap);return input;
+                input.setAttribute('aria-label',label);wrap.append(input);form.append(wrap);return input;
             };
             const hint=(input,text,id)=>{const help=element('small',text);help.id=id;help.style.cssText='display:block;margin-top:5px;color:#aebbd0';input.parentElement.append(help);input.setAttribute('aria-describedby',id);return help;};
             const checkbox=(form,label)=>{

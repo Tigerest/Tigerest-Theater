@@ -186,7 +186,9 @@ async function run(){
             await evaluate(`fixturePlugin.messages.close();fixtureGallery.host.hidden=false;document.body.classList.add('tg-home-active')`);
             for(const width of [320,390,768,1024,1440]){
                 await call('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:false});
+                // What had the focus before may have pulled the page down.
                 const hit=await evaluate(`(() => {
+                    scrollTo(0,0);
                     const b=fixtureGallery.tools.querySelector('[data-tigerest-messages]'),r=b.getBoundingClientRect();
                     const icon=b.querySelector('svg').getBoundingClientRect();
                     return r.width>=36&&r.height>=36&&icon.width>=20&&icon.height>=20&&

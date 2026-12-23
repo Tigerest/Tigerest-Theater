@@ -1078,15 +1078,18 @@
         });
     }
     // The two dialogs of the home, over whichever home is shown. ratio is the
-    // width of the folder's card by its height, for the preview. True once open.
+    // width of a folder's card by its height, for the preview of a banner; without
+    // one the last that was told counts. True once open.
     Gallery.editBanner = async function (id, ratio) {
         const home = live, library = home?.valid() && home.folder(id);
         if (!library) return false;
-        await home.editBanner(library, null, ratio);
+        if (ratio > 0) home.cardRatio = ratio;
+        await home.editBanner(library);
         return !!document.querySelector('.tg-banner-editor');
     };
-    Gallery.organize = function () {
+    Gallery.organize = function (ratio) {
         if (!live?.valid()) return false;
+        if (ratio > 0) live.cardRatio = ratio;
         live.organize();
         return !!document.querySelector('.tg-organize');
     };
@@ -1586,7 +1589,7 @@
     // A dialog goes with its close event, or, when it is seen leaving (liveMotion.js), after it.
     const shut = dialog => window.TigerestMotion ? window.TigerestMotion.close(dialog, () => { if (dialog.tgClosed) dialog.remove(); }) : dialog.close();
     const gone = dialog => { if (dialog.classList.contains('tg-leaving')) dialog.tgClosed = true; else dialog.remove(); };
-    Gallery.prototype.editBanner = async function (library, returnTo, ratio) {
+    Gallery.prototype.editBanner = async function (library, returnTo) {
         // A long press can arrive twice (the pointer timer and a shell's own
         // contextmenu): one editor at a time, decided before the first await.
         if (!library || !this.valid() || this.bannerOpening || this.dialogHome().querySelector('.tg-banner-editor:not(.tg-leaving)')) return;
@@ -1613,7 +1616,7 @@
         find('#tg-banner-title').textContent = '更换「' + name + '」横幅';
         image.dataset.default = artBase(this.options) + '/' + art + '.png';
         const card = !this.native && Array.from(this.libraryList.children).find(node => node.dataset.libraryId === library.Id);
-        if (ratio > 0) preview.style.aspectRatio = String(ratio);
+        if (this.native && this.cardRatio) preview.style.aspectRatio = String(this.cardRatio);
         else if (card?.offsetHeight) preview.style.aspectRatio = card.offsetWidth + ' / ' + card.offsetHeight;
         const stop = new AbortController();
         const position = () => {

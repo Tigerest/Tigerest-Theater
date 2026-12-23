@@ -1409,6 +1409,7 @@
                 if ('filterNext' in set || 'filterPrev' in set) {
                     page += 'filterNext' in set ? 1 : -1;
                     drawOptions(); list.scrollTop = 0;
+                    window.TigerestMotion?.enter(list, {x: 'filterNext' in set ? 24 : -24, time: 200});
                     return;
                 }
                 if (set.filterMode) {
@@ -1428,6 +1429,7 @@
                 else if ('filterReset' in set) editor.reset();
                 else return;
                 input.value = ''; page = 0; sync(); list.scrollTop = 0;
+                if (set.filterGroup) window.TigerestMotion?.enter(list, {y: 10, time: 200});
                 const selected = nav.querySelector('[aria-pressed=true]');
                 if (set.filterGroup) selected?.focus({preventScroll: true});
                 revealGroup();

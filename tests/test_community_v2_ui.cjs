@@ -12,6 +12,8 @@ withBrowser(routes,async({evaluate})=>{
  assert.equal(await evaluate(`document.querySelector('#tigerest-community').textContent.includes('注册或登录评论账号后查看评论')`),true,'external unauthenticated discussion explains the login requirement');
  await evaluate(`Array.from(document.querySelectorAll('#tigerest-community button')).find(b=>b.textContent==='评论账号').click()`);
  await new Promise(r=>setTimeout(r,150));
+ assert.deepEqual(await evaluate(`(()=>{const look=(node,part)=>getComputedStyle(node,part).backgroundColor,box=document.querySelector('#tigerest-community-account');return [look(box),look(box,'::backdrop'),look(box.querySelector('button')),look(box.querySelector('input'))];})()`),
+  ['rgb(20, 29, 43)','rgba(0, 0, 0, 0.6)','rgb(36, 52, 74)','rgb(29, 41, 59)'],'the account window looks like the messages, not like a bare page');
  await evaluate(`Array.from(document.querySelectorAll('#tigerest-community-account button')).find(b=>b.textContent==='注册新账号').click();document.querySelector('[aria-label="用户名"]').value='connlost';document.querySelector('[aria-label="显示名称（1–60 字符）"]').value='connlost';document.querySelector('[aria-label="密码"]').value='test-pass';Array.from(document.querySelectorAll('#tigerest-community-account button')).find(b=>b.textContent==='注册并登录').click()`);
  await waitFor(`!Array.from(document.querySelectorAll('#tigerest-community-account button')).find(b=>b.textContent==='注册并登录').disabled`);
  assert.match(await evaluate(`document.querySelector('#tigerest-community-account [role="status"]').textContent`),/密码.*12–128.*9/);

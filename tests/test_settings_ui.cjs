@@ -198,6 +198,14 @@ withBrowser({
  await evaluate(`document.querySelector('[data-section="danmaku"] .tgs-reset').click();new Promise(resolve=>setTimeout(resolve,50))`);
  // The page asks in its own dialog; a native confirm() could freeze the page.
  assert.match(await evaluate('document.querySelector(".tgs-confirm-modal")?.textContent||""'),/恢复“弹幕样式”的默认设置/);
+ // Refused with Escape: the button that asked has the focus again, so the next Escape is still the window's own.
+ const danmakuReset=`document.querySelector('[data-section="danmaku"] .tgs-reset')`;
+ const refused=await evaluate(`(()=>{document.querySelector('.tgs-confirm-modal button').click();${danmakuReset}.focus();${danmakuReset}.click();
+  const asked=document.querySelector('.tgs-confirm-modal:not(.tg-leaving)').contains(document.activeElement);
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  return {asked,focus:document.activeElement===${danmakuReset},open:!!document.querySelector('#tigerest-settings-overlay')};})()`);
+ assert.deepEqual(refused,{asked:true,focus:true,open:true});
+ await evaluate(`new Promise(resolve=>setTimeout(resolve,300)).then(()=>{${danmakuReset}.click();return new Promise(resolve=>setTimeout(resolve,50))})`);
  await evaluate(`[...document.querySelectorAll('.tgs-confirm-modal button')].find(b=>b.textContent==='恢复默认').click();new Promise(resolve=>setTimeout(resolve,50))`);
  assert.deepEqual(await evaluate('resets'),['danmaku']);
  assert.equal(await evaluate('jmpInfo.settings.danmaku.opacity'),0.7,'reset restores defaults');
@@ -388,8 +396,10 @@ withBrowser({
  await evaluate('document.querySelector(".tgs-close").click()');
  assert.equal((await phoneView()).list,true,'the return goes back to the list first');
  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
- await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+ await evaluate(`window.heard=[];addEventListener('keydown',event=>heard.push(event.key),{once:true});document.activeElement.blur();
+  document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
  assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
+ assert.deepEqual(await evaluate('heard'),[],'an Escape that closes the window is no Back for the page below, also when nothing had the focus');
  assert.equal(await evaluate('document.activeElement.id'),'origin','fallback closes and restores focus');
  // A phone or tablet opens the settings with the dialog focused: a focused search
  // field would raise the on-screen keyboard over the lower half of the page.

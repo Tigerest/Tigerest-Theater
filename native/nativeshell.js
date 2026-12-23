@@ -1827,6 +1827,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     let cancelConfirmation = null;
     const confirmInPage = (title, message, okLabel) => new Promise(resolve => {
         cancelConfirmation?.();
+        const before = document.activeElement;
         const modal = element('div', 'tgs-confirm-modal');
         modal.style.cssText = 'position:fixed;inset:0;z-index:100002;display:flex;align-items:center;justify-content:center;background:#05070cb8';
         const box = element('div');
@@ -1843,6 +1844,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             if (window.TigerestMotion) TigerestMotion.close(modal, undefined, {box});
             else modal.remove();
             document.removeEventListener('keydown', onKey, true);
+            // With nothing focused the next Escape would close the settings and take Emby one page back as well.
+            if (before?.isConnected && (document.activeElement === document.body || modal.contains(document.activeElement))) before.focus({preventScroll: true});
             resolve(value);
         };
         cancelConfirmation = () => finish(false);
@@ -2330,6 +2333,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         if (event.defaultPrevented) return;
         if (event.key === 'Escape') {
             event.preventDefault();
+            // Pressed while nothing in the window had the focus, it is no Back of the page below either.
+            if (!inside) event.stopImmediatePropagation();
             if (search.value) { clearSearch(); search.focus({preventScroll: true}); }
             else handleBack();
         }
@@ -2935,7 +2940,8 @@ function installWindowModeEntry() {
     const updateButtons = () => {
         for (const button of buttons()) {
             const label = fullscreen ? '窗口' : '全屏';
-            const title = fullscreen ? '退出全屏，恢复窗口（F11）' : '切换为全屏（F11）';
+            const key = window.api?.system?.isMacos === true ? '⌃⌘F' : 'F11';
+            const title = (fullscreen ? '退出全屏，恢复窗口' : '切换为全屏') + `（${key}）`;
             const text = button.querySelector('.tigerest-window-label');
             if (text && text.textContent !== label) text.textContent = label;
             button.title = title;
