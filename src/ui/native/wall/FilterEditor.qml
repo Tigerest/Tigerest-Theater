@@ -244,7 +244,7 @@ FocusScope {
                             implicitWidth: name.implicitWidth + (many ? 26 : 0) + 28
                             radius: Theme.radius.item; give: .98
                             text: modelData[1]
-                            activeFocusOnTab: on
+                            focusPolicy: on ? Qt.StrongFocus : Qt.ClickFocus     // not activeFocusOnTab: in the compiled pages Press sets its own policy after it
                             Accessible.role: Accessible.PageTab
                             Accessible.selected: on
                             onClicked: editor.turn(modelData[0])

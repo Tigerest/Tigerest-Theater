@@ -56,6 +56,7 @@
  {"wait": 300},
  {"eval": "focusTo(groups.itemAt(nav.at))", "in": "editor-options"}, {"key": "Down"}, {"until": "editor.key", "is": "source", "in": "editor-options"},
  {"key": "Right"}, {"wait": 60}, {"until": "options.activeFocus", "is": true, "in": "editor-options"},
+ {"eval": "[...Array(groups.count).keys()].filter(at => groups.itemAt(at).activeFocusOnTab).length", "is": 1, "in": "editor-options"},
  {"key": "Tab", "times": 14}, {"wait": 60}, {"until": "editor.within(Window.activeFocusItem, editor)", "is": true, "in": "editor-options"},
  {"key": "Escape"}, {"until": "editor.item.shown", "is": false, "in": "wall-back"},
  {"wait": 500},
