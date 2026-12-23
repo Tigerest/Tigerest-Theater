@@ -48,6 +48,9 @@ FocusScope {
     property string asked: ""                      // the button that was pressed last
     property string waiting: ""                    // what was started: 'main', a button, or an episode's id
     property bool lost: false                      // nothing was heard at all
+    readonly property bool silent: lost && !told
+    property real heard: silent ? 0 : 1            // placeholders and buttons for nothing would say the opposite
+    Behavior on heard { NumberAnimation { duration: Theme.time(220) } }
     property bool slow: false                      // it takes long enough to show that something is coming
     property bool slowRead: false
     property bool slowPart: false
@@ -216,7 +219,8 @@ FocusScope {
     }
     readonly property bool asks: current && !busy && itemId.length > 0 && view.viewId !== undefined && view.phase !== "before" && !told
     Timer { interval: 350; running: page.asks; onTriggered: page.get() }
-    Timer { interval: 8000; running: page.asks && !page.lost; onTriggered: page.lost = true }     // counts from when the web page is there: how long that may take is the stage's business
+    property int lostAfter: 8000
+    Timer { interval: page.lostAfter; running: page.asks && !page.lost; onTriggered: page.lost = true }     // counts from when the web page is there: how long that may take is the stage's business
     function get() { Ui.call("work.get", {view: view.viewId}, () => {}) }
     Timer { interval: 220; running: page.current && !page.slow && (page.waits || page.tab === "episodes" && !page.episodes); onTriggered: page.slow = true }
     Timer { interval: 180; running: page.reading.length > 0; onTriggered: page.slowRead = true; onRunningChanged: if (!running) page.slowRead = false }
@@ -263,55 +267,33 @@ FocusScope {
         Ui.call("work.track", {view: view.viewId, kind: kind, value: value}, ok => { if (!ok) { page.told = Object.assign({}, page.told, {tracks: tracks}); page.tell(); Ui.say("没能换过去，请再试一次") } });
     }
 
-    // ---- Menus: ours first, then what Emby and its plugins have for it ---------------------------
-    // Emby is asked every time. When its answer takes long the menu opens with what the page can do itself and the
-    // rest is added when it comes. Only what was asked for last opens a menu.
-    // lists(commands): the entries; null: not known (yet).
-    property int asking: 0
-    Timer { id: menuWait; interval: 260; property var then; onTriggered: then() }
-    function ask(id, context, item, options, lists, chosen) {
-        const turn = ++asking;
-        let menu = null;
-        menuWait.then = () => { menu = Ui.menu(item, lists(null).concat([{id: "reading", text: "正在读取更多…", disabled: true}]), chosen, options) };
-        menuWait.restart();
-        Ui.call("menu", {id: id, context: context}, (ok, result) => {
-            if (turn !== page.asking) return;
-            const known = ok && result ? result.commands || [] : null, list = lists(known), wrong = known ? "这里没有更多可做的事" : "菜单没有读到，请再试一次";
-            if (menuWait.running) { menuWait.stop(); if (list.length) Ui.menu(item, list, chosen, options); else Ui.say(wrong) }
-            else if (menu && Ui.openMenu === menu) { if (list.length) menu.put(list); else { Ui.closeMenu(); Ui.say(wrong) } }
-        });
-    }
-    function dropMenu() { ++asking; menuWait.stop() }
-    function ofEmby(one) { return {id: "emby:" + one.id, command: one.id, text: one.name, icon: Ui.menuIcon(one.id), divider: one.divider, danger: /^(delete|remove)/i.test(one.id)} }
+    // ---- Menus: ours first, then what Emby and its plugins have for it (Ui.askMenu) ----------------
     function more(item) {
-        const own = now.buttons.filter(one => one.place === "menu"), shown = now.buttons.map(one => one.command).filter(Boolean), id = itemId;
-        ask(id, "detail", item, {}, commands => {
-            const list = own.map(one => ({id: one.id, text: one.text, icon: Ui.menuIcon(one.command || one.id)})), emby = (commands || []).filter(one => !shown.includes(one.id)).map(ofEmby);
-            if (list.length && (emby.length || !commands)) list[list.length - 1].divider = true;
-            return list.concat(emby);
-        }, (what, one) => one.command ? page.menuRun(id, one.command, "detail", item) : page.press(what, item));
+        const id = itemId;
+        Ui.askMenu(item, {
+            ask: ["menu", {id: id, context: "detail"}], always: true, covers: now.buttons.map(one => one.command).filter(Boolean),
+            own: now.buttons.filter(one => one.place === "menu").map(one => ({id: one.id, text: one.text, icon: Ui.menuIcon(one.command || one.id)})),
+            still: () => current && itemId === id,
+            chosen: (what, one) => one.command ? page.menuRun(id, one.command, "detail", item) : page.press(what, item)
+        });
     }
     function menuRun(id, command, context, item) {
         const at = item && item.width ? Kit.rectIn(item, page) : null;
         Ui.call("menuRun", Object.assign({id: id, command: command, context: context}, at ? {rect: {x: at.x, y: at.y, w: at.width, h: at.height}} : {}));
     }
     function menuFor(item, id, point, row) {
-        let early = false;
-        ask(id, "card", item, {point: point}, commands => {
-            if (commands && commands.length && !early) return commands.map(ofEmby);
-            // What we can do ourselves; it stays where it is when the rest comes.
-            early = true;
-            const list = !row ? [] : [{id: "open", text: "打开", icon: "image"}, {id: "played", text: row.seen ? "标记为未看" : "标记为已看", icon: row.seen ? "hidden" : "seen"}];
-            if (row && row.play) list.unshift({id: "play", text: row.percent > 0 ? "继续播放" : "播放", icon: "play"});
-            const rest = (commands || []).filter(one => !row || !["play", "resume", "markplayed", "markunplayed"].includes(one.id)).map(ofEmby);
-            if (list.length && (rest.length || !commands)) list[list.length - 1].divider = true;
-            return list.concat(rest);
-        }, (what, one) => {
-            if (one.command) menuRun(id, one.command, "card", item);
-            else if (what === "play") play(row.play, row.id);
-            else if (what === "open") run(row.open, {type: "Episode", title: row.title || row.name, picture: row.picture});
-            else Ui.call("setPlayed", {id: id, played: !row.seen});
-        });
+        const own = !row ? [] : [{id: "open", text: "打开", icon: Ui.menuIcon("open")}, {id: "played", text: row.seen ? "标记为未看" : "标记为已看", icon: Ui.menuIcon(row.seen ? "markunplayed" : "markplayed")}];
+        if (row && row.play) own.unshift({id: "play", text: row.percent > 0 ? "继续播放" : "播放", icon: Ui.menuIcon("play")});
+        Ui.askMenu(item, {
+            ask: ["menu", {id: id, context: "card"}], own: own, covers: row ? ["play", "resume", "markplayed", "markunplayed"] : [],
+            still: () => current && item.visible && (!row || item.row.id === id),      // the card may be another episode's by now
+            chosen: (what, one) => {
+                if (one.command) menuRun(id, one.command, "card", item);
+                else if (what === "play") play(row.play, row.id);
+                else if (what === "open") run(row.open, {type: "Episode", title: row.title || row.name, picture: row.picture});
+                else Ui.call("setPlayed", {id: id, played: !row.seen});
+            }
+        }, {point: point});
     }
 
     // ---- Episodes --------------------------------------------------------------------------------
@@ -439,20 +421,23 @@ FocusScope {
     }
     NumberAnimation { id: coming; target: page; property: "clock"; from: 0; to: page.whole; duration: page.whole; onFinished: page.swaps = false }
     function come() { if (busy) { coming.stop(); clock = whole } else coming.restart() }
-    onBusyChanged: if (busy) { if (holds) { swap.stop(); holds = false; tell() } coming.stop(); clock = whole; gone = 0; slip = 0; swaps = false; dropMenu(); if (leaving.running) { leaving.stop(); faded = current ? 0 : 1 } }
+    onBusyChanged: if (busy) { if (holds) { swap.stop(); holds = false; tell() } coming.stop(); clock = whole; gone = 0; slip = 0; swaps = false; if (leaving.running) { leaving.stop(); faded = current ? 0 : 1 } }
     function enter(how) {
         early = false; swaps = false;
         if (how === "back") { coming.stop(); clock = whole; fadeWords(0, 250); return }
         leaving.stop(); faded = 0;
         unfold(false, true);
         scroll.jumpTo(0);
+        // Opened anew it begins with the first part, as a new page does; the way back finds the one that was left.
+        const first = now.tabs.find(one => !one.call);
+        if (tab && first && tab !== first.id) { visited = ({}); pick(first.id) }
         come();
     }
     // The words go faster than the page, or two titles could be read through each other.
     property real faded: 0
     NumberAnimation { id: leaving; target: page; property: "faded"; easing.type: Easing.OutQuad }
     function fadeWords(to, ms) { leaving.stop(); if (busy) faded = to; else { leaving.easing.type = to ? Easing.OutQuad : Easing.InQuad; leaving.to = to; leaving.duration = Theme.time(ms); leaving.start() } }
-    function leave() { dropMenu(); waiting = ""; early = false; fadeWords(1, 110) }
+    function leave() { Ui.dropMenu(); waiting = ""; early = false; fadeWords(1, 110) }
 
     // ---- Room ------------------------------------------------------------------------------------
     readonly property bool wide: width > 760
@@ -531,7 +516,8 @@ FocusScope {
         barTop: Theme.bar; barBottom: Theme.foot
         Item {
             id: content
-            opacity: 1 - page.faded
+            opacity: (1 - page.faded) * page.heard
+            enabled: !page.silent
             width: page.width
             height: tabLine.from + tabLine.height + Math.max(page.height - page.stuckAt - Theme.foot, 26 + (parts.current ? parts.current.height : 0) + 72 + Theme.foot)
 
@@ -672,9 +658,10 @@ FocusScope {
     QtObject { id: pane; property Item item: null }
     Notice {
         objectName: "work-lost"
-        visible: page.lost && !page.told
+        visible: page.silent
         anchors.centerIn: parent; width: 420
-        text: "这部作品没有读到"; retry: "再试一次"
+        text: (page.now.title ? "《" + page.now.title + "》" : "这部作品") + "没有读到"; retry: "再试一次"
+        onVisibleChanged: if (visible && page.current) nextItemInFocusChain().forceActiveFocus()      // the only thing there is to press
         onAgain: { page.lost = false; page.get() }
     }
 

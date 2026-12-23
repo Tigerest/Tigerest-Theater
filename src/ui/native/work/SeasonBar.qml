@@ -12,7 +12,10 @@ Item {
     // The one being read counts as chosen already.
     readonly property string chosen: page.reading || page.missed || (page.seasons ? page.seasons.loading || page.seasons.selected : "")
     readonly property var current: list.find(one => one.id === chosen) || null
-    readonly property real rest: tools.width + (count.visible ? count.width + 22 : 0) + 22
+    readonly property real rest: tools.width + (count.text.length > 0 ? count.implicitWidth + 22 : 0) + 22
+    // On a line of its own that is too short for all of it the count is left out.
+    readonly property bool short_: fills && list.length > 0 && rest + 22 + 90 > room
+    readonly property real beside: short_ ? tools.width + 44 : rest
     readonly property real chipsWide: { let sum = 0; for (const one of list) sum += Math.ceil(letters.advanceWidth(one.text)) + 28 + 4; return Math.max(0, sum - 4) }
     readonly property bool single: list.length === 1
     readonly property bool menu: !single && chipsWide + rest > room
@@ -28,14 +31,14 @@ Item {
         id: row
         height: parent.height; spacing: 22
         layoutDirection: Qt.LeftToRight
-        Label { id: name; visible: bar.single; height: parent.height; width: Math.min(implicitWidth, Math.max(80, bar.room - bar.rest)); text: bar.single ? bar.list[0].text : ""; font.pixelSize: 16; weight: Font.DemiBold }
+        Label { id: name; visible: bar.single; height: parent.height; width: Math.min(implicitWidth, Math.max(80, bar.room - bar.beside)); text: bar.single ? bar.list[0].text : ""; font.pixelSize: 16; weight: Font.DemiBold }
         Pill {
             id: pill
             objectName: "season-menu"
             visible: bar.menu
             height: 36; anchors.verticalCenter: parent.verticalCenter
             look: "soft"; letter: 15; side: 14; more: true
-            width: Math.min(implicitWidth, Math.max(90, bar.room - bar.rest))
+            width: Math.min(implicitWidth, Math.max(90, bar.room - bar.beside))
             text: bar.current ? bar.current.text : ""
             tip: "选择季"
             waiting: bar.page.reading.length > 0 && bar.page.slowRead
@@ -82,7 +85,7 @@ Item {
             }
         }
         Item { visible: bar.fills; width: Math.max(0, bar.room - bar.used); height: 1 }
-        Label { id: count; visible: text.length > 0; height: parent.height; text: bar.page.count; font.pixelSize: 13; color: Theme.muted }
+        Label { id: count; visible: text.length > 0 && !bar.short_; height: parent.height; text: bar.page.count; font.pixelSize: 13; color: Theme.muted }
         Row {
             id: tools
             height: parent.height; spacing: 4

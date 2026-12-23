@@ -57,6 +57,10 @@ var answer = (function logic(SAMPLE) {
           told = keep('home.row', Object.assign({}, recent.data, {reason: 'data', ids: ids}));
           return {messages: [{topic: 'home.row', data: Object.assign({}, told.data, {cards: []}), after: 300}]};
       }
+      // Emby's own menu: for a work, and what it keeps behind the picture of the user.
+      if (method === 'menu') return {item: null, commands: (args.context === 'bar' ? [['dashboard', '管理服务器'], ['signout', '退出登录']]
+          : [['resume', '继续播放'], ['playfrombeginning', '从头播放'], ['markplayed', '标记为已看', true], ['favorite', '收藏'], ['refresh', '刷新元数据'], ['delete', '删除']]).map(function (one) { return {id: one[0], name: one[1], icon: '', divider: !!one[2]}; })};
+      if (method === 'menuRun') return {command: args.command, updated: false};
       return method === 'home.play' ? {accepted: true} : {opened: true};
   };
 })({"start": [

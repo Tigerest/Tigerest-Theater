@@ -86,6 +86,8 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
         const bool pulls = event->type() == QEvent::MouseButtonPress || static_cast<QWheelEvent *>(event)->buttons() != Qt::NoButton;
         if (pulls != m_pulls) { m_pulls = pulls; emit pullsChanged(); }
     }
+    // What runs on after the fingers have left the touchpad is nobody's wish.
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress || (event->type() == QEvent::Wheel && static_cast<QWheelEvent *>(event)->phase() != Qt::ScrollMomentum)) emit touched();
     if (event->type() == QEvent::Wheel) {
         static const QElapsedTimer clock = [] { QElapsedTimer one; one.start(); return one; }();
         const auto *wheel = static_cast<QWheelEvent *>(event);

@@ -49,5 +49,11 @@
  {"click": "episode-show-s1-e2"}, {"until": "keyNow", "is": "work:show-s1-e2"}, {"eval": "Object.keys(pages).join(' ')", "is": "work:show work:show-s1-e2"}, {"until": "pending === null && page.told !== null && !flyer.flying"}, {"until": "page.now.title", "is": "河边的旧磨坊"},
  {"eval": "handleBack() || Ui.call('back')"}, {"until": "keyNow", "is": "work:show-s1-e4"}, {"until": "page.now.title", "is": "山的那一边"}, {"wait": 500},
  {"click": "work-back"}, {"until": "keyNow", "is": "work:show"}, {"wait": 600}, {"eval": "page.now.title", "is": "远山来信"}, {"eval": "page.now.main.text", "is": "继续观看"},
- {"wait": 1000}, {"until": "page.hero.near", "is": 1.024}, {"wait": 1000}, {"still": 0, "ms": 600}
+ {"wait": 1000}, {"until": "page.hero.near", "is": 1.024}, {"wait": 1000}, {"still": 0, "ms": 600},
+ {"click": "tab-cast"}, {"until": "page.tab", "is": "cast"}, {"wait": 400}, {"send": ["view", {"name": "item", "itemId": "show-s1-e4", "itemType": "Episode", "seq": 900}]}, {"until": "keyNow", "is": "work:show-s1-e4"}, {"wait": 600},
+ {"send": ["view", {"name": "item", "itemId": "show", "itemType": "Series", "seq": 901, "isBack": true}]}, {"until": "keyNow", "is": "work:show"}, {"wait": 600}, {"eval": "page.tab", "is": "cast"},
+ {"send": ["view", {"name": "item", "itemId": "show-s1-e4", "itemType": "Episode", "seq": 902}]}, {"until": "keyNow", "is": "work:show-s1-e4"}, {"wait": 600},
+ {"send": ["view", {"name": "item", "itemId": "show", "itemType": "Series", "seq": 903}]}, {"until": "keyNow", "is": "work:show"}, {"eval": "page.tab", "is": "episodes"}, {"wait": 600}, {"until": "page.now.title", "is": "远山来信"},
+ {"send": ["view", {"name": "search", "seq": 904}]}, {"until": "page === null"}, {"wait": 300}, {"eval": "(stage.visible = false)", "is": false}, {"send": ["view", {"name": "item", "itemId": "show-s1-e4", "itemType": "Episode", "seq": 905, "isBack": true}]}, {"until": "keyNow", "is": "work:show-s1-e4"}, {"eval": "(stage.visible = true)", "is": true}, {"wait": 700},
+ {"eval": "Object.keys(pages).filter(key => pages[key].visible).join(' ')", "is": "work:show-s1-e4"}
 ]

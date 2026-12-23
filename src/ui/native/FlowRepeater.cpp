@@ -297,7 +297,18 @@ void FlowRepeater::drop(Cell &cell)
     cell.box->setZ(cell.item->z());
     // It comes back for another entry; the flight of this one ends without it.
     if (cell.item->property("away").toBool()) cell.item->setProperty("away", false);
+    if (cell.item->hasFocus()) cell.item->setFocus(false);
     m_pool.push_back({cell.box, cell.item, std::move(cell.given)});
+}
+
+// When it comes in a wave, in seconds after the wave began: by its way from the first one in sight.
+float FlowRepeater::turn(int index) const
+{
+    if (motionNow() != NativeKit::Full) return 0;
+    int far = m_layout == Grid ? index % m_fitting + index / m_fitting : index;
+    if (!m_view.isEmpty() && m_layout == Grid) far -= int(std::max(0.0, m_view.top()) / std::max(1.0, m_cellH + m_gapY));
+    if (!m_view.isEmpty() && m_layout == Row) far -= int(std::max(0.0, m_view.left()) / std::max(1.0, m_width + m_gapX));
+    return 0.04f + 0.022f * float(std::clamp(far, 0, 24));
 }
 
 bool FlowRepeater::create(int index, bool wave)
@@ -338,13 +349,8 @@ bool FlowRepeater::create(int index, bool wave)
     const QRectF to = place(index);
     cell.at = to.topLeft();
     if (m_layout != Wrap) { cell.box->setSize(to.size()); cell.item->setSize(to.size()); }
-    const int motion = motionNow();
-    if (wave && motion != NativeKit::Off) {
-        int far = m_layout == Grid ? index % m_fitting + index / m_fitting : index;
-        if (!m_view.isEmpty() && m_layout == Grid) far -= int(std::max(0.0, m_view.top()) / std::max(1.0, m_cellH + m_gapY));
-        if (!m_view.isEmpty() && m_layout == Row) far -= int(std::max(0.0, m_view.left()) / std::max(1.0, m_width + m_gapX));
-        const float delay = motion == NativeKit::Calm ? 0 : 0.04f + 0.022f * float(std::clamp(far, 0, 24));
-        cell.comeAt = std::min(0.f, m_since - delay);
+    if (const int motion = motionNow(); wave && motion != NativeKit::Off) {
+        cell.comeAt = std::min(0.f, m_since - turn(index));
         cell.comeSpan = motion == NativeKit::Calm ? 0.2f : RiseTime;
     }
     m_cells.push_back(std::move(cell));
@@ -354,13 +360,14 @@ bool FlowRepeater::create(int index, bool wave)
     return true;
 }
 
-// Items for what is in sight first, then for a screen around it; what is far away gives its item back.
+// Items for what is in sight first, then for a screen around it; what is far away gives its item back. Not the one the
+// keyboard is at: the keys go on from there, and whoever was given its item would have them.
 bool FlowRepeater::fill(double budget)
 {
     if (m_layout == Wrap || !m_filled || !m_delegate || count() == 0) return false;
     for (size_t at = m_cells.size(); at-- > 0;) {
         Cell &cell = m_cells[at];
-        if (cell.goneAt >= 0 || sees(QRectF(cell.at, cell.box->size()), 1.0) || cell.flowAt < FlowTime) continue;
+        if (cell.goneAt >= 0 || sees(QRectF(cell.at, cell.box->size()), 1.0) || cell.flowAt < FlowTime || cell.item->hasFocus()) continue;
         emit itemGone(cell.index, cell.item);
         drop(cell);
         m_cells.erase(m_cells.begin() + qsizetype(at));
@@ -388,14 +395,16 @@ bool FlowRepeater::fill(double budget)
             if (have[size_t(at)]) continue;
             const bool wave = m_doing != Quiet && m_since < 0.5f && sees(place(at), 0);
             // What is in sight comes at once while the page is scrolled: a hole would show. In a wave
-            // nobody sees it before its turn, so a few a frame are enough.
+            // nobody sees it before its turn, so a few a frame are enough, and none long before it: whatever is
+            // new costs the other thread as well.
+            if (wave && turn(at) > m_since + 0.08f) { more = true; continue; }
             if (clock.nsecsElapsed() / 1e6 > (wave ? 1.5 : reach == 0 ? budget * 3 : budget / 2)) { more = true; break; }
             // One a frame beside it while the page moves: letters that were not drawn before cost the other thread even more.
             if (reach > 0 && budget < 5 && beside++) { more = true; break; }
             if (!create(at, wave)) return false;
             have[size_t(at)] = true;
         }
-        if (m_view.isEmpty()) break;
+        if (m_view.isEmpty() || more) break;                             // beside it only when all that is in sight is there
     }
     if (more) m_clock.wake();
     return more;
@@ -428,5 +437,23 @@ bool FlowRepeater::advance(float dt)
         put(cell);
         more |= cell.flowAt < FlowTime || cell.comeAt < cell.comeSpan || cell.goneAt >= 0;
     }
-    return fill(2.0) || more;
+    if (fill(2.0) || more) return true;
+    order();
+    return false;
+}
+
+// Tab goes from one item to the next as they were made, and they are used again for others. At rest they are put
+// in the order they are seen in.
+void FlowRepeater::order()
+{
+    std::vector<const Cell *> all;
+    for (const Cell &cell : m_cells) if (cell.goneAt < 0 && cell.item->activeFocusOnTab()) all.push_back(&cell);
+    if (all.size() < 2) return;
+    std::sort(all.begin(), all.end(), [](const Cell *a, const Cell *b) { return a->index < b->index; });
+    QHash<const QQuickItem *, qsizetype> place;
+    const QList<QQuickItem *> children = childItems();
+    for (qsizetype at = 0; at < children.size(); ++at) place.insert(children[at], at);
+    const auto wrong = [&](const Cell *a, const Cell *b) { return place.value(a->box) > place.value(b->box); };
+    if (std::adjacent_find(all.begin(), all.end(), wrong) == all.end()) return;
+    for (size_t at = 1; at < all.size(); ++at) all[at]->box->stackAfter(all[at - 1]->box);
 }

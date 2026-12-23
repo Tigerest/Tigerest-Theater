@@ -272,7 +272,7 @@ QNetworkReply *PictureStore::get(const QString &source, const Tls &tls, int pati
     if (!tls.own.isNull()) request.setSslConfiguration(tls.own);
     QNetworkReply *reply = m_net->get(request);
     if (tls.ignore) connect(reply, &QNetworkReply::sslErrors, reply, [reply] { reply->ignoreSslErrors(); });
-    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 now, qint64) { if (now > Largest) reply->abort(); });
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 now, qint64) { if (now > Largest) { reply->setProperty("large", true); reply->abort(); } });
     return reply;
 }
 
@@ -294,7 +294,9 @@ void PictureStore::arrived(const QString &source)
     const int status = flight.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const bool good = flight.reply->error() == QNetworkReply::NoError;
     server.wrong = !good && (status == 0 || status >= 500) ? server.wrong + 1 : 0;
-    const bool silent = !good && (noAnswer(status) || server.wrong > 3);
+    // Broken off in the middle: the network went away, or the computer was put to sleep. That is no word about the picture.
+    const bool torn = !good && status >= 200 && status < 300 && !flight.reply->property("large").toBool();
+    const bool silent = !good && (noAnswer(status) || torn || server.wrong > 3);
     bool away = silent;
     // One that fails again each time the others come is not there for good, or it would be asked for without end.
     if (silent && status != 429) {

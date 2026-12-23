@@ -1,0 +1,7 @@
+[
+ {"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 8000}, {"until": "beat >= whole", "in": "hero"}, {"wait": 400},
+ {"click": "keep-anime-2", "button": "right"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "own-play own-open reading", "ms": 1200}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "own-play own-open emby:playfrombeginning emby:markplayed emby:favorite emby:refresh emby:delete", "ms": 4000},
+ {"eval": "Ui.openMenu.items.map(one => one.icon).join(' ')", "is": "play next restart seen heart refresh trash"}, {"eval": "Ui.openMenu.items.filter(one => one.danger).length", "is": 1}, {"wait": 300}, {"shot": "home-menu"}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250},
+ {"click": "bar-account"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "userMenu switchServer offline localFiles reading", "ms": 1200}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "userMenu switchServer offline localFiles emby:dashboard emby:signout", "ms": 4000}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250},
+ {"click": "keep-anime-2", "button": "right"}, {"wait": 60}, {"key": "Right"}, {"wait": 2100}, {"eval": "Ui.openMenu", "is": null}
+]

@@ -2,4 +2,5 @@
  {"eval": "(Ui.last.calls = [], Ui.host = new Proxy(nativePages, {get: (host, name) => name === 'call' ? (method, args, done) => { Ui.last.calls.push(method + ' ' + JSON.stringify(args)); return nativePages.call(method, args, done) } : host[name]}), true)", "is": true},
  {"until": "showing", "is": "anime-0", "in": "hero"},
  {"move": [30, 300], "ms": 0}, {"until": "showing", "is": "films-1", "in": "hero", "ms": 9000},
- {"move": [500, 250], "ms": 0}, {"wait": 6000}, {"still": 0, "ms": 1500}, {"until": "showing", "is": "films-1", "in": "hero"}]
+ {"move": [500, 250], "ms": 0}, {"wait": 6000}, {"still": 0, "ms": 1500}, {"until": "showing", "is": "films-1", "in": "hero"},
+ {"move": [30, 300], "ms": 0}, {"until": "page.turnsByItself"}, {"eval": "(Window.window.visibility = Window.Minimized, page.turnsByItself)", "is": false}, {"eval": "(Window.window.visibility = Window.Hidden, page.turnsByItself)", "is": false}]

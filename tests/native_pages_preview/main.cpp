@@ -15,6 +15,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlIncubationController>
 #include <QQuickGraphicsConfiguration>
 #include <QQuickItem>
 #include <QQuickRenderControl>
@@ -292,6 +293,8 @@ int main(int argc, char **argv)
         watch(view, &meter);
     }
 
+    // As in the client: what is made in advance is made in small parts between the frames.
+    engine.setIncubationController(view->incubationController());
     QObject *made = component.create();
     std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem *>(made));
     if (!root) { for (const QQmlError &one : component.errors()) qCritical().noquote() << one.toString(); return 1; }

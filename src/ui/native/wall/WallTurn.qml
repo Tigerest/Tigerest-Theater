@@ -26,14 +26,14 @@ Item {
     // At once: the page is not looked at, or nothing may move.
     function settle(on) {
         lined = on;
-        for (const one of [flight, fades, comes, leaves]) one.stop();
+        for (const one of [flight, fades, comes, leaves, late]) one.stop();
         land();
         works = [];
         posters = on ? 0 : 1; lines = on ? 1 : 0; at = lines;
     }
     function fly(on) {
         lined = on;
-        leaves.stop(); rest = 1;
+        leaves.stop(); late.stop(); rest = 1;       // or it would take the pictures away on their way, and the wall would never get its posters back
         if (!works.length && Theme.full && list) { sharp = false; works = shared() }
         const away = {};
         for (const one of works) { field.setAway(one.id, true); if (one.own || one.seen) away[one.id] = true }

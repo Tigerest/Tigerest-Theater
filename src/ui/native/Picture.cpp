@@ -204,7 +204,7 @@ void Picture::geometryChange(const QRectF &now, const QRectF &before)
     QQuickItem::geometryChange(now, before);
     if (now.size() == before.size()) return;
     update();
-    if (!m_askedW) request(); else m_settle.start();
+    if (!m_askedW && !m_failed) request(); else m_settle.start();
 }
 
 void Picture::itemChange(ItemChange change, const ItemChangeData &data)

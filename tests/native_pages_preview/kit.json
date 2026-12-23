@@ -3,6 +3,7 @@
  {"key": "Down", "times": 2}, {"key": "Return"}, {"until": "Ui.openMenu === null"}, {"until": "notice.text", "is": "选了 b"},
  {"click": "menu"}, {"until": "Ui.openMenu !== null"}, {"key": "S"}, {"key": "Escape"}, {"until": "Ui.openMenu === null"},
  {"click": "menu"}, {"until": "Ui.openMenu !== null"}, {"wait": 60}, {"click": "menu-c"}, {"until": "notice.text", "is": "选了 c"},
+ {"click": "menu"}, {"until": "Ui.openMenu !== null"}, {"wait": 60}, {"size": [1500, 960]}, {"until": "Ui.openMenu === null"}, {"eval": "Window.activeFocusItem.objectName", "is": "menu"}, {"size": [1600, 1000]}, {"wait": 60},
  {"click": "heart"}, {"until": "lit", "in": "heart"}, {"until": "Ui.tipText", "is": "收藏"},
  {"move": [800, 500]}, {"until": "Ui.tipFor === null"},
  {"click": "tab-b"}, {"until": "current", "in": "tabs", "is": "b"}, {"key": "Right"}, {"until": "current", "in": "tabs", "is": "c"},

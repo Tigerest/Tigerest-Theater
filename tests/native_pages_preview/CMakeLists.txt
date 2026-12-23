@@ -22,32 +22,44 @@ endif()
 add_test(NAME test_native_pages_kit COMMAND native_pages_preview --packed --page kit --size 1600x1000 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/kit.json)
 add_test(NAME test_native_pages_stage COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/stage --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage.json)
 add_test(NAME test_native_pages_focus COMMAND native_pages_preview --packed --page ${CMAKE_CURRENT_SOURCE_DIR}/Behind.qml --samples ${CMAKE_CURRENT_SOURCE_DIR}/stage --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-focus.json)
-set_tests_properties(test_native_pages_kit test_native_pages_stage test_native_pages_focus PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-# The poster wall: what the mouse does, what the keys do, its states, from the posters to the list and back, somebody quick and careless, and a narrow window; its list, the panel of the filters, the schedule.
-foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1440x860 wall-careless:1440x860 wall-narrow:420x860 wall-list:1600x900 wall-filter:1600x900 wall-schedule:1600x900)
-  string(REPLACE ":" ";" _steps ${_steps})
-  list(GET _steps 0 _name)
-  list(GET _steps 1 _size)
-  add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/wall --size ${_size} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
-  set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_test(NAME test_native_pages_tour COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size 1600x700 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-tour.json)
+set_tests_properties(test_native_pages_kit test_native_pages_stage test_native_pages_focus test_native_pages_tour PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# Steps that are misspelt have to fail, or a test would check less than it says.
+foreach(_wrong mistyped-key mistyped-word)
+  add_test(NAME test_native_pages_${_wrong} COMMAND native_pages_preview --packed --page kit --size 800x600 --api null --script ${CMAKE_CURRENT_SOURCE_DIR}/${_wrong}.json)
+  set_tests_properties(test_native_pages_${_wrong} PROPERTIES WILL_FAIL TRUE TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
-# The home: what the mouse does, what the keys do, its ways to a work and back with its states, the big picture that
-# turns by itself and comes to rest, a library chosen while the upper row is read again, a narrow window, and
-# somebody quick and careless, also where every answer takes a second and a half.
-foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500)
+# With the garbage collector at every allocation: code compiled by qmlcachegen never came back from it (src/ui/native/CMakeLists.txt).
+add_test(NAME test_native_pages_collected COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/work/journey --size 1600x900 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/collected.json)
+set_tests_properties(test_native_pages_collected PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QV4_MM_AGGRESSIVE_GC=1")
+# The poster wall: what the mouse does, what the keys do, its states, from the posters to the list and back, somebody quick and careless, and a narrow window; its list, the panel of the filters, the schedule;
+# its menus where every answer takes a second and a half, and what the marks on the posters say.
+foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1440x860 wall-careless:1440x860 wall-narrow:420x860 wall-list:1600x900 wall-filter:1600x900 wall-schedule:1600x900
+    wall-menus:1440x860:--latency:1500 wall-marks:1440x860)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)
   list(REMOVE_AT _steps 0 1)      # what is left: further options
+  add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/wall --size ${_size} ${_steps} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
+  set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+# The home: what the mouse does, what the keys do, its ways to a work and back with its states, the big picture that
+# turns by itself and comes to rest, a library chosen while the upper row is read again, a narrow window and a very wide one, and
+# somebody quick and careless, also where every answer takes a second and a half, and the menus there.
+foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160)
+  string(REPLACE ":" ";" _steps ${_steps})
+  list(GET _steps 0 _name)
+  list(GET _steps 1 _size)
+  list(REMOVE_AT _steps 0 1)
   add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size ${_size} ${_steps} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
   set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 # The work page and the episode page: with the pointer, with the keyboard and the remote, and a touchpad that goes on
 # running when the page changes. Then somebody in a hurry: opening and going back at once, everything pressed again
 # and again, keys held down, the window resized while something flies, answers that take 1.5 s (with the menus, which
-# open before Emby has answered), and answers that do not come.
+# open before Emby has answered), answers that do not come, a work of which nothing is ever heard, and a narrow window.
 foreach(_steps work:journey:30 work-keys:journey:30 work-wheel:journey:30 work-careless:journey:30 work-hammered:journey:30 work-held:journey:30 work-resized:journey:30
-    work-slow:journey:1500 work-menus:journey:1500 work-failed:failed:30)
+    work-slow:journey:1500 work-menus:journey:1500 work-failed:failed:30 work-lost:journey:30 work-narrow:season:30)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _sample)

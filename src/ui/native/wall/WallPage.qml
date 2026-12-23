@@ -110,7 +110,7 @@ FocusScope {
     }
     function leave() {
         hurry();
-        if (shown && !planned) call("scrolled", {top: Math.round(listed && list.item ? list.item.scrollY : area.contentY), focus: listed && list.item ? list.item.here : wall.idAt(field.focusIndex)}, () => {});
+        if (shown && !planned) call("scrolled", {top: Math.round(listed && list.live ? list.live.scrollY : area.contentY), focus: listed && list.live ? list.live.here : wall.idAt(field.focusIndex)}, () => {});
     }
     onCurrentChanged: if (current) say()
 
@@ -118,11 +118,11 @@ FocusScope {
     property bool laid: false                                   // the first cards came: from now on a change of view is seen
     onListedChanged: turnTo(listed)
     function turnTo(lined) {
-        if (!laid || !current || busy || planned || !shown || Theme.motion === 2) { look.settle(lined); if (!lined) Qt.callLater(standAt, list.item ? list.item.anchorNow() : ""); return }
+        if (!laid || !current || busy || planned || !shown || Theme.motion === 2) { look.settle(lined); if (!lined) Qt.callLater(standAt, list.live ? list.live.anchorNow() : ""); return }
         hurryIntro();
         if (lined) showTop();
-        const id = !lined && list.item ? list.item.anchorNow() : "";
-        if (!lined && list.item && list.item.activeFocus) field.forceActiveFocus(byKeys ? Qt.TabFocusReason : Qt.OtherFocusReason);
+        const id = !lined && list.live ? list.live.anchorNow() : "";
+        if (!lined && list.live && list.live.activeFocus) field.forceActiveFocus(byKeys ? Qt.TabFocusReason : Qt.OtherFocusReason);
         Qt.callLater(() => { if (!page || listed !== lined) return; if (id) standAt(id); look.fly(lined) });
     }
     // The top stays as it is: nobody scrolled.
@@ -137,21 +137,27 @@ FocusScope {
 
     // Between the wall and the week.
     property real swapped: 1                                    // 1: the one that is on is all there
+    // What is left of the wall while the week takes its place: it goes on fading behind the first days, or there would
+    // be nothing but the ground for a moment. Its cards stay where they are for that long.
+    property real ebb: 1
+    property real padThen: 0
     readonly property bool weekly: turning.running ? turning.goal : planned      // what it is going to be
     function swap(on) {
         if (weekly === on) return;
         if (on) { ahead = false; week.active = true }
         turning.stop(); returning.stop();
-        if (busy || Theme.motion === 2 || !current) { planned = on; swapped = 1; return }
-        if (planned === on) { returning.restart(); return }     // turned round before the other was to be seen
+        if (busy || Theme.motion === 2 || !current) { padThen = 0; planned = on; swapped = 1; ebb = on ? 0 : 1; return }
+        if (planned === on) { if (!on) swapped = Math.max(swapped, ebb); returning.restart(); return }     // turned round before the other was to be seen
+        padThen = on ? topPad : 0; ebb = 1;
         turning.goal = on;
         turning.restart();
     }
     NumberAnimation { id: returning; target: page; property: "swapped"; to: 1; duration: Theme.time(220); easing.type: Easing.OutCubic }
+    NumberAnimation { running: turning.running && turning.goal; target: page; property: "ebb"; from: 1; to: 0; duration: Theme.time(290); easing.type: Easing.InOutQuad }
     SequentialAnimation {
         id: turning
         property bool goal: false
-        NumberAnimation { target: page; property: "swapped"; to: 0; duration: Theme.time(150); easing.type: Easing.InCubic }
+        NumberAnimation { target: page; property: "swapped"; to: 0; duration: Theme.time(turning.goal ? 100 : 150); easing.type: Easing.InCubic }
         ScriptAction { script: { page.planned = turning.goal; if (page.planned) { if (week.item && week.item.enter) week.item.enter("open"); if (week.item) week.item.forceActiveFocus() } else { page.enter("open"); page.stripStays = true; page.deal(); page.toWall() } } }
         NumberAnimation { target: page; property: "swapped"; from: 0; to: 1; duration: Theme.time(320); easing.type: Easing.OutCubic }
     }
@@ -193,18 +199,19 @@ FocusScope {
         Ui.openItem({id: id, type: films ? "Movie" : "Series", title: card ? card.title : work ? work.name : "", picture: picture, from: seen ? undefined : from || undefined,
             radius: seen ? radiusOf(id) : 6, method: "wall.open", args: {lib: library, id: id}, origin: planned ? "schedule" : "wall"});
     }
-    readonly property var icons: ({play: "play", resume: "play", playfrombeginning: "return", queue: "list", queuenext: "list", shuffle: "sort", instantmix: "sort", markplayed: "seen", markunplayed: "hidden", played: "seen", unplayed: "hidden",
-        favorite: "heart", unfavorite: "heart-on", addtofavorites: "heart", removefromfavorites: "heart-on", addtoplaylist: "plus", addtocollection: "plus", download: "download", sync: "download", refresh: "refresh", edit: "tune", editmetadata: "tune",
-        editimages: "image", editsubtitles: "subtitles", identify: "search", "delete": "trash", share: "out", record: "video", playtrailer: "video", moremediainfo: "info", info: "info"})
+    // Emby's menu for the work; when Emby is slow it begins with what the wall does itself (Ui.askMenu).
     function askMenu(id, anchor, at) {
         if (!id) return;
-        call("menu", {id: id}, (ok, result) => {
-            const commands = ok && result ? result.commands || [] : [];
-            if (!commands.length) { Ui.say("菜单没能打开，请再试一次"); return }
-            const card = wall.card(wall.indexOf(id)), rect = placeOf(id) || Kit.rectIn(anchor, page);
-            Ui.menu(anchor, commands.map(one => ({id: one.id, text: one.name, icon: icons[String(one.id).toLowerCase()] || "", divider: one.divider, danger: one.id === "delete"})),
-                command => call("menuCommand", {id: id, command: command, rect: {x: rect.x, y: rect.y, w: rect.width, h: rect.height}}), Object.assign({title: card && card.title || ""}, at ? {point: at} : {alignRight: true}));
-        });
+        const card = wall.card(wall.indexOf(id)), on = planned;
+        Ui.askMenu(anchor, {
+            ask: ["wall.menu", {lib: library, id: id}], covers: ["play", "resume"],
+            own: [{id: "play", text: "播放", icon: Ui.menuIcon("play")}, {id: "open", text: "作品详情", icon: Ui.menuIcon("open")}],
+            still: () => current && !busy && planned === on,
+            chosen: (what, one) => {
+                if (what === "play") call("play", {id: id}); else if (what === "open") openWork(id, null);
+                else { const rect = placeOf(id) || Kit.rectIn(anchor, page); call("menuCommand", {id: id, command: one.command, rect: {x: rect.x, y: rect.y, w: rect.width, h: rect.height}}) }
+            }
+        }, Object.assign({title: card && card.title || ""}, at ? {point: at} : {alignRight: true}));
     }
     readonly property var ways: ({recent: "新的在前", premiere: "新的在前", rank: "名次高的在前", score: "高的在前", collects: "多的在前", played: "近的在前", added: "新的在前", name: "按拼音"})
     function chooseOrder(anchor) {
@@ -229,7 +236,7 @@ FocusScope {
             const y = field.scrollFor(at, topPad, bottomPad);
             if (data.why === "random") area.glideTo(y); else area.jumpTo(y);
             if (data.why === "random") lower.restart();
-            if (listed && list.item && list.item.reveal) list.item.reveal(data.id);
+            if (listed && list.live && list.live.reveal) list.live.reveal(data.id);
             return;
         }
         hurryIntro();
@@ -276,14 +283,14 @@ FocusScope {
     // ---- The keyboard ----------------------------------------------------------------------
     property bool byKeys: false                                 // the last thing used was a key
     function toWall() {
-        const to = planned ? week.item : listed ? list.item : field;
+        const to = planned ? week.item : listed ? list.live : field;
         if (to) to.forceActiveFocus(Qt.TabFocusReason);
     }
     function step(dx, dy) {
         const from = Window.activeFocusItem;
         if (!from) { toWall(); return true }
         // The filters are beside the wall: only Left goes there, however near one may stand below.
-        const roots = [strip, roof, planned ? week.item : listed ? list.item : field];
+        const roots = [strip, roof, planned ? week.item : listed ? list.live : field];
         if (!dy || rail.activeFocus) roots.push(rail);
         const to = Walk.next(page, roots, from, dx, dy);
         if (!to) return false;
@@ -325,7 +332,7 @@ FocusScope {
 
     // ---- For the stage ---------------------------------------------------------------------
     function placeOf(id) {
-        const other = planned ? week.item : listed ? list.item : null;
+        const other = planned ? week.item : listed ? list.live : null;
         if (planned || listed) { const at = other && other.placeOf ? other.placeOf(id) : null; return at ? other.mapToItem(page, at) : null }
         const at = wall.indexOf(id);
         if (at < 0) return null;
@@ -336,7 +343,7 @@ FocusScope {
     function setAway(id, away) {
         field.setAway(id, away);
         if ((planned || !away) && week.item && week.item.setAway) week.item.setAway(id, away);
-        if ((listed || !away) && list.item && list.item.setAway) list.item.setAway(id, away);
+        if ((listed || !away) && list.live && list.live.setAway) list.live.setAway(id, away);
     }
     function radiusOf(id) { return planned || listed ? 5 : Theme.radius.card }
     function places() {
@@ -367,9 +374,9 @@ FocusScope {
     // ---- The cards -------------------------------------------------------------------------
     readonly property real railWidth: Theme.narrow ? 0 : width < 1100 ? 236 : 264
     readonly property real cardEdge: width < 560 ? 12 : 24
-    readonly property real topPad: roof.full + 20
+    readonly property real topPad: planned && padThen > 0 ? padThen : roof.full + 20
     readonly property real bottomPad: strip.height + 16
-    readonly property real fading: planned ? 0 : swapped
+    readonly property real fading: weekly ? ebb : planned ? 0 : swapped
 
     function inSight(index) { const rect = field.posterRect(index); return rect.y + rect.height > topPad + 20 && rect.y < page.height - bottomPad - 40 }
     // The first card that is whole in sight, in the column the focus had.
@@ -398,7 +405,7 @@ FocusScope {
     ScrollArea {
         id: area
         x: page.railWidth; width: parent.width - x; height: parent.height
-        visible: page.shown && opacity > 0
+        visible: page.shown && opacity > 0; enabled: !page.planned
         opacity: page.fading * look.posters; scale: .985 + .015 * page.fading * look.posters
         focus: true
         busy: page.busy
@@ -427,16 +434,18 @@ FocusScope {
             onFilledChanged: page.say()
             // What the number or the tick on a poster means, said when the pointer rests on it.
             HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
-            readonly property bool onMark: {
-                if (hoverIndex < 0 || !over.hovered) return false;
+            readonly property int marked: {         // whose number or tick the pointer is on
+                if (hoverIndex < 0 || !over.hovered) return -1;
                 const box = posterRect(hoverIndex), at = over.point.position;
-                return at.x > box.x + box.width - 36 && at.y < box.y + 28;
+                return at.x > box.x + box.width - 36 && at.y < box.y + 28 ? hoverIndex : -1;
             }
-            onOnMarkChanged: if (!onMark) Ui.hideTip(badge)
+            onMarkedChanged: { Ui.hideTip(badge); if (marked >= 0) telling.restart(); else telling.stop() }
             Timer {
-                interval: 550; running: field.onMark && !page.busy && !Ui.openMenu
+                id: telling
+                interval: 550
                 onTriggered: {
-                    const card = wall.card(field.hoverIndex), box = field.posterRect(field.hoverIndex), text = card.unwatched ? (card.fresh ? "有新入库的集，" : "") + "还有 " + card.unwatched + " 集没看" : card.done ? "看完了" : "";
+                    if (page.busy || Ui.openMenu) return;
+                    const card = wall.card(field.marked), box = field.posterRect(field.marked), text = card.unwatched ? (card.fresh ? "有新入库的集，" : "") + "还有 " + card.unwatched + " 集没看" : card.done ? "看完了" : "";
                     if (!text) return;
                     badge.at(Qt.rect(box.x + box.width - 26, box.y - 14, 32, 34));
                     Ui.showTip(badge, text);
@@ -490,12 +499,23 @@ FocusScope {
 
     Loader {
         id: list
-        active: page.listed || look.lines > 0 || look.works.length > 0
+        // Once it was made it stays, empty and out of the way while the posters are there.
+        readonly property bool needed: page.listed || look.lines > 0 || look.works.length > 0
+        readonly property Item live: needed ? item : null
+        property bool kept: false
+        active: needed || kept; asynchronous: !needed
+        onNeededChanged: feed()
+        function feed() {
+            if (!item) return;
+            if (needed) { kept = true; item.anchor = page.laid ? page.anchorNow() : "" }
+            item.shows = needed;
+            if (needed && page.activeFocus && field.activeFocus) item.forceActiveFocus();
+        }
         sourceComponent: Component { WallList {} }
-        x: page.railWidth; y: roof.full + 6; width: parent.width - x; height: strip.y - y
-        visible: page.shown && opacity > 0
+        x: page.railWidth; y: page.topPad - 14; width: parent.width - x; height: strip.y - y
+        visible: page.shown && opacity > 0; enabled: !page.planned
         opacity: page.fading * look.lines
-        onLoaded: { item.anchor = page.laid ? page.anchorNow() : ""; item.data = wall; item.busy = Qt.binding(() => page.busy || !page.current || !page.listed); item.focusId = Qt.binding(() => strip.work ? strip.work.id || "" : ""); if (page.activeFocus && field.activeFocus) item.forceActiveFocus() }
+        onLoaded: { item.data = wall; item.busy = Qt.binding(() => page.busy || !page.current || !page.listed); item.focusId = Qt.binding(() => strip.work ? strip.work.id || "" : ""); feed() }
         Connections {
             target: list.item; ignoreUnknownSignals: true
             function onPeeked(id) { page.focusTo(wall.indexOf(id), false) }
@@ -505,13 +525,13 @@ FocusScope {
         }
     }
 
-    Connections { target: list.item ? list.item.scroller : null; enabled: page.listed; function onMovingChanged() { if (target.moving) look.hurry() } }
+    Connections { target: list.live ? list.live.scroller : null; enabled: page.listed; function onMovingChanged() { if (target.moving) look.hurry() } }
     WallTurn {
         id: look
         z: 1
         page: page
         width: parent.width; height: parent.height
-        field: field; list: list.item
+        field: field; list: list.live
         beside: page.railWidth; above: roof.full - page.tucked; below: strip.y
     }
 
@@ -554,7 +574,7 @@ FocusScope {
         z: 1
         page: page
         y: roof.barHeight; width: page.railWidth; height: parent.height - y
-        visible: !Theme.narrow && page.shown && !page.planned
+        visible: !Theme.narrow && page.shown && (!page.planned || opacity > 0); enabled: !page.planned
         opacity: page.fading
     }
 
@@ -598,10 +618,10 @@ FocusScope {
 
     // ---- Over all of it --------------------------------------------------------------------
     Loader { id: editor; objectName: "wall-editor"; active: false; asynchronous: page.ahead; source: active ? "FilterEditor.qml" : ""; anchors.fill: parent; z: 5; onLoaded: item.wall = wall }
-    // Both are made ahead, a little with every frame, so that they open at once. Who opens one before that
+    // Both and the list are made ahead, a little with every frame, so that they open at once. Who opens one before that
     // waits for the rest of it.
     property bool ahead: true
-    Timer { interval: 1500; repeat: true; running: page.current && page.shown && !page.busy && !(editor.active && (week.active || page.films)); onTriggered: if (!editor.active) editor.active = true; else if (editor.status !== Loader.Loading) week.active = true }
+    Timer { interval: 1500; repeat: true; running: page.current && page.shown && !page.busy && !(list.kept && editor.active && (week.active || page.films)); onTriggered: if (!list.kept) list.kept = true; else if (list.status === Loader.Loading) return; else if (!editor.active) editor.active = true; else if (editor.status !== Loader.Loading) week.active = true }
 
     // A wall that has not been looked at for a while gives its pictures' memory back.
     Timer { interval: 90000; running: !page.current && page.shown; onTriggered: field.release() }

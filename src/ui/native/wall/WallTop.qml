@@ -36,7 +36,7 @@ FocusScope {
             x: roof.edge; width: 36; height: 36; anchors.verticalCenter: parent.verticalCenter
             focusPolicy: Qt.TabFocus
             tip: roof.plan && !roof.page.direct ? "回海报墙" : "返回"
-            opacity: roof.part(0, 420); transform: Translate { x: Theme.full ? -30 * (1 - roof.part(0, 420)) : 0 }
+            eases: false; opacity: roof.part(0, 420); transform: Translate { x: Theme.full ? -30 * (1 - roof.part(0, 420)) : 0 }
             background: Rectangle { radius: 18; color: back.hot ? "#33ffffff" : "#14ffffff"; border { width: 1; color: "#1fffffff" } Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
             contentItem: Item { Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: back.hot && Theme.full ? -2 : 0; width: 18; height: 18; name: "back"; Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: Theme.time(Theme.quick, "move") } } } }
             onClicked: roof.page.goBack()
@@ -50,9 +50,9 @@ FocusScope {
                 id: name
                 objectName: "wall-name"
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, roof.narrow ? bar.width - brand.x - tools.width - roof.edge - 16 : roof.compact ? 150 : 300)
+                width: Math.min(implicitWidth, roof.narrow ? bar.width - brand.x - tools.width - roof.edge - (roof.plan ? 4 : 16) : roof.compact ? 150 : 300)
                 text: roof.plan ? roof.page.planTitle : roof.page.name
-                font.pixelSize: roof.narrow ? 19 : 22; weight: Font.Bold
+                font.pixelSize: roof.narrow ? roof.plan ? 17 : 19 : 22; weight: Font.Bold
             }
             Label {
                 id: count
@@ -194,7 +194,7 @@ FocusScope {
                         Accessible.role: Accessible.RadioButton; Accessible.checked: lit
                         // One that is cut off at the end of the line grows dim there.
                         readonly property real cut: Math.max(0, x + width + 6 - presetsArea.contentX - presetsArea.width, presetsArea.contentX - x - 6) / width
-                        opacity: come * Math.max(0, 1 - cut * 1.3); transform: Translate { x: Theme.full ? 24 * (1 - preset.come) : 0 }
+                        eases: false; opacity: come * Math.max(0, 1 - cut * 1.3); transform: Translate { x: Theme.full ? 24 * (1 - preset.come) : 0 }
                         background: Rectangle { radius: 18; color: preset.lit ? (preset.hot ? "#26ffffff" : "#00ffffff") : preset.hot ? "#2effffff" : "#14ffffff"; Behavior on color { ColorAnimation { duration: Theme.time(220) } } }
                         contentItem: Item {
                             Row {

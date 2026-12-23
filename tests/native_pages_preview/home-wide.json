@@ -1,0 +1,6 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 8000}, {"wait": 900},
+ {"move": [1200, 1450]}, {"until": "page.shelf.name + page.shelf.chosen", "is": "recentanime-2"},
+ {"eval": "page.shelf.seen(8) === 1 && page.shelf.seen(9) < .5 && page.shelf.seen(10) === 0", "is": true},
+ {"move": [3300, 1450]}, {"wait": 500}, {"eval": "page.shelf.chosen + page.shelf.under", "is": "anime-2"}, {"shot": "wide"},
+ {"eval": "page.shelf.focusWork(10, Qt.TabFocusReason)", "is": true}, {"until": "page.shelf.rail.repeater.itemAt(10).activeFocus && page.shelf.seen(10) === 1", "is": true},
+ {"key": "Return"}, {"until": "keyNow.startsWith('work:')", "is": true}]

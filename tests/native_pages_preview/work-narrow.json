@@ -1,0 +1,5 @@
+[{"until": "page.landed !== false && page.pictures !== null", "is": true}, {"wait": 900}, {"size": [420, 860]}, {"wait": 700}, {"shot": "narrow"},
+ {"eval": "mapToItem(null, 0, 0).y === main.mapToItem(null, 0, 0).y && !buttons.alone", "is": true, "in": "work-more"},
+ {"size": [360, 860]}, {"wait": 500},
+ {"eval": "buttons.alone && mapToItem(null, 0, 0).y === buttons.children[1].mapToItem(null, 0, 0).y", "is": true, "in": "work-more"},
+ {"eval": "bar.width <= bar.room + .5", "is": true, "in": "episodes-order"}, {"shot": "narrower"}]

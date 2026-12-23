@@ -42,8 +42,9 @@ FocusScope {
         open = true;
     }
     function place() { if (anchorItem) from = menu.mapFromItem(anchorItem, 0, 0, anchorItem.width * anchorItem.scale, anchorItem.height * anchorItem.scale) }
-    onWidthChanged: if (open) close(false)
-    onHeightChanged: if (open) close(false)
+    // A window of another size: the keys go back to where they were, unless somebody else has them by now.
+    onWidthChanged: if (open) close(activeFocus)
+    onHeightChanged: if (open) close(activeFocus)
 
     // More of it, which took longer: what is there already stays as it is, with the mark on it, and the pane on its side
     // of the button. It gives way only as far as it has to.

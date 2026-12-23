@@ -9,6 +9,7 @@ T.AbstractButton {
     property real radius: height / 2
     property real give: .96
     property bool ring: true
+    property bool eases: true                      // changes of its opacity take a moment. Not for one that a clock drives: begun anew with every frame it would stand still
     readonly property bool hot: enabled && (hovered || visualFocus)
     signal menuWanted(point at)                    // right button, or the menu key
 
@@ -26,7 +27,7 @@ T.AbstractButton {
     Keys.onMenuPressed: menuWanted(Qt.point(width / 2, height / 2))
 
     Behavior on scale { NumberAnimation { duration: Theme.time(press.down ? 90 : 260, "move"); easing { type: Easing.OutBack; overshoot: press.down ? 0 : 2.2 } } }
-    Behavior on opacity { NumberAnimation { duration: Theme.time(Theme.quick) } }
+    Behavior on opacity { enabled: press.eases; NumberAnimation { duration: Theme.time(Theme.quick) } }
 
     Timer { interval: 550; running: press.hovered && press.tip.length > 0 && !press.down && !Ui.busy && !Ui.openMenu; onTriggered: Ui.showTip(press, press.tip) }
     onHoveredChanged: if (!hovered) Ui.hideTip(press)

@@ -61,6 +61,7 @@ Item {
         id: left
         x: bar.edge; height: parent.height
         spacing: 11
+        visible: !bar.back || Theme.width >= 400                      // else the way back takes its place: the buttons begin right beside it
         transform: Translate { x: bar.aside }
         Picture { width: 30; height: 30; anchors.verticalCenter: parent.verticalCenter; source: "qrc:/web-client/extension/home-art/tigerest.png"; contain: true; fade: 0 }
         Label { visible: Theme.width > 900; text: "Tigerest"; height: parent.height; font.pixelSize: Theme.size.brand; font.letterSpacing: -.65; weight: Font.Bold }

@@ -14,7 +14,7 @@ Press {
     property real edge: 0                          // how high the list is; 0: all of it is in sight
     property real offset: 0                        // how far it is scrolled
     readonly property real whole: edge > 0 && height > 0 && parent ? Math.max(0, Math.min(1, (edge + offset - parent.y) / height, (parent.y + height - offset) / height)) : 1
-    opacity: whole >= 1 ? 1 : Math.max(whole * .8, lift * .9)
+    eases: false; opacity: whole >= 1 ? 1 : Math.max(whole * .8, lift * .9)
 
     objectName: "today-" + modelData.key
     radius: 12; ring: false; give: .985

@@ -29,6 +29,7 @@ FocusScope {
     }
     readonly property real tall: phone ? Math.round(Math.max(63, Math.min(Theme.width * .17, 98))) : Math.round(Theme.scaled(88, 7.6, 152))
     readonly property int rows: Math.ceil(items.length / columns)
+    function shape() { return Math.round(list.cellWidthNow / tall * 1000) / 1000 }      // of a banner, for the preview of a new one
     implicitHeight: rows > 0 ? rows * tall + (rows - 1) * gapX : 0
 
     // ---- What is shown -----------------------------------------------------------------
@@ -71,9 +72,9 @@ FocusScope {
         lay(FlowRepeater.Reorder);
     }
     function dropped() {
-        const id = pulledId, changed = local && local.some((one, index) => one.id !== items[index].id), target = to;
+        const id = pulledId, changed = local && local.some((one, index) => !items[index] || one.id !== items[index].id), target = to;
         pulled = null; pulledId = "";
-        if (changed) moved(id, target); else local = null;
+        if (changed && target) moved(id, target); else { local = null; lay(FlowRepeater.Reorder) }      // the libraries may be others by now
     }
     // Esc, and an order that could not be kept.
     function restore() { if (pulled) pulled.letGo(); pulled = null; pulledId = ""; if (local) { local = null; lay(FlowRepeater.Reorder) } }

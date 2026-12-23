@@ -63,7 +63,6 @@ FocusScope {
     property string option: ""                     // the one the keys are at
     property bool optionKeys: false
     function isChosen(at) { return taken.indexOf(at) >= 0 }
-    function numberOf(at) { return numbers[at] || 0 }
     function word(key, label) { return key === "weekday" ? "周" + label : label }
 
     Topic {

@@ -43,9 +43,11 @@ Cover {
     NumberAnimation { id: counts; target: cover; property: "counted"; from: 0; to: 1; duration: Theme.time(700); easing.type: Easing.OutCubic }
     NumberAnimation { id: fills; target: cover; property: "filled"; duration: Theme.time(700); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } }
 
+    opacity: host ? host.seen(index) : 1
     onHotChanged: if (host) host.look(modelData.id, hot, visualFocus)
     onVisualFocusChanged: if (host && visualFocus) host.look(modelData.id, true, true)
     onActiveFocusChanged: if (host && activeFocus) host.reached(index)
+    HoverHandler { id: rests; onPointChanged: if (cover.host && cover.host.still) cover.host.nudge(rests.point.scenePosition) }
     property bool touched: false                   // by a finger
     PointHandler { id: finger; acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus }
     onPressed: touched = finger.active

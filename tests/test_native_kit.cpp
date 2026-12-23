@@ -63,7 +63,7 @@ public:
     QStringList asked;
     QByteArray agent, more;                                  // more: further lines of an answer that is no picture
     int status = 0;
-    QMap<QString, int> of;                                   // by the start of the path; -1: takes the question and says nothing
+    QMap<QString, int> of;                                   // by the start of the path; -1: takes the question and says nothing; -2: breaks off in the middle of the picture
     qsizetype times(const QString &path) const { return asked.count(u'/' + path); }
     Server()
     {
@@ -79,11 +79,11 @@ public:
                 const QStringList size = parts.value(1).split(u'x');
                 int say = path.startsWith(u"/none") ? 404 : status;
                 for (auto one = of.cbegin(); one != of.cend(); ++one) if (path.startsWith(one.key())) say = one.value();
-                if (say < 0) return;
-                const bool none = say;
+                if (say == -1) return;
+                const bool none = say > 0;
                 const QByteArray body = none ? QByteArray() : png({size.value(0).toInt(), size.value(1).toInt()}, QColor(parts.value(0)), path.contains(u".jpg") ? "JPG" : "PNG");
                 socket->write("HTTP/1.1 " + (none ? QByteArray::number(say) + " No\r\n" + more : QByteArray("200 OK\r\n")) + "Content-Type: image/png\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
-                if (first.value(0) == "GET") socket->write(body);
+                if (first.value(0) == "GET") socket->write(say == -2 ? body.first(body.size() / 2) : body);
                 socket->disconnectFromHost();
             });
             connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
@@ -461,6 +461,44 @@ private slots:
         QVERIFY(!second->got.image.isNull());
     }
 
+    // The network went away in the middle of a picture: that is no word about the picture. It is asked for once more, but not for ever.
+    void aPictureThatBreaksOff()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        server.of["/red"] = -2;
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({500, 500});
+        const auto picture = itemOf(engine, "Picture { width: 80; height: 80; source: \"" + server.at("red-100x100.png").toUtf8() + "\" }", canvas.window);
+        QTRY_VERIFY(picture->property("failed").toBool());
+        server.of.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(picture->property("ready").toBool(), 5000);
+        server.of["/blue"] = -2;
+        const auto other = itemOf(engine, "Picture { width: 80; height: 80; source: \"" + server.at("blue-100x100.png").toUtf8() + "\" }", canvas.window);
+        QElapsedTimer clock;
+        clock.start();
+        for (int more = 0; clock.elapsed() < 2500; ++more) { if (more % 10 == 0) ask(*PictureStore::instance(), server.at(QStringLiteral("green-10x%1.png").arg(10 + more)), {10, 10}); QTest::qWait(10); }
+        QVERIFY(other->property("failed").toBool());
+        QVERIFY2(server.times("blue-100x100.png") <= 5, qPrintable(QString::number(server.times("blue-100x100.png"))));
+    }
+
+    // One that is not there, while the window is drawn to another size by hand.
+    void aMissingPictureIsNotAskedForAtEverySize()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({500, 500});
+        const auto picture = itemOf(engine, "Picture { width: 80; height: 80; source: \"" + server.at("none").toUtf8() + "\" }", canvas.window);
+        QTRY_VERIFY(picture->property("failed").toBool());
+        for (int at = 0; at < 60; ++at) { picture->setSize(QSizeF(81 + at, 81 + at)); QTest::qWait(10); }
+        QTest::qWait(400);
+        QVERIFY(picture->property("failed").toBool());
+        QVERIFY2(server.times("none") <= 3, qPrintable(QString::number(server.times("none"))));
+    }
+
 #ifdef Q_OS_MACOS
     // src/utils/osx/RefusedConnection.c: what connect() says when it is asked how it went, as Qt asks it.
     void aConnectionSaysHowItWent()
@@ -796,6 +834,82 @@ private slots:
         QCOMPARE(flow->next(1, 1, 0), -1);
     }
 
+    // In a wave none is made long before its turn, and each is there when it comes: what is new costs both threads.
+    void aWaveIsMadeAsItComes()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport Tigerest.Native\nFlowRepeater { width: 500; columns: 1; cellHeight: 20; view: Qt.rect(0, 0, 500, 400); delegate: Item { property var modelData; property int index } }", {});
+        std::unique_ptr<FlowRepeater> flow(qobject_cast<FlowRepeater *>(component.create()));
+        QVERIFY2(flow != nullptr, qPrintable(component.errorString()));
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        flow->setParentItem(window.contentItem());
+        QVariantList all;
+        for (int at = 0; at < 60; ++at) all << QVariantMap{{"id", QString::number(at)}};
+        flow->show(all, FlowRepeater::Enter);
+        control.polishItems();
+        QVERIFY2(flow->made() >= 1 && flow->made() <= 4, qPrintable(QString::number(flow->made())));
+        for (float since = 0; since < 0.4f; since += 0.01f) {
+            flow->advance(0.01f);
+            for (int at = 0; at < 20; ++at) QVERIFY2(flow->itemAt(at) || 0.04f + 0.022f * float(at) > since, qPrintable(QString("%1 at %2").arg(at).arg(since)));
+        }
+        for (int at = 0; at < 60; ++at) flow->advance(0.016f);
+        for (int at = 0; at < 20; ++at) QVERIFY(flow->itemAt(at));
+        QVERIFY(!flow->advance(0.016f));
+    }
+
+    // Tab goes on to the next one that is seen, also after the entries have changed places and taken each other's items.
+    void tabGoesFromOneToTheNext()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport Tigerest.Native\nFlowRepeater { width: 500; columns: 5; cellHeight: 50; view: Qt.rect(0, 0, 500, 200); delegate: Item { property var modelData; property int index; activeFocusOnTab: true } }", {});
+        std::unique_ptr<FlowRepeater> flow(qobject_cast<FlowRepeater *>(component.create()));
+        QVERIFY2(flow != nullptr, qPrintable(component.errorString()));
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        flow->setParentItem(window.contentItem());
+        const auto show = [&](const QList<int> &keys) {
+            QVariantList all;
+            for (const int key : keys) all << QVariantMap{{"id", QString::number(key)}};
+            flow->show(all, FlowRepeater::Reorder);
+            control.polishItems();
+            for (int at = 0; at < 200 && flow->advance(0.016f); ++at) QCoreApplication::processEvents();
+        };
+        for (const QList<int> &keys : {QList<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, QList<int>{7, 3, 11, 0, 9, 12, 1}, QList<int>{12, 0, 1, 2, 3, 4, 7, 8}}) {
+            show(keys);
+            for (int at = 0; at + 1 < keys.size(); ++at) QCOMPARE(flow->itemAt(at)->nextItemInFocusChain(), flow->itemAt(at + 1));
+        }
+    }
+
+    // The keyboard was at an entry, then the wheel took it far out of sight, or it is not in the list any more: whoever is given its item
+    // has not been chosen by anybody.
+    void theKeyboardStaysWithItsEntry()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        auto scope = itemOf(engine, "FocusScope { FlowRepeater { objectName: 'flow'; width: 500; columns: 5; cellHeight: 50; view: Qt.rect(0, 0, 500, 200); delegate: Item { property var modelData; property int index } } }", window);
+        auto *flow = scope ? scope->findChild<FlowRepeater *>("flow") : nullptr;
+        QVERIFY(flow);
+        const auto list = [](int from, int to) { QVariantList all; for (int at = from; at < to; ++at) all << QVariantMap{{"id", QString::number(at)}}; return QVariant(all); };
+        const auto settle = [&] { control.polishItems(); for (int at = 0; at < 200 && flow->advance(0.016f); ++at) QCoreApplication::processEvents(); };
+        const auto look = [&](qreal y) { flow->setProperty("view", QRectF(0, y, 500, 200)); settle(); };
+        const auto chosen = [&] { QStringList all; for (int at = 0; at < flow->count(); ++at) if (const QQuickItem *one = flow->itemAt(at); one && one->hasFocus()) all << one->property("modelData").toMap()["id"].toString(); return all.join(' '); };
+        flow->show(list(0, 200), FlowRepeater::Quiet);
+        settle();
+        flow->itemAt(3)->setFocus(true);
+        for (const qreal y : {300, 700, 1200, 1700, 900, 0}) { look(y); QCOMPARE(chosen(), QString("3")); }
+        QVERIFY(flow->alive() < 80);
+        flow->show(list(4, 200), FlowRepeater::Reorder);
+        settle();
+        for (const qreal y : {300, 700, 1200, 1700, 900, 0}) { look(y); QCOMPARE(chosen(), QString()); }
+    }
+
     // ---- the wall
 
     // Zoomed out and in again: what the many small cards took is given back, and no card goes dark meanwhile.
@@ -855,6 +969,66 @@ private slots:
         run(100);
         QCOMPARE(wrong(), QString());
         painter.held.clear();
+    }
+
+    // The filter by season gives a work the poster of that season: the one before is seen until it is there, and goes when there is none.
+    void theOldPosterStaysUntilTheNewOne()
+    {
+        if (!Canvas::draws) QSKIP("nothing is seen here");
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({900, 600});
+        QVERIFY(canvas.begin());
+        Painter painter;
+        PosterField field(canvas.window.contentItem());
+        field.setManualClock(true);
+        field.setLoader(&painter);
+        field.setSize({900, 600});
+        QImage seen;
+        const auto run = [&](int frames) { for (int at = 0; at < frames; ++at) { field.advance(0.016f); seen = canvas.frame(); QTest::qWait(1); } };
+        const auto shows = [&](int poster) {
+            const QColor want = Painter::colorOf(QString::number(poster)), is = seen.pixelColor(field.posterRect(1).center().toPoint());
+            return std::abs(want.red() - is.red()) + std::abs(want.green() - is.green()) + std::abs(want.blue() - is.blue()) <= 12;
+        };
+        const auto with = [](const QString &poster) { QJsonArray all = cards(0, 3); QJsonObject one = all[1].toObject(); one["poster"] = poster; all[1] = one; return all; };
+        field.setCards(cards(0, 3), PosterField::Quiet);
+        run(60);
+        QVERIFY(shows(1));
+        painter.holds = true;
+        field.setCards(with("5"), PosterField::Reorder);
+        run(30);
+        QCOMPARE(painter.held.size(), size_t(1));
+        QCOMPARE(painter.held[0].poster, "5");
+        QVERIFY2(shows(1), "it was dark while the new one was on its way");
+        field.setCards(with("7"), PosterField::Reorder);            // and another one before that came
+        run(10);
+        QVERIFY(shows(1));
+        for (auto &one : std::exchange(painter.held, {})) { QImage image(one.layer, QImage::Format_RGBA8888_Premultiplied); image.fill(Painter::colorOf(one.poster)); one.done(image, false); }
+        run(30);
+        QVERIFY(shows(7));
+        QCOMPARE(field.waiting(), 0);
+        // The server does not answer: what is there stays, and the new one is asked for again. It has none: the old one is not this one's.
+        field.setCards(with("8"), PosterField::Reorder);
+        run(10);
+        for (auto &one : std::exchange(painter.held, {})) one.done({}, true);
+        run(10);
+        QVERIFY(shows(7));
+        QVERIFY(field.filled());
+        field.retry();
+        run(10);
+        QCOMPARE(painter.held.size(), size_t(1));
+        for (auto &one : std::exchange(painter.held, {})) one.done({}, false);
+        run(10);
+        QVERIFY(!shows(7));
+        QVERIFY(field.filled());
+        field.setCards(with("1"), PosterField::Reorder);
+        run(10);
+        for (auto &one : std::exchange(painter.held, {})) { QImage image(one.layer, QImage::Format_RGBA8888_Premultiplied); image.fill(Painter::colorOf(one.poster)); one.done(image, false); }
+        run(40);
+        QVERIFY(shows(1));
+        field.setCards(with(""), PosterField::Reorder);
+        run(10);
+        QVERIFY(!shows(1));
     }
 
     // Until the captions are painted for a new size the old ones are shown: at their place, not cut off or gone.

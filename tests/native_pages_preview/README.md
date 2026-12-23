@@ -56,7 +56,7 @@ One object each; `ms` is how long it takes. A place is `[x, y]` or the `objectNa
 | `{"wait": 300}` | |
 | `{"click": place, "button": "right｜back"}` `{"move": place, "ms": 400}` `{"press": place}` `{"release": 1}` | |
 | `{"wheel": 5, "at": place, "ms": 70}` | notches, down is positive; `"sideways": true`, `"shift": true`; a touchpad: `"phase": "begin｜update｜end｜momentum", "points": 30, "slant": 2` (points, and points the other way); `"fine": true` with `points`: a wheel a program makes smooth, on a Mac |
-| `{"key": "Ctrl+F", "times": 2}` `{"type": "text"}` | |
+| `{"key": "Ctrl+F", "times": 2}` `{"type": "text"}` | Qt's names: `Return` `PgDown` `Escape` `Menu`. An unknown one is a failure, and so is a step with a word that is not in this table |
 | `{"send": ["topic", data]}` | the web page says something |
 | `{"until": "expression", "is": value, "in": "objectName"}` | waits for it, 5 s at most (`ms`); without `in` in the root item |
 | `{"eval": "expression", "is": value}` | at once; without `is` it is printed |

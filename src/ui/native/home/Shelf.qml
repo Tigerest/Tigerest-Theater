@@ -36,6 +36,14 @@ FocusScope {
 
     readonly property real headHeight: phone ? 40 : 44
     readonly property real inner: width - edge * 2
+    // So far the row runs out of the page's column. In a window much wider than the page it does not go on to
+    // the window's edge: the works fade there.
+    readonly property real beside: Math.min(edge, 90)
+    function seen(index) {
+        if (edge <= beside) return 1;
+        const x = index * (cell + spread) - rail.offset;
+        return Math.max(0, Math.min(1, (x + cell + beside) / cell, (inner + beside - x) / cell));
+    }
     readonly property real gap: phone ? 12 : Theme.gap
     readonly property real cell: phone ? Math.round(Math.max(104, Math.min(width * .32, 172))) : Math.floor((inner - gap * (columns - 1)) / columns)
     readonly property real spread: phone ? gap : (inner - cell * columns) / (columns - 1)
@@ -73,8 +81,10 @@ FocusScope {
         cards = kept;
         ids = next;
         if (other && !same) rail.jumpTo(0);
-        // Read again, for example because something was watched: the works change places before the viewer's eyes.
-        lay(same || reason === "data" && !fresh && landing ? FlowRepeater.Quiet : fresh ? FlowRepeater.Enter : FlowRepeater.Reorder);
+        // Read again, for example because something was watched: the works change places before the viewer's eyes,
+        // also while a poster flies back: it asks for its place at every step.
+        if (reason === "data" && !same && !fresh) { still = true; stillAt = null }
+        lay(same ? FlowRepeater.Quiet : fresh ? FlowRepeater.Enter : FlowRepeater.Reorder);
         turned(reason);
     }
     function empty() { ids = []; cards = ({}); lay(FlowRepeater.Reorder); turned("failed") }
@@ -93,16 +103,26 @@ FocusScope {
         if (!on) { if (under === id) under = ""; return }
         if (!keys) under = id;
         if (keys) chose(id, "keys");
-        else if (!rail.moving && !settling()) chose(id, "hover");
+        else if (!rail.moving && !settling()) { still = false; chose(id, "hover") }
     }
     // The page or the works move under a pointer that rests: nothing is chosen before they stand still.
     property bool passing: false
-    property bool landing: false                   // a poster flies back into its place
     function settling() { return passing || Date.now() < flowsUntil }
     Timer { id: flowed; interval: Theme.time(560, "move") + 20; onTriggered: shelf.lookAgain() }
     onPassingChanged: if (!passing) lookAgain()
     Connections { target: rail; function onMovingChanged() { if (!rail.moving) shelf.lookAgain() } }
-    function lookAgain() { if (under && !passing && !rail.moving && cards[under]) chose(under, "hover") }
+    // The works changed places by themselves: another one lies under the pointer now, but nobody pointed at it. It is
+    // chosen as soon as the pointer moves.
+    property bool still: false
+    property var stillAt: null
+    function nudge(at) {
+        if (!still) return;
+        if (!stillAt) { stillAt = at; return }
+        if (Math.hypot(at.x - stillAt.x, at.y - stillAt.y) < 2) return;
+        still = false;
+        if (!settling()) lookAgain();
+    }
+    function lookAgain() { if (under && !still && !passing && !rail.moving && cards[under]) chose(under, "hover") }
     function reached(index) { rail.focusIndex = index }
     function pressed(id, cover) { opened(id, cover) }
     function play(id) { playWanted(id) }
@@ -113,7 +133,7 @@ FocusScope {
     function coverOf(id) { return rail.repeater.itemAt(ids.indexOf(id)) }
     function inSight(id) {
         const at = ids.indexOf(id), x = at * (cell + spread) - rail.offset;
-        return at >= 0 && x > -edge - cell * .5 && x < inner + edge - cell * .5;
+        return at >= 0 && x > -beside - cell * .5 && x < inner + beside - cell * .5;
     }
 
     // ---- The keyboard ----------------------------------------------------------------------
@@ -271,6 +291,11 @@ FocusScope {
             else return;
             event.accepted = true;
         }
+    }
+    // Nobody points at a work that is not seen there.
+    Repeater {
+        model: shelf.edge > shelf.beside ? 2 : 0
+        MouseArea { x: index ? shelf.width - width : 0; y: rail.y; width: shelf.edge - shelf.beside; height: rail.height; hoverEnabled: true }
     }
     // Nothing is known yet: the places of the works.
     Repeater {

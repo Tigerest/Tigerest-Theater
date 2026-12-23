@@ -16,7 +16,7 @@ const stage = `
     window.cover = on => signals.covering(1, on, on ? 'home' : '');
     window.last = topic => published.filter(one => one.topic === topic).at(-1)?.data;
     window.until = async test => { for (let i = 0; i < 400; i++) { const value = await test(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } return null; };
-    window.apiPromise = new Promise(done => setTimeout(() => done({nativePages: native}), 50));   // the web channel answers after all scripts ran
+    window.apiPromise = new Promise(done => document.addEventListener('DOMContentLoaded', () => setTimeout(() => done({nativePages: native}), 50)));   // the web channel answers after all scripts ran
     window.TigerestServer = {kind: 'emby', version: '4.9', identity: {name: 'fixture'}, ready: Promise.resolve('emby')};
     window.jmpInfo = {settings: {home: {displayOrder: 'resume', summaryEntry: 'continue', libraryLayout: ''}, main: {}}, settingsUpdate: [], scriptPath: ''};`;
 const page = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#10131a;color:#fff}</style><body><div id="home"><p id="mark">page</p><div id="host"></div></div><script>${stage}</script>
@@ -87,6 +87,20 @@ withBrowser(routes, async ({evaluate, call}) => {
     await evaluate(`(async () => { await ask('ui', {open: 'homeBanner', id: 'm'}); document.querySelector('.tg-banner-editor [data-restore]').click(); document.querySelector('.tg-banner-editor [data-save]').click(); return true; })()`);
     assert.deepEqual(await evaluate(`until(() => last('home.banner').picture === '' && last('home.banner'))`), {id: 'm', picture: '', x: 50, y: 50});
     console.log('a banner comes over as a JPEG of 1280, and goes');
+
+    // ---- the picture of a banner has the shape of the folder's card, which only the native page knows ----
+    const shape = () => evaluate(`until(() => document.querySelector('.tg-banner-editor .tg-banner-art')).then(node => { const ratio = node.style.aspectRatio; document.querySelector('.tg-banner-editor [data-dismiss]').click(); return ratio; })`);
+    const closed = () => evaluate(`until(() => !document.querySelector('.tg-banner-editor'))`);
+    await closed();
+    await evaluate(`ask('ui', {open: 'homeBanner', id: 'm', ratio: 2.4}).then(() => true)`);
+    assert.equal(await shape(), '2.4 / 1'); await closed();
+    const inside = ratio => evaluate(`(async () => { await ask('ui', {open: 'homeOrganize'${ratio ? ', ratio: ' + ratio : ''}}); document.querySelector('.tg-organize [data-edit=banner]').click(); return true; })()`);
+    await inside('');
+    assert.equal(await shape(), '2.4 / 1', 'opened from 整理首页 it has the shape told last'); await closed();
+    await evaluate(`(async () => { document.querySelector('.tg-organize [data-dismiss]').click(); return until(() => !document.querySelector('.tg-organize')); })()`);
+    await inside(3.2);
+    assert.equal(await shape(), '3.2 / 1', 'or the one told with it'); await closed();
+    await evaluate(`(async () => { document.querySelector('.tg-organize [data-dismiss]').click(); return until(() => !document.querySelector('.tg-organize')); })()`);
 
     // ---- leaving with a dialog open ----
     await evaluate(`ask('ui', {open: 'homeOrganize'}).then(() => { gallery.stop(); return true; })`);

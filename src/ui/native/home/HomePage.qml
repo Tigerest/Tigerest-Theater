@@ -109,7 +109,10 @@ FocusScope {
     // The next one comes by itself, unless the viewer is busy with this one.
     readonly property Item focused: Window.activeFocusItem
     readonly property bool byKeys: focused !== null && focused.visualFocus === true && body.activeFocus
-    readonly property bool turnsByItself: current && !busy && Theme.motion !== Kit.Off && hero.ready && hero.count > 1 && !hero.hovered && !keep.hovered && !recent.hovered
+    // Nor does it in a window that nobody sees: minimised, in the tray, or hidden with the whole program.
+    property bool unseen: false
+    Connections { target: page.Window.window; function onVisibilityChanged(now) { page.unseen = now === Window.Hidden || now === Window.Minimized } }
+    readonly property bool turnsByItself: current && !busy && !unseen && Application.state !== Qt.ApplicationHidden && Theme.motion !== Kit.Off && hero.ready && hero.count > 1 && !hero.hovered && !keep.hovered && !recent.hovered
         && !byKeys && !folders.pulling && !recent.waits && !Ui.openMenu && !area.moving && !keep.moving && !recent.moving && !covered
     readonly property bool covered: !!(nativePages.overlay && nativePages.overlay.open)
     readonly property bool toured: covered && nativePages.overlay.why === "tour"          // the tour explains what is at the top
@@ -132,7 +135,7 @@ FocusScope {
     function openWork(row, id, from) {
         const card = cardOf(row, id);
         if (!card) return;
-        ++menus;
+        Ui.dropMenu();
         const cover = from && from !== hero ? from : shelfOf(row).coverOf(id);
         // From the big picture its own picture goes along, when the page of the work begins with it as well.
         if (from === hero && card.hero.wide !== false && card.hero.art && Kit.rectIn(hero, page).y > Theme.bar - 60) {
@@ -166,33 +169,22 @@ FocusScope {
         gone = {id: entry.id, key: entry.key, at: "today"};
         Ui.openItem({id: entry.id, type: entry.type, title: entry.title, picture: entry.poster, from: art, radius: 6, origin: "home", method: "home.broadcast", args: {key: entry.key}});
     }
-    property int menus: 0                          // asked for so far: an answer that comes late opens none
+    // What Emby offers for it stands below our own two (Ui.askMenu).
     function menuOf(row, id, cover, at) {
-        const card = cardOf(row, id), turn = ++menus;
+        const card = cardOf(row, id), context = card && card.resume ? "resume" : "card";
         if (!card) return;
-        const own = [{id: "own-open", text: "作品详情", icon: "next"}];
-        if (card.resume) own.unshift({id: "own-play", text: card.hero.primary.act === "resume" ? card.hero.primary.text : "继续播放", icon: "play"});
-        const show = more => {
-            // In the meantime the viewer has gone on, or the cover shows another work.
-            if (turn !== menus || !current || busy || Ui.openMenu || cover !== hero && shelfOf(row).coverOf(id) !== cover) return;
-            if (more.length) own[own.length - 1].divider = true;
-            Ui.menu(cover, own.concat(more), (what, entry) => {
+        const own = [{id: "own-open", text: "作品详情", icon: Ui.menuIcon("open")}];
+        if (card.resume) own.unshift({id: "own-play", text: card.hero.primary.act === "resume" ? card.hero.primary.text : "继续播放", icon: Ui.menuIcon("play")});
+        Ui.askMenu(cover, {
+            ask: ["menu", {id: id, context: context}], own: own, always: true, covers: card.resume ? ["play", "resume"] : [],
+            // In the meantime the viewer may have gone on, or the cover may show another work.
+            still: () => current && !busy && (cover === hero || shelfOf(row).coverOf(id) === cover),
+            chosen: (what, entry) => {
                 if (what === "own-play") play(row, id); else if (what === "own-open") openWork(row, id, cover);
-                else Ui.call("menuRun", {id: id, command: entry.command, context: card.resume ? "resume" : "card", rect: rectOf(cover)}, failed);
-            }, {point: at});
-        };
-        // What Emby offers for it is asked for; it is there in a moment, or the own two have to do.
-        let shown = false;
-        const patience = later.createObject(page);
-        patience.triggered.connect(() => { if (!shown) { shown = true; show([]) } patience.destroy() });
-        Ui.call("menu", {id: id, context: card.resume ? "resume" : "card"}, (ok, result) => {
-            if (shown) return;
-            shown = true;
-            const icons = {play: "play", resume: "play", playallfromhere: "play", delete: "trash", favorite: "heart", unfavorite: "heart-on", markplayed: "check", markunplayed: "refresh", download: "download"};
-            show(ok && result && result.commands ? result.commands.map(one => ({id: "web-" + one.id, command: one.id, text: one.name, icon: icons[String(one.id).toLowerCase()] || "", divider: one.divider === true})) : []);
-        });
+                else Ui.call("menuRun", {id: id, command: entry.command, context: context, rect: rectOf(cover)}, failed);
+            }
+        }, {point: at});
     }
-    Component { id: later; Timer { interval: 700; running: true } }
     function rectOf(item) { const rect = Kit.rectIn(item, page); return {x: rect.x, y: rect.y, w: rect.width, h: rect.height} }
 
     // ---- The stage asks --------------------------------------------------------------------
@@ -205,7 +197,7 @@ FocusScope {
         lostKeys = false;
     }
     property bool lostKeys: false
-    function leave() { lostKeys = byKeys; ++menus; resting.stop(); arrival.stop(); came = whole; Ui.hideTip() }
+    function leave() { lostKeys = byKeys; Ui.dropMenu(); resting.stop(); arrival.stop(); came = whole; Ui.hideTip() }
     function giveKeysBack() {
         const item = body.Window.activeFocusItem;
         if (item && item !== body && body.activeFocus) item.forceActiveFocus(Qt.TabFocusReason);
@@ -447,7 +439,7 @@ FocusScope {
                     if (touch && !(marked === id && (lit || tapped === id))) { tapped = id; page.preview(id); return }
                     page.openLibrary(id);
                 }
-                onEdited: id => Ui.call("ui", {open: "homeBanner", id: id, ratio: Math.round(list.cellWidthNow / tall * 1000) / 1000}, page.failed)
+                onEdited: id => Ui.call("ui", {open: "homeBanner", id: id, ratio: shape()}, page.failed)
                 onMoved: (id, to) => Ui.call("home.move", {id: id, to: to}, (ok, result) => { if (!ok) { folders.restore(); page.failed(ok, result) } })
             }
             Today {
@@ -457,6 +449,7 @@ FocusScope {
                 y: Theme.narrow ? folders.y + folders.height + (folders.height ? page.gutter : 0) : page.first
                 width: page.todayWidth
                 height: !Theme.narrow ? page.heroHeight : page.todayShown ? tall : 0
+                z: page.todayShown ? 0 : -1            // the big picture has its room at once: it fades behind it, not over it
                 data_: page.todayLast
                 enabled: page.todayShown
                 passing: area.moving
@@ -477,7 +470,7 @@ FocusScope {
                 columns: page.covers
                 lit: page.source === "keep"
                 wanted: page.rowsWanted
-                passing: area.moving; landing: page.aways.length > 0
+                passing: area.moving
                 summaries: page.prefs.summaries || []; summary: page.prefs.summary || ""; organizeText: page.prefs.organize || "整理首页"
                 opacity: page.here(140)
                 transform: [Translate { y: 18 * (1 - page.here(140)) }, Slip { item: keep }]
@@ -489,7 +482,7 @@ FocusScope {
                 onChosenChanged: before = ids.indexOf(chosen)
                 onMore: page.openLibrary(row.library ? row.library.id : "")
                 onSwitched: value => { page.due = "keep"; Ui.call("home.summary", {value: value}, (ok, result) => { if (!ok && page.due === "keep") page.due = ""; page.failed(ok, result) }) }
-                onOrganize: Ui.call("ui", {open: "homeOrganize"}, page.failed)
+                onOrganize: Ui.call("ui", {open: "homeOrganize", ratio: folders.shape()}, page.failed)
                 onRetry: Ui.call("home.retry", {}, page.failed)
                 HoverHandler { id: overKeep }
 
@@ -520,7 +513,7 @@ FocusScope {
                 columns: page.covers
                 lit: page.source === "recent"
                 wanted: page.rowsWanted
-                passing: area.moving; landing: page.aways.length > 0
+                passing: area.moving
                 opacity: page.here(180)
                 transform: [Translate { y: 18 * (1 - page.here(180)) }, Slip { item: recent }]
                 onChose: (id, how) => page.choose("recent", id, how)

@@ -7,6 +7,7 @@
  {"send": ["view", {"name": "home", "seq": 70, "isBack": true, "phase": "shown"}]}, {"until": "keyNow", "is": "home"}, {"until": "flyer.flying", "is": "false"}, {"wait": 300},
  {"click": "folder-films"}, {"until": "Ui.last.calls.some(one => one === 'home.folder {\"id\":\"films\"}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true}, {"wait": 600},
  {"eval": "page.folderItems.length", "is": "4"},
+ {"eval": "(seen => worded < width * (.53 - (1 - seen) * picture.focusPoint.x) / seen)(width / height / picture.aspect)", "in": "folder-tigerest-favorites", "is": true},
  {"wheel": 4, "at": [210, 420]}, {"until": "page.scrolled"}, {"wait": 900},
  {"click": "keep-films-1"}, {"until": "Ui.last.calls.some(one => one === 'home.open {\"id\":\"films-1\",\"row\":\"keep\"}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true},
  {"until": "flyer.flying", "is": "false"},

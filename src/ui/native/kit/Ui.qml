@@ -40,19 +40,64 @@ QtObject {
     // chosen(id, item). options: {width?, alignRight?, point?: Qt.point in the anchor, title?, closed?}
     property Item openMenu: null
     readonly property Component menuPane: Component { MenuPane {} }
-    function menu(anchor, items, chosen, options) {
-        closeMenu(false);
+    function menu(anchor, items, chosen, options) { dropMenu(); return unfold(anchor, items, chosen, options) }
+    function unfold(anchor, items, chosen, options) {
+        if (openMenu) openMenu.close(false);
         hideTip();
         if (!layer || !items || !items.length) return null;
         openMenu = menuPane.createObject(layer, Object.assign({anchorItem: anchor, items: items, chosen: chosen || null}, options || {}));
         openMenu.gone.connect(function() { ui.openMenu = null });
         return openMenu;
     }
-    readonly property var menuIcons: ({play: "play", resume: "play", playfrombeginning: "refresh", queue: "list", queuenext: "list", shuffle: "dice", instantmix: "dice", trailer: "video", playtrailer: "video", markplayed: "seen", markunplayed: "hidden",
-        favorite: "heart", unfavorite: "heart-on", addtoplaylist: "plus", addtocollection: "plus", download: "download", sync: "download", refresh: "refresh", edit: "tune", editimages: "image", editsubtitles: "subtitles", identify: "search",
-        "delete": "trash", share: "out", record: "video", moremediainfo: "info"})
-    function menuIcon(command) { return menuIcons[String(command).toLowerCase()] || "" }     // of Emby's own commands
-    function closeMenu(giveBack) { if (openMenu) openMenu.close(giveBack !== false) }
+    function closeMenu(giveBack) { dropMenu(); if (openMenu) openMenu.close(giveBack !== false) }
+
+    // The menu of a work (or of the bar): what we can do with it ourselves, and what Emby and its plugins have for it.
+    // They are asked every time, for a command turns over: favorite becomes unfavorite. When the answer takes long the
+    // menu opens with our entries and the rest joins them when it comes. Only what was asked for last opens a menu, and
+    // whoever goes on to something else before it is there gets none.
+    //   about.ask      [method, args], answered as the bridge's menu
+    //   about.own      our entries, if there are any. They are there while Emby has not answered, and then they stay
+    //   about.always   also when it answers in time. Otherwise the menu is Emby's alone then
+    //   about.covers   the commands of Emby that one of ours stands for
+    //   about.chosen   (id, entry); entry.command is set for Emby's
+    //   about.still    () -> false: too late for a menu, something else is shown by now
+    property int asking: 0
+    readonly property Timer patience: Timer { property var then: null; interval: 260; onTriggered: then() }
+    onBusyChanged: if (busy) dropMenu()
+    readonly property Connections touches: Connections { target: Kit; enabled: ui.patience.running; function onTouched() { ui.dropMenu() } }
+    function dropMenu() { ++asking; patience.stop() }          // what was asked for opens nothing any more
+    function askMenu(anchor, about, options) {
+        dropMenu();
+        const turn = asking, own = about.own || [], covers = about.covers || [], still = () => turn === asking && (!about.still || about.still());
+        let menu = null;
+        // word: a line in place of what is not there (yet).
+        const entries = (commands, word) => {
+            const ours = menu !== null || about.always === true || !commands.length, all = own.map(one => Object.assign({}, one));
+            const rest = word ? [{id: "reading", text: word, disabled: true}] : commands.filter(one => !ours || !covers.includes(one.id)).map(ofEmby);
+            if (!ours) return rest;
+            if (all.length && rest.length) all[all.length - 1].divider = true;
+            return all.concat(rest);
+        };
+        patience.then = () => { if (still()) menu = unfold(anchor, entries([], "正在读取更多…"), about.chosen, options) };
+        patience.restart();
+        call(about.ask[0], about.ask[1], (ok, result) => {
+            if (turn !== asking) return;
+            patience.stop();
+            if (menu ? openMenu !== menu : !still()) return;
+            const list = ok && result ? entries(result.commands || []) : own.length ? entries([], "更多操作没有读到") : [];
+            if (!list.length) { closeMenu(); say(ok ? "这里没有更多可做的事" : "菜单没有读到，请再试一次") }
+            else if (menu) menu.put(list);
+            else unfold(anchor, list, about.chosen, options);
+        });
+    }
+    // Of Emby's own commands, and of ours that do the same.
+    readonly property var menuIcons: ({open: "next", play: "play", resume: "play", playallfromhere: "play", playfrombeginning: "restart", restart: "restart", queue: "list", queuenext: "list", shuffle: "dice", instantmix: "dice", trailer: "video", playtrailer: "video",
+        markplayed: "seen", played: "seen", markunplayed: "hidden", unplayed: "hidden", favorite: "heart", addtofavorites: "heart", unfavorite: "heart-on", removefromfavorites: "heart-on", addtoplaylist: "plus", addtocollection: "plus",
+        download: "download", sync: "download", synclocal: "download", convert: "video", record: "video", canceltimer: "close", cancelseriestimer: "close", refresh: "refresh", scan: "refresh", edit: "tune", editmetadata: "tune", editimages: "image",
+        editsubtitles: "subtitles", identify: "search", resetmetadata: "close", mergeversions: "library", multiselect: "check", showmissingepisodes: "lines", lyrics: "lines", copytoclipboard: "lines", moveupinorder: "up", movedowninorder: "down",
+        "delete": "trash", share: "out", manageaccess: "person", leaveshareditems: "person", preview: "image", moremediainfo: "info", info: "info", link: "info"})
+    function menuIcon(command) { const name = String(command).toLowerCase(); return menuIcons[name] || (name.startsWith("removefrom") ? "minus" : "") }
+    function ofEmby(one) { return {id: "emby:" + one.id, command: one.id, text: one.name, icon: menuIcon(one.id), divider: one.divider === true, danger: /^delete/i.test(one.id)} }
 
     // ---- Tips ------------------------------------------------------------------------------
     property Item tipFor: null

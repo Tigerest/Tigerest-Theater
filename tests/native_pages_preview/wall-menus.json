@@ -1,0 +1,16 @@
+[
+ {"until": "page.shown && field.filled && page.dealing === 2000 && page.intro === 2000", "in": "wall-back", "ms": 15000}, {"wait": 300},
+ {"click": [700, 250], "button": "right"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open reading", "ms": 1200},
+ {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open emby:markplayed emby:favorite emby:edit emby:editimages emby:refresh", "ms": 4000}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250},
+ {"click": "strip-menu"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open reading", "ms": 1200},
+ {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open emby:markplayed emby:favorite emby:edit emby:editimages emby:refresh", "ms": 4000}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250},
+ {"click": [700, 250], "button": "right"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open reading"}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250}, {"wait": 1700}, {"eval": "Ui.openMenu", "is": null},
+ {"click": [700, 250], "button": "right"}, {"wait": 60}, {"click": [380, 250], "button": "right"}, {"wait": 2100}, {"eval": "Ui.openMenu.title", "is": "梦之岛"}, {"eval": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open emby:markplayed emby:favorite emby:edit emby:editimages emby:refresh"}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250},
+ {"click": [700, 250], "button": "right"}, {"wait": 60}, {"wheel": 1, "at": [900, 500]}, {"wait": 2100}, {"eval": "Ui.openMenu", "is": null},
+ {"click": [700, 250], "button": "right"}, {"wait": 60}, {"click": "wall-schedule"}, {"until": "week.intro", "is": 2000, "in": "schedule-grid", "ms": 9000}, {"eval": "Ui.openMenu", "is": null}, {"wait": 600},
+ {"click": "entry-1006", "button": "right"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open reading", "ms": 1200},
+ {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open emby:markplayed emby:favorite emby:edit emby:editimages emby:refresh", "ms": 4000}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250},
+ {"eval": "handleBack()", "is": true}, {"until": "page.planned", "is": false, "in": "wall-back", "ms": 4000}, {"wait": 600}, {"click": "segment-list"}, {"until": "rows.count > 0", "in": "list-rows", "ms": 9000}, {"wait": 1200},
+ {"click": [900, 420], "button": "right"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open reading", "ms": 1200},
+ {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "play open emby:markplayed emby:favorite emby:edit emby:editimages emby:refresh", "ms": 4000}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 250}
+]

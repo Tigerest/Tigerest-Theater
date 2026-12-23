@@ -25,16 +25,8 @@ Row {
     // the web page's header and drawer.
     function account() {
         const own = [{id: "userMenu", text: "账户", icon: "person"}, {id: "switchServer", text: "切换服务器", icon: "server", note: session.serverName || ""}, {id: "offline", text: "离线媒体", icon: "download"}, {id: "localFiles", text: "打开本地文件", icon: "folder", divider: true}];
-        const show = more => Ui.menu(person, own.concat(more), (id, item) => { if (item.command) Ui.call("menuRun", {context: "bar", command: item.command}); else tools.go(id) }, {alignRight: true});
-        const early = setTimer(() => show([]));
-        Ui.call("menu", {context: "bar"}, (ok, result) => {
-            if (!early.stop()) return;
-            show(ok && result && result.commands ? result.commands.map(one => ({id: "bar:" + one.id, command: one.id, text: one.name, divider: one.divider})) : []);
-        });
+        Ui.askMenu(person, {ask: ["menu", {context: "bar"}], own: own, always: true, chosen: (id, item) => { if (item.command) Ui.call("menuRun", {context: "bar", command: item.command}); else tools.go(id) }}, {alignRight: true});
     }
-    // The page usually answers at once; if it does not, the menu opens without its entries.
-    function setTimer(then) { patience.then = then; patience.restart(); return {stop: () => { const waits = patience.running; patience.stop(); return waits }} }
-    Timer { id: patience; property var then; interval: 260; onTriggered: then() }
     Connections { target: tools.frame; ignoreUnknownSignals: true; function onFullScreenSwitched(on) { tools.full = tools.frame.isFullScreen() } }
 
     // A click on the bar leaves the keyboard with the page.

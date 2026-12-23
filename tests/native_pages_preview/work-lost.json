@@ -1,0 +1,6 @@
+[
+ {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 9000}, {"wait": 300},
+ {"send": ["view", {"name": "item", "seq": 900, "phase": "before", "itemId": "ghost", "itemType": "Series"}]}, {"until": "keyNow", "is": "work:ghost"}, {"eval": "page.lostAfter = 500", "is": 500}, {"wait": 1500}, {"eval": "page.asks + ' ' + page.lost", "is": "false false"},
+ {"send": ["view", {"name": "item", "seq": 900, "phase": "shown", "itemId": "ghost", "itemType": "Series", "viewId": 77}]}, {"wait": 200}, {"eval": "page.asks + ' ' + page.lost", "is": "true false"}, {"until": "page.lost", "ms": 2000}, {"until": "page.heard", "is": 0}, {"wait": 300}, {"shot": "lost"},
+ {"key": "Return"}, {"until": "page.lost", "is": false, "ms": 1000}, {"until": "page.heard", "is": 1}, {"until": "page.lost", "ms": 2000}
+]

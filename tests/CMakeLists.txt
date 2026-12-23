@@ -643,6 +643,12 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages_shell.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_native_pages_shell_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  if(WIN32)
+    add_test(NAME test_composed_window_webengine
+             COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_composed_window.cjs
+                     $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+    set_tests_properties(test_composed_window_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  endif()
   # The poster wall around a made-up Emby and backend: every way in, filters,
   # search, keys, playback, the way back, the schedule, and the poster flight.
   add_test(NAME test_anime_wall_webengine
@@ -933,6 +939,10 @@ if(Node_EXECUTABLE)
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_live_motion_ui.cjs
                       $<TARGET_FILE:${MAIN_TARGET}> --webengine)
     set_tests_properties(test_live_motion_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+    add_test(NAME test_web_windows_webengine
+             COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_web_windows_ui.cjs
+                      $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+    set_tests_properties(test_web_windows_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     add_test(NAME test_emby_settings_webengine
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_emby_settings_ui.cjs
                       $<TARGET_FILE:${MAIN_TARGET}> --webengine)

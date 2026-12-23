@@ -50,6 +50,9 @@ FocusScope {
     }
     Keys.onLeftPressed: event => { event.accepted = focusOn(focusIndex - 1) }
     Keys.onRightPressed: event => { event.accepted = focusOn(focusIndex + 1) }
+    // The one that had the keyboard is gone: the one in its place has it.
+    readonly property bool bare: activeFocus && row.count > 0 && Window.activeFocusItem === rail
+    onBareChanged: if (bare) Qt.callLater(() => { if (rail.bare) rail.focusOn(Math.min(rail.focusIndex, row.count - 1)) })
     onMostChanged: if (flick.contentX > most) glideTo(most)
 
     HoverHandler { id: over }

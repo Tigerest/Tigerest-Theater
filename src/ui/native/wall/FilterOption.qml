@@ -8,11 +8,19 @@ Item {
     property var modelData                         // "studio/12"
     property int index: -1
     property Item editor
+    // Asked of its own group and not of the one that is shown: while it fades another one is.
+    readonly property string group: String(modelData).split("/")[0]
     readonly property int at: editor.placeIn(modelData)
-    readonly property var says: editor.facet && editor.facet[7][at] || ["", "", ""]          // [value, label, hint?]
-    readonly property string label: editor.word(editor.key, says[1])
-    readonly property bool chosen: editor.isChosen(at)
-    readonly property int number: editor.numberOf(at)
+    readonly property var facet: editor.facets.find(one => one[0] === group) || null
+    readonly property var says: facet && facet[7][at] || ["", "", ""]          // [value, label, hint?]
+    readonly property string label: editor.word(group, says[1])
+    readonly property bool chosen: ((editor.said.draft || {})[group] || []).includes(at)
+    readonly property var last: ({})               // its number, for only those of the group that is shown are told
+    readonly property int number: {
+        const all = (editor.said.counts || {})[group];
+        if (all || last.of !== modelData) { last.of = modelData; last.number = all && all[at] || 0 }
+        return last.number;
+    }
     readonly property bool dry: number === 0 && !chosen
     readonly property bool here: editor.option === modelData && editor.optionKeys
     readonly property color front: chosen ? Theme.ink : over.hovered ? Theme.text : Theme.link

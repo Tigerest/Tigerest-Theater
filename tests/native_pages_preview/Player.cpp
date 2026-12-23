@@ -13,6 +13,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSet>
 #include <QWheelEvent>
 #include <private/qeventpoint_p.h>
 #include <algorithm>
@@ -125,8 +126,9 @@ void Player::glide(QPointF to, int ms, std::function<void()> then)
 void Player::key(const QString &keys)
 {
     const QKeySequence sequence(keys, QKeySequence::PortableText);
-    if (sequence.isEmpty()) { qWarning("no such key: %s", qPrintable(keys)); ++m_failed; return; }
-    const QKeyCombination one = sequence[0];
+    // A name Qt does not know is a key all the same, Key_unknown, and nobody answers it.
+    const QKeyCombination one = sequence.isEmpty() ? QKeyCombination() : sequence[0];
+    if (one.key() == Qt::Key_unknown || one.key() == Qt::Key(0)) { qWarning("no such key: %s", qPrintable(keys)); ++m_failed; return; }
     const QString text = keys.size() == 1 ? keys : one.key() == Qt::Key_Space ? QStringLiteral(" ") : QString();
     QObject *to = m_window;
     QKeyEvent down(QEvent::KeyPress, one.key(), one.keyboardModifiers(), text), up(QEvent::KeyRelease, one.key(), one.keyboardModifiers(), text);
@@ -140,6 +142,9 @@ void Player::next()
     const QJsonObject step = m_steps[m_step++].toObject();
     const auto after = [this](int ms) { QTimer::singleShot(ms, Qt::PreciseTimer, this, &Player::next); };
     const auto has = [&](const char *name) { return step.contains(QLatin1String(name)); };
+    // A word that is misspelt would be passed over, and the step would check less than it says.
+    static const QSet<QString> words{"wait", "click", "button", "move", "press", "release", "wheel", "at", "sideways", "shift", "phase", "points", "slant", "fine", "key", "times", "type", "send", "until", "since", "is", "in", "eval", "shot", "film", "count", "size", "still", "mark", "ms"};
+    for (auto one = step.begin(); one != step.end(); ++one) if (!words.contains(one.key())) { qWarning("a step has no \"%s\"", qPrintable(one.key())); ++m_failed; }
     const int ms = step["ms"].toInt(-1);
     QPointF to;
     if (has("mark")) { m_meter->begin(step["mark"].toString()); return after(0); }

@@ -14,6 +14,7 @@ T.AbstractButton {
     readonly property bool marked: host !== null && host.marked === modelData.id
     readonly property bool hot: enabled && !Ui.busy && (hovered || visualFocus)
     readonly property alias picture: art
+    readonly property real worded: words.x + arrow.x + arrow.width * .7          // as far as the words and their arrow go
     readonly property bool pulled: held_
     property bool touched: false
 
@@ -103,7 +104,12 @@ T.AbstractButton {
                 radius: Theme.narrow ? 11 : 14
                 color: "#171b24"; line: "#16ffffff"; topLight: .05
                 source: folder.own ? folder.own.picture : folder.modelData.art ? "qrc:/web-client/extension/home-art/" + folder.modelData.art + ".png" : ""
-                focusPoint: folder.own ? Qt.point(folder.own.x / 100, folder.own.y / 100) : folder.modelData.focus ? Qt.point(folder.modelData.focus[0] / 100, folder.modelData.focus[1] / 100) : Qt.point(.73, .5)
+                focusPoint: folder.own ? Qt.point(folder.own.x / 100, folder.own.y / 100) : folder.modelData.focus ? Qt.point(aside(folder.modelData.focus[0] / 100), folder.modelData.focus[1] / 100) : Qt.point(.73, .5)
+                // The photos of 我的收藏 begin at .53 of the picture. On a short card they give way, or the arrow would lie on their edge.
+                function aside(x) {
+                    const seen = aspect > 0 ? width / Math.max(1, height) / aspect : 1;       // how much of its width is in sight
+                    return folder.modelData.art !== "favorites" || seen >= 1 ? x : Math.max(0, Math.min(x, (.53 - (folder.worded / width + .015) * seen) / (1 - seen)));
+                }
                 zoom: 1.001 + .07 * folder.closer
                 brightness: 1 + .06 * folder.lift
                 mipmap: true
@@ -117,8 +123,9 @@ T.AbstractButton {
                 glossAt: Qt.point(-1.5 + (folder.px + 1.5 + 2.2 * Math.sin(Math.PI * folder.sweep)) * folder.sweep, -.3 + (folder.py + .3) * folder.sweep)
             }
             Row {
+                id: words
                 anchors { left: parent.left; leftMargin: Math.round(parent.width * .08); verticalCenter: parent.verticalCenter }
-                spacing: 6
+                spacing: 3
                 Label {
                     id: name
                     width: Math.min(implicitWidth, body.width * .84 - 30)
@@ -129,6 +136,7 @@ T.AbstractButton {
                     transform: Translate { x: 3 * folder.lift }
                 }
                 Icon {
+                    id: arrow
                     width: Math.round(name.font.pixelSize * .95); height: width; anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: 1 }
                     name: "next"; color: folder.hot || folder.marked ? Theme.accent : "#ccf6f8fc"
                     transform: Translate { x: 9 * folder.lift }

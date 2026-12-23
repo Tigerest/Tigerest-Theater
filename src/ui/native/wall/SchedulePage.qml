@@ -86,9 +86,8 @@ FocusScope {
         choose(entry);
         if (!entry.id) return;
         if (page && page.askMenu) return page.askMenu(entry.id, item, at || null);
-        call("menu", {id: entry.id}, (ok, result) => {
-            if (ok && result && result.commands) Ui.menu(item, result.commands.map(one => ({id: one.id, text: one.name, divider: one.divider})), command => week.call("menuCommand", {id: entry.id, command: command}), at ? {point: at, title: entry.title} : {title: entry.title});
-        });
+        Ui.askMenu(item, {ask: ["wall.menu", {lib: library, id: entry.id}], own: [{id: "open", text: "作品详情", icon: Ui.menuIcon("open")}],
+            chosen: (what, one) => one.command ? week.call("menuCommand", {id: entry.id, command: one.command}) : open(entry)}, Object.assign({title: entry.title}, at ? {point: at} : {}));
     }
     // The strip follows a pointer that has come to rest: 280 ms within 8 px.
     property Item resting: null

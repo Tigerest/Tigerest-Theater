@@ -197,6 +197,7 @@ private:
         std::shared_ptr<std::atomic<bool>> dropped;
         bool posterAsked = false, queued = false;
         bool posterIn[2] = {}, labelIn[2] = {};        // in the textures shown, in the ones coming
+        bool former = false;                           // the poster shown is the one the card had before: its own is on its way
         qint64 failedAt = 0;
         bool noPicture = false, noServer = false, away = false, leaving = false;
         int askedW = 0; quint64 askedEpoch = 0;        // what the texts were last asked for; 0: they have to be made anew
@@ -219,6 +220,7 @@ private:
     int layerOf(int slot) const { const int from = m_slots[size_t(slot)].from; return from < 0 ? slot : from; }
     void occupy();
     void want(int slot);
+    bool lacksPoster(const Slot &slot) const;
     void askSome();
     void ask(int slot);
     void askLabel(int slot);

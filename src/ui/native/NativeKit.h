@@ -69,6 +69,7 @@ public:
 signals:
     void motionChanged();
     void pullsChanged();
+    void touched();             // a button, a key or the wheel, before any item hears of it
 private:
     // Named, so that there is no constructor without arguments: QML would take that and have a Kit of its own.
     explicit NativeKit(QObject *parent) : QObject(parent) {}

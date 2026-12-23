@@ -107,6 +107,8 @@ private:
     QRectF place(int index) const;
     bool sees(const QRectF &rect, qreal more) const;
     bool fill(double budget);                                            // true: there is more to make
+    float turn(int index) const;
+    void order();
     bool create(int index, bool wave);
     void give(Cell &cell);
     void put(Cell &cell);

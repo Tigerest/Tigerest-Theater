@@ -12,6 +12,7 @@ import "../kit"
 FocusScope {
     id: list
     property WallData data: null                   // hides Item's own default property: see `children` below
+    property bool shows: false                     // it is wanted: without that it has no lines and waits to be used again
     property string focusId
     property bool busy: Ui.busy || !visible
     property real edge: 24
@@ -74,7 +75,7 @@ FocusScope {
     // Lines that pass over each other have a ground of their own for that long, or their words would mix.
     readonly property alias crossing: flowing.running
     function start() {
-        if (!data || !data.ready || placed) return;
+        if (!shows || !data || !data.ready || placed) return;
         placed = true;
         begun = data.view.seq || 0;
         lines.wall = data;
@@ -84,6 +85,10 @@ FocusScope {
         area.jumpTo(back > 0 ? back : toSee(anchor || here));
     }
     onDataChanged: { placed = false; start() }
+    onShowsChanged: {
+        placed = false; keyed = false; current.shown = false; here = focusId;
+        if (shows) { look(); start() } else { rows.change = FlowRepeater.Quiet; lines.wall = null }
+    }
     onFocusIdChanged: if (focusId !== here) { here = focusId; keyed = keyed && rows.activeFocus }
     Component.onCompleted: { here = focusId; look(); start() }
 
@@ -345,7 +350,7 @@ FocusScope {
         WallLines { id: lines; onRead: list.many = rowCount() },
         Timer { id: flowing; interval: 430 },
         Connections {
-            target: list.data
+            target: list.data; enabled: list.shows
             function onFed(y, change, focus) {
                 if (!list.placed) return list.start();
                 const view = list.data.view;

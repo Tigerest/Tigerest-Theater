@@ -190,14 +190,18 @@ Item {
         Flow {
             id: buttons
             width: head.wide ? Math.min(parent.width, 900) : parent.width; spacing: head.wide ? 12 : 9
+            // In a narrow window: where the round ones would not fit beside the first it has the line to itself, and
+            // they say what they are only where all of them stay on one line.
+            readonly property real room: width - main.implicitWidth - head.now.rowButtons.length * (actions.tall + spacing)
+            readonly property bool alone: !head.wide && room < 0
+            readonly property bool worded: head.wide || head.now.rowButtons.length < 4 && (alone || room > 86 * head.now.rowButtons.filter(one => one === "watch" || one === "trailer").length)
             Pill {
                 id: main
                 objectName: "work-play"
                 readonly property var what: head.now.main
                 focus: true
-                // Where the round ones would not fit beside it, it has the line to itself.
-                width: !head.wide && implicitWidth + head.now.rowButtons.length * (actions.tall + buttons.spacing) > buttons.width ? buttons.width : implicitWidth
-                height: actions.tall; look: "main"; letter: 16; side: 26; glyph: what.act === "none" ? "" : what.act === "replay" ? "refresh" : "play"
+                width: buttons.alone ? buttons.width : implicitWidth
+                height: actions.tall; look: "main"; letter: 16; side: 26; glyph: what.act === "none" ? "" : what.act === "replay" ? "restart" : "play"
                 text: what.text; note: what.chip
                 enabled: what.enabled && head.now.known
                 waiting: head.page.waiting === "main"
@@ -217,7 +221,7 @@ Item {
                     id: slot
                     required property string modelData
                     readonly property var what: head.page.button(modelData, head.now.buttons)
-                    readonly property bool worded: ["watch", "trailer"].includes(modelData) && (head.wide || head.now.rowButtons.length < 4)
+                    readonly property bool worded: ["watch", "trailer"].includes(modelData) && buttons.worded
                     sourceComponent: worded ? wordy : round
                     Component {
                         id: wordy
@@ -229,8 +233,8 @@ Item {
                             objectName: "work-" + slot.modelData
                             width: actions.tall
                             lit: slot.what.on === true
-                            glyph: ({favorite: lit ? "heart-on" : "heart", more: "more", trailer: "video", watch: "group"})[slot.modelData] || ""
-                            path: slot.modelData === "played" ? "M12 3.4a8.6 8.6 0 1 0 0 17.2a8.6 8.6 0 1 0 0-17.2M8 12.3l2.8 2.8L16 9.6" : slot.modelData === "restart" ? "M5.2 9.3A7.6 7.6 0 1 1 4.4 13M4.6 4.6v4.9h4.9" : ""
+                            glyph: ({favorite: lit ? "heart-on" : "heart", more: "more", trailer: "video", watch: "group", restart: "restart"})[slot.modelData] || ""
+                            path: slot.modelData === "played" ? "M12 3.4a8.6 8.6 0 1 0 0 17.2a8.6 8.6 0 1 0 0-17.2M8 12.3l2.8 2.8L16 9.6" : ""
                             tip: slot.what.tip
                             Accessible.checkable: slot.what.on !== undefined
                             Accessible.checked: lit
@@ -249,6 +253,7 @@ Item {
         late: 310
         readonly property bool folder: head.now.type === "Series" || head.now.type === "Season"
         readonly property var next: head.page.next
+        readonly property bool measured: next !== null && next.percent > 0 && head.wordsWide > 340      // in less room the words that say it are enough
         y: actions.y + actions.height + (height > 0 ? Math.round(12 * head.room) : 0)
         height: folder ? next === null && head.page.nextTold ? 0 : 36 : head.now.tracks !== null ? Math.max(36, tracks.height) : 0
         transform: [Translate { x: head.page.shift * (1 - last.p) - 26 * head.page.gone }, Translate { y: head.page.slip }]
@@ -268,9 +273,9 @@ Item {
                     id: inside
                     x: 10; height: parent.height; spacing: 12
                     Label { id: place; height: parent.height; text: last.next ? last.next.place : ""; font.pixelSize: 14; weight: Font.Medium; color: Theme.link }
-                    Label { visible: text.length > 0; height: parent.height; width: Math.min(implicitWidth, Math.max(80, head.wordsWide - place.implicitWidth - (last.next && last.next.percent > 0 ? 84 : 0) - (left.text.length ? left.implicitWidth + 12 : 0) - 57)); text: last.next ? last.next.title : ""; font.pixelSize: 14; color: Theme.muted }
+                    Label { visible: text.length > 0; height: parent.height; width: Math.min(implicitWidth, Math.max(80, head.wordsWide - place.implicitWidth - (last.measured ? 84 : 0) - (left.text.length ? left.implicitWidth + 12 : 0) - 57)); text: last.next ? last.next.title : ""; font.pixelSize: 14; color: Theme.muted }
                     Rectangle {
-                        visible: last.next !== null && last.next.percent > 0
+                        visible: last.measured
                         anchors.verticalCenter: parent.verticalCenter; width: 72; height: 3; radius: 1.5; color: "#2effffff"
                         Rectangle { height: 3; radius: 1.5; width: parent.width * (last.next ? Math.min(100, last.next.percent) / 100 : 0); color: Theme.accent }
                     }

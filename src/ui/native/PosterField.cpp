@@ -318,11 +318,15 @@ void PosterField::occupy()
     for (Slot &slot : m_slots) if (slot.index >= 0 && slot.index < count() && !slot.leaving) slot.at = placeOf(slot.index);
 }
 
+bool PosterField::lacksPoster(const Slot &slot) const
+{
+    return !slot.posterAsked && !slot.card.poster.isEmpty() && (m_epoch == m_shownEpoch ? !slot.posterIn[0] || slot.former : !slot.posterIn[1]);
+}
+
 void PosterField::want(int at)
 {
     Slot &slot = m_slots[size_t(at)];
-    const bool poster = !slot.posterAsked && !slot.posterIn[m_epoch == m_shownEpoch ? 0 : 1] && !slot.card.poster.isEmpty();
-    if (slot.queued || !(poster || slot.askedW != m_style.width || slot.askedEpoch != m_epoch)) return;
+    if (slot.queued || !(lacksPoster(slot) || slot.askedW != m_style.width || slot.askedEpoch != m_epoch)) return;
     slot.queued = true;
     m_toAsk.push_back(at);
 }
@@ -347,7 +351,7 @@ void PosterField::ask(int at)
 {
     Slot &slot = m_slots[size_t(at)];
     const int newest = m_epoch == m_shownEpoch ? 0 : 1;
-    if (!slot.posterAsked && !slot.posterIn[newest] && !slot.card.poster.isEmpty() && m_loader) {
+    if (lacksPoster(slot) && m_loader) {
         slot.posterAsked = true;
         if (!slot.dropped || *slot.dropped) slot.dropped = std::make_shared<std::atomic<bool>>(false);
         ++m_asked;
@@ -393,7 +397,11 @@ void PosterField::readLetters()
         if (letter.dropped || letter.slot >= int(m_slots.size())) continue;
         Slot &slot = m_slots[size_t(letter.slot)];
         if (letter.ticket != (letter.label ? slot.labelTicket : slot.ticket) || (letter.epoch != m_epoch && letter.epoch != m_shownEpoch)) continue;
-        if (letter.image.isNull()) { slot.noPicture = true; slot.noServer = letter.noServer; slot.failedAt = m_age.elapsed(); continue; }
+        if (letter.image.isNull()) {
+            slot.noPicture = true; slot.noServer = letter.noServer; slot.failedAt = m_age.elapsed();
+            if (slot.former && !letter.noServer) { slot.former = slot.posterIn[0] = false; slot.ready.set(0); }      // there is none: the one before is not this card's
+            continue;
+        }
         m_ready.append(std::move(letter));
     }
 }
@@ -414,7 +422,7 @@ void PosterField::handOver(float dt)
         bytes += one.image.sizeInBytes();
         m_out[to][one.label].append({one.slot, std::move(one.image)});
         if (one.label) { slot.labelIn[to] = true; slot.labelW[to] = one.width; slot.label[to] = std::move(one.painted); }
-        else slot.posterIn[to] = true;
+        else { slot.posterIn[to] = true; if (to == 0) slot.former = false; }
         if (to == 0) { if (one.label) slot.texts.aim(1, 0.16f); else slot.ready.aim(1, FadeTime); }
     }
     m_ready.remove(0, taken);
@@ -432,7 +440,7 @@ void PosterField::flip()
     m_out[1][0].clear(); m_out[1][1].clear();
     for (Slot &slot : m_slots) {
         slot.posterIn[0] = slot.posterIn[1]; slot.labelIn[0] = slot.labelIn[1]; slot.labelW[0] = slot.labelW[1]; slot.label[0] = slot.label[1];
-        slot.posterIn[1] = slot.labelIn[1] = false;
+        slot.posterIn[1] = slot.labelIn[1] = slot.former = false;
         slot.from = -1;
         if (slot.posterIn[0]) slot.ready.aim(1, FadeTime); else slot.ready.set(0);
         if (slot.labelIn[0]) slot.texts.aim(1, 0.16f); else slot.texts.set(0);
@@ -478,7 +486,12 @@ void PosterField::setCards(std::vector<WallCard> cards, Change change, qreal scr
         const WallCard &card = m_cards[size_t(slot.index)];
         if (!card.sameTexts(slot.card)) slot.askedW = 0;
         // Another picture for the same work: the old one stays until the new one is there.
-        if (card.poster != slot.card.poster) { if (slot.dropped) *slot.dropped = true; slot.ticket = ++m_tickets; slot.posterAsked = slot.noPicture = false; slot.posterIn[m_epoch == m_shownEpoch ? 0 : 1] = false; }
+        if (card.poster != slot.card.poster) {
+            if (slot.dropped) *slot.dropped = true;
+            slot.ticket = ++m_tickets; slot.posterAsked = slot.noPicture = slot.posterIn[1] = false;
+            if (card.poster.isEmpty()) { slot.posterIn[0] = false; slot.ready.set(0); }
+            slot.former = slot.posterIn[0];
+        }
         slot.card = card;
     }
     layout();
