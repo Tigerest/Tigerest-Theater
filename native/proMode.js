@@ -2393,6 +2393,13 @@ function createProMode(player) {
         } else if (bound === 'pause' && !(inside && target.matches('input, select, button'))) {
             event.preventDefault();
             player.proTogglePause();
+        } else if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            // Round within the panels: past the last control wait the window's buttons and the video, and
+            // from there no key leads back.
+            const stops = [...shadow.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled')]
+                .filter(node => node.tabIndex >= 0 && node.checkVisibility({visibilityProperty: true}) && !node.closest('[inert]'));
+            if (event.shiftKey) stops.reverse();
+            if (!inside || target === stops.at(-1)) { event.preventDefault(); stops[0]?.focus(); }
         } else if (!inside) {
             event.preventDefault();
         }

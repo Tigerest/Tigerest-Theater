@@ -13,7 +13,8 @@
 //   and the danmaku page restyles the plugin and stores the setting;
 // - "save as profile" writes a new profile into mpv.conf and switches to it;
 // - options the client owns are refused, keys stay away from the page
-//   underneath, and stopping playback leaves the mode;
+//   underneath, Tab goes round within the panels, and stopping playback
+//   leaves the mode;
 // - the page shows its panels during video-only playback (a local file),
 //   where it is otherwise hidden.
 //
@@ -530,6 +531,53 @@ async function until(check, label, limit = 150) {
             }
             await delay(900);
             assert.equal((await evaluate('window.tigerestProMode.changes()')).length, 3, 'comparing leaves the changes as they were');
+
+            // ---- Tab goes round within the panels ----------------------------
+            // Keys through Qt, as real ones come: from the last control the page would give the keyboard to the window's
+            // buttons and the video. The shader picker is open once: its button is the last one then.
+            const stroke = async (key, modifiers = '') => {
+                assert.equal(await evaluate(`new Promise(done => api.nativePagesTest.key(${JSON.stringify(key)}, ${JSON.stringify(modifiers)}, done))`), true, 'a key through Qt');
+                await delay(60);
+            };
+            const holder = () => evaluate(`new Promise(done => api.nativePagesTest.state(done)).then(state => {
+                const at = window.proTest.root().activeElement;
+                return state.web.focus ? at ? at.textContent.trim().slice(0, 12) || at.type || at.localName : 'nothing in the page' : JSON.stringify(state.focus);
+            })`);
+            const leave = await evaluate('[...window.proTest.root().querySelectorAll(".bar button")].at(-1).textContent');
+            // The desktop's pointer may rest over the video, which then takes the keyboard: it is a small one meanwhile.
+            await evaluate('Promise.resolve(api.player.setProVideoRect(0, 0, 40, 24))');
+            await until(async () => (await property('osd-dimensions')).w < 100, 'the video out of the way');
+            await evaluate('Promise.resolve(api.player.proFocus(false))');
+            await until(async () => await holder() === 'nothing in the page', 'the page with the keyboard');
+            await stroke('Tab');
+            assert.equal(await holder(), '适应', 'with nothing focused Tab begins at the first control');
+            await stroke('Backtab', 'shift');
+            assert.equal(await holder(), '保存为新档位…', 'Shift+Tab on the first control goes to the last');
+            await stroke('Tab');
+            assert.equal(await holder(), '适应', 'and Tab on the last to the first');
+            await stroke('Tab');
+            assert.equal(await holder(), '1:1', 'in between the page goes on by itself');
+            // Every control once, until it is round. What cannot be pressed or seen is no stop: the last one is another
+            // with the changes gone, and a value put back has no arrow.
+            const round = [];
+            for (const end = Date.now() + 25000; Date.now() < end && round.at(-1) !== '适应';) {
+                await stroke('Tab');
+                round.push(await holder());
+            }
+            assert.equal(round.at(-1), '适应', 'round the panels and back: ' + round.join(' | '));
+            assert.ok(round.includes(leave) && round.includes('画质') && round.at(-2) === '保存为新档位…' && round.every(one => !one.startsWith('{')),
+                'the bar, the side panel and its foot: ' + round.join(' | '));
+            await evaluate('window.proTest.button("+ 挂载着色器").click()');
+            await until(() => evaluate('window.proTest.root().activeElement?.placeholder === "搜索名称、用途或文件名"'), 'the search field of the picker');
+            await stroke('a');
+            assert.equal(await evaluate('window.proTest.root().activeElement.value'), 'a', 'a field takes what is typed');
+            await evaluate('window.proTest.button("适应").focus()');
+            await stroke('Backtab', 'shift');
+            assert.equal(await evaluate('window.proTest.root().activeElement.closest(".sheet footer") !== null'), true, 'the last control is the one of the open picker');
+            await stroke('Escape');
+            assert.equal(await evaluate('Boolean(window.proTest.root().querySelector(".sheet")) || !window.tigerestProMode.isActive()'), false, 'Escape closes the picker, not the mode');
+            await evaluate('window.dispatchEvent(new Event("resize"))');
+            await until(async () => (await property('osd-dimensions')).w === small.w, 'the video in its area again');
 
             // ---- where the keyboard goes -----------------------------------
             // "m" toggles mute in mpv and does nothing in the panels.
