@@ -66,7 +66,7 @@ FocusScope {
     function viewed() {
         blank = false;
         const now = wall.view;                                  // `said` may not have heard of it yet
-        if (planned && (now.seq || 0) > (plan.seq || 0)) swap(false);
+        if (weekly && (now.seq || 0) > (plan.seq || 0)) swap(false);
         // A field in which more was typed since keeps its own text.
         const answered = now.textSeq || 0, text = now.controls ? now.controls.text || "" : "";
         if (answered >= typings && roof.search.text !== text) roof.search.text = text;
@@ -123,7 +123,7 @@ FocusScope {
         if (lined) showTop();
         const id = !lined && list.item ? list.item.anchorNow() : "";
         if (!lined && list.item && list.item.activeFocus) field.forceActiveFocus(byKeys ? Qt.TabFocusReason : Qt.OtherFocusReason);
-        Qt.callLater(() => { if (listed !== lined) return; if (id) standAt(id); look.fly(lined) });
+        Qt.callLater(() => { if (!page || listed !== lined) return; if (id) standAt(id); look.fly(lined) });
     }
     // The top stays as it is: nobody scrolled.
     function standAt(id) {
@@ -137,13 +137,17 @@ FocusScope {
 
     // Between the wall and the week.
     property real swapped: 1                                    // 1: the one that is on is all there
+    readonly property bool weekly: turning.running ? turning.goal : planned      // what it is going to be
     function swap(on) {
-        if (planned === on) return;
+        if (weekly === on) return;
         if (on) { ahead = false; week.active = true }
-        if (busy || Theme.motion === 2 || !current) { planned = on; return }
+        turning.stop(); returning.stop();
+        if (busy || Theme.motion === 2 || !current) { planned = on; swapped = 1; return }
+        if (planned === on) { returning.restart(); return }     // turned round before the other was to be seen
         turning.goal = on;
         turning.restart();
     }
+    NumberAnimation { id: returning; target: page; property: "swapped"; to: 1; duration: Theme.time(220); easing.type: Easing.OutCubic }
     SequentialAnimation {
         id: turning
         property bool goal: false
@@ -310,8 +314,8 @@ FocusScope {
     }
     function handleBack() {
         hurry();
-        if (editor.item && editor.item.shown) { editor.item.close(); return true }
-        if (planned) {
+        if (editor.item && (editor.item.shown || editor.item.coming)) { editor.item.close(); return true }
+        if (weekly) {
             if (week.item && week.item.handleBack && week.item.handleBack()) return true;
             if (!direct) { call("schedule", {on: false}); return true }
         }
@@ -328,10 +332,11 @@ FocusScope {
         const rect = field.mapToItem(page, field.posterRect(at));
         return rect.y + rect.height < roof.y + roof.full || rect.y > strip.y ? null : rect;
     }
+    // The end of a flight is for all of them: the view may have changed while it lasted.
     function setAway(id, away) {
         field.setAway(id, away);
-        if (planned && week.item && week.item.setAway) week.item.setAway(id, away);
-        if (listed && list.item && list.item.setAway) list.item.setAway(id, away);
+        if ((planned || !away) && week.item && week.item.setAway) week.item.setAway(id, away);
+        if ((listed || !away) && list.item && list.item.setAway) list.item.setAway(id, away);
     }
     function radiusOf(id) { return planned || listed ? 5 : Theme.radius.card }
     function places() {

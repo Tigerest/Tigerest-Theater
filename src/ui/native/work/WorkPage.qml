@@ -104,18 +104,24 @@ FocusScope {
     property bool early: false                     // the main button was pressed before it was known what it plays
     function hearSeasons(said) { if (!mine(said)) return; seasons = said; if (reading && (said.selected === reading && !said.loading)) reading = "" }
     function hearNext(said) { if (mine(said)) { next = said.episode; nextTold = true; aim() } }
-    // Two rows of the same episode: what is written on its card. (Its calls stay the same as long as there are any.)
-    function differs(a, b) { if (!a || !a.play !== !b.play) return true; for (const name in b) if (typeof b[name] !== "object" && a[name] !== b[name]) return true; return false }
+    // Two rows of the same episode: what is written on its card (names: all that is no call), and whose view its play button speaks of.
+    function written(row) { return row ? Object.keys(row).filter(name => typeof row[name] !== "object") : [] }
+    function differs(a, b, names) {
+        if (!a || !a.play !== !b.play || a.play && a.play[1].view !== b.play[1].view) return true;
+        for (let at = 0; at < names.length; ++at) if (a[names[at]] !== b[names[at]]) return true;
+        return false;
+    }
     function hearEpisodes(said) {
         if (!mine(said)) return;
-        const fresh = {}, ids = said.rows.map(row => { fresh[row.id] = row; return row.id }), was = episodes, moved = !was || was.season !== said.season;
+        // A row that says what it said before stays the same object: its card has nothing to do.
+        const names = written(said.rows[0]), fresh = {}, news = {}, ids = said.rows.map(row => { const old = rows[row.id], other = differs(old, row, names); if (other) news[row.id] = true; fresh[row.id] = other ? row : old; return row.id }), was = episodes, moved = !was || was.season !== said.season;
         const equal = pane.item && pane.item.ids.length === ids.length && ids.every((id, at) => id === pane.item.ids[at]);
         failedSeason = false;
         // Something of the season one is just leaving does not end the wait for the other.
         if (said.season === reading || said.state === "failed") reading = "";
         if (said.season || said.rows.length) missed = "";
         if (moved) rowsBefore = rows;
-        const changed = moved ? null : ids.filter(id => differs(rows[id], fresh[id]));
+        const changed = moved ? null : ids.filter(id => news[id]);
         rows = fresh; page.ids = ids;
         const told = Object.assign({}, said); delete told.rows;
         // What was pressed since stands: this was said before it was heard.
@@ -210,7 +216,7 @@ FocusScope {
     }
     readonly property bool asks: current && !busy && itemId.length > 0 && view.viewId !== undefined && view.phase !== "before" && !told
     Timer { interval: 350; running: page.asks; onTriggered: page.get() }
-    Timer { interval: 8000; running: page.current && !page.busy && page.itemId.length > 0 && !page.told && !page.lost; onTriggered: page.lost = true }
+    Timer { interval: 8000; running: page.asks && !page.lost; onTriggered: page.lost = true }     // counts from when the web page is there: how long that may take is the stage's business
     function get() { Ui.call("work.get", {view: view.viewId}, () => {}) }
     Timer { interval: 220; running: page.current && !page.slow && (page.waits || page.tab === "episodes" && !page.episodes); onTriggered: page.slow = true }
     Timer { interval: 180; running: page.reading.length > 0; onTriggered: page.slowRead = true; onRunningChanged: if (!running) page.slowRead = false }

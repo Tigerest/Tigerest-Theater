@@ -8,7 +8,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QTimer>
 
 FakeHost::FakeHost(QObject *parent) : QObject(parent)
 {
@@ -17,9 +16,28 @@ FakeHost::FakeHost(QObject *parent) : QObject(parent)
     m_state["bar"] = {{"messages", QVariantMap{{"shown", true}, {"unread", 3}}}, {"update", QVariantMap{{"shown", true}, {"actionable", false}, {"label", QStringLiteral("客户端更新")}}}, {"watch", QVariantMap{{"shown", true}, {"label", QStringLiteral("一起看")}}}, {"canSearch", true}, {"scheduleLibraryId", "anime"},
         {"folders", QVariantList{QVariantMap{{"id", "anime"}, {"name", QStringLiteral("番剧")}, {"collectionType", "tvshows"}}, QVariantMap{{"id", "films"}, {"name", QStringLiteral("电影")}, {"collectionType", "movies"}}}}};
     m_state["overlay"] = {{"open", false}, {"input", false}};
+    m_clock.start();
+    m_next.setSingleShot(true);
+    m_next.setTimerType(Qt::PreciseTimer);
+    connect(&m_next, &QTimer::timeout, this, &FakeHost::deliver);
 }
 
 FakeHost::~FakeHost() = default;
+
+void FakeHost::soon(int ms, std::function<void()> what)
+{
+    m_soon.insert({m_clock.elapsed() + std::max(0, ms), ++m_sent}, std::move(what));
+    m_next.start(int(std::max<qint64>(0, m_soon.firstKey().first - m_clock.elapsed())));
+}
+
+void FakeHost::deliver()
+{
+    if (m_soon.isEmpty()) return;
+    if (const qint64 left = m_soon.firstKey().first - m_clock.elapsed(); left > 0) return m_next.start(int(left));
+    const auto what = m_soon.take(m_soon.firstKey());
+    if (!m_soon.isEmpty()) m_next.start(int(std::max<qint64>(0, m_soon.firstKey().first - m_clock.elapsed())));
+    what();
+}
 
 static QByteArray textOf(const QString &path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(); }
 
@@ -72,7 +90,7 @@ int FakeHost::later(const QJSValue &what, int ms)
 {
     const int id = ++m_counter;
     m_timers.insert(id, what);
-    QTimer::singleShot(ms, this, [this, id] {
+    soon(ms, [this, id] {
         QJSValue then = m_timers.take(id);
         if (!then.isCallable()) return;
         const Own own(meter);
@@ -85,7 +103,7 @@ void FakeHost::send(const QString &topic, const QJSValue &data, int delay)
 {
     // As text and back: the page's own objects do not reach the native pages either.
     const QVariant plain = data.toVariant();
-    QTimer::singleShot(delay, this, [this, topic, plain] { publish(topic, plain); });
+    soon(delay, [this, topic, plain] { publish(topic, plain); });
 }
 
 void FakeHost::start()
@@ -98,7 +116,7 @@ void FakeHost::start()
     if (!said(QLatin1StringView("view"))) if (said(QLatin1StringView("home."))) publish("view", QVariantMap{{"name", "home"}, {"phase", "shown"}, {"seq", 1}});
     for (const QVariantList &parts : std::as_const(m_start)) {
         delay += parts.value(2).toInt();
-        if (delay) QTimer::singleShot(delay, this, [this, parts] { publish(parts.value(0).toString(), parts.value(1)); });
+        if (delay) soon(delay, [this, parts] { publish(parts.value(0).toString(), parts.value(1)); });
         else publish(parts.value(0).toString(), parts.value(1));
     }
     if (m_js) if (QJSValue begin = m_js->globalObject().property("start"); begin.isCallable()) if (const QJSValue result = begin.call(); result.isError()) qWarning("answers.js: start(): %s", qPrintable(result.toString()));
@@ -117,7 +135,11 @@ void FakeHost::publish(const QString &topic, const QVariant &data)
     } else if (topic == "reset") {
         NativeKit::forget();
         emit reset();
-    } else emit message(topic, data);
+    } else {
+        QString json;
+        { const Own own(meter); json = QString::fromUtf8(QJsonDocument(QJsonArray{QJsonValue::fromVariant(data)}).toJson(QJsonDocument::Compact)); }
+        emit told(topic, json.sliced(1, json.size() - 2));                    // any value, not only an object
+    }
 }
 
 QString FakeHost::call(const QString &method, const QVariantMap &args, const QJSValue &done)
@@ -153,13 +175,13 @@ QString FakeHost::call(const QString &method, const QVariantMap &args, const QJS
         if (!key.isEmpty()) m_keys[key] = turn;
         const QString topic = message.value("topic").toString();
         const QByteArray json = NativeKit::topics().contains(topic) ? QJsonDocument::fromVariant(message.value("data")).toJson(QJsonDocument::Compact) : QByteArray();
-        QTimer::singleShot(m_latency + message.value("after").toInt(), this, [this, topic, json, data = json.isEmpty() ? message.value("data") : QVariant(), key, turn] {
+        soon(m_latency + message.value("after").toInt(), [this, topic, json, data = json.isEmpty() ? message.value("data") : QVariant(), key, turn] {
             if (!key.isEmpty() && m_keys.value(key) != turn) return;
             if (!json.isEmpty()) return NativeKit::consume(topic, json);
             publish(topic, data);
         });
     }
-    QTimer::singleShot(m_latency, this, [this, id, ok, result] {
+    soon(m_latency, [this, id, ok, result] {
         if (!m_waiting.contains(id)) return;
         QJSValue then = m_waiting.take(id);
         if (!then.isCallable()) return;

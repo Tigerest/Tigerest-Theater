@@ -135,7 +135,7 @@ FocusScope {
         line: "#14ffffff"; topLight: .1
         shadow: "#66000000"; shadowBlur: 44; shadowAt: Qt.point(0, 16)
         focusPoint: Qt.point(.62, .3)
-        fade: Theme.time(620)
+        fade: Theme.time(620); patience: 450
         zoom: hero.near; shift: Qt.point(hero.leanX, hero.leanY)
         shadeLeftColor: "#0a1024"; shadeLeft: hero.phone ? Qt.vector4d(.42, .5, .3, 1.4) : Qt.vector4d(.88, hero.dark, .6, hero.dark + .42)
         shadeLowColor: "#070b1a"; shadeLow: hero.phone ? Qt.vector4d(.86, .5, .56, 1.1) : Qt.vector4d(.5, .16, .3, .6)
@@ -148,7 +148,7 @@ FocusScope {
         visible: !hero.away
         radius: hero.radius
         focusPoint: Qt.point(.5, .28)
-        fade: Theme.time(620)
+        fade: Theme.time(620); patience: 450
         feather: Qt.vector4d(0, .45, 0, 0)
         zoom: hero.near; shift: Qt.point(hero.leanX, hero.leanY)
         // As dark under the end of the words as a wide one.
@@ -222,7 +222,7 @@ FocusScope {
                 text: hero.shown ? hero.shown.hero.title : ""
                 readonly property real usual: hero.phone ? Math.round(Math.max(24, Math.min(Theme.width * .07, 35))) : Theme.width <= 920 ? 31 : Theme.size.hero
                 // A name for two lines is set a little smaller, that the rest keeps its room.
-                readonly property real size: hero.phone || Counting.wide(text) * usual < width ? usual : Math.round(usual * .88)
+                readonly property real size: Counting.wide(text) * usual < width ? usual : Math.round(usual * .88)
                 font { family: Kit.serifFor(title.text); pixelSize: size; letterSpacing: size * .035 }
                 weight: Font.Bold; leading: 1.25
                 wrapMode: Text.Wrap; maximumLineCount: 2

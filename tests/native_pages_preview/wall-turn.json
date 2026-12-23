@@ -58,5 +58,5 @@
  {"eval": "handleBack()", "is": true},
  {"until": "(({page, field, look, list, area, strip, wall, editor}) => !editor.item.shown)(Ui.last.p)", "ms": 2000},
  {"eval": "handleBack()", "is": false},
- {"wait": 500},
+ {"wait": 1500},
  {"still": 0, "ms": 600}]

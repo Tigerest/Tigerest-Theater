@@ -1,0 +1,11 @@
+[
+  {"until": "page.episodes !== null && page.clock === 1000", "is": true, "ms": 9000}, {"wait": 500}, {"click": "episode-show-s1-e2"}, {"wait": 60}, {"size": [1280, 800]},
+  {"wait": 60}, {"size": [1700, 1000]}, {"wait": 900},
+  {"until": "[page.view.itemId, page.opacity, page.scale, page.x, flyer.flying, page.width, page.hero.away].join(' ')", "is": "show-s1-e2 1 1 0 false 1700 false", "ms": 9000},
+  {"click": "bar-back"}, {"wait": 60}, {"size": [1000, 700]}, {"wait": 900},
+  {"until": "[page.view.itemId, page.opacity, page.scale, page.x, flyer.flying, page.width, page.hero.away].join(' ')", "is": "show 1 1 0 false 1000 false", "ms": 9000},
+  {"click": "episodes-order"}, {"wait": 80}, {"size": [1600, 900]}, {"wait": 1000}, {"click": "segment-list"}, {"wait": 80}, {"size": [1280, 720]}, {"wait": 1000},
+  {"eval": "page.layout + page.order", "is": "listdesc"}, {"click": "segment-grid"}, {"wait": 80}, {"size": [1600, 900]}, {"wait": 1000},
+  {"eval": "page.layout + page.order", "is": "griddesc"}, {"click": "tab-cast"}, {"wait": 60}, {"size": [900, 900]}, {"wait": 900}, {"click": "tab-episodes"},
+  {"size": [1600, 900]}, {"wait": 1500}, {"still": 0, "ms": 600}
+]

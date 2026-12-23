@@ -13,7 +13,7 @@
  {"wait": 120}, {"shot": "all"}, {"wait": 700},
  {"until": "loose.visible && loose.text.startsWith('这一季已经播完')", "is": true, "in": "schedule-grid"},
  {"eval": "week.minute = 23 * 60, week.line.at", "is": 1, "in": "schedule-grid"}, {"wait": 700}, {"shot": "later"},
- {"until": "Math.round(columns.itemAt(2).list.itemAt(0).below) + ' ' + Math.round(columns.itemAt(2).list.itemAt(1).below)", "is": "0 26", "in": "schedule-grid"},
+ {"until": "Math.round(columns.itemAt(2).list.itemAt(0).below) + ' ' + Math.round(columns.itemAt(2).list.itemAt(1).below)", "is": "0 28", "in": "schedule-grid"},
  {"eval": "week.minute = 26 * 60, week.line.left", "is": -1, "in": "schedule-grid"},
  {"click": "schedule-mine"},
  {"until": "week.plan.mine && week.entries.length < 9", "in": "schedule-grid"}, {"wait": 700}, {"shot": "mine"},

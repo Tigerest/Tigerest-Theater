@@ -106,7 +106,7 @@ FocusScope {
     property int minute: -1                        // of the day that began at 05:00, as the schedule counts: 25:30 is 1530. A test may set it (fixed)
     property bool fixed: false
     property bool settled: false                   // the line and what it moves may glide
-    readonly property real lineRoom: 26
+    readonly property real lineRoom: 28
     readonly property var line: {                  // where it stands: before the entry `at` of today's column
         const all = plan.entries || [], day = (plan.days || []).find(one => one.today);
         if (!day || minute < 0) return null;
@@ -134,10 +134,17 @@ FocusScope {
     readonly property real gap: width < 1500 ? 10 : 14
     readonly property real letter: Math.round(Theme.scaled(13, .58, 15))
     readonly property int fits: { const room = width - 2 * edge + gap, least = width < 560 ? 172 : 138; return Math.max(1, Math.min(7, Math.floor(room / (least + gap)))) }
-    readonly property real columnWidth: Math.floor((width - 2 * edge + gap) / fits - gap)
+    // The words of a card are drawn once into a picture (see ScheduleCard). It lies on whole pixels of the
+    // screen: sizes that can be divided by four, places rounded to them.
+    readonly property bool whole: !Ui.stage || Ui.stage.zoom === 1
+    readonly property real dots: Screen.devicePixelRatio
+    function onDot(at) { return whole ? Math.round(at * dots) / dots : at }
+    readonly property real step: (width - 2 * edge + gap) / fits
+    readonly property real columnWidth: Math.floor((step - gap) / 4) * 4
     readonly property real pictureWidth: Math.round(Math.max(3.9 * letter, Math.min(66, columnWidth * .25)))
-    readonly property real cardHeight: Math.round(pictureWidth * 1.5) + 16
+    readonly property real cardHeight: Math.round(pictureWidth * 1.5 / 4) * 4 + 16
     readonly property real cardGap: 8
+    readonly property alias moving: area.moving
     readonly property bool sliding: fits < 7
     property int first: 0                          // the day at the left when not all seven fit
     onFitsChanged: slideTo(first)
@@ -158,6 +165,7 @@ FocusScope {
         if (sliding && today >= 0) slideTo(today - (fits > 2 ? 1 : 0));
         area.jumpTo(0);
         Qt.callLater(() => {
+            if (!week) return;
             if (week.line && week.line.at > 0) { const y = week.line.at * (week.cardHeight + week.cardGap); if (y + week.cardHeight * 1.5 > area.height) area.jumpTo(y - area.height * .4) }
             week.settled = true;
         });
@@ -190,6 +198,10 @@ FocusScope {
                     required property int index
                     height: parent.height
                     visible: index === 0 || !Theme.narrow
+                    HoverHandler {
+                        enabled: !!week.mineTip && bit.modelData.some(part => String(part[0]).startsWith("我在追"))      // which works count as that
+                        onHoveredChanged: if (hovered) Ui.showTip(bit, week.mineTip); else Ui.hideTip(bit)
+                    }
                     Item { visible: bit.index > 0; width: 25; height: parent.height; Rectangle { anchors.centerIn: parent; width: 1; height: 13; color: "#26ffffff" } }
                     Repeater { model: bit.modelData; Label { required property var modelData; height: 50; text: modelData[0]; font.pixelSize: week.letter + (bit.index ? 0 : 1); color: modelData[1] ? Theme.text : Theme.muted; weight: modelData[1] ? Font.DemiBold : Font.Normal } }
                 }
@@ -222,16 +234,16 @@ FocusScope {
         Rectangle {
             id: light
             visible: week.today >= 0
-            x: track.x + week.today * (week.columnWidth + week.gap) - 7; y: 0; width: week.columnWidth + 14; height: parent.height + 20
+            x: week.onDot(track.x + week.today * week.step) - 7; y: 0; width: week.columnWidth + 14; height: parent.height + 20
             opacity: week.part(week.today * 55, 500)
             radius: 14
             gradient: Gradient { GradientStop { position: 0; color: Theme.fade(Theme.accent, .13) } GradientStop { position: .5; color: Theme.fade(Theme.accent, .05) } GradientStop { position: 1; color: Theme.fade(Theme.accent, .02) } }
         }
         Item {
             id: track
-            property real to: week.edge - week.first * (week.columnWidth + week.gap)
+            property real to: week.edge - week.first * week.step
             x: to
-            width: 7 * (week.columnWidth + week.gap); height: 50; z: 3
+            width: 7 * week.step; height: 50; z: 3
             Behavior on x { enabled: week.settled; NumberAnimation { duration: Theme.time(420, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
             Repeater {
                 model: 7
@@ -240,7 +252,7 @@ FocusScope {
                     required property int index
                     readonly property var day: week.days[index] || null
                     readonly property bool on: index === week.today
-                    x: index * (week.columnWidth + week.gap); width: week.columnWidth; height: 50
+                    x: week.onDot(index * week.step); width: week.columnWidth; height: 50
                     visible: day !== null
                     opacity: week.part(index * 55, 320) * (day && day.past ? .72 : 1)
                     transform: Translate { y: Theme.full ? 26 * (1 - week.part(name.index * 55, 420)) : 0 }
@@ -260,6 +272,10 @@ FocusScope {
             busy: week.busy
             focus: true
             contentHeight: sheet.height
+            property real above: 0                         // in the window
+            onHeightChanged: above = mapToItem(null, 0, 0).y
+            readonly property real nudge: { const y = above + 10 - contentY; return week.onDot(y) - y }
+            onMovingChanged: if (!moving && week.resting) rest.restart()
             FocusScope {
                 id: sheet
                 width: area.width; height: Math.max(area.height, loose.y + (loose.visible ? loose.height + 26 : 0))
@@ -270,6 +286,7 @@ FocusScope {
                     readonly property rect walkRect: Qt.rect(0, area.contentY, area.width, area.height)
                     property real tallest: 0
                     width: parent.width; height: tallest + 12
+                    transform: Translate { y: area.nudge }
                     focus: true; activeFocusOnTab: true
                     Accessible.role: Accessible.List
                     Accessible.name: week.plan.title || ""
@@ -283,7 +300,7 @@ FocusScope {
                     Repeater {
                         id: columns
                         model: 7
-                        onItemAdded: if (count === 7) Qt.callLater(() => week.deal(FlowRepeater.Quiet))
+                        onItemAdded: if (count === 7) Qt.callLater(() => { if (week) week.deal(FlowRepeater.Quiet) })       // the page may be gone by then
                         Item {
                             id: column
                             required property int index
@@ -292,7 +309,7 @@ FocusScope {
                             property bool entered: true
                             readonly property bool begun: week.intro > index * 55
                             onBegunChanged: if (begun && !entered) { entered = true; flow.enter() }
-                            x: track.x + index * (week.columnWidth + week.gap); y: 10; width: week.columnWidth; height: flow.implicitHeight
+                            x: week.onDot(track.x + index * week.step); y: 10; width: week.columnWidth; height: flow.implicitHeight
                             visible: x > -width && x < week.width
                             opacity: begun ? day && day.past ? .8 : 1 : 0
                             onHeightChanged: Qt.callLater(column.measure)
@@ -315,7 +332,7 @@ FocusScope {
                         id: present
                         readonly property bool on: week.line !== null
                         property real to: on ? week.line.at * (week.cardHeight + week.cardGap) : 0
-                        x: track.x + week.today * (week.columnWidth + week.gap); y: 10 + to - week.cardGap / 2; width: week.columnWidth; height: week.lineRoom + week.cardGap
+                        x: week.onDot(track.x + week.today * week.step); y: 10 + to - week.cardGap / 2; width: week.columnWidth; height: week.lineRoom + week.cardGap
                         visible: opacity > 0; opacity: on ? week.part(week.today * 55 + 320, 400) : 0
                         Behavior on y { enabled: week.settled; NumberAnimation { duration: Theme.time(620, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                         Label { id: nowText; x: 2; height: parent.height; text: week.minute >= 0 ? "现在 " + week.clockText(week.minute) : ""; font.pixelSize: week.letter - 1.5; weight: Font.Bold; color: Theme.accentHi }
@@ -342,7 +359,7 @@ FocusScope {
         }
         // The other days, when not all are in sight.
         WheelHandler { enabled: week.sliding; orientation: Qt.Horizontal; property real sum: 0; onWheel: event => { sum += event.angleDelta.x; if (Math.abs(sum) >= 120) { week.slideTo(week.first - Math.sign(sum)); sum = 0 } } }
-        DragHandler { enabled: week.sliding; acceptedDevices: PointerDevice.TouchScreen; target: null; yAxis.enabled: false; property real from: 0; onActiveChanged: if (active) from = week.first; else week.slideTo(Math.round(from - activeTranslation.x / (week.columnWidth + week.gap))) }
+        DragHandler { enabled: week.sliding; acceptedDevices: PointerDevice.TouchScreen; target: null; yAxis.enabled: false; property real from: 0; onActiveChanged: if (active) from = week.first; else week.slideTo(Math.round(from - activeTranslation.x / week.step)) }
     }
     QtObject { id: week_; readonly property Item it: week }
 

@@ -1,8 +1,12 @@
 #pragma once
+#include <functional>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJSValue>
+#include <QMap>
 #include <QObject>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantMap>
 
 class QJSEngine;
@@ -67,9 +71,16 @@ public:
 signals:
     void enabledChanged(); void connectedChanged(); void sessionChanged(); void viewChanged(); void playbackChanged();
     void prefsChanged(); void barChanged(); void overlayChanged(); void coveringChanged(); void blockedChanged(); void activeChanged();
-    void message(const QString &topic, const QVariant &data);
+    void told(const QString &topic, const QString &json);
     void reset();
 private:
+    // The channel of the client keeps the order of what it carries. So does this, however long the thread was busy.
+    void soon(int ms, std::function<void()> what);
+    void deliver();
+    QElapsedTimer m_clock;
+    QTimer m_next;
+    QMap<std::pair<qint64, int>, std::function<void()>> m_soon;       // by when it is due
+    int m_sent = 0;
     QString m_folder, m_page;
     QList<QVariantList> m_start;
     QVariantMap m_answers;

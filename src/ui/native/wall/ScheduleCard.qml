@@ -14,7 +14,7 @@ Item {
     readonly property alias picture: art
     readonly property bool absent: !modelData.id
     readonly property bool here: week.here === modelData.key
-    readonly property bool hot: over.hovered && !week.busy
+    readonly property bool hot: over.hovered && !week.busy && !week.moving
     readonly property bool ringed: here && week.keyed
     readonly property bool lit: hot || ringed
     readonly property var when: String(modelData.time || "").split(" · ")
@@ -43,13 +43,48 @@ Item {
         opacity: card.week.crossing ? 1 : 0; visible: opacity > 0
         Behavior on opacity { enabled: !card.week.crossing; NumberAnimation { duration: Theme.time(260) } }
     }
-    Rectangle {
+    // The ground and the words are drawn once into a picture of their own: a card that moves is two things to
+    // draw then, not ten.
+    Item {
         anchors.fill: parent
-        radius: Theme.radius.item
-        color: card.here ? Theme.fade(Theme.accent, card.lit ? .17 : .12) : card.lit ? "#20ffffff" : card.absent ? "#07ffffff" : "#0fffffff"
-        border { width: 1; color: card.here ? Theme.fade(Theme.accent, .62) : card.lit ? "#26ffffff" : "#0affffff" }
-        Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } }
-        Behavior on border.color { ColorAnimation { duration: Theme.time(Theme.quick) } }
+        layer.enabled: card.week.whole
+        layer.smooth: true
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radius.item
+            color: card.here ? Theme.fade(Theme.accent, card.lit ? .17 : .12) : card.lit ? "#20ffffff" : card.absent ? "#07ffffff" : "#0fffffff"
+            border { width: 1; color: card.here ? Theme.fade(Theme.accent, .62) : card.lit ? "#26ffffff" : "#0affffff" }
+            Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } }
+            Behavior on border.color { ColorAnimation { duration: Theme.time(Theme.quick) } }
+        }
+        Item {
+            id: words
+            x: art.x + art.width + 11; y: 8; width: card.width - x - 9; height: card.height - 16
+            Label { id: clock; visible: text.length > 0; text: card.clocked ? card.when[0] : ""; font.pixelSize: card.week.letter + 1; weight: Font.Bold; color: card.absent && !card.lit ? Theme.muted : Theme.accentHi; height: Math.round(font.pixelSize * 1.3) }
+            Label { id: number; x: clock.visible ? clock.implicitWidth + 7 : 0; width: parent.width - x; anchors.baseline: clock.visible ? clock.baseline : undefined; text: card.clocked ? card.when[1] || "" : card.when[0]; font.pixelSize: card.week.letter - 1.5; color: card.absent && !card.lit ? Theme.faint : Theme.muted }
+            Label {
+                id: title
+                readonly property real from: clock.visible ? clock.height + 1 : number.text.length ? number.implicitHeight + 1 : 0
+                y: from; width: parent.width; height: implicitHeight
+                text: card.modelData.title || ""; font.pixelSize: card.week.letter; weight: Font.DemiBold; leading: 1.32
+                wrapMode: Text.Wrap; maximumLineCount: Math.max(1, Math.floor((words.height - from - state.height) / Math.round(card.week.letter * 1.32))); verticalAlignment: Text.AlignTop
+                color: card.absent && !card.lit ? Theme.muted : card.here ? Theme.accentHi : Theme.text
+                Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } }
+            }
+            Item {
+                id: state
+                visible: card.state_[1].length > 0
+                anchors.bottom: parent.bottom; anchors.bottomMargin: -1
+                width: parent.width; height: Math.round(card.week.letter * 1.35)
+                Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: card.tone }
+                // The whole of it where there is room, else its last part, 还有 5 集没看, and without the time
+                // that stands above.
+                readonly property string last: card.state_[1].split(" · ").pop()
+                TextMetrics { id: whole; text: card.state_[1]; font: said.font }
+                TextMetrics { id: part; text: state.last; font: said.font }
+                Label { id: said; x: 11; width: parent.width - x; height: parent.height; text: whole.advanceWidth <= width ? card.state_[1] : part.advanceWidth <= width ? state.last : state.last.replace(/ \d+:\d+ /, "").replace(/^(还有 |这周的)/, "").replace(/^更新至第 (\d+) 集$/, "更新至 $1"); font.pixelSize: card.week.letter - 1.5; color: card.state_[0] ? Theme.fade(card.tone, .95) : Theme.faint }
+            }
+        }
     }
     Picture {
         id: art
@@ -63,36 +98,9 @@ Item {
         shadow: Qt.rgba(0, 0, 0, .55 * card.lift); shadowBlur: 16; shadowAt: Qt.point(0, 6)
         Rectangle {
             visible: card.modelData.mine === true
-            x: 4; y: 4; width: mine.implicitWidth + 10; height: 17; radius: 4; color: Theme.accent
+            x: 4; y: 4; width: Math.ceil((mine.implicitWidth + 8) / 4) * 4; height: 16; radius: 4; color: Theme.accent
+            layer.enabled: card.week.whole; layer.smooth: true
             Label { id: mine; anchors.centerIn: parent; text: "在追"; font.pixelSize: 10; weight: Font.Bold; color: Theme.ink }
-        }
-    }
-    Item {
-        id: words
-        x: art.x + art.width + 11; y: 8; width: card.width - x - 9; height: card.height - 16
-        Label { id: clock; visible: text.length > 0; text: card.clocked ? card.when[0] : ""; font.pixelSize: card.week.letter + 1; weight: Font.Bold; color: card.absent && !card.lit ? Theme.muted : Theme.accentHi; height: Math.round(font.pixelSize * 1.3) }
-        Label { id: number; x: clock.visible ? clock.implicitWidth + 7 : 0; width: parent.width - x; anchors.baseline: clock.visible ? clock.baseline : undefined; text: card.clocked ? card.when[1] || "" : card.when[0]; font.pixelSize: card.week.letter - 1.5; color: card.absent && !card.lit ? Theme.faint : Theme.muted }
-        Label {
-            id: title
-            readonly property real from: clock.visible ? clock.height + 1 : number.text.length ? number.implicitHeight + 1 : 0
-            y: from; width: parent.width; height: implicitHeight
-            text: card.modelData.title || ""; font.pixelSize: card.week.letter; weight: Font.DemiBold; leading: 1.32
-            wrapMode: Text.Wrap; maximumLineCount: Math.max(1, Math.floor((words.height - from - state.height) / Math.round(card.week.letter * 1.32))); verticalAlignment: Text.AlignTop
-            color: card.absent && !card.lit ? Theme.muted : card.here ? Theme.accentHi : Theme.text
-            Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } }
-        }
-        Item {
-            id: state
-            visible: card.state_[1].length > 0
-            anchors.bottom: parent.bottom; anchors.bottomMargin: -1
-            width: parent.width; height: Math.round(card.week.letter * 1.35)
-            Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: card.tone }
-            // The whole of it where there is room, else its last part, 还有 5 集没看, and without the time
-            // that stands above.
-            readonly property string last: card.state_[1].split(" · ").pop()
-            TextMetrics { id: whole; text: card.state_[1]; font: said.font }
-            TextMetrics { id: part; text: state.last; font: said.font }
-            Label { id: said; x: 11; width: parent.width - x; height: parent.height; text: whole.advanceWidth <= width ? card.state_[1] : part.advanceWidth <= width ? state.last : state.last.replace(/ \d+:\d+ /, "").replace(/^(还有 |这周的)/, "").replace(/^更新至第 (\d+) 集$/, "更新至 $1"); font.pixelSize: card.week.letter - 1.5; color: card.state_[0] ? Theme.fade(card.tone, .95) : Theme.faint }
         }
     }
     FocusRing { target: null; radius: Theme.radius.item + 3; around: 1; shown: card.ringed }

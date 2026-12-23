@@ -68,7 +68,8 @@ One object each; `ms` is how long it takes. A place is `[x, y]` or the `objectNa
 
 `kit.json` and `stage.json` are run by CTest (`test_native_pages_kit`, `test_native_pages_stage`).
 A page's own steps can be added to `CMakeLists.txt` in the same way.
-`work.json` (pointer) and `work-keys.json` (keyboard, host actions, a film) drive the work page and the episode page.
+`work.json` (pointer), `work-keys.json` (keyboard, host actions, a film) and the other `work-*.json` (hurry, slow and failing answers, menus, resizing) drive the work page and the episode page.
+An episode or a film says when it would end, which is one frame a minute: the last step of `work-keys.json` ends on a film and allows it.
 
 ## The parts, in short
 

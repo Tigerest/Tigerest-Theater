@@ -1,0 +1,8 @@
+[
+  {"until": "page.now.main.act", "is": "resume"}, {"until": "page.failedSeason || page.episodes !== null && page.episodes.state === 'failed'", "is": true, "ms": 9000},
+  {"wait": 700}, {"click": "season-show-s2"}, {"until": "page.reading + '|' + page.failedSeason + '|' + page.missed", "is": "|true|show-s2"}, {"click": "season-show-s1"},
+  {"until": "page.reading + '|' + page.failedSeason + '|' + page.missed", "is": "|true|show-s1"}, {"click": "tab-related"},
+  {"until": "page.sections.similar.state", "is": "failed"}, {"wait": 500}, {"click": "similar-notice"}, {"wait": 300},
+  {"until": "page.sections.similar.state", "is": "failed"}, {"click": "tab-episodes"}, {"wait": 500}, {"click": "episodes-notice"},
+  {"until": "page.reading + '|' + page.failedSeason + '|' + page.missed", "is": "|true|show-s1"}, {"eval": "page.lost", "is": false}, {"wait": 800}, {"still": 0, "ms": 600}
+]

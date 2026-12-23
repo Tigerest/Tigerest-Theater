@@ -24,11 +24,27 @@ FocusScope {
     enabled: shown
     z: 40
 
+    // Between open() and the first thing said about it, it is on its way: Back takes it away then too.
+    property bool coming: false
+    property bool dropped: false
+    property int asked: 0
     function open(key, from) {
+        const turn = ++asked;
         opener = from || Window.activeFocusItem;
-        ask("editorOpen", key ? {key: key} : {});
+        coming = true;
+        dropped = false;
+        Ui.call("wall.editorOpen", Object.assign({lib: library}, key ? {key: key} : {}), (ok, result) => {
+            if (turn === editor.asked) editor.coming = editor.dropped = false;
+            if (!ok && !["gone", "cancelled", "signed-out"].includes(result && result.code)) Ui.say("没有做成，请再试一次");
+        });
     }
-    function close() { if (shown) { ask("editorClose"); fold() } }
+    function close() {
+        if (!shown && !coming) return;
+        dropped = coming;
+        coming = false;
+        ask("editorClose");
+        fold();
+    }
     function ask(name, args) { Ui.call("wall." + name, Object.assign({lib: library}, args || {})) }
 
     // ---- What was said ---------------------------------------------------------------------
@@ -55,6 +71,7 @@ FocusScope {
         onSaid: data => {
             if (data.lib !== editor.library) return;
             if (!data.open) return editor.fold();
+            if (editor.dropped) return;
             const other = !editor.shown || data.key !== editor.said.key;
             editor.turned = other;
             if (other) { editor.term = ""; field.text = ""; editor.option = "" }
@@ -62,7 +79,7 @@ FocusScope {
             editor.fill(other);
             editor.fillTray();
             if (!editor.shown) editor.unfold();
-            Qt.callLater(() => editor.turned = false);
+            Qt.callLater(() => { if (editor) editor.turned = false });
         }
     }
     // An option is known by its group and its place in it: "studio/12".
@@ -217,7 +234,7 @@ FocusScope {
                         color: "#1cffffff"
                         Rectangle { x: 0; anchors.verticalCenter: parent.verticalCenter; width: 3; height: parent.height - 18; radius: 1.5; color: Theme.accent }
                         Behavior on y { enabled: chosenPlate.put && editor.shown; NumberAnimation { duration: Theme.time(360, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
-                        onOnChanged: if (on) Qt.callLater(() => chosenPlate.put = true)
+                        onOnChanged: if (on) Qt.callLater(() => { if (chosenPlate) chosenPlate.put = true })
                     }
                     Row { id: line; visible: false; spacing: 0; Repeater { model: editor.sheet ? editor.facets : []; Item { required property var modelData; required property int index; implicitWidth: { const one = groups.itemAt(index); return one ? one.implicitWidth + 8 : 0 } implicitHeight: 1 } } }
                     Repeater {

@@ -11,14 +11,17 @@ qt_add_resources(native_pages_preview native_shaders PREFIX /shaders BASE ${CMAK
 file(GLOB _art CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/native/home-art/*)
 qt_add_resources(native_pages_preview native_art PREFIX /web-client/extension BASE ${CMAKE_SOURCE_DIR}/native FILES ${_art})
 # Finds Qt's plugins and QML modules when it is started by hand; its libraries have to be in the PATH.
-file(GENERATE OUTPUT $<TARGET_FILE_DIR:native_pages_preview>/qt.conf CONTENT "[Paths]\nPrefix=${QTROOT}\n")
+# A system's own Qt needs no such file, and an empty prefix would mean the folder of the program.
+if(NOT "${QTROOT}" STREQUAL "")
+  file(GENERATE OUTPUT $<TARGET_FILE_DIR:native_pages_preview>/qt.conf CONTENT "[Paths]\nPrefix=${QTROOT}\n")
+endif()
 # Without graphics: no script error, and what the parts do when they are used.
 add_test(NAME test_native_pages_kit COMMAND native_pages_preview --packed --page kit --size 1600x1000 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/kit.json)
 add_test(NAME test_native_pages_stage COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/stage --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage.json)
 add_test(NAME test_native_pages_focus COMMAND native_pages_preview --packed --page ${CMAKE_CURRENT_SOURCE_DIR}/Behind.qml --samples ${CMAKE_CURRENT_SOURCE_DIR}/stage --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-focus.json)
 set_tests_properties(test_native_pages_kit test_native_pages_stage test_native_pages_focus PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-# The poster wall: what the mouse does, what the keys do, its states, and a narrow window; its list, the panel of the filters, the schedule.
-foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-narrow:420x860 wall-list:1600x900 wall-filter:1600x900 wall-schedule:1600x900)
+# The poster wall: what the mouse does, what the keys do, its states, from the posters to the list and back, somebody quick and careless, and a narrow window; its list, the panel of the filters, the schedule.
+foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1440x860 wall-careless:1440x860 wall-narrow:420x860 wall-list:1600x900 wall-filter:1600x900 wall-schedule:1600x900)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)
@@ -26,17 +29,26 @@ foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-narrow
   set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 # The home: what the mouse does, what the keys do, its ways to a work and back with its states, the big picture that
-# turns by itself and comes to rest, a library chosen while the upper row is read again, and a narrow window.
-foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-narrow:420x860)
+# turns by itself and comes to rest, a library chosen while the upper row is read again, a narrow window, and
+# somebody quick and careless, also where every answer takes a second and a half.
+foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)
-  add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size ${_size} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
-  set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  list(REMOVE_AT _steps 0 1)      # what is left: further options
+  add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size ${_size} ${_steps} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
+  set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 # The work page and the episode page: with the pointer, with the keyboard and the remote, and a touchpad that goes on
-# running when the page changes.
-foreach(_steps work work-keys work-wheel)
-  add_test(NAME test_native_pages_${_steps} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/work/journey --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_steps}.json)
-  set_tests_properties(test_native_pages_${_steps} PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# running when the page changes. Then somebody in a hurry: opening and going back at once, everything pressed again
+# and again, keys held down, the window resized while something flies, answers that take 1.5 s (with the menus, which
+# open before Emby has answered), and answers that do not come.
+foreach(_steps work:journey:30 work-keys:journey:30 work-wheel:journey:30 work-careless:journey:30 work-hammered:journey:30 work-held:journey:30 work-resized:journey:30
+    work-slow:journey:1500 work-menus:journey:1500 work-failed:failed:30)
+  string(REPLACE ":" ";" _steps ${_steps})
+  list(GET _steps 0 _name)
+  list(GET _steps 1 _sample)
+  list(GET _steps 2 _latency)
+  add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/work/${_sample} --size 1600x900 --latency ${_latency} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
+  set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

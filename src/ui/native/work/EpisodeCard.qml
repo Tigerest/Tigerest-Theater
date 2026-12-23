@@ -147,7 +147,7 @@ T.AbstractButton {
             readonly property real letter: card.pane.letter
             x: card.list ? body.x + body.width + 22 : 0; y: card.list ? Math.round((parent.height - height) / 2) : body.height + 11
             width: parent.width - x - (card.list ? 20 : 0); height: state.y + state.height + (about.visible ? about.height + 6 : 0)
-            Label { id: number; elide: Text.ElideNone; text: card.row.number || ""; width: text.length ? implicitWidth + Math.round(said.letter * .6) : 0; height: Math.round(said.letter * 1.45); font.pixelSize: Math.round(said.letter * .93); weight: Font.Medium; color: "#97a4bb" }
+            Label { id: number; elide: Text.ElideNone; text: card.row.number || ""; width: implicitWidth > 0 ? implicitWidth + Math.round(said.letter * .6) : 0; height: Math.round(said.letter * 1.45); font.pixelSize: Math.round(said.letter * .93); weight: Font.Medium; color: "#97a4bb" }
             Label { id: title; x: number.width; width: parent.width - x; height: number.height; text: card.row.title || ""; font.pixelSize: said.letter; weight: Font.DemiBold; color: card.row.current ? Theme.accentHi : card.gone ? Theme.muted : "#f5f7fc" }
             Label { id: state; y: number.height + 2; width: parent.width; height: 20; text: (card.list || card.lifted > .5) && card.row.detail ? card.row.detail : card.row.state || ""; font.pixelSize: 13; color: card.row.kind === "begun" ? Theme.link : Theme.muted }
             Label {

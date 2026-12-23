@@ -69,7 +69,7 @@ Item {
             function follow() {
                 const rect = facet.lone ? options.rectOf(options.indexOf(facet.lone[0])) : null;
                 on = rect !== null && rect.width > 0;
-                if (on) { place = rect; x = rect.x; y = rect.y; Qt.callLater(() => mark.placed = mark.on) } else placed = false;
+                if (on) { place = rect; x = rect.x; y = rect.y; Qt.callLater(() => { if (mark) mark.placed = mark.on }) } else placed = false;
             }
             Connections { target: options; function onLayoutDone() { mark.follow() } }
             width: place.width; height: place.height; radius: 6

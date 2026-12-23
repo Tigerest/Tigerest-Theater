@@ -54,5 +54,8 @@
  {"key": "Return"},
  {"until": "keyNow.startsWith('work:')"},
  {"send": ["view", {"name": "wall", "libraryId": "11", "isBack": true, "seq": 90}]}, {"until": "keyNow", "is": "wall:11"}, {"until": "pending === null && !flyer.flying"}, {"wait": 300},
- {"until": "list.here === page.cards.idAt(rows.indexOf(list.here)) && rows.count === 60", "is": true, "in": "list-rows"}
+ {"until": "list.here === page.cards.idAt(rows.indexOf(list.here)) && rows.count === 60", "is": true, "in": "list-rows"},
+ {"wait": 300}, {"eval": "area.jumpTo(0)", "in": "list-rows"},
+ {"eval": "(Ui.last.far = page.cards.idAt(50), Ui.call('wall.preview.back', {lib: '11', id: Ui.last.far}), 1)", "in": "wall-back"},
+ {"until": "list.here === Ui.last.far && area.contentY > 0 && list.placeOf(Ui.last.far) !== null", "is": true, "in": "list-rows"}
 ]

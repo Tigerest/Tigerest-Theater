@@ -85,13 +85,13 @@ FocusScope {
     }
     onDataChanged: { placed = false; start() }
     onFocusIdChanged: if (focusId !== here) { here = focusId; keyed = keyed && rows.activeFocus }
-    Component.onCompleted: { here = focusId; start() }
+    Component.onCompleted: { here = focusId; look(); start() }
 
     // ---- Columns ---------------------------------------------------------------------------
     // Three fold away in a window narrow enough, and two more on a phone's width.
     readonly property real letter: Math.round(Theme.scaled(13, .8, 15))
     readonly property real nameLetter: Math.round(Theme.scaled(14, .95, 17))
-    readonly property real lineHeight: Math.round(Theme.scaled(62, 4, 76))
+    readonly property real lineHeight: Math.round(Theme.scaled(62, 4, 76) / 4) * 4
     readonly property var columns: {
         const share = letter / 13, slim = width < 500, short_ = width < 900, tight = width < 1160, gap = slim ? 10 : tight ? 12 : 18;
         const fixed = {poster: Math.round((lineHeight - 10) / 1.5), quarter: slim ? 74 : (tight ? 124 : 146) * share, eps: (tight ? 88 : 104) * share, score: slim ? 34 : (tight ? 58 : 74) * share,
@@ -111,6 +111,13 @@ FocusScope {
         }
         return all;
     }
+    // Lines are pictures of their words (see ListLine). They lie on whole pixels of the screen, or their letters
+    // would be blurred; with sizes that can be divided by four that is so at 125, 150 and 175 % as well.
+    readonly property bool whole: !Ui.stage || Ui.stage.zoom === 1
+    property real above: 0                         // in the window
+    function look() { above = mapToItem(null, 0, 0).y }
+    onHeightChanged: look()
+    readonly property real nudge: { const y = above + area.y + rows.y - area.contentY; return whole ? Math.round(y * Screen.devicePixelRatio) / Screen.devicePixelRatio - y : 0 }
     function column(name) { return columns[name] || nowhere }
     readonly property var nowhere: ({x: 0, width: 0})
 
@@ -167,7 +174,7 @@ FocusScope {
             Rectangle {
                 id: mark
                 property bool put: false
-                function go(title) { if (title.width <= 0) return; x = title.x + 8; width = title.width - 18; if (!put) Qt.callLater(() => mark.put = true) }
+                function go(title) { if (title.width <= 0) return; x = title.x + 8; width = title.width - 18; if (!put) Qt.callLater(() => { if (mark) mark.put = true }) }
                 visible: put && list.sorted.length > 0 && (list.works.columns || []).some(one => one[0] === list.sorted)
                 y: head.height - 2; height: 2; radius: 1; color: Theme.accent
                 Behavior on x { enabled: mark.put; NumberAnimation { duration: Theme.time(420, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.slide } } }
@@ -224,7 +231,7 @@ FocusScope {
                         const at = rows.indexOf(list.here);
                         found = at >= 0;
                         if (found) to = rows.y + rows.rectOf(at).y;
-                        if (found && !shown) Qt.callLater(() => current.shown = true);
+                        if (found && !shown) Qt.callLater(() => { if (current) current.shown = true });
                     }
                     x: list.edge; y: to; width: rows.width; height: list.lineHeight
                     opacity: on ? 1 : 0; visible: opacity > 0
@@ -245,7 +252,8 @@ FocusScope {
                         if (action === "menu") { if (at < 0) return false; list.askMenu(); return true }
                         return false;
                     }
-                    x: list.edge; y: lines.headed ? -14 : 4; width: body.width - list.edge * 2; height: implicitHeight
+                    x: list.edge; y: lines.headed ? -14 : 4; width: Math.floor((body.width - list.edge * 2) / 4) * 4; height: implicitHeight
+                    transform: Translate { y: list.nudge }
                     columns: 1
                     cellHeight: list.lineHeight
                     view: Qt.rect(0, area.contentY - y, width, area.height)
@@ -345,7 +353,7 @@ FocusScope {
                 list.begun = -1;
                 list.take(view.reason === "view" ? FlowRepeater.Quiet : change);
                 // The place that came with it is the posters' own; the list keeps or leaves its place by the same rule.
-                if (!view.keep) area.jumpTo(view.reason === "back" && Number(view.scroll) > 0 ? Number(view.scroll) : 0);
+                if (!view.keep) area.jumpTo(view.reason !== "back" ? 0 : Number(view.scroll) > 0 ? Number(view.scroll) : toSee(view.focus));
             }
         }
     ]

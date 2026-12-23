@@ -1,0 +1,10 @@
+[
+  {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying && page.now.known", "is": true, "ms": 9000}, {"wait": 500}, {"eval": "page.scroll.jumpTo(0)"},
+  {"wait": 300}, {"click": "work-more"}, {"until": "Ui.openMenu !== null && Ui.openMenu.items.map(one => one.id).join(' ')", "is": "restart trailer shuffle reading"},
+  {"until": "Ui.openMenu.items.slice(0, 3).map(one => one.id).join(' ') + ' ' + Ui.openMenu.items.some(one => one.id === 'emby:edit') + ' ' + Ui.openMenu.items.some(one => one.id === 'reading')", "is": "restart trailer shuffle true false", "ms": 9000},
+  {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"eval": "page.scroll.jumpTo(260)"}, {"wait": 300}, {"click": "episode-show-s1-e2", "button": "right"},
+  {"wait": 60}, {"click": "episode-show-s1-e3", "button": "right"},
+  {"until": "Ui.openMenu !== null && Ui.openMenu.items.map(one => one.id).join(' ')", "is": "play open played reading"},
+  {"until": "Ui.openMenu.items.length > 6 && Ui.openMenu.anchorItem.objectName", "is": "episode-show-s1-e3", "ms": 9000}, {"wait": 1700},
+  {"eval": "Ui.openMenu.anchorItem.objectName", "is": "episode-show-s1-e3"}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 900}, {"still": 0, "ms": 600}
+]

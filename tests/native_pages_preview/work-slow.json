@@ -1,0 +1,16 @@
+[
+  {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 9000}, {"wait": 300}, {"eval": "page.scroll.jumpTo(200)"}, {"click": "season-show-s2"},
+  {"wait": 400}, {"eval": "page.reading", "is": "show-s2"}, {"click": "season-show-s1"}, {"wait": 100}, {"eval": "page.reading", "is": "show-s1"},
+  {"until": "page.reading", "is": "", "ms": 9000}, {"wait": 1800}, {"eval": "page.episodes.season + page.reading", "is": "show-s1"}, {"click": "episodes-order"},
+  {"wait": 60}, {"click": "episodes-order"}, {"wait": 60}, {"click": "episodes-order"}, {"eval": "page.order", "is": "desc"}, {"wait": 1400},
+  {"eval": "page.order", "is": "desc"}, {"until": "page.turns", "is": 0, "ms": 9000}, {"wait": 300}, {"eval": "page.order + page.ids[0]", "is": "descshow-s1-e28"},
+  {"eval": "page.lay('list')"}, {"wait": 700}, {"eval": "page.lay('grid')"}, {"wait": 700}, {"eval": "page.lay('list')"}, {"until": "page.lays", "is": 0, "ms": 9000},
+  {"wait": 300}, {"eval": "page.layout", "is": "list"}, {"eval": "page.lay('grid')"}, {"until": "page.lays", "is": 0, "ms": 9000}, {"click": "tab-related"}, {"wait": 200},
+  {"click": "tab-episodes"}, {"wait": 300}, {"click": "season-show-s2"}, {"wait": 100}, {"eval": "page.scroll.jumpTo(300)"}, {"click": "episode-show-s1-e25"},
+  {"until": "keyNow", "is": "work:show-s1-e25"}, {"wait": 2500}, {"until": "pending === null", "ms": 9000}, {"wait": 500},
+  {"until": "[pending === null, flyer.flying, page.opacity, page.scale, page.x, page.holds, page.clock, page.gone, page.faded, page.hero.away, page.view.itemId === keyNow.slice(5), page.now.title.length > 0, page.reading, Object.values(pages).filter(one => one !== page && one.visible).length].join(' ')", "is": "true false 1 1 0 false 1000 0 0 false true true  0", "ms": 9000},
+  {"eval": "void (handleBack() || Ui.call('back'))"}, {"until": "keyNow", "is": "work:show", "ms": 9000}, {"wait": 2500},
+  {"until": "[pending === null, flyer.flying, page.opacity, page.scale, page.x, page.holds, page.clock, page.gone, page.faded, page.hero.away, page.view.itemId === keyNow.slice(5), page.now.title.length > 0, page.reading, Object.values(pages).filter(one => one !== page && one.visible).length].join(' ')", "is": "true false 1 1 0 false 1000 0 0 false true true  0", "ms": 9000},
+  {"click": "tab-related"}, {"until": "page.sections.similar.state", "is": "ready", "ms": 9000},
+  {"eval": "page.sections.people === undefined || page.sections.people.state === 'ready'", "is": true}, {"wait": 1500}, {"wait": 400}, {"still": 0, "ms": 600}
+]

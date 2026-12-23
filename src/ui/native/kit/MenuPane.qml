@@ -28,7 +28,7 @@ FocusScope {
     property rect from: Qt.rect(0, 0, 0, 0)
     readonly property real leftAt: point ? from.x + point.x : alignRight ? from.x + from.width - wide : from.x
     readonly property real below: point ? from.y + point.y : from.y + from.height + 8
-    readonly property bool upwards: below + tall > height - 12 && (point ? from.y + point.y : from.y) - tall > 12
+    readonly property bool upwards: grown > 0 ? up : below + tall > height - 12 && (point ? from.y + point.y : from.y) - tall > 12
     readonly property real paneX: Math.round(Math.max(12, Math.min(leftAt, width - wide - 12)))
     readonly property real paneY: Math.round(upwards ? (point ? from.y + point.y : from.y - 8) - tall : Math.max(12, Math.min(below, height - tall - 12)))
 
@@ -45,7 +45,13 @@ FocusScope {
     onWidthChanged: if (open) close(false)
     onHeightChanged: if (open) close(false)
 
-    // More of it, which took longer: what is there already stays as it is, with the mark on it.
+    // More of it, which took longer: what is there already stays as it is, with the mark on it, and the pane on its side
+    // of the button. It gives way only as far as it has to.
+    property bool up: false
+    property real lift: 0
+    property real lastY: 0
+    onPaneYChanged: { if (grown > 0) { lift += lastY - paneY; lifting.restart() } lastY = paneY }
+    NumberAnimation { id: lifting; target: menu; property: "lift"; to: 0; duration: Theme.time(260, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } }
     property int there: 0
     property double grown: 0
     property real stood: 0
@@ -53,7 +59,7 @@ FocusScope {
         const id = at >= 0 && items[at] ? items[at].id : "", all = items;
         let same = 0;
         while (same < all.length && same < list.length && all[same].id === list[same].id) ++same;
-        there = same; stood = paneY; grown = Date.now();
+        there = same; stood = paneY; up = upwards; grown = Date.now();
         items = list;
         at = id ? list.findIndex(one => one.id === id) : -1;
         if (at < 0 && byKeys) step(1, same - 1);
@@ -101,6 +107,7 @@ FocusScope {
         x: menu.paneX; y: menu.paneY; width: menu.wide; height: menu.tall
         transformOrigin: menu.point ? (menu.upwards ? Item.BottomLeft : Item.TopLeft) : menu.alignRight ? (menu.upwards ? Item.BottomRight : Item.TopRight) : menu.upwards ? Item.BottomLeft : Item.TopLeft
         opacity: 0; scale: .9
+        transform: Translate { y: menu.lift }
         states: State { when: menu.open; PropertyChanges { pane { opacity: 1; scale: 1 } } }
         transitions: [
             Transition { to: ""; ParallelAnimation { NumberAnimation { property: "opacity"; duration: Theme.time(140); easing { type: Easing.BezierSpline; bezierCurve: Theme.leave } } NumberAnimation { property: "scale"; duration: Theme.time(160, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.leave } } } },

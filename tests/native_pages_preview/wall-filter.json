@@ -80,5 +80,7 @@
  {"click": "editor-close"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"},
  {"size": [1600, 900]}, {"wait": 300},
  {"send": ["prefs", {"motion": "off"}]},
- {"eval": "page.edit('')", "in": "wall-back"}, {"until": "editor.t", "is": 1, "in": "editor-options"}, {"wait": 200}, {"key": "Escape"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"}
+ {"eval": "page.edit('')", "in": "wall-back"}, {"until": "editor.t", "is": 1, "in": "editor-options"}, {"wait": 200}, {"key": "Escape"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"},
+ {"wait": 200}, {"eval": "(page.edit('tag'), Ui.stage.handleBack())", "is": true, "in": "wall-back"}, {"wait": 400},
+ {"until": "editor.item.shown || editor.item.coming || editor.item.visible", "is": false, "in": "wall-back"}, {"until": "keyNow", "is": "wall:11"}
 ]

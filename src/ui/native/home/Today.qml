@@ -15,7 +15,7 @@ FocusScope {
     readonly property real side: phone ? 16 : Math.round(Theme.scaled(14, 1.6, 30))
     readonly property real headHeight: phone ? 48 : 60
     readonly property real cell: phone ? 63 : Math.floor(scrolls ? Math.max(48, body.height * .222) : body.height / fits)
-    readonly property real tall: headHeight + 7 + Math.min(items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
+    readonly property real tall: headHeight + 7 + Math.min(data_.state === "loading" ? fits : items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
     readonly property bool hovered: over.hovered
     signal opened(var entry, Item art)
     signal week()

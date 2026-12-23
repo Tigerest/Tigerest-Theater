@@ -1,0 +1,12 @@
+[
+  {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying"}, {"wait": 300}, {"key": "Tab"}, {"key": "Down"}, {"key": "Down"}, {"key": "Down"},
+  {"until": "stage.Window.activeFocusItem.objectName.startsWith('episode-')"}, {"key": "Right", "times": 45, "ms": 12}, {"wait": 700},
+  {"eval": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e28"}, {"key": "Up", "times": 30, "ms": 12}, {"wait": 700},
+  {"key": "Down", "times": 40, "ms": 12}, {"wait": 700}, {"eval": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e26"},
+  {"key": "Left", "times": 40, "ms": 12}, {"wait": 700}, {"eval": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e1"},
+  {"key": "PgDown", "times": 6, "ms": 20}, {"wait": 600}, {"eval": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e28"},
+  {"key": "PgUp", "times": 6, "ms": 20}, {"wait": 600}, {"eval": "stage.Window.activeFocusItem.objectName.startsWith('episode-show-s1-e')", "is": true}, {"key": "Return"},
+  {"key": "Return"}, {"key": "Return"}, {"until": "keyNow.startsWith('work:show-s1-')"},
+  {"until": "[pending === null, flyer.flying, page.opacity, page.scale, page.x, page.holds, page.clock, page.gone, page.faded, page.hero.away, page.view.itemId === keyNow.slice(5), page.now.title.length > 0, page.reading, Object.values(pages).filter(one => one !== page && one.visible).length].join(' ')", "is": "true false 1 1 0 false 1000 0 0 false true true  0"},
+  {"wait": 200}, {"key": "Tab", "times": 60, "ms": 8}, {"wait": 300}, {"key": "Shift+Tab", "times": 60, "ms": 8}, {"wait": 300}
+]

@@ -24,5 +24,5 @@
  {"click": "tab-chapters"}, {"until": "page.sections.chapters.state", "is": "ready"}, {"until": "page.sections.extras.state", "is": "ready"}, {"wait": 500}, {"shot": "film-chapters"},
  {"click": "tab-facts"}, {"until": "page.sections.info.state", "is": "ready"}, {"wait": 500}, {"shot": "film-facts"},
  {"click": "tab-related"}, {"until": "page.sections.similar.state", "is": "ready"}, {"wait": 500}, {"shot": "film-related"},
- {"wait": 1000}, {"still": 0, "ms": 600}
+ {"wait": 1000}, {"still": 1, "ms": 600}
 ]
