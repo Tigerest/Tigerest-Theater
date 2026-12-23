@@ -55,6 +55,8 @@ FocusScope {
     property var pending: null                     // a work that was opened here and that the web page has not confirmed yet
 
     Accessible.role: Accessible.Pane
+    readonly property var host: Window.window
+    onHostChanged: Kit.watchWheel(host)
     Binding { target: Theme; property: "width"; value: inside.width }
     Binding { target: Theme; property: "height"; value: inside.height }
     Binding { target: Theme; property: "prefs"; value: nativePages.prefs || ({}) }
@@ -357,22 +359,15 @@ FocusScope {
         // new one hears it after a pause. What a touchpad sends after the fingers have left never opens it.
         MouseArea {
             id: gate
-            property double last: 0
-            property bool closed: false
-            function shut() { if (Date.now() - last <= 120) closed = true }
+            property int running: -1
+            function shut() { running = Kit.wheelGesture() }
             objectName: "wheel-gate"
             anchors.fill: parent; z: 20
             acceptedButtons: Qt.NoButton
             // A wheel with notches does not run on by itself: whoever goes on turning it means the new page. Windows tells no
             // phase for a touchpad either, but parts of a notch.
             function notched(wheel) { return wheel.phase === Qt.NoScrollPhase && (Qt.platform.os === "osx" || wheel.angleDelta.x % 120 === 0 && wheel.angleDelta.y % 120 === 0) }
-            onWheel: wheel => {
-                if (notched(wheel)) { wheel.accepted = false; return }
-                const now = Date.now();
-                if (closed && now - last > 120 && wheel.phase !== Qt.ScrollMomentum) closed = false;
-                last = now;
-                wheel.accepted = closed;
-            }
+            onWheel: wheel => { wheel.accepted = !notched(wheel) && Kit.wheelGesture() === running }
         }
     }
 

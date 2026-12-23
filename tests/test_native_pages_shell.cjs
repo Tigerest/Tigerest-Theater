@@ -15,6 +15,7 @@ const asked=[],covers=[],answers={back:{handled:true}},keys=[];
 document.addEventListener('keydown',event=>keys.push(event.key));
 async function start(){
     native=(await window.apiPromise).nativePages;
+    await window.TigerestNativePages?.ready;   // the client's own script asks too, and its refusal would end this page's
     window.api.system.hello('fixture');   // a remote's keys go to the page from now on
     native.requested.connect((from,id,method,json)=>{asked.push([method,JSON.parse(json)]);native.answer(from,id,true,JSON.stringify(answers[method]??{}));});
     native.covering.connect((from,on,name)=>{

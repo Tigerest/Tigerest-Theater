@@ -21,10 +21,11 @@ module.exports=(routes,work,{stage='',shots='',geometry='2700,80,1280,800',setti
         native.until=async(check,what,limit=5000)=>{
             let state;
             for(const end=Date.now()+limit;Date.now()<end;await delay(40)){state=await native.state();if(check(state))return state;}
-            throw Error('waited for '+what+': '+JSON.stringify(state));
+            const log=withBrowser.clientLog(context.profile).split('\n').filter(line=>/Native pages|LoadRequest|process ended|\.qml/.test(line)).slice(-20).join('\n');
+            throw Error('waited for '+what+': '+JSON.stringify(state)+'\n'+log);
         };
         await work({...context,native});
-    },{gpu:true,...options,prepareProfile:async(profile,folder,...rest)=>{
+    },{gpu:true,...options,args:['--log-level','debug',...(options.args??[])],prepareProfile:async(profile,folder,...rest)=>{
         fs.writeFileSync(path.join(folder,'storage.json'),JSON.stringify({version:VERSION,sections:{state:{geometry}}}));
         await prepareProfile?.(profile,folder,...rest);
     },settings:{...settings,main:{nativePages:true,...settings.main}}}).finally(()=>{
