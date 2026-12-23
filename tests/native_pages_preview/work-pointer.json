@@ -4,5 +4,6 @@
  {"move": "season-show-s2"}, {"wait": 60}, {"cursor": "hand"},
  {"move": "tab-cast"}, {"wait": 60}, {"cursor": "hand"},
  {"move": "episode-show-s1-e1"}, {"wait": 60}, {"cursor": "hand"},
- {"eval": "(page.scroll.jumpTo(page.stuckFrom + 130), 1)"}, {"wait": 500}, {"eval": "mapToItem(null, 0, 0).x < 560 && mapToItem(null, 0, 0).x + width > 560 && mapToItem(null, 0, 0).y < 92", "is": true, "in": "episode-show-s1-e2"}, {"move": [560, 92]}, {"wait": 80}, {"cursor": "arrow"}, {"click": [560, 92]}, {"wait": 600}, {"eval": "keyNow", "is": "work:show"}
+ {"eval": "(page.scroll.jumpTo(page.stuckFrom + 130), 1)"}, {"wait": 500}, {"eval": "mapToItem(null, 0, 0).x < 560 && mapToItem(null, 0, 0).x + width > 560 && mapToItem(null, 0, 0).y < 92", "is": true, "in": "episode-show-s1-e2"}, {"move": [560, 92]}, {"wait": 80}, {"cursor": "arrow"}, {"click": [560, 92]}, {"wait": 600}, {"eval": "keyNow", "is": "work:show"},
+ {"eval": "(Ui.said('已经加入收藏，随时可以在我的收藏里找到它', '', () => {}), 1)"}, {"wait": 1200}, {"eval": "(Ui.last = {notice: notice}, up)", "is": true, "in": "notice"}, {"fingers": [["notice", 0, 0]]}, {"wait": 300}, {"fingers": [[700, 300]]}, {"wait": 300}, {"fingers": []}, {"until": "Ui.last.notice.up", "is": false, "ms": 5000}
 ]

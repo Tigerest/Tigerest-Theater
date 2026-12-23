@@ -41,7 +41,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: text.text
-        HoverHandler { id: over; blocking: true }
+        HoverHandler { id: over; blocking: true; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }      // a finger that slides off is not told of on a page at rest
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }      // not what is under it
         Picture { anchors.fill: parent; radius: height / 2; color: "#f5262c38"; line: "#1fffffff"; shadow: "#80000000"; shadowBlur: 40; shadowAt: Qt.point(0, 12) }
         Row {
