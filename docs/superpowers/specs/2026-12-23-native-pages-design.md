@@ -1,8 +1,8 @@
 # 3.3.8 原生页面：首页、海报墙、作品详情、单集详情（设计，2026-12-23）
 
-状态：设计稿，正在实现。这是 4.0.0「全部改用 Qt Quick」的第一步（路线图 `docs/superpowers/plans/2026-12-23-qt-quick-4.0.0.md`）。
+状态：设计稿，正在实现。这是 4.0.0「全部改用 Qt Quick」的第一步。
 
-现状的细节不在这里重复，见 `D:/CodexDeps/release-3.3.8/notes/`：`home.md`、`wall.md`、`detail.md`、`bridge.md`、`shell.md`、`motion.md`、`render.md`。这份文档只写**决定**；和笔记冲突时以这里为准。
+现状的细节不在这里重复，见开发时的本地笔记（不进仓库）：`home.md`、`wall.md`、`detail.md`、`bridge.md`、`shell.md`、`motion.md`、`render.md`。这份文档只写**决定**；和笔记冲突时以这里为准。
 
 ## 一、用户要什么
 
@@ -143,7 +143,7 @@ home/  wall/  work/  各页
 | 模型脚本 | Node 测试，和现有的一样。规则函数不改，Swift 对照用例不变 |
 | 桥（C++） | Qt Test：身份检查、换代、编号、大小、超时 |
 | QML 页面 | 预览程序 `native_pages_preview`：假主机按样本回放消息，QML 可以从源码目录直接载入，能截图、能模拟鼠标键盘、能量每帧两个线程的耗时 |
-| 样本 | 合成的样本进仓库：`tests/fixtures/native-pages/<页>/`；真实片库的样本只放 `D:/CodexDeps/release-3.3.8/fixtures-private/`，**不进仓库** |
+| 样本 | 合成的样本进仓库：`tests/fixtures/native-pages/<页>/`；真实片库的样本只放在本机，**不进仓库** |
 | 整个客户端 | 现有的测试默认关掉原生页面（`tests/community_browser.cjs`），行为应与 3.3.7 相同；另加几项打开原生页面的测试 |
 | 真机 | 本地一次性的 Emby，再到用户的服务器上只读走一遍 |
 

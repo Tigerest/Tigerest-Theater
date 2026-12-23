@@ -2,7 +2,7 @@
 
 <p align="center"><img src="screenshots/library-wall.webp" alt="新海报墙：左边一栏按原作、动画制作、监督、评分和集数筛选，顶上一行是追番更新、本季新番、在追、没看完的等预设，中间的海报标着 Bangumi 评分、更新到第几集和还有几集没看，底部是选中作品的资料、简介和「从第 1 集开始」"></p>
 
-**3.3.0 新增 · 新海报墙与新番时间表（连接 Emby 时）：** 打开剧集或电影媒体库，进的是客户端自己的海报墙。左边一栏按我的状态、放送、季度、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；顶上一行是「追番更新」「本季新番」「没看完的」这类预设，点一下就是一组筛选加一种排序；片名、拼音、谐音和别名都能搜，也可以搜标签和制作公司。海报上标着 Bangumi 评分、更新到第几集和还有几集没看，选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」（下图）把这一季在播的番排成周一到周日七列，写着几点更新、这周第几集、片库里有没有。Windows、Mac、Android 与 iPhone／iPad 用同一套页面，Apple TV 是用遥控器操作的另一套界面。[详细介绍](#浏览与播放)
+**3.3.0 新增 · 新海报墙与新番时间表（连接 Emby 时）：** 打开剧集或电影媒体库，进的是客户端自己的海报墙。左边一栏按我的状态、放送、季度、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；顶上一行是「追番更新」「本季新番」「没看完的」这类预设，点一下就是一组筛选加一种排序；片名、拼音、谐音和别名都能搜，也可以搜标签和制作公司。海报上标着 Bangumi 评分、更新到第几集和还有几集没看，选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」（下图）把这一季在播的番排成周一到周日七列，写着几点更新、这周第几集、片库里有没有。3.3.8 起，Windows 和 Mac 连接 Emby 时，首页、海报墙和作品页由客户端自己画，其他情况是网页，用法基本相同；Apple TV 是用遥控器操作的另一套界面。[详细介绍](#浏览与播放)
 
 <p align="center"><img src="screenshots/anime-schedule.webp" alt="新番时间表：2026 秋这一季在播的番按周一到周日排成七列，今天那一列高亮，每一条写着更新时间、这周第几集、是否已入库和还有几集没看，底部是选中作品的资料和简介"></p>
 
@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 [下载正式版](https://github.com/Tigerest/Tigerest-Theater/releases/latest) · [使用教程](https://github.com/Tigerest/Tigerest-Theater/wiki) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Tigerest/Tigerest-Theater/issues) · [作者 B站](https://space.bilibili.com/12562485)
 
-**当前版本：Windows、Android、Mac、iPhone／iPad 与 Apple TV 3.3.7。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
+**当前版本：Windows、Android、Mac 与 iPhone／iPad 3.3.8，Apple TV 3.3.7。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
 
-**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.7 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.8 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 客户端不包含影视资源。你需要已有的 Emby 或 Jellyfin 服务器地址和账号；媒体库、播放与下载权限由所连接的服务器提供。本项目是非官方客户端，与 Emby LLC 及 Jellyfin 项目无隶属关系。
 
@@ -111,20 +111,20 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 | 平台 | 安装包 | 系统要求 |
 | --- | --- | --- |
-| Windows 安装版 | [3.3.7 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
-| Windows 便携版 | [3.3.7 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-x64.zip) | 同上；完整解压后运行 |
-| Android | [3.3.7 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-android.apk) | Android 15+，arm64-v8a / x86_64 |
-| Apple Silicon Mac | [3.3.7 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-arm64.dmg) | macOS 26+，M 系列芯片 |
-| iPad / iPhone | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Windows 安装版 | [3.3.8 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.8 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.8 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.8 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.8 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
 | Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
 包内已包含 MPV 和基础运行库，无需另装播放器。Windows RIFE 大型组件是可选扩展；已有 NVIDIA 1.0.0 扩展可以继续使用。Windows 包里还带有 NVIDIA VFG 帧生成用的 NVIDIA 运行库（约 200 MB，按 NVIDIA 的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx`）；3.1.0 起还带有 VFG 用的 Python 和 VapourSynth（约 32 MB，许可文件在 `licenses\vapoursynth`），VFG 不再需要 RIFE 扩展。正式 Mac 下载仅提供 Apple Silicon 版本。
 
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.3.7 在 `3.3.7` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.3.8 在 `3.3.8` 文件夹，没有 Apple TV；Apple TV 的安装包在 `3.3.7` 文件夹），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
-五个平台都使用同一份 [3.3.7 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
+Windows、Android、Mac 与 iPhone／iPad 使用 [3.3.8 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-SHA256SUMS.txt)，Apple TV 使用 [3.3.7 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-SHA256SUMS.txt)，各自覆盖那一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
 ### 第一次使用
 
@@ -156,9 +156,11 @@ iPad／iPhone 应用内仅检查和提示更新，不自动替换安装；Apple 
 
 剧集海报上写着「4 集未看」，下方写着「已看 8 / 12 集」，表示当前服务器已有 12 集，你看完了其中 8 集。播放返回后会刷新进度。窗口较窄时，点海报两侧的箭头，或直接拖动、滑动就能翻看这一排。
 
+**原生页面（Windows 与 Mac 连接 Emby 时，3.3.8 起）：** 首页、海报墙、新番时间表、作品页和单集页由客户端自己画，不再是网页。换筛选条件或排序时，海报滑到新的位置；动画走到一半就可以点别的。评论改成从右边拉出来。动画可以在「设置 → 外观 → 动态效果」里减少或关掉；想用回网页版，关掉「设置 → 客户端 → 媒体库 → 原生页面（首页、海报墙、作品页）」。连接 Jellyfin 时，以及 Android 和 iPhone／iPad 上，这几页仍是网页。
+
 **换横幅和主题色（3.3.6 起）：** 右键或长按媒体库横幅，或在「整理首页」里点缩略图，就能换图、调整构图和恢复默认。自选图只存在本机，按服务器、账号和媒体库分别保存。「设置 → 外观 → 主题色」有 12 种预设，默认日光橙；每个页面的背景是主题色的渐变光晕，首页、作品页和海报墙再叠一层模糊的作品图。设置是客户端自己的窗口，每个页面顶栏的齿轮都能打开。
 
-**新海报墙与新番时间表（连接 Emby 时，3.3.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉，关掉新海报墙就回到 Emby 自己的媒体库页面。3.3.1 起在海报上点右键，弹出的是 Emby 自己的作品菜单（标记为已播放、添加到合集或收藏、编辑元数据等）。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+**新海报墙与新番时间表（连接 Emby 时，3.3.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉，关掉新海报墙就回到 Emby 自己的媒体库页面。3.3.1 起在海报上点右键，可以用 Emby 自己的作品命令（标记为已播放、添加到合集或收藏、编辑元数据等）；3.3.8 起，Windows 和 Mac 首页的海报也可以点右键。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
 **媒体库搜索（连接 Emby 时，3.2.0 起）：** Emby 自己的搜索只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字。客户端自己记一份片库里的片名，输入片名中间的字（「巨人」找到《进击的巨人》）、全拼或首字母（`jinjidejuren`、`jjdjr`）、繁体／简体／日文汉字（「长安」和「長安」搜到同一批），或者读音相同的字（「鲁鲁修」找到《反叛的鲁路修》）都能搜到。界面仍是 Emby 自己的搜索页，海报墙、类型标签和近期搜索都没有变。只在连接 Emby 时启用，Jellyfin 不受影响；「设置 → 客户端 → 增强媒体库搜索」默认打开，关掉后和 Emby 原来的搜索完全一样。详见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
 
@@ -387,7 +389,7 @@ vf-append=@user-1:cas=strength=0.4
 
 ## 反馈与支持
 
-播放器问题请提交 [GitHub Issue](https://github.com/Tigerest/Tigerest-Theater/issues)，写明客户端版本、系统、复现步骤与错误提示。日志和截图请先删除密码、访问令牌及私人服务器信息。大河某部作品的播放或字幕问题，可直接在详情页「上报问题」中提交。
+播放器问题请提交 [GitHub Issue](https://github.com/Tigerest/Tigerest-Theater/issues)，写明客户端版本、系统、复现步骤与错误提示。日志和截图请先删除密码、访问令牌及私人服务器信息。大河某部作品的播放或字幕问题，可直接在详情页「上报问题」中提交（Windows 和 Mac 的原生页面上先点「评论」）。
 
 项目动态与支持入口：[大河李斯特视频工作室 / 大老师的 B站主页](https://space.bilibili.com/12562485)。
 
@@ -419,7 +421,7 @@ vf-append=@user-1:cas=strength=0.4
 - [iPad / iPhone 安装与构建](docs/apple/INSTALL.md)
 - [Apple TV 安装与构建](apple/TV/README.md)
 - [Windows 测试环境要求](dev/windows/TESTING.md)
-- [版本变化](CHANGELOG.md)与本次发布说明（[3.3.7](docs/releases/2026-12-23-v3.3.7.md)、[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
+- [版本变化](CHANGELOG.md)与本次发布说明（[3.3.8](docs/releases/2026-12-24-v3.3.8.md)、[3.3.7](docs/releases/2026-12-23-v3.3.7.md)、[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
 
 Windows 每次运行原生测试前，都必须在同一个 PowerShell 调用中加载测试环境脚本并完成运行库预检。测试、包启动检查、生产 API 联调和真实媒体播放的覆盖范围分别记录，不能互相替代。
 

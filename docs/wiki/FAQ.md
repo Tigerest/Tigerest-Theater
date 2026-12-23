@@ -64,6 +64,14 @@
 
 RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果；显示器刷新率是显示设备的能力。三者会共同影响体验，开启最高档不保证更流畅。先从低目标和较轻模型开始。
 
+## 3.3.8 的新首页和作品页怎么换回原来的？
+
+打开「设置 → 客户端」，在「媒体库」一栏关掉「原生页面（首页、海报墙、作品页）」，页面重新载入后就是网页版。只想少一点动画的话，不用关它，把「设置 → 外观 → 动态效果」改成「简洁」或「关闭」。这两项设置只在 Windows 和 Mac 上有。
+
+## 3.3.8 的作品页下面怎么没有评论了？
+
+在 Windows 和 Mac 上连接 Emby 时，评论改成从右边拉出来：点作品页上的「评论」打开，点 ×、按 Esc 或点旁边关闭。「评论账号」和「上报问题」也在里面。关上以后，没发出去的内容还在，离开这部作品后清掉。
+
 ## 各平台的功能完全一样吗？
 
 浏览、播放、评论和弹幕为共同能力。主要区别：
@@ -71,7 +79,7 @@ RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果
 - **RIFE：** Windows 使用 NVIDIA 可选扩展；Mac 和 iPad 随包提供，格式范围不同；Android 和 Apple TV 暂无。
 - **一起看：** Windows、Mac、Android、iPad／iPhone 可用，Apple TV 暂不支持。
 - **离线下载：** Windows、Mac、iPad／iPhone 可用；Android 和 Apple TV 暂无。
-- **界面：** Windows、Mac、Android、iPad／iPhone 使用服务器的 Emby／Jellyfin 网页界面加原生播放器；Apple TV 是独立的原生电视界面，没有桌面和手机上的设置窗口。
+- **界面：** Windows、Mac、Android、iPad／iPhone 使用服务器的 Emby／Jellyfin 网页界面加原生播放器。3.3.8 起，Windows 和 Mac 连接 Emby 时，首页、海报墙、新番时间表和作品页由客户端自己画，可以在「设置 → 客户端 → 媒体库」里关掉「原生页面」换回网页；Apple TV 是独立的原生电视界面，没有桌面和手机上的设置窗口。
 - **HDR：** Windows 自动开启系统 HDR；Android、Mac 和 iPad 在支持 HDR 的屏幕上直接输出；Apple TV 未专门适配。
 - **小窗播放（画中画）：** Android、iPhone／iPad 3.2.2 起可用，见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。没有小窗时切到后台，iPhone／iPad 只留声音，Android 暂停。
 - 正式 Mac 附件只提供 Apple Silicon。
@@ -96,4 +104,4 @@ RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果
 
 ## 我应该在哪里反馈？
 
-大河具体影片或字幕问题用详情页「上报问题」；客户端问题到[GitHub Issues](https://github.com/Tigerest/Tigerest-Theater/issues)。请提供版本、系统、复现步骤和脱敏错误信息，见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。
+大河具体影片或字幕问题用详情页「上报问题」（Windows 和 Mac 的原生页面上先点「评论」）；客户端问题到[GitHub Issues](https://github.com/Tigerest/Tigerest-Theater/issues)。请提供版本、系统、复现步骤和脱敏错误信息，见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。

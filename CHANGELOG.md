@@ -1,5 +1,38 @@
 # 更新记录
 
+## v3.3.8 — 2026-12-24
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.8 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.8 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.8 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.8 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.8 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+Windows、Mac、Android 和 iPhone／iPad 一起更新到 3.3.8。Apple TV 没有改动，停在 3.3.7。完整说明见[发布说明](docs/releases/2026-12-24-v3.3.8.md)。
+
+- **原生页面（Windows、Mac，连接 Emby 时）：** 首页、海报墙、新番时间表、作品页和单集页由客户端自己画，不再是网页。样子和功能跟 3.3.7 差不多，变的主要是动画。连接 Jellyfin 时，以及 Android 和 iPhone／iPad 上仍是网页。
+  - 海报墙换筛选、排序或预设时，留下的海报滑到新位置，新来的依次出现；换季或换媒体库时，原来的淡出，新的依次出现。海报墙从海报换成列表时，海报飞进列表的那一行，换回来时再飞回去；点开一集时，剧照放大成顶部的大图。
+  - 动画走到一半就可以点别的、返回或滚动。点开作品马上进作品页，标题和海报先出来，其余资料随后补上；哪一部分没有读到，可以在那里点「重新读取」。
+  - 评论改成从右边拉出来：点作品页上的「评论」，「评论账号」「上报问题」也在里面。
+  - 作品页有 Bangumi 评分时显示它，没有时显示 Emby 的评分；电影页分成「演职人员」「评论」「作品资料」「相关推荐」几栏；「删除」和编辑在「更多」里。
+  - 顶栏没有「客户端」按钮了：设置用齿轮打开，切换服务器、离线媒体和打开本地文件在右上角的账户头像里。
+  - 首页的海报可以点右键了，菜单里有「作品详情」和 Emby 的命令。
+  - 想用回网页版：关掉「设置 → 客户端 → 媒体库 → 原生页面（首页、海报墙、作品页）」。显卡或驱动画不了这些页面时，会自动使用网页版。
+- **动态效果（Windows、Mac）：** 新设置「设置 → 外观 → 动态效果」，可选完整、简洁、关闭。设置、消息、更新、整理首页、一起看这些窗口和各种菜单，打开和关闭用同一种动画，连接 Jellyfin 时也有。
+- **手机和平板（Android、iPhone／iPad）：** 页面没有换样子。窗口和菜单打开、关闭有了新的动画；在 Emby 自己的列表页换排序或筛选后，卡片依次出现；有新评论时其他评论让出位置；「公共评论账号」窗口换了样子。
+- **修复：**
+  - Windows、Mac：播放时打开设置或菜单，播放诊断、弹幕加载提示、切换滤镜这类提示不再盖住标题；停止播放时还开着的菜单，下次播放时不再出现；看竖屏视频时，下一集页和设置页里的文字和按钮不再被盖住。
+  - Windows、Mac：专业模式里按 Esc 先退出专业模式，不再直接停止播放；按 Tab 在面板里循环，不会走到面板外面回不来。
+  - Windows、Mac：开着原生页面时，在「消息中心」和「客户端更新」窗口里按 Esc 只关这个窗口；在设置里取消「恢复本页默认值」后按 Esc 只关闭设置。以前后面的页面会跟着退回一步。离线媒体窗口可以按 Esc 关闭，任务状态改成中文。
+  - Mac：全屏按钮的提示写成 ⌃⌘F，不再是 F11；服务器的一个地址拒绝连接时，马上改试另一个地址。
+  - 网页版首页（Android、iPhone／iPad、Jellyfin，或关掉原生页面时）：很快地换到另一个媒体库又换回来，下面那一排不再停在旧内容上。
+  - 评论（Apple TV 除外）：第一次读取失败后，「正在加载…」不再一直留着。
+
+**验证：** Windows 上完整的 CTest 227 项全部通过；开发中的客户端连一台临时搭的 Emby 4.9.3（虚构的片库、720p 短片）走了 48 步，全部通过，最后几处修复之后用正式构建重走一遍，48 步仍然全部通过，另外 9 项播放器检查和 2 项界面检查也都通过；便携版逐个文件核对过，解压出来的客户端跑了 17 项启动和页面测试，全部通过，安装版没有实际安装试过；真实的 Emby 服务器只在 Windows 上由程序打开过页面：用正式构建连一台 Emby 4.10.3，打开首页、海报墙、作品页、单集页和新番时间表，都正常；没有在上面播放、标记或改动任何东西。Mac 整套自动测试 191 项全部通过，DMG 里的客户端跑了 13 项界面测试，全部通过；又用本机的测试视频播放过，补帧和不补帧都试了，没有连真实服务器。Android 单元测试没有失败（各跳过 2 项），模拟器上覆盖安装正常，首页、海报墙、选集、评论和播放的测试通过（几项重跑后通过），另有 4 项按电脑窗口写的测试在手机屏幕上不通过，3.3.7 也一样；没有用真机。iPhone／iPad 模拟器上的整套界面测试各 79 项，iPhone 失败 3 项、iPad 失败 6 项，查明原因后重跑都通过，没有装到真机。其他版本的 Emby 和真实的 Jellyfin 上没有试过。已知问题见发布说明。
+
 ## v3.3.7 — 2026-12-23
 
 | 平台 | 安装包 | 系统要求 |

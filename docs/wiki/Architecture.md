@@ -36,8 +36,8 @@ flowchart TB
 
 | 目录 | 内容 | 用于 |
 | --- | --- | --- |
-| `src/` | Qt / C++ 桌面程序：窗口、播放器组件、设置、更新器、评论桥、RIFE 控制 | Windows、Mac |
-| `native/` | 注入 Emby／Jellyfin 网页的扩展脚本：播放器插件、首页、评论、一起看、设置页、更新提示 | Windows、Mac、Android、iPad／iPhone |
+| `src/` | Qt / C++ 桌面程序：窗口、原生页面（`src/ui/native/`，3.3.8 起）、播放器组件、设置、更新器、评论桥、RIFE 控制 | Windows、Mac |
+| `native/` | 注入 Emby／Jellyfin 网页的扩展脚本：播放器插件、首页、评论、一起看、设置页、更新提示，以及给桌面原生页面准备数据的脚本（3.3.8 起） | Windows、Mac、Android、iPad／iPhone |
 | `resources/mpv/` | 内置 MPV 配置和 Lua 插件：uosc 控制栏、uosc_danmaku 弹幕、画质菜单、播放统计 | Windows、Mac |
 | `android/` | Kotlin 应用：网页宿主、原生桥、播放器、手势、弹幕、更新 | Android |
 | `apple/Core/` | AppleCore Swift 包：Emby／Jellyfin 接口、首页数据、评论、弹幕匹配与排版、设置规则 | iPad／iPhone、Apple TV |
@@ -50,6 +50,8 @@ flowchart TB
 ## 共用的网页界面
 
 Windows、Mac、Android 和 iPad／iPhone 的媒体库界面就是服务器自带的网页端：连接 Emby 时是 Emby 网页，连接 Jellyfin 时是 Jellyfin 网页。客户端打开服务器的 `web/index.html`，在页面自己的脚本运行之前注入本项目的扩展脚本。所以浏览、搜索、详情这些页面跟随服务器版本（Emby 兼容 4.8–4.10，Jellyfin 兼容 10.9–12.2，包括 12.2 的 Modern 与 Legacy 两种布局），而沉浸式首页、评论区、一起看、「播放器设置」分组和更新提示是扩展脚本加上去的。
+
+3.3.8 起，Windows 和 Mac 连接 Emby 时，首页、海报墙、新番时间表、作品页和单集页改由客户端用 Qt Quick 画，盖在网页上面。网页仍在下面运行：登录、读取片库、播放队列、右键菜单里的 Emby 命令都由它完成，扩展脚本把数据整理好交给原生页面。设置、消息、评论、一起看这些窗口仍是网页，打开时升到原生页面上面。连接 Jellyfin 时、在设置里关掉「原生页面」时，或显卡画不了时，显示的就是网页。Android 和 iPad／iPhone 没有原生页面。
 
 3.2.0 的媒体库搜索增强（只在连接 Emby 时启用）也是扩展脚本做的，不改服务器：`native/librarySearch.js` 登录后用用户自己的登录分页读取他能看到的电影、剧集、合集和视频的片名与原名，整理好后存在网页的 IndexedDB 里，每个「服务器 + 用户」一条，退出登录时删除；之后按 `MinDateLastSaved` 只读变化，再核对总数，对不上时整份重读。片名和搜索词都先「折叠」再比较：去掉标点和空格、全角转半角、转小写，繁体字和日文汉字换成简体；拼音和多音字也在本机比对。字表在 `native/librarySearchData.js`，由 `tools/generate_search_tables.py` 从 Unihan 的读音数据和 OpenCC 的繁简、日文新字体表生成，随客户端发布，不联网。脚本只包住当前连接的 `getItems` 和 `getItemTypes`：带搜索词的请求先在本机匹配，再用 `Ids=` 向服务器取找到的片（图片和观看状态由服务器给），和服务器自己的搜索结果合并排序；带其他筛选条件（比如在某个媒体库里搜）时先让服务器按同样的条件筛一遍，所以筛选、权限和搜索页本身仍是 Emby 的，Emby 的页面一行不改。本机没找到或取片失败时，请求原样交给服务器。Apple TV 是原生界面，用 Swift 把同一套匹配、片名列表和合并顺序移植到了 `apple/Core/Sources/AppleCore/Search/`，接在海报墙的「搜索这个媒体库」上。
 
@@ -128,9 +130,11 @@ flowchart TB
   subgraph window["主窗口 Qt Quick"]
     chrome["自绘标题栏"]
     web["WebEngineView<br/>服务器网页 + 扩展脚本"]
+    pages["原生页面（连接 Emby 时）<br/>首页 · 海报墙 · 新番时间表 · 作品页"]
     video["视频区域<br/>MPV 原生子窗口"]
   end
   web <-->|"WebChannel"| comps["C++ 组件<br/>player · settings · system · window · input"]
+  web <-->|"片库数据、操作"| pages
   comps --> mpv["libmpv"]
   mpv -->|"GPU-Next 渲染"| video
   mpv --> lua["Lua 插件<br/>uosc 控制栏 · uosc_danmaku 弹幕 · 画质菜单 · 统计 · 专业模式数据"]

@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac、iPhone／iPad 与 Apple TV 的 3.3.7。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac 与 iPhone／iPad 的 3.3.8，以及 Apple TV 的 3.3.7。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -8,7 +8,7 @@
 2. 选择大河专属入口或填写自己的 Emby／Jellyfin 地址：见[服务器与登录](https://github.com/Tigerest/Tigerest-Theater/wiki/Server)。Windows 3.0.0 第一次打开时先选使用方式：要连服务器点「连接媒体服务器」，只播本机文件点「本地播放」。
 3. 登录服务器，打开一部作品并播放：见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。Apple TV 的操作方式不同，见 [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV)。
 4. 根据需要选择字幕、检查弹幕。先用默认设置播放，再调整画质或启用补帧。
-5. 自建 Emby 用户想看公共评论时，打开详情页的「评论账号」完成独立注册或登录。
+5. 自建 Emby 用户想看公共评论时，打开详情页评论区里的「评论账号」（在 Windows 和 Mac 的原生页面上先点「评论」）完成独立注册或登录。
 
 ## 按任务查找教程
 
@@ -20,7 +20,7 @@
 | [公共评论与头像](https://github.com/Tigerest/Tigerest-Theater/wiki/Community) | 注册、修改昵称和密码、发言与回复、头像同步 |
 | [消息与私人报错](https://github.com/Tigerest/Tigerest-Theater/wiki/Messages-and-Reports) | 回复、我的发言、报错、日志附件、修复通知与已读状态 |
 | [弹幕匹配与纠正](https://github.com/Tigerest/Tigerest-Theater/wiki/Danmaku) | 自动匹配、手动选集、共享校准、来源屏蔽与偏移 |
-| [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback) | 设置入口、首页媒体夹、新海报墙与新番时间表、媒体库搜索、声音、画质、专业模式、快捷键、Android 与 iPad／iPhone 手势 |
+| [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback) | 设置入口、原生页面与动态效果、首页媒体夹、新海报墙与新番时间表、媒体库搜索、声音、画质、专业模式、快捷键、Android 与 iPad／iPhone 手势 |
 | [字幕](https://github.com/Tigerest/Tigerest-Theater/wiki/Subtitles) | 选轨、外置字幕、时间偏移、样式与 ASS 特效 |
 | [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE) | Windows 扩展、NVIDIA VFG、Mac 与 iPad 内置补帧、目标帧率、性能检查 |
 | [下载与离线媒体](https://github.com/Tigerest/Tigerest-Theater/wiki/Downloads) | 下载任务、离线播放、数据保留与权限 |
@@ -29,6 +29,14 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.3.8 更新了什么
+
+- **原生页面（Windows、Mac，连接 Emby 时）：** 首页、海报墙、新番时间表、作品页和单集页由客户端自己画，不再是网页。换筛选条件或排序时，海报滑到新的位置；动画走到一半就可以点别的。评论改成从右边拉出来，首页的海报可以点右键了。想用回网页版，在设置里关掉「原生页面」。见[原生页面与动态效果](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#原生页面与动态效果windows-与-mac-338-起)。
+- **动态效果（Windows、Mac）：** 新设置，可以减少或关掉动画。其他窗口和菜单打开、关闭时也用同一种动画，连接 Jellyfin 时也有。
+- **修复（Windows、Mac）：** 播放时打开设置或菜单，播放诊断、弹幕加载提示和切换滤镜这类提示不再盖住标题；停止播放时还开着的菜单，下次播放时不再出现；专业模式里按 Esc 先退出专业模式。
+- **手机和平板（Android、iPhone／iPad）：** 页面没有换样子。窗口和菜单有了新的打开、关闭动画；在首页很快地换媒体库再换回来，下面那一排不再停在旧内容上；评论第一次读取失败后，「正在加载…」不再一直留着。
+- **Apple TV：** 没有改动，停在 3.3.7。
 
 ## 3.3.7 更新了什么
 
@@ -256,13 +264,14 @@
 
 2.6.1 起 Windows 网页界面按屏幕刷新率运行，并新增 iPad 客户端；2.7.0 起首页「继续观看」按观看记录排序，兼容 Emby 4.8–4.10 和 .strm 媒体库，并补充了 Apple TV 首版。完整记录见[更新记录](https://github.com/Tigerest/Tigerest-Theater/blob/main/CHANGELOG.md)。
 
-**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.7 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.8 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 ## 各平台功能范围
 
 | 功能 | Windows | Apple Silicon Mac | Android | iPad / iPhone | Apple TV |
 | --- | --- | --- | --- | --- | --- |
 | Emby／Jellyfin 浏览、MPV 播放、弹幕、公共评论 | 支持 | 支持 | 支持 | 支持 | 支持，原生电视界面；公共评论需已有账号 |
+| 首页、海报墙、作品页 | 连接 Emby 时由客户端自己画，可换回网页版（3.3.8 起） | 同 Windows | 网页版 | 网页版 | 原生电视界面 |
 | HDR 直接输出 | 自动开启系统 HDR，HDR10 输出 | 支持 HDR 的屏幕上输出 | 支持 HDR 的屏幕上输出 | 支持 HDR 的屏幕上输出 | 未专门适配 |
 | 一起看 | 支持 | 支持 | 支持 | 支持 | 暂无 |
 | 小窗播放（画中画） | 暂无 | 暂无 | 3.2.2 起支持 | 3.2.2 起支持 | 暂无 |
