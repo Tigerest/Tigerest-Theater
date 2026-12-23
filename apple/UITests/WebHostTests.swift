@@ -1173,6 +1173,56 @@ extension WebHostTests {
         XCTAssertEqual(field("请求"), "zero×1 one×1 two×1", "看过的一分钟内不再读：" + status.label)
     }
 
+    /// 3.3.7 (c862e0d): a library whose works are still on their way is tapped, then the one
+    /// before it again. The row was left dimmed and out of reach; it has to be bright, open its
+    /// works, and stay as it is when the late answer comes. /edgeswitchslow/: that library
+    /// answers after 12 s.
+    @MainActor func testTheHomesRowWorksAgainAfterALookAtALibraryThatHasNotAnswered() {
+        continueAfterFailure = false
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeswitchslow")
+        tapOnceStill(app.buttons["连接服务器"])
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "首页就绪", "首页失败")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("首页就绪"), status.label)
+        func field(_ key: String) -> String {
+            status.label.components(separatedBy: " · ").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+        }
+        func wait(_ what: String, _ seconds: TimeInterval, _ check: @escaping () -> Bool) {
+            let done = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in check() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: seconds), .completed, what + "：" + status.label)
+        }
+        let web = app.webViews.firstMatch.frame
+        func tap(_ point: Substring) {
+            let at = point.split(separator: ",").compactMap { Double($0) }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: web.minX + at[0], dy: web.minY + at[1])).tap()
+        }
+        func library(_ id: String) { tap(field("库位置").components(separatedBy: " | ").first { $0.hasPrefix(id + " ") }!.dropFirst(id.count + 1)) }
+        XCTAssertEqual(field("那一排"), "zero 能点 亮度1.00", status.label)
+        Thread.sleep(forTimeInterval: 1)
+        library("two")
+        wait("没回答的库：原来的一排先变暗等着", 6) { field("那一排").hasPrefix("zero 点不动") }
+        keep(app, "首页-等没回答的库")
+        library("zero")
+        wait("点回看过的库：海报亮着，能点", 4) { field("那一排") == "zero 能点 亮度1.00" }
+        XCTAssertEqual(field("答完"), "zero×1 one×0 two×0", "那时慢的库还没有回答：" + status.label)
+        keep(app, "首页-点回看过的库")
+        let cover = field("海报").components(separatedBy: " #")
+        XCTAssertEqual(cover.count, 2, status.label)
+        // The first tap chooses a cover, the next one opens it.
+        for _ in 0..<2 where field("打开") == "无" { tap(Substring(cover[0])); Thread.sleep(forTimeInterval: 0.8) }
+        wait("海报点得开", 4) { field("打开").components(separatedBy: ",").last == cover[1] }
+        wait("慢的库后来回答了", 20) { field("答完").hasSuffix("two×1") }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(field("那一排"), "zero 能点 亮度1.00", "迟到的回答不改这一排：" + status.label)
+        XCTAssertEqual(field("排头"), "zero", status.label)
+        // And the library that was late is still there to be chosen.
+        library("two")
+        wait("再点慢的库，能换过去", 20) { field("那一排") == "two 能点 亮度1.00" && field("排头") == "two" }
+    }
+
     /// 3.3.6 (Codex, stage 5): a finger drags the home's poster row both ways, at
     /// least half a card each, upright and lying down; a drag opens nothing, and
     /// the next tap after it still chooses a poster and a second one opens it. A
