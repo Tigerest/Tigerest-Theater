@@ -147,6 +147,24 @@ test('a look at an unread folder taken back at once: the renewal of the old one 
     home.model.stop();
 });
 
+test('news while another folder is looked at: back on the first one it is read again', async () => {
+    const data = fixture(), home = open({data});
+    await home.model.start({}); await home.settle();
+    await home.call('home.folder', {id: 'films'}); await home.settle();
+    await home.call('home.folder', {id: 'anime'}); await home.settle(); home.take();
+    data.works.anime.push(work('c', '新来的', {latest: {number: 1, at: '2026-12-22T00:00:00Z'}}));
+    data.works.films.push(work('d', '也是新来的', {latest: {number: 1, at: '2026-12-22T00:00:00Z'}}));
+    // The row is still being read behind what it shows when the pointer goes on to another folder and comes back.
+    home.api.gate = query => query.ParentId === 'anime' ? new Promise(() => {}) : undefined;
+    await home.call('home.refresh', {});
+    await home.call('home.folder', {id: 'films'}); await home.settle();
+    home.api.gate = null;
+    await home.call('home.folder', {id: 'anime'}); await home.settle();
+    const seen = of(home.take(), 'home.row').filter(one => one.row === 'recent').map(one => [one.library.id, one.ids.includes('c') || one.ids.includes('d')]);
+    assert.deepEqual(seen, [['films', false], ['films', true], ['anime', false], ['anime', true]]);
+    home.model.stop();
+});
+
 test('back on the home a known folder does not tell where to go on before it is read again', async () => {
     const data = fixture(), home = open({data});
     await home.model.start({}); await home.settle();

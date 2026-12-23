@@ -386,6 +386,8 @@
             for (const row of Object.values(this.rows)) if (row.library && row.state !== 'loading' && !row.shown?.cards.length) this.load(row.kind, row.library, {refresh: true, reason: 'retry'});
         }
         refresh() {
+            // What is known of the others is as old. So is what a row on show had, if it turns to another folder before it is read.
+            for (const shelf of this.cache.values()) shelf.at = 0;
             for (const row of Object.values(this.rows)) if (row.state === 'ready' || row.state === 'empty') this.load(row.kind, row.library, {refresh: true, quiet: true, reason: 'data'});
         }
         // Playing and marking send several notices in a row. A film that plays on
