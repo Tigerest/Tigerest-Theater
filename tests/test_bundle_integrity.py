@@ -853,6 +853,39 @@ def test_local_player_file_types() -> None:
                 "offline playback requires localPlayer.js, which Android/iPad do not bundle")
 
 
+def test_native_pages_find_qt() -> None:
+    """Without a Qt module that only they use, the native pages give way to the web pages without a word."""
+    modules = {match for file in (ROOT / "src/ui/native").rglob("*.qml")
+               for match in re.findall(r"(?m)^import (Qt[\w.]*)", file.read_text(encoding="utf-8"))}
+    # Windows and the Mac scan the .qml files themselves; the Linux packages name the modules.
+    packages = {"QtQuick": "qml6-module-qtquick-window", "QtQuick.Templates": "qml6-module-qtquick-templates"}
+    require(modules <= set(packages), f"no Linux package is known for {sorted(modules - set(packages))}")
+    for relative in ("debian/control", "dev/linux/setup.sh"):
+        missing = [packages[name] for name in modules if packages[name] not in read(relative)]
+        require(not missing, f"{relative} lacks {missing}, which the native pages import")
+    # The check of the Mac bundle, on a made-up one.
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_macos_bundle import verify_native_pages
+    with tempfile.TemporaryDirectory(prefix="tigerest-qml-") as folder:
+        templates = Path(folder) / "Contents/Resources/qml/QtQuick/Templates"
+        templates.mkdir(parents=True)
+        for place, plugin in ((templates.parent, "optional plugin qtquick2plugin"), (templates, "plugin qtquicktemplates2plugin")):
+            (place / "qmldir").write_text(f"module X\n{plugin}\n", encoding="utf-8")
+            (place / f"lib{plugin.split()[-1]}.dylib").touch()
+        verify_native_pages(Path(folder))
+        (templates / "libqtquicktemplates2plugin.dylib").unlink()
+        try:
+            verify_native_pages(Path(folder))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("a Mac bundle without a plugin of the native pages passes its check")
+    # With the system's own Qt (dev/linux/build.sh, debian/rules) QTROOT is empty; "Prefix=" would name the program's folder.
+    require(re.search(r'if\(NOT "\$\{QTROOT\}" STREQUAL ""\)\s*file\(GENERATE [^\n]*/qt\.conf [^\n]*\)\s*endif\(\)',
+                      read("tests/native_pages_preview/CMakeLists.txt")) is not None,
+            "native_pages_preview gets a qt.conf without a prefix when QTROOT is not set")
+
+
 def test_windows_delay_load_targets_final_executable() -> None:
     cmake = read("src/CMakeLists.txt")
     delay_library_calls = [
@@ -1085,6 +1118,7 @@ def main() -> int:
         test_settings_ui,
         test_offline_download_cleanup,
         test_local_player_file_types,
+        test_native_pages_find_qt,
         test_windows_delay_load_targets_final_executable,
         test_nvidia_video_features,
         test_windows_packages_bundle_runtime_locally,

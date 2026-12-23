@@ -8,6 +8,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -96,6 +97,19 @@ def verify_rife_models(app: Path) -> None:
     assert not list(root.rglob('*.mlpackage')),'Runtime must not compile model packages'
 
 
+def verify_native_pages(app: Path) -> None:
+    """Without a module that only they use, the client goes on with the web pages and only its log says so."""
+    pages=Path(__file__).resolve().parents[1]/'src/ui/native'
+    modules={name for file in pages.rglob('*.qml')
+             for name in re.findall(r'(?m)^import (Qt[\w.]*)',file.read_text(encoding='utf-8'))}
+    assert modules,'The native pages are not where this test looks for them'
+    for name in sorted(modules):
+        folder=app/'Contents/Resources/qml'/name.replace('.','/')
+        assert (folder/'qmldir').is_file(),f'Missing QML module: {name}'
+        for plugin in re.findall(r'(?m)^(?:optional )?plugin (\S+)',(folder/'qmldir').read_text(encoding='utf-8')):
+            assert (folder/f'lib{plugin}.dylib').is_file(),f'Missing plugin of the QML module {name}: {plugin}'
+
+
 def macho_files(app):
     magic={b'\xcf\xfa\xed\xfe',b'\xca\xfe\xba\xbe',b'\xfe\xed\xfa\xcf',b'\xbe\xba\xfe\xca'}
     for file in app.rglob('*'):
@@ -133,5 +147,6 @@ if __name__ == "__main__":
     verify_vapoursynth_runtime(Path(sys.argv[1]))
     archs=subprocess.check_output(['lipo','-archs',str(Path(sys.argv[1])/'Contents/MacOS/Tigerest Theater')],text=True)
     if 'arm64' in archs:verify_rife_models(Path(sys.argv[1]))
+    verify_native_pages(Path(sys.argv[1]))
     verify_dependencies(Path(sys.argv[1]))
-    print("PASS: portable MoltenVK/Python/VapourSynth, verified RIFE models on arm64, closed runtime dependencies")
+    print("PASS: portable MoltenVK/Python/VapourSynth, verified RIFE models on arm64, QML modules of the native pages, closed runtime dependencies")
