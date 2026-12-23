@@ -204,7 +204,7 @@ end
 function TigerestStage:next_still()
 	local vw, vh, _, upright = stage.page_size()
 	if upright then
-		local y = EDGE + 0.4 * vw / self.aspect + 70
+		local y = EDGE + math.min(0.4 * vw / self.aspect, 0.4 * vh) + 70
 		local w = math.min(vw - 2 * EDGE, (vh - y - 300) * 16 / 9)
 		return EDGE, y, w, w * 9 / 16
 	end
@@ -223,8 +223,10 @@ function TigerestStage:room(page)
 	if page == 'list' then
 		if upright then w, h = vw - 2 * EDGE, vh - EDGE - 290 - 330 else w, h = 0.6 * vw, 0.6 * vh end
 	elseif page == 'next' then
-		local _, top = self:next_still()
+		local _, top, _, still = self:next_still()
 		w = (upright and 0.4 or 0.25) * vw
+		-- What the still and the card with the count take, 108 more, less 200 for the card under an upright video.
+		h = upright and 0.4 * vh or still + 108 - 200
 		y = upright and EDGE or top
 	else -- settings, menus
 		if upright then w, h = vw - 2 * EDGE, vh - EDGE - (page == 'set' and Elements.tigerest_pages:set_room() or 750) else w, h, middle = 0.64 * vw, 0.8 * vh, true end

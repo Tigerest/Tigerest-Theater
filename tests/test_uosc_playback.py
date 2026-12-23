@@ -151,6 +151,21 @@ class UoscPlaybackTests(unittest.TestCase):
         self.wait(lambda: self.prop('osd-margin-y') == '99', 'the margin')
         self.assertEqual({name: self.prop(name) for name in self.MESSAGES}, dict(home, **{'osd-margin-y': '99'}))
 
+    def test_an_upright_video_leaves_room_at_the_end_of_an_episode(self):
+        def clip():
+            return self.prop('user-data/tigerest/stage/rect').get('clip')
+        self.command('script-message', 'tigerest-test-page', 'next')
+        self.wait(lambda: clip() and self.prop('scale') != 'bilinear', 'the page')
+        for shape in ('4:3', '9:16'):
+            before = clip()
+            self.command('set', 'video-aspect-override', shape)
+            self.wait(lambda: clip() != before, 'the video in its new shape')
+            left, _, right, bottom = clip()
+            if shape == '4:3':
+                self.assertAlmostEqual(right - left, .25, places=4)
+            # The card with the count ends at 903 of 1080, and so does the one under the video.
+            self.assertLess(bottom * 1080, 903 - 190, shape)
+
     def test_the_scalers_come_back_after_a_move(self):
         # On the way they are plain ones. Without a cscale of its own the video would keep that one.
         home = {name: self.prop(name) for name in ('scale', 'dscale', 'cscale')}

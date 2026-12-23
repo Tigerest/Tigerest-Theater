@@ -103,3 +103,58 @@ assert(#none == 0 and text == '', 'page_frames=no draws none')
 assert(#stage.lines('一二三四五六七八九十', 20, 100, 0) == 0, 'no line where there is room for none')
 assert(#stage.lines('一二三四五六七八九十', 20, 100, 2) == 2, 'as many as there is room for')
 print('PASS a frame is four thin strips and nothing as large as the card')
+
+-- An upright video on the pages: at the end of an episode the card under it had no height left, and
+-- beside the settings the time ran into the buttons.
+package.preload['elements/Element'] = function() return {} end
+package.preload['lib/emby_playlist'] = function() return {} end
+function class(base) return setmetatable({}, {__index = base}) end
+function format_time(_, most) return most < 3600 and '05:23' or '00:05:23' end
+function mp.get_property() return 'bt.1886' end
+_G.stage, seek_picture = stage, {hide = function() end}
+config.timeline_step, state.time, state.duration = 0, 323, 330
+local video, pages = dofile(root .. '/elements/TigerestStage.lua'), dofile(root .. '/elements/TigerestPages.lua')
+Elements = {tigerest_stage = video, tigerest_pages = pages, timeline = {}, v = function() end}
+pages.stills, pages.details, pages.at = {}, {items = {b = {minutes = 24, plot = ('很长的内容，'):rep(40)}}}, 2
+pages.queue = {{Name = '一'}, {Name = '二'}, {Name = '第三集', PlaylistItemId = 'b'}}
+
+local drawn
+local paper = {k = 1, box = function() end, zone = function() end, column = function() end} -- a pen that takes notes
+function paper:frame(x, y, w, h) drawn.frames[#drawn.frames + 1] = {x = x, y = y, w = w, h = h} end
+function paper:text(x, y, words) drawn[words] = {x = x, y = y} end
+function paper:button(x, y, words) drawn[words] = {x = x, y = y} end
+function paper:icon(x, _, name, size) drawn[name] = {left = x - size / 2, right = x + size / 2} end
+
+for _, window in ipairs({{1920, 1080}, {1280, 720}, {1350, 1080}, {3840, 1080}, {1080, 1920}, {1000, 1000}, {1100, 900}}) do
+  display.width, display.height = window[1], window[2]
+  local vw, vh, _, upright = stage.page_size()
+  for _, aspect in ipairs({2.39, 16 / 9, 4 / 3, 1, 9 / 16, 9 / 21}) do
+    local case = ('%dx%d %.2f '):format(window[1], window[2], aspect)
+    video.aspect, drawn = aspect, {frames = {}}
+    pages:draw_next(paper, vw, vh, upright)
+    local left, _, right, bottom = video:seat('next')
+    for _, card in ipairs(drawn.frames) do assert(card.w > 100 and card.h > 90 and card.y + card.h < vh, case .. 'a card in the window') end
+    local said, stay, facts = drawn['这一集快放完了'], drawn['留在片尾'], drawn['24 分钟']
+    if upright then
+      assert(said.x > right and drawn['第三集'].y + 24 < vh, case .. 'beside the video, and all of it in the window')
+    else
+      assert(bottom + 30 < said.y and stay.y + 30 < facts.y and facts.y < drawn.frames[1].y + drawn.frames[1].h, case .. 'one under the other')
+      if window[1] < 3000 and aspect > 1.2 then assert(math.abs(right - left - vw / 4) < 0.01, case .. 'as large as it was') end
+      for _, duration in ipairs({330, 7200}) do
+        state.duration, drawn = duration, {frames = {}}
+        stage.page = 'set'
+        pages:draw_around(paper, vh)
+        local from, _, to = video:seat('set')
+        for words, at in pairs(drawn) do
+          if words:find('^%d') then assert(at.x + stage.width(words, 21) + 10 < drawn.skip_previous.left, case .. words .. ' ends before the buttons') end
+        end
+        assert(from + 24 <= drawn.skip_previous.left and drawn.skip_next.right <= to - 24, case .. 'all buttons under the video')
+        assert(drawn.skip_previous.right + 8 < drawn.replay_10.left and drawn.replay_10.right + 8 < drawn.pause.left, case .. 'apart')
+        local all = format_time(323, duration)
+        if aspect > 1.2 then assert(drawn[all .. ' / ' .. all], case .. 'with the length') end
+      end
+      state.duration = 330
+    end
+  end
+end
+print('PASS an upright video leaves the pages their room')

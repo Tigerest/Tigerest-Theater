@@ -8,3 +8,7 @@ mp.observe_property = function(name, kind, handler)
 end
 mp.get_osd_size = function() return 1920, 1080, 16 / 9 end
 dofile(directory .. '/../../resources/mpv/plugins/uosc.lua')
+-- Opens a page for which the test has no key. Without a name: closes it.
+mp.register_script_message('tigerest-test-page', function(page)
+	if page == '' then Elements.tigerest_stage:leave() else Elements.tigerest_stage:enter(page) end
+end)

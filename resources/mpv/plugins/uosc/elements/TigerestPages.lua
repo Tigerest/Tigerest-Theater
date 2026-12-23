@@ -221,21 +221,30 @@ function TigerestPages:draw_around(pen, vh)
 		left, right, wide = left + 24, right - 24, wide - 48
 	end
 
-	local function control(x, symbol, size, press)
-		local hot = pen:zone('primary_down', x - 34, row - 30, 68, 60, press)
+	local middle = (left + right) / 2
+	-- An upright video leaves no room for all of it: the length goes first, then the time, and the
+	-- buttons stand closer together.
+	local elapsed = seekable and format_time(state.time, state.duration)
+	local words, near = '', 1
+	for _, one in ipairs(elapsed and {elapsed .. ' / ' .. format_time(state.duration, state.duration), elapsed, ''} or {''}) do
+		words, near = one, clamp(0, (wide / 2 - stage.width(one, 21) - 29) / (#self.queue > 1 and 158 or 80), 1)
+		if near >= 0.6 then break end
+	end
+	local function control(away, symbol, size, press)
+		local x = middle + away * near
+		local hot = pen:zone('primary_down', x - 34 * near, row - 30, 68 * near, 60, press)
 		pen:icon(x, row, symbol, size, {alpha = hot and 1 or 0.84})
 	end
-	local middle = (left + right) / 2
-	control(middle, state.pause and 'play_arrow' or 'pause', 46, function() mp.commandv('cycle', 'pause') end)
+	control(0, state.pause and 'play_arrow' or 'pause', 46, function() mp.commandv('cycle', 'pause') end)
 	if seekable then
-		control(middle - 80, 'replay_10', 32, function() mp.command('no-osd seek -10') end)
-		control(middle + 80, 'forward_10', 32, function() mp.command('no-osd seek 10') end)
+		control(-80, 'replay_10', 32, function() mp.command('no-osd seek -10') end)
+		control(80, 'forward_10', 32, function() mp.command('no-osd seek 10') end)
 	end
-	if self.at and self.queue[self.at - 1] then control(middle - 158, 'skip_previous', 34, function() mp.command('script-binding uosc/prev') end) end
-	if self.at and self.queue[self.at + 1] then control(middle + 158, 'skip_next', 34, function() mp.command('script-binding uosc/next') end) end
+	if self.at and self.queue[self.at - 1] then control(-158, 'skip_previous', 34, function() mp.command('script-binding uosc/prev') end) end
+	if self.at and self.queue[self.at + 1] then control(158, 'skip_next', 34, function() mp.command('script-binding uosc/next') end) end
 	if not seekable then return end
 
-	pen:text(left, row, format_time(state.time, state.duration) .. ' / ' .. format_time(state.duration, state.duration), 21, {alpha = 0.86})
+	pen:text(left, row, words, 21, {alpha = 0.86})
 	local rest = self:remaining()
 	if rest and wide > 760 then pen:text(right, row, '约 ' .. os.date('%H:%M', os.time() + round(rest)) .. ' 播完', 20, {an = 6, alpha = 0.72}) end
 
@@ -905,6 +914,7 @@ function TigerestPages:draw_next(pen, vw, vh, upright)
 	if not i then return end
 	local x, y, w, h = Elements.tigerest_stage:next_still()
 	local _, _, right, bottom = Elements.tigerest_stage:seat('next')
+	if not upright then right = EDGE + 0.25 * vw end -- the column's: an upright video is narrower
 	local under = y + h + GAP -- the card with the count
 	local floor = under + 92
 	local tx, ty = EDGE + 24, bottom + GAP + 38
