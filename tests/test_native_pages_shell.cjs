@@ -2,6 +2,7 @@
 // zoom, the startup cover, reloads and the switch. The page and the stage are stand-ins.
 const assert=require('node:assert/strict');
 const path=require('node:path');
+const {execFileSync}=require('node:child_process');
 const {setTimeout:delay}=require('node:timers/promises');
 const withNative=require('./native_pages_browser.cjs');
 const {clientLog}=withNative;
@@ -42,10 +43,10 @@ const [BACK,FORWARD]=process.platform==='darwin'?[['[','ctrl'],[']','ctrl']]:[['
 const HAND=13,CROSS=2;
 const BLUE='#204060',RED='#c04020',WHITE='#ffffff',GREEN='#33aa66';
 
-async function shell({call,evaluate,native,url,profile,render}){
+async function shell({call,evaluate,native,url,profile,render,process:client}){
     // The answer of a page that goes away may never come: asking again is quicker than the 15 s of call().
     const loadedAnew=async()=>{
-        for(let i=0;i<100;i++,await delay(50))
+        for(const end=Date.now()+20000;Date.now()<end;await delay(50))
             if(await Promise.race([evaluate('!window.old&&document.readyState==="complete"').catch(()=>false),delay(1000).then(()=>false)]))return true;
         return false;
     };
@@ -282,7 +283,11 @@ async function shell({call,evaluate,native,url,profile,render}){
     // An aborted navigation, such as a download, is no other page.
     // ---- the page's process ends ----
     await evaluate('window.old=true');
-    call('Page.crash').catch(()=>{});
+    if(process.platform==='linux'){
+        // Page.crash leaves the process there, busy for ever. It is a child of a zygote, and that one of the client.
+        const below=pid=>{try{return execFileSync('pgrep',['-P',String(pid)],{encoding:'utf8'}).trim().split('\n').map(Number);}catch{return [];}};
+        for(const page of below(client.pid).flatMap(below))process.kill(page,'SIGKILL');
+    }else call('Page.crash').catch(()=>{});
     await delay(300);
     assert.ok(await loadedAnew(),'it is loaded again');
     assert.match(clientLog(profile),/The web page's process ended/);

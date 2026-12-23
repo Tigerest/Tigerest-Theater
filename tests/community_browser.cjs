@@ -125,7 +125,7 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
         await work({url,call,evaluate,webengine,process:child,profile,port});
     }finally{
         socket?.close();
-        if(child&&child.exitCode===null&&child.signalCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited;}
+        if(child&&child.exitCode===null&&child.signalCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();const hard=setTimeout(()=>child.kill('SIGKILL'),10000);await exited;clearTimeout(hard);}
         server.closeAllConnections();
         await new Promise(r=>server.close(r));await delay(150);
         assert.equal(path.dirname(path.resolve(profile)),path.resolve(os.tmpdir()));
@@ -154,7 +154,7 @@ module.exports.setMotion=(evaluate,level='')=>evaluate(`(()=>{
 // Everything the client under test has logged so far.
 module.exports.clientLog=profile=>[...fs.readdirSync(profile,{recursive:true}).map(file=>path.join(profile,file)),
     ...macLogFolders(profile).map(folder=>path.join(folder,'Tigerest Theater.log'))]
-    .filter(file=>path.basename(file)==='Tigerest Theater.log'&&fs.existsSync(file))
+    .filter(file=>['Tigerest Theater.log','tigerest-theater.log'].includes(path.basename(file))&&fs.existsSync(file))   // the second on Linux
     .map(file=>fs.readFileSync(file,'utf8')).join('\n');
 module.exports.softwareRenderer=async evaluate=>{
     const renderer=await evaluate(`(()=>{const gl=document.createElement('canvas').getContext('webgl');if(!gl)return 'no WebGL';
