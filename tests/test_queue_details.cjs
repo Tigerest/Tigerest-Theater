@@ -47,6 +47,12 @@ function start({user = {}, settings = {}, uosc = true, items = n => known(n), fa
     assert.deepEqual(run.asked.map(query => query.Ids), ['e1,e2,e3,e4,e5', 'e3'], 'only the one just watched is asked for again');
     assert.equal(run.given.length, 2);
 
+    // Once playback has ended they are asked for anew: they may have been watched elsewhere since.
+    await run.update([], '');
+    assert.deepEqual(run.given.at(-1), {});
+    await run.update(season, 'q4');
+    assert.equal(run.asked.at(-1).Ids, 'e1,e2,e3,e4,e5', 'a new playback does not go by what was known before');
+
     // When it was first shown, as a day here; nothing where Emby has none.
     const day = new Date(2026, 6, 3, 1, 30);
     run = start({items: n => known(n, n === 2 ? {PremiereDate: day.toISOString()} : n === 3 ? {PremiereDate: 'unknown'} : {})});

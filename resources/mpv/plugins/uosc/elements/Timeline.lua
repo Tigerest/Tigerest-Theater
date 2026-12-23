@@ -62,6 +62,8 @@ end
 function Timeline:decide_enabled()
 	local previous = self.enabled
 	self.enabled = not self.obstructed and state.duration ~= nil and state.duration > 0 and state.time ~= nil
+	-- Without a line there is nobody left to take its picture away.
+	if not self.enabled then seek_picture.hide('timeline') end
 	if self.enabled ~= previous then Elements:trigger('timeline_enabled', self.enabled) end
 end
 

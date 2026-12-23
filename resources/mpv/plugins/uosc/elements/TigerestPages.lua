@@ -38,6 +38,9 @@ function TigerestPages:init()
 	self:observe_mp_property('user-data/tigerest/episodes', 'native', function(_, value)
 		local data = type(value) == 'string' and value ~= '' and utils.parse_json(value)
 		self.details = type(data) == 'table' and data or {}
+		-- The client could not make pictures before it knew these: what was asked for then is lost.
+		self.asked = nil
+		if stage.page == 'list' or stage.page == 'next' or stage.bar > 0 then self:ask() end
 		request_render()
 	end)
 	self:observe_mp_property('user-data/tigerest/stills', 'native', function(_, value)
@@ -53,9 +56,15 @@ function TigerestPages:init()
 		self:observe_mp_property(name, 'native', function() if stage.page == 'set' then request_render() end end)
 	end
 	self:register_mp_event('start-file', function() self.declined, self.asked = false, nil end)
+	-- Another window size needs other pictures; not each size an edge is dragged through.
+	self.size_timer = mp.add_timeout(0.2, function()
+		if stage.page == 'list' or stage.page == 'next' then self:ask() end
+	end)
+	self.size_timer:kill()
 end
 
 function TigerestPages:destroy()
+	self.size_timer:kill()
 	self:put_away()
 	Element.destroy(self)
 end
@@ -957,7 +966,11 @@ end
 
 -- ---- all of them ----------------------------------------------------------------------------------
 
-function TigerestPages:on_display() self:no_picture() end
+function TigerestPages:on_display()
+	self:no_picture()
+	self.size_timer:kill()
+	self.size_timer:resume()
+end
 
 function TigerestPages:render()
 	local page = stage.page

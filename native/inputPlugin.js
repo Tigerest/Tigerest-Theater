@@ -148,7 +148,7 @@ class SpecialOrder {
     ask(episode, episodes) {
         if (window.jmpInfo?.settings?.main?.animeMetadata === false || typeof window.fetch !== 'function') return Promise.resolve(null);
         const api = this.connectionManager?.getApiClient?.(episode), base = window.TigerestCommunityClient?.baseFor?.(api?.serverAddress?.());
-        if (!base || typeof api.getItem !== 'function') return Promise.resolve(null);
+        if (!base || typeof api?.getItem !== 'function') return Promise.resolve(null);
         const seasons = [...new Set(episodes.map(item => item.ParentIndexNumber))].filter(n => Number.isInteger(n) && n >= 0 && n <= 999).sort((a, b) => a - b).slice(0, 200);
         const key = [episode.ServerId, episode.SeriesId, seasons.join()].join('/');
         if (!this.shows.has(key)) {
@@ -197,6 +197,8 @@ class QueueDetails {
         const key = JSON.stringify([entries.map(entry => entry.PlaylistItemId), currentId]);
         if (key === this.key && force !== true) return;
         this.key = key;
+        // Until the next playback they may be watched somewhere else, or somebody else signs in.
+        if (!entries.length) { this.items.clear(); this.watching = null; }
         const at = entries.findIndex(entry => entry.PlaylistItemId === currentId);
         const full = playlist.find(item => item.PlaylistItemId === currentId) || playlist[0];
         if (at < 0 || !full || full.MediaType === 'Audio' || !full.ServerId) return player.setPlaylistDetails({});
