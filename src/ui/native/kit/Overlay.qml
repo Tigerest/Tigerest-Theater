@@ -41,19 +41,20 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: text.text
-        MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }      // not what is under it
+        HoverHandler { id: over; blocking: true }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }      // not what is under it
         Picture { anchors.fill: parent; radius: height / 2; color: "#f5262c38"; line: "#1fffffff"; shadow: "#80000000"; shadowBlur: 40; shadowAt: Qt.point(0, 12) }
         Row {
             id: row
             anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
             spacing: 12
             Label { id: text; height: 34; width: Math.min(implicitWidth, overlay.width - 80 - button.implicitWidth) }
-            Pill { id: button; visible: notice.action.length > 0; height: 34; look: "quiet"; text: notice.action; onClicked: { notice.up = false; if (notice.acted) notice.acted() } }
+            Pill { id: button; objectName: "notice-action"; visible: notice.action.length > 0; height: 34; look: "quiet"; text: notice.action; onClicked: { notice.up = false; if (notice.acted) notice.acted() } }
         }
-        Timer { id: away; interval: notice.action.length ? 6000 : 3200; running: notice.up && !over.containsMouse; onTriggered: notice.up = false }
+        Timer { id: away; interval: notice.action.length ? 6000 : 3200; running: notice.up && !over.hovered; onTriggered: notice.up = false }
         Connections {
             target: Ui
-            function onSaid(words, action, acted) { text.text = words; notice.action = action; notice.acted = acted; notice.up = true; away.restart() }
+            function onSaid(words, action, acted) { text.text = words; notice.action = action; notice.acted = acted; notice.up = true; if (!over.hovered) away.restart() }
         }
     }
 }
