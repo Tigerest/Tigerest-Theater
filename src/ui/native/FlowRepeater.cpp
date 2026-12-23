@@ -405,7 +405,7 @@ bool FlowRepeater::fill(double budget)
             from = std::max(0, int((m_view.top() - m_view.height() * more) / step) * m_fitting); to = std::min(count() - 1, (int((m_view.bottom() + m_view.height() * more) / step) + 1) * m_fitting - 1);
         }
     };
-    bool more = false;
+    bool more = false, comes = false;                                    // comes: the last one made is not to be seen yet
     int beside = 0;
     for (const qreal reach : {0.0, 0.5}) {
         range(reach);
@@ -421,13 +421,14 @@ bool FlowRepeater::fill(double budget)
             if (reach > 0 && budget < 5 && beside++) { more = true; break; }
             if (!create(at, wave)) return false;
             // Who heard of it has put the view elsewhere, and what belongs there was made in a round of its own: `have` knows nothing of it.
-            if (round != m_rounds) return true;
+            if (round != m_rounds) { m_clock.wake(); return true; }
             have[size_t(at)] = true;
+            comes |= wave;
         }
         if (m_view.isEmpty() || more) break;                             // beside it only when all that is in sight is there
     }
-    if (more) m_clock.wake();
-    return more;
+    if (more || comes) m_clock.wake();
+    return more || comes;
 }
 
 void FlowRepeater::put(Cell &cell)

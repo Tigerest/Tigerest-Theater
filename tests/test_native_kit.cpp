@@ -988,6 +988,31 @@ private slots:
         QVERIFY(!flow->advance(0.016f));
     }
 
+    // One more at the end while all others stay where they are: it comes all the way, though nothing else moves.
+    void theOnlyNewOneComes()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport Tigerest.Native\nFlowRepeater { width: 500; columns: 5; cellHeight: 50; view: Qt.rect(0, 0, 500, 200); delegate: Item { property var modelData; property int index } }", {});
+        std::unique_ptr<FlowRepeater> flow(qobject_cast<FlowRepeater *>(component.create()));
+        QVERIFY2(flow != nullptr, qPrintable(component.errorString()));
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        flow->setParentItem(window.contentItem());
+        QVariantList all;
+        for (int at = 0; at < 20; ++at) {
+            all << QVariantMap{{"id", QString::number(at)}};
+            flow->show(all, at ? FlowRepeater::Reorder : FlowRepeater::Quiet);
+            control.polishItems();
+            int turns = 0;
+            while (flow->advance(0.016f) && turns < 200) ++turns;         // until its clock stops
+            QVERIFY(turns < 200);
+            QVERIFY(flow->itemAt(at));
+            QVERIFY2(flow->itemAt(at)->parentItem()->opacity() == 1, qPrintable(QString("%1 stays at %2").arg(at).arg(flow->itemAt(at)->parentItem()->opacity())));
+        }
+    }
+
     // Tab goes on to the next one that is seen, also after the entries have changed places and taken each other's items.
     void tabGoesFromOneToTheNext()
     {
