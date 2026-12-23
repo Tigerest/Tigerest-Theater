@@ -109,16 +109,24 @@ FocusScope {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true }
         Picture { anchors.fill: parent; radius: Theme.radius.menu; color: Theme.menu; line: "#20ffffff"; shadow: "#8c000000"; shadowBlur: 56; shadowAt: Qt.point(0, 18) }
         Label { visible: menu.title.length > 0; x: 18; y: 10; width: parent.width - 36; height: 26; text: menu.title; color: Theme.muted; font.pixelSize: 12 }
+        Swipe {
+            anchors.fill: list
+            takes: by => list.long_
+            onStroked: by => { list.cancelFlick(); list.put(list.contentY + by) }
+            onNotched: by => { list.cancelFlick(); list.put(list.contentY + by * 80) }
+        }
         ListView {
             id: list
+            readonly property bool long_: contentHeight > height + 1
+            function put(y) { contentY = Math.max(0, Math.min(contentHeight - height, y)) }
             property real widest: 0
             anchors { fill: parent; margins: 6; topMargin: menu.title.length ? 40 : 6 }
             model: menu.items
             clip: contentHeight > height + 1
             boundsBehavior: Flickable.StopAtBounds
             cacheBuffer: 4000
-            interactive: contentHeight > height + 1
-            WheelHandler { enabled: list.interactive; onWheel: event => list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, list.contentY - event.angleDelta.y / 120 * 80)) }
+            interactive: long_ && Kit.pulls
+            WheelHandler { enabled: list.long_ && !Kit.mac; onWheel: event => list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, list.contentY - event.angleDelta.y / 120 * 80)) }
             delegate: Item {
                 id: entry
                 required property var modelData

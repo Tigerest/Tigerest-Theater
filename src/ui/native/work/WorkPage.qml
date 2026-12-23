@@ -595,7 +595,16 @@ FocusScope {
                     id: strip
                     x: page.edge; width: Math.min(tabs.implicitWidth, page.width - page.edge * 2); height: tabs.implicitHeight
                     contentWidth: tabs.implicitWidth; contentHeight: height; flickableDirection: Flickable.HorizontalFlick; boundsBehavior: Flickable.StopAtBounds
-                    interactive: contentWidth > width + 1; clip: interactive
+                    readonly property bool long_: contentWidth > width + 1
+                    interactive: long_ && Kit.pulls; clip: long_
+                    Swipe {
+                        id: stripSwipe
+                        z: -1; x: strip.contentX; width: strip.width; height: strip.height
+                        sideways: true; takes: by => strip.long_
+                        function put(by) { strip.cancelFlick(); strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX + by)) }
+                        onStroked: by => put(by)
+                        onNotched: by => put(by * 100)
+                    }
                     WorkTabs {
                         id: tabs
                         height: implicitHeight; width: implicitWidth
@@ -603,8 +612,8 @@ FocusScope {
                         onChosen: id => page.choose(id)
                     }
                     readonly property Item on: tabs.mark.on
-                    onOnChanged: if (on && interactive) Qt.callLater(() => { if (strip.on) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.on.x - (strip.width - strip.on.width) / 2)) })
-                    Behavior on contentX { enabled: !strip.moving; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
+                    onOnChanged: if (on && long_) Qt.callLater(() => { if (strip.on) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.on.x - (strip.width - strip.on.width) / 2)) })
+                    Behavior on contentX { enabled: !strip.moving && !stripSwipe.running; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
                 }
                 SeasonBar {
                     id: bar

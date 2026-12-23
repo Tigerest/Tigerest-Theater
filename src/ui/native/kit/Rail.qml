@@ -19,7 +19,7 @@ FocusScope {
     property bool arrows: true
     property int focusIndex: 0                     // the one the keyboard is at
     readonly property real most: Math.max(0, row.implicitWidth - (width - edge * 2))
-    readonly property bool moving: glide.running || flick.moving
+    readonly property bool moving: glide.running || flick.moving || swipe.running
     readonly property bool atEnd: flick.contentX >= most - .5
     readonly property alias offset: flick.contentX  // how far it is moved
     readonly property int whole: Math.max(1, Math.floor((width - edge * 2 + gap) / (cellWidth + gap)))
@@ -53,6 +53,13 @@ FocusScope {
     onMostChanged: if (flick.contentX > most) glideTo(most)
 
     HoverHandler { id: over }
+    Swipe {
+        id: swipe
+        anchors.fill: parent
+        sideways: true; takes: by => rail.most > 0
+        onStroked: by => { glide.stop(); flick.cancelFlick(); flick.contentX = rail.limit(flick.contentX + by) }
+        onNotched: by => { flick.cancelFlick(); rail.glideTo((glide.running ? flick.goal : flick.contentX) + by * (rail.cellWidth + rail.gap)) }
+    }
     Flickable {
         id: flick
         property real goal: 0
@@ -61,7 +68,7 @@ FocusScope {
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.DragOverBounds
         flickDeceleration: 2200; maximumFlickVelocity: 7000
-        interactive: rail.most > 0
+        interactive: rail.most > 0 && Kit.pulls
         onMovementStarted: glide.stop()
         onContentXChanged: if (rail.most > 0 && contentX > rail.most - width) rail.ended()
         FlowRepeater {
@@ -73,14 +80,14 @@ FocusScope {
             busy: Ui.busy
         }
         WheelHandler {
-            orientation: Qt.Horizontal
+            enabled: !Kit.mac; orientation: Qt.Horizontal
             onWheel: event => {
                 if (event.phase !== Qt.NoScrollPhase) { glide.stop(); flick.contentX = rail.limit(flick.contentX - event.pixelDelta.x) }
                 else rail.glideTo((glide.running ? flick.goal : flick.contentX) - event.angleDelta.x / 120 * (rail.cellWidth + rail.gap));
             }
         }
         WheelHandler {
-            acceptedModifiers: Qt.ShiftModifier
+            enabled: !Kit.mac; acceptedModifiers: Qt.ShiftModifier
             onWheel: event => rail.glideTo((glide.running ? flick.goal : flick.contentX) - event.angleDelta.y / 120 * (rail.cellWidth + rail.gap))
         }
         FrameAnimation {

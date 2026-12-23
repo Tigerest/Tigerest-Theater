@@ -779,8 +779,14 @@ Window
     WheelHandler
     {
       acceptedModifiers: Qt.ControlModifier
+      // On a Mac a wheel with notches comes from a "touchpad" once there was a stroke on one. The stroke itself scrolls, with
+      // the key held too.
+      acceptedDevices: Qt.platform.os === "osx" ? PointerDevice.Mouse | PointerDevice.TouchPad : PointerDevice.Mouse
+      blocking: Qt.platform.os !== "osx"
       property real turned: 0
       onWheel: function(event) {
+        if (Qt.platform.os === "osx" && (event.phase !== Qt.NoScrollPhase || event.angleDelta.y % 120))
+          return
         turned += event.angleDelta.y
         const steps = Math.trunc(turned / 120)
         turned -= steps * 120

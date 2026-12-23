@@ -42,6 +42,13 @@ FocusScope {
         // Wider than the lines: the plate under one of them stands out at both sides.
         x: today.side - 10; y: today.headHeight; width: parent.width - today.side * 2 + 20; height: parent.height - y - 10
         clip: today.scrolls
+        Swipe {
+            anchors.fill: parent
+            // At its end, and while the page itself is on its way, a new stroke is the page's.
+            takes: by => flick.most > 1 && !today.passing && (glide.running || (by < 0 ? flick.contentY > .5 : flick.contentY < flick.most - .5))
+            onStroked: by => { glide.stop(); flick.contentY = Math.max(0, Math.min(flick.most, flick.contentY + by)) }
+            onNotched: by => flick.glideTo((glide.running ? flick.goal : flick.contentY) + by * today.cell * 1.5)
+        }
         Flickable {
             id: flick
             property real goal: 0
@@ -49,7 +56,7 @@ FocusScope {
             width: parent.width; height: parent.height
             contentHeight: list.implicitHeight; contentWidth: width
             boundsBehavior: Flickable.StopAtBounds
-            interactive: most > 1
+            interactive: most > 1 && !Kit.mac
             opacity: today.ready ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }
@@ -83,7 +90,7 @@ FocusScope {
             // Not a WheelHandler: that one keeps what it leaves alone.
             MouseArea {
                 width: flick.width; height: flick.contentHeight
-                acceptedButtons: Qt.NoButton
+                enabled: !Kit.mac; acceptedButtons: Qt.NoButton
                 onWheel: event => {
                     const at = glide.running ? flick.goal : flick.contentY, by = event.angleDelta.y;
                     // At its end, and while the page itself is on its way, the wheel is the page's.

@@ -202,11 +202,20 @@ FocusScope {
                     anchors.fill: parent
                     contentWidth: editor.sheet ? line.implicitWidth + 24 : width; contentHeight: editor.sheet ? height : groups.count * nav.step + 20
                     boundsBehavior: Flickable.StopAtBounds
-                    interactive: contentWidth > width || contentHeight > height
-                    clip: interactive
-                    Behavior on contentX { NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
-                    Behavior on contentY { NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
-                    WheelHandler { acceptedDevices: PointerDevice.AllDevices; onWheel: event => { if (!strip.interactive) return; if (editor.sheet) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX - (event.angleDelta.y || event.angleDelta.x))); else strip.contentY = Math.max(0, Math.min(strip.contentHeight - strip.height, strip.contentY - event.angleDelta.y)) } }
+                    readonly property bool long_: contentWidth > width || contentHeight > height
+                    interactive: long_ && Kit.pulls
+                    clip: long_
+                    Swipe {
+                        id: stripSwipe
+                        z: -1; x: strip.contentX; y: strip.contentY; width: strip.width; height: strip.height
+                        sideways: editor.sheet; eitherNotch: true; takes: by => strip.long_
+                        function put(by) { strip.cancelFlick(); if (sideways) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX + by)); else strip.contentY = Math.max(0, Math.min(strip.contentHeight - strip.height, strip.contentY + by)) }
+                        onStroked: by => put(by)
+                        onNotched: by => put(by * 120)
+                    }
+                    Behavior on contentX { enabled: !stripSwipe.running; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
+                    Behavior on contentY { enabled: !stripSwipe.running; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
+                    WheelHandler { enabled: !Kit.mac; acceptedDevices: PointerDevice.AllDevices; onWheel: event => { if (!strip.interactive) return; if (editor.sheet) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX - (event.angleDelta.y || event.angleDelta.x))); else strip.contentY = Math.max(0, Math.min(strip.contentHeight - strip.height, strip.contentY - event.angleDelta.y)) } }
                     Rectangle {
                         id: chosenPlate
                         readonly property Item on: nav.at >= 0 && nav.at < groups.count ? groups.itemAt(nav.at) : null
@@ -362,11 +371,18 @@ FocusScope {
                     id: shelf
                     x: side.edge - 4; width: side.width - side.edge * 2 + 8; height: parent.height
                     contentWidth: tray.implicitWidth + 12; contentHeight: height
-                    boundsBehavior: Flickable.StopAtBounds; clip: contentWidth > width; interactive: contentWidth > width
-                    Behavior on contentX { NumberAnimation { duration: Theme.time(260, "move"); easing.type: Easing.OutCubic } }
+                    boundsBehavior: Flickable.StopAtBounds; clip: contentWidth > width; interactive: contentWidth > width && Kit.pulls
+                    Swipe {
+                        id: shelfSwipe
+                        z: -1; x: shelf.contentX; width: shelf.width; height: shelf.height
+                        sideways: true; eitherNotch: true; takes: by => shelf.contentWidth > shelf.width
+                        onStroked: by => { shelf.cancelFlick(); shelf.put(shelf.contentX + by) }
+                        onNotched: by => { shelf.cancelFlick(); shelf.put(shelf.contentX + by * 120) }
+                    }
+                    Behavior on contentX { enabled: !shelfSwipe.running; NumberAnimation { duration: Theme.time(260, "move"); easing.type: Easing.OutCubic } }
                     function put(x) { contentX = Math.max(0, Math.min(Math.max(0, contentWidth - width), x)) }
                     onContentWidthChanged: put(contentWidth)                      // what was chosen last is in sight
-                    WheelHandler { onWheel: event => shelf.put(shelf.contentX - (event.angleDelta.x || event.angleDelta.y)) }
+                    WheelHandler { enabled: !Kit.mac; onWheel: event => shelf.put(shelf.contentX - (event.angleDelta.x || event.angleDelta.y)) }
                     FlowRepeater {
                         id: tray
                         objectName: "editor-chosen"
