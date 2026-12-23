@@ -194,6 +194,32 @@ QStringList g_qtFlags = {
   "--disable-features=MediaSessionService"
 };
 
+#ifdef Q_OS_WIN
+/////////////////////////////////////////////////////////////////////////////////////////
+// A trial (issue 55), on with TIGEREST_COMPOSED_WINDOW=1. With variable refresh the graphics driver can let the display
+// follow this window, and leaves it at its lowest rate for some seconds after the last frame: the pointer moves at that
+// rate too. It does not do so with a window that Windows composes itself. An alpha channel in the format makes Qt present
+// that way; the content stays opaque.
+class ComposedWindow : public QObject
+{
+public:
+  using QObject::QObject;
+  bool eventFilter(QObject* object, QEvent* event) override
+  {
+    if (event->type() == QEvent::PlatformSurface && object->objectName() == QLatin1String("mainWindow") &&
+        static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated)
+      if (auto* window = qobject_cast<QWindow*>(object))
+      {
+        QSurfaceFormat format = window->requestedFormat();
+        format.setAlphaBufferSize(8);
+        window->setFormat(format);
+        qInfo() << "The main window is composed by Windows (trial)";
+      }
+    return false;
+  }
+};
+#endif
+
 /////////////////////////////////////////////////////////////////////////////////////////
 int main(int argc, char *argv[])
 {
@@ -730,6 +756,9 @@ int main(int argc, char *argv[])
       });
     });
 #ifdef Q_OS_WIN
+    if (graphicsApi == QSGRendererInterface::Direct3D11 && qEnvironmentVariableIntValue("TIGEREST_COMPOSED_WINDOW") == 1)
+      app.installEventFilter(new ComposedWindow(&app));
+
     // No QML MpvVideoItem may create mpv before the verified VSScript runtime
     // is activated. Failures finish this gate and retain base playback.
     app.setQuitOnLastWindowClosed(false);
