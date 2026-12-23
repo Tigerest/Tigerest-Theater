@@ -27,6 +27,9 @@ class NativeKit : public QObject
     // take the wheel as well. Elsewhere always, but for a second finger on the screen: then they pinch, and a Flickable
     // that takes one of them leaves the pinch without it. It has them again when all are gone.
     Q_PROPERTY(bool pulls READ pulls NOTIFY pullsChanged)
+    // Is anything of the window in sight? Only a Mac says no: when the program is hidden, which Qt has no word for there
+    // (Application.state is "inactive"), and when other windows lie over all of it.
+    Q_PROPERTY(bool seen READ seen NOTIFY seenChanged)
 public:
     enum Motion { Full, Calm, Off };
     Q_ENUM(Motion)
@@ -52,6 +55,7 @@ public:
 #endif
 
     bool pulls() const { return m_pulls; }
+    bool seen() const { return m_seen; }
 
     // For items that move on their own: the point of `item` a scene point falls on, with every scale above it.
     Q_INVOKABLE static QRectF rectIn(QQuickItem *item, QQuickItem *of);
@@ -76,6 +80,7 @@ public:
 signals:
     void motionChanged();
     void pullsChanged();
+    void seenChanged();
     void touched();             // a button, a key or the wheel, before any item hears of it
 private:
     // Named, so that there is no constructor without arguments: QML would take that and have a Kit of its own.
@@ -86,6 +91,7 @@ private:
     void release(const QPointerEvent *event);
     void setPulls(bool pulls) { if (pulls == m_pulls) return; m_pulls = pulls; emit pullsChanged(); }
     bool m_pulls = !mac();
+    bool m_seen = true;
     qsizetype m_fingers = 0;                                 // on the screen
     int m_click = 0, m_turnedAt = -1;                        // both halves of a double click are one
     quint64 m_pressAt = 0;
@@ -96,6 +102,7 @@ private:
     int m_wheelGesture = 0;
     quint64 m_wheelAt = 0;
     bool m_wheelFine = false, m_wheelParts = false, m_wheelRunsOut = false;
+    QPointF m_slip;                                          // how far the fingers went since they lie there or a button went down
     // The stroke: how far it went until its way was known, and whose it is.
     QPointF m_strokeBy;
     bool m_strokeKnown = false, m_strokeTaken = false;

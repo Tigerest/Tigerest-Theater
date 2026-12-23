@@ -112,7 +112,7 @@ FocusScope {
     // Nor does it in a window that nobody sees: minimised, in the tray, or hidden with the whole program.
     property bool unseen: false
     Connections { target: page.Window.window; function onVisibilityChanged(now) { page.unseen = now === Window.Hidden || now === Window.Minimized } }
-    readonly property bool turnsByItself: current && !busy && !unseen && Application.state !== Qt.ApplicationHidden && Theme.motion !== Kit.Off && hero.ready && hero.count > 1 && !hero.hovered && !keep.hovered && !recent.hovered
+    readonly property bool turnsByItself: current && !busy && !unseen && Kit.seen && Application.state !== Qt.ApplicationHidden && Theme.motion !== Kit.Off && hero.ready && hero.count > 1 && !hero.hovered && !keep.hovered && !recent.hovered
         && !byKeys && !folders.pulling && !recent.waits && !Ui.openMenu && !area.moving && !keep.moving && !recent.moving && !covered
     readonly property bool covered: !!(nativePages.overlay && nativePages.overlay.open)
     readonly property bool toured: covered && nativePages.overlay.why === "tour"          // the tour explains what is at the top
