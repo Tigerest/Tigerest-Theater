@@ -20,7 +20,7 @@ FocusScope {
     readonly property bool plain: true
     readonly property bool ownBar: true
     readonly property bool ready: shown || planned || status.state === "failed" || status.state === "loading"
-    readonly property bool scrolled: over
+    readonly property bool scrolled: ranUnder
     property string ambient: ""
     readonly property string library: view.libraryId || ""
 
@@ -366,7 +366,7 @@ FocusScope {
     property real lastY: 0
     property bool rising: false
     readonly property bool tucks: Theme.narrow && !planned
-    readonly property bool over: area.contentY - tucked > 12
+    readonly property bool ranUnder: area.contentY - tucked > 12
     onTucksChanged: if (!tucks) tucked = 0
     function moved(y) {
         const by = y - lastY;

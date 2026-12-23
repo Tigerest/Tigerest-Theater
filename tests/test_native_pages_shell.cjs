@@ -42,7 +42,7 @@ const [BACK,FORWARD]=process.platform==='darwin'?[['[','ctrl'],[']','ctrl']]:[['
 const HAND=13,CROSS=2;
 const BLUE='#204060',RED='#c04020',WHITE='#ffffff',GREEN='#33aa66';
 
-async function shell({call,evaluate,native,url,profile}){
+async function shell({call,evaluate,native,url,profile,render}){
     // The answer of a page that goes away may never come: asking again is quicker than the 15 s of call().
     const loadedAnew=async()=>{
         for(let i=0;i<100;i++,await delay(50))
@@ -226,7 +226,10 @@ async function shell({call,evaluate,native,url,profile}){
     // ---- playback, professional mode ----
     await set('nativeVideoVisible',true);
     now=await native.state();
-    assert.deepEqual([now.active,now.web.enabled,now.web.visible,(await native.find('square')).length],[false,false,true,1],'both pages stay under the native video');
+    // With a window of its own for the video both pages stay under it; where Qt draws it (on Linux, and as a setting elsewhere) they go.
+    const own=(await native.evaluate('video.nativeGpuNext','windowChrome')).value;
+    assert.equal(own,process.platform!=='linux'&&render!=='libmpv');
+    assert.deepEqual([now.active,now.web.enabled,now.web.visible,(await native.find('square')).length],[false,false,own,own?1:0],'the pages while a video is shown');
     await native.key('Escape');
     assert.deepEqual([await told(),await asked()],[[],[]]);
     await set('nativeVideoVisible',false);
@@ -242,11 +245,11 @@ async function shell({call,evaluate,native,url,profile}){
     await set('proModeActive',true);
     await set('nativeVideoVisible',true);
     now=await native.state();
-    assert.deepEqual([now.covering,now.active,now.web.enabled],[false,false,true],'professional mode is a web page');
+    assert.deepEqual([now.covering,now.active,now.web.enabled],own?[false,false,true]:[true,false,false],'professional mode is a web page, and needs that window');
     await set('nativeVideoVisible',false);
     await set('proModeActive',false);
     assert.equal((await native.state()).active,true);
-    assert.deepEqual(await evaluate('covers'),[[false,''],[true,'home']]);
+    assert.deepEqual(await evaluate('covers'),own?[[false,''],[true,'home']]:[]);
 
     // ---- a page of the web ----
     await evaluate(`show('other')`);
@@ -308,5 +311,6 @@ async function broken({evaluate,native,profile}){
 
 (async()=>{
     await withNative(routes,shell,{stage,shots:process.env.TIGEREST_SHELL_SHOTS||''});
+    if(process.platform!=='linux')await withNative(routes,browser=>shell({...browser,render:'libmpv'}),{stage,settings:{mpv:{renderBackend:'libmpv'}}});
     await withNative(routes,broken,{stage:path.join(__dirname,'fixtures/native-pages/shell/none.qml')});
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -16,6 +16,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickGraphicsConfiguration>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
@@ -1062,6 +1063,52 @@ private slots:
             for (int at = 0; at <= 5; ++at) QVERIFY2(many.value(at) == 1, qPrintable(QString("%1 is there %2 times").arg(at).arg(many.value(at))));
             QCOMPARE(flow->alive(), int(many.size()));
         }
+    }
+
+    // The same when another list comes: the first one that goes says so, or the row is shorter and stands past its end, and the view turns
+    // back while the items still have their old places in a list that was longer.
+    void anItemMovesTheViewAsItGoes_data()
+    {
+        QTest::addColumn<QByteArray>("motion");
+        QTest::addColumn<QByteArray>("how");
+        for (const char *motion : {"Off", "Full"}) {
+            QTest::addRow("%s, one goes", motion) << QByteArray(motion) << QByteArray("view: Qt.rect(parent.at, 0, 350, 50); onItemGone: index => { parent.gone.push(index); parent.at = 0 }");
+            QTest::addRow("%s, it is shorter", motion) << QByteArray(motion) << QByteArray("view: Qt.rect(Math.max(0, Math.min(parent.at, implicitWidth - 350)), 0, 350, 50); onItemGone: index => { parent.gone.push(index) }");
+        }
+    }
+
+    void anItemMovesTheViewAsItGoes()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        QFETCH(QByteArray, motion);
+        QFETCH(QByteArray, how);
+        auto row = itemOf(engine, "Item { property int at: 0; property var gone: []; FlowRepeater { objectName: 'flow'; motion: Kit." + motion + "; layout: FlowRepeater.Row; cellWidth: 100; cellHeight: 50; " + how + " delegate: Item { property var modelData; property int index } } }", window);
+        auto *flow = row ? row->findChild<FlowRepeater *>("flow") : nullptr;
+        QVERIFY(flow);
+        const auto list = [](int first, int many) { QVariantList all; for (int at = 0; at < many; ++at) all << QVariantMap{{"id", QString::number(first + at)}}; return all; };
+        const auto rest = [&] { for (int at = 0; at < 200 && flow->advance(0.016f); ++at) QCoreApplication::processEvents(); };
+        row->setProperty("at", 19650);
+        flow->show(list(0, 200), FlowRepeater::Quiet);
+        control.polishItems();
+        rest();
+        QVERIFY(flow->itemAt(199));
+        QQmlExpression(qmlContext(row.get()), row.get(), "gone = []").evaluate();
+        const int there = flow->alive();
+        flow->show(list(1000, 6), FlowRepeater::Reorder);
+        control.polishItems();
+        QVERIFY(flow->property("view").toRectF().x() <= 250);
+        rest();
+        QVariantList gone = row->property("gone").value<QJSValue>().toVariant().toList();
+        QCOMPARE(gone.size(), there);
+        std::sort(gone.begin(), gone.end(), [](const QVariant &a, const QVariant &b) { return a.toInt() < b.toInt(); });
+        QVERIFY2(std::adjacent_find(gone.cbegin(), gone.cend()) == gone.cend(), "one goes twice");
+        QMap<int, int> many;
+        for (const QQuickItem *box : flow->childItems()) if (box->isVisible()) ++many[box->childItems().first()->property("index").toInt()];
+        for (int at = 0; at <= 5; ++at) QVERIFY2(many.value(at) == 1 && flow->itemAt(at) && flow->itemAt(at)->property("modelData").toMap().value("id") == QString::number(1000 + at), qPrintable(QString("%1 is there %2 times").arg(at).arg(many.value(at))));
+        QCOMPARE(flow->alive(), int(many.size()));
     }
 
     // The keyboard was at an entry, then the wheel took it far out of sight, or it is not in the list any more: whoever is given its item

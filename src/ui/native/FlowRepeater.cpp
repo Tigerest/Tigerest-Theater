@@ -3,9 +3,19 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <algorithm>
+#include <optional>
 
 namespace {
 constexpr float FlowTime = 0.52f, RiseTime = 0.42f, GoneTime = 0.18f;
+
+// While the items are put in their new places, or one goes through them. The size changes, one has gone, another gets
+// the keyboard: whoever hears of it may put the view elsewhere. Making and dropping items for that waits: they still
+// have their places in the list before, and it would be in the middle of the round.
+struct Held {
+    explicit Held(int &count) : count(count) { ++count; }
+    ~Held() { --count; }
+    int &count;
+};
 }
 
 FlowRepeater::FlowRepeater(QQuickItem *parent) : QQuickItem(parent), m_clock(this, [this](float dt) { return advance(dt); }) {}
@@ -31,6 +41,7 @@ void FlowRepeater::setModel(const QVariant &model)
         connect(source, &QAbstractItemModel::rowsMoved, this, again);
         connect(source, &QAbstractItemModel::layoutChanged, this, again);
         connect(source, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &from, const QModelIndex &to) {
+            const Held held(m_held);
             for (Cell &cell : m_cells) if (cell.index >= from.row() && cell.index <= to.row()) give(cell);
         });
     }
@@ -205,6 +216,7 @@ QPointF FlowRepeater::shown(const Cell &cell) const
 
 void FlowRepeater::arrange(Change change, bool keyed)
 {
+    std::optional<Held> held(std::in_place, m_held);
     if (m_layout == Grid) {
         m_fitting = m_columns > 0 ? m_columns : std::max(1, int((width() + m_gapX) / std::max(1.0, m_cellW + m_gapX)));
         m_width = m_cellW > 0 ? m_cellW : std::max(0.0, (width() - (m_fitting - 1) * m_gapX) / m_fitting);
@@ -275,6 +287,7 @@ void FlowRepeater::arrange(Change change, bool keyed)
         put(cell);
     }
     m_filled = true;
+    held.reset();
     fill(!m_told ? 12.0 : change == Quiet ? 6.0 : 2.0);
     m_told = true;
     emit layoutDone();
@@ -366,6 +379,8 @@ bool FlowRepeater::create(int index, bool wave)
 bool FlowRepeater::fill(double budget)
 {
     if (m_layout == Wrap || !m_filled || !m_delegate || count() == 0) return false;
+    if (m_held) { m_clock.wake(); return true; }
+    std::optional<Held> held(std::in_place, m_held);
     for (size_t at = m_cells.size(); at-- > 0;) {
         Cell &cell = m_cells[at];
         if (cell.goneAt >= 0 || sees(QRectF(cell.at, cell.box->size()), 1.0) || cell.flowAt < FlowTime || cell.item->hasFocus()) continue;
@@ -373,6 +388,7 @@ bool FlowRepeater::fill(double budget)
         drop(cell);
         m_cells.erase(m_cells.begin() + qsizetype(at));
     }
+    held.reset();
     QElapsedTimer clock;
     clock.start();
     const int round = ++m_rounds;
@@ -431,6 +447,7 @@ bool FlowRepeater::advance(float dt)
     if (m_busy) return false;
     m_since += dt;
     bool more = false;
+    std::optional<Held> held(std::in_place, m_held);
     for (size_t at = m_cells.size(); at-- > 0;) {
         Cell &cell = m_cells[at];
         const bool flows = cell.flowAt < FlowTime, comes = cell.comeAt < cell.comeSpan, goes = cell.goneAt >= 0;
@@ -441,6 +458,7 @@ bool FlowRepeater::advance(float dt)
         put(cell);
         more |= cell.flowAt < FlowTime || cell.comeAt < cell.comeSpan || cell.goneAt >= 0;
     }
+    held.reset();
     if (fill(2.0) || more) return true;
     order();
     return false;
