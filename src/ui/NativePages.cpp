@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaMethod>
+#include <QQuickItem>
 #include <QRegularExpression>
 #include <QTimer>
 #include <QtQml>
@@ -18,7 +19,7 @@
 namespace
 {
 const QStringList StateTopics{"session", "view", "playback", "prefs", "bar", "overlay"};
-const QStringList OtherTopics{"item", "userData", "library"};
+const QStringList OtherTopics{"item", "userData", "library", "tour"};
 // Kept for a consumer that is made after the page has sent them.
 const QStringList KeptTopics{"wall.works", "wall.view"};
 // The pages the stage may draw; anything else is the web page's.
@@ -136,8 +137,9 @@ void NativePagesHost::updateExpected()
   bool expected = m_enabled && !m_refused;
   if (expected && m_connected)
   {
+    // Until Emby has shown its first page it may only not have signed in yet.
     const QString name = view().value("name").toString();
-    expected = session().value("signedIn").toBool() && (name.isEmpty() || NativeViews.contains(name));
+    expected = name.isEmpty() || (session().value("signedIn").toBool() && NativeViews.contains(name));
   }
   if (expected == m_expected)
     return;
@@ -153,6 +155,31 @@ void NativePagesHost::fail(const QString& reason)
   m_pages->m_failure = reason.isEmpty() ? QStringLiteral("unknown") : reason;
   qWarning().noquote() << "Native pages are off, the web pages are used:" << m_pages->m_failure.left(300);
   setEnabled(false);
+}
+
+void NativePagesHost::letPointerThrough(QQuickItem* view, bool on)
+{
+  for (const auto& [object, cursor] : m_through)
+    if (auto* item = qobject_cast<QQuickItem*>(object.data()))
+    {
+      item->setAcceptHoverEvents(true);
+      item->setCursor(cursor);
+    }
+  m_through.clear();
+  if (!on || !view)
+    return;
+  // The web engine's own item is somewhere inside the view.
+  const auto look = [this](const auto& self, QQuickItem* item) -> void {
+    if (item->acceptHoverEvents())
+    {
+      m_through.emplace_back(item, item->cursor());
+      item->setAcceptHoverEvents(false);
+      item->unsetCursor();
+    }
+    for (QQuickItem* child : item->childItems())
+      self(self, child);
+  };
+  look(look, view);
 }
 
 void NativePagesHost::pageLeaving()

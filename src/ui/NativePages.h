@@ -40,6 +40,7 @@
 //   object, and TIGEREST_NATIVE_STAGE=<file> for another stage, exist only in the profiles "MessagesFixture…" or
 //   with TIGEREST_NATIVE_TEST=1.
 
+#include <QCursor>
 #include <QHash>
 #include <QJSValue>
 #include <QPointer>
@@ -54,6 +55,7 @@
 #include "utils/Utils.h"
 
 class NativePages;
+class QQuickItem;
 class QTimer;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -62,6 +64,7 @@ class QTimer;
 class NativePagesHost : public QObject
 {
   Q_OBJECT
+  Q_MOC_INCLUDE(<QQuickItem>)
   Q_PROPERTY(bool enabled READ enabled NOTIFY enabledChanged)
   Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
   Q_PROPERTY(int epoch READ epoch NOTIFY connectedChanged)
@@ -109,6 +112,9 @@ public:
   // From webview.qml: a new document is on its way, or the old one stays after all.
   Q_INVOKABLE void pageLeaving();
   Q_INVOKABLE void pageStayed();
+  // The web view lies above the page and only says something: the pointer still belongs to the page below. A disabled item
+  // gets no clicks, but it goes on taking the hover, and its pointer shape is the one that is shown.
+  Q_INVOKABLE void letPointerThrough(QQuickItem* view, bool on);
 
 signals:
   void enabledChanged();
@@ -147,6 +153,7 @@ private:
   bool m_expected = false;
   bool m_blocked = false;
   bool m_active = false;
+  std::vector<std::pair<QPointer<QObject>, QCursor>> m_through;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

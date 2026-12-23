@@ -42,6 +42,7 @@
     //            Theme songs are left out. mediaType 'Audio' has no picture to wait for.
     //   userData {items: [{itemId, played, favorite, positionTicks, percent, unplayed, playCount, lastPlayed}]}
     //   library  {added, updated, removed, folders}    ids, gathered over a second
+    //   tour     {at}      the first-run tour comes to a stop (a name of `anchors`): scroll there. Its place is told as ever
     //   bar      {messages: {shown, unread}, update: {shown, actionable, label}, watch: {shown, label}, canSearch,
     //             scheduleLibraryId, folders: [{id, name, collectionType}], nowPlaying: null | {itemId, title,
     //             artist, tag, paused}}
@@ -67,7 +68,7 @@
     //   ui       {open, section?, id?, rect?, command?, ratio?} -> {opened}
     //            settings mpvSettings messages update watch watchItem clientMenu userMenu offline localFiles
     //            switchServer comments report homeBanner homeOrganize nowPlaying, and media with command
-    //            playPause next previous stop. ratio: width / height of the folder's card, for homeBanner
+    //            playPause next previous stop. ratio: width / height of a folder's card, for homeBanner and homeOrganize
     //   menu     {id, context?: 'card' | 'detail' | 'resume' | 'nextUp'} -> {commands: [{id, name, icon, divider}], item}
     //            {context: 'bar'} -> the entries Emby and its plugins keep in the web page's header and drawer
     //   menuRun  {id, command, context?, rect?} -> {command, updated}, when Emby's own window is done with
@@ -75,7 +76,7 @@
     //   download {id, mediaSourceId?} -> {queued}
     //   anchors  {name: rect | null, ...} -> {}       where the page has what the first-run tour explains, told while
     //            overlay.why is 'tour' and again when it moves. libraries hero rail window on the home, detail watch
-    //            comments client messages on a work; hero has the id of the work on the poster as well, and a rect may
+    //            comments client settings messages on a work; hero has the id of the work on the poster as well, and a rect may
     //            have a radius. A place that is not told has its step left out. Another page forgets them all.
     let framed = true;
     try { framed = window.top !== window; } catch { /* a frame of another origin */ }
@@ -310,7 +311,8 @@
             return (page ? page === 'schedule' : params.page === 'schedule') ? 'schedule' : 'wall';
         }
         if (path === '/item') return 'item';
-        if (path.startsWith('/videoosd')) return 'player';
+        // Emby has one page for both. A film's lies under the player and the native page stays; music has only this one to look at.
+        if (path.startsWith('/videoosd')) return nowPlaying && !pending ? 'other' : 'player';
         if (/^\/(settings|plugins\/tigerest-native-settings)\b/.test(path)) return 'settings';
         return 'other';
     }
@@ -500,8 +502,9 @@
     // Everything goes through the router as homeMotion.js wraps it, so that Back leads where it
     // does on the web pages. A flight of the web page that is still on the way swallows the call.
     async function idle() {
-        for (let waited = 0; window.TigerestHomeMotion?.busy; waited += 50) {
-            if (waited >= BUSY_MS) throw fault('busy', 'the page is still turning');
+        // By the clock: behind a local film each of these pauses lasts a second, for the flight as well.
+        for (let from = Date.now(), looks = 0; window.TigerestHomeMotion?.busy; looks++) {
+            if (looks > 4 && Date.now() - from >= BUSY_MS) throw fault('busy', 'the page is still turning');
             await sleep(50);
         }
     }
@@ -605,7 +608,7 @@
         report: async ({id}) => use('TigerestMessages', 'report', await readItem(id)),
         comments: async ({id}) => use('TigerestCommunity', 'openDrawer', await readItem(id)),
         homeBanner: ({id, ratio}) => use('TigerestHomeGallery', 'editBanner', String(id), Number(ratio) || undefined),
-        homeOrganize: () => use('TigerestHomeGallery', 'organize'),
+        homeOrganize: ({ratio}) => use('TigerestHomeGallery', 'organize', Number(ratio) || undefined),
         nowPlaying: () => services.appRouter.showNowPlaying ? services.appRouter.showNowPlaying() : false,
         media: ({command}) => {
             const name = {playPause: 'playPause', next: 'nextTrack', previous: 'previousTrack', stop: 'stop'}[command];

@@ -23,7 +23,7 @@ window.cover=name=>native.covering.emit(3,!!name,name||'');window.overlay=()=>na
 let count=0;window.ask=async(name,args)=>{const id='q'+ ++count;native.requested.emit(3,id,name,JSON.stringify(args||{}));for(let i=0;i<200&&!native.answers[id];i++)await new Promise(done=>setTimeout(done,20));return native.answers[id];};
 window.started=true;`;
 const scripts=['liveMotion','communityClient','communityPublicClient','communityPlugin','nativePages','onboardingTour'];
-const routes={'/':{type:'text/html',body:page},'/setup.js':{body:setup},'/start.js':{body:start},'/emby.js':{path:path.join(__dirname,'fixtures/native-pages/bridge/emby.js')},...Object.fromEntries(scripts.map(name=>['/'+name+'.js',{path:path.join(__dirname,'../native',name+'.js')}]))};
+const routes={'/':{type:'text/html',body:page},'/setup.js':{body:setup},'/start.js':{body:start},'/emby.js':{path:path.join(__dirname,'fixtures/native-pages/bridge/emby.js')},...Object.fromEntries([...scripts,'webAppearance','ambientBackdrop'].map(name=>['/'+name+'.js',{path:path.join(__dirname,'../native',name+'.js')}]))};
 
 withBrowser(routes,async({call,evaluate})=>{
     const until=async(expression,ms=6000)=>{for(const end=Date.now()+ms;;await delay(30)){const value=await evaluate(expression).catch(()=>null);if(value)return value;if(Date.now()>end)throw Error('timed out: '+expression+'\n'+JSON.stringify(await evaluate('({overlay:overlay(),tour:window.TigerestTour?.current,asked,panel:document.querySelector(".tc-status")?.textContent,cards:document.querySelectorAll(".tc-card").length})')));}};
@@ -85,17 +85,29 @@ withBrowser(routes,async({call,evaluate})=>{
     // The tour: the native page tells its places, those it does not have are left out.
     await evaluate(`(()=>{try{jmpInfo.settings.appearance.motion='off';}catch{}go('/home');cover('home');Object.assign(TigerestTour.debug,{stepWaitMs:250,pageWaitMs:3000,environment:{platform:'windows',touch:false,windowControls:true,interpolation:false}});
         native.publish=function(epoch,topic,json){const data=JSON.parse(json);this.sent.push([topic,data]);if(topic==='overlay'&&data.why==='tour')tell();};
-        window.places={home:{libraries:{x:20,y:200,w:200,h:300},hero:{x:300,y:40,w:900,h:300,id:'show'},rail:{x:300,y:400,w:900,h:200}},item:{detail:{x:100,y:300,w:300,h:44},comments:{x:100,y:400,w:120,h:36},client:{x:1100,y:10,w:40,h:40,radius:20}}};
+        window.places={home:{libraries:{x:20,y:200,w:200,h:300},hero:{x:300,y:40,w:900,h:300,id:'show'},rail:{x:300,y:400,w:900,h:200}},item:{detail:{x:100,y:300,w:300,h:44},comments:{x:100,y:400,w:120,h:36},client:{x:1100,y:10,w:140,h:40,radius:20},settings:{x:1100,y:10,w:40,h:40,radius:20}}};
         window.tell=()=>ask('anchors',places[TigerestNativePages.page()]);TigerestTour.start('replay');})()`);
+    const sought=()=>evaluate(`native.sent.filter(([topic])=>topic==='tour').map(([,data])=>data.at)`);
     const at=id=>until(`TigerestTour.current?.id===${JSON.stringify(id)}`),spot=()=>evaluate(`(()=>{const box=document.querySelector('#tigerest-tour .tgt-spot').getBoundingClientRect();return [box.left,box.top,box.width,box.height].map(Math.round);})()`),next=()=>evaluate('TigerestTour.next()');
     await at('welcome');assert.equal((await evaluate('overlay()')).why,'tour');await next();await at('libraries');assert.deepEqual(await spot(),[12,192,216,316]);await shot('tour-libraries');
     // It follows a place that moves.
     await evaluate('places.home.libraries.y=220,tell()');await until('Math.round(document.querySelector("#tigerest-tour .tgt-spot").getBoundingClientRect().top)===212');
     await next();await at('hero');await next();await at('rail');await next();
     // No 窗口与全屏 there. The work on the poster is opened through the bridge.
-    await until('router.shown==="show"');await evaluate('cover("item"),tell()');await at('detail');assert.deepEqual(await spot(),[92,292,316,60]);await next();await at('comments');await next();await at('client');assert.equal(await evaluate('getComputedStyle(document.querySelector("#tigerest-tour .tgt-spot")).borderTopLeftRadius'),'20px');
+    await until('router.shown==="show"');await evaluate('cover("item"),tell()');await at('detail');assert.deepEqual(await spot(),[92,292,316,60]);await next();await at('comments');await next();await at('client');assert.equal(await evaluate('document.querySelector("#tigerest-tour").textContent.includes("最右边的头像")'),true);assert.equal(await evaluate('getComputedStyle(document.querySelector("#tigerest-tour .tgt-spot")).borderTopLeftRadius'),'20px');
     for(const id of ['player','pro','end']){await next();await at(id);}
-    assert.deepEqual(await spot(),[1092,2+2,56,54],'the last step shows the menu it speaks of');await next();await until('!TigerestTour.active&&!overlay().open');
+    assert.deepEqual(await spot(),[1092,2+2,56,54],'the last step shows the gear it speaks of');await next();await until('!TigerestTour.active&&!overlay().open');
+    assert.deepEqual(await sought(),['libraries','hero','rail','window','hero','detail','watch','comments','client','messages','settings'],'each stop is asked into sight, the poster again before it is opened');
     await evaluate('cover("")');assert.equal(await evaluate('seen(document.querySelector(".itemView:not(.hide) .stubborn"))'),true);
+    // The client's own sheets make things visible with !important: a page that comes in, the drawn ground (Mac).
+    await evaluate(`(async()=>{for(const name of ['webAppearance','ambientBackdrop'])await new Promise((done,fail)=>document.head.append(Object.assign(document.createElement('script'),{src:'/'+name+'.js',onload:done,onerror:fail})));})()`);
+    await until('document.getElementById("tigerest-appearance-style")');
+    assert.deepEqual(await evaluate(`(()=>{const root=document.documentElement,view=document.querySelector('.view'),text=view.querySelector('.stubborn'),ground=document.createElement('div');
+        ground.className='backgroundContainer tigerest-ambient-prepared';ground.innerHTML='<canvas class="tigerest-ambient-canvas"></canvas>';document.body.prepend(ground);
+        const canvas=ground.firstChild,classes=['tigerest-page-enter','tigerest-page-pending'],look=()=>[canvas,view,text].map(node=>getComputedStyle(node).visibility).join(' ');
+        view.classList.add(classes[0]);const open=look();cover('home');const under=[look()];
+        view.classList.replace(...classes);under.push(look());root.setAttribute('data-tigerest-motion','off');under.push(look());root.removeAttribute('data-tigerest-motion');
+        const left=[...document.querySelectorAll('body *')].flatMap(node=>[null,'::before','::after'].filter(part=>getComputedStyle(node,part).visibility==='visible'&&(!part||getComputedStyle(node,part).content!=='none')).map(part=>node.localName+(part||'')));
+        view.classList.remove(classes[1]);cover('');ground.remove();return [open.includes('visible visible'),new Set(under).size,under[0],left];})()`),[true,1,'hidden hidden hidden',[]]);
     console.log('native pages in the browser: all checks passed');
 }).catch(error=>{console.error(error);process.exitCode=1;});

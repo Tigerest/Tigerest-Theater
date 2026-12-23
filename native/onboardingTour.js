@@ -42,9 +42,12 @@
 
     // Under a native page (nativePages.js) this page is hidden, and the native one says where its things
     // are: anchors by the id of the step, 'hero' with the id of the work on the poster. A target is then
-    // {anchor: id} instead of an element.
+    // {anchor: id} instead of an element. What it has out of sight it scrolls to when it is told of the step
+    // ('tour'). It has no client menu: 'client' is there the end of the bar with the gear and the account, 'settings' the gear.
     const native = () => window.TigerestNativePages?.covering?.() ? window.TigerestNativePages : null;
     const nativePage = name => { const pages = native(), view = pages?.view(); return pages?.page() === name && view?.name === name && view.phase === 'shown' ? pages : null; };
+    const seek = name => native()?.send('tour', {at: name});
+    const said = text => typeof text === 'function' ? text() : text;
     function boxOf(node) {
         if (!node.anchor) return node.getBoundingClientRect();
         const {x, y, w, h, radius} = native()?.anchor(node.anchor) || {x: 0, y: 0, w: 0, h: 0};
@@ -195,7 +198,7 @@
         const gestures = '第一次播放时会先教你手势：双击暂停，横着滑快进快退，左右两侧上下滑调亮度和音量，长按画面临时两倍速。';
         return [
             {id: 'welcome', title: '欢迎使用大河影院', welcome: true,
-                body: '用一分钟认识首页、作品页和播放器。' + (mode === 'new' ? '' : leave + '，以后在「客户端 → 客户端设置」里重新打开。')},
+                body: () => '用一分钟认识首页、作品页和播放器。' + (mode === 'new' ? '' : leave + (native() ? '，以后在「设置 → 客户端」里重新打开。' : '，以后在「客户端 → 客户端设置」里重新打开。'))},
             {id: 'libraries', context: 'home', target: '.tg-home-nav', placement: ['bottom', 'top', 'right', 'left'], title: '媒体夹',
                 body: touch ? '你的媒体库和「我的收藏」都在这里。点一下，下面一行就换成它的作品，再点一下进入整个媒体库；长按可以换横幅。'
                     : '你的媒体库和「我的收藏」都在这里。鼠标停在上面（或用方向键选中），下面一行就换成它的作品；点一下进入整个媒体库。右键可以换横幅，拖动可以调整顺序。'},
@@ -212,8 +215,9 @@
                     + (watchEntryInOverflow() ? '在顶栏「⋯」里的「一起看」输入。' : '在顶栏的「一起看」里输入。')},
             {id: 'comments', context: 'detail', target: '.tg-detail-sections [data-tg-tab="comments"], #tigerest-community', placement: ['top', 'left', 'right', 'bottom'], title: '评论区',
                 body: '作品和每一集都有公共评论。大河服务器的账号可以直接发言；自建服务器的用户注册一个评论账号就能看、能发。'},
-            {id: 'client', context: 'detail', target: '.tg-detail-menu-button, #tigerest-mpv-settings-button', toTop: true, placement: header, title: '客户端菜单',
-                body: env.platform === 'android' ? '切换或管理服务器、播放器设置、客户端设置都在这里。'
+            {id: 'client', context: 'detail', target: '.tg-detail-menu-button, #tigerest-mpv-settings-button', toTop: true, placement: header, title: () => native() ? '设置与账户' : '客户端菜单',
+                body: () => native() ? `齿轮是设置（${command},）。最右边的头像里有账户、切换服务器、离线媒体和打开本地文件（${command}O）。`
+                    : env.platform === 'android' ? '切换或管理服务器、播放器设置、客户端设置都在这里。'
                     : env.platform === 'ios' ? '切换或管理服务器、播放器设置、客户端设置、下载与离线媒体都在这里。'
                     : `切换或管理服务器、播放器设置（${command},）、客户端设置、下载与离线媒体、打开本地视频（${command}O）都在这里。`},
             {id: 'messages', context: 'detail', target: '.tg-detail-bar [data-tigerest-messages], #tigerest-message-entry', toTop: true, placement: header, title: '消息',
@@ -227,8 +231,8 @@
                 body: `播放时按 ${proKey}，或点控制条上的「专业模式」：画面缩到左上，右边实时调画质、补帧、色彩、字幕和弹幕，下面显示帧率和负载统计。再按一次 F2 返回。`,
                 artBody: `播放时按 ${proKey}，或点控制条上的「专业模式」：① 画面缩到左上，② 右边实时调画质、补帧、色彩、字幕和弹幕，③ 下面显示帧率和负载统计。再按一次 F2 返回。`},
             interpolation,
-            {id: 'end', target: '#tigerest-mpv-settings-button', anchor: 'client', optionalTarget: true, placement: header, title: '引导结束',
-                body: '想再看一遍：点「客户端 → 客户端设置」里的「重新打开引导」。祝观影愉快！'}
+            {id: 'end', target: '#tigerest-mpv-settings-button', anchor: 'settings', optionalTarget: true, placement: header, title: '引导结束',
+                body: () => (native() ? '想再看一遍：点齿轮打开设置，在「客户端」里点「重新打开引导」。' : '想再看一遍：点「客户端 → 客户端设置」里的「重新打开引导」。') + '祝观影愉快！'}
         ].filter(Boolean);
     }
 
@@ -411,7 +415,7 @@ html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){trans
         const pictured = width >= 280;
         s.art.hidden = !pictured;
         if (pictured && s.picture.dataset.art !== step.art) {
-            s.picture.dataset.art = step.art; s.picture.alt = step.title;
+            s.picture.dataset.art = step.art; s.picture.alt = said(step.title);
             s.picture.src = artBase() + '/' + art.file;
             for (const mark of s.art.querySelectorAll('.tgt-mark')) mark.remove();
             art.marks.forEach(([x, y], index) => {
@@ -421,7 +425,7 @@ html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){trans
             });
         }
         if (step) {
-            const text = pictured && step.artBody ? step.artBody : typeof step.body === 'function' ? step.body() : step.body;
+            const text = pictured && step.artBody ? step.artBody : said(step.body);
             if (s.body.textContent !== text) s.body.textContent = text;
         }
         return pictured ? width + 42 : 0;
@@ -523,6 +527,7 @@ html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){trans
         if (step.context === 'detail') {
             if (s.openedDetail && detailRoot() && !motionBusy()) return true;
             // A native home has only just been told that the tour is here.
+            seek('hero');
             const over = native(), hero = over ? await waitFor(() => over.anchor('hero')?.id && over.anchor('hero'), debug.stepWaitMs, token) : find('.tg-home-hero');
             if (!homeReady() || !hero || hero.disabled) return false;
             showWaiting(s, '正在打开作品页…', over ? {anchor: 'hero'} : find('.tg-home-stage'));
@@ -553,6 +558,7 @@ html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){trans
                 if (step.toTop) scrollToTop();
                 let target = null;
                 if (step.target) {
+                    seek(step.anchor || step.id);
                     target = await waitFor(() => targetOf(step), step.optionalTarget ? 600 : debug.stepWaitMs, token);
                     if (!live(token)) return;
                     if (target) reveal(target);
@@ -569,7 +575,7 @@ html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){trans
         const position = visible.indexOf(step) + 1, last = position === visible.length;
         s.index = index; s.current = {step, target}; s.waitTarget = null;
         s.root.classList.remove('tgt-waiting');
-        s.title.textContent = step.title;
+        s.title.textContent = said(step.title);
         s.count.textContent = position + ' / ' + visible.length;
         const skip = step.welcome && s.skippable;
         s.previous.dataset.action = skip ? 'skip' : 'back';

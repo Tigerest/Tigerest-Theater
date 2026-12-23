@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates as T
 
 // Stands in for NativeStage.qml in test_native_pages_shell.cjs: covers the pages the real one covers
 // and writes down what it is asked.
@@ -7,9 +8,10 @@ FocusScope {
   property real zoom: 1
   property bool ready: true
   property bool menuOpen: false
+  property bool marked: false
   property var asked: []
 
-  function testState() { return {zoom: zoom, ready: ready, menuOpen: menuOpen, asked: asked, resets: resets, text: field.text} }
+  function testState() { return {zoom: zoom, ready: ready, menuOpen: menuOpen, asked: asked, resets: resets, text: field.text, over: area.containsMouse, ring: list.visualFocus} }
   function handleBack() {
     asked = asked.concat("back")
     const open = menuOpen
@@ -36,13 +38,14 @@ FocusScope {
     objectName: "square"
     x: 40; y: 40; width: 200; height: 100
     color: area.pressed ? "#ffffff" : "#c04020"
-    MouseArea { id: area; anchors.fill: parent; onClicked: stage.asked = stage.asked.concat("click") }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: stage.asked = stage.asked.concat("click") }
   }
-  Rectangle {
+  T.Control {
+    id: list
     objectName: "list"
     focus: true
     x: 40; y: 180; width: 200; height: 40
-    color: activeFocus ? "#20c040" : "#808080"
+    background: Rectangle { color: list.activeFocus ? "#20c040" : "#808080" }
   }
   TextInput { id: field; objectName: "field"; x: 40; y: 240; width: 200; height: 30; color: "white" }
 }

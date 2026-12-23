@@ -176,7 +176,7 @@ void TestNativePages::aPageOnItsWayOut()
 
 void TestNativePages::topics()
 {
-  for (const char* name : {"session", "view", "item", "overlay", "playback", "userData", "library", "bar", "prefs", "home.model", "wall.works", "work.section"})
+  for (const char* name : {"session", "view", "item", "overlay", "playback", "userData", "library", "tour", "bar", "prefs", "home.model", "wall.works", "work.section"})
     QVERIFY2(NativePages::topicAllowed(name), name);
   for (const char* name : {"", "home", "home.", "home.a.b", "Home.model", "other.x", "wall.1", "wall.works ", "wall.works\n", "work.<b>"})
     QVERIFY2(!NativePages::topicAllowed(name), name);
@@ -428,8 +428,11 @@ void TestNativePages::startupCover()
   QVERIFY(host->expected());
   const int epoch = attach().value("epoch").toInt();
   pages->publish(epoch, "session", R"({"signedIn":false})");
+  QVERIFY(host->expected()); // it says so at first in any case
+  pages->publish(epoch, "view", R"({"name":"login"})");
   QVERIFY(!host->expected());
   pages->publish(epoch, "session", R"({"key":"a|s|u","signedIn":true})");
+  pages->publish(epoch, "view", R"({"name":"home"})");
   QVERIFY(host->expected());
   pages->publish(epoch, "view", R"({"name":"other"})");
   QVERIFY(!host->expected());

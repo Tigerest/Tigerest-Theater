@@ -21,6 +21,9 @@
 #include "core/Globals.h"
 #include "core/ProfileManager.h"
 #include "input/InputComponent.h"
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 // Qt's own entries for test input (QtTest uses them): the events take the way of real ones.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -35,6 +38,16 @@ QT_END_NAMESPACE
 
 namespace
 {
+bool layered(const QQuickWindow* window)
+{
+#ifdef Q_OS_WIN
+  return GetWindowLongPtrW(reinterpret_cast<HWND>(window->winId()), GWL_EXSTYLE) & WS_EX_LAYERED;
+#else
+  Q_UNUSED(window)
+  return false;
+#endif
+}
+
 template <typename F> void eachItem(QQuickItem* root, const F& visit)
 {
   visit(root);
@@ -104,7 +117,8 @@ QVariantMap NativePagesTest::state()
   all["startupCover"] = win->property("startupCoverVisible");
   all["error"] = win->property("loadErrorVisible");
   all["window"] = QVariantMap{{"width", win->width()}, {"height", win->height()}, {"dpr", win->effectiveDevicePixelRatio()}, {"chrome", win->property("chromeHeight")},
-                              {"pointer", win->cursor().shape() != Qt::BlankCursor}};
+                              {"pointer", win->cursor().shape() != Qt::BlankCursor}, {"cursor", int(win->cursor().shape())},
+                              {"alpha", win->requestedFormat().alphaBufferSize() > 0}, {"layered", layered(win)}};
   auto* root = stage();
   if (root && root->metaObject()->indexOfMethod("testState()") >= 0)
   {
@@ -138,7 +152,8 @@ QVariantMap NativePagesTest::evaluate(const QString& expression, const QString& 
 {
   QQuickItem* scope = name.isEmpty() ? stage() : nullptr;
   if (!name.isEmpty() && window())
-    eachItem(window()->contentItem(), [&](QQuickItem* item) { if (!scope && item->objectName() == name) scope = item; });
+    // Kept pages have items of the same name: the one in sight is meant.
+    eachItem(window()->contentItem(), [&](QQuickItem* item) { if ((!scope || (!scope->isVisible() && item->isVisible())) && item->objectName() == name) scope = item; });
   if (!scope || !qmlContext(scope))
     return {{"error", "no such item"}};
   QQmlExpression code(qmlContext(scope), scope, expression);
@@ -277,7 +292,8 @@ bool NativePagesTest::host(const QStringList& actions)
 QString NativePagesTest::grab(const QString& name)
 {
   static const QRegularExpression simple(QStringLiteral("\\A[\\w.-]{1,80}\\z"));
-  if (!window() || !simple.match(name).hasMatch())
+  // Of a minimised window the picture takes the web page's output away from under the web engine, which ends the client.
+  if (!window() || window()->visibility() == QWindow::Minimized || !simple.match(name).hasMatch())
     return {};
   const QDir folder(qEnvironmentVariable("TIGEREST_NATIVE_SHOTS", ProfileManager::activeProfile().dataDir("shots")));
   const QString path = folder.absoluteFilePath(name + ".png");
@@ -287,7 +303,7 @@ QString NativePagesTest::grab(const QString& name)
 QStringList NativePagesTest::colours(const QVariantList& places)
 {
   QStringList found;
-  if (!window())
+  if (!window() || window()->visibility() == QWindow::Minimized)
     return found;
   const QImage picture = window()->grabWindow();
   const qreal ratio = picture.devicePixelRatio();

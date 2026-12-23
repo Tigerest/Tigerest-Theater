@@ -55,6 +55,24 @@ FocusScope {
     property var pending: null                     // a work that was opened here and that the web page has not confirmed yet
     property var leaving: null                     // one that was left before that: {work, asked, then}, see turnBack()
 
+    // Whether the keyboard was what moved in the page last. webview.qml gives the focus back after a window or the
+    // player, and what has it then shows it as before.
+    property bool marked: false
+    property bool held: false
+    readonly property Item holding: activeFocus ? Window.activeFocusItem : null
+    readonly property bool marks: holding !== null && holding.visualFocus === true
+    onHoldingChanged: { if (held && holding && holding.focusReason !== Qt.ActiveWindowFocusReason) marked = marks; held = holding !== null }
+    onMarksChanged: if (held && holding && holding.activeFocus && holding.focusReason !== Qt.ActiveWindowFocusReason) marked = marks
+
+    // Tab on a page where nothing has the focus yet: Qt would begin with the first item of the window, its own buttons.
+    function tab(event, on) {
+        const next = holding ? holding.nextItemInFocusChain(on) : null;
+        event.accepted = next !== null && next !== holding;
+        if (event.accepted) next.forceActiveFocus(on ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+    }
+    Keys.onTabPressed: event => tab(event, true)
+    Keys.onBacktabPressed: event => tab(event, false)
+
     Accessible.role: Accessible.Pane
     readonly property var host: Window.window
     onHostChanged: Kit.watchWheel(host)
@@ -86,18 +104,29 @@ FocusScope {
     }
     function make(key, view) {
         const kind = key.split(":")[0];
+        if (kind === "work" && making) making.forceCompletion();
         if (kind === "work" && spare) { const ready = spare; spare = null; pages[key] = ready; return ready }
         const made = (kind === "home" ? homePage : kind === "wall" ? wallPage : workPage).createObject(holder, {view: view, visible: false});
         if (!made) { nativePages.fail("the page " + kind + " could not be made"); return null }
         pages[key] = made;
         return made;
     }
-    // Making a page takes longer than a frame: the next work's is made while nothing happens.
+    // Making a page takes longer than a frame: the next work's is made when no wheel has turned for a while, and
+    // in small parts between the frames. A work opened before that has the rest of it made at once.
     property Item spare: null
+    property var making: null
     Timer {
+        id: ahead
         interval: 1200
-        running: stage.page !== null && stage.spare === null && !stage.busy && !flyer.flying
-        onTriggered: stage.spare = workPage.createObject(holder, {view: {}, visible: false})
+        running: stage.page !== null && stage.spare === null && stage.making === null && !stage.busy && !flyer.flying
+        onTriggered: {
+            const made = workPage.incubateObject(holder, {view: {}, visible: false});
+            if (!made) return;
+            const over = () => { stage.making = null; if (made.status === Component.Ready) stage.spare = made.object };
+            if (made.status !== Component.Loading) return over();
+            stage.making = made;
+            made.onStatusChanged = status => { if (status !== Component.Loading) over() };
+        }
     }
     // Pages that have not been seen for long are given up.
     function keep(key) {
@@ -111,6 +140,7 @@ FocusScope {
         flyer.stop();
         Ui.forget();
         for (const key of Object.keys(pages)) { pages[key].destroy(); delete pages[key] }
+        if (making) making.forceCompletion();
         if (spare) { spare.destroy(); spare = null }
         page = null; kept = []; pending = leaving = null; late.stop();
     }
@@ -167,6 +197,9 @@ FocusScope {
         gate.shut();
         if (last) { last.current = false; if (last.leave) last.leave() }
         next.current = true;
+        // The page that was left for a web page still stands there, and nothing takes its place on the way back. The
+        // whole stage may be out of sight here: then "visible" says no for every page.
+        if (!last) for (const other of Object.values(pages)) if (other !== next) { moverOf(other).stop(); other.visible = false }
         turn(last, next, how, level(key) < level(before) || how === "back" ? -1 : 1);
         fly(last, next, how, view, from);
         if (next.enter) next.enter(how);
@@ -324,7 +357,7 @@ FocusScope {
         return !!(page && page.hostAction && page.hostAction(action));
     }
     function testState() {
-        return {page: keyNow, pages: Object.keys(pages), busy: busy, pending: pending !== null, leaving: leaving !== null, flying: flyer.flying, menu: Ui.openMenu !== null, zoom: zoom, motion: Theme.motion};
+        return {page: keyNow, pages: Object.keys(pages), busy: busy, pending: pending !== null, leaving: leaving !== null, flying: flyer.flying, menu: Ui.openMenu !== null, zoom: zoom, motion: Theme.motion, marked: marked, spare: spare !== null};
     }
     // While the tour is there it hears where things are, and again when they move. The web page forgets
     // them with every page, a little after this one has changed: they are said again from time to time.
@@ -338,6 +371,22 @@ FocusScope {
         onRunningChanged: told = ""
         onTriggered: stage.tellAnchors()
     }
+    // The tour comes to a stop: what it speaks of may have been scrolled out of sight.
+    Connections { target: Ui; function onHeard(topic, data) { if (topic === "tour") stage.showPlace(data.at) } }
+    function named(item, name) {
+        if (item.objectName === name && item.visible && item.height > 0) return item;
+        for (const one of item.children) { const found = one.visible ? named(one, name) : null; if (found) return found }
+        return null;
+    }
+    function showPlace(name) {
+        const place = page && page.places ? page.places()[name] : null, home = {libraries: ["folders"], hero: ["hero"], rail: ["keep-rail", "recent-rail"]}[name] || [];
+        const item = place && place.mapToItem ? place : keyNow === "home" ? home.reduce((found, one) => found || named(page, one), null) : null;
+        let area = item ? item.parent : null;
+        while (area && area.jumpTo === undefined) area = area.parent;
+        if (!area) return;
+        const top = item.mapToItem(area.contentItem, 0, 0).y - Theme.bar - 24, bottom = top + Theme.bar + item.height + 72;
+        if (top < area.contentY || bottom > area.contentY + area.height) area.jumpTo(top < area.contentY ? top : Math.min(top, bottom - area.height));
+    }
     function tellAnchors() {
         const all = page && page.places ? page.places() : {}, told = {};
         for (const name of Object.keys(all)) {
@@ -346,7 +395,13 @@ FocusScope {
             if (rect && one.id) told[name].id = one.id;
             if (rect && one.radius) told[name].radius = one.radius;
         }
-        for (const [name, tool] of [["messages", "bar-messages"], ["client", "bar-settings"], ["window", "bar-full"]]) if (told[name] === undefined && bar.visible) { const one = bar.tool(tool); if (one) { const rect = Kit.rectIn(one, inside); told[name] = {x: rect.x, y: rect.y, w: rect.width, h: rect.height} } }
+        // Where the web page has the client's menu, the gear and the account stand side by side here.
+        for (const [name, tool, last] of [["messages", "bar-messages"], ["client", "bar-settings", "bar-account"], ["settings", "bar-settings"], ["window", "bar-full"]]) {
+            const one = told[name] === undefined && bar.visible ? bar.tool(tool) : null;
+            if (!one) continue;
+            const rect = Kit.rectIn(one, inside), end = last ? Kit.rectIn(bar.tool(last) || one, inside) : rect;
+            told[name] = {x: rect.x, y: rect.y, w: end.x + end.width - rect.x, h: rect.height, radius: rect.height / 2};
+        }
         const said = stage.keyNow + JSON.stringify(told);
         if (said === tour.told && ++tour.rests < 8) return;
         for (const name of tour.names) if (told[name] === undefined) told[name] = null;
@@ -405,7 +460,7 @@ FocusScope {
             // A wheel with notches does not run on by itself: whoever goes on turning it means the new page. Windows tells no
             // phase for a touchpad either, but parts of a notch.
             function notched(wheel) { return wheel.phase === Qt.NoScrollPhase && (Qt.platform.os === "osx" || wheel.angleDelta.x % 120 === 0 && wheel.angleDelta.y % 120 === 0) }
-            onWheel: wheel => { wheel.accepted = !notched(wheel) && Kit.wheelGesture() === running }
+            onWheel: wheel => { if (ahead.running) ahead.restart(); wheel.accepted = !notched(wheel) && Kit.wheelGesture() === running }
         }
     }
 

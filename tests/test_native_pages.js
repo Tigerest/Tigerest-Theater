@@ -248,6 +248,21 @@ test('playback: requested at once, cancelled when it did not start, theme songs 
     s.fire(manager, 'playbackstart', player, {NowPlayingItem: {Id: 'track', Name: '曲', MediaType: 'Audio'}}); await wait(5); assert.equal(s.last('bar').nowPlaying.title, '曲');
     s.fire(player, 'pause'); await wait(5); assert.equal(s.last('bar').nowPlaying.paused, true); s.end();
 });
+test('the page of the player: a film leaves the native page where it is, music is looked at there', async () => {
+    const s = await made(), player = {}, manager = s.playbackManager, name = () => s.last('view').name;
+    await s.ask('play', {id: 'film'}); s.go('/videoosd/videoosd.html'); assert.equal(name(), 'player'); s.router.back();
+    s.fire(manager, 'playbackstart', player, {NowPlayingItem: s.items.film}); s.go('/videoosd/videoosd.html'); assert.equal(name(), 'player'); s.router.back();
+    s.fire(manager, 'playbackstart', player, {NowPlayingItem: {Id: 'track', Name: '曲', MediaType: 'Audio'}});
+    s.go('/videoosd/videoosd.html'); assert.equal(name(), 'other'); s.router.back();
+    // A film chosen while the music still plays.
+    await s.ask('play', {id: 'film'}); s.go('/videoosd/videoosd.html'); assert.equal(name(), 'player'); s.end();
+});
+test('a page that goes on turning is given up by the clock, also where a timer takes a second', async () => {
+    const s = await made({home: false}); let now = 0, looks = 0;
+    s.c.Date = {now: () => now}; s.c.TigerestHomeMotion = {busy: true};
+    s.c.setTimeout = (fn, ms) => { if (ms !== 50) return setTimeout(fn, ms); looks++; now += 1000; return setTimeout(fn, 0); };
+    assert.equal((await s.ask('open', {to: 'home'})).data.code, 'busy'); assert.ok(looks >= 5 && looks < 10, String(looks)); s.end();
+});
 test('Back under a native page leads where it does on the web pages, without a flight', async () => {
     const s = await made(), flights = []; let cancelled = 0;
     s.c.TigerestHomeTransitions = Object.fromEntries(['poster', 'library', 'homeReturn', 'slide', 'dissolve'].map(name => [name, async options => { flights.push(name); return options.navigate(); }])); s.c.TigerestHomeTransitions.cancel = () => cancelled++;

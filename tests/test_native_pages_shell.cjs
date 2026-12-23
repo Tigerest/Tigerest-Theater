@@ -12,7 +12,9 @@ const page=`<!doctype html><meta charset="utf-8"><title>fixture</title>
 <body><div id="window"></div><script>
 let epoch=0,native=null;
 const asked=[],covers=[],answers={back:{handled:true}},keys=[];
+let moved=0;
 document.addEventListener('keydown',event=>keys.push(event.key));
+document.addEventListener('mousemove',()=>++moved);
 async function start(){
     native=(await window.apiPromise).nativePages;
     await window.TigerestNativePages?.ready;   // the client's own script asks too, and its refusal would end this page's
@@ -36,9 +38,17 @@ const routes={'/':{type:'text/html; charset=utf-8',body:page}};
 const SIGNED_IN={key:'a|s|u',signedIn:true};
 // The keys of the system for a page back and forward; ctrl is Command on a Mac.
 const [BACK,FORWARD]=process.platform==='darwin'?[['[','ctrl'],[']','ctrl']]:[['Left','alt'],['Right','alt']];
+// Qt::PointingHandCursor, Qt::CrossCursor.
+const HAND=13,CROSS=2;
 const BLUE='#204060',RED='#c04020',WHITE='#ffffff',GREEN='#33aa66';
 
 async function shell({call,evaluate,native,url,profile}){
+    // The answer of a page that goes away may never come: asking again is quicker than the 15 s of call().
+    const loadedAnew=async()=>{
+        for(let i=0;i<100;i++,await delay(50))
+            if(await Promise.race([evaluate('!window.old&&document.readyState==="complete"').catch(()=>false),delay(1000).then(()=>false)]))return true;
+        return false;
+    };
     const asked=()=>evaluate('asked.splice(0)');
     const told=async()=>(await native.evaluate('(() => { const list = asked; asked = []; return list })()')).value;
     const covered=async(name='home')=>{
@@ -175,24 +185,58 @@ async function shell({call,evaluate,native,url,profile}){
     await evaluate('close()');
     now=await native.until(s=>s.active,'and gives it back');
     assert.deepEqual([now.web.enabled,now.web.z,now.focus.name],[false,100,'list']);
+    await native.move(120,90+chrome);
+    await native.until(s=>s.stage.over&&s.window.cursor===HAND,'the pointer is on the square');
     await evaluate('open(false)');
     now=await native.until(s=>s.web.z===160,'a toast is seen');
     assert.deepEqual([now.active,now.web.enabled,now.focus.name],[true,false,'list']);
+    // The view lies above the page then, and the pointer is still the page's.
+    await native.move(124,92+chrome);await delay(120);
+    now=await native.state();
+    assert.deepEqual([now.stage.over,now.window.cursor],[true,HAND],'the pointer under a toast');
+    await native.move(500,400);await native.until(s=>!s.stage.over&&s.window.cursor!==HAND,'off the square');
     await native.clickItem('square');
     assert.deepEqual(await told(),['click'],'and takes no click');
     await evaluate('close()');
     await native.until(s=>s.web.z===100,'the toast is gone');
+    // A window of the page has the pointer all the same.
+    await evaluate(`document.documentElement.style.cursor='crosshair';moved=0;open()`);
+    await native.until(s=>!s.active,'a window after the toast');
+    for(let i=0;i<40&&(await native.state()).window.cursor!==CROSS;i++){await native.move(80+i%2*8,90+chrome);await delay(50);}
+    assert.equal((await native.state()).window.cursor,CROSS,'the pointer is the web page\'s');
+    assert.ok(await evaluate('moved')>0,'and it hears of it');
+    await evaluate(`document.documentElement.style.cursor='';close()`);
+    await native.until(s=>s.active,'the native page again');
+
+    const set=(name,value)=>native.evaluate(`hostWindow.${name} = ${value}`,'windowChrome');
+    // ---- a local film hides the web view: its old picture is not raised with the next window ----
+    await evaluate('window.apiPromise.then(api=>{api.player.setVideoOnlyMode(true);return true})');
+    await native.until(s=>!s.web.visible,'only the video');
+    assert.equal((await native.evaluate('hostWindow.webStale','windowChrome')).value,true);
+    await evaluate('window.apiPromise.then(api=>{api.player.setVideoOnlyMode(false);open();return true})');
+    await native.until(s=>s.web.z===160,'the window after it');
+    await set('webStale',true);
+    now=await native.state();
+    assert.deepEqual([now.web.z,now.active,now.web.enabled],[100,false,true],'it waits below, with the keys');
+    await set('webStale',false);
+    assert.equal((await native.state()).web.z,160);
+    await evaluate('close()');
+    await native.until(s=>s.active,'and it is gone');
 
     // ---- playback, professional mode ----
-    const set=(name,value)=>native.evaluate(`hostWindow.${name} = ${value}`,'windowChrome');
     await set('nativeVideoVisible',true);
     now=await native.state();
-    assert.deepEqual([now.active,now.web.enabled,(await native.find('square')).length],[false,false,0],'the video alone');
+    assert.deepEqual([now.active,now.web.enabled,now.web.visible,(await native.find('square')).length],[false,false,true,1],'both pages stay under the native video');
     await native.key('Escape');
     assert.deepEqual([await told(),await asked()],[[],[]]);
     await set('nativeVideoVisible',false);
     now=await native.state();
-    assert.deepEqual([now.active,now.web.enabled,now.focus.name],[true,false,'list'],'the keyboard comes back after playback');
+    assert.deepEqual([now.active,now.web.enabled,now.focus.name,now.stage.ring],[true,false,'list',false],'the keyboard comes back after playback');
+    // Whoever had started it with the keyboard sees where he is.
+    await native.evaluate('marked = true');
+    await set('nativeVideoVisible',true);await set('nativeVideoVisible',false);
+    assert.equal((await native.state()).stage.ring,true,'with the ring it had');
+    await native.evaluate('marked = false');
     await evaluate('covers.length=0');
     await native.evaluate('hostWindow.proVideoRect = Qt.rect(0, 0, 640, 360)','windowChrome');
     await set('proModeActive',true);
@@ -227,7 +271,7 @@ async function shell({call,evaluate,native,url,profile}){
     await native.until(s=>s.active,'home again');
     const before=(await native.state()).epoch;
     await native.key('F5');
-    for(let i=0;i<100;i++){if(await evaluate('!window.old&&document.readyState==="complete"').catch(()=>false))break;await delay(50);}
+    assert.ok(await loadedAnew());
     now=await native.state();
     assert.deepEqual([now.connected,now.covering,now.active],[false,false,false],'nothing of the old page is left');
     now=await covered('wall');
@@ -237,20 +281,18 @@ async function shell({call,evaluate,native,url,profile}){
     await evaluate('window.old=true');
     call('Page.crash').catch(()=>{});
     await delay(300);
-    let alive=false;
-    for(let i=0;i<100&&!alive;i++){alive=await Promise.race([evaluate('!window.old&&document.readyState==="complete"').catch(()=>false),delay(1000).then(()=>false)]);if(!alive)await delay(50);}
-    assert.ok(alive,'it is loaded again');
+    assert.ok(await loadedAnew(),'it is loaded again');
     assert.match(clientLog(profile),/The web page's process ended/);
     await covered('item');
 
     // ---- the switch ----
     await evaluate(`window.old=true;api.settings.setValue('main','nativePages',false)`);
-    for(let i=0;i<100;i++){if(await evaluate('!window.old&&document.readyState==="complete"').catch(()=>false))break;await delay(50);}
+    assert.ok(await loadedAnew());
     assert.deepEqual(await evaluate(`start().then(({accepted,reason})=>({accepted,reason}))`),{accepted:false,reason:'off'});
     now=await native.state();
     assert.deepEqual([now.enabled,now.stage,now.covering,now.web.enabled,now.web.z],[false,null,false,true,100]);
     await evaluate(`window.old=true;api.settings.setValue('main','nativePages',true)`);
-    for(let i=0;i<100;i++){if(await evaluate('!window.old&&document.readyState==="complete"').catch(()=>false))break;await delay(50);}
+    assert.ok(await loadedAnew());
     await covered();
     console.log('native pages: the window around them');
 }

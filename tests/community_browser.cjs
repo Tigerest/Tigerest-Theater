@@ -30,9 +30,10 @@ async function listenLocal(server) {
     }
 }
 
-// Two clients of one profile name are one client: the second hands over and goes. Each checkout has a name of
-// its own, so that the tests of two can run at the same time; TIGEREST_FIXTURE_PROFILE=MessagesFixture2 sets another.
-const PROFILE=process.env.TIGEREST_FIXTURE_PROFILE||'MessagesFixture-'+require('node:crypto').createHash('sha1').update(path.resolve(__dirname).toLowerCase()).digest('hex').slice(0,8);
+// Two clients of one profile name are one client: the second hands over and goes ("browser exited (0)"). Each checkout
+// has a name of its own and each test in it another; TIGEREST_FIXTURE_PROFILE=MessagesFixture2 is for the checkout's.
+const short=(text,length)=>require('node:crypto').createHash('sha1').update(text.toLowerCase()).digest('hex').slice(0,length);
+const PROFILE=(process.env.TIGEREST_FIXTURE_PROFILE||'MessagesFixture-'+short(path.resolve(__dirname),8))+'-'+short(path.basename(process.argv[1]||''),4);
 
 module.exports=async function withBrowser(routes,work,{settings={},gpu=false,visible=false,prepareProfile,startupTimeout,args:extraArgs=[],maximized=false}={}){
     if(process.env.TIGEREST_ANDROID_FIXTURE) return require('../android/tests/android_browser.cjs')(routes,work,{settings});

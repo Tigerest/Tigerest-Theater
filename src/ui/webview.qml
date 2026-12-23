@@ -72,12 +72,29 @@ Window
   // Its own windows (settings, dialogs, menus) are still drawn by the page: then the view, whose
   // background is transparent, is raised above the native page. A toast is seen without taking input.
   readonly property bool nativePageShown: nativePages.covering && web.visible && !nativeVideoVisible
+  // Under a native video it stays where it is, at rest and without input, as the web page does: it is there at once
+  // when the video goes.
+  readonly property bool nativePageUnder: nativePages.covering && nativeVideoVisible && video.nativeGpuNext
   readonly property bool webWindowOpen: nativePages.overlay.open === true
   readonly property bool nativePageActive: nativePageShown && !(webWindowOpen && nativePages.overlay.input !== false)
-  readonly property bool webRaised: nativePageShown && webWindowOpen
+  readonly property bool webRaised: nativePageShown && webWindowOpen && !webStale
+  // A view that was hidden (local files) shows its old picture for a frame or two when it comes back.
+  property bool webStale: false
+  Timer { id: webFresh; interval: 80; onTriggered: mainWindow.webStale = false }
+  Connections {
+    target: web
+    function onVisibleChanged() {
+      if (web.visible)
+        return webFresh.restart()
+      webFresh.stop()
+      mainWindow.webStale = true
+    }
+  }
+  readonly property bool webSpeaks: webRaised && nativePageActive
   readonly property bool loadErrorVisible: errorLabel.visible
   onNativePageShownChanged: if (nativePageShown) clearWebGround()
   onWebRaisedChanged: if (webRaised) clearWebGround()
+  onWebSpeaksChanged: nativePages.letPointerThrough(web, webSpeaks)
   onNativePageActiveChanged: {
     if (nativePageActive)
       components.window.setCursorVisibility(true)
@@ -145,12 +162,22 @@ Window
     web.backgroundColor = "transparent"
   }
 
+  // The ring round a work is there again if the keyboard had put it there.
   function giveFocus() {
-    if (nativePageActive)
-      nativeStage.forceActiveFocus()
-    else
-      web.forceActiveFocus()
+    if (!nativePageActive)
+      return web.forceActiveFocus()
+    nativeStage.forceActiveFocus()
+    markFocus()
   }
+  // Qt gives it back by itself when the stage is enabled again, which may come after the call above, and once more
+  // when the window becomes the active one.
+  function markFocus() {
+    if (stageMarked && "focusReason" in activeFocusItem)
+      activeFocusItem.focusReason = Qt.TabFocusReason
+  }
+  readonly property bool stageMarked: nativeStage.activeFocus && !!nativeStage.item && nativeStage.item.marked === true
+  readonly property bool ringLost: stageMarked && !!activeFocusItem && activeFocusItem.focusReason === Qt.ActiveWindowFocusReason
+  onRingLostChanged: if (ringLost) markFocus()
 
   function askStage(name, argument) {
     const stage = nativeStage.item
@@ -748,8 +775,9 @@ Window
     height: mainWindow.height - mainWindow.chromeHeight
     source: nativePages.enabled ? nativePages.stage : ""
     enabled: mainWindow.nativePageActive
+    onEnabledChanged: if (enabled) mainWindow.markFocus()
     opacity: 0
-    visible: opacity > 0 && web.visible && !mainWindow.nativeVideoVisible
+    visible: opacity > 0 && web.visible && (!mainWindow.nativeVideoVisible || mainWindow.nativePageUnder)
     onStatusChanged: if (status === Loader.Error) nativePages.fail("the stage did not load")
     onLoaded: {
       item.focus = true
@@ -760,7 +788,7 @@ Window
 
     states: State {
       name: "shown"
-      when: mainWindow.nativePageShown
+      when: mainWindow.nativePageShown || mainWindow.nativePageUnder
       PropertyChanges { target: nativeStage; opacity: 1 }
     }
     // It comes at once, with an entrance of its own, and fades out over a web page.

@@ -12,6 +12,6 @@ FocusScope {
     function where() { return under(stage.page) ? "page" : under(layer) ? "stage" : now === outside ? "outside" : "" }
     function away() { outside.forceActiveFocus() }
     function back() { layer.forceActiveFocus() }
-    Item { id: outside }
+    Item { id: outside; activeFocusOnTab: true }
     FocusScope { id: layer; anchors.fill: parent; NativeStage { id: stage; objectName: "stage"; anchors.fill: parent; focus: true } }
 }

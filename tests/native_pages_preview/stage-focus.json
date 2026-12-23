@@ -3,4 +3,6 @@
  {"eval": "where()", "in": "root", "is": "outside"}, {"eval": "back()", "in": "root"}, {"eval": "where()", "in": "root", "is": "page"},
  {"send": ["view", {"name": "list", "seq": 52}]}, {"until": "page === null", "in": "stage"}, {"eval": "away()", "in": "root"},
  {"send": ["view", {"name": "home", "seq": 53}]}, {"until": "keyNow", "is": "home", "in": "stage"}, {"wait": 500},
- {"eval": "where()", "in": "root", "is": "outside"}, {"eval": "back()", "in": "root"}, {"eval": "where()", "in": "root", "is": "page"}]
+ {"eval": "where()", "in": "root", "is": "outside"}, {"eval": "back()", "in": "root"}, {"eval": "where()", "in": "root", "is": "page"},
+ {"eval": "marked", "in": "stage", "is": false}, {"key": "Tab"}, {"eval": "where()", "in": "root", "is": "page"}, {"eval": "marked", "in": "stage", "is": true}, {"eval": "away()", "in": "root"}, {"eval": "marked", "in": "stage", "is": true},
+ {"eval": "back()", "in": "root"}, {"eval": "marked", "in": "stage", "is": true}, {"key": "Tab"}, {"eval": "(holding.focusReason = Qt.ActiveWindowFocusReason, marked)", "in": "stage", "is": true}, {"key": "Tab"}, {"eval": "(holding.focusReason = Qt.MouseFocusReason, marked)", "in": "stage", "is": false}]

@@ -1,0 +1,9 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 8000}, {"wait": 900},
+ {"send": ["overlay", {"open": true, "why": "tour", "input": true}]}, {"wait": 500},
+ {"eval": "Kit.rectIn(named(page, 'keep-rail'), inside).y > height - 400", "is": true},
+ {"send": ["tour", {"at": "rail"}]}, {"wait": 400},
+ {"eval": "(one => one.y >= Theme.bar && one.y + one.height <= height)(Kit.rectIn(named(page, 'keep-rail'), inside))", "is": true},
+ {"send": ["tour", {"at": "hero"}]}, {"wait": 400},
+ {"eval": "(one => one.y >= Theme.bar && one.y + one.height <= height)(Kit.rectIn(named(page, 'hero'), inside))", "is": true},
+ {"send": ["tour", {"at": "nowhere"}]}, {"wait": 200},
+ {"eval": "(one => one.y >= Theme.bar)(Kit.rectIn(named(page, 'hero'), inside))", "is": true}]
