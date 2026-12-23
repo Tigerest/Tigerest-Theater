@@ -1727,14 +1727,16 @@
             while (current() && (this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')))
                 await new Promise(resolve => setTimeout(resolve, 150));
             if (!current()) return;
-            const showing = this.source === row.kind, chosen = showing ? this.cards[this.index]?.item.Id : null;
+            // Nobody chose anything here: a folder chosen and still on its way gets the big picture all the same.
+            const request = this.heroRequest, shown = this.source === row.kind ? this.cards[this.index]?.item.Id : null;
             this.turnRow(row, library, shelf);
-            if (showing) {
-                const at = cards.findIndex(card => card.item.Id === chosen);
+            if (shown) {
+                const at = cards.findIndex(card => card.item.Id === shown);
                 if (at >= 0) { this.cards = cards; this.index = at; this.markCovers(); this.fillHero(cards[at]); }
-                else if (cards.length) this.select(0, false, 0, row.kind);
-                else this.finishRows(this.heroRequest, 'keep');
-            } else if (cards.length && !this.cards.length) this.finishRows(this.heroRequest, row.kind);   // nothing was on show
+                else if (cards.length) { this.select(0, false, 0, row.kind); this.heroRequest = request; }
+                else this.finishRows(request, 'keep');
+            } else if (cards.length && !this.cards.length && !this.rows.keep.loading && !this.rows.recent.loading)
+                this.finishRows(request, row.kind);   // nothing was on show
             this.countRow(cards, signal, generation);
         } catch (error) { /* The works from before stay; the next look asks again. */ }
     };

@@ -295,6 +295,31 @@ withBrowser(routes,async({evaluate,call})=>{
    for(const until=Date.now()+3000;Date.now()<until&&!(g.source==='recent'&&g.cards.length);){answer.splice(0).forEach(r=>r());await sleep(20);}
    await second;check(g.status.hidden&&row.library.Id==='library5','and gone with the works');
   }finally{fx.api.getItems=get;}
+  // The upper row is read again while a folder not known yet is on its way: the big picture waits for the folder chosen.
+  const keep=g.rows.keep,keepKey='keep '+keep.library.Id;
+  fx.api.getItems=async(user,q,signal)=>{if(q.ParentId==='library4')await new Promise(r=>release=r);return q.ParentId==='library5'?{Items:[]}:get(user,q,signal);};
+  try{
+   for(const empty of [false,true]){
+    await g.preview('library3');
+    if(empty){g.cache.delete('recent library5');keep.cards=[];await g.preview('library5');check(!g.cards.length&&!g.status.hidden,'neither row has works');}
+    release=null;g.cache.delete('recent library4');const look=g.preview('library4');await wait(()=>release,'a folder on its way');
+    g.cache.set(keepKey,{cards:keep.cards,at:0});g.loadRow('keep',keep.library);
+    await wait(()=>g.cache.get(keepKey).at&&keep.cards.length&&keep.cards===g.cache.get(keepKey).cards,'the upper row read again');await sleep(60);
+    check(!g.cards.length,'it leaves the big picture to that folder'+(empty?', also where nothing was on show':'')+': '+g.source);
+    release();await look;check(g.source==='recent'&&row.library.Id==='library4'&&g.title.textContent===row.cards[0].item.Name,'which gets it: '+g.source);
+   }
+   // The work on show is gone from the upper row by then: the first one stands in until the folder is there.
+   const resumed=fx.api.getResumableItems;let reread;await g.preview('library3');
+   fx.api.getResumableItems=async(...args)=>{await new Promise(r=>reread=r);const page=await resumed(...args);return {...page,Items:page.Items.slice(0,2)};};
+   try{
+    g.cache.set(keepKey,{cards:keep.cards,at:0});await g.loadRow('keep',keep.library);await wait(()=>reread,'the upper row being read again');
+    g.select(2,false,0,'keep');const gone=g.cards[2].item.Id;
+    release=null;g.cache.delete('recent library4');const look=g.preview('library4');await wait(()=>release,'a folder on its way');
+    for(const until=Date.now()+3000;Date.now()<until&&keep.cards.length!==2;){reread();await sleep(20);}
+    check(g.source==='keep'&&g.index===0&&g.cards.length===2&&!g.cards.some(card=>card.item.Id===gone),'the first work stands in: '+g.source+' '+g.index);
+    release();await look;check(g.source==='recent'&&row.library.Id==='library4'&&g.title.textContent===row.cards[0].item.Name,'the folder chosen still gets the big picture: '+g.source);
+   }finally{fx.api.getResumableItems=resumed;g.cache.delete(keepKey);await g.loadRow('keep',keep.library);}
+  }finally{fx.api.getItems=get;}
   await g.preview('library3');
   // Older than a minute: shown at once, read again behind it, and only what differs changes.
   for(const shelf of g.cache.values())shelf.at-=120000;
