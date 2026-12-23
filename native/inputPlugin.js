@@ -198,7 +198,7 @@ class QueueDetails {
         if (key === this.key && force !== true) return;
         this.key = key;
         // Until the next playback they may be watched somewhere else, or somebody else signs in.
-        if (!entries.length) { this.items.clear(); this.watching = null; }
+        if (!entries.length) { this.items = new Map(); this.watching = null; }
         const at = entries.findIndex(entry => entry.PlaylistItemId === currentId);
         const full = playlist.find(item => item.PlaylistItemId === currentId) || playlist[0];
         if (at < 0 || !full || full.MediaType === 'Audio' || !full.ServerId) return player.setPlaylistDetails({});
@@ -208,19 +208,19 @@ class QueueDetails {
             // A long queue is asked for in part; it moves along with playback.
             if (this.watching && this.watching !== entries[at].Id) this.items.delete(this.watching);    // it may be watched now
             this.watching = entries[at].Id;
-            const near = entries.slice(Math.max(0, at - 30), at + 31);
-            const unknown = [...new Set(near.map(entry => entry.Id))].filter(id => id && !this.items.has(id));
+            const near = entries.slice(Math.max(0, at - 30), at + 31), known = this.items;
+            const unknown = [...new Set(near.map(entry => entry.Id))].filter(id => id && !known.has(id));
             const [settings, user, answer] = await Promise.all([
                 QueueDetails.settings().catch(() => null),
                 apiClient.getCurrentUser().catch(() => null),
                 unknown.length ? apiClient.getItems(apiClient.getCurrentUserId(), {Ids: unknown.join(','), Fields: 'Overview,PremiereDate', EnableImageTypes: 'Primary,Thumb,Backdrop', EnableUserData: true}) : {Items: []}
             ]);
-            for (const item of answer?.Items || []) this.items.set(item.Id, item);
-            if (this.key !== key) return;       // the queue moved on meanwhile
+            for (const item of answer?.Items || []) known.set(item.Id, item);
+            if (this.key !== key || this.items !== known) return;       // the queue moved on, or playback ended, meanwhile
             const hide = !!settings?.hideEpisodeSpoilerInfo?.();
             const items = {};
             near.forEach(entry => {
-                const item = this.items.get(entry.Id);
+                const item = known.get(entry.Id);
                 if (!item) return;
                 const played = !!item.UserData?.Played || !!item.UserData?.PlaybackPositionTicks;
                 const secret = hide && item.Type === 'Episode' && !played && entry.PlaylistItemId !== currentId;
@@ -235,7 +235,7 @@ class QueueDetails {
                     detail.large = apiClient.getImageUrl(item.Id, Object.assign({maxWidth: 1920}, still));
                 }
             });
-            const current = this.items.get(entries[at].Id) || full;
+            const current = known.get(entries[at].Id) || full;
             player.setPlaylistDetails({
                 series: current.SeriesName || '',
                 // The conditions of Emby's own "next video" panel.

@@ -270,7 +270,30 @@ withBrowser(routes,async({evaluate,call})=>{
     await g.preview('library3');check(g.source==='recent','a folder with works');
     await g.preview('library5');check(!row.cards.length&&!row.empty.hidden&&g.source==='keep'&&g.cards.length===3&&g.title.textContent===g.rows.keep.cards[0].item.Name,look+' look at an empty folder: '+g.source);
    }
-   g.cache.delete('recent library5');
+   // It has works by now, and nothing else is on show: they get the big picture.
+   const kept=g.rows.keep.cards;g.rows.keep.cards=[];
+   try{
+    g.cache.get('recent library5').at=0;await g.preview('library3');fx.api.getItems=get;
+    await g.preview('library5');await wait(()=>row.cards.length&&g.source==='recent'&&g.cards.length,'the works that came since');
+    check(g.status.hidden&&g.title.textContent===row.cards[0].item.Name,'shown above too: '+g.title.textContent);
+   }finally{g.rows.keep.cards=kept;}
+  }finally{fx.api.getItems=get;}
+  // What came for a folder known already waits for the finger on the page.
+  await g.preview('library3');g.cache.get('recent library2').at=0;g.touching=true;
+  await g.preview('library2');await wait(()=>g.cache.get('recent library2').at,'read again');await sleep(250);
+  const fresh=g.cache.get('recent library2').cards;check(row.cards!==fresh,'not under a finger');
+  g.touching=false;await wait(()=>row.cards===fresh&&g.cards===fresh,'taken once it is gone');
+  g.cache.get('recent library2').at=0;await g.preview('library3');g.touching=true;await g.preview('library2');
+  await wait(()=>g.cache.get('recent library2').at,'read again');await g.preview('library3');g.touching=false;await sleep(250);
+  check(row.library.Id==='library3'&&g.cards===row.cards,'and not at all when another folder was chosen');
+  // Two folders not known yet, one right after the other: the wait is told.
+  for(const id of ['library4','library5'])g.cache.delete('recent '+id);
+  let answer=[];fx.api.getItems=async(user,q,signal)=>{if(/^library[45]$/.test(q.ParentId))await new Promise(r=>answer.push(r));return get(user,q,signal);};
+  try{
+   g.preview('library4');await sleep(60);const second=g.preview('library5');await wait(()=>!g.status.hidden,'told');
+   check(g.message.textContent==='正在载入作品…','what is waited for: '+g.message.textContent);
+   for(const until=Date.now()+3000;Date.now()<until&&!(g.source==='recent'&&g.cards.length);){answer.splice(0).forEach(r=>r());await sleep(20);}
+   await second;check(g.status.hidden&&row.library.Id==='library5','and gone with the works');
   }finally{fx.api.getItems=get;}
   await g.preview('library3');
   // Older than a minute: shown at once, read again behind it, and only what differs changes.

@@ -1655,7 +1655,9 @@
             this.cards = []; this.index = 0; ++this.selection;
             clearTimeout(this.artworkSettle); clearTimeout(this.artworkStall);
             this.artworkStall = setTimeout(() => this.fadeOutArt(), STALL_MS);
-            // The words change once; a wait worth telling is told.
+        }
+        // The words change once; a wait worth telling is told, also when one look follows another.
+        if (this.source === kind && this.root.classList.contains('tg-ready')) {
             clearTimeout(row.slow);
             row.slow = setTimeout(() => { if (current() && row.loading && this.source === kind && !this.cards.length) this.showStatus('正在载入作品…'); }, 300);
         }
@@ -1721,7 +1723,10 @@
             const shelf = {cards, at: Date.now(), nodes: before?.nodes};
             this.cache.set(shelfKey(row.kind, library), shelf);
             await this.postersReady(row, this.coverNodes(row, shelf), POSTER_MS);
-            if (!current() || this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')) return;
+            // Not under a finger or a dragged card: it waits until they are gone, or another folder is looked at.
+            while (current() && (this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')))
+                await new Promise(resolve => setTimeout(resolve, 150));
+            if (!current()) return;
             const showing = this.source === row.kind, chosen = showing ? this.cards[this.index]?.item.Id : null;
             this.turnRow(row, library, shelf);
             if (showing) {
@@ -1729,7 +1734,7 @@
                 if (at >= 0) { this.cards = cards; this.index = at; this.markCovers(); this.fillHero(cards[at]); }
                 else if (cards.length) this.select(0, false, 0, row.kind);
                 else this.finishRows(this.heroRequest, 'keep');
-            }
+            } else if (cards.length && !this.cards.length) this.finishRows(this.heroRequest, row.kind);   // nothing was on show
             this.countRow(cards, signal, generation);
         } catch (error) { /* The works from before stay; the next look asks again. */ }
     };
