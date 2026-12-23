@@ -90,7 +90,7 @@ FocusScope {
             // Not a WheelHandler: that one keeps what it leaves alone.
             MouseArea {
                 width: flick.width; height: flick.contentHeight
-                enabled: !Kit.mac; acceptedButtons: Qt.NoButton
+                enabled: !Kit.mac; acceptedButtons: Qt.NoButton; cursorShape: undefined
                 onWheel: event => {
                     const at = glide.running ? flick.goal : flick.contentY, by = event.angleDelta.y;
                     // At its end, and while the page itself is on its way, the wheel is the page's.

@@ -106,6 +106,10 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
         static const QElapsedTimer clock = [] { QElapsedTimer all; all.start(); return all; }();
         return one->timestamp() ? one->timestamp() : quint64(clock.elapsed()) + 1000;
     };
+    if (mac() && event->type() == QEvent::Expose) {
+        const bool seen = static_cast<QWindow *>(watched)->isExposed();
+        if (seen != m_seen) { m_seen = seen; emit seenChanged(); }
+    }
     // Before the event goes to any item. A wheel that turns while a button is held leaves the pull alone.
     if (mac() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::Wheel)) {
         setPulls(event->type() == QEvent::MouseButtonPress || static_cast<QWheelEvent *>(event)->buttons() != Qt::NoButton);
@@ -143,8 +147,20 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
     }
     default: break;
     }
-    // What runs on after the fingers have left the touchpad is nobody's wish.
-    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress || (event->type() == QEvent::Wheel && static_cast<QWheelEvent *>(event)->phase() != Qt::ScrollMomentum)) emit touched();
+    // Somebody does something. Not what runs on after the fingers have left the touchpad, and not fingers that only lie there: a click
+    // with two of them asks for a menu, and a Mac tells when they come and when they go, with nothing or a point or two in it.
+    bool wish = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress;
+    if (wish || event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::KeyRelease) m_slip = {};      // any of them may ask for the menu
+    if (event->type() == QEvent::Wheel) {
+        const auto *wheel = static_cast<QWheelEvent *>(event);
+        if (wheel->phase() == Qt::ScrollBegin) m_slip = {};
+        if (wheel->phase() == Qt::NoScrollPhase) wish = !wheel->angleDelta().isNull() || !wheel->pixelDelta().isNull();
+        else if (wheel->phase() != Qt::ScrollMomentum && !wheel->pixelDelta().isNull()) {
+            m_slip += wheel->pixelDelta();
+            wish = std::max(std::abs(m_slip.x()), std::abs(m_slip.y())) >= 4;
+        }
+    }
+    if (wish) emit touched();
     if (event->type() == QEvent::Wheel) {
         const auto *wheel = static_cast<QWheelEvent *>(event);
         const quint64 now = madeAt(wheel);

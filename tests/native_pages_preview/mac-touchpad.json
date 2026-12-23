@@ -85,5 +85,14 @@
   {"eval": "offset", "in": "recent-rail", "is": 0},
   {"release": 1},
   {"wait": 100},
-  {"eval": "offset", "in": "recent-rail", "is": 0}
+  {"eval": "offset", "in": "recent-rail", "is": 0},
+  {"until": "Ui.openMenu", "is": null},
+  {"wait": 300},
+  {"wheel": 1, "phase": "begin", "points": 0, "ms": 8, "at": [300, 853]},
+  {"wait": 60},
+  {"click": [300, 853], "button": "right"},
+  {"wheel": 1, "phase": "end", "points": 0, "ms": 8, "at": [300, 853]},
+  {"until": "Ui.openMenu !== null", "ms": 1000},
+  {"key": "Escape"},
+  {"until": "Ui.openMenu", "is": null}
 ]

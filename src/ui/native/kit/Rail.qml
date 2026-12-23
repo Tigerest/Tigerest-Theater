@@ -91,7 +91,7 @@ FocusScope {
         // page that is a little slanting stood still over a row.
         MouseArea {
             width: flick.contentWidth; height: flick.height
-            enabled: !Kit.mac; acceptedButtons: Qt.NoButton
+            enabled: !Kit.mac; acceptedButtons: Qt.NoButton; cursorShape: undefined
             onWheel: event => {
                 const shift = event.modifiers === Qt.ShiftModifier, by = event.angleDelta.x || (shift ? event.angleDelta.y : 0);
                 if (!by) { event.accepted = false; return }

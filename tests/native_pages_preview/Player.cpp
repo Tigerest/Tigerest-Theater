@@ -200,7 +200,7 @@ void Player::next()
     const auto after = [this](int ms) { QTimer::singleShot(ms, Qt::PreciseTimer, this, &Player::next); };
     const auto has = [&](const char *name) { return step.contains(QLatin1String(name)); };
     // A word that is misspelt would be passed over, and the step would check less than it says.
-    static const QSet<QString> words{"wait", "click", "button", "move", "press", "release", "doubled", "fingers", "wheel", "part", "at", "sideways", "shift", "phase", "points", "slant", "fine", "key", "times", "type", "send", "until", "since", "is", "in", "eval", "shot", "film", "count", "size", "still", "mark", "ms"};
+    static const QSet<QString> words{"wait", "click", "button", "move", "press", "release", "doubled", "fingers", "wheel", "part", "at", "sideways", "shift", "phase", "points", "slant", "fine", "key", "times", "type", "send", "until", "since", "is", "in", "eval", "shot", "film", "count", "size", "still", "cursor", "mark", "ms"};
     for (auto one = step.begin(); one != step.end(); ++one) if (!words.contains(one.key())) { qWarning("a step has no \"%s\"", qPrintable(one.key())); ++m_failed; }
     const int ms = step["ms"].toInt(-1);
     QPointF to;
@@ -292,6 +292,12 @@ void Player::next()
         const int before = m_meter->frames(), most = step["still"].toInt();
         QTimer::singleShot(ms < 0 ? 1000 : ms, this, [=, this] { const int drawn = m_meter->frames() - before; qInfo("frames at rest: %d", drawn); if (drawn > most) { qWarning("more than %d frames at rest", most); ++m_failed; } next(); });
         return;
+    }
+    if (has("cursor")) {
+        static const QHash<QString, Qt::CursorShape> shapes{{"arrow", Qt::ArrowCursor}, {"hand", Qt::PointingHandCursor}, {"text", Qt::IBeamCursor}};
+        const QString wanted = step["cursor"].toString();
+        if (!shapes.contains(wanted) || m_window->cursor().shape() != shapes[wanted]) { qWarning("the pointer is %d, not %s", int(m_window->cursor().shape()), qPrintable(wanted)); ++m_failed; }
+        return after(0);
     }
     qWarning().noquote() << "unknown step" << step;
     ++m_failed;

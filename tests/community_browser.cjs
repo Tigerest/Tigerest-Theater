@@ -141,11 +141,14 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
 // skip code instead of a result.
 module.exports.SKIP_CODE=77;
 // The page as 动态效果 = level makes it: a stand-in for what liveMotion.js says and writes, also where that is not
-// loaded. Without a level the page has its own again.
+// loaded. Without a level the page has its own again. liveMotion.js hears of the system's switch some frames after
+// Emulation.setEmulatedMedia and writes its own answer then: the level that is set here is put back at once.
 module.exports.setMotion=(evaluate,level='')=>evaluate(`(()=>{
     window.motionBefore??={own:window.TigerestMotion};const own=motionBefore.own,level=${JSON.stringify(level)};
     window.TigerestMotion=level?{...own,level:()=>level}:own;
-    if(level)document.documentElement.setAttribute('data-tigerest-motion',level);
+    window.motionHeld?.disconnect();window.motionHeld=null;
+    const name='data-tigerest-motion',root=document.documentElement,hold=()=>{if(root.getAttribute(name)!==level)root.setAttribute(name,level);};
+    if(level){hold();(window.motionHeld=new MutationObserver(hold)).observe(root,{attributes:true,attributeFilter:[name]});}
     else{document.documentElement.removeAttribute('data-tigerest-motion');own?.refresh();delete window.motionBefore;}
 })()`);
 // Everything the client under test has logged so far.

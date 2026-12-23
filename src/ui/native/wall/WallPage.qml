@@ -442,7 +442,7 @@ FocusScope {
             onMenuAsked: (index, at) => { page.byKeys = false; page.hurry(); forceActiveFocus(Qt.MouseFocusReason); page.menuAt(index, at) }
             onFilledChanged: page.say()
             // What the number or the tick on a poster means, said when the pointer rests on it.
-            HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
+            HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: field.hoverIndex >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
             readonly property int marked: {         // whose number or tick the pointer is on
                 if (hoverIndex < 0 || !over.hovered) return -1;
                 const box = posterRect(hoverIndex), at = over.point.position;

@@ -250,6 +250,69 @@ private slots:
         QCOMPARE(turn(10760, Qt::NoScrollPhase), first + 2);
     }
 
+    // A menu that was asked for waits for its entries until somebody does something else. Two fingers that click have lain on the
+    // touchpad and leave it, and a Mac tells both, with nothing in it.
+    void fingersThatOnlyLieThere()
+    {
+        NativeKit *kit = NativeKit::instance();
+        QQuickWindow window;
+        kit->watchWheel(&window);
+        QSignalSpy touched(kit, &NativeKit::touched);
+        const auto turn = [&](QPoint points, QPoint angle, Qt::ScrollPhase phase) {
+            QWheelEvent event({5, 5}, {5, 5}, points, angle, Qt::NoButton, Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(&window, &event);
+            const qsizetype many = touched.size();
+            touched.clear();
+            return many;
+        };
+        QCOMPARE(turn({}, {}, Qt::ScrollBegin), 0);
+        QCOMPARE(turn({0, -1}, {0, -2}, Qt::ScrollUpdate), 0);
+        QCOMPARE(turn({1, 0}, {2, 0}, Qt::ScrollEnd), 0);
+        QCOMPARE(turn({}, {}, Qt::ScrollBegin), 0);
+        QCOMPARE(turn({0, -3}, {0, -6}, Qt::ScrollUpdate), 0);
+        QCOMPARE(turn({0, -3}, {0, -6}, Qt::ScrollUpdate), 1);
+        // They stand still and click where they are, then they go.
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(5, 5), QPointF(5, 5), QPointF(5, 5), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &press);
+        QCOMPARE(touched.size(), 1);
+        touched.clear();
+        QCOMPARE(turn({0, -1}, {0, -2}, Qt::ScrollUpdate), 0);
+        QCOMPARE(turn({}, {}, Qt::ScrollEnd), 0);
+        QCOMPARE(turn({5, 0}, {10, 0}, Qt::ScrollBegin), 1);
+        QCOMPARE(turn({0, -30}, {0, -60}, Qt::ScrollMomentum), 0);
+        // While that runs out a key or the release of a button asks: the end of it is nobody's wish either.
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_Menu, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &key);
+        QCOMPARE(touched.size(), 1);
+        touched.clear();
+        QCOMPARE(turn({}, {}, Qt::ScrollEnd), 0);
+        QCOMPARE(turn({0, -9}, {0, -18}, Qt::ScrollBegin), 1);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(5, 5), QPointF(5, 5), QPointF(5, 5), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &release);
+        QCOMPARE(turn({0, -2}, {0, -4}, Qt::ScrollEnd), 0);
+        QCOMPARE(turn({}, {0, 120}, Qt::NoScrollPhase), 1);          // a wheel with notches tells no points on Windows
+    }
+
+#ifdef Q_OS_MACOS
+    // Nothing of the window is in sight, for example because the program is hidden: Qt has no other word for that on a Mac.
+    void aWindowOutOfSight()
+    {
+        NativeKit *kit = NativeKit::instance();
+        QQuickWindow window;
+        window.resize(100, 100);
+        kit->watchWheel(&window);
+        QSignalSpy changed(kit, &NativeKit::seenChanged);
+        window.show();
+        QTRY_VERIFY(window.isExposed());
+        QVERIFY(kit->seen());
+        for (const bool on : {false, true, false, true}) {
+            window.setVisible(on);
+            QTRY_COMPARE(kit->seen(), on);
+        }
+        QCOMPARE(changed.size(), 4);
+    }
+#endif
+
     // The page changes between the two halves of a double click. (With pages, a bar and fingers: wall-doubled.json of the preview.)
     void theSecondHalfOfADoubleClick()
     {

@@ -580,6 +580,7 @@ FocusScope {
                 y: Math.max(from, scroll.contentY + Theme.bar)
                 opacity: page.swaps ? 1 : page.part(250, 480)
                 transform: Translate { y: tabLine.stuck ? 0 : page.slip }
+                MouseArea { anchors.fill: parent; visible: tabLine.stuck; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }       // what goes under it does not feel the pointer
                 Rectangle {
                     anchors.fill: parent; color: "#f40e121b"; opacity: tabLine.stuck ? 1 : 0; visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: Theme.time(Theme.quick) } }

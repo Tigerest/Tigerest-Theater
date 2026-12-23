@@ -363,7 +363,7 @@ FocusScope {
         MouseArea {
             property real sum: 0
             anchors.fill: parent
-            enabled: week.sliding && !Kit.mac; acceptedButtons: Qt.NoButton
+            enabled: week.sliding && !Kit.mac; acceptedButtons: Qt.NoButton; cursorShape: undefined
             onWheel: event => {
                 if (Math.abs(event.angleDelta.x) <= Math.abs(event.angleDelta.y)) { event.accepted = false; return }
                 sum += event.angleDelta.x;

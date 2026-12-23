@@ -1,0 +1,8 @@
+[
+ {"until": "page.shown && field.filled && page.dealing === 2000 && page.intro === 2000", "in": "posters"}, {"wait": 300},
+ {"move": "wall-sort"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "wall-search"}, {"wait": 60}, {"cursor": "text"},
+ {"move": "option-my-new"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": [580, 300]}, {"wait": 60}, {"cursor": "hand"},
+ {"eval": "(Ui.last.p = {page: page, week: week}, 1)", "in": "posters"}, {"click": "wall-schedule"}, {"until": "(p => p.page.planned && p.week.item.intro === 2000)(Ui.last.p)", "ms": 6000}, {"wait": 300}, {"move": "schedule-all"}, {"wait": 60}, {"cursor": "hand"}
+]
