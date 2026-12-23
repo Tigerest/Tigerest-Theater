@@ -281,6 +281,24 @@ test('the other tabs are read when they are asked for', async () => {
     await assert.rejects(home.call('work.load', {section: 'secrets'}), {code: 'invalid'});
 });
 
+test('people who are not known yet are not said to be none', async () => {
+    const home = open({data: library(), works: library.works()}), film = {...home.item('film')}; delete film.People; delete film.MediaSources; delete film.Chapters;
+    await home.visit('film', {seen: film, half: true}); home.take(); home.api.asked.length = 0;
+    // Emby's page brings the item.
+    let said = null; const asked = home.call('work.load', {section: 'people'}).then(one => said = one); await home.settle(60);
+    assert.equal(said, null, 'it waits'); assert.equal(home.api.asked.some(one => one[0] === 'item'), false);
+    await home.arrive(); await asked; assert.equal(said.state, 'ready'); assert.ok(said.rows.length > 0);
+    // It does not: asked for here, and what fails says so.
+    const away = open({data: library(), works: library.works()}); away.api.gate = () => { throw new Error('offline'); };
+    await away.visit('film', {seen: film, half: true}); assert.equal((await away.call('work.load', {section: 'people'})).state, 'failed');
+    assert.equal((await away.call('work.load', {section: 'info', again: true})).state, 'failed'); away.take();
+    away.api.gate = null; const again = await away.call('work.load', {section: 'people', again: true}); assert.equal(again.state, 'ready'); assert.ok(again.rows.length > 0);
+    assert.equal(page(away.take(), {open: {}}).open.stage, 'full', 'the head has the rest too');
+    // The page is left meanwhile.
+    const left = open({data: library(), works: library.works()}); await left.visit('film', {seen: film, half: true});
+    const gone = assert.rejects(left.call('work.load', {section: 'people'}), {code: 'gone'}); left.signOut(); await gone;
+});
+
 test('a work without pictures and texts, and one with too much of them', async () => {
     let home = await start('bare'), view = page(home.take());
     assert.deepEqual([view.open.pictures.hero, view.open.pictures.poster, view.open.overview, facts(view)], ['', '', '', ['seasons 1 季']]);

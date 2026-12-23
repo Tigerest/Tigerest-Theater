@@ -1655,7 +1655,7 @@ window.TigerestSearchData = {
                 this.send('resume', {});
                 const turned = model.turned();
                 // A summary may have come while another page was in front.
-                if (this.unheard) this.again(); else if (!turned) { if (this.stale) this.draw('data'); else this.tell(model.peeked, false, this.more); }
+                if (this.unheard) this.again(); else if (!turned) { if (this.stale) this.draw('data'); else if (model.peeked) this.tell(model.peeked, false, this.more); }
                 model.shelf.refresh();
                 return;
             }
@@ -1932,7 +1932,11 @@ window.TigerestSearchData = {
                 case 'focus': return {found: state.page === 'wall' && this.point(String(args.id), true)};
                 case 'scheduleFocus': return {found: state.page === 'schedule' && (args.rev === undefined || args.rev === this.rev) && this.pick(Number(args.at), true)};
                 case 'open': return Promise.resolve(model.openWork(work(args.id), place, go)).then(() => ({opened: true}));
-                case 'play': return model.playWork(work(args.id), place, (id, instead) => this.hooks.call('play', {id, position: 'resume'}, signal, instead), go).then(() => ({accepted: true}));
+                case 'play': {
+                    // That it did not start may be known late: whoever has left the wall by then stays where he is.
+                    const {library} = model, still = instead => () => { if (this.active && model.library === library) return instead(); };
+                    return model.playWork(work(args.id), place, (id, instead) => this.hooks.call('play', {id, position: 'resume'}, signal, still(instead)), go).then(() => ({accepted: true}));
+                }
                 case 'menu': return this.hooks.call('menu', {id: work(args.id).card.id, context: 'card'}, signal);
                 case 'menuCommand': return this.command(work(args.id).card, String(args.command || ''), args.rect, signal);
                 case 'schedule': {

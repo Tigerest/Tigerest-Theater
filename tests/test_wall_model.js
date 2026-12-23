@@ -281,6 +281,13 @@ test('the schedule: the week, the two switches, an entry chosen, and the way bac
     const anew = far.view('facet', {key: 'tag', value: '治愈', mode: 'add'});
     assert.deepEqual([anew.reason, anew.keep, anew.focus, far.wall.at], ['facet', false, far.ids(anew)[0], 0]);
     assert.equal(far.world.calls.filter(([name]) => name === 'turned').length, 3, 'the bridge is told which page this is');
+    // A broadcast that is not in the library stays chosen behind another page.
+    const away = opened();
+    away.call('schedule', {on: true}); away.call('scheduleToggle', {all: true});
+    const [chosen] = of(away.call('scheduleFocus', {at: away.wall.model.week.entries.findIndex(entry => !entry.card)}).sent, 'strip');
+    assert.equal(chosen.missing, true);
+    away.wall.pause(); away.wall.resume({parentId: '11', type: 'tvshows'}, {refresh: false});
+    assert.deepEqual(topics(away.take()), ['pause', 'resume'], 'what the strip says of it stands');
     // Opened as a page of its own it goes back to where it was opened from.
     const direct = opened({page: 'schedule'});
     assert.deepEqual([topics(direct.first).filter(topic => topic !== 'strip'), of(direct.first, 'open')[0].page, of(direct.first, 'schedule')[0].direct, direct.wall.back()], [['open', 'schedule'], 'schedule', true, false]);
@@ -378,6 +385,12 @@ test('playing: the next episode through the bridge; without one, or when it fail
     assert.equal(last()[0], 'play');
     failed(new Error('502'));
     assert.deepEqual([last()[0], last()[1].id, last()[1].origin], ['open', '4002', 'wall']);
+    // Somewhere else by then, nothing opens out of the blue.
+    await one.wall.handle('play', {id: '4002'});
+    one.wall.pause();
+    const said = one.world.calls.length;
+    failed(new Error('504'));
+    assert.equal(one.world.calls.length, said);
     const film = opened({}, films), id = film.works.cards[0][0];
     await film.wall.handle('play', {id});
     assert.deepEqual(plain(film.world.calls.at(-1)), ['play', {id, position: 'resume'}]);

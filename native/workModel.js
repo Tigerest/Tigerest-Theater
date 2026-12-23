@@ -64,7 +64,7 @@
     //   work.split   {view}                           Emby's 拆分版本, with its confirmation in the web page
 
     const TYPES = new Set(['Series', 'Season', 'Episode', 'Movie']);
-    const PAGES = 8, AGAIN = 160, SOON = 1500;
+    const PAGES = 8, AGAIN = 160, SOON = 1500, WHOLE = 4000;
     const ITEM = {fields: 'ShareLevel,SyncStatus,ContainerSyncStatus', ExcludeFields: 'VideoChapters,VideoMediaSources,MediaStreams'};
     const CARD = 'PrimaryImageAspectRatio,ProductionYear,Status,EndDate';
     const EMPTY = {episodes: '暂无可显示的剧集', chapters: '暂无章节', comments: '暂无可用的评论区', cast: '暂无演职人员信息', facts: '暂无作品资料', related: '暂无相关推荐'};
@@ -274,6 +274,7 @@
             if (page && (page.id !== String(item.Id) || page.item.Type !== item.Type)) page = null;
             if (!page) page = this.make(view, item, 'full');
             Object.assign(page, {item, stage: 'full', api: now.api});
+            page.coming?.done();
             this.active = page;
             this.sync(page, 'open');
             this.start(page);
@@ -371,12 +372,39 @@
                 seasons && page.parent && quiet(() => api.getSeasons(page.parent, {UserId: user, EnableImages: false}, signal)),
                 page.item.Type === 'Series' && episodes ? quiet(() => this.nextUp(page)) : undefined]);
             if (!this.live(page)) return;
-            if (fresh && String(fresh.Id) === page.id && fresh.Type === page.item.Type) Object.assign(page, {item: fresh, stage: 'full'});
+            if (fresh && String(fresh.Id) === page.id && fresh.Type === page.item.Type) { Object.assign(page, {item: fresh, stage: 'full'}); page.coming?.done(); }
             if (list) this.take(page, list);
             if (next !== undefined) page.next = next;
             const selected = page.selected && (page.seasons.find(row => row.Id === page.selected.Id) || rules().firstSeason(page.seasons, page.item, page.next));
             if (episodes && page.loading === '' && selected) await this.season(page, selected, selected.Id === page.selected.Id ? 'data' : 'season');
             else this.sync(page, 'data');
+        }
+        // The people, the files and the chapters are only in the item Emby's page reads (stage 'full'). Until it has come
+        // they are not known, which is not the same as none; when it stays away (the server, or that page) it is read here.
+        whole(page, now) {
+            if (page.stage === 'full' || page.item.People) return null;
+            if (now) page.coming?.look();
+            return (page.coming ||= (() => {
+                const coming = {}, {api, user, id, abort: {signal}} = page;
+                coming.promise = new Promise((resolve, reject) => {
+                    const end = settle => value => { clearTimeout(timer); if (page.coming === coming) page.coming = null; settle(value); };
+                    const timer = setTimeout(() => coming.look(), now ? 0 : WHOLE);
+                    coming.done = end(resolve);
+                    signal.addEventListener('abort', end(reject), {once: true});
+                    coming.look = () => {
+                        clearTimeout(timer);
+                        coming.asked ||= Promise.resolve().then(() => api.getItem(user, id, {...ITEM}, signal)).then(item => {
+                            if (page.stage === 'full' || !this.live(page)) return coming.done();
+                            if (String(item?.Id) !== id || item.Type !== page.item.Type) throw fault('failed');
+                            Object.assign(page, {item, stage: 'full'});
+                            coming.done();
+                            this.sync(page, 'data');
+                            this.media(page);
+                        }).catch(end(reject));
+                    };
+                });
+                return coming;
+            })()).promise;
         }
         settings() {
             if (this.options === undefined) {
@@ -673,7 +701,12 @@
             const local = ['people', 'info', 'chapters'].includes(name);
             if (known?.reading) { await known.reading; return this.section(page, name); }
             if (known?.state === 'ready' && !again) { this.sync(page, 'data'); return this.section(page, name); }
-            const section = page.sections[name] = {state: local ? 'ready' : 'loading', items: known?.items};
+            const whole = local && this.whole(page, again), section = page.sections[name] = {state: local && !whole ? 'ready' : 'loading', items: known?.items};
+            if (whole) {
+                section.reading = whole.then(() => { section.state = 'ready'; }, () => { section.state = 'failed'; });
+                await section.reading;
+                section.reading = null;
+            }
             if (name === 'info' && !this.admin) this.admin = Promise.resolve(api.getCurrentUser?.()).then(one => one?.Policy?.IsAdministrator === true).catch(() => false);
             if (name === 'info') section.admin = await this.admin;
             if (!local) {
