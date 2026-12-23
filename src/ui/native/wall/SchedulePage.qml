@@ -1,0 +1,377 @@
+import QtQuick
+import Tigerest.Native
+import "../kit"
+
+// The week: seven days beside each other, each with what is on, today's with a line that stands where
+// the present time is. It is loaded by WallPage, which has the bar above it and the strip below; what
+// is chosen here comes into that strip (wall.scheduleFocus).
+//
+//   page            the WallPage: its openWork, askMenu and pictureOf are used. Without it (alone in the
+//                   preview) the bridge is called straight away.
+//   view, current, busy, enter(how), handleBack(), placeOf(id), setAway(id, away)   as of any page;
+//                   places are in this item.
+FocusScope {
+    id: week
+    property var page: null
+    property var view: ({})
+    property bool current: false
+    property bool busy: false
+    property real topInset: 0
+    readonly property string library: view && view.libraryId || plan.lib || ""
+
+    property var plan: ({})                        // wall.schedule
+    readonly property var days: plan.days || []
+    readonly property var entries: plan.entries || []
+    readonly property string mineTip: plan.mineTip || ""
+    readonly property int today: days.findIndex(day => day.today)
+    function call(name, args, done) { return Ui.call("wall." + name, Object.assign({lib: library}, args || {}), done || (() => {})) }
+    function keyOf(entry) { return entry.id ? entry.id + "/" + entry.season : "subject-" + (entry.subject || entry.title) }
+
+    Topic {
+        name: "wall.schedule"
+        onSaid: data => {
+            if (week.view && week.view.libraryId && data.lib !== week.view.libraryId) return;
+            const again = week.plan.seq !== undefined && week.plan.lib === data.lib && week.current;
+            week.plan = data;
+            const chosen = data.entries[data.focus];
+            if (chosen) week.here = week.keyOf(chosen); else if (!data.entries.some(one => week.keyOf(one) === week.here)) week.here = "";
+            week.settled = week.settled && again;
+            week.deal(again ? FlowRepeater.Reorder : FlowRepeater.Quiet);
+            week.tick();
+            if (!again) week.begin();
+        }
+    }
+    property string order: ""
+    readonly property alias crossing: flowing.running     // cards are passing each other
+    Timer { id: flowing; interval: 430 }
+    function deal(change) {
+        const now = days.map(day => day.items.map(at => keyOf(entries[at])).join()).join("|");
+        if (change === FlowRepeater.Reorder && order !== now && !busy && Theme.motion !== Kit.Off) flowing.restart();
+        order = now;
+        // Today first, then day after day, a frame each: together they would hold a frame up. A work that
+        // comes back has to find its card at once.
+        const all = Array.from({length: columns.count}, (_, day) => day), first = all.splice(Math.max(0, today), 1);
+        const apart = flowing.running || change === FlowRepeater.Quiet && Theme.motion !== Kit.Off && !(view && view.isBack);
+        waiting = first.concat(all); how = change;
+        if (apart) { dealDay(); dealing.restart() } else while (waiting.length) dealDay();
+    }
+    property var waiting: []
+    property int how: 0
+    Timer { id: dealing; interval: 5; repeat: true; onTriggered: { if (week.waiting.length) week.dealDay(); if (!week.waiting.length) stop() } }
+    function dealDay() {
+        const day = waiting.shift();
+        columns.itemAt(day).list.show(days[day] ? days[day].items.map(at => Object.assign({key: keyOf(entries[at]), at: at}, entries[at])) : [], how);
+    }
+    function pictureOf(entry) { return entry.image || (entry.poster ? page && page.pictureOf ? page.pictureOf(entry) : template.replace("{id}", entry.poster[0]).replace("{tag}", entry.poster[1]) : "") }
+    property string template: ""
+    Topic { name: "wall.open"; onSaid: data => { if (data.images && data.images.template) week.template = data.images.template } }
+
+    // ---- What is chosen ---------------------------------------------------------------------
+    property string here: ""                       // by its key
+    property bool keyed: false
+    function choose(entry) { here = keyOf(entry); call("scheduleFocus", {at: entry.at, rev: plan.rev}) }
+    function press(entry) {
+        keyed = false; rest.stop();
+        grid.forceActiveFocus(Qt.MouseFocusReason);
+        choose(entry);
+        open(entry);
+    }
+    function open(entry) {
+        if (!entry.id) return;
+        if (page && page.openWork) return page.openWork(entry.id, null);
+        Ui.openItem({id: entry.id, type: "Series", title: entry.title, picture: pictureOf(entry), radius: 5, method: "wall.open", args: {lib: library, id: entry.id}, origin: "schedule"});
+    }
+    function menu(entry, item, at) {
+        keyed = keyed && !at;
+        choose(entry);
+        if (!entry.id) return;
+        if (page && page.askMenu) return page.askMenu(entry.id, item, at || null);
+        call("menu", {id: entry.id}, (ok, result) => {
+            if (ok && result && result.commands) Ui.menu(item, result.commands.map(one => ({id: one.id, text: one.name, divider: one.divider})), command => week.call("menuCommand", {id: entry.id, command: command}), at ? {point: at, title: entry.title} : {title: entry.title});
+        });
+    }
+    // The strip follows a pointer that has come to rest: 280 ms within 8 px.
+    property Item resting: null
+    property point restingAt
+    function rests(card, at) {
+        if (busy) return;
+        if (resting === card && Math.hypot(at.x - restingAt.x, at.y - restingAt.y) < 8) return;
+        resting = card; restingAt = at; rest.restart();
+    }
+    function leaves(card) { if (resting === card) { resting = null; rest.stop() } }
+    Timer { id: rest; interval: 280; onTriggered: if (week.resting && week.resting.hot && week.keyOf(week.resting.modelData) !== week.here) { week.keyed = false; week.choose(week.resting.modelData) } }
+    onBusyChanged: if (busy) { rest.stop(); resting = null }
+
+    // ---- The present time ---------------------------------------------------------------------
+    property int minute: -1                        // of the day that began at 05:00, as the schedule counts: 25:30 is 1530. A test may set it (fixed)
+    property bool fixed: false
+    property bool settled: false                   // the line and what it moves may glide
+    readonly property real lineRoom: 26
+    readonly property var line: {                  // where it stands: before the entry `at` of today's column
+        const all = plan.entries || [], day = (plan.days || []).find(one => one.today);
+        if (!day || minute < 0) return null;
+        const times = day.items.map(at => minutesOf(all[at])).filter(one => one >= 0);
+        if (!times.length || times.length < day.items.length) return null;
+        let at = 0;
+        while (at < times.length && times[at] <= minute) ++at;
+        const last = at ? times[at - 1] : Math.min(300, times[0]), next = at < times.length ? times[at] : -1;
+        return {at: at, share: next < 0 ? 1 : Math.max(0, Math.min(1, (minute - last) / Math.max(1, next - last))), left: next < 0 ? -1 : next - minute};
+    }
+    function minutesOf(entry) { const found = /^(\d+):(\d+)/.exec(entry.time || ""); return found ? found[1] * 60 + Number(found[2]) : -1 }
+    function lineAfter(card) { return line !== null && card.day === today && card.index >= line.at }
+    function tick() {
+        if (fixed) return;
+        const now = new Date(), early = now.getHours() < 5, day = early ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1) : now;
+        const on = days[today];
+        minute = on && on.date === (day.getMonth() + 1) + "/" + day.getDate() ? (now.getHours() + (early ? 24 : 0)) * 60 + now.getMinutes() : -1;
+    }
+    Timer { interval: 60000 - new Date().getSeconds() * 1000 + 200; repeat: true; running: week.current && !week.busy && week.today >= 0; triggeredOnStart: true; onTriggered: { week.tick(); interval = 60000 - new Date().getSeconds() * 1000 + 200 } }
+    function clockText(minute) { return Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0") }
+    function leftText(minutes) { return minutes < 60 ? "还有 " + minutes + " 分" : "还有 " + (minutes < 600 && minutes % 60 >= 30 ? Math.floor(minutes / 60) + ".5" : Math.round(minutes / 60)) + " 小时" }
+
+    // ---- Sizes --------------------------------------------------------------------------------
+    readonly property real edge: Theme.narrow ? 14 : 26
+    readonly property real gap: width < 1500 ? 10 : 14
+    readonly property real letter: Math.round(Theme.scaled(13, .58, 15))
+    readonly property int fits: { const room = width - 2 * edge + gap, least = width < 560 ? 172 : 138; return Math.max(1, Math.min(7, Math.floor(room / (least + gap)))) }
+    readonly property real columnWidth: Math.floor((width - 2 * edge + gap) / fits - gap)
+    readonly property real pictureWidth: Math.round(Math.max(3.9 * letter, Math.min(66, columnWidth * .25)))
+    readonly property real cardHeight: Math.round(pictureWidth * 1.5) + 16
+    readonly property real cardGap: 8
+    readonly property bool sliding: fits < 7
+    property int first: 0                          // the day at the left when not all seven fit
+    onFitsChanged: slideTo(first)
+    function slideTo(day) { first = Math.max(0, Math.min(7 - fits, day)) }
+    function showDay(day) { if (day < first) slideTo(day); else if (day >= first + fits) slideTo(day - fits + 1) }
+
+    // ---- The entrance: one day after another ----------------------------------------------------
+    property real intro: 2000
+    function part(delay, ms) { if (intro >= 2000) return 1; const t = Math.max(0, Math.min(1, (intro - delay) / ms)); return 1 - Math.pow(1 - t, 4) }
+    NumberAnimation { id: introducing; target: week; property: "intro"; from: 0; to: 1100; duration: 1100; onFinished: week.intro = 2000 }
+    function enter(how) {
+        if (how === "back" || busy || Theme.motion === 2) return;
+        for (let day = 0; day < columns.count; ++day) columns.itemAt(day).entered = false;
+        intro = 0; introducing.restart();
+    }
+    // Where it opens: today in sight, and the line of the present time.
+    function begin() {
+        if (sliding && today >= 0) slideTo(today - (fits > 2 ? 1 : 0));
+        area.jumpTo(0);
+        Qt.callLater(() => {
+            if (week.line && week.line.at > 0) { const y = week.line.at * (week.cardHeight + week.cardGap); if (y + week.cardHeight * 1.5 > area.height) area.jumpTo(y - area.height * .4) }
+            week.settled = true;
+        });
+    }
+    function handleBack() { return false }
+
+    function columnOf(id) { for (let day = 0; day < days.length; ++day) for (const at of days[day].items) if (entries[at].id === id) return [columns.itemAt(day), keyOf(entries[at])]; return null }
+    function placeOf(id) {
+        const found = columnOf(id), card = found ? found[0].list.itemAt(found[0].list.indexOf(found[1])) : null;
+        if (!card) return null;
+        const box = week.mapFromItem(card.picture, 0, 0, card.picture.width, card.picture.height);
+        return box.y + box.height > area.y && box.y < area.y + area.height && box.x >= 0 && box.x < width ? box : null;
+    }
+    function setAway(id, away) { const found = columnOf(id); if (found) found[0].list.setAway(found[1], away) }
+    function radiusOf() { return 5 }
+
+    // ---- What week it is, and which part of it --------------------------------------------------
+    Item {
+        id: head
+        y: week.topInset; x: week.edge; width: week.width - 2 * week.edge; height: week.stacked ? 88 : 50
+        opacity: week.part(0, 400); transform: Translate { y: Theme.full ? -12 * (1 - week.part(0, 400)) : 0 }
+        Row {
+            id: summary
+            height: 50; spacing: 0
+            Repeater {
+                model: [week.plan.spanParts || []].concat(week.plan.summaryParts || [])
+                Row {
+                    id: bit
+                    required property var modelData
+                    required property int index
+                    height: parent.height
+                    visible: index === 0 || !Theme.narrow
+                    Item { visible: bit.index > 0; width: 25; height: parent.height; Rectangle { anchors.centerIn: parent; width: 1; height: 13; color: "#26ffffff" } }
+                    Repeater { model: bit.modelData; Label { required property var modelData; height: 50; text: modelData[0]; font.pixelSize: week.letter + (bit.index ? 0 : 1); color: modelData[1] ? Theme.text : Theme.muted; weight: modelData[1] ? Font.DemiBold : Font.Normal } }
+                }
+            }
+        }
+        IconButton { id: about; objectName: "schedule-note"; visible: !note.visible && !!week.plan.note; x: summary.width + 6; y: 9; width: 32; height: 32; glyph: "info"; glyphSize: 17; tip: (Theme.narrow ? week.plan.summary || [] : []).concat(week.plan.note || []).join("\n"); onClicked: Ui.showTip(about, tip) }
+        Label { id: note; x: summary.width + 22; width: chips.x - x - 24; height: 50; visible: !Theme.narrow && !week.sliding && implicitWidth <= width; text: week.plan.note || ""; font.pixelSize: week.letter - 1; color: Theme.faint }
+        Row {
+            id: chips
+            x: week.stacked ? 0 : parent.width - width; y: week.stacked ? 48 : 9; spacing: 8
+            Chip { objectName: "schedule-mine"; text: "只看我在追的"; glyph: "heart"; chosen: week.plan.mine === true; onClicked: week.call("scheduleToggle", {mine: !week.plan.mine}, null) }
+            Chip { objectName: "schedule-all"; visible: week.plan.canAll === true; text: "展示全部当季新番"; glyph: "calendar"; chosen: week.plan.all === true; onClicked: week.call("scheduleToggle", {all: !week.plan.all}, null) }
+        }
+    }
+    readonly property bool stacked: width < 860
+    // The way to the other days, when not all are in sight.
+    Row {
+        visible: week.sliding
+        x: week.stacked ? week.width - week.edge - width : head.x + chips.x - width - 14; y: head.y + 9; spacing: 6
+        IconButton { objectName: "schedule-before"; width: 32; height: 32; glyph: "back"; filled: true; enabled: week.first > 0; tip: "前面几天"; onClicked: week.slideTo(week.first - Math.max(1, week.fits - 1)) }
+        IconButton { objectName: "schedule-after"; width: 32; height: 32; glyph: "next"; filled: true; enabled: week.first < 7 - week.fits; tip: "后面几天"; onClicked: week.slideTo(week.first + Math.max(1, week.fits - 1)) }
+    }
+
+    // ---- The days -------------------------------------------------------------------------------
+    Item {
+        id: frame
+        y: head.y + head.height; width: week.width; height: week.height - y
+        clip: week.sliding
+        // Today has a ground of its own, from its name down.
+        Rectangle {
+            id: light
+            visible: week.today >= 0
+            x: track.x + week.today * (week.columnWidth + week.gap) - 7; y: 0; width: week.columnWidth + 14; height: parent.height + 20
+            opacity: week.part(week.today * 55, 500)
+            radius: 14
+            gradient: Gradient { GradientStop { position: 0; color: Theme.fade(Theme.accent, .13) } GradientStop { position: .5; color: Theme.fade(Theme.accent, .05) } GradientStop { position: 1; color: Theme.fade(Theme.accent, .02) } }
+        }
+        Item {
+            id: track
+            property real to: week.edge - week.first * (week.columnWidth + week.gap)
+            x: to
+            width: 7 * (week.columnWidth + week.gap); height: 50; z: 3
+            Behavior on x { enabled: week.settled; NumberAnimation { duration: Theme.time(420, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
+            Repeater {
+                model: 7
+                Item {
+                    id: name
+                    required property int index
+                    readonly property var day: week.days[index] || null
+                    readonly property bool on: index === week.today
+                    x: index * (week.columnWidth + week.gap); width: week.columnWidth; height: 50
+                    visible: day !== null
+                    opacity: week.part(index * 55, 320) * (day && day.past ? .72 : 1)
+                    transform: Translate { y: Theme.full ? 26 * (1 - week.part(name.index * 55, 420)) : 0 }
+                    Label { id: what; x: 4; height: 46; text: name.day ? name.day.name : ""; font.pixelSize: week.letter + 4; weight: Font.Bold; color: name.on ? Theme.accentHi : Theme.text }
+                    Label { id: date; x: what.x + what.implicitWidth + 8; anchors.baseline: what.baseline; text: name.day ? name.day.date : ""; font.pixelSize: week.letter; color: name.on ? Theme.accentHi : Theme.muted }
+                    Rectangle { id: mark; visible: name.on; x: date.x + date.implicitWidth + 8; y: 14; width: now_.implicitWidth + 12; height: 19; radius: 9.5; color: Theme.accent; Label { id: now_; anchors.centerIn: parent; text: "今天"; font.pixelSize: 11; weight: Font.Bold; color: Theme.ink } }
+                    Label { visible: x > (mark.visible ? mark.x + mark.width : date.x + date.implicitWidth) + 6; x: parent.width - implicitWidth - 4; anchors.baseline: what.baseline; text: name.day ? name.day.count : ""; font.pixelSize: week.letter - 1; color: Theme.faint }
+                    Rectangle { y: 45; width: parent.width; height: name.on ? 2 : 1; radius: 1; color: name.on ? Theme.accent : "#1fffffff" }
+                }
+            }
+        }
+        ScrollArea {
+            id: area
+            objectName: "schedule-area"
+            y: 50; width: parent.width; height: parent.height - y
+            clip: true
+            busy: week.busy
+            focus: true
+            contentHeight: sheet.height
+            FocusScope {
+                id: sheet
+                width: area.width; height: Math.max(area.height, loose.y + (loose.visible ? loose.height + 26 : 0))
+                focus: true
+                Item {
+                    id: grid
+                    objectName: "schedule-grid"
+                    readonly property rect walkRect: Qt.rect(0, area.contentY, area.width, area.height)
+                    property real tallest: 0
+                    width: parent.width; height: tallest + 12
+                    focus: true; activeFocusOnTab: true
+                    Accessible.role: Accessible.List
+                    Accessible.name: week.plan.title || ""
+                    onActiveFocusChanged: if (!activeFocus) week.keyed = false
+                    Keys.onPressed: event => {
+                        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return;
+                        const way = {[Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1]}[event.key];
+                        event.accepted = way ? week.move(way[0], way[1]) : week.does(event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space ? "enter" : event.key === Qt.Key_Menu ? "menu" : event.key === Qt.Key_Home ? "home" : event.key === Qt.Key_End ? "end" : "", event.isAutoRepeat);
+                    }
+                    function hostAction(action) { const way = {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}[action]; return way ? week.move(way[0], way[1]) : week.does(action === "select" ? "enter" : action, false) }
+                    Repeater {
+                        id: columns
+                        model: 7
+                        onItemAdded: if (count === 7) Qt.callLater(() => week.deal(FlowRepeater.Quiet))
+                        Item {
+                            id: column
+                            required property int index
+                            readonly property var day: week.days[index] || null
+                            readonly property alias list: flow
+                            property bool entered: true
+                            readonly property bool begun: week.intro > index * 55
+                            onBegunChanged: if (begun && !entered) { entered = true; flow.enter() }
+                            x: track.x + index * (week.columnWidth + week.gap); y: 10; width: week.columnWidth; height: flow.implicitHeight
+                            visible: x > -width && x < week.width
+                            opacity: begun ? day && day.past ? .8 : 1 : 0
+                            onHeightChanged: Qt.callLater(column.measure)
+                            function measure() { let most = 0; for (let at = 0; at < columns.count; ++at) { const one = columns.itemAt(at); if (one) most = Math.max(most, one.height + (at === week.today && week.line ? week.lineRoom : 0)) } grid.tallest = most }
+                            Connections { target: week; function onLineChanged() { if (column.index === week.today) column.measure() } }
+                            FlowRepeater {
+                                id: flow
+                                width: parent.width; height: implicitHeight
+                                keyRole: "key"
+                                columns: 1; cellHeight: week.cardHeight; gapY: week.cardGap
+                                view: Qt.rect(0, area.contentY - column.y - (column.index === week.today ? week.lineRoom : 0), width, area.height + (column.index === week.today ? week.lineRoom : 0))
+                                busy: week.busy
+                                delegate: ScheduleCard { day: column.index; week: week_.it }
+                            }
+                            Label { visible: opacity > 0; opacity: column.day && !column.day.items.length ? 1 : 0; y: 18; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "没有"; font.pixelSize: week.letter; color: Theme.faint; Behavior on opacity { NumberAnimation { duration: Theme.time(260) } } }
+                        }
+                    }
+                    // Now. It goes on a little every minute, from the last work towards the next.
+                    Item {
+                        id: present
+                        readonly property bool on: week.line !== null
+                        property real to: on ? week.line.at * (week.cardHeight + week.cardGap) : 0
+                        x: track.x + week.today * (week.columnWidth + week.gap); y: 10 + to - week.cardGap / 2; width: week.columnWidth; height: week.lineRoom + week.cardGap
+                        visible: opacity > 0; opacity: on ? week.part(week.today * 55 + 320, 400) : 0
+                        Behavior on y { enabled: week.settled; NumberAnimation { duration: Theme.time(620, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
+                        Label { id: nowText; x: 2; height: parent.height; text: week.minute >= 0 ? "现在 " + week.clockText(week.minute) : ""; font.pixelSize: week.letter - 1.5; weight: Font.Bold; color: Theme.accentHi }
+                        Label { id: leftText; visible: week.line !== null && week.line.left > 0 && week.columnWidth > 168; anchors.right: parent.right; anchors.rightMargin: 2; height: parent.height; text: visible ? week.leftText(week.line.left) : ""; font.pixelSize: week.letter - 2; color: Theme.muted }
+                        Item {
+                            id: rule
+                            property real share: week.line ? week.line.share : 0
+                            x: nowText.implicitWidth + 11; width: parent.width - x - (leftText.visible ? leftText.implicitWidth + 11 : 3); height: parent.height
+                            Behavior on share { enabled: week.settled; NumberAnimation { duration: Theme.time(620, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 2; radius: 1; color: Theme.fade(Theme.accent, .24) }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 2; radius: 1; color: Theme.accent; transform: Scale { xScale: rule.share } }
+                            Rectangle { x: rule.share * rule.width - 4; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Theme.accentHi; Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8; color: Theme.fade(Theme.accent, .28); z: -1 } }
+                        }
+                    }
+                }
+                Label {
+                    id: loose
+                    visible: text.length > 0
+                    x: week.edge; y: grid.height + 14; width: Math.min(parent.width - 2 * week.edge, 1500); height: implicitHeight
+                    text: week.plan.loose || ""; font.pixelSize: week.letter; leading: 1.7; wrapMode: Text.Wrap; color: Theme.faint
+                    opacity: week.part(420, 400)
+                }
+            }
+        }
+        // The other days, when not all are in sight.
+        WheelHandler { enabled: week.sliding; orientation: Qt.Horizontal; property real sum: 0; onWheel: event => { sum += event.angleDelta.x; if (Math.abs(sum) >= 120) { week.slideTo(week.first - Math.sign(sum)); sum = 0 } } }
+        DragHandler { enabled: week.sliding; acceptedDevices: PointerDevice.TouchScreen; target: null; yAxis.enabled: false; property real from: 0; onActiveChanged: if (active) from = week.first; else week.slideTo(Math.round(from - activeTranslation.x / (week.columnWidth + week.gap))) }
+    }
+    QtObject { id: week_; readonly property Item it: week }
+
+    // ---- Keys ------------------------------------------------------------------------------------
+    function spot() { for (let day = 0; day < days.length; ++day) for (let at = 0; at < days[day].items.length; ++at) if (keyOf(entries[days[day].items[at]]) === here) return [day, at]; return null }
+    function goTo(day, at) {
+        const place = days[day].items[at], entry = Object.assign({key: keyOf(entries[place]), at: place}, entries[place]);
+        keyed = true;
+        showDay(day);
+        const y = at * (cardHeight + cardGap) + (day === today && line && at >= line.at ? lineRoom : 0) + 10;
+        if (at === 0) area.glideTo(0); else area.reveal(y, cardHeight, cardHeight * .7, cardHeight * .7);
+        choose(entry);
+        return true;
+    }
+    // false: there is nothing that way in here.
+    function move(dx, dy) {
+        const from = spot();
+        if (!from || !keyed && !inSight(from)) { const day = from ? from[0] : days[today] && days[today].items.length ? today : days.findIndex(one => one.items.length); if (day < 0) return false; return goTo(day, from ? from[1] : line && day === today ? Math.min(line.at, days[day].items.length - 1) : 0) }
+        if (dy) { const to = from[1] + dy; return to >= 0 && to < days[from[0]].items.length ? goTo(from[0], to) : false }
+        for (let day = from[0] + dx; day >= 0 && day < 7; day += dx) if (days[day] && days[day].items.length) return goTo(day, Math.min(from[1], days[day].items.length - 1));
+        return false;
+    }
+    function inSight(where) { const y = where[1] * (cardHeight + cardGap) + 10; return y + cardHeight > area.contentY && y < area.contentY + area.height }
+    function does(what, again) {
+        const from = spot(), entry = from ? Object.assign({at: days[from[0]].items[from[1]]}, entries[days[from[0]].items[from[1]]]) : null;
+        if (what === "home" || what === "end") { const day = from ? from[0] : today; if (day < 0 || !days[day].items.length) return false; return goTo(day, what === "home" ? 0 : days[day].items.length - 1) }
+        if (!entry || !what) return false;
+        if (what === "enter") { if (!again) open(entry); return true }
+        if (what === "menu") { const card = columns.itemAt(from[0]).list.itemAt(from[1]); if (card) menu(entry, card, null); return true }
+        return false;
+    }
+}

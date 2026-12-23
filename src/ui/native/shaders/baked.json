@@ -1,0 +1,34 @@
+{
+  "ground.frag": {
+    "source": "42d082aab16ec0d1899f17c0af5858f103d5567a2f9c7cc2b5dbfc4a60699fdc",
+    "baked": "0a25a369c8887fecfb8d9ce2d34271fdd19a953fc55cc3a409efacd95f302c0b"
+  },
+  "ground.vert": {
+    "source": "5b8f738dbbfd9b64d8d88846361e785ef90a09aca072172cb225c256d43401a9",
+    "baked": "3ff6acb39d4955ad00dd1fe5c5c830bbaf92bd9f40b07b4235beef2b321e8816"
+  },
+  "picture.frag": {
+    "source": "5bd1a0f8c747d8c68d757aeaeb70fec5bb9846b9e6991e663fa6fd7045424f03",
+    "baked": "2268719757674b1c00f700a551df511154080b99b497f43bf7c80c1371f54367"
+  },
+  "picture.vert": {
+    "source": "5414722ec0024ce4781448e9387487a720975eabf3e9998536c949b5c21aa90e",
+    "baked": "e789666e067c215334e7a14df53c62ff6ecd67fb1b38f5b338b5122127fec7f0"
+  },
+  "tint.frag": {
+    "source": "4441073c293452df1d0d740d6c738021ad6a2453731653c662546205068050da",
+    "baked": "f507f19be3c6e966c2ba06ce47f79686db1cf5cf0520e7e6112032fa071b852d"
+  },
+  "tint.vert": {
+    "source": "b7b8ffab037f42428679475890d3c661e30bca1c57c0dcbed7f354ce0a1f8c1a",
+    "baked": "e886891ffa8ee0eea31d3f77e55222d9ae98c22b6bb4a6efe06fb44f93d4bb16"
+  },
+  "wall.frag": {
+    "source": "118e6594f9ed4a229721f5a984b0ff83ebd4ded33ae1e97a6172ce52681b47b0",
+    "baked": "636265df83ad91bfd088fae0160ef20a3bdee2198613893d0d9a03e202ce92ac"
+  },
+  "wall.vert": {
+    "source": "fe2f2d4d9742c3421d3dc82cd2e470cf1ef1fea7e019a18765d91c436fabb991",
+    "baked": "6ccfaddf1fa71d39fef557070194e1f8ae9fee44c8da89964270022afe77bd0c"
+  }
+}

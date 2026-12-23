@@ -1,0 +1,28 @@
+[{"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying"}, {"wait": 200},
+ {"eval": "stage.Window.activeFocusItem.objectName", "is": "work-play"}, {"eval": "stage.Window.activeFocusItem.visualFocus", "is": false},
+ {"key": "Tab"}, {"key": "Tab"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "work-favorite"}, {"eval": "stage.Window.activeFocusItem.visualFocus", "is": true},
+ {"key": "Return"}, {"until": "Ui.last.asked", "is": "setFavorite {\"favorite\":false,\"id\":\"show\"}"},
+ {"key": "Down"}, {"key": "Down"}, {"until": "stage.Window.activeFocusItem.objectName.startsWith('tab-')"},
+ {"key": "Home"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "tab-episodes"}, {"key": "Left"}, {"until": "page.tab", "is": "related"}, {"key": "Right"}, {"until": "page.tab", "is": "episodes"},
+ {"key": "Right", "times": 2}, {"until": "page.tab", "is": "cast"}, {"until": "page.sections.people.state", "is": "ready"}, {"wait": 500},
+ {"key": "Down"}, {"until": "stage.Window.activeFocusItem.objectName.startsWith('person-')"}, {"key": "Return"}, {"until": "Ui.last.asked.startsWith('open {')"}, {"until": "pending === null"},
+ {"key": "Up"}, {"until": "stage.Window.activeFocusItem.objectName.startsWith('tab-')"}, {"key": "Home"}, {"until": "page.tab", "is": "episodes"}, {"wait": 400},
+ {"key": "Down"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e1"}, {"key": "Right"}, {"key": "Down"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e7"}, {"wait": 400}, {"shot": "keys"},
+ {"key": "End"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e28"}, {"until": "page.scroll.contentY > 400"}, {"wait": 500}, {"shot": "keys-end"},
+ {"key": "Home"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e1"}, {"wait": 500},
+ {"key": "Menu"}, {"until": "Ui.openMenu !== null"}, {"wait": 80}, {"key": "Escape"}, {"until": "Ui.openMenu === null"}, {"until": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e1"},
+ {"key": "P"}, {"until": "Ui.last.asked", "is": "work.play {\"id\":\"show-s1-e1\",\"view\":11,\"what\":\"episode\"}"}, {"send": ["playback", {"phase": "stopped"}]},
+
+ {"eval": "hostAction('right')", "is": true}, {"until": "stage.Window.activeFocusItem.objectName", "is": "episode-show-s1-e2"},
+ {"eval": "hostAction('menu')", "is": true}, {"until": "Ui.openMenu !== null"}, {"wait": 80}, {"eval": "hostAction('down')", "is": true}, {"eval": "hostAction('enter')", "is": true}, {"until": "Ui.last.asked.startsWith('menuRun {\"command\":\"shuffle\",\"context\":\"card\",\"id\":\"show-s1-e2\"')"},
+ {"until": "Ui.openMenu === null"}, {"eval": "hostAction('enter')", "is": true}, {"until": "keyNow", "is": "work:show-s1-e2"}, {"until": "pending === null && !flyer.flying"}, {"wait": 200},
+ {"eval": "Ui.call('back')"}, {"until": "keyNow", "is": "work:show"}, {"wait": 500},
+
+ {"eval": "openItem({id: 'film', type: 'Movie', title: '海边的最后一班车'})"}, {"until": "pending === null && page.now.known && page.clock === 1000"}, {"until": "!page.now.tracks.pending"}, {"wait": 300},
+ {"click": "track-version"}, {"until": "Ui.openMenu !== null"}, {"wait": 80}, {"click": "menu-version-1"}, {"until": "Ui.last.asked.startsWith('work.track {\"kind\":\"version\",\"value\":\"film-1080\"')"}, {"until": "page.now.tracks.fields[0].value", "is": "film-1080"},
+ {"click": "work-restart"}, {"until": "Ui.last.asked.startsWith('work.play {')"}, {"send": ["playback", {"phase": "started"}]},
+ {"click": "tab-chapters"}, {"until": "page.sections.chapters.state", "is": "ready"}, {"until": "page.sections.extras.state", "is": "ready"}, {"wait": 500}, {"shot": "film-chapters"},
+ {"click": "tab-facts"}, {"until": "page.sections.info.state", "is": "ready"}, {"wait": 500}, {"shot": "film-facts"},
+ {"click": "tab-related"}, {"until": "page.sections.similar.state", "is": "ready"}, {"wait": 500}, {"shot": "film-related"},
+ {"wait": 1000}, {"still": 0, "ms": 600}
+]

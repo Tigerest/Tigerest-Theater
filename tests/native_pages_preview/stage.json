@@ -1,0 +1,18 @@
+[{"until": "keyNow", "is": "home"}, {"until": "nativePages.covering"}, {"until": "ready", "ms": 10000},
+ {"eval": "openItem({id: 'w1', type: 'Series', title: '作品'})"}, {"eval": "keyNow", "is": "work:w1"}, {"eval": "pending !== null", "is": true},
+ {"until": "pending === null"}, {"eval": "keyNow", "is": "work:w1"},
+ {"eval": "handleBack() || Ui.call('back')"}, {"until": "keyNow", "is": "home"},
+ {"eval": "openItem({id: 'nowhere', type: 'Series', title: '作品'})"}, {"until": "keyNow", "is": "home"}, {"until": "Ui.layer.text", "is": "没能打开，请再试一次"},
+ {"eval": "openItem({id: 'w1', type: 'Series', title: '作品'})"}, {"until": "pending === null"}, {"wait": 400}, {"click": "bar-library"}, {"until": "Ui.openMenu !== null"}, {"wait": 60}, {"click": "menu-8"}, {"until": "keyNow", "is": "wall:8"},
+ {"send": ["view", {"name": "schedule", "libraryId": "7", "seq": 50}]}, {"until": "keyNow", "is": "wall:7"},
+ {"send": ["view", {"name": "item", "itemId": "w2", "itemType": "Episode", "seq": 51}]}, {"until": "keyNow", "is": "work:w2"},
+ {"send": ["view", {"name": "item", "itemId": "w3", "itemType": "Movie", "seq": 52}]}, {"send": ["view", {"name": "item", "itemId": "w4", "itemType": "Series", "seq": 53}]},
+ {"until": "keyNow", "is": "work:w4"}, {"eval": "Object.keys(pages).filter(one => one.startsWith('work:')).join(' ')", "is": "work:w2 work:w3 work:w4"},
+ {"send": ["view", {"name": "player", "seq": 54}]}, {"eval": "keyNow", "is": "work:w4"},
+ {"send": ["view", {"name": "dashboard", "seq": 55}]}, {"until": "nativePages.covering", "is": false},
+ {"send": ["view", {"name": "home", "isBack": true, "seq": 56}]}, {"until": "nativePages.covering"}, {"until": "keyNow", "is": "home"},
+ {"send": ["overlay", {"open": true, "why": "dialog"}]}, {"send": ["overlay", {"open": false}]},
+ {"send": ["prefs", {"motion": "off"}]}, {"eval": "openItem({id: 'w5', type: 'Movie'})"}, {"until": "pending === null"}, {"eval": "flyer.flying", "is": false},
+ {"size": [600, 900]}, {"until": "Theme.narrow"}, {"wait": 150}, {"click": "foot-schedule"}, {"until": "keyNow", "is": "wall:7"},
+ {"eval": "nativePages.reset()"}, {"eval": "Object.keys(pages).length", "is": 0}, {"send": ["view", {"name": "home", "seq": 90}]}, {"until": "keyNow", "is": "home"}
+]

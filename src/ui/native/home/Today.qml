@@ -1,0 +1,179 @@
+import QtQuick
+import Tigerest.Native
+import "../kit"
+
+// What is broadcast today, beside the big picture, with a scroll bar of its own when it is more than fits.
+FocusScope {
+    id: today
+    property var data_: ({})                       // home.today
+    property bool busy: false
+    property bool phone: Theme.narrow
+    readonly property bool ready: data_.state === "ready"
+    readonly property var items: data_.items || []
+    readonly property bool scrolls: items.length > fits
+    readonly property int fits: 4
+    readonly property real side: phone ? 16 : Math.round(Theme.scaled(14, 1.6, 30))
+    readonly property real headHeight: phone ? 48 : 60
+    readonly property real cell: phone ? 63 : Math.floor(scrolls ? Math.max(48, body.height * .222) : body.height / fits)
+    readonly property real tall: headHeight + 7 + Math.min(items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
+    readonly property bool hovered: over.hovered
+    signal opened(var entry, Item art)
+    signal week()
+
+    onData_Changed: list.show(items, seen ? FlowRepeater.Reorder : FlowRepeater.Enter)
+    property bool seen: false
+
+    HoverHandler { id: over }
+    Picture { anchors.fill: parent; radius: today.phone ? 15 : Theme.radius.hero; color: Theme.panel; line: "#16ffffff"; topLight: .06; shadow: "#4d000000"; shadowBlur: 36; shadowAt: Qt.point(0, 12) }
+
+    // ---- The heading
+    Item {
+        id: head
+        x: today.side; width: parent.width - today.side * 2; height: today.headHeight
+        Picture { id: sticker; x: -4; width: 34; height: 34; y: Math.round((parent.height - height) / 2) + 2; source: "qrc:/web-client/extension/home-art/tv.png"; contain: true; mipmap: true }
+        Label { id: name; x: sticker.x + sticker.width + 9; height: parent.height + 4; text: today.data_.title || "今日放送"; font.pixelSize: today.phone ? 17 : Theme.size.today; weight: Font.Bold; Accessible.role: Accessible.Heading; Accessible.name: text }
+        Label { x: name.x + name.width + 12; width: Math.min(implicitWidth, all.x - x - 4); height: name.height + (name.font.pixelSize - 13) * .34; text: today.data_.date || ""; color: Theme.muted; font.pixelSize: Theme.width <= 1280 ? 12 : 13; visible: width > 40 }
+        Pill { id: all; objectName: "today-week"; anchors.right: parent.right; anchors.rightMargin: -8; y: Math.round((parent.height + 4 - height) / 2); height: 38; side: 9; look: "quiet"; letter: 14; spacing: 3; tail: "next"; text: today.data_.more || "整周"; tip: "查看整周时间表"; onClicked: today.week() }
+    }
+
+    // ---- The list
+    Item {
+        id: body
+        // Wider than the lines: the plate under one of them stands out at both sides.
+        x: today.side - 10; y: today.headHeight; width: parent.width - today.side * 2 + 20; height: parent.height - y - 10
+        clip: today.scrolls
+        Flickable {
+            id: flick
+            property real goal: 0
+            readonly property real most: Math.max(0, contentHeight - height)
+            width: parent.width; height: parent.height
+            contentHeight: list.implicitHeight; contentWidth: width
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: most > 1
+            opacity: today.ready ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }
+            Component.onCompleted: if ("acceptedButtons" in flick) flick.acceptedButtons = Qt.NoButton
+            onMostChanged: if (contentY > most) contentY = most
+            function glideTo(y) {
+                goal = Math.max(0, Math.min(y, most));
+                if (Theme.motion === Kit.Off) contentY = goal; else if (Math.abs(goal - contentY) > .3) glide.start();
+            }
+            // A plate under the one the pointer or the keyboard is at.
+            Rectangle {
+                id: plate
+                property bool on: today.at >= 0
+                x: 0; width: parent.width; height: today.cell - 2; y: Math.max(0, today.last) * today.cell + 1
+                radius: 12; color: today.keys ? "#1fffffff" : "#12ffffff"
+                border { width: today.keys ? 2 : 0; color: Theme.accent }
+                opacity: on ? 1 : 0; visible: opacity > 0
+                Behavior on y { enabled: plate.visible; NumberAnimation { duration: Theme.time(220, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
+                Behavior on opacity { NumberAnimation { duration: Theme.time(150) } }
+            }
+            FlowRepeater {
+                id: list
+                x: 10; width: flick.width - 20; height: implicitHeight
+                keyRole: "key"; layout: FlowRepeater.Grid; columns: 1
+                cellHeight: today.cell
+                view: Qt.rect(0, flick.contentY, width, flick.height)
+                busy: Ui.busy
+                delegate: Broadcast { host: today; edge: today.scrolls ? flick.height : 0; offset: flick.contentY }
+                onLayoutDone: today.seen = today.seen || today.ready
+            }
+            // Not a WheelHandler: that one keeps what it leaves alone.
+            MouseArea {
+                width: flick.width; height: flick.contentHeight
+                acceptedButtons: Qt.NoButton
+                onWheel: event => {
+                    const at = glide.running ? flick.goal : flick.contentY, by = event.angleDelta.y;
+                    // At its end, and while the page itself is on its way, the wheel is the page's.
+                    if (flick.most <= 1 || today.passing || (by > 0 ? at <= 0 : at >= flick.most) && !glide.running) { event.accepted = false; return }
+                    if (event.phase !== Qt.NoScrollPhase) { glide.stop(); flick.contentY = Math.max(0, Math.min(flick.most, flick.contentY - event.pixelDelta.y)) }
+                    else flick.glideTo(at - by / 120 * today.cell * 1.5);
+                }
+            }
+            FrameAnimation {
+                id: glide
+                onTriggered: {
+                    const left = flick.goal - flick.contentY;
+                    if (Ui.busy || Math.abs(left) < .4) { flick.contentY = flick.goal; stop(); return }
+                    flick.contentY += left * (1 - Math.exp(-Math.min(frameTime, .05) * 13));
+                }
+            }
+        }
+        // Being read.
+        Column {
+            visible: opacity > 0
+            opacity: today.data_.state === "loading" ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
+            x: 10; width: parent.width - 20
+            Repeater {
+                model: 4
+                Item {
+                    id: place
+                    required property int index
+                    width: parent.width; height: today.phone ? 63 : body.height / 4
+                    Skeleton { order: place.index; x: 0; width: 38; height: 14; radius: 5; anchors.verticalCenter: parent.verticalCenter }
+                    Skeleton { order: place.index; x: 60; height: parent.height * .72; width: height * 5 / 7; radius: 6; anchors.verticalCenter: parent.verticalCenter }
+                    Skeleton { order: place.index; x: 74 + parent.height * .52; y: parent.height / 2 - 18; width: parent.width * (.5 - .06 * (place.index % 3)); height: 15; radius: 5 }
+                    Skeleton { order: place.index; x: 74 + parent.height * .52; y: parent.height / 2 + 6; width: parent.width * .3; height: 12; radius: 5 }
+                }
+            }
+            Accessible.role: Accessible.StaticText
+            Accessible.name: today.data_.text || ""
+        }
+    }
+    MouseArea {
+        id: bar
+        readonly property real extent: Math.max(24, track.height * flick.height / Math.max(1, flick.contentHeight))
+        property real grab: 0
+        objectName: "today-bar"
+        visible: today.scrolls && today.ready
+        x: today.side / 2 - 8 - 2; y: body.y + 4; width: 16; height: body.height - 8
+        hoverEnabled: true; preventStealing: true
+        cursorShape: Qt.PointingHandCursor
+        onPressed: mouse => {
+            const at = mouse.y - thumb.y;
+            grab = at >= 0 && at <= extent ? at : extent / 2;
+            if (at < 0 || at > extent) flick.glideTo((mouse.y - grab) / Math.max(1, height - extent) * flick.most);
+        }
+        onPositionChanged: mouse => { if (!pressed) return; glide.stop(); flick.contentY = Math.max(0, Math.min(1, (mouse.y - grab) / Math.max(1, height - extent))) * flick.most }
+        Rectangle { id: track; x: 6; width: 4; height: parent.height; radius: 2; color: "#17ffffff" }
+        Rectangle { id: thumb; x: 6; width: 4; height: bar.extent; radius: 2; y: flick.most > 0 ? flick.contentY / flick.most * (bar.height - height) : 0; color: Theme.accent; opacity: bar.containsMouse || bar.pressed ? 1 : .8; Behavior on opacity { NumberAnimation { duration: Theme.time(Theme.quick) } } }
+    }
+
+    // ---- The pointer and the keyboard ------------------------------------------------------
+    property bool passing: false                   // the page is on its way
+    readonly property alias offset: flick.contentY
+    property int at: -1
+    property int last: 0
+    property bool keys: false
+    property int line: 0                           // where the keyboard is
+    function look(index, on) {
+        const item = list.itemAt(index);
+        if (on) { at = last = index; keys = !!item && item.visualFocus }
+        else if (at === index) at = -1;
+    }
+    function reached(index) { line = index }
+    function focusLine(index) {
+        if (index < 0 || index >= items.length) return false;
+        line = index;
+        const top = index * cell, from = glide.running ? flick.goal : flick.contentY;
+        if (top < from) flick.glideTo(top); else if (top + cell > from + flick.height) flick.glideTo(top + cell - flick.height);
+        const item = list.itemAt(index);
+        if (item) item.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+    readonly property bool onHead: all.activeFocus
+    function take(where) {
+        if (where !== "head" && ready && items.length) return focusLine(where === "last" ? items.length - 1 : Math.max(line, Math.ceil(flick.contentY / cell)));
+        all.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+    function step(by) {
+        if (onHead) return by > 0 ? focusLine(Math.ceil(flick.contentY / cell)) : false;
+        if (line + by < 0) { all.forceActiveFocus(Qt.TabFocusReason); return true }
+        return focusLine(line + by);
+    }
+    function artOf(id) { for (let index = 0; index < items.length; ++index) if (items[index].id === id) return list.itemAt(index); return null }
+}

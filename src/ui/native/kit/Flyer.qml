@@ -1,0 +1,91 @@
+import QtQuick
+import Tigerest.Native
+
+// The picture on its way from one page to another. fly() again while it is under way goes on from
+// where it is.
+//
+// options: {ms, radiusFrom, radiusTo, starts(), done(), lookFrom, lookTo, aim(): rect, follows: Item, land}
+//   starts    called when it is really drawn (its texture takes a frame or more): what it stands for can be hidden
+//   look      how the picture is drawn at that end, as Picture's properties: {feather, shadeLeft, shadeLow, focusPoint, zoom,
+//             opacity, shadow: share of the usual, veils: words stand on it and the page keeps it: the picture comes
+//             over them instead of being there at once}; left out: a plain card
+//   aim       where the goal is now; asked while it flies, for a page that moves meanwhile
+//   follows   a page whose flyingPicture may still change: the picture changes with it
+//   land      the picture of the goal, when it is another one
+//   waits     (): bool: the goal has nothing to show yet. The picture stays there until it has
+Picture {
+    id: flyer
+    property rect from
+    property rect to
+    property real radiusFrom: 12
+    property real radiusTo: 12
+    property var lookFrom: plain
+    property var lookTo: plain
+    property var aim: null
+    property var waits: null
+    property string land
+    property real finest: 0
+    property Item follows: null
+    property real t: 0
+    property var starts: null
+    property var done: null
+    readonly property bool flying: hold.running || way.running || stay.running
+    readonly property var plain: ({feather: Qt.vector4d(0, 0, 0, 0), shadeLeft: Qt.vector4d(0, 0, 0, 0), shadeLow: Qt.vector4d(0, 1, 0, 1), focusPoint: Qt.point(.5, .5), zoom: 1, opacity: 1, shadow: 1})
+    visible: false
+    x: from.x + (to.x - from.x) * t; y: from.y + (to.y - from.y) * t
+    width: from.width + (to.width - from.width) * t; height: from.height + (to.height - from.height) * t
+    radius: radiusFrom + (radiusTo - radiusFrom) * t
+    function mix(a, b) { return a + (b - a) * t }
+    function mixed(a, b) { return Qt.vector4d(mix(a.x, b.x), mix(a.y, b.y), mix(a.z, b.z), mix(a.w, b.w)) }
+    property real veil: 1
+    NumberAnimation { id: veils; target: flyer; property: "veil"; from: 0; to: 1; duration: Theme.time(100) }
+    opacity: veil * mix(lookFrom.opacity, lookTo.opacity)
+    feather: mixed(lookFrom.feather, lookTo.feather)
+    shadeLeft: mixed(lookFrom.shadeLeft, lookTo.shadeLeft)
+    shadeLow: mixed(lookFrom.shadeLow, lookTo.shadeLow)
+    zoom: mix(lookFrom.zoom, lookTo.zoom)
+    focusPoint: Qt.point(mix(lookFrom.focusPoint.x, lookTo.focusPoint.x), mix(lookFrom.focusPoint.y, lookTo.focusPoint.y))
+    readonly property real high: Math.sin(Math.PI * Math.min(1, t))
+    shadow: Qt.rgba(0, 0, 0, (.25 + .45 * high) * mix(lookFrom.shadow, lookTo.shadow)); shadowBlur: 20 + 50 * high; shadowAt: Qt.point(0, 8 + 26 * high)
+    fade: 0
+    // It sets out with the picture as the card had it, which is there at once; a finer one comes on the way.
+    onTChanged: {
+        if (!way.running) return;
+        follow();
+        if (land.length && ready) { fade = Theme.time(260); source = land; land = "" }
+        if (t > .4 && finest > ask) ask = finest;
+    }
+    function follow() { const goal = aim ? aim() : null; if (goal && goal.width > 20) to = goal }
+    Connections { target: flyer.follows; ignoreUnknownSignals: true; function onFlyingPictureChanged() { if (flyer.flying && flyer.follows.flyingPicture) { flyer.fade = Theme.time(260); flyer.source = flyer.follows.flyingPicture } } }
+    FrameAnimation { id: hold; onTriggered: if (flyer.settled || elapsedTime > .09 || Ui.busy) flyer.begin() }
+    function begin() { hold.stop(); const tell = starts; starts = null; if (tell) tell(); if (lookFrom.veils) veils.start(); way.start() }
+    FrameAnimation {
+        id: stay
+        onTriggered: { flyer.follow(); if (elapsedTime > 4 || Ui.busy || !flyer.waits || !flyer.waits()) { stop(); flyer.finish() } }
+    }
+
+    function fly(picture, start, end, options) {
+        const goal = options || {}, look = one => Object.assign({}, plain, one || {});
+        const by = Screen.devicePixelRatio * (Kit.pictures ? Kit.pictures.zoom : 1);
+        if (flying) {
+            hold.stop(); stay.stop();
+            const now = {feather: feather, shadeLeft: shadeLeft, shadeLow: shadeLow, focusPoint: focusPoint, zoom: zoom, opacity: opacity, shadow: mix(lookFrom.shadow, lookTo.shadow)};
+            way.stop(); veils.stop(); veil = 1; start = Qt.rect(x, y, width, height); radiusFrom = radius; lookFrom = now;
+            if (done) { const before = done; done = null; before() }
+        } else { radiusFrom = goal.radiusFrom === undefined ? 12 : goal.radiusFrom; lookFrom = look(goal.lookFrom) }
+        radiusTo = goal.radiusTo === undefined ? 12 : goal.radiusTo; lookTo = look(goal.lookTo);
+        aim = null; follows = null; land = "";
+        const same = visible && ready && source === picture;
+        fade = 0; from = start; to = end; t = 0;
+        finest = Math.round(end.width * by); ask = Math.round(start.width * by);
+        source = picture;
+        aim = goal.aim || null; follows = goal.follows || null; waits = goal.waits || null; land = goal.land && goal.land !== picture ? goal.land : "";
+        starts = goal.starts || null; done = goal.done || null;
+        veil = lookFrom.veils ? 0 : 1; visible = true;
+        way.duration = Theme.time(goal.ms || Theme.fly, "move");
+        if (same) begin(); else hold.restart();
+    }
+    function stop() { if (!flying) return; hold.stop(); way.stop(); stay.stop(); finish() }
+    function finish() { visible = false; veils.stop(); veil = 1; starts = null; aim = null; follows = null; waits = null; land = ""; source = ""; const then = done; done = null; if (then) then() }
+    NumberAnimation { id: way; target: flyer; property: "t"; from: 0; to: 1; easing { type: Easing.BezierSpline; bezierCurve: Theme.flight } onFinished: if (flyer.waits && flyer.waits()) stay.restart(); else flyer.finish() }
+}

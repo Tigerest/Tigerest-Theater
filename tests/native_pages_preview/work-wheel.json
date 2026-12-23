@@ -1,0 +1,8 @@
+[{"until": "page.episodes !== null && !flyer.flying"}, {"wait": 300}, {"eval": "page.scrolled", "is": false},
+ {"wheel": 3, "points": 1, "at": [800, 600], "ms": 60}, {"wait": 600}, {"eval": "page.scrolled", "is": true},
+ {"wheel": 1, "phase": "begin", "points": 2, "at": [800, 600], "ms": 8}, {"wheel": 6, "phase": "update", "points": 30, "at": [800, 600], "ms": 8},
+ {"send": ["view", {"name": "item", "itemId": "show-s1-e4", "itemType": "Episode", "seq": 99}]}, {"until": "keyNow", "is": "work:show-s1-e4"},
+ {"wheel": 60, "phase": "momentum", "points": 30, "at": [800, 600], "ms": 16}, {"wait": 200}, {"wheel": 5, "phase": "momentum", "points": 30, "at": [800, 600], "ms": 16}, {"eval": "page.scrolled", "is": false},
+ {"wait": 200}, {"wheel": 1, "phase": "begin", "points": 2, "at": [800, 600], "ms": 8}, {"wheel": 6, "phase": "update", "points": 30, "at": [800, 600], "ms": 8}, {"until": "page.scrolled", "is": true},
+ {"wheel": 2, "at": [800, 600], "ms": 40}, {"send": ["view", {"name": "item", "itemId": "show", "itemType": "Series", "seq": 100}]}, {"until": "keyNow", "is": "work:show"}, {"eval": "page.scrolled", "is": false},
+ {"wheel": 4, "at": [800, 600], "ms": 40}, {"wait": 500}, {"eval": "page.scrolled", "is": true}]

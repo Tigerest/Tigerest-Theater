@@ -1,0 +1,16 @@
+[{"wait": 300},
+ {"click": "menu"}, {"until": "Ui.openMenu !== null"}, {"wait": 60},
+ {"key": "Down", "times": 2}, {"key": "Return"}, {"until": "Ui.openMenu === null"}, {"until": "notice.text", "is": "选了 b"},
+ {"click": "menu"}, {"until": "Ui.openMenu !== null"}, {"key": "S"}, {"key": "Escape"}, {"until": "Ui.openMenu === null"},
+ {"click": "menu"}, {"until": "Ui.openMenu !== null"}, {"wait": 60}, {"click": "menu-c"}, {"until": "notice.text", "is": "选了 c"},
+ {"click": "heart"}, {"until": "lit", "in": "heart"}, {"until": "Ui.tipText", "is": "收藏"},
+ {"move": [800, 500]}, {"until": "Ui.tipFor === null"},
+ {"click": "tab-b"}, {"until": "current", "in": "tabs", "is": "b"}, {"key": "Right"}, {"until": "current", "in": "tabs", "is": "c"},
+ {"click": "field"}, {"until": "input.activeFocus", "in": "field"}, {"type": "frieren"}, {"until": "text", "in": "field", "is": "frieren"}, {"key": "Escape"}, {"until": "text", "in": "field", "is": ""},
+ {"click": "bar-library"}, {"until": "current", "in": "bar", "is": "library"}, {"until": "tool('bar-search') !== null", "in": "bar"}, {"until": "enabled", "in": "bar-back"}, {"click": "bar-back"}, {"until": "current", "in": "bar", "is": "home"},
+ {"click": "shuffle"}, {"wait": 100}, {"click": "shuffle"}, {"until": "repeater.count", "in": "rail", "is": 12},
+ {"eval": "turn(1)", "in": "rail"}, {"until": "atEnd && !moving", "in": "rail"},
+ {"wheel": 3, "at": [800, 700]}, {"until": "contentY", "in": "page", "is": 450},
+ {"key": "End"}, {"until": "contentY === most", "in": "page"}, {"key": "Home"}, {"until": "contentY", "in": "page", "is": 0},
+ {"size": [700, 900]}, {"until": "Theme.narrow"}, {"size": [2560, 1440]}, {"until": "Theme.narrow", "is": false}
+]
