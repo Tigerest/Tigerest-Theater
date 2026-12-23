@@ -11,7 +11,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQml>
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 #include <qpa/qwindowsysteminterface.h>
 #endif
 
@@ -206,7 +206,7 @@ bool NativePagesTest::stroke(int key, Qt::KeyboardModifiers modifiers, const QSt
 #ifdef NATIVE_TEST_INPUT
   if (!window())
     return false;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
   // A window shortcut asks for the focus window. Only Qt is told; the desktop's focus stays where it is.
   if (QGuiApplication::focusWindow() != window())
     QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(window());

@@ -22,7 +22,12 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QColorSpace>
+#include <QSurfaceFormat>
 #include <rhi/qrhi.h>
+#ifdef Q_OS_MACOS
+#include <ApplicationServices/ApplicationServices.h>
+#endif
 
 namespace {
 // The window's scene drawn into a texture, on this thread, at most `hz` times a second and only when
@@ -117,6 +122,9 @@ void watch(QQuickWindow *window, Meter *meter)
     auto work = std::make_shared<Work>();
 #ifdef Q_OS_WIN
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &work->gui, THREAD_QUERY_LIMITED_INFORMATION, FALSE, 0);
+#elif defined(Q_OS_MACOS)
+    // Called on the interface's thread; beforeSynchronizing comes on the one that draws.
+    work->gui = reinterpret_cast<void *>(quintptr(pthread_mach_thread_np(pthread_self())));
 #endif
     QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [work] { work->guiMs = workedMs(work->gui, work->guiAt); }, Qt::DirectConnection);
     QObject::connect(window, &QQuickWindow::frameSwapped, window, [work, window, meter] {
@@ -165,16 +173,36 @@ class Deaf : public QObject
 int main(int argc, char **argv)
 {
     // Before the application is there: a size in --size is a size in pixels divided by --scale, whatever screen this is.
-    bool scaled = false, window = false, hidden = false;
+    bool window = false, hidden = false;
+    double scale = 0;
     qputenv("QT_ASSUME_STDERR_HAS_CONSOLE", "1");
     for (int at = 1; at < argc; ++at) {
         const QByteArray one(argv[at]);
-        if (one == "--scale" && at + 1 < argc) { qputenv("QT_SCALE_FACTOR", argv[at + 1]); scaled = true; }
+        if (one == "--scale" && at + 1 < argc) scale = QByteArray(argv[at + 1]).toDouble();
         window |= one == "--window";
         hidden |= one == "--shot" || one == "--script" || one == "--bench";
     }
     hidden &= !window;
-    if (scaled || hidden) qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+    if (scale > 0 || hidden) {
+        qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+        double own = 1;
+#ifdef Q_OS_MACOS
+        // The two pixels to a point of a Retina screen are not Qt's and stay: they are taken off here.
+        if (qgetenv("QT_QPA_PLATFORM") != "offscreen") if (CGDisplayModeRef mode = CGDisplayCopyDisplayMode(CGMainDisplayID())) {
+            if (const size_t points = CGDisplayModeGetWidth(mode)) own = double(CGDisplayModeGetPixelWidth(mode)) / double(points);
+            CGDisplayModeRelease(mode);
+        }
+#endif
+        if (scale > 0 || own != 1) qputenv("QT_SCALE_FACTOR", QByteArray::number((scale > 0 ? scale : 1) / own));
+    }
+#ifdef Q_OS_MACOS
+    // As the client asks for it: colours as they are meant, and an OpenGL that has arrays of textures.
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setVersion(3, 2);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    format.setColorSpace(QColorSpace::SRgb);
+    QSurfaceFormat::setDefaultFormat(format);
+#endif
     App app(argc, argv);
     QGuiApplication::setApplicationName("native_pages_preview");
     QCommandLineParser parser;
@@ -214,7 +242,7 @@ int main(int argc, char **argv)
     app.most = parser.value("slow").toDouble();
 
     static std::atomic<int> s_warnings{0};
-    static QtMessageHandler s_before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &text) { if (type != QtDebugMsg && type != QtInfoMsg && !text.contains("font directory") && !text.contains("is used before its declaration")) ++s_warnings; s_before(type, context, text); });
+    static QtMessageHandler s_before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &text) { if (type != QtDebugMsg && type != QtInfoMsg && !text.contains("font directory") && !text.contains("is used before its declaration") && !text.startsWith("Populating font family aliases")) ++s_warnings; s_before(type, context, text); });
     qSetMessagePattern("%{if-warning}WARNING %{endif}%{if-critical}ERROR %{endif}%{message}");
 
     QQmlEngine engine;

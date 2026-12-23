@@ -11,9 +11,13 @@
 #else
 #include <ctime>
 #endif
+#ifdef Q_OS_MACOS
+#include <mach/mach.h>
+#include <pthread.h>
+#endif
 
 // What a thread really worked since `last`, in ms: waiting for the screen or for a lock counts nothing.
-// thread: null for the calling one.
+// thread: null for the calling one; else a handle of Windows, a port of the Mac. Elsewhere it is always the calling one.
 inline float workedMs(void *thread, quint64 &last)
 {
     quint64 now = 0;
@@ -30,7 +34,19 @@ inline float workedMs(void *thread, quint64 &last)
     QueryThreadCycleTime(thread ? thread : GetCurrentThread(), &spent);
     now = spent; perMs = cycles;
 #else
+#ifdef Q_OS_MACOS
+    if (thread) {
+        thread_basic_info_data_t info;
+        mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+        if (thread_info(thread_act_t(quintptr(thread)), THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS) return 0;
+        now = quint64(info.user_time.seconds + info.system_time.seconds) * 1000000000ull + quint64(info.user_time.microseconds + info.system_time.microseconds) * 1000ull;
+        const float ms = last ? float(double(now - last) / perMs) : 0;
+        last = now;
+        return ms;
+    }
+#else
     Q_UNUSED(thread)
+#endif
     timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     now = quint64(t.tv_sec) * 1000000000ull + quint64(t.tv_nsec);
 #endif

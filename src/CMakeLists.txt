@@ -249,7 +249,8 @@ if(WIN32)
   # pdh: the graphics-card load counters behind professional mode's gauges.
   target_link_libraries(jmp_core Advapi32 pdh)
 elseif(APPLE)
-  target_link_libraries(jmp_core "-framework Security" "-framework IOKit")
+  # GuiPrivate: NativePagesTest.cpp tells Qt which window has the keyboard.
+  target_link_libraries(jmp_core "-framework Security" "-framework IOKit" Qt6::GuiPrivate)
 endif()
 
 # Delay-load libmpv on Windows for runtime AVX2 fallback

@@ -30,6 +30,7 @@ private:
     void mouse(int type, QPointF at, Qt::MouseButton button, Qt::MouseButtons held, Qt::KeyboardModifiers modifiers = {});
     void key(const QString &keys);
     bool place(const QJsonValue &where, QPointF &to);
+    const class QPointingDevice *device() const;
     QQuickItem *named(const QString &name, QQuickItem *from = nullptr) const;
     QQuickWindow *m_window;
     QQmlEngine *m_engine;
@@ -40,7 +41,9 @@ private:
     QJsonArray m_steps;
     std::function<void(int)> m_done;
     QPointF m_at{-1, -1};
+    QPointF m_down;
     Qt::MouseButtons m_held;
+    bool m_pad = false;                                    // the touchpad has scrolled: see device()
     QList<std::pair<QString, QImage>> m_film;              // saved at the end: that takes longer than a frame
     int m_step = 0, m_failed = 0;
 };

@@ -34,6 +34,8 @@ function close(){document.getElementById('window').style.display='none';say('ove
 </script></body>`;
 const routes={'/':{type:'text/html; charset=utf-8',body:page}};
 const SIGNED_IN={key:'a|s|u',signedIn:true};
+// The keys of the system for a page back and forward; ctrl is Command on a Mac.
+const [BACK,FORWARD]=process.platform==='darwin'?[['[','ctrl'],[']','ctrl']]:[['Left','alt'],['Right','alt']];
 const BLUE='#204060',RED='#c04020',WHITE='#ffffff',GREEN='#33aa66';
 
 async function shell({call,evaluate,native,url,profile}){
@@ -80,7 +82,7 @@ async function shell({call,evaluate,native,url,profile}){
     await native.key('Escape');
     assert.equal((await native.state()).stage.menuOpen,false);
     assert.deepEqual([await told(),await asked()],[['back'],[]],'what is open in the stage closes first');
-    for(const back of [()=>native.key('Backspace'),()=>native.key('Left','alt'),()=>native.key('Back'),()=>native.click(600,400,'back'),()=>native.host(['back'])]){
+    for(const back of [()=>native.key('Backspace'),()=>native.key(...BACK),()=>native.key('Back'),()=>native.click(600,400,'back'),()=>native.host(['back'])]){
         await back();
         assert.deepEqual([await told(),await asked()],[['back'],[['back',{}]]],String(back));
     }
@@ -159,14 +161,14 @@ async function shell({call,evaluate,native,url,profile}){
     await painted([GREEN,GREEN],'the page itself');
     for(let i=0;i<20&&(await native.find('square')).length;i++)await delay(50);
     assert.equal((await native.find('square')).length,0,'nothing is left to paint');
-    await native.key('Left','alt');
+    await native.key(...BACK);
     assert.deepEqual([await told(),await asked()],[[],[]],'back is the history of the view here, as ever');
     // Pages a native page opened were never clicked on: Chromium's own Back would leave the document.
     await evaluate(`history.pushState(1,'','#one');history.pushState(2,'','#two')`);
-    await native.key('Left','alt');
+    await native.key(...BACK);
     for(let i=0;i<40&&await evaluate('location.hash')!=='#one';i++)await delay(50);
     assert.equal(await evaluate('location.hash'),'#one');
-    await native.key('Right','alt');
+    await native.key(...FORWARD);
     for(let i=0;i<40&&await evaluate('location.hash')!=='#two';i++)await delay(50);
     assert.equal(await evaluate('location.hash'),'#two');
 
