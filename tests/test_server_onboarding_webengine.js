@@ -77,7 +77,7 @@ async function devtools(url) {
     fs.mkdirSync(profile, { recursive: true });
     fs.writeFileSync(path.join(profile, 'profile.json'), JSON.stringify({ name: profileName }));
     fs.writeFileSync(path.join(profile, 'Tigerest Theater.conf'), JSON.stringify({
-        version: configVersion, sections: { main: { enableWindowsTrayIcon: false } },
+        version: configVersion, sections: { main: { enableWindowsTrayIcon: false, nativePages: false } },
     }));
     const requests = [];
     const fixture = http.createServer((req, res) => {

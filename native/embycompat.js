@@ -56,6 +56,8 @@
         'tigerest/search.js',
         'tigerest/settings.js'
     ];
+    // The bridge to the native pages, on computers only.
+    if (globalThis._nativePagesPlugin) nativePluginIds.push('tigerest/native-pages.js');
 
     // In app mode, Emby sends a first run without a known server to Emby
     // Connect. Record the server the user chose so its own sign-in opens.
@@ -398,6 +400,18 @@
                         connectionManager: moduleValue(connectionManager),
                         viewManager: moduleValue(viewManager)
                     });
+                }
+            };
+        });
+
+        defineModule('tigerest/native-pages.js', [
+            'connectionManager', 'events', 'appRouter', 'playbackManager', 'viewManager', 'userSettings'
+        ], function (connectionManager, events, appRouter, playbackManager, viewManager, userSettings) {
+            const NativePagesPlugin = window._nativePagesPlugin;
+            return class TigerestNativePagesPlugin {
+                constructor() {
+                    if (NativePagesPlugin) this.pages = new NativePagesPlugin({connectionManager: moduleValue(connectionManager), events: moduleValue(events), appRouter: moduleValue(appRouter),
+                        playbackManager: moduleValue(playbackManager), viewManager: moduleValue(viewManager), userSettings: moduleValue(userSettings)});
                 }
             };
         });

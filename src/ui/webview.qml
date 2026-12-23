@@ -16,7 +16,7 @@ Window
     const args = Qt.application.arguments
     const profile = args.indexOf("--profile")
     return profile >= 0 && (args[profile + 1] === "Mac120HzProductionProbe" ||
-                            args[profile + 1] === "MessagesFixture")
+                            args[profile + 1].startsWith("MessagesFixture"))
   }
   title: automatedTestWindow ? "大河影院 · 自动测试（临时窗口）" : "Tigerest Theater / 大河影院"
   objectName: "mainWindow"
@@ -66,6 +66,24 @@ Window
   // The page's editing keys while it takes input; beside the video in
   // professional mode, only while the page itself has the keyboard.
   readonly property bool webShortcuts: web.enabled && (!proLayout || web.activeFocus)
+  readonly property bool webInput: !nativeVideoVisible || !useUoscPlaybackUi || mainWindow.proLayout
+
+  // The native pages lie over the web page, which goes on running and feeds them (NativePages.h).
+  // Its own windows (settings, dialogs, menus) are still drawn by the page: then the view, whose
+  // background is transparent, is raised above the native page. A toast is seen without taking input.
+  readonly property bool nativePageShown: nativePages.covering && web.visible && !nativeVideoVisible
+  readonly property bool webWindowOpen: nativePages.overlay.open === true
+  readonly property bool nativePageActive: nativePageShown && !(webWindowOpen && nativePages.overlay.input !== false)
+  readonly property bool webRaised: nativePageShown && webWindowOpen
+  readonly property bool loadErrorVisible: errorLabel.visible
+  onNativePageShownChanged: if (nativePageShown) clearWebGround()
+  onWebRaisedChanged: if (webRaised) clearWebGround()
+  onNativePageActiveChanged: {
+    if (nativePageActive)
+      components.window.setCursorVisibility(true)
+    if (!nativeVideoVisible)
+      giveFocus()
+  }
 
   property bool showSystemTrayIcon: webDesktopMode && components.system.isWindows &&
                                     components.settings.windowsTrayIcon
@@ -117,6 +135,84 @@ Window
   {
     if (mainWindow.webDesktopMode)
       web.triggerWebAction(action)
+  }
+
+  // Chromium keeps the colour the document had at its first paint as an opaque ground behind it, even
+  // after the document has become transparent. Only a change of this property clears it: the first
+  // colour is a transparent one too, unequal for Qt and the same for Chromium.
+  function clearWebGround() {
+    web.backgroundColor = Qt.rgba(0.001, 0, 0, 0)
+    web.backgroundColor = "transparent"
+  }
+
+  function giveFocus() {
+    if (nativePageActive)
+      nativeStage.forceActiveFocus()
+    else
+      web.forceActiveFocus()
+  }
+
+  function askStage(name, argument) {
+    const stage = nativeStage.item
+    return !!stage && typeof stage[name] === "function" && stage[name](argument) === true
+  }
+
+  // The one way back from a native page, for Esc, Backspace, Alt+Left and the Back of a mouse, keyboard
+  // or remote: something open in it, then Emby's router. A web page has the view's history, as ever.
+  function goBack() {
+    if (!nativePageActive)
+      webBack()
+    else if (!askStage("handleBack"))
+      nativePages.call("back", {}, function(ok, result) {
+        if (!ok && result.code === "unavailable")
+          webBack()
+      })
+  }
+
+  // Chromium's own Back leaves out every page that was opened without a click in the web page. Those a
+  // native page opened are all like that: it would leave Emby. The page's own history has no such rule.
+  function webBack() {
+    if (nativePages.connected)
+      web.runJavaScript("history.back()")
+    else
+      web.goBack()
+  }
+  function goForward() {
+    if (nativePages.connected)
+      web.runJavaScript("history.forward()")
+    else
+      web.goForward()
+  }
+
+  function openSearch() {
+    if (!askStage("hostAction", "search"))
+      nativePages.call("open", {to: "search"})
+  }
+
+  // Keys that no item of the native page took.
+  function nativeKey(event) {
+    const input = mainWindow.activeFocusItem
+    const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+    if (event.isAutoRepeat)
+      return false
+    if (event.key === Qt.Key_Escape ||
+        (event.key === Qt.Key_Backspace && plain && !(input && "cursorPosition" in input)))
+      goBack()
+    else if (event.text === "/" && plain)
+      openSearch()
+    else
+      return false
+    return true
+  }
+
+  function zoomPage(step) {
+    if (components.settings.allowBrowserZoom())
+      web.zoomFactor = Math.max(0.25, Math.min(5, Math.round((web.zoomFactor + step) * 100) / 100))
+  }
+
+  function updateStartupCover() {
+    if (nativePageReady || (startupCoverDue && !(nativePagePending && startupCoverLimit.running)))
+      startupCoverVisible = false
   }
 
   Action
@@ -236,7 +332,7 @@ Window
   {
     enabled: mainWindow.webShortcuts
     shortcut: StandardKey.Back
-    onTriggered: runWebAction(WebEngineView.Back)
+    onTriggered: mainWindow.goBack()
     id: action_back
   }
 
@@ -244,7 +340,7 @@ Window
   {
     enabled: mainWindow.webShortcuts
     shortcut: StandardKey.Forward
-    onTriggered: runWebAction(WebEngineView.Forward)
+    onTriggered: mainWindow.goForward()
     id: action_forward
   }
 
@@ -254,6 +350,17 @@ Window
     shortcut: "Ctrl+0"
     onTriggered: web.zoomFactor = 1.0
   }
+
+  // What the web page does for these keys while it has the keyboard.
+  // On the Mac the standard key is Cmd+Left too, which goes to the start of the line in a field.
+  Action { enabled: mainWindow.nativePageActive; shortcut: Qt.platform.os === "osx" ? "Ctrl+[" : StandardKey.Back; onTriggered: mainWindow.goBack() }
+  Action { enabled: mainWindow.nativePageActive; shortcut: StandardKey.Forward; onTriggered: mainWindow.goForward() }
+  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+,"; onTriggered: nativePages.call("ui", {open: "settings"}) }
+  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+O"; onTriggered: nativePages.call("ui", {open: "localFiles"}) }
+  Action { enabled: mainWindow.nativePageActive; shortcut: "F5"; onTriggered: mainWindow.reloadWebClient() }
+  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+="; onTriggered: mainWindow.zoomPage(0.1) }
+  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl++"; onTriggered: mainWindow.zoomPage(0.1) }
+  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+-"; onTriggered: mainWindow.zoomPage(-0.1) }
 
   WebChannel
   {
@@ -273,7 +380,70 @@ Window
     id: startupCoverTimer
     interval: 500
     repeat: false
-    onTriggered: mainWindow.startupCoverVisible = false
+    onTriggered: {
+      mainWindow.startupCoverDue = true
+      mainWindow.updateStartupCover()
+    }
+  }
+
+  // The first page may be a native one: the cover then stays until that has something to show.
+  property bool startupCoverDue: false
+  readonly property bool nativePageReady: nativePageShown && (!nativeStage.item || nativeStage.item.ready !== false)
+  readonly property bool nativePagePending: nativePages.expected && !nativePageReady && /^https?:/.test(web.url.toString())
+  onNativePageReadyChanged: updateStartupCover()
+  onNativePagePendingChanged: updateStartupCover()
+
+  Timer
+  {
+    id: startupCoverLimit
+    interval: 2500
+    onTriggered: mainWindow.updateStartupCover()
+  }
+
+  Binding { target: nativePages; property: "active"; value: mainWindow.nativePageActive }
+  Binding
+  {
+    target: nativePages
+    property: "blocked"
+    value: mainWindow.proLayout || mainWindow.loadErrorVisible ||
+           (mainWindow.nativeVideoVisible && !mainWindow.useUoscPlaybackUi)
+  }
+
+  Connections
+  {
+    target: nativePages
+    // The scripts decide once per document who draws; the setting's note is still readable meanwhile.
+    function onEnabledChanged()
+    {
+      if (/^https?:/.test(web.url.toString()))
+        nativePagesSwitched.restart()
+    }
+  }
+
+  Timer
+  {
+    id: nativePagesSwitched
+    interval: 600
+    onTriggered: mainWindow.reloadWebClient()
+  }
+
+  Connections
+  {
+    target: components.input
+    // One receiver at a time: native/inputPlugin.js leaves these actions alone while a native page is active.
+    function onHostInput(actions)
+    {
+      if (!mainWindow.nativePageActive)
+        return
+      for (const action of actions) {
+        if (action === "back")
+          mainWindow.goBack()
+        else if (action === "search")
+          mainWindow.openSearch()
+        else if (nativePages.hostActions.includes(action) && !mainWindow.askStage("hostAction", action) && action === "home")
+          nativePages.call("open", {to: "home"})
+      }
+    }
   }
 
   Connections
@@ -281,13 +451,16 @@ Window
     target: components.player
     function onWindowVisible(visible)
     {
+      // It is said more than once for one playback: the focus stays where it went the first time.
+      if (!visible && !mainWindow.nativeVideoVisible)
+        return
       mainWindow.nativeVideoVisible = visible
       if (visible && mainWindow.useUoscPlaybackUi) {
         // libmpv and uosc own input while the continuously composited Emby page
         // remains ready underneath the native video host.
         video.forceActiveFocus()
       } else {
-        web.forceActiveFocus()
+        mainWindow.giveFocus()
       }
     }
     function onProLayoutChanged(active, x, y, w, h)
@@ -365,9 +538,9 @@ Window
     width: mainWindow.width
     y: mainWindow.chromeHeight
     height: mainWindow.height - mainWindow.chromeHeight
-    z: 100
+    z: mainWindow.webRaised ? 160 : 100
     visible: video.nativeGpuNext || !mainWindow.nativeVideoVisible || !mainWindow.useUoscPlaybackUi
-    enabled: !mainWindow.nativeVideoVisible || !mainWindow.useUoscPlaybackUi || mainWindow.proLayout
+    enabled: mainWindow.webInput && !mainWindow.nativePageActive
     backgroundColor: "transparent"
 
     webChannel: webChannelObject
@@ -467,6 +640,9 @@ Window
       {
         if (web.serverSelection && loadingInfo.url.toString() === web.serverSelection.target)
           web.serverSelection.started = true;
+        // The covered document hides its content; if nothing replaces it, only the error is left to see.
+        errorLabel.alone = errorLabel.alone || nativePages.covering || mainWindow.startupCoverVisible;
+        nativePages.pageLeaving();
         console.log("WebEngineLoadRequest starting: " + loadingInfo.url);
       }
       else if (loadingInfo.status == WebEngineView.LoadSucceededStatus)
@@ -482,8 +658,17 @@ Window
         console.log("WebEngineLoadRequest success: " + loadingInfo.url);
         // Let the first composed web frame replace the startup cover instead
         // of briefly exposing Emby's blue loading canvas.
-        if (mainWindow.startupCoverVisible)
+        errorLabel.visible = false
+        errorLabel.alone = false
+        if (mainWindow.startupCoverVisible) {
           startupCoverTimer.restart()
+          startupCoverLimit.restart()
+        }
+      }
+      else if (loadingInfo.status == WebEngineView.LoadStoppedStatus)
+      {
+        errorLabel.alone = false
+        nativePages.pageStayed();
       }
       else if (loadingInfo.status == WebEngineView.LoadFailedStatus)
       {
@@ -499,6 +684,25 @@ Window
                           loadingInfo.errorString + " [" + loadingInfo.errorCode + "]</pre><br><br>" +
                           "Provide the <a target='_blank' href='file://"+ components.system.logFilePath + "'>logfile</a> as well."
       }
+    }
+
+    property double lastProcessEnd: 0
+    onRenderProcessTerminated: function(terminationStatus, exitCode)
+    {
+      if (terminationStatus === WebEngineView.NormalTerminationStatus)
+        return;
+      console.warn("The web page's process ended, status " + terminationStatus + ", exit code " + exitCode);
+      nativePages.pageLeaving();
+      const again = Date.now() - lastProcessEnd < 60000;
+      lastProcessEnd = Date.now();
+      if (!again) {
+        Qt.callLater(web.reload);
+        return;
+      }
+      mainWindow.startupCoverVisible = false
+      errorLabel.alone = true
+      errorLabel.text = "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+      errorLabel.visible = true
     }
 
     onNewWindowRequested:
@@ -531,13 +735,70 @@ Window
     }
   }
 
+  Loader
+  {
+    id: nativeStage
+    objectName: "nativePages"
+    z: 150
+    y: mainWindow.chromeHeight
+    width: mainWindow.width
+    height: mainWindow.height - mainWindow.chromeHeight
+    source: nativePages.enabled ? nativePages.stage : ""
+    enabled: mainWindow.nativePageActive
+    opacity: 0
+    visible: opacity > 0 && web.visible && !mainWindow.nativeVideoVisible
+    onStatusChanged: if (status === Loader.Error) nativePages.fail("the stage did not load")
+    onLoaded: {
+      item.focus = true
+      if ("zoom" in item)
+        item.zoom = Qt.binding(function() { return web.zoomFactor })
+    }
+    Keys.onPressed: function(event) { if (mainWindow.nativeKey(event)) event.accepted = true }
+
+    states: State {
+      name: "shown"
+      when: mainWindow.nativePageShown
+      PropertyChanges { target: nativeStage; opacity: 1 }
+    }
+    // It comes at once, with an entrance of its own, and fades out over a web page.
+    transitions: Transition {
+      from: "shown"
+      SequentialAnimation {
+        // The page below is hidden until it hears that it is on show again, two or three frames later.
+        PauseAnimation { duration: 50 }
+        NumberAnimation { property: "opacity"; duration: nativePages.prefs.motion === "off" ? 110 : 220; easing.type: Easing.OutCubic }
+      }
+    }
+  }
+
+  Item
+  {
+    anchors.fill: nativeStage
+    z: 151
+    visible: mainWindow.nativePageActive
+    WheelHandler
+    {
+      acceptedModifiers: Qt.ControlModifier
+      property real turned: 0
+      onWheel: function(event) {
+        turned += event.angleDelta.y
+        const steps = Math.trunc(turned / 120)
+        turned -= steps * 120
+        if (steps)
+          mainWindow.zoomPage(steps * 0.1)
+      }
+    }
+  }
+
   Rectangle
   {
     id: startupCover
     anchors.fill: parent
     z: 300
     color: "#111112"
-    visible: mainWindow.startupCoverVisible && !mainWindow.nativeVideoVisible
+    visible: opacity > 0 && !mainWindow.nativeVideoVisible
+    opacity: mainWindow.startupCoverVisible ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
 
     Column
     {
@@ -568,7 +829,9 @@ Window
   Text
   {
     id: errorLabel
-    z: 5
+    // Behind a page that is still there; above everything when there is none.
+    property bool alone: false
+    z: alone ? 155 : 5
     anchors.centerIn: parent
     color: "#999999"
     linkColor: "#a85dc3"
@@ -578,16 +841,16 @@ Window
     visible: false
     verticalAlignment: Text.AlignVCenter
     textFormat: Text.StyledText
-    onLinkActivated:
+    onLinkActivated: function(link)
     {
-      if (url == "reload")
+      if (link == "reload")
       {
         errorLabel.visible = false
         web.reload()
       }
       else
       {
-        Qt.openUrlExternally(url)
+        Qt.openUrlExternally(link)
       }
     }
   }
@@ -597,7 +860,7 @@ Window
   {
     id: debug
     color: "black"
-    z: 10
+    z: mainWindow.nativePageShown ? 170 : 10
     anchors.centerIn: parent
     width: parent.width
     height: parent.height

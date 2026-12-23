@@ -325,6 +325,12 @@ window.apiPromise = createApi().then(async api => {
                 if (typeof value === 'string') rawSettings.appearance.accent = tigerestAccentValue(value);
             } catch (error) { /* Older hosts can still use the injected value. */ }
         }
+        if (rawSettings.appearance && 'motion' in rawSettings.appearance) {
+            try {
+                const value = await api.settings.value('appearance', 'motion');
+                if (typeof value === 'string') rawSettings.appearance.motion = value;
+            } catch (error) { /* As above. */ }
+        }
         window.sessionStorage.setItem('settings', JSON.stringify(rawSettings));
     }
     return api;
@@ -802,18 +808,22 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
     node.append(heading, help, message, list, actions);
     const abort = new AbortController();
     let rows = [], key = null, candidates = [];
-    const store = next => {
+    const store = (next, moved = null) => {
         rows = next;
         save(Home.writeLayout(key, rows));
-        render();
+        flow(moved);
     };
-    const render = focus => {
+    // The rows are built again; each travels from its old place to the new one.
+    const keyOf = node => node.dataset.library;
+    const flow = moved => window.TigerestMotion ? TigerestMotion.flow(list, keyOf, render, {moved}) : render();
+    const render = () => {
         list.replaceChildren(...rows.map((row, index) => {
             // The first row switches between continue/favorites. The banner
             // always opens favorites, even with the legacy continue layout ID.
             const name = ['continue', 'favorites'].includes(row.library.kind)
                 ? '我的收藏' : row.library.Name || '媒体库 ' + (index + 1);
             const item = element('li', 'tgs-library-row');
+            item.dataset.library = row.library.Id || row.library.kind || index;
             const label = element('label', 'tgs-library-check');
             const box = element('input', 'tgs-switch');
             box.type = 'checkbox'; box.checked = row.visible;
@@ -834,7 +844,7 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
                 button.addEventListener('click', () => {
                     const next = rows.slice();
                     [next[index], next[index + offset]] = [next[index + offset], next[index]];
-                    store(next);
+                    store(next, item.dataset.library);
                     // Keep the moved folder under the keyboard.
                     const target = list.children[index + offset]?.querySelectorAll('.tgs-library-move')[offset < 0 ? 0 : 1];
                     (target && !target.disabled ? target : list.children[index + offset]?.querySelector('input'))?.focus();
@@ -849,7 +859,7 @@ function createHomeLibraryControl({element, apiProvider, save, notify}) {
     restore.addEventListener('click', () => {
         save(Home.writeLayout(key, null));
         rows = Home.arrange(candidates, null);
-        render();
+        flow();
     });
     const load = async () => {
         const api = apiProvider?.();
@@ -1332,11 +1342,11 @@ const TIGEREST_SETTINGS_CARDS = Object.freeze({
     main: [
         ['窗口', ['alwaysOnTop', 'forceFSScreen', 'allowBrowserZoom', 'enableInputRepeat']],
         ['系统集成', ['enableWindowsMediaIntegration', 'enableWindowsTaskbarIntegration', 'enableWindowsTrayIcon']],
-        ['媒体库', ['localSearch', 'animeWall', 'animeMetadata']],
+        ['媒体库', ['nativePages', 'localSearch', 'animeWall', 'animeMetadata']],
         ['更新与诊断', ['checkForUpdates', 'autoFaultReports']],
         ['兼容性', ['enableMPV', 'useOpenGL', 'autodetectCertBundle']]
     ],
-    appearance: [['', ['accent']]],
+    appearance: [['', ['accent', 'motion']]],
     home: [['首页内容', ['displayOrder', 'summaryEntry', 'themeSongs']], ['启动', ['startupFullscreen']]],
     audio: [
         ['输出', ['devicetype', 'device', 'channels', 'normalize', 'exclusive']],
@@ -1559,6 +1569,7 @@ const TIGEREST_SETTINGS_CSS = `
     }
     @media (pointer: coarse) { #tigerest-settings-overlay :is(.tgs-nav-item) { min-height: 46px; } #tigerest-settings-overlay .tgs-library-move { min-height: 44px; } #tigerest-settings-overlay :is(.tgs-reset, .tgs-accent-reset) { min-height: 40px; } }
     @media (prefers-reduced-motion: reduce) { #tigerest-settings-overlay :is(.tgs-switch, .tgs-switch::before, .tgs-status, .tgs-accent-swatch, .tgs-close) { transition: none; } }
+    html[data-tigerest-motion="off"] #tigerest-settings-overlay :is(.tgs-switch, .tgs-status, .tgs-accent-swatch, .tgs-close), html[data-tigerest-motion="off"] #tigerest-settings-overlay .tgs-switch::before { transition: none; }
 `;
 
 const tigerestSettingsElement = (tag, className, text) => {
@@ -1639,7 +1650,9 @@ const tigerestSettingsParts = Object.freeze({
 // lies under the window; without it the window just closes.
 async function mountTigerestSettings(host = null, initialSection = null, onReturn = null, signal = null, options = {}) {
     await initCompleted;
-    if (signal?.aborted || document.getElementById('tigerest-settings-overlay')) return;
+    // One that is only fading away makes room.
+    const standing = document.getElementById('tigerest-settings-overlay');
+    if (signal?.aborted || standing && !window.TigerestMotion?.finish(standing)) return;
 
     const {element, card: makeCard, row: makeRow, toggle, choice} = tigerestSettingsParts;
     const returnFocus = document.activeElement;
@@ -1827,7 +1840,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:22px';
         const finish = value => {
             cancelConfirmation = null;
-            modal.remove();
+            if (window.TigerestMotion) TigerestMotion.close(modal, undefined, {box});
+            else modal.remove();
             document.removeEventListener('keydown', onKey, true);
             resolve(value);
         };
@@ -1850,6 +1864,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         document.addEventListener('keydown', onKey, true);
         document.body.appendChild(modal);
         ok.focus();
+        window.TigerestMotion?.open(modal, {box});
     });
 
     const settingControls = new Map();
@@ -1860,6 +1875,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     const saveSetting = (section, key, value) => {
         jmpInfo.settings[section][key] = value;
         if (section === 'appearance' && key === 'accent') window.TigerestAppearance?.applyAccent(value);
+        if (section === 'appearance' && key === 'motion') window.TigerestMotion?.refresh();
         if (section === 'video' && key === 'aiRife') updateRifeStatus();
         if (section === 'video' && (key === 'aiRifeModel' || key === 'aiRifeTarget')) {
             const control = settingControls.get(key);
@@ -1901,19 +1917,31 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         account?.pages?.shown(section);
     };
     const showView = view => {
+        const turned = phone.matches && dialog.dataset.view !== view;
         if (view === 'list') listSeen = true;
         dialog.dataset.view = view;
+        if (turned) window.TigerestMotion?.enter(view === 'list' ? nav : content,
+            {x: view === 'list' ? '-32%' : '32%', time: 300, easing: 'cubic-bezier(.32,.72,0,1)'});
+        return turned;
+    };
+    // The cards of a page come in one after the other, from the side the page has in the list.
+    const arrive = (section, rise) => {
+        const group = groups.get(section);
+        if (group) window.TigerestMotion?.arrive([...group.node.children].flatMap(part => [group.before, group.after].includes(part) ? [...part.children] : part),
+            {step: 22, max: 8, rise, duration: 200});
     };
     const activate = async section => {
         if (!known(section)) return;
         if (activeSection === 'mpv' && section !== 'mpv' && mpvConfEditor?.pendingErrors()
             && await mpvConfEditor.confirmLeave() === 'stay') return;
         if (disposed) return;
+        const place = key => orderedSections.findIndex(entry => entry.key === key), rise = Math.sign(place(section) - place(activeSection)) * 14;
         activeSection = section;
         try { sessionStorage.setItem('tigerestSettingsTab', section); } catch (error) { /* private window */ }
         show(section);
-        showView('page');
+        const turned = showView('page');
         content.scrollTop = 0;
+        if (rise && !turned) arrive(section, rise);
     };
 
     const makeControl = (section, setting, currentValue) => {
@@ -2263,8 +2291,9 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         window.api.player?.mpvConfMessage?.disconnect?.(showMpvConfMessage);
         document.removeEventListener('keydown', onKeyDown);
         document.body.style.overflow = priorBodyOverflow;
-        overlay.remove();
-        css.remove();
+        const gone = () => { overlay.remove(); css.remove(); };
+        if (window.TigerestMotion) TigerestMotion.close(overlay, gone, {box: dialog, whole: true});
+        else gone();
     };
     const close = () => {
         if (disposed) return;
@@ -2330,6 +2359,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     if (options.nativeBack) clientSettingsBack = handleBack;
     show(activeSection);
     focus();
+    window.TigerestMotion?.open(overlay, {box: dialog, whole: true});
 
     await readDiagnostics();
     if (disposed) return;
@@ -2343,6 +2373,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
     window.api.player?.mpvConfMessage?.connect?.(showMpvConfMessage);
     show(activeSection);
     applySearch();
+    arrive(activeSection, 14);
     if (accountPages) loadAccount();
     return {
         dispose: close, activate, focus, node: overlay,
@@ -2418,21 +2449,17 @@ window.tigerestSettingsWindow = {
         current.owner = null;
         const overlay = document.getElementById('tigerest-settings-overlay');
         overlay?.classList.add('is-leaving');
-        let fade = null, end = 0;
         const gone = () => {
             clearTimeout(timer);
             document.removeEventListener('viewshow', gone);
-            if (matchMedia('(prefers-reduced-motion: reduce)').matches || !overlay?.animate) { current.abort.abort(); return; }
-            fade = overlay.animate([{opacity: 1}, {opacity: 0}], {duration: 150, easing: 'ease-out', fill: 'forwards'});
-            end = setTimeout(() => current.abort.abort(), 170);
+            current.abort.abort();
         };
         const timer = setTimeout(gone, 900);
         document.addEventListener('viewshow', gone);
         // Opened again before it had gone.
         current.stay = () => {
-            clearTimeout(timer); clearTimeout(end);
+            clearTimeout(timer);
             document.removeEventListener('viewshow', gone);
-            fade?.cancel();
             current.stay = null;
             overlay?.classList.remove('is-leaving');
         };
@@ -2510,8 +2537,10 @@ window.tigerestOpenSettings = () => openTigerestSettings(null);
 if (document.documentElement) applyTigerestAccent(initialTigerestAccent(), {remember: false});
 window.initCompleted.then(() => {
     applyTigerestAccent(window.jmpInfo?.settings?.appearance?.accent ?? initialTigerestAccent());
+    window.TigerestMotion?.refresh();
     window.jmpInfo?.settingsUpdate?.push?.((section, data) => {
         if (section === 'appearance' && data && 'accent' in data) applyTigerestAccent(data.accent);
+        if (section === 'appearance') window.TigerestMotion?.refresh();
     });
 }).catch(error => console.warn('Unable to apply the accent colour', error));
 
@@ -2669,11 +2698,18 @@ function currentServerLabel() {
     try { return new URL(current || window.location.href).host; } catch { return '当前服务器'; }
 }
 
+// Emby hears Escape as Back. While one of the client's own dialogs is open over a native page the key is
+// for that dialog, which closes by itself; the page below would go as well.
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && window.TigerestNativePages?.enabled?.() && document.querySelector('dialog[open]')) event.stopImmediatePropagation();
+});
 let clientMenu = null, clientMenuAnchor = null, clientSettingsBack = null;
 function closeClientMenu(restoreFocus = true) {
     if (!clientMenu) return false;
     const anchor = clientMenuAnchor;
-    clientMenu.remove(); clientMenu = clientMenuAnchor = null;
+    if (window.TigerestMotion) TigerestMotion.close(clientMenu, undefined, {quick: true});
+    else clientMenu.remove();
+    clientMenu = clientMenuAnchor = null;
     document.removeEventListener('pointerdown', onClientMenuPointer, true);
     document.removeEventListener('keydown', onClientMenuKey, true);
     window.removeEventListener('resize', onClientMenuResize);
@@ -2768,6 +2804,7 @@ function openClientMenu(anchor) {
     document.addEventListener('keydown', onClientMenuKey, true);
     window.addEventListener('resize', onClientMenuResize);
     menu.querySelector('[role="menuitem"]').focus({preventScroll: true});
+    window.TigerestMotion?.menu(menu, visible ? anchor : null);
 }
 
 // The user button of the visible header; client header buttons mount beside

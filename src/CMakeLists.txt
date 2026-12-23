@@ -177,6 +177,15 @@ qt_add_qml_module(${MAIN_TARGET}
   NO_RESOURCE_TARGET_PATH
 )
 
+# The native pages. rhi/qrhi.h as they use it is there from Qt 6.7 on; without them the web pages stay.
+if(Qt6Core_VERSION VERSION_GREATER_EQUAL 6.7 AND TARGET Qt6::GuiPrivate)
+  add_subdirectory(ui/native)
+  target_link_libraries(${MAIN_TARGET} PRIVATE tigerest_native)
+  target_compile_definitions(${MAIN_TARGET} PRIVATE TIGEREST_NATIVE_PAGES)
+else()
+  message(STATUS "Native pages: left out (Qt ${Qt6Core_VERSION})")
+endif()
+
 find_library(MINIZIP_LIBRARY minizip)
 if(WIN32)
   # FindZLIB doesn't find this. (It might be possible to fix the minizip build

@@ -30,6 +30,10 @@ async function listenLocal(server) {
     }
 }
 
+// Two clients of one profile name are one client: the second hands over and goes. Each checkout has a name of
+// its own, so that the tests of two can run at the same time; TIGEREST_FIXTURE_PROFILE=MessagesFixture2 sets another.
+const PROFILE=process.env.TIGEREST_FIXTURE_PROFILE||'MessagesFixture-'+require('node:crypto').createHash('sha1').update(path.resolve(__dirname).toLowerCase()).digest('hex').slice(0,8);
+
 module.exports=async function withBrowser(routes,work,{settings={},gpu=false,visible=false,prepareProfile,startupTimeout,args:extraArgs=[],maximized=false}={}){
     if(process.env.TIGEREST_ANDROID_FIXTURE) return require('../android/tests/android_browser.cjs')(routes,work,{settings});
     const executable=process.argv[2]?path.resolve(process.argv[2]):null,webengine=process.argv.includes('--webengine');
@@ -48,12 +52,14 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
     if(webengine){
         const id=require('node:crypto').randomUUID().replaceAll('-','');
         const folder=path.join(profile,'profiles',id);fs.mkdirSync(folder,{recursive:true});
-        fs.writeFileSync(path.join(folder,'profile.json'),JSON.stringify({name:'MessagesFixture'}));
+        fs.writeFileSync(path.join(folder,'profile.json'),JSON.stringify({name:PROFILE}));
         // Match CMakeModules/NameConfiguration.cmake on each native platform.
         const settingsFile=path.join(folder,['win32','darwin'].includes(process.platform)?'Tigerest Theater.conf':'tigerest-theater.conf');
-        // The first-run usage tour stays off unless a test asks for it.
+        // The first-run usage tour stays off unless a test asks for it, and so does the movement of
+        // windows and lists: a check reads the page right after an action. The native pages are asked for
+        // with native_pages_browser.cjs; everything else here checks the web pages.
         fs.writeFileSync(settingsFile,JSON.stringify({version:configVersion,sections:{
-            ...settings,main:{onboardingTour:'off',...settings.main,enableWindowsTrayIcon:false},path:{...settings.path,startupurl_desktop:url}}}));
+            ...settings,appearance:{motion:'off',...settings.appearance},main:{onboardingTour:'off',nativePages:false,...settings.main,enableWindowsTrayIcon:false},path:{...settings.path,startupurl_desktop:url}}}));
         // Restore maximized; keys mirror WindowManager::configKeyPrefix for multi-screen setups.
         if(maximized)fs.writeFileSync(path.join(folder,'storage.json'),JSON.stringify({version:configVersion,sections:{state:Object.fromEntries([2,3,4].map(n=>[n+' screens: Window-Maximized',true]))}}));
         if(prepareProfile)await prepareProfile(profile,folder,settingsFile);
@@ -62,7 +68,7 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
     const port=await listenLocal(listener);
     await new Promise(r=>listener.close(r));
     // QML parse errors are warnings; include them in captured startup failures.
-    const args=webengine?['--config-dir',profile,'--profile','MessagesFixture','--log-level','warn',...(gpu?[]:['--disable-gpu']),...extraArgs,'--remote-debugging-port','127.0.0.1:'+port]
+    const args=webengine?['--config-dir',profile,'--profile',PROFILE,'--log-level','warn',...(gpu?[]:['--disable-gpu']),...extraArgs,'--remote-debugging-port','127.0.0.1:'+port]
         :[...(visible?[]:['--headless']),...(gpu?[]:['--disable-gpu']),
             '--no-first-run','--no-default-browser-check',...extraArgs,
             '--remote-debugging-port='+port,'--user-data-dir='+profile,url];

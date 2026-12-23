@@ -139,6 +139,12 @@ target_include_directories(test_playback_identity PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_playback_identity PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_playback_identity COMMAND test_playback_identity)
 
+add_executable(test_native_pages test_native_pages.cpp)
+target_link_libraries(test_native_pages jmp_core Qt6::Test)
+target_include_directories(test_native_pages PRIVATE ${TEST_INCLUDE_DIRS})
+target_compile_definitions(test_native_pages PRIVATE ${TEST_COMPILE_DEFS})
+add_test(NAME test_native_pages COMMAND test_native_pages)
+
 add_executable(test_playback_shortcuts test_playback_shortcuts.cpp)
 target_link_libraries(test_playback_shortcuts jmp_core Qt6::Test)
 target_include_directories(test_playback_shortcuts PRIVATE ${TEST_INCLUDE_DIRS})
@@ -603,8 +609,22 @@ if(Node_EXECUTABLE)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_backdrop.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_orders.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_continue.js
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test_home_model.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_motion.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_registration.js)
+  add_test(NAME test_native_pages_bridge
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages.js)
+  add_test(NAME test_native_pages_bridge_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_native_pages_bridge_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  add_test(NAME test_native_pages_link_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages_link.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_native_pages_link_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  add_test(NAME test_work_model
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_work_model.js)
+  set_tests_properties(test_work_model PROPERTIES TIMEOUT 60)
   add_test(NAME test_offline_downloads
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_offline_downloads.js)
   add_test(NAME test_theme_songs
@@ -618,12 +638,21 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_motion_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_home_motion_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+  # The window around the native pages, with a stand-in page and stage.
+  add_test(NAME test_native_pages_shell_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages_shell.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_native_pages_shell_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # The poster wall around a made-up Emby and backend: every way in, filters,
   # search, keys, playback, the way back, the schedule, and the poster flight.
   add_test(NAME test_anime_wall_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_wall_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_anime_wall_webengine PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  add_test(NAME test_anime_wall_native_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_wall_native_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_anime_wall_native_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # Android's deferred poster route, simulated in the client's WebEngine.
   add_test(NAME test_android_poster_route_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_android_poster_route_ui.cjs
@@ -658,6 +687,10 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_page_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_detail_page_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  add_test(NAME test_detail_native_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_native_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_detail_native_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
   add_test(NAME test_detail_sections_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_sections_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
@@ -709,6 +742,10 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_gallery_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
   set_tests_properties(test_home_gallery_webengine PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  add_test(NAME test_home_native_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_native_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_home_native_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
   add_test(NAME test_home_touch_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_home_touch_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)
@@ -850,6 +887,8 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_index.js)
   add_test(NAME test_anime_store
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_anime_store.js)
+  add_test(NAME test_wall_model
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_wall_model.js)
   add_test(NAME test_jellyfin_compat
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_jellyfin_compat.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_jellyfin_motion.js)
@@ -890,6 +929,10 @@ if(Node_EXECUTABLE)
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_settings_ui.cjs
                       $<TARGET_FILE:${MAIN_TARGET}> --webengine)
     set_tests_properties(test_settings_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+    add_test(NAME test_live_motion_webengine
+             COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_live_motion_ui.cjs
+                      $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+    set_tests_properties(test_live_motion_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     add_test(NAME test_emby_settings_webengine
              COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_emby_settings_ui.cjs
                       $<TARGET_FILE:${MAIN_TARGET}> --webengine)
@@ -969,4 +1012,20 @@ if(LUAJIT_EXECUTABLE)
   add_test(NAME test_uosc_pen
            COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_uosc_pen.lua
                    ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc)
+endif()
+
+# The native pages (src/ui/native): the preview program, and what is tested without a client.
+if(TARGET tigerest_native)
+  add_subdirectory(native_pages_preview)
+  qt_add_executable(test_native_kit test_native_kit.cpp)
+  set_target_properties(test_native_kit PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON WIN32_EXECUTABLE OFF MACOSX_BUNDLE OFF)
+  target_link_libraries(test_native_kit PRIVATE tigerest_native Qt6::Test)
+  target_compile_definitions(test_native_kit PRIVATE NOMINMAX SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+  if(MSVC)
+    target_compile_options(test_native_kit PRIVATE /utf-8)
+  endif()
+  file(GLOB _native_shaders CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/shaders/*.qsb)
+  qt_add_resources(test_native_kit native_shaders PREFIX /shaders BASE ${CMAKE_SOURCE_DIR}/resources/shaders FILES ${_native_shaders})
+  add_test(NAME test_native_kit COMMAND test_native_kit)
+  set_tests_properties(test_native_kit PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

@@ -1,4 +1,5 @@
 #include "WindowManager.h"
+#include "NativePages.h"
 #include "core/Globals.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SettingsSection.h"
@@ -208,13 +209,14 @@ void WindowManager::initializeWindow(QQuickWindow* window)
   m_webView = m_window->findChild<QQuickItem*>("web");
   if (m_webView)
   {
-    connect(m_webView, SIGNAL(zoomFactorChanged()), this, SLOT(onZoomFactorChanged()));
+    connect(m_webView, SIGNAL(zoomFactorChanged(qreal)), this, SLOT(onZoomFactorChanged()));
     enforceZoom();
     // Of the pages, only the bundled server chooser may change which server the client opens.
     QPointer<QQuickItem> view = m_webView;
     SettingsComponent::Get().setChooserPageCheck([view] {
       return view && view->property("url").toUrl().scheme() == QLatin1String("qrc");
     });
+    NativePages::Get().setPageAddress([view] { return view ? view->property("url").toUrl() : QUrl(); });
   }
 
   m_infoTimer = new QTimer(this);
@@ -614,6 +616,10 @@ void WindowManager::setCursorVisibility(bool visible)
     releaseCursorOverrideForNativePlayback();
     return;
   }
+
+  // The covered web page no longer sees the mouse and may take it for idle.
+  if (!visible && NativePages::Get().host()->active())
+    return;
 
   if (visible == m_cursorVisible)
     return;

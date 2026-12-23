@@ -1,0 +1,303 @@
+// The page's half of the bridge to the native pages (native/nativePages.js), with fakes for Emby, the
+// web channel and the few parts of the DOM it reads.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const read = name => fs.readFileSync(__dirname + '/../native/' + name, 'utf8');
+const wait = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+
+const camel = name => name.replace(/^data-/, '').replace(/-(\w)/g, (all, letter) => letter.toUpperCase());
+function simple(node, part) {
+    const [, tag, rest] = /^([\w-]*)(.*)$/.exec(part);
+    if (tag && node.localName !== tag) return false;
+    return [...rest.matchAll(/#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, id, name, attribute, wanted]) =>
+        id ? node.id === id : name ? node.classList.contains(name) : node.hasAttribute(attribute) && (wanted === undefined || node.getAttribute(attribute) === wanted));
+}
+const matches = (node, selector) => selector.split(',').some(one => { const parts = one.trim().split(/\s+/); return simple(node, parts.at(-1)) && parts.slice(0, -1).every(part => { for (let up = node.parentElement; up; up = up.parentElement) if (simple(up, part)) return true; return false; }); });
+class Element {
+    constructor(tag = 'div', {id = '', className = '', ...attributes} = {}) {
+        const names = new Set(className.split(' ').filter(Boolean));
+        Object.assign(this, {localName: tag, id, children: [], parentElement: null, style: {cssText: ''}, attributes: new Map(Object.entries(attributes)), open: false, hidden: false, dataset: {}});
+        this.classList = {contains: name => names.has(name), add: name => names.add(name), remove: name => names.delete(name), toggle: (name, on) => { if (on) names.add(name); else names.delete(name); }};
+    }
+    get isConnected() { for (let node = this; node; node = node.parentElement) if (node.root) return true; return false; }
+    get childElementCount() { return this.children.length; }
+    hasAttribute(name) { return name === 'open' ? this.open : this.attributes.has(name); }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
+    setAttribute(name, value) { this.attributes.set(name, String(value)); this.dataset[camel(name)] = String(value); }
+    append(...nodes) { for (const node of nodes) { node.parentElement = this; this.children.push(node); } }
+    remove() { const {parentElement} = this; if (parentElement) parentElement.children = parentElement.children.filter(node => node !== this); this.parentElement = null; }
+    matches(selector) { return matches(this, selector); }
+    closest(selector) { for (let node = this; node; node = node.parentElement) if (node.matches(selector)) return node; return null; }
+    contains(node) { for (; node; node = node.parentElement) if (node === this) return true; return false; }
+    querySelectorAll(selector) {
+        if (selector.includes(':scope >')) return this.children.filter(node => matches(node, selector.replaceAll(':scope > ', '')));
+        selector = selector.replace(':not(.hide)', '');
+        const all = node => node.children.flatMap(child => [child, ...all(child)]);
+        return all(this).filter(node => matches(node, selector));
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    getBoundingClientRect() { const {left = 0, top = 0, width = 10, height = 10} = this.box || {}; return {left, top, width, height, x: left, y: top}; }
+    click() { this.clicked = (this.clicked || 0) + 1; }
+}
+
+// answer: what the native side says to attach. kind: the server. native: false = a client without native pages.
+function setup({kind = 'emby', native = true, answer = {accepted: true, epoch: 7}, settings = {}, home = true, early = false} = {}) {
+    const listeners = {}, published = [], answers = [], calls = [], timers = new Set();
+    const signal = () => { const list = []; return {connect: fn => list.push(fn), emit: (...args) => list.slice().forEach(fn => fn(...args)), list}; };
+    const bridge = {requested: signal(), cancelled: signal(), covering: signal(), attached: 0,
+        attach(info, done) { this.attached++; this.info = info; if (early) this.covering.emit(answer.epoch, true, 'home'); setTimeout(() => done(answer), 0); },
+        publish: (epoch, topic, json) => published.push({epoch, topic, data: JSON.parse(json)}),
+        answer: (epoch, id, ok, json) => answers.push({epoch, id, ok, data: JSON.parse(json)})};
+    const documentElement = new Element('html'), head = new Element('head'), body = new Element('body');
+    documentElement.root = true; documentElement.append(head, body);
+    const observers = [], document = {documentElement, head, body, addEventListener: (type, fn) => (listeners[type] ||= []).push(fn), createElement: tag => new Element(tag),
+        dispatchEvent: event => { calls.push(['event', event.type]); (listeners[event.type] || []).forEach(fn => fn(event)); },
+        querySelector: selector => documentElement.querySelector(selector), querySelectorAll: selector => documentElement.querySelectorAll(selector), getElementById: id => documentElement.querySelector('#' + id)};
+    const events = {on: (target, name, fn) => ((target.on ||= {})[name] ||= []).push(fn), off: (target, name, fn) => { target.on[name] = target.on[name].filter(one => one !== fn); }};
+    const fire = (target, name, ...args) => (target.on?.[name] || []).forEach(fn => fn({type: name}, ...args));
+    const items = {film: {Id: 'film', Type: 'Movie', Name: '片子', MediaType: 'Video', Path: '/secret/film.mkv', MediaSources: [{Path: '/secret'}], UserData: {Played: false}},
+        show: {Id: 'show', Type: 'Series', Name: '番'}, episode: {Id: 'episode', Type: 'Episode', SeriesId: 'show', MediaType: 'Video'}};
+    const account = {user: 'u1', server: 's1', loggedIn: true}, history = [], info = {current: null};
+    const api = {account, getCurrentUserId: () => account.user, serverId: () => account.server, serverAddress: () => 'http://server', isLoggedIn: () => account.loggedIn, serverInfo: () => ({Name: '服务器'}),
+        getItem: async (user, id) => { calls.push(['getItem', id]); if (!items[id]) throw Object.assign(new Error('http://server/secret'), {name: 'HttpError', status: 404}); return JSON.parse(JSON.stringify(items[id])); },
+        getCurrentUser: async () => ({Id: account.user, Name: '小满', PrimaryImageTag: 'face'}), getUserImageUrl: (id, o) => `http://server/Users/${id}/Images/${o.type}?tag=${o.tag}`, getImageUrl: (id, o) => `http://server/Items/${id}/Images/${o.type}?tag=${o.tag || ''}&maxWidth=${o.maxWidth}&format=${o.format}&ratio=${o.adjustForPixelRatio}`,
+        markPlayed: async (user, ids) => { calls.push(['markPlayed', user, ids]); items[ids[0]].UserData = {Played: true, PlayCount: 1}; },
+        updateFavoriteStatus: async (user, ids, on) => calls.push(['favorite', ids, on])};
+    // A page of Emby: comes with both events, as the view manager fires them.
+    const turn = (path, params = {}, more = {}) => {
+        const view = more.view || new Element('div', {className: 'view'}); if (!view.parentElement) body.append(view);
+        const detail = {path: path.split('?')[0], contextPath: path, params, view, ...more};
+        for (const fn of listeners.viewbeforeshow || []) fn({target: view, detail});
+        info.current = detail;
+        for (const fn of listeners.viewshow || []) fn({target: view, detail});
+        return view;
+    };
+    const go = (path, params, more) => { history.push([path, params]); turn(path, params, more); };
+    const router = {showItem: async item => { calls.push(['showItem', item.Id, item.ServerId]); go('/item?id=' + item.Id, {id: item.Id}); }, show: async path => { calls.push(['show', path]); go(path, Object.fromEntries(new URLSearchParams(path.split('?')[1] || ''))); },
+        back: () => { calls.push(['back']); history.pop(); const last = history.at(-1); if (last) turn(...last, {isBack: true}); }, goHome: () => { calls.push(['goHome']); go('/home'); }, canGoBack: () => history.length > 1,
+        getRouteUrl: item => '/' + item.Type.toLowerCase() + '?parentId=' + item.Id + '&serverId=' + item.ServerId, showUserMenu: async () => calls.push(['userMenu'])};
+    const pageJs = {replace: async path => { calls.push(['replace', path]); history.pop(); go(path, Object.fromEntries(new URLSearchParams(path.split('?')[1] || ''))); }, back: () => router.back()};
+    const playbackManager = {plays: [], play: async options => { playbackManager.plays.push(JSON.parse(JSON.stringify(options))); if (playbackManager.fails) throw new Error('no'); }, getCurrentPlayer: () => null};
+    const services = {connectionManager: {currentApiClient: () => account.user ? api : null}, events, appRouter: router, playbackManager, viewManager: {currentViewInfo: () => info.current || {}}, userSettings: {enableLogoAsTitle: () => true}};
+    const c = {console: {...console, info() {}, warn(...args) { calls.push(['warn', args.join(' ')]); }}, document, location: {protocol: 'https:', origin: 'https://server', hash: ''}, URL, URLSearchParams, AbortController, performance, Date, Promise, JSON, innerWidth: 1000, innerHeight: 600,
+        setTimeout: (fn, ms, ...args) => { const timer = setTimeout(() => { timers.delete(timer); fn(...args); }, ms); timers.add(timer); return timer; }, clearTimeout, setInterval, clearInterval, queueMicrotask, addEventListener() {}, removeEventListener() {},
+        Event: class { constructor(type) { this.type = type; } }, getComputedStyle: node => ({display: node.style.display || 'block'}), localStorage: {getItem: () => null, setItem() {}},
+        MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe() {} disconnect() {} }, matchMedia: () => ({matches: false, addEventListener() {}}),
+        TigerestServer: {kind, version: '4.9.3', ready: Promise.resolve(kind), identity: {name: '客厅'}}, jmpInfo: {settings, settingsUpdate: []},
+        apiPromise: Promise.resolve({...(native && {nativePages: bridge}), player: {windowVisible: signal()}, input: {hostInput: signal()}}), Emby: {importModule: async path => c.modules?.[path]}};
+    c.window = c.top = c;
+    if (home) { vm.runInNewContext(read('homeMotion.js'), c); }
+    vm.runInNewContext(read('nativePages.js'), c);
+    const pages = c.TigerestNativePages, s = {c, pages, bridge, published, answers, calls, items, api, account, history, services, events, fire, router, playbackManager, body, documentElement, listeners, observers, turn, go, info, pageJs,
+        start: async () => { if (home) c.TigerestHomeMotion.attach({router, pageJs, manager: services.connectionManager, viewManager: services.viewManager}); new c._nativePagesPlugin(services); await wait(5); return s; },
+        sent: topic => published.filter(one => one.topic === topic).map(one => one.data), last: topic => published.filter(one => one.topic === topic).at(-1)?.data,
+        ask: async (name, args = {}, id = 'n' + answers.length) => { bridge.requested.emit(7, id, name, JSON.stringify(args)); for (let turns = 0; turns < 300; turns++) { const found = answers.find(one => one.id === id); if (found) return found; await wait(5); } throw new Error('no answer to ' + name); },
+        put: (tag, options) => { const node = new Element(tag, options); body.append(node); s.look(); return node; }, look: () => observers.forEach(one => one.fn([])),
+        end: () => timers.forEach(clearTimeout)};
+    return s;
+}
+const made = async options => { const s = setup(options); await wait(5); await s.start(); return s; };
+
+test('without the native side nothing happens, and Jellyfin only says what it is', async () => {
+    for (const options of [{native: false}, {kind: 'jellyfin'}]) {
+        const s = setup(options);
+        assert.equal(s.pages.enabled(), false); assert.equal(s.pages.covering(), false); assert.equal(s.pages.active(), false);
+        assert.equal(await s.pages.ready, false);
+        new s.c._nativePagesPlugin(s.services); s.go('/home'); await wait(5);
+        assert.deepEqual([s.bridge.attached, s.bridge.info?.kind], options.kind ? [1, 'jellyfin'] : [0, undefined]); assert.deepEqual(s.published, []);
+        assert.deepEqual(Object.keys(s.listeners), []); assert.equal(s.observers.length, 0); assert.equal(s.services.connectionManager.on, undefined);
+        assert.equal(s.documentElement.querySelector('#tigerest-native-cover'), null);
+        assert.equal(s.pages.send('view', {}), false);
+        s.pages.refreshBar(); s.pages.refreshPrefs(); s.pages.refreshView(); await wait(5); assert.deepEqual(s.published, []);
+        s.end();
+    }
+});
+test('a page the native side refuses stays as it is', async () => {
+    const s = await made({answer: {accepted: false, epoch: 0, reason: 'off'}});
+    assert.equal(s.bridge.attached, 1); assert.equal(await s.pages.ready, false); assert.equal(s.pages.enabled(), false);
+    s.go('/home'); await wait(5); assert.deepEqual(s.published, []); s.end();
+});
+test('attach tells who the page is and what it can do; the state follows with the epoch', async () => {
+    const s = setup(); s.pages.methods['home.play'] = async () => 1;
+    let told = 0; s.pages.on('attach', () => told++);
+    await wait(5);
+    const {methods, ...who} = JSON.parse(JSON.stringify(s.bridge.info));
+    assert.deepEqual(who, {protocol: 1, kind: 'emby', version: '4.9.3', origin: 'https://server'});
+    for (const name of ['play', 'queue', 'trailer', 'sources', 'open', 'back', 'ui', 'menu', 'menuRun', 'setPlayed', 'setFavorite', 'hideFromResume', 'download', 'anchors', 'home.play']) assert.ok(methods.includes(name), name);
+    assert.equal(await s.pages.ready, true); assert.equal(told, 1); assert.ok(s.calls.some(([name, type]) => name === 'event' && type === 'tigerest-native-pages'));
+    assert.deepEqual(s.published, [], 'nothing before Emby has handed over its services');
+    s.go('/home'); await s.start();
+    assert.ok(s.published.every(one => one.epoch === 7));
+    const session = s.last('session');
+    assert.equal(session.key, 'http://server|s1|u1'); assert.equal(session.signedIn, true); assert.equal(session.serverName, '客厅');
+    assert.deepEqual([session.userName, session.avatar], ['小满', 'http://server/Users/u1/Images/Primary?tag=face']);
+    assert.equal(session.images.template, 'http://server/Items/{id}/Images/Primary?tag={tag}&maxWidth={width}&format=jpg&ratio=false');
+    assert.deepEqual([s.last('view').name, s.last('view').phase], ['home', 'shown']);
+    assert.equal(s.last('prefs').motion, 'full'); assert.equal(s.last('prefs').enableLogoAsTitle, true); assert.equal(s.last('prefs').hideEpisodeSpoilerInfo, true, 'kept secret until Emby has answered');
+    assert.deepEqual(s.last('overlay'), {open: false, input: false, why: ''}); assert.ok(s.last('bar'));
+    s.end();
+});
+test('pictures: what was asked for, no token, a logo keeps its transparency', async () => {
+    const s = await made();
+    assert.equal(s.pages.imageUrl('a', 'Backdrop', 't', 1920.4), 'http://server/Items/a/Images/Backdrop?tag=t&maxWidth=1920&format=jpg&ratio=false');
+    assert.match(s.pages.imageUrl('a', 'Logo', 't', 400), /format=png/); s.end();
+});
+test('requests of another epoch are left alone; errors carry a code and no address', async () => {
+    const s = await made(); let ran = 0;
+    s.pages.methods.count = async () => { ran++; return {ran}; };
+    s.bridge.requested.emit(6, 'old', 'count', '{}'); await wait(5); assert.equal(ran, 0);
+    assert.deepEqual((await s.ask('count')).data, {ran: 1});
+    assert.deepEqual(await s.ask('nothing', {}, 'x').then(({ok, data}) => [ok, data.code]), [false, 'unavailable']);
+    s.bridge.requested.emit(7, 'bad', 'count', '{'); await wait(5); assert.equal(s.answers.at(-1).data.code, 'invalid');
+    const missing = await s.ask('sources', {id: 'none'}); assert.equal(missing.ok, false); assert.equal(missing.data.code, 'failed'); assert.equal(missing.data.message, 'HttpError 404');
+    s.pages.methods.own = async () => { throw s.pages.fault('busy', 'later'); }; assert.deepEqual((await s.ask('own')).data, {code: 'busy', message: 'later'});
+    // Cancelled: the signal is told, nobody is answered.
+    let aborted = false; s.pages.methods.slow = (args, signal) => new Promise((resolve, reject) => signal.addEventListener('abort', () => { aborted = true; reject(new Error('stopped')); }));
+    s.bridge.requested.emit(7, 'slow', 'slow', '{}'); s.bridge.cancelled.emit(7, 'slow'); await wait(5);
+    assert.equal(aborted, true); assert.ok(!s.answers.some(one => one.id === 'slow'));
+    // Another user meanwhile: what was read is not theirs.
+    let release; s.pages.methods.late = () => new Promise(resolve => { release = resolve; });
+    s.bridge.requested.emit(7, 'late', 'late', '{}'); await wait(); s.account.user = 'u2'; s.go('/home'); release({private: 1}); await wait(5);
+    assert.equal(s.answers.find(one => one.id === 'late').data.code, 'signed-out'); s.end();
+});
+test('another account: the session goes first, then everything that belonged to the one before is said again', async () => {
+    const s = await made(); s.go('/home'); await wait(5); s.published.length = 0;
+    s.account.user = 'u2'; s.fire(s.services.connectionManager, 'localusersignedin'); await wait(10);
+    assert.equal(s.published[0].topic, 'session'); assert.deepEqual([...new Set(s.published.map(one => one.topic))].sort(), ['bar', 'overlay', 'session', 'view']);
+    s.published.length = 0; s.account.user = ''; s.fire(s.services.connectionManager, 'localusersignedout'); await wait(10);
+    assert.equal(s.last('session').signedIn, false); assert.equal(s.last('session').key, ''); assert.equal(s.last('view').name, 'login');
+    assert.equal((await s.ask('play', {id: 'film'})).data.code, 'signed-out'); s.end();
+});
+test('views: both phases of a visit, dialogs left out, the item of the page without its files', async () => {
+    const s = await made(); s.go('/home'); const at = s.last('view').seq;
+    s.go('/dialog', {asDialog: 'true'}); assert.equal(s.last('view').seq, at);
+    const view = s.turn('/item?id=film', {id: 'film', serverId: 's1'}), [before, shown] = s.sent('view').slice(-2);
+    assert.deepEqual([before.name, before.phase, before.itemId, before.from], ['item', 'before', 'film', null]); assert.deepEqual([shown.phase, shown.seq, shown.viewId], ['shown', before.seq, before.viewId]);
+    for (const fn of s.listeners.itemshow) fn({target: view, detail: {item: {...s.items.film}}});
+    assert.equal(s.last('item').item.Name, '片子'); assert.equal(s.last('item').viewId, before.viewId); assert.ok(!JSON.stringify(s.last('item')).includes('secret'));
+    // Back on the same page Emby says nothing: the item is sent again and read once more.
+    s.go('/home'); s.items.film.Name = '新名字'; s.turn('/item?id=film', {id: 'film'}, {view, isBack: true}); await wait(10);
+    assert.deepEqual(s.sent('item').map(one => one.item.Name), ['片子', '片子', '新名字']); assert.equal(s.last('view').isBack, true); s.end();
+});
+test('the card that was pressed on a web page goes along once', async () => {
+    const s = await made(), card = new Element('div', {className: 'card'}), image = new Element('img'); card.append(image); image.box = {left: 10, top: 20, width: 100, height: 150}; image.currentSrc = 'http://server/a.jpg'; s.body.append(card);
+    for (const fn of s.listeners.pointerdown) fn({button: 0, target: image});
+    s.go('/item?id=film', {id: 'film'}); const [first] = s.sent('view').slice(-2);
+    assert.deepEqual({...first.from.rect}, {x: 10, y: 20, w: 100, h: 150}); s.go('/home'); assert.equal(s.sent('view').at(-2).from, null); s.end();
+});
+test('play: one id for Emby\'s own queue, resume without a position, start, ticks, tracks', async () => {
+    const s = await made(), plays = s.playbackManager.plays, ask = args => s.ask('play', args);
+    assert.deepEqual((await ask({id: 'film'})).data, {accepted: true}); await wait(); assert.deepEqual(plays[0], {ids: ['film'], serverId: 's1', fullscreen: true}, 'Emby continues with its own rewind');
+    await ask({id: 'film', position: 0}); await wait(); assert.equal('startPositionTicks' in plays[1], false);
+    await ask({id: 'film', position: 'start'}); await wait(); assert.equal(plays[2].startPositionTicks, 0);
+    await ask({id: 'film', position: 5e9, mediaSourceId: 'm', audio: 2, subtitle: -1, shuffle: true}); await wait();
+    assert.deepEqual(plays[3], {ids: ['film'], serverId: 's1', fullscreen: true, startPositionTicks: 5e9, mediaSourceId: 'm', audioStreamIndex: 2, subtitleStreamIndex: -1, shuffle: true});
+    await ask({ids: ['a', 'b', 'c'], startIndex: 1}); await wait(); assert.deepEqual([plays[4].ids, plays[4].startIndex], [['a', 'b', 'c'], 1]);
+    for (const bad of [{}, {id: 'film', position: 'middle'}, {ids: []}]) assert.equal((await ask(bad)).data.code, 'invalid'); assert.equal(plays.length, 5); s.end();
+});
+test('playback: requested at once, cancelled when it did not start, theme songs left out', async () => {
+    const s = await made(), phases = () => s.sent('playback').map(one => one.phase), player = {}, manager = s.playbackManager;
+    await s.ask('play', {id: 'film'}); assert.deepEqual([s.last('playback').phase, s.last('playback').itemId], ['requested', 'film']);
+    s.fire(manager, 'playbackrequest', player, {NowPlayingItem: s.items.film}); assert.deepEqual(phases(), ['requested'], 'asked for once');
+    s.fire(manager, 'playbackstart', player, {NowPlayingItem: s.items.film}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}, nextMediaType: 'Video'});
+    assert.deepEqual(phases(), ['requested', 'started', 'stopped']); assert.equal(s.last('playback').next, true);
+    manager.fails = true; await s.ask('play', {id: 'film'}); await wait(5); assert.deepEqual(phases().slice(3), ['requested', 'cancelled']); manager.fails = false;
+    await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackcancelled'); assert.equal(phases().at(-1), 'cancelled');
+    const count = phases().length, song = {NowPlayingItem: {Id: 'song', MediaType: 'Audio'}, IsBackgroundPlayback: true};
+    for (const name of ['playbackrequest', 'playbackstart']) s.fire(manager, name, player, song); s.fire(manager, 'playbackstop', {player, state: song}); assert.equal(phases().length, count);
+    s.fire(manager, 'playbackstart', player, {NowPlayingItem: {Id: 'track', Name: '曲', MediaType: 'Audio'}}); await wait(5); assert.equal(s.last('bar').nowPlaying.title, '曲');
+    s.fire(player, 'pause'); await wait(5); assert.equal(s.last('bar').nowPlaying.paused, true); s.end();
+});
+test('Back under a native page leads where it does on the web pages, without a flight', async () => {
+    const s = await made(), flights = []; let cancelled = 0;
+    s.c.TigerestHomeTransitions = Object.fromEntries(['poster', 'library', 'homeReturn', 'slide', 'dissolve'].map(name => [name, async options => { flights.push(name); return options.navigate(); }])); s.c.TigerestHomeTransitions.cancel = () => cancelled++;
+    const library = {Id: 'lib', Type: 'CollectionFolder', CollectionType: 'tvshows', Name: '番剧'}; s.items.lib = library;
+    s.go('/home'); s.bridge.covering.emit(7, true, 'home'); assert.equal(cancelled, 1); assert.equal(s.pages.covering(), true); assert.equal(s.pages.page(), 'home');
+    // From the home, for a card that stands for a library: detail, then the library, then the home.
+    const opened = await s.ask('open', {to: 'item', id: 'show', item: {Type: 'Series', Name: '番'}, origin: 'home', libraryId: 'lib'});
+    assert.deepEqual([opened.ok, opened.data.moved, s.last('view').itemId], [true, true, 'show']); assert.deepEqual(s.calls.filter(([name]) => name === 'showItem'), [['showItem', 'show', 's1']]);
+    s.calls.length = 0; assert.deepEqual((await s.ask('back')).data, {handled: true}); assert.deepEqual(s.calls.filter(([name]) => ['back', 'replace'].includes(name)), [['replace', '/collectionfolder?parentId=lib&serverId=s1']]);
+    await s.ask('back'); assert.deepEqual(s.calls.at(-1), ['back']); assert.equal(s.last('view').name, 'home');
+    // Without a library: straight back to the home.
+    s.calls.length = 0; await s.ask('open', {to: 'item', id: 'show', origin: 'home'}); await s.ask('back'); assert.deepEqual(s.calls.filter(([name]) => ['back', 'replace', 'goHome'].includes(name)), [['back']]);
+    // From one work to the next, plain history.
+    await s.ask('open', {to: 'item', id: 'show', origin: 'detail'}); await s.ask('open', {to: 'item', id: 'episode', origin: 'detail'}); await s.ask('back'); assert.equal(s.last('view').itemId, 'show'); await s.ask('back');
+    assert.deepEqual((await s.ask('back')).data, {handled: false}, 'on the home there is nothing to go back to'); assert.deepEqual(flights, []);
+    s.bridge.covering.emit(7, false, ''); await s.c.TigerestHomeMotion.openItem({card: {item: {Id: 'show', Type: 'Series'}}, library: null, navigate: () => s.router.showItem(s.items.show), origin: 'home'}); assert.deepEqual(flights, ['poster'], 'the web page keeps its flights'); s.end();
+});
+test('open: only places of this server, and the ones of Emby by name', async () => {
+    const s = await made(); s.go('/home');
+    for (const path of ['//evil', '/\\evil', 'https://evil', '', 5]) assert.equal((await s.ask('open', {to: 'path', path})).data.code, 'invalid', String(path));
+    assert.equal((await s.ask('open', {to: 'constructor'})).data.code, 'invalid');
+    await s.ask('open', {to: 'genre', id: 'g', name: '科幻'}); assert.deepEqual(s.calls.filter(([name]) => name === 'show').at(-1), ['show', '/genre?parentId=g&serverId=s1']);
+    await s.ask('open', {to: 'home'}); assert.equal(s.last('view').name, 'home');
+    // A place that is open already brings no view.
+    s.router.goHome = () => {}; assert.equal((await s.ask('open', {to: 'home'})).data.moved, false); s.end();
+});
+test('windows: marked, told once, input only while one is really in the way', async () => {
+    const s = await made(), now = () => s.last('overlay'), count = () => s.sent('overlay').length;
+    s.bridge.covering.emit(7, true, 'home'); assert.equal(s.pages.active(), true);
+    const plain = s.put('div', {className: 'page'}); await wait(); assert.equal(plain.hasAttribute('data-tg-window'), false); assert.equal(count(), 1);
+    const settings = s.put('div', {id: 'tigerest-settings-overlay'}); await wait(); assert.deepEqual(now(), {open: true, input: true, why: 'settings'}); assert.equal(settings.getAttribute('data-tg-window'), 'settings'); assert.equal(s.pages.active(), false);
+    settings.hidden = true; s.look(); await wait(); assert.deepEqual(now(), {open: false, input: false, why: ''}); assert.equal(s.pages.active(), true);
+    const toasts = s.put('section', {className: 'toast-group'}); await wait(); assert.equal(now().open, false, 'an empty group is no message'); toasts.append(new Element('div')); s.look(); await wait(); assert.deepEqual(now(), {open: true, input: false, why: 'toast'}); assert.equal(s.pages.active(), true);
+    const dialog = s.put('dialog', {id: 'tigerest-messages'}); await wait(); assert.equal(now().why, 'toast', 'not opened yet'); dialog.open = true; s.look(); await wait(); assert.deepEqual(now(), {open: true, input: true, why: 'messages'});
+    dialog.open = false; dialog.classList.add('tg-leaving'); s.look(); await wait(); assert.equal(now().open, true); assert.equal(now().input, false, 'on its way out it is only seen'); dialog.remove(); toasts.children = []; s.look(); await wait(); assert.equal(now().open, false);
+    const emby = s.put('div', {className: 'dialogContainer'}), backdrop = s.put('div', {className: 'dialogBackdrop'}), box = new Element('div', {className: 'dialog'}); emby.append(box); s.look(); await wait(); assert.deepEqual(now(), {open: true, input: true, why: 'dialog'}); assert.ok(backdrop.hasAttribute('data-tg-window'));
+    emby.children = []; s.look(); await wait(); assert.equal(now().open, false, 'the frame that is left behind');
+    // A dialog of a script inside the page.
+    const inner = new Element('dialog'); inner.open = true; plain.append(inner); s.look(); await wait(); assert.deepEqual(now(), {open: true, input: true, why: 'dialog'}); inner.open = false; s.look(); await wait();
+    const frame = s.put('div'), modal = new Element('div', {role: 'dialog'}); frame.append(modal); s.look(); await wait(); assert.equal(now().why, 'dialog'); frame.remove(); s.look(); await wait(); assert.equal(now().open, false);
+    const before = count(); for (let i = 0; i < 5; i++) s.look(); await wait(); assert.equal(count(), before); s.end();
+});
+test('covering: the class, one style, and no keys while a video is up', async () => {
+    const s = await made(), on = () => s.documentElement.classList.contains('tg-native-cover'), seen = [];
+    s.pages.on('cover', ({on, page}) => seen.push(on ? page : ''));
+    s.bridge.covering.emit(6, true, 'home'); assert.equal(on(), false, 'another epoch');
+    s.bridge.covering.emit(7, true, 'home'); s.bridge.covering.emit(7, true, 'item'); assert.equal(on(), true); assert.equal(s.documentElement.querySelectorAll('#tigerest-native-cover').length, 1);
+    const {player} = await s.c.apiPromise; player.windowVisible.emit(true); assert.equal(s.pages.active(), false); assert.equal(s.pages.covering(), true); player.windowVisible.emit(false); assert.equal(s.pages.active(), true);
+    s.bridge.covering.emit(7, false, ''); assert.equal(on(), false); assert.equal(s.documentElement.querySelector('#tigerest-native-cover').disabled, true); assert.deepEqual(seen, ['home', 'item', '']); s.end();
+    const first = setup({early: true}); await wait(5); assert.equal(first.pages.covering(), true, 'said before attach had answered'); first.end();
+});
+test('places for the tour are those of the page on show', async () => {
+    const s = await made(); s.bridge.covering.emit(7, true, 'home');
+    await s.ask('anchors', {hero: {x: 1, y: 2, w: 3, h: 4, id: 'show'}, rail: {x: 0, y: 0, w: 5, h: 5}, bad: {x: 1}}); assert.equal(s.pages.anchor('hero').id, 'show'); assert.equal(s.pages.anchor('bad'), null);
+    await s.ask('anchors', {rail: null}); assert.equal(s.pages.anchor('rail'), null); s.bridge.covering.emit(7, true, 'item'); assert.equal(s.pages.anchor('hero'), null); s.end();
+});
+test('the bar follows the other scripts; their windows open by name', async () => {
+    const s = await made(); let told = 0;
+    s.c.TigerestMessages = {shown: true, unread: 3, open: () => true, report: item => { told = item.Id; return true; }}; s.c.TigerestUpdate = {shown: true, actionable: true, label: '有新版本', open: async () => {}}; s.c.TigerestWatch = {available: true, label: '一起看 · 2人', open: () => false};
+    s.pages.refreshBar(); s.pages.refreshBar(); await wait(5); const {messages, update, watch} = s.last('bar'); assert.deepEqual([messages, update, watch], [{shown: true, unread: 3}, {shown: true, actionable: true, label: '有新版本'}, {shown: true, label: '一起看 · 2人'}]);
+    const count = s.sent('bar').length; s.pages.refreshBar(); await wait(5); assert.equal(s.sent('bar').length, count);
+    const ui = open => s.ask('ui', open); assert.deepEqual((await ui({open: 'messages'})).data, {opened: true}); assert.deepEqual((await ui({open: 'update'})).data, {opened: true}); assert.deepEqual((await ui({open: 'watch'})).data, {opened: false});
+    await ui({open: 'report', id: 'film'}); assert.equal(told, 'film');
+    let section; s.c.tigerestOpenSettings = () => { section = 'client'; }; s.c.tigerestOpenMpvSettings = name => { section = name; }; await ui({open: 'settings'}); assert.equal(section, 'client'); await ui({open: 'mpvSettings', section: 'video'}); assert.equal(section, 'video');
+    assert.equal((await ui({open: 'comments', id: 'film'})).data.code, 'unavailable'); assert.equal((await ui({open: 'toString'})).data.code, 'invalid');
+    s.c.TigerestCommunity = {openDrawer: item => { told = item.Type; return true; }}; await ui({open: 'comments', id: 'film'}); assert.equal(told, 'Movie'); s.end();
+});
+test('marks go through Emby\'s own command, or straight to the server, and answer with the new state', async () => {
+    const s = await made();
+    assert.deepEqual((await s.ask('setPlayed', {id: 'film', played: true})).data, {itemId: 'film', played: true, favorite: false, positionTicks: 0, percent: 0, unplayed: 0, playCount: 1, lastPlayed: ''}); assert.deepEqual(JSON.parse(JSON.stringify(s.calls.find(([name]) => name === 'markPlayed'))), ['markPlayed', 'u1', ['film']]);
+    const ran = []; s.c.modules = {'./modules/itemcontextmenu.js': {default: {executeCommand: async (items, command) => { ran.push([items[0].Id, command]); return {command, updated: true}; }}}, './modules/common/itemmanager/itemmanager.js': {default: {getCommands: async options => [{id: 'markplayed', name: '标记', icon: '&#xe5ca;', dividerAfter: options.play}, {name: '没有编号'}]}}};
+    await s.ask('setFavorite', {id: 'film', favorite: true}); assert.deepEqual(ran, [['film', 'favorite']]); assert.ok(!s.calls.some(([name]) => name === 'favorite'));
+    const menu = (await s.ask('menu', {id: 'film', context: 'card'})).data; assert.deepEqual(menu.commands, [{id: 'markplayed', name: '标记', icon: '\ue5ca', divider: true}]); assert.equal(menu.item.Path, undefined);
+    assert.deepEqual((await s.ask('menuRun', {id: 'film', command: 'markplayed', rect: {x: 1, y: 1, w: 1, h: 1}})).data, {command: 'markplayed', updated: true});
+    s.c.modules['./modules/itemcontextmenu.js'].default.executeCommand = () => Promise.reject(); assert.deepEqual((await s.ask('menuRun', {id: 'film', command: 'delete'})).data, {command: '', updated: false}, 'closed without a choice'); s.end();
+});
+test('watched states and changes of the libraries come from the server\'s messages', async () => {
+    const s = await made(); s.fire(s.api, 'message', {MessageType: 'UserDataChanged', Data: {UserId: 'other', UserDataList: [{ItemId: 'film', Played: true}]}}); assert.deepEqual(s.sent('userData'), []);
+    s.fire(s.api, 'message', {MessageType: 'UserDataChanged', Data: {UserId: 'u1', UserDataList: [{ItemId: 'film', Played: true, PlaybackPositionTicks: 5}]}}); assert.deepEqual([s.last('userData').items[0].played, s.last('userData').items[0].positionTicks], [true, 5]);
+    for (const id of ['a', 'b']) s.fire(s.api, 'message', {MessageType: 'LibraryChanged', Data: {ItemsAdded: [id], CollectionFolders: ['lib']}}); assert.deepEqual(s.sent('library'), []); await wait(1050);
+    assert.deepEqual(s.sent('library'), [{added: ['a', 'b'], updated: [], removed: [], folders: ['lib']}]); s.end();
+});
+test('Emby loads the bridge as a plugin only where it is there', () => {
+    const registered = new Map(), load = extra => {
+        const c = {console: {info() {}, warn() {}}, AbortController, URL, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, location: {protocol: 'qrc:', origin: 'qrc://', pathname: '/', host: ''},
+            jmpInfo: {version: 'test', settings: {main: {}}}, NativeShell: {AppHost: {}}, localStorage: {getItem: () => null, setItem() {}}, define: (id, needs, factory) => registered.set(id, factory), ...extra};
+        c.window = c.globalThis = c; vm.runInNewContext(read('embycompat.js'), c); return c;
+    };
+    const list = c => [...c.appStartInfo.plugins];
+    assert.ok(!list(load({})).includes('native-pages')); assert.ok(list(load({_nativePagesPlugin: class {}})).includes('tigerest/native-pages.js'));
+    let given; load({_nativePagesPlugin: class { constructor(services) { given = services; } }});
+    const Plugin = registered.get('tigerest/native-pages.js')({default: 'manager'}, 'events', {default: 'router'}, 'player', 'views', 'settings'); new Plugin();
+    assert.deepEqual({...given}, {connectionManager: 'manager', events: 'events', appRouter: 'router', playbackManager: 'player', viewManager: 'views', userSettings: 'settings'});
+});

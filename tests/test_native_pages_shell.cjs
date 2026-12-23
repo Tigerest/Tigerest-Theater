@@ -1,0 +1,217 @@
+// What the window does around the native pages: layers, focus, keys, the one way back, remote control,
+// zoom, the startup cover, reloads and the switch. The page and the stage are stand-ins.
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {setTimeout:delay}=require('node:timers/promises');
+const withNative=require('./native_pages_browser.cjs');
+const {clientLog}=withNative;
+const stage=path.join(__dirname,'fixtures/native-pages/shell/stage.qml');
+
+const page=`<!doctype html><meta charset="utf-8"><title>fixture</title>
+<style>html,body{margin:0;background:transparent}body.other{background:#3a6!important;min-height:100vh}#window{position:fixed;left:40px;top:40px;width:200px;height:100px;background:#fff;display:none}</style>
+<body><div id="window"></div><script>
+let epoch=0,native=null;
+const asked=[],covers=[],answers={back:{handled:true}},keys=[];
+document.addEventListener('keydown',event=>keys.push(event.key));
+async function start(){
+    native=(await window.apiPromise).nativePages;
+    window.api.system.hello('fixture');   // a remote's keys go to the page from now on
+    native.requested.connect((from,id,method,json)=>{asked.push([method,JSON.parse(json)]);native.answer(from,id,true,JSON.stringify(answers[method]??{}));});
+    native.covering.connect((from,on,name)=>{
+        covers.push([on,name]);
+        for(const node of [document.documentElement,document.body])on?node.style.setProperty('background','transparent','important'):node.style.removeProperty('background');
+    });
+    const answer=await new Promise(done=>native.attach({protocol:1,kind:'emby',version:'4.9.3.0',origin:location.origin,methods:['open','back','ui']},done));
+    epoch=answer.epoch;
+    return answer;
+}
+const say=(topic,data)=>native.publish(epoch,topic,JSON.stringify(data));
+function show(name){document.body.className=name==='other'?'other':'';say('view',{seq:++show.seq,name,phase:'shown'});}
+show.seq=0;
+function open(input=true){document.getElementById('window').style.display='block';say('overlay',{open:true,input,why:'dialog'});}
+function close(){document.getElementById('window').style.display='none';say('overlay',{open:false,input:false,why:''});}
+</script></body>`;
+const routes={'/':{type:'text/html; charset=utf-8',body:page}};
+const SIGNED_IN={key:'a|s|u',signedIn:true};
+const BLUE='#204060',RED='#c04020',WHITE='#ffffff',GREEN='#33aa66';
+
+async function shell({call,evaluate,native,url,profile}){
+    const asked=()=>evaluate('asked.splice(0)');
+    const told=async()=>(await native.evaluate('(() => { const list = asked; asked = []; return list })()')).value;
+    const covered=async(name='home')=>{
+        const answer=await evaluate('start()');
+        assert.equal(answer.accepted,true,JSON.stringify(answer));
+        await evaluate(`say('session',${JSON.stringify(SIGNED_IN)});show('${name}')`);
+        return native.until(s=>s.active&&s.page===name,name+' is shown');
+    };
+
+    // ---- before anybody says anything ----
+    let now=await native.state();
+    assert.equal(now.enabled,true);
+    assert.ok(now.stage,'the stage is there');
+    assert.deepEqual([now.covering,now.active,now.web.enabled,now.web.z],[false,false,true,100]);
+    const chrome=now.window.chrome;
+    now=await native.until(s=>!s.startupCover,'the startup cover goes without a native page');
+
+    // ---- it covers ----
+    now=await covered();
+    assert.deepEqual([now.web.enabled,now.web.visible,now.web.z,now.web.focus],[false,true,100,false]);
+    assert.equal(now.focus.name,'list','the stage has the keyboard');
+    assert.deepEqual(await evaluate('covers.splice(0)'),[[true,'home']]);
+    assert.equal(await evaluate('document.hidden'),false,'the page goes on running');
+    const square=(await native.find('square'))[0];
+    assert.deepEqual([square.x,square.y],[40,40+chrome],'right below the title bar');
+    const spots=[[60,60+chrome],[600,400]];
+    const painted=async(expected,what)=>{
+        let seen;
+        for(let i=0;i<40;i++,await delay(50))if(String(seen=await native.colours(spots))===String(expected))return;
+        assert.deepEqual(seen,expected,what);
+    };
+    await painted([RED,BLUE],'the native page');
+    await native.clickItem('square');
+    assert.deepEqual(await told(),['click']);
+
+    // ---- one way back ----
+    await native.key('Escape');
+    assert.deepEqual(await told(),['back']);
+    assert.deepEqual(await asked(),[['back',{}]]);
+    await native.evaluate('menuOpen = true');
+    await native.key('Escape');
+    assert.equal((await native.state()).stage.menuOpen,false);
+    assert.deepEqual([await told(),await asked()],[['back'],[]],'what is open in the stage closes first');
+    for(const back of [()=>native.key('Backspace'),()=>native.key('Left','alt'),()=>native.key('Back'),()=>native.click(600,400,'back'),()=>native.host(['back'])]){
+        await back();
+        assert.deepEqual([await told(),await asked()],[['back'],[['back',{}]]],String(back));
+    }
+    await native.evaluate('field.forceActiveFocus()');
+    await native.type('ab/');
+    await native.key('Backspace');
+    assert.equal((await native.state()).stage.text,'ab','a text field keeps its keys');
+    assert.deepEqual([await told(),await asked()],[[],[]]);
+    await native.key('Escape');
+    assert.deepEqual([await told(),await asked()],[['back'],[['back',{}]]]);
+    await native.evaluate('menuOpen = false, asked = []');
+    assert.deepEqual(await evaluate('keys.splice(0)'),[],'the page hears no key');
+
+    // ---- the client's keys, remote control ----
+    await native.key(',','ctrl');await native.key('O','ctrl');
+    assert.deepEqual(await asked(),[['ui',{open:'settings'}],['ui',{open:'localFiles'}]]);
+    await native.evaluate('(list => list.forceActiveFocus())(children[2])');
+    await native.key('/');
+    await native.host(['left','play_pause','home','search']);
+    assert.deepEqual(await told(),['search','left','home','search']);
+    assert.deepEqual(await asked(),[['open',{to:'home'}]],'only what the stage left alone');
+
+    // ---- zoom ----
+    await native.key('=','ctrl');
+    now=await native.until(s=>s.web.zoom===1.1,'Ctrl+= zooms');
+    assert.equal(now.stage.zoom,1.1);
+    await native.wheel(600,400,-2,'ctrl');
+    now=await native.until(s=>s.web.zoom===0.9,'Ctrl+wheel zooms');
+    await native.key('0','ctrl');
+    await native.until(s=>s.web.zoom===1&&s.stage.zoom===1,'Ctrl+0');
+
+    // ---- a window of the page above it ----
+    await evaluate('covers.length=0,open()');
+    now=await native.until(s=>!s.active,'the window of the page has the input');
+    assert.deepEqual([now.covering,now.web.enabled,now.web.z,now.web.focus],[true,true,160,true]);
+    assert.deepEqual(await evaluate('covers'),[],'its own pages stay hidden');
+    await painted([WHITE,BLUE],'the window over the native page');
+    await native.host(['left']);
+    assert.deepEqual(await told(),[]);
+    await evaluate('close()');
+    now=await native.until(s=>s.active,'and gives it back');
+    assert.deepEqual([now.web.enabled,now.web.z,now.focus.name],[false,100,'list']);
+    await evaluate('open(false)');
+    now=await native.until(s=>s.web.z===160,'a toast is seen');
+    assert.deepEqual([now.active,now.web.enabled,now.focus.name],[true,false,'list']);
+    await native.clickItem('square');
+    assert.deepEqual(await told(),['click'],'and takes no click');
+    await evaluate('close()');
+    await native.until(s=>s.web.z===100,'the toast is gone');
+
+    // ---- playback, professional mode ----
+    const set=(name,value)=>native.evaluate(`hostWindow.${name} = ${value}`,'windowChrome');
+    await set('nativeVideoVisible',true);
+    now=await native.state();
+    assert.deepEqual([now.active,now.web.enabled,(await native.find('square')).length],[false,false,0],'the video alone');
+    await native.key('Escape');
+    assert.deepEqual([await told(),await asked()],[[],[]]);
+    await set('nativeVideoVisible',false);
+    now=await native.state();
+    assert.deepEqual([now.active,now.web.enabled,now.focus.name],[true,false,'list'],'the keyboard comes back after playback');
+    await evaluate('covers.length=0');
+    await native.evaluate('hostWindow.proVideoRect = Qt.rect(0, 0, 640, 360)','windowChrome');
+    await set('proModeActive',true);
+    await set('nativeVideoVisible',true);
+    now=await native.state();
+    assert.deepEqual([now.covering,now.active,now.web.enabled],[false,false,true],'professional mode is a web page');
+    await set('nativeVideoVisible',false);
+    await set('proModeActive',false);
+    assert.equal((await native.state()).active,true);
+    assert.deepEqual(await evaluate('covers'),[[false,''],[true,'home']]);
+
+    // ---- a page of the web ----
+    await evaluate(`show('other')`);
+    now=await native.until(s=>!s.covering,'the page itself');
+    assert.deepEqual([now.active,now.web.enabled,now.web.focus],[false,true,true]);
+    await painted([GREEN,GREEN],'the page itself');
+    for(let i=0;i<20&&(await native.find('square')).length;i++)await delay(50);
+    assert.equal((await native.find('square')).length,0,'nothing is left to paint');
+    await native.key('Left','alt');
+    assert.deepEqual([await told(),await asked()],[[],[]],'back is the history of the view here, as ever');
+    // Pages a native page opened were never clicked on: Chromium's own Back would leave the document.
+    await evaluate(`history.pushState(1,'','#one');history.pushState(2,'','#two')`);
+    await native.key('Left','alt');
+    for(let i=0;i<40&&await evaluate('location.hash')!=='#one';i++)await delay(50);
+    assert.equal(await evaluate('location.hash'),'#one');
+    await native.key('Right','alt');
+    for(let i=0;i<40&&await evaluate('location.hash')!=='#two';i++)await delay(50);
+    assert.equal(await evaluate('location.hash'),'#two');
+
+    // ---- another document ----
+    await evaluate(`show('home');window.old=true`);
+    await native.until(s=>s.active,'home again');
+    const before=(await native.state()).epoch;
+    await native.key('F5');
+    for(let i=0;i<100;i++){if(await evaluate('!window.old&&document.readyState==="complete"').catch(()=>false))break;await delay(50);}
+    now=await native.state();
+    assert.deepEqual([now.connected,now.covering,now.active],[false,false,false],'nothing of the old page is left');
+    now=await covered('wall');
+    assert.equal(now.epoch,before+1);
+    // An aborted navigation, such as a download, is no other page.
+    // ---- the page's process ends ----
+    await evaluate('window.old=true');
+    call('Page.crash').catch(()=>{});
+    await delay(300);
+    let alive=false;
+    for(let i=0;i<100&&!alive;i++){alive=await Promise.race([evaluate('!window.old&&document.readyState==="complete"').catch(()=>false),delay(1000).then(()=>false)]);if(!alive)await delay(50);}
+    assert.ok(alive,'it is loaded again');
+    assert.match(clientLog(profile),/The web page's process ended/);
+    await covered('item');
+
+    // ---- the switch ----
+    await evaluate(`window.old=true;api.settings.setValue('main','nativePages',false)`);
+    for(let i=0;i<100;i++){if(await evaluate('!window.old&&document.readyState==="complete"').catch(()=>false))break;await delay(50);}
+    assert.deepEqual(await evaluate(`start().then(({accepted,reason})=>({accepted,reason}))`),{accepted:false,reason:'off'});
+    now=await native.state();
+    assert.deepEqual([now.enabled,now.stage,now.covering,now.web.enabled,now.web.z],[false,null,false,true,100]);
+    await evaluate(`window.old=true;api.settings.setValue('main','nativePages',true)`);
+    for(let i=0;i<100;i++){if(await evaluate('!window.old&&document.readyState==="complete"').catch(()=>false))break;await delay(50);}
+    await covered();
+    console.log('native pages: the window around them');
+}
+
+async function broken({evaluate,native,profile}){
+    const now=await native.until(s=>!s.startupCover,'the web page is shown');
+    assert.deepEqual([now.enabled,now.stage],[false,null]);
+    assert.equal((await evaluate('start()')).reason,'stage');
+    const log=clientLog(profile);
+    assert.equal(log.match(/Native pages are off, the web pages are used/g)?.length,1);
+    console.log('native pages: a stage that does not load leaves the web pages');
+}
+
+(async()=>{
+    await withNative(routes,shell,{stage,shots:process.env.TIGEREST_SHELL_SHOTS||''});
+    await withNative(routes,broken,{stage:path.join(__dirname,'fixtures/native-pages/shell/none.qml')});
+})().catch(error=>{console.error(error);process.exitCode=1;});

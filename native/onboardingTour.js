@@ -40,7 +40,19 @@
 
     // ---- Page state -------------------------------------------------------
 
+    // Under a native page (nativePages.js) this page is hidden, and the native one says where its things
+    // are: anchors by the id of the step, 'hero' with the id of the work on the poster. A target is then
+    // {anchor: id} instead of an element.
+    const native = () => window.TigerestNativePages?.covering?.() ? window.TigerestNativePages : null;
+    const nativePage = name => { const pages = native(), view = pages?.view(); return pages?.page() === name && view?.name === name && view.phase === 'shown' ? pages : null; };
+    function boxOf(node) {
+        if (!node.anchor) return node.getBoundingClientRect();
+        const {x, y, w, h, radius} = native()?.anchor(node.anchor) || {x: 0, y: 0, w: 0, h: 0};
+        return {left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, radius};
+    }
+
     function shown(node) {
+        if (node?.anchor) return boxOf(node).width >= 2;
         if (!node?.isConnected || node.closest?.('[hidden],.hide')) return false;
         const rect = node.getBoundingClientRect();
         if (rect.width < 2 || rect.height < 2) return false;
@@ -48,9 +60,11 @@
         return style.visibility !== 'hidden' && style.display !== 'none';
     }
     const find = selector => Array.from(document.querySelectorAll(selector)).find(node => shown(node) && !session?.root.contains(node)) || null;
+    const targetOf = step => native() ? [step.id, step.anchor].filter(Boolean).map(anchor => ({anchor})).find(shown) || null : find(step.target);
     const motionBusy = () => !!window.TigerestHomeMotion?.busy;
     function homeReady() {
         if (!document.body?.classList.contains('tg-home-active')) return false;
+        if (native()) return !!nativePage('home') && ['ready', 'empty'].includes(window.TigerestHomeModel?.current?.state);
         const home = find('.tg-home');
         if (!home?.classList.contains('tg-entered') || !home.querySelector('.tg-library')) return false;
         if (home.classList.contains('tg-ready')) return true;
@@ -58,7 +72,7 @@
         const status = home.querySelector('.tg-home-status');
         return !!status && !status.hidden && /还没有/.test(status.textContent);
     }
-    const detailRoot = () => find('.itemDetailPage,.view-item-item,#itemDetailPage');
+    const detailRoot = () => native() ? nativePage('item') : find('.itemDetailPage,.view-item-item,#itemDetailPage');
     const playbackVisible = () => !!find('.view-videoosd-videoosd,.videoOsdPage,#videoOsdPage');
     // Dialogs, menus and startup notices on screen come first. A window that is
     // covered or minimized does not wait: the first card waits for the user.
@@ -66,7 +80,7 @@
         if (motionBusy()) return true;
         const modal = '#tigerest-client-menu,#tigerest-settings-overlay,dialog[open],.dialogContainer .dialog,[aria-modal="true"],[role="dialog"],[role="alertdialog"]';
         return Array.from(document.querySelectorAll(modal)).some(node => {
-            if (!shown(node) || session?.root.contains(node)) return false;
+            if (!shown(node) || session?.root.contains(node) || node.closest('.tg-leaving')) return false;
             const rect = node.getBoundingClientRect();
             return rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
         });
@@ -213,7 +227,7 @@
                 body: `播放时按 ${proKey}，或点控制栏上的面板图标：画面缩到左上，右边实时调画质、补帧、色彩、字幕和弹幕，下面显示帧率和负载统计。再按一次 F2 返回。`,
                 artBody: `播放时按 ${proKey}，或点控制栏上的面板图标：① 画面缩到左上，② 右边实时调画质、补帧、色彩、字幕和弹幕，③ 下面显示帧率和负载统计。再按一次 F2 返回。`},
             interpolation,
-            {id: 'end', target: '#tigerest-mpv-settings-button', optionalTarget: true, placement: header, title: '引导结束',
+            {id: 'end', target: '#tigerest-mpv-settings-button', anchor: 'client', optionalTarget: true, placement: header, title: '引导结束',
                 body: '想再看一遍：点「客户端 → 客户端设置」里的「重新打开引导」。祝观影愉快！'}
         ].filter(Boolean);
     }
@@ -263,7 +277,8 @@
 #tigerest-tour .tgt-button:focus-visible,#tigerest-tour .tgt-close:focus-visible{outline:2px solid var(--tgt-accent);outline-offset:2px}
 #tigerest-tour [hidden]{display:none!important}
 @media (pointer:coarse){#tigerest-tour .tgt-button{min-height:42px;padding:8px 18px}#tigerest-tour .tgt-close{width:40px;height:40px;top:4px;right:4px}}
-@media (prefers-reduced-motion:reduce){#tigerest-tour .tgt-spot,#tigerest-tour .tgt-bubble{transition:none!important}#tigerest-tour .tgt-spinner{animation-duration:2.4s}}`;
+@media (prefers-reduced-motion:reduce){#tigerest-tour .tgt-spot,#tigerest-tour .tgt-bubble{transition:none!important}#tigerest-tour .tgt-spinner{animation-duration:2.4s}}
+html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){transition:none!important}`;
 
     function element(tag, className, text) {
         const node = document.createElement(tag);
@@ -273,7 +288,7 @@
     }
     function lightPage() {
         // Android and iPhone/iPad keep their pages dark (webAppearance.js).
-        if (window.tigerestAndroidApi || window.tigerestIPadApi) return false;
+        if (window.tigerestAndroidApi || window.tigerestIPadApi || native()) return false;
         const match = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(getComputedStyle(document.body).color || '');
         if (!match) return false;
         const [r, g, b] = match.slice(1, 4).map(value => Number(value) / 255);
@@ -339,7 +354,7 @@
         return header && ['fixed', 'sticky'].includes(getComputedStyle(header).position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
     }
     function spotRect(node) {
-        const rect = node.getBoundingClientRect(), pad = 8, edge = 4;
+        const rect = boxOf(node), pad = 8, edge = 4;
         const left = Math.max(edge, rect.left - pad), right = Math.min(innerWidth - edge, rect.right + pad);
         let top = Math.max(edge, rect.top - pad), bottom = Math.min(innerHeight - edge, rect.bottom + pad);
         // A block taller than the window (the comments): light its top part below
@@ -352,7 +367,7 @@
             }
         }
         if (right - left < 12 || bottom - top < 12) return null;
-        const radius = clamp((parseFloat(getComputedStyle(node).borderTopLeftRadius) || 6) + pad / 2, 8, 20);
+        const radius = clamp((node.anchor ? rect.radius || 6 : parseFloat(getComputedStyle(node).borderTopLeftRadius) || 6) + pad / 2, 8, 20);
         return {left, top, right, bottom, width: right - left, height: bottom - top, radius};
     }
     const sameRect = (a, b) => a === b || (!!a && !!b && ['left', 'top', 'width', 'height'].every(key => Math.abs(a[key] - b[key]) < 0.5));
@@ -452,13 +467,14 @@
         s.frame = requestAnimationFrame(() => follow(s));
         const step = s.current?.step;
         let target = s.current?.target;
-        if (target && !shown(target)) target = s.current.target = step?.target ? find(step.target) : null;
+        if (target && !shown(target)) target = s.current.target = step?.target ? targetOf(step) : null;
         const rect = target ? spotRect(target) : s.waitTarget && shown(s.waitTarget) ? spotRect(s.waitTarget) : null;
         if (!sameRect(rect, s.spot) || innerWidth !== s.width || innerHeight !== s.height) {
             s.spot = rect; s.width = innerWidth; s.height = innerHeight; layout(s);
         }
     }
     function reveal(node) {
+        if (node.anchor) return;
         const rect = node.getBoundingClientRect(), header = node.closest('.skinHeader, .tg-detail-bar') ? 0 : headerBottom();
         if (rect.top >= header + 8 && rect.bottom <= innerHeight - 8 && rect.left >= 0 && rect.right <= innerWidth) return;
         // At once: the lit area glides there anyway, and smooth scrolling stalls
@@ -506,12 +522,13 @@
         }
         if (step.context === 'detail') {
             if (s.openedDetail && detailRoot() && !motionBusy()) return true;
-            const hero = find('.tg-home-hero');
+            // A native home has only just been told that the tour is here.
+            const over = native(), hero = over ? await waitFor(() => over.anchor('hero')?.id && over.anchor('hero'), debug.stepWaitMs, token) : find('.tg-home-hero');
             if (!homeReady() || !hero || hero.disabled) return false;
-            showWaiting(s, '正在打开作品页…', find('.tg-home-stage'));
-            hero.click();
+            showWaiting(s, '正在打开作品页…', over ? {anchor: 'hero'} : find('.tg-home-stage'));
+            if (over) over.methods.open({to: 'item', id: hero.id, origin: 'home'}).catch(() => { /* the step is left out */ }); else hero.click();
             const opened = await waitFor(() => !motionBusy() && !document.body.classList.contains('tg-home-active')
-                && detailRoot() && find('.mainDetailButtons'), debug.pageWaitMs, token);
+                && detailRoot() && (native() || find('.mainDetailButtons')), debug.pageWaitMs, token);
             s.openedDetail = !!opened;
             return !!opened;
         }
@@ -536,7 +553,7 @@
                 if (step.toTop) scrollToTop();
                 let target = null;
                 if (step.target) {
-                    target = await waitFor(() => find(step.target), step.optionalTarget ? 600 : debug.stepWaitMs, token);
+                    target = await waitFor(() => targetOf(step), step.optionalTarget ? 600 : debug.stepWaitMs, token);
                     if (!live(token)) return;
                     if (target) reveal(target);
                     if (target && !spotRect(target)) target = null;

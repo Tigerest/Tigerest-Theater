@@ -1235,6 +1235,7 @@ QString SystemComponent::getNativeShellScript()
   QStringList scriptPaths = {
     ":/qtwebchannel/qwebchannel.js",
     ":/web-client/extension/serverKind.js",
+    ":/web-client/extension/liveMotion.js",
     ":/web-client/extension/mpvVideoPlayer.js",
     ":/web-client/extension/mpvAudioPlayer.js",
     ":/web-client/extension/inputPlugin.js",
@@ -1272,6 +1273,11 @@ QString SystemComponent::getNativeShellScript()
     ":/web-client/extension/librarySearch.js",
     ":/web-client/extension/animeIndex.js",
     ":/web-client/extension/animeWall.js",
+    // The bridge, then what feeds each native page; the plugin that hands them Emby's services is in embycompat.js.
+    ":/web-client/extension/nativePages.js",
+    ":/web-client/extension/homeModel.js",
+    ":/web-client/extension/wallModel.js",
+    ":/web-client/extension/workModel.js",
     // Before embycompat.js, which puts Emby's settings pages into the client's window.
     ":/web-client/extension/embySettings.js",
     ":/web-client/extension/embycompat.js",

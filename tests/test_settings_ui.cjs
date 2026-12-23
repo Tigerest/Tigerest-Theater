@@ -28,7 +28,7 @@ withBrowser({
  // The injected Qt shell must finish wiring native settings before this fixture replaces its boundary.
  window.fixtureReady=Promise.resolve(window.initCompleted).then(()=>{
  window.saves=[];window.resets=[];window.confirm=()=>true;window.initCompleted=Promise.resolve();
- const defaults=${JSON.stringify(defaults)};
+ const defaults=${JSON.stringify(defaults)};defaults.appearance.motion='off';
  window.jmpInfo={sections:${JSON.stringify(sections.map(s=>({key:s.section,order:s.order})))},settingsDescriptions:${JSON.stringify(descriptions)},settings:{},mpvConfigMode:'embedded',mpvConfigDir:'内置配置'};
  for(const section of Object.keys(defaults))jmpInfo.settings[section]=new Proxy({...defaults[section]},{set(target,key,value){saves.push([section,key,value]);target[key]=value;return true}});
  const shortcut=(id,group,title,defaults,more)=>({id,group,title,help:'',command:id,defaults,keys:[...defaults],custom:false,requires:'',available:true,...more});

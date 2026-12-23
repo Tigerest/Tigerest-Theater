@@ -110,12 +110,10 @@ bool EventFilter::eventFilter(QObject* watched, QEvent* event)
         // to prevent WebEngine from interpreting press-without-release as a long-press
         if (event->type() == QEvent::MouseButtonRelease)
         {
-          QQuickItem* webView = window->findChild<QQuickItem*>("web");
-
           if (mouseEvent->button() == Qt::BackButton)
-            QMetaObject::invokeMethod(webView, "goBack");
+            QMetaObject::invokeMethod(window, "goBack"); // webview.qml: the native page first, then the web page
           else
-            QMetaObject::invokeMethod(webView, "goForward");
+            QMetaObject::invokeMethod(window, "goForward");
         }
         return true;
       }

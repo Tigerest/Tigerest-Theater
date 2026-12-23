@@ -31,7 +31,7 @@ async function run() {
         fixedPort=listener.address().port;await new Promise(r=>listener.close(r));
         const config=path.join(profile,'profiles',profileId);fs.mkdirSync(config,{recursive:true});
         fs.writeFileSync(path.join(config,'profile.json'),JSON.stringify({name:profileName}));
-        fs.writeFileSync(path.join(config,'Tigerest Theater.conf'),JSON.stringify({version:10,sections:{main:{enableWindowsTrayIcon:false},path:{startupurl_desktop:fixtureUrl}}}));
+        fs.writeFileSync(path.join(config,'Tigerest Theater.conf'),JSON.stringify({version:10,sections:{main:{enableWindowsTrayIcon:false,nativePages:false},path:{startupurl_desktop:fixtureUrl}}}));
     }
     const args=webengine?['--config-dir',profile,'--profile',profileName,'--disable-gpu','--remote-debugging-port','127.0.0.1:'+fixedPort]
         :['--headless','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+profile,fixtureUrl];

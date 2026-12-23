@@ -32,6 +32,10 @@
 #include "settings/SettingsComponent.h"
 #include "settings/SettingsSection.h"
 #include "ui/EventFilter.h"
+#include "ui/NativePages.h"
+#ifdef TIGEREST_NATIVE_PAGES
+#include "NativeKit.h"
+#endif
 #include "ui/WindowManager.h"
 #include "Globals.h"
 #include "ui/ErrorMessage.h"
@@ -621,6 +625,20 @@ int main(int argc, char *argv[])
     Globals::SetContextProperty("components", &ComponentManager::Get().getQmlPropertyMap());
     // QML only: the web channel never sees it (see SettingsComponent::setValue).
     Globals::SetContextProperty("hostSettings", new HostSettings(engine));
+    auto* nativePages = NativePages::Get().host();
+    Globals::SetContextProperty("nativePages", nativePages);
+#ifdef TIGEREST_NATIVE_PAGES
+    NativeKit::Options pictures;
+    pictures.folder = ProfileManager::activeProfile().cacheDir("pictures");
+    pictures.userAgent = SystemComponent::Get().getUserAgent().toUtf8();
+    pictures.ignoreTlsErrors = [] { return SettingsComponent::Get().ignoreSSLErrors(); };
+    NativeKit::install(engine, pictures);
+    for (const QString& topic : NativeKit::topics())
+      NativePages::Get().setRawConsumer(topic, &NativeKit::consume);
+    QObject::connect(nativePages, &NativePagesHost::reset, nativePages, &NativeKit::forget);
+#else
+    nativePages->fail(QStringLiteral("this build has no native pages"));
+#endif
 
     // the only way to detect if QML parsing fails is to hook to this signal and then see
     // if we get a valid object passed to it. Any error messages will be reported on stderr

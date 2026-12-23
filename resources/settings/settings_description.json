@@ -153,6 +153,13 @@
         "default": true
       },
       {
+        "value": "nativePages",
+        "display_name": "原生页面（首页、海报墙、作品页）",
+        "help": "首页、海报墙、新番时间表、作品和单集详情由客户端自己画，动画更流畅；其他页面仍是网页。只对 Emby 服务器生效；关闭后回到网页版，切换时页面会重新载入。",
+        "default": true,
+        "platforms": [ "windows", "osx", "linux" ]
+      },
+      {
         "value": "enableInputRepeat",
         "display_name": "允许按键连发",
         "help": "按住方向键等控制键时连续触发对应操作。",
@@ -231,6 +238,14 @@
         "default": "#FFB638",
         "display_name": "主题色",
         "help": "选中项、播放进度和键盘焦点用的颜色，首页、海报墙、新番时间表、详情页和播放界面一起变。默认日光橙。"
+      },
+      {
+        "value": "motion",
+        "default": "full",
+        "display_name": "动态效果",
+        "help": "完整：全部动画。简洁：去掉卡片倾斜、光泽和依次出现，保留重新排列和淡入淡出。关闭：只留短暂的淡入淡出。系统开启「减少动态效果」时按关闭处理。",
+        "possible_values": [["full", "完整"], ["calm", "简洁"], ["off", "关闭"]],
+        "platforms": [ "windows", "osx", "linux" ]
       }
     ]
   },

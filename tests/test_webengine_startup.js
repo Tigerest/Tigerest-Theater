@@ -53,7 +53,7 @@ async function run(executable, allowBrowserZoom, accelerated = false, fenceSync 
     fs.writeFileSync(path.join(profile, 'Tigerest Theater.conf'), JSON.stringify({
         version: configVersion,
         sections: {
-            main: { allowBrowserZoom, enableWindowsTrayIcon: false },
+            main: { allowBrowserZoom, enableWindowsTrayIcon: false, nativePages: false },
             path: { startupurl_desktop: 'about:blank' },
         },
     }));

@@ -24,7 +24,7 @@ const configVersion=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../resour
   fs.writeFileSync(path.join(profile, 'Tigerest Theater.conf'), JSON.stringify({
     version: configVersion,
     sections: {
-      main: { enableWindowsTrayIcon: false },
+      main: { enableWindowsTrayIcon: false, nativePages: false },
       path: { startupurl_desktop: 'about:blank' },
     },
   }));

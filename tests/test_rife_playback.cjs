@@ -97,7 +97,7 @@ async function devtools(url) {
     mp.set_property_native('user-data/test-hook-ready',true)`);
     fs.writeFileSync(path.join(profile,'profile.json'),JSON.stringify({name:id}));
     fs.writeFileSync(path.join(profile,'Tigerest Theater.conf'),JSON.stringify({version:configVersion,sections:{
-        video:{aiRife:!baseline,hardwareDecoding:'safe'},mpv:{renderBackend,shaderPreset:'default'}
+        main:{nativePages:false},video:{aiRife:!baseline,hardwareDecoding:'safe'},mpv:{renderBackend,shaderPreset:'default'}
     }}));
     const reservation=net.createServer();const port=await listen(reservation);
     await new Promise(resolve=>reservation.close(resolve));

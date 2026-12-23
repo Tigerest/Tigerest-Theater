@@ -18,7 +18,7 @@ async function run(){
  <script>document.querySelector('#avatar').onchange=async e=>{const f=e.target.files[0];window.selectedFile=f&&{name:f.name,bytes:Array.from(new Uint8Array(await f.arrayBuffer()))};};</script></body></html>`);});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
  fs.writeFileSync(path.join(profile,'profile.json'),JSON.stringify({name:id}));
- fs.writeFileSync(path.join(profile,'Tigerest Theater.conf'),JSON.stringify({version:configVersion,sections:{main:{enableWindowsTrayIcon:false},path:{startupurl_desktop:url}}}));
+ fs.writeFileSync(path.join(profile,'Tigerest Theater.conf'),JSON.stringify({version:configVersion,sections:{main:{enableWindowsTrayIcon:false,nativePages:false},appearance:{motion:'off'},path:{startupurl_desktop:url}}}));
  const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));
  const child=spawn(exe,['--config-dir',root,'--profile',id,'--disable-gpu','--remote-debugging-port','127.0.0.1:'+port],{cwd:path.dirname(exe),stdio:['ignore','pipe','pipe']});
  let diagnostics='',socket;child.stdout.on('data',d=>diagnostics=(diagnostics+d).slice(-5000));child.stderr.on('data',d=>diagnostics=(diagnostics+d).slice(-5000));

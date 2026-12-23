@@ -74,6 +74,11 @@ foreach(COMP ${components})
 	list(APPEND QT6_CFLAGS ${${mod}_EXECUTABLE_COMPILE_FLAGS})
 endforeach(COMP ${components})
 
+# Qt6::GuiPrivate (the native pages: rhi/qrhi.h) comes with Gui up to 6.9 and is a package of its own from 6.10 on.
+if(NOT TARGET Qt6::GuiPrivate)
+  find_package(Qt6 QUIET OPTIONAL_COMPONENTS GuiPrivate)
+endif()
+
 if(QT6_CFLAGS)
 	list(REMOVE_DUPLICATES QT6_CFLAGS)
   if(WIN32)
