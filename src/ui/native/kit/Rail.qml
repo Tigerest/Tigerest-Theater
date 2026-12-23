@@ -43,16 +43,19 @@ FocusScope {
     function focusOn(index, reason) {
         if (index < 0 || index >= row.count) return false;
         focusIndex = index;
+        how = reason === undefined ? Qt.TabFocusReason : reason;
         reveal(index);
         const item = row.itemAt(index);
-        if (item) item.forceActiveFocus(reason === undefined ? Qt.TabFocusReason : reason);
+        if (item) item.forceActiveFocus(how);
         return item !== null;
     }
     Keys.onLeftPressed: event => { event.accepted = focusOn(focusIndex - 1) }
     Keys.onRightPressed: event => { event.accepted = focusOn(focusIndex + 1) }
-    // The one that had the keyboard is gone: the one in its place has it.
+    // The one that had the keyboard is gone: the one in its place has it, and shows it only if the other one did. When other works
+    // come in a wave it is made a moment later.
+    property int how: Qt.TabFocusReason
     readonly property bool bare: activeFocus && row.count > 0 && Window.activeFocusItem === rail
-    onBareChanged: if (bare) Qt.callLater(() => { if (rail.bare) rail.focusOn(Math.min(rail.focusIndex, row.count - 1)) })
+    onBareChanged: if (bare) Qt.callLater(() => { if (rail.bare) rail.focusOn(Math.min(rail.focusIndex, row.count - 1), rail.how) })
     onMostChanged: if (flick.contentX > most) glideTo(most)
 
     HoverHandler { id: over }
@@ -81,17 +84,20 @@ FocusScope {
             cellWidth: rail.cellWidth; cellHeight: rail.cellHeight; gapX: rail.gap
             view: Qt.rect(flick.contentX - rail.edge, 0, flick.width, rail.cellHeight)
             busy: Ui.busy
+            onItemGone: (index, item) => { if (item.focus) rail.how = Ui.stage && Ui.stage.marked ? Qt.TabFocusReason : Qt.OtherFocusReason }
+            onItemShown: (index, item) => { if (rail.bare && index === Math.min(rail.focusIndex, count - 1)) item.forceActiveFocus(rail.how) }
         }
-        WheelHandler {
-            enabled: !Kit.mac; orientation: Qt.Horizontal
+        // Not a WheelHandler: for a tenth of a second that one takes all that comes after what it wanted, and a stroke down the
+        // page that is a little slanting stood still over a row.
+        MouseArea {
+            width: flick.contentWidth; height: flick.height
+            enabled: !Kit.mac; acceptedButtons: Qt.NoButton
             onWheel: event => {
-                if (event.phase !== Qt.NoScrollPhase) { glide.stop(); flick.contentX = rail.limit(flick.contentX - event.pixelDelta.x) }
-                else rail.glideTo((glide.running ? flick.goal : flick.contentX) - event.angleDelta.x / 120 * (rail.cellWidth + rail.gap));
+                const shift = event.modifiers === Qt.ShiftModifier, by = event.angleDelta.x || (shift ? event.angleDelta.y : 0);
+                if (!by) { event.accepted = false; return }
+                if (event.phase !== Qt.NoScrollPhase && !shift) { glide.stop(); flick.contentX = rail.limit(flick.contentX - event.pixelDelta.x) }
+                else rail.glideTo((glide.running ? flick.goal : flick.contentX) - by / 120 * (rail.cellWidth + rail.gap));
             }
-        }
-        WheelHandler {
-            enabled: !Kit.mac; acceptedModifiers: Qt.ShiftModifier
-            onWheel: event => rail.glideTo((glide.running ? flick.goal : flick.contentX) - event.angleDelta.y / 120 * (rail.cellWidth + rail.gap))
         }
         FrameAnimation {
             id: glide

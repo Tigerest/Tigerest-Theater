@@ -357,7 +357,17 @@ FocusScope {
             }
         }
         // The other days, when not all are in sight.
-        WheelHandler { enabled: week.sliding && !Kit.mac; orientation: Qt.Horizontal; property real sum: 0; onWheel: event => { sum += event.angleDelta.x; if (Math.abs(sum) >= 120) { week.slideTo(week.first - Math.sign(sum)); sum = 0 } } }
+        // Over the area and not a WheelHandler: the area's takes for a tenth of a second all that comes after what it wanted.
+        MouseArea {
+            property real sum: 0
+            anchors.fill: parent
+            enabled: week.sliding && !Kit.mac; acceptedButtons: Qt.NoButton
+            onWheel: event => {
+                if (Math.abs(event.angleDelta.x) <= Math.abs(event.angleDelta.y)) { event.accepted = false; return }
+                sum += event.angleDelta.x;
+                if (Math.abs(sum) >= 120) { week.slideTo(week.first - Math.sign(sum)); sum = 0 }
+            }
+        }
         // The same on a Mac: a day soon, one more for each column the fingers go on; what runs on after them moves none.
         // Over the area: that one takes what goes more up and down than to the side.
         Swipe {

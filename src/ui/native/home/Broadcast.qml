@@ -24,6 +24,8 @@ Press {
     onClicked: if (host) host.opened(modelData, art)
     onHotChanged: if (host) host.look(index, hot)
     onActiveFocusChanged: if (host && activeFocus) host.reached(index)
+    // Tab goes on past the edge, and the list with it.
+    onVisualFocusChanged: if (host && visualFocus) Qt.callLater(() => { if (line.visualFocus) line.host.focusLine(line.index) })
 
     contentItem: Item {
         Rectangle { visible: line.index > 0; width: parent.width; height: 1; color: "#10ffffff" }

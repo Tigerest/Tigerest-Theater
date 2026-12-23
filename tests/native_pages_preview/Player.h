@@ -27,6 +27,8 @@ public:
 private:
     void next();
     void glide(QPointF to, int ms, std::function<void()> then);
+    void touch(const QList<QPointF> &at);
+    void glide(const QList<QPointF> &to, int ms, std::function<void()> then);
     void mouse(int type, QPointF at, Qt::MouseButton button, Qt::MouseButtons held, Qt::KeyboardModifiers modifiers = {});
     void key(const QString &keys);
     bool place(const QJsonValue &where, QPointF &to);
@@ -43,6 +45,9 @@ private:
     QPointF m_at{-1, -1};
     QPointF m_down;
     Qt::MouseButtons m_held;
+    QElapsedTimer m_pressed;                               // since a button went down, unless that was the second half of a double click
+    Qt::MouseButton m_pressedWith = Qt::NoButton;
+    QList<QPointF> m_fingers;                              // where they are on the touch screen
     bool m_pad = false;                                    // the touchpad has scrolled: see device()
     QList<std::pair<QString, QImage>> m_film;              // saved at the end: that takes longer than a frame
     int m_step = 0, m_failed = 0;

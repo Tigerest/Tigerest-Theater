@@ -49,13 +49,16 @@ is a made-up picture, the same for the same name; a poster carries the name as i
 
 ## Steps
 
-One object each; `ms` is how long it takes. A place is `[x, y]` or the `objectName` of an item.
+One object each; `ms` is how long it takes. A place is `[x, y]`, the `objectName` of an item (its middle) or
+`[objectName, x, y]`, so far from there.
 
 | Step | |
 |---|---|
 | `{"wait": 300}` | |
 | `{"click": place, "button": "right｜back"}` `{"move": place, "ms": 400}` `{"press": place}` `{"release": 1}` | |
-| `{"wheel": 5, "at": place, "ms": 70}` | notches, down is positive; `"sideways": true`, `"shift": true`; a touchpad: `"phase": "begin｜update｜end｜momentum", "points": 30, "slant": 2` (points, and points the other way); `"fine": true` with `points`: a wheel a program makes smooth, on a Mac |
+| `{"doubled": 2500}` | so many ms may lie between the two halves of a double click (400): for steps in which a page is made between them |
+| `{"fingers": [place, place], "ms": 200}` `{"fingers": []}` | where the fingers on a touch screen are now: one more goes down, one that is missing goes up. A pinch zooms (`Pinch.qml`, as in the client) |
+| `{"wheel": 5, "at": place, "ms": 70}` | notches, down is positive; `"part": 40`: of the 120 of a notch, for each, as fine wheels tell and on Windows a touchpad; `"sideways": true`, `"shift": true`; a touchpad: `"phase": "begin｜update｜end｜momentum", "points": 30, "slant": 2` (points, and points the other way); `"fine": true` with `points`: a wheel a program makes smooth, on a Mac |
 | `{"key": "Ctrl+F", "times": 2}` `{"type": "text"}` | Qt's names: `Return` `PgDown` `Escape` `Menu`. An unknown one is a failure, and so is a step with a word that is not in this table |
 | `{"send": ["topic", data]}` | the web page says something |
 | `{"until": "expression", "is": value, "in": "objectName"}` | waits for it, 5 s at most (`ms`); without `in` in the root item |

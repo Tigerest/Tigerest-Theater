@@ -68,7 +68,7 @@ FocusScope {
         id: flick
         property real goal: 0
         anchors.fill: parent
-        interactive: !Kit.mac
+        interactive: !Kit.mac && Kit.pulls
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2600; maximumFlickVelocity: 9000
         readonly property Item body: contentItem.children.length ? contentItem.children[0] : null

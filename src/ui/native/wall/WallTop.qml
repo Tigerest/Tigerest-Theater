@@ -146,7 +146,7 @@ FocusScope {
     component Line: Flickable {
         id: line
         clip: contentWidth > width
-        interactive: contentWidth > width && !Kit.mac
+        interactive: contentWidth > width && !Kit.mac && Kit.pulls
         function put(x) { contentX = Math.max(0, Math.min(x, contentWidth - width)) }
         Swipe {
             z: -1; x: line.contentX; width: line.width; height: line.height

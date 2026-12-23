@@ -76,11 +76,12 @@ FocusScope {
         waits = false;
         const next = data.ids.filter(id => known[id]), same = next.length === ids.length && next.every((id, at) => id === ids[at]);
         const fresh = ids.length === 0, other = !before.library || !data.library || before.library.id !== data.library.id || reason === "folder" || reason === "summary";
-        const kept = {};
+        const kept = {}, held = next.indexOf(ids[rail.focusIndex]);     // where the one is now that the keyboard is at
         for (const id of next) kept[id] = known[id];
         cards = kept;
         ids = next;
         if (other && !same) rail.jumpTo(0);
+        if (held >= 0) rail.focusIndex = held; else if (other) rail.focusIndex = 0;
         // Read again, for example because something was watched: the works change places before the viewer's eyes,
         // also while a poster flies back: it asks for its place at every step.
         if (reason === "data" && !same && !fresh) { still = true; stillAt = null }

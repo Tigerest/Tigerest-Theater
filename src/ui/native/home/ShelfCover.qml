@@ -45,7 +45,8 @@ Cover {
 
     opacity: host ? host.seen(index) : 1
     onHotChanged: if (host) host.look(modelData.id, hot, visualFocus)
-    onVisualFocusChanged: if (host && visualFocus) host.look(modelData.id, true, true)
+    // Tab goes on past the edge, and the row with it.
+    onVisualFocusChanged: if (host && visualFocus) { host.look(modelData.id, true, true); host.rail.reveal(index) }
     onActiveFocusChanged: if (host && activeFocus) host.reached(index)
     HoverHandler { id: rests; onPointChanged: if (cover.host && cover.host.still) cover.host.nudge(rests.point.scenePosition) }
     property bool touched: false                   // by a finger

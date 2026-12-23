@@ -303,7 +303,13 @@ int main(int argc, char **argv)
     fit();
     QObject::connect(view, &QQuickWindow::widthChanged, root.get(), fit);
     QObject::connect(view, &QQuickWindow::heightChanged, root.get(), fit);
-    if (root->property("zoom").isValid()) root->setProperty("zoom", parser.value("zoom").toDouble());
+    std::unique_ptr<QObject> pinch;
+    if (root->property("zoom").isValid()) {
+        root->setProperty("zoom", parser.value("zoom").toDouble());
+        QQmlComponent over(&engine, QUrl::fromLocalFile(QStringLiteral(PREVIEW_DIR "/Pinch.qml")));
+        pinch.reset(over.createWithInitialProperties({{"page", QVariant::fromValue(root.get())}, {"parent", QVariant::fromValue(view->contentItem())}}));
+        if (!pinch) { for (const QQmlError &one : over.errors()) qCritical().noquote() << one.toString(); return 1; }
+    }
     for (const QString &one : parser.values("set")) if (!root->setProperty(qPrintable(one.section('=', 0, 0)), one.section('=', 1))) { qCritical("the page has no %s", qPrintable(one.section('=', 0, 0))); return 2; }
     root->setFocus(true);
     root->forceActiveFocus();
@@ -337,7 +343,7 @@ int main(int argc, char **argv)
     }
     const int code = app.exec();
     // The nodes go while the device still stands.
-    root.reset();
+    pinch.reset(); root.reset();
     if (offscreen) offscreen->close();
     shown.reset(); offscreen.reset();
     return code;

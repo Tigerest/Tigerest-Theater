@@ -56,7 +56,7 @@ FocusScope {
             width: parent.width; height: parent.height
             contentHeight: list.implicitHeight; contentWidth: width
             boundsBehavior: Flickable.StopAtBounds
-            interactive: most > 1 && !Kit.mac
+            interactive: most > 1 && !Kit.mac && Kit.pulls
             opacity: today.ready ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }

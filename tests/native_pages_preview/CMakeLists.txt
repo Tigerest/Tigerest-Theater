@@ -33,9 +33,9 @@ endforeach()
 add_test(NAME test_native_pages_collected COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/work/journey --size 1600x900 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/collected.json)
 set_tests_properties(test_native_pages_collected PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QV4_MM_AGGRESSIVE_GC=1")
 # The poster wall: what the mouse does, what the keys do, its states, from the posters to the list and back, somebody quick and careless, and a narrow window; its list, the panel of the filters, the schedule;
-# its menus where every answer takes a second and a half, and what the marks on the posters say.
+# its menus where every answer takes a second and a half, and what the marks on the posters say; double clicks while the page changes.
 foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1440x860 wall-careless:1440x860 wall-narrow:420x860 wall-list:1600x900 wall-filter:1600x900 wall-schedule:1600x900
-    wall-menus:1440x860:--latency:1500 wall-marks:1440x860)
+    wall-menus:1440x860:--latency:1500 wall-marks:1440x860 wall-doubled:1440x860)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)
@@ -44,9 +44,9 @@ foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1
   set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 # The home: what the mouse does, what the keys do, its ways to a work and back with its states, the big picture that
-# turns by itself and comes to rest, a library chosen while the upper row is read again, a narrow window and a very wide one, and
+# turns by itself and comes to rest, a library chosen while the upper row is read again, a work that goes while it has the focus, a narrow window and a very wide one, and
 # somebody quick and careless, also where every answer takes a second and a half, and the menus there.
-foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160)
+foreach(_steps home:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-gone:1000x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)
@@ -67,6 +67,18 @@ foreach(_steps work:journey:30 work-keys:journey:30 work-wheel:journey:30 work-c
   add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/work/${_sample} --size 1600x900 --latency ${_latency} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
   set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+if(NOT APPLE)
+  # A touchpad that tells no phase but parts of a notch, as on Windows, and wheels that tilt: over a row, over the schedule, and while the page changes.
+  # Then a touch screen, which a Mac has not: two fingers zoom over all that scrolls, one still scrolls.
+  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900)
+    string(REPLACE ":" ";" _steps ${_steps})
+    list(GET _steps 0 _name)
+    list(GET _steps 1 _sample)
+    list(GET _steps 2 _size)
+    add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/${_sample} --size ${_size} --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
+    set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endforeach()
+endif()
 if(APPLE)
   # A touchpad as macOS sends it: whose a stroke is, notches after one, rows, the days of the schedule.
   add_test(NAME test_native_pages_mac_touchpad COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size 1000x1100 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/mac-touchpad.json)

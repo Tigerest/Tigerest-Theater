@@ -356,6 +356,7 @@ bool FlowRepeater::create(int index, bool wave)
     m_cells.push_back(std::move(cell));
     Cell &last = m_cells.back();
     put(last);
+    line(last);
     emit itemShown(index, last.item);
     return true;
 }
@@ -442,8 +443,22 @@ bool FlowRepeater::advance(float dt)
     return false;
 }
 
-// Tab goes from one item to the next as they were made, and they are used again for others. At rest they are put
-// in the order they are seen in.
+// Tab goes from one item to the next as they were made, and they are used again for others. Each takes its place between
+// those that are there: a row that is scrolled never comes to rest here, the clock stands still meanwhile.
+void FlowRepeater::line(const Cell &cell)
+{
+    if (!cell.item->activeFocusOnTab()) return;
+    const Cell *before = nullptr, *after = nullptr;
+    for (const Cell &one : m_cells) {
+        if (&one == &cell || one.goneAt >= 0 || !one.item->activeFocusOnTab()) continue;
+        if (one.index < cell.index) { if (!before || one.index > before->index) before = &one; }
+        else if (!after || one.index < after->index) after = &one;
+    }
+    if (before) cell.box->stackAfter(before->box);
+    else if (after) cell.box->stackBefore(after->box);
+}
+
+// After entries have changed places, at rest, all are put in the order they are seen in.
 void FlowRepeater::order()
 {
     std::vector<const Cell *> all;

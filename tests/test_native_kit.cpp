@@ -250,6 +250,43 @@ private slots:
         QCOMPARE(turn(10760, Qt::NoScrollPhase), first + 2);
     }
 
+    // The page changes between the two halves of a double click. (With pages, a bar and fingers: wall-doubled.json of the preview.)
+    void theSecondHalfOfADoubleClick()
+    {
+        NativeKit *kit = NativeKit::instance();
+        QQmlEngine engine;
+        QQuickWindow window;
+        kit->watchWheel(&window);
+        const auto pages = itemOf(engine, "Item { width: 200; height: 200; property int heard: 0; property int twice: 0; Repeater { model: 2; MouseArea { objectName: 'page' + index; width: 200; height: 200; visible: index === 0; acceptedButtons: Qt.AllButtons; onPressed: ++parent.heard; onDoubleClicked: ++parent.twice } } }", window);
+        QQuickItem *first = pages->childItems().value(0), *next = pages->childItems().value(1);
+        QVERIFY(first && next);
+        quint64 now = 50000;
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button) {
+            QMouseEvent event(type, at, at, at, button, type == QEvent::MouseButtonRelease ? Qt::NoButton : button, Qt::NoModifier);
+            event.setTimestamp(now += 40);
+            QCoreApplication::sendEvent(&window, &event);
+        };
+        // What the pages hear of both halves, and of a third click.
+        const auto heard = [&](bool turned, QPointF then, Qt::MouseButton button) {
+            now += 1000;
+            first->setVisible(true); next->setVisible(false);
+            kit->turnedTo(first);
+            pages->setProperty("heard", 0); pages->setProperty("twice", 0);
+            send(QEvent::MouseButtonPress, {50, 50}, button); send(QEvent::MouseButtonRelease, {50, 50}, button);
+            if (turned) { first->setVisible(false); next->setVisible(true); kit->turnedTo(next); }
+            send(QEvent::MouseButtonPress, then, button);
+            if (then == QPointF(50, 50)) send(QEvent::MouseButtonDblClick, then, button);
+            send(QEvent::MouseButtonRelease, then, button);
+            const int two = pages->property("heard").toInt();
+            send(QEvent::MouseButtonPress, then, button); send(QEvent::MouseButtonRelease, then, button);
+            return QString("%1 %2 %3").arg(two).arg(pages->property("twice").toInt()).arg(pages->property("heard").toInt());
+        };
+        QCOMPARE(heard(false, {50, 50}, Qt::LeftButton), "2 1 3");
+        QCOMPARE(heard(true, {50, 50}, Qt::LeftButton), "1 0 2");
+        QCOMPARE(heard(true, {90, 50}, Qt::LeftButton), "2 0 3");    // at another place it is no double click
+        QCOMPARE(heard(true, {50, 50}, Qt::BackButton), "2 1 3");    // twice Back is two pages
+    }
+
     // Fingers that are back while the last stroke still runs out begin another at once.
     void aStrokeAfterOneThatRunsOut()
     {
@@ -459,6 +496,33 @@ private slots:
         const auto second = ask(store, source, {10, 10});
         QTRY_VERIFY(second->done);
         QVERIFY(!second->got.image.isNull());
+    }
+
+    // How often it is asked meanwhile, with seconds of 10 ms: every eight for two minutes, then every thirty. One that has said it is
+    // too much is left alone sooner.
+    void aServerThatStaysAway()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto asked = [&](int status, int from, int to) {
+            server.status = status;
+            server.asked.clear();
+            PictureStore::Options options;
+            options.second = 10;
+            PictureStore store(options);
+            const auto picture = ask(store, server.at("red-10x10.png"), {10, 10});
+            [&] { QTRY_VERIFY(picture->done && picture->got.away); }();
+            QTest::qWait(10 * from);
+            const qsizetype before = server.asked.size();
+            QTest::qWait(10 * (to - from));
+            return server.asked.size() - before;
+        };
+        const qsizetype early = asked(503, 0, 115), late = asked(503, 130, 220);
+        QVERIFY2(early >= 9, qPrintable(QString::number(early)));       // 2 4 8 8 8 …: 15; with 2 4 8 16 30 30 it would be 6
+        QVERIFY2(late <= 6, qPrintable(QString::number(late)));         // 16 30 30: 3 or 4; every eight it would be 11
+        // The first answer to 429 holds a real second. Then it is as if it began: 2 4 8 16 30.
+        const qsizetype held = asked(429, 100, 200);
+        QVERIFY2(held >= 1 && held <= 7, qPrintable(QString::number(held)));
     }
 
     // The network went away in the middle of a picture: that is no word about the picture. It is asked for once more, but not for ever.
@@ -883,6 +947,32 @@ private slots:
             show(keys);
             for (int at = 0; at + 1 < keys.size(); ++at) QCOMPARE(flow->itemAt(at)->nextItemInFocusChain(), flow->itemAt(at + 1));
         }
+    }
+
+    // The same while a row is scrolled, there and back: the items that went out at one end come in again at the other, and nothing else
+    // moves, so there is no coming to rest.
+    void tabGoesOnWhileTheRowScrolls()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        // With nothing beside it Tab would go round, and from the last box to the first one.
+        auto scope = itemOf(engine, "FocusScope { Item { width: 9; height: 9; activeFocusOnTab: true } FlowRepeater { objectName: 'flow'; layout: FlowRepeater.Row; cellWidth: 100; cellHeight: 50; view: Qt.rect(0, 0, 500, 50); delegate: Item { property var modelData; property int index; activeFocusOnTab: true } } Item { width: 9; height: 9; activeFocusOnTab: true } }", window);
+        auto *flow = scope ? scope->findChild<FlowRepeater *>("flow") : nullptr;
+        QVERIFY(flow);
+        QVariantList all;
+        for (int at = 0; at < 40; ++at) all << QVariantMap{{"id", QString::number(at)}};
+        flow->show(all, FlowRepeater::Quiet);
+        control.polishItems();
+        for (int at = 0; at < 200 && flow->advance(0.016f); ++at) QCoreApplication::processEvents();
+        const int made = flow->made();
+        for (int step = 0; step <= 280; ++step) {
+            flow->setProperty("view", QRectF(25 * (step <= 140 ? step : 280 - step), 0, 500, 50));
+            for (int at = 0; at + 1 < flow->count(); ++at)
+                if (QQuickItem *one = flow->itemAt(at), *next = flow->itemAt(at + 1); one && next) QVERIFY2(one->nextItemInFocusChain() == next, qPrintable(QString("step %1: after %2").arg(step).arg(at)));
+        }
+        QVERIFY2(flow->made() - made < 12, qPrintable(QString::number(flow->made() - made)));      // they were used again
     }
 
     // The keyboard was at an entry, then the wheel took it far out of sight, or it is not in the list any more: whoever is given its item

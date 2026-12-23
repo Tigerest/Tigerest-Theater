@@ -79,25 +79,82 @@ QStringList NativeKit::families() const { return sansFamilies; }
 
 void NativeKit::watchWheel(QQuickWindow *window) { if (window) window->installEventFilter(this); }
 
+// False: nobody is to hear of it.
+bool NativeKit::press(quint64 at, QPointF where, Qt::MouseButton button, int far)
+{
+    const QPointF off = where - m_pressWhere;
+    const bool second = button == m_pressButton && at - m_pressAt < quint64(QGuiApplication::styleHints()->mouseDoubleClickInterval()) && std::max(std::abs(off.x()), std::abs(off.y())) <= far;
+    if (!second) { ++m_click; m_pressedOn = nullptr; }
+    m_pressButton = second ? Qt::NoButton : button;
+    m_pressAt = at; m_pressWhere = where;
+    if (!second || m_click != m_turnedAt || button != Qt::LeftButton) return true;      // a mouse's own Back is one page more each time
+    const QQuickItem *on = m_pressedOn, *pages = m_page ? m_page->parentItem() : nullptr;
+    return on && on->isVisible() && on->isEnabled() && on->contains(on->mapFromScene(where)) && (!pages || !pages->isAncestorOf(on) || m_page->isAncestorOf(on));
+}
+
+void NativeKit::release(const QPointerEvent *event)
+{
+    QObject *by = event->exclusiveGrabber(event->points().first());
+    auto *item = qobject_cast<QQuickItem *>(by);
+    m_pressedOn = item || !by ? item : qobject_cast<QQuickItem *>(by->parent());      // or one of its handlers
+}
+
 bool NativeKit::eventFilter(QObject *watched, QEvent *event)
 {
+    // By the time the events were made at. Some have none: those of a test.
+    const auto madeAt = [](const QInputEvent *one) {
+        static const QElapsedTimer clock = [] { QElapsedTimer all; all.start(); return all; }();
+        return one->timestamp() ? one->timestamp() : quint64(clock.elapsed()) + 1000;
+    };
     // Before the event goes to any item. A wheel that turns while a button is held leaves the pull alone.
     if (mac() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::Wheel)) {
-        const bool pulls = event->type() == QEvent::MouseButtonPress || static_cast<QWheelEvent *>(event)->buttons() != Qt::NoButton;
-        if (pulls != m_pulls) { m_pulls = pulls; emit pullsChanged(); }
+        setPulls(event->type() == QEvent::MouseButtonPress || static_cast<QWheelEvent *>(event)->buttons() != Qt::NoButton);
+    }
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: case QEvent::MouseButtonDblClick: case QEvent::MouseMove: case QEvent::MouseButtonRelease: {
+        // Windows makes a mouse of each finger as well.
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->device()->type() == QInputDevice::DeviceType::TouchScreen) break;
+        if (event->type() == QEvent::MouseButtonPress) m_dropped = !press(madeAt(mouse), mouse->position(), mouse->button(), QGuiApplication::styleHints()->mouseDoubleClickDistance());
+        if (event->type() == QEvent::MouseMove && mouse->buttons() == Qt::NoButton) break;
+        const bool dropped = m_dropped;
+        if (event->type() == QEvent::MouseButtonRelease) { m_dropped = false; if (!dropped) release(mouse); }
+        if (dropped) return true;
+        break;
+    }
+    case QEvent::TouchBegin: case QEvent::TouchUpdate: case QEvent::TouchEnd: case QEvent::TouchCancel: {
+        const auto *touch = static_cast<QTouchEvent *>(event);
+        if (touch->device()->type() != QInputDevice::DeviceType::TouchScreen) break;
+        if (event->type() == QEvent::TouchBegin) m_dropped = !press(madeAt(touch), touch->points().first().position(), Qt::LeftButton, QGuiApplication::styleHints()->touchDoubleTapDistance());
+        else if (event->type() == QEvent::TouchEnd) release(touch);
+        if (event->type() == QEvent::TouchBegin || event->type() == QEvent::TouchUpdate) {
+            m_fingers = touch->pointCount();
+            if (m_fingers > 1) setPulls(false);
+            else if (event->type() == QEvent::TouchBegin) setPulls(!mac());
+        } else {
+            // Not before the items have heard of it: a Flickable would be thrown by the last finger.
+            m_fingers = 0;
+            QMetaObject::invokeMethod(this, [this] { if (!m_fingers) setPulls(!mac()); }, Qt::QueuedConnection);
+        }
+        if (!m_dropped) break;
+        m_dropped = m_fingers > 0;
+        event->accept();                                     // or Qt makes a mouse of it
+        return true;
+    }
+    default: break;
     }
     // What runs on after the fingers have left the touchpad is nobody's wish.
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress || (event->type() == QEvent::Wheel && static_cast<QWheelEvent *>(event)->phase() != Qt::ScrollMomentum)) emit touched();
     if (event->type() == QEvent::Wheel) {
-        static const QElapsedTimer clock = [] { QElapsedTimer one; one.start(); return one; }();
         const auto *wheel = static_cast<QWheelEvent *>(event);
-        const quint64 now = wheel->timestamp() ? wheel->timestamp() : quint64(clock.elapsed()) + 1000;
+        const quint64 now = madeAt(wheel);
         const Qt::ScrollPhase phase = wheel->phase();
         // What runs on after the fingers have left comes until they are back: no rest lies between it and the next stroke.
         const bool back = m_wheelRunsOut && (phase == Qt::ScrollBegin || phase == Qt::ScrollUpdate), another = back || (now - m_wheelAt > 120 && phase != Qt::ScrollMomentum);
         // Points in both ways come as two events of the same time, the second with nothing in it.
         const bool echo = !another && wheel->timestamp() && now == m_wheelAt && wheel->pixelDelta().isNull() && wheel->angleDelta().isNull();
-        if (another) ++m_wheelGesture;
+        if (another) { ++m_wheelGesture; m_wheelParts = false; }
+        m_wheelParts |= wheel->angleDelta().x() % 120 || wheel->angleDelta().y() % 120;
         m_wheelAt = now;
         m_wheelFine = wheel->source() != Qt::MouseEventNotSynthesized;
         if (phase != Qt::ScrollEnd) m_wheelRunsOut = phase == Qt::ScrollMomentum;

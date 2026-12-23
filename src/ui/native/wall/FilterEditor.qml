@@ -231,7 +231,7 @@ FocusScope {
                     }
                     Behavior on contentX { enabled: !stripSwipe.running; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
                     Behavior on contentY { enabled: !stripSwipe.running; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
-                    WheelHandler { enabled: !Kit.mac; acceptedDevices: PointerDevice.AllDevices; onWheel: event => { if (!strip.interactive) return; if (editor.sheet) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX - (event.angleDelta.y || event.angleDelta.x))); else strip.contentY = Math.max(0, Math.min(strip.contentHeight - strip.height, strip.contentY - event.angleDelta.y)) } }
+                    WheelHandler { enabled: !Kit.mac; acceptedDevices: PointerDevice.AllDevices; onWheel: event => { if (!strip.long_) return; if (editor.sheet) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX - (event.angleDelta.y || event.angleDelta.x))); else strip.contentY = Math.max(0, Math.min(strip.contentHeight - strip.height, strip.contentY - event.angleDelta.y)) } }
                     Rectangle {
                         id: chosenPlate
                         readonly property Item on: nav.at >= 0 && nav.at < groups.count ? groups.itemAt(nav.at) : null

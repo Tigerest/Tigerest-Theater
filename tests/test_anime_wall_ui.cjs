@@ -288,7 +288,7 @@ const run = async ({evaluate, call}) => {
             for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', {type, x: point[0], y: point[1], button: 'left', clickCount: 1});
         };
         await press(opener);
-        await wait(`document.querySelector('.tw-filters[open]')`, 'a click opens the panel again');
+        await wait(`document.querySelector('.tw-filters[open]') && !document.querySelector('.tw-filters').getAnimations().length`, 'a click opens the panel again');
         await press('.tw-filters [data-filter-close]');
         await wait(`!document.querySelector('.tw-filters')`, 'a click on × closes the panel');
         assert.deepEqual(await evaluate(`[document.activeElement === document.querySelector('${opener}'), document.activeElement.matches(':focus-visible'), window.giveBack.map(options => options && options.focusVisible)]`),

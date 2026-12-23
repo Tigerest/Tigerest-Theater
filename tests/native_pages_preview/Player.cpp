@@ -2,6 +2,7 @@
 #include "FakeHost.h"
 #include <QDateTime>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDir>
 #include <QHoverEvent>
 #include <QJsonObject>
@@ -14,8 +15,11 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSet>
+#include <QStyleHints>
 #include <QWheelEvent>
 #include <private/qeventpoint_p.h>
+#include <private/qhighdpiscaling_p.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <algorithm>
 #include <cmath>
 
@@ -65,13 +69,14 @@ QQuickItem *Player::named(const QString &name, QQuickItem *from) const
     return nullptr;
 }
 
-// [x, y] of the window, or the objectName of an item: its middle.
+// [x, y] of the window, or the objectName of an item: its middle, or [objectName, x, y] so far from it.
 bool Player::place(const QJsonValue &where, QPointF &to)
 {
-    if (where.isArray()) { to = {where[0].toDouble(), where[1].toDouble()}; return true; }
-    QQuickItem *item = named(where.toString());
-    if (!item) { qWarning("nothing in sight is called %s", qPrintable(where.toString())); ++m_failed; return false; }
-    to = item->mapToScene({item->width() / 2, item->height() / 2});
+    if (where.isArray() && !where[0].isString()) { to = {where[0].toDouble(), where[1].toDouble()}; return true; }
+    const QString name = where.isArray() ? where[0].toString() : where.toString();
+    QQuickItem *item = named(name);
+    if (!item) { qWarning("nothing in sight is called %s", qPrintable(name)); ++m_failed; return false; }
+    to = item->mapToScene({item->width() / 2, item->height() / 2}) + QPointF(where[1].toDouble(), where[2].toDouble());
     return true;
 }
 
@@ -99,13 +104,65 @@ void Player::mouse(int type, QPointF at, Qt::MouseButton button, Qt::MouseButton
 {
     m_at = at;
     QMouseEvent event(QEvent::Type(type), at, at, m_window->mapToGlobal(at), button, held, modifiers, device());
+    // As Qt does it: the press of a double click is followed by another event that says so.
+    const auto *hints = QGuiApplication::styleHints();
+    const bool press = type == QEvent::MouseButtonPress, twice = press && button == m_pressedWith && m_pressed.elapsed() < hints->mouseDoubleClickInterval()
+        && std::max(std::abs(at.x() - m_down.x()), std::abs(at.y() - m_down.y())) <= hints->mouseDoubleClickDistance();
+    if (press) { m_pressedWith = twice ? Qt::NoButton : button; m_pressed.start(); }
     // Qt notes where a button went down when the event comes from the system. A DragHandler measures from there.
-    if (type == QEvent::MouseButtonPress) m_down = at;
+    if (press) m_down = at;
     QMutableEventPoint::setGlobalPressPosition(event.point(0), m_window->mapToGlobal(m_down));
 #ifdef Q_OS_MACOS
     event.setTimestamp(madeAt());      // a Flickable is thrown as fast as these say
 #endif
     QCoreApplication::sendEvent(m_window, &event);
+    if (!twice) return;
+    QMouseEvent second(QEvent::MouseButtonDblClick, at, at, m_window->mapToGlobal(at), button, held, modifiers, device());
+    second.setTimestamp(event.timestamp());
+    QCoreApplication::sendEvent(m_window, &second);
+}
+
+// The fingers on a touch screen are there now: one more goes down, one that is missing goes up.
+void Player::touch(const QList<QPointF> &at)
+{
+    static const QPointingDevice *screen = [] {
+        auto *one = new QPointingDevice(QStringLiteral("a touch screen"), 339, QInputDevice::DeviceType::TouchScreen, QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position | QInputDevice::Capability::Area, 5, 0, {}, {}, qApp);
+        QWindowSystemInterface::registerInputDevice(one);
+        return one;
+    }();
+    QList<QWindowSystemInterface::TouchPoint> points;
+    for (qsizetype id = 0; id < std::max(at.size(), m_fingers.size()); ++id) {
+        QWindowSystemInterface::TouchPoint one;
+        const bool here = id < at.size(), was = id < m_fingers.size();
+        one.id = int(id);
+        one.pressure = here ? 1 : 0;
+        one.area = QRectF(0, 0, 8, 8);
+        one.area.moveCenter(QHighDpi::toNativeGlobalPosition(m_window->mapToGlobal(here ? at[id] : m_fingers[id]), m_window));
+        one.state = !here ? QEventPoint::Released : !was ? QEventPoint::Pressed : at[id] == m_fingers[id] ? QEventPoint::Stationary : QEventPoint::Updated;
+        points << one;
+    }
+    if (points.isEmpty()) return;
+    m_fingers = at;
+    QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::SynchronousDelivery>(m_window, screen, points);
+}
+
+void Player::glide(const QList<QPointF> &to, int ms, std::function<void()> then)
+{
+    const QList<QPointF> from = m_fingers;
+    if (ms <= 0 || to.isEmpty() || from.isEmpty()) { touch(to); return then(); }
+    auto *timer = new QTimer(this);
+    auto clock = std::make_shared<QElapsedTimer>();
+    clock->start();
+    timer->setTimerType(Qt::PreciseTimer);
+    // In ten steps at least, also where the machine has no time: a pinch begins after the first, and one step would be none.
+    connect(timer, &QTimer::timeout, this, [=, this, t = 0.0]() mutable {
+        t = std::min({1.0, double(clock->elapsed()) / ms, t + .1});
+        QList<QPointF> at = to;
+        for (qsizetype id = 0; id < std::min(to.size(), from.size()); ++id) at[id] = from[id] + (to[id] - from[id]) * t;
+        touch(at);
+        if (t >= 1) { timer->stop(); timer->deleteLater(); then(); }
+    });
+    timer->start(8);
 }
 
 void Player::glide(QPointF to, int ms, std::function<void()> then)
@@ -143,7 +200,7 @@ void Player::next()
     const auto after = [this](int ms) { QTimer::singleShot(ms, Qt::PreciseTimer, this, &Player::next); };
     const auto has = [&](const char *name) { return step.contains(QLatin1String(name)); };
     // A word that is misspelt would be passed over, and the step would check less than it says.
-    static const QSet<QString> words{"wait", "click", "button", "move", "press", "release", "wheel", "at", "sideways", "shift", "phase", "points", "slant", "fine", "key", "times", "type", "send", "until", "since", "is", "in", "eval", "shot", "film", "count", "size", "still", "mark", "ms"};
+    static const QSet<QString> words{"wait", "click", "button", "move", "press", "release", "doubled", "fingers", "wheel", "part", "at", "sideways", "shift", "phase", "points", "slant", "fine", "key", "times", "type", "send", "until", "since", "is", "in", "eval", "shot", "film", "count", "size", "still", "mark", "ms"};
     for (auto one = step.begin(); one != step.end(); ++one) if (!words.contains(one.key())) { qWarning("a step has no \"%s\"", qPrintable(one.key())); ++m_failed; }
     const int ms = step["ms"].toInt(-1);
     QPointF to;
@@ -170,6 +227,12 @@ void Player::next()
     }
     if (has("press")) { if (!place(step["press"], to)) return after(0); mouse(QEvent::MouseMove, to, Qt::NoButton, m_held); m_held = Qt::LeftButton; mouse(QEvent::MouseButtonPress, to, Qt::LeftButton, m_held); return after(0); }
     if (has("release")) { m_held = {}; mouse(QEvent::MouseButtonRelease, m_at, Qt::LeftButton, {}); return after(0); }
+    if (has("doubled")) { QGuiApplication::styleHints()->setMouseDoubleClickInterval(step["doubled"].toInt()); return after(0); }
+    if (has("fingers")) {
+        QList<QPointF> all;
+        for (const QJsonValue &one : step["fingers"].toArray()) { if (!place(one, to)) return after(0); all << to; }
+        return glide(all, ms < 0 ? 0 : ms, [after] { after(0); });
+    }
     if (has("wheel")) {
         // notches (down is positive), `every` ms; without a place where the pointer is
         const int many = step["wheel"].toInt(), every = ms < 0 ? 60 : ms;
@@ -177,13 +240,14 @@ void Player::next()
         if (!has("at")) to = m_at.x() < 0 ? QPointF(m_window->width() / 2.0, m_window->height() / 2.0) : m_at;
         mouse(QEvent::MouseMove, to, Qt::NoButton, m_held);
         const bool sideways = step["sideways"].toBool();
+        const int part = step["part"].toInt(120) * (many > 0 ? -1 : 1);      // of a notch, which is 120: fine wheels, and on Windows a touchpad
         const Qt::KeyboardModifiers with = step["shift"].toBool() ? Qt::ShiftModifier : Qt::NoModifier;
         // A touchpad tells its phase and points; so does a wheel on the Mac, without a phase.
         const QHash<QString, Qt::ScrollPhase> phases{{"begin", Qt::ScrollBegin}, {"update", Qt::ScrollUpdate}, {"end", Qt::ScrollEnd}, {"momentum", Qt::ScrollMomentum}};
         const Qt::ScrollPhase phase = phases.value(step["phase"].toString(), Qt::NoScrollPhase);
         const int points = step["points"].toInt() * (many > 0 ? -1 : 1), slant = step["slant"].toInt();      // slant: points the other way, for each
         for (int at = 0; at < std::abs(many); ++at) QTimer::singleShot(at * every, Qt::PreciseTimer, this, [=, this] {
-            QPoint angle = sideways ? QPoint(many > 0 ? -120 : 120, 0) : QPoint(0, many > 0 ? -120 : 120), pixels = sideways ? QPoint(points, slant) : QPoint(slant, points);
+            QPoint angle = sideways ? QPoint(part, 0) : QPoint(0, part), pixels = sideways ? QPoint(points, slant) : QPoint(slant, points);
             Qt::MouseEventSource source = Qt::MouseEventNotSynthesized;
 #ifdef Q_OS_MACOS
             // As they come from Cocoa: a stroke is made by the system and tells twice its points as its angle.
