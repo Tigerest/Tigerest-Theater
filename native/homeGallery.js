@@ -1352,7 +1352,7 @@
         const row = this.rows.recent;
         if (!refresh && row.library?.Id === id && row.cards.length && !row.loading) {
             // Back before the row turned to the folder passed over.
-            if (row.turning) { row.abort.abort(); row.token++; row.turning = false; }
+            if (row.turning) this.stayRow(row);
             if (this.source !== 'recent') this.select(0, true, 0, 'recent');
             return;
         }
@@ -1643,9 +1643,10 @@
             if (row.list.childElementCount) await this.postersReady(row, nodes, POSTER_MS);
             if (!current()) return false;
             row.turning = false;
+            // The work above goes with its row, also where the new one has none.
+            if (this.source === kind) { this.cards = []; this.index = 0; }
             this.turnRow(row, library, known);
-            if (Date.now() - known.at >= FRESH_MS) this.renewRow(row, library, signal, current);
-            else this.countRow(known.cards, signal, generation);
+            this.freshenRow(row, known, signal, current);
             return true;
         }
         if (this.source === kind && this.cards.length) {
@@ -1683,8 +1684,21 @@
             if (token === row.token) { row.loading = false; row.list.inert = false; row.node.classList.remove('is-loading'); clearTimeout(row.slow); }
         }
     };
+    // The row stays with the folder it shows: what was being read for that one goes on.
+    Gallery.prototype.stayRow = function (row) {
+        row.abort.abort(); row.abort = new AbortController(); row.turning = false;
+        const generation = this.generation, signal = row.abort.signal, token = ++row.token;
+        this.freshenRow(row, this.cache.get(shelfKey(row.kind, row.library)), signal,
+            () => this.valid(generation) && !signal.aborted && token === row.token);
+    };
+    Gallery.prototype.freshenRow = function (row, shelf, signal, current) {
+        if (shelf && Date.now() - shelf.at >= FRESH_MS) this.renewRow(row, row.library, signal, current);
+        else this.countRow(row.cards, signal, this.generation);
+    };
     Gallery.prototype.turnRow = function (row, library, shelf) {
         row.library = library; row.cards = shelf.cards; row.failed = row.loading = false;
+        // A folder not known yet may have been on its way: it left the row dimmed and out of reach.
+        row.list.inert = false; row.node.classList.remove('is-loading'); clearTimeout(row.slow);
         this.headRow(row);
         if (row.kind === 'recent') this.markFolders();
         this.renderCards(row, shelf);
@@ -2220,8 +2234,12 @@
             this.headRow(row); this.syncRow(row);
         }
         // The works stay known for the way back, to be read again when they are
-        // looked at; their pictures do not stay in memory.
-        for (const shelf of this.cache.values()) { shelf.at = 0; shelf.nodes = null; }
+        // looked at; their pictures do not stay in memory. Where to go on is only
+        // told once that is done: it may have been watched by then.
+        for (const shelf of this.cache.values()) {
+            shelf.at = 0; shelf.nodes = null;
+            for (const card of shelf.cards) delete card.resumeItem;
+        }
         this.ahead = null; this.clear();
         this.hero.removeAttribute('aria-label');
         this.candidates = []; this.layoutRows = null; this.todayLibrary = null;
