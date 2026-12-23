@@ -25,6 +25,7 @@ class Picture : public QQuickItem
     Q_PROPERTY(int fade MEMBER m_fade NOTIFY changed)                                      // ms; -1: the store's
     Q_PROPERTY(bool mipmap MEMBER m_mipmap NOTIFY changed)                                 // shown much smaller than loaded, at least for a while
     Q_PROPERTY(bool away MEMBER m_hidden WRITE setAway NOTIFY changed)                     // not drawn: it is flying between two pages. Unlike opacity 0 it goes on loading
+    Q_PROPERTY(int patience MEMBER m_patience WRITE setPatience NOTIFY changed)            // ms the picture of the source before may stay while this one's is on its way; 0: until it is here
     Q_PROPERTY(bool contain MEMBER m_contain WRITE setContain NOTIFY changed)              // the whole picture in the box, not the box full of picture
     Q_PROPERTY(QPointF focusPoint MEMBER m_focusPoint WRITE setFocusPoint NOTIFY changed)  // which part stays in sight when it is cut, 0..1
     Q_PROPERTY(qreal zoom MEMBER m_zoom WRITE setZoom NOTIFY changed)                      // of the picture inside its box
@@ -75,6 +76,7 @@ public:
     qreal aspect() const { return m_aspect; }
     void setAsk(int v) { if (v == m_ask) return; m_ask = v; emit changed(); request(); }
     void setActive(bool v) { if (v == m_active) return; m_active = v; emit changed(); request(); }
+    void setPatience(int v) { set(m_patience, v); }
     void setContain(bool v) { set(m_contain, v); }
     void setAway(bool v) { set(m_hidden, v); }
     void setFocusPoint(QPointF v) { set(m_focusPoint, v); }
@@ -132,7 +134,7 @@ private:
     QVector4D uv(qreal aspect, qreal zoom) const;
 
     QString m_source;
-    int m_ask = 0, m_urgency = 0, m_fade = -1, m_askedW = 0, m_loadedW = 0;
+    int m_ask = 0, m_urgency = 0, m_fade = -1, m_patience = 0, m_askedW = 0, m_loadedW = 0;
     bool m_active = true, m_mipmap = false, m_contain = false, m_hidden = false, m_loading = false, m_failed = false, m_away = false, m_have = false;
     QPointF m_focusPoint{0.5, 0.5}, m_shift, m_shadowAt{0, 8}, m_glossAt;
     qreal m_zoom = 1, m_brightness = 1, m_saturation = 1, m_radius = 0, m_colorAngle = 90, m_lineWidth = 1, m_topLight = 0, m_shadowBlur = 24, m_shadowSpread = 0;

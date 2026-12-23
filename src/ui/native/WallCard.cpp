@@ -89,6 +89,7 @@ PaintedLabel paintLabel(const WallCard &card, const LabelStyle &style)
     PaintedLabel out;
     out.image = QImage(style.layer, QImage::Format_RGBA8888_Premultiplied);
     out.image.fill(Qt::transparent);
+    out.dpr = float(style.dpr);
     QPainter p(&out.image);
     p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     const qreal k = style.dpr, width = style.width;

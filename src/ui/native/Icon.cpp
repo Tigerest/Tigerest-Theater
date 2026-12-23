@@ -265,7 +265,12 @@ private:
 thread_local QHash<QString, std::weak_ptr<QSGTexture>> t_drawn;
 }
 
-Icon::Icon(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); setImplicitSize(24, 24); }
+Icon::Icon(QQuickItem *parent) : QQuickItem(parent)
+{
+    setFlag(ItemHasContents);
+    setImplicitSize(24, 24);
+    if (PictureStore *store = PictureStore::instance()) connect(store, &PictureStore::zoomChanged, this, &QQuickItem::update);
+}
 
 void Icon::itemChange(ItemChange change, const ItemChangeData &data)
 {

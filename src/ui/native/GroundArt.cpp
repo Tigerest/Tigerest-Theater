@@ -151,7 +151,7 @@ void GroundArt::take(QImage image, bool away, quint32 ticket)
 void GroundArt::componentComplete()
 {
     QQuickItem::componentComplete();
-    if (PictureStore *store = PictureStore::instance()) connect(store, &PosterLoader::serverBack, this, [this] { if (m_away) request(); });
+    if (PictureStore *store = PictureStore::instance()) connect(store, &PosterLoader::serverBack, this, [this](const QString &server) { if (m_away && m_source.startsWith(server)) request(); });
     if (!m_source.isEmpty()) request();
 }
 

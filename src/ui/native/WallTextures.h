@@ -29,13 +29,14 @@ public:
     bool hasMipmaps() const override { return false; }
     void commitTextureOperations(QRhi *rhi, QRhiResourceUpdateBatch *updates) override;
     int layers() const { return m_layers; }
-    bool failed() const { return m_failed; }             // no arrays here, or not so many layers
+    bool unfit() const { return m_unfit; }               // no arrays here, or not so many layers
+    bool failed() const { return m_failed; }             // not this time: no memory, or the device has just gone
 
 private:
     QSize m_layer;
     int m_layers;
     QRhiTexture *m_texture = nullptr;
-    bool m_failed = false;
+    bool m_unfit = false, m_failed = false;
     QVector<Upload> m_waiting;
 };
 

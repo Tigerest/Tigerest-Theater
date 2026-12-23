@@ -191,9 +191,12 @@ void PosterField::sizeTextures()
     const int rows = int(std::ceil(height() / (m_posterH + m_caption + m_rowGap))) + 3;       // one cut at each edge, one beyond each
     int layers = (rows * m_columns + m_columns + 7) / 8 * 8;                                  // and a row for the ones that are leaving
     const bool gl = window() && window()->rendererInterface()->graphicsApi() == QSGRendererInterface::OpenGL;
-    layers = std::max(std::min(layers, gl ? 256 : 1024), int(m_slots.size()));                // OpenGL promises 256 layers, no more
+    layers = std::min(layers, gl ? 256 : 1024);                                               // OpenGL promises 256 layers, no more
+    // Layers are given back when half of them would do: many small cards and then few large ones would be a gigabyte.
+    if (layers * 2 > int(m_slots.size())) layers = std::max(layers, int(m_slots.size()));
     const int newest = m_epoch == m_shownEpoch ? 0 : 1;
     if (m_epoch && poster == m_posterLayer[newest] && label == m_labelLayer[newest] && layers == m_layers[newest]) return;
+    if (layers < int(m_slots.size())) shrink(layers);
     m_slots.resize(size_t(layers));
     m_style.layer = label;
     m_epoch = ++m_serial;
@@ -208,6 +211,37 @@ void PosterField::sizeTextures()
         slot.posterAsked = false;
     }
     for (int at = 0; at < int(m_slots.size()); ++at) if (!m_slots[size_t(at)].key.isEmpty()) want(at);
+}
+
+// What is in sight above the last layer that stays moves down into those of cards nobody sees. In the textures shown it keeps its
+// place until the new ones take over.
+void PosterField::shrink(int layers)
+{
+    const auto needed = [this](const Slot &slot) {
+        if (slot.key.isEmpty()) return false;
+        if (slot.leaving || slot.away) return true;
+        if (slot.index < 0 || m_rows.empty()) return false;
+        const qreal y = placeOf(slot.index).y() - shownY();
+        return y < height() && y + m_posterH + m_caption > 0;
+    };
+    int to = 0;
+    for (int at = layers; at < int(m_slots.size()); ++at) {
+        Slot &old = m_slots[size_t(at)];
+        if (old.key.isEmpty()) continue;
+        if (needed(old)) while (to < layers && needed(m_slots[size_t(to)])) ++to;
+        if (to >= layers || !needed(old)) { vacate(old); continue; }
+        Slot &slot = m_slots[size_t(to)];
+        vacate(slot);
+        if (old.dropped) *old.dropped = true;
+        const quint32 ticket = slot.ticket, labelTicket = slot.labelTicket;
+        const bool queued = slot.queued;
+        slot = std::exchange(old, Slot());
+        slot.ticket = ticket; slot.labelTicket = labelTicket; slot.queued = queued;
+        slot.dropped.reset();
+        if (slot.from < 0) slot.from = at;
+        m_tenant.insert(slot.key, to);
+    }
+    m_ready.removeIf([layers](const Mailbox::Letter &one) { return one.slot >= layers; });
 }
 
 int PosterField::rowAt(qreal y) const
@@ -234,10 +268,9 @@ void PosterField::vacate(Slot &slot)
 {
     if (slot.dropped) *slot.dropped = true;
     if (!slot.key.isEmpty()) m_tenant.remove(slot.key);
-    const quint32 ticket = slot.ticket + 1, labelTicket = slot.labelTicket + 1;
     const bool queued = slot.queued;
     slot = Slot();
-    slot.ticket = ticket; slot.labelTicket = labelTicket; slot.queued = queued;
+    slot.ticket = ++m_tickets; slot.labelTicket = ++m_tickets; slot.queued = queued;
 }
 
 void PosterField::occupy()
@@ -319,9 +352,9 @@ void PosterField::ask(int at)
         if (!slot.dropped || *slot.dropped) slot.dropped = std::make_shared<std::atomic<bool>>(false);
         ++m_asked;
         m_loader->load({slot.card.poster, m_posterLayer[newest], inSight(slot) ? 0 : 1, slot.dropped,
-                        [mail = m_mail, at, ticket = slot.ticket, epoch = m_epoch, dropped = slot.dropped](QImage image) {
+                        [mail = m_mail, at, ticket = slot.ticket, epoch = m_epoch, dropped = slot.dropped](QImage image, bool away) {
             Mailbox::Letter letter;
-            letter.slot = at; letter.ticket = ticket; letter.epoch = epoch; letter.image = std::move(image); letter.dropped = *dropped;
+            letter.slot = at; letter.ticket = ticket; letter.epoch = epoch; letter.image = std::move(image); letter.dropped = *dropped; letter.noServer = away;
             mail->post(std::move(letter));
         }});
     }
@@ -334,7 +367,7 @@ void PosterField::askLabel(int at)
     if (m_style.layer.isEmpty() || (slot.askedW == m_style.width && slot.askedEpoch == m_epoch)) return;
     slot.askedW = m_style.width; slot.askedEpoch = m_epoch;
     ++m_asked;
-    m_painters.start([mail = m_mail, at, ticket = ++slot.labelTicket, epoch = m_epoch, card = slot.card, style = m_style] {
+    m_painters.start([mail = m_mail, at, ticket = slot.labelTicket = ++m_tickets, epoch = m_epoch, card = slot.card, style = m_style] {
         Mailbox::Letter letter;
         letter.label = true; letter.slot = at; letter.ticket = ticket; letter.epoch = epoch; letter.width = style.width;
         letter.painted = paintLabel(card, style);
@@ -360,7 +393,7 @@ void PosterField::readLetters()
         if (letter.dropped || letter.slot >= int(m_slots.size())) continue;
         Slot &slot = m_slots[size_t(letter.slot)];
         if (letter.ticket != (letter.label ? slot.labelTicket : slot.ticket) || (letter.epoch != m_epoch && letter.epoch != m_shownEpoch)) continue;
-        if (letter.image.isNull()) { slot.noPicture = true; slot.failedAt = m_age.elapsed(); continue; }
+        if (letter.image.isNull()) { slot.noPicture = true; slot.noServer = letter.noServer; slot.failedAt = m_age.elapsed(); continue; }
         m_ready.append(std::move(letter));
     }
 }
@@ -400,6 +433,7 @@ void PosterField::flip()
     for (Slot &slot : m_slots) {
         slot.posterIn[0] = slot.posterIn[1]; slot.labelIn[0] = slot.labelIn[1]; slot.labelW[0] = slot.labelW[1]; slot.label[0] = slot.label[1];
         slot.posterIn[1] = slot.labelIn[1] = false;
+        slot.from = -1;
         if (slot.posterIn[0]) slot.ready.aim(1, FadeTime); else slot.ready.set(0);
         if (slot.labelIn[0]) slot.texts.aim(1, 0.16f); else slot.texts.set(0);
     }
@@ -423,7 +457,10 @@ void PosterField::setCards(std::vector<WallCard> cards, Change change, qreal scr
         for (const Slot &slot : m_slots)
             if (slot.index >= 0 && !slot.leaving && inSight(slot)) was.insert(slot.key, slot.at + slot.flow * (1 - outQuint(std::min(1.f, slot.flowAt / FlowTime))) - QPointF(0, shownY()));
 
+    // A press or a pointer on a card stays on it. (After another order the pointer is over another one.)
+    const QString pressed = keyAt(m_pressed), hovered = change == Quiet ? keyAt(m_hover) : QString();
     m_cards = std::move(cards);
+    m_rows.clear(); m_rowOf.clear();                   // no place is known until the new ones are laid out
     m_where.clear();
     m_where.reserve(count());
     for (int at = 0; at < count(); ++at) {
@@ -431,8 +468,9 @@ void PosterField::setCards(std::vector<WallCard> cards, Change change, qreal scr
         while (m_where.contains(card.key)) card.key += u'\'';         // the page never lists one twice; the pool could not hold it
         m_where.insert(card.key, at);
     }
-    if (scrollY != m_scrollY) { m_scrollY = m_lastY = scrollY; emit scrollYChanged(); }
-    m_hover = m_pressed = -1; emit hoverIndexChanged();
+    const bool scrolled = scrollY != m_scrollY;
+    if (scrolled) m_scrollY = m_lastY = scrollY;
+    m_hover = m_pressed = -1;
     for (Slot &slot : m_slots) {
         if (slot.key.isEmpty()) continue;
         slot.index = m_where.value(slot.key, -1);
@@ -440,20 +478,24 @@ void PosterField::setCards(std::vector<WallCard> cards, Change change, qreal scr
         const WallCard &card = m_cards[size_t(slot.index)];
         if (!card.sameTexts(slot.card)) slot.askedW = 0;
         // Another picture for the same work: the old one stays until the new one is there.
-        if (card.poster != slot.card.poster) { if (slot.dropped) *slot.dropped = true; ++slot.ticket; slot.posterAsked = slot.noPicture = false; slot.posterIn[m_epoch == m_shownEpoch ? 0 : 1] = false; }
+        if (card.poster != slot.card.poster) { if (slot.dropped) *slot.dropped = true; slot.ticket = ++m_tickets; slot.posterAsked = slot.noPicture = false; slot.posterIn[m_epoch == m_shownEpoch ? 0 : 1] = false; }
         slot.card = card;
     }
     layout();
     const int before = m_focus;
     m_focus = count() ? std::clamp(focus, 0, count() - 1) : -1;
+    if (scrolled) emit scrollYChanged();
     if (m_focus != before) emit focusIndexChanged();
+    m_pressed = m_where.value(pressed, -1); m_hover = m_where.value(hovered, -1);
+    emit hoverIndexChanged();
+    if (m_hover >= 0) rehover();
 
     if (change != Quiet) {
         const int top = std::max(0, rowAt(m_scrollY));
         for (Slot &slot : m_slots) {
             if (slot.key.isEmpty()) continue;
             const auto old = was.constFind(slot.key);
-            const bool seen = slot.index >= 0 && inSight(slot);
+            const bool seen = slot.index >= 0 && !m_rows.empty() && inSight(slot);
             slot.flowAt = FlowTime; slot.comeSpan = 0;
             if (seen && m_motion != Full && (old == was.constEnd() || m_motion == Off)) {
                 slot.come = Slot::Fades; slot.comeAt = 0; slot.comeSpan = m_motion == Off ? 0.11f : 0.2f;
@@ -506,7 +548,7 @@ int PosterField::indexAt(qreal x, qreal y) const
 // Across a row, and to the same column of the next one, as the page has it.
 bool PosterField::move(int dx, int dy)
 {
-    if (!count()) return false;
+    if (m_rows.empty()) return false;
     if (m_focus < 0) { setFocusIndex(0); return true; }
     const int row = m_rowOf[m_focus], column = m_focus - m_rows[size_t(row)].first;
     int next = m_focus;
@@ -524,16 +566,17 @@ bool PosterField::move(int dx, int dy)
 
 qreal PosterField::scrollFor(int index, qreal above, qreal below) const
 {
-    if (index < 0 || index >= count()) return m_scrollY;
+    if (index < 0 || index >= count() || m_rows.empty()) return m_scrollY;
     const Row &row = m_rows[size_t(m_rowOf[index])];
     const qreal top = row.y - above, bottom = row.y + row.height + below - height();
     const qreal y = top < m_scrollY ? top : bottom > m_scrollY ? bottom : m_scrollY;
     return std::clamp(y, 0.0, std::max(0.0, m_contentH - height()));
 }
 
-void PosterField::retry()
+void PosterField::retry(const QString &server)
 {
-    for (int at = 0; at < int(m_slots.size()); ++at) if (Slot &slot = m_slots[size_t(at)]; slot.noPicture) { slot.noPicture = slot.posterAsked = false; want(at); }
+    for (int at = 0; at < int(m_slots.size()); ++at)
+        if (Slot &slot = m_slots[size_t(at)]; slot.noPicture && slot.noServer && slot.card.poster.startsWith(server)) { slot.noPicture = slot.noServer = slot.posterAsked = false; want(at); }
     wake();
 }
 
@@ -547,6 +590,14 @@ void PosterField::release()
     if (m_filled) { m_filled = false; emit filledChanged(); }
     emit texturesRenewed();                            // a sprite lets go of them as well
     update();
+}
+
+// A texture could not be made: everything goes, and what is in sight comes anew with no more layers than it takes. Three times;
+// after that it is not to be had.
+void PosterField::giveBack()
+{
+    release();
+    QTimer::singleShot(250, this, [this] { m_givingBack = false; if (!m_unsupported && !m_epoch && isVisible()) layout(); else update(); });
 }
 
 void PosterField::setScrollY(qreal y)
@@ -675,7 +726,7 @@ bool PosterField::advance(float dt)
         more |= slot.texts.step(dt, outCubic);
         if (slot.flowAt < FlowTime) { slot.flowAt += dt; more = true; }
         if (slot.comeAt < slot.comeSpan) { slot.comeAt += dt; more = true; }
-        if (slot.leaving) { more = true; if (!slot.gone.step(dt, outCubic)) { slot.leaving = false; slot.index = m_where.value(slot.key, -1); if (slot.index >= 0) slot.at = placeOf(slot.index); } }
+        if (slot.leaving) { more = true; if (!slot.gone.step(dt, outCubic)) { slot.leaving = false; slot.index = m_where.value(slot.key, -1); if (slot.index >= 0 && !m_rows.empty()) slot.at = placeOf(slot.index); } }
         if (here && inSight(slot)) { slot.used = m_frame; filled &= slot.labelIn[0] && (slot.posterIn[0] || slot.noPicture || slot.card.poster.isEmpty()); }
         foil |= slot.lift.value > 0.01f;
     }
@@ -705,7 +756,7 @@ void PosterField::draw(WallNode *node)
     const float none[4] = {};
     for (int at : m_order) {
         const Slot &slot = m_slots[size_t(at)];
-        const float layer = float(at), lift = slot.lift.value, ring = slot.ring.value;
+        const float layer = float(layerOf(at)), lift = slot.lift.value, ring = slot.ring.value;
         QPointF place = slot.at - QPointF(0, shownY());
         if (slot.flowAt < FlowTime) place += slot.flow * (1 - outQuint(slot.flowAt / FlowTime));
         float opacity = 1, rise = 0;
@@ -730,7 +781,7 @@ void PosterField::draw(WallNode *node)
         card = Flat::shift(float(place.x()), float(place.y()) + rise) * card;
 
         const bool texts = slot.labelIn[0];
-        const float scaleX = texts ? float(slot.labelW[0]) / m_labelLayer[0].width() : 1, scaleY = float(m_dpr) / std::max(1, m_labelLayer[0].height());
+        const float scaleX = texts ? float(slot.labelW[0]) / m_labelLayer[0].width() : 1, scaleY = slot.label[0].dpr / std::max(1, m_labelLayer[0].height());
         // One texel to one pixel when the texts were made for this width; else they stretch until the new ones are there.
         const float textW = slot.labelW[0] == m_style.width ? float(slot.labelW[0] / m_dpr) : w;
         const auto part = [&](float from, float high) { return QRectF(0, from * scaleY, scaleX, high * scaleY); };
@@ -779,14 +830,22 @@ QSGNode *PosterField::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         if (m_hadNode) {
             // The graphics device or the window is another one: what was in the old textures is gone.
             for (Slot &slot : m_slots) { slot.posterIn[0] = slot.posterIn[1] = slot.labelIn[0] = slot.labelIn[1] = false; slot.ready.set(0); slot.texts.set(0); slot.posterAsked = false; slot.askedW = 0; }
+            if (m_epoch != m_shownEpoch) { m_out[0][0].clear(); m_out[0][1].clear(); for (Slot &slot : m_slots) slot.from = -1; }      // the next ones take over
             for (int set : {0, 1}) for (int kind : {0, 1}) for (const LayerTexture::Upload &one : std::as_const(m_out[set][kind])) (kind ? m_slots[size_t(one.layer)].labelIn : m_slots[size_t(one.layer)].posterIn)[set] = true;
             QMetaObject::invokeMethod(this, [this] { for (int at = 0; at < int(m_slots.size()); ++at) if (!m_slots[size_t(at)].key.isEmpty()) want(at); wake(); }, Qt::QueuedConnection);
         }
         m_hadNode = true;
     }
     WallMaterial *material = node->material();
-    if (m_unsupported || (material->textures && (material->textures->posters.failed() || material->textures->labels.failed()))) {
-        if (!m_unsupported) { m_unsupported = true; QMetaObject::invokeMethod(this, &PosterField::unsupported, Qt::QueuedConnection); }
+    const auto any = [material](bool (LayerTexture::*what)() const) {
+        for (const WallTextures *one : {material->textures.get(), material->coming.get()}) if (one && ((one->posters.*what)() || (one->labels.*what)())) return true;
+        return false;
+    };
+    const bool failed = any(&LayerTexture::failed);
+    if (failed && !m_givingBack) { ++m_failures; m_givingBack = true; QMetaObject::invokeMethod(this, &PosterField::giveBack, Qt::QueuedConnection); }
+    else if (!failed && material->textures && !material->coming && material->textures->posters.rhiTexture() && material->textures->labels.rhiTexture()) m_failures = 0;
+    if (!m_unsupported && (any(&LayerTexture::unfit) || m_failures > 2)) { m_unsupported = true; QMetaObject::invokeMethod(this, &PosterField::unsupported, Qt::QueuedConnection); }
+    if (m_unsupported || failed) {
         node->used(0);                                 // black cards without a word would be worse than none
         return node;
     }
@@ -832,7 +891,7 @@ QSGNode *PosterSprite::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     WallVertex *to = node->room(2);
     const float reach = sa[0] * 2.6f;
     to = quad(to, turned, QRectF(-reach, -reach, w + reach * 2, h + reach * 2 + sb[1]), {w / 2, h / 2}, 0, 0, QRectF(0, 0, 1, 1), w / 2, h / 2, sa, sb);
-    quad(to, turned, QRectF(-out, -out, w + out * 2, h + out * 2), {w / 2, h / 2}, 1, float(at), QRectF(-out / w, -out / h, 1 + out * 2 / w, 1 + out * 2 / h), w / 2, h / 2, pa, pb);
+    quad(to, turned, QRectF(-out, -out, w + out * 2, h + out * 2), {w / 2, h / 2}, 1, float(m_field->layerOf(at)), QRectF(-out / w, -out / h, 1 + out * 2 / w, 1 + out * 2 / h), w / 2, h / 2, pa, pb);
     node->used(2);
     node->markDirty(QSGNode::DirtyMaterial);
     return node;

@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QMutex>
 #include <QNetworkAccessManager>
+#include <QSslConfiguration>
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
@@ -28,6 +29,7 @@ public:
         qsizetype memory = 96 * 1024 * 1024;
         QByteArray userAgent;
         std::function<bool()> ignoreTlsErrors;               // asked on the GUI thread with every request
+        std::function<QSslConfiguration()> tls;              // as well: whom the client trusts. None: Qt's own
         QHash<QString, std::function<QImage(const QString &, QSize)>> makers;    // by scheme, before anything else: the preview's pictures
     };
     enum Treat {
@@ -59,7 +61,7 @@ public:
     qreal zoom() const { return m_zoom; }
     int pending() const { return m_pending; }
     int fetched() const { return m_fetched; }                // from the server, since the start
-    bool away() const { return m_away; }
+    bool away() const { return m_away > 0; }                 // one of the servers is
 
     static PictureStore *instance() { return qobject_cast<PictureStore *>(shared()); }
     static QImage softened(const QImage &picture);           // the Blur of any picture
@@ -70,8 +72,20 @@ signals:
     void zoomChanged();
 
 private:
-    struct Waiter { Want want; bool ignoreTls = false; };
-    struct Flight { QNetworkReply *reply = nullptr; std::vector<Waiter> waiters; QString file; int urgency = 0; };
+    struct Tls { bool ignore = false; QSslConfiguration own; };
+    struct Waiter { Want want; Tls tls; };
+    struct Flight { QNetworkReply *reply = nullptr; std::vector<Waiter> waiters; QString file, server; int urgency = 0; };
+    // Each server for itself: one that says nothing must not hold up the pictures of another.
+    struct Missed { int times = 0, turn = -1; };
+    struct Server {
+        int running = 0, wait = 2000, wrong = 0;             // wrong: errors in a row
+        bool away = false, held = false;                     // held: we asked too much (429), nothing is sent until the probe
+        int turn = 0;                                        // how often it has come back
+        QHash<QString, Missed> missed;
+        QString probed;
+        Tls tls;
+        QTimer *probe = nullptr;
+    };
     static QString memoryKey(const Want &want) { return want.source + u'|' + QString::number(want.size.width()) + u'x' + QString::number(want.size.height()) + u'|' + QString::number(want.treat); }
     void finish(const Want &want, Got got);
     void look(Waiter waiter);                                // a thread of the pool: the disk, or on to the server
@@ -85,9 +99,11 @@ private:
     void next();
     void sweep();
     void start(const QString &source);
+    QNetworkReply *get(const QString &source, const Tls &tls, int patience);
     void arrived(const QString &source);
-    void setAway(bool away, const QString &probe, bool ignoreTls);
-    void probe();
+    void gone(const QString &server, const QString &source, const Tls &tls, int hold);
+    void back(const QString &server);
+    void probe(const QString &server);
     void trim();
 
     Options m_options;
@@ -96,14 +112,11 @@ private:
     QThreadPool m_pool;
     QThread m_netThread;
     QNetworkAccessManager *m_net;
-    QTimer *m_probe;
+    QHash<QString, Server> m_servers;
     QHash<QString, Flight> m_flights;                        // waiting and under way, by address
     std::deque<QString> m_line[3];                           // by urgency
-    int m_running = 0, m_wait = 2000;
-    QString m_probed;
-    bool m_probeTls = false;
-    std::atomic<bool> m_away{false}, m_closing{false};
-    std::atomic<int> m_pending{0}, m_fetched{0};
+    std::atomic<bool> m_closing{false};
+    std::atomic<int> m_away{0}, m_pending{0}, m_fetched{0};
     std::atomic<qint64> m_written{0};
     int m_fade = 260;
     qreal m_zoom = 1;

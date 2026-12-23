@@ -122,7 +122,9 @@ void WallData::setImageTemplate(const QString &text)
 void WallData::setField(PosterField *field)
 {
     if (field == m_field) return;
+    if (m_field) disconnect(m_field, nullptr, this, nullptr);
     m_field = field;
+    if (field) connect(field, &PosterField::layoutChanged, this, [this] { if (m_unplaced) QMetaObject::invokeMethod(this, &WallData::place, Qt::QueuedConnection); });
     emit libraryChanged();
     if (m_view) feed();
 }
@@ -197,10 +199,22 @@ void WallData::feed()
     if (m_field) {
         m_field->setCards(m_cards, change, y, focus);
         // Left before it was ever scrolled, or by the web page: only the work is known.
-        if (rest.value(QStringLiteral("reason")).toString() == u"back" && focus >= 0 && rest.value(QStringLiteral("scroll")).isNull()) y = m_field->scrollFor(focus, m_field->topPad(), m_field->bottomPad());
+        const bool byWork = rest.value(QStringLiteral("reason")).toString() == u"back" && focus >= 0 && rest.value(QStringLiteral("scroll")).isNull();
+        if (byWork) y = m_field->scrollFor(focus, m_field->topPad(), m_field->bottomPad());
+        m_unplaced = !m_field->laidOut() && (byWork || y > 0 && !rest.value(QStringLiteral("keep")).toBool());
     }
     emit viewChanged();
     emit fed(y, change, focus);
+}
+
+// The page was made while its cards were already here: now it is laid out and can go where the wall was left.
+void WallData::place()
+{
+    if (!m_unplaced || !m_view || !m_field || !m_field->laidOut()) return;
+    m_unplaced = false;
+    const int focus = indexOf(m_view->rest.value(QStringLiteral("focus")).toString());
+    const QVariant scroll = m_view->rest.value(QStringLiteral("scroll"));
+    emit fed(scroll.isNull() ? m_field->scrollFor(focus, m_field->topPad(), m_field->bottomPad()) : std::max(0.0, scroll.toDouble()), PosterField::Quiet, focus);
 }
 
 QVariantList WallData::groups() const

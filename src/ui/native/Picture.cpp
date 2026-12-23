@@ -149,6 +149,12 @@ void Picture::request()
     m_loading = true;
     if (m_failed) m_failed = false;
     if (!again) emit statusChanged();
+    if (m_patience > 0 && m_have && !again) QTimer::singleShot(m_patience, this, [this, ticket = m_ticket] {
+        if (ticket != m_ticket || !m_loading || !m_have) return;
+        m_clear = true; m_have = false;
+        emit statusChanged();
+        update();
+    });
     m_dropped = std::make_shared<std::atomic<bool>>(false);
     store->fetch({source, size, PictureStore::Whole, m_urgency, m_dropped, [mail = m_mail, ticket = m_ticket, width = size.width()](PictureStore::Got got) {
         QMutexLocker lock(&mail->mutex);
@@ -182,7 +188,14 @@ void Picture::take(QImage image, bool away, quint32 ticket, int width)
 void Picture::componentComplete()
 {
     QQuickItem::componentComplete();
-    if (PictureStore *store = PictureStore::instance()) connect(store, &PosterLoader::serverBack, this, [this] { if (m_away) retry(); });
+    if (PictureStore *store = PictureStore::instance()) {
+        connect(store, &PosterLoader::serverBack, this, [this](const QString &server) {
+            if (!m_away || !m_source.startsWith(server)) return;
+            m_away = false;
+            if (m_failed) retry(); else request();           // it is there, only not as fine as wanted
+        });
+        connect(store, &PictureStore::zoomChanged, this, [this] { if (m_askedW) m_settle.start(); });
+    }
     request();
 }
 
@@ -245,7 +258,8 @@ QSGNode *Picture::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         leave(m_zoom);
         m_mixed = material.before ? 0 : 1;
         if (material.before) QMetaObject::invokeMethod(this, [this] { m_clock.wake(); }, Qt::QueuedConnection);
-    } else if (!m_incoming.isNull()) {
+    } else if (!m_incoming.isNull() && (material.now || !material.before || m_mixed >= 1)) {      // one that is going out goes first
+        if (!material.now) material.before.reset();
         // In the middle of a change the one that shows more is the one to go on from.
         if (material.now && (m_same || m_mixed >= 0.5f || !material.before)) leave(m_same ? m_zoom : m_zoomLeft);
         material.now = std::make_shared<SheetTexture>(std::exchange(m_incoming, {}), m_mipmap);
@@ -296,7 +310,7 @@ QSGNode *Picture::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     straight(Line, m_line);
     put(Shadow, float(m_shadowAt.x()), float(m_shadowAt.y()), sigma, float(m_shadowSpread));
     straight(ShadowColor, m_shadow);
-    put(Bar, float(m_progress), float(m_progressHeight), 0.15f, 0);
+    put(Bar, float(m_progress), float(m_progressHeight), 0.15f, m_contain ? 1 : 0);
     straight(BarFrom, m_progressFrom); straight(BarTo, m_progressTo);
     put(Ring, float(m_ringGap), float(m_ringWidth), 0, 0);
     straight(RingColor, m_ring);

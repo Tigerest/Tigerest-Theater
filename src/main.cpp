@@ -632,6 +632,14 @@ int main(int argc, char *argv[])
     pictures.folder = ProfileManager::activeProfile().cacheDir("pictures");
     pictures.userAgent = SystemComponent::Get().getUserAgent().toUtf8();
     pictures.ignoreTlsErrors = [] { return SettingsComponent::Get().ignoreSSLErrors(); };
+    // As the client's other requests. Read again only when a setting has changed: a bundle holds some hundred certificates.
+    pictures.tls = [] {
+      static int told = -1;
+      static QSslConfiguration tls;
+      const int now = (SettingsComponent::Get().ignoreSSLErrors() ? 1 : 0) | (SettingsComponent::Get().autodetectCertBundle() ? 2 : 0);
+      if (now != told) { told = now; tls = SystemComponent::Get().getSSLConfiguration(); }
+      return tls;
+    };
     NativeKit::install(engine, pictures);
     for (const QString& topic : NativeKit::topics())
       NativePages::Get().setRawConsumer(topic, &NativeKit::consume);

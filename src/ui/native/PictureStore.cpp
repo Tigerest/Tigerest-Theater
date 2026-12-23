@@ -17,15 +17,19 @@
 #include <algorithm>
 
 namespace {
-constexpr int Together = 8;                                  // requests at a time; the rest waits in order of urgency
+constexpr int Together = 8;                                  // requests at a time to one server; the rest waits in order of urgency
 constexpr qint64 Largest = 40 * 1024 * 1024;
 
 int schemeEnd(const QString &source) { const auto at = source.indexOf(u':'); return at > 0 && at < 12 ? int(at) : -1; }
 bool fromServer(const QString &source) { return source.startsWith(u"http://", Qt::CaseInsensitive) || source.startsWith(u"https://", Qt::CaseInsensitive); }
+// Up to the first / of the path.
+QString serverOf(const QString &source) { const auto at = source.indexOf(u'/', source.indexOf(u"//") + 2); return at < 0 ? source : source.left(at + 1); }
+// 404 is an answer, and so is an error over this one picture (500). These may pass: nothing at all, too many at once, no server behind the gate.
+bool noAnswer(int status) { return status == 0 || status == 429 || (status >= 502 && status <= 504); }
 }
 
 PictureStore::PictureStore(Options options, QObject *parent)
-    : PosterLoader(parent), m_options(std::move(options)), m_memory(m_options.memory), m_net(new QNetworkAccessManager), m_probe(new QTimer)
+    : PosterLoader(parent), m_options(std::move(options)), m_memory(m_options.memory), m_net(new QNetworkAccessManager)
 {
     if (!m_options.folder.isEmpty()) QDir().mkpath(m_options.folder);
     m_pool.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 6));
@@ -33,11 +37,7 @@ PictureStore::PictureStore(Options options, QObject *parent)
     m_netThread.setObjectName(QStringLiteral("pictures"));
     m_net->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     m_net->moveToThread(&m_netThread);
-    m_probe->setSingleShot(true);
-    m_probe->moveToThread(&m_netThread);
-    connect(m_probe, &QTimer::timeout, m_probe, [this] { probe(); });
     connect(&m_netThread, &QThread::finished, m_net, &QObject::deleteLater);
-    connect(&m_netThread, &QThread::finished, m_probe, &QObject::deleteLater);
     m_netThread.start();
     if (!m_options.folder.isEmpty()) QTimer::singleShot(20000, this, [this] { m_pool.start([this] { trim(); }, -1); });
 }
@@ -45,8 +45,9 @@ PictureStore::PictureStore(Options options, QObject *parent)
 PictureStore::~PictureStore()
 {
     m_closing = true;
+    m_pool.clear(); m_pool.waitForDone();                    // they still speak to the thread of the network
     m_netThread.quit(); m_netThread.wait();
-    m_pool.clear(); m_pool.waitForDone();
+    m_pool.clear(); m_pool.waitForDone();                    // what had just arrived
 }
 
 QString PictureStore::filled(QString source, int width)
@@ -72,7 +73,7 @@ void PictureStore::forget()
 void PictureStore::load(Request request)
 {
     const QString source = filled(request.poster, std::min(600, request.layer.width()));
-    fetch({source, request.layer, Cover, request.urgency, request.dropped, [done = std::move(request.done)](Got got) { done(std::move(got.image)); }});
+    fetch({source, request.layer, Cover, request.urgency, request.dropped, [done = std::move(request.done)](Got got) { done(std::move(got.image), got.away); }});
 }
 
 void PictureStore::fetch(Want want)
@@ -82,7 +83,9 @@ void PictureStore::fetch(Want want)
     if (want.treat == Blur) want.size = QSize();
     ++m_pending;
     if (QImage image = held(want.source, want.size, want.treat); !image.isNull()) return finish(want, {std::move(image), false});
-    Waiter waiter{std::move(want), m_options.ignoreTlsErrors && m_options.ignoreTlsErrors()};
+    Tls tls;
+    if (fromServer(want.source)) { tls.ignore = m_options.ignoreTlsErrors && m_options.ignoreTlsErrors(); if (m_options.tls) tls.own = m_options.tls(); }
+    Waiter waiter{std::move(want), std::move(tls)};
     const int priority = 3 - waiter.want.urgency;
     m_pool.start([this, waiter = std::move(waiter)]() mutable { look(std::move(waiter)); }, priority);
 }
@@ -220,7 +223,7 @@ void PictureStore::queue(Waiter waiter, const QString &file)
         at->waiters.push_back(std::move(waiter));
     } else {
         Flight flight;
-        flight.file = file; flight.urgency = urgency;
+        flight.file = file; flight.server = serverOf(source); flight.urgency = urgency;
         flight.waiters.push_back(std::move(waiter));
         m_flights.insert(source, std::move(flight));
         m_line[urgency].push_back(source);
@@ -239,48 +242,68 @@ void PictureStore::sweep()
     }
     for (const QString &source : std::as_const(gone)) {
         const Flight flight = m_flights.take(source);
-        if (flight.reply) { flight.reply->disconnect(); flight.reply->abort(); flight.reply->deleteLater(); --m_running; }
+        if (flight.reply) { flight.reply->disconnect(); flight.reply->abort(); flight.reply->deleteLater(); --m_servers[flight.server].running; }
     }
 }
 
 void PictureStore::next()
 {
     for (auto &line : m_line)
-        while (m_running < Together && !line.empty()) {
-            const QString source = line.front();
-            line.pop_front();
-            if (const auto at = m_flights.constFind(source); at != m_flights.cend() && !at->reply) start(source);
+        for (auto one = line.begin(); one != line.end();) {
+            const auto flight = m_flights.constFind(*one);
+            if (flight != m_flights.cend() && !flight->reply) {
+                const Server &server = m_servers[flight->server];
+                // Of a server that is away one at a time: it may be there again.
+                if (server.running >= (server.held ? 0 : server.away ? 1 : Together)) { ++one; continue; }
+                start(*one);
+            }
+            one = line.erase(one);
         }
+}
+
+QNetworkReply *PictureStore::get(const QString &source, const Tls &tls, int patience)
+{
+    QNetworkRequest request{QUrl(source)};
+    request.setTransferTimeout(patience);
+    raceAddressFamilies(request);
+    // No WebP: Qt has no reader for it on Windows.
+    request.setRawHeader("Accept", "image/jpeg,image/png;q=0.9,image/gif;q=0.5");
+    if (!m_options.userAgent.isEmpty()) request.setHeader(QNetworkRequest::UserAgentHeader, m_options.userAgent);
+    if (!tls.own.isNull()) request.setSslConfiguration(tls.own);
+    QNetworkReply *reply = m_net->get(request);
+    if (tls.ignore) connect(reply, &QNetworkReply::sslErrors, reply, [reply] { reply->ignoreSslErrors(); });
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 now, qint64) { if (now > Largest) reply->abort(); });
+    return reply;
 }
 
 void PictureStore::start(const QString &source)
 {
     Flight &flight = m_flights[source];
-    QNetworkRequest request{QUrl(source)};
-    request.setTransferTimeout(20000);
-    raceAddressFamilies(request);
-    // No WebP: Qt has no reader for it on Windows.
-    request.setRawHeader("Accept", "image/jpeg,image/png;q=0.9,image/gif;q=0.5");
-    if (!m_options.userAgent.isEmpty()) request.setHeader(QNetworkRequest::UserAgentHeader, m_options.userAgent);
-    QNetworkReply *reply = flight.reply = m_net->get(request);
-    ++m_running;
-    if (flight.waiters.front().ignoreTls) connect(reply, &QNetworkReply::sslErrors, reply, [reply] { reply->ignoreSslErrors(); });
-    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 now, qint64) { if (now > Largest) reply->abort(); });
-    connect(reply, &QNetworkReply::finished, reply, [this, source] { arrived(source); });
+    flight.reply = get(source, flight.waiters.front().tls, 20000);
+    ++m_servers[flight.server].running;
+    connect(flight.reply, &QNetworkReply::finished, flight.reply, [this, source] { arrived(source); });
 }
 
 void PictureStore::arrived(const QString &source)
 {
     Flight flight = m_flights.take(source);
     if (!flight.reply) return;
-    --m_running;
+    Server &server = m_servers[flight.server];
+    --server.running;
     flight.reply->deleteLater();
     const int status = flight.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const bool good = flight.reply->error() == QNetworkReply::NoError;
-    // 404 is an answer. No status, or an error of the server itself, is not: that may pass.
-    const bool away = !good && (status == 0 || status >= 500 || status == 429);
-    if (away) setAway(true, source, flight.waiters.empty() ? false : flight.waiters.front().ignoreTls);
-    else setAway(false, {}, false);
+    server.wrong = !good && (status == 0 || status >= 500) ? server.wrong + 1 : 0;
+    const bool silent = !good && (noAnswer(status) || server.wrong > 3);
+    bool away = silent;
+    // One that fails again each time the others come is not there for good, or it would be asked for without end.
+    if (silent && status != 429) {
+        Missed &missed = server.missed[source];
+        if (missed.turn != server.turn) { missed.turn = server.turn; ++missed.times; }
+        away = missed.times <= 3;
+    } else if (!silent) server.missed.remove(source);
+    if (away) gone(flight.server, source, flight.waiters.empty() ? Tls() : flight.waiters.front().tls, status == 429 ? std::clamp(flight.reply->rawHeader("Retry-After").toInt(), 1, 600) * 1000 : 0);
+    else if (!silent && !server.held) back(flight.server);
     if (!good) for (const Waiter &one : flight.waiters) finish(one.want, {{}, away});
     else {
         ++m_fetched;
@@ -294,26 +317,46 @@ void PictureStore::arrived(const QString &source)
     next();
 }
 
-void PictureStore::setAway(bool away, const QString &probe, bool ignoreTls)
+void PictureStore::gone(const QString &name, const QString &source, const Tls &tls, int hold)
 {
-    if (away && !m_away) { m_wait = 2000; m_probed = probe; m_probeTls = ignoreTls; m_probe->start(m_wait); qWarning("pictures: the server does not answer"); }
-    if (!away && m_away) { m_probe->stop(); qInfo("pictures: the server answers again"); }
-    if (m_away.exchange(away) && !away) emit serverBack();
+    Server &server = m_servers[name];
+    if (server.away && !hold) return;
+    if (!server.away) {
+        server.away = true; server.wait = 2000; server.probed = source; server.tls = tls;
+        ++m_away;
+        qWarning("pictures: %s", hold ? "too many at once for the server" : "a server does not answer");
+    }
+    server.held |= hold > 0;
+    if (!server.probe) {
+        server.probe = new QTimer(m_net);
+        server.probe->setSingleShot(true);
+        connect(server.probe, &QTimer::timeout, server.probe, [this, name] { probe(name); });
+    }
+    server.probe->start(std::max(hold, server.wait));
 }
 
-void PictureStore::probe()
+void PictureStore::back(const QString &name)
 {
-    QNetworkRequest request{QUrl(m_probed)};
-    request.setTransferTimeout(10000);
-    raceAddressFamilies(request);
-    if (!m_options.userAgent.isEmpty()) request.setHeader(QNetworkRequest::UserAgentHeader, m_options.userAgent);
-    QNetworkReply *reply = m_net->head(request);
-    if (m_probeTls) connect(reply, &QNetworkReply::sslErrors, reply, [reply] { reply->ignoreSslErrors(); });
-    connect(reply, &QNetworkReply::finished, reply, [this, reply] {
+    Server &server = m_servers[name];
+    if (!server.away) return;
+    server.away = server.held = false;
+    ++server.turn;
+    server.probe->stop();
+    --m_away;
+    qInfo("pictures: the server answers again");
+    emit serverBack(name);
+}
+
+// Asked as for any picture: some gates let a HEAD pass and have nothing for a GET.
+void PictureStore::probe(const QString &name)
+{
+    const Server &server = m_servers[name];
+    QNetworkReply *reply = get(server.probed, server.tls, 10000);
+    connect(reply, &QNetworkReply::finished, reply, [this, reply, name] {
         reply->deleteLater();
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status > 0 && status < 500 && status != 429) return setAway(false, {}, false);
-        if (m_away) m_probe->start(m_wait = std::min(m_wait * 2, 30000));
+        if (!noAnswer(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt())) { back(name); return next(); }
+        Server &server = m_servers[name];
+        if (server.away) server.probe->start(server.wait = std::min(server.wait * 2, 30000));
     });
 }
 

@@ -5,7 +5,7 @@
 src/ui/native/shaders/*.vert|frag -> resources/shaders/*.qsb, with the hashes of both in
 src/ui/native/shaders/baked.json. The baked files are committed: none of the build machines has qsb
 (Qt's module qtshadertools). Any qsb of 6.4 or later will do; --qsbversion 64 keeps the files readable
-for Qt 6.9. -c needs fxc.exe (Windows SDK): without finished bytecode the first frame of the wall
+for Qt 6.9. GLSL 130 is for OpenGL 3.0 and 3.1, all that some drivers and virtual machines have. -c needs fxc.exe (Windows SDK): without finished bytecode the first frame of the wall
 compiles HLSL for 30 to 40 ms. --check only compares the hashes, as tests/test_native_kit does.
 """
 import argparse
@@ -53,7 +53,7 @@ def main():
     BAKED.mkdir(parents=True, exist_ok=True)
     for source in sources():
         batch = ['-b'] if source.suffix == '.vert' else []
-        subprocess.run([args.qsb, *batch, '-c', '--qsbversion', '64', '--glsl', '300 es,150', '--hlsl', '50', '--msl', '12',
+        subprocess.run([args.qsb, *batch, '-c', '--qsbversion', '64', '--glsl', '300 es,130,150', '--hlsl', '50', '--msl', '12',
                         '-o', str(BAKED / (source.name + '.qsb')), str(source)], check=True, env={**os.environ, 'PATH': path})
     LIST.write_text(json.dumps(state(), indent=2) + '\n', encoding='utf-8', newline='\n')
     print(f'{len(sources())} shaders baked')

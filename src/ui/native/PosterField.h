@@ -35,7 +35,7 @@ struct Tween
 // has gone away meanwhile.
 struct Mailbox
 {
-    struct Letter { bool label = false, dropped = false; int slot = 0; quint32 ticket = 0; quint64 epoch = 0; QImage image; PaintedLabel painted; int width = 0; };
+    struct Letter { bool label = false, dropped = false, noServer = false; int slot = 0; quint32 ticket = 0; quint64 epoch = 0; QImage image; PaintedLabel painted; int width = 0; };
     void post(Letter &&letter);
     void close() { QMutexLocker lock(&mutex); field = nullptr; }
     QMutex mutex;
@@ -100,7 +100,7 @@ public:
     Q_INVOKABLE QString keyAt(int index) const { return index >= 0 && index < count() ? m_cards[size_t(index)].key : QString(); }
     Q_INVOKABLE bool move(int dx, int dy);             // the arrow keys; false: nowhere to go that way
     Q_INVOKABLE qreal scrollFor(int index, qreal above, qreal below) const;   // where the wall has to stand to show it whole
-    Q_INVOKABLE void retry();                          // the server is back: asks again for what did not come
+    Q_INVOKABLE void retry(const QString &server = {});         // the server is back: asks again for what it did not answer
     Q_INVOKABLE void release();                        // the page is gone for a while: gives the pictures' memory back
 
     PosterLoader *loader() const { return m_loader; }
@@ -111,6 +111,7 @@ public:
     qreal posterHeight() const { return m_posterH; }
     qreal contentHeight() const { return m_contentH; }
     QVariantList heads() const { return m_heads; }
+    bool laidOut() const { return !m_rows.empty() || !count(); }     // false while the page is only being made
     qreal scrollY() const { return m_scrollY; }
     qreal topPad() const { return m_topPad; }
     qreal bottomPad() const { return m_bottomPad; }
@@ -191,12 +192,13 @@ private:
         int index = -1;                                // in the wall; -1: not in it (any more)
         QPointF at;                                    // in the content
         quint64 used = 0;                              // the last frame it was in sight
-        quint32 ticket = 0, labelTicket = 0;           // goes up with every new tenant (or new texts): a late picture finds the door shut
+        int from = -1;                                 // its layer in the textures shown, when it has moved for the ones coming; -1: the same
+        quint32 ticket = 0, labelTicket = 0;           // another one with every new tenant (or new texts): a late picture finds the door shut
         std::shared_ptr<std::atomic<bool>> dropped;
         bool posterAsked = false, queued = false;
         bool posterIn[2] = {}, labelIn[2] = {};        // in the textures shown, in the ones coming
         qint64 failedAt = 0;
-        bool noPicture = false, away = false, leaving = false;
+        bool noPicture = false, noServer = false, away = false, leaving = false;
         int askedW = 0; quint64 askedEpoch = 0;        // what the texts were last asked for; 0: they have to be made anew
         int labelW[2] = {};                            // device pixels the texts in the textures were made for
         PaintedLabel label[2];                         // the measures only; the image is gone to the texture
@@ -212,6 +214,9 @@ private:
     void restyle();
     void layout();
     void sizeTextures();
+    void shrink(int layers);
+    void giveBack();
+    int layerOf(int slot) const { const int from = m_slots[size_t(slot)].from; return from < 0 ? slot : from; }
     void occupy();
     void want(int slot);
     void askSome();
@@ -248,6 +253,9 @@ private:
     QSize m_posterLayer[2], m_labelLayer[2];           // of the textures shown, of the ones coming
     int m_layers[2] = {};
     quint64 m_serial = 0, m_epoch = 0, m_shownEpoch = 0;             // different while the next textures are being filled
+    quint32 m_tickets = 0;
+    int m_failures = 0;                                // textures that could not be made, in a row
+    bool m_givingBack = false;
     float m_epochAge = 0;
     QVector<Mailbox::Letter> m_ready;                  // made, not yet given to the render thread
     QVector<LayerTexture::Upload> m_out[2][2];         // [shown, coming][poster, label]

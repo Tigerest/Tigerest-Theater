@@ -24,7 +24,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 line;
     vec4 shadow;            // x, y, sigma, how far it is spread
     vec4 shadowColor;
-    vec4 bar;               // progress (below 0: none), height, strength of the track, -
+    vec4 bar;               // progress (below 0: none), height, strength of the track, 1: the whole picture is in the box, with nothing beside it
     vec4 barFrom;
     vec4 barTo;
     vec4 ring;              // gap, width

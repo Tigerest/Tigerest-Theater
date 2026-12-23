@@ -48,6 +48,7 @@ struct PaintedLabel
     bool badges = false;
     float shade = 0;                           // logical height of the ground under the ribbon, 0: no ribbon
     float titleEnds = 0;                       // logical, from the top of the caption
+    float dpr = 1;                             // it was painted for: the picture is shown a while longer after a change of size
 };
 
 PaintedLabel paintLabel(const WallCard &card, const LabelStyle &style);        // any thread

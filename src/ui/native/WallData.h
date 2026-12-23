@@ -104,9 +104,10 @@ signals:
 private:
     void take();
     void feed();
+    void place();
     QPointer<PosterField> m_field;
     QString m_lib, m_template;
-    bool m_paused = false;
+    bool m_paused = false, m_unplaced = false;               // m_unplaced: the field knew no places yet when it was fed
     std::shared_ptr<const WallWorks> m_works;
     std::shared_ptr<const WallView> m_view;
     std::vector<WallCard> m_cards;                           // in the order shown

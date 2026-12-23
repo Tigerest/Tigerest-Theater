@@ -23,7 +23,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 line;
     vec4 shadow;            // x, y, sigma, how far it is spread
     vec4 shadowColor;
-    vec4 bar;               // progress (below 0: none), height, strength of the track, -
+    vec4 bar;               // progress (below 0: none), height, strength of the track, 1: the whole picture is in the box, with nothing beside it
     vec4 barFrom;
     vec4 barTo;
     vec4 ring;              // gap, width
@@ -38,6 +38,9 @@ float fall(vec2 p, vec2 size, float r, float sigma) { return 1.0 / (1.0 + exp(1.
 // (The first strength may be below nothing: then there is none until some way in. So a shade can come from the far edge.)
 float shade(vec4 s, float t) { return t < s.y ? max(mix(s.x, s.z, t / max(s.y, 0.0001)), 0.0) : s.z * clamp((s.w - t) / max(s.w - s.y, 0.0001), 0.0, 1.0); }
 
+// Beside a picture that does not fill the box there is nothing; its last pixels would be drawn on as stripes.
+float within(vec2 t) { vec2 e = clamp((0.5 - abs(t - 0.5)) / max(fwidth(t), vec2(0.00001)) + 0.5, 0.0, 1.0); return mix(1.0, e.x * e.y, bar.w); }
+
 void main()
 {
     vec2 size = box.xy, uv = at / (size * 2.0) + 0.5;
@@ -45,7 +48,8 @@ void main()
     float inside = clamp(0.5 - d / px, 0.0, 1.0);
 
     vec4 color = mix(ground, groundTo, clamp(dot(uv - 0.5, way.xy) + 0.5, 0.0, 1.0));
-    vec4 old = texture(before, beforeUv.xy + uv * beforeUv.zw) * shown.x, fresh = texture(now, nowUv.xy + uv * nowUv.zw) * shown.y;
+    vec2 oldAt = beforeUv.xy + uv * beforeUv.zw, freshAt = nowUv.xy + uv * nowUv.zw;
+    vec4 old = texture(before, oldAt) * shown.x * within(oldAt), fresh = texture(now, freshAt) * shown.y * within(freshAt);
     vec4 picture = mix(old, fresh, mixed);
     picture.rgb = max(mix(vec3(dot(picture.rgb, vec3(0.2126, 0.7152, 0.0722))), picture.rgb, shown.w) * shown.z, 0.0);
     color = picture + color * (1.0 - picture.a);

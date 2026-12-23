@@ -23,13 +23,13 @@ void LayerTexture::push(QVector<Upload> &&uploads)
 
 void LayerTexture::commitTextureOperations(QRhi *rhi, QRhiResourceUpdateBatch *updates)
 {
-    if (!m_texture && !m_failed) {
-        if (!rhi->isFeatureSupported(QRhi::TextureArrays) || m_layers > rhi->resourceLimit(QRhi::TextureArraySizeMax)) m_failed = true;
+    if (!m_texture && !m_failed && !m_unfit) {
+        if (!rhi->isFeatureSupported(QRhi::TextureArrays) || m_layers > rhi->resourceLimit(QRhi::TextureArraySizeMax)) m_unfit = true;
         else {
             m_texture = rhi->newTextureArray(QRhiTexture::RGBA8, m_layers, m_layer);
             if (!m_texture->create()) { delete m_texture; m_texture = nullptr; m_failed = true; }
         }
-        if (m_failed) qWarning("wall: no texture of %d layers of %dx%d here", m_layers, m_layer.width(), m_layer.height());
+        if (m_failed || m_unfit) qWarning("wall: no texture of %d layers of %dx%d here", m_layers, m_layer.width(), m_layer.height());
     }
     if (!m_texture || m_waiting.isEmpty()) return;
     QVarLengthArray<QRhiTextureUploadEntry, 16> entries;

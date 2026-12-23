@@ -240,6 +240,7 @@ void FlowRepeater::arrange(Change change, bool keyed)
         cell.at = was[at]; cell.flow = {}; cell.rise = 0;
         cell.goneAt = 0; cell.goneFrom = cell.opacity; cell.index = -1;
         cell.item->setEnabled(false);
+        cell.box->setZ(-1);                                              // under the others, and drawn together: they fade alike
     }
     // In Wrap every entry has an item, and the items say how large they are.
     if (m_layout == Wrap) {
@@ -293,6 +294,9 @@ void FlowRepeater::give(Cell &cell)
 void FlowRepeater::drop(Cell &cell)
 {
     cell.box->setVisible(false);
+    cell.box->setZ(cell.item->z());
+    // It comes back for another entry; the flight of this one ends without it.
+    if (cell.item->property("away").toBool()) cell.item->setProperty("away", false);
     m_pool.push_back({cell.box, cell.item, std::move(cell.given)});
 }
 
@@ -377,6 +381,7 @@ bool FlowRepeater::fill(double budget)
         }
     };
     bool more = false;
+    int beside = 0;
     for (const qreal reach : {0.0, 0.5}) {
         range(reach);
         for (int at = from; at <= to; ++at) {
@@ -385,6 +390,8 @@ bool FlowRepeater::fill(double budget)
             // What is in sight comes at once while the page is scrolled: a hole would show. In a wave
             // nobody sees it before its turn, so a few a frame are enough.
             if (clock.nsecsElapsed() / 1e6 > (wave ? 1.5 : reach == 0 ? budget * 3 : budget / 2)) { more = true; break; }
+            // One a frame beside it while the page moves: letters that were not drawn before cost the other thread even more.
+            if (reach > 0 && budget < 5 && beside++) { more = true; break; }
             if (!create(at, wave)) return false;
             have[size_t(at)] = true;
         }

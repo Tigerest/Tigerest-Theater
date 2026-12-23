@@ -7,6 +7,7 @@
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDirIterator>
+#include <QFontDatabase>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -15,14 +16,20 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickGraphicsConfiguration>
 #include <QQuickRenderControl>
+#include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QRandomGenerator>
 #include <QRawFont>
+#include <QSslCertificate>
+#include <QSslKey>
+#include <QSslServer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 
 // What the native pages are made of, without a window: the shaders, the pictures, the repeater, the
@@ -47,8 +54,10 @@ class Server : public QTcpServer
 {
 public:
     QStringList asked;
-    QByteArray agent;
+    QByteArray agent, more;                                  // more: further lines of an answer that is no picture
     int status = 0;
+    QMap<QString, int> of;                                   // by the start of the path; -1: takes the question and says nothing
+    qsizetype times(const QString &path) const { return asked.count(u'/' + path); }
     Server()
     {
         connect(this, &QTcpServer::newConnection, this, [this] {
@@ -61,9 +70,12 @@ public:
                 if (const auto at = head.toLower().indexOf("user-agent: "); at >= 0) agent = head.mid(at + 12, head.indexOf('\r', at) - at - 12);
                 const QStringList parts = path.section(u'?', 0, 0).mid(1).section(u'.', 0, 0).split(u'-');
                 const QStringList size = parts.value(1).split(u'x');
-                const bool none = path.startsWith(u"/none") || status;
+                int say = path.startsWith(u"/none") ? 404 : status;
+                for (auto one = of.cbegin(); one != of.cend(); ++one) if (path.startsWith(one.key())) say = one.value();
+                if (say < 0) return;
+                const bool none = say;
                 const QByteArray body = none ? QByteArray() : png({size.value(0).toInt(), size.value(1).toInt()}, QColor(parts.value(0)), path.contains(u".jpg") ? "JPG" : "PNG");
-                socket->write("HTTP/1.1 " + (none ? QByteArray::number(status ? status : 404) + " No" : QByteArray("200 OK")) + "\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
+                socket->write("HTTP/1.1 " + (none ? QByteArray::number(say) + " No\r\n" + more : QByteArray("200 OK\r\n")) + "Content-Type: image/png\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
                 if (first.value(0) == "GET") socket->write(body);
                 socket->disconnectFromHost();
             });
@@ -72,6 +84,102 @@ public:
     }
     QString at(const QString &path) const { return QStringLiteral("http://127.0.0.1:%1/%2").arg(serverPort()).arg(path); }
 };
+
+// A window nobody sees, drawn on a graphics card made of software where there is one; elsewhere (`draws` is false) everything
+// happens but the drawing.
+class Canvas
+{
+public:
+#if defined(Q_OS_WIN)
+    static constexpr auto Api = QSGRendererInterface::Direct3D11;
+#else
+    static constexpr auto Api = QSGRendererInterface::Null;
+#endif
+    static constexpr bool draws = Api != QSGRendererInterface::Null;
+    QQuickRenderControl control;
+    QQuickWindow window{&control};
+    explicit Canvas(QSize size) : m_size(size)
+    {
+        QQuickGraphicsConfiguration graphics;
+        graphics.setPreferSoftwareDevice(true);
+        window.setGraphicsConfiguration(graphics);
+        window.setColor(Qt::black);
+        window.setGeometry(QRect(QPoint(), size));
+        window.contentItem()->setSize(size);
+    }
+    ~Canvas() { if (m_texture) { m_target.reset(); m_pass.reset(); m_depth.reset(); m_texture.reset(); control.invalidate(); } }
+    bool begin()
+    {
+        if (!control.initialize()) return false;
+        QRhi *rhi = control.rhi();
+        m_texture.reset(rhi->newTexture(QRhiTexture::RGBA8, m_size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+        m_depth.reset(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, m_size));
+        if (!m_texture->create() || !m_depth->create()) return false;
+        QRhiTextureRenderTargetDescription description{QRhiColorAttachment(m_texture.get())};
+        description.setDepthStencilBuffer(m_depth.get());
+        m_target.reset(rhi->newTextureRenderTarget(description));
+        m_pass.reset(m_target->newCompatibleRenderPassDescriptor());
+        m_target->setRenderPassDescriptor(m_pass.get());
+        if (!m_target->create()) return false;
+        window.setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(m_target.get()));
+        return true;
+    }
+    QImage frame()
+    {
+        control.polishItems();
+        control.beginFrame();
+        control.sync();
+        control.render();
+        QRhiReadbackResult read;
+        if (draws) {
+            QRhiResourceUpdateBatch *batch = control.rhi()->nextResourceUpdateBatch();
+            batch->readBackTexture(QRhiReadbackDescription(m_texture.get()), &read);
+            control.commandBuffer()->resourceUpdate(batch);
+        }
+        control.endFrame();
+        return draws ? QImage(reinterpret_cast<const uchar *>(read.data.constData()), m_size.width(), m_size.height(), QImage::Format_RGBA8888_Premultiplied).copy() : QImage();
+    }
+private:
+    QSize m_size;
+    std::unique_ptr<QRhiTexture> m_texture;
+    std::unique_ptr<QRhiRenderBuffer> m_depth;
+    std::unique_ptr<QRhiTextureRenderTarget> m_target;
+    std::unique_ptr<QRhiRenderPassDescriptor> m_pass;
+};
+
+std::unique_ptr<QQuickItem> itemOf(QQmlEngine &engine, const QByteArray &qml, QQuickWindow &window)
+{
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport Tigerest.Native\n" + qml, {});
+    QObject *made = component.beginCreate(engine.rootContext());
+    std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem *>(made));
+    if (item) item->setParentItem(window.contentItem()); else qWarning("%s", qPrintable(component.errorString()));
+    component.completeCreate();
+    return item;
+}
+
+// Posters in a colour of their own, at once or when they are let go.
+class Painter : public PosterLoader
+{
+public:
+    bool holds = false;
+    std::vector<Request> held;
+    static QColor colorOf(const QString &key) { return QColor::fromHsv(key.toInt() * 47 % 360, 255, 255 - key.toInt() % 5 * 25); }
+    void load(Request request) override
+    {
+        if (holds) return held.push_back(std::move(request));
+        if (request.layer.width() > 4000) return request.done({}, false);
+        QImage image(request.layer, QImage::Format_RGBA8888_Premultiplied);
+        image.fill(colorOf(request.poster));
+        request.done(image, false);
+    }
+};
+QJsonArray cards(int from, int many)
+{
+    QJsonArray all;
+    for (int at = from; at < from + many; ++at) all << QJsonObject{{"key", QString::number(at)}, {"title", QString::number(at)}, {"poster", QString::number(at)}};
+    return all;
+}
 
 struct Seen { bool done = false; PictureStore::Got got; };
 std::shared_ptr<Seen> ask(PictureStore &store, const QString &source, QSize size, PictureStore::Treat treat = PictureStore::Whole, int urgency = 0, std::shared_ptr<std::atomic<bool>> dropped = {})
@@ -87,7 +195,13 @@ class NativeKitTest : public QObject
 {
     Q_OBJECT
 private slots:
-    void initTestCase() { QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy); }
+    void initTestCase()
+    {
+        QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy);
+        qunsetenv("QT_QUICK_BACKEND");
+        QQuickWindow::setSceneGraphBackend(QStringLiteral("rhi"));          // the offscreen platform asks for the software renderer
+        QQuickWindow::setGraphicsApi(Canvas::Api);
+    }
 
     // No word of a title in two fonts: the Chinese serif ones have no Polish, Czech or Turkish.
     void aTitleHasOneFont()
@@ -149,6 +263,8 @@ private slots:
             QSet<int> languages;
             for (const QShaderKey &key : shader.availableShaders()) languages << key.source();
             for (const int language : {QShader::SpirvShader, QShader::GlslShader, QShader::MslShader}) QVERIFY2(languages.contains(language), qPrintable(name));
+            // OpenGL 3.0, which knows texture arrays already, has GLSL 130; 3.2 and ES 3 are what everything newer reads.
+            for (const QShaderVersion &one : {QShaderVersion(130), QShaderVersion(150), QShaderVersion(300, QShaderVersion::GlslEs)}) QVERIFY2(shader.availableShaders().contains(QShaderKey(QShader::GlslShader, one)), qPrintable(name));
             QVERIFY2(languages.contains(QShader::DxbcShader) || languages.contains(QShader::HlslShader), qPrintable(name));
             QCOMPARE(textOf(":/shaders/" + name + ".qsb"), baked);
         }
@@ -261,6 +377,140 @@ private slots:
         QVERIFY(!second->got.image.isNull());
     }
 
+    // The community's service hangs, Emby does not.
+    void aSilentServerHoldsUpNoOther()
+    {
+        Server silent, good;
+        QVERIFY(silent.listen(QHostAddress::LocalHost) && good.listen(QHostAddress::LocalHost));
+        silent.of["/"] = -1;
+        PictureStore store({});
+        for (int at = 0; at < 20; ++at) ask(store, silent.at(QStringLiteral("red-10x%1.png").arg(10 + at)), {10, 10});
+        QTRY_VERIFY(silent.asked.size() >= 6);
+        std::vector<std::shared_ptr<Seen>> all;
+        for (int at = 0; at < 12; ++at) all.push_back(ask(store, good.at(QStringLiteral("red-10x%1.png").arg(10 + at)), {10, 10}));
+        QTRY_VERIFY_WITH_TIMEOUT(std::all_of(all.begin(), all.end(), [](const auto &one) { return one->done && !one->got.image.isNull(); }), 4000);
+        QVERIFY(!store.away());
+    }
+
+    // A wall with a picture that is damaged (500), one that is not there (404) and one the gate gives up on (504), while others go on
+    // coming: none of them is asked for again and again.
+    void aBrokenPictureIsLeftAlone()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        server.of = {{"/broken", 500}, {"/gate", 504}};
+        PictureStore store({});
+        PosterField field;
+        field.setManualClock(true);
+        field.setLoader(&store);
+        field.setSize({800, 600});
+        QJsonArray wall;
+        for (const char *name : {"broken", "none", "gate", "red-20x30.png", "blue-20x30.png"}) wall << QJsonObject{{"key", name}, {"poster", server.at(name)}};
+        field.setCards(wall, PosterField::Enter);
+        QElapsedTimer clock;
+        clock.start();
+        for (int more = 0; clock.elapsed() < 2500; ++more) { field.advance(0.016f); if (more % 10 == 0) ask(store, server.at(QStringLiteral("red-10x%1.png").arg(10 + more)), {10, 10}); QTest::qWait(10); }
+        QCOMPARE(server.times("red-20x30.png"), 1);
+        QCOMPARE(server.times("broken"), 1);
+        QCOMPARE(server.times("none"), 1);
+        QVERIFY2(server.times("gate") >= 2 && server.times("gate") <= 5, qPrintable(QString::number(server.times("gate"))));      // it might have passed
+        field.setLoader(nullptr);
+    }
+
+    // Too many at once: nothing more is sent before it wants to hear of us again.
+    void aServerThatHasHadEnough()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        server.status = 429; server.more = "Retry-After: 3\r\n";
+        PictureStore store({});
+        QSignalSpy back(&store, &PosterLoader::serverBack);
+        std::vector<std::shared_ptr<Seen>> all;
+        for (int at = 0; at < 20; ++at) all.push_back(ask(store, server.at(QStringLiteral("red-10x%1.png").arg(10 + at)), {10, 10}));
+        QTRY_VERIFY(store.away());
+        QTest::qWait(1200);
+        QVERIFY2(server.asked.size() <= 9, qPrintable(QString::number(server.asked.size())));
+        QCOMPARE(back.count(), 0);
+        server.status = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(back.count(), 1, 6000);
+        QCOMPARE(back[0][0].toString(), server.at({}));
+        int came = 0;
+        QTRY_VERIFY_WITH_TIMEOUT(std::all_of(all.begin(), all.end(), [](const auto &one) { return one->done; }), 4000);
+        for (const auto &one : all) { came += !one->got.image.isNull(); QVERIFY(!one->got.image.isNull() || one->got.away); }
+        QVERIFY(came >= 11);                                        // those that had waited came without being asked for again
+    }
+
+    void aFinerPictureComesWithTheServer()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const quint16 port = server.serverPort();
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({500, 500});
+        const auto item = itemOf(engine, "Picture { width: 80; height: 80; source: \"" + server.at("red-{width}x{width}.png").toUtf8() + "\" }", canvas.window);
+        QVERIFY(item);
+        QTRY_VERIFY(item->property("ready").toBool());
+        QCOMPARE(server.asked, QStringList{"/red-100x100.png"});
+        server.close();
+        item->setSize({350, 350});
+        QTRY_VERIFY_WITH_TIMEOUT(PictureStore::instance()->away(), 10000);
+        QVERIFY(server.listen(QHostAddress::LocalHost, port));
+        QTRY_VERIFY_WITH_TIMEOUT(server.asked.count("/red-400x400.png") >= 2, 10000);       // the probe, then the picture
+        QTRY_VERIFY(!PictureStore::instance()->held(server.at("red-400x400.png"), {352, 352}, PictureStore::Whole).isNull());
+        QVERIFY(item->property("ready").toBool());
+    }
+
+    // Ctrl and +: the pages are drawn larger, and what is in them is made anew for it.
+    void aLargerPageHasFinerPictures()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({500, 500});
+        QVERIFY(canvas.begin());
+        const auto picture = itemOf(engine, "Picture { width: 80; height: 80; source: \"" + server.at("red-{width}x{width}.png").toUtf8() + "\" }", canvas.window);
+        QTRY_VERIFY(picture->property("ready").toBool());
+        const auto icon = itemOf(engine, "Icon { name: 'next' }", canvas.window);
+        for (int at = 0; at < 5; ++at) { canvas.frame(); QTest::qWait(10); }
+        QSignalSpy changed(&canvas.control, &QQuickRenderControl::sceneChanged);
+        PictureStore::instance()->setProperty("zoom", 3.0);
+        QVERIFY(changed.count() > 0);                               // the icon, before anything else has moved
+        QTRY_VERIFY(server.asked.contains("/red-300x300.png"));
+    }
+
+    // The bundle a system keeps its certificates in, when Qt does not find it by itself.
+    void theClientsOwnCertificatesCount()
+    {
+        if (!QSslSocket::supportsSsl()) QSKIP("no TLS here");
+        const QString root = QStringLiteral(SOURCE_ROOT "/tests/fixtures/rife-download/");
+        const QSslCertificate certificate(textOf(root + "loopback-cert.pem"));
+        const QSslKey key(textOf(root + "loopback-test-key.pem"), QSsl::Rsa);
+        QVERIFY(!certificate.isNull() && !key.isNull());
+        QSslServer server;
+        QSslConfiguration own = QSslConfiguration::defaultConfiguration();
+        own.setLocalCertificate(certificate); own.setPrivateKey(key); own.setPeerVerifyMode(QSslSocket::VerifyNone);
+        server.setSslConfiguration(own);
+        connect(&server, &QTcpServer::pendingConnectionAvailable, &server, [&server] {
+            while (QTcpSocket *socket = server.nextPendingConnection()) {
+                const auto answer = [socket] { if (!socket->readAll().contains("\r\n\r\n")) return; const QByteArray body = png({10, 10}, Qt::red); socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body); socket->disconnectFromHost(); };
+                connect(socket, &QTcpSocket::readyRead, socket, answer);
+                if (socket->bytesAvailable()) answer();
+            }
+        });
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString source = QStringLiteral("https://127.0.0.1:%1/a.png").arg(server.serverPort());
+        PictureStore plain({});
+        const auto refused = ask(plain, source, {10, 10});
+        QTRY_VERIFY(refused->done);
+        QVERIFY(refused->got.image.isNull());
+        PictureStore store({.tls = [certificate] { QSslConfiguration tls = QSslConfiguration::defaultConfiguration(); tls.setCaCertificates({certificate}); return tls; }});
+        const auto one = ask(store, source, {10, 10});
+        QTRY_VERIFY(one->done);
+        QVERIFY(!one->got.image.isNull());
+    }
+
     void theDiskStaysWithinItsLimit()
     {
         QTemporaryDir folder;
@@ -278,6 +528,25 @@ private slots:
         QTRY_VERIFY(one->done);
         QTRY_VERIFY(!old.exists());
         QCOMPARE(QDir(folder.path()).entryList(QDir::Files).size(), 1);
+    }
+
+    // The whole of a wide logo in a higher box: nothing above and below it, though its letters touch its edges.
+    void aPictureThatDoesNotFillItsBox()
+    {
+        if (!Canvas::draws) QSKIP("no graphics to look at");
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({300, 420});
+        QVERIFY(canvas.begin());
+        const QByteArray look = "Picture { width: 300; height: 200; fade: 0; source: \"data:image/png;base64," + png({400, 100}, Qt::red).toBase64() + "\"; ";
+        const auto whole = itemOf(engine, look + "contain: true }", canvas.window), cut = itemOf(engine, look + "y: 210 }", canvas.window);
+        QImage seen;
+        QTRY_VERIFY(whole->property("ready").toBool() && cut->property("ready").toBool());
+        for (int at = 0; at < 10; ++at) { QTest::qWait(10); seen = canvas.frame(); }
+        QCOMPARE(seen.pixelColor(150, 100), QColor(Qt::red));
+        for (const int y : {10, 60, 140, 190}) QCOMPARE(seen.pixelColor(150, y), QColor(Qt::black));
+        for (const int y : {64, 135}) QCOMPARE(seen.pixelColor(150, y), QColor(Qt::red));
+        for (const QPoint at : {QPoint(150, 210), QPoint(299, 310), QPoint(0, 310), QPoint(150, 409)}) QCOMPARE(seen.pixelColor(at), QColor(Qt::red));      // no edge of its own where it is cut
     }
 
     void widths()
@@ -324,13 +593,23 @@ private slots:
         settle();
         QCOMPARE(third->mapToItem(flow.get(), QPointF()), QPointF(0, 0));
         QCOMPARE(flow->itemAt(0)->property("index").toInt(), 0);
-        const int made = flow->made();
-        for (int turn = 0; turn < 6; ++turn) { std::rotate(keys.begin(), keys.begin() + 30, keys.end()); flow->show(list(keys), FlowRepeater::Reorder); control.polishItems(); for (int at = 0; at < 3; ++at) flow->advance(0.016f); }
+        // Delegates are used again: other ones in sight take those that have gone.
+        const auto turns = [&](int frames) { const int made = flow->made(); for (int turn = 0; turn < 6; ++turn) { std::rotate(keys.begin(), keys.begin() + 30, keys.end()); flow->show(list(keys), FlowRepeater::Reorder); control.polishItems(); for (int at = 0; at < frames; ++at) flow->advance(0.016f); } return flow->made() - made; };
+        const int calm = turns(30);
+        QVERIFY2(calm <= 5, qPrintable(QString::number(calm)));
+        // Faster than they fade (0.18 s): the ones on their way out of three or four turns are there at once, and then no more are made.
+        const int quick = turns(3), again = turns(3);
+        QVERIFY2(quick <= 60 && again == 0, qPrintable(QString("%1 %2").arg(quick).arg(again)));
         settle();
-        QVERIFY2(flow->made() - made < 60, qPrintable(QString::number(flow->made() - made)));     // delegates are used again
         QVERIFY(flow->alive() < 60);
         flow->setAway(keys[0], true);
         QVERIFY(flow->itemAt(0)->property("away").toBool());
+        // The line goes out of sight while its picture flies. Whoever is given its delegate has a picture.
+        const auto look = [&](qreal y) { flow->setProperty("view", QRectF(0, y, 500, 200)); control.polishItems(); settle(); };
+        look(700);
+        QVERIFY(!flow->itemAt(0));
+        flow->setAway(keys[0], false);
+        for (const qreal y : {400, 0, 600, 0}) { look(y); for (int at = 0; at < flow->count(); ++at) if (const QQuickItem *one = flow->itemAt(at)) QVERIFY2(!one->property("away").toBool(), qPrintable(QString::number(at))); }
 
         // The view goes back to the top while others come: what stays in sight begins where it was on the screen.
         QStringList all;
@@ -358,6 +637,215 @@ private slots:
         NativeKit::instance()->setMotion(NativeKit::Full);
         QCOMPARE(flow->next(0, 1, 0), 1);
         QCOMPARE(flow->next(1, 1, 0), -1);
+    }
+
+    // ---- the wall
+
+    // Zoomed out and in again: what the many small cards took is given back, and no card goes dark meanwhile.
+    void theWallGivesItsLayersBack()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({1600, 900});
+        QVERIFY(canvas.begin());
+        Painter painter;
+        PosterField field(canvas.window.contentItem());
+        field.setManualClock(true);
+        field.setLoader(&painter);
+        QImage seen;
+        const auto zoom = [&](qreal by) { field.setZoom(by); field.setSize(QSizeF(canvas.window.size()) / by); field.setScale(by); field.setTransformOrigin(QQuickItem::TopLeft); };
+        const auto run = [&](int frames) { for (int at = 0; at < frames; ++at) { field.advance(0.016f); seen = canvas.frame(); QTest::qWait(1); } };
+        // In the middle of each poster in sight its own colour, in the middle of the window's height or where it is seen at all.
+        const auto wrong = [&] {
+            QStringList all;
+            if (Canvas::draws) for (int at = 0; at < field.count(); ++at) {
+                const QRectF rect = field.mapRectToScene(field.posterRect(at));
+                const QPoint middle = rect.center().toPoint();
+                if (!seen.rect().contains(middle)) continue;
+                const QColor want = Painter::colorOf(field.keyAt(at)), is = seen.pixelColor(middle);
+                if (std::abs(want.red() - is.red()) + std::abs(want.green() - is.green()) + std::abs(want.blue() - is.blue()) > 12) all << QString("%1: %2 not %3").arg(at).arg(is.name(), want.name());
+            }
+            return all.join(", ");
+        };
+        zoom(2);
+        field.setCards(cards(0, 1500), PosterField::Quiet);
+        run(100);
+        const int few = field.numbers().layers;
+        QVERIFY(few > 20);
+        QCOMPARE(wrong(), QString());
+        zoom(0.5);
+        run(100);
+        const int many = field.numbers().layers;
+        QVERIFY2(many > 6 * few, qPrintable(QString::number(many)));
+        QCOMPARE(wrong(), QString());
+        painter.holds = true;
+        zoom(2);
+        run(6);                                                     // the new pictures are not here yet: the old ones are shown, wherever they are
+        QCOMPARE(field.numbers().layers, many);
+        QCOMPARE(wrong(), QString());
+        zoom(1.8);                                                  // and once more before they were
+        run(6);
+        QCOMPARE(wrong(), QString());
+        painter.holds = false;
+        for (auto &one : std::exchange(painter.held, {})) painter.load(std::move(one));
+        run(120);
+        QVERIFY2(field.numbers().layers <= 2 * few, qPrintable(QString::number(field.numbers().layers)));
+        QVERIFY(field.filled());
+        QCOMPARE(wrong(), QString());
+        // Back to many, with a wall that is somewhere else.
+        field.setScrollY(3000);
+        zoom(0.5);
+        run(100);
+        QCOMPARE(wrong(), QString());
+        painter.held.clear();
+    }
+
+    // Until the captions are painted for a new size the old ones are shown: at their place, not cut off or gone.
+    void theTitlesStayWhileTheSizeChanges()
+    {
+        if (!Canvas::draws) QSKIP("nothing is seen here");
+        if (QFontDatabase::families().isEmpty()) QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot") + "/Fonts/segoeui.ttf");      // the offscreen platform has none
+        if (QFontDatabase::families().isEmpty()) QSKIP("no font to write with");
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({900, 700});
+        QVERIFY(canvas.begin());
+        Painter painter;
+        PosterField field(canvas.window.contentItem());
+        field.setManualClock(true);
+        field.setLoader(&painter);
+        QImage seen;
+        qreal zoomed = 1;
+        const auto zoom = [&](qreal by) { zoomed = by; field.setZoom(by); field.setSize(QSizeF(canvas.window.size()) / by); field.setScale(by); field.setTransformOrigin(QQuickItem::TopLeft); };
+        const auto run = [&](int frames) { for (int at = 0; at < frames; ++at) { field.advance(0.016f); seen = canvas.frame(); QTest::qWait(1); } };
+        // From where to where the title of the first card has light in it, below its poster and the ring around that, in the item's own measure.
+        const auto title = [&] {
+            const QRectF rect = field.mapRectToScene(field.posterRect(0)).toRect();
+            int first = -1, last = -1;
+            for (int y = int(rect.bottom() + 4 * zoomed); y < std::min<int>(seen.height(), int(rect.bottom() + 60 * zoomed)); ++y)
+                for (int x = int(rect.left()); x < rect.left() + rect.width() / 2; ++x) if (qGray(seen.pixel(x, y)) > 150) { if (first < 0) first = y; last = y; break; }
+            return first < 0 ? QPointF(-1, -1) : QPointF((first - rect.bottom()) / zoomed, (last - rect.bottom()) / zoomed);
+        };
+        const auto near = [](QPointF a, QPointF b) { return std::abs(a.x() - b.x()) < 2.5 && std::abs(a.y() - b.y()) < 2.5; };
+        const auto said = [](QPointF a, QPointF b) { return QString("%1 to %2, was %3 to %4").arg(a.x()).arg(a.y()).arg(b.x()).arg(b.y()); };
+        zoom(1);
+        field.setCards(cards(0, 12), PosterField::Quiet);
+        run(80);
+        const QPointF usual = title();
+        QVERIFY2(usual.x() > 5 && usual.y() - usual.x() > 5, qPrintable(said(usual, usual)));
+        for (const qreal by : {1.5, 0.8, 2.0}) {
+            painter.holds = true;                                   // the new pictures take their time, so the old textures stay
+            zoom(by);
+            run(4);
+            QVERIFY2(near(title(), usual), qPrintable(QString::number(by) + ": " + said(title(), usual)));
+            painter.holds = false;
+            for (auto &one : std::exchange(painter.held, {})) painter.load(std::move(one));
+            run(100);
+            QVERIFY2(near(title(), usual), qPrintable(QString::number(by) + " when done: " + said(title(), usual)));
+        }
+    }
+
+    // A texture that cannot be made this time is no reason to give the native pages up: only one that never can.
+    void aTextureThatFailsOnce()
+    {
+        if (!Canvas::draws) QSKIP("nothing fails here");
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({900, 600});
+        QVERIFY(canvas.begin());
+        Painter painter;
+        PosterField field(canvas.window.contentItem());
+        field.setLoader(&painter);
+        QSignalSpy unsupported(&field, &PosterField::unsupported);
+        field.setSize({34000, 600});                               // two cards as wide as no texture may be
+        field.setLeastWidth(16900);
+        field.setCards(cards(0, 4), PosterField::Quiet);
+        const auto run = [&](int ms) { QElapsedTimer clock; clock.start(); while (clock.elapsed() < ms) { canvas.frame(); QTest::qWait(10); } };
+        run(100);
+        field.setLeastWidth(144);
+        field.setSize({900, 600});
+        run(900);
+        QCOMPARE(unsupported.count(), 0);
+        QVERIFY(field.filled());
+        field.setSize({34000, 600});
+        field.setLeastWidth(16900);
+        run(1800);
+        QCOMPARE(unsupported.count(), 1);
+    }
+
+    // The button went down on a card, newer data came, the button goes up: it was a click.
+    void aClickWhileDataComes()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({900, 600});
+        Painter painter;
+        PosterField field(canvas.window.contentItem());
+        field.setLoader(&painter);
+        field.setSize({900, 600});
+        field.setCards(cards(0, 40), PosterField::Quiet);
+        QSignalSpy opened(&field, &PosterField::opened);
+        const auto mouse = [&](QEvent::Type type, QPointF at, Qt::MouseButton button) {
+            QMouseEvent event(type, at, at, at, button, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&canvas.window, &event);
+        };
+        const QPointF at = field.posterRect(2).center();
+        const auto click = [&](const QJsonArray &between, PosterField::Change change) {
+            mouse(QEvent::MouseMove, at, Qt::NoButton);
+            mouse(QEvent::MouseButtonPress, at, Qt::LeftButton);
+            field.setCards(between, change);
+            mouse(QEvent::MouseButtonRelease, at, Qt::LeftButton);
+        };
+        click(cards(0, 40), PosterField::Quiet);
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(opened[0][0].toInt(), 2);
+        QCOMPARE(field.hoverIndex(), 2);                            // it stays raised as well
+        click(cards(5, 30), PosterField::Reorder);                  // another one lies there now
+        QCOMPARE(opened.count(), 1);
+        click(cards(0, 0), PosterField::Quiet);
+        QCOMPARE(opened.count(), 1);
+    }
+
+    // The page of a wall is made while its cards are here already: it goes to where the wall was left, once it has a size.
+    void aPageMadeAfterItsData()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        QJsonArray works, order;
+        for (int at = 0; at < 300; ++at) { works << QJsonArray{QString::number(at), QString("w%1").arg(at), "", "", "", "", 0, 0, 0, "", 0, "x"}; order << at; }
+        const auto say = [](const char *topic, const QJsonObject &data) { NativeKit::consume(QString::fromLatin1(topic), QJsonDocument(data).toJson(QJsonDocument::Compact)); };
+        const auto page = [&](const QJsonObject &left) {
+            say("wall.works", {{"lib", "late"}, {"rev", 1}, {"cards", works}});
+            QJsonObject view{{"lib", "late"}, {"rev", 1}, {"seq", 1}, {"order", order}, {"reason", "back"}, {"focus", "250"}};
+            for (auto one = left.begin(); one != left.end(); ++one) view[one.key()] = one.value();
+            say("wall.view", view);
+            QTest::qWait(60);
+            auto item = itemOf(engine, "Item { id: page; width: 900; height: 600; property real at: -1; property int on: -2; WallData { library: 'late'; field: field; onFed: (y, change, focus) => { page.at = y; page.on = focus } } PosterField { id: field; anchors.fill: parent } }", window);
+            QTest::qWait(30);
+            const QList<QQuickItem *> fields = item->childItems();
+            return std::make_pair(std::move(item), qobject_cast<PosterField *>(fields.value(0)));
+        };
+        const auto [byWork, field] = page({});
+        QVERIFY(field);
+        QCOMPARE(field->count(), 300);
+        QCOMPARE(byWork->property("on").toInt(), 250);
+        QVERIFY(byWork->property("at").toReal() > 600);
+        QCOMPARE(byWork->property("at").toReal(), field->scrollFor(250, field->topPad(), field->bottomPad()));
+        const auto [scrolled, other] = page({{"scroll", 1234}});
+        QCOMPARE(scrolled->property("at").toReal(), 1234.0);
+        // Not laid out, and asked all the same.
+        PosterField bare;
+        bare.setCards(cards(0, 10), PosterField::Reorder, 0, 3);
+        QCOMPARE(bare.scrollFor(3, 0, 0), 0.0);
+        QVERIFY(bare.cardRect(3).isNull() && !bare.move(0, 1));
+        bare.setSize({900, 600});
+        QVERIFY(!bare.cardRect(3).isNull());
+        bare.setSize({0, 600});
+        bare.setCards(cards(0, 400), PosterField::Reorder, 0, 390);
+        QVERIFY(bare.cardRect(390).isNull());
+        NativeKit::forget();
     }
 
     // ---- the wall's data
