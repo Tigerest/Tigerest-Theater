@@ -146,12 +146,19 @@ FocusScope {
     component Line: Flickable {
         id: line
         clip: contentWidth > width
-        interactive: contentWidth > width
+        interactive: contentWidth > width && !Kit.mac
+        function put(x) { contentX = Math.max(0, Math.min(x, contentWidth - width)) }
+        Swipe {
+            z: -1; x: line.contentX; width: line.width; height: line.height
+            sideways: true; eitherNotch: true; takes: by => line.contentWidth > line.width + 1
+            onStroked: by => line.put(line.contentX + by)
+            onNotched: by => line.put(line.contentX + by * 96)
+        }
         flickableDirection: Flickable.HorizontalFlick; boundsBehavior: Flickable.StopAtBounds
         contentHeight: height
         Component.onCompleted: if ("acceptedButtons" in line) line.acceptedButtons = Qt.NoButton
         WheelHandler {
-            enabled: line.contentWidth > line.width + 1; acceptedModifiers: Qt.KeyboardModifierMask
+            enabled: line.contentWidth > line.width + 1 && !Kit.mac; acceptedModifiers: Qt.KeyboardModifierMask
             onWheel: event => { const by = event.phase !== Qt.NoScrollPhase ? event.pixelDelta.x || event.pixelDelta.y : (event.angleDelta.x || event.angleDelta.y) * .8; line.contentX = Math.max(0, Math.min(line.contentX - by, line.contentWidth - line.width)) }
         }
         readonly property Item focused: Window.activeFocusItem

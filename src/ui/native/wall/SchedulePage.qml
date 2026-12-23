@@ -358,7 +358,25 @@ FocusScope {
             }
         }
         // The other days, when not all are in sight.
-        WheelHandler { enabled: week.sliding; orientation: Qt.Horizontal; property real sum: 0; onWheel: event => { sum += event.angleDelta.x; if (Math.abs(sum) >= 120) { week.slideTo(week.first - Math.sign(sum)); sum = 0 } } }
+        WheelHandler { enabled: week.sliding && !Kit.mac; orientation: Qt.Horizontal; property real sum: 0; onWheel: event => { sum += event.angleDelta.x; if (Math.abs(sum) >= 120) { week.slideTo(week.first - Math.sign(sum)); sum = 0 } } }
+        // The same on a Mac: a day soon, one more for each column the fingers go on; what runs on after them moves none.
+        // Over the area: that one takes what goes more up and down than to the side.
+        Swipe {
+            property real sum: 0
+            property bool moved: false
+            anchors.fill: parent
+            sideways: true; takes: by => week.sliding
+            onStroked: (by, momentum) => {
+                if (momentum) { sum = 0; return }
+                const far = moved ? week.columnWidth : 50;
+                sum += by;
+                if (Math.abs(sum) < far) return;
+                week.slideTo(week.first + Math.sign(sum));
+                sum -= Math.sign(sum) * far; moved = true;
+            }
+            onRunningChanged: { sum = 0; moved = false }
+            onNotched: by => week.slideTo(week.first + Math.sign(by))
+        }
         DragHandler { enabled: week.sliding; acceptedDevices: PointerDevice.TouchScreen; target: null; yAxis.enabled: false; property real from: 0; onActiveChanged: if (active) from = week.first; else week.slideTo(Math.round(from - activeTranslation.x / week.step)) }
     }
     QtObject { id: week_; readonly property Item it: week }

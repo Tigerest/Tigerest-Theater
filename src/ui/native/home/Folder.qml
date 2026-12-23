@@ -43,7 +43,8 @@ T.AbstractButton {
         id: pull
         property point grip                        // of the pointer, in the banner
         property point began                       // in the window
-        acceptedDevices: PointerDevice.Mouse; acceptedButtons: Qt.LeftButton
+        acceptedDevices: Kit.mac ? PointerDevice.Mouse | PointerDevice.TouchPad : PointerDevice.Mouse       // one device there, which is called either
+        acceptedButtons: Qt.LeftButton
         enabled: folder.host !== null && folder.host.movable
         onActiveChanged: {
             if (active) { began = point.scenePosition; grip = point.position; folder.swallows = false }

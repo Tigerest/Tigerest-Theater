@@ -243,6 +243,83 @@ private slots:
         QCOMPARE(turn(10760, Qt::NoScrollPhase), first + 2);
     }
 
+    // Fingers that are back while the last stroke still runs out begin another at once.
+    void aStrokeAfterOneThatRunsOut()
+    {
+        NativeKit *kit = NativeKit::instance();
+        QQuickWindow window;
+        kit->watchWheel(&window);
+        const auto turn = [&](quint64 at, Qt::ScrollPhase phase) {
+            QWheelEvent event({5, 5}, {5, 5}, phase == Qt::ScrollEnd ? QPoint() : QPoint(0, -30), {0, -60}, Qt::NoButton, Qt::NoModifier, phase, false);
+            event.setTimestamp(at);
+            QCoreApplication::sendEvent(&window, &event);
+            return kit->wheelGesture();
+        };
+        const int first = turn(20000, Qt::ScrollBegin);
+        QCOMPARE(turn(20010, Qt::ScrollMomentum), first);
+        QCOMPARE(turn(20020, Qt::ScrollEnd), first);
+        QCOMPARE(turn(20040, Qt::ScrollBegin), first + 1);
+        QCOMPARE(turn(20050, Qt::ScrollUpdate), first + 1);
+        QCOMPARE(turn(20060, Qt::ScrollMomentum), first + 1);
+        QCOMPARE(turn(20070, Qt::ScrollBegin), first + 2);          // without an end
+        QCOMPARE(turn(20080, Qt::ScrollMomentum), first + 2);
+        QCOMPARE(turn(20090, Qt::ScrollUpdate), first + 3);         // nor a beginning
+    }
+
+    // A stroke goes one way and stays with the first that took it.
+    void aStrokeHasOneOwner()
+    {
+        NativeKit *kit = NativeKit::instance();
+        QQuickWindow window;
+        kit->watchWheel(&window);
+        auto row = std::make_unique<QQuickItem>(), page = std::make_unique<QQuickItem>();
+        row->setParentItem(window.contentItem()); page->setParentItem(window.contentItem());
+        quint64 at = 30000;
+        const auto turn = [&](QPoint by, Qt::ScrollPhase phase) {
+            at += 8;
+            // As Qt does it: what goes both ways comes as two events, the second one with nothing in it.
+            for (const QPoint part : by.x() && by.y() ? QList<QPoint>{by, {}} : QList<QPoint>{by}) {
+                QWheelEvent event({5, 5}, {5, 5}, part, part * 2, Qt::NoButton, Qt::NoModifier, phase, false);
+                event.setTimestamp(at);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+        };
+        const auto begin = [&](QPoint by) { at += 500; turn({}, Qt::ScrollBegin); turn(by, Qt::ScrollUpdate); };
+        begin({1, -2});
+        QVERIFY(!kit->takesStroke(row.get(), true, true) && !kit->takesStroke(page.get(), false, true));      // too short to tell
+        turn({1, -9}, Qt::ScrollUpdate);
+        QVERIFY(!kit->takesStroke(row.get(), true, true));
+        QVERIFY(!kit->takesStroke(page.get(), false, false));       // nowhere to go
+        QVERIFY(kit->takesStroke(page.get(), false, true));
+        turn({-40, 0}, Qt::ScrollUpdate);
+        QVERIFY(!kit->takesStroke(row.get(), true, true));          // it turned later on, and stays
+        QVERIFY(kit->takesStroke(page.get(), false, false));
+        begin({-20, 12});                                           // slanted: the row's, where one is
+        QVERIFY(kit->takesStroke(row.get(), true, true));
+        QVERIFY(!kit->takesStroke(page.get(), false, true));
+        turn({-20, 12}, Qt::ScrollBegin);                           // how the first one after the fingers have left may come
+        QVERIFY(kit->takesStroke(row.get(), true, false));
+        begin({-20, 12});
+        QVERIFY(kit->takesStroke(page.get(), false, true));         // else the page's
+        begin({-20, 2});
+        QVERIFY(!kit->takesStroke(page.get(), false, true));
+        // Fingers that rested on the pad go on with what they had.
+        begin({-20, 2});
+        QVERIFY(kit->takesStroke(row.get(), true, true));
+        at += 400;
+        turn({3, -20}, Qt::ScrollUpdate);
+        QVERIFY(!kit->takesStroke(page.get(), false, true));
+        QVERIFY(kit->takesStroke(row.get(), true, true));
+        // Its owner goes with its page: fingers that go on find another, what only runs on does not.
+        begin({0, -20});
+        QVERIFY(kit->takesStroke(row.get(), false, true));
+        row->setVisible(false);
+        turn({0, -20}, Qt::ScrollMomentum);
+        QVERIFY(!kit->takesStroke(page.get(), false, true));
+        turn({0, -20}, Qt::ScrollUpdate);
+        QVERIFY(kit->takesStroke(page.get(), false, true));
+    }
+
     // A shader that was changed has to be baked again: tools/bake_shaders.py.
     void shadersAreBaked()
     {

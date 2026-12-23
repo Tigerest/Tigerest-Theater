@@ -16,7 +16,7 @@ start (`--packed`: the ones built in). On Windows the program needs Qt's `bin` i
 |---|---|
 | `--page stage｜kit｜file.qml` | the stage (default), the kit page, or a file read as if it lay beside `NativeStage.qml` |
 | `--qml-dir folder` | another copy of `src/ui/native` |
-| `--size WxH` `--scale n` `--zoom n` | the window; device pixels to a pixel; the page's own zoom. 4K: `--size 1920x1080 --scale 2` |
+| `--size WxH` `--scale n` `--zoom n` | the window; device pixels to a pixel; the page's own zoom. 4K: `--size 1920x1080 --scale 2`, on a Retina Mac too |
 | `--motion full｜calm｜off` | |
 | `--set name=value` | a property of the page (`--page kit --set part=wall`) |
 | `--latency ms` | until a call is answered |
@@ -55,7 +55,7 @@ One object each; `ms` is how long it takes. A place is `[x, y]` or the `objectNa
 |---|---|
 | `{"wait": 300}` | |
 | `{"click": place, "button": "right｜back"}` `{"move": place, "ms": 400}` `{"press": place}` `{"release": 1}` | |
-| `{"wheel": 5, "at": place, "ms": 70}` | notches, down is positive; `"sideways": true`, `"shift": true`; a touchpad: `"phase": "begin｜update｜end｜momentum", "points": 30` |
+| `{"wheel": 5, "at": place, "ms": 70}` | notches, down is positive; `"sideways": true`, `"shift": true`; a touchpad: `"phase": "begin｜update｜end｜momentum", "points": 30, "slant": 2` (points, and points the other way); `"fine": true` with `points`: a wheel a program makes smooth, on a Mac |
 | `{"key": "Ctrl+F", "times": 2}` `{"type": "text"}` | |
 | `{"send": ["topic", data]}` | the web page says something |
 | `{"until": "expression", "is": value, "in": "objectName"}` | waits for it, 5 s at most (`ms`); without `in` in the root item |

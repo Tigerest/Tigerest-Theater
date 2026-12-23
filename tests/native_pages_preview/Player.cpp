@@ -7,12 +7,14 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QMouseEvent>
+#include <QPointingDevice>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QWheelEvent>
+#include <private/qeventpoint_p.h>
 #include <algorithm>
 #include <cmath>
 
@@ -72,10 +74,36 @@ bool Player::place(const QJsonValue &where, QPointF &to)
     return true;
 }
 
+#ifdef Q_OS_MACOS
+static quint64 madeAt()
+{
+    static const QElapsedTimer clock = [] { QElapsedTimer one; one.start(); return one; }();
+    return quint64(clock.elapsed()) + 5000;
+}
+#endif
+
+// On the Mac mouse and touchpad are one device to Qt, and from the first stroke with two fingers on it is a touchpad:
+// also for a wheel with notches, a click and a drag (qnsview_mouse.mm).
+const QPointingDevice *Player::device() const
+{
+#ifdef Q_OS_MACOS
+    static const QPointingDevice pad(QStringLiteral("trackpad or magic mouse"), 338, QInputDevice::DeviceType::TouchPad, QPointingDevice::PointerType::Generic,
+        QInputDevice::Capability::Position | QInputDevice::Capability::Scroll | QInputDevice::Capability::PixelScroll, 1, 3);
+    if (m_pad) return &pad;
+#endif
+    return QPointingDevice::primaryPointingDevice();
+}
+
 void Player::mouse(int type, QPointF at, Qt::MouseButton button, Qt::MouseButtons held, Qt::KeyboardModifiers modifiers)
 {
     m_at = at;
-    QMouseEvent event(QEvent::Type(type), at, at, m_window->mapToGlobal(at), button, held, modifiers);
+    QMouseEvent event(QEvent::Type(type), at, at, m_window->mapToGlobal(at), button, held, modifiers, device());
+    // Qt notes where a button went down when the event comes from the system. A DragHandler measures from there.
+    if (type == QEvent::MouseButtonPress) m_down = at;
+    QMutableEventPoint::setGlobalPressPosition(event.point(0), m_window->mapToGlobal(m_down));
+#ifdef Q_OS_MACOS
+    event.setTimestamp(madeAt());      // a Flickable is thrown as fast as these say
+#endif
     QCoreApplication::sendEvent(m_window, &event);
 }
 
@@ -148,10 +176,18 @@ void Player::next()
         // A touchpad tells its phase and points; so does a wheel on the Mac, without a phase.
         const QHash<QString, Qt::ScrollPhase> phases{{"begin", Qt::ScrollBegin}, {"update", Qt::ScrollUpdate}, {"end", Qt::ScrollEnd}, {"momentum", Qt::ScrollMomentum}};
         const Qt::ScrollPhase phase = phases.value(step["phase"].toString(), Qt::NoScrollPhase);
-        const int points = step["points"].toInt() * (many > 0 ? -1 : 1);
+        const int points = step["points"].toInt() * (many > 0 ? -1 : 1), slant = step["slant"].toInt();      // slant: points the other way, for each
         for (int at = 0; at < std::abs(many); ++at) QTimer::singleShot(at * every, Qt::PreciseTimer, this, [=, this] {
-            const QPoint angle = sideways ? QPoint(many > 0 ? -120 : 120, 0) : QPoint(0, many > 0 ? -120 : 120);
-            QWheelEvent event(to, m_window->mapToGlobal(to), sideways ? QPoint(points, 0) : QPoint(0, points), angle, m_held, with, phase, false);
+            QPoint angle = sideways ? QPoint(many > 0 ? -120 : 120, 0) : QPoint(0, many > 0 ? -120 : 120), pixels = sideways ? QPoint(points, slant) : QPoint(slant, points);
+            Qt::MouseEventSource source = Qt::MouseEventNotSynthesized;
+#ifdef Q_OS_MACOS
+            // As they come from Cocoa: a stroke is made by the system and tells twice its points as its angle.
+            if (phase != Qt::NoScrollPhase || step["fine"].toBool()) { source = Qt::MouseEventSynthesizedBySystem; angle = pixels * 2; m_pad = true; }
+#endif
+            QWheelEvent event(to, m_window->mapToGlobal(to), pixels, angle, m_held, with, phase, false, source, device());
+#ifdef Q_OS_MACOS
+            event.setTimestamp(madeAt());
+#endif
             QCoreApplication::sendEvent(m_window, &event);
         });
         return after(std::abs(many) * every);

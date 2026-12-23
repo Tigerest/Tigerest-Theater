@@ -1,5 +1,6 @@
 #include "Pictures.h"
 #include <QDir>
+#include <QFontDatabase>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRandomGenerator>
@@ -56,7 +57,8 @@ static QImage makeUp(const QString &name, QSize size, bool titled)
     QPainterPath hair; hair.addEllipse(QPointF(x, foot - tall * 0.86), wide * 0.78, wide * 0.7); p.drawPath(hair);
     if (titled) {
         const QString title = QUrl::fromPercentEncoding(name.section(u'/', 1, 1).toUtf8());
-        QFont font; font.setFamilies({"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"}); font.setPixelSize(int(w / 8.5)); font.setWeight(QFont::Black);
+        static const QStringList families = [] { QStringList all{"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"}; all.removeIf([](const QString &one) { return !QFontDatabase::hasFamily(one); }); return all; }();      // one that is missing makes the Mac warn
+        QFont font; if (!families.isEmpty()) font.setFamilies(families); font.setPixelSize(int(w / 8.5)); font.setWeight(QFont::Black);
         p.setFont(font);
         const QRectF box(w * 0.07, h * 0.05, w * 0.86, h * 0.3);
         p.setPen(QColor(0, 0, 0, 90)); p.drawText(box.translated(0, w / 160), Qt::AlignHCenter | Qt::TextWordWrap, title);

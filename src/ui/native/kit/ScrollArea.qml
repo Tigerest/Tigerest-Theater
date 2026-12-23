@@ -1,4 +1,5 @@
 import QtQuick
+import Tigerest.Native
 
 // A page that scrolls: 150 px to a notch of the wheel, gliding; a touchpad's own pixels; the keyboard;
 // a thin bar that can be dragged. The mouse does not drag the page itself, a finger does. It is as high
@@ -18,7 +19,7 @@ FocusScope {
     readonly property bool scrolled: flick.contentY > 12
     readonly property real most: Math.max(0, flick.contentHeight - flick.height)
     readonly property bool gliding: glide.running
-    readonly property bool moving: glide.running || flick.moving || handle.pressed
+    readonly property bool moving: glide.running || flick.moving || swipe.running || handle.pressed
     readonly property rect seen: Qt.rect(0, flick.contentY, flick.width, flick.height)
 
     function limit(y) { return Math.max(0, Math.min(y, most)) }
@@ -57,10 +58,17 @@ FocusScope {
         event.accepted = true;
     }
 
+    Swipe {
+        id: swipe
+        anchors.fill: parent
+        onStroked: by => { Ui.hideTip(); glide.stop(); flick.contentY = area.limit(flick.contentY + by) }
+        onNotched: by => { Ui.hideTip(); area.glideBy(by * area.notch) }
+    }
     Flickable {
         id: flick
         property real goal: 0
         anchors.fill: parent
+        interactive: !Kit.mac
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2600; maximumFlickVelocity: 9000
         readonly property Item body: contentItem.children.length ? contentItem.children[0] : null
@@ -69,7 +77,7 @@ FocusScope {
         Component.onCompleted: if ("acceptedButtons" in flick) flick.acceptedButtons = Qt.NoButton
         onContentHeightChanged: if (!moving && !glide.running && contentY > area.most) contentY = area.most
         WheelHandler {
-            acceptedModifiers: Qt.NoModifier
+            enabled: !Kit.mac; acceptedModifiers: Qt.NoModifier
             onWheel: event => {
                 Ui.hideTip();
                 if (event.phase !== Qt.NoScrollPhase) { glide.stop(); flick.contentY = area.limit(flick.contentY - event.pixelDelta.y); return }

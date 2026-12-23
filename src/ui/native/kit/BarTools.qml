@@ -65,7 +65,7 @@ Row {
     Tool { objectName: "bar-update"; visible: !!(tools.bar.update && tools.bar.update.shown); glyph: "update"; dot: !!(tools.bar.update && tools.bar.update.actionable); tip: tools.bar.update && tools.bar.update.label || "客户端更新"; onClicked: tools.go("update") }
     Rectangle { width: 1; height: 18; color: "#2effffff"; anchors.verticalCenter: parent.verticalCenter }
     Tool { objectName: "bar-settings"; glyph: "gear"; tip: "设置"; onClicked: tools.go("settings") }
-    Tool { objectName: "bar-full"; visible: tools.frame !== null || typeof components === "undefined"; glyph: tools.full ? "windowed" : "fullscreen"; glyphSize: 19; tip: tools.full ? "退出全屏，恢复窗口（F11）" : "切换为全屏（F11）"; onClicked: tools.go("full") }
+    Tool { objectName: "bar-full"; visible: tools.frame !== null || typeof components === "undefined"; glyph: tools.full ? "windowed" : "fullscreen"; glyphSize: 19; tip: (tools.full ? "退出全屏，恢复窗口" : "切换为全屏") + (Kit.mac ? "（⌃⌘F）" : "（F11）"); onClicked: tools.go("full") }
     Pill {
         objectName: "bar-server"
         visible: !!tools.session.serverName && !Theme.narrow
