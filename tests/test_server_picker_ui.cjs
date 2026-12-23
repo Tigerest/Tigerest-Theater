@@ -87,11 +87,16 @@ withBrowser(routes, async ({evaluate, call}) => {
         return evaluate(`(() => { const card = document.querySelectorAll('.saved-server')[1], style = getComputedStyle(card);
           return {border: style.borderTopColor, background: style.backgroundColor, lifted: style.transform !== 'none', name: getComputedStyle(card.querySelector('.saved-server-name')).color}; })()`);
     };
+    await withBrowser.setMotion(evaluate, 'full');
     const rest = await hover('#saved-title'), highlighted = await hover('.saved-server:nth-child(2) .saved-server-open');
     assert.deepEqual(highlighted, {border: 'rgb(227, 179, 92)', background: 'rgb(59, 46, 28)', lifted: true, name: 'rgb(240, 198, 117)'}, 'hovered saved server is highlighted');
     assert.notDeepEqual(rest, highlighted, 'saved server is plain without hover');
+    await withBrowser.setMotion(evaluate, 'off');
+    assert.deepEqual(await hover('.saved-server:nth-child(2) .saved-server-open'), {...highlighted, lifted: false}, 'with movement switched off it lights up without rising');
+    await withBrowser.setMotion(evaluate, 'full');
     assert.deepEqual(await hover('.saved-server:nth-child(2) .saved-server-action'), rest, 'hovering an action button does not highlight the card');
     assert.deepEqual(await hover('.saved-server:nth-child(2)', true), highlighted, 'the empty corner beside the buttons belongs to the card');
+    await withBrowser.setMotion(evaluate);
     assert.equal(await evaluate(`(() => { const card = document.querySelectorAll('.saved-server')[1], r = card.getBoundingClientRect();
       return [[r.left + 4, r.top + 4], [r.right - 12, r.bottom - 12], [r.left + r.width / 2, r.bottom - 4]].every(([x, y]) => document.elementFromPoint(x, y) === card.querySelector('.saved-server-open')); })()`), true,
       'every edge of the card reaches its open button');

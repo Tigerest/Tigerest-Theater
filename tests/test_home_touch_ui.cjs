@@ -130,4 +130,4 @@ withBrowser(routes,async({evaluate,call})=>{
   }
   gallery.destroy();return {checks,navigation:opened};
  }).toString()+')()');assert.equal(result.checks,34);console.log('touch/gallery checks:',JSON.stringify(result));
-},{gpu:true,visible:true}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:true,visible:true,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

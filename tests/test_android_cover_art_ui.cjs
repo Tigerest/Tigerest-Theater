@@ -52,4 +52,4 @@ withBrowser(routes,async({evaluate,call})=>{
  const again=await evaluate(`fixture.fly(document.querySelector('.tg-cover.is-selected img'))`);
  assert.ok(!again.preparedArt&&again.shown?.background.includes('/Items/a/'),'a prepared bitmap is used once: '+JSON.stringify(again));
  console.log('android cover art:',JSON.stringify({selected:selected.shown,other:other.shown,downloads}));
-},{gpu:true,visible:true}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:true,visible:true,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

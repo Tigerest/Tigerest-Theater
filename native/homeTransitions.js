@@ -5,7 +5,8 @@
     // A cover that hides the page while it changes stands on the same glow as
     // the pages (webAppearance.js), not on a flat colour.
     const GROUND = 'var(--tgs-backdrop, none), #0c1019';
-    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The system's switch, or 动态效果 = 关闭 (liveMotion.js).
+    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.TigerestMotion?.level() === 'off';
     // Desktop pages render a batch well inside a frame: the poster flies once
     // its target exists, late sections load during the flight and its rejoin
     // absorbs layout shifts. Touch devices stalled mid-flight on those batches

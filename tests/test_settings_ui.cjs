@@ -503,6 +503,14 @@ withBrowser({
   assert.equal(await evaluate('!!document.querySelector("#tigerest-settings-overlay")'),false);
   return shown;
  };
+ // The switch of the native pages says when they cannot be drawn here, and nothing when they are only off.
+ const nativeNote=async reason=>{
+  await evaluate(`window.TigerestNativePages={refused:()=>${JSON.stringify(reason)}};openTigerestSettings("main")`);
+  const text=await evaluate(`document.querySelector('.tgs-section.active [data-setting="main.nativePages"]').textContent`);
+  await evaluate(`delete window.TigerestNativePages;document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  return text;
+ };
+ assert.match(await nativeNote('stage'),/当前不可用，正在使用网页版/);assert.doesNotMatch(await nativeNote('off'),/当前不可用/);
  assert.deepEqual(await overlayLibraries('alice'),{rows:['电影','剧集','我的收藏'],message:''},'Jellyfin overlay lists the signed-in account folders');
  assert.deepEqual(await overlayLibraries('bob'),{rows:['纪录片','我的收藏'],message:''},'a server or account switch shows the new account');
  assert.deepEqual(await overlayLibraries('signedOut'),{rows:[],message:'登录服务器后，可以在这里选择首页显示的媒体夹。'},'signed out keeps no old account');

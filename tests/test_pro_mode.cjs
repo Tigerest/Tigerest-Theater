@@ -415,7 +415,16 @@ async function until(check, label, limit = 150) {
             assert.equal(await evaluate('window.proTest.root().querySelector(".tip").hidden'), true, 'and goes when the pointer leaves');
 
             // ---- a dialog covers the side panel, not the video ---------------
-            await evaluate('window.proTest.button("+ 挂载着色器").click()');
+            // It slides in with its search field focused: the panel under it stays where it is.
+            assert.deepEqual(await evaluate(`(() => {
+                const root = window.proTest.root(), side = root.querySelector('.side'), before = side.querySelector('.tabs').getBoundingClientRect().left;
+                window.jmpInfo.settings.appearance.motion = 'full';
+                window.proTest.button("+ 挂载着色器").click();
+                const seen = [window.TigerestMotion.still(), side.querySelector('.sheet').getAnimations().length, root.activeElement?.placeholder,
+                    side.scrollLeft, side.querySelector('.tabs').getBoundingClientRect().left - before];
+                window.jmpInfo.settings.appearance.motion = 'off';
+                return seen;
+            })()`), [false, 1, '搜索名称、用途或文件名', 0, 0], 'the picker comes in without moving the panel');
             const sheet = await until(() => evaluate(`(() => {
                 const sheet = window.proTest.root().querySelector('.sheet'); if (!sheet) return null;
                 const area = sheet.getBoundingClientRect(), video = window.proTest.root().querySelector('.stage').getBoundingClientRect();

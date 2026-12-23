@@ -23,4 +23,4 @@ body{margin:0;background:#123;color:white}.page{position:fixed;inset:0;padding:3
  await evaluate('fixtureTransition');
  assert.equal(await evaluate('document.querySelectorAll(".tigerest-motion-layer,.tigerest-motion-input").length'),0,'transition releases its cover');
  console.log('library incoming page is settled and animated');
-}).catch(e=>{console.error(e);process.exitCode=1});
+},{settings:{appearance:{motion:'full'}}}).catch(e=>{console.error(e);process.exitCode=1});

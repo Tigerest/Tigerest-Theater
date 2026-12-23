@@ -76,4 +76,4 @@ body{margin:0;background:#123;color:white}.page{position:fixed;inset:0;padding:3
     assert.ok(Date.now() - start < 5000, 'the wait is bounded');
     assert.equal(await evaluate('document.querySelectorAll(".tigerest-motion-layer,.tigerest-motion-input").length'), 0, 'transition releases its cover');
     console.log('library incoming copy waits for the loaded view');
-}).catch(e => { console.error(e); process.exitCode = 1; });
+}, {settings: {appearance: {motion: 'full'}}}).catch(e => { console.error(e); process.exitCode = 1; });

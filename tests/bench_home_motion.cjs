@@ -157,4 +157,4 @@ withBrowser(proxy,async({evaluate,call})=>{
  for(const page of ['library','home'])for(let i=0;i<3;i++){const r=await evaluate(`(async()=>{TigerestHomeTransitions.cancel();show('${page}');gallery.active=${page==='home'};await new Promise(r=>setTimeout(r,0));TigerestHomeTransitions.invalidate();const t0=performance.now();let ready=null,snap=null;while(performance.now()-t0<4000){const s=TigerestHomeTransitions.cacheState;if(s.ready&&ready===null)ready=performance.now()-t0;if((s.snapshot||(s.snapshot===undefined&&s.ready&&!s.warming))&&snap===null)snap=performance.now()-t0;if(ready!==null&&snap!==null)break;await new Promise(r=>setTimeout(r,5));}return {page:'${page}',bitmapReadyMs:ready,snapshotReadyMs:snap};})()`);console.log(JSON.stringify(r));}
  console.log(JSON.stringify(results));
  if(output)fs.writeFileSync(output,JSON.stringify({metadata,results,samples},null,2));
-},{gpu:true,visible:true,maximized:process.argv.includes('--maximized')}).catch(e=>{console.error(e);process.exitCode=1;});
+},{gpu:true,visible:true,maximized:process.argv.includes('--maximized'),settings:{appearance:{motion:'full'}}}).catch(e=>{console.error(e);process.exitCode=1;});

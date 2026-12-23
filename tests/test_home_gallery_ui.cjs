@@ -708,7 +708,7 @@ withBrowser(routes,async({evaluate,call})=>{
   g.rows.keep.list.classList.add('tigerest-shelf-dragging');check(!rotates(),'dragging a row pauses it');g.rows.keep.list.classList.remove('tigerest-shelf-dragging');
   check(rotates(),'and it goes on');`);
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
- await step('reduced motion',`
+ const quiet=`
   const g=gallery,before=g.index;rotateOnce();check(g.index===before,'reduced motion stops the rotation on the open page');
   g.stop();await g.start({});
   check(g.root.classList.contains('tg-entered')&&!g.animations.length,'no entrance');
@@ -716,8 +716,10 @@ withBrowser(routes,async({evaluate,call})=>{
   await wait(()=>fx.layers().visible===1,'picture');
   check(!g.heroImages.querySelector('.is-visible').getAnimations().length,'pictures change without a fade');
   const only=g.data.artwork(g.rows.keep.cards[1].item,'hero');fx.hover(fx.cover('keep',1));await wait(()=>g.heroImages.querySelector('.is-visible')?.src===only,'the new picture');
-  check(fx.layers().all===1&&g.heroImages.querySelector('.is-visible').src===g.data.artwork(g.rows.keep.cards[1].item,'hero'),'the new picture replaces the old one at once');`);
+  check(fx.layers().all===1&&g.heroImages.querySelector('.is-visible').src===g.data.artwork(g.rows.keep.cards[1].item,'hero'),'the new picture replaces the old one at once');`;
+ await step('reduced motion',quiet);
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+ await withBrowser.setMotion(evaluate,'off');await step('movement switched off in the settings',quiet);await withBrowser.setMotion(evaluate);
 
  await step('account change, failure and retry, leaving',`
   const g=gallery;
@@ -852,4 +854,4 @@ withBrowser(routes,async({evaluate,call})=>{
  const left=await evaluate('(()=>{window.tigerestAndroidApi=null;const host=document.getElementById("home");gallery.destroy();return {children:host.children.length,height:host.style.height,cls:host.className};})()');
  assert.deepEqual(left,{children:0,height:'',cls:''},'destroy releases the host');
  console.log('home gallery checks passed');
-},{gpu:true,visible:true,startupTimeout:30000}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:true,visible:true,startupTimeout:30000,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

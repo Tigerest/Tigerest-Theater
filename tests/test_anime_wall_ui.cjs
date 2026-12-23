@@ -144,6 +144,20 @@ const run = async ({evaluate, call}) => {
         await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 2, y: 2});
         await wait(`!document.querySelector('.tw-card:hover')`, 'the pointer has left the wall');
         assert.equal((await view()).focus, seen.focus, 'the info strip is about the same card');
+        // With less movement chosen in the settings: no tilt, no light that follows, and rows that do not rise.
+        const moved = () => evaluate(`(() => { const card = document.querySelector('.tw-card'), poster = card.firstElementChild, row = card.closest('.tw-row'); row.classList.add('rise');
+            const now = {tilt: poster.style.getPropertyValue('--px') !== '', light: getComputedStyle(poster, '::after').content !== 'none', rise: getComputedStyle(row).animationName, slow: getComputedStyle(poster).transitionDuration !== '0s'};
+            row.classList.remove('rise'); return now; })()`);
+        for (const [level, wanted] of [['calm', {tilt: false, light: false, rise: 'none', slow: true}], ['off', {tilt: false, light: true, rise: 'none', slow: false}], ['full', {tilt: true, light: true, rise: 'tgw-rise', slow: true}]]) {
+            await withBrowser.setMotion(evaluate, level);
+            await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: spot.x, y: spot.y});
+            await wait(`document.querySelector('.tw-card').matches(':hover')`, 'the pointer is on the first card again');
+            await frames();
+            if (!spot.still) assert.deepEqual(await moved(), wanted, level);
+            await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 2, y: 2});
+            await wait(`!document.querySelector('.tw-card:hover')`, 'the pointer has left the wall again');
+        }
+        await withBrowser.setMotion(evaluate);
     }
     const keptKeys = async () => (await evaluate('fixture.keptKeys()')).sort();
     for (const until = Date.now() + 4000; Date.now() < until && (await keptKeys()).length < 2;) await new Promise(done => setTimeout(done, 100));
@@ -238,6 +252,7 @@ const run = async ({evaluate, call}) => {
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(pick(first[0]))}).getAttribute('aria-pressed')`), 'true', 'switching groups keeps the draft');
     assert.deepEqual((await view()).selection, {}, 'the open sheet never changes the wall');
     await key('Escape', 27);
+    await wait(`!document.querySelector('.tw-filters')`, 'the panel has gone');
     assert.ok(await evaluate(`!document.querySelector('.tw-filters') && document.activeElement?.dataset.more === 'tag'`), 'Escape discards and restores focus');
     assert.equal((await view()).total, 34);
     if (!process.env.TIGEREST_ANDROID_FIXTURE) {
@@ -253,13 +268,14 @@ const run = async ({evaluate, call}) => {
         await key('Tab', 9);
         assert.equal(await evaluate(`document.activeElement?.hasAttribute('data-filter-close') && document.activeElement.matches(':focus-visible')`), true, 'Tab reaches × first, ringed');
         await key('Escape', 27);
+        await wait(`!document.querySelector('.tw-filters')`, 'the panel has gone');
         assert.ok(await evaluate(`!document.querySelector('.tw-filters') && document.activeElement === document.querySelector('${opener}')`), 'Escape still closes and gives the focus back');
         assert.equal(await evaluate(`document.activeElement.matches(':focus-visible')`), true, 'closed from the keyboard, the opener is ringed');
         for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === 'keyDown' ? {text: '\r'} : {})});
         await wait(`document.querySelector('.tw-filters[open]')`, 'Enter opens the panel');
         assert.equal(await evaluate(`document.activeElement?.hasAttribute('data-filter-close')`), true, 'from the keyboard × takes the focus');
         await key('Escape', 27);
-        assert.ok(await evaluate(`!document.querySelector('.tw-filters')`));
+        await wait(`!document.querySelector('.tw-filters')`, 'the panel has gone');
         // Closed by a click (or a tap), the opener takes the focus back unringed.
         // Chromium leaves it bare on its own but WebKit rings it (iPad), so the
         // give-back itself has to ask for no ring.
@@ -685,7 +701,7 @@ const run = async ({evaluate, call}) => {
     await click(full + ' [data-option]');
     await shot('06-phone-filters');
     assert.equal(await evaluate('TigerestHomeMotion.handleNativeBack()'), true, 'Back closes the sheet first');
-    assert.equal(await evaluate(`!!document.querySelector('.tw-filters')`), false);
+    await wait(`!document.querySelector('.tw-filters')`, 'the panel has gone');
     assert.deepEqual((await view()).selection, beforeSheet.selection, 'back leaves no partial changes on a phone');
     // Only the rows near the window are in the page.
     await evaluate('fixture.fresh(0)');
@@ -1001,4 +1017,4 @@ withBrowser(routes, async tools => {
     } finally {
         await set(before).catch(() => {});
     }
-}, {gpu: true}).catch(error => { console.error(error); process.exitCode = 1; });
+}, {gpu: true, settings: {appearance: {motion: 'full'}}}).catch(error => { console.error(error); process.exitCode = 1; });

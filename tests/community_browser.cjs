@@ -139,6 +139,14 @@ module.exports=async function withBrowser(routes,work,{settings={},gpu=false,vis
 // designed late-target fallback depending on timing. Such runs report CTest's
 // skip code instead of a result.
 module.exports.SKIP_CODE=77;
+// The page as 动态效果 = level makes it: a stand-in for what liveMotion.js says and writes, also where that is not
+// loaded. Without a level the page has its own again.
+module.exports.setMotion=(evaluate,level='')=>evaluate(`(()=>{
+    window.motionBefore??={own:window.TigerestMotion};const own=motionBefore.own,level=${JSON.stringify(level)};
+    window.TigerestMotion=level?{...own,level:()=>level}:own;
+    if(level)document.documentElement.setAttribute('data-tigerest-motion',level);
+    else{document.documentElement.removeAttribute('data-tigerest-motion');own?.refresh();delete window.motionBefore;}
+})()`);
 // Everything the client under test has logged so far.
 module.exports.clientLog=profile=>[...fs.readdirSync(profile,{recursive:true}).map(file=>path.join(profile,file)),
     ...macLogFolders(profile).map(folder=>path.join(folder,'Tigerest Theater.log'))]

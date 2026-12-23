@@ -160,4 +160,4 @@ withBrowser(routes, async ({evaluate, call}) => {
     })()`);
     assert.deepEqual(ignored, [false, false, false, false, false, false], 'unrelated actions and disposed listeners leave link behavior intact');
     console.log('jellyfin motion fixture:', JSON.stringify({opened: opened.metric.landingErrorPx, returned: returned.metric.landingErrorPx, rebuilt: rebuilt.metric.landingErrorPx}));
-}, {gpu: true, visible: true}).catch(error => { console.error(error); process.exitCode = 1; });
+}, {gpu: true, visible: true, settings: {appearance: {motion: 'full'}}}).catch(error => { console.error(error); process.exitCode = 1; });

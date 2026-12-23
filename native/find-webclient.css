@@ -79,3 +79,6 @@ body:has(#tigerest-update-button.tg-update-fallback) #settings-button { right: c
 /* In a narrow window the corner buttons reach the logo: the page starts under them. */
 @media (max-width: 700px) { body:has(#settings-button:not([hidden])) #container { padding-top: 64px; } }
 @media (prefers-reduced-motion: reduce) { .server-option, .saved-server, .saved-server-name, #settings-button { transition: none; } .saved-server:has(.saved-server-open:hover:not(:disabled)), .saved-server:has(.saved-server-open:focus-visible) { transform: none; } }
+/* The same when the user has switched movement off in the client (liveMotion.js). */
+html[data-tigerest-motion="off"] :is(.server-option, .saved-server, .saved-server-name, #settings-button) { transition: none; }
+html[data-tigerest-motion="off"] .saved-server:has(.saved-server-open:is(:hover:not(:disabled), :focus-visible)) { transform: none; }

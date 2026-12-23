@@ -449,7 +449,12 @@ withBrowser(routes, async ({evaluate, call}) => {
 
     // Reduced motion: the art appears without a fade.
     await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#a .tg-detail-art img')).transitionDuration`), '0s');
+    const fade = () => evaluate(`getComputedStyle(document.querySelector('#a .tg-detail-art img')).transitionDuration`);
+    assert.equal(await fade(), '0s');
+    await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
+    assert.equal(await fade(), '0.36s');
+    await withBrowser.setMotion(evaluate, 'off'); assert.equal(await fade(), '0s', 'and so with movement switched off in the settings'); await withBrowser.setMotion(evaluate);
+    await call('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
     // Attach the same services as the wall plugin, including direct opens
     // where the home gallery has never run. Simulate a docked Emby drawer.
     await size(1440);
@@ -575,4 +580,4 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-live,.tg-detail-sections')`),'non-media pages retain native navigation');
     console.log('detail header navigation, desktop and compact, cached return and teardown');
     console.log('detail page checks passed');
-}).catch(error => { console.error(error); process.exit(1); });
+}, {settings: {appearance: {motion: 'full'}}}).catch(error => { console.error(error); process.exit(1); });

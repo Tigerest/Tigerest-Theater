@@ -173,4 +173,4 @@ withBrowser(routes, async ({evaluate, call}) => {
         check(!fixtureErrors.length, 'signing in again raises no errors: ' + fixtureErrors.join(' | '));`);
 
     assert.deepEqual(failures, [], 'static page copies must stay inert under the Jellyfin polyfill');
-}).catch(error => { console.error(error); process.exitCode = 1; });
+}, {settings: {appearance: {motion: 'full'}}}).catch(error => { console.error(error); process.exitCode = 1; });

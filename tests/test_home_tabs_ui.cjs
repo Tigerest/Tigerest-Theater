@@ -108,4 +108,4 @@ withBrowser(routes, async ({evaluate, call}) => {
         favorites.classList.add('hide'); favorites.classList.remove('is-active'); home.classList.remove('hide'); home.classList.add('is-active');
         await new Promise(r => setTimeout(r, 60)); return !document.body.classList.contains('tg-favorites-active') && !document.querySelector('.tg-home-frame').getClientRects().length; })()`), 'the frame goes with the favourites');
     console.log('the favourites wear the home\'s bar, with the menu under its tab');
-}, embedded ? {gpu: true, visible: true} : {}).catch(error => { console.error(error); process.exitCode = 1; });
+}, embedded ? {gpu: true, visible: true, settings: {appearance: {motion: 'full'}}} : {}).catch(error => { console.error(error); process.exitCode = 1; });

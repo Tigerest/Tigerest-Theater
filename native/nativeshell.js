@@ -2161,6 +2161,9 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
                     // The player's own reason: no VapourSynth runtime, or not an RTX 40/50 card.
                     if (path === 'video.vfg' && (mpvDiagnostics.vfg.gpuSupported === false || !mpvDiagnostics.vfg.runtime))
                         row.appendChild(element('div', 'tgs-help', `当前不可用：${mpvDiagnostics.vfg.reason}。`));
+                    // Built without them, or they cannot be drawn on this computer: the switch changes nothing.
+                    if (path === 'main.nativePages' && window.TigerestNativePages?.refused?.() === 'stage')
+                        row.appendChild(element('div', 'tgs-help', '当前不可用，正在使用网页版；原因写在日志里。'));
                     rows.appendChild(row);
                 }
                 group.appendChild(node);

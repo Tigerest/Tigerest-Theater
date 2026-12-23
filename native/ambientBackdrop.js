@@ -109,6 +109,7 @@
         .${prepared}[data-tigerest-ambient-phase=b]>.${canvasClass}[data-tigerest-ambient=b]{opacity:.72;transform:scale(1.16)}
         html.tigerest-ambient-bare-a .${prepared}>.${canvasClass}[data-tigerest-ambient=a],html.tigerest-ambient-bare-b .${prepared}>.${canvasClass}[data-tigerest-ambient=b]{opacity:0}
         @media(prefers-reduced-motion:reduce){.${canvasClass}{transform:none!important;transition:none!important}}
+        html[data-tigerest-motion=off] .${canvasClass}{transform:none!important;transition:none!important}
     `;
     function release(background, state) {
         state.desired = null; state.fetch?.abort();

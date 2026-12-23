@@ -174,4 +174,4 @@ withBrowser(routes,async({evaluate,call})=>{
  const compact=await change(press('ep1'),'opening an episode on a narrow page');assert.equal(compact.id,'ep1');
  const back=await change('await router.back()','back from a narrow page');assert.equal(back.id,'series');
  console.log('episode motion fixture:',JSON.stringify([opened,returned,compact,back].map(({metric,frames})=>({totalMs:Math.round(metric.totalMs),frames}))));
-},{gpu:!routesOnly,visible:!routesOnly}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:!routesOnly,visible:!routesOnly,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

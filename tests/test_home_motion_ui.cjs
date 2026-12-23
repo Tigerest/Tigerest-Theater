@@ -85,5 +85,9 @@ withBrowser(routes,async({evaluate,call,url})=>{
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  await evaluate(`fixture.show('home');window.reduced=TigerestHomeTransitions.poster({source:document.querySelector('#source'),findTarget:()=>document.querySelector('.detailImageContainer'),navigate:()=>fixture.route('detail')});true`);
  assert.equal(await evaluate('!!document.querySelector(".tigerest-motion-poster,.tigerest-motion-veil")'),false);await evaluate('reduced');
+ // The same with 动态效果 = 关闭 in the settings.
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await withBrowser.setMotion(evaluate,'off');
+ await evaluate(`fixture.show('home');TigerestHomeTransitions.poster({source:document.querySelector('#source'),findTarget:()=>document.querySelector('.detailImageContainer'),navigate:()=>fixture.route('detail')})`);
+ assert.equal(await evaluate('TigerestHomeTransitions.last.fallback'),'reduced-motion','no poster flies with movement off');
  console.log('production motion fixture:',JSON.stringify({checks:16,flown,late}));
-},{gpu:true,visible:true}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:true,visible:true,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

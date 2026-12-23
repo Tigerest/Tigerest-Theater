@@ -964,6 +964,7 @@ function createProMode(player) {
 
     // ---- sheets ---------------------------------------------------------
     // A dialog: it covers the side panel, never the video area.
+    // It comes in from the right: its first field takes the focus with preventScroll, or the panel would scroll to it.
     let closeSheet = null;
     function openSheet(title, content, buttons) {
         closeSheet?.();
@@ -1004,7 +1005,7 @@ function createProMode(player) {
         content.append(search, results);
         results.appendChild(el('p', 'note', '正在读取已安装的字体…'));
         openSheet(def.title, content, [['完成', 'primary', close => close()]]);
-        search.focus();
+        search.focus({preventScroll: true});
         if (!fontFamilies) {
             try { fontFamilies = await player.proFontFamilies(); } catch (_) { fontFamilies = []; }
         }
@@ -1215,7 +1216,7 @@ function createProMode(player) {
         if (window.api?.system?.isWindows === true && conf?.shaders?.firstCompileNote)
             content.appendChild(el('p', 'note', conf.shaders.firstCompileNote));
         openSheet('挂载着色器', content, [['完成', 'primary', close => close()]]);
-        search.focus();
+        search.focus({preventScroll: true});
     }
 
     function renderRife() {
@@ -1793,7 +1794,7 @@ function createProMode(player) {
         openSheet('保存为新档位', content, [['取消', '', close => close()],
             saveButton('保存并启用', () => `已保存为档位「${input.value.trim() || stamp}」并启用。`,
                 () => persist(list, {name: `pro-${stamp}`, description: input.value.trim()}))]);
-        input.focus();
+        input.focus({preventScroll: true});
         input.select();
     });
 

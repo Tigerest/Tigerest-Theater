@@ -60,4 +60,4 @@ withBrowser(routes,async({evaluate,call})=>{
  }
  const pick=m=>m&&{aim:m.aim,routedAt:Math.round(m.routedAt),targetMs:m.targetMs&&Math.round(m.targetMs),landedMs:Math.round(m.landedMs),correctionPx:m.correctionPx};
  console.log('android poster route:',JSON.stringify({nativeAndroid,early:pick(early),corrected:pick(corrected),unknown:pick(unknown),others:pick(others)}));
-},{gpu:true,visible:true}).catch(error=>{console.error(error);process.exitCode=1;});
+},{gpu:true,visible:true,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

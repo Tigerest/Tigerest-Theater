@@ -333,4 +333,4 @@ withBrowser(routes,async({evaluate,call,url})=>{
  })()`);
  assert.ok(disposed,'disposed transitions stay detached');
  console.log('async background/cache fixture:',JSON.stringify({checks:'passed',hot,started,foreignMetric}));
-},{gpu:true,visible:true}).catch(e=>{console.error(e);process.exitCode=1});
+},{gpu:true,visible:true,settings:{appearance:{motion:'full'}}}).catch(e=>{console.error(e);process.exitCode=1});

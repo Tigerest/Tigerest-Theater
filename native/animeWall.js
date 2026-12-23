@@ -15,7 +15,9 @@
     // with the wall (Tuck); and whether the scroller says when it has come to rest.
     const NARROW = '(max-width: 760px)', SCROLL_ENDS = 'onscrollend' in window;
     const esc = text => String(text ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
-    const still = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    // The system's switch, or 动态效果 in the settings (liveMotion.js). calm: no tilt, no light, nothing one after the other.
+    const still = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) || window.TigerestMotion?.level() === 'off';
+    const calm = () => window.TigerestMotion?.level() === 'calm';
     const A = () => window.TigerestAnimeIndex, M = () => window.TigerestWallModel;
 
     // The page hides Emby's header, and with it the client's own buttons there. The client's
@@ -469,6 +471,10 @@
         .tgw .tw-poster::after { content: none; }
     }
     @media (prefers-reduced-motion: reduce) { .tgw *, .tgw *::before, .tgw *::after { transition: none !important; animation: none !important; } }
+    /* The same when the user has switched movement off in the client. */
+    html[data-tigerest-motion="off"] .tgw *, html[data-tigerest-motion="off"] .tgw *::before, html[data-tigerest-motion="off"] .tgw *::after { transition: none !important; animation: none !important; }
+    html[data-tigerest-motion="calm"] .tgw .tw-row.rise { animation: none; }
+    html[data-tigerest-motion="calm"] .tgw .tw-poster::after { content: none; }
     `;
     let style = null;
     function ensureStyle() {
@@ -600,7 +606,7 @@
             let leaning = null;
             const level = () => { leaning?.style.removeProperty('--px'); leaning?.style.removeProperty('--py'); leaning = null; };
             canvas.addEventListener('pointermove', event => {
-                const card = event.pointerType === 'touch' || still() ? null : event.target.closest('.tw-card'), poster = card?.firstElementChild || null;
+                const card = event.pointerType === 'touch' || still() || calm() ? null : event.target.closest('.tw-card'), poster = card?.firstElementChild || null;
                 if (poster !== leaning) level();
                 if (!poster) return;
                 const box = card.getBoundingClientRect(), along = (at, size) => Math.min(1, Math.max(-1, at / size * 2 - 1)).toFixed(3);
@@ -1248,6 +1254,7 @@
             if (!this.moving()) return;
             const list = [], app = this.app, ambient = this.find('.tw-ambient');
             if (ambient) list.push(ambient.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out', fill: 'backwards'}));
+            if (calm()) return this.play(list);
             const slide = (selector, from, {duration, delay, step = 0, most = 12}) => app.querySelectorAll(selector).forEach((node, at) => list.push(
                 node.animate([{opacity: 0, transform: from, easing: SOFT}, {opacity: 1, transform: 'translate3d(0,0,0)'}], {duration, delay: delay + Math.min(at, most) * step, fill: 'backwards'})));
             const brand = app.querySelector('.tw-brand');
@@ -1267,7 +1274,7 @@
         // The first cards came after the rest of the page had made its entrance.
         deal() {
             this.dealt = true;
-            if (!this.wall || !this.moving()) return;
+            if (!this.wall || !this.moving() || calm()) return;
             const list = [];
             const slide = (selector, from, {duration, delay, step = 0, most = 12}) => this.app.querySelectorAll(selector).forEach((node, at) => list.push(
                 node.animate([{opacity: 0, transform: from, easing: SOFT}, {opacity: 1, transform: 'translate3d(0,0,0)'}], {duration, delay: delay + Math.min(at, most) * step, fill: 'backwards'})));

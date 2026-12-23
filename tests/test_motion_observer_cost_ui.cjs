@@ -43,4 +43,4 @@ withBrowser({'/': {type: 'text/html', body: page}, '/backdrop.js': {path: path.j
     await wait(20);
     assert.equal(await evaluate('TigerestHomeTransitions.cacheState.ready'), false, 'header changes invalidate');
     console.log(JSON.stringify({passed: true, observerLayoutReads: reads}));
-}).catch(error => { console.error(error); process.exitCode = 1; });
+}, {settings: {appearance: {motion: 'full'}}}).catch(error => { console.error(error); process.exitCode = 1; });

@@ -6,7 +6,8 @@
     // folder. The big picture follows whichever row was chosen last.
     const styleId = 'tigerest-home-gallery-style';
     const identity = api => api ? [api.serverAddress(), api.serverId(), api.getCurrentUserId()].join('|') : '';
-    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The system's switch, or 动态效果 = 关闭 (liveMotion.js).
+    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.TigerestMotion?.level() === 'off';
     const hoverable = () => window.matchMedia('(hover: hover)').matches;
     const pad2 = value => String(value).padStart(2, '0');
     const focusVisible = node => { try { return node.matches(':focus-visible'); } catch (error) { return true; } };
@@ -442,6 +443,9 @@
         .tg-home-bar, .tg-hero-track i { transition: none !important; }
         .tg-library:hover .tg-library-art, .tg-cover:hover .tg-cover-poster img, .tg-row-arrow:enabled:is(:hover, :active) { transform: none !important; }
     }
+    /* The same when the user has switched movement off in the client. */
+    html[data-tigerest-motion="off"] .tg-home *::before, html[data-tigerest-motion="off"] :is(.tg-home *, .tg-home-bar, .tg-hero-track i) { transition: none !important; }
+    html[data-tigerest-motion="off"] :is(.tg-library:hover .tg-library-art, .tg-cover:hover .tg-cover-poster img, .tg-row-arrow:enabled:is(:hover, :active)) { transform: none !important; }
 
     .tg-home-dialog { --accent: var(--tgs-accent, #FFB638); --accent-rgb: var(--tgs-accent-rgb, 255 182 56); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
         padding: 0; border: 1px solid #ffffff1a; border-radius: 18px; background: #1a1f29; color: #F6F8FC; box-shadow: 0 24px 70px #000a; overflow: auto;
@@ -1433,7 +1437,7 @@
         const entrance = ++this.entrance;
         const done = () => { if (this.valid(generation) && entrance === this.entrance) this.root.classList.add('tg-entered'); };
         // Slid or faded in, the page arrives as a whole.
-        if (reduced() || !this.hero.animate || window.TigerestHomeTransitions?.carrying) { this.animations = []; done(); return; }
+        if (reduced() || window.TigerestMotion?.level() === 'calm' || !this.hero.animate || window.TigerestHomeTransitions?.carrying) { this.animations = []; done(); return; }
         const rise = (node, delay) => node.animate([{opacity: 0, transform: 'translate3d(0,18px,0)'}, {opacity: 1, transform: 'none'}],
             {duration: 420, delay, easing: FADE_EASE, fill: 'backwards'});
         this.animations = [rise(this.hero, 0), rise(this.today, 40), rise(this.nav, 80), rise(this.rail, 140)];
