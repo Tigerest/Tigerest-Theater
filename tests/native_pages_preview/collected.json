@@ -1,0 +1,4 @@
+[
+  {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 60000}, {"eval": "page.scroll.jumpTo(300)"}, {"click": "tab-related"},
+  {"until": "page.sections.similar.state", "is": "ready", "ms": 60000}, {"until": "page.scroll.moving", "is": false, "ms": 60000}, {"eval": "page.tab", "is": "related"}
+]

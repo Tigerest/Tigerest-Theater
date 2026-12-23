@@ -24,7 +24,10 @@ qt_add_qml_module(tigerest_native STATIC
   OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/native-module
   DEPENDENCIES QtQuick
 )
-set_target_properties(tigerest_native PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+# Byte code only, no C++ for the bindings. Qt 6.9.3 never comes back from marking a value in compiled code when it is
+# a map or a list that holds another one (QQmlPrivate::AOTCompiledContext::mark), and that is what all our data looks
+# like: once the garbage collector ran in such a moment, the whole client stood still. Test: test_native_pages_collected.
+set_target_properties(tigerest_native PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
 target_include_directories(tigerest_native PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # GuiPrivate: rhi/qrhi.h, for the textures and materials.
 target_link_libraries(tigerest_native PUBLIC Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick)

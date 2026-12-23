@@ -183,6 +183,8 @@ qt_add_qml_module(${MAIN_TARGET}
   QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/ui/webview.qml ${CMAKE_CURRENT_SOURCE_DIR}/ui/WindowChrome.qml
   NO_RESOURCE_TARGET_PATH
 )
+# Byte code only: what Qt 6.9.3 compiles can stand still for ever in the garbage collector (ui/native/CMakeLists.txt).
+set_target_properties(${MAIN_TARGET} PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
 
 # The native pages. rhi/qrhi.h as they use it is there from Qt 6.7 on; without them the web pages stay.
 if(Qt6Core_VERSION VERSION_GREATER_EQUAL 6.7 AND TARGET Qt6::GuiPrivate)
