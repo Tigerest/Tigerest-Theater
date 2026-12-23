@@ -773,6 +773,7 @@ Window
 
   Item
   {
+    objectName: "nativePointer"
     anchors.fill: nativeStage
     z: 151
     visible: mainWindow.nativePageActive
@@ -787,6 +788,54 @@ Window
         if (steps)
           mainWindow.zoomPage(steps * 0.1)
       }
+    }
+
+    // A pinch on a touchpad or a touch screen: the web engine magnifies its own page, this one zooms.
+    PinchHandler
+    {
+      target: null
+      property real before: 1
+      onActiveChanged: if (active) before = web.zoomFactor
+      onActiveScaleChanged: {
+        const step = Math.round((before * activeScale - web.zoomFactor) * 10) / 10
+        if (active && step)
+          mainWindow.zoomPage(step)
+      }
+    }
+
+    // Emby's TV layout hides a pointer that nobody has moved for five seconds. Covered, it no longer sees it.
+    HoverHandler
+    {
+      id: pointer
+      enabled: nativePages.prefs.layout === "tv"
+      property bool rests: true
+      property var last: null
+      onPointChanged: {
+        if (!hovered)
+          return
+        const at = point.scenePosition
+        const moved = last && (Math.abs(at.x - last.x) >= 10 || Math.abs(at.y - last.y) >= 10)
+        if (last && !moved)
+          return
+        last = at
+        if (moved) {
+          rests = false
+          pointerRests.restart()
+        }
+      }
+    }
+    Timer
+    {
+      id: pointerRests
+      interval: 5000
+      running: pointer.enabled && mainWindow.nativePageActive
+      onTriggered: pointer.rests = true
+    }
+    MouseArea
+    {
+      anchors.fill: parent
+      acceptedButtons: Qt.NoButton
+      cursorShape: pointer.enabled && pointer.rests ? Qt.BlankCursor : undefined
     }
   }
 

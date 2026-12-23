@@ -68,8 +68,9 @@ signal message(string topic, var data)
 
 ### 打开和返回
 
-- 点一张卡片：原生页面**立刻**开始动画（用卡片上已有的海报和片名），同时 `open`。资料到了再填进去。`open` 失败或 8 s 没有结果：退回原来的页面，说一句「没能打开，请再试一次」。
-- 从网页的列表打开作品：等 `itemshow` 知道是支持的类型（Series、Season、Episode、Movie），再盖上去；不支持的类型始终显示网页。
+- 点一张卡片：原生页面**立刻**开始动画（用卡片上已有的海报和片名），同时 `open`。资料到了再填进去。`open` 失败或 30 s 没有结果（服务器的硬盘可能要先醒过来）：退回原来的页面，说一句「没能打开，请再试一次」。
+- 网页还没到作品就按了返回：原来的页面**立刻**回来；网页到了以后再自己退回去（`back {left}`，从首页打开的退回首页，不绕进片库），这期间要去别处的请求等它退完再发。
+- 从网页的列表打开作品：等 `itemshow` 知道是支持的类型（Series、Season、Episode、Movie），再盖上去；不支持的类型始终显示网页。网页事先不知道类型时，`view`（`shown`）在 `itemshow` 之后带着类型再发一次。
 - 返回只有一条路：Esc、Backspace（不在输入框里）、Alt+Left、鼠标后退键、键盘后退键、遥控器后退 → 先问原生页面自己（关菜单、关筛选、从时间表回海报墙）→ 桥的 `back` → 网页的 `router.back()`。
 - 播放：`play` 的回答不代表成功。`playback.requested` → 等待状态；`player.windowVisible(true)` → 画面出来；`stopped`（没有下一集）或 `cancelled` → 恢复，焦点回原生页面。
 - 音乐、人物、合集、搜索、收藏、设置页、Emby 自己的列表：网页。切换时原生页面淡出 220 ms。
@@ -101,7 +102,7 @@ home/  wall/  work/  各页
 | `Ground` 用的小图 | 模糊背景：缩到很小再放大，不做实时模糊 |
 | `WallData` | 解析 `wall.works`、`wall.view`，喂给 `PosterField` 和列表视图 |
 
-着色器提交烤好的 `.qsb`（`resources/shaders/`，`--qsbversion 64`，HLSL 50、MSL 12、GLSL `300 es,150`，`-b -c`），附源文件和校验测试；构建机器都没有 `qsb`。
+着色器提交烤好的 `.qsb`（`resources/shaders/`，`--qsbversion 64`，HLSL 50、MSL 12、GLSL `300 es,130,150`（130 给 OpenGL 3.0，更旧的留在网页），`-b -c`），附源文件和校验测试；构建机器都没有 `qsb`。
 
 ## 六、动画
 

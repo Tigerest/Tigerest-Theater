@@ -67,18 +67,19 @@ function setup({kind = 'emby', native = true, answer = {accepted: true, epoch: 7
         const view = more.view || new Element('div', {className: 'view'}); if (!view.parentElement) body.append(view);
         const detail = {path: path.split('?')[0], contextPath: path, params, view, ...more};
         for (const fn of listeners.viewbeforeshow || []) fn({target: view, detail});
-        info.current = detail;
+        info.current = detail; c.location.hash = '#!' + path;
         for (const fn of listeners.viewshow || []) fn({target: view, detail});
         return view;
     };
     const go = (path, params, more) => { history.push([path, params]); turn(path, params, more); };
+    const pop = () => { history.pop(); const last = history.at(-1); if (last) turn(...last, {isBack: true}); };
     const router = {showItem: async item => { calls.push(['showItem', item.Id, item.ServerId]); go('/item?id=' + item.Id, {id: item.Id}); }, show: async path => { calls.push(['show', path]); go(path, Object.fromEntries(new URLSearchParams(path.split('?')[1] || ''))); },
-        back: () => { calls.push(['back']); history.pop(); const last = history.at(-1); if (last) turn(...last, {isBack: true}); }, goHome: () => { calls.push(['goHome']); go('/home'); }, canGoBack: () => history.length > 1,
+        back: () => { calls.push(['back']); pop(); }, goHome: () => { calls.push(['goHome']); go('/home'); }, canGoBack: () => history.length > 1,
         getRouteUrl: item => '/' + item.Type.toLowerCase() + '?parentId=' + item.Id + '&serverId=' + item.ServerId, showUserMenu: async () => calls.push(['userMenu'])};
     const pageJs = {replace: async path => { calls.push(['replace', path]); history.pop(); go(path, Object.fromEntries(new URLSearchParams(path.split('?')[1] || ''))); }, back: () => router.back()};
     const playbackManager = {plays: [], play: async options => { playbackManager.plays.push(JSON.parse(JSON.stringify(options))); if (playbackManager.fails) throw new Error('no'); }, getCurrentPlayer: () => null};
     const services = {connectionManager: {currentApiClient: () => account.user ? api : null}, events, appRouter: router, playbackManager, viewManager: {currentViewInfo: () => info.current || {}}, userSettings: {enableLogoAsTitle: () => true}};
-    const c = {console: {...console, info() {}, warn(...args) { calls.push(['warn', args.join(' ')]); }}, document, location: {protocol: 'https:', origin: 'https://server', hash: ''}, URL, URLSearchParams, AbortController, performance, Date, Promise, JSON, innerWidth: 1000, innerHeight: 600,
+    const c = {console: {...console, info() {}, warn(...args) { calls.push(['warn', args.join(' ')]); }}, document, location: {protocol: 'https:', origin: 'https://server', hash: ''}, history: {back: () => { calls.push(['history.back']); pop(); }}, URL, URLSearchParams, AbortController, performance, Date, Promise, JSON, innerWidth: 1000, innerHeight: 600,
         setTimeout: (fn, ms, ...args) => { const timer = setTimeout(() => { timers.delete(timer); fn(...args); }, ms); timers.add(timer); return timer; }, clearTimeout, setInterval, clearInterval, queueMicrotask, addEventListener() {}, removeEventListener() {},
         Event: class { constructor(type) { this.type = type; } }, getComputedStyle: node => ({display: node.style.display || 'block'}), localStorage: {getItem: () => null, setItem() {}},
         MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe() {} disconnect() {} }, matchMedia: () => ({matches: false, addEventListener() {}}),
@@ -114,6 +115,7 @@ test('without the native side nothing happens, and Jellyfin only says what it is
 test('a page the native side refuses stays as it is', async () => {
     const s = await made({answer: {accepted: false, epoch: 0, reason: 'off'}});
     assert.equal(s.bridge.attached, 1); assert.equal(await s.pages.ready, false); assert.equal(s.pages.enabled(), false);
+    assert.equal(s.pages.refused(), 'off', 'the settings tell why');
     s.go('/home'); await wait(5); assert.deepEqual(s.published, []); s.end();
 });
 test('attach tells who the page is and what it can do; the state follows with the epoch', async () => {
@@ -134,6 +136,7 @@ test('attach tells who the page is and what it can do; the state follows with th
     assert.deepEqual([s.last('view').name, s.last('view').phase], ['home', 'shown']);
     assert.equal(s.last('prefs').motion, 'full'); assert.equal(s.last('prefs').enableLogoAsTitle, true); assert.equal(s.last('prefs').hideEpisodeSpoilerInfo, true, 'kept secret until Emby has answered');
     assert.deepEqual(s.last('overlay'), {open: false, input: false, why: ''}); assert.ok(s.last('bar'));
+    assert.equal(s.last('prefs').layout, 'desktop'); s.documentElement.classList.add('layout-tv'); s.pages.refreshPrefs(); assert.equal(s.last('prefs').layout, 'tv', 'the layout Emby shows');
     s.end();
 });
 test('pictures: what was asked for, no token, a logo keeps its transparency', async () => {
@@ -178,6 +181,22 @@ test('views: both phases of a visit, dialogs left out, the item of the page with
     s.go('/home'); s.items.film.Name = '新名字'; s.turn('/item?id=film', {id: 'film'}, {view, isBack: true}); await wait(10);
     assert.deepEqual(s.sent('item').map(one => one.item.Name), ['片子', '片子', '新名字']); assert.equal(s.last('view').isBack, true); s.end();
 });
+test('a work nobody has told of: its view is said once more when its kind is known', async () => {
+    const s = await made(), told = () => s.sent('view').slice(-3).map(one => [one.phase, one.itemType, one.seq]);
+    s.go('/list/list.html?type=search', {type: 'search'}); const view = s.turn('/item?id=film', {id: 'film'}), {seq} = s.last('view');
+    const itemshow = (target, item) => { for (const fn of s.listeners.itemshow) fn({target, detail: {item: {...item}}}); };
+    itemshow(view, s.items.film);
+    assert.deepEqual(told(), [['before', undefined, seq], ['shown', undefined, seq], ['shown', 'Movie', seq]]);
+    assert.deepEqual(s.published.slice(-2).map(one => one.topic), ['view', 'item']);
+    // Known from now on: nothing is said twice.
+    const count = s.sent('view').length; itemshow(view, s.items.film); assert.equal(s.sent('view').length, count);
+    s.go('/home'); s.go('/item?id=film', {id: 'film'}); assert.deepEqual(told().slice(1), [['before', 'Movie', seq + 2], ['shown', 'Movie', seq + 2]]);
+    // A page that has been left meanwhile is not on show.
+    const left = s.turn('/item?id=show', {id: 'show'}); s.go('/home'); itemshow(left, s.items.show); assert.equal(s.last('view').name, 'home'); s.end();
+    // A document that starts on a work: Emby may have shown it before the bridge listens.
+    const anew = setup(); await wait(5); anew.turn('/item?id=episode', {id: 'episode'}); await anew.start(); await wait(5);
+    assert.deepEqual(anew.sent('view').map(one => [one.phase, one.itemType]), [['shown', undefined], ['shown', 'Episode']]); assert.equal(anew.last('item').item.Id, 'episode'); anew.end();
+});
 test('the card that was pressed on a web page goes along once', async () => {
     const s = await made(), card = new Element('div', {className: 'card'}), image = new Element('img'); card.append(image); image.box = {left: 10, top: 20, width: 100, height: 150}; image.currentSrc = 'http://server/a.jpg'; s.body.append(card);
     for (const fn of s.listeners.pointerdown) fn({button: 0, target: image});
@@ -194,6 +213,28 @@ test('play: one id for Emby\'s own queue, resume without a position, start, tick
     await ask({ids: ['a', 'b', 'c'], startIndex: 1}); await wait(); assert.deepEqual([plays[4].ids, plays[4].startIndex], [['a', 'b', 'c'], 1]);
     for (const bad of [{}, {id: 'film', position: 'middle'}, {ids: []}]) assert.equal((await ask(bad)).data.code, 'invalid'); assert.equal(plays.length, 5); s.end();
 });
+test('a message that is too large is dropped; the works of a very large library are not', async () => {
+    const s = await made(), text = 'x'.repeat(2100000);
+    assert.equal(s.pages.send('work.open', {text}), false); assert.equal(s.last('work.open'), undefined);
+    assert.equal(s.pages.send('wall.works', {text}), true); assert.equal(s.last('wall.works').text.length, text.length);
+    assert.equal(s.pages.send('wall.works', {text: 'x'.repeat(16000000)}), false); s.end();
+});
+
+test('play: a page model hears that Emby could not start it, for what is done instead', async () => {
+    const s = await made(), manager = s.playbackManager, {signal} = new AbortController(); let instead = 0, error = null, after = null;
+    // As Emby 4.9 does it: the event comes before every failure, and says nothing of the reason.
+    manager.play = async () => { await after?.(); if (error) { s.fire(manager, 'playbackcancelled'); throw error; } };
+    const play = async () => { instead = 0; assert.equal((await s.pages.methods.play({id: 'film'}, signal, () => { instead++; })).accepted, true); await wait(5); return [instead, s.last('playback').phase]; };
+    assert.deepEqual(await play(), [0, 'requested']);
+    error = {errorCode: 'NoCompatibleStream'}; assert.deepEqual(await play(), [1, 'cancelled']);
+    error = new Error('502'); assert.deepEqual(await play(), [1, 'cancelled']);
+    error = {errorCode: 'intercept-cancel'}; assert.deepEqual(await play(), [0, 'cancelled'], 'given up on purpose');
+    error = new Error('502'); let once = false;
+    after = async () => { if (once) return; once = true; s.fire(manager, 'playbackcancelled'); await s.ask('play', {id: 'episode'}); };
+    await play(); assert.equal(instead, 0, 'something else was asked for since');
+    s.end();
+});
+
 test('playback: requested at once, cancelled when it did not start, theme songs left out', async () => {
     const s = await made(), phases = () => s.sent('playback').map(one => one.phase), player = {}, manager = s.playbackManager;
     await s.ask('play', {id: 'film'}); assert.deepEqual([s.last('playback').phase, s.last('playback').itemId], ['requested', 'film']);
@@ -223,6 +264,17 @@ test('Back under a native page leads where it does on the web pages, without a f
     await s.ask('open', {to: 'item', id: 'show', origin: 'detail'}); await s.ask('open', {to: 'item', id: 'episode', origin: 'detail'}); await s.ask('back'); assert.equal(s.last('view').itemId, 'show'); await s.ask('back');
     assert.deepEqual((await s.ask('back')).data, {handled: false}, 'on the home there is nothing to go back to'); assert.deepEqual(flights, []);
     s.bridge.covering.emit(7, false, ''); await s.c.TigerestHomeMotion.openItem({card: {item: {Id: 'show', Type: 'Series'}}, library: null, navigate: () => s.router.showItem(s.items.show), origin: 'home'}); assert.deepEqual(flights, ['poster'], 'the web page keeps its flights'); s.end();
+});
+test('a work that was left before this page had got there: home at once, not by way of its folder; elsewhere as ever', async () => {
+    const s = await made(), steps = () => s.calls.filter(([name]) => ['back', 'replace', 'history.back'].includes(name)).map(([name]) => name);
+    s.items.lib = {Id: 'lib', Type: 'CollectionFolder', CollectionType: 'tvshows', Name: '番剧'}; s.go('/home'); s.bridge.covering.emit(7, true, 'home');
+    await s.ask('open', {to: 'item', id: 'show', item: {Type: 'Series'}, origin: 'home', libraryId: 'lib'});
+    assert.deepEqual((await s.ask('back', {left: 'film'})).data, {handled: false}, 'another work');
+    assert.deepEqual((await s.ask('back', {left: 'show'})).data, {handled: true}); assert.equal(s.last('view').name, 'home'); assert.deepEqual(steps(), ['history.back']);
+    await s.ask('open', {to: 'item', id: 'show', origin: 'home', libraryId: 'lib'}); s.c.location.hash = '#!/list/list.html?parentId=other';
+    assert.deepEqual((await s.ask('back', {left: 'show'})).data, {handled: false}, 'somebody has gone on already'); assert.deepEqual(steps(), ['history.back']);
+    s.go('/collectionfolder?parentId=lib', {parentId: 'lib'}); await s.ask('open', {to: 'item', id: 'show', origin: 'wall'}); assert.deepEqual((await s.ask('back', {left: 'show'})).data, {handled: true});
+    assert.deepEqual(steps(), ['history.back', 'back']); assert.equal(s.last('view').libraryId, 'lib'); s.end();
 });
 test('open: only places of this server, and the ones of Emby by name', async () => {
     const s = await made(); s.go('/home');

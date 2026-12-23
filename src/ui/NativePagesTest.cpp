@@ -6,11 +6,13 @@
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QKeySequence>
+#include <QPointingDevice>
 #include <QQmlContext>
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQml>
+#include <cmath>
 #ifdef Q_OS_WIN
 #include <qpa/qwindowsysteminterface.h>
 #endif
@@ -101,7 +103,8 @@ QVariantMap NativePagesTest::state()
     all["focus"] = QVariantMap{{"type", QString::fromLatin1(focus->metaObject()->className())}, {"name", focus->objectName()}};
   all["startupCover"] = win->property("startupCoverVisible");
   all["error"] = win->property("loadErrorVisible");
-  all["window"] = QVariantMap{{"width", win->width()}, {"height", win->height()}, {"dpr", win->effectiveDevicePixelRatio()}, {"chrome", win->property("chromeHeight")}};
+  all["window"] = QVariantMap{{"width", win->width()}, {"height", win->height()}, {"dpr", win->effectiveDevicePixelRatio()}, {"chrome", win->property("chromeHeight")},
+                              {"pointer", win->cursor().shape() != Qt::BlankCursor}};
   auto* root = stage();
   if (root && root->metaObject()->indexOfMethod("testState()") >= 0)
   {
@@ -196,6 +199,28 @@ bool NativePagesTest::wheel(double x, double y, double steps, const QString& mod
   return true;
 #else
   Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(steps); Q_UNUSED(modifiers);
+  return false;
+#endif
+}
+
+bool NativePagesTest::pinch(double x, double y, double factor)
+{
+#ifdef Q_OS_WIN
+  if (!window())
+    return false;
+  const QPointF at(x, y), global = window()->mapToGlobal(at);
+  const auto send = [&](Qt::NativeGestureType type, qreal value) {
+    QWindowSystemInterface::handleGestureEventWithRealValue(window(), 0, QPointingDevice::primaryPointingDevice(), type, value, at, global);
+  };
+  send(Qt::BeginNativeGesture, 0);
+  // As the fingers do it: in small parts.
+  for (int part = 0; part < 10; ++part)
+    send(Qt::ZoomNativeGesture, std::pow(factor, .1) - 1);
+  send(Qt::EndNativeGesture, 0);
+  QWindowSystemInterface::flushWindowSystemEvents();
+  return true;
+#else
+  Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(factor);
   return false;
 #endif
 }

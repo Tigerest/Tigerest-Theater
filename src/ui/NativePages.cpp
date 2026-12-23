@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaMethod>
 #include <QRegularExpression>
 #include <QTimer>
 #include <QtQml>
@@ -25,7 +26,7 @@ const QStringList NativeViews{"home", "favorites", "wall", "schedule", "item"};
 
 // Milliseconds; 0 waits for the page, however long (its dialog is open).
 const QHash<QString, int> MethodTimes{
-  {"play", 5000}, {"queue", 15000}, {"trailer", 5000}, {"sources", 20000}, {"open", 8000}, {"back", 8000}, {"ui", 8000},
+  {"play", 5000}, {"queue", 15000}, {"trailer", 5000}, {"sources", 20000}, {"open", 30000}, {"back", 30000}, {"ui", 8000},
   {"menu", 15000}, {"menuRun", 0}, {"setPlayed", 15000}, {"setFavorite", 15000}, {"hideFromResume", 15000}, {"download", 15000}, {"anchors", 5000},
   {"getItem", 30000}, {"getSeasons", 30000}, {"getEpisodes", 30000}, {"nextUp", 30000}, {"section", 30000}};
 constexpr int FamilyTime = 30000;
@@ -322,7 +323,7 @@ void NativePages::publish(int epoch, const QString& topic, const QString& json)
     return;
   if (!topicAllowed(topic))
     return complain("unknown topic", topic);
-  if (json.size() > MaxText)
+  if (json.size() > (KeptTopics.contains(topic) ? MaxWall : MaxText))
     return complain("dropped, too large:", topic);
   m_counts[topic] = m_counts.value(topic).toInt() + 1;
 
@@ -355,6 +356,12 @@ void NativePages::publish(int epoch, const QString& topic, const QString& json)
     if (raw)
       return deliver(raw->prefix, topic, text);
   }
+  // The engine of the pages reads the text itself. By way of C++ values the episodes of a long season
+  // held up the interface for 10 ms more.
+  emit m_host->told(topic, json);
+  static const QMetaMethod read = QMetaMethod::fromSignal(&NativePagesHost::message);
+  if (!m_host->isSignalConnected(read))
+    return;
   QVariant value;
   if (!parse(json, &value))
     return complain("not JSON:", topic);

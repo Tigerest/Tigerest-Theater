@@ -112,6 +112,28 @@ async function shell({call,evaluate,native,url,profile}){
     await native.key('0','ctrl');
     await native.until(s=>s.web.zoom===1&&s.stage.zoom===1,'Ctrl+0');
 
+    if(await native.pinch(600,400,1.5)){
+        now=await native.until(s=>s.web.zoom>1.4,'two fingers on a touchpad zoom');
+        assert.deepEqual([now.web.zoom,now.stage.zoom],[1.5,1.5]);
+        await native.pinch(600,400,1/1.5);
+        await native.until(s=>s.web.zoom===1&&s.stage.zoom===1,'and back');
+    }else assert.notEqual(process.platform,'win32','the pinch was not sent');
+
+    // ---- the pointer in the TV layout ----
+    assert.equal((await native.state()).window.pointer,true);
+    await native.move(600,400);
+    await native.evaluate('pointerRests.interval = 700','nativePointer');
+    await evaluate(`say('prefs',{layout:'tv'})`);
+    await native.until(s=>!s.window.pointer,'hidden until it is moved, as Emby has it');
+    await native.move(604,404);
+    assert.equal((await native.state()).window.pointer,false,'a table that shakes is no movement');
+    await native.move(640,440);
+    assert.equal((await native.state()).window.pointer,true);
+    await native.until(s=>!s.window.pointer,'nobody has moved it for a while');
+    await evaluate(`say('prefs',{layout:'desktop'})`);
+    await native.until(s=>s.window.pointer,'only there');
+    await evaluate(`say('prefs',{})`);
+
     // ---- a window of the page above it ----
     await evaluate('covers.length=0,open()');
     now=await native.until(s=>!s.active,'the window of the page has the input');

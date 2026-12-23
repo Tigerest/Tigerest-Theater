@@ -53,6 +53,7 @@ FocusScope {
     readonly property var pages: ({})              // by key
     property var kept: []                          // keys of works and walls, the last one used at the end
     property var pending: null                     // a work that was opened here and that the web page has not confirmed yet
+    property var leaving: null                     // one that was left before that: {work, asked, then}, see turnBack()
 
     Accessible.role: Accessible.Pane
     readonly property var host: Window.window
@@ -68,9 +69,11 @@ FocusScope {
         follow();
     }
 
-    // The software renderer knows none of the materials here: the web pages stay.
+    // The software renderer knows none of the materials here, OpenGL before 3.0 none of the shaders: the web pages stay.
+    // (Before there is a context its version is not known: Unspecified.)
     readonly property bool bare: GraphicsInfo.api === GraphicsInfo.Software
-    onBareChanged: if (bare) Qt.callLater(() => nativePages.fail("the software renderer cannot draw the native pages"))
+        || GraphicsInfo.api === GraphicsInfo.OpenGL && GraphicsInfo.renderableType !== GraphicsInfo.SurfaceFormatUnspecified && GraphicsInfo.majorVersion < 3
+    onBareChanged: if (bare) Qt.callLater(() => nativePages.fail(GraphicsInfo.api === GraphicsInfo.Software ? "the software renderer cannot draw the native pages" : "OpenGL " + GraphicsInfo.majorVersion + "." + GraphicsInfo.minorVersion + " cannot draw the native pages"))
 
     // ---- Which page ------------------------------------------------------------------------
     readonly property var works: ["Series", "Season", "Episode", "Movie"]
@@ -109,7 +112,7 @@ FocusScope {
         Ui.forget();
         for (const key of Object.keys(pages)) { pages[key].destroy(); delete pages[key] }
         if (spare) { spare.destroy(); spare = null }
-        page = null; kept = []; pending = null; late.stop();
+        page = null; kept = []; pending = leaving = null; late.stop();
     }
 
     function follow() {
@@ -117,9 +120,21 @@ FocusScope {
         if (!nativePages.connected || !view.name) return;
         if (!view.libraryId && view.params) view.libraryId = view.params.parentId || view.params.topParentId || "";
         if (session && session.signedIn === false) { nativePages.setCovering(false, ""); return }
+        // The bridge may not know the kind of a work that was opened here.
+        for (const own of [pending, leaving && leaving.work]) if (own && view.name === "item" && !view.itemType && view.itemId === own.id) view.itemType = own.type;
         // The player lies over the page it was started from. A page whose kind is not known yet is waited for.
         if (view.name === "player" || view.phase === "before" && view.name === "item" && !view.itemType) return;
         const key = keyOf(view);
+        if (leaving) {
+            if (view.seq !== undefined && leaving.work.seq !== undefined && view.seq <= leaving.work.seq) return;
+            if (key === leaving.work.key) {
+                if (view.phase !== "before" && !leaving.asked) { leaving.asked = true; late.restart(); Ui.call("back", {left: leaving.work.id}, () => {}) }
+                return;
+            }
+            if (view.phase === "before") return;
+            goOn();
+            if (pending) return;
+        }
         if (pending) {
             if (key === pending.key) { pending = null; late.stop() }
             else if (view.phase === "before" || view.seq !== undefined && pending.seq !== undefined && view.seq <= pending.seq) return;
@@ -238,32 +253,56 @@ FocusScope {
     function openItem(card) {
         const method = card.method || "open", args = card.args || {to: "item", id: card.id, origin: card.origin || "detail"};
         if (pending) return;
-        if (!works.includes(card.type)) { Ui.call(method, args, ok => { if (!ok) Ui.say("没能打开，请再试一次") }); return }
+        const ask = run => { if (leaving) leaving.then = run; else run() };
+        if (!works.includes(card.type)) { ask(() => Ui.call(method, args, ok => { if (!ok) Ui.say("没能打开，请再试一次") })); return }
         const key = "work:" + card.id, before = {key: keyNow, view: page ? page.view : null}, seq = nativePages.view ? nativePages.view.seq : undefined;
         if (key === keyNow) return;
-        const mine = {key: key, before: before, seq: seq};
+        const mine = {key: key, id: card.id, type: card.type, before: before, seq: seq, asked: false};
         pending = mine;
         late.restart();
         show(key, {name: "item", itemId: card.id, itemType: card.type, card: card}, "open", null);
-        Ui.call(method, args, (ok, result) => {
-            if (pending !== mine) return;
-            if (!ok || result && result.moved === false) giveUp();
+        ask(() => {
+            mine.asked = true;
+            Ui.call(method, args, (ok, result) => {
+                if (ok && !(result && result.moved === false)) return;
+                if (pending === mine) giveUp();
+                else if (leaving && leaving.work === mine) goOn();
+            });
         });
     }
-    function giveUp() {
-        const before = pending ? pending.before : null;
+    function comeBack() {
+        const before = pending.before;
         pending = null; late.stop();
-        if (before && before.key && (pages[before.key] || page && page.adopts && page.adopts(before.view))) show(before.key, before.view, "back", null);
+        if (before.key && (pages[before.key] || page && page.adopts && page.adopts(before.view))) show(before.key, before.view, "back", null);
+    }
+    function giveUp() {
+        if (pending) comeBack();
         Ui.say("没能打开，请再试一次");
     }
-    Timer { id: late; interval: 8000; onTriggered: stage.giveUp() }
+    // Back while the web page is still on its way to the work. The page before is here again at once. The web page
+    // gets there and then goes back; whatever would lead it elsewhere waits, Emby would mix up two ways.
+    function turnBack() {
+        const mine = pending;
+        comeBack();
+        if (mine.asked) leaving = {work: mine, asked: false, then: null};
+        else leaving.then = null;
+        late.restart();
+    }
+    function goOn() {
+        const next = leaving.then;
+        leaving = null; late.stop();
+        if (next) next();
+        if (pending) late.restart();
+    }
+    // Longer than a disk needs to wake up; Back is there all the time.
+    Timer { id: late; interval: 30000; onTriggered: { if (!stage.leaving) return stage.giveUp(); stage.goOn(); if (!stage.pending) stage.follow() } }
 
     Connections {
         target: nativePages
         function onViewChanged() { stage.follow() }
         function onSessionChanged() { stage.follow() }
         function onConnectedChanged() { stage.follow() }
-        function onMessage(topic, data) { Ui.hear(topic, data) }
+        function onTold(topic, json) { Ui.read(topic, json) }
         function onReset() { stage.forget() }
     }
 
@@ -271,11 +310,10 @@ FocusScope {
     function handleBack() {
         if (Ui.handleBack()) return true;
         if (page && page.handleBack && page.handleBack()) return true;
-        if (pending) { giveUpQuietly(); return false }
+        if (pending) { turnBack(); return true }
+        if (leaving) { leaving.then = () => Ui.call("back"); return true }
         return false;
     }
-    // Back while the web page is still on its way to the work: it gets there and goes back at once.
-    function giveUpQuietly() { pending = null; late.stop() }
     function hostAction(action) {
         if (Ui.openMenu) {
             const menu = Ui.openMenu;
@@ -286,7 +324,7 @@ FocusScope {
         return !!(page && page.hostAction && page.hostAction(action));
     }
     function testState() {
-        return {page: keyNow, pages: Object.keys(pages), busy: busy, pending: pending !== null, flying: flyer.flying, menu: Ui.openMenu !== null, zoom: zoom, motion: Theme.motion};
+        return {page: keyNow, pages: Object.keys(pages), busy: busy, pending: pending !== null, leaving: leaving !== null, flying: flyer.flying, menu: Ui.openMenu !== null, zoom: zoom, motion: Theme.motion};
     }
     // While the tour is there it hears where things are, and again when they move. The web page forgets
     // them with every page, a little after this one has changed: they are said again from time to time.

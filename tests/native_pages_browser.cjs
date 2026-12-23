@@ -9,7 +9,7 @@ const path=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
 const withBrowser=require('./community_browser.cjs');
 const VERSION=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../resources/settings/settings_description.json'),'utf8')).find(section=>section.section==='__meta__').version;
-const NAMES=['state','find','evaluate','move','press','release','click','clickItem','wheel','key','type','host','grab','colours'];
+const NAMES=['state','find','evaluate','move','press','release','click','clickItem','wheel','pinch','key','type','host','grab','colours'];
 
 module.exports=(routes,work,{stage='',shots='',geometry='2700,80,1280,800',settings={},prepareProfile,...options}={})=>{
     const before={...process.env};

@@ -123,7 +123,8 @@ signals:
   void expectedChanged();
   void blockedChanged();
   void activeChanged();
-  void message(const QString& topic, const QVariant& data);
+  void told(const QString& topic, const QString& json);  // every message, as it came
+  void message(const QString& topic, const QVariant& data);  // the same, read; only while somebody listens
   void reset();
 
 private:
@@ -159,6 +160,7 @@ public:
   static constexpr int MaxPending = 64;
   static constexpr qsizetype MaxArguments = 64 * 1024;
   static constexpr qsizetype MaxText = 2 * 1024 * 1024;
+  static constexpr qsizetype MaxWall = 16 * 1024 * 1024; // the kept topics: 12 000 films are 2.2 million characters
 
   // done(ok, result or {code, message})
   using Done = std::function<void(bool, const QVariant&)>;

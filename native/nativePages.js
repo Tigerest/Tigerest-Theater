@@ -7,6 +7,7 @@
     // window.TigerestNativePages
     //   enabled()        the native side has accepted this page. It decides once per page: switching the
     //                    native pages on or off loads the page anew (webview.qml)
+    //   refused()        why not, in a word of NativePages::attach; 'stage': this client cannot draw them at all
     //   ready            Promise<boolean> of the same, answered within 1.5 s. When it is accepted later
     //                    than that, 'attach' and the event 'tigerest-native-pages' on the document say so
     //   covering()       a native page lies over this one: draw and animate nothing
@@ -33,6 +34,7 @@
     //             itemId?, itemType?, libraryId?, from?: {rect, picture, title} | null}
     //            name: home favorites wall schedule item player settings login other. Both phases of one
     //            visit share seq; from comes with 'before' when a card of a web page was pressed for it.
+    //            A work nobody has told of has no itemType at first: 'shown' is said again when Emby has read it.
     //   item     {viewId, seq, item}    Emby's item without its files. Sent again on the way back to a page.
     //   overlay  {open, input, why}     a window of this page is up; input: it wants mouse and keyboard
     //            why: settings menu tour offline comments watch messages update notice player dialog toast
@@ -45,11 +47,13 @@
     //             artist, tag, paused}}
     //   prefs    {motion: 'full' | 'calm' | 'off', accent: {accent, hi, deep, ink}, animeWall, animeMetadata,
     //             displayOrder, summaryEntry, themeSongs, layout, hideEpisodeSpoilerInfo, genreLimitOnDetails,
-    //             showEndsAtOnDetails, enableLogoAsTitle}
+    //             showEndsAtOnDetails, enableLogoAsTitle}    layout: 'tv' | 'desktop', the one Emby shows
     //
     // Methods. rect: {x, y, w, h}, CSS px of this page.
     //   play     {id | ids, startIndex?, position?: 'resume' | 'start' | ticks, mediaSourceId?, audio?, subtitle?, shuffle?}
     //            -> {accepted}. 'resume' (also 0) lets Emby continue with its rewind; subtitle -1 is off.
+    //            The page models give a function as a third argument: called when Emby could not start it, for what to do
+    //            instead; not when it was given up on purpose or something else was asked for since.
     //   queue    {id, next?} -> {done}                trailer {id} -> {accepted}
     //   sources  {id} -> [{id, name, container, size, bitrate, runTimeTicks, streams: [{type, index, title, language,
     //            codec, external}], audio, subtitle, chapters: [{name, positionTicks}]}]
@@ -57,7 +61,9 @@
     //            path?, origin?: 'home' | 'wall' | 'schedule' | 'detail' | 'bar', libraryId?} -> {seq, moved}
     //            origin decides where Back leads, as on the web pages. From the home with libraryId Back
     //            leads to that library, without it to the home.
-    //   back     {} -> {handled}                      false: nothing to go back to
+    //   back     {left?} -> {handled}                 false: nothing to go back to. left: the id of a work that was left
+    //            before this page had got there; from the home that leads home, and it does nothing once the page is on
+    //            its way to another place
     //   ui       {open, section?, id?, rect?, command?, ratio?} -> {opened}
     //            settings mpvSettings messages update watch watchItem clientMenu userMenu offline localFiles
     //            switchServer comments report homeBanner homeOrganize nowPlaying, and media with command
@@ -75,14 +81,14 @@
     try { framed = window.top !== window; } catch { /* a frame of another origin */ }
     if (framed || !/^https?:$/.test(location.protocol)) return;
 
-    const PROTOCOL = 1, READY_MS = 1500, TEXT_LIMIT = 2000000, KNOWN_ITEMS = 3000;
+    const PROTOCOL = 1, READY_MS = 1500, TEXT_LIMIT = 2000000, WALL_LIMIT = 16000000, KNOWN_ITEMS = 3000;
     const PRESS_MS = 2000, SAME_PLACE_MS = 600, BUSY_MS = 2500, LIBRARY_MS = 1000;
     const COVER = 'tg-native-cover', WINDOW = 'data-tg-window';
     const CONTEXT_MENU = './modules/itemcontextmenu.js', ITEM_MANAGER = './modules/common/itemmanager/itemmanager.js';
 
     const methods = Object.create(null), ui = Object.create(null);
     const running = new Map(), listeners = new Map(), sentLast = new Map(), known = new Map(), anchors = new Map();
-    let host = null, epoch = 0, on = false, coverPage = '', services = null, begun = false, early = null, video = false;
+    let host = null, epoch = 0, on = false, coverPage = '', services = null, begun = false, early = null, video = false, refusal = '';
     const enabled = () => epoch > 0;
 
     const fault = (code, message = code) => Object.assign(new Error(message), {code});
@@ -107,7 +113,8 @@
     function send(topic, data) {
         if (!host || !epoch) return false;
         const text = JSON.stringify(data);
-        if (text.length > TEXT_LIMIT) { console.warn('Tigerest Theater: ' + topic + ' is too large for the native pages'); return false; }
+        // The whole wall is one message: 12 000 films are 2.2 million characters. It is read beside the interface.
+        if (text.length > (topic === 'wall.works' || topic === 'wall.view' ? WALL_LIMIT : TEXT_LIMIT)) { console.warn('Tigerest Theater: ' + topic + ' is too large for the native pages'); return false; }
         host.publish(epoch, topic, text);
         emit(topic, data);
         return true;
@@ -184,7 +191,7 @@
     function syncSession() {
         const next = describe(), other = next.key !== session?.key || next.signedIn !== session?.signedIn;
         if (other) {
-            known.clear(); pending = null; nowPlaying = null; playing = null; person = null;
+            known.clear(); pending = null; asks++; nowPlaying = null; playing = null; person = null;
             folderRead?.stop.abort(); folderRead = null; folderRows = [];
             for (const stop of running.values()) stop.abort();
         }
@@ -361,10 +368,17 @@
     function onItemShow(event) {
         const item = event.detail?.item, now = services.viewManager.currentViewInfo?.()?.view;
         if (!item?.Id) return;
-        const node = now?.contains?.(event.target) ? now : event.target.closest?.('.itemView') || event.target;
+        holds(now?.contains?.(event.target) ? now : event.target.closest?.('.itemView') || event.target, item);
+    }
+    // Emby shows a page before it has read its item. A view whose kind nobody knew is said once more with it:
+    // the native page comes then.
+    function holds(node, item) {
         kept.set(node, item);
         items.add(item);
-        if (node === viewNode && view && !view.itemType) view.itemType = item.Type;
+        if (node === viewNode && view?.name === 'item' && !view.itemType && view.itemId === String(item.Id)) {
+            view.itemType = item.Type;
+            send('view', view);
+        }
         showItem(node, item);
     }
     // The card a web page was left by: a native page can start its flight there.
@@ -382,11 +396,12 @@
 
     // ---- playback ----------------------------------------------------------------------
     // pending: asked for, the player has not said yes. playing: it has.
-    let pending = null, playing = null, nowPlaying = null, heard = null;
+    let pending = null, playing = null, nowPlaying = null, heard = null, asks = 0;
     const remote = player => player?.isLocalPlayer === false;
     const played = (item, player) => ({itemId: String(item?.Id || ''), seriesId: String(item?.SeriesId || ''), mediaType: String(item?.MediaType || ''), remote: remote(player)});
     function askedFor(id) {
         const item = items.get(id), player = services.playbackManager.getCurrentPlayer?.();
+        asks++;
         pending = {...played({...item, Id: id}, player), mediaType: item?.MediaType || 'Video'};
         send('playback', {phase: 'requested', ...pending, next: false});
     }
@@ -395,15 +410,21 @@
         pending = null;
         send('playback', {phase: 'cancelled', ...asked, next: false});
     }
-    function start(play) {
-        const asked = pending;
-        Promise.resolve().then(play).catch(error => { warn('playback was not started', error); gaveUp(asked); });
+    function start(play, instead) {
+        const asked = pending, ask = asks;
+        Promise.resolve().then(play).catch(error => {
+            warn('playback was not started', error);
+            gaveUp(asked);
+            // Emby says 'playbackcancelled' before every failure: only the error tells the two apart.
+            if (instead && ask === asks && error?.errorCode !== 'intercept-cancel' && error?.name !== 'AbortError') return instead();
+        }).catch(error => warn('nothing was opened instead', error));
         return {accepted: true};
     }
     // Emby's own menus, a remote control and 一起看 start films too.
     function onRequest(event, player, state) {
         const item = state?.NowPlayingItem;
         if (pending || state?.IsBackgroundPlayback || item?.MediaType !== 'Video') return;
+        asks++;
         pending = played(item, player);
         send('playback', {phase: 'requested', ...pending, next: false});
     }
@@ -432,7 +453,7 @@
         refreshBar();
     }
 
-    methods.play = async ({id, ids: list, startIndex, position = 'resume', mediaSourceId, audio, subtitle, shuffle}) => {
+    methods.play = async ({id, ids: list, startIndex, position = 'resume', mediaSourceId, audio, subtitle, shuffle}, signal, instead) => {
         const api = signedIn();
         // One id lets Emby and the order of the specials make up the queue; a list switches both off.
         const wanted = (list?.length ? list : [id]).filter(Boolean).map(String), at = startIndex > 0 && startIndex < wanted.length ? Math.floor(startIndex) : 0;
@@ -447,7 +468,7 @@
         if (Number.isInteger(subtitle)) options.subtitleStreamIndex = subtitle;
         if (shuffle) options.shuffle = true;
         askedFor(wanted[at]);
-        return start(() => services.playbackManager.play(options));
+        return start(() => services.playbackManager.play(options), instead);
     };
     methods.queue = async ({id, next}) => {
         const player = services?.playbackManager, call = next ? 'queueNext' : 'queue', item = await readItem(id);
@@ -547,9 +568,14 @@
         if (!go) throw fault('invalid', 'open');
         return travel(() => go(args, services.appRouter, String(api.serverId())));
     };
-    methods.back = async () => {
+    methods.back = async ({left} = {}) => {
         const router = services?.appRouter;
         if (!router?.back) throw fault('unavailable', 'Emby has not started');
+        if (left) {
+            // The address is the next page's at once, the view only when that is there.
+            if (view?.itemId !== left || new URLSearchParams(location.hash.split('?')[1]).get('id') !== left) return {handled: false};
+            if (window.TigerestHomeMotion?.entry?.origin === 'home') return {handled: (await travel(() => history.back())).moved};
+        }
         if (view?.name === 'home' && router.canGoBack?.() !== true) return {handled: false};
         return {handled: (await travel(() => router.back())).moved};
     };
@@ -737,7 +763,7 @@
         const own = (name, otherwise) => { try { return user?.[name]?.() ?? otherwise; } catch { return otherwise; } };
         sendChanged('prefs', {motion: still?.matches ? 'off' : ['calm', 'off'].includes(all.appearance?.motion) ? all.appearance.motion : 'full',
             accent: Object.fromEntries([['accent', ''], ['hi', '-hi'], ['deep', '-deep'], ['ink', '-ink']].map(([name, part]) => [name, colours['--tgs-accent' + part] || ''])),
-            animeWall: all.main?.animeWall !== false, animeMetadata: all.main?.animeMetadata !== false, layout: String(all.main?.layout || ''),
+            animeWall: all.main?.animeWall !== false, animeMetadata: all.main?.animeMetadata !== false, layout: document.documentElement.classList.contains('layout-tv') ? 'tv' : 'desktop',
             displayOrder: String(all.home?.displayOrder || 'resume'), summaryEntry: String(all.home?.summaryEntry || 'continue'), themeSongs: all.home?.themeSongs !== false,
             hideEpisodeSpoilerInfo: Boolean(own('hideEpisodeSpoilerInfo', true)), genreLimitOnDetails: Number(own('genreLimitOnDetails', 1)) || 1,
             showEndsAtOnDetails: Boolean(own('showEndsAtOnDetails', true)), enableLogoAsTitle: Boolean(own('enableLogoAsTitle', false))});
@@ -751,7 +777,7 @@
         ['#tigerest-settings-overlay', 'settings'], ['#tigerest-client-menu', 'menu'], ['#tigerest-tour', 'tour'], ['#tigerestOfflineLibrary', 'offline'],
         ['#tigerest-community-drawer', 'comments'], ['#tigerest-watch', 'watch'], ['#tigerest-messages,#tigerest-report-detail,#tigerest-report-form', 'messages'],
         ['#tigerest-update-dialog', 'update'], ['.tigerest-slow-start', 'notice'], ['#tigerest-pro-mode', 'player'], [TOASTS, 'toast'],
-        ['.dialogContainer,.dialogBackdrop,dialog,.tgs-conf-modal,.tg-leaving,[role="dialog"],[role="alertdialog"],[aria-modal="true"]', 'dialog']
+        ['.dialogContainer,.dialogBackdrop,dialog,.tgs-conf-modal,.tgs-confirm-modal,.tg-leaving,[role="dialog"],[role="alertdialog"],[aria-modal="true"]', 'dialog']
     ];
     const FRAMED = ':scope > [role="dialog"], :scope > [role="alertdialog"], :scope > [aria-modal="true"]';
     const kindOf = node => WINDOWS.find(([selector]) => node.matches(selector))?.[1] || (node.querySelector(FRAMED) ? 'dialog' : '');
@@ -861,7 +887,7 @@
         const info = services.viewManager.currentViewInfo?.();
         if (info?.view) {
             showView(info, 'shown');
-            if (view?.name === 'item') readItem(view.itemId).then(item => { if (!kept.has(info.view)) { kept.set(info.view, item); showItem(info.view, item); } }, () => { /* itemshow brings it */ });
+            if (view?.name === 'item') readItem(view.itemId).then(item => { if (!kept.has(info.view)) holds(info.view, item); }, () => { /* itemshow brings it */ });
         }
     }
     async function attach() {
@@ -879,7 +905,7 @@
         api.player?.windowVisible?.connect?.(value => { video = Boolean(value); });
         const answer = await new Promise(resolve => native.attach({protocol: PROTOCOL, kind, version: String(server?.version || ''),
             origin: location.origin, methods: Object.keys(methods)}, resolve));
-        if (!answer?.accepted) { console.info('Tigerest Theater: native pages are not used', String(answer?.reason || '')); return false; }
+        if (!answer?.accepted) { refusal = String(answer?.reason || ''); console.info('Tigerest Theater: native pages are not used', refusal); return false; }
         host = native;
         epoch = answer.epoch;
         if (early?.from === epoch) cover(early.value, early.name);
@@ -895,7 +921,7 @@
         constructor(given) { services = given; begin(); }
     };
     window.TigerestNativePages = {
-        enabled, ready: Promise.race([attached, sleep(READY_MS).then(enabled)]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
+        enabled, refused: () => refusal, ready: Promise.race([attached, sleep(READY_MS).then(enabled)]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
         send, methods, ui, fault, on: listen, session: () => session, view: () => view, folders, items,
         imageUrl: (id, type, tag, width) => { const api = client(); return api && id ? pictureOf(api, id, type, tag, width) : ''; },
         imageTemplate: type => { const api = client(); return api ? templateOf(api, type) : ''; },

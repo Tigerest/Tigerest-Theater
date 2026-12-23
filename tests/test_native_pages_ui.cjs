@@ -40,6 +40,9 @@ withBrowser(routes,async({call,evaluate})=>{
     assert.deepEqual(await evaluate(`(async()=>{cover('home');const dialog=document.createElement('dialog');dialog.innerHTML='<button>好</button>';document.body.append(dialog);dialog.showModal();const focused=document.activeElement===dialog.firstChild;await Promise.resolve();await Promise.resolve();
         const open=[focused,overlay(),seen(dialog),seen(dialog.firstChild),seen(document.querySelector('.stubborn'))];dialog.close();await new Promise(done=>setTimeout(done,20));open.push(overlay());dialog.remove();return open;})()`),
         [true,{open:true,input:true,why:'dialog'},true,true,false,{open:false,input:false,why:''}]);
+    // The settings' question whether to reset is a box of its own (confirmInPage in nativeshell.js): Enter has to answer it.
+    assert.deepEqual(await evaluate(`(async()=>{cover('home');const shade=document.createElement('div');shade.className='tgs-confirm-modal';shade.innerHTML='<div role="alertdialog" aria-modal="true"><button>好</button></div>';document.body.append(shade);const button=shade.querySelector('button');button.focus();
+        const open=[document.activeElement===button,seen(button)];await new Promise(done=>setTimeout(done,20));open.push(overlay().open);shade.remove();await new Promise(done=>setTimeout(done,20));open.push(overlay().open);return open;})()`),[true,true,true,false]);
     // One that a script keeps inside its page is seen although the page around it is not.
     assert.deepEqual(await evaluate(`(async()=>{const dialog=document.createElement('dialog');dialog.textContent='里面的窗口';document.querySelector('.view').append(dialog);dialog.showModal();await new Promise(done=>setTimeout(done,20));
         const open=[overlay().open,seen(dialog)];dialog.close();await new Promise(done=>setTimeout(done,20));open.push(overlay().open);dialog.remove();return open;})()`),[true,true,false]);

@@ -300,7 +300,7 @@ void TestNativePages::timesOut()
   pages->answer(epoch, id, true, "{}");
   QCOMPARE(calls, 1);
   QCOMPARE(NativePages::timeoutFor("play"), 5000);
-  QCOMPARE(NativePages::timeoutFor("open"), 8000);
+  QCOMPARE(NativePages::timeoutFor("open"), 30000); // a disk of the server may have to wake up
   QCOMPARE(NativePages::timeoutFor("menuRun"), 0); // Emby's own dialog may stay open
   QCOMPARE(NativePages::timeoutFor("wall.text"), 30000);
 }
@@ -349,6 +349,12 @@ void TestNativePages::rawConsumers()
   pages->publish(epoch, "wall.view", R"({"seq":3})");
   QCOMPARE(got.last(), R"(wall.view{"seq":3})");
   QCOMPARE(heard.size(), 3);
+  // A library of more than ten thousand films is one message.
+  pages->publish(epoch, "wall.works", "\"" + QString(NativePages::MaxText, 'x') + "\"");
+  QCOMPARE(got.last().size(), qsizetype(10 + 2 + NativePages::MaxText));
+  QTest::ignoreMessage(QtWarningMsg, "Native pages: dropped, too large: wall.works");
+  pages->publish(epoch, "wall.works", "\"" + QString(NativePages::MaxWall, 'x') + "\"");
+  QCOMPARE(got.size(), 4);
   pages->publish(epoch, "wall.strip", "{}");
   QCOMPARE(heard.size(), 4);
   // What arrived before its turn came is not told twice.
