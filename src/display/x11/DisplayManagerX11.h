@@ -16,6 +16,7 @@
 #undef FocusOut
 #undef FontChange
 #undef Expose
+#undef Unsorted
 
 #include "display/DisplayManager.h"
 
