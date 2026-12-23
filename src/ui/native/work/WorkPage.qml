@@ -408,6 +408,8 @@ FocusScope {
         pick(id);
     }
     property int way: 1
+    // The name of the part that is open has the keys: what had them is gone.
+    function toTab(ring) { const one = tabs.cell(tab); if (one) one.forceActiveFocus(ring ? Qt.TabFocusReason : Qt.OtherFocusReason) }
 
     // ---- How it comes ----------------------------------------------------------------------------
     property real clock: 0                         // ms since it came
@@ -424,6 +426,7 @@ FocusScope {
     onBusyChanged: if (busy) { if (holds) { swap.stop(); holds = false; tell() } coming.stop(); clock = whole; gone = 0; slip = 0; swaps = false; if (leaving.running) { leaving.stop(); faded = current ? 0 : 1 } }
     function enter(how) {
         early = false; swaps = false;
+        if (how === "back" && lostKeys) Qt.callLater(Ui.ringAgain, page);
         if (how === "back") { coming.stop(); clock = whole; fadeWords(0, 250); return }
         leaving.stop(); faded = 0;
         unfold(false, true);
@@ -437,7 +440,8 @@ FocusScope {
     property real faded: 0
     NumberAnimation { id: leaving; target: page; property: "faded"; easing.type: Easing.OutQuad }
     function fadeWords(to, ms) { leaving.stop(); if (busy) faded = to; else { leaving.easing.type = to ? Easing.OutQuad : Easing.InQuad; leaving.to = to; leaving.duration = Theme.time(ms); leaving.start() } }
-    function leave() { Ui.dropMenu(); waiting = ""; early = false; fadeWords(1, 110) }
+    property bool lostKeys: false
+    function leave() { lostKeys = activeFocus && Window.activeFocusItem.visualFocus === true; Ui.dropMenu(); waiting = ""; early = false; fadeWords(1, 110) }
 
     // ---- Room ------------------------------------------------------------------------------------
     readonly property bool wide: width > 760
@@ -517,7 +521,7 @@ FocusScope {
         Item {
             id: content
             opacity: (1 - page.faded) * page.heard
-            enabled: !page.silent
+            enabled: !page.silent; visible: !page.silent || page.heard > 0      // out of sight nothing in it breathes or turns
             width: page.width
             height: tabLine.from + tabLine.height + Math.max(page.height - page.stuckAt - Theme.foot, 26 + (parts.current ? parts.current.height : 0) + 72 + Theme.foot)
 

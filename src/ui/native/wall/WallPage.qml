@@ -97,7 +97,11 @@ FocusScope {
     NumberAnimation { id: introducing; target: page; property: "intro"; from: 0; to: 1000; duration: 1000; onFinished: page.intro = 2000 }
     NumberAnimation { id: dealt; target: page; property: "dealing"; from: 0; to: 1000; duration: 1000; onFinished: page.dealing = 2000 }
     property bool stripStays: false                             // it was there with the week as well
+    property bool lostKeys: false                               // it was left by keyboard: see Ui.ringAgain
+    readonly property Item keyedPart: planned ? week.item : listed ? list.live : null     // the one that marks a line by itself ("keyed")
+    function ringAgain() { Ui.ringAgain(page); if (keyedPart && keyedPart.activeFocus && page.Window.activeFocusItem.focusReason === undefined) keyedPart.keyed = true }
     function enter(how) {
+        if (how === "back" && lostKeys) Qt.callLater(ringAgain);
         if (how === "back" || Theme.motion === 2 || busy) return;
         stripStays = false;
         intro = 0; introducing.restart();
@@ -111,6 +115,7 @@ FocusScope {
     }
     function leave() {
         hurry();
+        lostKeys = activeFocus && (Window.activeFocusItem.visualFocus === true || keyedPart !== null && keyedPart.keyed);
         if (shown && !planned) call("scrolled", {top: Math.round(listed && list.live ? list.live.scrollY : area.contentY), focus: listed && list.live ? list.live.here : wall.idAt(field.focusIndex)}, () => {});
     }
     onCurrentChanged: if (current) say()
@@ -145,9 +150,10 @@ FocusScope {
     readonly property bool weekly: turning.running ? turning.goal : planned      // what it is going to be
     function swap(on) {
         if (weekly === on) return;
+        if (current) Ui.closeMenu(false);                       // it speaks of what goes, and the keys are elsewhere from now on
         if (on) { ahead = false; week.active = true }
         turning.stop(); returning.stop();
-        if (busy || Theme.motion === 2 || !current) { padThen = 0; planned = on; swapped = 1; ebb = on ? 0 : 1; return }
+        if (busy || Theme.motion === 2 || !current) { padThen = 0; planned = on; swapped = 1; ebb = on ? 0 : 1; toWall(); return }
         if (planned === on) { if (!on) swapped = Math.max(swapped, ebb); returning.restart(); return }     // turned round before the other was to be seen
         padThen = on ? topPad : 0; ebb = 1;
         turning.goal = on;
@@ -159,7 +165,7 @@ FocusScope {
         id: turning
         property bool goal: false
         NumberAnimation { target: page; property: "swapped"; to: 0; duration: Theme.time(turning.goal ? 100 : 150); easing.type: Easing.InCubic }
-        ScriptAction { script: { page.planned = turning.goal; if (page.planned) { if (week.item && week.item.enter) week.item.enter("open"); if (week.item) week.item.forceActiveFocus() } else { page.enter("open"); page.stripStays = true; page.deal(); page.toWall() } } }
+        ScriptAction { script: { page.planned = turning.goal; if (page.planned) { if (week.item && week.item.enter) week.item.enter("open") } else { page.enter("open"); page.stripStays = true; page.deal() } page.toWall() } }
         NumberAnimation { target: page; property: "swapped"; from: 0; to: 1; duration: Theme.time(320); easing.type: Easing.OutCubic }
     }
 
@@ -283,9 +289,11 @@ FocusScope {
 
     // ---- The keyboard ----------------------------------------------------------------------
     property bool byKeys: false                                 // the last thing used was a key
+    // To the posters, the lines or the week. A page that is not on show only keeps in mind that they have the keys.
     function toWall() {
-        const to = planned ? week.item : listed ? list.live : field;
-        if (to) to.forceActiveFocus(Qt.TabFocusReason);
+        const to = planned ? week : listed ? list : area;
+        if (to.item) to.item.focus = true;
+        if (current && !busy) to.forceActiveFocus(Qt.TabFocusReason); else to.focus = true;
     }
     function step(dx, dy) {
         const from = Window.activeFocusItem;
@@ -611,7 +619,7 @@ FocusScope {
     }
     Notice {
         objectName: "wall-empty"
-        x: page.railWidth + (parent.width - page.railWidth - width) / 2; y: page.topPad + (strip.y - page.topPad - height) / 2; width: 420
+        x: page.railWidth + (parent.width - page.railWidth - width) / 2; y: page.topPad + (strip.y - page.topPad - height) / 2; width: Math.min(420, parent.width - page.railWidth - 40)
         text: page.said.empty || ""
         retry: ""
         opacity: page.shown && !page.planned && page.said.empty ? 1 : 0; visible: opacity > 0

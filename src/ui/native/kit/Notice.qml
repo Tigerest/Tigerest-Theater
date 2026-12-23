@@ -10,6 +10,8 @@ Item {
     property string picture                        // home-art/<name>.png, "" for none
     // The keyboard is at the button, also when that is gone: Qt leaves it there. The page takes it back then.
     readonly property bool held: button.focus
+    readonly property bool live: button.activeFocus          // the keys are there now: held stays true in a part of the page they have left
+    readonly property bool ringed: button.visualFocus
     signal again()
     implicitWidth: 360; implicitHeight: lines.implicitHeight
     Accessible.role: Accessible.StaticText

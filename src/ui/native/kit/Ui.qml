@@ -99,6 +99,10 @@ QtObject {
     function menuIcon(command) { const name = String(command).toLowerCase(); return menuIcons[name] || (name.startsWith("removefrom") ? "minus" : "") }
     function ofEmby(one) { return {id: "emby:" + one.id, command: one.id, text: one.name, icon: menuIcon(one.id), divider: one.divider === true, danger: /^delete/i.test(one.id)} }
 
+    // On the way back the stage gives a page its keys without a ring. It was left by keyboard: then the ring is there again.
+    // (forceActiveFocus() does nothing on an item that has the focus already.)
+    function ringAgain(page) { const item = page.activeFocus ? page.Window.activeFocusItem : null; if (item && item.focusReason !== undefined) item.focusReason = Qt.TabFocusReason }
+
     // ---- Tips ------------------------------------------------------------------------------
     property Item tipFor: null
     property string tipText: ""

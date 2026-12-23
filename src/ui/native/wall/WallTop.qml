@@ -67,7 +67,9 @@ FocusScope {
                 visible: !roof.plan && roof.page.failure.length > 0
                 x: name.width + 14; height: 28; anchors.verticalCenter: parent.verticalCenter
                 text: "没有读完，重试"; glyph: "refresh"; letter: 12; side: 10; focusPolicy: Qt.TabFocus; tip: roof.page.failure
-                onClicked: roof.page.call("retry", {})
+                onClicked: if (visible) roof.page.call("retry", {})
+                readonly property bool over: activeFocus && !roof.plan && !roof.page.failure.length      // read after all: the keys go to the works
+                onOverChanged: if (over) Qt.callLater(() => { if (over) roof.page.toWall() })
             }
         }
         Field {

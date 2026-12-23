@@ -143,7 +143,7 @@ FocusScope {
         if (!ids.length) return false;
         const at = Math.max(0, Math.min(ids.length - 1, index));
         awaited = rail.focusOn(at, reason) ? -1 : at;
-        if (awaited >= 0) rail.forceActiveFocus(Qt.TabFocusReason);
+        if (awaited >= 0) { rail.how = reason === undefined ? Qt.TabFocusReason : reason; rail.forceActiveFocus(rail.how) }
         return true;
     }
     // From above or below: the one nearest to where the keyboard comes from, else the chosen one.
@@ -274,7 +274,7 @@ FocusScope {
             function onLayoutDone() { shelf.glide(false) }
             function onItemShown(index, item) {
                 if (shelf.ids[index] === shelf.chosen) shelf.glide(false);
-                if (index === shelf.awaited && rail.activeFocus) { shelf.awaited = -1; item.forceActiveFocus(Qt.TabFocusReason) }
+                if (index === shelf.awaited && rail.activeFocus) { shelf.awaited = -1; item.forceActiveFocus(rail.how) }
             }
             function onItemGone(index, item) { if (item === ring.target) ring.follow(null, rail.repeater.rectOf(index)) }
         }
@@ -310,7 +310,15 @@ FocusScope {
         opacity: shelf.bare && !shelf.loading ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
         Label { anchors.verticalCenter: parent.verticalCenter; text: shelf.row.text || ""; color: Theme.muted; font.pixelSize: 15; width: Math.min(implicitWidth, shelf.inner - (again.visible ? again.width + 16 : 0)) }
-        Pill { id: again; objectName: shelf.name + "-retry"; visible: !!shelf.row.retry; height: 40; glyph: "refresh"; text: "重试"; anchors.verticalCenter: parent.verticalCenter; onClicked: shelf.retry() }
+        Pill {
+            id: again
+            objectName: shelf.name + "-retry"
+            visible: !!shelf.row.retry; height: 40; glyph: "refresh"; text: "重试"; anchors.verticalCenter: parent.verticalCenter
+            onClicked: if (visible) shelf.retry()
+            // Read after all: the keys go on to the works, or back to the page when there are none.
+            readonly property bool over: activeFocus && !shelf.row.retry && !(shelf.bare && shelf.loading)
+            onOverChanged: if (over) Qt.callLater(() => { if (over && !shelf.focusWork(0, focusReason)) shelf.focus = false })
+        }
     }
     signal retry()
 }

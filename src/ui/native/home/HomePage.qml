@@ -200,7 +200,7 @@ FocusScope {
     function leave() { lostKeys = byKeys; Ui.dropMenu(); resting.stop(); arrival.stop(); came = whole; Ui.hideTip() }
     function giveKeysBack() {
         const item = body.Window.activeFocusItem;
-        if (item && item !== body && body.activeFocus) item.forceActiveFocus(Qt.TabFocusReason);
+        if (item && item !== body && body.activeFocus) Ui.ringAgain(page);
         else if (gone.row) shelfOf(gone.row).focusWork(shelfOf(gone.row).ids.indexOf(gone.id));
     }
     function pictureOf(id) {

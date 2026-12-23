@@ -407,7 +407,7 @@ FocusScope {
                         busy: editor.busy
                         delegate: FilterChosen {
                             onDropped: choice => { const at = index; editor.ask("editorToggle", {key: choice.key, value: choice.value}); if (visualFocus) editor.trayNext = at }
-                            onVisualFocusChanged: if (visualFocus) shelf.put(tray.x + tray.rectOf(index).x - 60)
+                            onActiveFocusChanged: if (activeFocus && visualFocus) shelf.put(tray.x + tray.rectOf(index).x - 60)      // not when only the ring is shown again, see ShelfCover.qml
                         }
                         onLayoutDone: if (editor.trayNext >= 0) { const at = editor.trayNext; editor.trayNext = -1; if (count) editor.focusTray(Math.min(at, count - 1)); else apply.forceActiveFocus(Qt.TabFocusReason) }
                     }

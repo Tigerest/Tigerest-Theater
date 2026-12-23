@@ -23,6 +23,9 @@ Press {
     Accessible.name: modelData.label || modelData.title || ""
     onClicked: if (host) host.opened(modelData, art)
     onHotChanged: if (host) host.look(index, hot)
+    // The pointer was on another line and has gone: the mark comes back to the one the keyboard is at.
+    readonly property bool bare: host !== null && host.at < 0 && visualFocus
+    onBareChanged: if (bare) Qt.callLater(() => { if (line.bare) line.host.look(line.index, true) })
     // Tab goes on past the edge, and the list with it. Not when only the ring is shown again, see ShelfCover.qml.
     onActiveFocusChanged: if (host && activeFocus) { host.reached(index); if (visualFocus) Qt.callLater(() => { if (line.visualFocus) line.host.focusLine(line.index) }) }
 

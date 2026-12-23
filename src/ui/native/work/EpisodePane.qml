@@ -150,6 +150,9 @@ Item {
         retry: pane.phase === "failed" ? "重新读取" : ""
         loading: pane.page.reading.length > 0
         onAgain: pane.page.season(pane.page.missed || (pane.page.seasons ? pane.page.seasons.selected : ""), true)
+        // Read after all: the keys go from the button to the first of them, as soon as this page has them.
+        readonly property bool over: live && (pane.some || pane.phase === "empty")
+        onOverChanged: if (over) Qt.callLater(() => { if (over && !(ringed && pane.go(0))) pane.page.toTab(ringed) })       // show() is done by then
     }
     // What will be on television
     SectionBlock {

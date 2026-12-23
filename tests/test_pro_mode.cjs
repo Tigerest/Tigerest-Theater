@@ -504,11 +504,18 @@ async function until(check, label, limit = 150) {
             let paused = 'not checked: the window could not be captured';
             const captures = fs.mkdtempSync(path.join(os.tmpdir(), 'tigerest-pro-shots-'));
             try {
+                const file = name => path.join(captures, name + '.png');
+                // On a desktop nobody sees Windows draws no new picture of the window: the playing video
+                // stands still in it too, and comparing pictures says nothing.
+                let drawn = await onScreen('capture', client.pid, file('first')) && await onScreen('capture', client.pid, file('second'));
+                if (drawn && await onScreen('difference', file('first'), file('second')) === 0) {
+                    drawn = false;
+                    paused = 'not checked: Windows draws no picture of the window on this desktop';
+                }
                 await evaluate('api.player.pause()');
                 await until(() => property('pause'), 'the pause');
                 await delay(1500);
-                const file = name => path.join(captures, name + '.png');
-                if (await onScreen('capture', client.pid, file('before'))) {
+                if (drawn && await onScreen('capture', client.pid, file('before'))) {
                     await evaluate('window.proTest.hold("按住看原始画面", true)');
                     await until(untouched, 'the untouched picture while held and paused');
                     await delay(1200);

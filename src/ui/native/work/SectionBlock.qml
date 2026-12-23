@@ -134,5 +134,7 @@ Item {
         width: parent.width; height: 240
         text: (block.told && block.told.title || "这一部分") + "没有读到"; retry: "重新读取"
         onAgain: block.read(true)
+        readonly property bool over: live && (block.some || block.phase === "empty")       // see EpisodePane.qml
+        onOverChanged: if (over) Qt.callLater(() => { if (over && !(ringed && !block.info && block.go(0))) block.page.toTab(ringed) })
     }
 }
