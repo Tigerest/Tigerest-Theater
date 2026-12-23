@@ -42,8 +42,10 @@ jobs:
         version: "${{ env.QT_VERSION }}"
         modules: "qtwebengine qtwebchannel qtpositioning"
 
+    # The player paints its page backgrounds on worker threads. Two of them in the same loop lose or
+    # wrap gcov's plain counters, and lcov stops on a negative count, so the counters are atomic.
     - name: Configure
-      run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DUSE_STATIC_MPVQT=ON -DCOVERAGE=ON -DQTROOT="$QT_ROOT_DIR" -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+      run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=-fprofile-update=atomic -DUSE_STATIC_MPVQT=ON -DCOVERAGE=ON -DQTROOT="$QT_ROOT_DIR" -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
 
     - name: Build
       run: cmake --build build

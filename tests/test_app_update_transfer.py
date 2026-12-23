@@ -88,6 +88,14 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr.decode(errors='replace'))
         return json.loads(completed.stdout)
 
+    def finish(self):
+        # The requests of this run in order. A busy PC can cut the end of a response off; the updater then
+        # carries on where it stopped, so what a run asked for first is not always its last request.
+        before = len(self.requests)
+        report = self.run_transfer()
+        self.assertEqual(report['status'], 'ready', report)
+        return self.requests[before:]
+
     def partial(self):
         report = self.run_transfer(65536)
         self.assertEqual(report['status'], 'available', report)
@@ -98,10 +106,9 @@ class TransferTests(unittest.TestCase):
 
     def test_process_restart_resumes_exact_offset(self):
         offset = self.partial()
-        report = self.run_transfer()
-        self.assertEqual(report['status'], 'ready', report)
-        self.assertEqual(self.requests[-1]['range'], f'bytes={offset}-')
-        self.assertEqual(self.requests[-1]['if-range'], '"fixed"')
+        first = self.finish()[0]
+        self.assertEqual(first['range'], f'bytes={offset}-')
+        self.assertEqual(first['if-range'], '"fixed"')
         ready = next((self.root / 'cache').rglob('*.exe'))
         self.assertEqual(hashlib.sha256(ready.read_bytes()).hexdigest(), self.digest)
         for headers in self.requests:
@@ -110,17 +117,18 @@ class TransferTests(unittest.TestCase):
     def test_server_ignores_range_replaces_partial(self):
         self.partial()
         self.mode = 'ignore'
-        self.assertEqual(self.run_transfer()['status'], 'ready')
-        self.assertEqual(len(self.requests), 2)
+        self.assertIn('range', self.finish()[0])
+        ready = next((self.root / 'cache').rglob('*.exe'))
+        self.assertEqual(hashlib.sha256(ready.read_bytes()).hexdigest(), self.digest)
 
     def test_changed_or_malformed_range_restarts(self):
         for mode in ('changed', 'bad-range', 'unsatisfiable'):
             with self.subTest(mode=mode):
                 self.partial()
                 self.mode = mode
-                report = self.run_transfer()
-                self.assertEqual(report['status'], 'ready', report)
-                self.assertNotIn('range', self.requests[-1])
+                asked = self.finish()
+                self.assertIn('range', asked[0])
+                self.assertNotIn('range', asked[1])
                 # New cache per scenario without sharing completed packages.
                 for file in (self.root / 'cache').rglob('*.exe'):
                     file.unlink()
@@ -140,9 +148,7 @@ class TransferTests(unittest.TestCase):
                     report = self.run_transfer(65536)
                     self.assertEqual(report['status'], 'available')
                     self.assertFalse(report['resumable'])
-                report = self.run_transfer()
-                self.assertEqual(report['status'], 'ready', report)
-                self.assertNotIn('range', self.requests[-1])
+                self.assertNotIn('range', self.finish()[0])
                 for file in (self.root / 'cache').rglob('*.exe'):
                     file.unlink()
                 self.mode = 'normal'
