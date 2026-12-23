@@ -996,6 +996,10 @@
             this.host.style.height = height + 'px'; root.style.setProperty('--home-viewport', height + 'px');
             // The scenery reaches past the page's own widest measure, never under the scrollbar.
             root.style.setProperty('--home-width', this.host.clientWidth + 'px');
+            // A web view not on the screen yet has no height, and WebKit may not say when it gets
+            // one: look again with the next frame. None come while it is hidden.
+            if (this.heightFrame) cancelAnimationFrame(this.heightFrame);
+            this.heightFrame = window.innerHeight === 0 ? requestAnimationFrame(this.resize) : 0;
         };
         this.on(window, 'resize', this.resize);
         this.on(host, 'scroll', () => bar.classList.toggle('is-scrolled', host.scrollTop > 12), {passive: true});
@@ -1009,6 +1013,8 @@
     };
     Gallery.prototype.unbuild = function () {
         this.resizeObserver?.disconnect(); this.rowSizes?.disconnect(); this.resizeObserver = this.rowSizes = null;
+        if (this.heightFrame) cancelAnimationFrame(this.heightFrame);
+        this.heightFrame = 0;
         this.listeners.forEach(remove => remove()); this.listeners = [];
         this.host.replaceChildren(); this.host.style.removeProperty('height');
     };
@@ -1494,7 +1500,7 @@
         const row = this.rows.recent;
         if (!refresh && row.library?.Id === id && row.cards.length && !row.loading) {
             // Back before the row turned to the folder passed over.
-            if (row.turning) { row.abort.abort(); row.token++; row.turning = false; }
+            if (row.turning) this.stayRow(row);
             if (this.source !== 'recent') this.select(0, true, 0, 'recent');
             return;
         }
@@ -1797,9 +1803,10 @@
             if (row.list.childElementCount) await this.postersReady(row, nodes, POSTER_MS);
             if (!current()) return false;
             row.turning = false;
+            // The work above goes with its row, also where the new one has none.
+            if (this.source === kind) { this.cards = []; this.index = 0; }
             this.turnRow(row, library, known);
-            if (Date.now() - known.at >= FRESH_MS) this.renewRow(row, library, signal, current);
-            else this.countRow(known.cards, signal, generation);
+            this.freshenRow(row, known, signal, current);
             return true;
         }
         if (this.source === kind && this.cards.length) {
@@ -1808,7 +1815,9 @@
             this.cards = []; this.index = 0; ++this.selection;
             clearTimeout(this.artworkSettle); clearTimeout(this.artworkStall);
             this.artworkStall = setTimeout(() => this.fadeOutArt(), STALL_MS);
-            // The words change once; a wait worth telling is told.
+        }
+        // The words change once; a wait worth telling is told, also when one look follows another.
+        if (this.source === kind && this.root.classList.contains('tg-ready')) {
             clearTimeout(row.slow);
             row.slow = setTimeout(() => { if (current() && row.loading && this.source === kind && !this.cards.length) this.showStatus('正在载入作品…'); }, 300);
         }
@@ -1837,8 +1846,21 @@
             if (token === row.token) { row.loading = false; row.list.inert = false; row.node.classList.remove('is-loading'); clearTimeout(row.slow); }
         }
     };
+    // The row stays with the folder it shows: what was being read for that one goes on.
+    Gallery.prototype.stayRow = function (row) {
+        row.abort.abort(); row.abort = new AbortController(); row.turning = false;
+        const generation = this.generation, signal = row.abort.signal, token = ++row.token;
+        this.freshenRow(row, this.cache.get(shelfKey(row.kind, row.library)), signal,
+            () => this.valid(generation) && !signal.aborted && token === row.token);
+    };
+    Gallery.prototype.freshenRow = function (row, shelf, signal, current) {
+        if (shelf && Date.now() - shelf.at >= FRESH_MS) this.renewRow(row, row.library, signal, current);
+        else this.countRow(row.cards, signal, this.generation);
+    };
     Gallery.prototype.turnRow = function (row, library, shelf) {
         row.library = library; row.cards = shelf.cards; row.failed = row.loading = false;
+        // A folder not known yet may have been on its way: it left the row dimmed and out of reach.
+        row.list.inert = false; row.node.classList.remove('is-loading'); clearTimeout(row.slow);
         this.headRow(row);
         if (row.kind === 'recent') this.markFolders();
         this.renderCards(row, shelf);
@@ -1861,15 +1883,20 @@
             const shelf = {cards, at: Date.now(), nodes: before?.nodes};
             this.cache.set(shelfKey(row.kind, library), shelf);
             await this.postersReady(row, this.coverNodes(row, shelf), POSTER_MS);
-            if (!current() || this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')) return;
-            const showing = this.source === row.kind, chosen = showing ? this.cards[this.index]?.item.Id : null;
+            // Not under a finger or a dragged card: it waits until they are gone, or another folder is looked at.
+            while (current() && (this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')))
+                await new Promise(resolve => setTimeout(resolve, 150));
+            if (!current()) return;
+            // Nobody chose anything here: a folder chosen and still on its way gets the big picture all the same.
+            const request = this.heroRequest, shown = this.source === row.kind ? this.cards[this.index]?.item.Id : null;
             this.turnRow(row, library, shelf);
-            if (showing) {
-                const at = cards.findIndex(card => card.item.Id === chosen);
+            if (shown) {
+                const at = cards.findIndex(card => card.item.Id === shown);
                 if (at >= 0) { this.cards = cards; this.index = at; this.markCovers(); this.fillHero(cards[at]); }
-                else if (cards.length) this.select(0, false, 0, row.kind);
-                else this.finishRows(this.heroRequest, 'keep');
-            }
+                else if (cards.length) { this.select(0, false, 0, row.kind); this.heroRequest = request; }
+                else this.finishRows(request, 'keep');
+            } else if (cards.length && !this.cards.length && !this.rows.keep.loading && !this.rows.recent.loading)
+                this.finishRows(request, row.kind);   // nothing was on show
             this.countRow(cards, signal, generation);
         } catch (error) { /* The works from before stay; the next look asks again. */ }
     };
@@ -2354,8 +2381,12 @@
             this.headRow(row); this.syncRow(row);
         }
         // The works stay known for the way back, to be read again when they are
-        // looked at; their pictures do not stay in memory.
-        for (const shelf of this.cache.values()) { shelf.at = 0; shelf.nodes = null; }
+        // looked at; their pictures do not stay in memory. Where to go on is only
+        // told once that is done: it may have been watched by then.
+        for (const shelf of this.cache.values()) {
+            shelf.at = 0; shelf.nodes = null;
+            for (const card of shelf.cards) delete card.resumeItem;
+        }
         this.ahead = null; this.clear();
         this.hero.removeAttribute('aria-label');
         this.candidates = []; this.layoutRows = null; this.todayLibrary = null;

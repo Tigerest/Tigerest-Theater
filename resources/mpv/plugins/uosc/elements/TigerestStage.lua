@@ -49,6 +49,8 @@ function TigerestStage:init()
 	end)
 	self.rest_timer:kill()
 	self:observe_mp_property('sub-text', 'string', function() if self.raised and not stage.page then self:fit_subtitles() end end)
+	-- Text and ASS subtitles are sized differently on a page, where another one can be chosen.
+	self:observe_mp_property('current-tracks/sub/codec', 'string', function() if stage.page then self:fit_subtitles() end end)
 
 	self:observe_mp_property('video-out-params', 'native', function(_, params)
 		if not params or not params.aspect or params.aspect <= 0 then return end
@@ -433,14 +435,16 @@ function TigerestStage:leave(at_once)
 	mp.set_property_native(PAGE_PROPERTY, '')
 	self:fit_subtitles()
 	Elements:trigger('tigerest_page', nil)
+	-- The window or the video may have changed on the way: the picture fills what is there now.
 	local function home()
-		if not stage.page then self:lend('background-color', nil) end
+		if stage.page then return end
+		self:place(self:whole())
+		self:lend('background-color', nil)
 	end
 	if at_once then
 		if self.mover then self.mover:kill() end
 		self.mover, stage.moving = nil, false
 		self:light(false)
-		self:place(self:whole())
 		home()
 	else
 		self:move_to(self:whole(), home)

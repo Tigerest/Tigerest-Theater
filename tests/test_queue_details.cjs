@@ -10,14 +10,14 @@ const entry = n => ({PlaylistItemId: 'q' + n, Id: 'e' + n, Name: 'Episode ' + n,
 const known = (n, more = {}) => ({Id: 'e' + n, Type: 'Episode', SeriesName: 'The Show', Overview: `Plot <b>${n}</b>`, RunTimeTicks: 24 * 600000000,
     ImageTags: {Primary: 'tag' + n}, UserData: {Played: n < 3}, ...more});
 
-function start({user = {}, settings = {}, uosc = true, items = n => known(n), fail = false, repeat = 'RepeatNone', native = true} = {}) {
+function start({user = {}, settings = {}, uosc = true, items = n => known(n), fail = false, repeat = 'RepeatNone', native = true, hold = () => null} = {}) {
     const asked = [], given = [];
     const sandbox = {console: {...console, warn() {}}, Promise, setTimeout, clearTimeout, AbortController, setInterval: () => 1, clearInterval() {},
         window: {apiPromise: new Promise(() => {}), jmpInfo: {settings: {mpv: {enableUosc: uosc}}},
             Emby: {importModule: async () => ({default: {hideEpisodeSpoilerInfo: () => false, enableNextVideoInfoOverlay: () => true, ...settings}})}}};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../native/inputPlugin.js'), 'utf8') + '', sandbox);
     const apiClient = {getCurrentUserId: () => 'user', getCurrentUser: async () => ({Configuration: user}),
-        getItems: async (id, query) => { asked.push(query); if (fail) throw Error('offline'); return {Items: query.Ids.split(',').map(one => items(Number(one.slice(1))))}; },
+        getItems: async (id, query) => { asked.push(query); if (fail) throw Error('offline'); await hold(asked.length); return {Items: query.Ids.split(',').map(one => items(Number(one.slice(1))))}; },
         getImageUrl: (id, o) => `http://emby/Items/${id}/Images/${o.type}?tag=${o.tag}&maxWidth=${o.maxWidth}`};
     const details = new sandbox.window._inputPlugin.QueueDetails({getRepeatMode: () => repeat}, {getApiClient: () => apiClient});
     const player = native ? {setPlaylistDetails: value => given.push(plain(value))} : {};
@@ -46,6 +46,24 @@ function start({user = {}, settings = {}, uosc = true, items = n => known(n), fa
     await run.update(season, 'q4');
     assert.deepEqual(run.asked.map(query => query.Ids), ['e1,e2,e3,e4,e5', 'e3'], 'only the one just watched is asked for again');
     assert.equal(run.given.length, 2);
+
+    // Once playback has ended they are asked for anew: they may have been watched elsewhere since.
+    await run.update([], '');
+    assert.deepEqual(run.given.at(-1), {});
+    await run.update(season, 'q4');
+    assert.equal(run.asked.at(-1).Ids, 'e1,e2,e3,e4,e5', 'a new playback does not go by what was known before');
+
+    // An answer that comes after the end is not kept for the next playback either.
+    let release, watched = 3;
+    run = start({items: n => known(n, {UserData: {Played: n < watched}}), hold: n => n === 1 && new Promise(r => release = r)});
+    const late = run.update(season, 'q3');
+    await settle();
+    await run.update([], '');
+    const again = run.update(season, 'q3');     // the same list again, while the first question is still out
+    watched = 5; await again;
+    release(); await late;
+    assert.deepEqual(run.asked.map(query => query.Ids), ['e1,e2,e3,e4,e5', 'e1,e2,e3,e4,e5'], 'asked anew');
+    assert.deepEqual(run.given.map(one => one.items?.q4?.played), [undefined, true], 'and only the new answer is shown');
 
     // When it was first shown, as a day here; nothing where Emby has none.
     const day = new Date(2026, 6, 3, 1, 30);

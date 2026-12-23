@@ -79,7 +79,11 @@ withBrowser(routes, async ({evaluate, call}) => {
     const hover = async (selector, corner) => {
         const box = await point(selector, corner);
         await call('Input.dispatchMouseEvent', {type: 'mouseMoved', ...box});
-        await new Promise(resolve => setTimeout(resolve, 300));
+        // The colours fade in: a busy computer is not through with that after a fixed time.
+        for (let i = 0; i < 40; i++) {
+            await new Promise(resolve => setTimeout(resolve, i ? 50 : 300));
+            if (await evaluate(`document.querySelectorAll('.saved-server')[1].getAnimations({subtree: true}).every(a => a.playState !== 'running')`)) break;
+        }
         return evaluate(`(() => { const card = document.querySelectorAll('.saved-server')[1], style = getComputedStyle(card);
           return {border: style.borderTopColor, background: style.backgroundColor, lifted: style.transform !== 'none', name: getComputedStyle(card.querySelector('.saved-server-name')).color}; })()`);
     };

@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPad 受控验收</title></head><body style="background:#101218;color:white;font:22px system-ui;padding:32px">
-<h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
-<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'episode'})">验证合并季</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'season'})">验证季页直达</button><button style="font:inherit;padding:20px" onclick="verifyReturnRoutes()">验证返回路线</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
+<h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySeasonQueue()">验证整季选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
+<button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'episode'})">验证合并季</button><button style="font:inherit;padding:20px" onclick="verifyManySeasons()">验证多季</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'season'})">验证季页直达</button><button style="font:inherit;padding:20px" onclick="verifyReturnRoutes()">验证返回路线</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
@@ -48,6 +48,42 @@ async function verifyQueue(){
   // Let the production plugin finish connecting the native events.
   await sleep(0);
   await manager.setCurrentPlaylistItem('queue-first',manager._currentPlayer);
+ }catch(e){status.textContent='队列失败 '+e.message}
+}
+// 3.3.7: a show continued from its page. Emby queues the episode that is next to watch and those
+// after it; the app's episode list has the earlier ones too, and previous / next go through both.
+async function verifySeasonQueue(){
+ try{
+  await api.settings.setValue('mpv','enableDanmaku',false);
+  const episodes=[1,2,3,4,5,6].map(n=>({Id:'ep'+n,Name:'第'+n+'集标题',Type:'Episode',SeriesId:'show',SeasonId:'season1',ServerId:'srv',ParentIndexNumber:1,IndexNumber:n,MediaType:'Video'}));
+  let playlist=[],index=0,round=0;
+  const listeners=new Map();
+  window.Events={
+   on(source,event,fn){if(!listeners.has(source))listeners.set(source,new Map());const map=listeners.get(source);if(!map.has(event))map.set(event,new Set());map.get(event).add(fn)},
+   off(source,event,fn){const set=listeners.get(source)?.get(event);if(fn)set?.delete(fn);else set?.clear()},
+   trigger(source,event,...args){for(const fn of listeners.get(source)?.get(event)||[])fn({},...args)}
+  };
+  const manager={
+   _currentPlayer:{id:'fixture-native'},
+   _playQueueManager:{getPlaylist:()=>playlist,getCurrentPlaylistIndex:()=>index},
+   getCurrentPlaylistItemId:()=>playlist[index]?.PlaylistItemId,getCurrentPlaylistIndex:()=>index,
+   getPlayerState:()=>({NowPlayingItem:playlist[index]}),isPlayingAudio:()=>false,
+   currentTime:()=>0,duration:()=>120000000,
+   async show(){
+    await api.player.load(location.origin+'/fixture.mp4',{autoplay:false,startMilliseconds:1000},{type:'video',title:playlist[index].Name,metadata:playlist[index]},1,-1);
+    Events.trigger(this,'playbackstart',this._currentPlayer);
+   },
+   async setCurrentPlaylistItem(id){const next=playlist.findIndex(item=>item.PlaylistItemId===id);if(next<0)throw Error('wrong queue identity');index=next;await this.show()},
+   previousTrack(){if(index>0){index--;this.show()}},
+   // As Emby: from the episode asked for, or the show's next to watch (the fourth), to the end.
+   async play(options){round++;const from=options.ids[0]==='show'?3:episodes.findIndex(item=>item.Id===options.ids[0]);
+    playlist=episodes.slice(from).map((item,i)=>({...item,PlaylistItemId:'q'+round+'-'+i}));index=0;await this.show()}
+  };
+  window.playbackManager=manager;
+  window.queueFixturePlugin=new _inputPlugin({inputManager:{handleCommand(command){if(command==='next'&&index<playlist.length-1){index++;manager.show()}}},playbackManager:manager,
+   connectionManager:{getApiClient:()=>({serverAddress:()=>location.origin,getCurrentUserId:()=>'user',getEpisodes:async(id,query)=>({Items:query.SeasonId==='season1'?episodes:[]})})}});
+  await sleep(0);
+  await manager.play({ids:['show'],serverId:'srv'});
  }catch(e){status.textContent='队列失败 '+e.message}
 }
 async function verifySubtitles(){try{await api.player.load(location.origin+'/fixture.mp4',{autoplay:false},{type:'video',title:'字幕设置测试'},1,-1);const baseline=(await api.player.mpvDiagnostics()).subtitleSettings;if(baseline['sub-font']!=='Source Han Sans SC'||!baseline['sub-fonts-dir'].endsWith('/SubtitleFonts'))throw Error('内置默认字体未生效');for(const font of ['Source Han Sans SC','monospace','']){await api.settings.setValue('subtitles','font',font);const actual=(await api.player.mpvDiagnostics()).subtitleSettings['sub-font'];if(actual!==(font==='monospace'?font:'Source Han Sans SC'))throw Error('内置或自定义字体失败 '+font)}await api.settings.setValue('subtitles','size',42);await api.settings.setValue('subtitles','border_size',0);await api.settings.setValue('subtitles','placement','right,top');const current=(await api.player.mpvDiagnostics()).subtitleSettings;if(!current||Math.abs(Number(current['sub-scale'])-42/32)>0.001||Number(current['sub-border-size'])!==0||current['sub-align-x']!=='right'||Number(current['sub-pos'])!==10)throw Error('原生字幕设置未生效');await api.settings.resetToDefault('subtitles');const restored=(await api.player.mpvDiagnostics()).subtitleSettings;for(const name of ['sub-scale','sub-border-size','sub-align-x','sub-pos','sub-font','sub-fonts-dir'])if(restored[name]!==baseline[name])throw Error('恢复默认未生效 '+name);await api.player.stop();status.textContent='字幕设置校验通过'}catch(e){await api.player.stop();status.textContent='字幕设置失败 '+e.message}}
@@ -249,15 +285,15 @@ function fixtureEmby(){return spoilerMode==='none'?undefined:{importModule:async
 // {entry}) opens that show from S2E3 ('episode') or from a direct link to season 1 ('season', its
 // cast, related and about sections empty or hidden as a bare season page has them), and reports
 // the picker, the cards and each change of season made through the native picker.
-async function verifySeriesDetail(withoutCopy=false,merged=null){
+async function verifySeriesDetail(withoutCopy=false,merged=null,many=0){
  let view=null;seriesLog=[];
  try{
   if(!window.TigerestDetailPage||!window.TigerestHomeGallery)throw Error('详情或首页脚本没有注入');
   document.querySelector('#series-mount')?.remove();document.querySelector('#series-mount-style')?.remove();
   const series={Id:'show',Type:'Series',ServerId:'srv',Name:'合成剧集'};
   const seasons=merged?[{...series,Id:'s1',SeriesId:'show',Type:'Season',IndexNumber:1,Name:'第 1 季'},{...series,Id:'s2',SeriesId:'sibling',Type:'Season',IndexNumber:2,Name:'第 2 季'}]
-   :[0,1,2].map(n=>({...series,Id:'s'+n,SeriesId:'show',Type:'Season',IndexNumber:n,Name:n?'第 '+n+' 季':'特别篇'}));
-  const totals=merged?[0,12,11]:[2,28,12];
+   :Array.from({length:many||3},(_,n)=>({...series,Id:'s'+n,SeriesId:'show',Type:'Season',IndexNumber:n,Name:n?'第 '+n+' 季':'特别篇'}));
+  const totals=merged?[0,12,11]:[2,28,12,...Array.from({length:Math.max(0,many-3)},(_,n)=>n+7)];
   const row=(n,s)=>({...series,Type:'Episode',SeriesId:merged&&s===2?'sibling':'show',SeasonId:'s'+s,Id:'e'+s+'-'+n,IndexNumber:n,ParentIndexNumber:s,
    Name:merged?'S'+s+' 标题'+n:s===1&&n===28?'本季末集':'标题'+n,Overview:'合成简介 '+n,ImageTags:{Primary:'ep'+n},RunTimeTicks:1440e7,
    UserData:{Played:n<=(merged&&s===2?2:3),PlaybackPositionTicks:n===4?642e7:0}});
@@ -393,6 +429,19 @@ async function verifySeriesDetail(withoutCopy=false,merged=null){
 // or they would override the page script's.
 let episodeBase='',episodeLog=[];
 function episodeNote(text){episodeLog.push(text);status.textContent=episodeBase+(episodeLog.length?' · 动作 '+episodeLog.join(' / '):'')}
+// 3.3.7: fourteen seasons side by side: one line to swipe on a phone, lines of their own on a wider page.
+async function verifyManySeasons(){
+ await verifySeriesDetail(false,null,14);
+ if(!status.textContent.startsWith('剧集详情就绪'))return;
+ seriesRender=()=>{};
+ const view=document.querySelector('#series-mount'),row=view.querySelector('.tg-ep-seasons');let taps=0;
+ row.addEventListener('click',()=>taps++);
+ const write=()=>{const all=[...row.children],box=row.getBoundingClientRect(),inside=all.filter(s=>{const r=s.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1}),cards=view.querySelectorAll('.tg-ep-cards>*');
+  status.textContent='多季就绪 · 季数 '+all.length+' · 行数 '+new Set(all.map(s=>Math.round(s.getBoundingClientRect().top))).size+' · 行宽 '+row.scrollWidth+'/'+row.clientWidth+' · 行位置 '+Math.round(row.scrollLeft)
+   +' · 页位置 '+Math.round(view.scrollTop)+' · 页横移 '+Math.round(view.scrollLeft+scrollX+(visualViewport?.offsetLeft||0))+' · 选中 '+(row.querySelector('[aria-pressed=true]')?.dataset.id||'无')
+   +' · 露出 '+inside.map(s=>s.dataset.id).join(',')+' · 首张 '+(cards[0]?.dataset.id||'无')+' 共 '+cards.length+' · 点按 '+taps};
+ row.scrollIntoView({block:'center'});write();setInterval(write,250);
+}
 async function verifyReturnRoutes(){
  const holder=document.createElement('div');
  try{

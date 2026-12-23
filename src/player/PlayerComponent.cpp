@@ -524,6 +524,8 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/options", MPV_FORMAT_NODE);
 #ifdef Q_OS_WIN
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/cursor-autohide", MPV_FORMAT_NODE);
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pointer-on-control", MPV_FORMAT_NODE);
 #endif
   // uosc shows the mode's button only where the mode exists.
@@ -1870,7 +1872,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_PROPERTY_CHANGE:
     {
       auto *prop = static_cast<mpv_event_property*>(event->data);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
       const bool onControl = strcmp(prop->name, "user-data/tigerest/pointer-on-control") == 0;
       if (onControl || strcmp(prop->name, "user-data/tigerest/cursor-autohide") == 0)
       {
@@ -2900,6 +2902,9 @@ void PlayerComponent::play()
     qWarning() << "PlayerComponent::play: mpv not initialized yet";
     return;
   }
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput) { setNativePause(false); return; }
+#endif
   QStringList args = (QStringList() << "set" << "pause" << "no");
   m_mpv->command( args);
 }
@@ -3135,6 +3140,18 @@ bool PlayerComponent::queueDuringNativeTeardown(const QString& property, const Q
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
+// The page may ask at any moment, also when the video has just ended and mpv already waits for
+// this thread to close its window, before END_FILE has been handled here. So never wait for mpv.
+void PlayerComponent::setNativePause(bool paused)
+{
+  // Said of the next item, which waits for that window: its load sets the pause itself.
+  if (!m_deferredMediaLoads.isEmpty())
+    m_deferredMediaLoads.last().options[QStringLiteral("autoplay")] = !paused;
+  else
+    m_mpv->setPropertyAsync(QStringLiteral("pause"), paused);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::completeNativeVoTransition()
 {
   if (!m_nativeVideoOutput || !m_nativeVoTeardownPending)
@@ -3246,6 +3263,9 @@ void PlayerComponent::pause()
     qWarning() << "PlayerComponent::pause: mpv not initialized yet";
     return;
   }
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput) { setNativePause(true); return; }
+#endif
   QStringList args = (QStringList() << "set" << "pause" << "yes");
   m_mpv->command( args);
 }
@@ -3262,6 +3282,9 @@ void PlayerComponent::seekTo(qint64 ms)
   }
   double timeSecs = ms / 1000.0;
   QStringList args = (QStringList() << "seek" << QString::number(timeSecs) << "absolute+exact");
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput) { m_mpv->commandAsync(args); return; } // see setNativePause
+#endif
   m_mpv->command( args);
 }
 
@@ -4801,9 +4824,11 @@ bool PlayerComponent::showOsdText(const QString& text, int durationMs)
 #endif
   if (!m_mpv)
     return false;
-  // An argument list, not a command line: the text is never read as more commands.
-  const auto result = m_mpv->command(QStringList{"show-text", text.left(500), QString::number(qBound(0, durationMs, 60000))});
-  return result.metaType() != QMetaType::fromType<ErrorReturn>();
+  // An argument list, not a command line: the text is never read as more commands. Not waited
+  // for: the page takes its notice back while playback ends, when on a Mac mpv's core waits for
+  // the VO, which waits for this main thread to close the window. Both then hung for good.
+  m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), text.left(500), QString::number(qBound(0, durationMs, 60000))});
+  return true;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -4817,6 +4842,9 @@ bool PlayerComponent::danmakuMessage(const QStringList& words)
   QStringList command{"script-message-to", "uosc_danmaku"};
   for (const QString& word : words)
     command << word.left(4096);
+#ifdef Q_OS_MAC
+  if (m_nativeVideoOutput) { m_mpv->commandAsync(command); return true; } // see setNativePause
+#endif
   const auto result = m_mpv->command(command);
   return result.metaType() != QMetaType::fromType<ErrorReturn>();
 }

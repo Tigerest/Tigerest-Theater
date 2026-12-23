@@ -31,9 +31,9 @@
     // percent of the picture. All are 1280×684, the page of the default window
     // (dev/windows/tour-art makes them).
     const ART = {
-        player: {file: 'player.webp', marks: [[14.7, 84.5], [52.7, 83.4], [92, 84.5]]},
+        player: {file: 'player.webp', marks: [[15, 84.3], [83, 84.3], [84.7, 10.2]]},
         pro: {file: 'pro-mode.webp', marks: [[2.7, 11.5], [96.9, 15.2], [16.6, 71.4]]},
-        interpolation: {file: 'interpolation.webp', marks: [[28.5, 51.8], [28.5, 67.5]]}
+        interpolation: {file: 'interpolation.webp', marks: [[27, 43.1], [27, 57.7]]}
     };
     const ART_RATIO = 1280 / 684;
     const artBase = () => window.jmpInfo?.tourArtPath || (window.jmpInfo?.scriptPath || '') + '/tour-art';
@@ -221,11 +221,11 @@
             {id: 'player', title: '播放器', art: touch ? null : 'player',
                 body: env.platform === 'android' ? gestures + '其他设置在控制栏的「更多」里。'
                     : env.platform === 'ios' ? gestures + '想再看一遍，点播放器右上角的手势图标。'
-                    : '播放时把鼠标移到画面下方，会出现控制栏：字幕、音轨、画质、弹幕、倍速和选集都在上面。右键打开完整菜单；空格暂停，↑ ↓ 调音量。',
-                artBody: '播放时把鼠标移到画面下方，会出现控制栏：① 字幕、画质、专业模式和弹幕，② 倍速，③ 上一集、选集和下一集。右键打开完整菜单；空格暂停，↑ ↓ 调音量。'},
+                    : '播放时把鼠标移到画面底部或顶部，会出现控制条：底下有上一集、下一集、字幕、音轨、倍速、弹幕、选集、设置和专业模式，流媒体品质和画质预设在右上角。右键打开完整菜单；空格暂停，↑ ↓ 调音量。',
+                artBody: '播放时把鼠标移到画面底部或顶部，会出现控制条：① 播放、上一集和下一集、前后跳 10 秒和音量，② 字幕、倍速、弹幕、选集、设置和专业模式，③ 流媒体品质、画质预设和播放诊断。右键打开完整菜单；空格暂停，↑ ↓ 调音量。'},
             (env.platform === 'windows' || env.platform === 'mac') && {id: 'pro', title: '专业模式', art: 'pro',
-                body: `播放时按 ${proKey}，或点控制栏上的面板图标：画面缩到左上，右边实时调画质、补帧、色彩、字幕和弹幕，下面显示帧率和负载统计。再按一次 F2 返回。`,
-                artBody: `播放时按 ${proKey}，或点控制栏上的面板图标：① 画面缩到左上，② 右边实时调画质、补帧、色彩、字幕和弹幕，③ 下面显示帧率和负载统计。再按一次 F2 返回。`},
+                body: `播放时按 ${proKey}，或点控制条上的「专业模式」：画面缩到左上，右边实时调画质、补帧、色彩、字幕和弹幕，下面显示帧率和负载统计。再按一次 F2 返回。`,
+                artBody: `播放时按 ${proKey}，或点控制条上的「专业模式」：① 画面缩到左上，② 右边实时调画质、补帧、色彩、字幕和弹幕，③ 下面显示帧率和负载统计。再按一次 F2 返回。`},
             interpolation,
             {id: 'end', target: '#tigerest-mpv-settings-button', anchor: 'client', optionalTarget: true, placement: header, title: '引导结束',
                 body: '想再看一遍：点「客户端 → 客户端设置」里的「重新打开引导」。祝观影愉快！'}

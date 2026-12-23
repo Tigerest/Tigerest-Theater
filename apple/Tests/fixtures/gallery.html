@@ -30,6 +30,21 @@ const probe=location.pathname.startsWith('/edgeprobe/');
 const bannerMode=/^\/edgebanner(fix)?\//.test(location.pathname);
 // /edgebannerfix/: the same with the editor's text not selectable, the change suggested to the shared page.
 if(location.pathname.startsWith('/edgebannerfix/'))document.head.insertAdjacentHTML('beforeend','<style>.tg-home-dialog{-webkit-user-select:none;user-select:none}</style>');
+// /edgeswitch/: from one library to another on a server that takes a while (3.3.7), with every frame of
+// the row looked at from the tap on: does it ever stand empty, and when does it turn?
+const switching=/^\/edgeswitch(slow)?\//.test(location.pathname);
+// /edgeswitchslow/: the last library answers only after 12 s, to go back to a known one before it does.
+const slowTwo=location.pathname.startsWith('/edgeswitchslow/'),answered={};
+const asked={},turns=[];
+if(switching)addEventListener('click',e=>{
+ const id=e.target.closest?.('.tg-library')?.dataset.libraryId;if(!id)return;
+ const list=window.gallery.rows.recent.list,from=performance.now(),turn={id,least:1e9,empty:0,frames:0,took:null};turns.push(turn);
+ const look=()=>{const covers=[...list.children].filter(c=>c.getBoundingClientRect().width>0);
+  turn.frames++;turn.least=Math.min(turn.least,covers.length);if(!covers.length||Number(getComputedStyle(list).opacity)<.2)turn.empty++;
+  if(turn.took===null&&covers[0]?.dataset.itemId?.startsWith(id+'-'))turn.took=Math.round(performance.now()-from);
+  if(performance.now()-from<2000)requestAnimationFrame(look);else{turn.done=true;report()}};
+ look();
+},true);
 let gesture=null,lastTouchEnd=0;
 const short=n=>{const e=n?.closest?.('.tg-cover-poster,.tg-cover-name,.tg-cover,.tg-row-arrow,#edge-control,.tg-cover-list')||n;return e?(e.id?'#'+e.id:(e.classList?.[0]||e.tagName?.toLowerCase()||'?')):'无'};
 const scrollerOf=n=>n?.closest?.('#edge-control')||n?.closest?.('.tg-cover-list');
@@ -63,9 +78,11 @@ document.addEventListener('click',e=>{
 },true);
 const items=parent=>Array.from({length:24},(_,i)=>({Id:parent+'-'+i,Type:'Movie',Name:'作品'+i,DateCreated:'2026-10-'+String(28-i).padStart(2,'0'),ImageTags:{Primary:'art'}}));
 const api={serverId:()=>'edge-fixture',serverAddress:()=>location.origin,getCurrentUserId:()=>'one',
- getUserViews:async()=>({Items:[{Id:'zero',Name:'动漫',CollectionType:'movies'},{Id:'one',Name:'电影',CollectionType:'movies'}]}),
+ getUserViews:async()=>({Items:[{Id:'zero',Name:'动漫',CollectionType:'movies'},{Id:'one',Name:'电影',CollectionType:'movies'},...(switching?[{Id:'two',Name:'剧集',CollectionType:'movies'}]:[])]}),
  getResumableItems:async()=>({Items:[]}),
- getItems:async(user,q)=>q.Ids||q.IsFavorite||q.IsPlayed||!q.ParentId?{Items:[]}:{Items:items(q.ParentId)},
+ getItems:async(user,q)=>{if(q.Ids||q.IsFavorite||q.IsPlayed||!q.ParentId)return {Items:[]};
+  if(switching){asked[q.ParentId]=(asked[q.ParentId]||0)+1;await new Promise(r=>setTimeout(r,slowTwo&&q.ParentId==='two'?12000:700));answered[q.ParentId]=(answered[q.ParentId]||0)+1}
+  return {Items:items(q.ParentId)}},
  getImageUrl:(id,o)=>location.origin+(bright?'/bright-art.svg':'/detail-art.png')+'?id='+encodeURIComponent(id)};
 const round=n=>Math.round(n);
 // One page style at a time, to find what keeps a finger from scrolling the row.
@@ -130,6 +147,13 @@ function bannerEditor(g,cs){
  const low=Math.max(...buttons.map(b=>b.bottom)),left=Math.min(...buttons.map(b=>b.left)),right=Math.max(...buttons.map(b=>b.right));
  return [...out,'横幅编辑 x'+round(r.left)+'-'+round(r.right)+' y'+round(r.top)+'-'+round(r.bottom)+' 钮x'+round(left)+'-'+round(right)+' 钮底'+round(low)+' 内容'+ed.scrollHeight+'/'+ed.clientHeight];
 }
+// Which library the row and its heading show, whether its covers can be tapped, and where the first whole one is.
+function rowState(row){
+ const cover=[...row.list.children].find(c=>{const r=c.getBoundingClientRect();return r.left>=8&&r.right<=innerWidth-8}),r=cover?.querySelector('.tg-cover-poster')?.getBoundingClientRect();
+ return ['那一排 '+(row.list.children[0]?.dataset.itemId?.split('-')[0]||'空')+' '+(row.list.inert?'点不动':'能点')+' 亮度'+Number(getComputedStyle(row.list).opacity).toFixed(2),
+  '排头 '+(row.library?.Id||'无'),'海报 '+(r?round((r.left+r.right)/2)+','+round((r.top+r.bottom)/2)+' #'+cover.dataset.itemId:'无'),
+  '选中 '+([...row.list.children].find(c=>c.classList.contains('is-selected'))?.dataset.itemId||'无'),'打开 '+(opened.join(',')||'无'),'答完 '+['zero','one','two'].map(id=>id+'×'+(answered[id]||0)).join(' ')];
+}
 function report(){
  const g=window.gallery,row=g?.rows?.recent;if(!row)return;
  const p=row.prev.getBoundingClientRect(),n=row.next.getBoundingClientRect(),tabs=g.root.querySelector('.tg-home-tabs'),t=tabs?.getBoundingClientRect(),cs=getComputedStyle(document.querySelector('#edge-probe'));
@@ -141,6 +165,8 @@ function report(){
   '右箭头 '+(row.next.disabled?'停用':'可用')+' x'+round(n.left)+'-'+round(n.right)+' y'+round(n.top)+'-'+round(n.bottom),
   '底栏 '+(tabsShown?'y'+round(t.top)+'-'+round(t.bottom)+' 钮底'+round(tabs.querySelector('button')?.getBoundingClientRect().bottom||0):'无'),
   ...bannerEditor(g,cs),
+  ...(switching?['库位置 '+[...g.root.querySelectorAll('.tg-library')].map(n=>{const r=n.getBoundingClientRect();return n.dataset.libraryId+' '+round((r.left+r.right)/2)+','+round((r.top+r.bottom)/2)}).join(' | '),
+   '请求 '+['zero','one','two'].map(id=>id+'×'+(asked[id]||0)).join(' '),'切换 '+(turns.filter(t=>t.done).map(t=>t.id+' 用时'+t.took+' 空帧'+t.empty+' 最少'+t.least+' 看了'+t.frames).join(' | ')||'无'),'悬停 '+matchMedia('(hover: hover)').matches,'文档位置 '+round(scrollY),...rowState(row)]:[]),
   '行位置 '+round(row.list.scrollLeft),
   '页位置 '+round(g.root.closest('.tg-home-host')?.scrollTop??document.scrollingElement.scrollTop),
   ...(probe?probeReport(g,row):[]),
@@ -167,11 +193,14 @@ function report(){
    const centre=document.createElement('button');centre.id='edge-library';centre.textContent='库居中';centre.style.cssText='position:fixed;z-index:99;right:8px;bottom:22%;font:inherit;padding:10px';
    centre.onclick=()=>{gallery.root.querySelectorAll('.tg-library')[1]?.scrollIntoView({block:'center'});report()};document.body.append(centre)}
   if(bright){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());status.style.top='auto';status.style.bottom='4px';status.style.fontSize='8px'}
+  else if(switching){document.querySelectorAll('#edge-deeper,#edge-nosnap').forEach(n=>n.remove());
+   // Only the home's own scroller: scrollIntoView moves the document under it as well.
+   const host=gallery.root.closest('.tg-home-host')||document.scrollingElement,at=gallery.root.querySelector('.tg-library').getBoundingClientRect();host.scrollTop+=at.top-innerHeight*.35}
   else row.track.scrollIntoView({block:'center'});
   await wait(()=>!row.prev.disabled&&!row.next.disabled,'箭头没有启用');
   row.list.addEventListener('scroll',()=>trail?.at.push(Math.round(row.list.scrollLeft)),{passive:true});
   // Turned on its side, the row comes back into view.
-  if(!bright)addEventListener('resize',()=>setTimeout(()=>row.track.scrollIntoView({block:'center'}),300));
+  if(!bright&&!switching)addEventListener('resize',()=>setTimeout(()=>row.track.scrollIntoView({block:'center'}),300));
   report();setInterval(report,250);
   addEventListener('hashchange',report);
  }catch(e){status.textContent='首页失败 '+e.message}

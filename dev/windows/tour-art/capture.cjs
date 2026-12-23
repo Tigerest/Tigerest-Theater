@@ -61,7 +61,10 @@ withBrowser(routes, async ({evaluate, call}) => {
 
     await evaluate(`(async url => { await api.window.beginPlaybackSession();
         if (!await api.player.load(url, {autoplay: true, startMilliseconds: 0}, {type: 'video', title: '示例视频', metadata: {Name: '示例视频'}}, 1, -1))
-            throw Error('native load rejected'); })(location.origin + '/clip.mkv')`);
+            throw Error('native load rejected');
+        // The middle one of three episodes, so the bar has all its buttons.
+        await api.player.setWebPlaylist([1, 2, 3].map(n => ({PlaylistItemId: 'q' + n, Id: 'e' + n, Name: '示例视频', IndexNumber: n, ParentIndexNumber: 1})), 'q2');
+    })(location.origin + '/clip.mkv')`);
     // 1. The playing window, paused nine seconds in, with the whole interface.
     await until(async () => await property('time-pos') > 9, 'nine seconds of playback');
     await command('set_property', 'pause', true);

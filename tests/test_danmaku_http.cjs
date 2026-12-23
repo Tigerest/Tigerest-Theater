@@ -119,8 +119,10 @@ const wait = async (condition, label, timeout = 5000) => {
             const result = async (message, name) => {
                 const file = path.join(output, name + '.json');
                 await command(message);
-                await wait(() => fs.existsSync(file), name + ': response timeout', 27000);
-                return JSON.parse(fs.readFileSync(file, 'utf8'));
+                // The file is there before all of it is written.
+                let reply;
+                await wait(() => { try { reply = JSON.parse(fs.readFileSync(file, 'utf8')); return true; } catch { return false; } }, name + ': response timeout', 27000);
+                return reply;
             };
             const managed = async mode => {
                 await result('script-message http-probe-managed ' + quote(origin) + ' ' + mode, 'managed-' + mode);

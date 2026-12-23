@@ -42,6 +42,16 @@ import Testing
     #expect(!a); #expect(b); #expect(!c); #expect(!d); #expect(!e)
 }
 
+@Test func aFileStillOpeningIsNotStalled() {
+    var watch=PlaybackWatchdog()
+    let opening=[0.0,31,200].map { watch.stalled(position:0,now:$0,paused:false,opening:true) }
+    // Opened at 200: the 30 seconds count from there.
+    let a=watch.stalled(position:0,now:201,paused:false)
+    let b=watch.stalled(position:0,now:229,paused:false)
+    let c=watch.stalled(position:0,now:231,paused:false)
+    #expect(opening==[false,false,false]); #expect(!a); #expect(!b); #expect(c)
+}
+
 @Test func temporaryRateNeverSlowsDownFasterPlayback() {
     var speed = TemporarySpeed()
     let boost = speed.begin(current: 3), restored = speed.end()

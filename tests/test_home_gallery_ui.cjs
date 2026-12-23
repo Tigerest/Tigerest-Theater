@@ -242,6 +242,85 @@ withBrowser(routes,async({evaluate,call})=>{
   // Turning back at once: the folder passed over does not come in later.
   g.preview('library2');g.preview('library3');await sleep(300);
   check(row.library.Id==='library3'&&ids().includes('library3-new')&&!row.turning,'the last choice stays');
+  // From one not known yet back to a known one: that row is bright and works, and the late answer changes nothing.
+  release=null;g.cache.delete('recent library4');fx.api.getItems=async(user,q,signal)=>{if(q.ParentId==='library4')await new Promise(r=>release=r);return get(user,q,signal);};
+  try{
+   g.preview('library4');await wait(()=>release,'a folder that does not answer');check(row.list.inert,'the old row waits');
+   await g.preview('library3');
+   const usable=()=>!row.list.inert&&!row.node.classList.contains('is-loading')&&!row.loading;
+   check(ids().includes('library3-new')&&usable(),'back on a known folder the row works again');
+   const count=fx.opened.length;row.list.children[0].click();check(fx.opened.length===count+1,'and its covers open');
+   await wait(()=>Number(getComputedStyle(row.list).opacity)===1,'bright again');
+   release();await sleep(60);check(ids().includes('library3-new')&&usable()&&g.status.hidden,'the late answer changes nothing');
+  }finally{fx.api.getItems=get;}
+  // A look at another folder taken back at once: what was being counted for the row on show goes on.
+  const counts=[],held=[];for(const card of row.cards)card.item.Type='Series';
+  fx.api.getItems=async(user,q,signal)=>{if(q.Limit===0){counts.push(q.ParentId);await new Promise((r,no)=>{held.push(r);signal?.addEventListener('abort',()=>no(new DOMException('','AbortError')));});}return get(user,q,signal);};
+  try{
+   for(const card of row.cards)delete card.watchState;
+   g.preview('library2');g.preview('library3');await wait(()=>counts.length,'counted again');
+   check(counts.every(id=>id.startsWith('library3'))&&!row.turning,'for the folder that stays: '+counts);
+   for(const until=Date.now()+3000;Date.now()<until&&!row.cards.every(card=>card.watchState);){held.splice(0).forEach(r=>r());await sleep(20);}
+   check(row.cards.every(card=>card.watchState?.total===12)&&row.list.querySelector('.tg-watch-badge'),'and shown');
+  }finally{fx.api.getItems=get;for(const card of row.cards)card.item.Type='Movie';}
+  // A folder without works, known already: the big picture goes to the upper row, as at the first look.
+  fx.api.getItems=async(user,q,signal)=>q.ParentId==='library5'?{Items:[]}:get(user,q,signal);
+  try{
+   for(const look of ['first','second']){
+    await g.preview('library3');check(g.source==='recent','a folder with works');
+    await g.preview('library5');check(!row.cards.length&&!row.empty.hidden&&g.source==='keep'&&g.cards.length===3&&g.title.textContent===g.rows.keep.cards[0].item.Name,look+' look at an empty folder: '+g.source);
+   }
+   // It has works by now, and nothing else is on show: they get the big picture.
+   const kept=g.rows.keep.cards;g.rows.keep.cards=[];
+   try{
+    g.cache.get('recent library5').at=0;await g.preview('library3');fx.api.getItems=get;
+    await g.preview('library5');await wait(()=>row.cards.length&&g.source==='recent'&&g.cards.length,'the works that came since');
+    check(g.status.hidden&&g.title.textContent===row.cards[0].item.Name,'shown above too: '+g.title.textContent);
+   }finally{g.rows.keep.cards=kept;}
+  }finally{fx.api.getItems=get;}
+  // What came for a folder known already waits for the finger on the page.
+  await g.preview('library3');g.cache.get('recent library2').at=0;g.touching=true;
+  await g.preview('library2');await wait(()=>g.cache.get('recent library2').at,'read again');await sleep(250);
+  const fresh=g.cache.get('recent library2').cards;check(row.cards!==fresh,'not under a finger');
+  g.touching=false;await wait(()=>row.cards===fresh&&g.cards===fresh,'taken once it is gone');
+  g.cache.get('recent library2').at=0;await g.preview('library3');g.touching=true;await g.preview('library2');
+  await wait(()=>g.cache.get('recent library2').at,'read again');await g.preview('library3');g.touching=false;await sleep(250);
+  check(row.library.Id==='library3'&&g.cards===row.cards,'and not at all when another folder was chosen');
+  // Two folders not known yet, one right after the other: the wait is told.
+  for(const id of ['library4','library5'])g.cache.delete('recent '+id);
+  let answer=[];fx.api.getItems=async(user,q,signal)=>{if(/^library[45]$/.test(q.ParentId))await new Promise(r=>answer.push(r));return get(user,q,signal);};
+  try{
+   g.preview('library4');await sleep(60);const second=g.preview('library5');await wait(()=>!g.status.hidden,'told');
+   check(g.message.textContent==='正在载入作品…','what is waited for: '+g.message.textContent);
+   for(const until=Date.now()+3000;Date.now()<until&&!(g.source==='recent'&&g.cards.length);){answer.splice(0).forEach(r=>r());await sleep(20);}
+   await second;check(g.status.hidden&&row.library.Id==='library5','and gone with the works');
+  }finally{fx.api.getItems=get;}
+  // The upper row is read again while a folder not known yet is on its way: the big picture waits for the folder chosen.
+  const keep=g.rows.keep,keepKey='keep '+keep.library.Id;
+  fx.api.getItems=async(user,q,signal)=>{if(q.ParentId==='library4')await new Promise(r=>release=r);return q.ParentId==='library5'?{Items:[]}:get(user,q,signal);};
+  try{
+   for(const empty of [false,true]){
+    await g.preview('library3');
+    if(empty){g.cache.delete('recent library5');keep.cards=[];await g.preview('library5');check(!g.cards.length&&!g.status.hidden,'neither row has works');}
+    release=null;g.cache.delete('recent library4');const look=g.preview('library4');await wait(()=>release,'a folder on its way');
+    g.cache.set(keepKey,{cards:keep.cards,at:0});g.loadRow('keep',keep.library);
+    await wait(()=>g.cache.get(keepKey).at&&keep.cards.length&&keep.cards===g.cache.get(keepKey).cards,'the upper row read again');await sleep(60);
+    check(!g.cards.length,'it leaves the big picture to that folder'+(empty?', also where nothing was on show':'')+': '+g.source);
+    release();await look;check(g.source==='recent'&&row.library.Id==='library4'&&g.title.textContent===row.cards[0].item.Name,'which gets it: '+g.source);
+   }
+   // The work on show is gone from the upper row by then: the first one stands in until the folder is there.
+   const resumed=fx.api.getResumableItems;let reread;await g.preview('library3');
+   fx.api.getResumableItems=async(...args)=>{await new Promise(r=>reread=r);const page=await resumed(...args);return {...page,Items:page.Items.slice(0,2)};};
+   try{
+    g.cache.set(keepKey,{cards:keep.cards,at:0});await g.loadRow('keep',keep.library);await wait(()=>reread,'the upper row being read again');
+    g.select(2,false,0,'keep');const gone=g.cards[2].item.Id;
+    release=null;g.cache.delete('recent library4');const look=g.preview('library4');await wait(()=>release,'a folder on its way');
+    for(const until=Date.now()+3000;Date.now()<until&&keep.cards.length!==2;){reread();await sleep(20);}
+    check(g.source==='keep'&&g.index===0&&g.cards.length===2&&!g.cards.some(card=>card.item.Id===gone),'the first work stands in: '+g.source+' '+g.index);
+    release();await look;check(g.source==='recent'&&row.library.Id==='library4'&&g.title.textContent===row.cards[0].item.Name,'the folder chosen still gets the big picture: '+g.source);
+   }finally{fx.api.getResumableItems=resumed;g.cache.delete(keepKey);await g.loadRow('keep',keep.library);}
+  }finally{fx.api.getItems=get;}
+  await g.preview('library3');
   // Older than a minute: shown at once, read again behind it, and only what differs changes.
   for(const shelf of g.cache.values())shelf.at-=120000;
   fx.api.getItems=async(user,q,signal)=>{const page=await get(user,q,signal);
@@ -268,6 +347,25 @@ withBrowser(routes,async({evaluate,call})=>{
   await watch(()=>g.preview('library4'),()=>ids().includes('library4-new'),'a folder never looked at');
   check(!fx.requests.slice(reads).some(r=>r.query?.ParentId==='library4'),'without a request');
   await g.preview('tigerest-favorites');`);
+
+ // Coming back, a folder seen before may be looked at before the first row has answered.
+ await step('back on the home a known folder works at once',`
+  const g=gallery,row=g.rows.recent,get=fx.api.getItems;
+  await g.preview('library2');
+  row.cards[0].resumeItem={Id:'half',Name:'第 5 集',UserData:{PlaybackPositionTicks:75e8,PlayedPercentage:50}};
+  g.select(0,false,0,'recent');check(/继续$/.test(g.primary.textContent),'half watched: '+g.primary.textContent);
+  g.stop();
+  const held={};fx.api.getItems=async(user,q,signal)=>{if(/^library[02]$/.test(q.ParentId)&&q.Limit!==0)await new Promise(r=>held[q.ParentId]=r);return get(user,q,signal);};
+  try{
+   const start=g.start({});g.finishEntrance();await wait(()=>held.library0&&g.libraryList.children.length,'the first row is asked for');
+   check(row.list.inert,'and waits');
+   await g.preview('library2');
+   check(row.library.Id==='library2'&&row.cards.length===2&&!row.list.inert&&!row.node.classList.contains('is-loading'),'the known folder is there and works');
+   check(g.source==='recent'&&g.primary.textContent==='作品详情'&&!row.list.querySelector('.tg-resume-progress'),'where to go on is not told from before: '+g.primary.textContent);
+   for(const until=Date.now()+3000;Date.now()<until&&!g.cache.get('recent library2').at;){for(const id of Object.keys(held)){held[id]();delete held[id];}await sleep(20);}
+   await start;check(row.library.Id==='library2'&&!row.list.inert&&g.source==='recent','the late first row changes nothing');
+  }finally{fx.api.getItems=get;}
+  g.stop();await fx.open();await g.preview('tigerest-favorites');`);
 
  await step('the summary row switches',`
   const g=gallery,row=g.rows.keep;
