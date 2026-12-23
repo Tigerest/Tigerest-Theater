@@ -18,7 +18,9 @@
     let windowSession = false;
 
     function notify(text) {
-        document.getElementById('tigerest-local-toast')?.remove();
+        // Without movement one message at a time; with it the earlier one moves up and goes when its time is over.
+        const motion = window.TigerestMotion;
+        if (!motion || motion.still()) document.getElementById('tigerest-local-toast')?.remove();
         const toast = document.createElement('div');
         toast.id = 'tigerest-local-toast';
         toast.setAttribute('role', 'alert');
@@ -30,7 +32,8 @@
             font: '14px/1.5 system-ui,"Microsoft YaHei",sans-serif', overflowWrap: 'anywhere'
         });
         document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 5000);
+        motion?.toast(toast);
+        setTimeout(() => { if (motion) motion.close(toast, undefined, {to: ''}); else toast.remove(); }, 5000);
     }
 
     const itemPrefix = 'local-';

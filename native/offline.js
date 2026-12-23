@@ -162,6 +162,7 @@
     async function openOfflineLibrary() {
         if (window.tigerestIPadApi) return window.tigerestIPadApi.system.openOfflineLibrary();
         await window.apiPromise;
+        const motion = window.TigerestMotion;
         document.getElementById('tigerestOfflineLibrary')?.remove();
 
         const overlay = document.createElement('div');
@@ -172,7 +173,7 @@
             fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'
         });
         const close = () => {
-            overlay.remove();
+            if (motion) motion.close(overlay, undefined, {whole: true}); else overlay.remove();
             if (window.__tigerestOfflineRender === render) {
                 window.__tigerestOfflineRender = null;
             }
@@ -189,52 +190,76 @@
         overlay.appendChild(list);
         overlay.appendChild(createButton('关闭', close));
         document.body.appendChild(overlay);
+        motion?.open(overlay, {whole: true});
 
+        // A row stays while its download goes on; only the text, the bar and,
+        // when the state changes, the buttons are new.
+        const rows = new Map();
+        const buildRow = () => {
+            const row = document.createElement('section'), title = document.createElement('h3'), progress = document.createElement('div'),
+                bar = document.createElement('div'), done = document.createElement('div'), controls = document.createElement('div');
+            Object.assign(row.style, {
+                margin: '1em 0', padding: '1em', borderRadius: '10px', background: '#202126'
+            });
+            title.style.margin = '0 0 .5em';
+            Object.assign(bar.style, {height: '4px', margin: '.6em 0 0', borderRadius: '2px', background: '#ffffff1f', overflow: 'hidden'});
+            Object.assign(done.style, {height: '100%', background: 'var(--tgs-accent, #FFB638)', transformOrigin: '0 50%', transform: 'scaleX(0)'});
+            controls.style.marginTop = '.6em';
+            bar.appendChild(done);
+            for (const part of [title, progress, bar, controls]) row.appendChild(part);
+            return {row, title, progress, bar, done, controls, state: null};
+        };
+        const fillRow = ({title, progress, bar, done, controls}, item, changed) => {
+            title.textContent = item.title || item.fileName;
+            const total = Number(item.total || -1);
+            const received = Number(item.received || 0);
+            progress.textContent = `${item.status} · ${formatBytes(received)}` +
+                (total > 0 ? ` / ${formatBytes(total)}` : '') +
+                (item.error ? ` · ${item.error}` : '');
+            bar.style.display = total > 0 && item.status !== 'completed' ? '' : 'none';
+            done.style.transition = motion && !motion.still() ? 'transform .25s linear' : '';
+            done.style.transform = `scaleX(${total > 0 ? Math.min(1, received / total) : 0})`;
+            if (!changed) return;
+            controls.replaceChildren();
+            if (item.status === 'completed' && SUBTITLE_FILE.test(item.fileName || '')) {
+                // A subtitle is not played on its own: show where it was saved.
+                if (window.api.system.revealDownload)
+                    controls.appendChild(createButton('打开所在文件夹', () => window.api.system.revealDownload(item.id)));
+            } else if (item.status === 'completed') {
+                controls.appendChild(createButton('播放', () => playOffline(item.id, close)));
+            } else if (item.status === 'downloading') {
+                controls.appendChild(createButton('暂停', () => window.api.system.pauseDownload(item.id)));
+            } else if (item.status === 'paused') {
+                controls.appendChild(createButton('继续', () => window.api.system.resumeDownload(item.id)));
+            }
+            controls.appendChild(createButton('删除', () => window.api.system.removeDownload(item.id), true));
+        };
+        let shown = null;
         const render = async supplied => {
             const items = supplied || await callSystem('downloads');
-            list.replaceChildren();
-            if (!items.length) {
-                const empty = document.createElement('p');
-                empty.textContent = '暂无离线媒体。请在媒体详情页使用下载按钮。';
-                list.appendChild(empty);
-                return;
-            }
-
+            const order = JSON.stringify(items.map(item => item.id)), first = shown === null;
             for (const item of items) {
-                const row = document.createElement('section');
-                Object.assign(row.style, {
-                    margin: '1em 0', padding: '1em', borderRadius: '10px', background: '#202126'
-                });
-                const title = document.createElement('h3');
-                title.textContent = item.title || item.fileName;
-                title.style.margin = '0 0 .5em';
-                row.appendChild(title);
-
-                const progress = document.createElement('div');
-                const total = Number(item.total || -1);
-                const received = Number(item.received || 0);
-                progress.textContent = `${item.status} · ${formatBytes(received)}` +
-                    (total > 0 ? ` / ${formatBytes(total)}` : '') +
-                    (item.error ? ` · ${item.error}` : '');
-                row.appendChild(progress);
-
-                const controls = document.createElement('div');
-                controls.style.marginTop = '.6em';
-                if (item.status === 'completed' && SUBTITLE_FILE.test(item.fileName || '')) {
-                    // A subtitle is not played on its own: show where it was saved.
-                    if (window.api.system.revealDownload)
-                        controls.appendChild(createButton('打开所在文件夹', () => window.api.system.revealDownload(item.id)));
-                } else if (item.status === 'completed') {
-                    controls.appendChild(createButton('播放', () => playOffline(item.id, close)));
-                } else if (item.status === 'downloading') {
-                    controls.appendChild(createButton('暂停', () => window.api.system.pauseDownload(item.id)));
-                } else if (item.status === 'paused') {
-                    controls.appendChild(createButton('继续', () => window.api.system.resumeDownload(item.id)));
-                }
-                controls.appendChild(createButton('删除', () => window.api.system.removeDownload(item.id), true));
-                row.appendChild(controls);
-                list.appendChild(row);
+                if (!rows.has(item.id)) rows.set(item.id, buildRow());
+                const entry = rows.get(item.id), state = JSON.stringify([item.status, item.fileName]);
+                fillRow(entry, item, state !== entry.state);
+                entry.state = state;
             }
+            if (order === shown) return;
+            shown = order;
+            const ids = new Set(items.map(item => item.id));
+            for (const id of [...rows.keys()]) if (!ids.has(id)) rows.delete(id);
+            const place = () => {
+                list.replaceChildren();
+                if (!items.length) {
+                    const empty = document.createElement('p');
+                    empty.textContent = '暂无离线媒体。请在媒体详情页使用下载按钮。';
+                    list.appendChild(empty);
+                }
+                for (const item of items) list.appendChild(rows.get(item.id).row);
+            };
+            if (first || !motion) { place(); motion?.arrive(list.children); return; }
+            const names = new Map(items.map(item => [rows.get(item.id).row, item.id]));
+            motion.flow(list, row => names.get(row), place);
         };
 
         window.__tigerestOfflineRender = render;

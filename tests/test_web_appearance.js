@@ -712,6 +712,23 @@ function testTimeoutCleansUpPageAnimation() {
     assert.ok(!page.classList.contains('tigerest-page-enter'));
 }
 
+// liveMotion.js writes the client's motion setting on <html>.
+function testMotionSettingDecidesTheEntrance() {
+    const run = level => runAppearance({prepareDocument: document => document.documentElement.setAttribute('data-tigerest-motion', level)});
+    const off = run('off'), still = new FakeElement('div', ['mainAnimatedPage']);
+    off.document.dispatchEvent({type: 'viewshow', target: still});
+    off.runTimers();
+    assert.ok(!still.classList.contains('tigerest-page-pending') && !still.classList.contains('tigerest-page-enter'),
+        'a page still came in although movement is switched off');
+
+    const calm = run('calm'), page = new FakeElement('div', ['mainAnimatedPage']);
+    calm.document.dispatchEvent({type: 'viewshow', target: page});
+    calm.runTimers();
+    assert.ok(page.classList.contains('tigerest-page-enter'), 'calm lost the fade of a page');
+    page.dispatchEvent({type: 'animationend', animationName: 'tigerestFadeEnter'});
+    assert.ok(!page.classList.contains('tigerest-page-enter'), 'the end of the fade was not noticed');
+}
+
 function testMajorPageAnimationDoesNotScaleVirtualGridWidth() {
     const {document} = runAppearance();
     const css = document.getElementById('tigerest-appearance-style').textContent;
@@ -722,8 +739,8 @@ function testMajorPageAnimationDoesNotScaleVirtualGridWidth() {
 
     assert.ok(!/scale\(/.test(pageKeyframes),
         'major route animation scales the page while Emby measures virtual card widths');
-    assert.ok(/translate3d\(0,\s*72px/.test(pageKeyframes),
-        'removing scale also removed the approved large route movement');
+    assert.ok(/translate3d\(0,\s*28px/.test(pageKeyframes) && !/filter|clip-path/.test(pageKeyframes),
+        'the entrance moves and fades; a blur or a clip would be drawn again in every frame');
     assert.ok(/\.tigerest-page-pending[\s\S]*?visibility:\s*hidden/.test(css),
         'the geometry-safe delay does not hide the destination final frame');
 }
@@ -1055,6 +1072,7 @@ testAnimatesNewlyInsertedPage();
 testTransitionCoordinationAcrossScriptWorlds();
 testIgnoresBubbledChildAnimationEnd();
 testTimeoutCleansUpPageAnimation();
+testMotionSettingDecidesTheEntrance();
 testMajorPageAnimationDoesNotScaleVirtualGridWidth();
 testPendingPageCannotRemainPermanentlyHidden();
 testDetailHeaderHasBreathingRoom();

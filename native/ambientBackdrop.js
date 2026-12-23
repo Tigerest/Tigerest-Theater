@@ -192,7 +192,8 @@
         return state.running || Promise.resolve();
     }
     function refresh() {
-        if (disposed) return Promise.resolve();
+        // Under a native page nobody sees it. Taking the class away is seen by the observer below.
+        if (disposed || document.documentElement?.classList.contains('tg-native-cover')) return Promise.resolve();
         for (const [background, state] of states) if (!background.isConnected) release(background, state);
         if (!style.isConnected && document.head) document.head.append(style);
         return Promise.all([...document.querySelectorAll('.backgroundContainer')].map(update));

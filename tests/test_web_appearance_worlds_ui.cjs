@@ -82,4 +82,4 @@ withBrowser(routes, async ({evaluate, call}) => {
     await change('invalid');
     assert.equal(await accent(), '#FFB638', 'malformed values restore the default');
     console.log('real script worlds: transition exclusivity, recovery and shared accent passed');
-}, {settings: {appearance: {accent: '#5CDEC6'}}}).catch(error=>{console.error(error);process.exitCode=1;});
+}, {settings: {appearance: {accent: '#5CDEC6', motion: 'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

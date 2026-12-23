@@ -11,7 +11,7 @@ const bootstrap = `<script>
 window.injected = 0; window.commits = []; window.checks = []; window.opened = [];
 // "?first" is a profile that has no server yet.
 const fixtureFirst = location.search === '?first';
-const fixtureInfo = {settings: {main: fixtureFirst ? {userWebClient: '', serverConnectionMode: '', knownServers: ''}
+const fixtureInfo = {settings: {appearance: {motion: 'off'}, main: fixtureFirst ? {userWebClient: '', serverConnectionMode: '', knownServers: ''}
   : {userWebClient: 'https://media.example.org:8920/jellyfin/', serverConnectionMode: 'custom', knownServers: ${JSON.stringify(known)}}}};
 const fixtureApi = {system: {isAddressOnLocalSubnet: async () => false, cancelServerConnectivity() {},
   finishServerSelection: async (...args) => { commits.push(args); return true; }}};

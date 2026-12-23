@@ -103,4 +103,4 @@ withBrowser(routes, async ({call, evaluate, url}) => {
         assert.deepEqual(frames,reference.midpointHashes,'crossfade pixels must match the reference implementation');
     }
     console.log(JSON.stringify({midpointHashes:frames,phases:states.map(s=>s.phase),replacement:true,isolated:!process.env.TIGEREST_AMBIENT_REFERENCE}));
-},{gpu:true}).catch(error=>{console.error(error);process.exitCode=1});
+},{gpu:true,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1});

@@ -217,7 +217,10 @@
                 this.readPosition();
                 this.sync.control();
             }, 500);
-            window.TigerestWatch = {open: () => this.open(), debug: () => this.debug(), loadPaused: itemId => this.loadPaused(itemId),
+            const watch = this;
+            window.TigerestWatch = {open: () => { this.open(); return Boolean(this.panel); }, debug: () => this.debug(), loadPaused: itemId => this.loadPaused(itemId),
+                watchItem: itemId => { this.watchItem(itemId); return Boolean(this.panel); },
+                get available() { return watch.available; }, get label() { return watch.entryLabel(); },
                 // A jump the room did not order is a seek for everyone in it.
                 inRoom: () => Boolean(this.connection?.room)};
             this.checkSession();
@@ -250,7 +253,17 @@
             this.showDetailEntries(true);
             if (!this.restored) { this.restored = true; this.restore(); }
         }
+        entryLabel() {
+            const room = this.connection?.room;
+            return room ? '一起看 · ' + (room.members?.length || 1) + '人' : '一起看';
+        }
+        // The bar of a native page has the entry as well.
+        tellBar() {
+            const told = this.available + this.entryLabel();
+            if (told !== this.toldBar) { this.toldBar = told; window.TigerestNativePages?.refreshBar?.(); }
+        }
         ensureEntry() {
+            this.tellBar();
             const host = window.TigerestServer?.headerActions?.() || document.querySelector('.headerRight');
             if (!host) return;
             if (!this.entry) {
@@ -262,8 +275,7 @@
             if (messages ? this.entry.nextElementSibling !== messages : this.entry.parentElement !== host) {
                 if (messages) host.insertBefore(this.entry, messages); else host.prepend(this.entry);
             }
-            const room = this.connection?.room;
-            const label = room ? '一起看 · ' + (room.members?.length || 1) + '人' : '一起看';
+            const room = this.connection?.room, label = this.entryLabel();
             if (this.entry.textContent !== label) this.entry.textContent = label;
             this.entry.setAttribute('aria-label', room ? '一起看房间 ' + room.code : '一起看');
         }
@@ -296,6 +308,7 @@
             return entry;
         }
         showDetailEntries(visible) {
+            this.tellBar();
             for (const entry of document.querySelectorAll('.tw-detail-entry')) {
                 entry.classList.toggle('hide', !visible);
                 entry.parentElement?.classList.toggle('tw-watch-on', visible);
@@ -632,11 +645,15 @@
             }
             if (this.sync?.attached && typeof player?.showMessage === 'function') { player.showMessage(String(text), Math.round(ms)); return; }
             installStyle();
+            const motion = window.TigerestMotion;
             let toast = document.getElementById('tigerest-watch-toast');
+            if (toast && motion?.finish(toast)) toast = null;
+            const fresh = !toast;
             if (!toast) { toast = node('div'); toast.id = 'tigerest-watch-toast'; toast.setAttribute('role', 'status'); document.body.appendChild(toast); }
             toast.textContent = text;
+            if (fresh) motion?.toast(toast);
             clearTimeout(this.toastTimer);
-            this.toastTimer = setTimeout(() => toast.remove(), 3500);
+            this.toastTimer = setTimeout(() => { if (motion) motion.close(toast, undefined, {to: ''}); else toast.remove(); }, 3500);
         }
         setStatus(text) { if (this.panel?.status) this.panel.status.textContent = text || ''; }
         // A confirmation sheet inside the room page. Resolves true or false;
@@ -660,7 +677,7 @@
                     const returnFocus = restore && this.panel === panel && panel.dialog.open
                         && (sheet.contains(active) || active === panel.dialog || active === document.body);
                     panel.ask = null;
-                    sheet.remove();
+                    if (window.TigerestMotion) window.TigerestMotion.close(sheet, undefined, {box: card}); else sheet.remove();
                     panel.shell.inert = false;
                     if (returnFocus) {
                         // Room updates can replace the original button while the sheet is open.
@@ -685,6 +702,7 @@
                 panel.shell.inert = true;
                 panel.dialog.appendChild(sheet);
                 (danger ? cancel : accept).focus();
+                window.TigerestMotion?.open(sheet, {box: card});
             });
         }
 
@@ -716,6 +734,7 @@
             document.body.appendChild(dialog);
             dialog.showModal();
             this.render();
+            window.TigerestMotion?.open(dialog);
             this.publish();
             if (this.connection && !this.connection.connected) this.connection.wake();
         }
@@ -725,8 +744,8 @@
             this.panel = null;
             panel.ask?.resolve(false);
             panel.abort?.abort();
-            try { panel.dialog.close(); } catch (_) {}
-            panel.dialog.remove();
+            if (window.TigerestMotion) window.TigerestMotion.close(panel.dialog);
+            else { try { panel.dialog.close(); } catch (_) {} panel.dialog.remove(); }
             this.publish();
         }
         render() {
@@ -993,6 +1012,7 @@
                     if (picker.signal.aborted) return null;
                     for (const item of (items || []).filter(playable)) strip.appendChild(this.pick(item, () => choose(item), shape));
                     section.hidden = !strip.children.length;
+                    window.TigerestMotion?.arrive(strip.children, {max: 8});
                     return section.hidden ? null : {head, strip};
                 });
             };
@@ -1092,6 +1112,7 @@
             const list = node('div', null, 'tw-list');
             for (const item of data.Items || []) list.appendChild(this.pick(item, () => this.showItem(picker, item.Id), 'poster'));
             picker.results.replaceChildren(list);
+            window.TigerestMotion?.arrive(list.children);
             if (!data.Items?.length) this.setStatus('没有找到匹配的电影或剧集。');
         }
         async showItem(picker, id) {
@@ -1135,6 +1156,7 @@
             wrap.appendChild(list);
             picker.results.replaceChildren(wrap);
             list.querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest'});
+            window.TigerestMotion?.arrive(list.children);
         }
         async confirm(picker, chosen) {
             const userId = this.apiClient()?.getCurrentUserId();
@@ -1168,6 +1190,7 @@
             picker.card = card;
             picker.results.prepend(card);
             card.scrollIntoView({block: 'nearest'});
+            window.TigerestMotion?.enter(card, {y: 10});
         }
         debug() {
             // wall: epoch time of this sample, to compare clients on one machine.

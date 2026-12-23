@@ -92,4 +92,4 @@ withBrowser(routes,async({call,evaluate,url})=>{
  assert.equal(await evaluate('document.querySelectorAll("canvas[data-tigerest-ambient]").length'),0);
  state=await evaluate('TigerestAmbientBackdrop.inspect()');assert.equal(state.backgrounds,0);assert.equal(state.pending,0);
  console.log(JSON.stringify({viewport,differences,geometry,resized,reducedMotion:true,replacement:true,fallback:true,atomicPair:true,staleCompletion:true,workerRecovery:true,disposal:true}));
-},{gpu:true}).catch(e=>{console.error(e);process.exitCode=1});
+},{gpu:true,settings:{appearance:{motion:'full'}}}).catch(e=>{console.error(e);process.exitCode=1});

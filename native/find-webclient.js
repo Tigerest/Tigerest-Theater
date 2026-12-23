@@ -24,10 +24,14 @@ const cardErrors = new Map();
 // One screen shows at a time; none before the native API tells which is first.
 const screens = {usage: 'usage-choice', local: 'local-choice', servers: 'server-choice', form: 'connect-form'};
 function showScreen(name) {
+    const names = Object.keys(screens), before = names.findIndex(screen => !el(screens[screen]).hidden);
     for (const [screen, id] of Object.entries(screens)) el(id).hidden = screen !== name;
     // The links under the page belong to the server screens; the local screen
     // has its own buttons.
     el('client-actions').hidden = !['servers', 'form'].includes(name);
+    // The clients inject native/liveMotion.js; a later screen comes from the right, an earlier one from the left.
+    const step = names.indexOf(name) - before;
+    if (step) window.TigerestMotion?.enter(el(screens[name]), before < 0 ? {y: 14, time: 240} : {x: Math.sign(step) * 28, time: 240});
 }
 
 function cancelServerSwitch() {
@@ -213,8 +217,12 @@ function renderSavedServers() {
         item.append(open, status, actions, confirm);
         return item;
     });
-    el('saved-server-list').replaceChildren(...items);
-    el('saved-servers').hidden = !items.length;
+    const list = el('saved-server-list'), first = !list.childElementCount;
+    const fill = () => { list.replaceChildren(...items); el('saved-servers').hidden = !items.length; };
+    // A removed server leaves a gap; the others close it.
+    if (first || !window.TigerestMotion) fill();
+    else window.TigerestMotion.flow(list, item => item.dataset.key, fill);
+    if (first) window.TigerestMotion?.arrive(list.children);
 }
 
 function connectSaved(server) {

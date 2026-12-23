@@ -18,6 +18,10 @@ const TIGEREST_ARTWORK_SELECTOR = '.detailImageContainer, .cardImageContainer, .
 const TIGEREST_BACKDROP_ROOTS = +(/Chrome\/(\d+)\./.exec(globalThis.navigator?.userAgent || '')?.[1] || 0) >= 143;
 const TIGEREST_FLAT_GLASS = 'data-tigerest-flat-glass';
 const tigerestMotionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)') || {matches: false};
+// liveMotion.js decides for all scripts and writes it here: full, calm or off.
+const TIGEREST_MOTION_ATTRIBUTE = 'data-tigerest-motion';
+const tigerestStill = () => tigerestMotionPreference.matches
+    || document.documentElement?.getAttribute?.(TIGEREST_MOTION_ATTRIBUTE) === 'off';
 let tigerestAmbientImage = '';
 let tigerestAmbientPhase = 'b';
 const tigerestAmbientLayers = {a: 'none', b: 'none'};
@@ -571,63 +575,47 @@ function mountTigerestAppearanceStyles() {
 
             .tigerest-page-enter {
                 visibility: visible !important;
-                animation: tigerestPageEnter 620ms var(--tgs-ease) 80ms both !important;
-                transform-origin: 50% 42%;
-                will-change: opacity, filter, transform;
+                animation: tigerestPageEnter 360ms var(--tgs-ease) both !important;
+                will-change: opacity, transform;
             }
 
             .tigerest-page-pending {
                 visibility: hidden !important;
                 opacity: 0 !important;
-                filter: blur(12px);
-                clip-path: inset(7% 0 0 0 round 18px);
-            }
-
-            .tigerest-tab-enter-forward,
-            .tigerest-tab-enter-backward {
-                transform-origin: center;
-                will-change: opacity, filter, transform;
             }
 
             .tigerest-tab-enter-forward {
-                animation: tigerestTabEnterForward 520ms var(--tgs-ease) both !important;
+                animation: tigerestTabEnterForward 320ms var(--tgs-ease) both !important;
+                will-change: opacity, transform;
             }
 
             .tigerest-tab-enter-backward {
-                animation: tigerestTabEnterBackward 520ms var(--tgs-ease) both !important;
+                animation: tigerestTabEnterBackward 320ms var(--tgs-ease) both !important;
+                will-change: opacity, transform;
+            }
+
+            html[${TIGEREST_MOTION_ATTRIBUTE}="calm"] :is(.tigerest-page-enter, .tigerest-tab-enter-forward, .tigerest-tab-enter-backward) {
+                animation: tigerestFadeEnter 180ms ease-out both !important;
             }
 
             @keyframes tigerestPageEnter {
-                0% {
-                    opacity: .08;
-                    filter: blur(12px);
-                    clip-path: inset(7% 0 0 0 round 18px);
-                    transform: translate3d(0, 72px, 0);
-                }
-                72% {
-                    opacity: 1;
-                    filter: blur(0);
-                    clip-path: inset(0 0 0 0 round 0);
-                    transform: translate3d(0, -9px, 0);
-                }
-                100% {
-                    opacity: 1;
-                    filter: blur(0);
-                    clip-path: inset(0 0 0 0 round 0);
-                    transform: translate3d(0, 0, 0);
-                }
+                from { opacity: 0; transform: translate3d(0, 28px, 0); }
+                to { opacity: 1; transform: translate3d(0, 0, 0); }
             }
 
             @keyframes tigerestTabEnterForward {
-                0% { opacity: .06; filter: blur(11px); transform: translate3d(120px, 0, 0) scale(.94); }
-                72% { opacity: 1; filter: blur(0); transform: translate3d(-13px, 0, 0) scale(1.012); }
-                100% { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0) scale(1); }
+                from { opacity: 0; transform: translate3d(48px, 0, 0); }
+                to { opacity: 1; transform: translate3d(0, 0, 0); }
             }
 
             @keyframes tigerestTabEnterBackward {
-                0% { opacity: .06; filter: blur(11px); transform: translate3d(-120px, 0, 0) scale(.94); }
-                72% { opacity: 1; filter: blur(0); transform: translate3d(13px, 0, 0) scale(1.012); }
-                100% { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0) scale(1); }
+                from { opacity: 0; transform: translate3d(-48px, 0, 0); }
+                to { opacity: 1; transform: translate3d(0, 0, 0); }
+            }
+
+            @keyframes tigerestFadeEnter {
+                from { opacity: 0; }
+                to { opacity: 1; }
             }
 
             @keyframes tigerestBackdropEnter {
@@ -710,9 +698,24 @@ ${TIGEREST_BACKDROP_ROOTS ? `
                 .tigerest-page-pending {
                     visibility: visible !important;
                     opacity: 1 !important;
-                    filter: none !important;
-                    clip-path: none !important;
                 }
+            }
+
+            /* The same when the user has switched movement off in the client. */
+            html[${TIGEREST_MOTION_ATTRIBUTE}="off"] :is(.emby-tab-button, .cardBox, .cardImageContainer, .listItem, .mainDrawer .navDrawerListItem, .raised,
+                .button-submit, .fab, .paper-icon-button-light, .headerButton, .emby-input, .emby-textarea, .emby-select-withcolor, .selectArrowContainer) {
+                transition-duration: .01ms !important;
+            }
+
+            html[${TIGEREST_MOTION_ATTRIBUTE}="off"] .backgroundContainer::before,
+            html[${TIGEREST_MOTION_ATTRIBUTE}="off"] .backgroundContainer::after {
+                transform: none !important;
+                transition: none !important;
+            }
+
+            html[${TIGEREST_MOTION_ATTRIBUTE}="off"] .backdropImage {
+                animation: none !important;
+                transform: none !important;
             }
         `;
     }
@@ -735,10 +738,16 @@ function tigerestSharedTransitionBusy() {
         || window.TigerestHomeTransitions?.busy;
 }
 
+// A native page lies over the web page (nativePages.js): nobody sees an entrance or
+// the artwork. Both follow when it goes. The class is what this world can see of it.
+function tigerestCovered() {
+    return document.documentElement?.classList.contains('tg-native-cover') === true;
+}
+
 function animateTigerestPage(page) {
     if (!page) return;
     page.classList.remove(TIGEREST_PAGE_PENDING_CLASS);
-    if (tigerestSharedTransitionBusy() || tigerestMotionPreference.matches
+    if (tigerestSharedTransitionBusy() || tigerestStill() || tigerestCovered()
         || Date.now() < tigerestSuppressPageAnimationUntil
         || page.classList.contains(TIGEREST_PAGE_ENTER_CLASS)
         || page.matches(TIGEREST_OWN_ENTRANCE_SELECTOR)) return;
@@ -753,15 +762,15 @@ function animateTigerestPage(page) {
         page.classList.remove(TIGEREST_PAGE_ENTER_CLASS);
     }
     function onAnimationEnd(event) {
-        if (event.target === page && event.animationName === 'tigerestPageEnter') cleanup();
+        if (event.target === page && ['tigerestPageEnter', 'tigerestFadeEnter'].includes(event.animationName)) cleanup();
     }
     page.addEventListener('animationend', onAnimationEnd);
-    cleanupTimer = setTimeout(cleanup, 820);
+    cleanupTimer = setTimeout(cleanup, 480);
 }
 
 function scheduleTigerestPageAnimation(page) {
     if (!page) return;
-    if (tigerestSharedTransitionBusy() || tigerestMotionPreference.matches
+    if (tigerestSharedTransitionBusy() || tigerestStill() || tigerestCovered()
         || Date.now() < tigerestSuppressPageAnimationUntil
         || page.classList.contains(TIGEREST_PAGE_ENTER_CLASS)
         || page.matches(TIGEREST_OWN_ENTRANCE_SELECTOR)) {
@@ -776,7 +785,7 @@ function scheduleTigerestPageAnimation(page) {
         tigerestPageAnimationTimers.delete(page);
         if (!page.classList.contains('hide')) animateTigerestPage(page);
         else page.classList.remove(TIGEREST_PAGE_PENDING_CLASS);
-    }, 180);
+    }, 60);
     tigerestPageAnimationTimers.set(page, timer);
 }
 
@@ -901,6 +910,7 @@ function updateTigerestAmbient(root, generation) {
 
 function scheduleTigerestAmbient(root) {
     const generation = ++tigerestAmbientGeneration;
+    if (tigerestCovered()) return;
     let attempts = 0;
     const tryUpdate = () => {
         if (generation !== tigerestAmbientGeneration) return;
@@ -917,7 +927,7 @@ function currentTigerestPage() {
 }
 
 function animateTigerestTab(content, direction) {
-    if (tigerestMotionPreference.matches || !content) return;
+    if (tigerestStill() || !content) return;
 
     tigerestTabAnimationStates.get(content)?.cleanup();
     const className = direction > 0 ? 'tigerest-tab-enter-forward' : 'tigerest-tab-enter-backward';
@@ -940,10 +950,10 @@ function animateTigerestTab(content, direction) {
         }
     }
     function onAnimationEnd(event) {
-        if (event.target === content && event.animationName === animationName) cleanup();
+        if (event.target === content && [animationName, 'tigerestFadeEnter'].includes(event.animationName)) cleanup();
     }
     content.addEventListener('animationend', onAnimationEnd);
-    cleanupTimer = setTimeout(cleanup, 720);
+    cleanupTimer = setTimeout(cleanup, 440);
     tigerestTabAnimationStates.set(content, {cleanup});
 }
 
@@ -1004,6 +1014,14 @@ function observeTigerestPages() {
                     continue;
                 }
                 if (record.target.matches?.('.backgroundContainer')) restoreTigerestAmbient(record.target);
+                if (record.target === document.documentElement) {
+                    if (/(^|\s)tg-native-cover(\s|$)/.test(record.oldValue || '') && !tigerestCovered()) {
+                        const page = currentTigerestPage();
+                        scheduleTigerestPageAnimation(page);
+                        scheduleTigerestAmbient(page || document);
+                    }
+                    continue;
+                }
                 if (!record.target.matches?.(TIGEREST_PAGE_SELECTOR)) continue;
                 const currentClasses = record.target.classList;
                 const wasHidden = /(^|\s)hide(\s|$)/.test(record.oldValue || '');

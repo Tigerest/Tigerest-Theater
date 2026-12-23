@@ -64,6 +64,12 @@ const MPVCONF_FILTERS = [
     ['minterpolate', 'FFmpeg 运动插帧（会与 RIFE 冲突）', 'fps=60']
 ];
 
+// The page's own dialogs: modal is the shade, box the dialog in it.
+function closeMpvConfModal(modal, box = modal.firstElementChild) {
+    if (window.TigerestMotion) TigerestMotion.close(modal, undefined, {box});
+    else modal.remove();
+}
+
 function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
     const node = element('div', 'tgs-mpvconf');
     const style = document.createElement('style');
@@ -506,7 +512,7 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         const content = element('div', 'body');
         if (typeof body === 'string') content.textContent = body; else content.appendChild(body);
         const footer = element('footer');
-        const finish = value => { modal.remove(); document.removeEventListener('keydown', onKey, true); resolve(value); };
+        const finish = value => { closeMpvConfModal(modal); document.removeEventListener('keydown', onKey, true); resolve(value); };
         for (const action of actions) {
             footer.appendChild(button(action.label, `tgs-action${action.primary ? ' primary' : ''}`, () => finish(action.value)));
         }
@@ -519,6 +525,7 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         modal.addEventListener('click', event => { if (event.target === modal) finish(actions.find(a => a.cancel)?.value); });
         document.body.appendChild(modal);
         footer.querySelector('.primary')?.focus();
+        window.TigerestMotion?.open(modal, {box});
         listeners.push(() => finish(actions.find(a => a.cancel)?.value));
     });
 
@@ -861,8 +868,9 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
             disposed = true;
             clearTimeout(timer);
             listeners.splice(0).forEach(close => close());
-            style.remove();
-            node.remove();
+            const gone = () => { style.remove(); node.remove(); };
+            if (window.TigerestMotion) TigerestMotion.afterwards(gone);
+            else gone();
         }
     };
 }
@@ -882,11 +890,12 @@ async function offerMpvConfDraft(player) {
         '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px"><button type="button" data-choice="stay" style="min-height:40px;padding:8px 16px;color:#eee;background:#303030;border:0;border-radius:3px;font:inherit;cursor:pointer">返回修改</button>' +
         '<button type="button" data-choice="force" style="min-height:40px;padding:8px 16px;color:#171717;background:var(--tgs-accent, #FFB638);border:0;border-radius:3px;font:inherit;cursor:pointer">强行使用</button></div></div>';
     document.body.appendChild(modal);
+    window.TigerestMotion?.open(modal, {box: modal.firstElementChild});
     const choice = await new Promise(resolve => modal.addEventListener('click', event => {
         const value = event.target.dataset?.choice;
         if (value) resolve(value);
     }));
-    modal.remove();
+    closeMpvConfModal(modal);
     if (choice === 'force') {
         await player.mpvConfSave(draft, true);
         try { sessionStorage.removeItem(MPVCONF_DRAFT_KEY); } catch (e) {}
@@ -930,7 +939,7 @@ function showMpvConfNotices(notices) {
         action.textContent = label;
         action.style.cssText = `min-height:40px;padding:8px 16px;border:0;border-radius:3px;font:inherit;cursor:pointer;${primary ? 'color:#171717;background:var(--tgs-accent, #FFB638)' : 'color:#eee;background:#303030'}`;
         action.addEventListener('click', () => {
-            modal.remove();
+            closeMpvConfModal(modal);
             if (value === 'open') window.NativeShell?.openMpvSettings?.();
         });
         actions.appendChild(action);
@@ -938,6 +947,7 @@ function showMpvConfNotices(notices) {
     box.appendChild(actions);
     modal.appendChild(box);
     document.body.appendChild(modal);
+    window.TigerestMotion?.open(modal, {box});
 }
 
 window.tigerestCreateMpvConfEditor = createMpvConfEditor;

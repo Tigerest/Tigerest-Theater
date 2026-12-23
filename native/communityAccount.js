@@ -70,12 +70,13 @@
             const title=element('h2','公共评论账号'),summary=element('p'),status=element('p',notice||'正在连接评论服务…'),body=element('div'),controls=element('div');
             summary.hidden=true;summary.style.whiteSpace='pre-wrap';
             status.setAttribute('role','status');status.style.whiteSpace='pre-wrap';body.style.cssText='display:grid;gap:22px';controls.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-top:18px';
-            const close=element('button','关闭');close.type='button';close.onclick=()=>dialog.close();controls.append(close);
-            dialog.append(title,summary,status,body,controls);document.body.append(dialog);dialog.showModal();
+            const shut=()=>window.TigerestMotion?window.TigerestMotion.close(dialog,()=>{}):dialog.close();
+            const close=element('button','关闭');close.type='button';close.onclick=()=>shut();controls.append(close);
+            dialog.append(title,summary,status,body,controls);document.body.append(dialog);dialog.showModal();window.TigerestMotion?.open(dialog);
             const current=()=>this.dialog===dialog&&dialog.open;
             const addButton=(label,action,parent=null)=>{const b=element('button',label);b.type='button';b.className='tc-button';b.onclick=action;if(parent)parent.append(b);else controls.prepend(b);return b;};
             // One request at a time: every control waits for it to settle.
-            const run=async(operation,done=()=>{dialog.close();onDone();})=>{
+            const run=async(operation,done=()=>{shut();onDone();})=>{
                 for(const input of dialog.querySelectorAll('input,button'))input.disabled=true;
                 try{const result=await operation();if(current())done(result);}
                 catch(error){if(current())status.textContent=error.message;}

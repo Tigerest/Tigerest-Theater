@@ -44,6 +44,19 @@
         #tigerest-community .tc-replies .tc-card{padding:12px 0}#tigerest-community .tc-dialog,#tigerest-community .tc-management{padding:16px;background:rgba(127,145,170,.1);border-radius:10px;margin:12px 0}
         #tigerest-community select{font:inherit;color:inherit;background:#243344;padding:8px;border:1px solid #678;border-radius:6px}
         @media(max-width:600px){#tigerest-community{padding-block:20px}#tigerest-community .tc-replies{margin-left:8px;padding-left:10px}}
+        #tigerest-community-drawer{position:fixed;inset:0 0 0 auto;box-sizing:border-box;width:min(640px,calc(100vw - 64px));height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-left:1px solid #3a4b62;color:#e9eff8;color-scheme:dark;background:#141d2b;box-shadow:-24px 0 90px #0008;overflow:hidden}
+        #tigerest-community-drawer::backdrop{background:#0009;animation:tc-drawer-dim .2s ease-out}
+        html[data-tigerest-motion=off] #tigerest-community-drawer::backdrop{animation:none}
+        @keyframes tc-drawer-dim{from{opacity:0}}
+        #tigerest-community-drawer .tc-drawer{display:flex;flex-direction:column;height:100%}
+        #tigerest-community-drawer .tc-drawer-head{display:flex;align-items:center;gap:14px;padding:22px 26px 14px;border-bottom:1px solid #334156}
+        #tigerest-community-drawer .tc-drawer-head div{flex:1;min-width:0}#tigerest-community-drawer .tc-drawer-head h2{font-size:22px;margin:0}
+        #tigerest-community-drawer .tc-drawer-head p{margin:4px 0 0;color:#a9b8cb;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        #tigerest-community-drawer .tc-drawer-close{font:24px/1 system-ui,sans-serif;width:40px;height:40px;padding:0;border:0;border-radius:50%;color:inherit;background:none;cursor:pointer}
+        #tigerest-community-drawer .tc-drawer-close:hover{background:#ffffff14}#tigerest-community-drawer .tc-drawer-close:focus-visible{outline:2px solid #65b8ff;outline-offset:-2px}
+        #tigerest-community-drawer .tc-drawer-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 26px}
+        #tigerest-community-drawer #tigerest-community{display:block!important;margin:0;padding-block:8px 32px}
+        #tigerest-community-drawer .tc-content{padding:0!important}#tigerest-community-drawer .tc-content>h2:first-child{display:none}
         `;
         (document.head || document.documentElement).appendChild(style);
     }
@@ -90,6 +103,8 @@
             this.reset = this.sessionChanged;
             window.TigerestCommunityReset = this.reset;
             this.messages?.sync();
+            // Over a native page (nativePages.js) the comments are a drawer.
+            window.TigerestCommunity={openDrawer:item=>this.openDrawer(item),closeDrawer:()=>this.closeDrawer()};
         }
         session() { return Client.session(this.connectionManager.currentApiClient?.()); }
         available(session){return this.account?!!session?.token&&!!session?.userId&&this.account.blockedKey!==JSON.stringify(session):Client.supported(session);}
@@ -104,6 +119,7 @@
             this.pendingFocus=focus;
             if(this.state?.item.Id===focus.itemId && this.valid(this.state)){
                 if(this.state.busy){this.state.queuedFocus=focus;this.pendingFocus=null;return;}
+                if(window.TigerestNativePages?.covering?.())this.openDrawer(this.state.item);
                 this.applyFocus(this.state,focus);this.pendingFocus=null;await this.load(this.state);return;
             }
             try {await this.appRouter.show(itemRoute(focus.itemId,session.serverId));}
@@ -119,8 +135,9 @@
             if(item&&this.appRouter?.show){this.pendingFocus=focus;await this.appRouter.show(itemRoute(item.Id,session.serverId));return;}
             this.close();
             const panel=node('dialog');panel.style.cssText='color:#e9eff8;background:#172335;border:1px solid #526882;width:min(900px,calc(100vw - 48px));max-height:90vh;border-radius:14px';
-            const view=node('div');panel.append(button('关闭',()=>{this.close();panel.close();panel.remove();}),node('p','当前媒体库无法唯一定位此作品，可在此查看公共讨论。'),view);
-            document.body.append(panel);panel.showModal();panel.addEventListener('cancel',()=>{this.close();panel.remove();});
+            const shut=()=>{this.close();if(window.TigerestMotion)window.TigerestMotion.close(panel);else{panel.close();panel.remove();}};
+            const view=node('div');panel.append(button('关闭',shut),node('p','当前媒体库无法唯一定位此作品，可在此查看公共讨论。'),view);
+            document.body.append(panel);panel.showModal();window.TigerestMotion?.open(panel);panel.addEventListener('cancel',shut);
             const m=location.media;
             // Server-issued v2 locations are canonical aired keys; Emby metadata still requires an explicit order.
             const synthetic={Id:'public-topic:'+location.topicId,Type:m.scope==='episode'?'Episode':m.mediaType==='movie'?'Movie':'Series',Name:'公共讨论',ProviderIds:{Tmdb:m.tmdbId},ParentIndexNumber:m.season,IndexNumber:m.episode,DisplayOrder:m.order||'aired'};
@@ -133,6 +150,7 @@
             return this.available(session) && state.sessionKey === JSON.stringify(session);
         }
         async onView(event) {
+            this.shownView=event.target;
             const view=event.target.closest?.(ITEM_VIEW) || event.target.querySelector?.(ITEM_VIEW);
             const id=event.detail?.params?.id;
             if(!view || !id || String(id).startsWith('local'))return;
@@ -240,6 +258,65 @@
             state.placementObserver.observe(view,{childList:true,subtree:true});
             if(window.ResizeObserver){state.resizeObserver=new ResizeObserver(()=>this.schedulePanelAlignment(state));state.resizeObserver.observe(view);}
             this.load(state);
+            if(focus&&view.matches(ITEM_VIEW)&&window.TigerestNativePages?.covering?.())this.openDrawer(item);
+        }
+        // The panel of the page, or one for another item: the page then gets its own back, drafts included.
+        openDrawer(item) {
+            const open=this.drawer;
+            if(open&&this.state===open.state&&open.state.item.Id===item?.Id)return true;
+            if(open)this.closeDrawer();
+            if(this.leavingDrawer)window.TigerestMotion?.finish(this.leavingDrawer);
+            let state=this.state,kept=null;
+            if(!state||state.item.Id!==item?.Id||!this.valid(state)){
+                if(state&&this.valid(state)){
+                    kept=state;
+                    kept.drafts.set(kept.channel+':'+kept.scope,{text:kept.input.value,reply:kept.reply,pendingSend:this.client.pendingSend});
+                }
+                this.onItem({target:state?.view||this.shownView||document.body,detail:{item}});
+                state=this.state;
+                if(!state){this.giveBack(kept);return false;}
+                // Opened by a message that points into it.
+                if(this.drawer){this.drawer.kept=kept;return true;}
+            }
+            installStyle();
+            const panel=node('dialog');panel.id='tigerest-community-drawer';panel.setAttribute('aria-labelledby','tc-drawer-title');
+            const shell=node('div',null,'tc-drawer'),head=node('div',null,'tc-drawer-head'),title=node('div'),heading=node('h2','评论区'),body=node('div',null,'tc-drawer-body');
+            heading.id='tc-drawer-title';
+            title.append(heading,node('p',item.Type==='Episode'||item.Type==='Season'?[item.SeriesName,item.Name].filter(Boolean).join(' · '):item.Name||''));
+            const shut=button('×',()=>this.closeDrawer());shut.className='tc-drawer-close';shut.setAttribute('aria-label','关闭');
+            head.append(title,shut);shell.append(head,body);panel.append(shell);
+            state.drawer=true;body.append(state.panel);
+            for(const side of ['paddingInline','paddingLeft','paddingRight'])state.content.style[side]='';
+            this.drawer={panel,state,kept};
+            panel.addEventListener('cancel',event=>{event.preventDefault();this.closeDrawer();});
+            // Beside it there is only the backdrop, which is the dialog itself.
+            panel.addEventListener('click',event=>{if(event.target===panel)this.closeDrawer();});
+            document.body.append(panel);panel.showModal();
+            window.TigerestMotion?.enter(panel,{x:'100%',time:280,fade:false});
+            return true;
+        }
+        closeDrawer() {
+            const drawer=this.drawer;if(!drawer)return;
+            this.drawer=null;
+            const {panel,state,kept}=drawer,done=()=>{
+                if(this.leavingDrawer===panel)this.leavingDrawer=null;
+                state.drawer=false;
+                // The page has moved on meanwhile, or the account has.
+                if(this.state===state){if(kept){this.close();this.giveBack(kept);}else if(state.view.isConnected&&state.view!==document.body)this.placePanel(state);else this.close();}
+                panel.remove();
+            };
+            if(!window.TigerestMotion){panel.close();done();return;}
+            this.leavingDrawer=panel;window.TigerestMotion.close(panel,done,{to:'100% 0'});
+        }
+        giveBack(kept) {
+            if(!kept?.view.isConnected)return;
+            this.onItem({target:kept.view,detail:{item:kept.item}});
+            const state=this.state;if(!state)return;
+            const draft=kept.drafts.get(state.channel+':'+state.scope);
+            state.drafts=kept.drafts;state.pages=kept.pages;
+            state.input.value=draft?.text||'';state.reply=draft?.reply||null;this.client.pendingSend=draft?.pendingSend||null;
+            if(state.scope!==kept.scope){this.selectContext(state,state.channel,kept.scope);this.load(state);}
+            this.updateComposer(state);
         }
         selectContext(state,channel,scope){
             if(channel===state.channel&&scope===state.scope)return;
@@ -260,6 +337,7 @@
         }
         commentIdentityChanged(){
             this.publicClient?.clear();
+            this.drawer?.kept?.drafts.clear();
             const state=this.state;
             if(state){
                 for(const key of state.drafts.keys())if(key.startsWith('public:'))state.drafts.delete(key);
@@ -275,7 +353,7 @@
             else state.status.textContent=this.account.session.left?'你已注销评论身份。需要时可在「评论账号」中重新加入。':'注册或登录评论账号后查看评论';
         }
         placePanel(state) {
-            if(!this.valid(state))return;
+            if(!this.valid(state)||state.drawer)return;
             const view=state.view;
             const anchor=view.querySelector('.peopleSection, #peopleSection, .castSection, #castCollapsible, .castCollapsible') ||
                 view.querySelector('.chaptersSection, #chaptersCollapsible, .chaptersCollapsible, .mediaInfoSection, #mediaInfoCollapsible, .mediaInfoCollapsible, .aboutSection, .audioVideoMediaInfo');
@@ -298,7 +376,7 @@
             if(state.alignmentFrame!=null)return;
             state.alignmentFrame=requestAnimationFrame(()=>{
                 state.alignmentFrame=null;
-                if(this.valid(state)&&state.panel.isConnected)this.alignPanel(state);
+                if(this.valid(state)&&state.panel.isConnected&&!state.drawer)this.alignPanel(state);
             });
         }
         alignPanel(state) {
@@ -510,6 +588,7 @@
             if(accepted&&state.retryAfterTerms&&this.valid(state)&&version===state.version){state.retryAfterTerms=false;await this.submit(state);}
         }
         renderRoots(state,data) {
+            const first=!state.list.childElementCount;
             this.clearAvatars(state);
             state.list.replaceChildren();state.rootIds.clear();
             for(const comment of data.items || []) {
@@ -521,6 +600,8 @@
             state.cursor=data.nextCursor;
             if(Number.isInteger(data.rootCount))state.page.rootCount=data.rootCount;
             state.pagination.hidden=false;this.updatePagination(state);
+            // Only what fills an empty list: after a page change or a reply the reader is already looking.
+            if(first)window.TigerestMotion?.arrive(state.list.children);
         }
         async changePage(state,direction) {
             if(!this.valid(state)||state.loading||state.busy||!state.topic||!state.me)return;
@@ -742,6 +823,7 @@
             this.publicClient?.clear();this.privateClient.clear();
             if(this.state){this.state.placementObserver?.disconnect();this.state.resizeObserver?.disconnect();cancelAnimationFrame(this.state.alignmentFrame);this.state.unsubscribeAvatars?.();clearTimeout(this.state.avatarRetryTimer);this.clearAvatars(this.state);this.state.panel.remove();this.state.publicDialog?.close();this.state.publicDialog?.remove();}
             this.state=null;
+            this.closeDrawer();
         }
         destroy() {
             this.unsubscribeAccount?.();this.unsubscribeProfile?.();
@@ -752,6 +834,7 @@
             this.events?.off(this.connectionManager,'localusersignedout',this.sessionChanged);
             this.events?.off(this.connectionManager,'localusersignedin',this.signedIn);
             if(window.TigerestCommunityReset===this.reset)delete window.TigerestCommunityReset;
+            delete window.TigerestCommunity;
         }
     }
     window._communityPlugin=CommunityPlugin;

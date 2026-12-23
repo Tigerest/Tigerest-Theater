@@ -12,7 +12,7 @@ withBrowser({
  // The embedded client finishes wiring its own settings before this fixture takes their place.
  window.fixtureReady = Promise.resolve(window.initCompleted).then(() => {
  window.initCompleted = Promise.resolve();
- window.jmpInfo = {sections: [{key: 'main', order: 1}, {key: 'audio', order: 2}, {key: 'home', order: 3}], settings: {main: {}, audio: {exclusive: false}, home: {}},
+ window.jmpInfo = {sections: [{key: 'main', order: 1}, {key: 'audio', order: 2}, {key: 'home', order: 3}], settings: {main: {}, audio: {exclusive: false}, home: {}, appearance: {motion: 'off'}},
   settingsDescriptions: {main: [], home: [], audio: [{key: 'exclusive', displayName: '独占音频设备', help: ''}]}};
  window.api = {player: {mpvDiagnostics: async () => ({})}, settings: {resetToDefault: async () => {}}};
  });

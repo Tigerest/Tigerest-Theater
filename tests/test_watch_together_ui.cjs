@@ -17,7 +17,7 @@ routes['/'] = {type: 'text/html', body: '<html><meta charset="utf-8"><div class=
 const fixture = `(() => {
     window.log = {fetch: [], sent: [], player: [], plays: []};
     window.serverLog = [];
-    window.jmpInfo = {version: '${version}'};
+    window.jmpInfo = {version: '${version}', settings: {appearance: {motion: 'off'}}};
     log.errors = [];
     const report = console.error.bind(console);
     console.error = (...args) => { log.errors.push(args.map(x => x?.stack || String(x)).join(' ')); report(...args); };

@@ -76,6 +76,8 @@ async function run(){
             // first frame, before the community plugin's next account poll.
             const host=document.createElement('main');document.body.prepend(host);
             const gallery=new window.TigerestHomeGallery(host,{apiProvider:()=>api});
+            // Where native pages may draw the home, it is built only when it starts.
+            if(!gallery.root)gallery.build();
             const bell=gallery.tools.querySelector('[data-tigerest-messages]');
             check(bell&&!bell.hidden&&bell.querySelector('svg path'),'home mounts the bell immediately');
             check(bell.title==='消息中心，2 条未读消息'&&bell.getAttribute('aria-label')===bell.title,'home names the unread count');

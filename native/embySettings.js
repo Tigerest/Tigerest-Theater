@@ -10,6 +10,7 @@
     'use strict';
     const value = module => module?.default || module;
     const load = path => window.Emby.importModule(path).then(value);
+    const flow = (list, keyOf, change, options) => window.TigerestMotion ? TigerestMotion.flow(list, keyOf, change, options) : change();
     const seconds = number => `${number} 秒`;
     const names = (() => { try { return new Intl.DisplayNames(['zh-CN'], {type: 'language', fallback: 'none', languageDisplay: 'standard'}); } catch (error) { return null; } })();
     const NAMED = {'zh-CN': '简体中文', 'zh-HK': '繁体中文（香港）', 'zh-TW': '繁体中文（台湾）', gsw: '瑞士德语'};
@@ -204,7 +205,7 @@
             const onWall = type => own && window.TigerestAnimeWall && window.jmpInfo?.settings?.main?.animeWall !== false && ['tvshows', 'movies'].includes(type);
             const opened = new Set();
             const draw = focus => {
-                made.rows.replaceChildren(...list.map((view, index) => {
+                flow(made.rows, row => row.dataset.library, () => made.rows.replaceChildren(...list.map((view, index) => {
                     const id = libraryId(view), type = view.CollectionType || '', fold = element('details', 'tgs-fold'), summary = element('summary'), text = element('span');
                     const state = element('small', 'tgs-fold-state'), rows = element('div', 'tgs-fold-rows');
                     const excluded = field => (config[field] || []).includes(id);
@@ -244,10 +245,11 @@
                     summary.append(text, move('上移', -1), move('下移', 1));
                     if (rows.childElementCount) { summary.insertAdjacentHTML('beforeend', glyph('next', 17)); fold.append(summary, rows); }
                     else { fold.append(summary); summary.addEventListener('click', event => event.preventDefault()); }
+                    fold.dataset.library = id;
                     fold.open = opened.has(id);
                     fold.addEventListener('toggle', () => opened[fold.open ? 'add' : 'delete'](id));
                     return fold;
-                }));
+                })), {moved: focus && libraryId(list[focus[0]])});
                 if (focus) {
                     const moves = made.rows.children[focus[0]].querySelectorAll('.tgs-library-move'), target = moves[focus[1] < 0 ? 0 : 1];
                     (target.disabled ? moves[focus[1] < 0 ? 1 : 0] : target).focus();
@@ -336,8 +338,9 @@
             };
             const draw = () => {
                 chips.hidden = !list.length;
-                chips.replaceChildren(...list.map((code, index) => {
+                flow(chips, chip => chip.dataset.code, () => chips.replaceChildren(...list.map((code, index) => {
                     const chip = element('span', 'tgs-language-chip', named(code));
+                    chip.dataset.code = code;
                     const tail = element('b');
                     if (index) {
                         const forward = button('‹', '', () => { const next = list.slice(); next.splice(index - 1, 2, code, list[index - 1]); store(next); });
@@ -349,7 +352,7 @@
                     tail.appendChild(drop);
                     chip.appendChild(tail);
                     return chip;
-                }));
+                })));
                 const left = [...known.values()].filter(entry => !list.includes(entry.code));
                 const common = COMMON_LANGUAGES.map(code => left.find(entry => entry.code === code)).filter(Boolean);
                 const option = entry => { const item = element('option', '', entry.name); item.value = entry.code; return item; };
@@ -650,7 +653,12 @@
             cards: section => (pages[section]?.() || []).filter(Boolean),
             // Its page is open: what only that page needs is read now.
             shown: section => { if (section === 'notifications' && !entries && !reading) readNotifications(); },
-            dispose() { endEditing(); style.remove(); }
+            dispose() {
+                endEditing();
+                // The window is still to be seen as it goes.
+                if (window.TigerestMotion) TigerestMotion.afterwards(() => style.remove());
+                else style.remove();
+            }
         };
     }
 

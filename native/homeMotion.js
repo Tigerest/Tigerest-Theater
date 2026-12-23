@@ -9,7 +9,8 @@
     };
     const current = () => bindings?.viewManager?.currentViewInfo?.() || {};
     const path = () => current().contextPath || current().path || bindings?.router.currentViewPath?.() || '';
-    const effect = (kind, options) => window.TigerestHomeTransitions?.[kind]
+    // Under a native page nobody sees a flight, and the next click would wait for its end.
+    const effect = (kind, options) => !window.TigerestNativePages?.covering?.() && window.TigerestHomeTransitions?.[kind]
         ? window.TigerestHomeTransitions[kind](options) : Promise.resolve().then(options.navigate);
     // Emby and Jellyfin item detail pages; only Emby has virtual library lists.
     const isDetail = node => !!(node.matches?.('.view-item-item') || node.matches?.('.itemDetailPage'));
@@ -313,6 +314,8 @@
         get entry() { return entry; },
         get gallery() { return gallery; },
         get busy() { return !!window.TigerestHomeTransitions?.busy; },
+        // The library whose page is shown, for a work that a native page opens from it.
+        get library() { return bindings ? currentLibrary() : null; },
         setGallery(value) { gallery = value; if (value) readIndexes(); },
         reset() {
             ++revision; entry = libraryContext = pressedPoster = null; window.TigerestHomeTransitions?.cancel();

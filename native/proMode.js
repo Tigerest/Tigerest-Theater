@@ -974,7 +974,11 @@ function createProMode(player) {
         const box = el('div', 'content');
         box.appendChild(content);
         const footer = el('footer');
-        const close = () => { sheet.remove(); closeSheet = null; };
+        const close = () => {
+            closeSheet = null;
+            if (window.TigerestMotion) window.TigerestMotion.close(sheet, undefined, {to: '100% 0'});
+            else sheet.remove();
+        };
         dismiss.addEventListener('click', close);
         header.appendChild(dismiss);
         for (const [text, className, action] of buttons) {
@@ -985,6 +989,7 @@ function createProMode(player) {
         sheet.append(header, box, footer);
         side.appendChild(sheet);
         closeSheet = close;
+        window.TigerestMotion?.enter(sheet, {x: '100%', time: 220, easing: 'cubic-bezier(.32,.72,0,1)', fade: false});
         return sheet;
     }
 
@@ -1118,13 +1123,22 @@ function createProMode(player) {
         });
     });
 
+    // The rows are built again; each travels to its new place in the chain.
     function renderShaders() {
+        if (window.TigerestMotion) window.TigerestMotion.flow(shaderList, row => row.dataset.key, fillShaders);
+        else fillShaders();
+    }
+
+    function fillShaders() {
+        const seen = new Map();
         shaderList.replaceChildren();
         if (!shaderRows.length) shaderList.appendChild(el('p', 'note', '当前没有挂载着色器。'));
         shaderRows.forEach((row, index) => {
             const relative = row.path.slice(PRO_SHADER_PREFIX.length);
             const info = shaderInfo.get(relative) || {};
             const item = el('div', row.enabled ? 'shader' : 'shader off');
+            seen.set(row.path, (seen.get(row.path) || 0) + 1);
+            item.dataset.key = `${seen.get(row.path)} ${row.path}`;
             const toggle = el('input');
             toggle.type = 'checkbox';
             toggle.checked = row.enabled;
@@ -1595,7 +1609,12 @@ function createProMode(player) {
             const button = el('button', '', item.title);
             button.dataset.tab = item.id;
             button.setAttribute('aria-selected', String(item.id === tab));
-            button.addEventListener('click', () => { tab = item.id; buildTabs(); });
+            button.addEventListener('click', () => {
+                const rise = Math.sign(PRO_TABS.findIndex(other => other.id === item.id) - PRO_TABS.findIndex(other => other.id === tab)) * 10;
+                tab = item.id;
+                buildTabs();
+                if (rise) window.TigerestMotion?.enter(body, {x: rise, time: 160});
+            });
             tabs.appendChild(button);
             for (const group of item.groups) {
                 for (const raw of group.controls || []) if (!raw.custom) definitions.set(raw.key, define(raw));

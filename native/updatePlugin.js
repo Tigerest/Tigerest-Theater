@@ -29,13 +29,17 @@
         if (text != null) node.textContent = text;
         return node;
     }
+    function shut() {
+        if (dialog && window.TigerestMotion) window.TigerestMotion.close(dialog, () => {});
+        else dialog?.close();
+    }
     function close() {
         detailsOpen = false; backupOpen = false;
         if (state.status === 'available') {
             state = {...state, deferred:true};
             invoke('deferAppUpdate').catch(() => {});
         }
-        dialog?.close();
+        shut();
         mountEntry();
     }
     function createStyle() {
@@ -85,6 +89,10 @@
         for (let index=0;index<4;index++) { if (next[index] !== current[index]) return next[index] > current[index]; }
         return false;
     }
+    function entryLabel() {
+        return actionable() ? `客户端有新版本 ${state.version}，查看更新` : state.status==='downloading' ? '客户端更新正在下载，查看进度' : '客户端更新';
+    }
+    let toldLabel = '';
     function mountEntry() {
         if (disposed || !api || !document.body || !document.head) return;
         createStyle();
@@ -102,7 +110,8 @@
         if (!header && entry.parentElement !== document.body) document.body.appendChild(entry);
         entry.classList.toggle('tg-update-fallback',!header);
         entryDot.hidden=!actionable();
-        const label=actionable() ? `客户端有新版本 ${state.version}，查看更新` : state.status==='downloading' ? '客户端更新正在下载，查看进度' : '客户端更新';
+        const label=entryLabel();
+        if (label !== toldLabel) { toldLabel=label; global.TigerestNativePages?.refreshBar?.(); }
         entry.setAttribute('aria-label',label); entry.title=label;
         entry.setAttribute('aria-expanded',String(detailsOpen));
         // Pages that hide Emby's header (the poster wall) carry a copy of the entry of their own.
@@ -218,10 +227,14 @@
         const dismiss = status === 'available' ? element('span') : actions;
         if (status === 'available') {
             dismiss.className = 'tg-update-dismiss'; actions.appendChild(dismiss);
-            button('忽略本次更新','skip',async()=>{autoInstall=false;await invoke('skipAppUpdate');state={...state,status:'idle',version:''};detailsOpen=false;dialog.close();mountEntry();},dismiss);
+            button('忽略本次更新','skip',async()=>{autoInstall=false;await invoke('skipAppUpdate');state={...state,status:'idle',version:''};detailsOpen=false;shut();mountEntry();},dismiss);
         }
         button(status==='available'?'稍后':status==='downloading'?'后台下载':'关闭','close',close,dismiss);
-        if (!dialog.open) dialog.showModal();
+        if (!dialog.open) {
+            window.TigerestMotion?.finish(dialog);
+            dialog.showModal();
+            window.TigerestMotion?.open(dialog);
+        }
     }
     function receive(next) {
         if (disposed || !next || typeof next !== 'object') return;
@@ -272,7 +285,8 @@
         observer?.disconnect();entry?.remove();dialog?.remove();style?.remove();
         for (const copy of document.querySelectorAll('[data-tigerest-update]')) copy.hidden=true;document.removeEventListener('DOMContentLoaded',render);
     }
-    global.TigerestUpdate={start,check,open,close,destroy};
+    global.TigerestUpdate={start,check,open,close,destroy,
+        get shown() { return Boolean(entry) && !disposed; }, get actionable() { return actionable(); }, get label() { return entryLabel(); }};
     global._updatePlugin=class { constructor() { this.name='Update Plugin';this.type='input';this.id='updatePlugin';start(); } };
     document.addEventListener('DOMContentLoaded',render,{once:true});
     for (const type of touchEvents) document.addEventListener(type,touched,{capture:true,passive:true});

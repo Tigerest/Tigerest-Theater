@@ -7,6 +7,8 @@
         if(className)element.className=className;
         return element;
     };
+    // now: another account; nothing of the last one stays to be seen.
+    const shut=(panel,now)=>{if(window.TigerestMotion&&!now)window.TigerestMotion.close(panel);else{panel.close();panel.remove();}};
     // The home toolbar and the poster wall hide Emby's original header.
     const entryCopies=()=>[...(document.querySelectorAll?.('[data-tigerest-messages]')||[])];
     function bell(){
@@ -114,6 +116,10 @@
             });
             // A toolbar mounted after sign-in should not wait for the next session poll.
             this.mountEntry=()=>this.sync();
+            const messages=this;
+            // For a bar outside this page (nativePages.js).
+            window.TigerestMessages={get shown(){return Boolean(messages.sessionKey);},get unread(){return messages.unread;},
+                open(kind){messages.open(kind);return Boolean(messages.state);},report(item){messages.reportProblem(item);return Boolean(messages.reportForm);}};
             document.addEventListener('tigerest-message-entry-mounted',this.mountEntry);
         }
         session(){return Client.session(this.connectionManager.currentApiClient?.());}
@@ -135,6 +141,7 @@
                     this.diagnosticsScope=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
                     this.diagnosticsReady=systemCall(this.diagnosticsSystem,'setReportDiagnosticsScope',[this.diagnosticsScope]);
                 }
+                window.TigerestNativePages?.refreshBar?.();
             }
             if(!key)return;
             const host=window.TigerestServer?.headerActions?.()||document.querySelector('.headerRight');
@@ -160,6 +167,7 @@
                 entry.setAttribute('aria-label',label);
                 entry.toggleAttribute('data-unread',this.unread>0);
             }
+            window.TigerestNativePages?.refreshBar?.();
         }
         async refreshSummary(){
             if(!this.client.context||this.state?.loading||this.state?.busy)return;
@@ -212,7 +220,7 @@
             state.list=node('div');state.more=button('加载更多消息',()=>this.load(state,true));state.more.hidden=true;
             content.append(state.status,state.avatarStatus,state.list,state.more);shell.append(head,content);panel.appendChild(shell);
             panel.addEventListener('cancel',e=>{e.preventDefault();this.close();});
-            document.body.appendChild(panel);panel.showModal();
+            document.body.appendChild(panel);panel.showModal();window.TigerestMotion?.open(panel);
             this.load(state);
         }
         controls(state){
@@ -245,6 +253,7 @@
                 const data=kind==='reports'?await this.client.reports('all',cursor):await this.client.messages(kind,cursor);
                 if(!this.valid(state)||version!==state.version)return;
                 if(!more){state.avatarView?.clear();state.ids.clear();state.list.replaceChildren();}
+                const first=state.loadedKind!==kind;
                 state.loadedKind=kind;
                 if(kind==='replies'){
                     this.updateUnread(data);this.lastSummary=Date.now();
@@ -257,6 +266,7 @@
                 }
                 if(!state.ids.size)state.list.appendChild(node('p',kind==='sent'?'还没有发言，去喜欢的作品聊聊吧。':kind==='reports'?'还没有提交报错。':'还没有收到消息。','tm-empty'));
                 state.cursor=data.nextCursor;state.more.hidden=!state.cursor;
+                if(first)window.TigerestMotion?.arrive(state.list.children);
                 state.status.textContent=kind==='replies'?'未读消息 '+this.unread+' 条':kind==='reports'?'你提交过的问题与处理结果':'你发表过的评论和回复';
             }catch(error){if(version===state.version||error.status===401)this.error(state,error);}
             finally{if(this.valid(state)&&version===state.version){state.loading=false;this.controls(state);}}
@@ -362,7 +372,7 @@
             panel.setAttribute('aria-labelledby',heading.id);content.append(heading,button('关闭',()=>this.closeReportDetails()));
             const status=node('p','正在加载报错…','tm-status');status.setAttribute('role','status');content.appendChild(status);panel.appendChild(content);
             const state={panel,key:this.sessionKey};this.reportDetail=state;
-            panel.addEventListener('cancel',event=>{event.preventDefault();this.closeReportDetails();});document.body.appendChild(panel);panel.showModal();
+            panel.addEventListener('cancel',event=>{event.preventDefault();this.closeReportDetails();});document.body.appendChild(panel);panel.showModal();window.TigerestMotion?.open(panel);
             try{
                 const report=await this.client.report(id);
                 if(this.reportDetail!==state||state.key!==JSON.stringify(this.session()))return;
@@ -375,7 +385,7 @@
                 if(error.status===401)this.reset(true);else status.textContent=error.message;
             }
         }
-        closeReportDetails(){this.reportDetail?.panel.close();this.reportDetail?.panel.remove();this.reportDetail=null;}
+        closeReportDetails(now=false){if(this.reportDetail)shut(this.reportDetail.panel,now);this.reportDetail=null;}
         reportProblem(item){
             this.sync();if(this.client.public||!this.client.context||!item?.Id)return;
             if(this.reportForm){this.reportForm.panel.focus();return;}
@@ -467,7 +477,7 @@
                 }catch(error){if(valid()){if(error.status===401)this.reset(true);else status.textContent=error.message;}}
                 finally{if(valid()){state.busy=false;controls();}}
             });
-            panel.addEventListener('cancel',event=>{event.preventDefault();this.closeReportForm();});document.body.appendChild(panel);panel.showModal();description.focus();
+            panel.addEventListener('cancel',event=>{event.preventDefault();this.closeReportForm();});document.body.appendChild(panel);panel.showModal();description.focus();window.TigerestMotion?.open(panel);
         }
         // Silent report for faults the client detected itself. A separate client
         // keeps its request state and cooldowns apart from the report form.
@@ -516,23 +526,23 @@
             }
             return 'sent';
         }
-        closeReportForm(){
+        closeReportForm(now=false){
             const state=this.reportForm;this.reportForm=null;
             if(state){
                 clearInterval(state.retryTimer);state.attempt=null;state.diagnostics=null;
-                this.client.cancelReportRequests();state.panel.close();state.panel.remove();
+                this.client.cancelReportRequests();shut(state.panel,now);
             }
         }
-        close(){
-            this.closeReportDetails();
+        close(now=false){
+            this.closeReportDetails(now);
             const state=this.state;this.state=null;
-            if(state){state.unsubscribeAvatars?.();clearTimeout(state.avatarRetryTimer);state.avatarView?.clear();this.client.cancelRequests();++this.summaryVersion;state.panel.close();state.panel.remove();}
+            if(state){state.unsubscribeAvatars?.();clearTimeout(state.avatarRetryTimer);state.avatarView?.clear();this.client.cancelRequests();++this.summaryVersion;shut(state.panel,now);}
             const opener=this.opener?.isConnected&&!this.opener.hidden?this.opener:this.entry;this.opener=null;
             opener?.focus();
         }
         reset(block=false){
             const session=this.session(),key=(this.account?!!session?.token:Client.supported(session))?JSON.stringify(session):'';
-            this.close();this.closeReportForm();this.client.clear();++this.summaryVersion;
+            this.close(true);this.closeReportForm(true);this.client.clear();++this.summaryVersion;
             systemCall(this.diagnosticsSystem,'setReportDiagnosticsScope',['']);
             this.diagnosticsSystem=null;this.diagnosticsScope=null;this.diagnosticsReady=null;
             this.entry?.remove();this.entry=null;this.sessionKey='';this.unread=0;this.lastSummary=0;
