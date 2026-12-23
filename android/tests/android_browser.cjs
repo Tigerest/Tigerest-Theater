@@ -10,7 +10,8 @@ module.exports=async function(routes,work,{settings={}}={}){
   run('reverse','tcp:'+port,'tcp:'+port);run('shell','am','force-stop','top.tigerest.theater.debug');
   run('shell','am','start','-n','top.tigerest.theater.debug/top.tigerest.theater.MainActivity','--es','url',url);
   c=await connect();for(let i=0;i<150;i++){if(await c.evaluate('document.readyState==="complete"&&!!window.api'))break;await delay(100);}
-  for(const [section,values]of Object.entries(settings))for(const [key,value]of Object.entries(values))await c.evaluate(`api.settings.setValue(${JSON.stringify(section)},${JSON.stringify(key)},${JSON.stringify(value)})`);
+  // A setting only the desktop has, such as appearance.motion, is left out.
+  for(const [section,values]of Object.entries(settings))for(const [key,value]of Object.entries(values))await c.evaluate(`api.settings.setValue(${JSON.stringify(section)},${JSON.stringify(key)},${JSON.stringify(value)})`).catch(error=>{if(!/此设置不适用于安卓/.test(error))throw error;});
   await work({url,call:c.call,evaluate:c.evaluate,webengine:true});
  }finally{c?.close();run('reverse','--remove','tcp:'+port);await new Promise(r=>server.close(r));}
 };

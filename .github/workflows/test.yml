@@ -74,13 +74,13 @@ jobs:
     - name: Collect coverage
       run: |
         lcov --capture --directory build --output-file coverage.info \
-          --ignore-errors mismatch
+          --ignore-errors mismatch,inconsistent
         lcov --remove coverage.info \
           '/usr/*' '*/Qt/*' '*/external/*' '*/tests/*' '*/build/*' \
           --output-file coverage.info \
-          --ignore-errors unused \
+          --ignore-errors unused,inconsistent \
           --rc check_data_consistency=0
-        lcov --summary coverage.info --rc check_data_consistency=0 2>&1 | grep -v 'no data found' > coverage_summary.txt
+        lcov --summary coverage.info --ignore-errors inconsistent --rc check_data_consistency=0 2>&1 | grep -v 'no data found' > coverage_summary.txt
 
     - name: Save PR number
       if: github.event_name == 'pull_request'
