@@ -126,7 +126,7 @@ FocusScope {
     // Closer comes with an easing of its own: at first quicker, then hardly any more.
     readonly property real near: 1 + .06 * (1 - (1 - push) * (1 - push)) + .012      // the last bit is the room it gives way in
 
-    HoverHandler { id: over }
+    HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }      // a finger that slides off is not told of on a page at rest
     Picture {
         id: plate
         objectName: "hero-picture"

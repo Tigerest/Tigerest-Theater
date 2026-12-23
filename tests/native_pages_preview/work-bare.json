@@ -1,0 +1,4 @@
+[{"until": "page.landed !== false && page.pictures !== null", "is": true}, {"size": [420, 860]}, {"wait": 900},
+ {"eval": "[page.wide, page.drawn, page.scrolled].join()", "is": "false,false,false"},
+ {"eval": "(contentY = 40, 0)", "in": "work-scroll"}, {"wait": 60},
+ {"eval": "page.scrolled", "is": true}]

@@ -23,7 +23,7 @@ FocusScope {
     onData_Changed: list.show(items, seen ? FlowRepeater.Reorder : FlowRepeater.Enter)
     property bool seen: false
 
-    HoverHandler { id: over }
+    HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
     Picture { anchors.fill: parent; radius: today.phone ? 15 : Theme.radius.hero; color: Theme.panel; line: "#16ffffff"; topLight: .06; shadow: "#4d000000"; shadowBlur: 36; shadowAt: Qt.point(0, 12) }
 
     // ---- The heading

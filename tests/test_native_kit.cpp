@@ -293,7 +293,7 @@ private slots:
         QCOMPARE(turn({}, {0, 120}, Qt::NoScrollPhase), 1);          // a wheel with notches tells no points on Windows
     }
 
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     // Nothing of the window is in sight, for example because the program is hidden: Qt has no other word for that on a Mac.
     void aWindowOutOfSight()
     {

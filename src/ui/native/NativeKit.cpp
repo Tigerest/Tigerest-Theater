@@ -106,7 +106,7 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
         static const QElapsedTimer clock = [] { QElapsedTimer all; all.start(); return all; }();
         return one->timestamp() ? one->timestamp() : quint64(clock.elapsed()) + 1000;
     };
-    if (mac() && event->type() == QEvent::Expose) {
+    if (event->type() == QEvent::Expose) {
         const bool seen = static_cast<QWindow *>(watched)->isExposed();
         if (seen != m_seen) { m_seen = seen; emit seenChanged(); }
     }

@@ -58,7 +58,7 @@ FocusScope {
     onBareChanged: if (bare) Qt.callLater(() => { if (rail.bare) rail.focusOn(Math.min(rail.focusIndex, row.count - 1), rail.how) })
     onMostChanged: if (flick.contentX > most) glideTo(most)
 
-    HoverHandler { id: over }
+    HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
     Swipe {
         id: swipe
         anchors.fill: parent

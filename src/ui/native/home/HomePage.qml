@@ -484,7 +484,7 @@ FocusScope {
                 onSwitched: value => { page.due = "keep"; Ui.call("home.summary", {value: value}, (ok, result) => { if (!ok && page.due === "keep") page.due = ""; page.failed(ok, result) }) }
                 onOrganize: Ui.call("ui", {open: "homeOrganize", ratio: folders.shape()}, page.failed)
                 onRetry: Ui.call("home.retry", {}, page.failed)
-                HoverHandler { id: overKeep }
+                HoverHandler { id: overKeep; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
 
                 // Somebody sleeps on the row.
                 Picture {
@@ -524,7 +524,7 @@ FocusScope {
                 onChosenChanged: before = ids.indexOf(chosen)
                 onMore: page.openLibrary(row.library ? row.library.id : "")
                 onRetry: Ui.call("home.retry", {}, page.failed)
-                HoverHandler { id: overRecent }
+                HoverHandler { id: overRecent; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
             }
         }
     }

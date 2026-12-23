@@ -27,8 +27,9 @@ class NativeKit : public QObject
     // take the wheel as well. Elsewhere always, but for a second finger on the screen: then they pinch, and a Flickable
     // that takes one of them leaves the pinch without it. It has them again when all are gone.
     Q_PROPERTY(bool pulls READ pulls NOTIFY pullsChanged)
-    // Is anything of the window in sight? Only a Mac says no: when the program is hidden, which Qt has no word for there
-    // (Application.state is "inactive"), and when other windows lie over all of it.
+    // Is anything of the window in sight? Not while it is minimised or in the tray, also for a page made meanwhile. A Mac says
+    // no as well when the program is hidden, which Qt has no word for there (Application.state is "inactive"), and when other
+    // windows lie over all of it.
     Q_PROPERTY(bool seen READ seen NOTIFY seenChanged)
 public:
     enum Motion { Full, Calm, Off };

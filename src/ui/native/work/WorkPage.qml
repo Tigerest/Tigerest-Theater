@@ -15,7 +15,7 @@ FocusScope {
 
     // ---- For the stage ---------------------------------------------------------------------------
     readonly property bool ready: now.known || lost || now.title.length > 0
-    readonly property bool scrolled: scroll.contentY > (wide ? 12 : Math.max(12, heroHeight - stuckAt - 60))
+    readonly property bool scrolled: scroll.contentY > (wide || !drawn ? 12 : Math.max(12, heroHeight - stuckAt - 60))
     readonly property string ambient: now.pictures.ground || now.pictures.hero || now.pictures.poster
     readonly property string flyingPicture: hero.source || poster.source
     readonly property string posterPicture: cameFrom || now.pictures.poster
@@ -505,7 +505,7 @@ FocusScope {
     property real leanY: leans ? (over.point.position.y / heroHeight - .5) * -.012 : 0
     Behavior on leanX { NumberAnimation { duration: Theme.time(700, "play"); easing.type: Easing.OutCubic } }
     Behavior on leanY { NumberAnimation { duration: Theme.time(700, "play"); easing.type: Easing.OutCubic } }
-    HoverHandler { id: over }
+    HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
     property Item hero: heroA
     function show(picture) { if (hero.source !== picture) hero.source = picture }
 
