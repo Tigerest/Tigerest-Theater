@@ -45,6 +45,8 @@ FocusScope {
     readonly property alias crossing: flowing.running     // cards are passing each other
     Timer { id: flowing; interval: 430 }
     function deal(change) {
+        // Made ahead of time the days come one by one; the last of them deals.
+        for (let day = 0; day < columns.count; ++day) if (!columns.itemAt(day)) return;
         const now = days.map(day => day.items.map(at => keyOf(entries[at])).join()).join("|");
         if (change === FlowRepeater.Reorder && order !== now && !busy && Theme.motion !== Kit.Off) flowing.restart();
         order = now;
