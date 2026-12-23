@@ -96,6 +96,7 @@ local HANGING = '，。、！？；：」』）…,.!?)'
 -- letters goes to the next line whole, unless it is wider than a line.
 function stage.lines(value, size, wide, most)
 	local out, line, cut = {}, '', 0
+	if most < 1 then return out end
 	local function put(rest)
 		out[#out + 1] = line
 		line, cut = rest, 0

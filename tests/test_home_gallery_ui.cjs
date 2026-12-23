@@ -286,6 +286,31 @@ withBrowser(routes,async({evaluate,call})=>{
   g.cache.get('recent library2').at=0;await g.preview('library3');g.touching=true;await g.preview('library2');
   await wait(()=>g.cache.get('recent library2').at,'read again');await g.preview('library3');g.touching=false;await sleep(250);
   check(row.library.Id==='library3'&&g.cards===row.cards,'and not at all when another folder was chosen');
+  // Read again, but another folder is looked at before that was shown, and at once this one again: it is shown now, without
+  // asking a second time, with the same covers and the same work on show. Once it waits for a poster, once for the finger.
+  const decode=HTMLImageElement.prototype.decode,again=()=>fx.requests.filter(r=>r.query?.ParentId==='library2'&&r.query.Limit!==0).length;let came='';
+  fx.api.getItems=async(user,q,signal)=>{const page=await get(user,q,signal);return q.ParentId==='library2'&&page.Items.length?{Items:[work(came),...page.Items]}:page;};
+  const work=id=>({Id:id,Name:id,Type:'Movie',DateCreated:'2026-12-22',ImageTags:{Primary:'p'},BackdropImageTags:['b']});
+  try{
+   for(const by of ['poster','finger']){
+    came='library2-'+by;await g.preview('library3');g.cache.get('recent library2').at=0;g.touching=by==='finger';
+    if(by==='poster')HTMLImageElement.prototype.decode=function(){return this.closest('[data-item-id="'+came+'"]')?new Promise(()=>{}):decode.call(this);};
+    await g.preview('library2');await wait(()=>g.cache.get('recent library2').at,'read again');
+    const shown='library2-new';g.select(row.cards.findIndex(card=>card.item.Id===shown),false,0,'recent');
+    const cover=row.list.querySelector('[data-item-id="'+shown+'"]'),asked=again();
+    check(!ids().includes(came)&&g.source==='recent','not shown yet, waiting for the '+by);
+    await watch(()=>{g.preview('library3');g.preview('library2');check(!row.turning,'back before the row turned');g.touching=false;},()=>ids().includes(came),'shown after all, held back by the '+by);
+    const at=row.cards.findIndex(card=>card.item.Id===shown);
+    check(row.library.Id==='library2'&&row.cards===g.cache.get('recent library2').cards&&g.cards===row.cards&&g.index===at&&at>0&&row.list.children[at]===cover&&cover.classList.contains('is-selected'),'the work on show stays, with its cover: '+g.index);
+    check(again()===asked,'and nothing is read a second time: '+(again()-asked));
+   }
+   // Not under a finger that came back with it.
+   came='library2-later';await g.preview('library3');g.cache.get('recent library2').at=0;g.touching=true;await g.preview('library2');await wait(()=>g.cache.get('recent library2').at,'read again');
+   g.preview('library3');g.preview('library2');await sleep(350);check(!ids().includes(came),'nothing moves under the finger');
+   row.list.classList.add('tigerest-shelf-dragging');g.touching=false;await sleep(350);check(!ids().includes(came),'nor under a dragged card');
+   row.list.classList.remove('tigerest-shelf-dragging');await wait(()=>ids().includes(came),'but as soon as it is gone');
+  }finally{HTMLImageElement.prototype.decode=decode;fx.api.getItems=get;g.touching=false;row.list.classList.remove('tigerest-shelf-dragging');}
+  await g.preview('library3');g.cache.delete('recent library2');await g.preview('library2');await g.preview('library3');
   // Two folders not known yet, one right after the other: the wait is told.
   for(const id of ['library4','library5'])g.cache.delete('recent '+id);
   let answer=[];fx.api.getItems=async(user,q,signal)=>{if(/^library[45]$/.test(q.ParentId))await new Promise(r=>answer.push(r));return get(user,q,signal);};
@@ -346,6 +371,26 @@ withBrowser(routes,async({evaluate,call})=>{
   const reads=fx.requests.length;await fx.readAhead.call(g,g.generation);check(fx.requests.length===reads,'not again right after');
   await watch(()=>g.preview('library4'),()=>ids().includes('library4-new'),'a folder never looked at');
   check(!fx.requests.slice(reads).some(r=>r.query?.ParentId==='library4'),'without a request');
+  // Everything is old after a while elsewhere. A folder is looked at while it is read ahead, left and looked at again at
+  // once: what came ahead is shown, with the covers that were there, although the row's own reading was broken off.
+  await g.preview('library2');await g.preview('library3');for(const shelf of g.cache.values())shelf.read=Date.now();
+  const before=g.cache.get('recent library2'),known=before.nodes[0],load=g.data.load,answers=[];came='came-ahead';before.at=before.read=0;
+  g.data.load=(library,...rest)=>library.Id==='library2'?new Promise(r=>answers.push(()=>r(load.call(g.data,library,...rest)))):load.call(g.data,library,...rest);
+  fx.api.getItems=async(user,q,signal)=>{const page=await get(user,q,signal);
+   return q.ParentId==='library2'&&page.Items.length?{Items:[{Id:came,Name:'刚入库',Type:'Movie',DateCreated:'2026-12-22',ImageTags:{Primary:'p'},BackdropImageTags:['b']},...page.Items]}:page;};
+  try{
+   const reading=fx.readAhead.call(g,g.generation);await wait(()=>answers.length===1,'being read ahead');
+   await g.preview('library2');check(row.list.children[0]===known,'the old works at once');await wait(()=>answers.length===2,'and read again');
+   answers[0]();await reading;check(row.cards===before.cards&&g.cache.get('recent library2')!==before,'the reading ahead does not touch the row');
+   g.preview('library3');g.preview('library2');await wait(()=>ids().startsWith('came-ahead'),'what came ahead');
+   check(answers.length===2&&row.list.children[1]===known&&g.title.textContent===row.cards[1].item.Name,'the same covers, the work on show stays on show, and no third reading: '+answers.length);
+   // The same while the row still waits for the posters of the works it knew.
+   await g.preview('library3');const old=g.cache.get('recent library2');old.at=old.read=answers.length=0;came='came-later';
+   const next=fx.readAhead.call(g,g.generation);await wait(()=>answers.length===1,'being read ahead again');
+   const held=[];HTMLImageElement.prototype.decode=function(){return known.contains(this)?new Promise(r=>held.push(r)):decode.call(this);};
+   const look=g.preview('library2');answers[0]();await wait(()=>g.cache.get('recent library2')!==old,'it came');check(row.turning,'before the row turned');
+   await look;await wait(()=>ids().startsWith('came-later'),'what came meanwhile');held.forEach(r=>r());await next;check(answers.length===1,'read once: '+answers.length);
+  }finally{HTMLImageElement.prototype.decode=decode;fx.api.getItems=get;g.data.load=load;g.cache.delete('recent library2');}
   await g.preview('tigerest-favorites');`);
 
  // Coming back, a folder seen before may be looked at before the first row has answered.
@@ -380,6 +425,10 @@ withBrowser(routes,async({evaluate,call})=>{
   await wait(()=>row.label.textContent==='继续观看'&&row.cards.length===3&&!row.loading,'back to continue');
   // On Android the app's answer to the first choice can come after the second one was made.
   await wait(()=>jmpInfo.settings.home.summaryEntry==='continue','the choice back is saved');check(row.more.hidden,'continue has no page of its own');
+  // Both are known by now. Chosen back before the row turned: the last choice counts.
+  g.useSummary('favorites');check(row.turning&&row.label.textContent==='继续观看','on its way');g.useSummary('continue');await sleep(350);
+  check(row.label.textContent==='继续观看'&&row.cards.length===3&&!row.turning,'the last choice: '+row.label.textContent);
+  await wait(()=>jmpInfo.settings.home.summaryEntry==='continue','and is the one saved');
   row.switch.click();g.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   check(row.menu.hidden,'Escape closes the menu');`);
 

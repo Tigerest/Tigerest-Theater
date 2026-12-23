@@ -56,10 +56,12 @@ class StatsOverlayTests(unittest.TestCase):
         finally:
             self.mpv.mpv_free(ptr)
 
+    def command(self, *args):
+        array = (ctypes.c_char_p * (len(args) + 1))(*[arg.encode('utf-8') for arg in args], None)
+        self.assertGreaterEqual(self.mpv.mpv_command(self.handle, array), 0, args)
+
     def render(self, scenario):
-        command = (ctypes.c_char_p * 4)(b'script-message', b'tigerest-stats-probe',
-                                         scenario.encode(), None)
-        self.assertGreaterEqual(self.mpv.mpv_command(self.handle, command), 0)
+        self.command('script-message', 'tigerest-stats-probe', scenario)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             if self.prop('user-data/tigerest-stats-test/done') is True:
@@ -129,6 +131,77 @@ class StatsOverlayTests(unittest.TestCase):
         self.assertIn('@custom-vs: vapoursynth', output)
         self.assertIn('file=C:/private/rife/interpolate.vpy', output)
         self.assertIn('engine_path', output)
+
+    # With a page of the player open the video is small inside the page, and the page's title
+    # stands where the text begins otherwise (plugins/uosc/elements/TigerestStage.lua).
+    WINDOW = {'l': 0, 't': 0, 's': 1}
+    SETTINGS = {'l': .0333, 't': .18, 's': .64, 'clip': [.0333, .18, .6733, .82]}
+    NARROW = {'l': -.0667, 't': .18, 's': .64, 'clip': [.0333, .18, .2333, .82]}
+    NEXT_EPISODE = {'l': .0333, 't': .19, 's': .25, 'clip': [.0333, .19, .2833, .44]}
+
+    def shown(self):
+        return self.prop('user-data/tigerest-stats-test/shown') or {'text': '', 'writes': 0}
+
+    def stage(self, rect):
+        self.command('script-message', 'tigerest-stats-stage', json.dumps(rect))
+        time.sleep(.3)  # the video has arrived
+        return self.shown()['text']
+
+    def toggle(self, page):
+        self.command('script-binding', f'tigerest_stats_probe/display-page-{page}-toggle')
+        deadline = time.monotonic() + 5
+        while not self.shown()['text'] and time.monotonic() < deadline:
+            time.sleep(.02)
+        return self.shown()['text']
+
+    def check_place(self, text):
+        x, y, *clip = map(float, re.search(
+            r'\\pos\(([\d.]+),([\d.]+)\)\\clip\(([\d.]+),([\d.]+),([\d.]+),([\d.]+)\)', text).groups())
+        for got, part in zip(clip, (.0333 * 512, .18 * 288, .6733 * 512, .82 * 288)):
+            self.assertAlmostEqual(got, part, delta=.1)
+        self.assertTrue(clip[0] < x < clip[0] + 8 and clip[1] < y < clip[1] + 8, (x, y))
+        # 30 pixels of 1080 in the window
+        self.assertAlmostEqual(float(re.search(r'\\an7\\fs([\d.]+)', text)[1]), 8 * .64, delta=.01)
+
+    def test_the_text_stands_in_the_small_video_of_a_page(self):
+        window = self.toggle(1)
+        self.assertIn('\\an7\\fs8', window)
+        self.assertNotRegex(window, r'\\pos|\\clip')
+        self.check_place(self.stage(self.SETTINGS))
+        window = self.stage(self.WINDOW)
+        self.assertIn('\\an7\\fs8', window)
+        self.assertNotRegex(window, r'\\pos|\\clip')
+
+    def test_the_persistent_overlay_stands_there_too(self):
+        self.command('change-list', 'script-opts', 'append', 'tigerest_stats_probe-persistent_overlay=yes')
+        time.sleep(.2)
+        self.toggle(1)
+        self.check_place(self.stage(self.SETTINGS))
+
+    def test_lines_end_at_the_edge_of_the_video(self):
+        def lines(text):  # a break inside escaped text is a plain one
+            return re.split(r'\\N|\n', text)
+        window = lines(self.toggle(6))
+        narrow = lines(self.stage(self.NARROW))
+        self.assertGreater(len(narrow), len(window) * 1.5)
+        for line in narrow:
+            words = re.sub(r'{[^}]*}|\\h|\x92[at][01]', '', line)
+            wide = sum(.75 if ord(c) > 0x2e80 else .4 for c in words) * 8 * .64
+            self.assertLess(wide, .2 * 512, line)
+
+    def test_no_text_where_nothing_could_be_read_and_none_while_the_video_moves(self):
+        window = self.toggle(1)
+        for step in range(8):
+            rect = dict(self.NEXT_EPISODE, s=1 - step * .1)
+            self.command('script-message', 'tigerest-stats-stage', json.dumps(rect))
+            time.sleep(.02)
+        self.assertEqual(self.shown()['text'], '')
+        self.assertEqual(self.stage(self.NEXT_EPISODE), '')
+        writes = self.shown()['writes']
+        time.sleep(1.3)  # the text is written anew every second otherwise
+        self.assertEqual(self.shown()['writes'], writes)
+        self.assertIn('\\an7\\fs8', self.stage(self.WINDOW))
+        self.assertTrue(window)
 
 
 if __name__ == '__main__':

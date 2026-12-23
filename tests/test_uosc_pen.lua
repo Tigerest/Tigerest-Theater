@@ -99,4 +99,7 @@ for _, k in ipairs({1, 1.5, 2}) do
 end
 local none, text = frame(1, false, 1309, 64, 547, 952)
 assert(#none == 0 and text == '', 'page_frames=no draws none')
+-- An upright video leaves the plot no room on the page of the next episode. That was the end of uosc.
+assert(#stage.lines('一二三四五六七八九十', 20, 100, 0) == 0, 'no line where there is room for none')
+assert(#stage.lines('一二三四五六七八九十', 20, 100, 2) == 2, 'as many as there is room for')
 print('PASS a frame is four thin strips and nothing as large as the card')

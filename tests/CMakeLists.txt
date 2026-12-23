@@ -584,6 +584,14 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE} -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_mpv_stats_overlay.py")
     set_tests_properties(test_mpv_stats_overlay PROPERTIES TIMEOUT 60
       ENVIRONMENT "TIGEREST_STATS_MPV_DLL=${CMAKE_BINARY_DIR}/output/libmpv-2.dll")
+    add_test(NAME test_pro_escape
+             COMMAND ${Python3_EXECUTABLE} -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_pro_escape.py")
+    set_tests_properties(test_pro_escape PROPERTIES TIMEOUT 90
+      ENVIRONMENT "TIGEREST_STATS_MPV_DLL=${CMAKE_BINARY_DIR}/output/libmpv-2.dll")
+    add_test(NAME test_uosc_playback
+             COMMAND ${Python3_EXECUTABLE} -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_uosc_playback.py")
+    set_tests_properties(test_uosc_playback PROPERTIES TIMEOUT 90
+      ENVIRONMENT "TIGEREST_STATS_MPV_DLL=${CMAKE_BINARY_DIR}/output/libmpv-2.dll")
   endif()
   add_test(NAME test_mpv_runtime_deployment
            COMMAND ${Python3_EXECUTABLE} -B -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_mpv_runtime_deployment.py")
@@ -885,6 +893,10 @@ if(Node_EXECUTABLE)
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_native_settings_registration.js)
   add_test(NAME test_shortcut_editor
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_shortcut_editor.cjs)
+  add_test(NAME test_pro_escape_webengine
+           COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_pro_escape_ui.cjs
+                   $<TARGET_FILE:${MAIN_TARGET}> --webengine)
+  set_tests_properties(test_pro_escape_webengine PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
   add_test(NAME test_emby_apphost
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_emby_apphost.js)
   add_test(NAME test_library_search

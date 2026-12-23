@@ -47,6 +47,7 @@ local scripts = {
     ['profile_menu/apply-default'] = '切换到默认画质',
     ['profile_menu/apply-liveaction'] = '切换到真人画质',
     ['profile_menu/apply-aggressive-test'] = '切换到激进测试画质',
+    ['tigerest_pro/escape'] = '退出专业模式',
     ['profile_menu/open'] = '选择画质档位', ['emby_quality/open'] = '选择播放码率',
     ['uosc_danmaku/open_search_danmaku_menu'] = '搜索弹幕',
     ['uosc_danmaku/show_danmaku_keyboard'] = '开关弹幕',
@@ -85,7 +86,7 @@ local messages = {
 
 local prefixes = {['no-osd'] = true, ['osd-auto'] = true, ['osd-bar'] = true,
     ['osd-msg'] = true, ['osd-msg-bar'] = true, ['raw'] = true, ['expand-properties'] = true,
-    ['repeatable'] = true, ['nonrepeatable'] = true, ['async'] = true, ['sync'] = true}
+    ['repeatable'] = true, ['nonrepeatable'] = true, ['nonscalable'] = true, ['async'] = true, ['sync'] = true}
 
 local function describe(command)
     local normalized = command:match('^%s*(.-)%s*$')

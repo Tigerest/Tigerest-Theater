@@ -1813,7 +1813,7 @@
             // The work above goes with its row, also where the new one has none.
             if (this.source === kind) { this.cards = []; this.index = 0; }
             this.turnRow(row, library, known);
-            this.freshenRow(row, known, signal, current);
+            this.freshenRow(row, this.cache.get(key), signal, current);
             return true;
         }
         if (this.source === kind && this.cards.length) {
@@ -1861,7 +1861,7 @@
             () => this.valid(generation) && !signal.aborted && token === row.token);
     };
     Gallery.prototype.freshenRow = function (row, shelf, signal, current) {
-        if (shelf && Date.now() - shelf.at >= FRESH_MS) this.renewRow(row, row.library, signal, current);
+        if (shelf && (Date.now() - shelf.at >= FRESH_MS || shelf.cards !== row.cards)) this.renewRow(row, shelf, signal, current);
         else this.countRow(row.cards, signal, this.generation);
     };
     Gallery.prototype.turnRow = function (row, library, shelf) {
@@ -1881,14 +1881,18 @@
         }).catch(error => { if (error.name !== 'AbortError') console.warn('Tigerest Theater: unable to refresh home watch progress', error); });
     };
     // What the folder has by now, behind the works shown from before: only what
-    // differs changes, and the work on show stays on show.
-    Gallery.prototype.renewRow = async function (row, library, signal, current) {
-        const generation = this.generation, before = this.cache.get(shelfKey(row.kind, library));
+    // differs changes, and the work on show stays on show. It may have been read
+    // already, with another folder looked at before the row could show it.
+    Gallery.prototype.renewRow = async function (row, shelf, signal, current) {
+        const generation = this.generation, library = row.library;
         try {
-            const cards = await this.data.load(library, signal, this.order);
-            if (!current()) return;
-            const shelf = {cards, at: Date.now(), nodes: before?.nodes};
-            this.cache.set(shelfKey(row.kind, library), shelf);
+            if (Date.now() - shelf.at >= FRESH_MS) {
+                const cards = await this.data.load(library, signal, this.order);
+                if (!current()) return;
+                shelf = {cards, at: Date.now(), nodes: shelf.nodes};
+                this.cache.set(shelfKey(row.kind, library), shelf);
+            }
+            const cards = shelf.cards;
             await this.postersReady(row, this.coverNodes(row, shelf), POSTER_MS);
             // Not under a finger or a dragged card: it waits until they are gone, or another folder is looked at.
             while (current() && (this.touching || this.moving || row.list.classList.contains('tigerest-shelf-dragging')))
@@ -1921,7 +1925,7 @@
             try {
                 const cards = this.data.load(library, this.abort.signal, this.order);
                 this.ahead = {key, cards};
-                const shelf = {cards: await cards, at: Date.now()};
+                const shelf = {cards: await cards, at: Date.now(), nodes: known?.nodes};
                 shelf.read = shelf.at;
                 if (!this.valid(generation)) return;
                 if (this.cache.get(key) !== known) continue;   // looked at in the meantime
@@ -2074,7 +2078,7 @@
     Gallery.prototype.useSummary = function (value) {
         if (!this.valid() || !this.layoutRows) return;
         const Home = window.TigerestHomeData, next = Home.summaryEntry(value);
-        if (next.Id === this.rows.keep.library?.Id) return;
+        if (next.Id === this.summary?.Id) return;   // the row may still be turning to it
         saveHomeSetting('summaryEntry', next.kind === 'favorites' ? 'favorites' : 'continue');
         this.summary = next;
         this.candidates = this.candidates.map(library => everywhere(library) ? next : library);

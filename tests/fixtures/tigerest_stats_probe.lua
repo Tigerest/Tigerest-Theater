@@ -9,6 +9,7 @@ local props = {
     ['vo-configured'] = true,
     ['video-osd'] = true,
     ['osd-dimensions'] = {w=1920, h=1080, ml=0, mr=0, mt=0, mb=0},
+    ['osd-height'] = 1080,
     ['display-fps'] = '120.000',
     ['estimated-display-fps'] = '119.999',
     ['display-sync-active'] = false,
@@ -41,7 +42,18 @@ mp.add_key_binding = function(key, name, callback, opts)
     bindings[name] = callback
     return original_binding(key, name, callback, opts)
 end
-mp.osd_message = function(text) output = text end
+-- What stands in the window now, and how often it was written
+local writes = 0
+local function show(text)
+    output, writes = text, writes + 1
+    mp.set_property_native('user-data/tigerest-stats-test/shown', {text=text, writes=writes})
+end
+mp.osd_message = show
+mp.set_osd_ass = function(_, _, text) show(text) end
+-- As uosc tells where the video is while one of its pages is open
+mp.register_script_message('tigerest-stats-stage', function(rect)
+    mp.set_property_native('user-data/tigerest/stage/rect', require('mp.utils').parse_json(rect))
+end)
 
 local loaded, load_error = pcall(dofile, fixture_dir .. '/../../resources/mpv/plugins/stats.lua')
 mp.register_script_message('tigerest-stats-probe', function(scenario)

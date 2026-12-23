@@ -122,6 +122,11 @@ local pages = {}
 local scroll_bound = false
 local searched_text
 local tm_viz_prev = nil
+-- Tigerest: with a page of the player open the video is small inside it, and the text stands in
+-- the video. {left, top, right, bottom} in parts of the window; nil without a page.
+local stage = nil
+local stage_timer -- runs while the video moves: nothing is on show then
+local stage_hidden = false
 -- Save these sequences locally as we'll need them a lot
 local ass_start = mp.get_property_osd("osd-ass-cc/0")
 local ass_stop = mp.get_property_osd("osd-ass-cc/1")
@@ -236,6 +241,7 @@ local function generate_graph(values, i, len, v_max, v_avg, scale, x_tics)
         return ""
     end
 
+    x_tics = x_tics * (stage and stage.shrink or 1)
     local x_max = (len - 1) * x_tics
     local y_offset = border_size
     local y_max = font_size * 0.66
@@ -1590,11 +1596,57 @@ local function record_data(skip)
     end
 end
 
+-- Tigerest: puts the text into the small video. libass breaks lines at the edge of the window only,
+-- so they are broken here, and what does not fit below is left out.
+local function fit_stage(text)
+    local w, h = mp.get_osd_size()
+    local x, y, pad = stage[1] * 288 * w / h, stage[2] * 288, font_size * 0.6
+    local wide = ((stage[3] - stage[1]) * 288 * w / h - 2 * pad) / font_size
+    local out, used, tall, i = {}, 0, 0, 1
+    local plain, drawing = false, false -- inside no_ASS(), inside a graph
+    while i <= #text do
+        local mark = text:sub(i, i + #ass_stop - 1)
+        local token = (mark == ass_stop or mark == ass_start) and mark
+                      or not plain and (text:match("^{[^}]*}", i) or text:match("^\\[^\128-\255][\128-\191]*", i))
+                      or text:match("^[^\128-\191][\128-\191]*", i) or text:sub(i, i)
+        i = i + max(1, #token)
+        if token == mark then
+            plain = token == ass_stop
+        elseif token == "\n" or not plain and token == "\\N" then
+            tall, used = tall + (used > 0 and 1 or 0.5), 0 -- an empty line is half as high
+            if tall + 1 > stage.lines then break end
+        elseif not plain and #token > 2 and token:sub(1, 1) == "{" then
+            if token:find("\\p[01]") then drawing = token:find("\\p1") ~= nil end
+        elseif not drawing then
+            local char = token:byte() >= 224 and 0.78 or 0.5
+            if used + char > wide then
+                tall, used = tall + 1, 0
+                if tall + 1 > stage.lines then break end
+                out[#out+1] = plain and "\n" or "\\N"
+            end
+            used = used + char
+        end
+        out[#out+1] = token
+    end
+    return format("{\\pos(%.2f,%.2f)\\clip(%.2f,%.2f,%.2f,%.2f)}", x + pad, y + pad, x, y,
+                  stage[3] * 288 * w / h, stage[4] * 288) .. table.concat(out)
+end
+
+local clear_screen
+
 -- Call the function for `page` and print it to OSD
 local function print_page(page, after_scroll)
+    -- Tigerest: not while the video moves, and not where it is too small to read anything in it.
+    if stage_timer:is_enabled() or stage and stage.lines < 20 then
+        if not stage_hidden then clear_screen() end
+        stage_hidden = true
+        return
+    end
+    stage_hidden = false
     -- the page functions assume we start in ass-enabled mode.
     -- that's true for mp.set_osd_ass, but not for mp.osd_message.
     local ass_content = pages[page].f(after_scroll)
+    if stage and o.use_ass then ass_content = fit_stage(ass_content) end
     if o.persistent_overlay then
         mp.set_osd_ass(0, 0, ass_content)
     else
@@ -1618,6 +1670,15 @@ update_scale = function ()
     if not scale_with_video and osd_height > 0 then
         scale = 288 / osd_height
     end
+    -- Tigerest: smaller with the video of a page and so that the first page fits, but readable.
+    if stage and osd_height > 0 then
+        local natural = o.font_size * scale * osd_height / 288
+        local height = (stage[4] - stage[2]) * osd_height
+        local least = 13 * mp.get_property_number("display-hidpi-scale", 1)
+        local size = min(natural, max(least, min(natural * stage.s, height / 34)))
+        stage.shrink, stage.lines = size / natural, height / size - 1.2
+        scale = scale * stage.shrink
+    end
     font_size = o.font_size * scale
     border_size = o.border_size * scale
     shadow_x_offset = o.shadow_x_offset * scale
@@ -1628,7 +1689,7 @@ update_scale = function ()
     end
 end
 
-local function clear_screen()
+clear_screen = function()
     if o.persistent_overlay then mp.set_osd_ass(0, 0, "") else mp.osd_message("", 0) end
 end
 
@@ -1835,6 +1896,7 @@ display_timer = mp.add_periodic_timer(o.duration,
         end
     end)
 display_timer:kill()
+stage_timer = mp.add_timeout(0.08, function() update_scale() end, true)
 
 -- Single invocation key binding
 mp.add_key_binding(nil, "display-stats", function() process_key_binding(true) end,
@@ -1894,6 +1956,15 @@ end
 
 mp.observe_property("osd-height", "native", update_scale)
 mp.observe_property("osd-scale-by-window", "native", update_scale)
+-- Tigerest: the video moves in steps, up to 120 a second. The text is back when it has arrived.
+mp.observe_property("user-data/tigerest/stage/rect", "native", function(_, rect)
+    local clip = type(rect) == "table" and rect.s < 1 and rect.clip or nil
+    if not clip and not stage then return end
+    stage = clip and {clip[1], clip[2], clip[3], clip[4], s = rect.s, shrink = 1, lines = 0}
+    stage_timer:kill()
+    stage_timer:resume()
+    if display_timer:is_enabled() then print_page(curr_page) end
+end)
 
 local function update_property_cache(name, value)
     property_cache[name] = value

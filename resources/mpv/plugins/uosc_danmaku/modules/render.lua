@@ -392,25 +392,64 @@ function hide_danmaku_func()
 end
 
 local message_overlay = mp.create_osd_overlay('ass-events')
+local message_text -- while one is on show
 local message_timer = mp.add_timeout(3, function()
+    message_text = nil
     message_overlay:remove()
 end, true)
 
-function show_message(text, time)
-    message_timer.timeout = time or 3
-    message_timer:kill()
-    message_overlay:remove()
-    local message = string.format("{\\fn%s\\an%d\\pos(%d,%d)}%s", options.fontname, options.message_anlignment,
-       options.message_x, options.message_y, text)
+-- libass breaks lines at the edge of the window only. `room` is the width in heights of a line.
+local function broken(text, room)
+    local lines = {}
+    for line in (text .. '\\N'):gmatch('(.-)\\N') do
+        local out, used = '', 0
+        for char in line:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+            local wide = #char > 2 and 0.78 or 0.5
+            if used + wide > room then out, used = out .. '\\N', 0 end
+            out, used = out .. char, used + wide
+        end
+        lines[#lines + 1] = out
+    end
+    return table.concat(lines, '\\N')
+end
+
+-- A place in the window, taken into the picture: near an edge it keeps its distance, times `size`.
+local function inside(at, whole, from, to, size)
+    if at < whole / 4 then return math.floor(from * whole + at * size) end
+    if at > whole * 3 / 4 then return math.floor(to * whole - (whole - at) * size) end
+    return math.floor(from * whole + at * (to - from))
+end
+
+-- With a page open the notice stands in the small picture where it stands in the window otherwise:
+-- the page's title is in that corner. It is smaller with the picture, but has to be read.
+local function put_message()
     local width, height = 1920, 1080
     local ratio = osd_width / osd_height
     if width / height < ratio then
         height = width / ratio
     end
+    local x, y, text, style = options.message_x, options.message_y, message_text, ''
+    local edge = stage.s < 1 and stage.edge
+    if edge then
+        local smaller = math.max(stage.s, 0.5)
+        local size = smaller * mp.get_property_number('osd-font-size', 30) * height / 720
+        x, y = inside(x, width, edge[1], edge[3], smaller), inside(y, height, edge[2], edge[4], smaller)
+        text = broken(text, width * (edge[3] - edge[1]) * 0.94 / size)
+        style = string.format('\\fs%.1f\\clip(%.1f,%.1f,%.1f,%.1f)', size, edge[1] * width, edge[2] * height, edge[3] * width, edge[4] * height)
+    end
+    local message = string.format("{\\fn%s\\an%d\\pos(%d,%d)%s}%s", options.fontname, options.message_anlignment, x, y, style, text)
     message_overlay.res_x = width
     message_overlay.res_y = height
     message_overlay.data = message
     message_overlay:update()
+end
+
+function show_message(text, time)
+    message_timer.timeout = time or 3
+    message_timer:kill()
+    message_overlay:remove()
+    message_text = text
+    put_message()
     message_timer:resume()
 end
 
@@ -419,6 +458,7 @@ mp.observe_property('user-data/tigerest/stage/rect', 'native', function(_, rect)
     if rect.s == stage.s and rect.l == stage.l and rect.t == stage.t then return end
     stage.l, stage.t, stage.s, stage.edge = tonumber(rect.l) or 0, tonumber(rect.t) or 0, rect.s, rect.clip
     if ENABLED and COMMENTS ~= nil and shown and osd_height > 0 then render() end
+    if message_text then put_message() end
 end)
 mp.observe_property('osd-width', 'number', function(_, value) osd_width = value or osd_width end)
 mp.observe_property('osd-height', 'number', function(_, value) osd_height = value or osd_height end)
