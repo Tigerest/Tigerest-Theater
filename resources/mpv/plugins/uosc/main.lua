@@ -701,6 +701,22 @@ mp.register_event('end-file', function(event)
 		handle_file_end()
 	end
 end)
+-- A menu belongs to the playback that has stopped, and would lie over the next one. It is closed
+-- when mpv goes idle, and again when the next file starts, for one that a late answer has opened.
+-- A file that replaces another (the same episode in another quality) passes no idle: its menu stays.
+-- mpv calls this event deprecated, but a change of idle-active is lost where a file follows at once.
+local was_idle = false
+local function close_menu_after_idle()
+	if was_idle and Menu:is_open() then Menu:close(true) end
+end
+mp.register_event('idle', function()
+	was_idle = true
+	close_menu_after_idle()
+end)
+mp.register_event('start-file', function()
+	close_menu_after_idle()
+	was_idle = false
+end)
 mp.observe_property('playback-time', 'number', create_state_setter('time', function()
 	-- Create a file-end event that triggers right before file ends
 	file_end_timer:kill()

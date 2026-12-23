@@ -544,6 +544,11 @@ def test_native_player_composition() -> None:
             "<user-data/tigerest/pro/available>button:pro-mode" in read("resources/mpv/script-opts/uosc.conf") and
             (ROOT / "resources/mpv/plugins/tigerest_pro.lua").is_file() and (ROOT / "native/proMode.js").is_file(),
             "professional mode is not wired: page input, data script, page script or uosc button")
+    require("!leavesProMode && runLocalShortcut(" in read("src/player/MpvVideoItem.cpp") and
+            "'tigerest-pro-escape'" in read("resources/mpv/plugins/tigerest_pro.lua") and
+            '"tigerest-pro-escape"' in read("src/player/PlayerComponent.cpp") and
+            "player.proEscape?.connect(" in read("native/proMode.js"),
+            "Esc in the video stops playback in professional mode instead of leaving the mode")
     player = read("native/mpvVideoPlayer.js")
     require("getExternalSubtitleUrl" in player and "new URL(deliveryUrl, this._currentSrc).href" in player,
             "external subtitle URLs are not resolved for libmpv")

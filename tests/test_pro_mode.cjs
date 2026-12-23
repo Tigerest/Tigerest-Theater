@@ -921,6 +921,31 @@ async function until(check, label, limit = 150) {
             assert.equal(await evaluate('window.proTest.frames()'), 0, 'and the page hidden again');
             await evaluate('Promise.resolve(api.player.setVideoOnlyMode(false))');
 
+            // ---- Esc in the video: an open sheet, then the mode, and playback goes on --
+            // Through Qt, as the client's window gets it, and into mpv, whose own window has the keyboard after a click.
+            const escapes = {
+                Qt: () => evaluate('new Promise(done => api.nativePagesTest.key("Escape", "", done))'),
+                mpv: async () => { await command('keydown', 'ESC'); await command('keyup', 'ESC'); }
+            };
+            const escapeInMode = async () => ((await property('input-bindings')) || []).some(binding => binding.key === 'ESC' && binding.cmd.endsWith('tigerest_pro/escape'));
+            for (const [way, escape] of Object.entries(escapes)) {
+                await command('script-message', 'tigerest-pro-toggle');
+                await until(() => evaluate('window.tigerestProMode.isActive() && Boolean(window.proTest.button("+ 挂载着色器"))'), 'the mode, for Esc through ' + way);
+                await until(escapeInMode, 'the key in mpv');
+                await evaluate('window.proTest.button("+ 挂载着色器").click()');
+                await until(() => evaluate('Boolean(window.proTest.root().querySelector(".sheet"))'), 'the picker');
+                await evaluate('Promise.resolve(api.player.proFocus(true))');
+                await delay(200);
+                await escape();
+                await until(async () => !await evaluate('Boolean(window.proTest.root().querySelector(".sheet"))'), 'Esc through ' + way + ' closes the picker');
+                assert.equal(await evaluate('Promise.resolve(api.player.proModeActive())'), true, 'and leaves the mode on');
+                await escape();
+                await until(async () => !await evaluate('window.tigerestProMode.isActive()'), 'the next Esc through ' + way + ' leaves the mode');
+                await until(async () => !await escapeInMode(), 'the key given back');
+                assert.equal(await property('idle-active'), false, 'playback goes on');
+            }
+            assert.deepEqual(await boundTo('ESC'), ['stop'], 'and Esc stops playback again');
+
             await command('script-message', 'tigerest-pro-toggle');
             await until(() => evaluate('window.tigerestProMode.isActive()'), 'the mode once more');
             await evaluate('Promise.resolve(api.player.stop())');

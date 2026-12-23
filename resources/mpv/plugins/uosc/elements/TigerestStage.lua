@@ -19,6 +19,8 @@ local GROUND = 19 -- overlay-add's number for the light on the ground; the page'
 -- Lua: {l, t, s, clip} for the comments, in parts of the window. See uosc_danmaku's render.lua.
 local RECT_PROPERTY = 'user-data/tigerest/stage/rect'
 local PAGE_PROPERTY = 'user-data/tigerest/stage/page'
+-- Where mpv puts its own messages, and the bar it shows with some of them.
+local MESSAGES = {'osd-align-x', 'osd-align-y', 'osd-margin-x', 'osd-margin-y', 'osd-scale', 'osd-bar-align-x', 'osd-bar-align-y', 'osd-bar-w', 'osd-bar-h'}
 
 function TigerestStage:new() return Class.new(self) --[[@as TigerestStage]] end
 function TigerestStage:init()
@@ -59,6 +61,7 @@ function TigerestStage:init()
 		self.aspect = aspect
 		if stage.page and not stage.moving then
 			self:place(self:room(stage.page))
+			self:fit_messages()
 			self:ask_ground()
 		end
 	end)
@@ -74,13 +77,20 @@ function TigerestStage:init()
 		self:show_ground()
 		request_render()
 	end)
-	for _, name in ipairs({'sub-pos', 'sub-scale', 'sub-use-margins', 'background-color', 'image-subs-hdr-peak'}) do
+	for _, name in ipairs(itable_join({'sub-pos', 'sub-scale', 'sub-use-margins', 'background-color', 'image-subs-hdr-peak'}, MESSAGES)) do
 		self.home[name] = mp.get_property_native(name)
 		self:observe_mp_property(name, 'native', function(_, value)
+			if value == nil then return end
+			local known, lent = self:same(value, self.home[name]), self.lent[name]
+			for _, ours in ipairs(self.ours[name] or {}) do known = known or self:same(value, ours) end
+			if known then
+				-- An earlier value, written by someone else while a page has it, as update_margins() does.
+				if name:sub(1, 4) == 'osd-' and lent ~= nil and not self:same(value, lent) then mp.set_property_native(name, lent) end
+				return
+			end
 			-- Changed by someone else while it is on loan: that is what it goes back to.
-			if value == nil or self:same(value, self.home[name]) then return end
-			for _, ours in ipairs(self.ours[name] or {}) do if self:same(value, ours) then return end end
 			self.home[name], self.lent[name], self.ours[name] = value, nil, nil
+			if stage.page and not stage.moving and name:sub(1, 4) == 'osd-' then self:fit_messages() end
 		end)
 	end
 	self:register_mp_event('start-file', function() self:reset() end)
@@ -322,6 +332,30 @@ function TigerestStage:fit_subtitles()
 		self:lend('sub-pos', over and home > over and over or nil)
 	end
 end
+
+-- mpv's own messages (show-text) and its bar stand in the picture too, and are smaller with it. In
+-- the window's corner they would lie over the page's title. They have to be read: never less than half.
+function TigerestStage:fit_messages()
+	if not stage.page then
+		for _, name in ipairs(MESSAGES) do self:lend(name, nil) end
+		return
+	end
+	local r, home = self:room(stage.page), self.home
+	local size, wide = math.max(r[3] / self:whole()[3], 0.5), 720 * display.width / display.height
+	self:lend('osd-align-x', 'left')
+	self:lend('osd-align-y', 'top')
+	self:lend('osd-margin-x', math.min(300, round(r[1] * wide + config.osd_margin_x * size)))
+	self:lend('osd-margin-y', math.min(600, round(r[2] * 720 + config.osd_margin_y * size)))
+	self:lend('osd-scale', (home['osd-scale'] or 1) * size)
+	-- The bar has the place in the picture that it has in the window. Aligned is what it leaves free.
+	for name, side in pairs({['osd-bar-align-x'] = {'osd-bar-w', r[1], r[3]}, ['osd-bar-align-y'] = {'osd-bar-h', r[2], r[4]}}) do
+		local long = (home[side[1]] or 0) / 100
+		local before = ((home[name] or 0) + 1) / 2 * (1 - long)
+		self:lend(side[1], math.max(0.1, long * side[3] * 100))
+		self:lend(name, clamp(-1, 2 * (side[2] + before * side[3]) / (1 - long * side[3]) - 1, 1))
+	end
+end
+
 -- There by the pointer, or held by the key that shows everything.
 function TigerestStage:bar_there()
 	return self.clear or (Elements.controls and Elements.controls.min_visibility or 0) > 0.5
@@ -331,6 +365,7 @@ function TigerestStage:on_display()
 	if stage.page and not stage.moving then
 		if stage.can_open() then
 			self:place(self:room(stage.page))
+			self:fit_messages()
 			self:ask_ground()
 		else
 			self:leave(true)
@@ -351,7 +386,8 @@ function TigerestStage:light(on)
 	if on and not self.full_quality then
 		self.full_quality = {}
 		for name, value in pairs(LIGHT) do
-			self.full_quality[name] = mp.get_property_native(name)
+			-- As text: a cscale nobody has set reads as a number, and mpv does not take that back.
+			self.full_quality[name] = type(value) == 'table' and mp.get_property_native(name) or mp.get_property(name)
 			mp.set_property_native(name, value)
 		end
 	elseif not on and self.full_quality then
@@ -387,7 +423,8 @@ function TigerestStage:move_to(target, arrive)
 	stage.moving = true
 	self:hide_ground()
 	self:light(true)
-	self.mover = mp.add_periodic_timer(1 / math.min(120, math.max(24, mp.get_property_number('display-fps', 60))), function()
+	-- In brackets: where mpv does not know the rate it gives an error text as a second value.
+	self.mover = mp.add_periodic_timer(1 / math.min(120, math.max(24, (mp.get_property_number('display-fps', 60)))), function()
 		local now = mp.get_time()
 		local gone = now - before
 		progress, before = math.min(1, progress + math.max(math.min(1 / 60, gone), gone * 0.6) / MOVE), now
@@ -422,7 +459,11 @@ function TigerestStage:enter(page)
 	self:lend('background-color', '#' .. stage.tone)
 	self:fit_subtitles()
 	self:ask_ground()
-	self:move_to(self:room(page), function() if stage.page == page then fade_in(self) end end)
+	self:move_to(self:room(page), function()
+		if stage.page ~= page then return end
+		self:fit_messages()
+		fade_in(self)
+	end)
 	Elements:trigger('tigerest_page', page)
 	return true
 end
@@ -434,6 +475,7 @@ function TigerestStage:leave(at_once)
 	self:hide_ground()
 	mp.set_property_native(PAGE_PROPERTY, '')
 	self:fit_subtitles()
+	self:fit_messages()
 	Elements:trigger('tigerest_page', nil)
 	-- The window or the video may have changed on the way: the picture fills what is there now.
 	local function home()

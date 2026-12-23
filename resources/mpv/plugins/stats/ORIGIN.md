@@ -23,6 +23,12 @@ Tigerest change (2026-10-27): `plot_perfdata` defaults to on, so page 2 draws a
 timing graph beside each rendering pass. At 4K 240 Hz on an RTX 4090 the graphs
 added about 17 µs of overlay GPU time per frame and no measurable CPU over the
 text-only page; `script-opts=stats-plot_perfdata=no` restores the upstream view.
+Tigerest change (2026-12-24): while a page of the player is open
+(`user-data/tigerest/stage/rect`, published by uosc) the text stands inside the small
+video instead of over the page. It shrinks with the video, but not below 13 logical
+pixels; lines end at the edge of the video, lines that do not fit below are left out,
+and where fewer than 20 fit nothing is shown until the page closes. Without a page the
+output is byte for byte what it was.
 Shader names, API property names, rendering pass data, graphs, scrolling and the
 upstream script-binding names remain intact. Native RIFE inference time is not
 fabricated or derived from rendering timing.

@@ -65,7 +65,7 @@ QList<Action> buildActions()
   add("pause", "playback", QStringLiteral("暂停 / 继续"), "cycle pause", keys({"SPACE", "p"}), "pause", QString(),
       QStringLiteral("双击画面也可以暂停 / 继续。"));
   add("stop", "playback", QStringLiteral("停止并返回媒体库"), "stop", keys({"ESC", "q", "Q"}), "stop", QString(),
-      QStringLiteral("播放器菜单打开时，Esc 先关闭菜单。"));
+      QStringLiteral("播放器菜单打开时，Esc 先关闭菜单；专业模式里，Esc 先退出专业模式。"));
   add("fullscreen", "playback", QStringLiteral("全屏 / 退出全屏"), "cycle fullscreen", keys({"F11"}), "fullscreen");
   add("prev-episode", "playback", QStringLiteral("上一集"), "script-binding uosc/prev", keys({"<"}), "", uosc,
       QStringLiteral("按 Emby 播放队列切换。"));

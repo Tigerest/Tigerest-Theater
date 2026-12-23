@@ -408,6 +408,9 @@ Q_SIGNALS:
   // For the window: whether the mode is on and the page's video area.
   void proLayoutChanged(bool active, int x, int y, int w, int h);
   void proFocusRequested(bool video);
+  // Esc in the video while the mode is on (plugins/tigerest_pro.lua). The page
+  // answers as to its own Esc: an open sheet closes, otherwise the mode ends.
+  void proEscape();
   // Published by plugins/tigerest_pro.lua twice a second while the mode is on.
   // Windows: the client hides the pointer over the video itself (MpvVideoItem),
   // by mpv.conf's cursor-autohide and not on one of uosc's controls.
@@ -667,7 +670,10 @@ private:
   bool m_rangeReported = false;
   int m_osdWidth = 0, m_osdHeight = 0;
   quint64 m_rangeNoticeGeneration = 0;
+  QString m_rangeNotice;   // its text while it is on show
+  QVariantMap m_stageRect; // where uosc has put the video (RangeNotice.h)
   void reportDynamicRange();
+  void showRangeNotice();
   bool m_playbackCanceled;
   bool m_replacementPending = false;
   QString m_playbackError;

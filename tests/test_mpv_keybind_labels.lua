@@ -9,6 +9,7 @@ return function(root)
         {'set speed 1.0', '恢复正常倍速'},
         {'script-binding profile_menu/apply-default', '切换到默认画质'},
         {'script-binding uosc/keybinds', '查看快捷键'},
+        {'nonscalable script-binding tigerest_pro/escape', '退出专业模式'},
         {'script-binding commands/open', '打开 MPV 控制台'},
         {'script-binding stats/display-page-2', '显示帧处理统计'},
         {'cycle sub down', '切换字幕轨道（反向）'},

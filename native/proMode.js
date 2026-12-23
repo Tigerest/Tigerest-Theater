@@ -2374,6 +2374,7 @@ function createProMode(player) {
         host.addEventListener(type, event => event.stopPropagation());
     }
 
+    const stepBack = () => { if (closeSheet) closeSheet(); else player.setProMode(false); };
     // While the mode is on, no key reaches the page underneath.
     const onKey = event => {
         if (!active) return;
@@ -2388,8 +2389,7 @@ function createProMode(player) {
         const bound = shortcutKeys.get(keyName || '') || '';
         if (event.key === 'Escape' || bound === 'pro-mode') {
             event.preventDefault();
-            if (closeSheet) closeSheet();
-            else player.setProMode(false);
+            if (!event.repeat) stepBack();
         } else if (bound === 'pause' && !(inside && target.matches('input, select, button'))) {
             event.preventDefault();
             player.proTogglePause();
@@ -2402,6 +2402,8 @@ function createProMode(player) {
     player.proOptions.connect(applyOptions);
     player.proStats.connect(applyStats);
     player.proLoad?.connect(applyLoad);
+    // Esc while the video has the keyboard.
+    player.proEscape?.connect(stepBack);
     player.proSetFailed.connect((key, message) => {
         if (key === 'vfg') {
             notify(`VFG 没有启动：${message}`, true);

@@ -162,16 +162,32 @@ local function update_button()
 	}))
 end
 
+-- 模式开着时 Esc 先退出模式，再按一次才停止播放；面板里有打开的小页时先关小页，由网页决定。
+-- 松开时才算：一直按着 Esc，系统会继续发重复的按键，退出后键盘已经回到客户端窗口，那里的 Esc 是停止播放。
+local function on_escape(key)
+	if key.event == 'up' or key.event == 'press' then mp.commandv('script-message', 'tigerest-pro-escape') end
+end
+
+-- 后绑定的按键优先：之后打开的菜单和统计页自己先收到 Esc。进入模式时已经开着的菜单，等它关了再绑定。
+local function bind_escape(_, menu)
+	if menu ~= nil then return end
+	mp.unobserve_property(bind_escape)
+	mp.add_forced_key_binding('ESC', 'escape', on_escape, {complex = true})
+end
+
 local function set_active(value)
 	value = value == true
 	if value == active then return end
 	active = value
 	observe_watched()
 	if active then
+		mp.observe_property('user-data/uosc/menu/type', 'native', bind_escape)
 		stats_timer = mp.add_periodic_timer(STATS_INTERVAL, publish_stats)
 		publish_stats()
 		schedule_options()
 	elseif stats_timer then
+		mp.unobserve_property(bind_escape)
+		mp.remove_key_binding('escape')
 		stats_timer:kill()
 		stats_timer = nil
 	end

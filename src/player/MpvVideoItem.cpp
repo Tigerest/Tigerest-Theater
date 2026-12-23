@@ -823,7 +823,10 @@ void MpvVideoItem::keyPressEvent(QKeyEvent* event)
     // table in some embedding modes, so these do not rely on it.
     const QString raw = keyName(event);
     const QString key = PlaybackShortcuts::normalizeKey(raw);
-    if (!key.isEmpty() && runLocalShortcut(shortcutAction(key))) {
+    // In professional mode Esc leaves the mode, whatever it does otherwise:
+    // tigerest_pro.lua has the key in mpv, below an open menu or stats page.
+    const bool leavesProMode = key == QStringLiteral("ESC") && m_player && m_player->proModeActive();
+    if (!key.isEmpty() && !leavesProMode && runLocalShortcut(shortcutAction(key))) {
         m_localKeys.insert(event->key());
         event->accept();
         return;

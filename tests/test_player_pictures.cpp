@@ -15,6 +15,7 @@
 #include <QtTest>
 #include "player/PageGround.h"
 #include "player/PlayerPixels.h"
+#include "player/RangeNotice.h"
 #include "player/SeekPreviews.h"
 
 class TestPlayerPictures : public QObject
@@ -343,6 +344,24 @@ private slots:
     QCOMPARE(QFileInfo(file).size(), qint64(lines.value("from").toInt()) + (2 * lines.value("reach").toInt() * 2 + 4 * 100) * 4);
     page.clear();
     QVERIFY(!QFile::exists(file));
+  }
+
+  // The notice of HDR or SDR output belongs to the video: over a page it would lie on its titles.
+  void rangeNoticeStandsInTheVideo()
+  {
+    const QString text = QStringLiteral("SDR 播放\n片源 1920×1080");
+    const QStringList window{"osd-overlay", "47", "ass-events",
+      QStringLiteral("{\\an9\\pos(3768,72)\\fs54\\bord4\\shad0\\1c&HFFFFFF&\\3c&H000000&\\3a&H40&}SDR 播放\\N片源 1920×1080"), "3840", "2160", "10"};
+    QCOMPARE(rangeNoticeOverlay(text, 3840, 2160, {}), window);
+    QCOMPARE(rangeNoticeOverlay(text, 3840, 2160, {{"l", 0}, {"t", 0}, {"s", 1}}), window);
+    // The settings: the video from (128, 389) to (2586, 1771)
+    const QVariantMap page{{"l", 0.033333}, {"t", 0.18}, {"s", 0.64}, {"clip", QVariantList{0.033333, 0.18, 0.673333, 0.82}}};
+    QVERIFY2(rangeNoticeOverlay(text, 3840, 2160, page)[3].startsWith(QStringLiteral("{\\an9\\pos(2540,435)\\clip(128,389,2586,1771)\\fs35\\bord2")),
+      qPrintable(rangeNoticeOverlay(text, 3840, 2160, page)[3]));
+    // The next episode: a quarter of the window, but half the size, and never below 14 pixels
+    const QVariantMap next{{"s", 0.25}, {"clip", QVariantList{0.033333, 0.19, 0.283333, 0.44}}};
+    QVERIFY(rangeNoticeOverlay(text, 3840, 2160, next)[3].contains(QStringLiteral("\\fs27\\")));
+    QVERIFY(rangeNoticeOverlay(text, 1280, 720, next)[3].contains(QStringLiteral("\\fs14\\")));
   }
 };
 
