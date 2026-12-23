@@ -60,7 +60,7 @@ final class WebHostTests: XCTestCase {
                 field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
                 let current = field.value as? String ?? ""
                 field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current == "服务器地址" ? 0 : current.count) + base + server)
-                app.buttons["连接服务器"].tap()
+                tapOnceStill(app.buttons["连接服务器"])
                 let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "皮肤夹具 " + server + " ")).firstMatch
                 func reads(_ visit: Int, _ parts: [String]) -> String {
                     let end = Date().addingTimeInterval(30)
@@ -84,6 +84,17 @@ final class WebHostTests: XCTestCase {
             }
             app.terminate()
         }
+    }
+    /// iPad: the keyboard comes up only after the text is typed and pushes the sheet up by a
+    /// quarter of the screen. A tap aimed before that lands beside the button.
+    @MainActor private func tapOnceStill(_ button: XCUIElement) {
+        var frame = button.frame, since = Date()
+        let end = Date().addingTimeInterval(8)
+        while Date() < end, Date().timeIntervalSince(since) < 1 {
+            Thread.sleep(forTimeInterval: 0.2)
+            if button.frame != frame { frame = button.frame; since = Date() }
+        }
+        button.tap()
     }
     @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
@@ -113,7 +124,7 @@ final class WebHostTests: XCTestCase {
             app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
             XCTAssertTrue(app.textFields["服务器地址"].waitForExistence(timeout: 5))
             XCTAssertTrue((app.textFields["服务器地址"].value as? String)?.contains("selection-old") == true)
-            enter(base + failedServer); app.buttons["连接服务器"].tap()
+            enter(base + failedServer); tapOnceStill(app.buttons["连接服务器"])
             if failedServer == "selection-delayed" {
                 Thread.sleep(forTimeInterval: 1)
             } else {
@@ -133,9 +144,9 @@ final class WebHostTests: XCTestCase {
         XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 0.8)
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap(); enter(base + "selection-denied")
-        app.buttons["连接服务器"].tap()
+        tapOnceStill(app.buttons["连接服务器"])
         XCTAssertTrue(app.staticTexts["连接错误"].waitForExistence(timeout: 15))
-        enter(base + "selection-new"); app.buttons["连接服务器"].tap()
+        enter(base + "selection-new"); tapOnceStill(app.buttons["连接服务器"])
         XCTAssertTrue(app.staticTexts["事务页面 selection-new 就绪"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.webViews.staticTexts[identity].exists)
         app.webViews.buttons["检查新页历史"].tap()
@@ -162,12 +173,12 @@ final class WebHostTests: XCTestCase {
             let current = field.value as? String ?? ""
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current == "服务器地址" ? 0 : current.count) + url)
         }
-        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap(); enter(base + "selection-home"); app.buttons["连接服务器"].tap()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap(); enter(base + "selection-home"); tapOnceStill(app.buttons["连接服务器"])
         XCTAssertTrue(app.staticTexts["事务页面 selection-home 就绪"].waitForExistence(timeout: 15))
         app.webViews.buttons["切换服务器"].tap()
         XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 0.8)
-        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap(); enter(base + "selection-away"); app.buttons["连接服务器"].tap()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap(); enter(base + "selection-away"); tapOnceStill(app.buttons["连接服务器"])
         XCTAssertTrue(app.staticTexts["事务页面 selection-away 就绪"].waitForExistence(timeout: 15))
 
         fixture("silence/selection-away")
@@ -201,7 +212,7 @@ final class WebHostTests: XCTestCase {
             let old = field.value as? String ?? ""
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old == "服务器地址" ? 0 : old.count) + base + suffix)
             XCTAssertEqual(field.value as? String, base + suffix)
-            app.buttons["连接服务器"].tap()
+            tapOnceStill(app.buttons["连接服务器"])
         }
         func chooser() {
             Thread.sleep(forTimeInterval: 0.8) // Let the previous sheet finish dismissing.
@@ -239,7 +250,7 @@ final class WebHostTests: XCTestCase {
         XCTAssertFalse(app.buttons["server.connect." + oldKey].exists)
         app.buttons["管理配置档"].tap()
         let name = app.textFields["名称"]; XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("History isolation")
-        app.buttons["创建"].tap()
+        tapOnceStill(app.buttons["创建"])
         XCTAssertTrue(app.buttons["连接自建 Emby / Jellyfin 服务器"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["已连接的服务器"].exists)
         app.buttons["管理配置档"].tap()
