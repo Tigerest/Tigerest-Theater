@@ -22,6 +22,7 @@ MouseArea {
     function way(point) { return -(sideways ? point.x : point.y) }
     enabled: Kit.mac
     acceptedButtons: Qt.NoButton
+    cursorShape: undefined                         // what is under it says which; left out it would be the arrow
     onWheel: event => {
         const phased = event.phase !== Qt.NoScrollPhase;
         // Points without a phase: a mouse whose wheel is made smooth by a program. Each event stands for itself.

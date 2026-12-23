@@ -280,6 +280,16 @@ private slots:
         QCOMPARE(turn({}, {}, Qt::ScrollEnd), 0);
         QCOMPARE(turn({5, 0}, {10, 0}, Qt::ScrollBegin), 1);
         QCOMPARE(turn({0, -30}, {0, -60}, Qt::ScrollMomentum), 0);
+        // While that runs out a key or the release of a button asks: the end of it is nobody's wish either.
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_Menu, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &key);
+        QCOMPARE(touched.size(), 1);
+        touched.clear();
+        QCOMPARE(turn({}, {}, Qt::ScrollEnd), 0);
+        QCOMPARE(turn({0, -9}, {0, -18}, Qt::ScrollBegin), 1);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(5, 5), QPointF(5, 5), QPointF(5, 5), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &release);
+        QCOMPARE(turn({0, -2}, {0, -4}, Qt::ScrollEnd), 0);
         QCOMPARE(turn({}, {0, 120}, Qt::NoScrollPhase), 1);          // a wheel with notches tells no points on Windows
     }
 

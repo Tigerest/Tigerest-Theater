@@ -1,0 +1,8 @@
+[
+ {"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 8000}, {"wait": 600},
+ {"move": "hero-primary"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "folder-anime"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "today-anime-0/0"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "keep-anime-0"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "bar-settings"}, {"wait": 60}, {"cursor": "hand"}
+]

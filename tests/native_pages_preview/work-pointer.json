@@ -1,0 +1,7 @@
+[
+ {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 12000}, {"wait": 300},
+ {"move": "work-play"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "season-show-s2"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "tab-cast"}, {"wait": 60}, {"cursor": "hand"},
+ {"move": "episode-show-s1-e1"}, {"wait": 60}, {"cursor": "hand"}
+]

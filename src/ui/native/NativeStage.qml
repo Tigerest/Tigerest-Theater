@@ -456,7 +456,7 @@ FocusScope {
             function shut() { running = Kit.wheelGesture(); Kit.turnedTo(stage.page) }
             objectName: "wheel-gate"
             anchors.fill: parent; z: 20
-            acceptedButtons: Qt.NoButton
+            acceptedButtons: Qt.NoButton; cursorShape: undefined      // the pointer is what the things below say; left out it would be the arrow
             // A wheel with notches does not run on by itself: whoever goes on turning it means the new page. Windows tells no
             // phase for a touchpad either, but parts of a notch.
             function notched(wheel) { return wheel.phase === Qt.NoScrollPhase && (Qt.platform.os === "osx" || !Kit.wheelInParts()) }

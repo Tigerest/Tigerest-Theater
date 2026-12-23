@@ -102,7 +102,7 @@ private:
     int m_wheelGesture = 0;
     quint64 m_wheelAt = 0;
     bool m_wheelFine = false, m_wheelParts = false, m_wheelRunsOut = false;
-    QPointF m_slip;                                          // how far the fingers went since they lie there or a button went down
+    QPointF m_slip;                                          // how far the fingers went since they lie there, or since a button or a key
     // The stroke: how far it went until its way was known, and whose it is.
     QPointF m_strokeBy;
     bool m_strokeKnown = false, m_strokeTaken = false;

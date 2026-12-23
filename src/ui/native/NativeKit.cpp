@@ -150,12 +150,15 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
     // Somebody does something. Not what runs on after the fingers have left the touchpad, and not fingers that only lie there: a click
     // with two of them asks for a menu, and a Mac tells when they come and when they go, with nothing or a point or two in it.
     bool wish = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress;
-    if (event->type() == QEvent::MouseButtonPress) m_slip = {};
+    if (wish || event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::KeyRelease) m_slip = {};      // any of them may ask for the menu
     if (event->type() == QEvent::Wheel) {
         const auto *wheel = static_cast<QWheelEvent *>(event);
         if (wheel->phase() == Qt::ScrollBegin) m_slip = {};
         if (wheel->phase() == Qt::NoScrollPhase) wish = !wheel->angleDelta().isNull() || !wheel->pixelDelta().isNull();
-        else if (wheel->phase() != Qt::ScrollMomentum) wish = std::max(std::abs((m_slip += wheel->pixelDelta()).x()), std::abs(m_slip.y())) >= 4;
+        else if (wheel->phase() != Qt::ScrollMomentum && !wheel->pixelDelta().isNull()) {
+            m_slip += wheel->pixelDelta();
+            wish = std::max(std::abs(m_slip.x()), std::abs(m_slip.y())) >= 4;
+        }
     }
     if (wish) emit touched();
     if (event->type() == QEvent::Wheel) {

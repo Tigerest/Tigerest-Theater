@@ -66,6 +66,7 @@ One object each; `ms` is how long it takes. A place is `[x, y]`, the `objectName
 | `{"shot": "name"}` | a picture in `--shots` |
 | `{"film": "name", "count": 12, "ms": 600}` | pictures of what the next steps do, saved at the end |
 | `{"size": [w, h]}` | after it a `wait`: items in rows get their places with the next frame |
+| `{"cursor": "hand"}` | what the pointer looks like: `arrow` `hand` `text` |
 | `{"still": 0, "ms": 1000}` | at most so many frames are drawn in that time |
 | `{"mark": "scroll"}` … `{"mark": ""}` | a part for `--bench` |
 

@@ -110,7 +110,7 @@ FocusScope {
     readonly property Item focused: Window.activeFocusItem
     readonly property bool byKeys: focused !== null && focused.visualFocus === true && body.activeFocus
     // Nor does it in a window that nobody sees: minimised, in the tray, or hidden with the whole program.
-    property bool unseen: false
+    property bool unseen: Window.visibility === Window.Minimized                 // it may be so already when the page is made
     Connections { target: page.Window.window; function onVisibilityChanged(now) { page.unseen = now === Window.Hidden || now === Window.Minimized } }
     readonly property bool turnsByItself: current && !busy && !unseen && Kit.seen && Application.state !== Qt.ApplicationHidden && Theme.motion !== Kit.Off && hero.ready && hero.count > 1 && !hero.hovered && !keep.hovered && !recent.hovered
         && !byKeys && !folders.pulling && !recent.waits && !Ui.openMenu && !area.moving && !keep.moving && !recent.moving && !covered
