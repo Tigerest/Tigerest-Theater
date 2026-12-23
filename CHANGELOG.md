@@ -1,5 +1,38 @@
 # 更新记录
 
+## v3.3.7 — 2026-12-23
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.7 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.7 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.7 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.7 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+五个平台一起更新到 3.3.7。Apple TV 没有功能改动。完整说明见[发布说明](docs/releases/2026-12-23-v3.3.7.md)。
+
+- **新的播放界面（Windows、Mac）：**
+  - 控制条重新排过：鼠标靠近画面底部或顶部时上下两排一起展开，离开就收起。原来的按钮都在。
+  - 「选集」「设置」和片尾的「下一集」都在缩小的画面旁边打开，边看边选、边看边调。
+  - 新增进度条预览图（用 Emby 服务器生成好的图）和画面左边的亮度滑杆；倍速平时只显示数字，鼠标移上去才出现刻度条，可以直接点。
+  - 连接 Jellyfin 时，选集页暂时只有集名和集号，没有下一集页和进度条预览图。
+- **专业模式（Windows、Mac）：** 「测 15 秒」并排比较两次的帧率、渲染耗时、占用和丢帧；「细节」放大看画面的九个位置；「掉拍」改按真正跳过的刷新来算，画面流畅时不再显示 7%～10%。
+- **特别篇的播放顺序（Windows、Mac、Android、iPhone／iPad，连接 Emby 时）：** 按集号播放，不再是 E2、E1、E4、E3；从某一集开始播放时，续集性质的特别篇接在它所属的那一季后面。
+- **选集列表和作品页（同上）：** 接着看到一半的那一集时，列表里也有这一季前面的集数。选季从下拉栏改成各季并排显示。
+- **服务器很慢时继续等（Windows、Mac、Android、iPhone／iPad）：** 75 秒还没有开始播放、但服务器还在传数据时继续等，最多 5 分钟左右，不再直接报「播放器启动超时」。
+- **首页（Windows、Mac、Android、iPhone／iPad）：** 在媒体库之间切换时，下面那一排不再闪空白。
+- **修复：**
+  - Windows 和 Mac：同名作品和名字只多一个字符的续作并存时，弹幕不能自动加载；在按钮上连点两下会变成暂停。
+  - Mac：播放窗口正在关闭时收到暂停或跳转，客户端可能一直卡住。
+  - iPhone／iPad：打开客户端或换服务器后，首页可能只占屏幕上方很矮的一截。
+  - 一起看：有人打开文件很慢时，整个房间可能被误暂停。
+  - Android：在服务器选择页点服务器时可能直接退出；服务器打不开时停在错误页上。
+  - Windows：下载完更新包时窗口卡住十几秒；鼠标指针现在按 `cursor-autohide` 隐藏，默认 0.8 秒。
+
+**验证：** Windows 发布构建上完整的 CTest 155 项里 154 项通过，没过的一项（下载更新包）是测试在电脑很忙时认错了请求，单独跑都通过，测试已经改正；便携版跑的十项页面测试和四组实际播放检查都通过。Android 的单元测试没有失败，模拟器上的覆盖安装和界面测试通过，没有在真机上运行。Mac 整套自动测试 127 项全部通过，DMG 里的客户端 13 项界面测试通过；播放测试里有一次开头掉了 15 帧，和 3.3.6 对比后没有看出是新带来的，见发布说明。iPhone／iPad 和 Apple TV 在模拟器上跑了整套界面测试，失败过的几项换成签名构建或单独重跑后都通过，没有装到真机。开发中的 Windows 客户端在一台真实的 Emby 上播放过，各平台的安装包没有连真实服务器整体走一遍。
+
 ## v3.3.6 — 2026-12-22
 
 | 平台 | 安装包 | 系统要求 |
