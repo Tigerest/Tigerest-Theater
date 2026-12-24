@@ -11,6 +11,7 @@
 #include "player/PlayerComponent.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SettingsSection.h"
+#include "system/SystemComponent.h"
 
 class TestMacosPause : public QObject
 {
@@ -22,6 +23,7 @@ private slots:
   void nativeWindowPause();
   void searchBoxTakesInputMethodText();
   void searchBoxWithRealInputMethods();
+  void droppedFiles();
 };
 
 namespace
@@ -518,6 +520,60 @@ void TestMacosPause::searchBoxTakesInputMethodText()
   QVERIFY(!box.paused());
   box.press(kVK_Space, @" ");
   QTRY_VERIFY(box.paused());
+}
+
+// What AppKit tells the view about a drag, as far as it is asked here. The
+// files are on a pasteboard of the test's own.
+@interface TestDrag : NSObject
+@property(strong) NSPasteboard* draggingPasteboard;
+@end
+@implementation TestDrag
+@end
+
+// mpv would play a dropped file by itself, and the page go on with its own item.
+void TestMacosPause::droppedFiles()
+{
+  SearchBox box;
+  QVERIFY(box.open());
+  QTemporaryDir folder;
+  const auto make = [&](const QString& name, const QByteArray& content) {
+    QFile file(folder.filePath(name));
+    return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+  };
+  QVERIFY(make("第 1 集.mkv", "x") && make("说明.txt", "x") && make("字幕.srt", "1\n00:00:00,000 --> 00:00:09,000\n魔法\n"));
+  NSView* view = [box.window.contentView hitTest:NSMakePoint(NSMidX(box.window.contentView.frame), NSMidY(box.window.contentView.frame))];
+  while (view && !view.registeredDraggedTypes.count)
+    view = view.superview;
+  QVERIFY(view);
+  const auto drop = [&](const QStringList& names) {
+    TestDrag* drag = [TestDrag new];
+    drag.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+    NSMutableArray* urls = [NSMutableArray array];
+    for (const QString& name : names)
+      [urls addObject:name.startsWith("http") ? [NSURL URLWithString:name.toNSString()] : [NSURL fileURLWithPath:folder.filePath(name).toNSString()]];
+    [drag.draggingPasteboard writeObjects:urls];
+    const bool taken = [view draggingEntered:(id<NSDraggingInfo>)drag] == NSDragOperationCopy && [view performDragOperation:(id<NSDraggingInfo>)drag];
+    [drag.draggingPasteboard releaseGlobally];
+    return taken;
+  };
+  const QVariant playing = box.item.getProperty("path");
+  const int tracks = box.item.getProperty("track-list/count").toInt();
+  QSignalSpy requested(&SystemComponent::Get(), &SystemComponent::localFilesRequested);
+
+  QVERIFY(!drop({"说明.txt"}));
+  QVERIFY(!drop({"http://127.0.0.1:9/video.mkv"}));
+  QVERIFY(drop({"字幕.srt"}));
+  QTRY_COMPARE(box.item.getProperty("track-list/count").toInt(), tracks + 1);
+  QCOMPARE(requested.count(), 0);
+
+  QVERIFY(drop({"说明.txt", "第 1 集.mkv"}));
+  QTRY_COMPARE(requested.count(), 1);
+  const QVariantList items = SystemComponent::Get().takeLocalFiles().value("items").toList();
+  QCOMPARE(items.size(), 1);
+  QCOMPARE(items.first().toMap().value("fileName").toString(), QStringLiteral("第 1 集.mkv"));
+  QTest::qWait(300);
+  QCOMPARE(box.item.getProperty("path"), playing);
+  QCOMPARE(box.item.getProperty("playlist-count").toInt(), 1);
 }
 
 // Pinyin and Kotoeri themselves, where this Mac has them. Changes the input

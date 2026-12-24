@@ -1,6 +1,10 @@
 #include "MpvVideoItem.h"
 
+#include "system/LocalMedia.h"
+#include "system/SystemComponent.h"
+
 #include <QDebug>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QQuickWindow>
 #include <QWindow>
@@ -9,6 +13,8 @@
 #import <Carbon/Carbon.h>
 #import <objc/runtime.h>
 #include <algorithm>
+#include <dlfcn.h>
+#include <mpv/client.h>
 
 // Takes what is typed into an open search box (or mpv's console) through the
 // system's input method: Pinyin, kana, dead keys. mpv's Cocoa view knows
@@ -213,6 +219,84 @@ bool isMpvWindow(NSWindow* window)
 
 namespace
 {
+// What is dropped on mpv's own view, mpv would open by itself: the page would
+// go on as if its item still played, and tell the server how far the other
+// file is. Videos go where those dropped on the library page go; subtitles are
+// added by mpv; nothing else is taken.
+enum class Drop { Refused, Videos, Subtitles };
+IMP g_mpvDrop = nullptr;
+
+Drop dropped(id<NSDraggingInfo> drag, QStringList* videos = nullptr)
+{
+    static const QStringList subtitles{"srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc", "mks"};
+    QList<QUrl> urls;
+    bool allSubtitles = true;
+    for (NSURL* url in [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:nil]) {
+        urls << QUrl::fromNSURL(url.filePathURL ?: url);
+        allSubtitles &= urls.last().isLocalFile() &&
+                        subtitles.contains(QFileInfo(urls.last().path()).suffix(), Qt::CaseInsensitive);
+    }
+    const QStringList files = LocalMedia::droppedVideos(urls);
+    if (videos)
+        *videos = files;
+    return !files.isEmpty() ? Drop::Videos : !urls.isEmpty() && allSubtitles ? Drop::Subtitles : Drop::Refused;
+}
+
+NSDragOperation dropEntered(id, SEL, id<NSDraggingInfo> drag)
+{
+    return dropped(drag) == Drop::Refused ? NSDragOperationNone : NSDragOperationCopy;
+}
+
+BOOL dropPerformed(id view, SEL method, id<NSDraggingInfo> drag)
+{
+    QStringList videos;
+    switch (dropped(drag, &videos)) {
+    case Drop::Videos:
+        SystemComponent::Get().openLocalFiles(videos);
+        return YES;
+    case Drop::Subtitles:
+        return reinterpret_cast<BOOL (*)(id, SEL, id<NSDraggingInfo>)>(g_mpvDrop)(view, method, drag);
+    case Drop::Refused:
+        break;
+    }
+    return NO;
+}
+
+// mpv's view class, known by its library as its window is (isMpvWindow).
+void takeMpvDrops()
+{
+    Dl_info library;
+    if (g_mpvDrop || !dladdr(reinterpret_cast<const void*>(&mpv_create), &library))
+        return;
+    unsigned int count = 0;
+    const char** names = objc_copyClassNamesForImage(library.dli_fname, &count);
+    for (unsigned int i = 0; i < count && !g_mpvDrop; ++i) {
+        Class view = objc_getClass(names[i]), ancestor = view;
+        while (ancestor && ancestor != NSView.class)   // Swift's own classes need not answer isSubclassOfClass:
+            ancestor = class_getSuperclass(ancestor);
+        if (!ancestor)
+            continue;
+        // Its own methods, not those NSView has for everyone.
+        unsigned int methods = 0;
+        Method entered = nullptr, performed = nullptr;
+        Method* own = class_copyMethodList(view, &methods);
+        for (unsigned int m = 0; m < methods; ++m) {
+            if (method_getName(own[m]) == @selector(draggingEntered:))
+                entered = own[m];
+            else if (method_getName(own[m]) == @selector(performDragOperation:))
+                performed = own[m];
+        }
+        free(own);
+        if (entered && performed) {
+            method_setImplementation(entered, reinterpret_cast<IMP>(dropEntered));
+            g_mpvDrop = method_setImplementation(performed, reinterpret_cast<IMP>(dropPerformed));
+        }
+    }
+    free(names);
+    if (!g_mpvDrop)
+        qWarning() << "mpv's view was not found: it opens what is dropped on the video by itself";
+}
+
 // mpv's playback window: the visible one, else any of its windows.
 NSWindow* playbackWindow()
 {
@@ -423,6 +507,7 @@ void MpvVideoItem::installMacInputMonitor()
 {
     if (m_macInputMonitor)
         return;
+    takeMpvDrops();
 
     // libmpv disables default bindings in system-config mode unless opted in.
     // Keep the host's basic shortcuts available without replacing explicit
