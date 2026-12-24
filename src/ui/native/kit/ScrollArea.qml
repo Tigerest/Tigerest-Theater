@@ -75,7 +75,6 @@ FocusScope {
         contentHeight: body ? body.y + body.height : 0
         // From Qt 6.9 on; before that the mouse drags the page as well.
         Component.onCompleted: if ("acceptedButtons" in flick) flick.acceptedButtons = Qt.NoButton
-        onContentHeightChanged: if (!moving && !glide.running && contentY > area.most) contentY = area.most
         WheelHandler {
             enabled: !Kit.mac; acceptedModifiers: Qt.NoModifier
             onWheel: event => {
@@ -88,8 +87,8 @@ FocusScope {
             id: glide
             onTriggered: {
                 if (area.busy) { stop(); return }
-                const left = flick.goal - flick.contentY;
-                if (Math.abs(left) < .4) { flick.contentY = flick.goal; stop(); return }
+                const to = area.limit(flick.goal), left = to - flick.contentY;
+                if (Math.abs(left) < .4) { flick.contentY = to; stop(); return }
                 flick.contentY += left * (1 - Math.exp(-Math.min(frameTime, .05) * 13));
             }
         }

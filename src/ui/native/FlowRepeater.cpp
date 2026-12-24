@@ -18,7 +18,10 @@ struct Held {
 };
 }
 
-FlowRepeater::FlowRepeater(QQuickItem *parent) : QQuickItem(parent), m_clock(this, [this](float dt) { return advance(dt); }) {}
+FlowRepeater::FlowRepeater(QQuickItem *parent) : QQuickItem(parent), m_clock(this, [this](float dt) { return advance(dt); })
+{
+    setFlag(ItemHasContents);                                             // it draws nothing: see advance()
+}
 
 FlowRepeater::~FlowRepeater() = default;                                  // the boxes are children
 
@@ -236,6 +239,8 @@ void FlowRepeater::arrange(Change change, bool keyed)
     m_since = 0;
     m_doing = change;
 
+    // The items say how large they are, and may do so in the middle of a reorder: it goes on from where they are.
+    const bool goesOn = m_layout == Wrap && change == Quiet && !m_busy;
     std::vector<QPointF> was(m_cells.size());
     const QPointF carry = std::exchange(m_carry, {});
     for (size_t at = 0; at < m_cells.size(); ++at) was[at] = shown(m_cells[at]) + carry;
@@ -257,6 +262,7 @@ void FlowRepeater::arrange(Change change, bool keyed)
     // In Wrap every entry has an item, and the items say how large they are.
     if (m_layout == Wrap) {
         for (int at = 0; at < count(); ++at) if (!cellOf(at)) { if (!create(at, change != Quiet)) return; was.push_back(QPointF(NAN, NAN)); }
+        m_again = false;                                                 // what an item said on being used for another entry is read here
         for (Cell &cell : m_cells) if (cell.goneAt < 0) m_sizes.insert(cell.key, {std::ceil(cell.item->implicitWidth()), std::ceil(cell.item->implicitHeight())});
         measure();
     }
@@ -267,7 +273,9 @@ void FlowRepeater::arrange(Change change, bool keyed)
         const bool fresh = std::isnan(was[at].x());
         cell.at = to.topLeft();
         if (cell.box->size() != to.size()) { cell.box->setSize(to.size()); if (m_layout != Wrap) cell.item->setSize(to.size()); }
-        cell.flow = {}; cell.flowAt = 1e9f;
+        const float left = goesOn && cell.flowAt < FlowTime ? 1 - outQuint(cell.flowAt / FlowTime) : 0;
+        if (left > 0.01f) cell.flow = (was[at] - to.topLeft()) / left;
+        else { cell.flow = {}; cell.flowAt = 1e9f; }
         if (!fresh && change == Reorder && motion != NativeKit::Off && cell.comeAt >= cell.comeSpan) {
             const QPointF from = was[at] - to.topLeft();
             // From far outside or to there: a short way that looks the same.
@@ -289,7 +297,7 @@ void FlowRepeater::arrange(Change change, bool keyed)
     m_filled = true;
     held.reset();
     fill(!m_told ? 12.0 : change == Quiet ? 6.0 : 2.0);
-    m_told = true;
+    m_told = m_moved = true;
     emit layoutDone();
     m_clock.wake();
 }
@@ -461,6 +469,9 @@ bool FlowRepeater::advance(float dt)
     }
     held.reset();
     if (fill(2.0) || more) return true;
+    // Qt looks for what is under a resting pointer before a frame in which something was changed, so one frame too early
+    // for what this one has put elsewhere: one more.
+    if (std::exchange(m_moved, false)) update();
     order();
     return false;
 }

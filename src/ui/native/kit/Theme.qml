@@ -110,6 +110,7 @@ QtObject {
     }
 
     onMotionChanged: share()
+    onStillChanged: share()                       // told while the pages were covered, every time is 0
     Component.onCompleted: share()
     function share() {
         Kit.motion = motion;

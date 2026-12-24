@@ -130,7 +130,7 @@ private:
     QRectF m_view;
     QPointF m_carry;                                                      // how far the view was put away from its place for the next model
     Change m_change = Reorder, m_doing = Quiet;
-    bool m_busy = false, m_fresh = false, m_again = false, m_filled = false, m_told = false;
+    bool m_busy = false, m_fresh = false, m_again = false, m_filled = false, m_told = false, m_moved = false;
     std::vector<Cell> m_cells;
     std::vector<Spare> m_pool;
     QList<QRectF> m_wrapped;

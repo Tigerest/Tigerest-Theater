@@ -497,7 +497,9 @@ void NativePages::clear(const QString& code)
   m_counts.clear();
   m_host->m_wanted = false;
   m_host->updateCovering();
+  // The page first: with only the account gone, the stage would cover the web page once more for it.
   // The colour and the motion setting outlive the account.
+  m_host->setState("view", {});
   for (const QString& topic : StateTopics)
     if (topic != "prefs")
       m_host->setState(topic, {});

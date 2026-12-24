@@ -103,8 +103,8 @@ FocusScope {
             id: glide
             onTriggered: {
                 if (Ui.busy) { stop(); return }
-                const left = flick.goal - flick.contentX;
-                if (Math.abs(left) < .4) { flick.contentX = flick.goal; stop(); return }
+                const to = rail.limit(flick.goal), left = to - flick.contentX;
+                if (Math.abs(left) < .4) { flick.contentX = to; stop(); return }
                 flick.contentX += left * (1 - Math.exp(-Math.min(frameTime, .05) * 9));
             }
         }

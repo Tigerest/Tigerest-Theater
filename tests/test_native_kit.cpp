@@ -962,6 +962,43 @@ private slots:
         QCOMPARE(flow->next(1, 1, 0), -1);
     }
 
+    // Items that say themselves how large they are (the filters above the wall): one that is used again for another entry has another
+    // width in the middle of the reorder, and later one more. The others go on to their places all the same.
+    void whatIsAsWideAsItSaysSlides()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport Tigerest.Native\nFlowRepeater { width: 900; layout: FlowRepeater.Wrap; gapX: 10; delegate: Item { property var modelData; property int index; property real more: 0; implicitWidth: modelData.wide + more; implicitHeight: 30 } }", {});
+        std::unique_ptr<FlowRepeater> flow(qobject_cast<FlowRepeater *>(component.create()));
+        QVERIFY2(flow != nullptr, qPrintable(component.errorString()));
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        flow->setParentItem(window.contentItem());
+        const auto list = [](std::initializer_list<std::pair<const char *, int>> all) { QVariantList out; for (const auto &one : all) out << QVariantMap{{"id", QString(one.first)}, {"wide", one.second}}; return QVariant(out); };
+        const auto settle = [&] { for (int at = 0; at < 200 && flow->advance(0.016f); ++at) control.polishItems(); };
+        const auto x = [&](int index) { return flow->itemAt(index)->mapToItem(flow.get(), QPointF()).x(); };
+        flow->show(list({{"a", 50}, {"b", 60}, {"c", 70}}), FlowRepeater::Quiet);
+        control.polishItems(); settle();
+        flow->show(list({{"a", 50}, {"c", 70}}), FlowRepeater::Reorder);
+        control.polishItems(); settle();
+        QCOMPARE(x(1), 60.0);
+        const int made = flow->made();
+        flow->show(list({{"d", 200}, {"a", 50}, {"c", 70}}), FlowRepeater::Reorder);
+        control.polishItems();
+        QCOMPARE(flow->made(), made);                                     // the item of b
+        QVERIFY2(x(1) < 1 && x(2) < 61, qPrintable(QString("%1 %2").arg(x(1)).arg(x(2))));      // on their way from where they were
+        for (int at = 0; at < 6; ++at) flow->advance(0.016f);
+        const qreal under = x(2);
+        QVERIFY2(under > 61 && under < 269, qPrintable(QString::number(under)));
+        flow->itemAt(0)->setProperty("more", 40);                         // its icon came
+        control.polishItems();
+        QVERIFY2(std::abs(x(2) - under) < 1, qPrintable(QString("%1 %2").arg(x(2)).arg(under)));
+        settle();
+        QCOMPARE(x(1), 250.0);
+        QCOMPARE(x(2), 310.0);
+    }
+
     // In a wave none is made long before its turn, and each is there when it comes: what is new costs both threads.
     void aWaveIsMadeAsItComes()
     {

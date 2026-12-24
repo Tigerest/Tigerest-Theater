@@ -324,8 +324,14 @@ void TestNativePages::accountChanges()
   QVERIFY(host->connected() && !host->covering() && host->view().isEmpty());
   QCOMPARE(host->session().value("key").toString(), "a|s|other");
   QCOMPARE(host->prefs().value("motion").toString(), "calm");
+  // The page is gone before the account is: who hears of the account finds no page to cover the web page for.
+  pages->publish(epoch, "view", R"({"name":"home"})");
+  QStringList order;
+  QObject watch;
+  connect(host, &NativePagesHost::sessionChanged, &watch, [&] { order << (host->view().isEmpty() ? "no page" : "a page"); });
   pages->publish(epoch, "session", R"({"key":"","signedIn":false})");
   QCOMPARE(reset.size(), 2);
+  QVERIFY2(!order.isEmpty() && !order.contains("a page"), qPrintable(order.join(", ")));
   pages->publish(epoch, "session", R"({"key":"a|s|u","signedIn":true})");
   QCOMPARE(reset.size(), 2);
 }

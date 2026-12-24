@@ -13,6 +13,7 @@ Item {
     readonly property bool live: button.activeFocus          // the keys are there now: held stays true in a part of the page they have left
     readonly property bool ringed: button.visualFocus
     signal again()
+    function take() { button.forceActiveFocus(Qt.TabFocusReason) }
     implicitWidth: 360; implicitHeight: lines.implicitHeight
     Accessible.role: Accessible.StaticText
     Accessible.name: text
