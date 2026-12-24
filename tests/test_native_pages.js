@@ -378,6 +378,10 @@ test('the menu of the account has no library, the one of the bar has them all', 
     assert.deepEqual(s.last('bar').folders.map(one => one.name), names, 'the bar reaches every library');
     const {commands} = (await s.ask('menu', {context: 'bar'})).data; assert.deepEqual(commands.map(one => one.name), ['首页', '元数据管理器']);
     await s.ask('menuRun', {context: 'bar', command: commands[1].id}); assert.equal(manager.clicked, 1, 'what is left still opens the right entry');
+    // One more library since: the next visit of the home finds it, and what was known stays when the server does not answer.
+    names.push('新来的'); s.go('/home'); await wait(10); assert.equal(s.last('bar').folders.at(-1).name, '新来的');
+    const answer = api.getUserViews; api.getUserViews = async () => { throw Error('away'); }; s.go('/home'); await wait(10);
+    assert.equal(s.last('bar').folders.length, names.length); api.getUserViews = answer;
     // The home keeps the three it shows, and the week is read from one of those.
     assert.deepEqual((await s.pages.folders()).map(row => row.Id), ['v0', 'v1', 'v2']); s.end();
 });

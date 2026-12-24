@@ -142,9 +142,7 @@ Window
   }
 
   function restoreWindow() {
-    mainWindow.show()
-    mainWindow.raise()
-    mainWindow.requestActivate()
+    components.window.raiseWindow()
   }
 
   function runWebAction(action)

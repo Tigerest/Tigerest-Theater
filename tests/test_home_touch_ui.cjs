@@ -51,6 +51,8 @@ withBrowser(routes,async({evaluate,call})=>{
   check(opened.length===beforeHold,'the release of a long press opens nothing');
   const depth=history.length;
   check(tigerestClientMenuBack()===true,'native back closes the held banner editor');
+  const list=gallery.folderMenu;list.open(gallery.root.querySelector('.tg-home-bar button,.tg-home-tools button')||held,add=>add('库',()=>{}));
+  check(!list.menu.hidden&&tigerestClientMenuBack()===true&&list.menu.hidden,'native back closes the list of libraries');
   await wait(()=>!gallery.root.querySelector('.tg-banner-editor'),'editor dismissed');
   check(document.activeElement===held,'dismiss restores the folder focus');
   // A finger that moves is scrolling: no editor.
@@ -129,5 +131,5 @@ withBrowser(routes,async({evaluate,call})=>{
    check(opened.length===before+1&&opened.at(-1)===id,'second touch enters '+id+' without a preview');
   }
   gallery.destroy();return {checks,navigation:opened};
- }).toString()+')()');assert.equal(result.checks,34);console.log('touch/gallery checks:',JSON.stringify(result));
+ }).toString()+')()');assert.equal(result.checks,35);console.log('touch/gallery checks:',JSON.stringify(result));
 },{gpu:true,visible:true,settings:{appearance:{motion:'full'}}}).catch(error=>{console.error(error);process.exitCode=1;});

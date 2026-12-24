@@ -46,7 +46,7 @@ public:
   // Platform detection
   Q_INVOKABLE bool isWayland() const;
 
-  // Fullscreen
+  // Fullscreen. Minimized out of it, the window is still in full screen: what is asked for then shows when it comes back.
   Q_INVOKABLE void setFullScreen(bool enable);
   Q_INVOKABLE bool isFullScreen() const;
   // Full screen or not: from the taskbar the window comes back as it was. A Mac's full screen cannot be minimized.
@@ -100,6 +100,7 @@ private:
   void configureNativeWindowFrame();
   void prepareFullscreenComposition();
   void letTaskbarMinimize();
+  bool minimizedOutOfFullScreen() const;
   void updateNativePlaybackWindow(bool visible);
 #if defined(Q_OS_MAC)
   // Professional mode while mpv plays in its own Cocoa window: the hidden
@@ -169,6 +170,7 @@ private:
   QWindow::Visibility m_previousVisibility;  // State before fullscreen
   // The screen the window was on before fullscreen moved it to the forced one.
   QPointer<QScreen> m_fullScreenReturnScreen;
+  bool m_leaveFullScreenWhenBack = false;    // full screen was ended while the window was minimized
   bool m_isFullScreen;
   bool m_playbackSessionActive;
   bool m_playbackSessionStartedFullScreen;

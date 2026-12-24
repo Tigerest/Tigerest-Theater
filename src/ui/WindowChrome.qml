@@ -122,7 +122,7 @@ Item {
       WindowButton {
         objectName: "chromeMinimize"
         control: "minimize"
-        onClicked: chrome.hostWindow.showMinimized()
+        onClicked: chrome.hostWindow.minimizeWindow()
       }
       WindowButton {
         objectName: "chromeMaximize"

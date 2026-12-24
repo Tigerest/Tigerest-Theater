@@ -189,6 +189,14 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
     await wait(60);
     assert.deepEqual(await evaluate(`({requests: fullscreenRequests, pressed: document.querySelector('#tigerest-window-mode-button').getAttribute('aria-pressed'),
       label: document.querySelector('#tigerest-window-mode-button').textContent})`), {requests: [true], pressed: 'true', label: '窗口'});
+    // A home that comes while the window is in full screen: the server's name stands before both buttons of the window.
+    await evaluate(`api.window.minimize = () => {}; document.body.insertAdjacentHTML('beforeend', '<div class="tg-home" id="late"><div class="tg-home-nav-heading"><button class="tg-home-window-mode" data-tigerest-window-mode hidden></button></div></div>')`);
+    await wait(80);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#late button')].map(b => b.title.slice(0, 5))`), ['当前服务器', '最小化', '退出全屏，']);
+    // The button of full screen is taken away and comes back: one to minimize for each, none is left over.
+    await evaluate(`document.querySelector('#tigerest-window-mode-button').remove()`); await wait(80);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tigerest-window-minimize')].map(b => b.nextElementSibling?.matches('#tigerest-window-mode-button,[data-tigerest-window-mode]'))`), [true, true]);
+    await evaluate(`delete api.window.minimize; document.querySelector('#late').remove()`); await wait(80);
     await evaluate(`document.querySelector('#tigerest-mpv-settings-button').click()`);
     assert.equal(await evaluate(`!!document.querySelector('#tigerest-client-menu') && errors.length`), 0);
     await evaluate('window.tigerestClientMenuBack()');

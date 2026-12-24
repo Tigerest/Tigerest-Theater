@@ -229,14 +229,18 @@
     }
     function folders() {
         if (!session?.signedIn || !window.TigerestHomeData) return Promise.resolve([]);
-        if (folderRead) return folderRead.rows;
-        const stop = new AbortController(), read = folderRead = {stop}, data = new window.TigerestHomeData(client());
+        return (folderRead ||= readFolders()).rows;
+    }
+    // before: what is known already. It stays until the answer is here, and when there is none.
+    function readFolders(before) {
+        const stop = new AbortController(), read = {stop, done: false}, data = new window.TigerestHomeData(client());
         read.rows = data.views(stop.signal).then(async all => {
             const real = (await data.candidates(stop.signal, all)).filter(row => !row.kind && row.Id);
-            if (folderRead === read) { folderRows = real; everyFolder = all; items.add(all); refreshBar(); }
+            read.done = true;
+            if (folderRead === (before || read)) { folderRead = read; folderRows = real; everyFolder = all; items.add(all); refreshBar(); }
             return real;
         }, error => { if (folderRead === read) folderRead = null; throw error; });
-        return read.rows;
+        return read;
     }
     const scheduleLibrary = () => window.TigerestAnimeIndex?.instance?.enabled?.() && typeof window.TigerestAnimeWall?.showSchedule === 'function'
         && window.TigerestHomeGallery?.scheduleLibrary?.(folderRows) || null;
@@ -353,7 +357,9 @@
     function arrived(info) {
         syncSession();
         showView(info, 'shown');
-        if (!folderRead) folders().catch(() => { /* with the next page */ });
+        // Libraries come and go while the client runs: the home reads them anew, and so does the list under 媒体库.
+        if (folderRead?.done && view?.name === 'home') readFolders(folderRead).rows.catch(() => { /* the ones known stay */ });
+        else if (!folderRead) folders().catch(() => { /* with the next page */ });
         // Emby says once per view which item it holds.
         const item = view?.name === 'item' && info.view === viewNode && kept.get(viewNode);
         if (item && item.Id === view.itemId) { showItem(viewNode, item); readAgain(viewNode, item); }

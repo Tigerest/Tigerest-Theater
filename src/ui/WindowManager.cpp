@@ -312,6 +312,14 @@ void WindowManager::setFullScreen(bool enable)
   if (enable == isFullScreen())
     return;
 
+  // It must not come up over what somebody is doing: the next episode begins, or the last one ends.
+  if (minimizedOutOfFullScreen())
+  {
+    m_leaveFullScreenWhenBack = !enable;
+    onVisibilityChanged(QWindow::Minimized);
+    return;
+  }
+
   if (enable)
   {
     // Use showFullScreen()
@@ -355,7 +363,7 @@ void WindowManager::resizeClientForVideo(const QSize& wanted)
 {
   if (!m_window || wanted.isEmpty())
     return;
-  if (isFullScreen())
+  if (isFullScreen() || m_leaveFullScreenWhenBack)
   {
     m_pendingClientSize = wanted;
     return;
@@ -430,7 +438,13 @@ bool WindowManager::isFullScreen() const
   if (!m_window)
     return false;
 
-  return m_window->visibility() == QWindow::FullScreen;
+  return m_window->visibility() == QWindow::FullScreen || (minimizedOutOfFullScreen() && !m_leaveFullScreenWhenBack);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool WindowManager::minimizedOutOfFullScreen() const
+{
+  return m_window->visibility() == QWindow::Minimized && (m_window->windowStates() & Qt::WindowFullScreen);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -916,8 +930,7 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
            << "m_previousVisibility=" << m_previousVisibility;
 
   // Minimized, a window in full screen comes back to full screen: nothing has ended.
-  const bool minimizedFS = visibility == QWindow::Minimized && (m_window->windowStates() & Qt::WindowFullScreen);
-  const bool isFS = visibility == QWindow::FullScreen || minimizedFS;
+  const bool isFS = isFullScreen();
   if (visibility == QWindow::FullScreen)
   {
     prepareFullscreenComposition();
@@ -925,9 +938,14 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
   }
   bool wasFS = m_isFullScreen;
   m_isFullScreen = isFS;
-  // Fullscreen ended some other way than setFullScreen(false): nothing to return.
-  if (!isFS)
-    m_fullScreenReturnScreen = nullptr;
+  if (visibility != QWindow::Minimized)
+  {
+    if (std::exchange(m_leaveFullScreenWhenBack, false) && isFS)
+      QTimer::singleShot(0, this, [this] { setFullScreen(false); });
+    // Fullscreen ended some other way than setFullScreen(false): nothing to return.
+    if (!isFS)
+      m_fullScreenReturnScreen = nullptr;
+  }
 
   if (m_playbackSessionActive && isFS && !m_playbackSessionStartedFullScreen)
     m_playbackSessionEnteredFullScreen = true;
@@ -943,16 +961,16 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
     }
   }
 
-  // Track previous visibility (only when NOT fullscreen or hidden)
+  // Track previous visibility (only when NOT fullscreen, minimized or hidden)
   // Preserve pre-fullscreen state for restore
-  if (!isFS && visibility != QWindow::Hidden)
+  if (!isFS && visibility != QWindow::Hidden && visibility != QWindow::Minimized)
   {
     qDebug() << "onVisibilityChanged: updating m_previousVisibility from" << m_previousVisibility << "to" << visibility;
     m_previousVisibility = visibility;
   }
   else
   {
-    qDebug() << "onVisibilityChanged: NOT updating m_previousVisibility (visibility is FS or Hidden)";
+    qDebug() << "onVisibilityChanged: NOT updating m_previousVisibility (visibility is FS, minimized or Hidden)";
   }
 
   // Update fullscreen setting (in-memory only) when state changes
@@ -1220,10 +1238,11 @@ void WindowManager::saveWindowSize()
   if (!section)
     return;
 
-  bool isMaximized = m_window->windowState() & Qt::WindowMaximized;
-  bool isFullScreen = m_window->windowState() & Qt::WindowFullScreen;
+  // All of its states: windowState() is only "minimized" for a window that comes back to full screen or maximized.
+  bool isMaximized = m_window->windowStates() & Qt::WindowMaximized;
+  bool isFullScreen = m_window->windowStates() & Qt::WindowFullScreen;
 
-  qDebug() << "saveWindowSize: windowState=" << m_window->windowState()
+  qDebug() << "saveWindowSize: windowStates=" << m_window->windowStates()
            << "isMaximized=" << isMaximized << "isFullScreen=" << isFullScreen
            << "currentSize=" << m_window->size()
            << "m_windowedGeometry=" << m_windowedGeometry;
@@ -1295,8 +1314,8 @@ void WindowManager::saveWindowPosition()
   if (isWayland())
     return;
 
-  // Skip if maximized
-  if (m_window->windowState() & Qt::WindowMaximized)
+  // Skip if maximized. In fullscreen it says on which screen the window starts the next time.
+  if (m_window->windowStates() & Qt::WindowMaximized)
     return;
 
   SettingsSection* section = SettingsComponent::Get().getSection(SETTINGS_SECTION_STATE);
@@ -1475,7 +1494,7 @@ QScreen* WindowManager::forcedFullScreenScreen() const
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::updateForcedScreen()
 {
-  if (!m_window || !isFullScreen())
+  if (!m_window || m_window->visibility() != QWindow::FullScreen)
     return;
 
   QScreen* screen = forcedFullScreenScreen();

@@ -54,10 +54,10 @@ FocusScope {
                 readonly property alias truncated: title.truncated
                 enabled: more; opacity: 1; give: .98; radius: 8; focusPolicy: Qt.TabFocus
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(title.implicitWidth + (more ? 22 : 0), roof.narrow ? bar.width - brand.x - tools.width - roof.edge - (roof.plan ? 4 : 16) : roof.compact ? 150 : 300); height: 38
+                width: Math.min(title.implicitWidth + (more ? 22 : 0), roof.narrow ? bar.width - brand.x - tools.width - roof.edge - (roof.plan ? 4 : 16) : (roof.compact ? 150 : 300) + (more ? 22 : 0)); height: 38
                 baselineOffset: title.y + title.baselineOffset
                 text: roof.plan ? roof.page.planTitle : roof.page.name
-                tip: more ? "换一个媒体库" : ""
+                tip: (truncated ? text : "") + (truncated && more ? " · " : "") + (more ? "换一个媒体库" : "")
                 contentItem: Item {
                     Label {
                         id: title

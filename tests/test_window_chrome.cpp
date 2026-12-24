@@ -29,6 +29,7 @@ static void loadFixture(QQmlComponent& component)
       flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint |
              Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint
       title: "Tigerest Theater / 大河影院"
+      function minimizeWindow() { showMinimized() }
       WindowChrome { id: chrome; objectName: "chrome"; hostWindow: host; videoActive: true; anchors.fill: parent; z: 1000 }
       Rectangle { objectName: "client"; y: chrome.barHeight; width: host.width; height: host.height - y; color: "#232831" }
       Rectangle {

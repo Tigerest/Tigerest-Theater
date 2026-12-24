@@ -2733,7 +2733,11 @@ window.tigerestClientMenuBack = () => {
     if (clientSettingsBack) { clientSettingsBack(); return true; }
     const dialogs = document.querySelectorAll('dialog.tg-home-dialog[open]');
     const top = dialogs[dialogs.length - 1];
-    if (!top) return closeClientMenu();
+    if (!top) {
+        const list = [...document.querySelectorAll('.tg-bar-menu:not([hidden])')].find(menu => menu.getClientRects().length);
+        list?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+        return list ? true : closeClientMenu();
+    }
     if (top.requestClose) top.requestClose();
     else if (top.dispatchEvent(new Event('cancel', {cancelable: true}))) top.close();
     return true;
@@ -2961,9 +2965,9 @@ function installWindowModeEntry() {
     const minimizers = new WeakMap();
     const updateMinimizers = () => {
         const wanted = fullscreen && typeof window.api?.window?.minimize === 'function' && window.api.system?.isMacos !== true;
-        for (const beside of buttons()) {
+        const shown = new Set();
+        if (wanted) for (const beside of buttons()) {
             let button = minimizers.get(beside);
-            if (!wanted) { button?.remove(); continue; }
             if (!button) {
                 button = document.createElement('button');
                 button.type = 'button'; button.className = beside.className + ' tigerest-window-minimize';
@@ -2975,8 +2979,10 @@ function installWindowModeEntry() {
                 });
                 minimizers.set(beside, button);
             }
+            shown.add(button);
             if (button.parentElement !== beside.parentElement) beside.before(button);
         }
+        for (const button of document.querySelectorAll('.tigerest-window-minimize')) if (!shown.has(button)) button.remove();
     };
     const refreshState = async () => {
         if (!window.api?.window?.isFullScreen) return false;
@@ -3140,7 +3146,9 @@ function installServerSwitchEntry() {
             button.type = 'button'; button.className = 'tigerest-home-server';
             button.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><span></span>';
             bind(button);
-            heading.insertBefore(button, windowMode);
+            // The button to minimize belongs beside the one of full screen.
+            const small = windowMode?.previousElementSibling;
+            heading.insertBefore(button, small?.classList.contains('tigerest-window-minimize') ? small : windowMode);
             homeLabel(button);
             for (const node of [heading, button, windowMode]) if (node) headingSizes?.observe(node);
         }
