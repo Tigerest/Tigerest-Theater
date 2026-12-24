@@ -233,6 +233,20 @@ test('diagnostics use an immutable exact four-field attachment and upload after 
     assert.equal(calls[1].options.headers['X-Tigerest-Item-Id'],undefined);
     assert.equal(calls[1].options.headers['Content-Type'],'application/json');
 });
+test('a log the server finds too large goes again with its newer half', async()=>{
+    const Client=load(),client=new Client({fetch:async()=>ok({})});client.setSession(session());
+    const lines=Array.from({length:400},(_,i)=>'line '+String(i).padStart(4,'0')+' of the log');
+    const full=client.createReportDiagnostics({...diagnosticSnapshot(),logText:lines.join('\n')});
+    const half=client.shorterReportDiagnostics(full);
+    assert.notEqual(half.clientRequestId,full.clientRequestId,'other content is another request');
+    assert.equal(half.capturedAt,full.capturedAt);assert.equal(half.truncated,true);
+    assert.ok(half.logText.length<=full.logText.length/2);
+    assert.match(half.logText,/^line \d{4} of the log\n/,'starts at a line');
+    assert.ok(half.logText.endsWith(lines.at(-1)),'keeps the newest lines');
+    await client.uploadReportDiagnostics('saved',half);
+    assert.equal(client.shorterReportDiagnostics(client.createReportDiagnostics(diagnosticSnapshot())),null,'nothing worth sending is left');
+    assert.equal(client.shorterReportDiagnostics(client.createReportDiagnostics({...diagnosticSnapshot(),logText:'x'.repeat(9000)})),null,'one line cannot be cut');
+});
 test('diagnostics reject malformed UTC, controls, Unicode and byte overflow before transport', async()=>{
     const Client=load();let calls=0;
     const client=new Client({fetch:async()=>{calls++;return ok({});}});client.setSession(session());

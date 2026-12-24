@@ -431,7 +431,14 @@
                 if(!valid()||state.busy||!state.saved||!state.diagnostics)return;
                 state.busy=true;retry.hidden=true;controls();status.textContent=savedText+' 正在附带日志…';
                 try{
-                    await this.client.uploadReportDiagnostics(state.reportId,state.diagnostics);
+                    for(let shorter=0;;shorter++){
+                        try{await this.client.uploadReportDiagnostics(state.reportId,state.diagnostics);break;}
+                        catch(error){
+                            const half=error.status===413&&shorter<3&&valid()?this.client.shorterReportDiagnostics(state.diagnostics):null;
+                            if(!half)throw error;
+                            state.diagnostics=half;
+                        }
+                    }
                     if(!valid())return;state.diagnostics=null;clearInterval(state.retryTimer);state.retryTimer=null;
                     status.textContent=savedText+' 日志已附带。';
                 }catch(error){
@@ -514,9 +521,11 @@
             if(diagnostics&&reportId){
                 // One more try after a network or server failure: the report
                 // itself already says that a log comes with it.
-                for(let attempt=0;attempt<2;attempt++){
+                for(let attempt=0,shorter=0;attempt<2;attempt++){
                     try{await client.uploadReportDiagnostics(reportId,diagnostics);break;}
                     catch(error){
+                        const half=error?.status===413&&shorter<3?client.shorterReportDiagnostics(diagnostics):null;
+                        if(half){diagnostics=half;shorter++;attempt--;continue;}
                         console.warn('[Fault] Diagnostics attachment failed:',error?.status||'',error?.message||error);
                         const retryable=!error?.status||error.status===429||error.status>=500;
                         if(!retryable||attempt)break;

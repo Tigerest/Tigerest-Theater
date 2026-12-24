@@ -256,6 +256,14 @@
             this.diagnosticsSnapshots.set(payload,{generation:this.generation,contextKey:this.contextKey,blocked:false});
             return payload;
         }
+        // The server measures the log again after hiding what it knows to be private, and its replacements can be longer
+        // than what they replace: a log the client cut to the limit may be too large there. Its newer half goes instead.
+        // null when nothing worth sending is left.
+        shorterReportDiagnostics(payload) {
+            const text=payload.logText,cut=text.indexOf('\n',Math.floor(text.length/2));
+            if(text.length<4096||cut<0||cut>=text.length-1)return null;
+            return this.createReportDiagnostics({capturedAt:payload.capturedAt,truncated:true,logText:text.slice(cut+1)});
+        }
         async uploadReportDiagnostics(reportId,payload) {
             validateDiagnostics(payload);
             const binding=this.diagnosticsSnapshots.get(payload);

@@ -12,7 +12,7 @@ withBrowser({
   const wait=async fn=>{const deadline=performance.now()+8000;while(performance.now()<deadline){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('condition timeout: '+fn.toString()+'; status='+document.querySelector('#tigerest-report-form .tm-status')?.textContent);};
   const click=(label,scope=document)=>{const b=[...scope.querySelectorAll('button')].find(b=>b.textContent===label);check(b,'button '+label);b.click();};
   await wait(()=>window.TigerestCommunityClient&&window.TigerestCommunityMessages);
-  const calls=[],scopes=[];let token='fixture-private-token',captureCount=0,snapshotMode='both',reportFailure=0,attachmentStatus=503,holdUpload=false,releaseUpload,holdCapture=false,releaseCapture,scopeFailure=false,scopeVoid=false;
+  const calls=[],scopes=[];let token='fixture-private-token',captureCount=0,snapshotMode='both',reportFailure=0,attachmentStatus=503,holdUpload=false,releaseUpload,holdCapture=false,releaseCapture,scopeFailure=false,scopeVoid=false,refusals=0;
   const snapshot={capturedAt:'2026-10-09T01:02:03.123Z',truncated:true,logText:'private fixture content is never rendered [redacted]'};
   const collector={isWindows:true,setReportDiagnosticsScope(key,callback){scopes.push(key);if(scopeFailure)throw Error('private fixture scope failure');if(scopeVoid){setTimeout(()=>callback?.(null),1);return undefined;}callback?.(true);return Promise.resolve(true);},collectReportDiagnostics(callback){
    captureCount++;const value=snapshotMode==='empty'?{capturedAt:snapshot.capturedAt,truncated:false,logText:''}:snapshotMode==='invalid'?{...snapshot,logText:'bad\u0000log'}:{...snapshot};
@@ -29,6 +29,7 @@ withBrowser({
    if(p==='/reports'){if(reportFailure-- >0)throw Error('private fixture network detail');return response({report:{id:'saved-report'},replayed:false});}
    if(p==='/reports/saved-report/diagnostics'){
     if(holdUpload)await new Promise(r=>releaseUpload=r);
+    if(refusals-- >0)return response(null,413);
     return response({diagnostics:{id:'saved-diagnostics'},replayed:false},attachmentStatus,{'Retry-After':'8'});
    }
    throw Error('unexpected fixture endpoint');
@@ -73,6 +74,14 @@ withBrowser({
   check(retryButton?.disabled,'Retry-After disables attachment retry');
   retryButton.click();await new Promise(r=>setTimeout(r,20));check(count('/reports/saved-report/diagnostics')===before429,'cooldown blocks eager retry');
   now+=8000;await wait(()=>!retryButton.disabled);attachmentStatus=200;retryButton.click();await wait(()=>form.textContent.includes('日志已附带'));close(form);
+
+  // The server refuses the size twice; the newer quarter arrives.
+  snapshotMode='both';const shortLog=snapshot.logText;snapshot.logText=Array.from({length:800},(_,i)=>'log line '+i+' [redacted]').join('\n');
+  refusals=2;const firstTry=calls.length;
+  form=open();submit(form);await wait(()=>form.textContent.includes('日志已附带'));
+  const sizes=calls.slice(firstTry).filter(c=>c.p.endsWith('/diagnostics')).map(c=>JSON.parse(c.body).logText.length);
+  check(sizes.length===3&&sizes[1]<=sizes[0]/2&&sizes[2]<=sizes[1]/2,'too large logs shrink: '+sizes);close(form);
+  snapshot.logText=shortLog;
 
   for(const status of [409,401]){
    snapshotMode='promise';attachmentStatus=status;form=open();submit(form);
