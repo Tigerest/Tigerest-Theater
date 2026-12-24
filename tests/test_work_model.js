@@ -354,6 +354,20 @@ test('the server is reached at another address while the page is open: it goes o
     const list = home.take(); assert.ok(list.some(one => one.topic === 'work.open')); assert.deepEqual(pictures(list), ['http://other.invalid']);
 });
 
+test('the server went on at another address: the native side has dropped its pages, and what one comes back to is told whole', async () => {
+    for (const [id, other] of [['show', 'film'], ['show-s1-e4', 'film'], ['film', 'show']]) for (const early of [false, true]) {
+        const home = open({data: library()}), topics = () => [...new Set(home.take().filter(one => one.data.id === id).map(one => one.topic))].filter(topic => topic !== 'work.change').sort();
+        await home.visit(id); const first = topics();
+        // early: the model comes across the new address before the bridge does, which only then drops the pages.
+        home.api.told = home.api.address; home.api.address = 'http://other.invalid';
+        if (early) { await home.call('work.get', {view: 1}); home.take(); }
+        delete home.api.told;
+        await home.visit(other, {viewId: 2}); home.take();
+        await home.visit(id, {isBack: true});
+        assert.deepEqual(topics(), first, `${id}${early ? ', seen early' : ''}`);
+    }
+});
+
 test('without the native pages nothing of this runs', async () => {
     for (const options of [{bridge: false}, {enabled: false}]) {
         const home = open({data: library(), ...options}), read = home.playback.getPlaybackMediaSources;

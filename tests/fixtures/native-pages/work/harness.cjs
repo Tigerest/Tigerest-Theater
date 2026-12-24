@@ -60,6 +60,8 @@ module.exports = {server, events, NOW, open({data, settings = {}, works = null, 
         jmpInfo: {settings: {main: {}, home: {}}}, TigerestWatch: {available: watch}, Emby: {importModule: async name => unread ? new Promise(() => {}) : ({default: name.includes('usersettings') ? user : (calls.push(['module', name]), async () => {})})}};
     window.window = window.globalThis = window;
     if (bridge) window.TigerestNativePages = {methods: {play: async options => { calls.push(['play', copy(options)]); return {accepted: true}; }}, enabled: () => enabled, view: () => view,
+        // As the bridge says it when a page is about to show: the address is part of the key.
+        session: () => ({key: api.told ?? api.address}),
         on(name, fn) { (listeners[name] ||= new Set()).add(fn); return () => listeners[name].delete(fn); },
         items: {get: id => known.get(String(id)) || null, add: rows => { for (const row of [rows].flat()) known.set(String(row.Id), {...known.get(String(row.Id)), ...row}); }},
         // Through text, as the real bridge sends it.

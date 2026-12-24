@@ -176,6 +176,7 @@
     //   sources(item) → Promise<[MediaSource]>   settings() → Promise<Emby's user settings> | null
     //   from(item) → {id?, text} | null: the page underneath   known(id) → item | null   read(items)
     //   screen() → {width, ratio}   watch() → bool   module(path) → Promise   now()
+    //   native() → whose pages the native side holds: with another key it has dropped them all
     class WorkModel {
         constructor(host) {
             Object.assign(this, {host, pages: new Map(), active: null, key: null, options: undefined, layout: 'grid'});
@@ -804,6 +805,9 @@
 
         sync(page, reason) {
             if (!this.live(page) || (this.active !== page && reason !== 'get')) return;
+            // Also after the server went on at another address, when the pages here stay.
+            const native = this.host.native?.() || '';
+            if (page.native !== native) { page.native = native; page.sent = {}; }
             const {view, id, sent} = page, change = {view, id, reason: REASONS.has(reason) ? reason : 'data'}, head = this.head(page);
             if (!sent.open) { sent.open = head; this.host.send('work.open', head); }
             else {
@@ -1089,6 +1093,7 @@
         screen: () => ({width: window.innerWidth || 1440, ratio: window.devicePixelRatio || 1}),
         locale: () => document.documentElement?.lang || '',
         watch: () => !!window.TigerestWatch?.available,
+        native: () => bridge()?.session?.()?.key,
         module: path => window.Emby.importModule(path)
     });
     // Phones, tablets and older clients have no bridge: nothing more happens there.
