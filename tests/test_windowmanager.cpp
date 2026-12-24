@@ -580,6 +580,11 @@ void TestWindowManager::testNextEpisodeKeepsFullscreen()
   manager.beginPlaybackSession();
   manager.setFullScreen(true);
   QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+#ifdef Q_OS_MACOS
+  // Cocoa reports the old state and full screen once more while its animation runs.
+  QTest::qWait(1500);
+  QCOMPARE(window.visibility(), QWindow::FullScreen);
+#endif
   const int entered = changes;
   manager.endPlaybackSessionSoon();
   QVERIFY(manager.awaitsNextPlayback());

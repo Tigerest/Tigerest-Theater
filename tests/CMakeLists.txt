@@ -105,6 +105,10 @@ add_test(NAME test_displaymanager COMMAND test_displaymanager)
 
 add_executable(test_connection_check test_connection_check.cpp)
 target_link_libraries(test_connection_check jmp_core Qt6::Test Qt6::Network)
+if(APPLE)
+  # As the client: without it Qt takes a refused connection for an answered one (RefusedConnection.c).
+  target_link_libraries(test_connection_check tigerest_connect)
+endif()
 target_include_directories(test_connection_check PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_connection_check PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_connection_check COMMAND test_connection_check)
