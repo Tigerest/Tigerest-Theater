@@ -180,7 +180,7 @@ FocusScope {
                 id: mark
                 property bool put: false
                 function go(title) { if (title.width <= 0) return; x = title.x + 8; width = title.width - 18; if (!put) Qt.callLater(() => { if (mark) mark.put = true }) }
-                visible: put && list.sorted.length > 0 && (list.works.columns || []).some(one => one[0] === list.sorted)
+                visible: put && list.sorted.length > 0 && (list.works.columns || []).some(one => one[0] === list.sorted && String(one[2]).slice(2) in list.columns)
                 y: head.height - 2; height: 2; radius: 1; color: Theme.accent
                 Behavior on x { enabled: mark.put; NumberAnimation { duration: Theme.time(420, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.slide } } }
             }

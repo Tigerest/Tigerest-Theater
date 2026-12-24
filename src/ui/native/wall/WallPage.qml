@@ -298,8 +298,10 @@ FocusScope {
     function step(dx, dy) {
         const from = Window.activeFocusItem;
         if (!from) { toWall(); return true }
+        // A library that could not be read has only this button, and the keys may still be where the works were.
+        if (refused.visible && !refused.live && !roof.activeFocus) { refused.take(); return true }
         // The filters are beside the wall: only Left goes there, however near one may stand below.
-        const roots = [strip, roof, planned ? week.item : listed ? list.live : field];
+        const roots = [strip, roof, planned ? week.item : refused.visible ? refused : listed ? list.live : field];
         if (!dy || rail.activeFocus) roots.push(rail);
         const to = Walk.next(page, roots, from, dx, dy);
         if (!to) return false;
@@ -323,7 +325,7 @@ FocusScope {
         const way = {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}[action], on = Window.activeFocusItem;
         if (editor.item && editor.item.shown && editor.item.hostAction) return editor.item.hostAction(action);
         if (way) { byKeys = true; return on === field ? walked(way[0], way[1]) || step(way[0], way[1]) : on && on.hostAction && on.hostAction(action) || step(way[0], way[1]) }
-        if (action === "enter" || action === "select") { if (on === field) openAt(field.focusIndex); else if (on && on.click) on.click(); else if (on && on.hostAction) return on.hostAction(action); else toWall(); return true }
+        if (action === "enter" || action === "select") { if (on === field) openAt(field.focusIndex); else if (on && on.click) on.click(); else if (on && on.hostAction) return on.hostAction(action); else if (refused.visible) refused.take(); else toWall(); return true }
         if (action === "menu") { if (on === field) menuAt(field.focusIndex); else if (strip.work && strip.work.id) askMenu(strip.work.id, strip, null); else return false; return true }
         if (action === "search" && roof.search.visible) { roof.search.begin(); showTop(); return true }
         return false;
@@ -395,6 +397,7 @@ FocusScope {
         return field.indexAt(x, topPad + 60);
     }
     function walked(dx, dy) {
+        if (!shown) return false;                               // the cards from before are not to be seen
         // The wall was scrolled away from the card that has the focus: it goes on from what is seen.
         if (field.focusIndex >= 0 && !inSight(field.focusIndex) && !area.gliding) {
             const at = firstInSight();
@@ -404,8 +407,8 @@ FocusScope {
         area.glideTo(field.scrollFor(field.focusIndex, topPad + 6, bottomPad + 8));
         return true;
     }
-    function openAt(index) { const id = wall.idAt(index); if (id) { hurry(); openWork(id, null) } }
-    function menuAt(index, at) { const id = wall.idAt(index); if (!id) return; focusTo(index, true); spot.at(field.posterRect(index)); askMenu(id, at ? field : spot, at || null) }
+    function openAt(index) { if (!shown) { if (refused.visible) refused.take(); return } const id = wall.idAt(index); if (id) { hurry(); openWork(id, null) } }
+    function menuAt(index, at) { const id = shown ? wall.idAt(index) : ""; if (!id) return; focusTo(index, true); spot.at(field.posterRect(index)); askMenu(id, at ? field : spot, at || null) }
     // What a menu asked for with a key opens beside.
     component Spot: Item { parent: field; function at(rect) { x = rect.x; y = rect.y; width = rect.width; height = rect.height } }
     Spot { id: spot }
@@ -426,7 +429,7 @@ FocusScope {
             id: field
             objectName: "posters"
             readonly property rect walkRect: Qt.rect(0, page.topPad, width, Math.max(10, height - page.topPad - page.bottomPad))
-            readonly property var walkFrom: { const here = scrollY; return focusIndex >= 0 && page.inSight(focusIndex) ? posterRect(focusIndex) : null }
+            readonly property var walkFrom: { const here = scrollY + contentHeight + cardWidth; return focusIndex >= 0 && page.inSight(focusIndex) ? posterRect(focusIndex) : null }
             y: area.contentY; width: area.width; height: area.height
             scrollY: area.contentY; busy: page.busy || !page.current
             focus: true; activeFocusOnTab: true
@@ -463,7 +466,7 @@ FocusScope {
             onUnsupported: if (Ui.host) Ui.host.fail("this graphics driver cannot draw the poster wall")
             onActiveFocusChanged: if (activeFocus && page.byKeys && focusIndex >= 0) focusLift = true; else if (!activeFocus) focusLift = false
             Accessible.role: Accessible.List
-            Accessible.name: page.name + (focusIndex >= 0 ? "，" + (wall.card(focusIndex).title || "") : "")
+            Accessible.name: page.name + (page.said.seq && focusIndex >= 0 ? "，" + (wall.card(focusIndex).title || "") : "")
             Keys.onPressed: event => {
                 page.hurry(); page.byKeys = true;
                 if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return;
@@ -518,7 +521,7 @@ FocusScope {
             if (!item) return;
             if (needed) { kept = true; item.anchor = page.laid ? page.anchorNow() : "" }
             item.shows = needed;
-            if (needed && page.activeFocus && field.activeFocus) item.forceActiveFocus();
+            if (needed && page.activeFocus && field.activeFocus) item.forceActiveFocus(); else if (needed && !page.activeFocus && area.focus) { item.focus = true; list.focus = true }
         }
         sourceComponent: Component { WallList {} }
         x: page.railWidth; y: page.topPad - 14; width: parent.width - x; height: strip.y - y
@@ -527,9 +530,10 @@ FocusScope {
         onLoaded: { item.data = wall; item.busy = Qt.binding(() => page.busy || !page.current || !page.listed); item.focusId = Qt.binding(() => strip.work ? strip.work.id || "" : ""); feed() }
         Connections {
             target: list.item; ignoreUnknownSignals: true
-            function onPeeked(id) { page.focusTo(wall.indexOf(id), false) }
-            function onOpened(id) { page.openWork(id, null) }
-            function onMenuAsked(id, point) { page.askMenu(id, list.item, point) }
+            // The lines keep the keys when the wall cannot be read any more; the next one goes to the button.
+            function onPeeked(id) { if (page.shown) page.focusTo(wall.indexOf(id), false); else if (refused.visible && list.live && list.live.activeFocus) refused.take() }
+            function onOpened(id) { if (page.shown) page.openWork(id, null); else if (refused.visible) refused.take() }
+            function onMenuAsked(id, point) { if (page.shown) page.askMenu(id, list.item, point) }
             function onLeftBy(key) { const way = {[Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1]}[key]; if (way) page.step(way[0], way[1]) }
         }
     }

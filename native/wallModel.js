@@ -655,6 +655,7 @@
                 this.send('resume', {});
                 const turned = model.turned();
                 // A summary may have come while another page was in front.
+                if (owners.get(id) !== this) this.unheard = true;
                 if (this.unheard) this.again(); else if (!turned) { if (this.stale) this.draw('data'); else if (model.peeked) this.tell(model.peeked, false, this.more); }
                 model.shelf.refresh();
                 return;

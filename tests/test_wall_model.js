@@ -327,6 +327,34 @@ test('into a work and back: the wall stands as it was left; a fresh visit starts
     assert.deepEqual([of(fresh, 'open')[0].back, of(fresh, 'view').at(-1).controls.chips.length], [false, 0], 'what was kept is used once: this is a fresh visit');
 });
 
+test('back at an older visit of a wall, the native page is told of it again where a newer one of the same library was told since', () => {
+    // Wall with a filter, a work, then the schedule or the library in the bar, and Back twice. Emby has a view for each
+    // visit, the client one native page for all of a library.
+    for (const [name, params, kept] of [['the schedule', {page: 'schedule'}, true], ['the wall without the filter', {}, true], ['the schedule, which Emby dropped', {page: 'schedule'}, false]]) {
+        const one = opened(), {M, wall: older} = one, newer = new M.NativeWall(new M.WallModel(older.model.services), older.hooks), visit = {parentId: '11', type: 'tvshows'};
+        const chosen = one.view('facet', {key: 'tag', value: '治愈'}), focus = one.ids(chosen)[3];
+        assert.ok(chosen.order.length < 60);
+        one.call('drawn', {}); one.call('scrolled', {top: 412.5, focus});
+        older.pause(); one.take();
+        newer.resume({...visit, ...params}, {back: false});
+        const told = one.keep(one.take());
+        assert.deepEqual([of(told, 'open')[0].page, of(told, 'view').map(view => view.order.length), of(told, 'schedule').length], params.page ? ['schedule', [], 1] : ['wall', [60], 0], name);
+        if (kept) newer.pause(); else newer.destroy();
+        one.take();
+        older.resume(visit, {refresh: false, back: true});
+        const back = one.keep(one.take()), [open] = of(back, 'open'), [view] = of(back, 'view');
+        assert.deepEqual(topics(back), ['resume', 'open', 'status', 'works', 'view', 'strip'], name);
+        assert.deepEqual([open.back, view.reason, view.scroll, view.focus], [true, 'back', 412.5, focus], name + ': it stands where it was left');
+        assert.deepEqual([open.page, view.rev, view.order.length, view.controls.chips, view.controls.total], ['wall', one.works.rev, chosen.order.length, [['facet', 'tag', '治愈', '治愈']], chosen.controls.total], name);
+        // What is pressed now is of the cards the page holds.
+        assert.equal(one.view('sort', {value: 'name'}).rev, one.works.rev, name);
+        // Emby drops the newer view later: the page stays with the older visit.
+        newer.destroy();
+        older.pause(); older.resume(visit, {refresh: false, back: true});
+        assert.deepEqual(topics(one.take()), ['pause', 'resume'], name + ': said once');
+    }
+});
+
 test('a library the bridge does not take is said to be too large', () => {
     const one = page(), {send} = one.wall.hooks;
     one.wall.hooks.send = (name, data) => name === 'works' ? false : send(name, data);

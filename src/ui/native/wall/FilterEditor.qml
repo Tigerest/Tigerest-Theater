@@ -62,6 +62,9 @@ FocusScope {
     property bool turned: true                     // another group: numbers do not roll
     property string option: ""                     // the one the keys are at
     property bool optionKeys: false
+    // The names and options come with wall.works, which is read on a thread of its own: it may be here after wall.editor of the same reading.
+    onFacetsChanged: if (shown) Qt.callLater(refill)
+    function refill() { if (shown) { fill(false); fillTray() } }
     function isChosen(at) { return taken.indexOf(at) >= 0 }
     function word(key, label) { return key === "weekday" ? "周" + label : label }
 
@@ -244,7 +247,7 @@ FocusScope {
                         Behavior on y { enabled: chosenPlate.put && editor.shown; NumberAnimation { duration: Theme.time(360, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                         onOnChanged: if (on) Qt.callLater(() => { if (chosenPlate) chosenPlate.put = true })
                     }
-                    Row { id: line; visible: false; spacing: 0; Repeater { model: editor.sheet ? editor.facets : []; Item { required property var modelData; required property int index; implicitWidth: { const one = groups.itemAt(index); return one ? one.implicitWidth + 8 : 0 } implicitHeight: 1 } } }
+                    Row { id: line; visible: false; spacing: 0; Repeater { id: tabs; model: editor.sheet ? editor.facets : []; Item { required property var modelData; required property int index; implicitWidth: { const one = groups.itemAt(index); return one ? one.implicitWidth + 8 : 0 } implicitHeight: 1 } } }
                     Repeater {
                         id: groups
                         model: editor.facets
@@ -255,7 +258,7 @@ FocusScope {
                             readonly property bool on: modelData[0] === editor.key
                             readonly property int many: (editor.said.draft && editor.said.draft[modelData[0]] || []).length
                             objectName: "group-" + modelData[0]
-                            x: editor.sheet ? 12 + (line.children[index] ? line.children[index].x : 0) : 12; y: editor.sheet ? 8 : 12 + index * nav.step
+                            x: editor.sheet ? 12 + (index < tabs.count && tabs.itemAt(index) ? tabs.itemAt(index).x : 0) : 12; y: editor.sheet ? 8 : 12 + index * nav.step
                             width: editor.sheet ? implicitWidth : nav.width - 24; height: editor.sheet ? 34 : nav.step - 4
                             implicitWidth: name.implicitWidth + (many ? 26 : 0) + 28
                             radius: Theme.radius.item; give: .98
