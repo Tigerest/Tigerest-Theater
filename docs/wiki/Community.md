@@ -1,6 +1,6 @@
 # 公共评论、账号与头像
 
-2.6.0 起，不同 Emby 服务器的用户可以在同一作品下交流。进入电影、剧集、季或单集详情，评论区通常位于演职人员上方。在 Windows 和 Mac 的原生页面上（连接 Emby 时，3.3.8 起），点作品页上的「评论」，评论区从右边拉出来；点 ×、按 Esc 或点旁边关闭。Apple TV 的评论区在详情信息下方，操作见 [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV#评论)。
+2.6.0 起，不同 Emby 服务器的用户可以在同一作品下交流。进入电影、剧集、季或单集详情，评论区通常位于演职人员上方。在 Windows 和 Mac 的原生页面上（连接 Emby 时 3.3.8 起，连接 Jellyfin 时 3.4.0 起），点作品页上的「评论」，评论区从右边拉出来；点 ×、按 Esc 或点旁边关闭。Apple TV 的评论区在详情信息下方，操作见 [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV#评论)。
 
 ## 先确定使用哪种身份
 

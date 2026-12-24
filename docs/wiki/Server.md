@@ -1,6 +1,6 @@
 # 服务器与登录
 
-**Jellyfin：** Windows 与 Android 2.9.0 起、Mac、iPad 与 Apple TV 2.9.3 起可以连接 Jellyfin 服务器：选择连接自建 Emby / Jellyfin 服务器的入口，填写完整地址（反向代理子路径如 `/jellyfin` 要保留），再用该 Jellyfin 服务器的账号登录。五个平台都实测了 10.9.11、10.10.7、10.11.0、10.11.11 与 12.2 的登录和播放（苹果三端还分别测试了根路径和 `/jellyfin` 子路径）。Apple TV 使用原生的服务器选择和登录页面。详见仓库的 [Jellyfin 连接说明](https://github.com/Tigerest/Tigerest-Theater/blob/main/docs/jellyfin-compatibility.md)。下面的 Emby 说明同样适用。
+**Jellyfin：** Windows 与 Android 2.9.0 起、Mac、iPad 与 Apple TV 2.9.3 起可以连接 Jellyfin 服务器：选择连接自建 Emby / Jellyfin 服务器的入口，填写完整地址（反向代理子路径如 `/jellyfin` 要保留），再用该 Jellyfin 服务器的账号登录。五个平台都实测了 10.9.11、10.10.7、10.11.0、10.11.11 与 12.2 的登录和播放（苹果三端还分别测试了根路径和 `/jellyfin` 子路径）。Apple TV 使用原生的服务器选择和登录页面。Windows 和 Mac 3.4.0 起，连接 Jellyfin 10.9 或更高版本时，首页、海报墙、新番时间表和作品页由客户端自己画；更早的 Jellyfin 仍显示它自己的网页。见[连接 Jellyfin 时](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#连接-jellyfin-时340-起)。详见仓库的 [Jellyfin 连接说明](https://github.com/Tigerest/Tigerest-Theater/blob/main/docs/jellyfin-compatibility.md)。下面的 Emby 说明同样适用。
 
 客户端负责浏览和播放，服务器提供内容与权限。安装客户端后，需要使用你有权访问的 Emby 服务器。
 

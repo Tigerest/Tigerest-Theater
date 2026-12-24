@@ -20,6 +20,8 @@ Tigerest Theater 2.9.0 起，Windows 与 Android 客户端可以连接 Jellyfin 
 
 Windows 与 Android 实际测试了 Jellyfin 10.9.11、10.10.7、10.11.0、10.11.11、12.2，并保留原有 Emby 功能。测试覆盖连接、登录、媒体浏览、播放器接入、音轨/字幕、播放进度、支持平台上的下载与首页逻辑；尚未测试的版本与设备不标注为已兼容。
 
+Windows 和 Mac 3.4.0 起，连接 Jellyfin 10.9 或更高版本时，首页、海报墙、新番时间表和作品页由客户端自己画；更早的 Jellyfin 仍显示它自己的网页。见[连接 Jellyfin 时](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#连接-jellyfin-时340-起)。
+
 首页沿用服务器提供的作品身份进行合并；没有可靠作品身份时按条目 Id 显示。同名作品不会仅因标题相同被合并。Jellyfin 新旧版本提供的字段不同，不能保证服务器缺少共同身份的两个条目也自动合成一张卡。
 
 ## 账号和平台能力
