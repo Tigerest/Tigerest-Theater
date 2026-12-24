@@ -574,10 +574,10 @@
         }
         // Watched, favourite, new metadata, gone: what a command did is read from the server. A refresh of
         // the metadata goes on over there after the command has returned, so that is looked at once more.
-        menuDid(command, shelf) {
+        menuDid(command, shelf, slow = false) {
             if (this.shelf !== shelf) return Promise.resolve();
             return shelf.refresh(true).then(() => {
-                if (SLOW_COMMANDS.includes(command)) setTimeout(() => { if (this.shelf === shelf && shelf.live()) shelf.refresh(true); }, MENU_AGAIN);
+                if (slow || SLOW_COMMANDS.includes(command)) setTimeout(() => { if (this.shelf === shelf && shelf.live()) shelf.refresh(true); }, MENU_AGAIN);
             });
         }
     }
@@ -968,7 +968,7 @@
             const lift = () => { if (model.menuFor === mine) model.menuFor = null; };
             const run = Promise.resolve(this.hooks.call('menuRun', {id: card.id, command, context: 'card', rect}, signal)).then(did => {
                 lift();
-                if (did && did.command) model.menuDid(did.command, shelf);
+                if (did && did.command) model.menuDid(did.command, shelf, did.slow);
                 return did;
             }, error => { lift(); throw error; });
             return Promise.race([run, new Promise(resolve => setTimeout(() => resolve({command, pending: true}), COMMAND_MS))]);

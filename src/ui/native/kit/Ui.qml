@@ -93,7 +93,7 @@ QtObject {
     // Of Emby's own commands, and of ours that do the same.
     readonly property var menuIcons: ({open: "next", play: "play", resume: "play", playallfromhere: "play", playfrombeginning: "restart", restart: "restart", queue: "list", queuenext: "list", shuffle: "dice", instantmix: "dice", trailer: "video", playtrailer: "video",
         markplayed: "seen", played: "seen", markunplayed: "hidden", unplayed: "hidden", favorite: "heart", addtofavorites: "heart", unfavorite: "heart-on", removefromfavorites: "heart-on", addtoplaylist: "plus", addtocollection: "plus",
-        download: "download", sync: "download", synclocal: "download", convert: "video", record: "video", canceltimer: "close", cancelseriestimer: "close", refresh: "refresh", scan: "refresh", edit: "tune", editmetadata: "tune", editimages: "image",
+        download: "download", downloadall: "download", sync: "download", synclocal: "download", convert: "video", record: "video", canceltimer: "close", cancelseriestimer: "close", refresh: "refresh", scan: "refresh", edit: "tune", editmetadata: "tune", editimages: "image",
         editsubtitles: "subtitles", identify: "search", resetmetadata: "close", mergeversions: "library", multiselect: "check", showmissingepisodes: "lines", lyrics: "lines", copytoclipboard: "lines", moveupinorder: "up", movedowninorder: "down",
         "delete": "trash", share: "out", manageaccess: "person", leaveshareditems: "person", preview: "image", moremediainfo: "info", info: "info", link: "info"})
     function menuIcon(command) { const name = String(command).toLowerCase(); return menuIcons[name] || (name.startsWith("removefrom") ? "minus" : "") }

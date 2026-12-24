@@ -215,6 +215,17 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             android.util.Log.e("TigerestAndroid","Initialization failed",error)
         }
     }
+    // Emby asks "are you still watching" once its page has had no input for hours, and stops a minute later. The
+    // native player covers that question and takes every touch and key itself, so the page is told of them.
+    // "unknown" is what the web players of Emby and Jellyfin send themselves for any input.
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if(!::bridge.isInitialized || !::video.isInitialized || !model.player.state.active || video.visibility != View.VISIBLE || now-pageToldOfInput < 60000) return
+        pageToldOfInput = now
+        input("unknown")
+    }
+    private var pageToldOfInput = -60000L
     fun input(action: String) { bridge.emit("input","hostInput",JSONArray().put(JSONArray().put(action))) }
     fun selectPlaylistItem(id: String) { bridge.emit("input","playlistItemRequested",JSONArray().put(id)) }
     fun bitrate(value: Long) { bridge.emit("player","streamingBitrateRequested",JSONArray().put(value)) }

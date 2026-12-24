@@ -2250,12 +2250,15 @@
                 if (shelf.failed || shelf.error) this.showToday(null);
                 return;
             }
-            let answer = null;
-            if (index.enriched) { try { answer = await store.schedule(); } catch (error) { answer = null; } }
-            if (!this.valid(generation) || shelf.index !== index) return;
-            let model = null;
-            try { model = A.schedule({...index, clock: A.clockAt(store.now(), store.local)}, answer, {}); } catch (error) { model = null; }
-            this.showToday(model ? {library, day: model.week.find(day => day.today)} : null);
+            const now = () => this.valid(generation) && shelf.index === index;
+            const dayOf = answer => { try { return A.schedule({...index, clock: A.clockAt(store.now(), store.local)}, answer, {}).week.find(day => day.today); } catch (error) { return null; } };
+            let answer = null, slow = 0;
+            // A backend that does not answer: what it said before stands meanwhile, as in homeModel.js.
+            if (index.enriched) {
+                if (!this.todayEntries?.length) slow = setTimeout(() => { const kept = now() && store.keptSchedule?.(), day = kept && dayOf(kept); if (day?.items.length) this.showToday({library, day}); }, 2000);
+                try { answer = await store.schedule(); } catch (error) { answer = null; } finally { clearTimeout(slow); }
+            }
+            if (now()) this.showToday({library, day: dayOf(answer)});
         };
         const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
         // The day turns, and what was to come today has been broadcast.

@@ -391,3 +391,18 @@ test('the samples of the preview are what the model says today', async () => {
     after(answer('setPlayed', {id: 'show-s2-e1', played: true})); assert.equal(view.episodes.count.text, '1 / 12 集已看');
     assert.equal(answer('work.get', {view: 9}).error.code, 'gone');
 });
+
+test('versions are split after a question: Emby\'s own, or the one that was handed over', async () => {
+    const grouped = () => ({...library(), admin: true, sources: {...library().sources, 'show-s1-e4': [{Id: 'a', Type: 'Default', MediaStreams: []}, {Id: 'b', Type: 'Grouping', MediaStreams: []}]}});
+    const asked = home => home.api.asked.filter(([name]) => name === 'ungroup').length;
+    const emby = await start('show-s1-e4', {data: grouped()}); await emby.call('work.load', {section: 'info'});
+    assert.deepEqual([await emby.call('work.split', {view: 1}), asked(emby), emby.calls.some(([name, module]) => name === 'module' && module.includes('confirm'))], [{done: true}, 1, true]);
+    // Jellyfin has no modules to ask for (jellyfinPages.js).
+    const home = await start('show-s1-e4', {data: grouped()}), questions = []; let answer = Promise.reject(new Error('no'));
+    delete home.window.Emby;
+    home.Model.confirmWith(text => { questions.push(text); return answer; });
+    await home.call('work.load', {section: 'info'});
+    assert.deepEqual([await home.call('work.split', {view: 1}), asked(home), questions.length], [{done: false}, 0, 1]);
+    answer = Promise.resolve();
+    assert.deepEqual([await home.call('work.split', {view: 1}), asked(home), questions.length], [{done: true}, 1, 2]);
+});

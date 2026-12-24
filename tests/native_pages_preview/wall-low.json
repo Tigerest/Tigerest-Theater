@@ -1,0 +1,5 @@
+[{"until": "page.shown && field.filled && page.dealing === 2000 && page.intro === 2000", "in": "posters"}, {"wait": 300}, {"shot": "low"},
+ {"eval": "[strip.visible, strip.height, page.low].join(' ')", "in": "posters", "is": "false 0 true"},
+ {"size": [1280, 860]}, {"wait": 300}, {"eval": "[strip.visible, strip.height, page.low].join(' ')", "in": "posters", "is": "true 158 false"},
+ {"size": [1280, 480]}, {"wait": 300}, {"eval": "[strip.visible, strip.height].join(' ')", "in": "posters", "is": "false 0"},
+ {"key": "Down"}, {"key": "Down"}, {"wait": 500}, {"eval": "field.focusIndex >= 0 && page.inSight(field.focusIndex)", "in": "posters", "is": true}, {"shot": "low-keys"}]

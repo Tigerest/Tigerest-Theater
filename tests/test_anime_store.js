@@ -18,7 +18,7 @@ const settle = async () => { for (let turn = 0; turn < 60; turn++) await new Pro
 
 // A server holding the made-up libraries of the cases. Each item remembers
 // when it was last saved and when this user's state of it last changed.
-function world({delta = true, userDelta = true, skew = 0} = {}) {
+function world({delta = true, userDelta = true, skew = 0, jellyfin = ''} = {}) {
     const data = cases.fixture(), stamp = new Map(), userStamp = new Map(), items = [], log = [], backend = [];
     const self = {data, items, log, backend, now: data.now, backendStatus: 200, settings: {}};
     const add = (item, Type, parent) => {
@@ -60,15 +60,22 @@ function world({delta = true, userDelta = true, skew = 0} = {}) {
             // again: the backend is still finding out about what it did not answer, and says when to ask once more.
             return answer({data: {tv, movie, subjects, names: data.works.names, checkedAt: new Date(self.now).toISOString(), ...(self.again ? {again: self.again} : {})}, requestId: 'r'});
         }
-        assert.ok(['/emby/Users/U/Items', '/emby/Users/V/Items'].includes(url.pathname), url.pathname);
-        assert.equal(options.headers['X-Emby-Token'], 'TOKEN');
+        if (jellyfin) {
+            assert.equal(url.pathname, '/emby/Items');
+            assert.equal(query.userId, 'U');
+            assert.deepEqual([options.headers.Authorization, options.headers['X-Emby-Token']], ['MediaBrowser Token="TOKEN"', undefined]);
+        } else {
+            assert.ok(['/emby/Users/U/Items', '/emby/Users/V/Items'].includes(url.pathname), url.pathname);
+            assert.equal(options.headers['X-Emby-Token'], 'TOKEN');
+        }
         log.push(query);
+        if (self.refuse?.(query)) return {ok: false, status: self.refuse(query), headers: {get: () => null}, json: async () => ({})};
         if (query.Ids) return answer({Items: hidden.filter(item => query.Ids.split(',').includes(item.Id))});
         const types = (query.IncludeItemTypes || '').split(',');
         let list = items.filter(item => item.parent === query.ParentId && types.includes(item.Type));
         if (query.MinPremiereDate) list = list.filter(item => item.PremiereDate && Date.parse(item.PremiereDate) >= Date.parse(query.MinPremiereDate));
         if (query.MinDateLastSaved && delta) list = list.filter(item => stamp.get(item) >= Date.parse(query.MinDateLastSaved));
-        if (query.MinDateLastSavedForUser && userDelta) list = list.filter(item => userStamp.get(item) >= Date.parse(query.MinDateLastSavedForUser));
+        if (query.MinDateLastSavedForUser && userDelta) list = list.filter(item => (jellyfin ? stamp : userStamp).get(item) >= Date.parse(query.MinDateLastSavedForUser));
         if (query.IsPlayed === 'true') list = list.filter(item => item.UserData?.Played);
         // skew: a server whose count of a whole list is off from what the list holds.
         if (query.Limit === '0') return answer({Items: [], TotalRecordCount: list.length + (Object.keys(query).some(key => key.startsWith('Min') || key === 'IsPlayed') ? 0 : skew)});
@@ -80,16 +87,16 @@ function world({delta = true, userDelta = true, skew = 0} = {}) {
     self.kept = kept;
     self.storage = {read: async key => structuredClone(kept.get(key)), write: async (key, value) => void kept.set(key, structuredClone(value)), clear: async prefix => { for (const key of [...kept.keys()]) if (key.startsWith(prefix)) kept.delete(key); }};
     // One page: a client that follows the signed-in user.
-    self.page = ({user = 'U', jellyfin = false} = {}) => {
-        const timers = [], handlers = {}, messages = [];
+    self.page = ({user = 'U', native = true} = {}) => {
+        const timers = [], handlers = {}, messages = [], word = {native, told: true};
         const context = {console: {info: (...args) => messages.push(args.join(' ')), warn: (...args) => messages.push('warn: ' + args.join(' '))}, AbortController, URL, URLSearchParams,
             setTimeout: task => timers.push(task), clearTimeout() {}, setInterval: () => 0, clearInterval() {}, jmpInfo: {settings: {main: self.settings}},
-            TigerestCommunityClient: {baseFor: address => address ? BACKEND : ''}, TigerestServer: {isJellyfin: () => jellyfin}};
+            TigerestCommunityClient: {baseFor: address => address ? BACKEND : ''}, TigerestServer: {isJellyfin: () => Boolean(jellyfin), fields: names => names}, TigerestNativePages: {enabled: () => word.told && word.native, refused: () => word.told && !word.native}};
         const A = cases.load(context);
         const api = {getUrl: (name, query) => 'http://emby.test/emby/' + name + '?' + new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)])), accessToken: () => 'TOKEN',
             getCurrentUserId: () => page.user, serverId: () => 'S', serverAddress: () => 'http://emby.test:8096'};
-        const page = {A, api, user, timers, messages, handlers};
-        page.store = new A.AnimeStore({connectionManager: {currentApiClient: () => page.user ? api : null}, events: {on: (target, name, handler) => { handlers[name] = handler; }}, storage: self.storage,
+        const page = {A, api, user, timers, messages, handlers, word};
+        page.store = new A.AnimeStore({connectionManager: {currentApiClient: () => page.user ? api : null}, events: {on: (target, name, handler) => { handlers[name] = handler; }, off: (target, name) => { delete handlers[name]; }}, storage: self.storage,
             fetch: self.fetch, now: () => self.now, local: A.zoneTime(cases.ZONE), poll: 0});
         page.flush = async () => { while (timers.length) timers.shift()(); await settle(); };
         // Opens a library and waits until it has nothing left to do.
@@ -252,6 +259,42 @@ test('servers that cannot say what changed are still kept up to date', async () 
     done.UserData = {Played: false};
     await wall.refresh(true);
     assert.deepEqual(plain(card(wall, '海猫亭').my), ['following'], 'an episode marked unwatched is no longer in that list');
+});
+
+test('a Jellyfin library is read and kept up to date on every version', async () => {
+    for (const version of ['10.10', '12']) {
+        // Before 10.11 the date of a change asked for alone ends in an error of the server.
+        const server = world({jellyfin: version});
+        if (version === '10.10') server.refuse = query => query.MinDateLastSaved && !query.MinDateLastSavedForUser ? 500 : 0;
+        const first = await server.page().open(0);
+        assert.deepEqual([first.complete, first.failed, first.error, first.index.cards.length], [true, false, '', 34], version);
+        assert.deepEqual([server.kept.get('S|U|11').delta, server.kept.get('S|U|11').userDelta], [true, false], 'Jellyfin does not tell whose state changed');
+        server.now += DAY;
+        const page = server.page(), shelf = await page.open(0), show = server.find('Series', item => item.Name === '夜风咖啡馆');
+        const from = server.log.length;
+        // Watched one, and gave one back: the number of watched episodes stays the same.
+        const watched = server.find('Episode', item => item.SeriesId === show.Id && item.IndexNumber === 1), given = server.find('Episode', item => item.UserData?.Played && item.SeriesId !== show.Id);
+        watched.UserData = {Played: true, LastPlayedDate: '2026-12-10T12:30:00.0000000Z'};
+        given.UserData = {Played: false};
+        // A series gets another name.
+        show.Name = show.SortName = '夜风咖啡馆 改';
+        server.saved(show);
+        assert.equal(await shelf.refresh(true), true);
+        assert.deepEqual(plain(card(shelf, '夜风咖啡馆 改').my), ['following', 'new']);
+        assert.equal(shelf.rows.episodes.get(String(given.Id)).v[3], 0, 'and the one given back is not watched');
+        assert.equal(listed(server.log, from).includes('Episode'), false, 'without reading every episode again');
+    }
+});
+
+test('a server that fails when asked for changes is told by its counts; one that is gone is not taken for that', async () => {
+    const server = world();
+    server.refuse = query => query.MinDateLastSaved || query.MinDateLastSavedForUser ? 500 : 0;
+    const shelf = await server.page().open(0);
+    assert.deepEqual([shelf.complete, shelf.failed, server.kept.get('S|U|11').delta, server.kept.get('S|U|11').userDelta], [true, false, false, false]);
+    const other = world();
+    other.refuse = query => query.MinDateLastSaved ? 502 : 0;
+    const wall = await other.page().open(0);
+    assert.deepEqual([wall.complete, wall.failed, wall.error, other.kept.has('S|U|11')], [false, true, 'library list: HTTP 502', false]);
 });
 
 test('a server whose counts are off is not read in full at every check', async () => {
@@ -479,9 +522,88 @@ test('each user of a server has their own, and Jellyfin has none', async () => {
     assert.deepEqual([...server.kept.keys()].sort(), ['S|U|#works', 'S|U|11', 'S|V|#works', 'S|V|11'], 'switching users deletes nothing; signing out does');
     page.user = '';
     assert.equal(page.store.open(server.data.libraries[0].view), null);
-    const jellyfin = world().page({jellyfin: true});
+    // On Jellyfin the wall is one of the native pages: without those there is none.
+    const jellyfin = world({jellyfin: '12'}).page({native: false});
     assert.equal(jellyfin.store.enabled(), false);
     assert.equal(jellyfin.store.open(server.data.libraries[0].view), null);
+});
+
+test('on Jellyfin what is kept stays until it is said whether there are native pages', async () => {
+    const server = world({jellyfin: '12'}), first = server.page();
+    await first.open(0);
+    assert.ok(server.kept.has('S|U|11'));
+    // The next start: the word comes a moment after the page.
+    const next = server.page();
+    next.word.told = false; next.store.watch(); await settle(); await next.flush();
+    assert.ok(server.kept.has('S|U|11'), 'every start would read the whole library anew');
+    next.word.told = true; next.word.native = false; next.store.watch(); await settle(); await next.flush();
+    assert.deepEqual([...server.kept.keys()], [], 'there are none: nothing of the wall stays');
+});
+
+test('what the server says is gone leaves the wall at once, and what is new is looked for at the next visit', async () => {
+    const server = world(), page = server.page(), shelf = await page.open(0), {items} = server;
+    const changed = Data => page.handlers.message({}, {MessageType: 'LibraryChanged', Data}), full = from => listed(server.log, from).filter(one => one === 'Episode').length;
+    const before = shelf.index.cards.length, of = id => items.filter(item => String(item.Id) === id || String(item.SeriesId) === id);
+    const {id} = shelf.index.cards.find(one => one.name !== '剑岛' && of(one.id).length > 5), inside = of(id);
+    inside.forEach(server.remove);
+    const from = server.log.length;
+    changed({ItemsRemoved: [Number(id)]});
+    assert.equal(shelf.index.cards.some(one => one.id === id), false, 'at once');
+    assert.equal(shelf.index.cards.length, before - 1);
+    await settle(); await page.flush();
+    assert.equal(full(from), 0, 'the whole library was read again for one work');
+    assert.ok(server.log.length > from, 'and checked');
+    assert.equal(server.kept.get('S|U|11').series.some(row => row.id === id), false, 'not back at the next start');
+    // Said by mistake, or only moved: the counts bring it back.
+    const other = shelf.index.cards[0], again = server.log.length;
+    changed({ItemsRemoved: [other.id]}); await settle(); await page.flush();
+    assert.ok(shelf.index.cards.some(one => one.id === other.id)); assert.equal(full(again), 1);
+    // Nothing of ours: the next visit checks, however soon it comes; nothing is asked before.
+    const quiet = server.log.length;
+    changed({ItemsAdded: ['new'], ItemsRemoved: ['elsewhere']}); page.handlers.message({}, {MessageType: 'UserDataChanged', Data: {}}); page.handlers.message({}, undefined);
+    await settle(); assert.equal(server.log.length, quiet);
+    await page.open(0); assert.ok(server.log.length > quiet);
+    const checked = server.log.length; await page.open(0); assert.equal(server.log.length, checked, 'and then not again so soon');
+    page.user = ''; page.store.watch(); assert.equal(page.handlers.message, undefined, 'signed out');
+});
+
+// The lists were read before the deletion, the counts after it: the difference then passed for the server's own, and the card stayed for a month.
+test('what is deleted while the library is being read in full does not come back', async () => {
+    for (const again of [false, true]) {
+        const server = world(), {items} = server, of = id => items.filter(item => String(item.Id) === id || String(item.SeriesId) === id);
+        if (again) { await server.page().open(0); of(String(server.find('Series', item => of(String(item.Id)).length > 3).Id)).forEach(server.remove); }
+        const page = server.page(), id = String(server.find('Series', item => item.Name !== '剑岛' && of(String(item.Id)).length > 5).Id);
+        let deleted = false, shown = null;
+        page.store.fetch = async (address, options) => {
+            const query = new URL(address).searchParams, told = await server.fetch(address, options);
+            if (!deleted && query.get('IncludeItemTypes') === 'Episode' && query.get('Limit') !== '0' && !query.get('MinPremiereDate') && !query.get('IsPlayed') && !query.get('MinDateLastSaved') && !query.get('MinDateLastSavedForUser')) {
+                deleted = true;
+                of(id).forEach(server.remove);
+                assert.ok(shelf.index.cards.some(one => one.id === id));
+                page.handlers.message({}, {MessageType: 'LibraryChanged', Data: {ItemsRemoved: [id]}});
+                shown = shelf.index.cards.some(one => one.id === id);
+            }
+            return told;
+        };
+        const shelf = page.store.open(server.data.libraries[0].view);
+        await settle(); await shelf.started; await settle(); await page.flush(); await page.open(0);
+        assert.deepEqual([deleted, shown], [true, false], 'it leaves the wall at once');
+        assert.deepEqual([shelf.complete, shelf.index.cards.some(one => one.id === id)], [true, false], again ? 'read again' : 'read for the first time');
+        const record = server.kept.get('S|U|11');
+        assert.equal(record.series.some(row => row.id === id) || record.episodes.some(row => row.sid === id), false, 'nor at the next start');
+        assert.deepEqual(plain(record.skew), [0, 0, 0]);
+    }
+    // Said by mistake, or only moved, while it was being read: the counts bring it back.
+    const server = world(), page = server.page(), id = String(server.find('Series', item => item.Name === '夜风咖啡馆').Id), answer = server.fetch;
+    let told = false;
+    page.store.fetch = (address, options) => {
+        if (!told && address.includes('IncludeItemTypes=Episode') && !address.includes('MinPremiereDate')) { told = true; page.handlers.message({}, {MessageType: 'LibraryChanged', Data: {ItemsRemoved: [id]}}); }
+        return answer(address, options);
+    };
+    const shelf = page.store.open(server.data.libraries[0].view);
+    await settle(); await shelf.started; await settle(); await page.flush();
+    assert.deepEqual([told, shelf.index.cards.some(one => one.id === id), shelf.index.cards.length], [true, true, 34]);
+    assert.deepEqual(plain(server.kept.get('S|U|11').skew), [0, 0, 0]);
 });
 
 test('a failed read is reported and can be tried again', async () => {

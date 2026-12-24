@@ -482,6 +482,13 @@ test('today: a backend that hangs. What was kept of this quarter stands after tw
     await night.pass(1500); assert.deepEqual(night.told(), ['ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 今天 22:00 播出']);
     await night.pass(30e3); assert.deepEqual(night.told(), [], 'nothing changes when it is given up');
     night.home.model.stop();
+    // The web page's own home, on phones and with the native pages off.
+    const phone = evening('2026-12-09T21:00', {kept: noon.kept, backend: 'hangs'}), shown = [];
+    const web = {valid: () => true, scheduleLibrary: () => ({Id: '11', Name: '番剧'}), todayEntries: [], showToday(today) { this.todayEntries = today.day?.items || []; shown.push(today.day?.day); }};
+    phone.home.window.TigerestHomeGallery.prototype.loadToday.call(web, 0);
+    await phone.pass(1500); assert.deepEqual(shown, []);
+    await phone.pass(1500); assert.deepEqual(shown, ['2026-12-09']);
+    web.todayLeave();
     const winter = evening('2026-12-30T21:00');
     await winter.enter(5000); assert.equal(winter.told().at(-1), 'ready | 12 月 30 日 · 周三 | 22:00 周三的剧 第 13 集 今天 22:00 播出'); winter.home.model.stop();
     const january = evening('2027-01-06T21:00', {kept: winter.kept, backend: 'hangs'});

@@ -28,6 +28,7 @@ private slots:
   void testJsLogKeepsChineseText();
   void testOnlyWebAddressesOpenOutside();
   void testPagesCannotChooseTheServer();
+  void testChosenServerIsToldAsTheWebViewWritesIt();
   void testDownloadsFollowTheirFolder();
 };
 
@@ -425,6 +426,20 @@ void TestSystemComponent::testDownloadsFollowTheirFolder()
   QVERIFY(QFile::exists(before + "/" + name));
   QVERIFY(QFile::exists(keep));
   QVERIFY(system.downloads().isEmpty());
+}
+
+// webview.qml looks for the address it was given among those the web view reports: a QUrl as text.
+void TestSystemComponent::testChosenServerIsToldAsTheWebViewWritesIt()
+{
+  QSignalSpy told(&SystemComponent::Get(), &SystemComponent::serverSelectionFinished);
+  const QString chinese = QStringLiteral("http://xn--fiq228c5hs.com:8096"), page = QStringLiteral("/web/index.html");
+  QVERIFY(SystemComponent::Get().finishServerSelection(chinese, "custom", chinese + page, QString()));
+  QVERIFY(SystemComponent::Get().finishServerSelection("https://media.test/emby", "custom", "https://media.test/emby" + page, QString()));
+  QCOMPARE(told.size(), 2);
+  QCOMPARE(told[0][0].toString(), chinese);
+  QCOMPARE(told[0][2].toString(), QUrl(chinese + page).toString());
+  QVERIFY(told[0][2].toString().contains(QStringLiteral("中文网")));
+  QCOMPARE(told[1][2].toString(), "https://media.test/emby" + page);
 }
 
 QTEST_GUILESS_MAIN(TestSystemComponent)

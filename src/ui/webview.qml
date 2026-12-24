@@ -585,12 +585,16 @@ Window
     focus: true
     property string currentHoveredUrl: ""
     property var serverSelection: null
-    function rollbackServerSelection() {
+    // The former server is the one to use again, and another can be chosen.
+    function endServerSelection() {
       const pending = serverSelection;
-      if (!pending) return;
       serverSelection = null;
       hostSettings.setValue("main", "userWebClient", pending.previousAddress);
       hostSettings.setValue("main", "serverConnectionMode", pending.previousMode);
+    }
+    function rollbackServerSelection() {
+      if (!serverSelection) return;
+      endServerSelection();
       // With error pages disabled, failures before commit leave the chooser
       // document in place. Unlock it rather than going back past it.
       components.system.markServerSelectionError();
@@ -666,34 +670,20 @@ Window
       // it take a few moments for the webview to render
       // after it has loaded.
       //
+      unsureLoad.stop()
       if (loadingInfo.status == WebEngineView.LoadStartedStatus)
       {
         if (web.serverSelection && loadingInfo.url.toString() === web.serverSelection.target)
           web.serverSelection.started = true;
         // The covered document hides its content; if nothing replaces it, only the error is left to see.
         errorLabel.alone = errorLabel.alone || nativePages.covering || mainWindow.startupCoverVisible;
+        web.processEnded = false;
         nativePages.pageLeaving();
         console.log("WebEngineLoadRequest starting: " + loadingInfo.url);
       }
       else if (loadingInfo.status == WebEngineView.LoadSucceededStatus)
       {
-        if (web.serverSelection && web.serverSelection.started &&
-            loadingInfo.url.toString() === web.url.toString() && /^https?:/.test(web.url.toString())) {
-          // Only a loaded server page becomes a remembered server.
-          if (web.serverSelection.history)
-            hostSettings.setValue("main", "knownServers", web.serverSelection.history);
-          web.serverSelection = null;
-          web.history.clear();
-        }
-        console.log("WebEngineLoadRequest success: " + loadingInfo.url);
-        // Let the first composed web frame replace the startup cover instead
-        // of briefly exposing Emby's blue loading canvas.
-        errorLabel.visible = false
-        errorLabel.alone = false
-        if (mainWindow.startupCoverVisible) {
-          startupCoverTimer.restart()
-          startupCoverLimit.restart()
-        }
+        web.loaded(loadingInfo.url.toString());
       }
       else if (loadingInfo.status == WebEngineView.LoadStoppedStatus)
       {
@@ -702,31 +692,72 @@ Window
       }
       else if (loadingInfo.status == WebEngineView.LoadFailedStatus)
       {
-        if (web.serverSelection && web.serverSelection.started) {
-          web.rollbackServerSelection();
-          return;
-        }
         console.log("WebEngineLoadRequest failure: " + loadingInfo.url + " error code: " + loadingInfo.errorCode);
-        mainWindow.startupCoverVisible = false
-        errorLabel.visible = true
-        errorLabel.text = "无法加载 Emby 网页客户端。<br>" +
-                          "请先尝试<a href='reload'>重新加载</a>。<br><br>错误详情：<pre>" +
-                          loadingInfo.errorString + " [" + loadingInfo.errorCode + "]</pre><br><br>" +
-                          "Provide the <a target='_blank' href='file://"+ components.system.logFilePath + "'>logfile</a> as well."
+        // With the page's process its load ends too; what is told of that says nothing new.
+        if (loadingInfo.errorCode === 0) {
+          if (web.processEnded)
+            return;
+          unsureLoad.asked = 0
+          unsureLoad.start()
+        }
+        else
+          web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]");
       }
     }
 
+    function loaded(address) {
+      // Loaded once more while a slow server was still awaited (F5): this is the chooser again, not that server.
+      if (web.serverSelection && web.serverSelection.started && !/^https?:/.test(address))
+        web.endServerSelection();
+      if (web.serverSelection && web.serverSelection.started && address === web.url.toString()) {
+        // Only a loaded server page becomes a remembered server.
+        if (web.serverSelection.history)
+          hostSettings.setValue("main", "knownServers", web.serverSelection.history);
+        web.serverSelection = null;
+        web.history.clear();
+      }
+      console.log("WebEngineLoadRequest success: " + address);
+      // Let the first composed web frame replace the startup cover instead
+      // of briefly exposing Emby's blue loading canvas.
+      errorLabel.visible = false
+      errorLabel.alone = false
+      if (mainWindow.startupCoverVisible) {
+        startupCoverTimer.restart()
+        startupCoverLimit.restart()
+      }
+    }
+
+    function failed(details) {
+      if (web.serverSelection && web.serverSelection.started) {
+        web.rollbackServerSelection();
+        return;
+      }
+      mainWindow.startupCoverVisible = false
+      errorLabel.visible = true
+      errorLabel.text = "无法加载 Emby 网页客户端。<br>" +
+                        "请先尝试<a href='reload'>重新加载</a>。<br><br>错误详情：<pre>" +
+                        details + "</pre><br><br>" +
+                        "Provide the <a target='_blank' href='file://"+ components.system.logFilePath + "'>logfile</a> as well."
+    }
+
     property double lastProcessEnd: 0
+    property bool processEnded: false
     onRenderProcessTerminated: function(terminationStatus, exitCode)
     {
       if (terminationStatus === WebEngineView.NormalTerminationStatus)
         return;
       console.warn("The web page's process ended, status " + terminationStatus + ", exit code " + exitCode);
       nativePages.pageLeaving();
+      unsureLoad.stop();
+      processEnded = true;
       const again = Date.now() - lastProcessEnd < 60000;
       lastProcessEnd = Date.now();
       if (!again) {
         Qt.callLater(web.reload);
+        return;
+      }
+      if (web.serverSelection && web.serverSelection.started) {
+        web.rollbackServerSelection();
         return;
       }
       mainWindow.startupCoverVisible = false
@@ -925,6 +956,30 @@ Window
         font.pixelSize: 20
         font.weight: Font.Medium
       }
+    }
+  }
+
+  // A load cut short by the next one (a page that loads itself again, F5 pressed twice) is told as a failure
+  // without an error, and of the next one nothing more is heard. Whether there is a page is for the page to say.
+  Timer
+  {
+    id: unsureLoad
+    property int asked: 0
+    // A slow server is still at it: the error comes after 8 seconds and goes when there is a page after all. The way
+    // back to the former server would end that, so it comes later.
+    readonly property int patience: web.serverSelection ? 75 : 20
+    interval: asked > patience ? 2000 : 400
+    repeat: true
+    onTriggered: {
+      if (++asked === patience) web.failed("服务器一直没有回应");
+      // The page compares the addresses: it writes both the same way (names in other scripts, the usual port).
+      web.runJavaScript("(wanted => document.readyState !== 'loading' && !!document.body?.childElementCount && wanted.protocol === location.protocol && wanted.host === location.host)" +
+                        "(new URL(" + JSON.stringify(web.url.toString()) + "))", function(there) {
+        if (running && there === true) {
+          stop();
+          web.loaded(web.url.toString());
+        }
+      });
     }
   }
 

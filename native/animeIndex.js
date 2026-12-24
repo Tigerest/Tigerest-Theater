@@ -740,6 +740,9 @@
     const RECENT = 120 * DAY;               // what aired this lately is read first, so the wall can open
     const OVERLAP = 10 * MINUTE;            // changes are asked for from a little before the last check
     const RENEW = 30 * DAY;                 // a library is read in full again this often
+    // Jellyfin before 10.11 answers the first of these alone with an error 500 (it forgets to fill in
+    // the date), and its second one asks for the same thing: together they work on all of its versions.
+    const changedSince = date => window.TigerestServer?.isJellyfin?.() ? {MinDateLastSaved: date, MinDateLastSavedForUser: date} : {MinDateLastSaved: date};
     const REFRESH = 20e3;                   // two checks of one library are at least this far apart
     const WORKS_TTL = 7 * DAY, AIRING_TTL = DAY, SCHEDULE_TTL = 6 * HOUR, FORGET = 30 * DAY;
     const BACKEND_RETRY = 30 * MINUTE, BACKEND_TIMEOUT = 20e3;
@@ -758,6 +761,13 @@
     const SHELVES = {Series: ['series', 'series'], Season: ['season', 'seasons'], Episode: ['episode', 'episodes'], Movie: ['movie', 'movies']};
     const TYPES = {tvshows: ['Series', 'Season', 'Episode'], movies: ['Movie']};
     const emptyRows = () => ({series: new Map(), seasons: new Map(), episodes: new Map(), movies: new Map(), strayTmdb: {}});
+    // Takes these out, and what belongs to them. Says whether there was any.
+    const without = (held, gone) => {
+        let any = false;
+        if (gone.size) for (const list of ['series', 'movies', 'seasons', 'episodes']) for (const row of [...held[list].values()])
+            if (gone.has(row.id) || gone.has(row.sid) || gone.has(row.season)) { held[list].delete(row.id); any = true; }
+        return any;
+    };
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
     // One record for each library of each user of each server, and one for
@@ -801,6 +811,7 @@
         }
         fail(error) {
             this.busy = false;
+            this.reading = null;
             if (this.account.abort.signal.aborted) return;
             // Rows a check had already taken before the failure are shown: the next check finds them
             // the same as the server's and would not build the index again.
@@ -813,9 +824,11 @@
         }
 
         async request(query) {
-            const {api, user, abort} = this.account;
-            const response = await this.store.fetch(api.getUrl('Users/' + user + '/Items', query), {headers: {'X-Emby-Token': api.accessToken(), Accept: 'application/json'}, signal: abort.signal});
-            if (!response.ok) throw new Error('library list: HTTP ' + response.status);
+            const {api, user, abort} = this.account, jellyfin = window.TigerestServer?.isJellyfin?.();
+            // Jellyfin has the user in the query, takes its token from one header only, and knows its fields by a list.
+            const url = jellyfin ? api.getUrl('Items', {...query, ...(query.Fields ? {Fields: window.TigerestServer.fields(query.Fields)} : {}), userId: user}) : api.getUrl('Users/' + user + '/Items', query);
+            const response = await this.store.fetch(url, {headers: {...(jellyfin ? {Authorization: `MediaBrowser Token="${api.accessToken()}"`} : {'X-Emby-Token': api.accessToken()}), Accept: 'application/json'}, signal: abort.signal});
+            if (!response.ok) throw Object.assign(new Error('library list: HTTP ' + response.status), {status: response.status});
             const stamp = Date.parse(response.headers?.get?.('Date') || '');
             return {data: await response.json(), at: Number.isFinite(stamp) ? stamp : this.store.now()};
         }
@@ -906,7 +919,8 @@
         // All of it. The first time, what makes a wall comes first (the shows,
         // their seasons, what aired lately) and every episode follows.
         async download() {
-            const fresh = emptyRows(), first = !this.rows, types = TYPES[this.view.type];
+            const fresh = emptyRows(), first = !this.rows, types = TYPES[this.view.type], reading = this.reading = {gone: new Set(), cut: false};
+            const clean = () => { if (without(fresh, reading.gone)) reading.cut = true; };
             this.busy = true;
             let synced;
             if (this.view.type === 'movies') synced = await this.pages('Movie', {}, items => this.take(fresh, 'Movie', items));
@@ -917,6 +931,7 @@
                 await this.strays(fresh);
                 if (!this.live()) return;
                 if (first) {
+                    clean();
                     Object.assign(this, {rows: fresh, complete: false});
                     this.rebuild();
                     this.store.learn(this);
@@ -928,14 +943,24 @@
             }
             // A server that ignores these two would answer every check with the whole list.
             const ahead = new Date(synced + 365 * DAY).toISOString();
-            const delta = await this.total(types.join(','), {MinDateLastSaved: ahead}) === 0;
-            const userDelta = this.view.type === 'tvshows' && await this.total('Episode', {MinDateLastSavedForUser: ahead}) === 0;
+            const answers = async (type, query) => {
+                try { return await this.total(type, query) === 0; } catch (error) {
+                    if (error?.status !== 500) throw error;
+                    return false;                   // it cannot do it: the lists and counts have to tell
+                }
+            };
+            const delta = await answers(types.join(','), changedSince(ahead));
+            // Jellyfin takes the second one for the date of the item itself: it says nothing about what was watched.
+            const userDelta = this.view.type === 'tvshows' && !window.TigerestServer?.isJellyfin?.() && await answers('Episode', {MinDateLastSavedForUser: ahead});
             // How far the server's own counts are from what its lists gave. Nothing, as a rule;
             // a server where they differ is not read in full again at every check because of it.
             const counts = await Promise.all(types.map(type => this.total(type)));
-            const skew = types.map((type, at) => counts[at] - fresh[SHELVES[type][1]].size);
+            // What was deleted meanwhile can still be in the lists, not in the counts; and behind it a page may have
+            // been cut short. No difference of such a reading is the server's own: the next check reads once more.
+            clean();
+            const skew = types.map((type, at) => reading.cut ? 0 : counts[at] - fresh[SHELVES[type][1]].size);
             if (!this.live()) return;
-            Object.assign(this, {rows: fresh, complete: true, busy: false, meta: {full: this.store.now(), synced, delta, userDelta, skew}});
+            Object.assign(this, {rows: fresh, complete: true, busy: false, reading: null, meta: {full: this.store.now(), synced, delta, userDelta, skew}});
             this.rebuild();
             this.store.learn(this);
             console.info('Tigerest Theater: poster wall knows ' + (fresh.series.size || fresh.movies.size) + ' works of one library');
@@ -958,7 +983,7 @@
                 const put = (list, id, row) => { if (!same(held[list].get(id), row)) { held[list].set(id, row); changed = this.unbuilt = true; } };
                 if (meta.delta) {
                     const since = new Date(meta.synced - OVERLAP).toISOString();
-                    const stamps = await Promise.all(types.map(type => this.pages(type, {MinDateLastSaved: since}, items => { for (const item of items) put(SHELVES[type][1], String(item.Id), rows[SHELVES[type][0]](item)); })));
+                    const stamps = await Promise.all(types.map(type => this.pages(type, changedSince(since), items => { for (const item of items) put(SHELVES[type][1], String(item.Id), rows[SHELVES[type][0]](item)); })));
                     synced = stamps[0];
                 }
                 // Favourites, and for a film whether it was watched.
@@ -1006,6 +1031,19 @@
             return this.refreshing = work;
         }
 
+        // The server says these are gone: they leave the wall at once, and the check behind it finds its counts in order
+        // instead of reading the whole library again.
+        remove(ids) {
+            if (!this.live()) return;
+            const {reading} = this;                 // one under way has perhaps got them already
+            for (const id of ids) reading?.gone.add(id);
+            const any = this.rows && without(this.rows, new Set(ids));
+            if (any && reading) reading.cut = true;
+            if (any) this.rebuild();
+            if (!any && !reading) return;
+            void Promise.all([this.started, this.refreshing]).then(() => this.refresh(true)).then(() => this.save());
+        }
+
         save() {
             const {rows: held, meta} = this;
             if (!held || !meta || !this.complete || !this.live()) return Promise.resolve();
@@ -1016,8 +1054,14 @@
 
     class AnimeStore {
         constructor({connectionManager, events, storage = browserStorage, fetch = (...args) => window.fetch(...args), now = Date.now, local = deviceTime, poll = 2000} = {}) {
-            Object.assign(this, {connectionManager, storage, fetch, now, local, account: null, shelves: new Map(), works: null, lastKey: '', dropped: '', backendRetry: 0, listeners: new Set()});
+            Object.assign(this, {connectionManager, events, storage, fetch, now, local, account: null, shelves: new Map(), works: null, lastKey: '', dropped: '', backendRetry: 0, listeners: new Set()});
             this.watch = this.watch.bind(this);
+            // What the server says of its libraries: the next look at any of them checks what is new, however soon it comes.
+            this.heard = (event, message) => {
+                if (message?.MessageType !== 'LibraryChanged') return;
+                const gone = (message.Data?.ItemsRemoved || []).map(String);
+                for (const shelf of this.shelves.values()) { shelf.checked = 0; if (gone.length) shelf.remove(gone); }
+            };
             this.signedOut = () => {
                 const key = this.account?.key || this.lastKey;
                 this.leave();
@@ -1029,8 +1073,10 @@
             if (poll) this.timer = setInterval(this.watch, poll);
             this.watch();
         }
-        // The wall is for Emby; on Jellyfin its library pages stay as they are.
-        enabled() { return window.jmpInfo?.settings?.main?.animeWall !== false && !window.TigerestServer?.isJellyfin?.(); }
+        // On Jellyfin the wall is a native page only; without those its library pages stay as they are.
+        enabled() { return window.jmpInfo?.settings?.main?.animeWall !== false && (!window.TigerestServer?.isJellyfin?.() || window.TigerestNativePages?.enabled?.() === true); }
+        // Whether there are native pages is said a moment after the start.
+        undecided() { const pages = window.TigerestNativePages; return Boolean(pages && window.TigerestServer?.isJellyfin?.() && window.jmpInfo?.settings?.main?.animeWall !== false && !pages.enabled?.() && !pages.refused?.()); }
         metadata() { return window.jmpInfo?.settings?.main?.animeMetadata !== false; }
         drop(prefix) { Promise.resolve().then(() => this.storage.clear(prefix)).catch(() => {}); }
         on(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
@@ -1041,6 +1087,7 @@
             const user = api && typeof api.getUrl === 'function' && api.accessToken?.() ? api.getCurrentUserId?.() : '';
             const key = user ? api.serverId() + '|' + user : '';
             if (key && !this.enabled()) {
+                if (this.undecided()) return;
                 // Switched off: nothing of it stays on the device either.
                 this.leave();
                 if (this.dropped !== key) this.drop((this.dropped = key) + '|');
@@ -1063,6 +1110,7 @@
         leave() {
             if (!this.account) return;
             this.account.abort.abort();
+            this.events?.off?.(this.account.api, 'message', this.heard);
             this.lastKey = this.account.key;
             clearTimeout(this.saveTimer);
             Object.assign(this, {account: null, works: null, backendRetry: 0});
@@ -1071,6 +1119,7 @@
         }
         enter(api, user, key) {
             const account = this.account = {api, user, key, abort: new AbortController(), asking: this.metadata(), works: false};
+            this.events?.on?.(api, 'message', this.heard);
             account.ready = Promise.resolve().then(() => account.asking ? this.storage.read(key + '|#works') : null).catch(() => null).then(record => {
                 if (this.account !== account) return;
                 account.works = true;

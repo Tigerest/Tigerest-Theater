@@ -295,7 +295,7 @@
                     chosen('playback', onConfig('IntroSkipMode', 'ShowButton'), [{value: 'ShowButton', title: '显示跳过按钮'}, {value: 'AutoSkip', title: '自动跳过'}, {value: 'None', title: '不跳过'}],
                         '片头', '服务器识别出片头时可用，需要服务器有 Emby Premiere。', {words: '跳过片头 intro op'}),
                     chosen('playback', onConfig('ResumeRewindSeconds', 0), durations([0, 5, 10, 15, 20]), '继续观看时退回', '从上次停下的位置往前退一点，方便接上剧情。'),
-                    switched('playback', onAccount('enableStillWatching'), '长时间没有操作时询问', '连续播放很久后暂停，问一句「还在看吗」。', '您还在看吗'),
+                    switched('playback', onAccount('enableStillWatching'), '长时间没有操作时停止播放', window.api?.system?.isIPad === true ? '连续播放满四个小时，就当作没人在看，自动停下。' : '连续播放四个小时、中间一次操作也没有，就当作没人在看，自动停下。', '您还在看吗 询问'),
                     switched('playback', onDevice('enableCinemaMode'), '正片前播放预告和片头', '服务器装有影院片头时生效。', 'cinema intros 影院模式'),
                     (webControls || uosc) && switched('playback', onAccount('enableNextVideoInfoOverlay'), '片尾显示下一集预告', '最后十秒显示下一集的画面和标题，可以马上看，也可以留在片尾。'),
                     webControls && switched('playback', onAccount('enableRatingInfoOnPlaybackStart'), '开始播放时显示分级', '')

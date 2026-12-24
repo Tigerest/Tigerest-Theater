@@ -88,7 +88,11 @@ FocusScope {
                 view: Qt.rect(0, flick.contentY, width, flick.height)
                 busy: Ui.busy
                 delegate: Broadcast { host: today; edge: today.scrolls ? flick.height : 0; offset: flick.contentY }
-                onLayoutDone: today.seen = today.seen || today.ready
+                onLayoutDone: {
+                    today.seen = today.seen || today.ready;
+                    // Qt tells the pointer what it is over before a frame is laid out. Without motion no other frame follows by itself.
+                    if (Theme.motion === Kit.Off && today.hovered) Qt.callLater(() => plate.update());
+                }
             }
             // Not a WheelHandler: that one keeps what it leaves alone.
             MouseArea {

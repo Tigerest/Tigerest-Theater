@@ -96,7 +96,8 @@ void TestNativePages::onlyTheShownPageMayAttach()
 void TestNativePages::theRestOfAttach()
 {
   QCOMPARE(attach({{"protocol", 2}}).value("reason").toString(), "protocol");
-  QCOMPARE(attach({{"kind", "jellyfin"}}).value("reason").toString(), "kind");
+  QCOMPARE(attach({{"kind", "plex"}}).value("reason").toString(), "kind");
+  QVERIFY(attach({{"kind", "jellyfin"}}).value("accepted").toBool());
   pages->setSwitch(false);
   QVERIFY(!pages->host()->enabled());
   QCOMPARE(attach().value("reason").toString(), "off");
@@ -428,7 +429,7 @@ void TestNativePages::startupCover()
 {
   auto* host = pages->host();
   QVERIFY(host->expected()); // nobody knows yet
-  attach({{"kind", "jellyfin"}});
+  attach({{"kind", "plex"}});
   QVERIFY(!host->expected());
   host->pageLeaving();
   QVERIFY(host->expected());

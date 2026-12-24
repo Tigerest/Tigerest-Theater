@@ -321,7 +321,7 @@ QVariantMap NativePages::attach(const QVariantMap& info)
     return refuse("stage");
   if (info.value("protocol").toInt() != Protocol)
     return refuse("protocol");
-  if (info.value("kind").toString() != "emby")
+  if (const QString kind = info.value("kind").toString(); kind != "emby" && kind != "jellyfin")
     return refuse("kind");
 
   m_methods.clear();

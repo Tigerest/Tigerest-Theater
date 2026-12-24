@@ -5,6 +5,7 @@ const shell = fs.readFileSync(path.join(__dirname, '../native/nativeshell.js'), 
 const history = fs.readFileSync(path.join(__dirname, '../native/serverHistory.js'), 'utf8');
 const entries = shell.slice(shell.indexOf('const TIGEREST_SETTINGS_GLYPHS'), shell.indexOf('// The window\'s list.'))
     + shell.slice(shell.indexOf('function installHorizontalShelfDragging()'), shell.indexOf('\ninstallServerSwitchEntry();'));
+const escape = shell.slice(shell.indexOf('document.addEventListener(\'keydown\'', shell.indexOf('// Emby hears Escape as Back.')), shell.indexOf('let clientMenu = null'));
 const makePage = windowControls => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{margin:0;background:#151923;color:#fff;font:16px sans-serif}.headerRight{display:flex;justify-content:flex-end;gap:4px}.headerButton{min-width:44px;height:40px}</style><body>
 <script>
@@ -191,5 +192,12 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
     await evaluate(`document.querySelector('#tigerest-mpv-settings-button').click()`);
     assert.equal(await evaluate(`!!document.querySelector('#tigerest-client-menu') && errors.length`), 0);
     await evaluate('window.tigerestClientMenuBack()');
+    // Escape closes one of the client's own dialogs and is not heard as Back below it, also with the native pages off.
+    await evaluate(`window.TigerestNativePages = undefined; window.backs = 0; ${escape}
+      document.addEventListener('keydown', () => backs++); document.body.insertAdjacentHTML('beforeend', '<dialog id="own"></dialog>'); document.querySelector('#own').showModal()`);
+    const press = () => evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})), backs`);
+    assert.equal(await press(), 0);
+    await evaluate(`document.querySelector('#own').close()`);
+    assert.equal(await press(), 1);
     console.log(JSON.stringify({passed: true, widths: 5, menu: true, home: true, stock: true, standalone: true, annotate: true, modernWindowControls: true}));
 }).catch(error => { console.error(error); process.exitCode = 1; });

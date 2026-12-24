@@ -945,7 +945,7 @@
 
     // ---- in the page -------------------------------------------------------------
 
-    let model = null, services = null, last = null, coming = null, listening = null, panels = null, settingsRead = null;
+    let ask = null, model = null, services = null, last = null, coming = null, listening = null, panels = null, settingsRead = null;
     const bridge = () => window.TigerestNativePages;
     const on = () => bridge()?.enabled?.() === true;
     // Where the items here were come to from: a page made anew on the way back asks again.
@@ -1074,6 +1074,7 @@
         WorkModel,
         // services: {router, manager, playback, events}, from detailPage.js.
         attach(bindings) { services ||= bindings; start(); },
+        confirmWith(confirm) { ask = confirm || null; },
         find: id => model.find(id),
         includesSeries: id => model.includesSeries(id),
         _texts: {plain, span, quality, sound, language, upcoming, bangumi}, get _model() { return model; }
@@ -1094,7 +1095,8 @@
         locale: () => document.documentElement?.lang || '',
         watch: () => !!window.TigerestWatch?.available,
         native: () => bridge()?.session?.()?.key,
-        module: path => window.Emby.importModule(path)
+        // Jellyfin has no modules to ask for; the one that is wanted here is its question (jellyfinPages.js).
+        module: path => ask ? Promise.resolve(ask) : window.Emby.importModule(path)
     });
     // Phones, tablets and older clients have no bridge: nothing more happens there.
     if (bridge()) {

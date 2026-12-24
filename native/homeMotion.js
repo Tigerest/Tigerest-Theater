@@ -144,12 +144,13 @@
             } finally { if (walls.reading === abort) walls.reading = null; }
         }), delay);
     }
+    const wallHere = () => window.TigerestAnimeWall?.pageIn(visibleRoot()) || window.TigerestAnimeWall?.inFront?.() || null;
     async function prepareLibraryPoster(id, signal, presentationKey, library, limit = 1600) {
         const until = Date.now() + limit;
         let lists = [];
         while (!signal.aborted && Date.now() < until) {
             // The client's own wall brings the card into view itself, under the id it has there.
-            const own = window.TigerestAnimeWall?.pageIn(visibleRoot());
+            const own = wallHere();
             if (own) return await own.reveal(id, until - Date.now(), signal) || undefined;
             lists = Array.from(visibleRoot().querySelectorAll('.virtualItemsContainer')).filter(list => list._itemSource?.length && list.fetchItems);
             if (lists.length) break;
@@ -383,7 +384,7 @@
                         if (left) seek(left, signal => {
                             restoreScroll();
                             // The client's own wall stands as it was left when the work was opened from it.
-                            if (fromHome || !window.TigerestAnimeWall?.pageIn(visibleRoot())) return prepareTarget(signal);
+                            if (fromHome || !wallHere()) return prepareTarget(signal);
                         }).catch(() => {});
                     }
                     return;

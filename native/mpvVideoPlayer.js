@@ -67,6 +67,30 @@
         }
     }
 
+    // What the desktop player says of a file it could not open: "loading failed", and
+    // after it what went wrong on the way to the server, if anything did. Returns what
+    // to tell the viewer, and whether the connection failed: then the same is worth a
+    // second try before a transcode, which mostly has to come over the same connection.
+    // Not always: a server may send the player on to a cloud drive that it cannot reach.
+    function describeFailure(error, waitedMs) {
+        const cause = /^loading failed: (.+)$/.exec(String(error))?.[1];
+        if (!cause) return {text: error === 'loading failed' ? '播放器打不开这个视频' : String(error || '未知错误'), again: false};
+        const status = Number(/^HTTP error (\d+)/.exec(cause)?.[1]);
+        if (status) {
+            return {text: `服务器没有给出这个视频（HTTP ${status}）${status === 401 || status === 403 ? '：没有权限，或者登录已经失效'
+                : status === 404 ? '：服务器上找不到这个文件' : status >= 500 ? '：服务器出错了' : ''}`, again: false};
+        }
+        const advice = '可以稍后再试，或者换一个网络；如果开着代理或 VPN，也可以开关一下再试';
+        if (/^Timeout was reached/.test(cause)) {
+            const seconds = Math.round(waitedMs / 1000);
+            return {text: `播放器连不上视频所在的服务器，等了 ${seconds} 秒没有回应。网页还能打开，不代表新的连接也能连上。${advice}`, again: true};
+        }
+        if (/^Could not connect/.test(cause)) return {text: `播放器连不上视频所在的服务器。${advice}`, again: true};
+        if (/^Could not resolve/.test(cause)) return {text: '播放器查不到服务器的地址（域名解析失败）。请检查网络和 DNS 设置，再试一次', again: true};
+        if (/SSL|certificate/i.test(cause)) return {text: `播放器和服务器之间没能建立加密连接（${cause}）。请检查服务器的证书和电脑的时间`, again: true};
+        return {text: `播放器和服务器之间的连接断了（${cause}）。${advice}`, again: true};
+    }
+
     // Emby returns same-server stream URLs without credentials when
     // AddApiKeyToDirectStreamUrl is off. Add the session token for the item's
     // own server only; the native player moves it from the URL into a header.
@@ -237,8 +261,10 @@
             this._nativeStopPromise = null;
             this._completeNativeStop = null;
             this._windowSessionActive = false;
+            this._windowSessionWaits = false;
             this._startupTimer = null;
             this._errorHandling = false;
+            this._retriedUrl = null;
             this._bufferingPercent = 0;
             this._bufferingProgressAt = null;
             /**
@@ -261,8 +287,9 @@
                 // handlers can call stop() again while this signal is being
                 // delivered, which deadlocks a native macOS VO teardown.
                 this._nativeStopRequested = true;
-                if (this.onEndedInternal()) {
-                    this.removeMediaDialog();
+                const endedSessionId = this._sessionId;
+                if (this.onEndedInternal() && this._sessionId === endedSessionId) {
+                    this.removeMediaDialog(true);
                 }
             };
 
@@ -337,6 +364,7 @@
              */
             this.onPlaying = () => {
                 this.clearStartupTimer();
+                this._retriedUrl = null;
                 if (!this._started) {
                     this._started = true;
 
@@ -402,20 +430,43 @@
                 this.requestNativeStop();
                 this.removeMediaDialog();
                 console.error(`media error: ${error}`);
+                const failure = describeFailure(error, Date.now() - this._loadStartedAt), session = this._sessionId;
+                const url = this._currentPlayOptions?.url, retried = !!url && this._retriedUrl === url, again = failure.again && !retried;
+                this._retriedUrl = null;
 
+                const jellyfin = window.TigerestServer?.isJellyfin?.() === true;
                 const errorData = {
-                    type: 'mediadecodeerror'
+                    // Both servers show a text for their own name of it only.
+                    type: jellyfin ? 'MEDIA_DECODE_ERROR' : 'mediadecodeerror'
                 };
 
                 try {
                     await confirm({
-                        title: "Playback Failed",
-                        text: `Playback failed with error "${error}". Retry with transcode?`,
-                        cancelText: "Cancel",
-                        confirmText: "Retry"
+                        title: '无法播放',
+                        text: `${failure.text.replace(/。$/, '')}。${again ? '' : failure.again ? '已经重试过一次。要改让服务器转码后再试吗？' : '要让服务器转码后再试一次吗？'}`,
+                        cancelText: '取消',
+                        confirmText: again ? '重试' : '转码重试'
                     });
+                    if (again) {
+                        // Another item may have been started, or this one ended, from elsewhere meanwhile.
+                        if (this._sessionId === session && this._hasConnection && this._currentPlayOptions) {
+                            this._retriedUrl = url;
+                            this.play(this._currentPlayOptions).catch(ex => console.error('[MPV] retry failed:', ex));
+                        }
+                        return;
+                    }
                 } catch (ex) {
                     // User declined retry
+                    if (jellyfin) {
+                        // Jellyfin follows every error with a dialog of its own. The viewer has
+                        // answered: this is the end of playback, as if it had been stopped.
+                        if (this._sessionId === session && this._currentPlayOptions) {
+                            this._sessionActive = true;
+                            this.declineNextItem();
+                            this.onEndedInternal({playNext: false, resetPlayQueue: true});
+                        }
+                        return;
+                    }
                     errorData.streamInfo = {
                         // Emby reads url before it looks at SupportsTranscoding;
                         // without one it throws and skips its stop handling.
@@ -462,12 +513,14 @@
             this._mediaOpened = false;
             this._sessionActive = true;
             this._sessionId += 1;
+            this._loadStartedAt = Date.now();
             this._nativeStopRequested = false;
             this._nativeStopPromise = null;
             this._errorHandling = false;
 
             if (!this._windowSessionActive && window.api.window) {
                 this._windowSessionActive = true;
+                this._windowSessionWaits = false;
                 window.api.window.beginPlaybackSession();
             }
             if (options.fullscreen === true && window.api.window) {
@@ -1075,14 +1128,16 @@
                 ? this.requestNativeStop()
                 : this._nativeStopPromise || Promise.resolve();
             this.onEndedInternal({playNext: false, resetPlayQueue: true});
-            this.removeMediaDialog();
+            this.removeMediaDialog(!destroyPlayer);
 
             return stopped.finally(() => {
                 if (destroyPlayer) this.destroy();
             });
         }
 
-        removeMediaDialog() {
+        // between: the next episode may follow at once, the window waits for it in full screen. When none is to
+        // come, the web player takes this one down, which calls here again without it.
+        removeMediaDialog(between = false) {
             this.clearStartupTimer();
             this.loading.hide();
             window.api.player.setVideoRectangle(-1, 0, 0, 0);
@@ -1101,9 +1156,15 @@
                 document.webkitExitFullscreen();
             }
 
-            if (this._windowSessionActive && window.api.window) {
+            const shell = window.api.window;
+            if (this._windowSessionActive && shell) {
                 this._windowSessionActive = false;
-                window.api.window.endPlaybackSession();
+                this._windowSessionWaits = between && typeof shell.endPlaybackSessionSoon === 'function';
+                if (this._windowSessionWaits) shell.endPlaybackSessionSoon();
+                else shell.endPlaybackSession();
+            } else if (this._windowSessionWaits && !between && shell) {
+                this._windowSessionWaits = false;
+                shell.endPlaybackSession();
             }
         }
 

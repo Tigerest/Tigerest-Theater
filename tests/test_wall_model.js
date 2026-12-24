@@ -438,6 +438,12 @@ test('Emby\'s menu for a work: what it did is read, and once more where the serv
     assert.equal(later.length, 1);
     later[0].task();
     assert.equal(refreshed(), 3);
+    // What was to be deleted is still there: the server takes its time, or the question was answered with no.
+    one.world.answers.menuRun = () => ({command: 'delete', updated: false, slow: true});
+    one.context.timers.splice(0);
+    await one.wall.handle('menuCommand', {id: '4002', command: 'delete'});
+    await settle();
+    assert.deepEqual([refreshed(), one.context.timers.filter(timer => timer.ms === 20000).length], [4, 1]);
     // A dialog that stays open is not waited for; Back is Emby's meanwhile.
     let close;
     one.world.answers.menuRun = () => ({then: (done, failed) => new Promise(resolve => { close = () => resolve({command: 'edit', updated: true}); }).then(done, failed)});
@@ -450,7 +456,7 @@ test('Emby\'s menu for a work: what it did is read, and once more where the serv
     assert.equal(one.wall.back(), false);
     close();
     await settle();
-    assert.equal(refreshed(), 4);
+    assert.equal(refreshed(), 5);
     assert.equal(one.wall.back(), true);
 });
 
@@ -539,6 +545,33 @@ test('native/animeWall.js hands a visit to the native pages while they are on, a
     await methods['wall.scrolled']({top: 90});
     visit.destroy();
     assert.deepEqual([sent.at(-1).topic, [...classes]], ['wall.leave', []]);
+});
+
+test('on Jellyfin its own addresses are the wall\'s, and nothing of its router is changed', () => {
+    const one = page(shows), {context} = one, said = [];
+    Object.assign(context, {performance, document: {addEventListener() {}, body: {classList: {add() {}, remove() {}}}, documentElement: {}}, matchMedia: () => ({matches: false})});
+    context.TigerestNativePages = {enabled: () => true, ready: Promise.resolve(true), methods: {}, send: () => true, imageTemplate: () => shows.template, refreshView() {}, on() {}, items: {add() {}, get() {}}};
+    for (const name of ['animeWall.js', 'wallModel.js']) vm.runInContext(source('native/' + name), context, {filename: name});
+    const Wall = context.TigerestAnimeWall, services = one.world.wall.model.services(), library = {Id: '11', Type: 'CollectionFolder', CollectionType: 'tvshows', Name: '番剧'};
+    const getRouteUrl = () => '/jellyfin', showItem = () => {}, router = {...services.router, getRouteUrl, showItem, show: address => said.push(['show', address])};
+    const routes = {library: item => '/tv?topParentId=' + item.Id, schedule: item => said.push(['schedule', item.Id]), own: item => '/own/' + item.Id};
+    assert.equal(Wall.inFront(), null);
+    Wall.attach({router, manager: services.manager, playback: services.playback, routes});
+    assert.deepEqual([router.getRouteUrl === getRouteUrl, router.showItem === showItem], [true, true]);
+    assert.equal(Wall.routeFor(library), '/tv?topParentId=11');
+    Wall.showSchedule(library);
+    assert.deepEqual(said, [['schedule', '11']], 'an address of Emby\'s leads nowhere there');
+    // The wall is in no page of the server's: who comes back from a work asks for the one in front.
+    const visit = Wall.create({classList: {add() {}, remove() {}}, replaceChildren() {}});
+    assert.equal(Wall.inFront(), null);
+    visit.resume({parentId: '11', type: 'tvshows'}, {back: true});
+    assert.equal(Wall.inFront(), visit);
+    visit.pause();
+    assert.equal(Wall.inFront(), null);
+    Wall.attach({router: {...router}, manager: services.manager, playback: services.playback});
+    visit.resume({parentId: '11', type: 'tvshows'}, {});
+    assert.equal(Wall.inFront(), null, 'on Emby it lives in the page and is found there');
+    visit.destroy();
 });
 
 test('without native pages every view gets the web page, as before', () => {

@@ -10,7 +10,8 @@ FocusScope {
     property var work: null                        // the wall.strip shown
     property string hint: ""                       // while nothing has the focus
     readonly property bool none: !work || !work.id && !work.name
-    height: Theme.narrow ? 128 : 158
+    readonly property real tall: Theme.narrow ? 128 : 158
+    height: tall
     Keys.onPressed: event => page.keyed(event)
 
     property bool flip: false

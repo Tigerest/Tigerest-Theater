@@ -83,7 +83,7 @@
     // always returns; 10.11 also dropped PresentationUniqueKey from the enum.
     const EMBY_ONLY_FIELDS = new Set(['userdatalastplayeddate', 'premieredate', 'communityrating', 'productionyear',
         'seriesid', 'seasonid', 'displayorder', 'officialrating', 'criticrating', 'indexnumber', 'parentindexnumber',
-        'runtimeticks', 'name', 'type', 'mediatype', 'imagetags']);
+        'runtimeticks', 'name', 'type', 'mediatype', 'imagetags', 'enddate', 'status', 'sharelevel', 'syncstatus', 'containersyncstatus']);
     // Item kinds Emby knows and Jellyfin's BaseItemKind does not.
     const EMBY_ONLY_TYPES = new Set(['game', 'gamesystem']);
 

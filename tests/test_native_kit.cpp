@@ -1467,6 +1467,42 @@ private slots:
         NativeKit::forget();
     }
 
+    // Back from a work: the card is brought into sight, then the cards say the same place once more, then newer data comes.
+    void toldTwiceWhereToStand()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        QQuickRenderControl control;
+        QQuickWindow window(&control);
+        QJsonArray works, order;
+        for (int at = 0; at < 300; ++at) { works << QJsonArray{QString::number(at), QString("w%1").arg(at), "", "", "", "", 0, 0, 0, "", 0, "x"}; order << at; }
+        const auto say = [](const char *topic, const QJsonObject &data) { NativeKit::consume(QString::fromLatin1(topic), QJsonDocument(data).toJson(QJsonDocument::Compact)); };
+        const auto view = [&](int seq, const QJsonObject &rest) {
+            QJsonObject one{{"lib", "twice"}, {"rev", 1}, {"seq", seq}, {"order", order}};
+            for (auto each = rest.begin(); each != rest.end(); ++each) one[each.key()] = each.value();
+            say("wall.view", one);
+            QTest::qWait(60);
+        };
+        say("wall.works", {{"lib", "twice"}, {"rev", 1}, {"cards", works}});
+        view(1, {{"reason", "open"}, {"focus", "0"}});
+        // As WallPage.qml does it: the page scrolls, and the field follows the page.
+        auto page = itemOf(engine, "Item { id: page; width: 900; height: 600; property real stands: 0; WallData { library: 'twice'; field: field; onFed: (y, change, focus) => { if (Math.abs(y - page.stands) > .5) page.stands = y } } PosterField { id: field; anchors.fill: parent; scrollY: page.stands } }", window);
+        QTest::qWait(30);
+        auto *field = qobject_cast<PosterField *>(page->childItems().value(0));
+        QVERIFY(field);
+        const qreal place = field->scrollFor(250, field->topPad(), field->bottomPad());
+        QVERIFY(place > 600);
+        page->setProperty("stands", place);
+        view(2, {{"reason", "back"}, {"focus", "250"}, {"scroll", QJsonValue::Null}});
+        QCOMPARE(page->property("stands").toReal(), place);
+        QCOMPARE(field->scrollY(), place);
+        QVERIFY(field->cardRect(250).y() < 600);
+        view(3, {{"reason", "data"}, {"focus", "250"}, {"keep", true}});
+        QCOMPARE(page->property("stands").toReal(), place);
+        QCOMPARE(field->scrollY(), place);
+        NativeKit::forget();
+    }
+
     // ---- the wall's data
 
     void theWallIsReadFromItsMessages()

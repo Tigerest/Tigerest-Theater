@@ -195,11 +195,11 @@ void WallData::feed()
     const PosterField::Change change = changeFor(rest.value(QStringLiteral("reason")).toString());
     const int focus = indexOf(rest.value(QStringLiteral("focus")).toString());
     const qreal here = m_field ? m_field->scrollY() : 0;
-    qreal y = rest.value(QStringLiteral("keep")).toBool() ? here : std::max(0.0, rest.value(QStringLiteral("scroll")).toDouble());
+    // Left before it was ever scrolled, or by the web page: only the work is known. It may stand there already.
+    const bool byWork = rest.value(QStringLiteral("reason")).toString() == u"back" && focus >= 0 && rest.value(QStringLiteral("scroll")).isNull();
+    qreal y = byWork || rest.value(QStringLiteral("keep")).toBool() ? here : std::max(0.0, rest.value(QStringLiteral("scroll")).toDouble());
     if (m_field) {
         m_field->setCards(m_cards, change, y, focus);
-        // Left before it was ever scrolled, or by the web page: only the work is known.
-        const bool byWork = rest.value(QStringLiteral("reason")).toString() == u"back" && focus >= 0 && rest.value(QStringLiteral("scroll")).isNull();
         if (byWork) y = m_field->scrollFor(focus, m_field->topPad(), m_field->bottomPad());
         m_unplaced = !m_field->laidOut() && (byWork || y > 0 && !rest.value(QStringLiteral("keep")).toBool());
     }

@@ -2706,10 +2706,10 @@ function currentServerLabel() {
     try { return new URL(current || window.location.href).host; } catch { return '当前服务器'; }
 }
 
-// Emby hears Escape as Back. While one of the client's own dialogs is open over a native page the key is
-// for that dialog, which closes by itself; the page below would go as well.
+// Emby hears Escape as Back. While one of the client's own dialogs is open the key is for that dialog,
+// which closes by itself; the page below would go as well.
 document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && window.TigerestNativePages?.enabled?.() && document.querySelector('dialog[open]')) event.stopImmediatePropagation();
+    if (event.key === 'Escape' && document.querySelector('dialog[open]')) event.stopImmediatePropagation();
 });
 let clientMenu = null, clientMenuAnchor = null, clientSettingsBack = null;
 function closeClientMenu(restoreFocus = true) {

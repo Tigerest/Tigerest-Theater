@@ -68,14 +68,18 @@
         }
     }
     const favoritesPath = '/home?tab=favorites';
+    // Up to 10.10 the home is home.html.
+    const isHome = path => /^\/home(?:\.html)?$/.test(path), homePath = () => window.TigerestServer?.version && !window.TigerestServer.atLeast(10, 11) ? '/home.html' : '/home';
+    // With the native pages the address alone says which tab of the home is shown: the page below them is not looked at.
+    const nativeHome = () => window.TigerestNativePages?.enabled?.() === true && !!window.TigerestJellyfinPages;
     function legacyFavorites() {
-        return !modernLayout() && !!visiblePage()?.querySelector('#favoritesTab.is-active');
+        return !nativeHome() && !modernLayout() && !!visiblePage()?.querySelector('#favoritesTab.is-active');
     }
     function jellyfinRoute() {
         const address = location.hash.replace(/^#!?/, '') || '/home';
         const [pathname, search = ''] = address.split('?');
         const params = Object.fromEntries(new URLSearchParams(search));
-        if (pathname === '/home' && (params.tab === '1' || legacyFavorites())) return {path: favoritesPath, params: {...params, tab: 'favorites'}};
+        if (isHome(pathname) && (params.tab === '1' || legacyFavorites())) return {path: favoritesPath, params: {...params, tab: 'favorites'}};
         return {path: address, params};
     }
     function legacyHomeTab(index) {
@@ -99,6 +103,7 @@
         const pageJs = {
             replace(target) {
                 const address = String(target).replace(/^#!?/, ''), home = jellyfinRoute().path.startsWith('/home');
+                if (nativeHome()) return go(address === favoritesPath ? homePath() + '?tab=1' : address === '/home' ? homePath() : address);
                 if (modernLayout()) return go(address === favoritesPath ? '/home?tab=1' : address);
                 if (address === favoritesPath) {
                     // Only a detail opened from the home returns to its favorites:
@@ -303,7 +308,8 @@
             const style = document.createElement('style'); style.id = layoutStyleId; style.textContent = layoutCss; document.head.append(style);
         }
         const page = visiblePage();
-        this.banner.update(page);
+        // Nobody sees it below a native page.
+        if (!window.TigerestNativePages?.covering?.()) this.banner.update(page);
         const standalone = !!page?.classList.contains('standalonePage');
         const skin = document.querySelector('.skinHeader');
         const headers = Array.from(document.querySelectorAll('.skinHeader, #reactRoot .MuiAppBar-positionFixed'));
@@ -362,7 +368,7 @@
     function JellyfinHome({appRouter, connections}) {
         this.appRouter = appRouter;
         this.connections = connections;
-        this.tab = null; this.page = null; this.host = null; this.gallery = null; this.shown = false;
+        this.tab = null; this.page = null; this.host = null; this.gallery = null; this.shown = false; this.native = null;
         this.sync = () => { this.update(); mediaBar.follow(); };
         this.routeSync = () => {
             this.sync();
@@ -384,7 +390,25 @@
         // Legacy keeps a second home page for an address that names a tab.
         return Array.from(document.querySelectorAll?.('#homeTab') || []).find(visible) || null;
     };
+    // The native pages draw the home (jellyfinPages.js): it lives beside Jellyfin's page and not in it, and is there
+    // while the address is the home's.
+    JellyfinHome.prototype.useNative = function (native) { this.unmount(); this.native = native; };
+    JellyfinHome.prototype.show = function (on) {
+        if (!this.native || on === this.shown) return;
+        this.shown = on;
+        if (!on) { this.gallery?.stop(); return; }
+        if (!this.gallery) {
+            this.host = document.createElement('div');
+            this.host.style.display = 'none';
+            document.body.append(this.host);
+            this.gallery = new window.TigerestHomeGallery(this.host, {apiProvider: this.native.api, router: this.appRouter, playback: this.native.playback, openFavorites: () => this.openFavorites()});
+            window.TigerestHomeMotion?.setGallery(this.gallery);
+        }
+        Promise.resolve(this.gallery.start()).catch(error => console.warn('Tigerest Theater: unable to show the home', error));
+    };
     JellyfinHome.prototype.openFavorites = function () {
+        // A place of its own: back leads to the native home.
+        if (this.native) { location.hash = '#' + homePath() + '?tab=1'; return Promise.resolve(); }
         // The legacy layout has emby-tabs; the Modern one reads the tab from the address.
         // Modern keeps hidden Legacy tab buttons too. Clicking those changes the
         // tab without changing the route, so returning to /home cannot restore it.
@@ -404,6 +428,17 @@
     };
     JellyfinHome.prototype.update = function () {
         if (!window.TigerestHomeGallery || !document.head) return;
+        if (this.native) {
+            // Jellyfin's Legacy favorites have the home in the tab beside them, at the same address.
+            if (!window.TigerestNativePages.covering() && jellyfinRoute().path === favoritesPath && !modernLayout() && this.visibleTab()) this.appRouter.goHome();
+            return;
+        }
+        // Whether the native pages draw the home is known a moment after the start.
+        const pages = window.TigerestNativePages;
+        if (pages && window.TigerestJellyfinPages && !this.decided) {
+            this.deciding ||= pages.ready.then(() => { this.decided = true; if (!this.native) this.sync(); });
+            return;
+        }
         const tab = this.visibleTab();
         if (this.tab && !this.tab.isConnected) this.unmount();
         if (!tab) {
@@ -498,7 +533,7 @@
     };
 
     class TigerestJellyfinPlugin {
-        constructor({events, appRouter, playbackManager, ServerConnections} = {}) {
+        constructor({events, appRouter, playbackManager, confirm, ServerConnections} = {}) {
             this.name = 'Tigerest Theater';
             this.id = 'tigerestjellyfinplugin';
             this.type = 'tigerest';
@@ -514,10 +549,37 @@
             this.serverCss = new ServerCssDefault(connectionManager, events);
             this.layout = new JellyfinLayout(connectionManager);
             this.disposeMotion = attachMotion({appRouter, connections: connectionManager});
+            // Since 12 the server's messages come only to those who ask for them by name; every script here waits for the
+            // `message` of the earlier versions.
+            let silence = null;
+            const listen = () => {
+                const api = connectionManager.currentApiClient?.();
+                if (typeof api?.subscribe !== 'function' || !api.getCurrentUserId?.()) return;
+                try {
+                    silence?.();
+                    silence = api.subscribe(['UserDataChanged', 'LibraryChanged'], message => events.trigger(api, 'message', [message]));
+                } catch (error) { console.warn('Tigerest Theater: Jellyfin tells nothing of its changes', error); }
+            };
+            events.on(connectionManager, 'localusersignedin', listen);
+            // Its client goes on knocking without a user for as long as somebody listens.
+            events.on(connectionManager, 'localusersignedout', () => { const stop = silence; silence = null; stop?.(); });
+            listen();
             this.home = new JellyfinHome({appRouter, connections: connectionManager});
+            // The desktop's native pages, once they have taken this page.
+            const pages = window.TigerestNativePages;
+            if (pages && window.TigerestJellyfinPages && window._nativePagesPlugin && window.navigation) {
+                const begin = () => {
+                    if (this.pages || !pages.enabled()) return;
+                    try { this.pages = window.TigerestJellyfinPages.start({connections: connectionManager, events, appRouter, playbackManager, confirm, home: this.home}); }
+                    catch (error) { console.warn('Tigerest Theater: the native pages did not start on Jellyfin', error); }
+                };
+                pages.on('attach', begin);
+                begin();
+            }
             console.info('Tigerest Theater: Jellyfin plugins registered');
         }
     }
 
+    window.TigerestJellyfinMotion = {replaceHash};
     window._tigerestJellyfinPlugin = TigerestJellyfinPlugin;
 })();

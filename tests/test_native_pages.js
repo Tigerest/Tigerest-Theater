@@ -40,7 +40,7 @@ class Element {
 }
 
 // answer: what the native side says to attach. kind: the server. native: false = a client without native pages.
-function setup({kind = 'emby', native = true, answer = {accepted: true, epoch: 7}, settings = {}, home = true, early = false} = {}) {
+function setup({kind = 'emby', version = '4.9.3', native = true, answer = {accepted: true, epoch: 7}, settings = {}, home = true, early = false} = {}) {
     const listeners = {}, published = [], answers = [], calls = [], timers = new Set();
     const signal = () => { const list = []; return {connect: fn => list.push(fn), emit: (...args) => list.slice().forEach(fn => fn(...args)), list}; };
     const bridge = {requested: signal(), cancelled: signal(), covering: signal(), attached: 0,
@@ -83,7 +83,7 @@ function setup({kind = 'emby', native = true, answer = {accepted: true, epoch: 7
         setTimeout: (fn, ms, ...args) => { const timer = setTimeout(() => { timers.delete(timer); fn(...args); }, ms); timers.add(timer); return timer; }, clearTimeout, setInterval, clearInterval, queueMicrotask, addEventListener() {}, removeEventListener() {},
         Event: class { constructor(type) { this.type = type; } }, getComputedStyle: node => ({display: node.style.display || 'block'}), localStorage: {getItem: () => null, setItem() {}},
         MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe() {} disconnect() {} }, matchMedia: () => ({matches: false, addEventListener() {}}),
-        TigerestServer: {kind, version: '4.9.3', ready: Promise.resolve(kind), identity: {name: '客厅'}}, jmpInfo: {settings, settingsUpdate: []},
+        TigerestServer: {kind, version, atLeast: (major, minor = 0) => { const [a, b] = version.split('.').map(Number); return a > major || a === major && b >= minor; }, ready: Promise.resolve(kind), identity: {name: '客厅'}}, jmpInfo: {settings, settingsUpdate: []},
         apiPromise: Promise.resolve({...(native && {nativePages: bridge}), player: {windowVisible: signal()}, input: {hostInput: signal()}}), Emby: {importModule: async path => c.modules?.[path]}};
     c.window = c.top = c;
     if (home) { vm.runInNewContext(read('homeMotion.js'), c); }
@@ -98,13 +98,13 @@ function setup({kind = 'emby', native = true, answer = {accepted: true, epoch: 7
 }
 const made = async options => { const s = setup(options); await wait(5); await s.start(); return s; };
 
-test('without the native side nothing happens, and Jellyfin only says what it is', async () => {
-    for (const options of [{native: false}, {kind: 'jellyfin'}]) {
+test('without the native side nothing happens, and an unknown server only says what it is', async () => {
+    for (const options of [{native: false}, {kind: 'plex'}, {kind: 'jellyfin', version: '10.8.13', says: 'jellyfin-old'}]) {
         const s = setup(options);
         assert.equal(s.pages.enabled(), false); assert.equal(s.pages.covering(), false); assert.equal(s.pages.active(), false);
         assert.equal(await s.pages.ready, false);
         new s.c._nativePagesPlugin(s.services); s.go('/home'); await wait(5);
-        assert.deepEqual([s.bridge.attached, s.bridge.info?.kind], options.kind ? [1, 'jellyfin'] : [0, undefined]); assert.deepEqual(s.published, []);
+        assert.deepEqual([s.bridge.attached, s.bridge.info?.kind], options.kind ? [1, options.says || options.kind] : [0, undefined]); assert.deepEqual(s.published, []);
         assert.deepEqual(Object.keys(s.listeners), []); assert.equal(s.observers.length, 0); assert.equal(s.services.connectionManager.on, undefined);
         assert.equal(s.documentElement.querySelector('#tigerest-native-cover'), null);
         assert.equal(s.pages.send('view', {}), false);
@@ -245,6 +245,9 @@ test('playback: requested at once, cancelled when it did not start, theme songs 
     await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackcancelled'); assert.equal(phases().at(-1), 'cancelled');
     const count = phases().length, song = {NowPlayingItem: {Id: 'song', MediaType: 'Audio'}, IsBackgroundPlayback: true};
     for (const name of ['playbackrequest', 'playbackstart']) s.fire(manager, name, player, song); s.fire(manager, 'playbackstop', {player, state: song}); assert.equal(phases().length, count);
+    // Jellyfin's do not say that they are in the background.
+    for (const [ExtraType, MediaType] of [['ThemeSong', 'Audio'], ['ThemeVideo', 'Video']]) { const theme = {NowPlayingItem: {Id: 'theme', MediaType, ExtraType}}; for (const name of ['playbackrequest', 'playbackstart']) s.fire(manager, name, player, theme); s.fire(manager, 'playbackstop', {player, state: theme}); }
+    await wait(5); assert.equal(phases().length, count); assert.equal(s.last('bar').nowPlaying, null);
     s.fire(manager, 'playbackstart', player, {NowPlayingItem: {Id: 'track', Name: '曲', MediaType: 'Audio'}}); await wait(5); assert.equal(s.last('bar').nowPlaying.title, '曲');
     s.fire(player, 'pause'); await wait(5); assert.equal(s.last('bar').nowPlaying.paused, true); s.end();
 });
@@ -355,6 +358,33 @@ test('watched states and changes of the libraries come from the server\'s messag
     s.fire(s.api, 'message', {MessageType: 'UserDataChanged', Data: {UserId: 'u1', UserDataList: [{ItemId: 'film', Played: true, PlaybackPositionTicks: 5}]}}); assert.deepEqual([s.last('userData').items[0].played, s.last('userData').items[0].positionTicks], [true, 5]);
     for (const id of ['a', 'b']) s.fire(s.api, 'message', {MessageType: 'LibraryChanged', Data: {ItemsAdded: [id], CollectionFolders: ['lib']}}); assert.deepEqual(s.sent('library'), []); await wait(1050);
     assert.deepEqual(s.sent('library'), [{added: ['a', 'b'], updated: [], removed: [], folders: ['lib']}]); s.end();
+});
+test('the native pages are for Jellyfin 10.9 and later', async () => {
+    for (const [version, kind] of [['10.8.13', 'jellyfin-old'], ['10.9.0', 'jellyfin'], ['10.10.7', 'jellyfin']]) {
+        const s = setup({kind: 'jellyfin', version, home: false});
+        Object.assign(s.services, {views: {connect() {}}, menus: {bar: async () => [], of: async () => [], run: async () => ({})}}); await wait(5);
+        if (kind === 'jellyfin') await s.start();
+        assert.deepEqual([s.bridge.info?.kind, s.pages.enabled()], [kind, kind === 'jellyfin'], version); s.end();
+    }
+});
+test('Jellyfin tells itself where the page is, and has the commands of an item', async () => {
+    const s = setup({kind: 'jellyfin', version: '12.2.0', home: false}); let hooks = null;
+    const ran = [], view = new Element('div');
+    Object.assign(s.services, {views: {connect: given => { hooks = given; }}, menus: {bar: async folders => [{id: '0', name: '控制台', icon: '', divider: false}], of: async (item, context) => [{id: 'play', name: item.Name + context, icon: '', divider: false}],
+        run: async (item, command, how) => { ran.push([item?.Id || null, command, how.context]); return {command, updated: false}; }}});
+    await wait(5); await s.start();
+    assert.equal(s.bridge.info.kind, 'jellyfin'); assert.equal(s.pages.enabled(), true); assert.equal(s.last('session').kind, 'jellyfin');
+    for (const name of ['viewbeforeshow', 'viewshow', 'itemshow']) assert.equal(s.listeners[name], undefined, 'Emby\'s events are not waited for');
+    const info = {path: '/item', params: {id: 'film'}, view}; hooks.before(info); assert.deepEqual([s.last('view').name, s.last('view').phase, s.last('view').itemId], ['item', 'before', 'film']);
+    hooks.shown(info); hooks.holds(view, {...s.items.film}); await wait(5); assert.deepEqual([s.last('view').phase, s.last('view').itemType], ['shown', 'Movie']);
+    assert.deepEqual((await s.ask('menu', {context: 'bar'})).data.commands.map(one => one.name), ['控制台']);
+    const menu = (await s.ask('menu', {id: 'film', context: 'detail'})).data; assert.deepEqual([menu.commands[0].name, menu.item.Id, JSON.stringify(menu.item).includes('secret')], ['片子detail', 'film', false]);
+    await s.ask('menuRun', {id: 'film', command: 'play', context: 'detail'}); await s.ask('menuRun', {context: 'bar', command: '0'}); assert.deepEqual(ran, [['film', 'play', 'detail'], [null, '0', 'bar']]);
+    // A film that did not start: Jellyfin has another word for it.
+    await s.ask('play', {id: 'film'}); assert.equal(s.last('playback').phase, 'requested'); s.fire(s.playbackManager, 'playbackerror'); assert.equal(s.last('playback').phase, 'cancelled');
+    // Its own layout's menus are windows; the ones it keeps ready are not.
+    s.put('div', {className: 'MuiModal-root MuiModal-hidden'}); await wait(); assert.equal(s.last('overlay').open, false); s.put('div', {className: 'MuiModal-root'}); await wait(); assert.deepEqual(s.last('overlay'), {open: true, input: true, why: 'dialog'});
+    s.end();
 });
 test('Emby loads the bridge as a plugin only where it is there', () => {
     const registered = new Map(), load = extra => {

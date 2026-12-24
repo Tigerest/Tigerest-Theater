@@ -45,9 +45,11 @@ Item {
         const now = Math.max(0, list.findIndex(id => page.rows[id] && (page.rows[id].current || page.rows[id].next)));
         if (how !== "data") at = now;
     }
-    // The one that is at the top of the page stays there.
+    // The one that is at the top of the page stays there. It is put 8 below the bar, so of the line before nothing but the
+    // space under it is in sight: that line is not the top one, or every change would go up by one more.
     function lay(then) {
-        const before = stillWidth, seen = page.scroll.contentY + page.stuckAt - start, first = seen > 0 ? Math.min(ids.length - 1, Math.floor(seen / (cellHigh + gapY)) * columns) : -1;
+        const before = stillWidth, seen = page.scroll.contentY + page.stuckAt - start;
+        const first = seen > 0 ? Math.min(ids.length - 1, Math.floor((seen + 8 + gapY) / (cellHigh + gapY)) * columns) : -1;
         flow.show(ids, FlowRepeater.Reorder);
         then();
         if (first > 0) page.scroll.jumpTo(start + yOf(first) - page.stuckAt - 8);

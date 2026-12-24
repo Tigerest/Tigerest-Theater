@@ -314,7 +314,7 @@ async function main() {
     assert.ok(fullscreenRequests.every(value => value === true),
         'native fullscreen was requested with a value other than true');
 
-    const nonFullscreenInstance = new Player({
+    const failureParts = {
         events: {trigger(target, name, args) { triggered.push({target, name, args}); }},
         loading,
         appRouter: {showVideoOsd() {}},
@@ -323,7 +323,8 @@ async function main() {
         appSettings: {get(key) { return savedSettings.get(key); }, set(key, value) { savedSettings.set(key, value); }},
         confirm: async () => { throw new Error('declined'); },
         dashboard: {default: {setBackdropTransparency() {}}},
-    });
+    };
+    const nonFullscreenInstance = new Player(failureParts);
     const fullscreenCountBeforeWindowedPlayback = fullscreenRequests.length;
     await nonFullscreenInstance.play({...options, fullscreen: false});
     assert.strictEqual(nativeVolume, 0, 'a new player session lost the persisted zero volume');
@@ -337,6 +338,23 @@ async function main() {
     assert.strictEqual(fullscreenRequests.length, fullscreenCountBeforeWindowedPlayback,
         'a truthy non-boolean fullscreen value unexpectedly requested system fullscreen');
     await nonFullscreenInstance.stop(true);
+
+    // Between two episodes the window waits in full screen; when nothing follows, it leaves at once.
+    windowApi.endPlaybackSessionSoon = () => windowActions.push('soon');
+    windowActions.length = 0;
+    await nonFullscreenInstance.play(options);
+    player.finished.emit();
+    await nonFullscreenInstance.play(options);
+    await nonFullscreenInstance.stop(false);
+    await nonFullscreenInstance.play(options);
+    await nonFullscreenInstance.stop(true);
+    await nonFullscreenInstance.play(options);
+    player.finished.emit();
+    nonFullscreenInstance.destroy();
+    nonFullscreenInstance.destroy();
+    assert.deepStrictEqual(windowActions, ['begin', 'playback-fullscreen', 'soon', 'begin', 'playback-fullscreen', 'soon',
+        'begin', 'playback-fullscreen', 'end', 'begin', 'playback-fullscreen', 'soon', 'end']);
+    delete windowApi.endPlaybackSessionSoon;
 
     const flush = () => new Promise(resolve => setImmediate(resolve));
     async function fireNextTimer() {
@@ -748,6 +766,113 @@ async function main() {
     assert.strictEqual(preparationInstance._sessionActive,true,'a native error permanently blocked playback recovery');
     player.finished.emit();
     preparationInstance.destroy();
+
+    // What the dialog says of a file that did not open, and what its button does then.
+    {
+        const asked = [], loads = [], errors = () => triggered.filter(event => event.name === 'error').length;
+        let answer = null;
+        const failing = new Player({...failureParts, confirm: question => { asked.push(question);
+            return answer ? answer() : Promise.reject(new Error('declined')); }});
+        const load = player.load;
+        player.load = (...args) => { loads.push(args[0]); return load(...args); };
+        const settle = async () => { for (let turn = 0; turn < 4; turn++) await flush(); };
+        const fail = async (text, waitedMs = 0) => {
+            await failing.play({...options, playerStartPositionTicks: 600000000});
+            now += waitedMs;
+            player.error.emit(text);
+            await settle();
+            return asked.at(-1);
+        };
+        // The connection: the reason in words, and a second try of the same, not a transcode.
+        for (const [cause, said] of [
+            ['Timeout was reached', /^播放器连不上视频所在的服务器，等了 21 秒没有回应。网页还能打开，不代表新的连接也能连上。可以稍后再试，.*代理或 VPN，也可以开关一下再试。$/],
+            ['Could not connect to server', /^播放器连不上视频所在的服务器。可以稍后再试/],
+            ['Could not resolve hostname', /^播放器查不到服务器的地址（域名解析失败）。/],
+            ['SSL peer certificate or SSH remote key was not OK', /^播放器和服务器之间没能建立加密连接（SSL peer/],
+            ['Server returned nothing (no headers, no data)', /^播放器和服务器之间的连接断了（Server returned nothing/],
+        ]) {
+            const question = await fail(`loading failed: ${cause}`, 21040);
+            assert.strictEqual(question.title, '无法播放');
+            assert.match(question.text, said);
+            assert.strictEqual(question.confirmText, '重试');
+            assert.doesNotMatch(question.text, /转码/, 'a transcode mostly comes over the same connection');
+        }
+        // Everything else is offered a transcode as before.
+        for (const [text, said] of [
+            ['loading failed: HTTP error 404', /^服务器没有给出这个视频（HTTP 404）：服务器上找不到这个文件。要让服务器转码后再试一次吗？$/],
+            ['loading failed: HTTP error 401', /（HTTP 401）：没有权限，或者登录已经失效。/],
+            ['loading failed: HTTP error 503', /（HTTP 503）：服务器出错了。/],
+            ['loading failed: HTTP error 416', /（HTTP 416）。要让服务器转码/],
+            ['loading failed', /^播放器打不开这个视频。要让服务器转码后再试一次吗？$/],
+            ['unrecognized file format', /^unrecognized file format。要让服务器转码/],
+            ['mpv 无法播放此媒体，请检查地址、格式和网络。', /^mpv 无法播放此媒体，请检查地址、格式和网络。要让服务器转码/],
+        ]) {
+            const question = await fail(text);
+            assert.match(question.text, said);
+            assert.strictEqual(question.confirmText, '转码重试');
+        }
+        // Accepted for the connection: the same address again from the same place, and Emby hears of no error.
+        answer = async () => {};
+        let before = errors(); loads.length = 0;
+        await fail('loading failed: Timeout was reached');
+        assert.strictEqual(loads.length, 2, 'the file was not asked for again');
+        assert.strictEqual(loads[0], loads[1]);
+        assert.strictEqual(failing._sessionActive, true);
+        assert.strictEqual(failing._currentPlayOptions.playerStartPositionTicks, 600000000);
+        assert.strictEqual(errors(), before, 'Emby would have asked for a transcode');
+        // It fails again: the video may be on another host than the server, which can still transcode it.
+        const questions = asked.length;
+        player.error.emit('loading failed: Could not connect to server');
+        await settle();
+        assert.strictEqual(asked.length, questions + 1, 'the second failure was not told');
+        assert.match(asked.at(-1).text, /^播放器连不上视频所在的服务器。.*再试。已经重试过一次。要改让服务器转码后再试吗？$/);
+        assert.strictEqual(asked.at(-1).confirmText, '转码重试');
+        assert.strictEqual(loads.length, 2, 'the same address was asked for a third time');
+        assert.strictEqual(errors(), before + 1);
+        assert.strictEqual(triggered.filter(event => event.name === 'error').at(-1).args[0].streamInfo, undefined, 'Emby reads its own of what was played');
+        // Another try later starts anew, and so does one after it has played for a while.
+        assert.strictEqual((await fail('loading failed: Timeout was reached')).confirmText, '重试');
+        player.playing.emit();
+        player.error.emit('loading failed: Timeout was reached');
+        await settle();
+        assert.strictEqual(asked.at(-1).confirmText, '重试');
+        answer = null;
+        // Accepted for a transcode: that is Emby's.
+        answer = async () => {}; before = errors(); loads.length = 0;
+        await fail('loading failed: HTTP error 500');
+        assert.strictEqual(loads.length, 1);
+        assert.strictEqual(errors(), before + 1);
+        // Declined on Jellyfin: it would show a second dialog of its own for an error, so the playback just ends.
+        context.window.TigerestServer = {isJellyfin: () => true};
+        const ends = () => triggered.filter(event => event.name === 'stopped');
+        const endsBefore = ends().length; answer = null; before = errors();
+        await fail('loading failed: Timeout was reached');
+        assert.strictEqual(errors(), before, 'Jellyfin was told of an error the viewer had answered');
+        assert.strictEqual(ends().length, endsBefore + 1);
+        assert.strictEqual(ends().at(-1).args[0].playNext, false);
+        assert.strictEqual(ends().at(-1).args[0].resetPlayQueue, true);
+        assert.strictEqual(failing._currentPlayOptions, null);
+        // A transcode is asked for by the name Jellyfin has a text for.
+        answer = async () => {};
+        await fail('loading failed: HTTP error 500');
+        assert.strictEqual(triggered.filter(event => event.name === 'error').at(-1).args[0].type, 'MEDIA_DECODE_ERROR');
+        delete context.window.TigerestServer;
+        // Another item came up before the question was answered.
+        let accept; answer = () => new Promise(resolve => { accept = resolve; });
+        loads.length = 0;
+        await fail('loading failed: Timeout was reached');
+        answer = null;
+        await failing.play(options);
+        accept(); await settle();
+        assert.strictEqual(loads.length, 2, 'the old item was started over the new one');
+        // Or the player was closed.
+        answer = () => new Promise(resolve => { accept = resolve; });
+        loads.length = 0;
+        await fail('loading failed: Timeout was reached');
+        failing.destroy(); accept(); await settle();
+        assert.strictEqual(loads.length, 1, 'a closed player began again');
+        player.load = load;
+    }
 
     const idleInstance = new Player({loading, events:{trigger(){}}, appSettings:{get(){},set(){}},
         dashboard:{default:{setBackdropTransparency(){}}}});

@@ -1095,7 +1095,8 @@ bool SystemComponent::finishServerSelection(const QString& server, const QString
       source.scheme() != destination.scheme() || source.host() != destination.host() ||
       source.port(source.scheme() == "https" ? 443 : 80) != destination.port(destination.scheme() == "https" ? 443 : 80) ||
       (mode != "custom" && mode != "tigerest")) return false;
-  emit serverSelectionFinished(server, mode, target, history);
+  // Written as the web view tells its address: a name in another script is not xn-- there.
+  emit serverSelectionFinished(server, mode, destination.toString(), history);
   return true;
 }
 
@@ -1278,6 +1279,8 @@ QString SystemComponent::getNativeShellScript()
     ":/web-client/extension/homeModel.js",
     ":/web-client/extension/wallModel.js",
     ":/web-client/extension/workModel.js",
+    // What stands between those and Jellyfin's web client.
+    ":/web-client/extension/jellyfinPages.js",
     // Before embycompat.js, which puts Emby's settings pages into the client's window.
     ":/web-client/extension/embySettings.js",
     ":/web-client/extension/embycompat.js",

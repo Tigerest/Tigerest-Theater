@@ -98,6 +98,19 @@ object PlaybackContract {
     /** An end of file this far from the duration is a stream cut short, not the credits. */
     const val EARLY_END_SECONDS = 10.0
     /**
+     * What to say when a video's data ends long before the video does. The player closes as it does after the
+     * last picture, which looks like leaving by itself. The margin is wider than the log's: a file whose header
+     * promises a little too much must say nothing.
+     */
+    fun cutShortNotice(video: Boolean, positionSeconds: Double?, durationSeconds: Double?): String? {
+        val position = positionSeconds?.takeIf { it.isFinite() && it >= 0 } ?: return null
+        val duration = durationSeconds?.takeIf { it.isFinite() && it > 0 } ?: return null
+        val left = duration-position
+        if(!video || left <= CUT_SHORT_SECONDS) return null
+        return "视频提前结束了，还剩约 ${Math.round(left/60).coerceAtLeast(1)} 分钟。可能是网络或服务器中断，重新打开可以接着看"
+    }
+    private const val CUT_SHORT_SECONDS = 60.0
+    /**
      * The diagnostic line for a playback that ends: why and when, nothing else
      * (no title, address or account). A network stream cut short reaches mpv's
      * end of file as well; the time left tells it apart from a finished episode.

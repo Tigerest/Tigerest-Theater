@@ -1,8 +1,11 @@
 (function () {
     'use strict';
-    // The web page's half of the bridge to the native pages (desktop, Emby only).
+    // The web page's half of the bridge to the native pages (desktop).
     // The C++ half is src/ui/NativePages.h, exported as window.api.nativePages; without
     // it nothing in here runs and every script behaves as it always did.
+    // It is written against Emby's web client. On a Jellyfin server jellyfinPages.js hands it services that
+    // answer like Emby's, and two more: `views` says where the page is (Jellyfin has other view events, and none
+    // where one of its own pages is used again), `menus` has the commands of an item and of the bar.
     //
     // window.TigerestNativePages
     //   enabled()        the native side has accepted this page. It decides once per page: switching the
@@ -181,7 +184,7 @@
         const serverId = String(api?.serverId?.() || ''), userId = String(api?.getCurrentUserId?.() || '');
         const signedIn = Boolean(serverId && userId && api.isLoggedIn?.() !== false), template = signedIn ? templateOf(api, 'Primary') : '';
         return {key: signedIn ? [api.serverAddress?.() || '', serverId, userId].join('|') : '', serverId, serverName: String(server?.identity?.name || api?.serverInfo?.()?.Name || ''),
-            userId, userName: person?.id === userId ? person.name : '', avatar: person?.id === userId ? person.avatar : '', kind: 'emby', version: String(server?.version || ''), signedIn, images: {template, checked: Boolean(template)}};
+            userId, userName: person?.id === userId ? person.name : '', avatar: person?.id === userId ? person.avatar : '', kind: server?.kind === 'jellyfin' ? 'jellyfin' : 'emby', version: String(server?.version || ''), signedIn, images: {template, checked: Boolean(template)}};
     }
     function follow(api) {
         if (followed === api) return;
@@ -346,9 +349,9 @@
         syncSession();
         showView(infoOf(event), 'before');
     }
-    function onShow(event) {
+    const onShow = event => arrived(infoOf(event));
+    function arrived(info) {
         syncSession();
-        const info = infoOf(event);
         showView(info, 'shown');
         if (!folderRead) folders().catch(() => { /* with the next page */ });
         // Emby says once per view which item it holds.
@@ -400,6 +403,8 @@
     // pending: asked for, the player has not said yes. playing: it has.
     let pending = null, playing = null, nowPlaying = null, heard = null, asks = 0;
     const remote = player => player?.isLocalPlayer === false;
+    // Theme songs and videos of the page that is read: Emby says that they are in the background, Jellyfin only what they are.
+    const aside = state => Boolean(state?.IsBackgroundPlayback) || /^Theme/.test(state?.NowPlayingItem?.ExtraType || '');
     const played = (item, player) => ({itemId: String(item?.Id || ''), seriesId: String(item?.SeriesId || ''), mediaType: String(item?.MediaType || ''), remote: remote(player)});
     function askedFor(id) {
         const item = items.get(id), player = services.playbackManager.getCurrentPlayer?.();
@@ -425,13 +430,13 @@
     // Emby's own menus, a remote control and 一起看 start films too.
     function onRequest(event, player, state) {
         const item = state?.NowPlayingItem;
-        if (pending || state?.IsBackgroundPlayback || item?.MediaType !== 'Video') return;
+        if (pending || aside(state) || item?.MediaType !== 'Video') return;
         asks++;
         pending = played(item, player);
         send('playback', {phase: 'requested', ...pending, next: false});
     }
     function onStart(event, player, state) {
-        if (state?.IsBackgroundPlayback) return;
+        if (aside(state)) return;
         const item = state?.NowPlayingItem || {};
         pending = null;
         playing = played(item, player);
@@ -447,7 +452,7 @@
     }
     function onStop(event, info) {
         const state = info?.state || info || {}, next = Boolean(info?.nextMediaType || state.NextMediaType);
-        if (state.IsBackgroundPlayback) return;
+        if (aside(state)) return;
         const last = state.NowPlayingItem ? played(state.NowPlayingItem, info?.player) : playing || played();
         playing = null;
         if (!next) nowPlaying = null;
@@ -665,7 +670,9 @@
     }
     methods.menu = async ({id, context}) => {
         signedIn();
-        if (context === 'bar') return {commands: barCommands(), item: null};
+        const {menus} = services;
+        if (context === 'bar') return {commands: menus ? await menus.bar(folderRows) : barCommands(), item: null};
+        if (menus) { const item = await readItem(id); return {commands: await menus.of(item, context || 'card'), item: lean(item)}; }
         const manager = await embyModule(ITEM_MANAGER);
         if (typeof manager?.getCommands !== 'function') throw fault('unavailable', 'no item manager');
         const {item, options} = await menuFor(id, context), commands = await manager.getCommands(options);
@@ -673,6 +680,7 @@
     };
     methods.menuRun = async ({id, command, context, rect}) => {
         signedIn();
+        if (services.menus) return services.menus.run(context === 'bar' ? null : await readItem(id), String(command), {context: context || 'card', rect});
         if (context === 'bar') {
             const node = barNodes[Number(command)];
             if (!node?.isConnected) throw fault('gone', 'no such entry');
@@ -780,7 +788,8 @@
         ['#tigerest-settings-overlay', 'settings'], ['#tigerest-client-menu', 'menu'], ['#tigerest-tour', 'tour'], ['#tigerestOfflineLibrary', 'offline'],
         ['#tigerest-community-drawer', 'comments'], ['#tigerest-watch', 'watch'], ['#tigerest-messages,#tigerest-report-detail,#tigerest-report-form', 'messages'],
         ['#tigerest-update-dialog', 'update'], ['.tigerest-slow-start', 'notice'], ['#tigerest-pro-mode', 'player'], [TOASTS, 'toast'],
-        ['.dialogContainer,.dialogBackdrop,dialog,.tgs-conf-modal,.tgs-confirm-modal,.tg-leaving,[role="dialog"],[role="alertdialog"],[aria-modal="true"]', 'dialog']
+        // .MuiModal-root: the menus and windows of Jellyfin's own layout.
+        ['.dialogContainer,.dialogBackdrop,dialog,.tgs-conf-modal,.tgs-confirm-modal,.tg-leaving,.MuiModal-root,[role="dialog"],[role="alertdialog"],[aria-modal="true"]', 'dialog']
     ];
     const FRAMED = ':scope > [role="dialog"], :scope > [role="alertdialog"], :scope > [aria-modal="true"]';
     const kindOf = node => WINDOWS.find(([selector]) => node.matches(selector))?.[1] || (node.querySelector(FRAMED) ? 'dialog' : '');
@@ -790,7 +799,7 @@
         if (node.localName === 'dialog') return node.open;
         // Emby takes the frame of a closed window away a moment later.
         if (node.matches('.dialogContainer')) return Boolean(node.querySelector('.dialog:not(.hide)'));
-        if (node.matches('.dialogBackdrop')) return false;
+        if (node.matches('.dialogBackdrop,.MuiModal-hidden')) return false;
         if (kind === 'toast' && node.matches('.toast-group,.toastContainer')) return node.childElementCount > 0;
         return getComputedStyle(node).display !== 'none';
     }
@@ -859,13 +868,18 @@
 
     // ---- start ---------------------------------------------------------------------------
     function connect() {
-        const {connectionManager, events, playbackManager} = services;
+        const {connectionManager, events, playbackManager, views} = services;
         for (const name of ['localusersignedin', 'localusersignedout']) events.on(connectionManager, name, () => setTimeout(followSession, 0));
         for (const [name, fn] of [['playbackrequest', onRequest], ['playbackstart', onStart], ['playbackstop', onStop], ['playbackcancelled', () => gaveUp(pending)]]) events.on(playbackManager, name, fn);
         if (services.userSettings) for (const name of ['change', 'load']) events.on(services.userSettings, name, () => refreshPrefs());
-        document.addEventListener('viewbeforeshow', onBeforeShow, true);
-        document.addEventListener('viewshow', onShow, true);
-        document.addEventListener('itemshow', onItemShow, true);
+        if (views) {
+            views.connect({before: info => { syncSession(); showView(info, 'before'); }, shown: arrived, holds});
+            events.on(playbackManager, 'playbackerror', () => gaveUp(pending));
+        } else {
+            document.addEventListener('viewbeforeshow', onBeforeShow, true);
+            document.addEventListener('viewshow', onShow, true);
+            document.addEventListener('itemshow', onItemShow, true);
+        }
         document.addEventListener('pointerdown', onPress, true);
         window.addEventListener('tigerest-accent', refreshPrefs);
         still?.addEventListener?.('change', refreshPrefs);
@@ -896,9 +910,11 @@
     async function attach() {
         const api = await window.apiPromise, native = api?.nativePages, server = window.TigerestServer;
         if (typeof native?.attach !== 'function') return false;
-        const kind = server?.kind || await server?.ready || '';
+        let kind = server?.kind || await server?.ready || '';
+        // Jellyfin before 10.9 was never tried: it keeps its own pages. The version kept from the last visit may be an old one.
+        if (kind === 'jellyfin') { await server.ready; if (!server.atLeast(10, 9)) kind = 'jellyfin-old'; }
         // The client holds its first picture back until it knows that no native page comes.
-        if (kind !== 'emby') { native.attach({protocol: PROTOCOL, kind, version: '', origin: location.origin, methods: []}, () => {}); return false; }
+        if (kind !== 'emby' && kind !== 'jellyfin') { refusal = 'kind'; native.attach({protocol: PROTOCOL, kind, version: '', origin: location.origin, methods: []}, () => {}); return false; }
         native.requested.connect(run);
         native.cancelled.connect(cancelled);
         native.covering.connect((from, value, name) => {
@@ -919,7 +935,7 @@
     }
     const attached = attach().catch(error => { warn('native pages not attached', error); return false; });
 
-    // Emby makes this one of its plugins (embycompat.js) and hands it the services.
+    // Emby makes this one of its plugins (embycompat.js) and hands it the services; on Jellyfin jellyfinPages.js does.
     window._nativePagesPlugin = class {
         constructor(given) { services = given; begin(); }
     };

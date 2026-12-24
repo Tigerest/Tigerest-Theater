@@ -633,6 +633,9 @@ if(Node_EXECUTABLE)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_registration.js)
   add_test(NAME test_native_pages_bridge
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages.js)
+  add_test(NAME test_jellyfin_pages
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_jellyfin_pages.js)
+  set_tests_properties(test_jellyfin_pages PROPERTIES TIMEOUT 60)
   add_test(NAME test_native_pages_bridge_webengine
            COMMAND ${Node_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages_ui.cjs
                    $<TARGET_FILE:${MAIN_TARGET}> --webengine)

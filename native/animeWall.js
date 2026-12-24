@@ -1615,6 +1615,7 @@
         && (item.Type === 'CollectionFolder' || item.Type === 'UserView') && !(options && (options.section || options.start || options.tab)));
     function routeFor(item) {
         if (item.Name) M().names.set(String(item.Id), item.Name);
+        if (services?.routes) return services.routes.library(item);
         const server = item.ServerId || services?.manager.currentApiClient?.()?.serverId?.() || '';
         return PATH + '?serverId=' + encodeURIComponent(server) + '&parentId=' + encodeURIComponent(item.Id) + '&type=' + item.CollectionType;
     }
@@ -1623,6 +1624,12 @@
     function attach(options) {
         if (services?.router === options.router) return services.dispose;
         services?.dispose();
+        // Jellyfin (jellyfinPages.js): its own address of a library is the wall's, and nothing of its router is changed.
+        if (options.routes) {
+            const dispose = () => { if (services?.dispose === dispose) services = null; };
+            services = {...options, original: {getRouteUrl: item => options.routes.own(item)}, dispose};
+            return dispose;
+        }
         const router = options.router, original = {getRouteUrl: router.getRouteUrl, showItem: router.showItem};
         const getRouteUrl = function (item, ...rest) { return enabled() && isLibrary(item, rest[0]) ? routeFor(item) : original.getRouteUrl.call(this, item, ...rest); };
         const showItem = function (item, ...rest) {
@@ -1659,12 +1666,14 @@
         // The page in one of Emby's views: the home's transition into a library and the
         // poster flying back from a work ask it to come in and to show a card.
         pageIn(view) { return (view && pages.get(view)) || null; },
+        // On Jellyfin a wall lives in no page of the server's: the one that is shown.
+        inFront() { return (services?.routes && visit) || null; },
         // The week's schedule of a library of shows, fresh (the home's 今日放送).
         showSchedule(item) {
             if (!services?.router || !enabled() || !isLibrary(item)) return false;
             const api = services.manager.currentApiClient?.();
             if (api) M().kept.delete([api.serverId(), api.getCurrentUserId(), item.Id].join('|'));
-            return services.router.show(routeFor(item) + '&page=schedule');
+            return services.routes ? services.routes.schedule(item) : services.router.show(routeFor(item) + '&page=schedule');
         },
         // Back, while one of these pages is shown: true when the page used it up.
         back() { return Boolean(showing?.active && showing.back()); },

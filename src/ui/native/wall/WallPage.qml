@@ -387,6 +387,8 @@ FocusScope {
     readonly property real cardEdge: width < 560 ? 12 : 24
     readonly property real topPad: planned && padThen > 0 ? padThen : roof.full + 20
     readonly property real bottomPad: strip.height + 16
+    // In a very low window the strip would have the place of the posters.
+    readonly property bool low: height < (Theme.narrow ? 480 : 540)
     readonly property real fading: weekly ? ebb : planned ? 0 : swapped
 
     function inSight(index) { const rect = field.posterRect(index); return rect.y + rect.height > topPad + 20 && rect.y < page.height - bottomPad - 40 }
@@ -566,8 +568,9 @@ FocusScope {
         readonly property real come: page.stripStays ? 1 : page.part(page.dealing, 240, 520)
         x: page.planned ? 0 : page.railWidth; width: parent.width - x
         y: parent.height - height
+        height: page.low ? 0 : tall
         // A library without works has nothing to say about one.
-        visible: page.planned || page.shown && !(page.said.empty && !page.controls.clear)
+        visible: !page.low && (page.planned || page.shown && !(page.said.empty && !page.controls.clear))
         // Solid soon: the posters behind it would show through while it comes up.
         opacity: Math.min(1, come * 2.5)
         transform: Translate { y: Theme.full ? 60 * (1 - strip.come) : 0 }

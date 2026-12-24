@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
 const withBrowser=require('./community_browser.cjs');
 const root=path.resolve(__dirname,'..');
 const setup=`<script>
- window.fixture={calls:[],captures:0,listeners:[],token:null,emptyLog:false,failUploads:0};
+ window.fixture={calls:[],captures:0,listeners:[],token:null,emptyLog:false,refuseUploads:[]};
  const startedAt=new Date(Date.now()-60000).toISOString();
  localStorage.setItem('tigerest-fault-playback',JSON.stringify({itemId:'previous-episode',serverId:'s',mediaSourceId:'previous-source',at:Date.now()-70000}));
  window.jmpInfo={version:'2.9.3',settings:{main:{}}};
@@ -16,14 +16,15 @@ const setup=`<script>
    stacks:['Stall stack tid=10 [main] frames=2\\n  #00 ntdll.dll+0x1\\n  #01 Tigerest Theater.exe+0x2','Stall stack tid=11 "core" frames=1\\n  #00 libmpv-2.dll+0x3']};
    callback?.(fault);return Promise.resolve(fault);},
   setReportDiagnosticsScope(key,callback){callback?.(true);return Promise.resolve(true);},
-  collectReportDiagnostics(callback){fixture.captures++;const value=fixture.emptyLog?{}:{capturedAt:new Date().toISOString(),truncated:false,logText:'Main thread unresponsive for 5000 ms\\nStall stack tid=10 [main] frames=1\\n  #00 ntdll.dll+0x1'};callback?.(value);return Promise.resolve(value);}}};
+  collectReportDiagnostics(callback){fixture.captures++;const value=fixture.emptyLog?{}:{capturedAt:new Date().toISOString(),truncated:false,logText:Array.from({length:600},(_,i)=>'line '+i+' of what came before').join('\\n')+'\\nMain thread unresponsive for 5000 ms\\nStall stack tid=10 [main] frames=1\\n  #00 ntdll.dll+0x1'};callback?.(value);return Promise.resolve(value);}}};
  window.fetch=async(url,options)=>{
   const p=new URL(url).pathname.replace('/community/v1','');fixture.calls.push({p,method:options.method,body:options.body&&JSON.parse(options.body)});
   const ok=data=>new Response(JSON.stringify({data}),{status:200});
   if(p==='/me/messages')return ok({items:[],unreadCount:0,nextCursor:null});
   if(p==='/reports')return ok({report:{id:'report-'+fixture.calls.filter(c=>c.p==='/reports').length},replayed:false});
   if(/^\\/reports\\/report-\\d+\\/diagnostics$/.test(p)){
-   if(fixture.failUploads>0){fixture.failUploads--;return new Response(JSON.stringify({error:{code:'unavailable',message:'busy'}}),{status:503});}
+   const refused=fixture.refuseUploads.shift();
+   if(refused)return new Response(JSON.stringify({error:{code:refused===413?'too_large':'unavailable',message:'no'}}),{status:refused});
    return ok({diagnostics:{id:'d'},replayed:false});
   }
   throw Error('unexpected fixture endpoint '+p);
@@ -59,16 +60,19 @@ withBrowser({
   check(fixture.captures===0,'the earlier process log is never imported');
 
   // A stall that recovered in this session attaches the current diagnostics log.
-  // The first upload meets a busy server and is tried once more.
+  // The server finds it too large twice: the newer quarter is sent. That meets a busy server and is tried once more.
   window.TigerestFaultReports.setPlayback({itemId:'current-episode',serverId:'s',mediaSourceId:'current-source'});
-  fixture.failUploads=1;
+  fixture.refuseUploads=[413,413,503];
   for(const listener of fixture.listeners)listener({kind:'main-thread-stall',durationMs:29300,startedAt:new Date().toISOString(),samples:4});
-  await wait(()=>attachments().length===3);
+  await wait(()=>attachments().length===5);
   const stall=reports()[1].body;
   check(stall.itemId==='current-episode'&&stall.description.includes('29.3 秒')&&stall.description.includes('恢复'),'recovered stall: '+stall.description);
   check(stall.description.includes('诊断日志含卡住时的线程调用栈'),'an attached log is announced: '+stall.description);
-  check(attachments()[1].p===attachments()[2].p&&attachments()[1].body.clientRequestId===attachments()[2].body.clientRequestId,'the retry sends the same attachment');
-  check(fixture.captures===1&&attachments()[2].body.logText.includes('Main thread unresponsive'),'recovered stall uploads the session log');
+  const sent=attachments().slice(1),sizes=sent.map(c=>c.body.logText.length);
+  check(sent.every(c=>c.p===sent[0].p),'all for one report');
+  check(sizes[1]<=sizes[0]/2&&sizes[2]<=sizes[1]/2,'a log that is too large shrinks: '+sizes);
+  check(sent[2].body.clientRequestId===sent[3].body.clientRequestId&&sizes[2]===sizes[3],'the retry sends the same attachment');
+  check(fixture.captures===1&&sent.every(c=>c.body.logText.includes('Main thread unresponsive')&&c.body.logText.includes('ntdll.dll+0x1')),'recovered stall uploads the session log, however short, with its stacks');
 
   // Startup timeouts are reported too, with how long the native side was silent.
   // Without a log the report says so and why, instead of promising one.
@@ -78,7 +82,7 @@ withBrowser({
   check(reports()[2].body.description.includes('播放器启动超时')&&reports()[2].body.description.includes('4.2 秒'),'startup timeout: '+reports()[2].body.description);
   check(reports()[2].body.description.includes('没有附上诊断日志（最近 10 分钟没有日志）'),'a missing log is explained: '+reports()[2].body.description);
   await new Promise(r=>setTimeout(r,300));
-  check(attachments().length===3,'nothing is uploaded without a log');
+  check(attachments().length===5,'nothing is uploaded without a log');
 
   // At most three automatic reports per launch.
   window.TigerestFaultReports.record({kind:'startup-timeout',message:'播放器启动超时（30 秒）',elapsedMs:30000,startedAt:'later'});

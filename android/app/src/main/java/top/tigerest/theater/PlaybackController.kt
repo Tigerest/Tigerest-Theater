@@ -435,9 +435,11 @@ class PlaybackController(private val context: Context, private val settings: Set
         if(!state.end(generation)) return
         // mpv's position is still the last frame's until the stop below.
         recordEnd("info",cause,endOfFile = true)
+        val cutShort = PlaybackContract.cutShortNotice(video,positionSeconds(),if(durationMs > 0) durationMs/1000.0 else null)
         endTemporarySpeed(); resetItem()
         MPVLib.command(arrayOf("stop")); pausedByFocus = false; audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false
         visible(false); emit("windowVisible",false); emit("finished"); emit("stopped"); updateMediaSession()
+        cutShort?.let { message(it) }
     }
     override fun logMessage(prefix: String, level: Int, text: String) {
         if(level in MPVLib.MpvLogLevel.MPV_LOG_LEVEL_FATAL..MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN)

@@ -649,7 +649,7 @@ def test_native_player_composition() -> None:
     for marker in (
         "startStartupTimer()", "播放器启动超时（", "requestNativeStop()",
         "this.onCanceled", "player.canceled.disconnect(this.onCanceled)",
-        "window.api.window.beginPlaybackSession()", "window.api.window.endPlaybackSession()",
+        "window.api.window.beginPlaybackSession()", "endPlaybackSession()", "endPlaybackSessionSoon",
     ):
         require(marker in video_player, f"video lifecycle cleanup is missing: {marker}")
     require("player.canceled.connect(()" not in video_player and
@@ -657,6 +657,11 @@ def test_native_player_composition() -> None:
             "video lifecycle still leaks anonymous signals or issues duplicate stop")
     require("this._nativeStopRequested = true;" in video_player,
             "terminal mpv signals do not suppress reentrant native stop")
+
+    loaded = re.findall(r'":/web-client/extension/(\w+)\.js"', read("src/system/SystemComponent.cpp"))
+    order = [name for name in loaded if name in ("nativePages", "homeModel", "wallModel", "workModel", "jellyfinPages", "embycompat")]
+    require(order == ["nativePages", "homeModel", "wallModel", "workModel", "jellyfinPages", "embycompat"],
+            f"the scripts of the native pages are not loaded, or in another order: {order}")
 
     window_manager = read("src/ui/WindowManager.cpp")
     for marker in (
@@ -737,6 +742,8 @@ def test_brand_assets() -> None:
             'color: "#111112"' in webview and
             "startupCoverTimer.restart()" in webview,
             "startup can still expose the server's blue loading canvas")
+    require("if (loadingInfo.errorCode === 0) {" in webview and "unsureLoad.start()" in webview and "id: unsureLoad" in webview,
+            "a load cut short by a reload is taken for a failure and keeps the native pages away")
     require("tigerest.ico" in read("bundle/win/JellyfinDesktop.iss.in"),
             "Windows installer still points at the legacy icon")
     require("tigerest.ico" in read("bundle/win/iconres.rc"),
