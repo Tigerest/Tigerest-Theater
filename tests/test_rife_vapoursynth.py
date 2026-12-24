@@ -96,6 +96,41 @@ class RifePluginTests(unittest.TestCase):
                 self.assertEqual(self.values(f),self.values(clip.get_frame(0)))
                 self.assertTrue(f.props['_TigerestRifeReason'])
 
+    def stalled(self,durations):
+        """The two fixture pictures in turns, each frame with the duration given (None: mpv had none)."""
+        clip=self.core.std.Loop(self.source(),len(durations)//2+1)[:len(durations)]
+        def vary(n,f):
+            out=f.copy()
+            value=durations[n]
+            # mpv writes a missing duration as -1 s, not as a missing property.
+            num,den=(-1000000,1000000) if value is None else (value.numerator,value.denominator)
+            out.props['_DurationNum'],out.props['_DurationDen']=num,den
+            return out
+        return self.core.std.ModifyFrame(clip,clips=clip,selector=vary)
+
+    def test_a_stall_keeps_its_length_and_generation_goes_on(self):
+        # mpv drops source frames while playback stalls: the frame before the hole has the hole's
+        # length, the one after it may have none at all. That is no variable frame rate.
+        due=Fraction(1001,24000)
+        output=self.interpolate(self.stalled([due]*3+[Fraction(249,1000),None]+[due]*3))
+        frames=list(output.frames())
+        self.assertEqual([f.props['_TigerestRifeReason'] for f in frames],
+                         ['']*6+['gap']*2+['untimed']*2+['']*5+['eof'])
+        self.assertEqual([f.props['_TigerestRifeSynthesized'] for f in frames],
+                         [0,1]*3+[0]*4+[0,1]*2+[0,0])
+        length=[Fraction(f.props['_DurationNum'],f.props['_DurationDen']) for f in frames]
+        self.assertEqual(length,[due/2]*6+[Fraction(249,2000)]*2+[due/2]*8)
+        # Nothing of the pictures before the hole is left in what is made after it.
+        fresh=self.interpolate(self.stalled([due]*8))
+        self.assertEqual(self.values(frames[11]),self.values(fresh.get_frame(11)))
+
+    def test_holes_again_and_again_are_a_variable_rate(self):
+        due=Fraction(1001,24000)
+        output=self.interpolate(self.stalled([Fraction(125,1000) if n%10==9 else due for n in range(60)]))
+        reasons=[f.props['_TigerestRifeReason'] for f in output.frames()]
+        self.assertEqual(reasons.count('gap'),8)
+        self.assertEqual(set(reasons[98:]),{'vfr'})
+
     def test_cut_does_not_blend_shots(self):
         a=self.core.std.BlankClip(self.source(),length=1,color=[0,0,0])
         b=self.core.std.BlankClip(a,color=[1,1,1])

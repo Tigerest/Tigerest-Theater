@@ -53,7 +53,20 @@ class RifeScriptTests(RifePluginTests):
                 self.assertEqual(middle.props['_TigerestRifeSynthesized'],1)
                 self.assertEqual((middle.props['_Transfer'],middle.props['_Primaries'],middle.props['_Matrix']),(transfer,9,9))
 
-    def test_unknown_and_vfr_do_not_enter_rgb_conversion(self):
+    def test_a_stall_does_not_end_the_interpolation(self):
+        due=Fraction(1001,24000)
+        source=self.core.resize.Bicubic(self.stalled([due]*3+[Fraction(249,1000),None]+[due]*3),
+                                        format=vs.YUV420P10,matrix=1,range=0)
+        frames=list(self.script(source).frames())
+        self.assertEqual([f.props['_TigerestRifeReason'] for f in frames],
+                         ['']*6+['gap']*2+['untimed']*2+['']*5+['eof'])
+        self.assertEqual([n for n,f in enumerate(frames) if f.props['_TigerestRifeSynthesized']],[1,3,5,11,13])
+        self.assertEqual([Fraction(f.props['_DurationNum'],f.props['_DurationDen']) for f in frames],
+                         [due/2]*6+[Fraction(249,2000)]*2+[due/2]*8)
+        for n in (6,7,8,9):
+            self.assertEqual(self.raw_planes(frames[n]),self.raw_planes(source.get_frame(n//2)))
+
+    def test_unknown_and_vfr_are_shown_as_they_are(self):
         source=self.core.resize.Bicubic(self.source(),format=vs.YUV420P10,matrix=1,range=0)
         for clip,reason in [(self.core.std.RemoveFrameProps(source,props=['_Transfer']),'unknown-color'),
                             (self.core.std.SetFrameProps(source,_DurationNum=1,_DurationDen=30),'vfr')]:
@@ -109,7 +122,7 @@ if __name__=='__main__':
     # Reuse fixtures/helpers without re-running the inherited plugin cases.
     suite=unittest.TestSuite(RifeScriptTests(name) for name in
         ('test_yuv_originals_and_real_generated_middle','test_hdr10_and_hlg_keep_their_format_and_tags',
-         'test_unknown_and_vfr_do_not_enter_rgb_conversion',
+         'test_a_stall_does_not_end_the_interpolation','test_unknown_and_vfr_are_shown_as_they_are',
          'test_crop_is_padded_for_model_and_restored_without_resizing','test_ineligible_first_frame_keeps_the_item_bypassed',
          'test_small_source_cut_on_production_canvas'))
     result=unittest.TextTestRunner().run(suite)

@@ -46,11 +46,19 @@ std::string eligibility(const VSFrame* frame, int index, Data* d, const VSAPI* a
         integer(api,props,"_Matrix") != 0 || range != 1)
         return "unknown-color";
     if (integer(api,props,"_FieldBased") != 0) return "interlaced";
-    if (!d->timing.accept(index,{integer(api,props,"_DurationNum"),integer(api,props,"_DurationDen")}))
-        return "vfr";
+    switch (d->timing.accept(index,{integer(api,props,"_DurationNum"),integer(api,props,"_DurationDen")})) {
+    case rife::SourceTiming::Variable: return "vfr";
+    case rife::SourceTiming::Gap: return "gap";
+    case rife::SourceTiming::Untimed: return "untimed";
+    case rife::SourceTiming::Constant: break;
+    }
     if (d->streaming && integer(api,props,"_TigerestLastFrame") < 0) return "missing-eof-bridge";
     return {};
 }
+
+// Source frames went missing around this one: it is repeated for as long as it
+// stands, and frames are made again from the next.
+bool besideHole(const std::string& reason) {return reason=="gap" || reason=="untimed";}
 
 rife::FrameView view(const VSFrame* frame, const VSAPI* api) {
     rife::FrameView out{{},{},api->getFrameWidth(frame,0),api->getFrameHeight(frame,0)};
@@ -84,8 +92,9 @@ VSFrame* outputFrame(const VSFrame* first, const rife::FrameBuffer* generated,
                      const std::string& reason, Data* d, VSCore* core, const VSAPI* api) {
     const VSMap* sourceProps=api->getFramePropertiesRO(first);
     int64_t num=d->fps.den, den=d->fps.num;
-    // Preserve observed timing while bypassing unsupported input. Qualified
-    // CFR uses its rational rate instead of mpv's rounded microseconds.
+    // Preserve observed timing while bypassing unsupported input and beside a
+    // hole. Qualified CFR uses its rational rate instead of mpv's rounded
+    // microseconds, and so does a frame that came without a duration.
     if (!reason.empty() && reason!="cut" && reason!="eof") {
         num=integer(api,sourceProps,"_DurationNum",num); den=integer(api,sourceProps,"_DurationDen",den);
         if (num<=0 || den<=0) {num=d->fps.den;den=d->fps.num;}
@@ -117,8 +126,9 @@ const VSFrame* VS_CC getFrame(int n, int activation, void* instance, void** stat
     std::unique_ptr<const VSFrame,decltype(release)> first(api->getFrameFilter(firstIndex,d->input,context),release);
     if (!first) { api->setFilterError("Missing RIFE source frame",context);return nullptr; }
     try {
-        if (d->disabled.empty()) d->disabled=eligibility(first.get(),firstIndex,d,api);
-        if (!(n%2) || !d->disabled.empty()) return outputFrame(first.get(),nullptr,d->disabled,d,core,api);
+        std::string reason=d->disabled.empty()?eligibility(first.get(),firstIndex,d,api):d->disabled;
+        if (!besideHole(reason)) d->disabled=reason;
+        if (!(n%2) || !reason.empty()) return outputFrame(first.get(),nullptr,reason,d,core,api);
         const bool last = d->streaming ? integer(api,api->getFramePropertiesRO(first.get()),"_TigerestLastFrame")==1
                                        : firstIndex==d->info.numFrames/2-1;
         if (last) return outputFrame(first.get(),nullptr,"eof",d,core,api);
@@ -130,7 +140,9 @@ const VSFrame* VS_CC getFrame(int n, int activation, void* instance, void** stat
         }
         std::unique_ptr<const VSFrame,decltype(release)> second(api->getFrameFilter(firstIndex+1,d->input,context),release);
         if (!second) throw std::runtime_error("Missing next RIFE frame");
-        d->disabled=eligibility(second.get(),firstIndex+1,d,api);
+        // A hole begins with the neighbour, not before it.
+        reason=eligibility(second.get(),firstIndex+1,d,api);
+        if (!besideHole(reason)) d->disabled=reason;
         if (!d->disabled.empty()) return outputFrame(first.get(),nullptr,d->disabled,d,core,api);
         auto a=view(first.get(),api), b=view(second.get(),api);
         a.identity={d->generation,firstIndex};b.identity={d->generation,firstIndex+1};

@@ -77,11 +77,8 @@ def _build_rife_filter(source, options):
             transfer not in (1,6,13,16,18) or props.get('_Primaries',-1) not in (1,5,6,9)):
             return disable('unknown-color')
         if props.get('_FieldBased',-1)!=0:return disable('interlaced')
-        # Interleave already split the observed duration. Native code also
-        # checks accumulated timing drift on the undoubled RGB input.
-        num,den=props.get('_DurationNum',0),props.get('_DurationDen',0)
-        if num<=0 or den<=0 or abs(2*num/den-fps_den/fps_num)>1.1e-3:
-            return disable('vfr')
+        # The durations are judged by the native code alone (CfrTimingTracker),
+        # before it loads the model: it can tell a stall from a variable rate.
         chroma=props.get('_ChromaLocation',0)
         if chroma not in range(6):return disable('unknown-color')
         key=(matrix,color_range,chroma)
@@ -90,7 +87,7 @@ def _build_rife_filter(source, options):
                                            range=color_range,chromaloc=chroma,dither_type='ordered')
             def select(n,f,generated=converted):
                 reason=f.props.get('_TigerestRifeReason','')
-                if reason and reason not in ('cut','eof'):disable(reason)
+                if reason and reason not in ('cut','eof','gap','untimed'):disable(reason)
                 return generated if f.props.get('_TigerestRifeSynthesized',0) else timed_original
             conversions[key]=core.std.FrameEval(template,eval=select,prop_src=native,
                                                  clip_src=[converted,timed_original])
