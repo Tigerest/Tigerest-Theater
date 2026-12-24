@@ -654,8 +654,9 @@
                         (node.id === 'tigerest-window-mode-button' && tools.querySelector('[data-tigerest-window-mode]')?.getClientRects().length) ||
                         node.disabled || node.closest('.hide,[hidden],.tigerest-moved-settings-row') ||
                         getComputedStyle(node).display === 'none') continue;
-                    const label = node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent;
-                    if (label?.trim()) add(label.trim(), () => node.click());
+                    const label = (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
+                    // The drawer holds the libraries too. They have a menu of their own.
+                    if (label && !folders.some(folder => folder.Id === node.dataset.id || folder.Name === label)) add(label, () => node.click());
                 }
             } else {
                 for (const folder of folders) add(folder.Name, () => openFolder(folder));
@@ -678,10 +679,13 @@
         view.classList.add('tg-detail-live');
         document.dispatchEvent(new Event('tigerest-message-entry-mounted'));
         if (api.getUserViews && window.TigerestHomeData) {
-            new window.TigerestHomeData(api).candidates(signal.signal).then(rows => {
+            // Every library, also those the home leaves out; the week is read from one the home may show.
+            const data = new window.TigerestHomeData(api);
+            data.views(signal.signal).then(async rows => {
+                const home = await data.candidates(signal.signal, rows);
                 if (!live()) return;
-                folders = rows.filter(row => !row.kind && row.Id && row.Name);
-                week = Gallery.scheduleLibrary(folders);
+                folders = rows.filter(row => row.Name);
+                week = Gallery.scheduleLibrary(home.filter(row => !row.kind));
                 schedule.hidden = !(week && window.TigerestAnimeIndex?.instance?.enabled?.() && window.TigerestAnimeWall?.showSchedule);
             }).catch(() => { /* The home and original drawer commands still work offline. */ });
         }

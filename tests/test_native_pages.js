@@ -367,6 +367,20 @@ test('the native pages are for Jellyfin 10.9 and later', async () => {
         assert.deepEqual([s.bridge.info?.kind, s.pages.enabled()], [kind, kind === 'jellyfin'], version); s.end();
     }
 });
+test('the menu of the account has no library, the one of the bar has them all', async () => {
+    const names = ['1啊你妹', '2电影', '3看剧', '大河直播回放', '音乐'], s = setup();
+    const api = {serverId: () => '62526c3bf747439c99327ddec5fed4a8', getCurrentUserId: () => 'u1', getUserViews: async () => ({Items: names.map((Name, n) => ({Id: 'v' + n, Name, CollectionType: 'tvshows'}))})};
+    vm.runInNewContext(read('homeData.js'), s.c); const Real = s.c.TigerestHomeData; s.c.TigerestHomeData = function () { return new Real(api); };
+    const drawer = new Element('div', {className: 'mainDrawer'}), entry = (text, attributes = {}) => { const node = new Element('button', {className: 'navMenuOption'}); node.textContent = text; for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value); drawer.append(node); return node; };
+    s.body.append(drawer); entry('首页', {class: 'x'}); names.forEach(name => entry(name)); entry('Live', {'data-id': 'v3'});   // renamed on this device only
+    const manager = entry('元数据管理器');
+    await wait(5); await s.start(); await wait(10);
+    assert.deepEqual(s.last('bar').folders.map(one => one.name), names, 'the bar reaches every library');
+    const {commands} = (await s.ask('menu', {context: 'bar'})).data; assert.deepEqual(commands.map(one => one.name), ['首页', '元数据管理器']);
+    await s.ask('menuRun', {context: 'bar', command: commands[1].id}); assert.equal(manager.clicked, 1, 'what is left still opens the right entry');
+    // The home keeps the three it shows, and the week is read from one of those.
+    assert.deepEqual((await s.pages.folders()).map(row => row.Id), ['v0', 'v1', 'v2']); s.end();
+});
 test('Jellyfin tells itself where the page is, and has the commands of an item', async () => {
     const s = setup({kind: 'jellyfin', version: '12.2.0', home: false}); let hooks = null;
     const ran = [], view = new Element('div');

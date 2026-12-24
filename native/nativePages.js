@@ -160,7 +160,7 @@
     }
 
     // ---- the account -------------------------------------------------------------------
-    let session = null, followed = null, folderRead = null, folderRows = [], person = null;
+    let session = null, followed = null, folderRead = null, folderRows = [], everyFolder = [], person = null;
     const client = () => services?.connectionManager?.currentApiClient?.() || null;
     function signedIn() {
         if (!services) throw fault('unavailable', 'Emby has not started');
@@ -196,7 +196,7 @@
         const next = describe(), other = next.key !== session?.key || next.signedIn !== session?.signedIn;
         if (other) {
             known.clear(); pending = null; asks++; nowPlaying = null; playing = null; person = null;
-            folderRead?.stop.abort(); folderRead = null; folderRows = [];
+            folderRead?.stop.abort(); folderRead = null; folderRows = []; everyFolder = [];
             for (const stop of running.values()) stop.abort();
         }
         session = next;
@@ -230,10 +230,10 @@
     function folders() {
         if (!session?.signedIn || !window.TigerestHomeData) return Promise.resolve([]);
         if (folderRead) return folderRead.rows;
-        const stop = new AbortController(), read = folderRead = {stop};
-        read.rows = new window.TigerestHomeData(client()).candidates(stop.signal).then(rows => {
-            const real = rows.filter(row => !row.kind && row.Id);
-            if (folderRead === read) { folderRows = real; items.add(real); refreshBar(); }
+        const stop = new AbortController(), read = folderRead = {stop}, data = new window.TigerestHomeData(client());
+        read.rows = data.views(stop.signal).then(async all => {
+            const real = (await data.candidates(stop.signal, all)).filter(row => !row.kind && row.Id);
+            if (folderRead === read) { folderRows = real; everyFolder = all; items.add(all); refreshBar(); }
             return real;
         }, error => { if (folderRead === read) folderRead = null; throw error; });
         return read.rows;
@@ -528,8 +528,8 @@
     const tab = () => ({home: 'home', favorites: 'favorites', schedule: 'schedule', wall: 'library'})[view?.name] || 'detail';
     const enter = (library, navigate, to, from = tab()) => window.TigerestHomeMotion ? window.TigerestHomeMotion.openLibrary({library, navigate, to, from}) : navigate();
     async function libraryOf(id) {
-        const rows = await folders().catch(() => []), folder = rows.find(row => String(row.Id) === String(id));
-        return folder || readItem(id);
+        await folders().catch(() => []);
+        return everyFolder.find(row => String(row.Id) === String(id)) || readItem(id);
     }
     const goes = {
         async item({id, item, origin, libraryId}, router, server) {
@@ -658,20 +658,21 @@
     }
     // An icon of Emby is a character of its icon font, some written as an entity.
     const glyph = icon => String(icon || '').replace(/&#x([0-9a-f]+);/gi, (all, code) => String.fromCodePoint(parseInt(code, 16)));
-    // What Emby and its plugins keep in the header and the drawer. The bar has the rest itself.
+    // What Emby and its plugins keep in the header and the drawer. The bar has the rest itself, the libraries too:
+    // every one of them, also those the home leaves out.
     let barNodes = [];
     function barCommands() {
         const label = node => (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
-        const folders = new Set(folderRows.map(row => row.Name));
+        const ids = new Set(everyFolder.map(row => String(row.Id))), names = new Set(everyFolder.map(row => row.Name));
         barNodes = [...document.querySelectorAll('.skinHeader .headerRight button, .mainDrawer .navMenuOption')].filter(node =>
             !node.matches('#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,#tigerest-mpv-settings-button,#tigerest-window-mode-button,#tigerest-watch-entry,.headerSearchButton,.drawer-search,.drawer-home,.headerUserButton')
-            && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !folders.has(label(node)));
+            && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !ids.has(node.dataset?.id) && !names.has(label(node)));
         return barNodes.map((node, index) => ({id: String(index), name: label(node), icon: '', divider: false})).filter(entry => entry.name);
     }
     methods.menu = async ({id, context}) => {
         signedIn();
         const {menus} = services;
-        if (context === 'bar') return {commands: menus ? await menus.bar(folderRows) : barCommands(), item: null};
+        if (context === 'bar') return {commands: menus ? await menus.bar() : barCommands(), item: null};
         if (menus) { const item = await readItem(id); return {commands: await menus.of(item, context || 'card'), item: lean(item)}; }
         const manager = await embyModule(ITEM_MANAGER);
         if (typeof manager?.getCommands !== 'function') throw fault('unavailable', 'no item manager');
@@ -763,7 +764,7 @@
                 update: {shown: Boolean(update?.shown), actionable: Boolean(update?.actionable), label: String(update?.label || '')},
                 watch: {shown: Boolean(watch?.available), label: String(watch?.label || '')},
                 canSearch: Boolean(services.appRouter.showSearch || searchButton()), scheduleLibraryId: String(scheduleLibrary()?.Id || ''),
-                folders: folderRows.map(row => ({id: String(row.Id), name: String(row.Name || ''), collectionType: String(row.CollectionType || '')})), nowPlaying});
+                folders: everyFolder.map(row => ({id: String(row.Id), name: String(row.Name || ''), collectionType: String(row.CollectionType || '')})), nowPlaying});
         }, 0);
     }
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)');

@@ -460,7 +460,7 @@ withBrowser(routes, async ({evaluate, call}) => {
     // where the home gallery has never run. Simulate a docked Emby drawer.
     await size(1440);
     await evaluate(`(()=>{
-        document.body.insertAdjacentHTML('afterbegin','<aside class="mainDrawer"><button class="navMenuOption">元数据管理器</button></aside><header class="skinHeader"><div class="headerRight"><button title="投屏"></button></div></header>');
+        document.body.insertAdjacentHTML('afterbegin','<aside class="mainDrawer"><button class="navMenuOption">元数据管理器</button>'+['电影','番剧','剧集','直播回放'].map(name=>'<button class="navMenuOption">'+name+'</button>').join('')+'</aside><header class="skinHeader"><div class="headerRight"><button title="投屏"></button></div></header>');
         const view=document.querySelector('#a');
         Object.assign(view.style,{left:'238px',width:'calc(100% - 238px)',display:'flex',flexDirection:'column'});
         view.querySelector('.itemMainScrollSlider').style.flexShrink='0';
@@ -470,7 +470,10 @@ withBrowser(routes, async ({evaluate, call}) => {
         window.TigerestAnimeIndex={instance:{enabled:()=>true}};
         window.TigerestAnimeWall={showSchedule:item=>eventsSeen.push('week:'+item.Id)};
         ApiClient.getCurrentUserId=()=>'one';
-        ApiClient.getUserViews=async()=>({Items:[{Id:'films',Name:'电影',CollectionType:'movies'},{Id:'anime',Name:'番剧',CollectionType:'tvshows'}]});
+        // A home that leaves one of the libraries out.
+        const candidates=TigerestHomeData.prototype.candidates;
+        TigerestHomeData.prototype.candidates=async function(...given){return (await candidates.apply(this,given)).filter(row=>row.Id!=='live');};
+        ApiClient.getUserViews=async()=>({Items:[{Id:'films',Name:'电影',CollectionType:'movies'},{Id:'anime',Name:'番剧',CollectionType:'tvshows'},{Id:'shows',Name:'剧集',CollectionType:'tvshows'},{Id:'live',Name:'直播回放'}]});
         const router={goHome:()=>eventsSeen.push('home'),back:()=>eventsSeen.push('back'),showSearch:()=>eventsSeen.push('search'),
           showItem:item=>eventsSeen.push('item:'+item.Id),show:p=>eventsSeen.push(p)};
         TigerestDetailPage.attach({router});
@@ -498,6 +501,11 @@ withBrowser(routes, async ({evaluate, call}) => {
     await size(1440);
     await evaluate(`document.querySelector('#a').scrollTop=240`);
     await until('document.querySelector(".tg-detail-bar.is-scrolled")?.getBoundingClientRect().top===0','header stays readable on scroll');
+    // The menu of the account is no list of libraries; the one of the bar has them all, also those the home leaves out.
+    assert.deepEqual(await evaluate(`(()=>{
+        const labels=s=>{const button=document.querySelector('#a '+s);button.click();const all=[...document.querySelectorAll('.tg-detail-menu button')].map(b=>b.textContent);button.click();return all;};
+        return [labels('.tg-detail-menu-button'),labels('[data-go=library]')];
+    })()`),[['元数据管理器','投屏'],['电影','番剧','剧集','直播回放']]);
     await evaluate(`(()=>{
         const click=s=>document.querySelector('#a '+s).click(), choose=label=>[...document.querySelectorAll('.tg-detail-menu button')].find(b=>b.textContent===label).click();
         for(const name of ['home','favorites','search','schedule','settings'])click('[data-go='+name+']');

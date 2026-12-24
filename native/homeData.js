@@ -87,12 +87,16 @@
     HomeData.summaries = Object.freeze({continue: '继续观看', favorites: '收藏'});
     HomeData.summaryEntry = (value = window.jmpInfo?.settings?.home?.summaryEntry) =>
         ({...(Object.prototype.hasOwnProperty.call(SUMMARIES, value) ? SUMMARIES[value] : SUMMARIES.continue)});
-    // Every entry the home may show, in the server's own order.
-    HomeData.prototype.candidates = async function (signal) {
+    // Every library of this user, in the server's own order.
+    HomeData.prototype.views = async function (signal) {
         check(signal);
         const result = await this.api.getUserViews({}, this.api.getCurrentUserId(), signal);
         check(signal);
-        const accessible = (result.Items || []).filter(item => item.Id);
+        return (result.Items || []).filter(item => item.Id);
+    };
+    // Every entry the home may show, in the same order. all is what views() gave, when it was asked already.
+    HomeData.prototype.candidates = async function (signal, all = null) {
+        const accessible = all || await this.views(signal);
         // The built-in server intentionally exposes the four approved home
         // entries. Other servers retain their own complete accessible list.
         const libraries = this.api.serverId() === '62526c3bf747439c99327ddec5fed4a8' ? accessible.slice(0, 3) : accessible;
