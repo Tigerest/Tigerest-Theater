@@ -10,6 +10,72 @@
 #import <objc/runtime.h>
 #include <algorithm>
 
+// Takes what is typed into an open search box (or mpv's console) through the
+// system's input method: Pinyin, kana, dead keys. mpv's Cocoa view knows
+// nothing of input methods, so while a box is open this empty view is the
+// first responder of mpv's window and macOS composes for it. The keys come
+// from the event monitor below; the pointer never finds it.
+@interface TigerestTextInput : NSView <NSTextInputClient>
+@property(copy) void (^committed)(NSString* text);
+@property(copy) void (^composing)(NSString* text, NSUInteger cursor);
+@property(copy) NSRect (^caret)(void);   // on the screen; the candidates open there
+@property(weak) NSResponder* before;
+// NO for a key that types nothing now: mpv gets it (Return, Escape, the arrows).
+- (BOOL)take:(NSEvent*)keyDown;
+- (void)drop;
+@end
+
+@implementation TigerestTextInput {
+    NSString* _marked;
+    NSRange _selected;
+    BOOL _command;
+}
+- (BOOL)acceptsFirstResponder { return YES; }
+- (NSView*)hitTest:(NSPoint)point { return nil; }
+- (BOOL)take:(NSEvent*)keyDown
+{
+    _command = NO;
+    [self interpretKeyEvents:@[keyDown]];
+    return !_command;
+}
+- (void)drop
+{
+    if (!_marked.length)
+        return;
+    _marked = nil;
+    [self.inputContext discardMarkedText];
+}
+- (void)doCommandBySelector:(SEL)selector { _command = YES; }
+- (void)insertText:(id)string replacementRange:(NSRange)range
+{
+    NSString* text = [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
+    const BOOL composed = _marked.length > 0;
+    _marked = nil;
+    if (composed)
+        self.composing(@"", 0);
+    self.committed(text);
+}
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selected replacementRange:(NSRange)range
+{
+    _marked = [([string isKindOfClass:NSAttributedString.class] ? [string string] : string) copy];
+    _selected = selected.location == NSNotFound || NSMaxRange(selected) > _marked.length
+        ? NSMakeRange(_marked.length, 0) : selected;
+    self.composing(_marked, _selected.location);
+}
+- (void)unmarkText
+{
+    if (_marked.length)
+        [self insertText:_marked replacementRange:NSMakeRange(NSNotFound, 0)];
+}
+- (BOOL)hasMarkedText { return _marked.length > 0; }
+- (NSRange)markedRange { return _marked.length ? NSMakeRange(0, _marked.length) : NSMakeRange(NSNotFound, 0); }
+- (NSRange)selectedRange { return _marked.length ? _selected : NSMakeRange(0, 0); }
+- (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText { return @[]; }
+- (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual { return nil; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual { return self.caret(); }
+@end
+
 namespace
 {
 // The character a key types on a keyboard layout, with or without Shift.
@@ -405,6 +471,8 @@ void MpvVideoItem::installMacInputMonitor()
             return event;
         }
         if (event.type == NSEventTypeKeyDown) {
+            if (macTextInputTakes((__bridge void*)event))
+                return nil;
             // mpv owns repeat timing after keydown. Cocoa repeats must not
             // toggle non-repeatable commands such as pause multiple times.
             if (event.isARepeat || m_macPressedKeys.contains(event.keyCode))
@@ -462,6 +530,79 @@ void MpvVideoItem::installMacInputMonitor()
     });
 }
 
+void MpvVideoItem::updateMacTextInput()
+{
+    TigerestTextInput* input = (__bridge TigerestTextInput*)m_macTextInput;
+    NSWindow* window = playbackWindow();
+    // In professional mode the page's window has the keyboard, and Qt asks for
+    // the input method there.
+    if (!m_textInput || !m_nativeGpuNext || !window || window.parentWindow) {
+        closeMacTextInput();
+        return;
+    }
+    if (input && input.window == window) {
+        [input.inputContext invalidateCharacterCoordinates];
+        return;
+    }
+    closeMacTextInput();
+    input = [[TigerestTextInput alloc] initWithFrame:NSZeroRect];
+    input.committed = ^(NSString* text) {
+        if (m_textInput)
+            typeText(QString::fromNSString(text));
+    };
+    input.composing = ^(NSString* text, NSUInteger cursor) {
+        setPreedit(m_textInput ? QString::fromNSString(text) : QString(), m_textInput ? qsizetype(cursor) : 0);
+    };
+    __weak TigerestTextInput* weakInput = input;
+    input.caret = ^NSRect {
+        NSWindow* const host = weakInput.window;
+        if (!host)
+            return NSZeroRect;
+        // uosc counts pixels from the top left. The console draws its line at the bottom left.
+        const CGFloat scale = host.backingScaleFactor;
+        const auto pixels = [this, scale](const char* name) {
+            return m_searchCursor.value(QString::fromLatin1(name)).toDouble() / scale;
+        };
+        const NSRect line = m_searchCursor.isEmpty() ? NSMakeRect(0, 20, 1, 20)
+            : NSMakeRect(pixels("x"), NSHeight(host.contentView.bounds) - pixels("y") - pixels("h"), 1, pixels("h"));
+        return [host convertRectToScreen:[host.contentView convertRect:line toView:nil]];
+    };
+    input.before = window.firstResponder;
+    [window.contentView addSubview:input];
+    [window makeFirstResponder:input];
+    m_macTextInput = (__bridge_retained void*)input;
+}
+
+void MpvVideoItem::closeMacTextInput()
+{
+    if (!m_macTextInput)
+        return;
+    TigerestTextInput* input = (__bridge_transfer TigerestTextInput*)m_macTextInput;
+    m_macTextInput = nullptr;
+    [input drop];
+    NSWindow* window = input.window;
+    if (window.firstResponder == input)
+        [window makeFirstResponder:input.before ?: window.contentView];
+    [input removeFromSuperview];
+}
+
+bool MpvVideoItem::macTextInputTakes(void* keyDown)
+{
+    if (!m_textInput)
+        return false;
+    updateMacTextInput();
+    NSEvent* event = (__bridge NSEvent*)keyDown;
+    TigerestTextInput* input = (__bridge TigerestTextInput*)m_macTextInput;
+    // A key that went to mpv belongs to it until it is let go. Command and
+    // Control make commands (paste, delete a word); while something is being
+    // composed, Control is the input method's: Kotoeri converts with it.
+    if (!input || input.window != event.window || m_macPressedKeys.contains(event.keyCode) ||
+        (event.modifierFlags & NSEventModifierFlagCommand) ||
+        ((event.modifierFlags & NSEventModifierFlagControl) && !input.hasMarkedText))
+        return false;
+    return [input take:event];
+}
+
 void MpvVideoItem::releaseMacKeys()
 {
     if (m_macPressedKeys.isEmpty())
@@ -475,6 +616,7 @@ void MpvVideoItem::releaseMacKeys()
 
 void MpvVideoItem::removeMacInputMonitor()
 {
+    closeMacTextInput();
     if (!m_macInputMonitor)
         return;
     releaseMacKeys();

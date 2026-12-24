@@ -98,6 +98,11 @@ private:
     void installMacInputMonitor();
     void removeMacInputMonitor();
     void releaseMacKeys();
+    // Typing in mpv's own Cocoa window: see TigerestTextInput in the .mm.
+    void updateMacTextInput();
+    void closeMacTextInput();
+    bool macTextInputTakes(void* keyDown);
+    void* m_macTextInput = nullptr;      // retained while a box is open
     void* m_macInputMonitor = nullptr;
     void* m_macInputFocusObserver = nullptr;
     QHash<unsigned short, QString> m_macPressedKeys;
@@ -133,8 +138,8 @@ private:
 
     // Typing in one of uosc's search boxes or in mpv's console. mpv asks the
     // system for an input method (--input-ime) only for a window of its own,
-    // never for one embedded with --wid. So the window with the keyboard, the
-    // host or the page's, asks for it here: what is being composed goes to
+    // never for one embedded with --wid, and on a Mac for none at all. So the
+    // window with the keyboard, the host or the page's, asks for it here: what is being composed goes to
     // uosc, which draws it in the box, and what is committed goes to mpv one
     // character at a time, like typed keys.
     void updateTextInput();

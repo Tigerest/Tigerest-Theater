@@ -988,6 +988,9 @@ void MpvVideoItem::updateTextInput()
     if (wanted == m_textInput) {
         if (wanted)
             method->update(Qt::ImCursorRectangle);
+#if defined(Q_OS_MAC)
+        updateMacTextInput();
+#endif
         return;
     }
     m_textInput = wanted;
@@ -1001,6 +1004,9 @@ void MpvVideoItem::updateTextInput()
     if (wanted && m_nativeHostWindow && QGuiApplication::focusWindow() == m_nativeHostWindow)
         method->setInputItemTransform(QTransform());
     method->update(Qt::ImQueryAll);
+#if defined(Q_OS_MAC)
+    updateMacTextInput();
+#endif
 }
 
 QVariant MpvVideoItem::inputMethodQuery(Qt::InputMethodQuery query) const

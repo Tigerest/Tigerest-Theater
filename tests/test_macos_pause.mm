@@ -8,6 +8,7 @@
 #include <QScopeGuard>
 #include <MpvController>
 #include "player/MpvVideoItem.h"
+#include "player/PlayerComponent.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SettingsSection.h"
 
@@ -19,6 +20,8 @@ private slots:
   void qtKeyNames();
   void nativeWindowPause_data();
   void nativeWindowPause();
+  void searchBoxTakesInputMethodText();
+  void searchBoxWithRealInputMethods();
 };
 
 namespace
@@ -376,6 +379,206 @@ void TestMacosPause::nativeWindowPause()
   QVERIFY2(!paused(), "Hidden playback must not consume input");
   item.commandAsync({"stop"});
   QTest::qWait(300);
+}
+
+namespace
+{
+// A search box of uosc's in mpv's own window, with keys as macOS sends them.
+struct SearchBox
+{
+  QTemporaryDir config;
+  PlayerComponent player;
+  MpvVideoItem item;
+  NSWindow* window = nil;
+
+  bool open()
+  {
+    qputenv("TIGEREST_MPV_CONFIG_DIR", config.path().toUtf8());
+    item.setPlayerComponent(&player);
+    for (const auto& [name, value] : {std::pair<const char*, QVariant>{"vo", "gpu-next"}, {"gpu-api", "vulkan"}, {"gpu-context", "macvk"},
+                                      {"ao", "null"}, {"demuxer-max-bytes", 50000000}, {"osc", false}, {"loop-file", "inf"}, {"input-vo-keyboard", true}, {"fullscreen", false}})
+      item.setPropertyBlocking(QString::fromLatin1(name), value);
+    const QString root = QStringLiteral(SOURCE_ROOT);
+    item.commandBlocking(QStringList{"load-script", root + "/tests/fixtures/tigerest_text_input_probe.lua"});
+    item.commandBlocking(QStringList{"load-script", root + "/resources/mpv/plugins/uosc.lua"});
+    item.commandAsync({"loadfile", "av://lavfi:testsrc2=size=640x360:rate=30"});
+    const auto shown = [&] {
+      for (NSWindow* candidate in NSApp.windows)
+        if (candidate.visible && [NSStringFromClass(candidate.class) hasSuffix:@".Window"])
+          window = candidate;
+      return window != nil;
+    };
+    if (!QTest::qWaitFor(shown, 15000) ||
+        !QTest::qWaitFor([&] { return item.getProperty("user-data/test/ready").toBool() && item.getProperty("playback-time").toDouble() > 0.1; }, 15000))
+      return false;
+    [NSApp activateIgnoringOtherApps:YES];
+    [window makeKeyAndOrderFront:nil];
+    QTest::qWait(300);
+    return true;
+  }
+  bool search()
+  {
+    item.commandBlocking(QStringList{"script-message", "tigerest-test-search"});
+    return QTest::qWaitFor([&] { return input() != nil; }, 5000);
+  }
+  // What macOS talks to: the first responder, while the box is open.
+  NSView<NSTextInputClient>* input() const
+  {
+    return [window.firstResponder conformsToProtocol:@protocol(NSTextInputClient)] ? (NSView<NSTextInputClient>*)window.firstResponder : nil;
+  }
+  void key(NSEventType type, unsigned short code, NSString* text, bool repeat = false, NSEventModifierFlags modifiers = 0)
+  {
+    [NSApp postEvent:[NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:modifiers
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil
+        characters:text charactersIgnoringModifiers:text isARepeat:repeat keyCode:code] atStart:NO];
+    QTest::qWait(60);
+  }
+  void press(unsigned short code, NSString* text, NSEventModifierFlags modifiers = 0)
+  {
+    key(NSEventTypeKeyDown, code, text, false, modifiers);
+    key(NSEventTypeKeyUp, code, text, false, modifiers);
+  }
+  QString typed() { return item.getProperty("user-data/test/query").toString(); }
+  QString composing() { return item.getProperty("user-data/tigerest/text-preedit/text").toString(); }
+  bool paused() { return item.getProperty("pause").toBool(); }
+  ~SearchBox()
+  {
+    item.commandAsync({"stop"});
+    QTest::qWait(500);
+  }
+};
+
+// The keyboard's input source, and back to the one the user had.
+struct InputSource
+{
+  TISInputSourceRef before = TISCopyCurrentKeyboardInputSource();
+  bool select(NSString* identifier)
+  {
+    NSArray* found = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)@{(__bridge id)kTISPropertyInputSourceID: identifier}, false));
+    const bool selected = found.count && TISSelectInputSource((__bridge TISInputSourceRef)found.firstObject) == noErr;
+    QTest::qWait(500);
+    return selected;
+  }
+  ~InputSource() { TISSelectInputSource(before); CFRelease(before); }
+};
+}
+
+// mpv's Cocoa view knows no input method: while one of uosc's search boxes is
+// open, the window's first responder is the client's, and macOS composes for it.
+void TestMacosPause::searchBoxTakesInputMethodText()
+{
+  SearchBox box;
+  QVERIFY(box.open());
+  InputSource source;
+  QVERIFY(source.select(@"com.apple.keylayout.ABC") || source.select(@"com.apple.keylayout.US"));
+  QVERIFY(!box.input());
+  NSResponder* const before = box.window.firstResponder;
+  QVERIFY(box.search());
+
+  // The candidates open at the text cursor, in the box's own line.
+  const NSRect caret = [box.input() firstRectForCharacterRange:NSMakeRange(0, 0) actualRange:nil];
+  QVERIFY(NSContainsRect(box.window.frame, caret));
+  QVERIFY(NSHeight(caret) > 5 && NSMinX(caret) > NSMinX(box.window.frame) + 1);
+
+  // Composing shows in the box and searches nothing yet.
+  [box.input() setMarkedText:@"mo'fa" selectedRange:NSMakeRange(5, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+  QTRY_COMPARE(box.composing(), QStringLiteral("mo'fa"));
+  QCOMPARE(box.item.getProperty("user-data/tigerest/text-preedit/cursor").toInt(), 5);
+  QCOMPARE(box.typed(), QString());
+  [box.input() insertText:@"魔法少女" replacementRange:NSMakeRange(NSNotFound, 0)];
+  QTRY_COMPARE(box.typed(), QStringLiteral("魔法少女"));
+  QTRY_COMPARE(box.composing(), QString());
+
+  // The keys that pause and stop playback are letters here; a held one repeats.
+  box.press(kVK_Space, @" ");
+  box.press(kVK_ANSI_P, @"p");
+  box.press(kVK_ANSI_Q, @"Q", NSEventModifierFlagShift);
+  QTRY_COMPARE(box.typed(), QStringLiteral("魔法少女 pQ"));
+  box.key(NSEventTypeKeyDown, kVK_ANSI_X, @"x");
+  box.key(NSEventTypeKeyDown, kVK_ANSI_X, @"x", true);
+  box.key(NSEventTypeKeyUp, kVK_ANSI_X, @"x");
+  QTRY_COMPARE(box.typed(), QStringLiteral("魔法少女 pQxx"));
+  for (int n = 0; n < 5; ++n)
+    box.press(kVK_Delete, @"\x7f");
+  QTRY_COMPARE(box.typed(), QStringLiteral("魔法少女"));
+  [box.input() insertText:@"まほう𠮷" replacementRange:NSMakeRange(NSNotFound, 0)];
+  QTRY_COMPARE(box.typed(), QStringLiteral("魔法少女まほう𠮷"));
+  QVERIFY(!box.paused());
+
+  // Something half composed is dropped with the box: its letters are no shortcuts.
+  NSView<NSTextInputClient>* const input = box.input();
+  [input setMarkedText:@"p" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+  QTRY_COMPARE(box.composing(), QStringLiteral("p"));
+  box.item.commandBlocking(QStringList{"script-message-to", "uosc", "close-menu"});
+  QTRY_VERIFY(!box.input());
+  QCOMPARE(box.window.firstResponder, before);
+  QTRY_COMPARE(box.composing(), QString());
+  [input insertText:@"p" replacementRange:NSMakeRange(NSNotFound, 0)];
+  QTest::qWait(150);
+  QVERIFY(!box.paused());
+  box.press(kVK_Space, @" ");
+  QTRY_VERIFY(box.paused());
+}
+
+// Pinyin and Kotoeri themselves, where this Mac has them. Changes the input
+// source of the whole session for some seconds, so only when asked for.
+void TestMacosPause::searchBoxWithRealInputMethods()
+{
+  if (!qEnvironmentVariableIsSet("TIGEREST_TEST_INPUT_METHODS"))
+    QSKIP("Set TIGEREST_TEST_INPUT_METHODS to type with the input methods of this Mac");
+  SearchBox box;
+  QVERIFY(box.open());
+  InputSource source;
+  QVERIFY(box.search());
+  // An input method only takes keys that carry the system's own data, which an NSEvent made here does not.
+  const auto stroke = [&](unsigned short code) {
+    for (const bool down : {true, false}) {
+      CGEventRef event = CGEventCreateKeyboardEvent(nullptr, code, down);
+      CGEventSetIntegerValueField(event, static_cast<CGEventField>(51), box.window.windowNumber); // NSEvent.window
+      [NSApp postEvent:[NSEvent eventWithCGEvent:event] atStart:NO];
+      CFRelease(event);
+      QTest::qWait(80);
+    }
+  };
+  const auto type = [&](const char* letters) {
+    static const QHash<char, unsigned short> codes{{'a', kVK_ANSI_A}, {'h', kVK_ANSI_H}, {'i', kVK_ANSI_I}, {'m', kVK_ANSI_M},
+      {'n', kVK_ANSI_N}, {'o', kVK_ANSI_O}, {'u', kVK_ANSI_U}};
+    for (const char* letter = letters; *letter; ++letter)
+      stroke(codes.value(*letter));
+  };
+  if (source.select(@"com.apple.inputmethod.SCIM.ITABC")) {
+    type("nihao");
+    QTRY_VERIFY(!box.composing().isEmpty());
+    qInfo() << "Pinyin composes" << box.composing() << "query" << box.typed();
+    QCOMPARE(box.typed(), QString());
+    stroke(kVK_Space);
+    QTRY_VERIFY(!box.typed().isEmpty());
+    qInfo() << "Pinyin types" << box.typed();
+    QCOMPARE(box.typed(), QStringLiteral("你好"));
+    // Backspace and Escape are Pinyin's while it composes.
+    type("ni");
+    stroke(kVK_Delete);
+    QTRY_COMPARE(box.composing(), QStringLiteral("n"));
+    stroke(kVK_Escape);
+    QTRY_COMPARE(box.composing(), QString());
+    QVERIFY(box.input());
+    QCOMPARE(box.typed(), QStringLiteral("你好"));
+    stroke(kVK_Delete);
+    stroke(kVK_Delete);
+    QTRY_COMPARE(box.typed(), QString());
+  }
+  if (source.select(@"com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese")) {
+    type("mahou");
+    // Live conversion may have made 魔法 of it already.
+    QTRY_VERIFY(!box.composing().isEmpty() && box.composing().front().unicode() > 0x3000);
+    const QString composed = box.composing();
+    QCOMPARE(box.typed(), QString());
+    stroke(kVK_Return);
+    QTRY_COMPARE(box.typed(), composed);
+    QVERIFY(box.input());
+    qInfo() << "Kotoeri types" << box.typed();
+  }
+  QVERIFY(!box.paused());
 }
 
 int main(int argc, char** argv)

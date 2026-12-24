@@ -583,7 +583,7 @@ if(APPLE)
   option(ENABLE_MACOS_NATIVE_INPUT_TEST "Run input smoke test using a real macvk window and desktop" OFF)
   if(ENABLE_MACOS_NATIVE_INPUT_TEST)
     add_test(NAME test_macos_pause COMMAND test_macos_pause)
-    set_tests_properties(test_macos_pause PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE LABELS "macos-native")
+    set_tests_properties(test_macos_pause PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE LABELS "macos-native")
   endif()
 endif()
 
