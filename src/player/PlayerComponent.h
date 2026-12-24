@@ -642,6 +642,9 @@ private:
   };
   bool m_nativeVoTeardownPending = false;
   QList<DeferredMediaLoad> m_deferredMediaLoads;
+#ifdef Q_OS_MAC
+  QTimer m_nativeSpaceTimer;   // the closed window's Space is still being left
+#endif
   void completeNativeVoTransition();
   bool queueDuringNativeTeardown(const QString& property, const QVariant& value);
   void setNativePause(bool paused);

@@ -56,6 +56,7 @@ public:
     // requested state), and whether any fullscreen transition still runs.
     static bool macWindowFullScreen(QWindow* window);
     static bool macFullScreenTransitionActive();
+    static bool macLeavingFullScreenSpace();
     // Whether mpv's playback window is still a child of another window. It
     // stays attached after professional mode ends until the page has left
     // fullscreen.

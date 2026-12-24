@@ -337,6 +337,8 @@ QRectF qtRect(NSRect rect)
 // A transition that fails sends no notification; three seconds end it.
 static int g_fullScreenTransitions = 0;
 static CFAbsoluteTime g_fullScreenTransitionStarted = 0;
+// When mpv's window was closed in full screen, until macOS has left its Space.
+static CFAbsoluteTime g_fullScreenSpaceLeft = 0;
 static void observeFullScreenTransitions()
 {
     static bool observing = false;
@@ -353,6 +355,22 @@ static void observeFullScreenTransitions()
         [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification*) {
             g_fullScreenTransitions = std::max(0, g_fullScreenTransitions - 1);
         }];
+    [center addObserverForName:NSWindowWillCloseNotification object:nil queue:nil usingBlock:^(NSNotification* closing) {
+        NSWindow* window = closing.object;
+        if (isMpvWindow(window) && (window.styleMask & NSWindowStyleMaskFullScreen))
+            g_fullScreenSpaceLeft = CFAbsoluteTimeGetCurrent();
+    }];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
+                                                                object:nil queue:nil usingBlock:^(NSNotification*) {
+        g_fullScreenSpaceLeft = 0;
+    }];
+}
+
+// The Space goes with an animation of about 0.6 s, after the window has said
+// that it left full screen. Nothing changes when another Space is in front.
+bool MpvVideoItem::macLeavingFullScreenSpace()
+{
+    return g_fullScreenSpaceLeft > 0 && CFAbsoluteTimeGetCurrent() - g_fullScreenSpaceLeft < 1;
 }
 
 bool MpvVideoItem::macFullScreenTransitionActive()
@@ -508,6 +526,7 @@ void MpvVideoItem::installMacInputMonitor()
     if (m_macInputMonitor)
         return;
     takeMpvDrops();
+    observeFullScreenTransitions();
 
     // libmpv disables default bindings in system-config mode unless opted in.
     // Keep the host's basic shortcuts available without replacing explicit

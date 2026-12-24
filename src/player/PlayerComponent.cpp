@@ -182,6 +182,13 @@ PlayerComponent::PlayerComponent(QObject* parent)
   m_audioOutputWarningTimer.setSingleShot(true);
   m_audioOutputWarningTimer.setInterval(1800);
   connect(&m_audioOutputWarningTimer, &QTimer::timeout, this, &PlayerComponent::checkAudioOutput);
+#ifdef Q_OS_MAC
+  m_nativeSpaceTimer.setInterval(20);
+  connect(&m_nativeSpaceTimer, &QTimer::timeout, this, [this] {
+    if (m_shuttingDown || !MpvVideoItem::macLeavingFullScreenSpace())
+      completeNativeVoTransition();
+  });
+#endif
 #ifdef Q_OS_WIN
   m_windowsRifeRuntime=std::make_unique<rife::RifeRuntimeManager>();
   connect(m_windowsRifeRuntime.get(),&rife::RifeRuntimeManager::runtimeReady,this,[this](bool ready,const QString& error){
@@ -2492,7 +2499,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       break;
 #ifdef Q_OS_MAC
     case MPV_EVENT_IDLE:
-      completeNativeVoTransition();
+      // macOS refuses full screen to a new window while it still leaves the
+      // Space of the last one: the next episode would stay in a small window.
+      if (m_nativeVoTeardownPending && !m_shuttingDown && MpvVideoItem::macLeavingFullScreenSpace())
+        m_nativeSpaceTimer.start();
+      else
+        completeNativeVoTransition();
       break;
 #endif
 #ifdef Q_OS_WIN
@@ -3084,6 +3096,20 @@ void PlayerComponent::stop()
   publishInterpolationPause();
 #endif
 #ifdef Q_OS_MAC
+  // An item that still waits for the last one's window has not begun: it ends
+  // here, and the page hears of it as of any other stop.
+  if (!m_deferredMediaLoads.isEmpty())
+  {
+    m_deferredMediaLoads.clear();
+    if (!m_inPlayback)
+    {
+      QTimer::singleShot(0, this, [this] {
+        emit canceled();
+        emit stopped();
+      });
+      return;
+    }
+  }
   if (m_nativeVideoOutput && m_inPlayback) {
     // The stop command returns before END_FILE is delivered. Block main-thread
     // mpv queries as soon as teardown is requested, not when its event arrives.
@@ -3228,6 +3254,9 @@ void PlayerComponent::completeNativeVoTransition()
   if (!m_nativeVideoOutput || !m_nativeVoTeardownPending)
     return;
   m_nativeVoTeardownPending = false;
+#ifdef Q_OS_MAC
+  m_nativeSpaceTimer.stop();
+#endif
   QList<DeferredMediaLoad> pending;
   pending.swap(m_deferredMediaLoads);
   for (const auto& request : pending)
