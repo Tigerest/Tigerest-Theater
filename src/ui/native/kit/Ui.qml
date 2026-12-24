@@ -113,9 +113,10 @@ QtObject {
     // Every library of the user, of which the home may show only a few.
     readonly property var libraries: host && host.bar && host.bar.folders || []
     function openLibrary(id) { call("open", {to: "library", id: id, origin: "bar"}) }
-    function chooseLibrary(anchor, options) {
+    // here: the one that is shown already.
+    function chooseLibrary(anchor, here) {
         if (libraries.length === 1) openLibrary(libraries[0].id);
-        else menu(anchor, libraries.map(one => ({id: one.id, text: one.name, icon: one.collectionType === "movies" ? "video" : one.collectionType === "music" ? "audio" : "library"})), openLibrary, options);
+        else menu(anchor, libraries.map(one => ({id: one.id, text: one.name, checked: one.id === here, icon: one.collectionType === "movies" ? "video" : one.collectionType === "music" ? "audio" : "library"})), id => { if (id !== here) openLibrary(id) });
     }
 
     // What Back closes before the page is asked.

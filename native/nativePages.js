@@ -659,13 +659,13 @@
     // An icon of Emby is a character of its icon font, some written as an entity.
     const glyph = icon => String(icon || '').replace(/&#x([0-9a-f]+);/gi, (all, code) => String.fromCodePoint(parseInt(code, 16)));
     // What Emby and its plugins keep in the header and the drawer. The bar has the rest itself, the libraries too:
-    // every one of them, also those the home leaves out (Ui.chooseLibrary).
+    // every one of them, also those the home leaves out (Ui.chooseLibrary: under 媒体库).
     let barNodes = [];
     function barCommands() {
         const label = node => (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
         const ids = new Set(everyFolder.map(row => String(row.Id))), names = new Set(everyFolder.map(row => row.Name));
         barNodes = [...document.querySelectorAll('.skinHeader .headerRight button, .mainDrawer .navMenuOption')].filter(node =>
-            !node.matches('#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,#tigerest-mpv-settings-button,#tigerest-window-mode-button,#tigerest-watch-entry,.headerSearchButton,.drawer-search,.drawer-home,.headerUserButton')
+            !node.matches('.tigerest-window-minimize,#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,#tigerest-mpv-settings-button,#tigerest-window-mode-button,#tigerest-watch-entry,.headerSearchButton,.drawer-search,.drawer-home,.headerUserButton')
             && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !ids.has(node.dataset?.id) && !names.has(label(node)));
         return barNodes.map((node, index) => ({id: String(index), name: label(node), icon: '', divider: false})).filter(entry => entry.name);
     }

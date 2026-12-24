@@ -924,7 +924,9 @@
         root.dataset.style = 'v3'; root.dataset.source = 'keep';
 
         Object.assign(this, Gallery.createHeader(this.options, 'home'));
-        const {bar} = this;
+        const {bar} = this, menus = new AbortController();
+        this.folderMenu = Gallery.barMenu(bar, menus.signal, () => {});
+        this.listeners.push(() => menus.abort());
         if (this.tools.querySelector('[data-tigerest-window-mode]')) root.classList.add('tg-home-has-window-control');
 
         // The big picture. stage is the part the library transition fades.
@@ -1252,7 +1254,12 @@
         const target = event.target;
         if (!target.closest) return;
         const go = target.closest('[data-go]');
-        if (go) { this.go(go.dataset.go); return; }
+        // Under 媒体库 are all of them, also those the home leaves out. The phone's tabs go straight to one.
+        if (go?.dataset.go === 'library' && this.links.contains(go) && this.everyFolder?.length > 1 && this.valid()) {
+            this.folderMenu.open(go, add => { for (const folder of this.everyFolder) add(folder.Name, () => this.openLibrary(folder, 'library')); });
+            return;
+        }
+        if (go) { this.folderMenu.close(); this.go(go.dataset.go); return; }
         const folder = target.closest('.tg-library');
         if (folder) {
             const library = this.folder(folder.dataset.libraryId);
@@ -1384,8 +1391,9 @@
         }
         this.prepareTools();
         try {
-            const candidates = await this.data.candidates(this.abort.signal);
+            const views = await this.data.views(this.abort.signal), candidates = await this.data.candidates(this.abort.signal, views);
             if (!this.valid(generation)) return;
+            this.everyFolder = views.filter(folder => folder.Name);
             this.candidates = candidates;
             this.layoutRows = Home.arrange(this.candidates, Home.readLayout(Home.layoutKey(this.api)));
             this.libraries = this.shownFolders();
@@ -2398,7 +2406,7 @@
         if (this.timer) clearInterval(this.timer); this.timer = null;
         for (const timer of [this.folderSettle, this.pressTimer, this.todayTimer, this.aheadTimer]) clearTimeout(timer);
         this.todayLeave?.(); this.todayLeave = null;
-        this.closeMenu();
+        this.closeMenu(); this.folderMenu.close(); this.everyFolder = null;
         for (const dialog of this.root.querySelectorAll('dialog')) { if (dialog.open) dialog.close(); dialog.remove(); }
         this.organizeRefresh = null;
         for (const row of Object.values(this.rows)) {

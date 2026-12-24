@@ -18,16 +18,14 @@ Row {
     function go(what) {
         if (handled && handled(what)) return;
         if (what === "search") Ui.call("open", {to: "search", origin: "bar"});
-        else if (what === "full") { if (frame) frame.setFullScreen(!full) }
-        else if (what === "libraries") Ui.chooseLibrary(person, {alignRight: true});
+        else if (what === "full") { if (frame) frame.setFullScreen(!frame.isFullScreen()) }      // as it is, whatever the picture says
+        else if (what === "minimize") { if (frame) frame.minimize() }
         else Ui.call("ui", {open: what});
     }
     // What has no button of its own: the account, the server, and what Emby and its plugins keep in
-    // the web page's header and drawer (nativePages.js leaves the libraries out of these).
+    // the web page's header and drawer (without the libraries: they are under 媒体库, and under the name of the wall).
     function account() {
         const own = [{id: "userMenu", text: "账户", icon: "person"}, {id: "switchServer", text: "切换服务器", icon: "server", note: session.serverName || ""}, {id: "offline", text: "离线媒体", icon: "download"}, {id: "localFiles", text: "打开本地文件", icon: "folder", divider: true}];
-        // The wall has no link to them, and that of the home goes straight to one.
-        if (Ui.libraries.length > 1) own.unshift({id: "libraries", text: "媒体库", icon: "library", divider: true});
         Ui.askMenu(person, {ask: ["menu", {context: "bar"}], own: own, always: true, chosen: (id, item) => { if (item.command) Ui.call("menuRun", {context: "bar", command: item.command}); else tools.go(id) }}, {alignRight: true});
     }
     Connections { target: tools.frame; ignoreUnknownSignals: true; function onFullScreenSwitched(on) { tools.full = tools.frame.isFullScreen() } }
@@ -60,6 +58,8 @@ Row {
     Tool { objectName: "bar-update"; visible: !!(tools.bar.update && tools.bar.update.shown); glyph: "update"; dot: !!(tools.bar.update && tools.bar.update.actionable); tip: tools.bar.update && tools.bar.update.label || "客户端更新"; onClicked: tools.go("update") }
     Rectangle { width: 1; height: 18; color: "#2effffff"; anchors.verticalCenter: parent.verticalCenter }
     Tool { objectName: "bar-settings"; glyph: "gear"; tip: "设置"; onClicked: tools.go("settings") }
+    // In a window its own bar has this button; a Mac's full screen cannot be minimized.
+    Tool { objectName: "bar-minimize"; visible: tools.full && !Kit.mac; glyph: "minus"; glyphSize: 19; tip: "最小化"; onClicked: tools.go("minimize") }
     Tool { objectName: "bar-full"; visible: tools.frame !== null || typeof components === "undefined"; glyph: tools.full ? "windowed" : "fullscreen"; glyphSize: 19; tip: (tools.full ? "退出全屏，恢复窗口" : "切换为全屏") + (Kit.mac ? "（⌃⌘F）" : "（F11）"); onClicked: tools.go("full") }
     Pill {
         objectName: "bar-server"

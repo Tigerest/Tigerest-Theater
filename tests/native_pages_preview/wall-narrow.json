@@ -39,7 +39,7 @@
  {"key": "Escape"},
  {"until": "Ui.openMenu === null"},
  {"wait": 300},
- {"click": "wall-schedule"}, {"until": "page.planned && page.swapped === 1", "in": "wall-back"}, {"wait": 300}, {"eval": "name.truncated", "is": false, "in": "wall-name"},
+ {"click": "wall-schedule"}, {"until": "page.planned && page.swapped === 1", "in": "wall-back"}, {"wait": 300}, {"eval": "named.truncated", "is": false, "in": "wall-name"},
  {"eval": "Ui.stage.handleBack()", "is": true}, {"until": "!page.planned && page.swapped === 1 && page.dealing === 2000", "in": "posters"}, {"wait": 300},
  {"click": "strip-poster"},
  {"until": "keyNow.startsWith('work:')"},

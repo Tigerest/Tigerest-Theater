@@ -431,7 +431,7 @@
         .tgw .tw-tools { display: contents; }
         .tgw .tw-brand { order: 1; flex: 1 1 0; flex-wrap: wrap; gap: 1px 7px; }
         .tgw .tw-host { order: 2; }
-        .tgw .tw-host:is([data-tigerest-window-mode],[data-tigerest-messages]) { width: 36px; padding: 0; font-size: 0; gap: 0; }
+        .tgw .tw-host:is([data-tigerest-window-mode],.tigerest-window-minimize,[data-tigerest-messages]) { width: 36px; padding: 0; font-size: 0; gap: 0; }
         .tgw .tw-host .tigerest-window-label { display: none; }
         .tgw .tw-host[data-tigerest-messages]::before { content: ""; width: 20px; height: 20px; background-color: currentColor;
             mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='3'/%3E%3Cpath d='M3 6l9 7 9-7'/%3E%3C/svg%3E") center / contain no-repeat; }

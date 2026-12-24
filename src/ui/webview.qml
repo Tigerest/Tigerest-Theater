@@ -138,8 +138,7 @@ Window
   }
 
   function minimizeWindow() {
-    if (visibility !== Window.FullScreen)
-      visibility = Window.Minimized
+    components.window.minimize()
   }
 
   function restoreWindow() {

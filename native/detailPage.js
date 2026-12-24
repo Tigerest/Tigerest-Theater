@@ -649,7 +649,7 @@
                 // metadata etc.) to their own handlers. Never copy HTML or IDs.
                 const selectors = '.skinHeader .headerRight button, .mainDrawer .navMenuOption';
                 for (const node of document.querySelectorAll(selectors)) {
-                    if (node.matches('#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,.headerSearchButton,.drawer-search,.drawer-home') ||
+                    if (node.matches('.tigerest-window-minimize,#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,.headerSearchButton,.drawer-search,.drawer-home') ||
                         (node.matches('.headerUserButton') && router.showUserMenu) ||
                         (node.id === 'tigerest-window-mode-button' && tools.querySelector('[data-tigerest-window-mode]')?.getClientRects().length) ||
                         node.disabled || node.closest('.hide,[hidden],.tigerest-moved-settings-row') ||

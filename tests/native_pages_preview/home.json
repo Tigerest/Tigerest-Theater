@@ -58,6 +58,6 @@
  {"eval": "Ui.last.calls.splice(0).filter(one => !one.startsWith('anchors')).join(' ')", "is": ""},
  {"click": "recent-more"}, {"until": "Ui.last.calls.some(one => one === 'home.library {\"id\":\"films\"}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true},
  {"click": "bar-home"}, {"until": "page.scrolled", "is": "false"}, {"wait": 300},
- {"click": "bar-library"}, {"until": "Ui.last.calls.some(one => one === 'home.go {\"to\":\"library\"}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true},
+ {"click": "bar-library"}, {"until": "Ui.openMenu ? Ui.openMenu.items.map(one => one.id).join(' ') : ''", "is": "anime films"}, {"wait": 300}, {"shot": "home-libraries"}, {"click": "menu-films"}, {"until": "Ui.last.calls.some(one => one === 'open {\"to\":\"library\",\"id\":\"films\",\"origin\":\"bar\"}')"}, {"wait": 300}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true},
  {"click": "bar-schedule"}, {"until": "Ui.last.calls.some(one => one === 'home.go {\"to\":\"schedule\"}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true},
  {"click": "bar-favorites"}, {"until": "Ui.last.calls.some(one => one === 'home.go {\"to\":\"favorites\"}')"}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true}]

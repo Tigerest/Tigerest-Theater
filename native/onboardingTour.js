@@ -206,7 +206,7 @@
                 body: '显示下面选中的作品，每隔几秒换下一部。点海报或「作品详情」打开作品页，看到一半的作品可以直接「从 … 继续」。'},
             {id: 'rail', context: 'home', target: '.tg-home-rail', placement: ['top', 'left', 'right', 'bottom'], title: '作品列表',
                 body: '上面一行是继续观看或我的收藏，点标题切换；下面一行是选中媒体夹的作品。角标是没看的集数，细条是上次看到的位置。「整理首页」调整媒体夹的显示、顺序和横幅。'},
-            env.windowControls && {id: 'window', context: 'home', target: '.tg-home-window-mode', placement: ['right', 'bottom', 'left', 'top'], title: '窗口与全屏',
+            env.windowControls && {id: 'window', context: 'home', target: '.tg-home-window-mode[data-tigerest-window-mode]', placement: ['right', 'bottom', 'left', 'top'], title: '窗口与全屏',
                 body: '在窗口和全屏之间切换。想每次打开就全屏，在「设置 → 首页设置」里打开「启动时自动全屏」。'},
             {id: 'detail', context: 'detail', target: '.mainDetailButtons', placement: ['bottom', 'top', 'right', 'left'], title: '作品页',
                 body: '「播放」从上次看到的地方接着放。剧集的季和集排在下面，也可以直接点某一集。'},

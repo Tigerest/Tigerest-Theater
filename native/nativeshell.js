@@ -2679,6 +2679,7 @@ function installHeaderControlsStyle() {
         .tg-home .tg-home-window-mode { width: auto; padding: 0 10px; white-space: nowrap; }
         .tg-home .tg-home-window-mode[hidden] { display: none; }
         .tigerest-window-icon { flex: 0 0 auto; }
+        .tigerest-window-minimize { display: inline-flex; align-items: center; justify-content: center; }
         #tigerest-window-mode-button:disabled, .tg-home .tg-home-window-mode:disabled { cursor: wait; opacity: .6; }
         /* Emby's gear opens the "Manage Emby Server" route that its avatar
            menu also lists for administrators (and the avatar menu itself
@@ -2935,6 +2936,7 @@ function installWindowModeEntry() {
     }
     installHeaderControlsStyle();
 
+    const WINDOW_ICON = '<svg class="tigerest-window-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path></path></svg>';
     let fullscreen = false, known = false, pending = false, readVersion = 0;
     const buttons = () => document.querySelectorAll('#tigerest-window-mode-button,[data-tigerest-window-mode]');
     const updateButtons = () => {
@@ -2952,6 +2954,28 @@ function installWindowModeEntry() {
             const path = button.querySelector('path');
             const shape = fullscreen ? 'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6';
             if (path && path.getAttribute('d') !== shape) path.setAttribute('d', shape);
+        }
+        updateMinimizers();
+    };
+    // Left of each button of full screen, and only there: in a window its own bar minimizes. A Mac's full screen cannot be.
+    const minimizers = new WeakMap();
+    const updateMinimizers = () => {
+        const wanted = fullscreen && typeof window.api?.window?.minimize === 'function' && window.api.system?.isMacos !== true;
+        for (const beside of buttons()) {
+            let button = minimizers.get(beside);
+            if (!wanted) { button?.remove(); continue; }
+            if (!button) {
+                button = document.createElement('button');
+                button.type = 'button'; button.className = beside.className + ' tigerest-window-minimize';
+                button.title = '最小化'; button.setAttribute('aria-label', button.title);
+                button.innerHTML = WINDOW_ICON.replace('<path>', '<path d="M5 12h14">');
+                button.addEventListener('click', event => {
+                    event.preventDefault(); event.stopPropagation();
+                    window.api?.window?.minimize?.();
+                });
+                minimizers.set(beside, button);
+            }
+            if (button.parentElement !== beside.parentElement) beside.before(button);
         }
     };
     const refreshState = async () => {
@@ -3002,7 +3026,7 @@ function installWindowModeEntry() {
         for (const button of buttons()) {
             if (bound.has(button)) continue;
             bound.add(button);
-            button.innerHTML = '<svg class="tigerest-window-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path></path></svg><span class="tigerest-window-label"></span>';
+            button.innerHTML = WINDOW_ICON + '<span class="tigerest-window-label"></span>';
             button.addEventListener('click', toggle);
             button.hidden = false;
         }
@@ -3105,7 +3129,7 @@ function installServerSwitchEntry() {
         const headings = [...root.querySelectorAll(homeSelector)];
         if (root.matches?.(homeSelector)) headings.unshift(root);
         for (const heading of headings) {
-            const windowMode = heading.querySelector('.tg-home-window-mode');
+            const windowMode = heading.querySelector('[data-tigerest-window-mode]');
             const existing = heading.querySelector('.tigerest-home-server');
             if (existing) {
                 bind(existing); homeLabel(existing);

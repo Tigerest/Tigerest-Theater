@@ -49,6 +49,8 @@ public:
   // Fullscreen
   Q_INVOKABLE void setFullScreen(bool enable);
   Q_INVOKABLE bool isFullScreen() const;
+  // Full screen or not: from the taskbar the window comes back as it was. A Mac's full screen cannot be minimized.
+  Q_INVOKABLE void minimize();
   Q_INVOKABLE void requestPlaybackFullScreen();
   Q_INVOKABLE void beginPlaybackSession();
   Q_INVOKABLE void endPlaybackSession();
@@ -97,6 +99,7 @@ private slots:
 private:
   void configureNativeWindowFrame();
   void prepareFullscreenComposition();
+  void letTaskbarMinimize();
   void updateNativePlaybackWindow(bool visible);
 #if defined(Q_OS_MAC)
   // Professional mode while mpv plays in its own Cocoa window: the hidden

@@ -44,20 +44,34 @@ FocusScope {
         Item {
             id: brand
             x: back.x + back.width + 16; height: parent.height
-            width: name.width + (count.visible ? count.width + 14 : 0) + (again.visible ? again.width + 10 : 0)
+            width: named.width + (count.visible ? count.width + 14 : 0) + (again.visible ? again.width + 10 : 0)
             opacity: roof.part(60, 480); transform: Translate { x: Theme.full ? -30 * (1 - roof.part(60, 480)) : 0 }
-            Label {
-                id: name
+            // This bar has no 媒体库: the name of the library opens the list of them.
+            Press {
+                id: named
                 objectName: "wall-name"
+                readonly property bool more: !roof.plan && Ui.libraries.length > 1
+                readonly property alias truncated: title.truncated
+                enabled: more; opacity: 1; give: .98; radius: 8; focusPolicy: Qt.TabFocus
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, roof.narrow ? bar.width - brand.x - tools.width - roof.edge - (roof.plan ? 4 : 16) : roof.compact ? 150 : 300)
+                width: Math.min(title.implicitWidth + (more ? 22 : 0), roof.narrow ? bar.width - brand.x - tools.width - roof.edge - (roof.plan ? 4 : 16) : roof.compact ? 150 : 300); height: 38
+                baselineOffset: title.y + title.baselineOffset
                 text: roof.plan ? roof.page.planTitle : roof.page.name
-                font.pixelSize: roof.narrow ? roof.plan ? 17 : 19 : 22; weight: Font.Bold
+                tip: more ? "换一个媒体库" : ""
+                contentItem: Item {
+                    Label {
+                        id: title
+                        width: Math.min(implicitWidth, parent.width - (named.more ? 22 : 0)); anchors.verticalCenter: parent.verticalCenter
+                        text: named.text; font.pixelSize: roof.narrow ? roof.plan ? 17 : 19 : 22; weight: Font.Bold
+                    }
+                    Icon { visible: named.more; x: title.width + 6; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1; name: "down"; color: named.hot ? Theme.accent : Theme.muted; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
+                }
+                onClicked: Ui.chooseLibrary(named, roof.page.library)
             }
             Label {
                 id: count
                 visible: text.length > 0 && Theme.width > 900
-                x: name.width + 14; anchors.baseline: name.baseline
+                x: named.width + 14; anchors.baseline: named.baseline
                 text: roof.plan ? roof.page.planQuarter : roof.page.failure ? "" : roof.page.count
                 font.pixelSize: 12; color: Theme.muted
             }
@@ -65,7 +79,7 @@ FocusScope {
                 id: again
                 objectName: "wall-retry"
                 visible: !roof.plan && roof.page.failure.length > 0
-                x: name.width + 14; height: 28; anchors.verticalCenter: parent.verticalCenter
+                x: named.width + 14; height: 28; anchors.verticalCenter: parent.verticalCenter
                 text: "没有读完，重试"; glyph: "refresh"; letter: 12; side: 10; focusPolicy: Qt.TabFocus; tip: roof.page.failure
                 onClicked: if (visible) roof.page.call("retry", {})
                 readonly property bool over: activeFocus && !roof.plan && !roof.page.failure.length      // read after all: the keys go to the works

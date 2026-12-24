@@ -196,6 +196,19 @@ withBrowser(routes,async({evaluate,call})=>{
   check(g.overview.textContent==='这是作品简介。 人物相遇 & 故事开始。'&&!g.overview.querySelector('*')&&!g.overview.hidden,'the synopsis is plain text');
   g.select(1,false,0,'recent');check(g.overview.hidden,'no empty synopsis block');`);
 
+ await step('媒体库 lists every library, also those the home leaves out',`
+  const g=gallery,link=g.root.querySelector('.tg-home-links [data-go=library]'),menu=g.root.querySelector('.tg-bar-menu'),names=()=>[...menu.querySelectorAll('button')].map(n=>n.textContent);
+  g.stop();const candidates=TigerestHomeData.prototype.candidates;
+  TigerestHomeData.prototype.candidates=async function(...given){return (await candidates.apply(this,given)).filter(row=>!['library5','library6'].includes(row.Id));};
+  try{await fx.open();}finally{TigerestHomeData.prototype.candidates=candidates;}
+  const opened=fx.opened.length;link.click();
+  check(!menu.hidden&&names().join()==='我的媒体库 1,我的媒体库 2,我的媒体库 3,番剧,新番,剧集,电影'&&fx.opened.length===opened,'all of them under the link: '+names());
+  const a=link.getBoundingClientRect(),b=menu.getBoundingClientRect();check(Math.abs(b.left-a.left)<=30&&b.top>=a.bottom-6&&b.top<a.bottom+40,'right under it');
+  link.click();check(menu.hidden,'pressed again it closes');
+  link.click();[...menu.querySelectorAll('button')].at(-1).click();check(menu.hidden&&fx.opened.length===opened+1&&fx.opened.at(-1).id==='library6','one the home leaves out opens');
+  link.click();g.stop();check(menu.hidden&&!menu.childElementCount,'no names stay when the home is left');
+  await fx.open();g.root.querySelector('.tg-home-tabs [data-go=library]').click();check(menu.hidden&&fx.opened.length===opened+2,'the phone tab goes straight to one');`);
+
  await step('folders feed the lower row',`
   const g=gallery,folder=id=>g.libraryList.querySelector('[data-library-id="'+id+'"]');
   folder('library2').click();check(fx.opened.at(-1).id==='library2','a click enters the library');

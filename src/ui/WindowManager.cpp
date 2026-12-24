@@ -172,6 +172,12 @@ void WindowManager::initializeWindow(QQuickWindow* window)
     m_previousVisibility = initialVisibility;
   connect(m_window, &QQuickWindow::visibilityChanged,
           this, &WindowManager::onVisibilityChanged);
+  // The bar of the native pages was made before this window was known, and took it for one that is not full screen.
+  if (m_isFullScreen)
+  {
+    letTaskbarMinimize();
+    emit fullScreenSwitched();
+  }
 
   // Separate handlers for size and position
   // Use deferred save to ensure windowState is updated before checking
@@ -858,6 +864,33 @@ bool WindowManager::eventFilter(QObject* watched, QEvent* event)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+void WindowManager::minimize()
+{
+  if (!m_window)
+    return;
+#if defined(Q_OS_MAC)
+  if (isFullScreen())
+    return;
+#endif
+  // Not showMinimized(): it forgets that the window was maximized or full screen.
+  m_window->setWindowStates(m_window->windowStates() | Qt::WindowMinimized);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void WindowManager::letTaskbarMinimize()
+{
+#if defined(Q_OS_WIN)
+  // Qt's full screen has no box to minimize it, and a click on its button in the taskbar did nothing.
+  if (!m_window || !m_window->handle() || QGuiApplication::platformName() != QStringLiteral("windows"))
+    return;
+  const HWND handle = reinterpret_cast<HWND>(m_window->winId());
+  const LONG_PTR style = GetWindowLongPtr(handle, GWL_STYLE);
+  if (!(style & WS_MINIMIZEBOX))
+    SetWindowLongPtr(handle, GWL_STYLE, style | WS_SYSMENU | WS_MINIMIZEBOX);
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::raiseWindow()
 {
   if (!m_window)
@@ -882,9 +915,14 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
   qDebug() << "onVisibilityChanged: visibility=" << visibility
            << "m_previousVisibility=" << m_previousVisibility;
 
-  bool isFS = (visibility == QWindow::FullScreen);
-  if (isFS)
+  // Minimized, a window in full screen comes back to full screen: nothing has ended.
+  const bool minimizedFS = visibility == QWindow::Minimized && (m_window->windowStates() & Qt::WindowFullScreen);
+  const bool isFS = visibility == QWindow::FullScreen || minimizedFS;
+  if (visibility == QWindow::FullScreen)
+  {
     prepareFullscreenComposition();
+    letTaskbarMinimize();
+  }
   bool wasFS = m_isFullScreen;
   m_isFullScreen = isFS;
   // Fullscreen ended some other way than setFullScreen(false): nothing to return.
@@ -907,7 +945,7 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
 
   // Track previous visibility (only when NOT fullscreen or hidden)
   // Preserve pre-fullscreen state for restore
-  if (visibility != QWindow::FullScreen && visibility != QWindow::Hidden)
+  if (!isFS && visibility != QWindow::Hidden)
   {
     qDebug() << "onVisibilityChanged: updating m_previousVisibility from" << m_previousVisibility << "to" << visibility;
     m_previousVisibility = visibility;

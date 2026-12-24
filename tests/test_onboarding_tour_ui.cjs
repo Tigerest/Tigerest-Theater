@@ -23,7 +23,7 @@ body.tg-home-active .skinHeader{display:none}
 </style>
 <header class="skinHeader"><button id="tigerest-message-entry">消息</button><button id="tigerest-mpv-settings-button">客户端</button></header>
 <div id="home" class="view-home-home"><section class="tg-home tg-entered tg-ready">
- <nav class="tg-home-nav"><div><button class="tg-home-window-mode">窗口</button></div><button class="tg-library">动画</button><button class="tg-library">电影</button></nav>
+ <nav class="tg-home-nav"><div><button class="tg-home-window-mode" data-tigerest-window-mode>窗口</button></div><button class="tg-library">动画</button><button class="tg-library">电影</button></nav>
  <div class="tg-home-stage"><button class="tg-home-hero">查看作品</button><div class="tg-home-status" hidden></div></div>
  <section class="tg-home-rail">作品</section></section></div>
 <div id="detail" class="itemDetailPage hide"><div class="mainDetailButtons"><button>播放</button><button class="tw-detail-entry">一起看</button></div><div id="tigerest-community">评论区</div></div>

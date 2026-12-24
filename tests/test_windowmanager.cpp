@@ -81,6 +81,7 @@ private slots:
   void testNativeHostTracksMainWindowLifecycle();
   void testSearchBoxTakesInputMethodText();
   void testRaisingKeepsTheWindowState();
+  void testMinimizingKeepsTheWindowState();
   void testDropOnThePlayingVideo();
   void testInputOverTheVideoReachesThePage();
   void testNativePlaybackHidesActualWindowsCursor();
@@ -1069,6 +1070,63 @@ void TestWindowManager::testSearchBoxTakesInputMethodText()
 // mpv registers its own window for drops and opens what it is given, while the page goes on counting
 // the episode before it. Files dropped on the picture have to come to the client's window.
 // A file opened while the client runs, or dropped on it, brings the window forward and changes nothing else about it.
+void TestWindowManager::testMinimizingKeepsTheWindowState()
+{
+  WindowManager manager;
+  QQuickWindow window;
+  window.setGeometry(150, 150, 640, 360);
+  manager.m_window = &window;
+  connect(&window, SIGNAL(visibilityChanged(QWindow::Visibility)),
+          &manager, SLOT(onVisibilityChanged(QWindow::Visibility)));
+  QSignalSpy switched(&manager, &WindowManager::fullScreenSwitched);
+  const bool real = QGuiApplication::platformName() == QStringLiteral("windows");
+  // Back from the taskbar: by the client itself where there is no real window.
+  const auto back = [&] {
+    if (real)
+      ShowWindow(reinterpret_cast<HWND>(window.winId()), SW_RESTORE);
+    else
+      manager.raiseWindow();
+  };
+
+  for (const QWindow::Visibility before : {QWindow::Windowed, QWindow::Maximized})
+  {
+    window.setVisibility(before);
+    QTRY_COMPARE(window.visibility(), before);
+    manager.minimize();
+    QTRY_COMPARE(window.visibility(), QWindow::Minimized);
+    back();
+    QTRY_COMPARE(window.visibility(), before);
+
+    // Full screen in between has not ended: nobody is told so, and it still leads back to the state before it.
+    manager.setFullScreen(true);
+    QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+    switched.clear();
+    for (const bool taskbar : {false, true})
+    {
+      if (taskbar && !real)
+        continue;
+      if (taskbar)
+      {
+        const HWND handle = reinterpret_cast<HWND>(window.winId());
+        QVERIFY(GetWindowLongPtr(handle, GWL_STYLE) & WS_MINIMIZEBOX);
+        SendMessage(handle, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+      }
+      else
+        manager.minimize();
+      QTRY_COMPARE(window.visibility(), QWindow::Minimized);
+      QVERIFY(manager.m_isFullScreen);
+      back();
+      QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+      QTRY_COMPARE(window.geometry().size(), window.screen()->size());
+    }
+    QCOMPARE(switched.count(), 0);
+    manager.setFullScreen(false);
+    QTRY_COMPARE(window.visibility(), before);
+    QCOMPARE(switched.count(), 1);
+  }
+  window.hide();
+}
+
 void TestWindowManager::testRaisingKeepsTheWindowState()
 {
   WindowManager manager;

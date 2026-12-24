@@ -314,8 +314,33 @@ async function broken({evaluate,native,profile}){
     console.log('native pages: a stage that does not load leaves the web pages');
 }
 
+// The bar is made before the window is full screen, and hears of it after all: the button leaves full screen at once.
+async function startedFull({evaluate,native}){
+    const full=()=>evaluate('window.apiPromise.then(api=>new Promise(done=>api.window.isFullScreen(done)))');
+    await native.until(s=>!s.startupCover&&s.stage,'the bar is there');
+    for(const end=Date.now()+5000;!await full()&&Date.now()<end;)await delay(40);
+    assert.equal(await full(),true,'the client starts in full screen');
+    await native.until(s=>s.stage.full===true,'the button knows it');
+    assert.equal((await evaluate('start()')).accepted,true);
+    await evaluate(`say('session',${JSON.stringify(SIGNED_IN)});show('home')`);
+    await native.until(s=>s.active,'the bar is shown');
+    for(const wanted of [false,true]){
+        assert.equal(await native.clickItem('bar-full'),true);
+        await native.until(s=>s.stage.full===wanted,'the button says '+wanted);
+        assert.equal(await full(),wanted,'the window is '+(wanted?'':'not ')+'full screen');
+        assert.equal(await native.clickItem('bar-minimize'),wanted&&process.platform!=='darwin','minimized from here in full screen only');
+        if(!wanted||process.platform==='darwin')continue;
+        for(const end=Date.now()+5000;(await native.evaluate('mainWindow.visibility')).value!==3;await delay(40))assert.ok(Date.now()<end,'minimized');
+        await evaluate('window.apiPromise.then(api=>api.window.raiseWindow());0');
+        for(const end=Date.now()+5000;!await full();await delay(40))assert.ok(Date.now()<end,'full screen again');
+        assert.equal((await native.state()).stage.full,true);
+    }
+    console.log('native pages: the button of full screen when the client starts in it');
+}
+
 (async()=>{
     await withNative(routes,shell,{stage,shots:process.env.TIGEREST_SHELL_SHOTS||''});
     if(process.platform!=='linux')await withNative(routes,browser=>shell({...browser,render:'libmpv'}),{stage,settings:{mpv:{renderBackend:'libmpv'}}});
+    await withNative(routes,startedFull,{stage:path.join(__dirname,'fixtures/native-pages/shell/bar.qml'),settings:{home:{startupFullscreen:true}}});
     await withNative(routes,broken,{stage:path.join(__dirname,'fixtures/native-pages/shell/none.qml')});
 })().catch(error=>{console.error(error);process.exitCode=1;});

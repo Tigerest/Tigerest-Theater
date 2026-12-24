@@ -240,7 +240,8 @@ FocusScope {
     }
     function barLink(what, item) {
         if (what === "home") { area.glideTo(0); return true }
-        if (!["library", "schedule", "favorites"].includes(what)) return false;
+        // The bar has the menu of all libraries; until it knows them, the one in the row below will do.
+        if (what === "library" && Ui.libraries.length || !["library", "schedule", "favorites"].includes(what)) return false;
         go(what);
         return true;
     }
