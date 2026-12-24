@@ -1315,7 +1315,7 @@ bool PlayerComponent::switchDisplayFrameRate()
 #ifdef KONVERGO_OPENELEC
   fs = true;
 #endif
-  if (!fs)
+  if (!fs || WindowManager::Get().awaitsFullScreen())
   {
     qDebug() << "Not switching refresh-rate (not in fullscreen mode).";
     return false;

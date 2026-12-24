@@ -83,7 +83,11 @@ WindowManager::WindowManager(QObject* parent)
 {
   m_playbackSessionEnding.setSingleShot(true);
   m_playbackSessionEnding.setInterval(3000);
-  connect(&m_playbackSessionEnding, &QTimer::timeout, this, &WindowManager::endPlaybackSession);
+  connect(&m_playbackSessionEnding, &QTimer::timeout, this, [this] {
+    const QElapsedTimer expected = m_nextPlaybackExpected;
+    endPlaybackSession();
+    m_nextPlaybackExpected = expected;   // a slow server: it may still follow
+  });
 #if defined(Q_OS_WIN)
   qApp->installNativeEventFilter(this);
 #endif
@@ -167,6 +171,7 @@ void WindowManager::initializeWindow(QQuickWindow* window)
 
   // Connect to window visibility changes (for fullscreen tracking)
   const QWindow::Visibility initialVisibility = m_window->visibility();
+  m_wasShown = initialVisibility != QWindow::Hidden;
   m_isFullScreen = initialVisibility == QWindow::FullScreen;
   if (initialVisibility != QWindow::FullScreen && initialVisibility != QWindow::Hidden)
     m_previousVisibility = initialVisibility;
@@ -309,14 +314,21 @@ void WindowManager::setFullScreen(bool enable)
   if (enable)
     prepareFullscreenComposition();
 
-  if (enable == isFullScreen())
-    return;
-
   // It must not come up over what somebody is doing: the next episode begins, or the last one ends.
-  if (minimizedOutOfFullScreen())
+  if (isAway())
   {
-    m_leaveFullScreenWhenBack = !enable;
-    onVisibilityChanged(QWindow::Minimized);
+    if (enable == isFullScreen())
+      return;
+    m_fullScreenWhenBack = enable;
+    onVisibilityChanged(m_window->visibility());
+    return;
+  }
+
+  m_fullScreenWhenBack.reset();
+  if (enable == isFullScreen())
+  {
+    if (m_isFullScreen != enable)
+      onVisibilityChanged(m_window->visibility());
     return;
   }
 
@@ -363,7 +375,7 @@ void WindowManager::resizeClientForVideo(const QSize& wanted)
 {
   if (!m_window || wanted.isEmpty())
     return;
-  if (isFullScreen() || m_leaveFullScreenWhenBack)
+  if (isFullScreen() || (m_window->windowStates() & Qt::WindowFullScreen))
   {
     m_pendingClientSize = wanted;
     return;
@@ -438,13 +450,39 @@ bool WindowManager::isFullScreen() const
   if (!m_window)
     return false;
 
-  return m_window->visibility() == QWindow::FullScreen || (minimizedOutOfFullScreen() && !m_leaveFullScreenWhenBack);
+  if (m_fullScreenWhenBack)
+    return *m_fullScreenWhenBack;
+  if (isAway())
+    return m_window->windowStates().testFlag(Qt::WindowFullScreen);
+
+  return m_window->visibility() == QWindow::FullScreen;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-bool WindowManager::minimizedOutOfFullScreen() const
+bool WindowManager::isFullScreen(const QWindow* window)
 {
-  return m_window->visibility() == QWindow::Minimized && (m_window->windowStates() & Qt::WindowFullScreen);
+  const WindowManager& manager = Get();
+  if (window && manager.m_window == window)
+    return manager.isFullScreen();
+  return window && window->visibility() == QWindow::FullScreen;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool WindowManager::awaitsFullScreen() const
+{
+  return m_window && isFullScreen() && !(m_window->windowStates() & Qt::WindowFullScreen);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool WindowManager::isAway() const
+{
+#if defined(Q_OS_MAC)
+  // Full screen cannot be minimized there, and the window is hidden while mpv plays in its own.
+  return false;
+#else
+  const QWindow::Visibility visibility = m_window->visibility();
+  return visibility == QWindow::Minimized || (visibility == QWindow::Hidden && m_wasShown);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -458,6 +496,9 @@ void WindowManager::requestPlaybackFullScreen()
     return;
 #endif
   setFullScreen(true);
+  // Somebody else has begun it, in a room or with a remote control: without the window there is only a sound.
+  if (std::exchange(m_playbackIsFirst, false) && m_window && isAway())
+    raiseWindow();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -470,6 +511,8 @@ void WindowManager::beginPlaybackSession()
   prepareFullscreenComposition();
 
   m_playbackSessionActive = true;
+  // The next episode follows within seconds, longer when the server is slow.
+  m_playbackIsFirst = !m_nextPlaybackExpected.isValid() || m_nextPlaybackExpected.hasExpired(30000);
   m_playbackSessionStartedFullScreen = isFullScreen();
   m_playbackSessionEnteredFullScreen = false;
   if (nativePlaybackOwnsCursor())
@@ -488,12 +531,14 @@ void WindowManager::endPlaybackSessionSoon()
     m_playbackSessionEnding.start();
   else
     endPlaybackSession();
+  m_nextPlaybackExpected.start();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::endPlaybackSession()
 {
   m_playbackSessionEnding.stop();
+  m_nextPlaybackExpected.invalidate();
   if (!m_playbackSessionActive)
     return;
 
@@ -909,6 +954,11 @@ void WindowManager::raiseWindow()
 {
   if (!m_window)
     return;
+#if defined(Q_OS_MAC)
+  // A film plays in mpv's own window: a second one goes there too, and the library stays hidden.
+  if (m_mainWindowHiddenForNativePlayback && !m_macProMode)
+    return;
+#endif
 
   // Restore from minimized state if needed
   if (m_window->windowStates() & Qt::WindowMinimized)
@@ -929,7 +979,9 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
   qDebug() << "onVisibilityChanged: visibility=" << visibility
            << "m_previousVisibility=" << m_previousVisibility;
 
-  // Minimized, a window in full screen comes back to full screen: nothing has ended.
+  if (visibility != QWindow::Hidden)
+    m_wasShown = true;
+  // Minimized or in the tray, a window in full screen comes back to full screen: nothing has ended.
   const bool isFS = isFullScreen();
   if (visibility == QWindow::FullScreen)
   {
@@ -938,12 +990,16 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
   }
   bool wasFS = m_isFullScreen;
   m_isFullScreen = isFS;
-  if (visibility != QWindow::Minimized)
+  if (!isAway())
   {
-    if (std::exchange(m_leaveFullScreenWhenBack, false) && isFS)
-      QTimer::singleShot(0, this, [this] { setFullScreen(false); });
+    // Until then isFullScreen() goes on to tell what it will be: mpv would hear of a window in between, and ask for it.
+    if (m_fullScreenWhenBack)
+      QTimer::singleShot(0, this, [this] {
+        if (m_fullScreenWhenBack && !isAway())
+          setFullScreen(*m_fullScreenWhenBack);
+      });
     // Fullscreen ended some other way than setFullScreen(false): nothing to return.
-    if (!isFS)
+    if (visibility != QWindow::FullScreen)
       m_fullScreenReturnScreen = nullptr;
   }
 
@@ -963,7 +1019,7 @@ void WindowManager::onVisibilityChanged(QWindow::Visibility visibility)
 
   // Track previous visibility (only when NOT fullscreen, minimized or hidden)
   // Preserve pre-fullscreen state for restore
-  if (!isFS && visibility != QWindow::Hidden && visibility != QWindow::Minimized)
+  if (visibility != QWindow::FullScreen && visibility != QWindow::Hidden && visibility != QWindow::Minimized)
   {
     qDebug() << "onVisibilityChanged: updating m_previousVisibility from" << m_previousVisibility << "to" << visibility;
     m_previousVisibility = visibility;
@@ -1314,8 +1370,12 @@ void WindowManager::saveWindowPosition()
   if (isWayland())
     return;
 
-  // Skip if maximized. In fullscreen it says on which screen the window starts the next time.
-  if (m_window->windowStates() & Qt::WindowMaximized)
+  // Skip if maximized. In fullscreen it says on which screen the window starts the next time, but not while that is
+  // only for a playback: the client may be closed from the taskbar or the tray before the window has its place again.
+  const Qt::WindowStates states = m_window->windowStates();
+  if (states & Qt::WindowMaximized)
+    return;
+  if ((states & Qt::WindowFullScreen) && (!isFullScreen() || (m_playbackSessionActive && !m_playbackSessionStartedFullScreen)))
     return;
 
   SettingsSection* section = SettingsComponent::Get().getSection(SETTINGS_SECTION_STATE);

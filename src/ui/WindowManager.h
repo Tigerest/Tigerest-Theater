@@ -3,7 +3,9 @@
 
 #include <QObject>
 #include <functional>
+#include <optional>
 #include <QAbstractNativeEventFilter>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -46,9 +48,14 @@ public:
   // Platform detection
   Q_INVOKABLE bool isWayland() const;
 
-  // Fullscreen. Minimized out of it, the window is still in full screen: what is asked for then shows when it comes back.
+  // Fullscreen. Minimized or in the tray, the window stays where it is: what is asked for then shows when it comes
+  // back, and until then isFullScreen() tells how it will come back.
   Q_INVOKABLE void setFullScreen(bool enable);
   Q_INVOKABLE bool isFullScreen() const;
+  // The same for any window: only the client's own can be on its way to or from full screen.
+  static bool isFullScreen(const QWindow* window);
+  // Minimized or in the tray, and to be in full screen only when it is back: no reason yet to change the display.
+  bool awaitsFullScreen() const;
   // Full screen or not: from the taskbar the window comes back as it was. A Mac's full screen cannot be minimized.
   Q_INVOKABLE void minimize();
   Q_INVOKABLE void requestPlaybackFullScreen();
@@ -100,7 +107,7 @@ private:
   void configureNativeWindowFrame();
   void prepareFullscreenComposition();
   void letTaskbarMinimize();
-  bool minimizedOutOfFullScreen() const;
+  bool isAway() const;                       // minimized, or in the tray
   void updateNativePlaybackWindow(bool visible);
 #if defined(Q_OS_MAC)
   // Professional mode while mpv plays in its own Cocoa window: the hidden
@@ -170,7 +177,10 @@ private:
   QWindow::Visibility m_previousVisibility;  // State before fullscreen
   // The screen the window was on before fullscreen moved it to the forced one.
   QPointer<QScreen> m_fullScreenReturnScreen;
-  bool m_leaveFullScreenWhenBack = false;    // full screen was ended while the window was minimized
+  std::optional<bool> m_fullScreenWhenBack;  // what was asked for while the window was away, until it is so
+  bool m_wasShown = false;                   // hidden from now on means put into the tray
+  QElapsedTimer m_nextPlaybackExpected;      // since when
+  bool m_playbackIsFirst = false;            // the session that has begun does not follow another one
   bool m_isFullScreen;
   bool m_playbackSessionActive;
   bool m_playbackSessionStartedFullScreen;

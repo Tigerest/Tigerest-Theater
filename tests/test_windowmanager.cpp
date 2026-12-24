@@ -1137,16 +1137,23 @@ void TestWindowManager::testPlaybackGoesOnWhileMinimized()
   connect(&window, SIGNAL(visibilityChanged(QWindow::Visibility)),
           &manager, SLOT(onVisibilityChanged(QWindow::Visibility)));
   manager.m_playbackSessionEnding.setInterval(200);
-  // The size and "maximized", as they are written down now. The place also tells the screen of a full screen.
+  // The size, the place and "maximized", as they are written down now.
   const auto saved = [&manager] {
     QMetaObject::invokeMethod(&manager, "updateWindowState", Qt::DirectConnection, Q_ARG(bool, true));
-    QVariantMap values = SettingsComponent::Get().allValues("state").toMap();
-    values.removeIf([](const auto& one) { return one.key().endsWith("Position"); });
-    return values;
+    return SettingsComponent::Get().allValues("state").toMap();
   };
 
+  // Minimized, or in the tray.
+  for (const QWindow::Visibility away : {QWindow::Minimized, QWindow::Hidden})
   for (const QWindow::Visibility before : {QWindow::Windowed, QWindow::Maximized})
   {
+    const auto putAway = [&] {
+      if (away == QWindow::Minimized)
+        manager.minimize();
+      else
+        window.hide();
+    };
+    const auto stays = [&] { QTest::qWait(300); return window.visibility() == away; };
     window.setVisibility(before);
     QTRY_COMPARE(window.visibility(), before);
     const QVariantMap own = saved();
@@ -1155,10 +1162,10 @@ void TestWindowManager::testPlaybackGoesOnWhileMinimized()
     manager.beginPlaybackSession();
     manager.requestPlaybackFullScreen();
     QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
-    manager.minimize();
-    QTRY_COMPARE(window.visibility(), QWindow::Minimized);
+    putAway();
+    QTRY_COMPARE(window.visibility(), away);
     QVERIFY(manager.isFullScreen());
-    // What it is meanwhile is not the size of the window.
+    // What it is meanwhile is not the size and place of the window.
     QCOMPARE(saved(), own);
 
     // The next episode does not bring it up.
@@ -1166,31 +1173,63 @@ void TestWindowManager::testPlaybackGoesOnWhileMinimized()
     QVERIFY(manager.awaitsNextPlayback());
     manager.beginPlaybackSession();
     manager.requestPlaybackFullScreen();
-    QTest::qWait(300);
-    QCOMPARE(window.visibility(), QWindow::Minimized);
+    QVERIFY(stays());
     QVERIFY(manager.isFullScreen());
 
     // The last one is over, then another is begun after all.
     manager.endPlaybackSession();
-    QTest::qWait(50);
-    QCOMPARE(window.visibility(), QWindow::Minimized);
+    QVERIFY(stays());
     QVERIFY(!manager.isFullScreen());
     QVERIFY(!manager.m_isFullScreen);
+    QCOMPARE(saved(), own);
+    manager.m_nextPlaybackExpected.start();
     manager.beginPlaybackSession();
     QVERIFY(!manager.m_playbackSessionStartedFullScreen);
     manager.requestPlaybackFullScreen();
     QVERIFY(manager.isFullScreen());
+    QVERIFY(stays());
 
     // Over for good: it comes back as it was before the playback.
     manager.endPlaybackSession();
-    QTest::qWait(50);
-    QCOMPARE(window.visibility(), QWindow::Minimized);
+    QVERIFY(stays());
     manager.raiseWindow();
     QTRY_COMPARE(window.visibility(), before);
     QTest::qWait(50);
     QCOMPARE(window.visibility(), before);
     QVERIFY(!manager.isFullScreen());
-    QVERIFY(!manager.m_leaveFullScreenWhenBack);
+
+    // Watched in the window and put away from there: the next episode is in full screen when the window comes back.
+    manager.beginPlaybackSession();
+    putAway();
+    QTRY_COMPARE(window.visibility(), away);
+    QVERIFY(!manager.isFullScreen());
+    manager.endPlaybackSessionSoon();
+    manager.beginPlaybackSession();
+    manager.requestPlaybackFullScreen();
+    QVERIFY(stays());
+    QVERIFY(manager.isFullScreen());
+    QVERIFY(manager.awaitsFullScreen());
+    QCOMPARE(saved(), own);
+    // On the way back it is a window for a moment: nobody is told so.
+    QSignalSpy switched(&manager, &WindowManager::fullScreenSwitched);
+    manager.raiseWindow();
+    QVERIFY(manager.isFullScreen());
+    QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+    QTest::qWait(50);
+    QVERIFY(manager.isFullScreen() && !manager.awaitsFullScreen() && !manager.m_fullScreenWhenBack);
+    QCOMPARE(switched.count(), 0);
+    manager.endPlaybackSession();
+    QTRY_COMPARE(window.visibility(), before);
+
+    // Put away after a film was stopped: somebody else begins one, and it is there to be seen.
+    putAway();
+    QTRY_COMPARE(window.visibility(), away);
+    manager.beginPlaybackSession();
+    manager.requestPlaybackFullScreen();
+    QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+    manager.endPlaybackSession();
+    QTRY_COMPARE(window.visibility(), before);
+    QVERIFY(!manager.m_fullScreenWhenBack);
   }
   window.hide();
 }

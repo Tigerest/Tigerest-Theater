@@ -2,6 +2,7 @@
 #include "PlayerComponent.h"
 #include "PlaybackShortcuts.h"
 #include "settings/SettingsComponent.h"
+#include "ui/WindowManager.h"
 #include <MpvController>
 #include <QDebug>
 #include <QEnterEvent>
@@ -665,7 +666,7 @@ void MpvVideoItem::syncFullscreenToMpv()
     // uosc cycles mpv's fullscreen property. Publish the host's existing state
     // when playback becomes visible, even if the host was already fullscreen.
     const int result = setPropertyBlocking(QStringLiteral("fullscreen"),
-                                           visibility == QWindow::FullScreen);
+                                           WindowManager::isFullScreen(window()));
     if (result < 0)
         qWarning() << "Unable to synchronize playback fullscreen state:" << result;
 }
