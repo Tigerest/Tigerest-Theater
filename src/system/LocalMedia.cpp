@@ -63,6 +63,19 @@ QStringList droppedVideos(const QList<QUrl>& urls)
   return filesFromArguments(files, QString());
 }
 
+QStringList droppedSubtitles(const QList<QUrl>& urls)
+{
+  static const QStringList extensions{"srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc", "mks"};
+  QStringList files;
+  for (const QUrl& url : urls)
+  {
+    if (!url.isLocalFile() || !extensions.contains(QFileInfo(url.toLocalFile()).suffix(), Qt::CaseInsensitive))
+      return {};
+    files << url.toLocalFile();
+  }
+  return filesFromArguments(files, QString());
+}
+
 QStringList sorted(QStringList files)
 {
   QCollator collator;

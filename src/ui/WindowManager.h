@@ -18,6 +18,8 @@
 #define WEBUI_SIZE QSize(1280, 720)
 #define WINDOWW_MIN_SIZE QSize(213, 120)
 
+class MpvVideoItem;
+
 class WindowManager : public ComponentBase, public QAbstractNativeEventFilter
 {
   Q_OBJECT
@@ -146,6 +148,7 @@ private:
 
   void enforceZoom();
   bool takesDrop(QEvent* event);
+  MpvVideoItem* shownVideo() const;          // a film or an episode, not music behind a page
 
   QPointer<QQuickWindow> m_window;
   QQuickItem* m_webView;
@@ -155,6 +158,8 @@ private:
   bool m_cursorVisible;
   bool m_cursorInsideWindow;
   QStringList m_droppedVideos;               // over the window now, still held by the pointer
+  QStringList m_droppedSubtitles;            // the same, over a playing video
+  bool m_dropRefused = false;                // the same: nothing a playing video could use
   bool m_cursorOverrideActive;
 
   // Window state

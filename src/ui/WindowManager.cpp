@@ -773,33 +773,48 @@ bool WindowManager::nativeEventFilter(const QByteArray& eventType, void* message
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Videos dropped on the window play in it, whatever page is shown. The page gets everything else.
+MpvVideoItem* WindowManager::shownVideo() const
+{
+  auto* video = m_window->findChild<MpvVideoItem*>(QStringLiteral("video"));
+  return video && video->isVisible() ? video : nullptr;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Videos dropped on the window play in it, whatever page is shown. A playing video takes subtitles too and
+// refuses the rest, which the page behind it would leave for. Without one the page gets everything else.
 bool WindowManager::takesDrop(QEvent* event)
 {
-  switch (event->type())
-  {
-    case QEvent::DragEnter:
-      m_droppedVideos = LocalMedia::droppedVideos(static_cast<QDropEvent*>(event)->mimeData()->urls());
-      break;
-    case QEvent::DragMove:
-      break;
-    case QEvent::DragLeave:
-      return !std::exchange(m_droppedVideos, {}).isEmpty();
-    case QEvent::Drop:
-      if (m_droppedVideos.isEmpty())
-        return false;
-      static_cast<QDropEvent*>(event)->setDropAction(Qt::CopyAction);
-      event->accept();
-      raiseWindow();
-      SystemComponent::Get().openLocalFiles(std::exchange(m_droppedVideos, {}));
-      return true;
-    default:
-      return false;
-  }
-  if (m_droppedVideos.isEmpty())
+  const QEvent::Type type = event->type();
+  if (type != QEvent::DragEnter && type != QEvent::DragMove && type != QEvent::DragLeave && type != QEvent::Drop)
     return false;
-  static_cast<QDropEvent*>(event)->setDropAction(Qt::CopyAction);
-  event->accept();
+  if (type == QEvent::DragEnter)
+  {
+    const QList<QUrl> urls = static_cast<QDropEvent*>(event)->mimeData()->urls();
+    m_droppedVideos = LocalMedia::droppedVideos(urls);
+    const bool onVideo = m_droppedVideos.isEmpty() && shownVideo();
+    m_droppedSubtitles = onVideo ? LocalMedia::droppedSubtitles(urls) : QStringList();
+    m_dropRefused = onVideo && m_droppedSubtitles.isEmpty();
+  }
+  const bool taken = !m_droppedVideos.isEmpty() || !m_droppedSubtitles.isEmpty(), refused = m_dropRefused;
+  if (!taken && !refused)
+    return false;
+  if (type != QEvent::DragLeave)
+  {
+    static_cast<QDropEvent*>(event)->setDropAction(taken ? Qt::CopyAction : Qt::IgnoreAction);
+    event->setAccepted(taken);
+  }
+  if (type == QEvent::DragLeave || type == QEvent::Drop)
+  {
+    const QStringList videos = std::exchange(m_droppedVideos, {}), subtitles = std::exchange(m_droppedSubtitles, {});
+    m_dropRefused = false;
+    if (type == QEvent::Drop && !videos.isEmpty())
+    {
+      raiseWindow();
+      SystemComponent::Get().openLocalFiles(videos);
+    }
+    else if (MpvVideoItem* video = type == QEvent::Drop && !subtitles.isEmpty() ? shownVideo() : nullptr)
+      video->addSubtitleFiles(subtitles);
+  }
   return true;
 }
 

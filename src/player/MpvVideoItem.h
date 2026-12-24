@@ -40,6 +40,8 @@ public:
     // Keyboard input for mpv and uosc: this item in the scene and, with the
     // embedded gpu-next window, its native host.
     Q_INVOKABLE void focusNativeHost();
+    // Subtitle files of this computer for what is playing; the last one is shown.
+    void addSubtitleFiles(const QStringList& files);
 #if defined(Q_OS_MAC)
     // Professional mode on the Mac. mpv's playback window is a window of its
     // own (Cocoa has no wid embedding), so while the mode is on it becomes a
@@ -128,6 +130,8 @@ private:
     void trackNativeHostCursor();
     // Tells mpv's renderer window to look for its monitor again.
     void notifyNativeDisplayChange();
+    // What is dropped on the video goes to the client's window (WindowManager::takesDrop), not to mpv.
+    void leaveDropsToTheWindow();
 #endif
     void sendMousePosition(const QPointF& position);
     void togglePause();
@@ -167,6 +171,7 @@ private:
     QTimer m_nativeCursorTrackingTimer;
     QPointF m_nativeCursorPosition;
     quint32 m_lastInputTick = 0;
+    void* m_dropsLeftBy = nullptr;       // the last window of mpv's that was asked to
     bool m_nativeCursorInsideHost = false;
     int m_cursorAutohide = 800;    // milliseconds; below 0 it is never hidden
     void setCursorAutohide(const QVariant& value);

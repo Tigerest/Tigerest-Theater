@@ -12,6 +12,9 @@
 #if defined(Q_OS_WIN)
 #include <qt_windows.h>
 #include <imm.h>
+#include <ole2.h>
+#include <shobjidl.h>
+#include <shlguid.h>
 #endif
 #include "../src/player/PlayerComponent.h"
 #include "../src/display/DisplayComponent.h"
@@ -77,6 +80,7 @@ private slots:
   void testNativeVideoAnchorDoesNotPaintOverScene();
   void testNativeHostTracksMainWindowLifecycle();
   void testSearchBoxTakesInputMethodText();
+  void testDropOnThePlayingVideo();
   void testInputOverTheVideoReachesThePage();
   void testNativePlaybackHidesActualWindowsCursor();
   void testNativePlaybackNormalizesActualWindowsCursor_data();
@@ -1059,6 +1063,134 @@ void TestWindowManager::testSearchBoxTakesInputMethodText()
   QVERIFY(!paused());
   press(Qt::Key_Space, " ");
   QTRY_VERIFY(paused());
+}
+
+// mpv registers its own window for drops and opens what it is given, while the page goes on counting
+// the episode before it. Files dropped on the picture have to come to the client's window.
+void TestWindowManager::testDropOnThePlayingVideo()
+{
+  if (QGuiApplication::platformName() != QStringLiteral("windows"))
+    QSKIP("Requires the native GPU-Next window");
+  struct Page : QQuickItem
+  {
+    int seen = 0;
+    void dragEnterEvent(QDragEnterEvent* event) override { ++seen; event->accept(); }
+    void dropEvent(QDropEvent* event) override { ++seen; event->accept(); }
+  };
+  WindowManager manager;
+  QQuickWindow window;
+  window.setGeometry(150, 150, 640, 360);
+  Page page;
+  page.setParentItem(window.contentItem());
+  page.setSize(QSizeF(640, 360));
+  page.setFlag(QQuickItem::ItemAcceptsDrops);
+  PlayerComponent player;
+  MpvVideoItem item(window.contentItem());
+  item.setObjectName("video");
+  item.setParent(&window);
+  const auto orphan = qScopeGuard([&] { item.setParent(nullptr); });
+  item.setSize(QSizeF(640, 360));
+  item.setPlayerComponent(&player);
+  QWindow* host = item.m_nativeHostWindow;
+  QVERIFY(host);
+  window.show();
+  QTRY_VERIFY(host->isVisible());
+  manager.m_window = &window;
+  window.installEventFilter(&manager);
+  player.setVolume(0);
+  const auto stop = qScopeGuard([&] { player.stop(); item.setVisible(false); window.hide(); });
+  const QString source = QStringLiteral("av://lavfi:testsrc2=size=320x180:rate=30");
+  QVERIFY2(item.commandBlocking(QStringList{"loadfile", source}).metaType() != QMetaType::fromType<ErrorReturn>(), "loadfile was refused");
+  QVERIFY2(QTest::qWaitFor([&] { return item.getProperty("vo-configured").toBool(); }, 15000), "the video output did not open");
+  QTRY_VERIFY_WITH_TIMEOUT(item.getProperty("playback-time").toDouble() > 0.1, 10000);
+
+  // As OLE looks for who takes a drop: the window under the pointer, else the nearest one around it.
+  const auto taker = [&]() -> HWND {
+    HWND at = GetWindow(reinterpret_cast<HWND>(host->winId()), GW_CHILD);
+    if (!at)
+      return nullptr;
+    while (at && !GetPropW(at, L"OleDropTargetInterface"))
+      at = GetAncestor(at, GA_PARENT);
+    return at;
+  };
+  const auto drop = [&](const QString& path) -> DWORD {
+    IShellItem* file = nullptr;
+    IDataObject* data = nullptr;
+    const QString native = QDir::toNativeSeparators(path);
+    if (FAILED(SHCreateItemFromParsingName(reinterpret_cast<const wchar_t*>(native.utf16()), nullptr, IID_PPV_ARGS(&file))))
+      return DWORD(-1);
+    file->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
+    file->Release();
+    if (!data)
+      return DWORD(-1);
+    auto* target = static_cast<IDropTarget*>(GetPropW(taker(), L"OleDropTargetInterface"));
+    POINT middle{320, 180};
+    ClientToScreen(reinterpret_cast<HWND>(window.winId()), &middle);
+    DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+    target->DragEnter(data, MK_LBUTTON, {middle.x, middle.y}, &effect);
+    if (effect == DROPEFFECT_NONE)
+      target->DragLeave();
+    else
+    {
+      effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+      target->Drop(data, 0, {middle.x, middle.y}, &effect);
+    }
+    data->Release();
+    return effect;
+  };
+  QTemporaryDir folder;                        // a video brings those beside it along
+  const auto write = [&](const char* name, const char* text) {
+    QFile file(folder.filePath(QString::fromLatin1(name)));
+    [&] { QVERIFY(file.open(QIODevice::WriteOnly)); }();
+    file.write(text);
+    return file.fileName();
+  };
+  const QString video = write("next 1.mkv", ""), subtitle = write("next 1.srt", "1\n00:00:00,000 --> 00:10:00,000\ntext\n"),
+                picture = write("cover.png", "");
+  auto& system = SystemComponent::Get();
+  QSignalSpy requested(&system, &SystemComponent::localFilesRequested);
+  const HWND main = reinterpret_cast<HWND>(window.winId());
+
+  // Again for a second window of mpv's: each registers itself.
+  for (int round = 1; round <= 2; ++round)
+  {
+    QTRY_VERIFY2(taker() == main, "mpv's window takes what is dropped on the video");
+    requested.clear();
+    QCOMPARE(drop(video), DWORD(DROPEFFECT_COPY));
+    QTest::qWait(600);
+    QCOMPARE(item.getProperty("path").toString(), source);
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(system.takeLocalFiles().value("items").toList().size(), 1);
+
+    const int tracks = item.getProperty("track-list/count").toInt();
+    QCOMPARE(drop(subtitle), DWORD(DROPEFFECT_COPY));
+    QTRY_COMPARE(item.getProperty("track-list/count").toInt(), tracks + 1);
+    QTRY_COMPARE(QFileInfo(item.getProperty("current-tracks/sub/external-filename").toString()), QFileInfo(subtitle));
+
+    // Neither the player nor the page below may have it: the page would leave for the picture.
+    QCOMPARE(drop(picture), DWORD(DROPEFFECT_NONE));
+    QTest::qWait(600);
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(item.getProperty("path").toString(), source);
+    QCOMPARE(page.seen, 0);
+
+    const HWND before = GetWindow(reinterpret_cast<HWND>(host->winId()), GW_CHILD);
+    item.commandBlocking(QStringList{"set", "vid", "no"});
+    QTRY_VERIFY_WITH_TIMEOUT(!GetWindow(reinterpret_cast<HWND>(host->winId()), GW_CHILD), 5000);
+    item.commandBlocking(QStringList{"set", "vid", "1"});
+    QTRY_VERIFY_WITH_TIMEOUT(GetWindow(reinterpret_cast<HWND>(host->winId()), GW_CHILD), 10000);
+    QVERIFY(GetWindow(reinterpret_cast<HWND>(host->winId()), GW_CHILD) != before);
+    QTRY_VERIFY_WITH_TIMEOUT(item.getProperty("vo-configured").toBool(), 10000);
+  }
+
+  // The library again: its dialogs take pictures.
+  item.setVisible(false);
+  QTRY_VERIFY(!host->isVisible());
+  QMimeData data;
+  data.setUrls({QUrl::fromLocalFile(picture)});
+  QDragEnterEvent enter({300, 200}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(&window, &enter);
+  QCOMPARE(page.seen, 1);
 }
 
 void TestWindowManager::testNativePlaybackHidesActualWindowsCursor()

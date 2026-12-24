@@ -96,6 +96,11 @@ private slots:
     QCOMPARE(LocalMedia::droppedVideos({url(words), url(dir.filePath("folder.mkv")), url(dir.filePath("gone.mkv")),
                                         QUrl("https://example.invalid/a.mkv"), QUrl()}), QStringList());
     QCOMPARE(LocalMedia::droppedVideos({}), QStringList());
+    // Subtitles only when there is nothing else among them.
+    QCOMPARE(LocalMedia::droppedSubtitles({url(words), url(words)}), QStringList({words}));
+    QCOMPARE(LocalMedia::droppedSubtitles({url(words), url(one)}), QStringList());
+    QCOMPARE(LocalMedia::droppedSubtitles({QUrl("https://example.com/a.srt")}), QStringList());
+    QCOMPARE(LocalMedia::droppedSubtitles({}), QStringList());
   }
 
   void dialogOffersVideosFirst()

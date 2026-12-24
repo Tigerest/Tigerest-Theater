@@ -21,10 +21,26 @@
 #include <utility>
 #if defined(Q_OS_WIN)
 #include <qt_windows.h>
+#include <ole2.h>
 #endif
 
 namespace
 {
+#if defined(Q_OS_WIN)
+const UINT LeaveDrops = RegisterWindowMessageW(L"TigerestLeaveDrops");
+
+// Runs on mpv's window thread, once: only the thread that registered a drop target may take it back.
+LRESULT CALLBACK leaveDrops(int code, WPARAM removed, LPARAM data)
+{
+    const auto* message = reinterpret_cast<const MSG*>(data);
+    if (code == HC_ACTION && removed == PM_REMOVE && message->message == LeaveDrops) {
+        RevokeDragDrop(message->hwnd);
+        UnhookWindowsHookEx(reinterpret_cast<HHOOK>(message->lParam));
+        return 0;
+    }
+    return CallNextHookEx(nullptr, code, removed, data);
+}
+#endif
 constexpr uint64_t FullscreenObserverId = 0x5447534653ULL;
 constexpr uint64_t VoObserverId = 0x544753564FULL;
 constexpr uint64_t GpuApiObserverId = 0x5447534741ULL;
@@ -412,6 +428,27 @@ void MpvVideoItem::notifyNativeDisplayChange()
     }, 0);
 }
 
+// mpv registers its own window for drops and opens what it is given: the page
+// would go on as if its episode still played, and tell the server how far the
+// other file is. Without that registration Windows gives the drop to the next
+// window around it that has one, the client's. The message reaches mpv's
+// thread after the registration, which comes before its first message.
+void MpvVideoItem::leaveDropsToTheWindow()
+{
+    const HWND child = GetWindow(reinterpret_cast<HWND>(m_nativeHostWindow->winId()), GW_CHILD);
+    if (child == m_dropsLeftBy)
+        return;
+    m_dropsLeftBy = child;
+    if (!child)
+        return;
+    const HHOOK hook = SetWindowsHookExW(WH_GETMESSAGE, leaveDrops, nullptr, GetWindowThreadProcessId(child, nullptr));
+    if (!hook || !PostMessageW(child, LeaveDrops, 0, reinterpret_cast<LPARAM>(hook))) {
+        qWarning() << "mpv keeps what is dropped on the video:" << GetLastError();
+        if (hook)
+            UnhookWindowsHookEx(hook);
+    }
+}
+
 void MpvVideoItem::trackNativeHostCursor()
 {
     if (!m_nativeGpuNext || !m_nativeHostWindow || !m_nativeHostWindow->isVisible()) {
@@ -419,6 +456,7 @@ void MpvVideoItem::trackNativeHostCursor()
         m_nativeCursorTrackingTimer.stop();
         return;
     }
+    leaveDropsToTheWindow();
     // mpv's window takes clicks and the wheel on its own thread. Windows says when there was any input.
     LASTINPUTINFO input{sizeof(LASTINPUTINFO), 0};
     if (m_player && GetLastInputInfo(&input) && input.dwTime != m_lastInputTick) {
@@ -448,6 +486,12 @@ void MpvVideoItem::trackNativeHostCursor()
         focusNativeHost();
 }
 #endif
+
+void MpvVideoItem::addSubtitleFiles(const QStringList& files)
+{
+    for (const QString& file : files)
+        commandAsync(QStringList{QStringLiteral("sub-add"), file});
+}
 
 void MpvVideoItem::focusNativeHost()
 {
