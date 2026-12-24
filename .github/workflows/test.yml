@@ -6,13 +6,65 @@ env:
   QT_VERSION: "6.9.3"
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches:
       - main
+      # For a look at the tests before a release, without a pull request.
+      - 'ci/**'
+
+# A newer push to a branch or a pull request stops the run of the older one. On main every commit keeps its own.
+concurrency:
+  group: test-${{ github.event_name }}-${{ github.event.number || github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # The same files need no second run: a release goes to main as it passed on its branch, or with other
+  # texts only. What passed leaves an artifact named after its files, all but docs/ and the .md files in the
+  # root. It counts for a week, on every branch; one from a fork does not count. Started by hand
+  # ("Run workflow", "Re-run all jobs"), the tests always run.
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      marker: ${{ steps.files.outputs.marker }}
+      passed: ${{ steps.files.outputs.passed }}
+    steps:
+    - uses: actions/checkout@v7
+
+    # Also where the rest is skipped: it reads the texts in the root, too.
+    - name: Check the bundle's files and look for credentials
+      run: python3 -B -X utf8 tests/test_bundle_integrity.py
+
+    - name: Look for a run that passed with these files
+      id: files
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BY_HAND: ${{ github.event_name == 'workflow_dispatch' || github.run_attempt > 1 }}
+      run: |
+        set -euo pipefail
+        files=$(git -c core.quotePath=false ls-tree -r HEAD |
+          LC_ALL=C awk -F '\t' '$2 !~ /^docs\// && $2 !~ /^[^\/]+\.md$/' | sha256sum | cut -d ' ' -f 1)
+        marker="tests-passed-$files"
+        passed=''
+        if [ "$BY_HAND" != true ]; then
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$marker" --jq '
+            [.artifacts[] | select(.expired | not) | .workflow_run
+              | select(.head_repository_id == .repository_id) | .id][0] // empty') ||
+            { passed=''; echo '::warning::Earlier runs could not be read, so the tests run.'; }
+        fi
+        echo "marker=$marker" >> "$GITHUB_OUTPUT"
+        echo "passed=$passed" >> "$GITHUB_OUTPUT"
+        if [ -n "$passed" ]; then
+          echo "These files passed in [run $passed]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$passed). The tests are not run again." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
   test:
+    needs: scope
+    if: needs.scope.outputs.passed == ''
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -58,12 +110,15 @@ jobs:
     # 5581), which no release has yet. With a plugin directory that does not
     # exist PipeWire cannot create its loop, so that thread is never started and
     # mpv goes on to the next audio output, as it did before.
+    #
+    # Several at a time: most of the time of the native pages' tests is waiting for what moves. The tests that
+    # start the client are RUN_SERIAL and have the machine to themselves.
     - name: Run tests
       env:
         SPA_PLUGIN_DIR: /nonexistent
       run: |
         xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
-          ctest --test-dir build --output-on-failure
+          ctest --test-dir build --output-on-failure -j "$(nproc)"
 
     # lcov 2.4 (Ubuntu 26.04) checks a tracefile for consistency and stops on a
     # lambda that is connected but never called: the enclosing function hits its
@@ -94,3 +149,13 @@ jobs:
         path: |
           coverage_summary.txt
           pr_number.txt
+
+    # The last step, so that it stands for a run in which everything went well.
+    - name: Note that these files passed
+      run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/passed.txt"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ needs.scope.outputs.marker }}
+        path: ${{ runner.temp }}/passed.txt
+        retention-days: 7
+        overwrite: true
