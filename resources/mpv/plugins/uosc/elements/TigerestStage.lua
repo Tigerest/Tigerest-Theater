@@ -41,9 +41,12 @@ function TigerestStage:init()
 	self.ground_asked, self.ground_shown = nil, nil
 	self.hues = nil
 	self.ours = {} -- every value lent since the user's own was last seen: word of one can come late
+	self.seen = {} -- what mpv last told each of them is
 
 	self.menu_timer = mp.add_timeout(0.06, function() if stage.page == 'menu' then self:leave() end end)
 	self.menu_timer:kill()
+	self.check_timer, self.checks = mp.add_timeout(0.1, function() self:check_messages() end), 0
+	self.check_timer:kill()
 	self.over_title, self.on_timeline = false, false
 	self.rest_timer = mp.add_timeout(0.2, function()
 		self.on_timeline = self.rests
@@ -57,8 +60,10 @@ function TigerestStage:init()
 	self:observe_mp_property('video-out-params', 'native', function(_, params)
 		if not params or not params.aspect or params.aspect <= 0 then return end
 		local aspect = (params.rotate or 0) % 180 == 90 and 1 / params.aspect or params.aspect
-		if math.abs(aspect - self.aspect) < 0.0005 then return end
-		self.aspect = aspect
+		local other = math.abs(aspect - self.aspect) >= 0.0005
+		if other then self.aspect = aspect end
+		self:room_for_menu()
+		if not other then return end
 		if stage.page and not stage.moving then
 			self:place(self:room(stage.page))
 			self:fit_messages()
@@ -81,9 +86,9 @@ function TigerestStage:init()
 		self.home[name] = mp.get_property_native(name)
 		self:observe_mp_property(name, 'native', function(_, value)
 			if value == nil then return end
-			local known, lent = self:same(value, self.home[name]), self.lent[name]
-			for _, ours in ipairs(self.ours[name] or {}) do known = known or self:same(value, ours) end
-			if known then
+			local lent = self.lent[name]
+			self.seen[name] = value
+			if self:known(name, value) then
 				-- An earlier value, written by someone else while a page has it, as update_margins() does.
 				if name:sub(1, 4) == 'osd-' and lent ~= nil and not self:same(value, lent) then mp.set_property_native(name, lent) end
 				return
@@ -93,8 +98,16 @@ function TigerestStage:init()
 			if stage.page and not stage.moving and name:sub(1, 4) == 'osd-' then self:fit_messages() end
 		end)
 	end
-	self:register_mp_event('start-file', function() self:reset() end)
-	self:register_mp_event('end-file', function() self:reset() end)
+	-- A menu can stay open while another file takes over (the same episode in another quality). The
+	-- picture makes room for it again as soon as there is one, or the menu would lie over all of it.
+	self.menu_waits = false
+	local function another_file()
+		self.menu_waits = self.menu_waits or stage.page == 'menu'
+		self:reset()
+	end
+	self:register_mp_event('start-file', another_file)
+	self:register_mp_event('end-file', another_file)
+	self:register_mp_event('file-loaded', function() self:room_for_menu() end)
 	self:observe_mp_property('user-data/tigerest/pro/active', 'native', function(_, active) if active == true then self:reset() end end)
 	mp.set_property_native(PAGE_PROPERTY, '')
 	self:publish({0, 0, 1, 1})
@@ -110,6 +123,29 @@ end
 function TigerestStage:same(a, b)
 	if type(a) == 'number' and type(b) == 'number' then return math.abs(a - b) < 0.0001 end
 	return a == b
+end
+
+-- The user's own value, or one of those that the page has written.
+function TigerestStage:known(name, value)
+	if self:same(value, self.home[name]) then return true end
+	for _, ours in ipairs(self.ours[name] or {}) do if self:same(value, ours) then return true end end
+	return false
+end
+
+-- mpv tells of a change only when the value is another one than the last it told of. Written back to that
+-- one right after the page has set its own, it changes without a word: look until mpv has told of ours.
+function TigerestStage:check_messages()
+	local waits = false
+	for _, name in ipairs(MESSAGES) do
+		local lent = self.lent[name]
+		if lent ~= nil and not self:same(self.seen[name], lent) then
+			local now = mp.get_property_native(name)
+			waits = true
+			if not self:same(now, lent) and self:known(name, now) then mp.set_property_native(name, lent) end
+		end
+	end
+	self.checks = self.checks + 1
+	if waits and self.checks < 50 then self.check_timer:resume() end
 end
 
 ---@param value any nil gives the user's own value back.
@@ -356,6 +392,9 @@ function TigerestStage:fit_messages()
 		self:lend(side[1], math.max(0.1, long * side[3] * 100))
 		self:lend(name, clamp(-1, 2 * (side[2] + before * side[3]) / (1 - long * side[3]) - 1, 1))
 	end
+	self.checks = 0
+	self.check_timer:kill()
+	self.check_timer:resume()
 end
 
 -- There by the pointer, or held by the key that shows everything.
@@ -463,6 +502,9 @@ function TigerestStage:enter(page)
 	self:ask_ground()
 	self:move_to(self:room(page), function()
 		if stage.page ~= page then return end
+		-- The picture or the window may have changed its shape on the way.
+		self:place(self:room(page))
+		self:ask_ground()
 		self:fit_messages()
 		fade_in(self)
 	end)
@@ -507,7 +549,13 @@ end
 function TigerestStage:menu_opened()
 	return self:enter('menu')
 end
+function TigerestStage:room_for_menu()
+	if not self.menu_waits then return end
+	if not Menu:is_open() then self.menu_waits = false
+	elseif stage.page or self:enter('menu') then self.menu_waits = false end
+end
 function TigerestStage:menu_closed()
+	self.menu_waits = false
 	-- Menus replace each other; the picture stays where it is in between.
 	if stage.page == 'menu' then
 		self.menu_timer:kill()

@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QHash>
 #include <QTextStream>
+#include <QUrl>
 
 #include <functional>
 #include <memory>
@@ -177,6 +178,8 @@ public:
   Q_INVOKABLE bool userCommand(QString command);
   // Text on the video for a while (watch together's notices).
   Q_INVOKABLE bool showOsdText(const QString& text, int durationMs);
+  // Somebody uses the mouse or the keys over the video (see viewerThere).
+  void viewerThere();
   // A script message to the danmaku plugin, its words passed to mpv as they are.
   Q_INVOKABLE bool danmakuMessage(const QStringList& words);
 
@@ -417,6 +420,11 @@ Q_SIGNALS:
   void cursorAutohideChanged(const QVariant& value);
   // Windows and Mac: a second quick click there is a click, not the picture's pause.
   void pointerOnControlChanged(bool on);
+  // A search box of uosc is open: {x, y, h} of its text cursor in the picture's own pixels.
+  // Empty when it closed. See MpvVideoItem::updateTextInput.
+  void textInputChanged(const QVariantMap& cursor);
+  // mpv's console is open (it takes typed text too).
+  void consoleOpenChanged(bool open);
   void proStats(const QVariantMap& stats);
   // The watched properties, whenever one of them changes.
   void proOptions(const QVariantMap& options);
@@ -677,6 +685,10 @@ private:
   bool m_playbackCanceled;
   bool m_replacementPending = false;
   QString m_playbackError;
+  // The last connection error of the file being opened, and where it was to come from (ConnectionCheck.h).
+  QString m_networkError;
+  QElapsedTimer m_viewerTold;
+  QUrl m_loadedUrl;
   int m_bufferingPercentage;
   int m_lastBufferingPercentage;
   double m_lastPositionUpdate;

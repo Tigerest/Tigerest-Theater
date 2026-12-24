@@ -103,6 +103,12 @@ target_include_directories(test_displaymanager PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_displaymanager PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_displaymanager COMMAND test_displaymanager)
 
+add_executable(test_connection_check test_connection_check.cpp)
+target_link_libraries(test_connection_check jmp_core Qt6::Test Qt6::Network)
+target_include_directories(test_connection_check PRIVATE ${TEST_INCLUDE_DIRS})
+target_compile_definitions(test_connection_check PRIVATE ${TEST_COMPILE_DEFS})
+add_test(NAME test_connection_check COMMAND test_connection_check)
+
 add_executable(test_windowmanager test_windowmanager.cpp)
 qt_add_resources(test_windowmanager "test_windowmanager_resources"
   PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
@@ -112,6 +118,7 @@ target_include_directories(test_windowmanager PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_windowmanager PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_windowmanager COMMAND test_windowmanager)
 if(WIN32)
+  target_link_libraries(test_windowmanager imm32)
 add_executable(test_window_chrome test_window_chrome.cpp)
 target_link_libraries(test_window_chrome PRIVATE Qt6::Quick Qt6::Test)
 target_compile_definitions(test_window_chrome PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}" TEST_QML_IMPORTS="${CMAKE_BINARY_DIR}/output/qml")
@@ -120,6 +127,10 @@ qt_add_resources(test_window_chrome window_chrome_test_icons
   BASE "${CMAKE_SOURCE_DIR}/resources/images"
   FILES "${CMAKE_SOURCE_DIR}/resources/images/icon.png")
 add_test(NAME test_window_chrome COMMAND test_window_chrome)
+add_executable(test_window_buffers test_window_buffers.cpp ${CMAKE_SOURCE_DIR}/src/utils/win/WindowBuffers.cpp)
+target_link_libraries(test_window_buffers PRIVATE Qt6::Quick Qt6::Test d3d11 dxgi dxguid)
+target_include_directories(test_window_buffers PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test_window_buffers COMMAND test_window_buffers)
   add_test(NAME test_windowmanager_opengl COMMAND test_windowmanager
     testNativeFullscreenKeepsWindowsComposition)
   set_tests_properties(test_windowmanager_opengl PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=opengl")

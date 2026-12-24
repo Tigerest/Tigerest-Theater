@@ -298,6 +298,44 @@ private slots:
     QCOMPARE(errors.count(), 3);
   }
 
+  // mpv only says "loading failed"; what went wrong stands in the log of its
+  // network stream. The web page chooses its words and its button by it.
+  void failureNamesItsCause()
+  {
+    Mpv mpv;
+    QSignalSpy errors(&mpv.player, &PlayerComponent::error);
+    mpv_event_start_file started{};
+    mpv_event_end_file ended{};
+    ended.reason = MPV_END_FILE_REASON_ERROR;
+    ended.error = MPV_ERROR_LOADING_FAILED;
+    mpv_event_log_message line{};
+    line.prefix = "curl";
+    line.level = "error";
+    line.text = "HTTP error 404\n";
+    line.log_level = MPV_LOG_LEVEL_ERROR;
+    mpv_event start{}, log{}, end{};
+    start.event_id = MPV_EVENT_START_FILE;
+    start.data = &started;
+    log.event_id = MPV_EVENT_LOG_MESSAGE;
+    log.data = &line;
+    end.event_id = MPV_EVENT_END_FILE;
+    end.data = &ended;
+    const auto fail = [&](const QList<mpv_event*>& batch) {
+      for (mpv_event* event : batch)
+        mpv.player.handleMpvEvent(event);
+      mpv.player.updatePlaybackState();
+      return errors.isEmpty() ? QStringLiteral("no error at all") : errors.takeLast().at(0).toString();
+    };
+    QCOMPARE(fail({&start, &log, &end}), QStringLiteral("loading failed: HTTP error 404"));
+    // It belongs to that file only.
+    QCOMPARE(fail({&start, &end}), QStringLiteral("loading failed"));
+    mpv.player.handleMpvEvent(&log);
+    QCOMPARE(fail({&start, &end}), QStringLiteral("loading failed"));
+    // And only where mpv has nothing better to say.
+    ended.error = MPV_ERROR_UNKNOWN_FORMAT;
+    QCOMPARE(fail({&start, &log, &end}), QString::fromUtf8(mpv_error_string(MPV_ERROR_UNKNOWN_FORMAT)));
+  }
+
   // Each profile option can make a paused VO recompile its shaders; the
   // GUI thread queues them instead of waiting. Report: 5.6 s freeze.
   void qualityProfileIsQueued()

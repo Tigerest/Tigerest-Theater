@@ -11,9 +11,12 @@
 #include "settings/SettingsComponent.h"
 #if defined(Q_OS_WIN)
 #include <qt_windows.h>
+#include <imm.h>
 #endif
 #include "../src/player/PlayerComponent.h"
 #include "../src/display/DisplayComponent.h"
+#include "../src/input/InputComponent.h"
+#include "../src/system/SystemComponent.h"
 
 #define private public
 #include "../src/ui/WindowManager.h"
@@ -54,6 +57,9 @@ private slots:
   void testFullscreenStateIsIndependentFromRestoreVisibility();
   void testPlaybackSessionRestoresMaximizedWindow();
   void testPlaybackSessionPreservesPreexistingFullscreen();
+  void testNextEpisodeKeepsFullscreen();
+  void testNextEpisodeKeepsRefreshRate();
+  void testDroppedVideosPlayHere();
   void testPlaybackFullscreenTargetsVideoWindow_data();
   void testPlaybackFullscreenTargetsVideoWindow();
   void testNativePlaybackLeavesCursorAutohideToMpv();
@@ -70,6 +76,8 @@ private slots:
   void testPlaybackInheritsHostFullscreen();
   void testNativeVideoAnchorDoesNotPaintOverScene();
   void testNativeHostTracksMainWindowLifecycle();
+  void testSearchBoxTakesInputMethodText();
+  void testInputOverTheVideoReachesThePage();
   void testNativePlaybackHidesActualWindowsCursor();
   void testNativePlaybackNormalizesActualWindowsCursor_data();
   void testNativePlaybackNormalizesActualWindowsCursor();
@@ -553,6 +561,130 @@ void TestWindowManager::testPlaybackSessionRestoresMaximizedWindow()
   window.hide();
 }
 
+void TestWindowManager::testNextEpisodeKeepsFullscreen()
+{
+  WindowManager manager;
+  QQuickWindow window;
+  window.resize(640, 360);
+  window.showMaximized();
+  QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  manager.m_window = &window;
+  manager.m_previousVisibility = QWindow::Maximized;
+  manager.m_isFullScreen = false;
+  connect(&window, SIGNAL(visibilityChanged(QWindow::Visibility)),
+          &manager, SLOT(onVisibilityChanged(QWindow::Visibility)));
+  manager.m_playbackSessionEnding.setInterval(400);
+  int changes = 0;
+  connect(&window, &QWindow::visibilityChanged, &window, [&changes] { ++changes; });
+
+  manager.beginPlaybackSession();
+  manager.setFullScreen(true);
+  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+  const int entered = changes;
+  manager.endPlaybackSessionSoon();
+  QVERIFY(manager.awaitsNextPlayback());
+  QTest::qWait(50);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTest::qWait(600);
+  QCOMPARE(window.visibility(), QWindow::FullScreen);
+  QCOMPARE(changes, entered);
+
+  // Nothing follows: as it was before the first of them.
+  manager.endPlaybackSessionSoon();
+  QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  QVERIFY(!manager.awaitsNextPlayback());
+
+  // In a window there is nothing to wait for.
+  manager.beginPlaybackSession();
+  manager.endPlaybackSessionSoon();
+  QVERIFY(!manager.awaitsNextPlayback());
+  QVERIFY(!manager.m_playbackSessionActive);
+  window.hide();
+}
+
+// Between two episodes the display keeps its rate as the window keeps its size: switching back and forth
+// would black the screen twice.
+void TestWindowManager::testNextEpisodeKeepsRefreshRate()
+{
+  PlayerComponent player;
+  WindowManager& manager = WindowManager::Get();
+  const auto done = qScopeGuard([&] { manager.m_playbackSessionEnding.stop(); player.m_restoreDisplayTimer.stop(); });
+  manager.m_playbackSessionEnding.start(60000);
+  player.onRestoreDisplay();
+  QVERIFY(player.m_restoreDisplayTimer.isActive());
+  QVERIFY(player.m_restoreDisplayTimer.remainingTime() <= 300);
+}
+
+// The page below takes every drop it is given; the videos must not reach it, and all else must.
+void TestWindowManager::testDroppedVideosPlayHere()
+{
+  struct Page : QQuickItem
+  {
+    QStringList seen;
+    void dragEnterEvent(QDragEnterEvent* event) override { seen << "enter"; event->accept(); }
+    void dragLeaveEvent(QDragLeaveEvent*) override { seen << "leave"; }
+    void dropEvent(QDropEvent* event) override { seen << "drop"; event->accept(); }
+  };
+  WindowManager manager;
+  QQuickWindow window;
+  window.resize(640, 360);
+  Page page;
+  page.setParentItem(window.contentItem());
+  page.setSize(QSizeF(640, 360));
+  page.setFlag(QQuickItem::ItemAcceptsDrops);
+  window.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+  manager.m_window = &window;
+  window.installEventFilter(&manager);
+
+  QStringList files;
+  for (const char* name : {"ep 1.mkv", "ep 2.mkv", "ep 2.ass"})
+  {
+    QFile file(fixture.filePath(QString::fromLatin1(name)));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    files << file.fileName();
+  }
+  const auto drag = [&](const QStringList& paths, bool drop) {
+    QMimeData data;
+    QList<QUrl> urls;
+    for (const QString& path : paths)
+      urls << QUrl::fromLocalFile(path);
+    data.setUrls(urls);
+    QDragEnterEvent enter({300, 200}, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &enter);
+    QDragMoveEvent move({310, 200}, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &move);
+    if (!drop)
+    {
+      QDragLeaveEvent leave;
+      QCoreApplication::sendEvent(&window, &leave);
+      return enter.isAccepted() && move.isAccepted();
+    }
+    QDropEvent dropped(QPointF(310, 200), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &dropped);
+    return dropped.isAccepted() && dropped.dropAction() == Qt::CopyAction;
+  };
+  auto& system = SystemComponent::Get();
+  QSignalSpy requested(&system, &SystemComponent::localFilesRequested);
+  QVERIFY(drag(files, false));
+  QTest::qWait(600);
+  QCOMPARE(requested.count(), 0);
+  QVERIFY(drag(files, true));
+  QVERIFY(requested.wait(2000));
+  QCOMPARE(page.seen, QStringList());
+  const QVariantList items = system.takeLocalFiles().value("items").toList();
+  QCOMPARE(items.size(), 2);
+  QCOMPARE(items.last().toMap().value("fileName").toString(), QStringLiteral("ep 2.mkv"));
+
+  drag({files.last()}, false);
+  drag({files.last()}, true);
+  QCOMPARE(page.seen, QStringList({"enter", "leave", "enter", "drop"}));
+  QTest::qWait(600);
+  QCOMPARE(requested.count(), 1);
+  window.hide();
+}
+
 void TestWindowManager::testPlaybackSessionPreservesPreexistingFullscreen()
 {
   WindowManager manager;
@@ -770,6 +902,156 @@ void TestWindowManager::testNativePlaybackNormalizesActualWindowsCursor()
   item.setVisible(false);
   QTRY_COMPARE(currentCursor(), pageHandle);
   QVERIFY(!QGuiApplication::overrideCursor());
+}
+
+// Emby stops after hours without input: what the viewer does over the video has to reach its page.
+void TestWindowManager::testInputOverTheVideoReachesThePage()
+{
+  PlayerComponent player;
+  QQuickWindow window;
+  MpvVideoItem item(window.contentItem());
+  item.setSize(QSizeF(320, 180));
+  item.m_player = &player;
+  const auto stop = qScopeGuard([&] { player.m_inPlayback = false; item.m_player = nullptr; });
+  QSignalSpy told(&InputComponent::Get(), &InputComponent::hostInput);
+  const auto key = [&] { QKeyEvent press(QEvent::KeyPress, Qt::Key_F13, Qt::NoModifier); QCoreApplication::sendEvent(&item, &press); };
+  const auto click = [&](QPointF at) { QMouseEvent press(QEvent::MouseButtonPress, at, at, Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier); QCoreApplication::sendEvent(&item, &press); };
+  const auto wheel = [&](QPointF at) { QWheelEvent turn(at, at, QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false); QCoreApplication::sendEvent(&item, &turn); };
+  const auto move = [&](QPointF at) { QHoverEvent over(QEvent::HoverMove, at, at, at); QCoreApplication::sendEvent(&item, &over); };
+
+  key();
+  QCOMPARE(told.size(), 0);                           // nothing plays
+  player.m_inPlayback = true;
+  key();
+  QCOMPARE(told.size(), 1);
+  QCOMPARE(told.at(0).at(0).toStringList(), QStringList{QStringLiteral("unknown")});
+  key(); click({10, 10}); wheel({10, 10}); move({40, 10});
+  QCOMPARE(told.size(), 1);                           // once a minute is enough
+  int expected = 1;
+  const QList<std::function<void()>> ways{key, [&] { click({40, 10}); }, [&] { wheel({40, 10}); }, [&] { move({50, 10}); }};
+  for (const auto& way : ways) {
+    player.m_viewerTold.invalidate();
+    way();
+    QCOMPARE(told.size(), ++expected);
+  }
+  // The scene says the same place again when something moves under a mouse at rest: nobody did that.
+  player.m_viewerTold.invalidate();
+  move({50, 10});
+  QCOMPARE(told.size(), expected);
+}
+
+// Pinyin or kana for one of uosc's search boxes: the embedded mpv never asks the
+// system for an input method, the window with the keyboard has to.
+void TestWindowManager::testSearchBoxTakesInputMethodText()
+{
+  if (QGuiApplication::platformName() != QStringLiteral("windows"))
+    QSKIP("Requires the native GPU-Next window");
+  QQuickWindow window;
+  window.setGeometry(150, 150, 960, 540);
+  PlayerComponent player;
+  MpvVideoItem item(window.contentItem());
+  item.setSize(QSizeF(960, 540));
+  item.setPlayerComponent(&player);
+  QWindow* host = item.m_nativeHostWindow;
+  QVERIFY(host);
+  window.show();
+  QTRY_VERIFY(host->isVisible());
+  player.setVolume(0);
+  const QString root = QStringLiteral(SOURCE_ROOT);
+  item.commandBlocking(QStringList{"load-script", root + "/tests/fixtures/tigerest_text_input_probe.lua"});
+  item.commandBlocking(QStringList{"load-script", root + "/resources/mpv/plugins/uosc.lua"});
+  const auto stop = qScopeGuard([&] { player.stop(); item.setVisible(false); window.hide(); });
+  // Each step says for itself what is missing: a machine without a usable graphics card fails at the second.
+  QVERIFY2(item.commandBlocking(QStringList{"loadfile", "av://lavfi:testsrc2=size=320x180:rate=30"}).metaType() != QMetaType::fromType<ErrorReturn>(), "loadfile was refused");
+  QVERIFY2(QTest::qWaitFor([&] { return item.getProperty("vo-configured").toBool(); }, 15000), "the video output did not open");
+  QTRY_VERIFY_WITH_TIMEOUT(item.getProperty("playback-time").toDouble() > 0.1, 10000);
+
+  const auto query = [&](Qt::InputMethodQuery what) {
+    QInputMethodQueryEvent event(what);
+    QCoreApplication::sendEvent(host, &event);
+    return event.value(what);
+  };
+  const auto key = [&](QEvent::Type type, int code, const QString& text, Qt::KeyboardModifiers modifiers = {}) {
+    QKeyEvent event(type, code, modifiers, text);
+    QCoreApplication::sendEvent(host, &event);
+  };
+  const auto press = [&](int code, const QString& text) {
+    key(QEvent::KeyPress, code, text);
+    key(QEvent::KeyRelease, code, text);
+  };
+  const auto typed = [&] { return item.getProperty("user-data/test/query").toString(); };
+  const auto paused = [&] { return item.getProperty("pause").toBool(); };
+
+  // Whether Windows itself lets an input method into the window with the keyboard.
+  item.focusNativeHost();
+  const bool focused = QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == host; }, 2000);
+  const auto systemTakesInputMethod = [&] {
+    const HWND handle = reinterpret_cast<HWND>(host->winId());
+    const HIMC context = ImmGetContext(handle);
+    if (context)
+      ImmReleaseContext(handle, context);
+    return context != nullptr;
+  };
+
+  // No box: the keys are shortcuts and no input method may swallow them.
+  QCOMPARE(query(Qt::ImEnabled), QVariant(false));
+  if (focused)
+    QVERIFY(!systemTakesInputMethod());
+  else
+    qWarning() << "The window did not get the keyboard: the system's side was not checked";
+
+  QTRY_VERIFY_WITH_TIMEOUT(item.getProperty("user-data/test/ready").toBool(), 10000);
+  item.commandBlocking(QStringList{"script-message", "tigerest-test-search"});
+  QTRY_VERIFY(query(Qt::ImEnabled).toBool());
+  if (focused)
+    QVERIFY(systemTakesInputMethod());
+  // The list of candidates opens at the text cursor, in the box's own line.
+  const QRectF cursor = query(Qt::ImCursorRectangle).toRectF();
+  QVERIFY2(cursor.isValid() && QRectF(0, 0, 960, 540).contains(cursor), "the text cursor lies outside the picture");
+  QVERIFY(cursor.left() > 1 && cursor.top() > 1);
+
+  // Composing shows in the box and searches nothing yet.
+  QInputMethodEvent composing(QStringLiteral("mo'fa"), {{QInputMethodEvent::Cursor, 5, 1}});
+  QCoreApplication::sendEvent(host, &composing);
+  QTRY_COMPARE(item.getProperty("user-data/tigerest/text-preedit/text").toString(), QStringLiteral("mo'fa"));
+  QCOMPARE(item.getProperty("user-data/tigerest/text-preedit/cursor").toInt(), 5);
+  QCOMPARE(typed(), QString());
+  QInputMethodEvent committed;
+  committed.setCommitString(QStringLiteral("魔法少女"));
+  QCoreApplication::sendEvent(host, &committed);
+  QTRY_COMPARE(typed(), QStringLiteral("魔法少女"));
+  QTRY_COMPARE(item.getProperty("user-data/tigerest/text-preedit/text").toString(), QString());
+
+  // The keys that pause and stop playback are letters here; so is a held one.
+  press(Qt::Key_Space, " ");
+  press(Qt::Key_P, "p");
+  press(Qt::Key_Q, "Q");
+  press(Qt::Key_Comma, QStringLiteral("，"));
+  QTRY_COMPARE(typed(), QStringLiteral("魔法少女 pQ，"));
+  press(Qt::Key_Backspace, "\b");
+  QTRY_COMPARE(typed(), QStringLiteral("魔法少女 pQ"));
+  QInputMethodEvent kana;
+  kana.setCommitString(QStringLiteral("まほう𠮷"));
+  QCoreApplication::sendEvent(host, &kana);
+  QTRY_COMPARE(typed(), QStringLiteral("魔法少女 pQまほう𠮷"));
+  QVERIFY(!paused());
+  QVERIFY(item.getProperty("playback-time").toDouble() > 0.1);
+
+  // Something half composed is dropped with the box: its letters are no shortcuts.
+  QInputMethodEvent left(QStringLiteral("p"), {});
+  QCoreApplication::sendEvent(host, &left);
+  press(Qt::Key_Escape, QString(QChar(27)));
+  QTRY_VERIFY(!query(Qt::ImEnabled).toBool());
+  if (focused)
+    QVERIFY(!systemTakesInputMethod());
+  QTRY_COMPARE(item.getProperty("user-data/tigerest/text-preedit/text").toString(), QString());
+  QInputMethodEvent late;
+  late.setCommitString(QStringLiteral("p"));
+  QCoreApplication::sendEvent(host, &late);
+  QTest::qWait(150);
+  QVERIFY(!paused());
+  press(Qt::Key_Space, " ");
+  QTRY_VERIFY(paused());
 }
 
 void TestWindowManager::testNativePlaybackHidesActualWindowsCursor()

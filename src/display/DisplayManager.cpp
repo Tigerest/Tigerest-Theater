@@ -159,6 +159,10 @@ int DisplayManager::findBestMatch(int display, DMMatchMediaInfo& matchInfo)
     if (isRateMultipleOf(matchInfo.m_refreshRate, candidate->m_refreshRate, false))
       weights[candidate->m_id]->m_weight += MATCH_WEIGHT_REFRESH_RATE_MULTIPLE_CLOSE;
 
+    if (matchInfo.m_preferFaster && candidate->m_refreshRate > matchInfo.m_refreshRate * 1.5 &&
+        isRateMultipleOf(matchInfo.m_refreshRate, candidate->m_refreshRate, false))
+      weights[candidate->m_id]->m_weight += MATCH_WEIGHT_REFRESH_RATE_FASTER;
+
     // weight interlacing
     if (candidate->m_interlaced == matchInfo.m_interlaced)
       weights[candidate->m_id]->m_weight += MATCH_WEIGHT_INTERLACE;

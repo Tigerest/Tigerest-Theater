@@ -52,6 +52,17 @@ QStringList filesFromArguments(const QStringList& arguments, const QString& work
   return files;
 }
 
+QStringList droppedVideos(const QList<QUrl>& urls)
+{
+  QStringList files;
+  for (const QUrl& url : urls)
+  {
+    if (url.isLocalFile() && videoExtensions().contains(QFileInfo(url.toLocalFile()).suffix(), Qt::CaseInsensitive))
+      files << url.toLocalFile();
+  }
+  return filesFromArguments(files, QString());
+}
+
 QStringList sorted(QStringList files)
 {
   QCollator collator;

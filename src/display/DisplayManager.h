@@ -69,6 +69,8 @@ public:
 
   float m_refreshRate;
   bool m_interlaced;
+  // Rather twice the rate or more than the rate itself, where the display has it.
+  bool m_preferFaster = false;
 };
 
 // Matching weights
@@ -78,6 +80,8 @@ public:
 #define MATCH_WEIGHT_REFRESH_RATE_MULTIPLE            75
 #define MATCH_WEIGHT_REFRESH_RATE_CLOSE               50
 #define MATCH_WEIGHT_REFRESH_RATE_MULTIPLE_CLOSE      25
+// More than all of the above together.
+#define MATCH_WEIGHT_REFRESH_RATE_FASTER              400
 
 #define MATCH_WEIGHT_INTERLACE 10
 

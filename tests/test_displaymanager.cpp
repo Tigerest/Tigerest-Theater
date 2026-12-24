@@ -1,5 +1,8 @@
 #include <QtTest/QtTest>
+#include <QScopeGuard>
+#include <QWindow>
 #include "../src/display/DisplayManager.h"
+#include "../src/display/DisplayComponent.h"
 #include "../src/settings/SettingsComponent.h"
 #include "../src/settings/SettingsSection.h"
 #include "../src/settings/SettingsValue.h"
@@ -10,8 +13,9 @@ class TestableDisplayManager : public DisplayManager
 public:
   explicit TestableDisplayManager() : DisplayManager(nullptr), m_currentMode(0) {}
 
-  bool setDisplayMode(int, int) override { return true; }
+  bool setDisplayMode(int, int mode) override { m_switches << mode; m_currentMode = mode; return true; }
   int getCurrentDisplayMode(int) override { return m_currentMode; }
+  bool initialize() override { ++m_enumerations; return DisplayManager::initialize(); }
   int getMainDisplay() override { return 0; }
   int getDisplayFromPoint(int, int) override { return 0; }
 
@@ -38,6 +42,9 @@ public:
     }
     m_displays[0]->m_videoModes[id] = mode;
   }
+
+  int m_enumerations = 0;
+  QList<int> m_switches;
 
 private:
   int m_currentMode;
@@ -67,6 +74,8 @@ private slots:
   void testNoSuitableModeReturnsNegative();
   void testFindBestMode();
   void testMultipleRefreshRate();
+  void testPrefersFasterMultiple();
+  void testNothingToRestoreReadsNoModes();
 };
 
 // Helper function: Populates a DisplayManager with some typical display modes.
@@ -225,5 +234,58 @@ void TestDisplayManager::testMultipleRefreshRate()
   QCOMPARE(best, 0);
 }
 
-QTEST_APPLESS_MAIN(TestDisplayManager)
+void TestDisplayManager::testPrefersFasterMultiple()
+{
+  TestableDisplayManager mgr;
+  setupStandardModes(mgr);
+  DMMatchMediaInfo match(23.976f, false);
+  match.m_preferFaster = true;
+  // 60 Hz is no multiple: the rate of the film stays the choice.
+  QCOMPARE(mgr.findBestMatch(0, match), 4);
+  mgr.addMode(6, 1920, 1080, 32, 120.0f, false);
+  QCOMPARE(mgr.findBestMatch(0, match), 6);
+  mgr.addMode(7, 1920, 1080, 32, 119.88f, false);
+  QCOMPARE(mgr.findBestMatch(0, match), 7);
+  mgr.addMode(8, 1280, 720, 32, 47.952f, false);
+  QCOMPARE(mgr.findBestMatch(0, match), 7);
+  match.m_preferFaster = false;
+  QCOMPARE(mgr.findBestMatch(0, match), 4);
+}
+
+// Every playback ends with a restore, mostly of nothing.
+void TestDisplayManager::testNothingToRestoreReadsNoModes()
+{
+  auto& display = DisplayComponent::Get();
+  TestableDisplayManager mgr;
+  setupStandardModes(mgr);
+  QWindow window;
+  window.setGeometry(100, 100, 640, 360);
+  display.setApplicationWindow(&window);
+  display.m_displayManager = &mgr;
+  const auto reset = qScopeGuard([&] { display.setApplicationWindow(nullptr); display.m_displayManager = nullptr; });
+  QSignalSpy told(&display, &DisplayComponent::refreshRateChanged);
+
+  QVERIFY(!display.restorePreviousVideoMode());
+  QCOMPARE(mgr.m_enumerations, 0);
+  QCOMPARE(told.count(), 1); // the overlay still learns of the rate
+  // What is known does not name the current mode (any more): read again, as before.
+  mgr.setCurrentMode(-1);
+  QVERIFY(!display.restorePreviousVideoMode());
+  QCOMPARE(mgr.m_enumerations, 1);
+  // A mode that was switched is put back, by a list that is read anew.
+  mgr.setCurrentMode(4);
+  display.m_lastDisplay = 0;
+  display.m_lastVideoMode = 3;
+  QVERIFY(display.restorePreviousVideoMode());
+  QCOMPARE(mgr.m_enumerations, 2);
+  QCOMPARE(mgr.m_switches, QList<int>{3});
+  QCOMPARE(display.m_lastVideoMode, -1);
+  // Without any display known at the start.
+  mgr.m_displays.clear();
+  mgr.setCurrentMode(-1);
+  QVERIFY(!display.restorePreviousVideoMode());
+  QCOMPARE(mgr.m_enumerations, 3);
+}
+
+QTEST_MAIN(TestDisplayManager)
 #include "test_displaymanager.moc"

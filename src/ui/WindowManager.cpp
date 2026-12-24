@@ -10,13 +10,17 @@
 #include "input/InputComponent.h"
 #include "utils/Utils.h"
 #include "system/SystemComponent.h"
+#include "system/LocalMedia.h"
 
 #include <QCursor>
+#include <QDropEvent>
 #include <QEvent>
+#include <QMimeData>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QDebug>
 #include <QQmlProperty>
+#include <utility>
 
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
@@ -77,6 +81,9 @@ WindowManager::WindowManager(QObject* parent)
     m_initialSize(),
     m_initialScreenSize()
 {
+  m_playbackSessionEnding.setSingleShot(true);
+  m_playbackSessionEnding.setInterval(3000);
+  connect(&m_playbackSessionEnding, &QTimer::timeout, this, &WindowManager::endPlaybackSession);
 #if defined(Q_OS_WIN)
   qApp->installNativeEventFilter(this);
 #endif
@@ -169,8 +176,13 @@ void WindowManager::initializeWindow(QQuickWindow* window)
   // Separate handlers for size and position
   // Use deferred save to ensure windowState is updated before checking
   // (geometry signals fire before state signals during maximize transition)
+  // One save for the width, height and state that change together: while the window is being resized each of them
+  // comes with every step.
   auto scheduleSizeSave = [this]() {
+    if (std::exchange(m_sizeSaveQueued, true))
+      return;
     QTimer::singleShot(0, this, [this]() {
+      m_sizeSaveQueued = false;
       if (m_window) {
         saveWindowSize();
         m_geometrySaveTimer->start();  // Debounced disk sync
@@ -179,7 +191,10 @@ void WindowManager::initializeWindow(QQuickWindow* window)
   };
 
   auto schedulePositionSave = [this]() {
+    if (std::exchange(m_positionSaveQueued, true))
+      return;
     QTimer::singleShot(0, this, [this]() {
+      m_positionSaveQueued = false;
       if (m_window) {
         saveWindowPosition();
         m_geometrySaveTimer->start();  // Debounced disk sync
@@ -428,6 +443,7 @@ void WindowManager::requestPlaybackFullScreen()
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::beginPlaybackSession()
 {
+  m_playbackSessionEnding.stop();   // the session goes on, and remembers what the window was before the first one
   if (!m_window || m_playbackSessionActive)
     return;
 
@@ -446,8 +462,18 @@ void WindowManager::beginPlaybackSession()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+void WindowManager::endPlaybackSessionSoon()
+{
+  if (m_playbackSessionActive && !m_playbackSessionStartedFullScreen && isFullScreen())
+    m_playbackSessionEnding.start();
+  else
+    endPlaybackSession();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::endPlaybackSession()
 {
+  m_playbackSessionEnding.stop();
   if (!m_playbackSessionActive)
     return;
 
@@ -747,6 +773,37 @@ bool WindowManager::nativeEventFilter(const QByteArray& eventType, void* message
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// Videos dropped on the window play in it, whatever page is shown. The page gets everything else.
+bool WindowManager::takesDrop(QEvent* event)
+{
+  switch (event->type())
+  {
+    case QEvent::DragEnter:
+      m_droppedVideos = LocalMedia::droppedVideos(static_cast<QDropEvent*>(event)->mimeData()->urls());
+      break;
+    case QEvent::DragMove:
+      break;
+    case QEvent::DragLeave:
+      return !std::exchange(m_droppedVideos, {}).isEmpty();
+    case QEvent::Drop:
+      if (m_droppedVideos.isEmpty())
+        return false;
+      static_cast<QDropEvent*>(event)->setDropAction(Qt::CopyAction);
+      event->accept();
+      raiseWindow();
+      SystemComponent::Get().openLocalFiles(std::exchange(m_droppedVideos, {}));
+      return true;
+    default:
+      return false;
+  }
+  if (m_droppedVideos.isEmpty())
+    return false;
+  static_cast<QDropEvent*>(event)->setDropAction(Qt::CopyAction);
+  event->accept();
+  return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 bool WindowManager::eventFilter(QObject* watched, QEvent* event)
 {
   if (watched == m_window)
@@ -762,6 +819,8 @@ bool WindowManager::eventFilter(QObject* watched, QEvent* event)
       });
     }
 #endif
+    if (takesDrop(event))
+      return true;
     if (event->type() == QEvent::Enter)
     {
       m_cursorInsideWindow = true;

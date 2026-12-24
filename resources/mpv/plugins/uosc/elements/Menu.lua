@@ -28,6 +28,33 @@ local Element = require('elements/Element')
 ---@class Menu : Element
 local Menu = class(Element)
 
+-- Typing with an input method (Chinese, Japanese). mpv does not ask the system for one in an
+-- embedded window, the host does it: it is told where the text cursor of an open search box
+-- stands, and tells back what is being composed ({text, cursor in bytes}). What is committed
+-- comes as typed characters.
+local TEXT_CURSOR_PROPERTY = 'user-data/tigerest/text-input'
+local preedit = {text = '', cursor = 0}
+local told_text_cursor = nil ---@type string|nil
+
+mp.observe_property('user-data/tigerest/text-preedit', 'native', function(_, value)
+	local text = type(value) == 'table' and value.text or ''
+	local cursor = type(value) == 'table' and tonumber(value.cursor) or 0
+	if text == preedit.text and cursor == preedit.cursor then return end
+	preedit.text, preedit.cursor = text, cursor
+	request_render()
+end)
+
+---@param x number|nil `nil` when no search box is open.
+---@param y? number
+---@param height? number
+local function publish_text_cursor(x, y, height)
+	local id = x and round(x) .. ',' .. round(y) .. ',' .. round(height) or nil
+	if id == told_text_cursor then return end
+	told_text_cursor = id
+	-- Empty rather than deleted: mpv tells nobody that a property is gone.
+	mp.set_property_native(TEXT_CURSOR_PROPERTY, id and {x = round(x), y = round(y), h = round(height)} or {})
+end
+
 ---@param data MenuData
 ---@param callback MenuCallback
 ---@param opts? MenuOptions
@@ -63,6 +90,9 @@ function Menu:close(immediate, callback)
 			menu:tween_stop()
 			return
 		end
+
+		-- Another menu in its place tells its own when it is drawn.
+		if not menu.is_being_replaced then publish_text_cursor(nil) end
 
 		local function close()
 			local on_close = menu.root.on_close -- removed in menu:destroy()
@@ -1792,7 +1822,9 @@ function Menu:render()
 				-- Query/Placeholder
 				local cursor_height_half, cursor_thickness = round(self.font_size * 0.6), round(self.font_size / 12)
 				local cursor_ax = rect.bx + 1
-				if menu.search.query ~= '' then
+				-- What an input method is composing stands underlined at the cursor.
+				local composing = is_current and preedit.text ~= '' and preedit or nil
+				if menu.search.query ~= '' or composing then
 					local opts = {
 						size = self.font_size,
 						color = bgt,
@@ -1802,9 +1834,17 @@ function Menu:render()
 					}
 					local query, cursor = menu.search.query, menu.search.cursor
 					-- Add a ZWNBSP suffix to prevent libass from trimming trailing spaces
-					local head = ass_escape(string.sub(query, 1, cursor)) .. '\239\187\191'
+					local head = ass_escape(string.sub(query, 1, cursor))
 					local tail_no_escape = string.sub(query, cursor + 1)
-					local tail = ass_escape(tail_no_escape) .. '\239\187\191'
+					local tail = ass_escape(tail_no_escape)
+					if composing then
+						local before = string.sub(composing.text, 1, composing.cursor)
+						local after = string.sub(composing.text, composing.cursor + 1)
+						head = head .. '{\\u1}' .. ass_escape(before) .. '{\\u0}'
+						tail = '{\\u1}' .. ass_escape(after) .. '{\\u0}' .. tail
+						tail_no_escape = after .. tail_no_escape
+					end
+					head, tail = head .. '\239\187\191', tail .. '\239\187\191'
 					cursor_ax = math.max(round(cursor_ax - text_width(tail_no_escape, opts)), rect.cx)
 					ass:txt(cursor_ax, rect.cy, 6, head, opts)
 					ass:txt(cursor_ax, rect.cy, 4, tail, opts)
@@ -1834,6 +1874,9 @@ function Menu:render()
 				local input_is_blurred = menu.search_debounce == 'submit' and menu.selected_index
 
 				-- Cursor
+				if is_current and not self.is_closing then
+					publish_text_cursor(cursor_ax, rect.cy - cursor_height_half, cursor_height_half * 2)
+				end
 				local cursor_bx = cursor_ax + cursor_thickness
 				ass:rect(cursor_ax, rect.cy - cursor_height_half, cursor_bx, rect.cy + cursor_height_half, {
 					color = fg,
@@ -1861,6 +1904,7 @@ function Menu:render()
 	end
 
 	-- Active menu
+	if not self.current.search then publish_text_cursor(nil) end
 	draw_menu(self.current, self.ax, 0)
 
 	-- Parent menus

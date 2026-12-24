@@ -29,6 +29,7 @@
 #include "core/ProfileManager.h"
 
 #include "MpvVideoItem.h"
+#include "ConnectionCheck.h"
 #include "PlaybackIdentity.h"
 #include "MpvConfigManager.h"
 #include "MpvConfEditor.h"
@@ -529,6 +530,8 @@ void PlayerComponent::initializeMpv()
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pointer-on-control", MPV_FORMAT_NODE);
 #endif
+  mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/text-input", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "user-data/mpv/console/open", MPV_FORMAT_NODE);
   // uosc shows the mode's button only where the mode exists.
   m_mpv->setPropertyAsync("user-data/tigerest/pro/available", proModeAvailable());
   publishAccent();
@@ -1196,6 +1199,8 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   m_playbackCanceled = false;
   m_playbackError.clear();
+  m_networkError.clear();
+  m_loadedUrl = QUrl(url);
   m_lastPositionUpdate = 0.0;
   m_replacementPending = loadMode == QStringLiteral("replace") && m_inPlayback;
 #ifdef Q_OS_WIN
@@ -1281,6 +1286,14 @@ void PlayerComponent::streamSwitch()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// 设置 → 视频 → NVIDIA RTX 视频超分辨率 and NVIDIA RTX Video HDR, as bits 1 and 2. Off everywhere but on Windows.
+static int rtxSettings()
+{
+  return (SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "rtxVsr").toBool() ? 1 : 0) |
+         (SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "rtxHdr").toBool() ? 2 : 0);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 bool PlayerComponent::switchDisplayFrameRate()
 {
   qDebug() << "Video framerate:" << m_mediaFrameRate << "fps";
@@ -1312,7 +1325,10 @@ bool PlayerComponent::switchDisplayFrameRate()
   m_restoreDisplayTimer.stop();
 
   DisplayComponent* display = &DisplayComponent::Get();
-  if (!display->switchToBestVideoMode(m_mediaFrameRate))
+  // At 23.976 Hz the output spends nearly all its time waiting for the screen, with the graphics device held; the RTX
+  // filter needs the same device for every picture and playback stood still for minutes (reports of 3.2.0.2). The
+  // same PC was well at 120 Hz.
+  if (!display->switchToBestVideoMode(m_mediaFrameRate, rtxSettings() != 0))
   {
     qDebug() << "Switching refresh-rate failed or unnecessary.";
     return false;
@@ -1375,6 +1391,13 @@ void PlayerComponent::onRestoreDisplay()
     return;
   }
 #endif
+
+  // The next episode most likely wants the same rate.
+  if (WindowManager::Get().awaitsNextPlayback())
+  {
+    m_restoreDisplayTimer.start(300);
+    return;
+  }
 
   // If the player will in fact start another file (or is playing one), don't restore.
   if (m_mpv->getProperty( "idle-active").toBool())
@@ -1478,6 +1501,15 @@ void PlayerComponent::updatePlaybackState()
       emit stopped();
       break;
     case State::error:
+      // "loading failed" alone does not tell a server that never answered from a file
+      // that is not there. The log line with the reason came before the end of the file.
+      if (!m_networkError.isEmpty() && m_playbackError == QLatin1String(mpv_error_string(MPV_ERROR_LOADING_FAILED)))
+      {
+        m_playbackError += QStringLiteral(": ") + m_networkError;
+        if (ConnectionCheck::isConnectionFault(m_networkError))
+          ConnectionCheck::run(m_loadedUrl, this, [](const QString& result) { qInfo().noquote() << result; });
+      }
+      m_networkError.clear();
       qInfo() << ("Entering state: error (" + m_playbackError + ")");
       emit error(m_playbackError);
       break;
@@ -1780,6 +1812,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #endif
       m_playbackCanceled = false;
       m_playbackError.clear();
+      m_networkError.clear();
       m_lastPositionUpdate = 0.0;
       m_audioOutputWarningShown = false;
       // A file mpv switches to by itself (a uosc directory entry, a dropped
@@ -1868,8 +1901,15 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           break;
       }
 
+      // Switching the display takes the better part of a second, in which nothing else happens. The window leaves
+      // full screen first, once the page has heard of the end.
+#ifdef Q_OS_MAC
+      constexpr int restoreDisplayDelay = 0;
+#else
+      constexpr int restoreDisplayDelay = 300;
+#endif
       if (!m_streamSwitchImminent)
-        m_restoreDisplayTimer.start(0);
+        m_restoreDisplayTimer.start(restoreDisplayDelay);
       m_streamSwitchImminent = false;
       break;
     }
@@ -1889,6 +1929,18 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         break;
       }
 #endif
+      const bool consoleOpen = strcmp(prop->name, "user-data/mpv/console/open") == 0;
+      if (consoleOpen || strcmp(prop->name, "user-data/tigerest/text-input") == 0)
+      {
+        // Without a node: the property is gone, and with it the box.
+        const QVariant value = prop->format == MPV_FORMAT_NODE
+          ? mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)) : QVariant();
+        if (consoleOpen)
+          emit consoleOpenChanged(value.toBool());
+        else
+          emit textInputChanged(value.toMap());
+        break;
+      }
       if (strncmp(prop->name, "user-data/tigerest/pro/", 23) == 0)
       {
         if (m_proMode && prop->format == MPV_FORMAT_NODE)
@@ -2154,6 +2206,9 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_LOG_MESSAGE:
     {
       auto *msg = static_cast<mpv_event_log_message*>(event->data);
+      if (msg->log_level <= MPV_LOG_LEVEL_ERROR)
+        if (const QString cause = ConnectionCheck::cause(msg->prefix, msg->text); !cause.isEmpty())
+          m_networkError = cause;
 #ifdef Q_OS_WIN
       // mpv can disable a failed VS graph without updating the configured vf
       // list's enabled flag. Its pinned frame-error notification is the native
@@ -4833,6 +4888,17 @@ bool PlayerComponent::userCommand(QString command)
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
+// Emby's page asks "are you still watching" after four hours without input, and stops a minute later. The video covers
+// that question and takes every input itself, so the page is told of it, once a minute at most. "unknown" is what the
+// web players of Emby and Jellyfin send themselves for any input.
+void PlayerComponent::viewerThere()
+{
+  if (!m_inPlayback || (m_viewerTold.isValid() && m_viewerTold.elapsed() < 60000)) return;
+  m_viewerTold.start();
+  InputComponent::Get().sendAction(QStringLiteral("unknown"));
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
 bool PlayerComponent::showOsdText(const QString& text, int durationMs)
 {
 #ifdef Q_OS_WIN
@@ -5622,13 +5688,6 @@ QVariantMap PlayerComponent::proSetVfg(int mode, double requestedFactor)
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
-// 设置 → 视频 → NVIDIA RTX 视频超分辨率 and NVIDIA RTX Video HDR, as bits 1 and 2.
-static int rtxSettings()
-{
-  return (SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "rtxVsr").toBool() ? 1 : 0) |
-         (SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "rtxHdr").toBool() ? 2 : 0);
-}
-
 void PlayerComponent::readRtxSettings(bool force)
 {
   const int settings = rtxSettings();

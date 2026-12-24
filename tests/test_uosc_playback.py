@@ -107,10 +107,15 @@ class UoscPlaybackTests(unittest.TestCase):
     def test_a_menu_stays_when_the_same_episode_is_loaded_again(self):
         # Another quality or codec: the file is replaced, without a stop.
         self.open_menu()
+        self.wait(lambda: self.prop(PAGE) == 'menu', 'the menu as a page')
         self.play('replace')
         time.sleep(.1)
         self.assertEqual(self.prop(MENU), 'test')
         self.assertTrue(self.bindings())
+        self.assertEqual(self.prop(PAGE), 'menu')
+        self.command('script-message', 'close-menu', 'test')
+        self.wait(lambda: not self.prop(PAGE), 'the end of the page')
+        self.assertIsNone(self.prop(MENU))
 
     MESSAGES = ('osd-align-x', 'osd-align-y', 'osd-margin-x', 'osd-margin-y', 'osd-scale',
                 'osd-bar-align-x', 'osd-bar-align-y', 'osd-bar-w', 'osd-bar-h')
@@ -128,9 +133,12 @@ class UoscPlaybackTests(unittest.TestCase):
             self.assertAlmostEqual(float(self.prop('osd-scale')), .64, delta=.01)
         inside()
         for along, size, start, end in (('x', 'w', left, right), ('y', 'h', top, bottom)):
-            part = float(self.prop('osd-bar-' + size)) / 100
-            begin = (float(self.prop('osd-bar-align-' + along)) + 1) / 2 * (1 - part)
-            self.assertTrue(start < begin and begin + part < end, (along, begin, part))
+            # Set after the scale, one by one.
+            def inside_too():
+                part = float(self.prop('osd-bar-' + size)) / 100
+                begin = (float(self.prop('osd-bar-align-' + along)) + 1) / 2 * (1 - part)
+                return start < begin and begin + part < end
+            self.wait(inside_too, 'the bar in the small video, along ' + along)
         # uosc itself moves the margins when its bar comes and goes. That is where they go back to.
         self.command('set', 'osd-margin-y', '99')
         self.wait(lambda: self.prop('osd-margin-y') != '99', 'the place in the video again')

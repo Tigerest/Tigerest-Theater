@@ -110,7 +110,7 @@ void DisplayComponent::monitorChange()
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
-bool DisplayComponent::switchToBestVideoMode(float frameRate)
+bool DisplayComponent::switchToBestVideoMode(float frameRate, bool preferFaster)
 {
   initializeDisplayManager();
 
@@ -134,6 +134,7 @@ bool DisplayComponent::switchToBestVideoMode(float frameRate)
   qDebug() << "Current display:" << currentDisplay << "mode:" << currentMode;
 
   DMMatchMediaInfo matchInfo(frameRate, false);
+  matchInfo.m_preferFaster = preferFaster;
   int bestmode = m_displayManager->findBestMatch(currentDisplay, matchInfo);
   if (bestmode >= 0)
   {
@@ -215,6 +216,19 @@ double DisplayComponent::currentRefreshRate()
 //////////////////////////////////////////////////////////////////////////////////////////////////
 bool DisplayComponent::restorePreviousVideoMode()
 {
+  // Asked after every playback, mostly with nothing to restore. Reading all modes of all displays
+  // holds the GUI thread, for seconds while displays wake up; it is then only done if what is known
+  // does not name the current mode (no display at the start, or a change nobody told of).
+  if (m_displayManager && m_lastVideoMode < 0)
+  {
+    const int display = getApplicationDisplay(true);
+    if (display >= 0 && m_displayManager->getCurrentDisplayMode(display) >= 0)
+    {
+      emit refreshRateChanged();
+      return false;
+    }
+  }
+
   initializeDisplayManager();
 
   if (!m_displayManager)

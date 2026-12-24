@@ -83,6 +83,21 @@ private slots:
     QCOMPARE(entry.value("fileName").toString(), QStringLiteral("100% #2 [x].mp4"));
   }
 
+  void dropsTakeVideosOnly()
+  {
+    QTemporaryDir root;
+    QDir dir(root.path());
+    const QString one = touch(dir, QStringLiteral("第1集 100%.mkv"));
+    const QString two = touch(dir, QStringLiteral("ep 2.MP4"));
+    const QString words = touch(dir, QStringLiteral("ep 2.ass"));
+    dir.mkdir("folder.mkv");
+    const auto url = [](const QString& path) { return QUrl::fromLocalFile(path); };
+    QCOMPARE(LocalMedia::droppedVideos({url(one), url(words), url(two), url(one)}), QStringList({one, two}));
+    QCOMPARE(LocalMedia::droppedVideos({url(words), url(dir.filePath("folder.mkv")), url(dir.filePath("gone.mkv")),
+                                        QUrl("https://example.invalid/a.mkv"), QUrl()}), QStringList());
+    QCOMPARE(LocalMedia::droppedVideos({}), QStringList());
+  }
+
   void dialogOffersVideosFirst()
   {
     const QStringList filters = LocalMedia::dialogFilters();

@@ -9,6 +9,7 @@
 #include <QQuickWindow>
 #include <QRect>
 #include <QScreen>
+#include <QStringList>
 #include <QTimer>
 #include <QWindow>
 #include "core/ComponentManager.h"
@@ -49,6 +50,10 @@ public:
   Q_INVOKABLE void requestPlaybackFullScreen();
   Q_INVOKABLE void beginPlaybackSession();
   Q_INVOKABLE void endPlaybackSession();
+  // The same, where the next episode may follow at once: a window in full screen stays there and waits a little for
+  // beginPlaybackSession(), instead of becoming small and large again between the two.
+  Q_INVOKABLE void endPlaybackSessionSoon();
+  bool awaitsNextPlayback() const { return m_playbackSessionEnding.isActive(); }
 
   // Cursor visibility
   Q_INVOKABLE void setCursorVisibility(bool visible);
@@ -140,6 +145,7 @@ private:
   void connectSettings();
 
   void enforceZoom();
+  bool takesDrop(QEvent* event);
 
   QPointer<QQuickWindow> m_window;
   QQuickItem* m_webView;
@@ -148,6 +154,7 @@ private:
   int m_ignoreFullscreenSettingsChange;
   bool m_cursorVisible;
   bool m_cursorInsideWindow;
+  QStringList m_droppedVideos;               // over the window now, still held by the pointer
   bool m_cursorOverrideActive;
 
   // Window state
@@ -163,6 +170,9 @@ private:
   QRect m_windowedGeometry;                  // Geometry when in Windowed state
   QSize m_pendingClientSize;                 // window-scale asked for in fullscreen
   QTimer* m_geometrySaveTimer;               // Debounced disk sync
+  QTimer m_playbackSessionEnding;            // runs while the next playback is waited for
+  bool m_sizeSaveQueued = false;             // a save of the size waits for the end of this turn of the event loop
+  bool m_positionSaveQueued = false;
 
   // initial size tracking to detect if size changed from default
   QSize m_initialSize;

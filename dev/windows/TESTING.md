@@ -32,7 +32,7 @@ Get-Content build/screen-policy.txt
 node tests/test_community_messages_ui.cjs 'build/output/Tigerest Theater.exe' --webengine
 ```
 
-转场帧间隔：设 `TIGEREST_FRAME_TIMES=<文件>` 启动客户端，主窗口每次 `frameSwapped` 记一行墙钟毫秒（小数三位），由单独线程每 250 ms 写盘；不设置时不启动。这是屏幕实际换上新画面的时间，比页面里的 `requestAnimationFrame` 间隔可靠（页面主线程忙时 rAF 会拉长，合成器上的动画照常走）。不要再用 `QT_LOGGING_RULES=qt.scenegraph.time.renderloop.debug=true` 加 `--log-level debug` 的 "Frame prepared" 计时：调试日志会连带打开诊断上报的日志，日志本身就会拖出卡顿。也不要在录屏的同时测：DXGI 桌面复制会让网页合成掉到 130–180 帧，录屏只用来看画面有没有突变。
+转场帧间隔：设 `TIGEREST_FRAME_TIMES=<文件>` 启动客户端，主窗口每次 `frameSwapped` 记一行墙钟毫秒（小数三位），由单独线程每 250 ms 写盘；不设置时不启动。这是屏幕实际换上新画面的时间，比页面里的 `requestAnimationFrame` 间隔可靠（页面主线程忙时 rAF 会拉长，合成器上的动画照常走）。要知道一帧的时间花在哪里，再设 `TIGEREST_FRAME_PARTS=<文件>`（要和上一个变量一起设）：每帧一行，先是开始时刻，再是到等到交换链、同步完、开始画、画完、交出画面为止的毫秒数；窗口里掉帧时先看第一段（等交换链）。不要再用 `QT_LOGGING_RULES=qt.scenegraph.time.renderloop.debug=true` 加 `--log-level debug` 的 "Frame prepared" 计时：调试日志会连带打开诊断上报的日志，日志本身就会拖出卡顿。也不要在录屏的同时测：DXGI 桌面复制会让网页合成掉到 130–180 帧，录屏只用来看画面有没有突变。
 
 着色器缓存：客户端默认把 GPU 程序缓存放在当前配置的 `GPUCache`，安装版重启后的第一次转场不需要编译。测试用的全新配置副本缓存是空的，第一次转场会多一次约 65 ms 的着色器编译卡顿；要模拟安装版，把 `TIGEREST_WEBENGINE_SHADER_CACHE` 指到临时目录并在多次运行之间保留它（不要指向已安装播放器的配置）。报告第一次转场的数字时注明缓存是冷还是热。
 

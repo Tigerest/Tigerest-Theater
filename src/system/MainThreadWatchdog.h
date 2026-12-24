@@ -36,6 +36,9 @@ public:
   ~MainThreadWatchdog() override;
 
   static bool supported();
+  // Told of every picture the main window has shown, from any thread. The number since a
+  // stall began tells one long wait from a row of short ones, which look alike in the stacks.
+  static void countFrame() { ++s_frames; }
   // Watches the calling thread. Returns false where stack sampling is unsupported.
   bool start(const QString& faultFile, const Options& options);
   bool start(const QString& faultFile) { return start(faultFile, Options()); }
@@ -54,6 +57,8 @@ Q_SIGNALS:
 private:
   void run();
   void beat();
+
+  static inline std::atomic<quint64> s_frames{0};
 
   Options m_options;
   QString m_faultFile;

@@ -8,11 +8,14 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QHoverEvent>
+#include <QInputMethod>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QTimer>
+#include <QTransform>
 #include <QWindow>
 #include <QWheelEvent>
 #include <utility>
@@ -132,6 +135,15 @@ void MpvVideoItem::setPlayerComponent(PlayerComponent* player)
 #elif defined(Q_OS_MACOS)
     connect(m_player, &PlayerComponent::pointerOnControlChanged, this, [this](bool on) { m_pointerOnControl = on; });
 #endif
+
+    connect(m_player, &PlayerComponent::textInputChanged, this, [this](const QVariantMap& cursor) {
+        m_searchCursor = cursor;
+        updateTextInput();
+    });
+    connect(m_player, &PlayerComponent::consoleOpenChanged, this, [this](bool open) {
+        m_consoleOpen = open;
+        updateTextInput();
+    });
 
     // When mpv is ready, give controller to PlayerComponent
     connect(this, &MpvAbstractItem::ready, this, [this]() {
@@ -290,6 +302,25 @@ bool MpvVideoItem::eventFilter(QObject* watched, QEvent* event)
     case QEvent::KeyRelease:
         keyReleaseEvent(static_cast<QKeyEvent*>(event));
         return true;
+    case QEvent::FocusIn:
+        // The page's own text fields leave their place in the window behind.
+        if (m_textInput)
+            QGuiApplication::inputMethod()->setInputItemTransform(QTransform());
+        break;
+    case QEvent::InputMethodQuery: {
+        auto* query = static_cast<QInputMethodQueryEvent*>(event);
+        const auto queries = query->queries();
+        for (uint bit = 1; bit; bit <<= 1) {
+            const auto one = static_cast<Qt::InputMethodQuery>(bit);
+            if (queries.testFlag(one))
+                query->setValue(one, inputMethodQuery(one));
+        }
+        event->accept();
+        return true;
+    }
+    case QEvent::InputMethod:
+        inputMethodEvent(static_cast<QInputMethodEvent*>(event));
+        return true;
     case QEvent::Hide:
         restoreNativeHostCursor();
         break;
@@ -387,6 +418,12 @@ void MpvVideoItem::trackNativeHostCursor()
         restoreNativeHostCursor();
         m_nativeCursorTrackingTimer.stop();
         return;
+    }
+    // mpv's window takes clicks and the wheel on its own thread. Windows says when there was any input.
+    LASTINPUTINFO input{sizeof(LASTINPUTINFO), 0};
+    if (m_player && GetLastInputInfo(&input) && input.dwTime != m_lastInputTick) {
+        m_lastInputTick = input.dwTime;
+        m_player->viewerThere();
     }
     const QPoint globalPosition = QCursor::pos();
     const HWND host = reinterpret_cast<HWND>(m_nativeHostWindow->winId());
@@ -589,8 +626,18 @@ void MpvVideoItem::syncFullscreenToMpv()
         qWarning() << "Unable to synchronize playback fullscreen state:" << result;
 }
 
+// The page is told that somebody is there: it hears nothing of the input over the video by itself.
+void MpvVideoItem::viewerThere()
+{
+    if (m_player)
+        m_player->viewerThere();
+}
+
 void MpvVideoItem::sendMousePosition(const QPointF& position)
 {
+    if (m_player && position != m_pointerAt)
+        m_player->viewerThere();
+    m_pointerAt = position;
     const qreal dpr = window() ? window()->devicePixelRatio() : 1.0;
     const int x = qRound(qBound(0.0, position.x(), width()) * dpr);
     const int y = qRound(qBound(0.0, position.y(), height()) * dpr);
@@ -714,6 +761,7 @@ void MpvVideoItem::mouseMoveEvent(QMouseEvent* event)
 void MpvVideoItem::mousePressEvent(QMouseEvent* event)
 {
     sendMousePosition(event->position());
+    viewerThere();
     const QString button = mouseButtonName(event->button());
     if (!button.isEmpty())
         commandAsync({QStringLiteral("keydown"), button});
@@ -781,6 +829,7 @@ void MpvVideoItem::mouseDoubleClickEvent(QMouseEvent* event)
 void MpvVideoItem::wheelEvent(QWheelEvent* event)
 {
     sendMousePosition(event->position());
+    viewerThere();
     const QPoint delta = event->angleDelta();
     const bool isVerticalWheel = qAbs(delta.y()) >= qAbs(delta.x());
     QString wheel;
@@ -811,6 +860,23 @@ void MpvVideoItem::keyPressEvent(QKeyEvent* event)
         return;
     }
 #endif
+    viewerThere();
+    if (m_textInput) {
+        // Letters, digits and the space bar belong to the open search box,
+        // also those that pause or stop playback otherwise. mpv is told the
+        // character, not the key: Caps Lock and the keyboard's layout count.
+        const QString text = typedText(event);
+        if (!text.isEmpty()) {
+            // The key that opened the box went to mpv, which repeats it itself.
+            const bool repeatedByMpv = event->isAutoRepeat() && !m_localKeys.contains(event->key());
+            if (!repeatedByMpv) {
+                m_localKeys.insert(event->key());
+                typeText(text);
+            }
+            event->accept();
+            return;
+        }
+    }
     if (event->isAutoRepeat()) {
         event->accept();
         return;
@@ -862,7 +928,7 @@ bool MpvVideoItem::runLocalShortcut(const QString& actionId)
     if (local == QStringLiteral("stop")) {
         // An open uosc menu takes the key: Esc closes the menu first.
         const QString menuType = getProperty(QStringLiteral("user-data/uosc/menu/type")).toString();
-        if (!menuType.isEmpty() && menuType != QStringLiteral("undefined"))
+        if (m_consoleOpen || (!menuType.isEmpty() && menuType != QStringLiteral("undefined")))
             return false;
         commandAsync({QStringLiteral("stop")});
         return true;
@@ -889,6 +955,107 @@ bool MpvVideoItem::runLocalShortcut(const QString& actionId)
         return true;
     }
     return false;
+}
+
+QString MpvVideoItem::typedText(const QKeyEvent* event)
+{
+    const QString text = event->text();
+    if (text.isEmpty())
+        return QString();
+    // Ctrl+V and the like are commands. AltGr arrives as Ctrl and Alt together
+    // and types a character.
+    const auto modifiers = event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (modifiers && modifiers != (Qt::ControlModifier | Qt::AltModifier))
+        return QString();
+    for (const uint character : text.toUcs4())
+        if (!QChar::isPrint(character))
+            return QString();
+    return text;
+}
+
+void MpvVideoItem::typeText(const QString& text)
+{
+    // mpv takes any single character for a key's name.
+    for (const uint character : text.toUcs4())
+        if (QChar::isPrint(character))
+            commandAsync({QStringLiteral("keypress"), QString::fromUcs4(reinterpret_cast<const char32_t*>(&character), 1)});
+}
+
+void MpvVideoItem::updateTextInput()
+{
+    const bool wanted = m_consoleOpen || !m_searchCursor.isEmpty();
+    QInputMethod* method = QGuiApplication::inputMethod();
+    if (wanted == m_textInput) {
+        if (wanted)
+            method->update(Qt::ImCursorRectangle);
+        return;
+    }
+    m_textInput = wanted;
+    // Dropping what was being composed can commit it (Windows does): the box
+    // is gone by now, and the letters would run shortcuts.
+    if (!wanted && !m_preedit.isEmpty()) {
+        method->reset();
+        setPreedit(QString(), 0);
+    }
+    setFlag(QQuickItem::ItemAcceptsInputMethod, wanted);
+    if (wanted && m_nativeHostWindow && QGuiApplication::focusWindow() == m_nativeHostWindow)
+        method->setInputItemTransform(QTransform());
+    method->update(Qt::ImQueryAll);
+}
+
+QVariant MpvVideoItem::inputMethodQuery(Qt::InputMethodQuery query) const
+{
+    switch (query) {
+    case Qt::ImEnabled:
+        return m_textInput;
+    case Qt::ImHints:
+        return static_cast<int>(Qt::ImhNone);
+    case Qt::ImCursorRectangle: {
+        // Below the text cursor of the search box. The console draws its line
+        // at the bottom left.
+        const qreal dpr = window() ? window()->devicePixelRatio() : 1.0;
+        if (m_searchCursor.isEmpty())
+            return QRectF(0, qMax(0.0, height() - 40), 1, 20);
+        return QRectF(m_searchCursor.value(QStringLiteral("x")).toDouble() / dpr,
+                      m_searchCursor.value(QStringLiteral("y")).toDouble() / dpr,
+                      1, qMax(1.0, m_searchCursor.value(QStringLiteral("h")).toDouble() / dpr));
+    }
+    case Qt::ImCursorPosition:
+    case Qt::ImAnchorPosition:
+        return 0;
+    case Qt::ImSurroundingText:
+    case Qt::ImCurrentSelection:
+        return QString();
+    default:
+        return MpvAbstractItem::inputMethodQuery(query);
+    }
+}
+
+void MpvVideoItem::inputMethodEvent(QInputMethodEvent* event)
+{
+    event->accept();
+    if (!m_textInput) {
+        setPreedit(QString(), 0);
+        return;
+    }
+    const QString preedit = event->preeditString();
+    qsizetype cursor = preedit.size();
+    for (const QInputMethodEvent::Attribute& attribute : event->attributes())
+        if (attribute.type == QInputMethodEvent::Cursor)
+            cursor = qBound(0, attribute.start, int(preedit.size()));
+    setPreedit(preedit, cursor);
+    typeText(event->commitString());
+}
+
+void MpvVideoItem::setPreedit(const QString& text, qsizetype cursor)
+{
+    if (text.isEmpty() && m_preedit.isEmpty())
+        return;
+    m_preedit = text;
+    // uosc counts bytes.
+    setPropertyAsync(QStringLiteral("user-data/tigerest/text-preedit"),
+                     QVariantMap{{QStringLiteral("text"), text},
+                                 {QStringLiteral("cursor"), int(text.left(cursor).toUtf8().size())}});
 }
 
 void MpvVideoItem::togglePause()

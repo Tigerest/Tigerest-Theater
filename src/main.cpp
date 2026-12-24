@@ -17,9 +17,11 @@
 #include <QJsonDocument>
 #include "ui/RifeStartupDialog.h"
 #include "utils/win/ThreadSampler.h"
+#include "utils/win/WindowBuffers.h"
 #endif
 
 #include "shared/Names.h"
+#include "system/MainThreadWatchdog.h"
 #include "system/SystemComponent.h"
 #include "system/LocalMedia.h"
 #include "Paths.h"
@@ -686,6 +688,7 @@ int main(int argc, char *argv[])
         throw FatalException(QObject::tr("Failed to parse application engine script."));
 
       QQuickWindow* window = Globals::MainWindow();
+      QObject::connect(window, &QQuickWindow::frameSwapped, window, [] { MainThreadWatchdog::countFrame(); }, Qt::DirectConnection);
 #ifdef Q_OS_WIN
       ThreadSampler::recordFramesFromEnvironment(window);
 #endif
@@ -756,6 +759,8 @@ int main(int argc, char *argv[])
       });
     });
 #ifdef Q_OS_WIN
+    if (graphicsApi == QSGRendererInterface::Direct3D11)
+      WindowBuffers::install();
     if (graphicsApi == QSGRendererInterface::Direct3D11 && qEnvironmentVariableIntValue("TIGEREST_COMPOSED_WINDOW") == 1)
       app.installEventFilter(new ComposedWindow(&app));
 

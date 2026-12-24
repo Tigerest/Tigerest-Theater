@@ -119,11 +119,20 @@ private slots:
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
       }
     });
+    // The first sample is written to the file; the second one comes 400 ms later.
+    std::thread pictures([&] {
+      while (!stop && !QFile::exists(faultFile))
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      for (int i = 0; i < 3; ++i)
+        MainThreadWatchdog::countFrame();
+    });
     qInstallMessageHandler(collectMessages);
     holdMainThread(1500);
-    QVERIFY(recovered.wait(3000));
+    const bool ended = recovered.wait(3000);
     stop = true;
     probe.join();
+    pictures.join();
+    QVERIFY(ended);
     qInstallMessageHandler(nullptr);
     watchdog.stop();
 
@@ -151,10 +160,14 @@ private slots:
       if (message.startsWith("Stall stack tid="))
         QCOMPARE(ReportDiagnostics::sanitize(message), message);
     QVERIFY(std::any_of(messages.begin(), messages.end(), [](const QString& message) {
-      return message.startsWith("Main thread unresponsive for") && message.contains("stack sample 1/2");
+      return message.startsWith("Main thread unresponsive for") && message.contains("stack sample 1/2") && message.endsWith(", 0 frames shown since it was noticed");
     }));
+    // The window went on showing pictures between the two samples.
+    QVERIFY2(std::any_of(messages.begin(), messages.end(), [](const QString& message) {
+      return message.startsWith("Main thread unresponsive for") && message.contains("stack sample 2/2") && message.endsWith(", 3 frames shown since it was noticed");
+    }), qPrintable(messages.join("\n").left(4000)));
     QVERIFY(std::any_of(messages.begin(), messages.end(), [](const QString& message) {
-      return message.startsWith("Main thread recovered after");
+      return message.startsWith("Main thread recovered after") && message.endsWith(" ms, 3 frames shown since it was noticed");
     }));
     // The first sample covers more than the watched thread.
     QVERIFY(std::count_if(messages.begin(), messages.end(), [](const QString& message) {

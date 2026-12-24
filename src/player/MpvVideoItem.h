@@ -9,10 +9,12 @@
 #include <QString>
 #include <QVariantMap>
 #include <QTimer>
+#include <QVariant>
 #include <Qt>
 
 class PlayerComponent;
 class QHoverEvent;
+class QInputMethodEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QEvent;
@@ -86,6 +88,8 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
+    void inputMethodEvent(QInputMethodEvent* event) override;
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 private:
     friend class RifePlayerPlayback;
@@ -121,14 +125,31 @@ private:
 #endif
     void sendMousePosition(const QPointF& position);
     void togglePause();
+    void viewerThere();
     QString mouseButtonName(Qt::MouseButton button) const;
     static QString keyName(QKeyEvent* event);
     QString shortcutAction(const QString& key) const;
     bool runLocalShortcut(const QString& actionId);
 
+    // Typing in one of uosc's search boxes or in mpv's console. mpv asks the
+    // system for an input method (--input-ime) only for a window of its own,
+    // never for one embedded with --wid. So the window with the keyboard, the
+    // host or the page's, asks for it here: what is being composed goes to
+    // uosc, which draws it in the box, and what is committed goes to mpv one
+    // character at a time, like typed keys.
+    void updateTextInput();
+    void typeText(const QString& text);
+    void setPreedit(const QString& text, qsizetype cursor);
+    static QString typedText(const QKeyEvent* event);
+    QVariantMap m_searchCursor;     // uosc's text cursor in physical pixels; empty: no box
+    bool m_consoleOpen = false;
+    bool m_textInput = false;
+    QString m_preedit;
+
     PlayerComponent* m_player = nullptr;
     bool m_leftDoubleClickHandledLocally = false;
     bool m_leftDownSent = false;
+    QPointF m_pointerAt;
     // Qt key codes whose press ran a shortcut here; their release is not
     // forwarded to mpv either.
     QSet<int> m_localKeys;
@@ -139,6 +160,7 @@ private:
     QTimer m_nativeCursorIdleTimer;
     QTimer m_nativeCursorTrackingTimer;
     QPointF m_nativeCursorPosition;
+    quint32 m_lastInputTick = 0;
     bool m_nativeCursorInsideHost = false;
     int m_cursorAutohide = 800;    // milliseconds; below 0 it is never hidden
     void setCursorAutohide(const QVariant& value);

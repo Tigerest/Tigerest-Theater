@@ -389,6 +389,8 @@ void MpvVideoItem::installMacInputMonitor()
             doubleClickDown = false;
             return event;
         }
+        // The page never sees what is pressed over mpv's own window: Emby would take the viewer for gone.
+        viewerThere();
 
         // libmpv's Cocoa window has no keyDown handler: the standalone mpv
         // Application normally dispatches keys, but here Qt owns NSApplication.

@@ -316,6 +316,8 @@ void MainThreadWatchdog::run()
   qint64 stalledBeat = 0;
   QDateTime startedAt;
   int nextSample = 0;
+  quint64 framesBefore = 0;
+  const auto framesSince = [&framesBefore] { return s_frames.load() - framesBefore; };
   QStringList firstSample;
   std::unique_lock<std::mutex> lock(m_mutex);
   while (!m_stopping)
@@ -339,13 +341,16 @@ void MainThreadWatchdog::run()
         stalledBeat = beat;
         startedAt = QDateTime::currentDateTimeUtc().addMSecs(beat - now);
         nextSample = 0;
+        // Counted from here on: the first moment at which the stall is known.
+        framesBefore = s_frames.load();
         firstSample.clear();
       }
     }
     if (stalledBeat && beat != stalledBeat)
     {
       const qint64 duration = beat - stalledBeat;
-      qWarning().noquote() << QStringLiteral("Main thread recovered after %1 ms").arg(duration);
+      qWarning().noquote() << QStringLiteral("Main thread recovered after %1 ms, %2 frames shown since it was noticed")
+                                .arg(duration).arg(framesSince());
       // A scanner may hold the file briefly. Left behind, it would be reported
       // again as a stall that never recovered.
       for (int attempt = 0; attempt < 20 && !m_faultFile.isEmpty() && QFile::exists(m_faultFile); ++attempt)
@@ -363,8 +368,8 @@ void MainThreadWatchdog::run()
       const qint64 age = now - stalledBeat;
       const bool allThreads = nextSample == 0;
       const auto stacks = captureStacks(m_mainThreadId, allThreads);
-      qCritical().noquote() << QStringLiteral("Main thread unresponsive for %1 ms; stack sample %2/%3, %4 threads")
-                                 .arg(age).arg(nextSample + 1).arg(m_options.sampleAtMs.size()).arg(stacks.size());
+      qCritical().noquote() << QStringLiteral("Main thread unresponsive for %1 ms; stack sample %2/%3, %4 threads, %5 frames shown since it was noticed")
+                                 .arg(age).arg(nextSample + 1).arg(m_options.sampleAtMs.size()).arg(stacks.size()).arg(framesSince());
       for (const auto& record : stacks)
         qCritical().noquote() << record;
       if (allThreads)

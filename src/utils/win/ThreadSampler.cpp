@@ -438,6 +438,32 @@ void ThreadSampler::recordFramesFromEnvironment(QQuickWindow *window)
     std::lock_guard<std::mutex> guard(lock);
     pending.push_back(at);
   }, Qt::DirectConnection);
+  // TIGEREST_FRAME_PARTS=<file>: per frame of the render thread the start of the frame, then in milliseconds after it
+  // the end of the wait for the swap chain and of the synchronisation, the start and end of the drawing and the end of
+  // the presentation. Only together with TIGEREST_FRAME_TIMES.
+  wchar_t partsPath[MAX_PATH] = {};
+  if (GetEnvironmentVariableW(L"TIGEREST_FRAME_PARTS", partsPath, MAX_PATH))
+  {
+    static FILE *parts = _wfopen(partsPath, L"w");
+    static double at[5];
+    if (parts)
+    {
+      setvbuf(parts, nullptr, _IOFBF, 1 << 20);
+      const auto mark = [](int which) { return [which] { at[which] = wallMs(); }; };
+      QObject::connect(window, &QQuickWindow::beforeFrameBegin, window, [] { at[0] = wallMs(); at[1] = at[2] = 0; }, Qt::DirectConnection);
+      QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, mark(1), Qt::DirectConnection);
+      QObject::connect(window, &QQuickWindow::afterSynchronizing, window, mark(2), Qt::DirectConnection);
+      QObject::connect(window, &QQuickWindow::beforeRendering, window, mark(3), Qt::DirectConnection);
+      QObject::connect(window, &QQuickWindow::afterRendering, window, mark(4), Qt::DirectConnection);
+      QObject::connect(window, &QQuickWindow::frameSwapped, window, [] {
+        const auto part = [](double one) { return one ? one - at[0] : -1; };
+        std::fprintf(parts, "%.3f %.3f %.3f %.3f %.3f %.3f\n", at[0], part(at[1]), part(at[2]), part(at[3]), part(at[4]), part(wallMs()));
+        static int count = 0;
+        if (++count % 64 == 0)
+          std::fflush(parts);
+      }, Qt::DirectConnection);
+    }
+  }
   std::thread([file = std::wstring(path)] {
     FILE *out = _wfopen(file.c_str(), L"w");
     if (!out)

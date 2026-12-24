@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QVariantList>
 
 // Video files on this computer, opened from the command line, a second launch
@@ -17,6 +18,8 @@ QStringList dialogFilters();
 // file:// URLs. Relative paths resolve against workingDirectory. Absolute,
 // native separators, in the given order, without duplicates.
 QStringList filesFromArguments(const QStringList& arguments, const QString& workingDirectory);
+// The videos among what is dropped on the window, by their extensions; empty when there is none.
+QStringList droppedVideos(const QList<QUrl>& urls);
 // A batch in file-name order, numbers compared by value ("第2集" before "第10集").
 QStringList sorted(QStringList files);
 // The videos in a file's folder in that order, including the file itself even
