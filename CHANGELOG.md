@@ -1,5 +1,28 @@
 # 更新记录
 
+## v3.3.9 — 2026-12-24
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.3.9 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.9/TigerestTheater-3.3.9-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.3.9 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.9/TigerestTheater-3.3.9-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.8 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.3.9 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.9/TigerestTheater-3.3.9-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.8 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+只更新 Windows 和 Mac，主要修好 3.3.8 首页「今日放送」空白的问题；下面各条主要是连接 Emby、开着「原生页面」（默认开着）时的情况。Android 和 iPhone／iPad 停在 3.3.8，Apple TV 停在 3.3.7，它们没有用上 3.3.8 的新页面，不受影响。完整说明见[发布说明](docs/releases/2026-12-24-v3.3.9.md)。
+
+- **「今日放送」空白：** 3.3.8 的新首页上，今天明明有番剧播出，这一栏却只有标题，下面是空的。现在正常列出。
+- **「今日放送」跟着时间和片库走：** 首页一直开着时，过了播出时间会改成「已播出」，到了第二天会换成当天的节目；新一集入库或标记看过以后也会更新。播出时间资料读得很慢时，如果电脑里存着本季度上次读到的，等 2 秒就先按它显示。
+- **首页：** 首页或作品页开着时服务器换了连接地址，页面不再停住不响应；换另一个账号登录后，海报上不会再出现上一个账号的「几集未看」。
+- **作品页：** 同一部作品先后打开过几次，再一步步退回去时，季和选集是当时的样子，点选集不会播错集；「演职人员」「章节」这些部分也一样。
+- **海报墙：** 同一个媒体库的海报墙先后打开过几次，再一步步退回去时，看到的是当时的筛选结果；筛选面板开着时片库有更新，选项会跟着更新；读取失败时，方向键能走到「重试」。
+- **动画和窗口大小：** 长的一季往下滚动后切换网格和列表、首页下面那一排横着滚动后换媒体库、海报墙上方的已选条件增减时，卡片和标签滑到新位置，不再一下子跳过去；改变窗口大小时，首页的几排和作品页的按钮、选集直接到位，不再盖住文字；列表换了位置而鼠标没动时，高亮落到鼠标下面的那一项。
+- **网页版首页**（关掉了「原生页面」，或者连接 Jellyfin 时）：服务器换了连接地址，页面同样不再停住；连接 Emby 时，「今日放送」也跟着时间更新。
+
+**验证：** Windows 整套测试 234 项，233 项通过；没通过的 1 项和专业模式的 RTX Video HDR 有关，同样环境下 3.3.8 也通不过。Mac 198 项都通过（1 项先超时，单独重跑通过）。另外由脚本操作这次发布的 Windows 客户端，连一台真实的 Emby 4.10.3，逐页打开检查，「今日放送」正常列出；没有播放影片，也没有改动服务器上的东西。Mac 没有连过真实服务器。没有人用手试过这一版。
+
 ## v3.3.8 — 2026-12-24
 
 | 平台 | 安装包 | 系统要求 |
