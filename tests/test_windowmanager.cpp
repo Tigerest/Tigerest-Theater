@@ -618,7 +618,9 @@ void TestWindowManager::testNextEpisodeKeepsRefreshRate()
   manager.m_playbackSessionEnding.start(60000);
   player.onRestoreDisplay();
   QVERIFY(player.m_restoreDisplayTimer.isActive());
-  QVERIFY(player.m_restoreDisplayTimer.remainingTime() <= 300);
+  // It looks again after 300 ms; a coarse timer may come up to 5% later.
+  QCOMPARE(player.m_restoreDisplayTimer.interval(), 300);
+  QVERIFY(player.m_restoreDisplayTimer.remainingTime() <= 320);
 }
 
 // The page below takes every drop it is given; the videos must not reach it, and all else must.
