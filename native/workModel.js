@@ -172,7 +172,7 @@
     // ---- the model -------------------------------------------------------------
 
     // Everything outside comes in through `host`:
-    //   send(topic, data)   session() → {api, server, user, key} | null   play(options, signal)
+    //   send(topic, data)   session() → {api, server, user, address, key} | null   play(options, signal)
     //   sources(item) → Promise<[MediaSource]>   settings() → Promise<Emby's user settings> | null
     //   from(item) → {id?, text} | null: the page underneath   known(id) → item | null   read(items)
     //   screen() → {width, ratio}   watch() → bool   module(path) → Promise   now()
@@ -188,6 +188,9 @@
         session() {
             const now = this.host.session();
             if ((now?.key || null) !== this.key) { this.reset(); this.key = now?.key || null; }
+            // The same server at another address: the pages stay.
+            else if (now && now.address !== this.address) for (const page of this.pages.values()) page.api = now.api;
+            this.address = now?.address;
             return now;
         }
         reset() {
@@ -253,11 +256,16 @@
             }
         }
 
+        // The native page may have shown another visit meanwhile, of the same work or of another episode of the show: then all is told anew.
+        shares(page) {
+            const episode = page.item.Type === 'Episode';
+            return [...this.pages.values()].some(other => other !== page && (other.id === page.id || episode && other.item.Type === 'Episode' && other.parent === page.parent));
+        }
         // The page is about to show. `item` is what a list said of it, or null.
         before(view, id, item) {
             if (!this.session()) return;
             const page = this.pages.get(view);
-            if (page?.id === String(id)) { this.active = page; page.sent.open = null; return this.sync(page, 'open'); }
+            if (page?.id === String(id)) { this.active = page; page.sent = this.shares(page) ? {} : {...page.sent, open: null}; return this.sync(page, 'open'); }
             this.forget(view);
             item = item || this.find(id);
             if (!item || String(item.Id) !== String(id) || !TYPES.has(item.Type)) return;
@@ -942,7 +950,7 @@
         const api = services?.manager?.currentApiClient?.() || window.ApiClient;
         try {
             const server = String(api.serverId() || ''), user = api.getCurrentUserId();
-            return user ? {api, server, user, key: JSON.stringify([api.serverAddress?.() || '', server, user])} : null;
+            return user ? {api, server, user, address: api.serverAddress?.() || '', key: JSON.stringify([server, user])} : null;
         } catch (_) { return null; }
     }
     // The page underneath, for the line that leads back.

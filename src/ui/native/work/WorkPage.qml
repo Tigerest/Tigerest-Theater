@@ -133,12 +133,13 @@ FocusScope {
         episodes = told; order = said.order; count = said.count && said.count.total ? said.count.text : "";
         aim();
         if (!pane.item) { layout = said.layout; return }
-        if (layout !== said.layout) { if (was && !moved) { pane.item.lay(() => { layout = said.layout }); return } layout = said.layout }
+        if (layout !== said.layout) { if (was && !moved) { pane.item.lay(() => { layout = said.layout }); if (equal) return } else layout = said.layout }
         if (equal && !moved) { pane.item.touched(changed); return }
-        // What is new comes in at the top of the season, not somewhere in its middle.
-        if (was && (moved || said.reason === "order") && scroll.contentY > stuckFrom) scroll.jumpTo(stuckFrom);
         if (!moved && changed.length) pane.item.touched(changed);
+        const away = was && (moved || said.reason === "order") && scroll.contentY > stuckFrom;
         pane.item.show(ids, was ? said.reason === "open" ? "season" : said.reason : "open");
+        // What is new comes in at the top of the season, not somewhere in its middle.
+        if (away) scroll.jumpTo(stuckFrom);
     }
     // Where "find it" goes: only worth a button when it is not in sight anyway.
     function aim() {
@@ -181,11 +182,12 @@ FocusScope {
         const key = view.itemId + " " + view.viewId;
         if (key === seen || !view.itemId) return;
         seen = key;
-        const last = Ui.last;
-        if (last["work.open"] && told !== last["work.open"] && mine(last["work.open"])) open(last["work.open"]);
+        const last = Ui.last, head = last["work.open"], faster = head && head.view === view.viewId && head.id === view.itemId;
+        if (head && told !== head && mine(head)) open(head);
         if (last["work.seasons"] && !seasons) hearSeasons(last["work.seasons"]);
         if (last["work.next"] && !next) hearNext(last["work.next"]);
         if (last["work.episodes"] && !episodes) hearEpisodes(last["work.episodes"]);
+        if (faster) get();                         // what was told of this view before its word came is not told again
     }
     property var viewBefore
     onViewChanged: {
@@ -390,11 +392,15 @@ FocusScope {
     function openPerson(row) { run(row.open) }
     function load(name, again) {
         if (view.viewId === undefined) return;     // it asks again when that is known
+        const from = view.viewId;
         slowPart = false; partly.restart();
-        const all = Object.assign({}, sections); all[name] = Object.assign({title: "", rows: [], media: []}, again ? {} : all[name], {section: name, state: "loading"}); sections = all;
-        Ui.call("work.load", again ? {view: view.viewId, section: name, again: true} : {view: view.viewId, section: name}, ok => {
-            if (ok || !page.sections[name] || page.sections[name].state !== "loading") return;
-            const all = Object.assign({}, page.sections); all[name] = Object.assign({}, all[name], {state: "failed"}); page.sections = all;
+        const all = Object.assign({}, sections); all[name] = Object.assign({title: "", rows: [], media: []}, again ? {} : all[name], {section: name, view: view.viewId, state: "loading"}); sections = all;
+        Ui.call("work.load", again ? {view: view.viewId, section: name, again: true} : {view: view.viewId, section: name}, (ok, result) => {
+            if (!page) return;                         // given up meanwhile
+            // What the web page told of this view before it does not tell again: its answer has it.
+            if (ok && result && result.section === name && page.view.viewId === from && page.sections[name] && page.sections[name].state === "loading") return page.hearSection(result);
+            if (ok || page.view.viewId !== from || !page.sections[name] || page.sections[name].state !== "loading") return;
+            const all = Object.assign({}, page.sections); all[name] = Object.assign({}, all[name], {state: "failed", rows: [], media: []}); page.sections = all;
         });
     }
     function choose(id) {
@@ -469,8 +475,11 @@ FocusScope {
     }
     // Something came that needs more or less room than was kept for it.
     property real roomBefore: 0
-    onTabsAtChanged: { const was = roomBefore; roomBefore = tabsAt; if (was && !unfolds && told && Math.abs(tabsAt - was) < 260 && width === widthBefore && now.known) slide(was + slip - tabsAt); widthBefore = width }
-    property real widthBefore: 0
+    onTabsAtChanged: { const was = roomBefore; roomBefore = tabsAt; if (was && !unfolds && told && Math.abs(tabsAt - was) < 260 && !sized && now.known) slide(was + slip - tabsAt) }
+    property bool sized: false                     // one new size moves them several times, the last ones with the next frame
+    onWidthChanged: { sized = true; settling.restart() }
+    onHeightChanged: { sized = true; settling.restart() }
+    Timer { id: settling; interval: 100; onTriggered: page.sized = false }
 
     // ---- The large picture -----------------------------------------------------------------------
     Item {
@@ -598,7 +607,7 @@ FocusScope {
                         id: stripSwipe
                         z: -1; x: strip.contentX; width: strip.width; height: strip.height
                         sideways: true; takes: by => strip.long_
-                        function put(by) { strip.cancelFlick(); strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX + by)) }
+                        function put(by) { strip.cancelFlick(); strip.led = true; strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX + by)) }
                         onStroked: by => put(by)
                         onNotched: by => put(by * 100)
                     }
@@ -609,7 +618,11 @@ FocusScope {
                         onChosen: id => page.choose(id)
                     }
                     readonly property Item on: tabs.mark.on
-                    onOnChanged: if (on && long_) Qt.callLater(() => { if (strip.on) strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.on.x - (strip.width - strip.on.width) / 2)) })
+                    readonly property real wished: on && long_ ? Math.max(0, Math.min(contentWidth - width, on.x - (width - on.width) / 2)) : 0
+                    property bool led: false                   // moved by hand: it stays there until another tab is chosen
+                    onMovementStarted: led = true
+                    onWishedChanged: contentX = led ? Math.max(0, Math.min(contentX, contentWidth - width)) : wished
+                    onOnChanged: Qt.callLater(() => { strip.led = false; strip.contentX = strip.wished })
                     Behavior on contentX { enabled: !strip.moving && !stripSwipe.running; NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutCubic } }
                 }
                 SeasonBar {

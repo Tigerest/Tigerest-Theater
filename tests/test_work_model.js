@@ -266,6 +266,21 @@ test('leaving and coming back', async () => {
     home.signOut(); await assert.rejects(home.call('work.get', {view: 1}), {code: 'gone'}, 'nothing of a user stays');
 });
 
+test('going back to an older visit of the same work', async () => {
+    // The native side has one page for a work, whichever visit is in front: what the newer one told stands there.
+    const home = open({data: library(), works: library.works()}); let shown;
+    const hear = () => { shown = page(home.take().filter(one => one.data.id === 'show'), shown); return [shown.open.view, shown.seasons.view, shown.seasons.selected, shown.next.view, shown.episodes.view, shown.episodes.season, shown.episodes.rows.length, shown.episodes.rows[0].play[1].view, shown.sections.similar.view]; };
+    await home.visit('show'); await home.call('work.season', {season: 'show-s2'}); await home.call('work.load', {section: 'similar'});
+    assert.deepEqual(hear(), [1, 1, 'show-s2', 1, 1, 'show-s2', 12, 1, 1]);
+    await home.visit('film', {viewId: 2}); await home.visit('show', {viewId: 3}); await home.call('work.load', {view: 3, section: 'similar'});
+    assert.deepEqual(hear(), [3, 3, 'show-s1', 3, 3, 'show-s1', 28, 3, 3], 'opened anew it begins where one watches');
+    await home.visit('film', {viewId: 2, isBack: true}); home.api.asked.length = 0; await home.visit('show', {viewId: 1, isBack: true});
+    assert.deepEqual(hear(), [1, 1, 'show-s2', 1, 1, 'show-s2', 12, 1, 1], 'the season that was chosen in this visit'); assert.equal(home.api.asked.some(one => one[0] === 'similar'), false, 'from memory');
+    // Asked for again it says nothing new. Whoever asks finds it in the answer (WorkPage.qml, load()).
+    const similar = await home.call('work.load', {view: 1, section: 'similar'}); assert.deepEqual(home.take(), []);
+    assert.deepEqual([similar.section, similar.view, similar.state, similar.rows.length], ['similar', 1, 'ready', 8]);
+});
+
 test('the other tabs are read when they are asked for', async () => {
     const home = await start('show'); home.take(); home.api.asked.length = 0;
     const people = await home.call('work.load', {section: 'people'}); assert.deepEqual(home.api.asked, []);
@@ -322,6 +337,21 @@ test('the comments: their number, and a message that leads to one', async () => 
     const model = home.Model._model; model.discussed('other', 5, true); assert.deepEqual(home.take(), []);
     model.discussed('show', 128, false); assert.equal(last(home.take(), 'work.change').set.tabs[1].count, '128');
     model.discussed('show', 128, true); assert.deepEqual(home.take().map(one => [one.topic, one.data.show, one.data.set]), [['work.change', 'comments', undefined]]);
+});
+
+test('back at an episode whose native page went on to another episode of the show', async () => {
+    const home = open({data: library()}), topics = () => home.take().map(one => one.topic);
+    await home.visit('show-s1-e4'); await home.visit('show-s1-e5', {viewId: 2}); await home.call('work.season', {view: 2, season: 'show-s2'}); home.take();
+    await home.visit('show-s1-e4', {isBack: true}); const told = topics();
+    assert.ok(told.includes('work.seasons') && told.includes('work.episodes'), told.join(' '));
+});
+
+test('the server is reached at another address while the page is open: it goes on, with pictures from there', async () => {
+    const home = await start('film'), pictures = list => [...new Set(JSON.stringify(list).match(/http:\/\/[^/"]+/g))]; home.take();
+    home.api.address = 'http://other.invalid';
+    assert.equal((await home.call('work.play', {view: 1, what: 'main'})).accepted, true);
+    assert.equal((await home.call('work.get', {view: 1})).view, 1);
+    const list = home.take(); assert.ok(list.some(one => one.topic === 'work.open')); assert.deepEqual(pictures(list), ['http://other.invalid']);
 });
 
 test('without the native pages nothing of this runs', async () => {

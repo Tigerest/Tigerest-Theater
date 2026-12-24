@@ -56,7 +56,7 @@ Item {
             contentItem: Item {
                 Icon { id: arrow; anchors.verticalCenter: parent.verticalCenter; x: 2 - (parent.parent.hot && Theme.motion !== 2 ? 3 : 0); width: 15; height: 15; name: "return"; color: words.color; Behavior on x { NumberAnimation { duration: Theme.time(220, "move"); easing.type: Easing.OutBack } } }
                 Label { id: words; visible: !mark.visible; x: 26; width: parent.width - 26; height: parent.height; text: parent.parent.text; font.pixelSize: 14; weight: Font.Medium; color: parent.parent.hot ? Theme.text : "#c1c9d6"; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
-                Picture { id: mark; visible: head.now.pictures.logoFor === "back" && !failed; x: 26; y: -5; height: 38; width: aspect > 0 ? Math.min(260, height * aspect) : 160; contain: true; source: visible ? head.now.pictures.logo : "" }
+                Picture { id: mark; visible: head.now.pictures.logoFor === "back" && !failed; x: 26; y: -5; height: 38; width: aspect > 0 ? Math.min(260, height * aspect) : 160; contain: true; source: head.now.pictures.logoFor === "back" ? head.now.pictures.logo : "" }
             }
         }
     }
@@ -90,7 +90,7 @@ Item {
             id: drawn
             visible: head.now.pictures.logoFor === "title" && !failed && head.now.pictures.logo.length > 0
             height: Math.round(Theme.scaled(70, 7.4, 150)); width: aspect > 0 ? Math.min(head.wordsWide * .8, height * aspect) : head.wordsWide * .5
-            contain: true; source: visible ? head.now.pictures.logo : ""
+            contain: true; source: head.now.pictures.logoFor === "title" ? head.now.pictures.logo : ""
             Accessible.role: Accessible.Heading; Accessible.name: title.named
         }
         Skeletons { visible: head.page.waits && head.page.slow && !title.named; width: head.wordsWide * .55; line: Math.round(head.letters * .9); share: 1 }

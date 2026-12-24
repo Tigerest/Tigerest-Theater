@@ -1,0 +1,22 @@
+[
+ {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 9000}, {"wait": 300},
+ {"eval": "(Ui.last.known = {}, Ui.last.late = [], Ui.last.holds = true, Ui.heard.connect((topic, data) => { if (topic === 'work.section' && data.state !== 'loading') Ui.last.known[data.view + data.section] = data }), Ui.last.call = (method, args, done) => { if (method === 'work.play') Ui.last.plays = args.what + ' ' + args.view; const known = Ui.last.known[args.view + args.section]; if (method !== 'work.load' || !known && !Ui.last.holds) return nativePages.call(method, args, done); Ui.last.late.push(ok => !ok ? done(false, {code: 'timeout'}) : known ? done(true, known) : nativePages.call(method, args, done)); return '' }, Ui.host = new Proxy(nativePages, {get: (host, name) => name === 'call' ? Ui.last.call : host[name]}), 1)", "is": 1},
+ {"eval": "(Ui.last.answer = () => Ui.last.late.splice(0).forEach(answer => answer(true)), Ui.last.loads = () => Object.values(page.sections).filter(one => one.state === 'loading').length, Ui.last.of = name => page.sections[name] ? page.sections[name].state + ' ' + page.sections[name].view : 'not asked for', Ui.last.came = id => keyNow === 'work:' + id && pending === null && !flyer.flying && page.now.known && page.clock === 1000 && page.opacity === 1, 1)", "is": 1},
+
+ {"eval": "(openItem({id: 'film', type: 'Movie', title: '海边的最后一班车'}), 1)", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "page.view.viewId + ' ' + Ui.last.late.length", "is": "12 1"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')"},
+ {"eval": "(openItem({id: 'film', type: 'Movie', title: '海边的最后一班车'}), 1)", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "page.view.viewId + ' ' + Ui.last.late.length", "is": "13 2"},
+ {"eval": "(Ui.last.late.shift()(false), page.sections.people.state)", "is": "loading"}, {"wait": 100}, {"eval": "named(stage, 'people-notice') === null", "is": true}, {"eval": "Ui.last.answer()"}, {"until": "page.sections.people.state", "is": "ready"}, {"until": "row.name", "in": "person-person-0", "is": "林见"}, {"eval": "Ui.last.holds = false", "is": false},
+
+ {"click": "tab-chapters"}, {"until": "Ui.last.of('chapters')", "is": "ready 13"}, {"wait": 500}, {"click": "chapters-900000000"}, {"until": "Ui.last.plays", "is": "chapter 13"}, {"click": "tab-related"}, {"until": "Ui.last.of('similar')", "is": "ready 13"},
+ {"eval": "(openItem({id: 'alike-0', type: 'Series', title: '雪国的邮差'}), 1)", "is": 1}, {"until": "Ui.last.came('alike-0')"},
+ {"eval": "(openItem({id: 'film', type: 'Movie', title: '海边的最后一班车'}), 1)", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "page.view.viewId", "is": 15}, {"until": "Ui.last.of('people')", "is": "ready 15"},
+ {"click": "tab-chapters"}, {"until": "Ui.last.of('chapters')", "is": "ready 15"}, {"wait": 500}, {"click": "chapters-900000000"}, {"until": "Ui.last.plays", "is": "chapter 15"}, {"click": "tab-related"}, {"until": "Ui.last.of('similar')", "is": "ready 15"},
+
+ {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('film')"}, {"eval": "page.view.viewId + ' ' + page.tab", "is": "13 related"},
+ {"eval": "Ui.last.of('similar')", "is": "loading 13"}, {"until": "block.rows.length", "in": "similar-alike-0", "is": 5}, {"eval": "Ui.last.answer()"}, {"until": "Ui.last.of('similar') + ' ' + Ui.last.loads()", "is": "ready 13 0"},
+ {"click": "tab-chapters"}, {"wait": 500}, {"eval": "Ui.last.answer()"}, {"until": "Ui.last.of('chapters') + ' ' + Ui.last.loads()", "is": "ready 13 0"}, {"click": "chapters-900000000"}, {"until": "Ui.last.plays", "is": "chapter 13"}, {"shot": "back"},
+
+ {"eval": "(openItem({id: 'show-s1-e4', type: 'Episode', title: '山的那一边'}), 1)", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"}, {"click": "tab-cast"}, {"until": "Ui.last.of('people')", "is": "empty 16"},
+ {"eval": "(Ui.last.page = page, openItem({id: 'show-s1-e5', type: 'Episode', title: '雨停之前'}), 1)", "is": 1}, {"until": "Ui.last.came('show-s1-e5')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show-s1-e4')"}, {"eval": "page === Ui.last.page", "is": true},
+ {"click": "tab-cast"}, {"until": "Ui.last.late.length", "is": 1}, {"eval": "Ui.last.answer()"}, {"until": "Ui.last.of('people') + ' ' + Ui.last.loads()", "is": "empty 16 0"}
+]

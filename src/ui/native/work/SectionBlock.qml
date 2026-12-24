@@ -15,7 +15,7 @@ Item {
     readonly property var told: page.sections[name] || null
     readonly property var rows: told && told.rows || []
     readonly property string phase: told ? told.state : ""
-    readonly property bool some: rows.length > 0 || phase === "ready" && name === "info" && told.media.length > 0
+    readonly property bool some: rows.length > 0 || name === "info" && !!told && (told.media || []).length > 0
     readonly property bool people: name === "people"
     readonly property bool info: name === "info"
     readonly property bool wide: name === "chapters" || rows.length > 0 && rows[0].shape === "wide" || name === "extras" || name === "parts" || name === "upcoming"
@@ -37,7 +37,7 @@ Item {
     onWantedChanged: if (wanted) read()
     onNameChanged: if (wanted) read()
     Component.onCompleted: if (wanted) read()
-    function read(again) { if (again || !told) page.load(name, again === true) }
+    function read(again) { if (again || !told || told.view !== page.view.viewId) page.load(name, again === true) }
     readonly property string of: page ? page.itemId + " " + page.view.viewId : ""
     onOfChanged: if (wanted) Qt.callLater(read)
 

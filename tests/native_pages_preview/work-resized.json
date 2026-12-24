@@ -7,5 +7,10 @@
   {"click": "episodes-order"}, {"wait": 80}, {"size": [1600, 900]}, {"wait": 1000}, {"click": "segment-list"}, {"wait": 80}, {"size": [1280, 720]}, {"wait": 1000},
   {"eval": "page.layout + page.order", "is": "listdesc"}, {"click": "segment-grid"}, {"wait": 80}, {"size": [1600, 900]}, {"wait": 1000},
   {"eval": "page.layout + page.order", "is": "griddesc"}, {"click": "tab-cast"}, {"wait": 60}, {"size": [900, 900]}, {"wait": 900}, {"click": "tab-episodes"},
-  {"size": [1600, 900]}, {"wait": 1500}, {"still": 0, "ms": 600}
+  {"size": [1600, 900]}, {"wait": 1500}, {"still": 0, "ms": 600},
+  {"eval": "(page.slipChanged.connect(() => { Ui.last.most = Math.max(Ui.last.most, Math.abs(page.slip)) }), 1)", "is": 1},
+  {"eval": "Ui.last.most = 0", "is": 0}, {"size": [1024, 720]}, {"wait": 500}, {"eval": "Ui.last.most < 6 ? 'in their place' : Math.round(Ui.last.most) + ' px beside it'", "is": "in their place"},
+  {"eval": "Ui.last.most = 0", "is": 0}, {"size": [1920, 1040]}, {"wait": 500}, {"eval": "Ui.last.most < 6 ? 'in their place' : Math.round(Ui.last.most) + ' px beside it'", "is": "in their place"},
+  {"eval": "Ui.last.most = 0", "is": 0}, {"size": [1920, 700]}, {"wait": 500}, {"eval": "Ui.last.most < 6 ? 'in their place' : Math.round(Ui.last.most) + ' px beside it'", "is": "in their place"},
+  {"eval": "(Ui.last.most = 0, Ui.hear('work.change', {view: page.view.viewId, id: 'show', set: {tagline: '春天到来之前，她们还有很长的路要走。'}}), 1)", "is": 1}, {"wait": 500}, {"eval": "Ui.last.most > 20 ? 'they glide' : 'at once'", "is": "they glide"}
 ]

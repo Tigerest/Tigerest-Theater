@@ -36,21 +36,22 @@ Item {
     function yOf(index) { return Math.floor(index / columns) * (cellHigh + gapY) }
     readonly property alias flow: flow
 
-    // Another season (or the first): what is new rises in a wave. The page has been scrolled to its place before.
+    // Another season (or the first): what is new rises in a wave. The list is told before the page is put to another place
+    // for it, also by its new height: what is in sight sets out from where it is on the screen.
     function show(list, how) {
+        flow.show(list, how === "open" ? FlowRepeater.Enter : FlowRepeater.Reorder);
         ids = list;
         at = Math.max(0, Math.min(at, list.length - 1));
         const now = Math.max(0, list.findIndex(id => page.rows[id] && (page.rows[id].current || page.rows[id].next)));
         if (how !== "data") at = now;
-        flow.show(list, how === "open" ? FlowRepeater.Enter : how === "data" ? FlowRepeater.Reorder : FlowRepeater.Reorder);
     }
     // The one that is at the top of the page stays there.
     function lay(then) {
         const before = stillWidth, seen = page.scroll.contentY + page.stuckAt - start, first = seen > 0 ? Math.min(ids.length - 1, Math.floor(seen / (cellHigh + gapY)) * columns) : -1;
+        flow.show(ids, FlowRepeater.Reorder);
         then();
         if (first > 0) page.scroll.jumpTo(start + yOf(first) - page.stuckAt - 8);
         if (stillWidth !== before) relaid(before);
-        flow.show(ids, FlowRepeater.Reorder);
     }
 
     // ---- What a card asks for ----------------------------------------------------------------
