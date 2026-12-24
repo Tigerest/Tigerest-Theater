@@ -297,7 +297,7 @@
                 this._nativeStopRequested = true;
                 const endedSessionId = this._sessionId;
                 if (this.onEndedInternal() && this._sessionId === endedSessionId) {
-                    this.removeMediaDialog(true);
+                    this.removeMediaDialog(true, true);
                 }
             };
 
@@ -530,9 +530,8 @@
                 this._windowSessionActive = true;
                 this._windowSessionWaits = false;
                 window.api.window.beginPlaybackSession();
-            }
-            if (options.fullscreen === true && window.api.window) {
-                window.api.window.requestPlaybackFullScreen();
+                // Not for the same film in another quality: by then somebody may have left full screen.
+                if (options.fullscreen === true) window.api.window.requestPlaybackFullScreen();
             }
 
             this.resetSubtitleOffset();
@@ -1144,8 +1143,9 @@
         }
 
         // between: the next episode may follow at once, the window waits for it in full screen. When none is to
-        // come, the web player takes this one down, which calls here again without it.
-        removeMediaDialog(between = false) {
+        // come, the web player takes this one down, which calls here again without it. ended: it ran to its end,
+        // nobody chose another film in its place.
+        removeMediaDialog(between = false, ended = false) {
             this.clearStartupTimer();
             this.loading.hide();
             window.api.player.setVideoRectangle(-1, 0, 0, 0);
@@ -1168,7 +1168,7 @@
             if (this._windowSessionActive && shell) {
                 this._windowSessionActive = false;
                 this._windowSessionWaits = between && typeof shell.endPlaybackSessionSoon === 'function';
-                if (this._windowSessionWaits) shell.endPlaybackSessionSoon();
+                if (this._windowSessionWaits) shell.endPlaybackSessionSoon(ended);
                 else shell.endPlaybackSession();
             } else if (this._windowSessionWaits && !between && shell) {
                 this._windowSessionWaits = false;

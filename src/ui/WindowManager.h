@@ -62,8 +62,9 @@ public:
   Q_INVOKABLE void beginPlaybackSession();
   Q_INVOKABLE void endPlaybackSession();
   // The same, where the next episode may follow at once: a window in full screen stays there and waits a little for
-  // beginPlaybackSession(), instead of becoming small and large again between the two.
-  Q_INVOKABLE void endPlaybackSessionSoon();
+  // beginPlaybackSession(), instead of becoming small and large again between the two. One that is away stays away for
+  // the next episode if this one ended by itself, not for a film that somebody has chosen in its place.
+  Q_INVOKABLE void endPlaybackSessionSoon(bool ended);
   bool awaitsNextPlayback() const { return m_playbackSessionEnding.isActive(); }
 
   // Cursor visibility

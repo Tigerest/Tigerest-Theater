@@ -340,7 +340,7 @@ async function main() {
     await nonFullscreenInstance.stop(true);
 
     // Between two episodes the window waits in full screen; when nothing follows, it leaves at once.
-    windowApi.endPlaybackSessionSoon = () => windowActions.push('soon');
+    windowApi.endPlaybackSessionSoon = ended => windowActions.push(ended === true ? 'soon' : 'replaced');
     windowActions.length = 0;
     await nonFullscreenInstance.play(options);
     player.finished.emit();
@@ -352,8 +352,14 @@ async function main() {
     player.finished.emit();
     nonFullscreenInstance.destroy();
     nonFullscreenInstance.destroy();
-    assert.deepStrictEqual(windowActions, ['begin', 'playback-fullscreen', 'soon', 'begin', 'playback-fullscreen', 'soon',
+    assert.deepStrictEqual(windowActions, ['begin', 'playback-fullscreen', 'soon', 'begin', 'playback-fullscreen', 'replaced',
         'begin', 'playback-fullscreen', 'end', 'begin', 'playback-fullscreen', 'soon', 'end']);
+    // Another quality loads the same film anew: a window that has left full screen stays a window.
+    windowActions.length = 0;
+    await nonFullscreenInstance.play(options);
+    await nonFullscreenInstance.play(options);
+    assert.deepStrictEqual(windowActions, ['begin', 'playback-fullscreen']);
+    await nonFullscreenInstance.stop(true);
     delete windowApi.endPlaybackSessionSoon;
 
     const flush = () => new Promise(resolve => setImmediate(resolve));

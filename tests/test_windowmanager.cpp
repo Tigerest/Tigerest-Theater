@@ -593,7 +593,7 @@ void TestWindowManager::testNextEpisodeKeepsFullscreen()
   QCOMPARE(window.visibility(), QWindow::FullScreen);
 #endif
   const int entered = changes;
-  manager.endPlaybackSessionSoon();
+  manager.endPlaybackSessionSoon(true);
   QVERIFY(manager.awaitsNextPlayback());
   QTest::qWait(50);
   manager.beginPlaybackSession();
@@ -603,13 +603,13 @@ void TestWindowManager::testNextEpisodeKeepsFullscreen()
   QCOMPARE(changes, entered);
 
   // Nothing follows: as it was before the first of them.
-  manager.endPlaybackSessionSoon();
+  manager.endPlaybackSessionSoon(true);
   QTRY_COMPARE(window.visibility(), QWindow::Maximized);
   QVERIFY(!manager.awaitsNextPlayback());
 
   // In a window there is nothing to wait for.
   manager.beginPlaybackSession();
-  manager.endPlaybackSessionSoon();
+  manager.endPlaybackSessionSoon(true);
   QVERIFY(!manager.awaitsNextPlayback());
   QVERIFY(!manager.m_playbackSessionActive);
   window.hide();
@@ -1169,7 +1169,7 @@ void TestWindowManager::testPlaybackGoesOnWhileMinimized()
     QCOMPARE(saved(), own);
 
     // The next episode does not bring it up.
-    manager.endPlaybackSessionSoon();
+    manager.endPlaybackSessionSoon(true);
     QVERIFY(manager.awaitsNextPlayback());
     manager.beginPlaybackSession();
     manager.requestPlaybackFullScreen();
@@ -1203,7 +1203,7 @@ void TestWindowManager::testPlaybackGoesOnWhileMinimized()
     putAway();
     QTRY_COMPARE(window.visibility(), away);
     QVERIFY(!manager.isFullScreen());
-    manager.endPlaybackSessionSoon();
+    manager.endPlaybackSessionSoon(true);
     manager.beginPlaybackSession();
     manager.requestPlaybackFullScreen();
     QVERIFY(stays());
@@ -1220,6 +1220,25 @@ void TestWindowManager::testPlaybackGoesOnWhileMinimized()
     QCOMPARE(switched.count(), 0);
     manager.endPlaybackSession();
     QTRY_COMPARE(window.visibility(), before);
+
+    // Another film is chosen in the place of the one that runs, with a remote control: it is there to be seen.
+    for (const bool inFullScreen : {true, false})
+    {
+      manager.beginPlaybackSession();
+      if (inFullScreen)
+      {
+        manager.requestPlaybackFullScreen();
+        QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+      }
+      putAway();
+      QTRY_COMPARE(window.visibility(), away);
+      manager.endPlaybackSessionSoon(false);
+      manager.beginPlaybackSession();
+      manager.requestPlaybackFullScreen();
+      QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+      manager.endPlaybackSession();
+      QTRY_COMPARE(window.visibility(), before);
+    }
 
     // Put away after a film was stopped: somebody else begins one, and it is there to be seen.
     putAway();

@@ -505,14 +505,14 @@ void WindowManager::requestPlaybackFullScreen()
 void WindowManager::beginPlaybackSession()
 {
   m_playbackSessionEnding.stop();   // the session goes on, and remembers what the window was before the first one
+  // The next episode follows within seconds, longer when the server is slow.
+  m_playbackIsFirst = !m_nextPlaybackExpected.isValid() || m_nextPlaybackExpected.hasExpired(30000);
   if (!m_window || m_playbackSessionActive)
     return;
 
   prepareFullscreenComposition();
 
   m_playbackSessionActive = true;
-  // The next episode follows within seconds, longer when the server is slow.
-  m_playbackIsFirst = !m_nextPlaybackExpected.isValid() || m_nextPlaybackExpected.hasExpired(30000);
   m_playbackSessionStartedFullScreen = isFullScreen();
   m_playbackSessionEnteredFullScreen = false;
   if (nativePlaybackOwnsCursor())
@@ -525,13 +525,16 @@ void WindowManager::beginPlaybackSession()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-void WindowManager::endPlaybackSessionSoon()
+void WindowManager::endPlaybackSessionSoon(bool ended)
 {
   if (m_playbackSessionActive && !m_playbackSessionStartedFullScreen && isFullScreen())
     m_playbackSessionEnding.start();
   else
     endPlaybackSession();
-  m_nextPlaybackExpected.start();
+  if (ended)
+    m_nextPlaybackExpected.start();
+  else
+    m_nextPlaybackExpected.invalidate();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
