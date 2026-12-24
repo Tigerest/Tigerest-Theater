@@ -80,6 +80,7 @@ private slots:
   void testNativeVideoAnchorDoesNotPaintOverScene();
   void testNativeHostTracksMainWindowLifecycle();
   void testSearchBoxTakesInputMethodText();
+  void testRaisingKeepsTheWindowState();
   void testDropOnThePlayingVideo();
   void testInputOverTheVideoReachesThePage();
   void testNativePlaybackHidesActualWindowsCursor();
@@ -1067,6 +1068,41 @@ void TestWindowManager::testSearchBoxTakesInputMethodText()
 
 // mpv registers its own window for drops and opens what it is given, while the page goes on counting
 // the episode before it. Files dropped on the picture have to come to the client's window.
+// A file opened while the client runs, or dropped on it, brings the window forward and changes nothing else about it.
+void TestWindowManager::testRaisingKeepsTheWindowState()
+{
+  WindowManager manager;
+  QQuickWindow window;
+  window.setGeometry(150, 150, 640, 360);
+  manager.m_window = &window;
+  window.showNormal();
+  QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  manager.raiseWindow();
+  QCOMPARE(window.visibility(), QWindow::Windowed);
+
+  for (const QWindow::Visibility state : {QWindow::Maximized, QWindow::FullScreen})
+  {
+    window.setVisibility(state);
+    QTRY_COMPARE(window.visibility(), state);
+    manager.raiseWindow();
+    QTest::qWait(100);
+    QCOMPARE(window.visibility(), state);
+    window.showNormal();
+    QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  }
+
+  if (QGuiApplication::platformName() == QStringLiteral("windows"))
+  {
+    window.showMaximized();
+    QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+    ShowWindow(reinterpret_cast<HWND>(window.winId()), SW_MINIMIZE);
+    QTRY_VERIFY(window.windowStates() & Qt::WindowMinimized);
+    manager.raiseWindow();
+    QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  }
+  window.hide();
+}
+
 void TestWindowManager::testDropOnThePlayingVideo()
 {
   if (QGuiApplication::platformName() != QStringLiteral("windows"))

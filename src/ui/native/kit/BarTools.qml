@@ -19,12 +19,15 @@ Row {
         if (handled && handled(what)) return;
         if (what === "search") Ui.call("open", {to: "search", origin: "bar"});
         else if (what === "full") { if (frame) frame.setFullScreen(!full) }
+        else if (what === "libraries") Ui.chooseLibrary(person, {alignRight: true});
         else Ui.call("ui", {open: what});
     }
     // What has no button of its own: the account, the server, and what Emby and its plugins keep in
-    // the web page's header and drawer.
+    // the web page's header and drawer (nativePages.js leaves the libraries out of these).
     function account() {
         const own = [{id: "userMenu", text: "账户", icon: "person"}, {id: "switchServer", text: "切换服务器", icon: "server", note: session.serverName || ""}, {id: "offline", text: "离线媒体", icon: "download"}, {id: "localFiles", text: "打开本地文件", icon: "folder", divider: true}];
+        // The wall has no link to them, and that of the home goes straight to one.
+        if (Ui.libraries.length > 1) own.unshift({id: "libraries", text: "媒体库", icon: "library", divider: true});
         Ui.askMenu(person, {ask: ["menu", {context: "bar"}], own: own, always: true, chosen: (id, item) => { if (item.command) Ui.call("menuRun", {context: "bar", command: item.command}); else tools.go(id) }}, {alignRight: true});
     }
     Connections { target: tools.frame; ignoreUnknownSignals: true; function onFullScreenSwitched(on) { tools.full = tools.frame.isFullScreen() } }

@@ -12,7 +12,6 @@ Item {
     property var handled: null                     // function(what) -> true: the page did it itself (see barLink in NativeStage.qml)
     readonly property alias tools: tools
     readonly property var info: Ui.host ? Ui.host.bar : ({})
-    readonly property var folders: info.folders || []
     readonly property var links: [
         {go: "home", text: "首页", shown: true}, {go: "library", text: "媒体库", shown: true},
         {go: "schedule", text: "新番时间表", shown: !!info.scheduleLibraryId}, {go: "favorites", text: "收藏", shown: true}].filter(one => one.shown)
@@ -24,9 +23,8 @@ Item {
     function tool(name) { for (const one of tools.children) if (one.objectName === name && one.visible) return one; return null }
     function go(what, item) {
         if (handled && handled(what, item)) return;
-        if (what !== "library") { Ui.call("open", {to: what, origin: "bar"}); return }
-        if (folders.length === 1) Ui.call("open", {to: "library", id: folders[0].id, origin: "bar"});
-        else Ui.menu(item, folders.map(one => ({id: one.id, text: one.name, icon: one.collectionType === "movies" ? "video" : one.collectionType === "music" ? "audio" : "library"})), id => Ui.call("open", {to: "library", id: id, origin: "bar"}));
+        if (what === "library") Ui.chooseLibrary(item);
+        else Ui.call("open", {to: what, origin: "bar"});
     }
 
     // Over the page: a slope at rest, a plate once something runs under it. What is under the plate does not feel the pointer.

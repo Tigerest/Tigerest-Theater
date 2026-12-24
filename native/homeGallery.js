@@ -890,10 +890,12 @@
             view.prepend(sky); view.append(node);
             scrolled();
             document.dispatchEvent(new Event('tigerest-message-entry-mounted'));
-            if (api && window.TigerestHomeData) new window.TigerestHomeData(api).candidates(signal).then(rows => {
+            const data = api && window.TigerestHomeData && new window.TigerestHomeData(api);
+            if (data) data.views(signal).then(async all => {
+                const rows = await data.candidates(signal, all);
                 if (signal.aborted) return;
-                folders = rows.filter(row => !row.kind && row.Id && row.Name);
-                week = Gallery.scheduleLibrary(folders);
+                folders = all.filter(row => row.Name);
+                week = Gallery.scheduleLibrary(rows.filter(row => !row.kind && row.Id && row.Name));
                 const ready = week && window.TigerestAnimeIndex?.instance?.enabled?.() && window.TigerestAnimeWall?.showSchedule;
                 for (const link of node.querySelectorAll('[data-go=schedule]')) link.hidden = !ready;
             }).catch(() => { /* The other tabs still work. */ });

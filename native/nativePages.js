@@ -659,7 +659,7 @@
     // An icon of Emby is a character of its icon font, some written as an entity.
     const glyph = icon => String(icon || '').replace(/&#x([0-9a-f]+);/gi, (all, code) => String.fromCodePoint(parseInt(code, 16)));
     // What Emby and its plugins keep in the header and the drawer. The bar has the rest itself, the libraries too:
-    // every one of them, also those the home leaves out.
+    // every one of them, also those the home leaves out (Ui.chooseLibrary).
     let barNodes = [];
     function barCommands() {
         const label = node => (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();

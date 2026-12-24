@@ -71,7 +71,7 @@
     const MPV_SAYS = {
         'loading failed': '播放器打不开这个视频',
         'unrecognized file format': '播放器认不出收到的内容：可能不是视频，或者文件不完整',
-        'no audio or video data played': '这个文件里没有能播放的画面和声音',
+        'no audio or video data played': '播放器打开了这个视频，但没有放出画面和声音：可能文件里没有，也可能数据没有传完整',
         'video output initialization failed': '播放器没能打开画面输出',
         'audio output initialization failed': '播放器没能打开声音输出'
     };

@@ -76,6 +76,9 @@ withBrowser(routes, async ({evaluate, call}) => {
         const item = (Id, Name, CollectionType) => ({Id, Name, CollectionType, Type: 'CollectionFolder'});
         const api = {serverId: () => 'srv', getCurrentUserId: () => 'one', getUserViews: async () => ({Items: [item('a', '番剧', 'tvshows'), item('m', '电影', 'movies'), item('s', '剧集', 'tvshows')]}), getItems: async () => ({Items: []})};
         window.TigerestHomeMotion = null;
+        // The home leaves one out, as on the built-in server; the menu has them all.
+        const candidates = TigerestHomeData.prototype.candidates;
+        TigerestHomeData.prototype.candidates = async function (...given) { return (await candidates.apply(this, given)).filter(row => row.Id !== 's'); };
         const services = {manager: {currentApiClient: () => api}, router: {goHome: () => asked.push('home'), show: url => asked.push(url), showItem: folder => asked.push('folder ' + folder.Id), showSearch: () => asked.push('search')}};
         document.body.classList.remove('tg-home-active');
         TigerestHomeGallery.favorites.attach(services);

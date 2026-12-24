@@ -864,13 +864,14 @@ void WindowManager::raiseWindow()
     return;
 
   // Restore from minimized state if needed
-  if (m_window->windowState() & Qt::WindowMinimized)
-    m_window->setWindowState(static_cast<Qt::WindowState>(m_window->windowState() & ~Qt::WindowMinimized));
+  if (m_window->windowStates() & Qt::WindowMinimized)
+    m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
 
   // Raise and request activation
   // Note: Wayland blocks requestActivate() for security (prevents focus stealing)
   // On Wayland, window will be raised but user must click to activate
-  m_window->show();
+  // show() is showNormal() on Windows: it would end full screen, or a maximized window for good.
+  m_window->setVisible(true);
   m_window->raise();
   m_window->requestActivate();
 }

@@ -109,6 +109,15 @@ QtObject {
     function showTip(item, text) { tipText = text; tipFor = item }
     function hideTip(item) { if (!item || item === tipFor) { tipFor = null; tipText = "" } }
 
+    // ---- Libraries -------------------------------------------------------------------------
+    // Every library of the user, of which the home may show only a few.
+    readonly property var libraries: host && host.bar && host.bar.folders || []
+    function openLibrary(id) { call("open", {to: "library", id: id, origin: "bar"}) }
+    function chooseLibrary(anchor, options) {
+        if (libraries.length === 1) openLibrary(libraries[0].id);
+        else menu(anchor, libraries.map(one => ({id: one.id, text: one.name, icon: one.collectionType === "movies" ? "video" : one.collectionType === "music" ? "audio" : "library"})), openLibrary, options);
+    }
+
     // What Back closes before the page is asked.
     function handleBack() {
         if (openMenu) { closeMenu(); return true }
