@@ -33,6 +33,7 @@ T.AbstractButton {
     onPointedChanged: if (host) host.look(modelData.id, pointed)
     onHotChanged: if (hot) sweeps.restart(); else if (host) host.look(modelData.id, false)
     // The keyboard came here. Not when only the ring is shown again, see ShelfCover.qml.
+    onIndexChanged: if (host && activeFocus) host.reached(index)
     onActiveFocusChanged: if (host && activeFocus) { host.reached(index); if (visualFocus) host.look(modelData.id, true, true) }
     onPressed: { touched = finger.active; swallows = false }
     onClicked: if (host && !swallows) host.pressed(modelData.id, touched)

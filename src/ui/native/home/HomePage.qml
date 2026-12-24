@@ -95,6 +95,7 @@ FocusScope {
     // A row has other works, or its works in another order.
     function rowTurned(row, reason, before) {
         const one = shelfOf(row), wanted = (reason === "summary" || reason === "folder") && (due === row || !due && source === row);
+        if (one.ids.includes(one.chosen)) one.before = one.ids.indexOf(one.chosen);
         if (row === "recent" && reason !== "data" && reason !== "count") asked = "";
         if (due === row && !one.loading && ["folder", "summary", "failed"].includes(reason)) due = "";      // answered, also with nothing
         if (!source) { begin(); return }
@@ -345,10 +346,13 @@ FocusScope {
         property real place: item ? item.y : 0
         property real last: 0
         property real wide: 0
+        property double resized: 0                // one new width moves the place several times, and before page.width says so
         property bool told: false
         onPlaceChanged: {
-            const by = last - place, same = wide === page.width && told && page.current && !page.busy;
-            last = place; wide = page.width; told = true;
+            const by = last - place, now = Date.now(), wider = page.width + Theme.width;
+            if (wider !== wide) resized = now;
+            const same = now - resized > 100 && told && page.current && !page.busy;
+            last = place; wide = wider; told = true;
             if (!same || Math.abs(by) < 1 || !Theme.time(1, "move")) { back.stop(); y = 0; return }
             y += by;
             back.restart();
@@ -357,7 +361,7 @@ FocusScope {
     }
 
     // ---- What is seen ----------------------------------------------------------------------
-    readonly property bool todayShown: !todayData || todayData.state !== "none"
+    readonly property bool todayShown: todayData ? todayData.state !== "none" : rowsWanted
     readonly property bool rowsWanted: ["loading", "ready", undefined].includes(status.state)      // also when nothing was said of them yet
     readonly property real gutter: Theme.narrow ? 14 : Math.round(Theme.scaled(14, 1.55, 30))
     readonly property real inner: width - Theme.homeEdge * 2
@@ -488,19 +492,27 @@ FocusScope {
 
                 // Somebody sleeps on the row.
                 Picture {
+                    id: nap
+                    objectName: "nap"
                     readonly property real size: Math.round(Math.max(104, Math.min(page.width * .08, 120)))
+                    // How many she sees: she goes along when it changes, not when the page becomes wider.
+                    property real many: 0
+                    function look() { if (keep.ids.length) many = keep.ids.length }
+                    Component.onCompleted: look()
+                    Connections { target: keep; function onIdsChanged() { nap.look() } }
+                    Behavior on many { enabled: nap.visible && page.current && !Ui.busy; NumberAnimation { duration: Theme.time(Theme.flow, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
+                    function after(count) { return Theme.homeEdge + count * (keep.cell + keep.spread) - keep.spread - width - 6 }
                     // On the last cover when there are few; not at all when the heading is there.
                     readonly property real usual: page.width - Theme.homeEdge - Math.max(64, Math.min(page.inner * .09, 170)) - width
-                    readonly property real last: Theme.homeEdge + keep.ids.length * (keep.cell + keep.spread) - keep.spread - width - 6
+                    readonly property real last: after(keep.ids.length)
                     readonly property bool seated: last >= usual || last > keep.titleEnd + 24
-                    x: Math.min(usual, seated ? last : usual)
+                    x: Math.min(usual, after(many))
                     y: keep.railY - height + height * .095
                     width: size; height: Math.round(size * 2 / 3)
                     source: "qrc:/web-client/extension/home-art/nap.png"; contain: true; mipmap: true
                     opacity: keep.ids.length && seated && !Theme.narrow ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: Theme.time(300) } }
-                    Behavior on x { enabled: page.current && !Ui.busy; NumberAnimation { duration: Theme.time(Theme.flow, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                 }
             }
             Shelf {

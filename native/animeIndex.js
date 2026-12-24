@@ -1180,12 +1180,15 @@
             work.then(answered => { if (answered && shelf.live()) this.learn(shelf); });
             return shelf.learning = work;
         }
+        // The quarter of today, as the backend names it: 2026-10.
+        quarter() { const {today} = clockAt(this.now(), this.local); return today.slice(0, 4) + '-' + pad(Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1); }
+        // What is known of this quarter without asking.
+        keptSchedule() { const kept = this.works?.schedule; return kept?.quarter === this.quarter() ? kept : null; }
         // This quarter's broadcasts as the backend lists them, or null.
         async schedule() {
             const works = this.works;
             if (!this.metadata() || !works) return null;
-            const today = clockAt(this.now(), this.local).today, quarter = today.slice(0, 4) + '-' + pad(Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1);
-            const kept = works.schedule?.quarter === quarter ? works.schedule : null;
+            const quarter = this.quarter(), kept = this.keptSchedule();
             if ((kept && this.now() - kept.at < SCHEDULE_TTL) || this.now() < this.backendRetry) return kept;
             try {
                 const answer = await this.backend('/anime/schedule?quarter=' + quarter);

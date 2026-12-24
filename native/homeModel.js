@@ -111,7 +111,7 @@
     // The list of the folders that did not come behind what is shown is asked for
     // again after LIST_WAIT, then after twice as long, up to LIST_MOST.
     const LIST_WAIT = 10000, LIST_MOST = 300000;
-    const FRESH_MS = 60000, AHEAD_MS = 600000, AHEAD_WAIT = 1800, TODAY_WAIT = 300, CHANGED_WAIT = 1200, POSITION_WAIT = 30000, BUSY_MS = 2500, AHEAD_POSTERS = 10, OVERVIEW = 400;
+    const MOVED_MS = 10000, FRESH_MS = 60000, AHEAD_MS = 600000, AHEAD_WAIT = 1800, TODAY_WAIT = 300, CHANGED_WAIT = 1200, POSITION_WAIT = 30000, BUSY_MS = 2500, AHEAD_POSTERS = 10, OVERVIEW = 400;
     const fail = (code, message = code) => Object.assign(new Error(message), {code});
     const settings = () => window.jmpInfo?.settings?.home || {};
     const send = (topic, data) => window.TigerestNativePages?.send?.(topic, data);
@@ -130,20 +130,21 @@
         }
         // Nothing kept from one account is shown to another.
         clear() {
-            Object.assign(this, {candidates: [], layoutRows: null, libraries: [], layoutText: '', ahead: null, week: null, today: null, state: 'loading', stateText: '', hero: '', missed: 0,
+            Object.assign(this, {candidates: [], layoutRows: null, libraries: [], layoutText: '', ahead: null, week: null, today: null, owed: false, checked: 0, state: 'loading', stateText: '', hero: '', missed: 0,
                 rows: {keep: blank('keep'), recent: blank('recent')}});
             for (const known of [this.said, this.cache, this.counts, this.banners, this.marks]) known.clear();
         }
-        valid(generation = this.generation) { return this.active && generation === this.generation && Shared.identity(this.options.apiProvider()) === this.session; }
+        valid(generation = this.generation) { return this.active && generation === this.generation && Shared.who(this.options.apiProvider()) === this.user; }
 
         async start({signal} = {}) {
             this.halt();
             const generation = ++this.generation, api = this.api = this.options.apiProvider(), session = Shared.identity(api);
             const order = Home.normalizeOrder(settings().displayOrder), sorted = order !== this.order;
             if (session !== this.session) this.clear(); else if (sorted) this.cache.clear();
-            Object.assign(this, {active: true, session, order, abort: new AbortController()});
+            Object.assign(this, {active: true, session, user: Shared.who(api), order, abort: new AbortController()});
             signal?.addEventListener('abort', () => { if (generation === this.generation) this.stop(); }, {once: true, signal: this.abort.signal});
             if (!api || !api.getCurrentUserId()) { this.status('signed-out', '请先登录服务器。'); return; }
+            this.movedTimer = setInterval(() => this.followServer(generation), MOVED_MS);
             this.data = new Home(api); this.summary = Home.summaryEntry();
             const first = !this.layoutRows;
             if (first || this.state === 'failed') this.status('loading', '正在载入媒体库…');
@@ -175,7 +176,8 @@
         }
         halt() {
             this.abort?.abort();
-            for (const timer of [this.aheadTimer, this.todayTimer, this.changedTimer, this.listTimer]) clearTimeout(timer);
+            for (const timer of [this.aheadTimer, this.todayTimer, this.changedTimer, this.listTimer, this.askTimer]) clearTimeout(timer);
+            clearInterval(this.movedTimer);
             this.todayLeave?.(); this.todayLeave = this.ahead = null; this.changedDue = 0;
             for (const row of Object.values(this.rows)) { row.abort?.abort(); row.token++; }
         }
@@ -261,6 +263,17 @@
                 unwatched: card.watchState?.unwatched ?? null, played: count?.played ?? null, total: count?.total ?? null,
                 resume: resume ? {id: resume.Id, ticks: Number(data.PlaybackPositionTicks) || 0, length: Number(resume.RunTimeTicks) || 0, percent: Number(data.PlayedPercentage) || 0} : null,
                 hero: {...hero, meter: meter.percent > 0 ? meter : null, art: sized(art), wide: Shared.hasBackdrop(item), ambient: art ? this.data.artwork(item, 'ambient') : ''}};
+        }
+        // The same server answers at another address: the pictures not loaded yet are asked for there.
+        followServer(generation) {
+            const session = Shared.identity(this.options.apiProvider());
+            if (!this.valid(generation) || session === this.session) return;
+            const api = this.options.apiProvider();
+            this.session = session;
+            if (api !== this.api) { this.api = api; this.data = new Home(api); }
+            for (const row of Object.values(this.rows)) if (row.shown) this.tellRow(row, 'data');
+            if (this.layoutRows) this.tellToday();      // before the folders are known it is still being read
+            this.bannersChanged();
         }
         // Everything once more, for a native page that has just been made.
         tellAll() {
@@ -356,8 +369,9 @@
         count(row, signal) {
             const {cards} = row.shown;
             this.data.loadWatchProgress(cards, signal, card => {
+                if (signal.aborted) return;
                 this.counts.set(card.item.Id, card.watchState);
-                if (this.valid() && !signal.aborted) this.tellCard(row, card);
+                if (this.valid()) this.tellCard(row, card);
             }).catch(error => { if (error.name !== 'AbortError') console.warn('Tigerest Theater: unable to refresh home watch progress', error); });
         }
         folder({id}) {
@@ -382,6 +396,7 @@
         }
         retry() {
             if (this.listed !== this.generation) { this.start(); return; }   // the folders did not come
+            if (!this.today?.day) this.loadToday(this.generation);
             if (this.state !== 'ready') this.status('loading', '正在载入作品…');
             for (const row of Object.values(this.rows)) if (row.library && row.state !== 'loading' && !row.shown?.cards.length) this.load(row.kind, row.library, {refresh: true, reason: 'retry'});
         }
@@ -394,9 +409,13 @@
         // another device tells its position every few seconds: that can wait.
         changed(wait = CHANGED_WAIT) {
             const due = Date.now() + wait;
+            if (wait <= CHANGED_WAIT) this.owed = true;      // also while the home is not in front
             if (!this.active || (this.changedDue > Date.now() && this.changedDue <= due && wait > CHANGED_WAIT)) return;
             clearTimeout(this.changedTimer); this.changedDue = due;
-            this.changedTimer = setTimeout(() => { this.changedDue = 0; if (this.valid()) this.refresh(); }, wait);
+            this.changedTimer = setTimeout(() => {
+                this.changedDue = 0;
+                if (this.valid()) { this.refresh(); this.askToday(); }
+            }, wait);
         }
         marked(items = []) {
             let news = false;
@@ -411,7 +430,8 @@
         account({key = ''} = {}) {
             if (key === this.key) return;
             this.key = key;
-            if (this.valid()) this.tellAll(); else { this.clear(); this.session = ''; }
+            if (!this.valid()) { this.halt(); this.clear(); this.session = this.user = ''; if (this.active) this.start(); }
+            else if (Shared.identity(this.options.apiProvider()) !== this.session) this.start(); else this.tellAll();
         }
         // A pointer passes over the folders faster than they load, so their works
         // are read while the home rests: one at a time, none after a failure.
@@ -450,6 +470,19 @@
             if (this.today && this.today.library.Id !== this.week?.Id) this.today = null;
             this.tellToday(); this.tellBar();
         }
+        // What a message was about may be in the panel too. The shelf is checked at most every 20 s, and after a check
+        // that had to read all of it again only 5 min later: what comes sooner waits for that, also until the next visit.
+        askToday() {
+            const store = window.TigerestAnimeIndex?.instance, shelf = this.week && store?.shelves?.get(String(this.week.Id)), generation = this.generation;
+            if (!this.owed || !this.todayLeave || !shelf) return;
+            clearTimeout(this.askTimer);
+            this.askTimer = setTimeout(() => {
+                if (!this.valid(generation)) return;
+                this.owed = false; this.checked = store.now();
+                const full = shelf.meta?.full;
+                void Promise.resolve(shelf.refresh(true)).then(() => { if (shelf.failed || (full && shelf.meta?.full !== full)) this.checked = store.now() + 280e3; }, () => {});
+            }, Math.max(0, 20e3 - (store.now() - Math.max(shelf.checked || 0, this.checked))));
+        }
         loadToday(generation) {
             const index = window.TigerestAnimeIndex, store = index?.instance, library = this.week;
             if (!this.valid(generation) || !library) return;
@@ -462,15 +495,21 @@
                 const known = shelf.index;
                 if (!this.valid(generation) || this.week !== library) return;
                 if (!known) { if (shelf.failed || shelf.error) show(null); return; }
-                let answer = null, day = null;
-                if (known.enriched) { try { answer = await store.schedule(); } catch (error) { answer = null; } }
-                if (!this.valid(generation) || this.week !== library || shelf.index !== known) return;
-                try { day = index.schedule(known, answer, {}).week.find(one => one.today); } catch (error) { day = null; }
-                show(day);
+                const now = () => this.valid(generation) && this.week === library && shelf.index === known;
+                const dayOf = answer => { try { return index.schedule({...known, clock: index.clockAt(store.now(), store.local)}, answer, {}).week.find(one => one.today); } catch (error) { return null; } };
+                let answer = null, slow = 0;
+                // A backend that does not answer: what it said before stands meanwhile. Without that the day would be told wrong.
+                if (known.enriched) {
+                    if (!this.today?.day) slow = setTimeout(() => { const kept = now() && store.keptSchedule(), day = kept && dayOf(kept); if (day?.items.length) show(day); }, 2000);
+                    try { answer = await store.schedule(); } catch (error) { answer = null; } finally { clearTimeout(slow); }
+                }
+                if (now()) show(dayOf(answer));
             };
             const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
-            this.todayLeave = () => { off?.(); clearTimeout(timer); };
-            draw();
+            // The day turns, and what was to come today has been broadcast.
+            const minutes = setInterval(draw, 60e3);
+            this.todayLeave = () => { off?.(); clearTimeout(timer); clearInterval(minutes); };
+            draw(); this.askToday();
         }
         broadcasts() {
             const seen = new Map();
@@ -560,7 +599,7 @@
 
     // A native page made while nobody looks at the home is told what is known,
     // as long as it belongs to the account that is signed in.
-    const mine = () => !!shared?.session && Shared.identity(shared.options.apiProvider()) === shared.session;
+    const mine = () => !!shared?.session && Shared.who(shared.options.apiProvider()) === shared.user;
     const live = work => (args, signal) => {
         if (!shared?.valid()) throw fail('unavailable', 'the home is not open');
         return work(shared, args || {}, signal);

@@ -94,7 +94,7 @@ FocusScope {
             radius: (folders.phone ? 11 : 14)
             pictureHeight: folders.tall
             out: 4; z: 8
-            shown: folders.marked.length > 0 && !folders.pulling && (folders.lit || ring.keyboard) && list.indexOf(folders.marked) >= 0
+            shown: folders.marked.length > 0 && !folders.pulling && (folders.lit || ring.keyboard) && folders.items.some(one => one.id === folders.marked)
             property bool keyboard: false
         }
     }

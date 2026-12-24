@@ -362,6 +362,179 @@ test('today: loading, then the entries with their words; gone when nothing airs'
     home.model.stop();
 });
 
+// The panel of today over the real animeIndex.js: a library of two shows, one broadcast on Wednesdays at 22:00 and one on Thursdays at 21:00, each with nine
+// episodes that were watched, a backend, and a clock moved by hand with all timers on it. kept: what the device kept from an earlier start.
+const at = text => Date.parse(text + '+08:00');
+function evening(start, {kept = new Map(), backend = 'up', lists = true} = {}) {
+    const DAY = 864e5, iso = ms => new Date(ms).toISOString(), self = {now: at(start), kept, backend, lists, asked: [], items: []};
+    const add = (item, saved = 0) => { self.items.push({item, saved, marked: 0}); };
+    const airs = (show, number) => iso(Date.parse(show.first) + (number - 1) * 7 * DAY);
+    const episode = (show, number, Played) => ({Type: 'Episode', Id: show.id + 'e' + number, SeriesId: show.id, SeriesName: show.name, SeasonId: show.id + 's', ParentIndexNumber: 1, IndexNumber: number,
+        PremiereDate: airs(show, number), DateCreated: airs(show, number), UserData: {Played}});
+    const shows = [{id: 'A', tmdb: '71', subject: '501', name: '周三的剧', first: '2026-10-07', hour: 'T14:00:00Z'}, {id: 'B', tmdb: '72', subject: '502', name: '周四的剧', first: '2026-10-08', hour: 'T13:00:00Z'}];
+    const works = {tv: {}, movie: {}, subjects: {}, names: {}}, schedule = [];
+    for (const show of shows) {
+        add({Type: 'Series', Id: show.id, Name: show.name, SortName: show.name, PremiereDate: show.first, DateCreated: show.first, ProviderIds: {Tmdb: show.tmdb}, ImageTags: {Primary: 'p'}, UserData: {}});
+        add({Type: 'Season', Id: show.id + 's', SeriesId: show.id, SeriesName: show.name, IndexNumber: 1, PremiereDate: show.first});
+        for (let number = 1; number < 10; number++) add(episode(show, number, true));
+        works.tv[show.tmdb] = {seasons: {1: [{subject: show.subject, episodes: [1, 24], match: 'high'}]}};
+        works.subjects[show.subject] = {name: show.name, nameCn: show.name, platform: 'TV', date: show.first, eps: 24, tags: [], studios: [], directors: [], aliases: []};
+        schedule.push({subject: show.subject, name: show.name, nameCn: show.name, broadcast: {start: show.first + show.hour, period: 'P7D'}, episodes: Array.from({length: 24}, (_, index) => ({sort: index + 1, airdate: airs(show, index + 1).slice(0, 10)}))});
+    }
+    self.arrives = number => add(episode(shows[0], number, false), self.now);
+    self.leaves = id => { self.items = self.items.filter(({item}) => item.Id !== id); };
+    self.watched = id => { const one = self.items.find(({item}) => item.Id === id); one.marked = self.now; one.item = {...one.item, UserData: {Played: true, LastPlayedDate: iso(self.now)}}; };
+    const answer = body => ({ok: true, status: 200, headers: {get: () => new Date(self.now).toUTCString()}, json: async () => structuredClone(body)});
+    async function fetch(address, {signal} = {}) {
+        const url = new URL(address), query = Object.fromEntries(url.searchParams);
+        if (url.host === 'backend.test') {
+            if (self.backend === 'hangs') return new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('timeout'))); });
+            return answer({data: url.pathname.endsWith('/schedule') ? {quarter: query.quarter, items: schedule} : works});
+        }
+        self.asked.push(query);
+        if (!self.lists) throw new Error('offline');
+        const list = self.items.filter(({item, saved, marked}) => query.IncludeItemTypes.split(',').includes(item.Type) && !(item.PremiereDate < query.MinPremiereDate)
+            && !(saved < Date.parse(query.MinDateLastSaved)) && !(marked < Date.parse(query.MinDateLastSavedForUser)) && (!query.IsPlayed || item.UserData?.Played)).map(one => one.item);
+        return answer(query.Limit === '0' ? {Items: [], TotalRecordCount: list.length} : {Items: list});
+    }
+
+    const topics = {}, view = {Id: '11', Name: '番剧', CollectionType: 'tvshows', Type: 'CollectionFolder'};
+    const home = self.home = open({data: {views: [view], works: {11: [work('A', '周三的剧')]}}, bridge: {on: (topic, listen) => { topics[topic] = listen; }}}), {window} = home;
+    self.hear = (topic, data = {}) => topics[topic](data);
+    const timers = new Map(); let count = 0;
+    const timer = again => (run, wait = 0) => { timers.set(++count, {run, due: self.now + wait, again: again && wait}); return count; }, never = id => { timers.delete(id); };
+    Object.assign(window, {setTimeout: timer(false), setInterval: timer(true), clearTimeout: never, clearInterval: never, console: {...console, info() {}, warn() {}}, URLSearchParams, Intl,
+        TigerestCommunityClient: {baseFor: () => 'http://backend.test'}, Date: class extends Date { constructor(...parts) { super(...(parts.length ? parts : [self.now])); } static now() { return self.now; } }});
+    require('node:vm').runInContext(fs.readFileSync(path.join(folder, '../../../../native/animeIndex.js'), 'utf8'), window, {filename: 'animeIndex.js'});
+    const Index = window.TigerestAnimeIndex;
+    Object.assign(home.api, {accessToken: () => 'token', getUrl: (name, query) => 'http://emby.test/' + name + '?' + new URLSearchParams(query)});
+    Index.instance = new Index.AnimeStore({connectionManager: {currentApiClient: () => home.api}, fetch, now: () => self.now, local: Index.zoneTime('Asia/Shanghai'), poll: 0,
+        storage: {read: async key => structuredClone(kept.get(key)), write: async (key, value) => { kept.set(key, structuredClone(value)); }, clear: async () => {}}});
+    const quiet = async () => { for (let turn = 0; turn < 12; turn++) await new Promise(resolve => setImmediate(resolve)); };
+    // The clock goes on, and what is due by then runs in its order.
+    self.pass = async ms => {
+        await quiet();
+        for (const end = self.now + ms; ;) {
+            const [id, next] = [...timers].sort((one, other) => one[1].due - other[1].due)[0] || [];
+            if (!next || next.due > end) { self.now = end; return; }
+            self.now = Math.max(self.now, next.due);
+            if (next.again) next.due = self.now + next.again; else timers.delete(id);
+            next.run(); await quiet();
+        }
+    };
+    // At once, as after the computer slept, and a moment for the timers.
+    self.later = async text => { self.now = at(text); await self.pass(1000); };
+    // What the panel was told since this was asked last, each as one line.
+    self.told = () => of(home.take(), 'home.today').map(({state, date, items}) => [state, date, ...items.map(one => [one.time, one.title, one.number, one.state].join(' '))].filter(Boolean).join(' | '));
+    self.enter = ms => { home.model.start({}); return self.pass(ms); };
+    return self;
+}
+
+test('today: the time of a broadcast goes by, and 05:00, while the home is open and nothing is heard', async () => {
+    const night = evening('2026-12-09T21:58');
+    await night.enter(5000);
+    assert.deepEqual(night.told(), ['loading', 'ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 今天 22:00 播出']);
+    night.asked.length = 0;
+    await night.later('2026-12-09T21:59:30'); assert.deepEqual(night.told(), []);
+    await night.pass(60e3); assert.deepEqual(night.told(), ['ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 已播出 · 等待入库']);
+    await night.pass(3600e3); await night.later('2026-12-10T04:59'); assert.deepEqual(night.told(), [], 'the day goes on until five');
+    await night.later('2026-12-10T05:01'); assert.deepEqual(night.told(), ['ready | 12 月 10 日 · 周四 | 21:00 周四的剧 第 10 集 今天 21:00 播出']);
+    assert.deepEqual(night.asked, [], 'and no list was asked for');
+    night.home.model.stop(); await night.later('2026-12-16T21:00'); assert.deepEqual(night.told(), [], 'left: nothing goes on running');
+    // Left in the evening and entered again in the morning, with a library that is as it was; then the web page's own home.
+    const morning = evening('2026-12-09T21:58');
+    await morning.enter(5000); morning.home.model.stop(); morning.told();
+    await morning.later('2026-12-10T09:00'); await morning.enter(5000);
+    assert.deepEqual(morning.told(), ['ready | 12 月 10 日 · 周四 | 21:00 周四的剧 第 10 集 今天 21:00 播出']);
+    morning.home.model.stop();
+    const days = [], web = {valid: () => true, scheduleLibrary: () => ({Id: '11', Name: '番剧'}), showToday: today => { days.push(today.day.day); }};
+    morning.home.window.TigerestHomeGallery.prototype.loadToday.call(web, 0); await morning.pass(0);
+    assert.deepEqual(days, ['2026-12-10']);
+});
+
+test('today: an episode and a mark that arrive while the home is open reach it, a position asks for nothing', async () => {
+    const night = evening('2026-12-09T22:30'), {api} = night.home;
+    await night.enter(5000);
+    assert.equal(night.told().at(-1), 'ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 已播出 · 等待入库');
+    const played = (itemId, positionTicks) => ({items: [{itemId, played: !positionTicks, favorite: false, positionTicks}]});
+    night.arrives(10); night.hear('library'); night.hear('userData', played('Be9', 1));
+    await night.pass(5000); assert.deepEqual(night.told(), ['ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 已入库 · 还有 1 集没看']);
+    // Sooner than 20 s after the last check of the library: the next one waits for that, and the mark is not lost. Another device tells its position in between.
+    night.asked.length = 0;
+    night.watched('Ae10'); night.hear('userData', played('Be9', 2)); night.hear('userData', played('Ae10', 0)); night.hear('userData', played('Be9', 3));
+    await night.pass(10e3); assert.deepEqual([night.told(), night.asked.length], [[], 0]);
+    await night.pass(10e3); assert.deepEqual(night.told(), ['ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 已入库 · 看过了']);
+    // A position alone: the rows are read again half a minute later, the library is not.
+    night.asked.length = api.asked.length = 0;
+    night.hear('userData', played('Be9', 4)); await night.pass(90e3);
+    assert.deepEqual([night.told(), night.asked.length, api.asked.length > 0], [[], 0, true]);
+    // One that waits is given up with the home.
+    night.hear('library'); await night.pass(5000); night.hear('library'); await night.pass(5000);
+    night.asked.length = 0; night.home.model.stop(); await night.pass(60e3);
+    assert.equal(night.asked.length, 0);
+});
+
+test('today: a backend that hangs. What was kept of this quarter stands after two seconds, that of another one never', async () => {
+    const noon = evening('2026-12-09T13:00');
+    await noon.enter(5000); noon.home.model.stop();
+    const night = evening('2026-12-09T21:00', {kept: noon.kept, backend: 'hangs'});
+    await night.enter(2000); assert.deepEqual(night.told(), ['loading']);
+    await night.pass(1500); assert.deepEqual(night.told(), ['ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 今天 22:00 播出']);
+    await night.pass(30e3); assert.deepEqual(night.told(), [], 'nothing changes when it is given up');
+    night.home.model.stop();
+    const winter = evening('2026-12-30T21:00');
+    await winter.enter(5000); assert.equal(winter.told().at(-1), 'ready | 12 月 30 日 · 周三 | 22:00 周三的剧 第 13 集 今天 22:00 播出'); winter.home.model.stop();
+    const january = evening('2027-01-06T21:00', {kept: winter.kept, backend: 'hangs'});
+    await january.enter(4000); assert.deepEqual(january.told(), ['loading']);
+    await january.pass(30e3); assert.deepEqual(january.told(), ['none']);
+    january.home.model.stop();
+    // Nothing kept of this quarter: what Emby alone tells would call the broadcast of today an episode that did not come.
+    for (const value of noon.kept.values()) if (value && typeof value === 'object') delete value.schedule;
+    const bare = evening('2026-12-09T21:00', {kept: noon.kept, backend: 'hangs'});
+    await bare.enter(5000); assert.deepEqual(bare.told(), ['loading']);
+    bare.home.model.stop();
+});
+
+test('today: what is told while the home is not in front is asked for on the way back, and a library is not read again and again', async () => {
+    const mark = {items: [{itemId: 'Ae10', played: true, favorite: false, positionTicks: 0}]};
+    for (const open of [true, false]) {
+        const night = evening('2026-12-09T22:30');
+        await night.enter(5000); night.arrives(10); night.hear('library'); await night.pass(5000); assert.equal(night.told().at(-1), 'ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 已入库 · 还有 1 集没看');
+        const leave = () => night.home.model.stop(), watch = () => { night.watched('Ae10'); night.hear('userData', mark); };
+        if (open) { watch(); await night.pass(3000); leave(); } else { leave(); watch(); await night.pass(3000); }
+        night.asked.length = 0; await night.enter(20e3);
+        assert.deepEqual([open, night.told().at(-1)], [open, 'ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 已入库 · 看过了']);
+        night.asked.length = 0; await night.pass(90e3); assert.deepEqual(night.asked, [], 'asked for once');
+        night.home.model.stop();
+    }
+    // An episode that goes makes the library be read from the beginning. The next one waits five minutes for that.
+    const busy = evening('2026-12-09T21:00'), whole = () => busy.asked.splice(0).filter(query => query.Limit !== '0' && !query.MinDateLastSaved && !query.IsPlayed && query.IncludeItemTypes === 'Episode').length;
+    await busy.enter(30e3); whole();
+    busy.leaves('Be1'); busy.hear('library'); await busy.pass(30e3); assert.ok(whole() > 0);
+    for (const id of ['Be2', 'Be3', 'Be4', 'Be5']) { busy.leaves(id); busy.hear('library'); await busy.pass(60e3); }
+    assert.equal(whole(), 0); await busy.pass(60e3); assert.ok(whole() > 0, 'and then it is read');
+    busy.home.model.stop();
+    // So does one that cannot be read at all.
+    const dead = evening('2026-12-09T21:00', {lists: false});
+    await dead.enter(5000); dead.hear('library'); await dead.pass(30e3); dead.asked.length = 0;
+    for (let count = 0; count < 8; count++) { dead.hear('library'); await dead.pass(30e3); }
+    assert.equal(dead.asked.length, 0);
+    dead.home.model.stop();
+});
+
+test('today: a library that could not be read is read again, after a retry and after news', async () => {
+    for (const again of [night => night.home.call('home.retry', {}), night => night.hear('library')]) {
+        const night = evening('2026-12-09T21:00', {lists: false});
+        await night.enter(5000); assert.deepEqual([night.told(), night.home.model.state], [['loading', 'none'], 'ready'], 'the rows came');
+        night.lists = true; await again(night); await night.pass(25e3);
+        assert.deepEqual(night.told().at(-1), 'ready | 12 月 9 日 · 周三 | 22:00 周三的剧 第 10 集 今天 22:00 播出');
+        // With the panel there a retry leaves it alone.
+        night.asked.length = 0; await night.home.call('home.retry', {}); await night.pass(25e3);
+        assert.deepEqual([night.told(), night.asked.length], [[], 0]);
+        night.home.model.stop();
+    }
+});
+
 test('leaving: every way goes through the page, with the way back kept', async () => {
     const home = open({data: fixture()}), kept = [];
     home.window.TigerestHomeMotion = {busy: false, openItem: async options => { kept.push(['item', options.library.Id, options.source]); await options.navigate(); }, openLibrary: async options => { kept.push(['library', options.library.Id, options.to]); await options.navigate(); }};
@@ -428,6 +601,57 @@ test('what the server tells: marks at once, a position far away later, another a
     await home.model.start({}); await home.settle();
     assert.equal(of(home.take(), 'home.status')[0].state, 'loading');
     home.model.stop();
+});
+
+test('the server is reached at another address while the home is open: it goes on, with pictures from there once the bridge says so', async () => {
+    const listeners = {}, data = fixture(), home = open({data, bridge: {on: (topic, listen) => { listeners[topic] = listen; }, session: () => ({key: 'one'})}});
+    const pictures = list => [...new Set(JSON.stringify(list).match(/http:\/\/[^/]+/g))];
+    await home.model.start({}); await home.settle(); home.take();
+    home.window.setTimeout = (run, wait) => setTimeout(run, Math.min(wait, 5));
+    home.api.address = 'http://other.invalid';
+    assert.deepEqual(await home.call('home.folder', {id: 'films'}), {}); await home.settle();
+    assert.deepEqual(rowOf(home.take(), 'recent').ids, ['f']);
+    assert.deepEqual(await home.call('home.start', {}), {active: true}); home.take();
+    data.resume = []; listeners.library({}); await home.settle();
+    assert.equal(rowOf(home.take(), 'keep').state, 'empty', 'news arrive');
+    listeners.session({key: 'two'}); await home.settle();
+    const list = home.take();
+    assert.deepEqual([last(list, 'home.status').state, rowOf(list, 'recent').state, pictures(list)], ['ready', 'ready', ['http://other.invalid']]);
+    home.model.stop(); await home.model.start({}); await home.settle(); assert.deepEqual(of(home.take(), 'home.status'), [], 'and that is known from then on');
+    // Another account signs in while the home is in front: refused until that is told, then everything from the beginning.
+    home.api.user = 'other';
+    await assert.rejects(home.call('home.folder', {id: 'anime'}), {code: 'unavailable'}); assert.deepEqual(await home.call('home.start', {}), {active: false}); assert.deepEqual(home.take(), []);
+    listeners.session({key: 'three'}); await home.settle();
+    assert.deepEqual(of(home.take(), 'home.status').map(one => one.state), ['loading', 'ready']);
+    home.model.stop();
+    // Watch counts of the account before that come only now: they are not its successor's.
+    const late = open({data: fixture()}), held = [], read = late.api.getItems;
+    late.api.getItems = async (user, query, ...rest) => { if (query.Limit === 0 && user !== 'other') await new Promise(resolve => { held.push(resolve); }); return read.call(late.api, user, query, ...rest); };
+    await late.model.start({}); await late.settle();
+    const {counts} = late.model; late.api.user = 'other'; late.model.account({key: 'four'}); await late.settle(); late.take();
+    const before = JSON.stringify([...counts]); assert.ok(held.length > 0);
+    for (const go of held) go(); await late.settle();
+    assert.deepEqual([of(late.take(), 'home.card'), JSON.stringify([...late.model.counts])], [[], before]);
+    late.model.stop();
+    // The address changes with the first request of all.
+    const early = open({data: fixture()});
+    early.api.gate = query => { if (query.views) early.api.address = 'http://other.invalid'; };
+    await early.model.start({}); await early.settle();
+    assert.equal(last(early.take(), 'home.status').state, 'ready');
+    early.model.stop();
+});
+
+test('the server is reached at another address and nobody says so: pictures not loaded yet are asked for there within ten seconds', async () => {
+    const night = evening('2026-12-09T21:00'), {home} = night, pictures = list => [...new Set(JSON.stringify(list).match(/http:\/\/[^/"]+/g))];
+    await night.enter(5000);
+    const before = pictures(of(home.take(), 'home.row'));
+    assert.equal(before.length, 1);
+    night.asked.length = 0; home.api.address = 'http://other.invalid';
+    await night.pass(10e3);
+    const list = home.take();
+    assert.deepEqual([rowOf(list, 'recent').reason, rowOf(list, 'recent').ids, pictures(of(list, 'home.row'))], ['data', ['A'], ['http://other.invalid']]);
+    await night.pass(30e3); assert.deepEqual([of(home.take(), 'home.row'), night.asked.length], [[], 0], 'told once, and nothing is read for it');
+    home.model.stop(); home.api.address = 'http://third.invalid'; await night.pass(30e3); assert.deepEqual(home.take(), [], 'not while another page is in front');
 });
 
 test('leaving while a row loads: the answer is dropped, the way back loads it again', async () => {

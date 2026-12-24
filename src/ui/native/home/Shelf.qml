@@ -80,12 +80,12 @@ FocusScope {
         for (const id of next) kept[id] = known[id];
         cards = kept;
         ids = next;
-        if (other && !same) rail.jumpTo(0);
         if (held >= 0) rail.focusIndex = held; else if (other) rail.focusIndex = 0;
         // Read again, for example because something was watched: the works change places before the viewer's eyes,
         // also while a poster flies back: it asks for its place at every step.
         if (reason === "data" && !same && !fresh) { still = true; stillAt = null }
         lay(same ? FlowRepeater.Quiet : fresh ? FlowRepeater.Enter : FlowRepeater.Reorder);
+        if (other && !same) rail.jumpTo(0);            // told first: what is in sight sets out from there
         turned(reason);
     }
     function empty() { ids = []; cards = ({}); lay(FlowRepeater.Reorder); turned("failed") }

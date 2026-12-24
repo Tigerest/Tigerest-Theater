@@ -15,12 +15,14 @@ FocusScope {
     readonly property real side: phone ? 16 : Math.round(Theme.scaled(14, 1.6, 30))
     readonly property real headHeight: phone ? 48 : 60
     readonly property real cell: phone ? 63 : Math.floor(scrolls ? Math.max(48, body.height * .222) : body.height / fits)
-    readonly property real tall: headHeight + 7 + Math.min(data_.state === "loading" ? fits : items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
+    readonly property bool reading: data_.state === "loading" || data_.state === undefined
+    readonly property real tall: headHeight + 10 + Math.min(reading ? fits : items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
     readonly property bool hovered: over.hovered
     signal opened(var entry, Item art)
     signal week()
 
-    onData_Changed: list.show(items, seen ? FlowRepeater.Reorder : FlowRepeater.Enter)
+    // Not `items`: a handler runs before what is bound to its property is worked out again, so that would be what was told before.
+    onData_Changed: list.show(data_.items || [], seen ? FlowRepeater.Reorder : FlowRepeater.Enter)
     property bool seen: false
 
     HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
@@ -79,6 +81,7 @@ FocusScope {
             }
             FlowRepeater {
                 id: list
+                objectName: "today-list"
                 x: 10; width: flick.width - 20; height: implicitHeight
                 keyRole: "key"; layout: FlowRepeater.Grid; columns: 1
                 cellHeight: today.cell
@@ -102,8 +105,9 @@ FocusScope {
             FrameAnimation {
                 id: glide
                 onTriggered: {
-                    const left = flick.goal - flick.contentY;
-                    if (Ui.busy || Math.abs(left) < .4) { flick.contentY = flick.goal; stop(); return }
+                    // The list may have become shorter on the way.
+                    const to = Math.min(flick.goal, flick.most), left = to - flick.contentY;
+                    if (Ui.busy || Math.abs(left) < .4) { flick.contentY = to; stop(); return }
                     flick.contentY += left * (1 - Math.exp(-Math.min(frameTime, .05) * 13));
                 }
             }
@@ -111,7 +115,7 @@ FocusScope {
         // Being read.
         Column {
             visible: opacity > 0
-            opacity: today.data_.state === "loading" ? 1 : 0
+            opacity: today.reading ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
             x: 10; width: parent.width - 20
             Repeater {
@@ -156,9 +160,8 @@ FocusScope {
     property int last: 0
     property bool keys: false
     property int line: 0                           // where the keyboard is
-    function look(index, on) {
-        const item = list.itemAt(index);
-        if (on) { at = last = index; keys = !!item && item.visualFocus }
+    function look(index, on, byKeys) {
+        if (on) { at = last = index; keys = byKeys }
         else if (at === index) at = -1;
     }
     function reached(index) { line = index }

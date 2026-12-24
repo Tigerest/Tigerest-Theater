@@ -48,7 +48,7 @@ function schedule(items, {enabled = true} = {}) {
     const shelf = {index: {enriched: false}, failed: false, error: '', listeners: new Set(), on(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }};
     return {items, shelf, WEEKDAYS: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
         schedule() { return {week: [{weekday: 3, day: '2026-12-23', today: true, past: false, items: this.items}]}; },
-        instance: {enabled: () => enabled, open: () => shelf, schedule: async () => null}};
+        clockAt: now => ({now}), instance: {now: Date.now, local: null, keptSchedule: () => null, enabled: () => enabled, open: () => shelf, schedule: async () => null}};
 }
 
 module.exports = {server, schedule, open({data, settings = {}, today = null, pages = true, bridge = {}, banners = {}, options = {}} = {}) {

@@ -6,6 +6,8 @@
     // folder. The big picture follows whichever row was chosen last.
     const styleId = 'tigerest-home-gallery-style';
     const identity = api => api ? [api.serverAddress(), api.serverId(), api.getCurrentUserId()].join('|') : '';
+    // The same without the address: a server that answers at another one is still the same.
+    const who = api => api ? api.serverId() + '|' + api.getCurrentUserId() : '';
     // The system's switch, or 动态效果 = 关闭 (liveMotion.js).
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.TigerestMotion?.level() === 'off';
     const hoverable = () => window.matchMedia('(hover: hover)').matches;
@@ -1045,7 +1047,7 @@
         }
         this.active = true; ++this.generation; live = this;
         document.body.classList.add('tg-home-active');
-        this.session = identity(this.api = this.options.apiProvider());
+        this.session = identity(this.api = this.options.apiProvider()); this.user = who(this.api);
         this.model = window.TigerestHomeModel.attach({...this.options, changed: model => this.followModel(model)});
         await this.model.start(options);
         return true;
@@ -1331,7 +1333,7 @@
         next.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
     };
     Gallery.prototype.valid = function (generation = this.generation) {
-        return this.active && generation === this.generation && identity(this.options.apiProvider()) === this.session;
+        return this.active && generation === this.generation && who(this.options.apiProvider()) === this.user;
     };
     Gallery.prototype.isTouchClick = function (event, node) {
         const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents
@@ -1365,7 +1367,7 @@
         const session = identity(this.api), shown = window.TigerestHomeData.normalizeOrder(window.jmpInfo?.settings?.home?.displayOrder);
         // Another account or another order: nothing kept from before applies.
         if (session !== this.session || shown !== this.order) this.forget();
-        this.session = session;
+        this.session = session; this.user = who(this.api);
         this.abort = new AbortController(); this.root.classList.remove('tg-entered', 'tg-ready');
         this.resize();
         this.showStatus('正在载入媒体库…');
@@ -2228,7 +2230,7 @@
     Gallery.prototype.prepareToday = function () {
         const available = !!(window.TigerestAnimeIndex?.instance?.enabled?.() && this.scheduleLibrary());
         for (const link of this.root.querySelectorAll('[data-go="schedule"]')) link.hidden = !(available && window.TigerestAnimeWall?.showSchedule);
-        this.todayEntries = []; this.todayLibrary = available ? this.scheduleLibrary() : null;
+        this.todayEntries = []; this.todaySaid = ''; this.todayLibrary = available ? this.scheduleLibrary() : null;
         this.todayDate.textContent = '';
         this.todayList.replaceChildren(...(available ? [element('p', 'tg-today-note', '正在读取今日放送…')] : []));
         this.today.hidden = !available; this.root.classList.toggle('tg-no-today', !available);
@@ -2252,30 +2254,37 @@
             if (index.enriched) { try { answer = await store.schedule(); } catch (error) { answer = null; } }
             if (!this.valid(generation) || shelf.index !== index) return;
             let model = null;
-            try { model = A.schedule(index, answer, {}); } catch (error) { model = null; }
+            try { model = A.schedule({...index, clock: A.clockAt(store.now(), store.local)}, answer, {}); } catch (error) { model = null; }
             this.showToday(model ? {library, day: model.week.find(day => day.today)} : null);
         };
         const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
-        this.todayLeave = () => { off?.(); clearTimeout(timer); };
+        // The day turns, and what was to come today has been broadcast.
+        const minutes = setInterval(draw, 60e3);
+        this.todayLeave = () => { off?.(); clearTimeout(timer); clearInterval(minutes); };
         draw();
     };
     Gallery.prototype.showToday = function (today) {
-        const items = today?.day?.items || [];
+        const items = today?.day?.items || [], before = this.todayEntries || [], held = before[this.todayList.contains(document.activeElement) ? document.activeElement.dataset?.entry : -1];
         this.todayEntries = items; this.todayLibrary = today?.library || this.todayLibrary;
         this.today.hidden = !items.length; this.root.classList.toggle('tg-no-today', !items.length);
         this.todayBody.classList.toggle('is-more', items.length > 4);
-        if (!items.length) { this.todayList.replaceChildren(); return; }
+        if (!items.length) { this.todaySaid = ''; this.todayList.replaceChildren(); return; }
+        const top = this.todayDate.textContent === dayText(today.day) ? this.todayList.scrollTop : 0;
         this.todayDate.textContent = dayText(today.day);
+        const pictures = items.map(entry => {
+            try { return entry.poster && this.api ? this.api.getImageUrl(entry.poster.id, {type: 'Primary', maxWidth: 120, tag: entry.poster.tag, quality: 90}) : ''; } catch (error) { return ''; }
+        });
+        // Looked at every minute: what says the same stays, with its focus and its place.
+        const said = JSON.stringify([items.map(broadcastText), pictures]);
+        if (said === this.todaySaid) return;
+        this.todaySaid = said;
         this.todayList.replaceChildren(...items.map((entry, index) => {
             const node = button('tg-broadcast'), said = broadcastText(entry); node.dataset.entry = index;
             const time = element('time', '', said.time); if (said.tip) time.title = said.tip;
             const art = element('span', 'tg-broadcast-art');
-            if (entry.poster && this.api) {
-                try {
-                    const image = element('img'); image.alt = ''; image.loading = 'lazy'; image.draggable = false;
-                    image.src = this.api.getImageUrl(entry.poster.id, {type: 'Primary', maxWidth: 120, tag: entry.poster.tag, quality: 90});
-                    art.append(image);
-                } catch (error) {}
+            if (pictures[index]) {
+                const image = element('img'); image.alt = ''; image.loading = 'lazy'; image.draggable = false;
+                image.src = pictures[index]; art.append(image);
             }
             const text = element('span', 'tg-broadcast-text'), small = element('small');
             if (said.number) small.append(said.number + '　');
@@ -2285,6 +2294,9 @@
             node.setAttribute('aria-label', said.label);
             return node;
         }));
+        const at = held ? items.findIndex(entry => entry.title === held.title && entry.number === held.number) : -1;
+        if (at >= 0) this.todayList.children[at].focus({preventScroll: true});
+        this.todayList.scrollTop = top;
         this.syncToday();
     };
     Gallery.prototype.syncToday = function () {
@@ -2414,7 +2426,7 @@
         this.host.classList.remove('tg-home-host');
     };
     // The words and rules the native home shares with this one.
-    Gallery.shared = Object.freeze({identity, everywhere, folderOf, folderName, artKey, artFocus, counted, hasBackdrop, coverText, heroText, rowText, emptyText,
+    Gallery.shared = Object.freeze({identity, who, everywhere, folderOf, folderName, artKey, artFocus, counted, hasBackdrop, coverText, heroText, rowText, emptyText,
         broadcastText, dayText, bannerPicture, saveHomeSetting, searchable, showSearch, LINKS});
     window.TigerestHomeGallery = Gallery;
 }());
