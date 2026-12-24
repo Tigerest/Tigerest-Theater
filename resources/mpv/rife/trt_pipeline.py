@@ -8,6 +8,23 @@ import vapoursynth as vs
 
 
 class CfrTiming:
+    """Accepts source durations that stay on a constant frame rate (as interpolate_vfg.vpy).
+
+    A stall is not a variable frame rate. While playback stalls (the video
+    window is resized, the clock changes, the GPU is busy for a moment) mpv
+    discards source frames: the frame before the hole then carries the hole's
+    length (249 ms where 41.7 was due, 2026-11-17), and the one after it may
+    come without a duration at all. accept() answers GAP for the long frame and
+    UNTIMED for one without a duration, and counts on from the next. Frames
+    next to each other are one stall; a fifth within 240 source frames, or a
+    duration off the rate by less than a frame, ends it for good.
+    """
+
+    GAP = 'gap'
+    UNTIMED = 'untimed'
+    SPAN = 240
+    STALLS = 4
+
     def __init__(self, fps):
         self.lock = RLock()
         self.expected = 1 / fps
@@ -16,36 +33,50 @@ class CfrTiming:
         self.error = 0.
         self.count = 0
         self.accepted = True
+        self.holes = {}
 
     def accept(self, index, duration):
+        """duration is None where mpv gave the frame none."""
         with self.lock:
-            return self.accept_locked(index, duration)
-
-    def accept_locked(self, index, duration):
-        if not self.accepted:
-            return False
-        if abs(float(duration - self.expected)) > 1.1e-3:
-            self.accepted = False
-            return False
-        if index < self.next:
-            return True
-        if index > self.next + 120:
-            self.next = index
-            self.pending.clear()
-            self.error, self.count = 0., 0
-        self.pending[index] = duration
-        # Lookahead and concurrent callbacks may revisit frames or arrive
-        # out of order. Accumulate each contiguous source duration once.
-        while self.next in self.pending:
-            self.error += float(self.pending.pop(self.next) - self.expected)
-            self.next += 1
-            self.count += 1
-            self.accepted = abs(self.error) <= 1.1e-3 + self.count * 1e-6
             if not self.accepted:
                 return False
-            if self.count == 120:
+            # Every output frame of a source frame asks, in any order.
+            if index in self.holes:
+                return self.holes[index]
+            if duration is None or abs(float(duration - self.expected)) > 1.1e-3:
+                if duration is not None and float(duration) < float(self.expected) * 1.9:
+                    self.accepted = False
+                    return False
+                self.holes = {at: verdict for at, verdict in self.holes.items() if abs(index - at) < self.SPAN}
+                self.holes[index] = self.UNTIMED if duration is None else self.GAP
+                frames = sorted(self.holes)
+                stalls = 1 + sum(1 for before, after in zip(frames, frames[1:]) if after - before > 3)
+                if stalls > self.STALLS:
+                    self.accepted = False
+                    return False
+                self.next = max(self.next, index + 1)
+                self.pending = {key: value for key, value in self.pending.items() if key >= self.next}
                 self.error, self.count = 0., 0
-        return self.accepted
+                return self.holes[index]
+            if index < self.next:
+                return True
+            if index > self.next + 120:
+                self.next = index
+                self.pending.clear()
+                self.error, self.count = 0., 0
+            self.pending[index] = duration
+            # Concurrent callbacks may revisit frames or arrive out of order.
+            # Accumulate each contiguous source duration once.
+            while self.next in self.pending:
+                self.error += float(self.pending.pop(self.next) - self.expected)
+                self.next += 1
+                self.count += 1
+                self.accepted = abs(self.error) <= 1.1e-3 + self.count * 1e-6
+                if not self.accepted:
+                    return False
+                if self.count == 120:
+                    self.error, self.count = 0., 0
+            return self.accepted
 
 
 # Scene cuts are judged on the picture an SDR grade of the same frames would
@@ -161,6 +192,10 @@ def build_rife_filter(source, options):
     conversions = {}
     graph_lock = RLock()
 
+    def length(props):
+        num, den = props.get('_DurationNum', 0), props.get('_DurationDen', 0)
+        return Fraction(num, den) if num > 0 and den > 0 else None
+
     def is_last(n, props):
         return (props.get('_TigerestLastFrame') == 1 if streaming
                 else n * factor_den // factor_num == source.num_frames - 1)
@@ -181,15 +216,13 @@ def build_rife_filter(source, options):
             if normalize:
                 value = Fraction(span, factor_num) / fps
             else:
-                num, den = props.get('_DurationNum', 0), props.get('_DurationDen', 0)
-                if num <= 0 or den <= 0:
+                # A frame mpv gave no duration has only the frame rate to go by.
+                own = length(props) or (1 / fps if reason == CfrTiming.UNTIMED else None)
+                if own is None:
                     return output
-                value = Fraction(num * span, den * factor_num)
+                value = own * span / factor_num
                 if len(f) == 3:
-                    num, den = f[2].props.get('_DurationNum', 0), f[2].props.get('_DurationDen', 0)
-                    if num <= 0 or den <= 0:
-                        return output
-                    value += Fraction(num * (factor_den - span), den * factor_num)
+                    value += (length(f[2].props) or 1 / fps) * (factor_den - span) / factor_num
             output.props['_DurationNum'] = value.numerator
             output.props['_DurationDen'] = value.denominator
             return output
@@ -230,12 +263,27 @@ def build_rife_filter(source, options):
             return 'unknown-color'
         if props.get('_FieldBased', -1) != 0:
             return 'interlaced'
-        num, den = props.get('_DurationNum', 0), props.get('_DurationDen', 0)
-        if num <= 0 or den <= 0 or not timing.accept(index, Fraction(num, den)):
+        verdict = timing.accept(index, length(props))
+        if verdict in (CfrTiming.GAP, CfrTiming.UNTIMED):
+            return verdict
+        if not verdict:
             return 'vfr'
         if streaming and props.get('_TigerestLastFrame', -1) not in (0, 1):
             return 'runtime-eof-missing'
         return ''
+
+    def into_gap(clip):
+        # The slot of a fractional factor that ends in the frame before a hole has its share of the hole.
+        def duration(n, f):
+            output = f[0].copy()
+            span = factor_num - n * factor_den % factor_num
+            value = (length(f[1].props) or 1 / fps) * span / factor_num
+            value += (length(f[2].props) or 1 / fps) * (factor_den - span) / factor_num
+            output.props['_DurationNum'] = value.numerator
+            output.props['_DurationDen'] = value.denominator
+            return output
+
+        return core.std.ModifyFrame(template, clips=[clip, original, next_props], selector=duration)
 
     def disable(reason):
         nonlocal disabled
@@ -312,6 +360,10 @@ def build_rife_filter(source, options):
         props = f.props
         index, phase = divmod(n * factor_den, factor_num)
         reason = eligibility(index, props)
+        if reason in (CfrTiming.GAP, CfrTiming.UNTIMED):
+            # Source frames went missing around this one: repeat it for as
+            # long as it stands and generate again from the next.
+            return bypass(reason)
         if reason:
             return disable(reason)
         if phase == 0:
@@ -323,7 +375,8 @@ def build_rife_filter(source, options):
 
         def check_neighbour(n, f):
             reason = eligibility(n * factor_den // factor_num + 1, f.props)
-            if reason:
+            # A gap begins with the neighbour, not before it.
+            if reason and reason not in (CfrTiming.GAP, CfrTiming.UNTIMED):
                 return disable(reason)
 
             def check_cut(n, f):
@@ -331,7 +384,8 @@ def build_rife_filter(source, options):
                     return bypass('cut')
                 return prediction(matrix, color_range, chroma)
 
-            return core.std.FrameEval(template, eval=check_cut, prop_src=scene_stats(props.get('_Transfer', -1)))
+            output = core.std.FrameEval(template, eval=check_cut, prop_src=scene_stats(props.get('_Transfer', -1)))
+            return into_gap(output) if reason == CfrTiming.GAP and phase + factor_den > factor_num else output
 
         return core.std.FrameEval(template, eval=check_neighbour, prop_src=next_props)
 

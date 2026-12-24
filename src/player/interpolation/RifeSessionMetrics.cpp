@@ -52,7 +52,8 @@ void recordFrame(uint64_t session,uint64_t epoch,int index,bool synthesized,doub
                  const std::string& reason,double factor,bool timingAvailable){
     std::lock_guard<std::mutex> g(lock);
     if(!session||session!=active||!epoch||epoch!=metrics.epoch||index<0||!validInterpolationMultiplier(factor)||!firstCompletion(index))return;
-    if(!reason.empty()&&reason!="cut"&&reason!="eof")metrics.error=reason;
+    // Around a stall the script repeats the frames next to the hole and goes on after it (CfrTiming); it says when it stops.
+    if(!reason.empty()&&reason!="cut"&&reason!="eof"&&reason!="gap"&&reason!="untimed")metrics.error=reason;
     // An output frame completes an interval when its end crosses a source
     // boundary. Half steps alternate their output counts per interval; this
     // also counts the shortened last frame of an odd-length source correctly.

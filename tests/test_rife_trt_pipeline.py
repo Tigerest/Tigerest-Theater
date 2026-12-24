@@ -332,6 +332,37 @@ class FrameGraphTests(unittest.TestCase):
             self.assertEqual(frame.props['_TigerestRifeReason'], 'vfr')
             self.assertEqual(frame.props['_TigerestRifeSynthesized'], 0)
 
+    def test_a_stall_keeps_its_length_and_generation_goes_on(self):
+        # mpv drops source frames while playback stalls: the frame before the hole has the hole's length,
+        # the one after it may have none at all. Every slot lasts as long as what it covers, or the picture
+        # runs away from the sound for good.
+        source = self.source(count=8)
+        def stall(n, f):
+            output = f.copy()
+            if n == 3:
+                output.props['_DurationNum'], output.props['_DurationDen'] = 6, 24
+            if n == 4:
+                del output.props['_DurationNum'], output.props['_DurationDen']
+            return output
+        source = self.core.std.ModifyFrame(source, clips=source, selector=stall)
+        length = [Fraction(6 if n == 3 else 1, 24) for n in range(8)]
+        for factor in (2, 2.5, 3):
+            with self.subTest(factor=factor):
+                frames = list(self.build(source, dict(self.options, factor=factor)).frames())
+                step, reasons, made = 1 / Fraction(factor), {}, set()
+                for n, frame in enumerate(frames):
+                    start, end = n * step, min((n + 1) * step, 8)
+                    covered = sum((min(end, k + 1) - max(start, k)) * length[k]
+                                  for k in range(8) if max(start, k) < min(end, k + 1))
+                    self.assertEqual(Fraction(frame.props['_DurationNum'], frame.props['_DurationDen']), covered, n)
+                    reasons.setdefault(frame.props['_TigerestRifeReason'], set()).add(int(start))
+                    if frame.props['_TigerestRifeSynthesized']:
+                        made.add(int(start))
+                self.assertEqual(sum(Fraction(f.props['_DurationNum'], f.props['_DurationDen']) for f in frames), sum(length))
+                self.assertEqual((reasons['gap'], reasons['untimed']), ({3}, {4}))
+                self.assertNotIn('vfr', reasons)
+                self.assertEqual(made, {0, 1, 2, 5, 6})
+
     def test_half_step_metadata_and_cut_bypass_use_target_slots(self):
         for props, reason in (({'_Primaries': 2}, 'unknown-color'), ({'_TigerestColorKnown': 0}, 'unknown-color'),
                               ({'_FieldBased': 1}, 'interlaced')):

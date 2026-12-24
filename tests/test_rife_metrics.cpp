@@ -42,6 +42,18 @@ static void longStreamKeepsHistoryCompact() {
     rife::closeSession(session);
 }
 
+static void aStallIsNoError() {
+    // The script goes on after the hole; the player takes the filter off at the first error.
+    const auto session=rife::openSession(),epoch=rife::beginInstance(session);
+    const char*reasons[]={"","","gap","gap","untimed","untimed","",""};
+    for(int n=0;n<8;++n)rife::recordFrame(session,epoch,n,n%2&&!*reasons[n],0,reasons[n],2,false);
+    auto m=rife::readMetrics(session);
+    assert(m.error.empty()&&m.pairs==4&&m.predictions==2&&m.cuts==0);
+    rife::recordFrame(session,epoch,8,false,0,"vfr",2,false);
+    assert(rife::readMetrics(session).error=="vfr");
+    rife::closeSession(session);
+}
+
 static void outOfOrderFramesAreCountedOnce() {
     const auto session=rife::openSession(),epoch=rife::beginInstance(session);
     // At 2.5x, intervals end at 2, 4 and 7; only the middle one is a cut.
@@ -91,6 +103,7 @@ static void concurrentCallbacksIgnoreDuplicatesAndStaleEpochs() {
 }
 
 int main() {
+    aStallIsNoError();
     outOfOrderFramesAreCountedOnce();
     concurrentCallbacksIgnoreDuplicatesAndStaleEpochs();
     longStreamKeepsHistoryCompact();

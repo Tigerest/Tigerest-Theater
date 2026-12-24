@@ -46,5 +46,52 @@ class TimingTrackerTests(unittest.TestCase):
         self.assertAlmostEqual(timing.error, float(duration - Fraction(1, 30)))
 
 
+class StallTests(unittest.TestCase):
+    """A stall leaves holes in the source; it is not a variable frame rate. The
+    RIFE and VFG scripts are loaded by different hosts and carry one rule each."""
+
+    SCRIPTS = ('resources/mpv/rife/trt_pipeline.py', 'resources/mpv/vfg/interpolate_vfg.vpy')
+    DUE = Fraction(1001, 24000)
+    MEASURED = Fraction(41708, 1000000)
+
+    def trackers(self):
+        for script in self.SCRIPTS:
+            path = Path(__file__).resolve().parents[1] / script
+            source = ast.parse(path.read_text(encoding='utf-8'))
+            tracker = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == 'CfrTiming')
+            namespace = {'RLock': RLock}
+            exec(compile(ast.Module(body=[tracker], type_ignores=[]), str(path), 'exec'), namespace)
+            with self.subTest(script=script):
+                yield namespace['CfrTiming']
+
+    def test_generation_goes_on_after_a_stall(self):
+        for tracker in self.trackers():
+            timing = tracker(1 / self.DUE)
+            for index in range(10):
+                self.assertIs(timing.accept(index, self.MEASURED), True)
+            for _ in range(5):      # every output frame of the source frame asks
+                self.assertEqual(timing.accept(10, Fraction(249, 1000)), 'gap')
+            self.assertEqual(timing.accept(11, None), 'untimed')
+            for index in range(12, 400):
+                self.assertIs(timing.accept(index, self.MEASURED), True)
+            self.assertEqual(timing.accept(10, Fraction(249, 1000)), 'gap')
+            self.assertTrue(timing.accepted)
+
+    def test_a_variable_rate_is_still_turned_away(self):
+        for tracker in self.trackers():
+            timing = tracker(1 / self.DUE)
+            self.assertIs(timing.accept(0, self.MEASURED), True)
+            self.assertIs(timing.accept(1, Fraction(1, 30)), False)
+            self.assertIs(timing.accept(2, self.MEASURED), False)
+
+    def test_frequent_holes_end_it(self):
+        for tracker in self.trackers():
+            timing = tracker(1 / self.DUE)
+            answers = [timing.accept(index, Fraction(125, 1000) if index % 20 == 19 else self.MEASURED) for index in range(120)]
+            self.assertEqual(answers.count('gap'), 4)
+            self.assertIs(answers[99], False)
+            self.assertIs(answers[-1], False)
+
+
 if __name__ == '__main__':
     unittest.main()
