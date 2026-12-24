@@ -804,7 +804,10 @@ async function main() {
             ['loading failed: HTTP error 503', /（HTTP 503）：服务器出错了。/],
             ['loading failed: HTTP error 416', /（HTTP 416）。要让服务器转码/],
             ['loading failed', /^播放器打不开这个视频。要让服务器转码后再试一次吗？$/],
-            ['unrecognized file format', /^unrecognized file format。要让服务器转码/],
+            ['unrecognized file format', /^播放器认不出收到的内容：可能不是视频，或者文件不完整。要让服务器转码后再试一次吗？$/],
+            ['no audio or video data played', /^这个文件里没有能播放的画面和声音。要让服务器转码/],
+            ['video output initialization failed', /^播放器没能打开画面输出。要让服务器转码/],
+            ['not supported', /^not supported。要让服务器转码/],
             ['mpv 无法播放此媒体，请检查地址、格式和网络。', /^mpv 无法播放此媒体，请检查地址、格式和网络。要让服务器转码/],
         ]) {
             const question = await fail(text);

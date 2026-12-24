@@ -67,6 +67,14 @@
         }
     }
 
+    // mpv's own words, where the connection was not what went wrong.
+    const MPV_SAYS = {
+        'loading failed': '播放器打不开这个视频',
+        'unrecognized file format': '播放器认不出收到的内容：可能不是视频，或者文件不完整',
+        'no audio or video data played': '这个文件里没有能播放的画面和声音',
+        'video output initialization failed': '播放器没能打开画面输出',
+        'audio output initialization failed': '播放器没能打开声音输出'
+    };
     // What the desktop player says of a file it could not open: "loading failed", and
     // after it what went wrong on the way to the server, if anything did. Returns what
     // to tell the viewer, and whether the connection failed: then the same is worth a
@@ -74,7 +82,7 @@
     // Not always: a server may send the player on to a cloud drive that it cannot reach.
     function describeFailure(error, waitedMs) {
         const cause = /^loading failed: (.+)$/.exec(String(error))?.[1];
-        if (!cause) return {text: error === 'loading failed' ? '播放器打不开这个视频' : String(error || '未知错误'), again: false};
+        if (!cause) return {text: MPV_SAYS[error] || String(error || '未知错误'), again: false};
         const status = Number(/^HTTP error (\d+)/.exec(cause)?.[1]);
         if (status) {
             return {text: `服务器没有给出这个视频（HTTP ${status}）${status === 401 || status === 403 ? '：没有权限，或者登录已经失效'
