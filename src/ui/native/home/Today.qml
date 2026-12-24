@@ -170,13 +170,15 @@ FocusScope {
         line = index;
         const top = index * cell, from = glide.running ? flick.goal : flick.contentY;
         if (top < from) flick.glideTo(top); else if (top + cell > from + flick.height) flick.glideTo(top + cell - flick.height);
+        // A line far out of sight is not made yet: the list goes there at once.
+        if (!list.itemAt(index)) { glide.stop(); flick.contentY = flick.goal }
         const item = list.itemAt(index);
         if (item) item.forceActiveFocus(Qt.TabFocusReason);
         return true;
     }
     readonly property bool onHead: all.activeFocus
     function take(where) {
-        if (where !== "head" && ready && items.length) return focusLine(where === "last" ? items.length - 1 : Math.max(line, Math.ceil(flick.contentY / cell)));
+        if (where !== "head" && ready && items.length) return focusLine(where === "last" ? items.length - 1 : Math.min(items.length - 1, Math.max(line, Math.ceil(flick.contentY / cell))));
         all.forceActiveFocus(Qt.TabFocusReason);
         return true;
     }

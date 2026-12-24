@@ -23,6 +23,8 @@ Press {
     Accessible.name: modelData.label || modelData.title || ""
     onClicked: if (host) host.opened(modelData, art)
     onHotChanged: if (host) host.look(index, hot, visualFocus)
+    // The keys come to the line the pointer rests on: it is lit already.
+    onVisualFocusChanged: if (host && hot && visualFocus) host.look(index, true, true)
     // The lines have changed places under it.
     onIndexChanged: { if (host && hot) host.look(index, true, visualFocus); if (host && activeFocus) host.reached(index) }
     // The pointer was on another line and has gone: the mark comes back to the one the keyboard is at.
