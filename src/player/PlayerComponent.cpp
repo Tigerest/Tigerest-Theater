@@ -1073,8 +1073,12 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
     // without briefly flashing a normal-sized window. A replace load in
     // professional mode keeps that window attached to the page, which owns
     // fullscreen until the mode ends (restorePlaybackFullScreen); a write
-    // here would read as a request to toggle the page.
-    if (!m_proMode)
+    // here would read as a request to toggle the page. The same film in
+    // another quality leaves the window as the viewer has it: the page begins
+    // no session for it, as it does for every other film of a server. Local
+    // films have one session for the whole list.
+    const bool begun = WindowManager::Get().takePlaybackBegun();
+    if (!m_proMode && (begun || !m_inPlayback || metadata["localPlayback"].toBool()))
       m_mpv->setProperty("fullscreen", true);
     m_mpv->setProperty("force-window", false);
     // The profile's automatic ICC profile describes an SDR display. On an EDR
@@ -1208,6 +1212,9 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   m_playbackError.clear();
   m_networkError.clear();
   m_loadedUrl = QUrl(url);
+#ifdef Q_OS_MAC
+  m_nativeFilmComing = true;
+#endif
   m_lastPositionUpdate = 0.0;
   m_replacementPending = loadMode == QStringLiteral("replace") && m_inPlayback;
 #ifdef Q_OS_WIN
@@ -1813,6 +1820,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_inPlayback = true;
       m_nativeVideoReady = false;
 #ifdef Q_OS_MAC
+      m_nativeFilmRanOut = false;
       // A queued playlist item can start without entering mpv's idle loop.
       // The previous VO has been released or is being reused by this point.
       completeNativeVoTransition();
@@ -1870,6 +1878,10 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         break;
       }
 
+#ifdef Q_OS_MAC
+      m_nativeFilmComing = false;
+      m_nativeFilmRanOut = endFile->reason != MPV_END_FILE_REASON_STOP;
+#endif
       m_inPlayback = false;
       m_endFileUnreported = true;
       m_audioOutputWarningTimer.stop();

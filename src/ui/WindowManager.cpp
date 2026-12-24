@@ -91,6 +91,21 @@ WindowManager::WindowManager(QObject* parent)
 #if defined(Q_OS_WIN)
   qApp->installNativeEventFilter(this);
 #endif
+#if defined(Q_OS_MAC)
+  // A window shown while mpv's full screen is still in front is taken into
+  // full screen by macOS, and stays there when the session is over by then; a
+  // film that follows opens in a small window beside it. So the library waits,
+  // also for a film that is on its way, but not for long.
+  connect(&m_nativeLibraryReturn, &QTimer::timeout, this, [this] {
+    m_nativeLibraryReturn.setInterval(20);
+    if (m_nativeLibraryReturnSince.elapsed() < 2000 &&
+        (MpvVideoItem::macPlaybackWindowFullScreen() || MpvVideoItem::macLeavingFullScreenSpace() ||
+         PlayerComponent::Get().nativeFilmComing()))
+      return;
+    m_nativeLibraryReturn.stop();
+    showLibraryAgain();
+  });
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -507,6 +522,9 @@ void WindowManager::beginPlaybackSession()
   m_playbackSessionEnding.stop();   // the session goes on, and remembers what the window was before the first one
   // The next episode follows within seconds, longer when the server is slow.
   m_playbackIsFirst = !m_nextPlaybackExpected.isValid() || m_nextPlaybackExpected.hasExpired(30000);
+#if defined(Q_OS_MAC)
+  m_playbackBegun = true;
+#endif
   if (!m_window || m_playbackSessionActive)
     return;
 
@@ -576,6 +594,8 @@ void WindowManager::updateNativePlaybackWindow(bool visible)
   if (!m_window || !PlayerComponent::Get().usingNativeVideoOutput())
     return;
 
+  if (visible)
+    m_nativeLibraryReturn.stop();   // the next film has come first
   if (visible && !m_mainWindowHiddenForNativePlayback)
   {
     const QWindow::Visibility current = m_window->visibility();
@@ -587,18 +607,18 @@ void WindowManager::updateNativePlaybackWindow(bool visible)
     return;
   }
 
-  if (!visible && m_mainWindowHiddenForNativePlayback)
+  if (!visible && m_mainWindowHiddenForNativePlayback && !m_nativeLibraryReturn.isActive())
   {
-    const QWindow::Visibility restoreVisibility = m_nativePlaybackPreviousVisibility;
-    m_mainWindowHiddenForNativePlayback = false;
-    QTimer::singleShot(0, this, [this, restoreVisibility]() {
-      if (!m_window || m_mainWindowHiddenForNativePlayback)
-        return;
-      m_window->setVisibility(restoreVisibility);
-      m_window->raise();
-      m_window->requestActivate();
-      qInfo() << "macOS native playback ended; Emby window restored";
-    });
+    // After a film that ran to its end the session goes on for the next one,
+    // in the full screen that macOS gives the library, and is ended there.
+    // A library that was in full screen goes back to it at once, too.
+    if (PlayerComponent::Get().nativeFilmRanOut() || m_nativePlaybackPreviousVisibility == QWindow::FullScreen)
+    {
+      showLibraryAgain();
+      return;
+    }
+    m_nativeLibraryReturnSince.start();
+    m_nativeLibraryReturn.start(0);
   }
 #else
   Q_UNUSED(visible)
@@ -606,6 +626,21 @@ void WindowManager::updateNativePlaybackWindow(bool visible)
 }
 
 #if defined(Q_OS_MAC)
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void WindowManager::showLibraryAgain()
+{
+  const QWindow::Visibility restoreVisibility = m_nativePlaybackPreviousVisibility;
+  m_mainWindowHiddenForNativePlayback = false;
+  QTimer::singleShot(0, this, [this, restoreVisibility]() {
+    if (!m_window || m_mainWindowHiddenForNativePlayback)
+      return;
+    m_window->setVisibility(restoreVisibility);
+    m_window->raise();
+    m_window->requestActivate();
+    qInfo() << "macOS native playback ended; Emby window restored";
+  });
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::waitForMacProStep(quint64 serial, int attempts, std::function<bool()> ready,
                                       std::function<void()> then)

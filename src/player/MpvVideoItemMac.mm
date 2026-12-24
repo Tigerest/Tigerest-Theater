@@ -445,7 +445,7 @@ QString MpvVideoItem::macKeyName(const QKeyEvent* event)
     return characters.size() == 1 && characters.front() > 0x20 && QChar::isPrint(characters.front()) ? name : QString();
 }
 
-bool MpvVideoItem::macPlaybackWindowFullScreen() const
+bool MpvVideoItem::macPlaybackWindowFullScreen()
 {
     NSWindow* window = playbackWindow();
     return window && (window.styleMask & NSWindowStyleMaskFullScreen);

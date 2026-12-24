@@ -52,7 +52,7 @@ public:
     bool macProAttached() const { return m_macProAttached; }
     // mpv's playback window: whether it is in macOS fullscreen, and its
     // content rectangle in Qt's global coordinates (empty when none).
-    bool macPlaybackWindowFullScreen() const;
+    static bool macPlaybackWindowFullScreen();
     QRect macPlaybackWindowGeometry() const;
     // Whether a Cocoa window is in macOS fullscreen (its style, not Qt's
     // requested state), and whether any fullscreen transition still runs.

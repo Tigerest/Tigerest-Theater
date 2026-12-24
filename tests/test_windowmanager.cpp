@@ -65,6 +65,7 @@ private slots:
   void testDroppedVideosPlayHere();
   void testPlaybackFullscreenTargetsVideoWindow_data();
   void testPlaybackFullscreenTargetsVideoWindow();
+  void testLibraryWaitsForMpvsFullScreen();
   void testNativePlaybackLeavesCursorAutohideToMpv();
   void testEndingNativePlaybackRestoresWebCursorControl();
 #if defined(Q_OS_WIN)
@@ -760,6 +761,73 @@ void TestWindowManager::testPlaybackFullscreenTargetsVideoWindow()
   manager.endPlaybackSession();
   QTRY_COMPARE(window.visibility(), initial);
   window.hide();
+}
+
+void TestWindowManager::testLibraryWaitsForMpvsFullScreen()
+{
+#if !defined(Q_OS_MAC)
+  QSKIP("mpv has a window of its own on the Mac only");
+#else
+  WindowManager manager;
+  QQuickWindow window;
+  window.resize(640, 360);
+  window.setVisibility(QWindow::Maximized);
+  QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  manager.m_window = &window;
+  auto& player = PlayerComponent::Get();
+  player.setNativeVideoOutput(true);
+  const auto restored = qScopeGuard([&player] {
+    player.m_nativeFilmComing = player.m_nativeFilmRanOut = false;
+    player.setNativeVideoOutput(false);
+  });
+  player.m_nativeFilmRanOut = false;
+
+  // Full screen is asked for once for every film the page begins, also one that follows at once.
+  QVERIFY(!manager.takePlaybackBegun());
+  manager.beginPlaybackSession();
+  QVERIFY(manager.takePlaybackBegun());
+  QVERIFY2(!manager.takePlaybackBegun(), "another quality of the same film took mpv to full screen");
+  manager.beginPlaybackSession();
+  QVERIFY(manager.takePlaybackBegun());
+
+  // Stopped for another film: the library stays hidden, and nothing is forgotten when that one ends.
+  manager.updateNativePlaybackWindow(true);
+  QCOMPARE(window.visibility(), QWindow::Hidden);
+  player.m_nativeFilmComing = true;
+  manager.updateNativePlaybackWindow(false);
+  QTest::qWait(150);
+  QCOMPARE(window.visibility(), QWindow::Hidden);
+  manager.updateNativePlaybackWindow(true);
+  QTest::qWait(2100);
+  QCOMPARE(window.visibility(), QWindow::Hidden);
+
+  // The one after that never comes: the library does.
+  manager.updateNativePlaybackWindow(false);
+  QTest::qWait(150);
+  QCOMPARE(window.visibility(), QWindow::Hidden);
+  player.m_nativeFilmComing = false;
+  QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  QVERIFY(!manager.m_mainWindowHiddenForNativePlayback);
+
+  // One that neither comes nor fails holds it back for two seconds only.
+  manager.updateNativePlaybackWindow(true);
+  player.m_nativeFilmComing = true;
+  QElapsedTimer waited;
+  waited.start();
+  manager.updateNativePlaybackWindow(false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.visibility(), QWindow::Maximized, 4000);
+  QVERIFY2(waited.elapsed() >= 1900 && waited.elapsed() < 3500, qPrintable(QString::number(waited.elapsed())));
+
+  // After a film that ran to its end it comes at once, the next one or not.
+  manager.updateNativePlaybackWindow(true);
+  player.m_nativeFilmRanOut = true;
+  waited.restart();
+  manager.updateNativePlaybackWindow(false);
+  QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  QVERIFY2(waited.elapsed() < 1000, qPrintable(QString::number(waited.elapsed())));
+  manager.endPlaybackSession();
+  window.hide();
+#endif
 }
 
 void TestWindowManager::testNativePlaybackLeavesCursorAutohideToMpv()

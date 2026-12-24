@@ -66,6 +66,10 @@ public:
   // the next episode if this one ended by itself, not for a film that somebody has chosen in its place.
   Q_INVOKABLE void endPlaybackSessionSoon(bool ended);
   bool awaitsNextPlayback() const { return m_playbackSessionEnding.isActive(); }
+#if defined(Q_OS_MAC)
+  // Once for each beginPlaybackSession(): the film loaded next opens in full screen.
+  bool takePlaybackBegun() { return std::exchange(m_playbackBegun, false); }
+#endif
 
   // Cursor visibility
   Q_INVOKABLE void setCursorVisibility(bool visible);
@@ -111,6 +115,7 @@ private:
   bool isAway() const;                       // minimized, or in the tray
   void updateNativePlaybackWindow(bool visible);
 #if defined(Q_OS_MAC)
+  void showLibraryAgain();
   // Professional mode while mpv plays in its own Cocoa window: the hidden
   // library window shows the page's panels where the video window was (or
   // fullscreen when it was), and mpv's window becomes its child on the page's
@@ -121,6 +126,9 @@ private:
   bool m_macProMode = false;
   quint64 m_macProSerial = 0;
   QRect m_macProSavedGeometry;
+  QTimer m_nativeLibraryReturn;              // runs while mpv's full screen is being left
+  QElapsedTimer m_nativeLibraryReturnSince;
+  bool m_playbackBegun = false;
 #endif
   bool nativePlaybackOwnsCursor() const;
   void releaseCursorOverrideForNativePlayback();
