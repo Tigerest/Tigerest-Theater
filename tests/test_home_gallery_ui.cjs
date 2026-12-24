@@ -680,10 +680,10 @@ withBrowser(routes,async({evaluate,call})=>{
   bar.setPointerCapture=()=>{};bar.dispatchEvent(new PointerEvent('pointerdown',{clientY:at(bar).top+1,button:0,pointerId:1,bubbles:true,cancelable:true}));check(list.scrollTop===0,'a press on it scrolls the list: '+list.scrollTop);bar.dispatchEvent(new PointerEvent('pointerup',{pointerId:1}));
   // The minute goes by: nothing new leaves the list as it is, news keep the focus and the place.
   check(minutes.length>0,'it is looked at every minute');
-  const minute=async()=>{minutes.at(-1)();await new Promise(r=>setTimeout(r,60));},kept=list.children[2];kept.focus({preventScroll:true});list.scrollTop=20;
-  await minute();check(list.children[2]===kept&&document.activeElement===kept&&list.scrollTop===20,'nothing new: the same entries, focus and place');
+  const minute=async()=>{minutes.at(-1)();await new Promise(r=>setTimeout(r,60));},kept=list.children[2];kept.focus({preventScroll:true});list.scrollTop=20;const place=list.scrollTop; // a phone's screen puts it at 19.8
+  await minute();check(list.children[2]===kept&&document.activeElement===kept&&place>19&&list.scrollTop===place,'nothing new: the same entries, focus and place');
   items[3].state=['late','已播出 · 等待入库'];await minute();
-  check(list.children[3].textContent.includes('等待入库')&&list.children[2]!==kept&&document.activeElement===list.children[2]&&list.scrollTop===20,'what was to come has been broadcast: '+list.children[3].textContent+' '+list.scrollTop);
+  check(list.children[3].textContent.includes('等待入库')&&list.children[2]!==kept&&document.activeElement===list.children[2]&&Math.abs(list.scrollTop-place)<1,'what was to come has been broadcast: '+list.children[3].textContent+' '+list.scrollTop);
   document.activeElement.blur();
   list.firstElementChild.click();check(fx.opened.at(-1).id==='today0','an entry opens its series');
   today.querySelector('.tg-week').click();check(fx.schedules.at(-1)?.Id==='library3'&&fx.schedules.at(-1).ServerId==='fixture-server','整周 opens the week of that library');
