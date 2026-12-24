@@ -995,7 +995,11 @@ void WindowManager::raiseWindow()
 #if defined(Q_OS_MAC)
   // A film plays in mpv's own window: a second one goes there too, and the library stays hidden.
   if (m_mainWindowHiddenForNativePlayback && !m_macProMode)
+  {
+    if (!m_nativeLibraryReturn.isActive())
+      MpvVideoItem::macRaisePlaybackWindow();
     return;
+  }
 #endif
 
   // Restore from minimized state if needed

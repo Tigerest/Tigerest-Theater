@@ -237,8 +237,13 @@ Drop dropped(id<NSDraggingInfo> drag, QStringList* videos = nullptr)
                         subtitles.contains(QFileInfo(urls.last().path()).suffix(), Qt::CaseInsensitive);
     }
     const QStringList files = LocalMedia::droppedVideos(urls);
-    if (videos)
+    if (videos) {
+        // Qt lists a folder with composed names (が is one character), Finder
+        // gives them as they are on the disk: the same file would be two.
         *videos = files;
+        for (QString& file : *videos)
+            file = file.normalized(QString::NormalizationForm_C);
+    }
     return !files.isEmpty() ? Drop::Videos : !urls.isEmpty() && allSubtitles ? Drop::Subtitles : Drop::Refused;
 }
 
@@ -443,6 +448,18 @@ QString MpvVideoItem::macKeyName(const QKeyEvent* event)
         CFRelease(current);
     const auto characters = name.toUcs4();
     return characters.size() == 1 && characters.front() > 0x20 && QChar::isPrint(characters.front()) ? name : QString();
+}
+
+// To the front, out of the Dock too, and the client with it.
+void MpvVideoItem::macRaisePlaybackWindow()
+{
+    NSWindow* window = playbackWindow();
+    if (!window || (!window.visible && !window.miniaturized))
+        return;
+    if (window.miniaturized)
+        [window deminiaturize:nil];
+    [window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
 }
 
 bool MpvVideoItem::macPlaybackWindowFullScreen()

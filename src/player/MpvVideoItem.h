@@ -53,6 +53,7 @@ public:
     // mpv's playback window: whether it is in macOS fullscreen, and its
     // content rectangle in Qt's global coordinates (empty when none).
     static bool macPlaybackWindowFullScreen();
+    static void macRaisePlaybackWindow();
     QRect macPlaybackWindowGeometry() const;
     // Whether a Cocoa window is in macOS fullscreen (its style, not Qt's
     // requested state), and whether any fullscreen transition still runs.

@@ -169,7 +169,8 @@ protected:
   {
     if (event->type() != QEvent::FileOpen)
       return QObject::eventFilter(watched, event);
-    const QString file = static_cast<QFileOpenEvent*>(event)->file();
+    // Composed, as Qt lists the folder: otherwise the same file is two.
+    const QString file = static_cast<QFileOpenEvent*>(event)->file().normalized(QString::NormalizationForm_C);
     if (file.isEmpty())
       return QObject::eventFilter(watched, event);
     if (!m_ready)
