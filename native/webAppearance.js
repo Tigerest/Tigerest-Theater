@@ -924,7 +924,7 @@ function preloadTigerestAmbient(image, request, generation) {
 function pinnedTigerestAmbient(root) {
     const scope = root?.querySelectorAll ? root : document;
     const nodes = [...(root?.matches?.('[data-tigerest-ambient-art]') ? [root] : []), ...scope.querySelectorAll('[data-tigerest-ambient-art]')];
-    const pinned = nodes.find(node => node.isConnected && !node.closest('.hide, [hidden]'));
+    const pinned = nodes.find(node => node.isConnected && !node.closest('.hide, .page-hidden, [hidden]'));
     if (!pinned) return null;
     const source = pinned.getAttribute('data-tigerest-ambient-art');
     return source ? `url(${JSON.stringify(source)})` : 'none';
@@ -981,7 +981,7 @@ function scheduleTigerestAmbient(root) {
 
 function currentTigerestPage() {
     return [...document.querySelectorAll(TIGEREST_PAGE_SELECTOR)]
-        .find(page => !page.classList.contains('hide')) || null;
+        .find(page => !page.matches('.hide, .page-hidden')) || null;
 }
 
 function animateTigerestTab(content, direction) {
@@ -1040,7 +1040,7 @@ function handleTigerestTabClick(event) {
         }
         if (activeIndex !== targetIndex) return;
 
-        const page = originalPage && !originalPage.classList.contains('hide')
+        const page = originalPage && !originalPage.matches('.hide, .page-hidden')
             ? originalPage
             : currentTigerestPage();
         const contents = [...(page?.children || [])]
@@ -1120,7 +1120,7 @@ function observeTigerestPages() {
                 // this script in its own world, apart from the pages' scripts;
                 // the attribute is what both worlds see.
                 if (record.attributeName === 'data-tigerest-ambient-art') {
-                    if (!record.target.closest?.('.hide, [hidden]')) scheduleTigerestAmbient(record.target);
+                    if (!record.target.closest?.('.hide, .page-hidden, [hidden]')) scheduleTigerestAmbient(record.target);
                     continue;
                 }
                 if (record.target.matches?.('.backgroundContainer')) restoreTigerestAmbient(record.target);

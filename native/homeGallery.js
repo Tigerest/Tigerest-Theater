@@ -830,7 +830,8 @@
         const tabOf = view => view?.querySelector(':scope > .tabContent[data-index="1"]');
         const current = () => {
             if (!services || document.documentElement.classList.contains('layout-tv')) return null;
-            const view = [...document.querySelectorAll('.view-home-home')].find(node => !node.classList.contains('hide'));
+            // Emby 4.10 opens a home of its own for the way back, and hides the one before it with a class of its own.
+            const view = [...document.querySelectorAll('.view-home-home')].find(node => !node.matches('.hide,.page-hidden'));
             return tabOf(view)?.classList.contains('is-active') ? view : null;
         };
         const observer = new MutationObserver(() => sync());

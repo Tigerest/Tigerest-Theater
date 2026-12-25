@@ -13,7 +13,7 @@ const homeView = (name, classes) => `<div class="view mainAnimatedPage view-home
     <div class="tabContent is-active tg-home-host" data-index="0"><section class="tg-home">${bar('home')}<h2 class="mark">${name}</h2></section></div>
     <div class="tabContent hide" data-index="1"><div class="sections"><div class="verticalSection"><h2 class="sectionTitle">收藏节目</h2><div class="card">作品</div></div></div></div></div>`;
 // Emby has kept an older, hidden home before the one on screen.
-const page = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#10131a;color:#fff;font:16px sans-serif}.hide{display:none!important}
+const page = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#10131a;color:#fff;font:16px sans-serif}.hide,.page-hidden{display:none!important}
     .view{position:absolute;inset:0}.tabContent{height:100%}.mark{margin:200px 60px}</style><body class="tg-home-active">
     ${homeView('old', 'hide')}${homeView('home', '')}
     <div class="view mainAnimatedPage hide" id="schedule"><section class="tg-home">${bar('schedule')}<h2 class="mark">schedule</h2></section></div>
@@ -110,5 +110,17 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.ok(await evaluate(`(async () => { const [home, favorites] = document.querySelectorAll('#home > .tabContent');
         favorites.classList.add('hide'); favorites.classList.remove('is-active'); home.classList.remove('hide'); home.classList.add('is-active');
         await new Promise(r => setTimeout(r, 60)); return !document.body.classList.contains('tg-favorites-active') && !document.querySelector('.tg-home-frame').getClientRects().length; })()`), 'the frame goes with the favourites');
+    // Emby 4.10 keeps the page of the favourites as it is, hidden by another class, and shows a new home; the other way round the same.
+    const seen = await evaluate(`(async () => {
+        const rest = () => new Promise(r => setTimeout(r, 60)), out = [], node = id => document.getElementById(id);
+        const say = () => { const frames = [...document.querySelectorAll('.tg-home-frame')].filter(n => n.getClientRects().length); out.push([document.body.classList.contains('tg-favorites-active'), frames.map(n => n.parentElement.id).join()]); };
+        const add = (id, tab) => { const copy = node('old').cloneNode(true); copy.id = id; copy.classList.remove('hide'); copy.querySelectorAll('.tg-home-frame,.tg-home-sky').forEach(n => n.remove());
+            [...copy.querySelectorAll(':scope > .tabContent')].forEach((n, i) => { n.classList.toggle('is-active', i === tab); n.classList.toggle('hide', i !== tab); }); document.body.append(copy); };
+        node('home').classList.add('page-hidden'); add('first', 1); await rest(); say();
+        node('first').classList.add('page-hidden'); add('second', 0); await rest(); say();
+        node('second').classList.add('page-hidden'); add('third', 1); await rest(); say();
+        node('third').classList.add('page-hidden'); node('second').classList.remove('page-hidden'); await rest(); say();
+        return out; })()`);
+    assert.deepEqual(seen, [[true, 'first'], [false, ''], [true, 'third'], [false, '']], 'what is on screen decides, not a page Emby has put away');
     console.log('the favourites wear the home\'s bar, with the menu under its tab');
 }, embedded ? {gpu: true, visible: true, settings: {appearance: {motion: 'full'}}} : {}).catch(error => { console.error(error); process.exitCode = 1; });
