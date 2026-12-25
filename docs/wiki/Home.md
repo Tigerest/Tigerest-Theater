@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows 与 Mac 的 3.4.0，Android 与 iPhone／iPad 的 3.3.8，以及 Apple TV 的 3.3.7。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows、Mac 和 Android 的 3.4.0，iPhone／iPad 的 3.3.8，以及 Apple TV 的 3.3.7。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -32,9 +32,13 @@
 
 ## 3.4.0 更新了什么
 
-只更新 Windows 和 Mac；Android 与 iPhone／iPad 停在 3.3.8，Apple TV 停在 3.3.7。
+Windows、Mac 和 Android 更新到 3.4.0。iPhone／iPad 仍用 3.3.8，Apple TV 仍用 3.3.7。
 
-- **连接 Jellyfin 时也有原生页面：** 首页、海报墙、新番时间表、作品页和单集页和连接 Emby 时是同一套，需要 Jellyfin 10.9 或更高版本。见[连接 Jellyfin 时](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#连接-jellyfin-时340-起)。
+- **Android** 沿用手机版界面。连接 Emby 时，作品页右上角显示账户头像，点头像再选「媒体库」能看到所有库，长菜单能滚到最后一项。修复从收藏返回首页时页面空白、反复切换页面后首页短暂黑屏和背景图串页的问题。播放时的触摸和按键会告诉 Emby 你还在看。视频提前结束超过一分钟时，会提示大约还剩几分钟。
+
+**Windows 和 Mac**
+
+- **连接 Jellyfin 时也有原生页面。** 首页、海报墙、新番时间表、作品页和单集页和连接 Emby 时是同一套，需要 Jellyfin 10.9 或更高版本。见[连接 Jellyfin 时](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#连接-jellyfin-时340-起)。
 - **弹幕搜索能用输入法：** 可以直接用拼音、日文罗马字打字。
 - **窗口里滚动更顺（Windows）：** 没有最大化时，海报墙和首页滚动掉帧少了。
 - **全屏和最小化：** 设置了「启动时自动全屏」时，顶栏的全屏按钮不再点了没反应；全屏时可以直接最小化，回来仍是全屏（Windows）。

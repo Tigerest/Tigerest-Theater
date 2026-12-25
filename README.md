@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 [下载正式版](https://github.com/Tigerest/Tigerest-Theater/releases/latest) · [使用教程](https://github.com/Tigerest/Tigerest-Theater/wiki) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Tigerest/Tigerest-Theater/issues) · [作者 B站](https://space.bilibili.com/12562485)
 
-**当前版本：Windows 与 Mac 3.4.0，Android 与 iPhone／iPad 3.3.8，Apple TV 3.3.7。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
+**当前版本：Windows、Mac 和 Android 3.4.0，iPhone／iPad 3.3.8，Apple TV 3.3.7。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
 
 **已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.4.0 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
@@ -113,7 +113,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 | --- | --- | --- |
 | Windows 安装版 | [3.4.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
 | Windows 便携版 | [3.4.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-x64.zip) | 同上；完整解压后运行 |
-| Android | [3.3.8 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Android | [3.4.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
 | Apple Silicon Mac | [3.4.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-arm64.dmg) | macOS 26+，M 系列芯片 |
 | iPad / iPhone | [3.3.8 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
 | Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
@@ -122,9 +122,9 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.4.0 在 `3.4.0` 文件夹，只有 Windows 和 Mac；Android 与 iPhone／iPad 的安装包在 `3.3.8` 文件夹，Apple TV 的在 `3.3.7` 文件夹），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（Windows、Mac 和 Android 在 `3.4.0` 文件夹，iPhone／iPad 的安装包在 `3.3.8` 文件夹，Apple TV 的在 `3.3.7` 文件夹），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
-Windows 与 Mac 使用 [3.4.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-SHA256SUMS.txt)，Android 与 iPhone／iPad 使用 [3.3.8 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-SHA256SUMS.txt)，Apple TV 使用 [3.3.7 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-SHA256SUMS.txt)，各自覆盖那一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
+Windows、Mac 和 Android 使用 [3.4.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-SHA256SUMS.txt)，iPhone／iPad 使用 [3.3.8 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-SHA256SUMS.txt)，Apple TV 使用 [3.3.7 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-SHA256SUMS.txt)，各自覆盖那一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
 ### 第一次使用
 
