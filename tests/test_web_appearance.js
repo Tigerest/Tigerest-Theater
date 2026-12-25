@@ -655,6 +655,23 @@ function testAnimatesNewlyInsertedPage() {
     assert.ok(page.classList.contains('tigerest-page-enter'));
 }
 
+function testCachedEmbyPageVisibility() {
+    for (const hidden of ['hide', 'page-hidden']) {
+        const {mutationObservers, runTimers} = runAppearance();
+        const notify = record => mutationObservers[0].callback([record]);
+        const page = new FakeElement('div', ['mainAnimatedPage', hidden]);
+        notify({type: 'childList', addedNodes: [page]});
+        assert.ok(!page.classList.contains('tigerest-page-pending'));
+        page.classList.remove(hidden);
+        notify({type: 'attributes', target: page, attributeName: 'class', oldValue: 'mainAnimatedPage ' + hidden});
+        assert.ok(page.classList.contains('tigerest-page-pending'));
+        page.classList.add(hidden);
+        runTimers();
+        assert.ok(!page.classList.contains('tigerest-page-enter'));
+        assert.ok(!page.classList.contains('tigerest-page-pending'));
+    }
+}
+
 function testTransitionCoordinationAcrossScriptWorlds() {
     for (const beginsDuringDelay of [false, true]) {
         const {context, document, runTimers} = runAppearance();
@@ -1069,6 +1086,7 @@ testDoesNotAnimateWhenCardsLoadInsideCurrentPage();
 testOnlyAnimatesPageVisibilityChanges();
 testNestedViewShowDoesNotReplayTheWholePage();
 testAnimatesNewlyInsertedPage();
+testCachedEmbyPageVisibility();
 testTransitionCoordinationAcrossScriptWorlds();
 testIgnoresBubbledChildAnimationEnd();
 testTimeoutCleansUpPageAnimation();

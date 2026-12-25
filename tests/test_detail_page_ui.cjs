@@ -470,6 +470,8 @@ withBrowser(routes, async ({evaluate, call}) => {
         window.TigerestAnimeIndex={instance:{enabled:()=>true}};
         window.TigerestAnimeWall={showSchedule:item=>eventsSeen.push('week:'+item.Id)};
         ApiClient.getCurrentUserId=()=>'one';
+        ApiClient.getCurrentUser=async()=>({Id:'one',PrimaryImageTag:'face'});
+        ApiClient.getUserImageUrl=(id,options)=>id==='one'&&options.tag==='face'?'/poster.svg':'/missing';
         // A home that leaves one of the libraries out.
         const candidates=TigerestHomeData.prototype.candidates;
         TigerestHomeData.prototype.candidates=async function(...given){return (await candidates.apply(this,given)).filter(row=>row.Id!=='live');};
@@ -483,6 +485,34 @@ withBrowser(routes, async ({evaluate, call}) => {
     })()`);
     await until('document.querySelector(".tg-detail-bar [data-go=schedule]:not([hidden])")','library metadata enables schedule');
     await until('document.querySelector(".tg-detail-bar img")?.naturalWidth>0','direct detail loads the real icon');
+    await until('document.querySelector(".tg-detail-menu-button img")?.naturalWidth===320','current account photo');
+    await size(390, 595);
+    await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+    await evaluate(`(()=>{
+        const drawer=document.querySelector('.mainDrawer');
+        for(let i=0;i<18;i++)drawer.insertAdjacentHTML('beforeend','<button class="navMenuOption extra">command '+i+'</button>');
+        document.querySelector('.tg-detail-menu-button').click();
+    })()`);
+    await settle();
+    assert.deepEqual(await evaluate(`(()=>{
+        const menu=document.querySelector('.tg-detail-menu'), bottom=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tgs-safe-bottom'))||0;
+        const clear=menu.getBoundingClientRect().bottom<=innerHeight-bottom-63;
+        menu.scrollTop=menu.scrollHeight;
+        const last=menu.lastElementChild.getBoundingClientRect().bottom<=menu.getBoundingClientRect().bottom;
+        document.querySelector('.tg-detail-menu-button').click();
+        document.querySelectorAll('.mainDrawer .extra').forEach(el=>el.remove());
+        return [clear,last];
+    })()`),[true,true],'phone menu ends above the bottom tabs and the last command is reachable');
+    assert.deepEqual(await evaluate(`(async()=>{
+        document.querySelector('.tg-detail-menu-button').click();
+        const list=()=>[...document.querySelectorAll('.tg-detail-menu button')];
+        const entries=list().map(b=>b.textContent);
+        list().find(b=>b.textContent==='媒体库').click();
+        await Promise.resolve();
+        const folders=list().map(b=>b.textContent);
+        document.querySelector('.tg-detail-menu-button').click();
+        return [entries,folders];
+    })()`),[['首页','媒体库','新番时间表','收藏','元数据管理器','投屏'],['电影','番剧','剧集','直播回放']]);
     // A phone keeps its status bar clear.
     const safeTop=await evaluate(`parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tgs-safe-top'))||0`);
     for (const width of [1440,980,800,761,760,390,320]) {
@@ -518,8 +548,9 @@ withBrowser(routes, async ({evaluate, call}) => {
         'settings','item:anime','metadata','cast','back'].sort());
     await evaluate(`fixture.show(${JSON.stringify(EPISODE)});document.getElementById('a').dispatchEvent(new CustomEvent('viewhide',{bubbles:true}))`);
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
-    await evaluate(`document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
+    await evaluate(`ApiClient.getCurrentUser=async()=>({Id:'one'});document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
+    assert.ok(await evaluate(`!!document.querySelector('.tg-detail-menu-button svg')`),'no profile picture keeps the icon');
     // Emby 4.10 puts the administrator's delete action beside More. Its
     // 22.3px icons plus 7.8px spacing make six controls wider than the copy.
     for (const width of [800,834,1024]) {

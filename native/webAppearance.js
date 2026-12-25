@@ -841,7 +841,7 @@ function scheduleTigerestPageAnimation(page) {
     if (pending) clearTimeout(pending);
     const timer = setTimeout(() => {
         tigerestPageAnimationTimers.delete(page);
-        if (!page.classList.contains('hide')) animateTigerestPage(page);
+        if (!page.matches('.hide, .page-hidden')) animateTigerestPage(page);
         else page.classList.remove(TIGEREST_PAGE_PENDING_CLASS);
     }, 60);
     tigerestPageAnimationTimers.set(page, timer);
@@ -1133,9 +1133,8 @@ function observeTigerestPages() {
                     continue;
                 }
                 if (!record.target.matches?.(TIGEREST_PAGE_SELECTOR)) continue;
-                const currentClasses = record.target.classList;
-                const wasHidden = /(^|\s)hide(\s|$)/.test(record.oldValue || '');
-                if (wasHidden && !currentClasses.contains('hide')) {
+                const wasHidden = /(^|\s)(hide|page-hidden)(\s|$)/.test(record.oldValue || '');
+                if (wasHidden && !record.target.matches('.hide, .page-hidden')) {
                     scheduleTigerestPageAnimation(record.target);
                     scheduleTigerestAmbient(record.target);
                 }
@@ -1147,12 +1146,12 @@ function observeTigerestPages() {
                 if (node.matches?.('.backgroundContainer')) restoreTigerestAmbient(node);
                 node.querySelectorAll?.('.backgroundContainer').forEach(restoreTigerestAmbient);
                 const page = node.matches?.(TIGEREST_PAGE_SELECTOR) ? node : null;
-                if (page && !page.classList.contains('hide')) {
+                if (page && !page.matches('.hide, .page-hidden')) {
                     scheduleTigerestPageAnimation(page);
                     scheduleTigerestAmbient(page);
                 }
                 for (const child of node.querySelectorAll?.(TIGEREST_PAGE_SELECTOR) || []) {
-                    if (!child.classList.contains('hide')) {
+                    if (!child.matches('.hide, .page-hidden')) {
                         scheduleTigerestPageAnimation(child);
                         scheduleTigerestAmbient(child);
                     }

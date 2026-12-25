@@ -231,6 +231,9 @@
             HomeTab.prototype.scrollToBeginning = function () { this.gallery?.scrollToBeginning(); };
             HomeTab.prototype.onResume = function (options) {
                 BaseTab.prototype.onResume.apply(this, arguments);
+                // Emby may have cached several homes. Back can resume an older one.
+                const motion = window.TigerestHomeMotion;
+                if (motion && this.gallery && motion.gallery !== this.gallery) motion.setGallery(this.gallery);
                 return this.gallery?.start(options);
             };
             HomeTab.prototype.onPause = function () {
@@ -238,6 +241,8 @@
                 BaseTab.prototype.onPause.apply(this, arguments);
             };
             HomeTab.prototype.destroy = function () {
+                const motion = window.TigerestHomeMotion;
+                if (motion && motion.gallery === this.gallery) motion.setGallery(null);
                 this.gallery?.destroy(); this.gallery = null;
                 BaseTab.prototype.destroy.apply(this, arguments);
             };

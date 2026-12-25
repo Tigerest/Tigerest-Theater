@@ -401,6 +401,7 @@
       .tg-detail-bar [data-go="settings"]::before { content: ''; position: absolute; left: -10px; height: 18px; border-left: 1px solid #ffffff38; }
       .tg-detail-bar .tg-detail-menu-button { border-radius: 50%; width: 34px; height: 34px; min-width: 34px; background: #ffffff18; border: 1px solid #ffffff40; }
       .tg-detail-bar .tg-detail-menu-button:is(:hover,[aria-expanded=true]) { border-color: var(--accent); }
+      .tg-detail-bar .tg-detail-menu-button img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
       .tg-detail-bar .tg-detail-back {
         position: absolute; left: var(--tg-back-x); top: calc(var(--tgs-safe-top, 0px) + 18px); width: 36px; height: 36px;
         border: 1px solid #ffffff1f; border-radius: 50%; background: #10131a7a; color: #d1d6df; transition: background-color .18s ease, color .18s ease;
@@ -610,6 +611,24 @@
         menuButton.title = '账户与更多菜单';
         menuButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 6.5 0 0 1 15 0" stroke-linecap="round"/></svg>';
         tools.append(menuButton);
+        // Keep the person icon until this account's image has actually loaded.
+        async function showAvatar() {
+            try {
+                const id = api.getCurrentUserId?.();
+                if (!id || !api.getCurrentUser || !api.getUserImageUrl) return;
+                const user = await api.getCurrentUser();
+                if (!live() || !user?.PrimaryImageTag || (user.Id && user.Id !== id)) return;
+                const url = api.getUserImageUrl(id, {type: 'Primary', tag: user.PrimaryImageTag, height: 96, format: 'jpg'});
+                if (!url) return;
+                const image = new Image();
+                image.alt = '';
+                image.addEventListener('load', () => {
+                    if (live()) menuButton.replaceChildren(image);
+                }, {once: true, signal: signal.signal});
+                image.src = url;
+            } catch { /* The menu works without a profile picture. */ }
+        }
+        showAvatar();
         const hanging = Gallery.barMenu(bar, signal.signal, add => add('返回首页', () => run(home)));
         hanging.menu.classList.add('tg-detail-menu');
         const schedule = links.querySelector('[data-go=schedule]');

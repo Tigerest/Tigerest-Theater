@@ -22,6 +22,23 @@ test('favorites selects the original HomeView tab instead of relying on its malf
  new Controller({classList:{remove(){}},removeAttribute(){}},{},{}).onTemplateLoaded();
  calls[0][2].openFavorites();assert.deepEqual(selected,[1]);
 });
+test('returning to an older home targets its gallery, even when the newer home is destroyed',async()=>{
+ const {registrations,context}=modules();
+ context.TigerestHomeMotion={setGallery(value){this.gallery=value;}};
+ function Base(view){this.view=view;}
+ Base.prototype.onTemplateLoaded=Base.prototype.onResume=Base.prototype.destroy=function(){};
+ const Controller=registrations.get('home/hometab.js').factory({default:Base},{default:{}},{default:{}}).default;
+ const first=new Controller({}),second=new Controller({});
+ first.onTemplateLoaded();second.onTemplateLoaded();
+ await second.onResume({});
+ assert.equal(context.TigerestHomeMotion.gallery,second.gallery);
+ first.gallery.start=()=>assert.equal(context.TigerestHomeMotion.gallery,first.gallery);
+ await first.onResume({});
+ second.destroy();
+ assert.equal(context.TigerestHomeMotion.gallery,first.gallery);
+ first.destroy();
+ assert.equal(context.TigerestHomeMotion.gallery,null);
+});
 test('home entry, cached resume and a new login never request native fullscreen',async()=>{
  for(const android of [false,true]) {
   const {registrations,context}=modules(),fullscreen=[];

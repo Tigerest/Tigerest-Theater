@@ -390,6 +390,9 @@
         .tg-home, .tg-home.tg-no-today { --edge: max(16px, 4.5vw); --gutter: 12px; grid-template-columns: minmax(0, 1fr);
             grid-template-areas: "bar" "stage" "nav" "today" "rail" "tabs"; grid-template-rows: auto auto auto auto 1fr auto; padding-bottom: 0; }
         .tg-home-bar { min-height: calc(60px + var(--tgs-safe-top, 0px)); gap: 12px; }
+        /* The menu starts 4px above the bottom of the 60px bar. Keep the
+           63px bottom tabs and a little space above them clear, even in a short window. */
+        .tg-bar-menu { max-height: calc(100vh - 132px - var(--tgs-safe-top, 0px) - var(--tgs-safe-bottom, 0px)); }
         .tg-home-brand { font-size: 19px; gap: 8px; }
         .tg-home-brand img { width: 26px; height: 26px; }
         .tg-home-links { display: none; }
