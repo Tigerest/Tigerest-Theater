@@ -122,6 +122,7 @@ private:
   // video area. Each step waits for the fullscreen transition before it.
   void beginMacProMode();
   void endMacProMode();
+  void settleLibraryAfterMacProMode();
   void waitForMacProStep(quint64 serial, int attempts, std::function<bool()> ready, std::function<void()> then);
   bool m_macProMode = false;
   quint64 m_macProSerial = 0;

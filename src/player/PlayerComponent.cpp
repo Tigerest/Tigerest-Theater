@@ -1213,7 +1213,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   m_networkError.clear();
   m_loadedUrl = QUrl(url);
 #ifdef Q_OS_MAC
-  m_nativeFilmComing = true;
+  m_nativeFilmComing = metadata["type"] != "music";   // a theme song has no window
 #endif
   m_lastPositionUpdate = 0.0;
   m_replacementPending = loadMode == QStringLiteral("replace") && m_inPlayback;
@@ -3260,6 +3260,16 @@ void PlayerComponent::setNativePause(bool paused)
     m_mpv->setPropertyAsync(QStringLiteral("pause"), paused);
 }
 
+#ifdef Q_OS_MAC
+/////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::nativeFilmComing() const
+{
+  // The theme song of a work's page waits for the closed window as a film does, but has none of its own.
+  return m_nativeFilmComing || std::any_of(m_deferredMediaLoads.cbegin(), m_deferredMediaLoads.cend(),
+    [](const DeferredMediaLoad& load) { return load.metadata["type"] != "music"; });
+}
+
+#endif
 /////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::completeNativeVoTransition()
 {

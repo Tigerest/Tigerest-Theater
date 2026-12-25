@@ -701,6 +701,23 @@ void WindowManager::beginMacProMode()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+void WindowManager::settleLibraryAfterMacProMode()
+{
+  // Playback still runs in mpv's window: the library stays hidden. When
+  // playback ended meanwhile, updateNativePlaybackWindow restores it; the
+  // page's window is on the screen already, and stays there.
+  if (m_nativeLibraryReturn.isActive() && !PlayerComponent::Get().nativeFilmComing())
+  {
+    m_nativeLibraryReturn.stop();
+    showLibraryAgain();
+  }
+  else if (m_mainWindowHiddenForNativePlayback)
+  {
+    m_window->hide();
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void WindowManager::endMacProMode()
 {
   if (!m_macProMode || !m_window)
@@ -718,10 +735,7 @@ void WindowManager::endMacProMode()
   }, [=]() {
     if (video)
       video->setMacProAttached(false);
-    // Playback still runs in mpv's window: the library stays hidden. When
-    // playback ended meanwhile, updateNativePlaybackWindow restores it.
-    if (m_mainWindowHiddenForNativePlayback)
-      m_window->hide();
+    settleLibraryAfterMacProMode();
     if (m_macProSavedGeometry.isValid())
       m_window->setGeometry(m_macProSavedGeometry);
     PlayerComponent::Get().restorePlaybackFullScreen(fullscreen);

@@ -273,7 +273,7 @@ public:
   // Whether the last film ended by itself, and whether another one is on its
   // way to its window. WindowManager asks before it shows the library again.
   bool nativeFilmRanOut() const { return m_nativeFilmRanOut; }
-  bool nativeFilmComing() const { return m_nativeFilmComing || !m_deferredMediaLoads.isEmpty(); }
+  bool nativeFilmComing() const;
   void restorePlaybackFullScreen(bool fullscreen);
   // Apple-native frame interpolation for the playing item (professional
   // mode, 补帧 page): {setting, target, active, status, …}; changing it

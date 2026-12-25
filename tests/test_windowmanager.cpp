@@ -818,6 +818,35 @@ void TestWindowManager::testLibraryWaitsForMpvsFullScreen()
   QTRY_COMPARE_WITH_TIMEOUT(window.visibility(), QWindow::Maximized, 4000);
   QVERIFY2(waited.elapsed() >= 1900 && waited.elapsed() < 3500, qPrintable(QString::number(waited.elapsed())));
 
+  // The theme song of the work's page has no window to wait for, playing or still in the queue.
+  manager.updateNativePlaybackWindow(true);
+  player.m_nativeFilmComing = false;
+  player.m_deferredMediaLoads.append({QString(), {}, {{"type", "music"}}, {}, {}, {}});
+  QVERIFY2(!player.nativeFilmComing(), "a theme song was taken for the next film");
+  waited.restart();
+  manager.updateNativePlaybackWindow(false);
+  QTRY_COMPARE(window.visibility(), QWindow::Maximized);
+  QVERIFY2(waited.elapsed() < 1000, qPrintable(QString::number(waited.elapsed())));
+  player.m_deferredMediaLoads.append({QString(), {}, {}, {}, {}, {}});
+  QVERIFY(player.nativeFilmComing());
+  player.m_deferredMediaLoads.clear();
+
+  // Stopped in professional mode: the page's window is on the screen, and never leaves it.
+  manager.updateNativePlaybackWindow(true);
+  window.setVisibility(QWindow::Maximized);
+  QSignalSpy seen(&window, &QWindow::visibleChanged);
+  manager.updateNativePlaybackWindow(false);
+  manager.settleLibraryAfterMacProMode();
+  QTRY_VERIFY(!manager.m_mainWindowHiddenForNativePlayback);
+  QTest::qWait(100);
+  QCOMPARE(seen.count(), 0);
+  QCOMPARE(window.visibility(), QWindow::Maximized);
+  // The mode ends and the film goes on: the page's window goes away.
+  manager.updateNativePlaybackWindow(true);
+  window.setVisibility(QWindow::Maximized);
+  manager.settleLibraryAfterMacProMode();
+  QTRY_COMPARE(window.visibility(), QWindow::Hidden);
+
   // After a film that ran to its end it comes at once, the next one or not.
   manager.updateNativePlaybackWindow(true);
   player.m_nativeFilmRanOut = true;
