@@ -575,6 +575,7 @@ void TestWindowManager::testNextEpisodeKeepsFullscreen()
   QQuickWindow window;
   window.resize(640, 360);
   window.showMaximized();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
   QTRY_COMPARE(window.visibility(), QWindow::Maximized);
   manager.m_window = &window;
   manager.m_previousVisibility = QWindow::Maximized;
@@ -582,26 +583,28 @@ void TestWindowManager::testNextEpisodeKeepsFullscreen()
   connect(&window, SIGNAL(visibilityChanged(QWindow::Visibility)),
           &manager, SLOT(onVisibilityChanged(QWindow::Visibility)));
   manager.m_playbackSessionEnding.setInterval(400);
-  int changes = 0;
-  connect(&window, &QWindow::visibilityChanged, &window, [&changes] { ++changes; });
 
   manager.beginPlaybackSession();
   manager.setFullScreen(true);
-  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+  // Qt can report FullScreen immediately, then deliver the queued Maximized
+  // and FullScreen notifications. Finish the first transition before measuring
+  // the gap between episodes.
+  QGuiApplication::sync();
 #ifdef Q_OS_MACOS
-  // Cocoa reports the old state and full screen once more while its animation runs.
+  // Cocoa's fullscreen animation can outlast the window system sync.
   QTest::qWait(1500);
-  QCOMPARE(window.visibility(), QWindow::FullScreen);
 #endif
-  const int entered = changes;
+  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+  QSignalSpy changes(&window, &QWindow::visibilityChanged);
   manager.endPlaybackSessionSoon(true);
   QVERIFY(manager.awaitsNextPlayback());
   QTest::qWait(50);
   manager.beginPlaybackSession();
+  QVERIFY(!manager.awaitsNextPlayback());
   manager.requestPlaybackFullScreen();
   QTest::qWait(600);
   QCOMPARE(window.visibility(), QWindow::FullScreen);
-  QCOMPARE(changes, entered);
+  QCOMPARE(changes.count(), 0);
 
   // Nothing follows: as it was before the first of them.
   manager.endPlaybackSessionSoon(true);
