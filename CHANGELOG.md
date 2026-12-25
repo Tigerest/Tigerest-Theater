@@ -1,5 +1,35 @@
 # 更新记录
 
+## v3.4.0 — 2026-12-25
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.4.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.4.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.3.8 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.4.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.3.8 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+只更新 Windows 和 Mac。Android 和 iPhone／iPad 停在 3.3.8，Apple TV 停在 3.3.7。完整说明见[发布说明](docs/releases/2026-12-25-v3.4.0.md)。
+
+- **连接 Jellyfin 时也有原生页面：** 首页、海报墙、新番时间表、作品页和单集页，和连接 Emby 时是同一套。需要 Jellyfin 10.9 或更高版本；想用回网页版，关掉「设置 → 客户端 → 媒体库 → 原生页面（首页、海报墙、作品页）」。海报墙会把作品的 TMDB 编号和季号发给大河的社区服务，取回标签和评分，可以在「设置 → 客户端」里关掉「获取番剧资料」。
+- **弹幕搜索能用输入法：** 播放时在弹幕搜索框里可以用拼音、日文罗马字等输入法打字，不用再先复制再粘贴；Windows 上打字时按空格和 P 也不会暂停视频。
+- **窗口里滚动更顺（Windows）：** 客户端没有最大化时，海报墙、首页这些页面滚动掉帧少了。在 240 Hz 的屏幕上，1920×1080 的窗口从平均约 190 帧提高到约 230 帧。
+- **拖入视频：** 本机的视频可以直接拖进开着的窗口播放，正在放片时也行；放片时拖入字幕，会加到正在看的视频上。
+- **播放：**
+  - 开着 RIFE 补帧时，视频偶尔卡一下以后会接着补帧，不再停到这一集结束。
+  - 全屏连着看时，换集不再先缩回小窗口（Windows）；下一集接得很快时，不再停在小窗口里（Mac）。
+  - 视频打不开时改用中文提示。Windows 上还写明原因；连不上服务器时，可以先点「重试」用原来的地址再连一次，还不行再选转码。
+  - 连着看满四个小时，不会再在你还看着的时候停播：四小时里有过操作就算有人在看（连接 Emby 时；Mac 上只移动鼠标不算）。
+  - 换流媒体品质时菜单如果还开着，画面不再被它整个盖住。
+- **全屏和最小化：** 设置了「启动时自动全屏」时，顶栏的全屏按钮点了没有反应，修好了。全屏时它的旁边多一个最小化按钮，从任务栏点回来仍是全屏；在任务栏上点客户端的图标也能最小化（Windows）。
+- **从「收藏」回首页：** 连接 Emby 4.10 时，点「收藏」再点「首页」，画面不再一片空白。
+- **换媒体库：** 点顶栏的「媒体库」，或者海报墙左上角的库名（开着「原生页面」时），列出这个账号能看到的全部媒体库，首页没有显示的也在里面。头像菜单里不再列出媒体库。
+- **页面：** 从首页打开作品、再返回海报墙时，停在这部作品上，不再停在最上面；在客户端里删掉的作品马上从海报墙上消失；刚打开就按刷新，不会再只剩网页版；换到很慢的服务器、等待时按刷新，选择服务器的页面不再没有反应。
+
+**验证：** Windows 整套测试 240 项通过，最后两次小修改之后又跑了 203 项，也都通过；Mac 整套 204 项一次通过。Windows 正式包由脚本在一台真实的 Emby 4.10.3 上打开各种页面再返回（没有播放影片），在五个版本的 Jellyfin 测试服务器上打开页面、播放、标记，都通过。Mac 没有连过真实服务器。发布前没有人用手试过这一版。
+
 ## v3.3.9 — 2026-12-24
 
 | 平台 | 安装包 | 系统要求 |

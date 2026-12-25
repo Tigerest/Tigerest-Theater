@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows 与 Mac 的 3.3.9，Android 与 iPhone／iPad 的 3.3.8，以及 Apple TV 的 3.3.7。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 Windows 与 Mac 的 3.4.0，Android 与 iPhone／iPad 的 3.3.8，以及 Apple TV 的 3.3.7。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -29,6 +29,19 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.4.0 更新了什么
+
+只更新 Windows 和 Mac；Android 与 iPhone／iPad 停在 3.3.8，Apple TV 停在 3.3.7。
+
+- **连接 Jellyfin 时也有原生页面：** 首页、海报墙、新番时间表、作品页和单集页和连接 Emby 时是同一套，需要 Jellyfin 10.9 或更高版本。见[连接 Jellyfin 时](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#连接-jellyfin-时340-起)。
+- **弹幕搜索能用输入法：** 可以直接用拼音、日文罗马字打字。
+- **窗口里滚动更顺（Windows）：** 没有最大化时，海报墙和首页滚动掉帧少了。
+- **全屏和最小化：** 设置了「启动时自动全屏」时，顶栏的全屏按钮不再点了没反应；全屏时可以直接最小化，回来仍是全屏（Windows）。
+- **从「收藏」回首页：** 连接 Emby 4.10 时，画面不再一片空白。
+- **换媒体库：** 点顶栏的「媒体库」，或者海报墙左上角的库名（开着「原生页面」时），列出你能看到的全部媒体库。
+- **拖入视频：** 本机的视频可以直接拖进开着的窗口播放；放片时拖入字幕，会加到正在看的视频上。
+- **播放：** 开着 RIFE 时，视频偶尔卡一下以后接着补帧；全屏连着看时，换集不再先缩回小窗口（Windows）；视频打不开时改用中文提示，Windows 上还写明原因；连着看四个小时，看的时候有过操作就不会停播（连接 Emby 时；Mac 上只移动鼠标不算）。
 
 ## 3.3.9 更新了什么
 
@@ -271,7 +284,7 @@
 
 2.6.1 起 Windows 网页界面按屏幕刷新率运行，并新增 iPad 客户端；2.7.0 起首页「继续观看」按观看记录排序，兼容 Emby 4.8–4.10 和 .strm 媒体库，并补充了 Apple TV 首版。完整记录见[更新记录](https://github.com/Tigerest/Tigerest-Theater/blob/main/CHANGELOG.md)。
 
-**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.3.9 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.4.0 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 ## 各平台功能范围
 
