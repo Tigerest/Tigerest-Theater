@@ -9,8 +9,9 @@ add_subdirectory("${repo}/mobile" mobile)
 qt_add_executable(tigerestquick main.cpp)
 target_link_libraries(tigerestquick PRIVATE tigerest_mobile)
 # NDK release objects also contain debug data. Keep the upstream binaries
-# byte-identical and strip the app's debug sections before verification.
-target_link_options(tigerestquick PRIVATE -Wl,--strip-debug)
+# byte-identical and strip the app's debug sections and symbol table before
+# verification. Qt and JNI find main() and the rest in .dynsym.
+target_link_options(tigerestquick PRIVATE -Wl,--strip-all)
 set_target_properties(tigerestquick PROPERTIES
     QT_ANDROID_MIN_SDK_VERSION 35
     QT_ANDROID_TARGET_SDK_VERSION 36
