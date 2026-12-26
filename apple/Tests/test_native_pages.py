@@ -160,6 +160,16 @@ class NativePagesTests(unittest.TestCase):
                         self.assertIn("CODE_SIGNING_ALLOWED=NO", build)
                         self.assertFalse(any(arg.startswith("CONFIGURATION_BUILD_DIR=") for arg in build))
 
+    def test_private_key_check_reads_past_the_headers_of_qt(self):
+        kinds = (b"", b"RSA ", b"EC ")
+        headers = [b"-----BEGIN " + kind + b"PRIVATE KEY-----" for kind in kinds]
+        # Qt Network and its TLS plugin hold the headers as C constants.
+        self.assertIsNone(package_ipa.PRIVATE_KEY.search(b"\0".join(headers) + b"\0"))
+        for header in headers:
+            for text in (b"\nMIIE", b"\r\nMIIE", b"\\nMIIE", b"\nProc-Type: 4,ENCRYPTED\n"):
+                with self.subTest(header=header, text=text):
+                    self.assertIsNotNone(package_ipa.PRIVATE_KEY.search(b"text\0" + header + text))
+
     def test_package_requires_linked_current_device_framework_and_script_order(self):
         with tempfile.TemporaryDirectory() as directory, inspect_fixture("arm64", "IOS"):
             app = Path(directory)

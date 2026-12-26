@@ -55,7 +55,6 @@ struct TVPlayerView: View {
                 Label("音轨与倍速 · \(player.rate, specifier: "%.3g")×", systemImage: "slider.horizontal.3")
             }
             .focused($optionsFocused)
-            .disabled(player.buffering)
             .accessibilityIdentifier("tv.player.options")
         }
         .focusSection()

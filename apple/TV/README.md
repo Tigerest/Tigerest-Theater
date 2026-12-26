@@ -18,7 +18,7 @@ The first-run usage tour (`TVTourView.swift`, steps and remote rules in AppleCor
 
 - **音轨与倍速** opens a remote-friendly panel with the file's audio tracks, speed from 0.5× to 4×, audio timing in 50 ms steps and chapter jumps when the file provides chapters. The checkmark follows MPV's actual selection. Changes last for the current file. **播放设置 → 视频 → 默认播放倍速** sets the initial speed for future files.
 - **跳过片头** uses the same opening marker and timing rules as iPhone and iPad. On Apple TV, the signed-in Emby server must confirm DVR registration and supply intro markers. The account's **片头** mode decides whether to skip automatically, offer a button or leave the intro alone. While the controls are hidden, Select takes the offer and a directional press brings the controls back. Jellyfin and unconfirmed Emby registrations have no automatic intro action.
-- **播放设置 → 剧集 → 自动播放下一集** is a local opt-in. Natural completion starts the next available neighbour in the same season from the beginning. Back, playback failure and the end of the season stop playback. The **结束连播** action cancels a pending handoff.
+- **播放设置 → 剧集 → 自动播放下一集** is a local opt-in. Natural completion starts the next available neighbour in the same season from the beginning. Back, playback failure, a stream cut short and the end of the season stop playback. The **结束连播** action cancels a pending handoff.
 
 ## Build
 

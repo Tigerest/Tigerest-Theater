@@ -71,6 +71,55 @@ import AppleCore
         XCTAssertEqual(engine.commands.filter { $0.first == "seek" }, [["seek", "35.0", "absolute+exact"]])
     }
 
+    func testARefusedResumeSeekNeitherFreezesThePositionNorStopsPlayback() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        let media = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object([:]),
+                                 mediaSourceID: "source", playSessionID: "session", startSeconds: 100)
+        try player.play(media, client: EmbyClient(session: session)); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        engine.properties["time-pos"] = .string("0")
+        // The only restart arrives with the file itself; none follows the seek.
+        engine.pendingEvents = [.loaded, .restarted]; player.tick(now: 0)
+        for second in 1...40 {
+            engine.properties["time-pos"] = .string(String(second)); player.tick(now: Double(second))
+            XCTAssertEqual(player.position, second <= 5 ? 100 : Double(second), "second \(second)")
+        }
+        XCTAssertTrue(player.active)
+        XCTAssertNil(player.error)
+    }
+
+    func testAStreamCutShortStopsInsteadOfAdvancing() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        defer { player.stop() }
+        player.settings.set("video.autoNextEpisode", "yes")
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        var starts = 0, stopped: [Double] = []
+        player.onAutoNext = { _ in starts += 1 }
+        player.onStopped = { _, position, _ in stopped.append(position) }
+        func end(at position: String) throws {
+            let episode = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object(["Type": .string("Episode")]),
+                                       mediaSourceID: "source", playSessionID: "session", startSeconds: 0)
+            try player.play(episode, client: EmbyClient(session: session))
+            let engine = try XCTUnwrap(player.engine)
+            engine.properties = ["duration": .string("1440"), "time-pos": .string(position)]
+            engine.pendingEvents = [.loaded]; player.tick()
+            engine.properties["eof-reached"] = .bool(true); player.tick()
+        }
+        try end(at: "700")
+        XCTAssertFalse(player.active || player.advancing)
+        XCTAssertNotNil(player.error)
+        try end(at: "1400")
+        XCTAssertFalse(player.active || player.advancing)
+        XCTAssertNil(player.error, "A header that promises a little too much says nothing")
+        XCTAssertEqual(stopped, [700, 1400], "The place to go on from is kept")
+        try end(at: "1438.5")
+        XCTAssertTrue(player.advancing)
+        for _ in 0..<100 where player.advancing { await Task.yield() }
+        XCTAssertEqual(starts, 1)
+        XCTAssertNil(player.error)
+    }
+
     func testOnlyNaturalEpisodeCompletionCanAutoAdvanceAndOnlyOnce() async throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         defer { player.stop() }
@@ -292,6 +341,24 @@ import AppleCore
             try playFixture(player)
             XCTAssertEqual(player.engine!.appliedQuality["glsl-shaders"], "/app/shaders/ravu_lite_ar_r3.glsl")
             XCTAssertEqual(player.playbackProbe()["effectiveQualityPreset"].string, "tv-balanced")
+        }
+    }
+    func testFramesDroppedForSpeedAloneKeepLightweight() throws {
+        try withPreference("tv-balanced") {
+            let player = TVPlaybackController(arguments: [])
+            defer { player.stop() }
+            for (rate, fps, kept) in [(3.0, 24.0, true), (4.0, 24.0, true), (1.5, 24.0, false), (1.25, 60.0, false)] {
+                try playFixture(player)
+                let engine = try XCTUnwrap(player.engine)
+                engine.pendingEvents = [.loaded]; player.tick(now: 0)
+                player.selectRate(rate)
+                for second in 0...20 { sample(player, at: Double(second), position: Double(second) * rate, drops: Double(second * 12), fps: fps) }
+                XCTAssertEqual(engine.appliedQuality != native, kept, "\(rate) × \(fps)")
+                // Back at normal speed the guard still works.
+                player.selectRate(1)
+                for second in 21...40 { sample(player, at: Double(second), position: Double(second + 60), drops: Double(second * 12), fps: fps) }
+                XCTAssertEqual(engine.appliedQuality, native, "\(rate) × \(fps)")
+            }
         }
     }
     func testStartupPauseCacheSeekAndDecoderDropsDoNotTriggerReduction() throws {

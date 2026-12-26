@@ -131,6 +131,40 @@ import XCTest
         XCTAssertFalse(model.player.active)
         XCTAssertEqual(model.player.played.count, 2)
     }
+    func testAutoNextWaitsForTheEpisodeTheViewerAskedFor() async throws {
+        let model = await model()
+        await model.open(EpisodeFixtureProtocol.episode(2))
+        await model.playEpisode(try XCTUnwrap(model.episodeQueue.first { TVMedia.id($0) == "ep2" }))
+        EpisodeFixtureProtocol.delayPlayback = true
+        var ending = model.player.playbackGeneration
+        let previous = Task { await model.playPreviousEpisode() }
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertTrue(model.busy)
+        await model.player.onAutoNext?(ending)
+        await previous.value
+        XCTAssertEqual(model.player.played.map { $0.item["Id"].string }, ["ep2", "ep1"], "The viewer's choice plays, once")
+        XCTAssertTrue(model.player.active)
+        // A request that comes to nothing leaves the way to the next episode open.
+        ending = model.player.playbackGeneration
+        let abandoned = Task { await model.playNextEpisode() }
+        try await Task.sleep(for: .milliseconds(40))
+        let advancing = Task { await model.player.onAutoNext?(ending) }
+        abandoned.cancel()
+        await advancing.value; await abandoned.value
+        XCTAssertEqual(model.player.played.last?.item["Id"].string, "ep2")
+        XCTAssertEqual(model.player.played.last?.startSeconds, 0)
+        XCTAssertEqual(model.player.played.count, 3)
+        // Leaving while it waits ends the wait and plays nothing more.
+        ending = model.player.playbackGeneration
+        let switching = Task { await model.playPreviousEpisode() }
+        try await Task.sleep(for: .milliseconds(40))
+        let waiting = Task { await model.player.onAutoNext?(ending) }
+        try await Task.sleep(for: .milliseconds(20))
+        model.player.stop()
+        await waiting.value; await switching.value
+        XCTAssertFalse(model.player.active || model.busy)
+        XCTAssertEqual(model.player.played.count, 3)
+    }
     func testLeavingDetailDiscardsDelayedSeasonResponse() async throws {
         let model = await model()
         await model.open(EpisodeFixtureProtocol.episode(1))

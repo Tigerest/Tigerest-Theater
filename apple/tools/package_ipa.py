@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MACHO_MAGIC = {bytes.fromhex(value) for value in (
     "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"
 )}
+# Qt's TLS code carries the bare headers as C constants, which end in NUL. In a key text follows.
+PRIVATE_KEY = re.compile(rb"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----(?!\x00)")
 PROBE_MARKERS = (b"--device-quality-probe", b"--rife-playback-probe", b"--rife-stability-probe", b"PlaybackValidation", b"UpdateValidation", b"RifeStabilityValidation")
 
 
@@ -144,7 +146,7 @@ def package(app, output, version, platform="universal", minimum_installation_os=
                 continue
             require(path.suffix.lower() not in {".p12", ".pfx", ".p8", ".key", ".cer", ".p7b", ".p7c", ".entitlements", ".xcconfig", ".xcuserstate"}, f"Private build material in bundle: {relative}")
             data = path.read_bytes()
-            require(b"-----BEGIN PRIVATE KEY-----" not in data and b"-----BEGIN RSA PRIVATE KEY-----" not in data and b"-----BEGIN EC PRIVATE KEY-----" not in data, f"Private key in bundle: {relative}")
+            require(not PRIVATE_KEY.search(data), f"Private key in bundle: {relative}")
             if data[:4] not in MACHO_MAGIC:
                 continue
             require(not any(marker in data for marker in PROBE_MARKERS), f"Validation probe in production binary: {relative}")

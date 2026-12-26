@@ -1603,10 +1603,10 @@
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
 				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP DEBUG</string>
-				<key>TEST_TARGET_NAME</key>
-				<string>TigerestTheater</string>
 				<key>ARCHS</key>
 				<string>arm64</string>
+				<key>TEST_TARGET_NAME</key>
+				<string>TigerestTheater</string>
 				<key>ONLY_ACTIVE_ARCH</key>
 				<string>NO</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
@@ -1696,10 +1696,10 @@
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
 				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP</string>
-				<key>TEST_TARGET_NAME</key>
-				<string>TigerestTheater</string>
 				<key>ARCHS</key>
 				<string>arm64</string>
+				<key>TEST_TARGET_NAME</key>
+				<string>TigerestTheater</string>
 				<key>ONLY_ACTIVE_ARCH</key>
 				<string>NO</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>

@@ -41,7 +41,7 @@ import AppleCore
     private var intro = IntroSkip()
     private var introTask: Task<Void, Never>?
     private let fixtureIntro: Bool
-    private var waitingForResume = false
+    private var waitingForResume = false, resumeAskedAt = 0.0
     private var routeObserver: NSObjectProtocol?
     private var mappingTask: Task<Void, Never>?
     private var timer: Timer?
@@ -175,7 +175,7 @@ import AppleCore
                 if let start = playback?.startSeconds, start > 0 {
                     do {
                         try engine.command(["seek", String(start), "absolute+exact"])
-                        position = start; restoringPosition = true; waitingForResume = true
+                        position = start; restoringPosition = true; waitingForResume = true; resumeAskedAt = now
                     }
                     catch { self.error = "续播位置未能恢复" }
                 }
@@ -187,7 +187,8 @@ import AppleCore
         }
         let clock = Double(engine.string("time-pos")).flatMap { $0.isFinite && $0 >= 0 ? safeTime($0) : nil }
         if let clock, !restoringPosition {
-            if restarted || clock >= (playback?.startSeconds ?? 0) - 0.5 { waitingForResume = false }
+            // MPV never answers a seek the stream refuses, so the wait has an end.
+            if restarted || clock >= (playback?.startSeconds ?? 0) - 0.5 || now - resumeAskedAt > 5 { waitingForResume = false }
             if !waitingForResume { position = clock }
         }
         if let value = Double(engine.string("duration")), value.isFinite, value > 0 { duration = safeTime(value) }
@@ -366,6 +367,14 @@ import AppleCore
     /// MPV may signal both EOF and end-file. Only natural completion can
     /// advance and the same generation may request a successor only once.
     private func reachedEnd() {
+        // A network stream cut short reaches MPV's end of file as well. The
+        // message's wider margin spares a file whose header promises too much.
+        let left = duration > 0 ? duration - position : 0
+        guard left <= 10 else {
+            stop()
+            if left > 60 { error = "视频提前结束了，可能是网络或服务器中断，重新打开可以接着看。" }
+            return
+        }
         guard loaded, playback?.item["Type"].string == "Episode",
               settings.value("video.autoNextEpisode") == "yes", let onAutoNext else { stop(); return }
         timer?.invalidate(); timer = nil
@@ -442,10 +451,14 @@ import AppleCore
     }
     private func stabilizeQuality(now: Double) {
         guard loaded, qualityPreset == "tv-balanced", effectiveQualityPreset == "tv-balanced", let engine else { return }
+        let fps = Double(engine.string("estimated-vf-fps"))
+        // Sped up, an ordinary video asks for more frames than the output
+        // shows. Those drops are not the filter's.
+        if rate > 1, (fps ?? 24) < 48, (fps ?? 24) * rate >= 48 { frameStability.interrupt(); return }
         // The guard compares media progress with wall time. A deliberate 4×
         // rate must not be mistaken for a seek every 200 ms.
         guard let reason = frameStability.observe(now: now, position: position / rate,
-                fps: Double(engine.string("estimated-vf-fps")),
+                fps: fps,
                 renderDrops: Double(engine.string("frame-drop-count")),
                 decoderDrops: Double(engine.string("decoder-frame-drop-count")), paused: paused, buffering: buffering) else { return }
         do {
