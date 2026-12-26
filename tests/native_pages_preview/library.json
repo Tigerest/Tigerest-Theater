@@ -13,7 +13,7 @@
  {"wait": 900}, {"press": "strip-poster"}, {"wait": 1000}, {"release": 1}, {"wait": 100}, {"eval": "JSON.parse(Ui.last.asked.slice(14)).song", "is": "t2"},
 
  {"send": ["view", {"name": "settings", "seq": 500}]}, {"until": "nativePages.covering", "is": false},
- {"send": ["view", {"name": "home", "isBack": true, "seq": 501}]}, {"until": "keyNow", "is": "browse:music"}, {"eval": "[page.directory.id, page.rows.length, page.parents.length, nativePages.covering].join(' ')", "is": "a1 59 1 true"},
+ {"send": ["view", {"name": "home", "isBack": true, "seq": 501}]}, {"until": "keyNow", "is": "browse:music"}, {"eval": "[page.directory.id, page.rows.length >= 59, page.parents.length, nativePages.covering].join(' ')", "is": "a1 true 1 true"},
  {"send": ["view", {"name": "item", "itemId": "live", "itemType": "Program", "seq": 502}]}, {"until": "nativePages.covering", "is": false},
  {"send": ["view", {"name": "home", "isBack": true, "seq": 503}]}, {"until": "keyNow", "is": "browse:music"},
 

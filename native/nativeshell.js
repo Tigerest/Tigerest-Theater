@@ -53,6 +53,7 @@ for (const plugin of plugins) {
     };
 }
 
+let readerFullscreen = false;
 window.NativeShell = {
     openUrl(url, target) {
         window.api.system.openExternalUrl(url);
@@ -65,6 +66,18 @@ window.NativeShell = {
             return window.tigerestEnqueueDownload(downloadInfo.url);
         }
         return window.api.system.startDownload(downloadInfo);
+    },
+
+    // Jellyfin 12's readers call both without asking whether they are there, the second one also when a book is closed.
+    // The page of the player calls them too: a video stays in the window it was started in.
+    enableFullscreen() {
+        if (!document.querySelector('#bookPlayer,#comicsPlayer,#pdfPlayer')) return;
+        readerFullscreen = true;
+        window.api?.window?.setFullScreen?.(true);
+    },
+    disableFullscreen() {
+        if (readerFullscreen) window.api?.window?.setFullScreen?.(false);
+        readerFullscreen = false;
     },
 
     // Jellyfin 12 lists this in the user menu when the app supports downloadmanagement.

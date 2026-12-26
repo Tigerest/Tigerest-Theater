@@ -653,7 +653,7 @@
         refreshBar();
     }
 
-    methods.play = async ({id, ids: list, startIndex, position = 'resume', mediaSourceId, audio, subtitle, shuffle}, signal, instead) => {
+    methods.play = async ({id, ids: list, startIndex, position = 'resume', mediaSourceId, audio, subtitle, shuffle, reads}, signal, instead) => {
         const api = signedIn();
         // One id lets Emby and the order of the specials make up the queue; a list switches both off.
         const wanted = (list?.length ? list : [id]).filter(Boolean).map(String), at = startIndex > 0 && startIndex < wanted.length ? Math.floor(startIndex) : 0;
@@ -662,6 +662,9 @@
         const options = {ids: wanted, serverId: api.serverId(), fullscreen: true};
         if (position === 'start') options.startPositionTicks = 0;
         else if (Number(position) > 0) options.startPositionTicks = Math.floor(Number(position));
+        // Jellyfin's readers stay empty when they are not told where to begin.
+        else if (reads) options.startPositionTicks = Number((await readItem(wanted[at]).catch(() => null))?.UserData?.PlaybackPositionTicks) || 0;
+        if (signal?.aborted) throw fault('gone', 'play');
         if (at) options.startIndex = at;
         if (mediaSourceId) options.mediaSourceId = String(mediaSourceId);
         if (Number.isInteger(audio)) options.audioStreamIndex = audio;

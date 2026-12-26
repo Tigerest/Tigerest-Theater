@@ -92,6 +92,19 @@ test('a Jellyfin stream without credentials receives ApiKey, never api_key', () 
     assert.equal(authorize(signed, { ServerId: 's' }, manager), signed);
 });
 
+test('full screen for the readers of Jellyfin 12: no video asks for it, and only what they did is undone', () => {
+    const shell = source('nativeshell.js'), at = shell.indexOf('    enableFullscreen() {'), end = shell.indexOf('    // Jellyfin 12 lists this', at);
+    assert.ok(at > 0 && end > at);
+    const asked = [], page = {book: false}, context = {document: {querySelector: () => page.book ? {} : null}, window: {api: {window: {setFullScreen: on => asked.push(on)}}}};
+    vm.runInNewContext(`let readerFullscreen = false; window.shell = {${shell.slice(at, end)}};`, context);
+    const own = context.window.shell;
+    own.enableFullscreen(); own.disableFullscreen(); assert.deepEqual(asked, []);
+    page.book = true;
+    own.disableFullscreen(); assert.deepEqual(asked, []);
+    own.enableFullscreen(); own.disableFullscreen(); own.disableFullscreen(); assert.deepEqual(asked, [true, false]);
+    context.window.api = undefined; own.enableFullscreen(); own.disableFullscreen();
+});
+
 test('home requests to Jellyfin omit Emby-only Fields values and item types', async () => {
     const context = { URL, AbortController, Date, Promise, Map, Set, jmpInfo: { settings: { home: {} } } };
     context.window = context;

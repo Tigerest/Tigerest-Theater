@@ -248,6 +248,19 @@ test('a message that is too large is dropped; the works of a very large library 
     assert.equal(s.pages.send('wall.works', {text: 'x'.repeat(16000000)}), false); s.end();
 });
 
+test('play: a reader is always told where to begin', async t => {
+    const s = await made(); t.after(s.end);
+    let ticks = 7e6;
+    s.api.getItem = async (user, id) => ({Id: id, Type: 'Book', MediaType: 'Book', UserData: {PlaybackPositionTicks: ticks}});
+    const began = async (args = {}) => { assert.equal((await s.ask('play', {id: 'book', reads: true, ...args})).ok, true); await wait(); return s.playbackManager.plays.at(-1).startPositionTicks; };
+    assert.equal(await began(), 7e6);
+    assert.equal(await began({position: 'start'}), 0);
+    ticks = undefined;
+    assert.equal(await began(), 0);
+    s.api.getItem = async () => { throw Error('gone'); };
+    assert.equal(await began(), 0);
+});
+
 test('play: a page model hears that Emby could not start it, for what is done instead', async () => {
     const s = await made(), manager = s.playbackManager, {signal} = new AbortController(); let instead = 0, error = null, after = null;
     // As Emby 4.9 does it: the event comes before every failure, and says nothing of the reason.

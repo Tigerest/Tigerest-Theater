@@ -238,7 +238,7 @@ WallPage {
         const at = rows.indexOf(row), said = ok => { if (!ok) Ui.say("无法播放，请稍后重试") };
         // After a song the next one of its list follows. What a search has found is no list.
         if (row.kind === "audio" && at >= 0 && directory.kind !== "search") Ui.call("wall.playFrom", place({song: row.id, offset: at}), said);
-        else Ui.call("play", {id: row.id, position: "resume"}, said);
+        else Ui.call("play", {id: row.id, position: "resume", reads: row.reads || undefined}, said);
     }
     // 随机挑选, out of the whole directory: what has not been read yet is asked for by its place.
     function pick() {
