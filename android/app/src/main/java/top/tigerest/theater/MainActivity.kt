@@ -19,6 +19,7 @@ import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.util.Rational
 import android.view.Gravity
@@ -26,6 +27,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebView
 import android.widget.*
@@ -143,6 +145,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             controls = VideoControls(this,model.player,danmaku); controls.applyAccent(runCatching { model.settings.string("appearance","accent") }.getOrNull()); video.addView(controls,FrameLayout.LayoutParams(-1,-1)); root.addView(video,FrameLayout.LayoutParams(-1,-1))
             progress = ProgressBar(this).apply { visibility = View.GONE }; root.addView(progress,FrameLayout.LayoutParams(64,64,Gravity.CENTER))
             bridge = BridgeDispatcher(this,model.settings,model.player); webHost = WebHost(this,web,model.settings,bridge); webHost.applySettings()
+            // Also when the server chooser comes first, as on a fresh install.
+            if(model.settings.bool("main","nativePages")) quickPages.prepare()
             updateListener = { state -> bridge.emit("system","appUpdateChanged",JSONArray().put(state)) }
             updates.engine.changed = updateListener!!
             setFullscreen(false)
@@ -449,7 +453,12 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onPause() { DiagnosticsLog.app.record("info","Activity paused"); if(::controls.isInitialized) controls.cancelGesture(); updates.paused(this); super.onPause() }
     override fun onStop() { super.onStop(); DiagnosticsLog.app.record("info","Activity stopped"); if(::webHost.isInitialized) { controls.playbackHidden();if(!isChangingConfigurations) model.player.background() } }
     override fun onSaveInstanceState(outState: Bundle) { if(::webHost.isInitialized) webHost.view.saveState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { rotationHandler.removeCallbacksAndMessages(null); serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); unregisterReceiver(smallWindowActions); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::quickPages.isInitialized) quickPages.close(); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy() }
+    override fun onDestroy() { rotationHandler.removeCallbacksAndMessages(null); serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); unregisterReceiver(smallWindowActions); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::quickPages.isInitialized) quickPages.close(); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy()
+        // Qt cannot end and start again in one process. The end it has just asked for runs at the next start and
+        // waits there for a loop that never returns, on the UI thread. A recreated activity keeps Qt as it is; in
+        // every other case (the menu's exit, a destroy by the system) the process ends with the activity.
+        if(!isChangingConfigurations && ::quickPages.isInitialized && quickPages.started) { CookieManager.getInstance().flush(); Process.killProcess(Process.myPid()) }
+    }
     private companion object {
         const val NEXT_VIDEO_MS = 3000L; const val TURN_MS = 1000L
         /** How long a small window waits for the next episode of the queue: a slow server can take its time. */

@@ -103,5 +103,20 @@
     "path": "libunibreak-license.txt",
     "source": "https://raw.githubusercontent.com/adah1972/libunibreak/libunibreak_8_0/LICENCE",
     "sha256": "0c57e2ec42ece17791a75d2f9b2f8e0663181be008667a507f765b3ef22522db"
+  },
+  {
+    "path": "LGPLv3.txt",
+    "source": "external/mpvqt/LICENSES/LGPL-3.0-only.txt in this repository",
+    "sha256": "996af0513df21f7496288951c41428a03c174e9e4a9d63665c57d670f845ccb1"
+  },
+  {
+    "path": "OpenSSL-Apache2.txt",
+    "source": "dev/windows/tls/LICENSE.OpenSSL.txt in this repository; the same text as LICENSE in KDAB/android_openssl b71f1470962019bd89534a2919f5925f93bc5779",
+    "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+  },
+  {
+    "path": "Qt-third-party.txt",
+    "source": "List: sbom/qtbase-6.9.3.spdx, qtdeclarative-6.9.3.spdx and qtsvg-6.9.3.spdx of Qt 6.9.3 for Android. Texts: the same records, external/mpvqt/LICENSES, this directory, legal/ of Temurin JDK 21.0.12.1 (MPL-2.0, libpng, zlib), NOTICE of NDK 28.1.13356709 (Unicode), and the Chromium sources in qtwebengine 6.9.3 (IJG, X11 protocol headers)",
+    "sha256": "c4662fe2557cf1c504c0ab2a18f3ee8c792a7fb75602a587b7db427a556f0035"
   }
 ]

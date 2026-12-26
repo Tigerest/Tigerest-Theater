@@ -44,7 +44,8 @@ android {
         res.srcDir(quickRuntime.map { it.dir("res") })
     }
     androidResources { noCompress += "rcc" }
-    packaging { jniLibs { useLegacyPackaging = false; keepDebugSymbols += "**/*.so" } }
+    // Compressed in the package, about half the download. The system unpacks only the phone's own ABI.
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

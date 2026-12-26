@@ -12,6 +12,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_runtimes(previous, android):
+    """The companion must hold the sources of the very native files that this version ships."""
+    for name, what in (("native-runtime.lock.json", "mpv"), ("quick-runtime.lock.json", "Qt and OpenSSL")):
+        locked = json.loads((android / name).read_text(encoding="utf-8"))
+        if name not in previous.namelist() or json.loads(previous.read(name)) != locked:
+            raise SystemExit(f"{what}: the previous companion is without {name} or has another one. "
+                             "Resolve the corresponding sources before publishing")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous", type=pathlib.Path, required=True)
@@ -27,9 +36,7 @@ def main():
         if previous.testzip():
             raise SystemExit("Previous companion failed CRC verification")
         manifest = json.loads(previous.read("SOURCE-MANIFEST.json"))
-        locked = json.loads((repo / "android/native-runtime.lock.json").read_text(encoding="utf-8"))
-        if locked != json.loads(previous.read("native-runtime.lock.json")):
-            raise SystemExit("Native runtime changed: resolve its corresponding sources before publishing")
+        check_runtimes(previous, repo / "android")
         for source in manifest["sources"]:
             data = previous.read("archives/" + source["archive"])
             if len(data) != source["bytes"] or digest(data) != source["sha256"]:
