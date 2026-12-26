@@ -11,7 +11,10 @@ T.AbstractButton {
     property var block
     property bool away: false
     readonly property var row: modelData || ({})
-    readonly property bool hot: enabled && !Ui.busy && (hovered || visualFocus)
+    // One person can have two roles on this page.
+    readonly property string previewKey: "person-" + (row.key || row.id || index)
+    readonly property bool preview: block.page.touchKey === previewKey
+    readonly property bool hot: enabled && !Ui.busy && (preview || (!Kit.touchInput && hovered) || visualFocus)
     signal menuWanted(point at)
 
     objectName: "person-" + (row.id || "")
@@ -20,13 +23,14 @@ T.AbstractButton {
     onActiveFocusChanged: if (activeFocus) block.at = index
     Accessible.role: Accessible.Button
     Accessible.name: [row.name, row.note].filter(Boolean).join("，")
-    onClicked: block.page.openPerson(row)
+    onClicked: if (block.page.confirmCard(previewKey, preview)) block.page.openPerson(row)
+    onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
     onMenuWanted: at => block.page.menuFor(card, row.id, at)
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
     Keys.onMenuPressed: menuWanted(Qt.point(width / 2, face.height / 2))
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => card.menuWanted(point.position) }
+    TapHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus; acceptedButtons: Qt.RightButton; onTapped: point => card.menuWanted(point.position) }
 
     property real lifted: hot ? 1 : 0
     Behavior on lifted { NumberAnimation { duration: Theme.time(Theme.hover, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.soft } } }
@@ -41,7 +45,7 @@ T.AbstractButton {
             focusPoint: Qt.point(.5, .22); zoom: 1 + .07 * card.lifted
             color: "#2b3342"; colorTo: "#1a212d"; colorAngle: 160; line: "#1affffff"
             shadow: Qt.rgba(0, 0, 0, .2 + .35 * card.lifted); shadowBlur: 10 + 22 * card.lifted; shadowAt: Qt.point(0, 3 + 11 * card.lifted)
-            ring: card.visualFocus ? Theme.accent : "#00000000"; ringWidth: 2; ringGap: 3
+            ring: card.visualFocus || card.preview ? Theme.accent : "#00000000"; ringWidth: 2; ringGap: 3
             Label { visible: !face.ready; anchors.centerIn: parent; text: (card.row.name || "").slice(0, 1); font { family: Theme.serif; pixelSize: Math.round(face.width * .36) } weight: Font.DemiBold; color: "#59ffffff" }
         }
         Label { y: face.height + 12; width: parent.width; height: 21; text: card.row.name || ""; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 14; weight: Font.DemiBold; color: card.hot ? Theme.text : "#eef1f7" }

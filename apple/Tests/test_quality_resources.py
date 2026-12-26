@@ -10,7 +10,7 @@ class QualityResourcesTests(unittest.TestCase):
     def test_mac_profiles_ship_exact_shaders_and_inherited_parameters(self):
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory);sync(output)
-            profiles=json.loads((output/'quality_presets.json').read_text())
+            profiles=json.loads((output/'quality_presets.json').read_text(encoding='utf-8'))
             self.assertEqual([p['id'] for p in profiles], ['tigerest-default','tigerest-liveaction','tigerest-aggressive-test'])
             self.assertEqual([len(p['shaders']) for p in profiles],[3,2,4])
             self.assertEqual(profiles[0]['options']['scale-antiring'],'0.95')

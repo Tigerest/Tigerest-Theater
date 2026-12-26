@@ -20,11 +20,15 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     private val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/",WebViewAssetLoader.AssetsPathHandler(activity)).build()
     private var script: ScriptHandler? = null
     private var configured = ""
+    private var quickEnabled = false
+    private val quick get() = activity.quickPages
     private data class Selection(val target: String, val previousAddress: String, val previousMode: String, val history: String, var started: Boolean = false, var mainUrl: String = target)
     private var selection: Selection? = null
     private var selectionError = false
     private var returning = false
     private var returnOrigin = ASSET_ORIGIN
+    private var startingOrigin: String? = null
+    private var recoveringStartup = false
     init {
         require(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { "请更新 Android System WebView 后重试" }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -53,14 +57,20 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
             }
             override fun onPageStarted(view: WebView,url: String,favicon: Bitmap?) {
                 selection?.let { if(url == it.target) it.started = true; if(!url.startsWith(ASSET_ORIGIN)) it.mainUrl = url }
-                bridge.pageStarted(); activity.loading(true)
+                quick.reset(); bridge.pageStarted(); activity.loading(true)
             }
             override fun onPageFinished(view: WebView,url: String) {
+                if (recoveringStartup && url.startsWith(ONBOARDING)) {
+                    recoveringStartup = false
+                    view.clearHistory()
+                }
+                if (url == view.url && !recoveringStartup) startingOrigin = null
                 if(returning && !url.startsWith(ONBOARDING)) { returning = false; returnToChooser() }
                 selection?.let { pending ->
                     if(pending.started && url == view.url && runCatching { ServerAddress.origin(url.substringBefore('?').substringBefore('#')) == ServerAddress.origin(pending.target.substringBefore('?').substringBefore('#')) }.getOrDefault(false)) {
                         // Only a loaded server page becomes a remembered server.
                         if(pending.history.isNotEmpty()) runCatching { settings.set("main","knownServers",pending.history) }
+                        settings.selectionLoaded()
                         selection = null; view.clearHistory()
                     }
                 }
@@ -68,15 +78,15 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
             }
             override fun onReceivedError(view: WebView,request: WebResourceRequest,error: android.webkit.WebResourceError) { if(request.isForMainFrame) {
                 DiagnosticsLog.app.record("error","WebView main document load failed code=${error.errorCode}")
-                rollbackSelection(errorPage = true); activity.webError("网页加载失败（${error.errorCode}），请检查连接后重试")
+                if (!recoverStartup(request.url.toString())) { rollbackSelection(errorPage = true); activity.webError("网页加载失败（${error.errorCode}），请检查连接后重试") }
             } }
             override fun onReceivedHttpError(view: WebView,request: WebResourceRequest,response: WebResourceResponse) {
-                if(request.isForMainFrame) { rollbackSelection(); activity.webError("网页加载失败（HTTP ${response.statusCode}），请检查地址后重试") }
+                if(request.isForMainFrame && !recoverStartup(request.url.toString())) { rollbackSelection(); activity.webError("网页加载失败（HTTP ${response.statusCode}），请检查地址后重试") }
             }
             override fun onReceivedSslError(view: WebView,handler: android.webkit.SslErrorHandler,error: android.net.http.SslError) {
                 handler.cancel()
                 val mainUrl = selection?.mainUrl ?: view.url
-                if(error.url.substringBefore('#') == mainUrl?.substringBefore('#')) { rollbackSelection(); activity.webError("服务器证书无效，请检查地址后重试") }
+                if(error.url.substringBefore('#') == mainUrl?.substringBefore('#') && !recoverStartup(error.url)) { rollbackSelection(); activity.webError("服务器证书无效，请检查地址后重试") }
             }
         }
         view.webChromeClient = object: WebChromeClient() {
@@ -98,28 +108,79 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     }
     private fun configure(origin: String) {
         if(configured == origin) return
+        quick.reset()
         script?.remove(); if(configured.isNotEmpty()) { bridge.listenerReplaced(); WebViewCompat.removeWebMessageListener(view,"tigerestNative") }
         val allowed = setOf(ASSET_ORIGIN,origin)
         WebViewCompat.addWebMessageListener(view,"tigerestNative",allowed) { _,message,source,isMain,reply ->
             val page = source.toString().trimEnd('/')
-            if(isMain && page in allowed) message.data?.let { bridge.request(it,reply,page == ASSET_ORIGIN) }
+            if(isMain && page in allowed) message.data?.let { text ->
+                if (text.startsWith(QuickPages.PREFIX)) {
+                    // Use WebView's current document. The sender cannot supply the address,
+                    // nor can the chooser, a subframe or a previous server publish a page.
+                    val document = view.url.orEmpty().substringBefore('#').substringBefore('?')
+                    if (quickEnabled && page != ASSET_ORIGIN && page == configured && page == origin &&
+                        runCatching { ServerAddress.origin(document) }.getOrNull() == page)
+                        quick.receive(text.substring(QuickPages.PREFIX.length), document, reply)
+                } else bridge.request(text,reply,page == ASSET_ORIGIN)
+            }
         }
-        val bootstrap = JSONObject().put("version",BuildConfig.VERSION_NAME).put("buildNumber",listOf(BuildConfig.VERSION_CODE.toString(),BuildConfig.GIT_REVISION).filter { it.isNotEmpty() }.joinToString(" · ")).put("deviceName","${android.os.Build.MODEL} / Android").put("mode","desktop").put("userAgent",view.settings.userAgentString).put("scriptPath","$ASSET_ORIGIN/assets/shared").put("mpvConfigMode","embedded").put("mpvConfigDir","安卓应用内配置").put("settings",settings.values).put("sections",settings.sections).put("settingsDescriptions",settings.descriptions)
-        val nativeFiles = listOf("serverKind.js","liveMotion.js","mpvVideoPlayer.js","mpvAudioPlayer.js","inputPlugin.js","sessionNavigationPlugin.js","communityClient.js","communityBridge.js","communitySession.js","communityAvatar.js","communityPublicClient.js","communityAccount.js","communityMessages.js","communityPlugin.js","watchTogetherClient.js","watchTogetherSync.js","watchTogether.js","jellyfinPlugin.js","connectivityHelper.js","serverHistory.js","nativeshell.js","offline.js","homeData.js","homeGallery.js","homeBackdrop.js","homeTransitions.js","homeMotion.js","detailPage.js","onboardingTour.js","librarySearchData.js","librarySearch.js","animeIndex.js","wallModel.js","animeWall.js","embySettings.js","embycompat.js","serverSkinFilter.js","webAppearance.js","ambientBackdrop.js","updatePlugin.js")
-        val injected = StringBuilder("(()=>{if(window!==window.top)return;\nwindow.__tigerestBootstrap=${bootstrap};\n").append(asset("androidBridge.js"))
+        configured = origin
+        inject(allowed)
+    }
+    private fun useQuick() = configured != ASSET_ORIGIN && quick.available && settings.bool("main", "nativePages")
+    private fun inject(allowed: Set<String>) {
+        if (useQuick()) quick.prepare()
+        quickEnabled = useQuick()
+        val bootstrap = JSONObject().put("quickPages", quickEnabled).put("version",BuildConfig.VERSION_NAME).put("buildNumber",listOf(BuildConfig.VERSION_CODE.toString(),BuildConfig.GIT_REVISION).filter { it.isNotEmpty() }.joinToString(" · ")).put("deviceName","${android.os.Build.MODEL} / Android").put("mode","desktop").put("userAgent",view.settings.userAgentString).put("scriptPath","$ASSET_ORIGIN/assets/shared").put("mpvConfigMode","embedded").put("mpvConfigDir","安卓应用内配置").put("settings",settings.values).put("sections",settings.sections).put("settingsDescriptions",settings.descriptions)
+        val nativeFiles = listOf("serverKind.js","liveMotion.js","mpvVideoPlayer.js","mpvAudioPlayer.js","inputPlugin.js","sessionNavigationPlugin.js","communityClient.js","communityBridge.js","communitySession.js","communityAvatar.js","communityPublicClient.js","communityAccount.js","communityMessages.js","communityPlugin.js","watchTogetherClient.js","watchTogetherSync.js","watchTogether.js","jellyfinPlugin.js","connectivityHelper.js","serverHistory.js","nativeshell.js","offline.js","homeData.js","homeGallery.js","homeBackdrop.js","homeTransitions.js","homeMotion.js","detailPage.js","onboardingTour.js","librarySearchData.js","librarySearch.js","animeIndex.js","animeWall.js","nativePages.js","homeModel.js","wallModel.js","workModel.js","jellyfinPages.js","embySettings.js","embycompat.js","serverSkinFilter.js","webAppearance.js","ambientBackdrop.js","updatePlugin.js")
+        val injected = StringBuilder("(()=>{if(window!==window.top)return;\nwindow.__tigerestBootstrap=${bootstrap};\n")
+            .append(asset("shared/mobilePages.js")).append("\n").append(asset("androidBridge.js"))
+        val quickFiles = setOf("nativePages.js", "homeModel.js", "workModel.js", "jellyfinPages.js")
         for(file in nativeFiles) {
+            // wallModel is also used by the legacy wall. Keep the other models
+            // and the native bridge out of the fallback and the server chooser.
+            if (file in quickFiles) {
+                if (!quickEnabled) continue
+                injected.append("\nif (window.tigerestAndroidApi?.nativePages) {")
+            }
             if(BuildConfig.DEBUG) injected.append("\nconsole.info('TGS phase start $file');")
             injected.append("\n;(function(){\n").append(asset("shared/$file")).append("\n}).call(window);\n")
             if(BuildConfig.DEBUG) injected.append("\nconsole.info('TGS phase done $file');")
+            if (file in quickFiles) injected.append("\n}")
         }
         injected.append("\ndocument.addEventListener('DOMContentLoaded',()=>{const style=document.createElement('style');style.textContent=").append(JSONObject.quote(asset("androidResponsive.css"))).append(";document.head.appendChild(style);});")
         injected.append("\n").append(asset("androidResponsive.js"))
         injected.append("\n})();")
         script = WebViewCompat.addDocumentStartJavaScript(view,injected.toString(),allowed)
-        configured = origin
     }
     private fun asset(path: String) = activity.assets.open(path).bufferedReader().use { it.readText() }
-    fun open(url: String) { returning = false; val origin = if(url.startsWith(ASSET_ORIGIN)) ASSET_ORIGIN else ServerAddress.origin(url.substringBefore('?').substringBefore('#')); configure(origin); view.loadUrl(url) }
+    fun open(url: String) {
+        returning = false
+        recoveringStartup = false
+        val origin = ServerAddress.origin(url.substringBefore('?').substringBefore('#'))
+        startingOrigin = origin.takeUnless { it == ASSET_ORIGIN }
+        configure(origin)
+        view.loadUrl(url)
+    }
+
+    // A saved server can disappear between launches. There is no previous
+    // chooser in this WebView's history to roll back to. Keep the address for
+    // retry, but never leave the user on Chromium's dead-end error document.
+    private fun recoverStartup(url: String): Boolean {
+        if (recoveringStartup) return true
+        val expected = startingOrigin ?: return false
+        if (selection != null || runCatching { ServerAddress.origin(url.substringBefore('?').substringBefore('#')) }.getOrNull() != expected) return false
+        startingOrigin = null
+        recoveringStartup = true
+        selectionError = true
+        view.post {
+            if (!recoveringStartup) return@post
+            view.stopLoading()
+            configure(ASSET_ORIGIN)
+            view.loadUrl(ONBOARDING)
+        }
+        return true
+    }
     private fun moveDedicatedAddress(): Boolean {
         val moved = ServerAddress.movedDedicated(settings.string("main","userWebClient"),settings.string("main","serverConnectionMode")) ?: return false
         settings.set("main","userWebClient",moved)
@@ -165,9 +226,29 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
         // A page saved on the old address is not restored.
         if(moveDedicatedAddress()) { openSaved(); return }
         val saved = settings.string("main","userWebClient")
-        configure(if(saved.isBlank()) ASSET_ORIGIN else ServerAddress.origin(saved))
+        if (saved.isBlank()) { openSaved(); return }
+        startingOrigin = ServerAddress.origin(saved)
+        configure(ServerAddress.origin(saved))
         if(view.restoreState(state) == null) openSaved()
     }
-    fun applySettings() { view.settings.setSupportZoom(settings.bool("main","allowBrowserZoom")); view.settings.builtInZoomControls = settings.bool("main","allowBrowserZoom"); view.settings.displayZoomControls = false }
-    fun close() { script?.remove(); view.destroy() }
+    fun back() {
+        view.evaluateJavascript("Boolean(window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || (window.TigerestHomeMotion && window.TigerestHomeMotion.handleNativeBack()))") { handled ->
+            if(handled != "true") { if(view.canGoBack()) view.goBack() else activity.finish() }
+        }
+    }
+    fun applySettings() {
+        view.settings.setSupportZoom(settings.bool("main","allowBrowserZoom"))
+        view.settings.builtInZoomControls = settings.bool("main","allowBrowserZoom")
+        view.settings.displayZoomControls = false
+        // Preserve the player's queue. If changed during playback, reload after it ends.
+        if (configured.isNotEmpty() && quickEnabled != useQuick()) view.post {
+            if (activity.canReloadPage() && selection == null && quickEnabled != useQuick()) {
+                quick.reset()
+                script?.remove()
+                inject(setOf(ASSET_ORIGIN, configured))
+                view.reload()
+            }
+        }
+    }
+    fun close() { recoveringStartup = false; script?.remove(); view.destroy() }
 }

@@ -112,6 +112,25 @@ import XCTest
         XCTAssertEqual(model.player.played.count, 1)
         XCTAssertFalse(model.busy)
     }
+    func testAutoNextStartsFromTheBeginningAndIgnoresOldGenerations() async throws {
+        let model = await model()
+        await model.open(EpisodeFixtureProtocol.episode(1))
+        await model.playEpisode(try XCTUnwrap(model.episodeQueue.first))
+        let first = model.player.playbackGeneration
+        await model.player.onAutoNext?(first)
+        XCTAssertEqual(model.player.played.last?.item["Id"].string, "ep2")
+        XCTAssertEqual(model.player.played.last?.startSeconds, 0)
+        await model.player.onAutoNext?(first)
+        XCTAssertEqual(model.player.played.count, 2)
+        let second = model.player.playbackGeneration
+        EpisodeFixtureProtocol.delayPlayback = true
+        let advancing = Task { await model.player.onAutoNext?(second) }
+        try await Task.sleep(for: .milliseconds(40))
+        model.player.stop()
+        await advancing.value
+        XCTAssertFalse(model.player.active)
+        XCTAssertEqual(model.player.played.count, 2)
+    }
     func testLeavingDetailDiscardsDelayedSeasonResponse() async throws {
         let model = await model()
         await model.open(EpisodeFixtureProtocol.episode(1))
@@ -208,6 +227,7 @@ import XCTest
 }
 
 private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
+    private var delayedResponse: DispatchWorkItem?
     private static let lock = NSLock()
     private static var offsets: [Int] = []
     static var delayPlayback = false
@@ -273,17 +293,21 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
             value = Self.episode(n, season: season)
         } else if path.hasSuffix("/Items") { value = page([Self.episode(1)]) }
         else { client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL)); return }
-        let send = { [self] in
+        let send = { [weak self] in
+            guard let self else { return }
             do {
                 let data = try JSONEncoder().encode(value)
                 client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
             } catch { client?.urlProtocol(self, didFailWithError: error) }
         }
-        if delayed { DispatchQueue.global().asyncAfter(deadline: .now() + 0.2, execute: send) }
-        else { send() }
+        if delayed {
+            let work = DispatchWorkItem(block: send)
+            delayedResponse = work
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.2, execute: work)
+        } else { send() }
     }
-    override func stopLoading() {}
+    override func stopLoading() { delayedResponse?.cancel(); delayedResponse = nil }
     private func page(_ items: [JSONValue], total: Int? = nil) -> JSONValue {
         .object(["Items": .array(items), "TotalRecordCount": .number(Double(total ?? items.count))])
     }

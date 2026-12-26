@@ -316,6 +316,42 @@
 			<key>fileRef</key>
 			<string>5B6CB03F43F10DF0F8672BA0</string>
 		</dict>
+		<key>FF3E491397AB62BDDA8D0E5E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVPlaybackOptions.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>63D1AFD983379EB1DC6AF94B</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>FF3E491397AB62BDDA8D0E5E</string>
+		</dict>
+		<key>3D7BE0EAE8D80E46FA6368EE</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TV/TVPlaybackPanel.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>CCC41A14E82BB6CF387E2D19</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>3D7BE0EAE8D80E46FA6368EE</string>
+		</dict>
 		<key>0F2DAF77932E7D622D0D1652</key>
 		<dict>
 			<key>isa</key>
@@ -986,6 +1022,8 @@
 				<string>CC84E1C1518BFCED5DD612EF</string>
 				<string>21CBE42E4237F0C7827960D6</string>
 				<string>41EF540DFC1ADE800D8064E3</string>
+				<string>63D1AFD983379EB1DC6AF94B</string>
+				<string>CCC41A14E82BB6CF387E2D19</string>
 				<string>604D0CE76550E6D7194E6E60</string>
 				<string>B5D9A930288B403E180AEFED</string>
 				<string>C9BD21996FF49BBC99333455</string>
@@ -1455,6 +1493,8 @@
 				<string>374F0B047EC7FEECFD61F516</string>
 				<string>D34BC27E7F843E2BD9F13C4F</string>
 				<string>5B6CB03F43F10DF0F8672BA0</string>
+				<string>FF3E491397AB62BDDA8D0E5E</string>
+				<string>3D7BE0EAE8D80E46FA6368EE</string>
 				<string>0F2DAF77932E7D622D0D1652</string>
 				<string>84786CAF55D8F9089AEAE8EC</string>
 				<string>6BABB3B78EC3C2377591A44C</string>

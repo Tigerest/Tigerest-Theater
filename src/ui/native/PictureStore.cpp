@@ -1,5 +1,7 @@
 #include "PictureStore.h"
 #include "WallCard.h"
+#include "Icon.h"
+#include <QPainter>
 #include "utils/AddressFamilyRace.h"
 #include <QBuffer>
 #include <QColorSpace>
@@ -22,6 +24,27 @@ constexpr qint64 Largest = 40 * 1024 * 1024;
 
 int schemeEnd(const QString &source) { const auto at = source.indexOf(u':'); return at > 0 && at < 12 ? int(at) : -1; }
 bool fromServer(const QString &source) { return source.startsWith(u"http://", Qt::CaseInsensitive) || source.startsWith(u"https://", Qt::CaseInsensitive); }
+// Directories can contain thousands of files without server artwork. Reuse
+// one local cover per kind and size in both the wall and its detail strip.
+QImage directoryCover(const QString &kind)
+{
+    QString glyph = QStringLiteral("library");
+    QColor top(64, 72, 94);
+    if (kind == u"folder") { glyph = QStringLiteral("folder"); top = QColor(111, 80, 44); }
+    else if (kind == u"audio") { glyph = QStringLiteral("audio"); top = QColor(89, 62, 112); }
+    else if (kind == u"video") { glyph = QStringLiteral("video"); top = QColor(43, 77, 108); }
+    else if (kind == u"photo") { glyph = QStringLiteral("image"); top = QColor(43, 90, 83); }
+    QImage cover(320, 480, QImage::Format_ARGB32_Premultiplied);
+    QLinearGradient wash(0, 0, 120, 480);
+    wash.setColorAt(0, top);
+    wash.setColorAt(1, QColor(22, 25, 35));
+    QPainter paint(&cover);
+    paint.fillRect(cover.rect(), wash);
+    paint.setOpacity(.72);
+    paint.drawImage(108, 188, Icon::mask(glyph, {}, 24, 1.45, false, QSize(104, 104)));
+    paint.end();
+    return cover;
+}
 // Up to the first / of the path.
 QString serverOf(const QString &source) { const auto at = source.indexOf(u'/', source.indexOf(u"//") + 2); return at < 0 ? source : source.left(at + 1); }
 // 404 is an answer, and so is an error over this one picture (500). These may pass: nothing at all, too many at once, no server behind the gate.
@@ -114,12 +137,17 @@ void PictureStore::look(Waiter waiter)
     const int colon = schemeEnd(want.source);
     const QString scheme = colon > 0 ? want.source.left(colon).toLower() : QString();
     if (const auto maker = m_options.makers.constFind(scheme); maker != m_options.makers.cend()) return keep(want, fit((*maker)(want.source, want.size), want));
+    if (scheme == u"media-icon") return keep(want, fit(directoryCover(want.source.mid(colon + 1)), want));
     if (!fromServer(want.source)) {
         if (scheme == u"data") {
             const auto comma = want.source.indexOf(u',');
             const QByteArray data = QByteArray::fromPercentEncoding(want.source.mid(comma + 1).toLatin1());
             return decode(want, want.source.left(comma).endsWith(u";base64") ? QByteArray::fromBase64(data) : data, {});
         }
+#ifdef TIGEREST_MOBILE
+        // A web-provided picture may never name a file in the app container.
+        if (scheme != u"qrc") return finish(want, {});
+#endif
         QFile file(scheme == u"qrc" ? want.source.mid(3) : scheme == u"file" ? QUrl(want.source).toLocalFile() : want.source);
         return decode(want, file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(), {});
     }

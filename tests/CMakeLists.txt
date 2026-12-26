@@ -635,6 +635,8 @@ if(Node_EXECUTABLE)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_model.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_motion.js
                    ${CMAKE_CURRENT_SOURCE_DIR}/test_home_registration.js)
+  add_test(NAME test_mobile_pages_transport
+           COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_mobile_pages.js)
   add_test(NAME test_native_pages_bridge
            COMMAND ${Node_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test_native_pages.js)
   add_test(NAME test_jellyfin_pages

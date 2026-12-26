@@ -11,7 +11,7 @@ HOME_ART = ('anime', 'favorites', 'movies', 'series')
 def generate(fixture_media=None):
     g.objects.clear()
     web=ROOT/'Generated/TV/Web';web.mkdir(parents=True,exist_ok=True)
-    text=(ROOT.parent/'native/find-webclient.js').read_text()
+    text=(ROOT.parent/'native/find-webclient.js').read_text(encoding='utf-8')
     remote=re.search(r"const DEFAULT_REMOTE_SERVER = '([^']+)'",text).group(1)
     local_ip=re.search(r"const DEFAULT_LOCAL_SERVER_IP = '([^']+)'",text).group(1)
     port=re.search(r'DEFAULT_LOCAL_SERVER_IP}:(\d+)/',text).group(1)
@@ -22,7 +22,7 @@ def generate(fixture_media=None):
     (web/'library_search_tables.json').write_text(json.dumps({name:re.search(rf"\b{name}: '([^']*)'",tables).group(1) for name in ('fold','pinyin')},ensure_ascii=False)+'\n',encoding='utf-8')
     sync_quality(ROOT.parent, web, {'files': {}})
     # Television-only tier: preserve desktop profile bytes and color settings.
-    catalog=web/'quality_presets.json';presets=json.loads(catalog.read_text())
+    catalog=web/'quality_presets.json';presets=json.loads(catalog.read_text(encoding='utf-8'))
     light={'id':'tv-balanced','title':'轻量增强','base':'high-quality',
            'options':{'scale':'bilinear','cscale':'bilinear','dscale':'bilinear',
                       'deband':'no','sigmoid-upscaling':'no'},
@@ -39,14 +39,15 @@ def generate(fixture_media=None):
     licenses=web/'licenses';licenses.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(ROOT/'Resources/SubtitleFonts/LICENSE.txt', licenses/'SourceHanSans-LICENSE.txt')
     manifest={'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
-              'files':{str(path.relative_to(web)):hashlib.sha256(path.read_bytes()).hexdigest()
+              'files':{path.relative_to(web).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
                        for path in sorted(web.rglob('*')) if path.is_file() and path.name != 'manifest.json'}}
     (web/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     files=[];sources=[]
     shared=[ROOT/'App/Playback/MPVEngine.swift', ROOT/'App/ServerPresets.swift']
     shared += [ROOT/'App/Danmaku'/name for name in ['DanmakuHost.swift','DanmakuRepository.swift','DanmakuOverlay.swift']]
-    for path in sorted((ROOT/'TV').glob('*.swift')) + shared:
-        relative=str(path.relative_to(ROOT));ref=g.file(relative,'sourcecode.swift');files.append(ref)
+    # Keep Xcode's paths, sorting and object IDs identical on both build hosts.
+    for path in sorted((ROOT/'TV').glob('*.swift'),key=lambda p:p.name) + shared:
+        relative=path.relative_to(ROOT).as_posix();ref=g.file(relative,'sourcecode.swift');files.append(ref)
         sources.append(g.obj(relative+'tvbuild','PBXBuildFile',fileRef=ref))
     ref=g.file('Generated/TV/Web','folder');files.append(ref)
     resources=[g.obj('tvwebres','PBXBuildFile',fileRef=ref)]
@@ -61,7 +62,7 @@ def generate(fixture_media=None):
     native_filters=(ROOT/'Generated/NativeFilters/source.json').exists()
     if native_filters:
         for path in [ROOT/'NativeInterpolation/vf_tigerest_vtfi.c',ROOT/'NativeInterpolation/TigerestVTInterpolator.m',ROOT/'Generated/NativeFilters/user_filters_tv.c']:
-            relative=str(path.relative_to(ROOT));ref=g.file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref)
+            relative=path.relative_to(ROOT).as_posix();ref=g.file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref)
             sources.append(g.obj(relative+'tvbuild','PBXBuildFile',fileRef=ref))
     if fixture_media:
         fixture=ROOT/'Generated/TV/tv-fixture.mp4';shutil.copyfile(fixture_media,fixture)
@@ -77,8 +78,8 @@ def generate(fixture_media=None):
         settings.update({'HEADER_SEARCH_PATHS':include,'HEADER_SEARCH_PATHS[sdk=appletvos*]':include+['$(SRCROOT)/Generated/NativeFilters/tvos'],'HEADER_SEARCH_PATHS[sdk=appletvsimulator*]':include+['$(SRCROOT)/Generated/NativeFilters/tvsimulator'],'CLANG_ENABLE_OBJC_ARC':'YES','GCC_C_LANGUAGE_STANDARD':'gnu11','OTHER_LDFLAGS':'$(inherited) -framework VideoToolbox -framework CoreMedia -framework CoreVideo','SWIFT_ACTIVE_COMPILATION_CONDITIONS':'$(inherited) NATIVE_VTFI'})
     target=g.obj('tvapp','PBXNativeTarget',name='TigerestTV',productName='TigerestTV',productReference=product,productType='com.apple.product-type.application',buildConfigurationList=g.configurations('tvapp',{**settings,'ASSETCATALOG_COMPILER_APPICON_NAME':'App Icon & Top Shelf Image'}),buildPhases=[g.obj('tvsrc','PBXSourcesBuildPhase',buildActionMask=2147483647,files=sources,runOnlyForDeploymentPostprocessing=0),g.obj('tvres','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resources,runOnlyForDeploymentPostprocessing=0),g.obj('tvframeworks','PBXFrameworksBuildPhase',buildActionMask=2147483647,files=[g.obj(x+'tvlink','PBXBuildFile',productRef=x) for x in [corelib,mpvlib]],runOnlyForDeploymentPostprocessing=0)],buildRules=[],dependencies=[],packageProductDependencies=[corelib,mpvlib])
     testfiles=[]
-    for path in sorted((ROOT/'TVUITests').glob('*.swift')):
-        relative=str(path.relative_to(ROOT));ref=g.file(relative,'sourcecode.swift');files.append(ref);testfiles.append(g.obj(relative+'tvtestbuild','PBXBuildFile',fileRef=ref))
+    for path in sorted((ROOT/'TVUITests').glob('*.swift'),key=lambda p:p.name):
+        relative=path.relative_to(ROOT).as_posix();ref=g.file(relative,'sourcecode.swift');files.append(ref);testfiles.append(g.obj(relative+'tvtestbuild','PBXBuildFile',fileRef=ref))
     testproduct=g.obj('tvtestproduct','PBXFileReference',explicitFileType='wrapper.cfbundle',path='TigerestTVUITests.xctest',sourceTree='BUILT_PRODUCTS_DIR')
     projectID=hashlib.sha256(b'tvproject').hexdigest()[:24].upper()
     proxy=g.obj('tvproxy','PBXContainerItemProxy',containerPortal=projectID,proxyType=1,remoteGlobalIDString=target,remoteInfo='TigerestTV')

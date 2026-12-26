@@ -24,8 +24,10 @@ import AppleCore
                 }
                 // The theme colour repaints the pages and the progress bar and nothing else:
                 // no quality reset, no danmaku reload, the video plays on (as on Android).
-                if section == "appearance" {
-                    try model.settings.set(section, key, arg(2)); model.player.refreshAccent(); return .bool(true)
+                if section == "appearance" || (section == "main" && key == "nativePages") {
+                    try model.settings.set(section, key, arg(2))
+                    if section == "appearance" { model.player.refreshAccent() }
+                    return .bool(true)
                 }
                 if section == "mpv", key == "shaderPreset" {
                     guard let preset=QualitySelection.ids[arg(2).string ?? ""] else {throw CoreError.invalidSetting}

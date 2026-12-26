@@ -1,0 +1,177 @@
+#import "TigerestPages.h"
+
+#include "MobilePages.h"
+#include "PageRelay.h"
+
+#include <QColor>
+#include <QDebug>
+#include <QDir>
+#include <QEvent>
+#include <QGuiApplication>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QWindow>
+#include <memory>
+
+namespace {
+class EmbeddedQuickView final : public QQuickView
+{
+public:
+    using QQuickView::QQuickView;
+
+protected:
+    bool event(QEvent *event) override
+    {
+        // The iOS plugin activates the top-level window on first touch.
+        // Here that is a plain UIKit container, which cannot take focus.
+        // Activate its Quick child before dispatching a tap to a TextInput,
+        // without taking the keyboard away from a WebKit login or sheet.
+        if ((event->type() == QEvent::TouchBegin || event->type() == QEvent::MouseButtonPress)
+            && QGuiApplication::focusWindow() != this)
+            requestActivate();
+        return QQuickView::event(event);
+    }
+};
+}
+
+// QWindow::fromWinId retains the UIView. Keep ownership of the QWindow on
+// the host, never on the view, and clear this non-owning link before teardown.
+@interface TGPageCanvas : UIView
+@property (nonatomic, assign) QQuickView *stage;
+- (void)syncSurface;
+@end
+
+@implementation TGPageCanvas
+- (void)syncSurface
+{
+    if (!_stage)
+        return;
+    // Qt's iOS window checks its own visibility and geometry, not the
+    // visibility of a foreign UIKit ancestor. Avoid exposing Metal before
+    // attachment, or leaving an offscreen surface rendering under video.
+    const QRect area = QRectF::fromCGRect(self.bounds).toRect();
+    if (!self.window || area.isEmpty()) {
+        _stage->hide();
+        return;
+    }
+    // The UIKit host has already applied safe areas and keyboard insets.
+    // The child window uses points relative to the canvas, including on iPad.
+    if (_stage->geometry() != area)
+        _stage->setGeometry(area);
+    _stage->setVisible(!self.hidden);
+}
+- (void)didMoveToWindow
+{
+    [super didMoveToWindow];
+    [self syncSurface];
+}
+- (void)setHidden:(BOOL)hidden
+{
+    [super setHidden:hidden];
+    [self syncSurface];
+}
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    [self syncSurface];
+}
+@end
+
+@implementation TGNativePages {
+    TGPageCanvas *_container;
+    std::unique_ptr<QWindow> _parent;
+    std::unique_ptr<QQuickView> _stage;
+    std::unique_ptr<PageRelay> _relay;
+}
+
+- (nullable instancetype)init
+{
+    if (!(self = [super init]))
+        return nil;
+    NSAssert(NSThread.isMainThread, @"UIKit and Qt Quick share the main thread");
+    // The iOS platform plugin integrates with the existing CFRunLoop. Construct
+    // Qt after UIApplicationMain, once per process; do not call exec().
+    if (!QCoreApplication::instance()) {
+        static char name[] = "TigerestTheater";
+        static char *args[] = {name, nullptr};
+        static int count = 1;
+        const QString workingDirectory = QDir::currentPath();
+        static QGuiApplication application(count, args);
+        application.setQuitOnLastWindowClosed(false);
+        QDir::setCurrent(workingDirectory);
+    }
+    _container = [[TGPageCanvas alloc] initWithFrame:CGRectZero];
+    _container.clipsToBounds = YES;
+    _container.hidden = YES;
+    _parent.reset(QWindow::fromWinId(reinterpret_cast<WId>((__bridge void *)_container)));
+    if (!_parent)
+        return nil;
+    _stage = std::make_unique<EmbeddedQuickView>(_parent.get());
+    _stage->setColor(QColor(9, 11, 17));
+    _stage->setResizeMode(QQuickView::SizeRootObjectToView);
+    MobilePages::install(_stage->engine());
+    _stage->setSource(QUrl(QStringLiteral("qrc:/mobile/MobileStage.qml")));
+    auto *root = _stage->rootObject();
+    if (!root || _stage->status() != QQuickView::Ready)
+        return nil;
+    if (!root->setProperty("webAbove", true))
+        return nil;
+    __weak TGNativePages *weakSelf = self;
+    _relay = std::make_unique<PageRelay>();
+    // A scene-graph initialization failure would otherwise abort the app.
+    // Defer the fallback until after Qt has unwound the rendering operation.
+    QObject::connect(_stage.get(), &QQuickWindow::sceneGraphError, _relay.get(),
+        [weakSelf](QQuickWindow::SceneGraphError, const QString &message) {
+            qWarning() << "Qt Quick renderer unavailable:" << message;
+            auto block = weakSelf.rendererFailed;
+            if (block) block();
+        }, Qt::QueuedConnection);
+    _relay->deliver = [weakSelf](const QString &json) {
+        auto block = weakSelf.outbound;
+        if (block) block(json.toNSString());
+    };
+    _relay->present = [weakSelf](bool on) {
+        auto block = weakSelf.shown;
+        if (block) block(on);
+    };
+    // A dialog hands touch to WebKit but keeps Qt drawing. Sign-out, a web
+    // route, or starting video must also remove the canvas itself immediately.
+    _relay->updateDrawing = [weakSelf, root] {
+        weakSelf.canvas.hidden = !root->property("drawing").toBool();
+    };
+    _relay->back = [weakSelf] {
+        auto block = weakSelf.unhandledBack;
+        if (block) block();
+    };
+    if (!QObject::connect(root, SIGNAL(outbound(QString)), _relay.get(), SLOT(outbound(QString)))
+        || !QObject::connect(root, SIGNAL(shown(bool)), _relay.get(), SLOT(shown(bool)))
+        || !QObject::connect(root, SIGNAL(drawingChanged()), _relay.get(), SLOT(drawingChanged()))
+        || !QObject::connect(root, SIGNAL(unhandledBack()), _relay.get(), SLOT(unhandledBack())))
+        return nil;
+    _container.stage = _stage.get();
+    return self;
+}
+
+- (UIView *)canvas { return _container; }
+
+- (BOOL)receive:(NSString *)json address:(NSString *)address
+{
+    return QMetaObject::invokeMethod(_stage->rootObject(), "receive", Qt::DirectConnection,
+        Q_ARG(QString, QString::fromNSString(json)), Q_ARG(QString, QString::fromNSString(address)));
+}
+
+- (BOOL)control:(NSString *)action
+{
+    return QMetaObject::invokeMethod(_stage->rootObject(), "control", Qt::DirectConnection,
+        Q_ARG(QString, QString::fromNSString(action)));
+}
+
+- (void)dealloc
+{
+    _container.stage = nullptr;
+    _relay.reset();
+    _stage.reset();
+    _parent.reset();
+}
+@end

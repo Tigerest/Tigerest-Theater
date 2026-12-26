@@ -32,6 +32,9 @@
   const api={};
   for(const [component,names]of Object.entries(operations)){api[component]={};for(const name of names.split(' '))api[component][name]=method(component,name);}
   for(const [component,names]of Object.entries(notifications)){api[component]??={};for(const name of names.split(' '))api[component][name]=signal(component,name);}
+  if(bootstrap.quickPages && global.TigerestMobilePages && global.location.origin!=='https://appassets.androidplatform.net'){
+   api.nativePages=global.TigerestMobilePages.create(text=>{if(!closed)transport.postMessage('quick:'+text);});
+  }
   Object.assign(api.system,{isWindows:false,isMacos:false,isAndroid:true});
   // Native prompts have a user-controlled completion/cancel lifecycle, without
   // the bridge's 30-second operation timeout. WebHost supplies the EditText.
@@ -39,7 +42,13 @@
    Promise.resolve(global.prompt('Tigerest.ServerAddress',String(value||'')));
   return {api,receive(message){
    if(closed)return;
-   if(message.id){const request=pending.get(message.id);if(!request)return;clearTimeout(request.timeout);pending.delete(message.id);message.error?request.reject(new Error(message.error)):request.resolve(message.result);}
+   if(typeof message==='string'&&message.startsWith('quick:')){
+    if(api.nativePages){
+     if(message==='quick:failed')global.TigerestMobilePages.fail();
+     else global.TigerestMobilePages.receive(message.slice(6));
+    }
+   }
+   else if(message.id){const request=pending.get(message.id);if(!request)return;clearTimeout(request.timeout);pending.delete(message.id);message.error?request.reject(new Error(message.error)):request.resolve(message.result);}
    else if(message.component&&message.signal){for(const listener of signals.get(message.component+'.'+message.signal)||[])try{listener(...(message.args||[]));}catch(e){console.error('客户端事件处理失败',e);}}
   },close(){closed=true;for(const request of pending.values()){clearTimeout(request.timeout);request.reject(new Error('页面已关闭'));}pending.clear();signals.clear();}};
  };
@@ -47,7 +56,7 @@
   global.jmpInfo=global.__tigerestBootstrap;
   const bridge=global.createAndroidBridge(global.tigerestNative,global.jmpInfo);
   global.tigerestAndroidApi=bridge.api;
-  global.tigerestNative.onmessage=event=>{try{bridge.receive(JSON.parse(event.data));}catch(e){console.error('客户端消息格式错误');}};
+  global.tigerestNative.onmessage=event=>{try{bridge.receive(event.data.startsWith('quick:')?event.data:JSON.parse(event.data));}catch(e){console.error('客户端消息格式错误');}};
   // Jellyfin's web client dispatches its own bubbling pagehide events from view
   // elements. Only the browser's pagehide for the document means the page is
   // going away, and a view change must not use up the listener.

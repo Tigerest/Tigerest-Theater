@@ -1,16 +1,17 @@
 const {execFileSync}=require('node:child_process');
 const {setTimeout:delay}=require('node:timers/promises');
+const cdpPort=Number(process.env.TIGEREST_CDP_PORT||9223);
 const adb=process.env.ADB || 'C:/platform-tools-latest-windows/platform-tools/adb.exe';
 const serial=process.env.ANDROID_SERIAL || 'cd8bdd86';
 const run=(...args)=>execFileSync(adb,['-s',serial,...args],{encoding:'utf8',windowsHide:true,timeout:15000}).trim();
 async function connect(){
  let pid;for(let i=0;i<100;i++){try{pid=run('shell','pidof','top.tigerest.theater.debug');}catch{}if(pid)break;await delay(100);}
  if(!pid)throw Error('Android debug client is not running');
- run('forward','tcp:9223','localabstract:webview_devtools_remote_'+pid);
+ run('forward','tcp:'+cdpPort,'localabstract:webview_devtools_remote_'+pid);
  let page;
  // A newly installed WebView can take several seconds to expose its target.
  for(let i=0;i<100;i++){
-  try{const pages=await(await fetch('http://127.0.0.1:9223/json/list',{signal:AbortSignal.timeout(1500)})).json();page=pages.find(p=>p.type==='page');if(page)break;}catch{}
+  try{const pages=await(await fetch('http://127.0.0.1:'+cdpPort+'/json/list',{signal:AbortSignal.timeout(1500)})).json();page=pages.find(p=>p.type==='page');if(page)break;}catch{}
   await delay(100);
  }
  if(!page)throw Error('WebView debugging target unavailable');

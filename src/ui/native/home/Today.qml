@@ -22,7 +22,14 @@ FocusScope {
     signal week()
 
     // Not `items`: a handler runs before what is bound to its property is worked out again, so that would be what was told before.
-    onData_Changed: list.show(data_.items || [], seen ? FlowRepeater.Reorder : FlowRepeater.Enter)
+    onData_Changed: {
+        const rows = data_.items || [];
+        if (tappedKey) {
+            at = rows.findIndex(row => row.key === tappedKey);
+            if (at < 0) tappedKey = ""; else last = at;
+        }
+        list.show(rows, seen ? FlowRepeater.Reorder : FlowRepeater.Enter);
+    }
     property bool seen: false
 
     HoverHandler { id: over; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
@@ -163,8 +170,17 @@ FocusScope {
     property int at: -1
     property int last: 0
     property bool keys: false
+    property string tappedKey
     property int line: 0                           // where the keyboard is
+    function selectLine(index, key) {
+        tappedKey = key;
+        at = last = index;
+        keys = true;
+    }
+    onActiveFocusChanged: if (!activeFocus && (tappedKey || Kit.touchInput)) { tappedKey = ""; at = -1 }
     function look(index, on, byKeys) {
+        if (Kit.touchInput) return;
+        tappedKey = "";
         if (on) { at = last = index; keys = byKeys }
         else if (at === index) at = -1;
     }

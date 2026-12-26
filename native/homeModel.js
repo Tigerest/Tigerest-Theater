@@ -548,11 +548,13 @@
             return {opened: true};
         }
         openCard(card, library) {
+            if (window.TigerestNativePages?.browse?.(card.item)) return Promise.resolve({opened: true});
             const server = this.api.serverId(), navigate = () => this.options.router.showItem({...card.item, ServerId: server}, server);
             return this.leave(motion => motion ? motion.openItem({card, library, source: null, navigate}) : navigate());
         }
         openLibrary(library, to = library?.kind === 'favorites' ? 'favorites' : undefined) {
             if (!library || library.kind === 'continue') throw fail('invalid', 'no such folder');
+            if (window.TigerestNativePages?.browse?.(library, true)) return Promise.resolve({opened: true});
             const server = this.api.serverId(), {router, openFavorites} = this.options;
             const navigate = library.kind === 'favorites' ? () => openFavorites ? openFavorites() : router.showFavorites() : () => router.showItem({...library, ServerId: server}, server);
             return this.leave(motion => motion ? motion.openLibrary({library, navigate, to}) : navigate());
@@ -590,7 +592,12 @@
             }
             if (to === 'schedule') return this.openSchedule();
             if (to === 'favorites') return this.openLibrary(Gallery.FAVORITES);
-            if (to === 'search') { await Shared.showSearch(this.options.router); return {opened: true}; }
+            if (to === 'search') {
+                const pages = window.TigerestNativePages;
+                if (pages?.browse) return {opened: pages.browse({Id: 'tigerest-search'})};
+                await Shared.showSearch(this.options.router);
+                return {opened: true};
+            }
             if (to === 'settings' && window.tigerestOpenSettings) { await window.tigerestOpenSettings(); return {opened: true}; }
             throw fail('invalid', 'no such page');
         }

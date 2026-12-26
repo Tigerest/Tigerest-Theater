@@ -19,7 +19,7 @@
    return promise;
   };}
   const operations={
-   player:'showMessage load queueMedia clearQueue seekTo stop streamSwitch pause play setVolume volume setMuted muted getAudioDeviceList setAudioDevice setAudioStream setSubtitleStream getSubtitleStreams setAudioDelay setSubtitleDelay setVideoOnlyMode setVideoRectangle setPlaybackRate getPosition getDuration mpvDiagnostics getWebPlaylist getCurrentWebPlaylistItemId setWebPlaylist notifyShuffleChange notifyRepeatChange notifyFullscreenChange notifyRateChange notifyQueueChange notifyPlaybackStop notifyDurationChange notifyPlaybackState notifyPosition notifySeek notifyMetadata notifyVolumeChange notifyStreamingBitrateResult',
+   player:'showMessage load setIntroSkip queueMedia clearQueue seekTo stop streamSwitch pause play setVolume volume setMuted muted getAudioDeviceList setAudioDevice setAudioStream setSubtitleStream getSubtitleStreams setAudioDelay setSubtitleDelay setVideoOnlyMode setVideoRectangle setPlaybackRate getPosition getDuration mpvDiagnostics getWebPlaylist getCurrentWebPlaylistItemId setWebPlaylist notifyShuffleChange notifyRepeatChange notifyFullscreenChange notifyRateChange notifyQueueChange notifyPlaybackStop notifyDurationChange notifyPlaybackState notifyPosition notifySeek notifyMetadata notifyVolumeChange notifyStreamingBitrateResult',
    settings:'setValue resetToDefault value',
    system:'communityRequest communitySourceAvatar communityCancel communityCredential communitySetEmbySession exit restart hello isAddressOnLocalSubnet checkServerConnectivity cancelServerConnectivity openExternalUrl systemInformation getUserAgent debugInformation setReportDiagnosticsScope collectReportDiagnostics checkForUpdates appUpdateState downloadAppUpdate installAppUpdate cancelAppUpdate skipAppUpdate deferAppUpdate startDownload downloads downloadInfo pauseDownload resumeDownload removeDownload openServerSettings finishServerSelection takeServerSelectionError openProfiles openOfflineLibrary openQualitySettings setEmbySession',
    window:'setFullScreen isFullScreen beginPlaybackSession endPlaybackSession requestPlaybackFullScreen setCursorVisibility',
@@ -33,11 +33,23 @@
   for(const [component,names]of Object.entries(operations)){api[component]={};for(const name of names.split(' '))api[component][name]=method(component,name);}
   for(const [component,names]of Object.entries(notifications)){api[component]??={};for(const name of names.split(' '))api[component][name]=signal(component,name);}
   Object.assign(api.system,{isWindows:false,isMacos:false,isIPad:true,isAndroid:false});
+  const pages=global.webkit?.messageHandlers?.tigerestPages;
+  if(bootstrap?.capabilities?.nativePages&&pages&&global.TigerestMobilePages){
+   // A reply crossing a reload cannot reach the next document's listeners,
+   // even when the URL is the same. No page-supplied URL is trusted by Swift.
+   const documentID=Array.from(global.crypto.getRandomValues(new Uint32Array(4))).join('-');
+   api.nativePages=global.TigerestMobilePages.create(json=>{
+    if(!closed)pages.postMessage({documentID,json});
+   });
+   global.__tigerestPagesReceive=(id,json)=>{
+    if(!closed&&id===documentID)global.TigerestMobilePages.receive(json);
+   };
+  }
   return {api,receive(message){
    if(closed)return;
    if(message.id){const request=pending.get(message.id);if(!request)return;clearTimeout(request.timeout);pending.delete(message.id);message.error?request.reject(new Error(message.error)):request.resolve(message.result);}
    else if(message.component&&message.signal){for(const listener of signals.get(message.component+'.'+message.signal)||[])try{listener(...(message.args||[]));}catch(e){console.error('客户端事件处理失败',e);}}
-  },close(){closed=true;for(const request of pending.values()){clearTimeout(request.timeout);request.reject(new Error('页面已关闭'));}pending.clear();signals.clear();}};
+  },close(){closed=true;if(api.nativePages)global.TigerestMobilePages.fail();for(const request of pending.values()){clearTimeout(request.timeout);request.reject(new Error('页面已关闭'));}pending.clear();signals.clear();}};
  };
  if(global.webkit?.messageHandlers?.tigerestNative&&global.__tigerestBootstrap){
   global.jmpInfo=global.__tigerestBootstrap;

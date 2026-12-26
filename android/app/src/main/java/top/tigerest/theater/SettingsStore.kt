@@ -11,6 +11,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
         context.assets.open("shared/settings_description.json").bufferedReader().use { it.readText() })
     private val source = JSONArray(description)
     private val defaults = JSONObject()
+    private var connectionBeforeFixture: JSONObject? = null
     // The settings each page shows: the ones Android has that the description does not hide.
     private val shown = mutableMapOf<String, MutableSet<String>>()
     val values = JSONObject()
@@ -20,7 +21,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
     private val supported = mapOf(
         "appearance" to setOf("accent"),
         "home" to setOf("displayOrder","summaryEntry","themeSongs","libraryLayout"),
-        "main" to setOf("enableMPV","allowBrowserZoom","userWebClient","serverConnectionMode","knownServers","checkForUpdates","onboardingTour","localSearch","animeWall","animeMetadata"),
+        "main" to setOf("enableMPV","allowBrowserZoom","userWebClient","serverConnectionMode","knownServers","checkForUpdates","onboardingTour","localSearch","animeWall","animeMetadata","nativePages"),
         "audio" to setOf("channels","normalize"),
         "video" to setOf("hardwareDecoding","autoPictureInPicture","deinterlace","cache","aspect","sync_mode","default_playback_speed","audio_delay.normal","force_transcode_hevc","force_transcode_4k","force_transcode_av1","force_transcode_hdr","force_transcode_hi10p","force_transcode_dovi","always_force_transcode","allow_transcode_to_hevc","prefer_transcode_to_h265"),
         "mpv" to setOf("enableDanmaku","audioLanguage","subtitleLanguage","cachePause","deband","toneMapping"),
@@ -78,10 +79,38 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
             val savedSection = saved.optJSONObject(section) ?: continue
             for (key in supported[section]!!) if (savedSection.has(key)) runCatching { set(section,key,savedSection.get(key),false) }
         }
+        if (BuildConfig.DEBUG && ServerAddress.isOrphanedFixture(string("main", "userWebClient"), string("main", "serverConnectionMode"))) {
+            set("main", "userWebClient", "", false)
+        }
         // The first-run usage tour (shared/onboardingTour.js) cannot be skipped on a
         // new install; settings an earlier version saved belong to an upgraded user.
         if (saved.optJSONObject("main")?.has("onboardingTour") != true) set("main","onboardingTour",if (prefs.contains("values")) "upgrade" else "new",false)
     }
+    /** Debug launch extras belong to the running fixture. Even unrelated
+     * settings writes must preserve the last connection chosen by the user. */
+    @Synchronized fun openFixture(address: String) {
+        check(BuildConfig.DEBUG)
+        ServerAddress.base(address)
+        val main = values.getJSONObject("main")
+        if (connectionBeforeFixture == null) connectionBeforeFixture = JSONObject(main, CONNECTION.toTypedArray())
+        main.put("userWebClient", address).put("serverConnectionMode", "").put("knownServers", "")
+    }
+
+    @Synchronized fun selectionLoaded() {
+        if (connectionBeforeFixture == null) return
+        connectionBeforeFixture = null
+        persist()
+    }
+
+    private fun persist() {
+        val output = connectionBeforeFixture?.let { original ->
+            JSONObject(values.toString()).also { copy ->
+                for (key in CONNECTION) copy.getJSONObject("main").put(key, original.getString(key))
+            }
+        } ?: values
+        prefs.edit().putString("values", output.toString()).apply()
+    }
+
     @Synchronized fun set(section: String, key: String, value: Any, notify: Boolean = true): Boolean {
         require(key in (supported[section] ?: emptySet())) { "此设置不适用于安卓" }
         val validated = SettingsPolicy.validate(section,key,value,defaults.getJSONObject(section).get(key))
@@ -94,7 +123,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
             }
         }
         values.getJSONObject(section).put(key,validated)
-        prefs.edit().putString("values",values.toString()).apply()
+        persist()
         if (notify) changed(section,JSONObject(values.getJSONObject(section).toString()))
         return true
     }
@@ -106,7 +135,7 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
     @Synchronized fun reset(section: String): Boolean {
         require(supported.containsKey(section))
         for (key in shown[section].orEmpty()) values.getJSONObject(section).put(key,defaults.getJSONObject(section).get(key))
-        prefs.edit().putString("values",values.toString()).apply(); changed(section,JSONObject(values.getJSONObject(section).toString())); return true
+        persist(); changed(section,JSONObject(values.getJSONObject(section).toString())); return true
     }
     /**
      * What a page sets. Which server the client opens is chosen on the bundled chooser

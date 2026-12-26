@@ -3,7 +3,7 @@ import hashlib,json,shutil
 from pathlib import Path
 def sync_quality(root,output,manifest):
     sections={};current=None
-    for raw in (root/'resources/mpv/mpv.default.conf').read_text().splitlines():
+    for raw in (root/'resources/mpv/mpv.default.conf').read_text(encoding='utf-8').splitlines():
         line=raw.strip()
         if not line or line.startswith('#'):continue
         if line.startswith('['):current=line[1:-1];sections[current]=[]
@@ -33,7 +33,7 @@ def sync_quality(root,output,manifest):
         if not source.resolve().is_relative_to((root/'resources/mpv/shaders').resolve()):raise ValueError('Shader escape')
         target=output/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(source,target)
         manifest['files'][relative]=hashlib.sha256(target.read_bytes()).hexdigest()
-    target=output/'quality_presets.json';target.write_text(json.dumps(presets,ensure_ascii=False,indent=2)+'\n')
+    target=output/'quality_presets.json';target.write_text(json.dumps(presets,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     manifest['files'][target.name]=hashlib.sha256(target.read_bytes()).hexdigest()
     # Preserve the desktop third-party notices; source shader license headers are unchanged.
     target=output/'third_party_licenses.txt';shutil.copyfile(root/'resources/misc/licenses.txt',target)

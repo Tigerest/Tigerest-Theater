@@ -95,6 +95,7 @@ struct PlayerView: View {
         ZStack {
             Color.black
             PlayerKeyboardInput(enabled:!showTutorial && !showDanmaku && !showQueue && !importSubtitle) { key in
+                player.viewerInput()
                 // A temporary speed always ends, even if the player was locked meanwhile.
                 if case .holdEnded = key { if player.endTemporarySpeedIfActive() { gestureFeedback("", false) }; return }
                 guard !player.locked else { revealUnlock(); return }
@@ -162,6 +163,16 @@ struct PlayerView: View {
                     }
                 }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow ? 16 : 28).padding(.horizontal, sideMargin)
             }
+            if player.showSkipIntro && !player.locked && !seeking && !showTutorial {
+                Button(action: player.skipIntro) {
+                    Label("跳过片头", systemImage: "forward.end.fill")
+                        .font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(.black.opacity(0.76), in: Capsule())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("player.skipIntro")
+                .padding(.trailing, sideMargin).padding(.bottom, controls ? (narrow ? 166 : 126) : 48)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
             if player.locked && unlockVisible {
                 HStack {
                     Button { revealUnlock() } label: { Label("长按解锁", systemImage: "lock.fill").padding(14).background(.black.opacity(0.75), in: Capsule()) }
@@ -175,6 +186,9 @@ struct PlayerView: View {
                 }.padding(.vertical, 28).padding(.horizontal, max(28, sideMargin))
             }
         }.ignoresSafeArea().foregroundStyle(.white)
+            // Observe taps on buttons, scrubs and video gestures without
+            // competing with the player's recognizers or changing playback.
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in player.viewerInput() })
             .onAppear { if !tutorialSeen { presentTutorial() }; scheduleHide() }
             .onChange(of: player.dynamicRangeNotice) { _, text in showCornerNotice(text, seconds: 4) }
             .onChange(of: player.performanceNotice) { _, text in showCornerNotice(text, seconds: 7) }

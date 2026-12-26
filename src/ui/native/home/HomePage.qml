@@ -77,6 +77,7 @@ FocusScope {
     // The pointer or the keyboard came to a cover: it is marked at once, the picture follows when it stays there.
     function choose(row, id, how) {
         due = "";
+        folders.tapped = "";
         if (source === row && shelfOf(row).chosen === id) { if (resting.running) resting.restart(); return }
         source = row;
         shelfOf(row).chosen = id;
@@ -434,14 +435,14 @@ FocusScope {
                 items: page.folderItems; banners: page.banners
                 property string tapped
                 marked: page.asked || (recent.row.library ? recent.row.library.id : "")
-                lit: page.source === "recent" || page.asked.length > 0
+                lit: page.source === "recent" || page.asked.length > 0 || (tapped !== "" && tapped === marked)
                 passing: area.moving
                 opacity: page.here(80)
                 transform: Translate { y: 18 * (1 - page.here(80)) }
-                onPreviewed: id => page.preview(id)
-                onEntered: (id, touch) => {
+                onPreviewed: id => { tapped = ""; page.preview(id) }
+                onEntered: (id, previewOnly) => {
                     // A first tap shows the works of the library, the second one goes there: also when it has none to show.
-                    if (touch && !(marked === id && (lit || tapped === id))) { tapped = id; page.preview(id); return }
+                    if (previewOnly) { tapped = id; page.preview(id); return }
                     page.openLibrary(id);
                 }
                 onEdited: id => Ui.call("ui", {open: "homeBanner", id: id, ratio: shape()}, page.failed)
@@ -543,7 +544,7 @@ FocusScope {
     }
     function pressed(row, id, cover) {
         // A finger has no way to rest on a cover: the first tap chooses it.
-        if (cover && cover.touched && !(source === row && shelfOf(row).chosen === id)) { choose(row, id, "keys"); return }
+        if (cover && cover.previewOnly) { choose(row, id, "keys"); return }
         openWork(row, id, cover);
     }
     // A banner shows the works of its library in the lower row, and the first of them in the big picture.

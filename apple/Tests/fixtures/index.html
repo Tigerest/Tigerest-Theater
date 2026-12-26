@@ -2,6 +2,7 @@
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySeasonQueue()">验证整季选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
 <button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'episode'})">验证合并季</button><button style="font:inherit;padding:20px" onclick="verifyManySeasons()">验证多季</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'season'})">验证季页直达</button><button style="font:inherit;padding:20px" onclick="verifyReturnRoutes()">验证返回路线</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
+<button style="font:inherit;padding:20px" onclick="quickPlayback()">验证原生播放往返</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
 <script>
@@ -10,6 +11,43 @@ async function startKeyboard(){keyboardLoads++;await api.player.load(location.or
 let api;const status=document.querySelector('#status');
 (async()=>{try{api=await window.apiPromise;if(!window.tigerestIPadApi||jmpInfo.platform!=='ipad')throw Error('missing platform');await api.settings.setValue('video','cache',150);if(await api.settings.value('video','cache')!==150)throw Error('setting');let rejected=false;try{await api.settings.setValue('video','cache','wrong')}catch(_){rejected=true}if(!rejected)throw Error('type');status.textContent='桥接校验通过'}catch(e){status.textContent='失败 '+e.message}})();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function quickPlayback(){
+ const pages=window.TigerestNativePages;
+ let inputs=0,done=false;
+ const activity=actions=>{if(actions.includes('unknown'))inputs++};
+ try{
+  if(!pages || !await pages.ready)throw Error('Qt 页面未接通');
+  await api.settings.setValue('danmaku','apiServer',location.origin);
+  await api.settings.setValue('mpv','enableDanmaku',false);
+  const leave=()=>{
+   pages.send('view',{name:'search'});
+   status.textContent=done&&inputs===1?'原生播放往返通过':'原生播放往返失败 输入次数 '+inputs;
+   window.scrollTo(0,0);
+  };
+  // Keep only the router and model data synthetic. The WK, QML and mpv hosts,
+  // the edge gesture, and both directions of the actual bridge run unchanged.
+  window.Emby={...window.Emby,Page:{canGoBack:()=>true,back:leave}};
+  pages.send('session',{key:'fixture',signedIn:true,serverName:'本地测试'});
+  pages.send('prefs',{motion:'off'});
+  pages.send('view',{name:'home'});
+  pages.send('home.status',{state:'ready'});
+  await until(()=>pages.covering()&&pages.page()==='home');
+  api.input.hostInput.connect(activity);
+  for(const auto of [false,true]){
+   await api.player.load(location.origin+'/fixture.mp4',{autoplay:false,startMilliseconds:1000},
+    {type:'video',title:auto?'自动跳过测试':'手动跳过测试'},1,-1);
+   await api.player.setIntroSkip({start:0,end:8,auto});
+   await until(async()=>Math.abs(await api.player.getPosition()-8000)<650,30000);
+   await api.player.stop();
+  }
+  await until(()=>pages.active());
+  done=true;
+ }catch(error){
+  await api.player.stop();
+  pages?.send('view',{name:'search'});
+  status.textContent='原生播放往返失败 '+error.message;
+ }finally{api.input.hostInput.disconnect(activity);}
+}
 async function until(check,timeout=12000){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await sleep(150)}throw Error('等待播放状态超时')}
 async function playback(){let playing=0,lastError='';const played=()=>playing++,failed=e=>lastError=e;api.player.playing.connect(played);api.player.error.connect(failed);try{for(let n=0;n<20;n++){const before=playing;const normalize=n%2===0;await api.settings.setValue('audio','normalize',normalize);await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:0},{type:'video',title:'受控播放夹具',metadata:{Name:'受控播放夹具',Id:'fixture'}},1,-1);await until(()=>playing>before||lastError);if(lastError)throw Error(lastError);await until(async()=>{const output=(await api.player.mpvDiagnostics()).audioOutput;return output&&output.driver&&output.sampleRate===48000&&output.normalizeDownmix===normalize});const target=(2+n%6)*1000;await api.player.seekTo(target);await until(async()=>Math.abs((await api.player.getPosition())-target)<650);await api.player.pause();await api.player.play();await api.player.stop();}status.textContent='20 次播放和定位通过'}catch(e){await api.player.stop();status.textContent='播放失败 '+e.message}finally{api.player.playing.disconnect(played);api.player.error.disconnect(failed)}}
 async function download(){try{const id=await api.system.startDownload({url:location.origin+'/fixture.mp4',title:'离线夹具',fileName:'fixture.mp4',itemId:'fixture'});await until(async()=>{const info=await api.system.downloadInfo(id);if(info.status==='error')throw Error(info.error);return info.status==='completed'},30000);status.textContent='下载完成并校验通过'}catch(e){status.textContent='下载失败 '+e.message}}

@@ -1061,9 +1061,21 @@
         return true;
     };
     Gallery.prototype.followModel = function (model) {
-        if (!this.native || !this.active) return;
-        Object.assign(this, {api: model.api, order: model.order, candidates: model.candidates, layoutRows: model.layoutRows, libraries: model.libraries});
+        if (!this.native || !this.active || model !== this.model || !model.valid()) return;
+        // The web client can restore sign-in after the native home mounted.
+        // The model restarts without recreating the gallery. Retire pending
+        // edits before adopting the identity that supplied these folders.
+        if (this.user !== model.user) {
+            ++this.generation;
+            this.closeNativeDialogs();
+        }
+        Object.assign(this, {api: model.api, user: model.user, session: model.session, order: model.order,
+            candidates: model.candidates, layoutRows: model.layoutRows, libraries: model.libraries});
         this.root.classList.toggle('tg-ready', model.state === 'ready');
+    };
+    Gallery.prototype.closeNativeDialogs = function () {
+        for (const dialog of document.querySelectorAll('body > .tg-home-dialog')) { if (dialog.open) dialog.close(); dialog.remove(); }
+        this.organizeRefresh = null;
     };
     Gallery.prototype.stopNative = function () {
         const active = this.active;
@@ -1071,8 +1083,8 @@
         if (live && live !== this) return;   // another view of the home has started already
         document.body.classList.remove('tg-home-active');
         if (!active) return;
-        for (const dialog of document.querySelectorAll('body > .tg-home-dialog')) { if (dialog.open) dialog.close(); dialog.remove(); }
-        this.organizeRefresh = null; this.root.classList.remove('tg-ready');
+        this.closeNativeDialogs();
+        this.root.classList.remove('tg-ready');
         this.candidates = []; this.layoutRows = null; this.libraries = [];
         this.model.stop(); live = null;
     };

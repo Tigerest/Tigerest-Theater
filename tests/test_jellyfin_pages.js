@@ -91,10 +91,27 @@ function views(options) {
     s.home = home;
     s.router = {ready: 0, onViewShow() { this.ready++; }};
     s.views = new s.pages.Views({router: s.router, home: {show: on => home.push(on)}, client: () => s.pages.apiOf(s.api)});
+    if (options?.legacyNavigation) {
+        delete s.context.navigation;
+        s.context.addEventListener = (event, listen) => (s.listeners[event] ||= new Set()).add(listen);
+        s.signal = event => s.listeners[event]?.forEach(listen => listen());
+    }
     s.views.connect({before: info => s.told.push(['before', info.path, info.params.id || info.params.parentId || info.params.tab || '', info.isBack]), shown: info => s.told.push(['shown', info.path, info.params.id || info.params.parentId || info.params.tab || '', info.isBack]),
         holds: (node, item) => s.told.push(['holds', item.Id])});
     return s;
 }
+
+test('a mobile web view without Navigation API visits one work and restores home once', async () => {
+    const s = views({legacyNavigation: true});
+    s.go('/details?id=show');
+    s.signal('popstate'); s.signal('hashchange');
+    await until(() => s.told.some(one => one[0] === 'shown' && one[2] === 'show'), 'work');
+    assert.equal(s.told.filter(one => one[0] === 'before').length, 1);
+    s.move(-1);
+    s.signal('popstate'); s.signal('hashchange');
+    await until(() => s.told.some(one => one[0] === 'shown' && one[1] === '/home' && one[3]), 'return');
+    assert.equal(s.told.filter(one => one[0] === 'before').length, 2);
+});
 
 test('an address says what is shown, by the names of Emby', () => {
     const s = page(), place = address => { const {kind, path, params} = s.pages.placeOf(s.pages.read(address)); return [kind, path, plain(params)]; };

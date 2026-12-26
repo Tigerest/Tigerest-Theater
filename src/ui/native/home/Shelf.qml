@@ -123,7 +123,7 @@ FocusScope {
         still = false;
         if (!settling()) lookAgain();
     }
-    function lookAgain() { if (under && !still && !passing && !rail.moving && cards[under]) chose(under, "hover") }
+    function lookAgain() { if (!Kit.touchInput && under && !still && !passing && !rail.moving && cards[under]) chose(under, "hover") }
     function reached(index) { rail.focusIndex = index }
     function pressed(id, cover) { opened(id, cover) }
     function play(id) { playWanted(id) }

@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -55,7 +56,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     private var hdrOutput = false
     private fun videoOutput() = if (hdrOutput) "mediacodec_embed" else "gpu"
     private fun hardwareDecoding() = if (hdrOutput) "mediacodec"
-        else when(settings.string("video","hardwareDecoding")){"disabled"->"no";"copy"->"mediacodec-copy";else->"mediacodec,mediacodec-copy"}
+        else PlaybackContract.decoder(settings.string("video","hardwareDecoding"), Build.HARDWARE, Build.PRODUCT, Build.VERSION.SDK_INT)
     private var video = true
     private var durationMs = 0L
     private var metadata = JSONObject()

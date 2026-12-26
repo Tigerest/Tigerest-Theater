@@ -2,8 +2,8 @@ import QtQuick
 import Tigerest.Native
 import "../kit"
 
-// The full filter panel over the wall: a draft of its own, whose numbers are live, and which the wall
-// takes over only with 查看 N 部. It unfolds from what opened it and folds back there.
+// The filter panel keeps a draft until Apply. A local index can count its results while editing,
+// but a directory asks the server for the results only once the draft is applied.
 //
 //   open(key, from)   key: the group to begin with (may be left out); from: the Item it grows out of,
 //                     otherwise what has the focus
@@ -14,6 +14,7 @@ import "../kit"
 FocusScope {
     id: editor
     property WallData wall: null
+    property var browser: null
     property string library: wall ? wall.library : ""
     property bool shown: false
     property bool busy: Ui.busy
@@ -33,7 +34,7 @@ FocusScope {
         opener = from || Window.activeFocusItem;
         coming = true;
         dropped = false;
-        Ui.call("wall.editorOpen", Object.assign({lib: library}, key ? {key: key} : {}), (ok, result) => {
+        ask("editorOpen", key ? {key: key} : {}, (ok, result) => {
             if (turn === editor.asked) editor.coming = editor.dropped = false;
             if (!ok && !["gone", "cancelled", "signed-out"].includes(result && result.code)) Ui.say("没有做成，请再试一次");
         });
@@ -45,7 +46,10 @@ FocusScope {
         ask("editorClose");
         fold();
     }
-    function ask(name, args) { Ui.call("wall." + name, Object.assign({lib: library}, args || {})) }
+    function ask(name, args, done) {
+        if (browser) return browser.directoryCall(name, args || {}, done);
+        return Ui.call("wall." + name, Object.assign({lib: library}, args || {}), done);
+    }
 
     // ---- What was said ---------------------------------------------------------------------
     property var said: ({})
@@ -442,7 +446,7 @@ FocusScope {
                 Press {
                     id: apply
                     objectName: "editor-apply"
-                    readonly property var parts: /^(.*?)(\d+)(.*)$/.exec(editor.said.apply || "") || ["", editor.said.apply || "", "0", ""]
+                    readonly property var parts: /^(.*?)(\d+)(.*)$/.exec(text) || ["", text, "", ""]
                     anchors { right: parent.right; rightMargin: side.edge; verticalCenter: parent.verticalCenter }
                     height: 40; width: Math.max(128, Math.ceil(words.implicitWidth) + 40)
                     text: editor.said.apply || ""
@@ -453,7 +457,7 @@ FocusScope {
                             id: words
                             anchors.centerIn: parent
                             Label { text: apply.parts[1]; color: Theme.ink; font.pixelSize: 14; weight: Font.DemiBold }
-                            FilterNumber { value: Number(apply.parts[2]); color: Theme.ink; size: 14; weight: Font.DemiBold }
+                            FilterNumber { visible: apply.parts[2] !== ""; value: Number(apply.parts[2]); color: Theme.ink; size: 14; weight: Font.DemiBold }
                             Label { text: apply.parts[3]; color: Theme.ink; font.pixelSize: 14; weight: Font.DemiBold }
                         }
                     }

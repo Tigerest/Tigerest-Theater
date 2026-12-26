@@ -7,6 +7,32 @@ function setup(prompt){
  const bridge=context.createAndroidBridge({postMessage:s=>sent.push(JSON.parse(s))},{settings:{},sections:[],settingsDescriptions:{}});
  return {bridge,sent};
 }
+test('Qt pages attach only in a server document, receive replies, and stop posting after pagehide',async()=>{
+ for(const [quickPages,origin,enabled] of [[false,'https://media.example',false],[true,'https://appassets.androidplatform.net',false],[true,'https://media.example',true]]){
+  const sent=[],page={setTimeout,clearTimeout,console,URL,location:{origin}};
+  page.top=page.window=page;
+  vm.createContext(page);
+  for(const file of ['../../native/mobilePages.js','../app/src/main/assets/androidBridge.js']){
+   vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),page);
+  }
+  const bridge=page.createAndroidBridge({postMessage:value=>sent.push(value)},{quickPages});
+  assert.equal(!!bridge.api.nativePages,enabled);
+  if(enabled){
+   const native=bridge.api.nativePages;
+   const attached=new Promise(resolve=>native.attach({kind:'emby',origin},resolve));
+   assert.match(sent[0],/^quick:/);
+   const [type,id]=JSON.parse(sent[0].slice(6));
+   assert.equal(type,'attach');
+   bridge.receive('quick:'+JSON.stringify(['attached',id,{accepted:true,epoch:7}]));
+   assert.equal((await attached).epoch,7);
+   native.publish(7,'session','{}');
+   assert.equal(sent[1],'quick:["publish",7,"session","{}"]');
+   bridge.close();
+   native.publish(7,'session','{}');
+   assert.equal(sent.length,2);
+  }
+ }
+});
 test('address edit uses a native prompt without timing out a user or sending a bridge request',async()=>{
  let answer=null,initial;
  const {bridge,sent}=setup((message,value)=>{initial=value;return answer;});

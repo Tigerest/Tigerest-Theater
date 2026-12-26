@@ -112,7 +112,11 @@ QtObject {
     // ---- Libraries -------------------------------------------------------------------------
     // Every library of the user, of which the home may show only a few.
     readonly property var libraries: host && host.bar && host.bar.folders || []
-    function openLibrary(id) { call("open", {to: "library", id: id, origin: "bar"}) }
+    function openLibrary(id) {
+        // An already open wall behind a directory will not produce a new route.
+        if (stage && stage.returnToWall && stage.returnToWall(id)) return;
+        call("open", {to: "library", id: id, origin: "bar"});
+    }
     // here: the one that is shown already.
     function chooseLibrary(anchor, here) {
         if (libraries.length === 1) openLibrary(libraries[0].id);

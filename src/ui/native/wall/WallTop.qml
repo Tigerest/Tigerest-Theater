@@ -10,14 +10,17 @@ FocusScope {
     property real side: 0                          // where the wall begins: beside the rail
     readonly property alias search: search
     readonly property alias tools: tools
-    readonly property bool narrow: Theme.narrow
-    readonly property bool compact: Theme.width < 1080           // order, view and schedule go down beside the presets
+    readonly property bool narrow: Theme.narrow || page.phoneLandscape
+    readonly property bool stacked: narrow && !page.phoneLandscape
+    // Leave room for the title and search when the iPad music controls
+    // appear. The sort, view and schedule controls can share the preset row.
+    readonly property bool compact: Theme.width < 1080 || (Kit.mobile && width - tools.width < 1030)
     readonly property bool plan: page.planned                    // the schedule: only the bar
     readonly property var controls: page.controls
     readonly property real inner: page.cardEdge    // where the cards begin: what stands above them does too
     readonly property real edge: narrow ? inner : 26
     readonly property real barHeight: narrow ? 56 : 74
-    readonly property real presetsY: barHeight + (narrow ? 50 : 4)
+    readonly property real presetsY: barHeight + (stacked ? 50 : 4)
     readonly property real chipsY: presetsY + 46
     readonly property real full: plan ? barHeight : chipsY + 28
     height: full
@@ -43,7 +46,7 @@ FocusScope {
         }
         Item {
             id: brand
-            x: back.x + back.width + 16; height: parent.height
+            x: back.x + back.width + (Kit.mobile && bar.width < 360 ? 8 : 16); height: parent.height
             width: named.width + (count.visible ? count.width + 14 : 0) + (again.visible ? again.width + 10 : 0)
             opacity: roof.part(60, 480); transform: Translate { x: Theme.full ? -30 * (1 - roof.part(60, 480)) : 0 }
             // This bar has no 媒体库: the name of the library opens the list of them.
@@ -52,9 +55,17 @@ FocusScope {
                 objectName: "wall-name"
                 readonly property bool more: !roof.plan && Ui.libraries.length > 1
                 readonly property alias truncated: title.truncated
+                readonly property real available: {
+                    const room = tools.x - brand.x - 8;
+                    if (roof.stacked || (roof.narrow && roof.plan)) return Math.max(0, room);
+                    const cap = (roof.compact ? 150 : 300) + (more ? 22 : 0);
+                    if (!Kit.mobile || roof.plan) return cap;
+                    const extra = count.visible ? count.width + 14 : again.visible ? again.width + 10 : 0;
+                    return Math.max(0, Math.min(cap, search.room - brand.x - extra - 166));
+                }
                 enabled: more; opacity: 1; give: .98; radius: 8; focusPolicy: Qt.TabFocus
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(title.implicitWidth + (more ? 22 : 0), roof.narrow ? bar.width - brand.x - tools.width - roof.edge - (roof.plan ? 4 : 16) : (roof.compact ? 150 : 300) + (more ? 22 : 0)); height: 38
+                width: Math.min(title.implicitWidth + (more ? 22 : 0), available); height: 38
                 baselineOffset: title.y + title.baselineOffset
                 text: roof.plan ? roof.page.planTitle : roof.page.name
                 tip: (truncated ? text : "") + (truncated && more ? " · " : "") + (more ? "换一个媒体库" : "")
@@ -66,7 +77,7 @@ FocusScope {
                     }
                     Icon { visible: named.more; x: title.width + 6; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1; name: "down"; color: named.hot ? Theme.accent : Theme.muted; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
                 }
-                onClicked: Ui.chooseLibrary(named, roof.page.library)
+                onClicked: Ui.chooseLibrary(named, roof.page.view.libraryId || roof.page.library)
             }
             Label {
                 id: count
@@ -89,11 +100,11 @@ FocusScope {
         Field {
             id: search
             objectName: "wall-search"
-            readonly property real room: ordering.visible && (roof.narrow || !roof.compact) ? ordering.x : tools.x
+            readonly property real room: ordering.visible && !ordering.below ? ordering.x : tools.x
             visible: !roof.plan && roof.page.shown
-            x: roof.narrow ? roof.edge : Math.max(brand.x + brand.width + 22, roof.side ? roof.side + 24 : 0)
-            y: roof.narrow ? roof.barHeight + 2 : (parent.height - height) / 2
-            width: roof.narrow ? room - roof.edge - 8 : Math.max(120, Math.min(520, room - x - 24)); height: 40
+            x: roof.stacked ? roof.edge : Math.max(brand.x + brand.width + 22, roof.side ? roof.side + 24 : 0)
+            y: roof.stacked ? roof.barHeight + 2 : (parent.height - height) / 2
+            width: roof.stacked ? room - roof.edge - 8 : Math.max(120, Math.min(520, room - x - 24)); height: 40
             hint: roof.page.works.hint || "片名、拼音"; key: roof.narrow ? "" : "/"
             opacity: roof.part(100, 440); transform: Translate { y: Theme.full ? -12 * (1 - roof.part(100, 440)) : 0 }
             onEdited: text => roof.page.typed(text)
@@ -104,18 +115,18 @@ FocusScope {
         Row {
             id: ordering
             objectName: "wall-ordering"
-            readonly property bool below: roof.compact && !roof.narrow
+            readonly property bool below: roof.compact && !roof.stacked
             parent: below ? presetsLine : bar
             visible: !roof.plan && roof.page.shown
             x: (roof.compact ? parent.width - roof.edge : tools.x - 14) - width
-            y: roof.narrow ? roof.barHeight + 3 : Math.round((parent.height - height) / 2)
+            y: roof.stacked ? roof.barHeight + 3 : Math.round((parent.height - height) / 2)
             spacing: 8
             opacity: roof.part(150, 420); transform: Translate { x: Theme.full ? 16 * (1 - roof.part(150, 420)) : 0 }
             Pill {
                 id: sort
                 objectName: "wall-sort"
                 height: 38; radius: Theme.radius.item; letter: 13; side: roof.narrow ? 11 : 12; spacing: 7
-                glyph: ordering.below ? "" : "sort"; more: !roof.narrow
+                glyph: ordering.below && !roof.narrow ? "" : "sort"; more: !roof.narrow
                 readonly property string order: { const one = (roof.controls.sorts || []).find(one => one[0] === roof.controls.sort); return one ? one[1] : "排序" }
                 text: roof.narrow ? "" : order
                 tip: roof.narrow ? "排序：" + order : "排序"

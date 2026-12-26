@@ -47,6 +47,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     val updates get() = model.updates
     private var updateListener: ((JSONObject) -> Unit)? = null
     lateinit var webHost: WebHost; private set
+    lateinit var quickPages: QuickPages; private set
     private lateinit var bridge: BridgeDispatcher
     private lateinit var root: FrameLayout
     private lateinit var video: FrameLayout
@@ -113,6 +114,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             if(BuildConfig.DEBUG && intent.hasExtra("updateFixture")) updates.debugFixture(intent.getStringExtra("updateFixture")!!)
             root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }; setContentView(root)
             val web = WebView(this); root.addView(web,FrameLayout.LayoutParams(-1,-1))
+            quickPages = QuickPages(this, root)
             video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
             surface = MpvSurface(this,model.player); video.addView(surface,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
             overlay = DanmakuOverlay(this,model.settings,model.player,danmaku); video.addView(overlay,FrameLayout.LayoutParams(-1,-1))
@@ -157,11 +159,12 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 // A small window stays black until the next episode; the page behind it is no use at that size.
                 val waiting = !shown && small && !videoPlaying
                 if(waiting) rotationHandler.postDelayed(closeSmallWindow,if(controls.hasNextEpisode()) NEXT_IN_SMALL_WINDOW_MS else NEXT_VIDEO_MS)
+                quickPages.playback(shown || waiting || videoPlaying)
                 video.visibility = if(shown || waiting) View.VISIBLE else View.GONE
                 setPlaybackScreenAwake(shown); setFullscreen(shown); updateSmallWindow()
                 if(shown) controls.showControls()
                 if(!shown) { controls.playbackHidden(); range.removeCallbacks(hideRange); range.visibility = View.GONE }
-                if(!shown && !model.player.state.active) { danmaku.clear(); beforePlaybackFullscreen = null; controls.unlockTouch() }
+                if(!shown && !model.player.state.active) { webHost.applySettings(); danmaku.clear(); beforePlaybackFullscreen = null; controls.unlockTouch() }
             }
             model.player.itemChanged = { item ->
                 val episode = if(item.has("IndexNumber")) "S${item.optInt("ParentIndexNumber",1)} E${item.optInt("IndexNumber")}" else ""
@@ -193,14 +196,17 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                     restorePlayerView()
                 }
                 else if(webHost.rollbackSelection(false)) return
-                else web.evaluateJavascript("Boolean(window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || (window.TigerestHomeMotion && window.TigerestHomeMotion.handleNativeBack()))") { handled ->
-                    if(handled != "true") { if(web.canGoBack()) web.goBack() else finish() }
-                }
+                else if(!quickPages.back()) webHost.back()
             } })
-            if(BuildConfig.DEBUG && intent.hasExtra("url")) { val url = intent.getStringExtra("url")!!; model.settings.set("main","userWebClient",url); webHost.open(url) }
+            val fixture = if (BuildConfig.DEBUG && intent.action != Intent.ACTION_MAIN) intent.getStringExtra("url") else null
+            if (!fixture.isNullOrBlank()) {
+                model.settings.openFixture(fixture)
+                webHost.open(fixture)
+            }
             else if(savedInstanceState != null) { webHost.restore(savedInstanceState) }
             else webHost.openSaved()
             if(model.player.state.active && model.player.isVideo()) {
+                quickPages.playback(true)
                 video.visibility = View.VISIBLE; setPlaybackScreenAwake(true); setFullscreen(true)
                 val item = model.player.currentItem()
                 val episode = if(item.has("IndexNumber")) "S${item.optInt("ParentIndexNumber",1)} E${item.optInt("IndexNumber")}" else ""
@@ -234,6 +240,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun diagnostics(): JSONObject = JSONObject().put("platform","Android").put("version",android.os.Build.VERSION.RELEASE).put("sdk",android.os.Build.VERSION.SDK_INT).put("width",root.width).put("height",root.height).put("density",resources.displayMetrics.density).put("paused",model.player.state.paused).put("active",model.player.state.active).put("videoVisible",video.visibility == View.VISIBLE).put("controlsVisible",controls.controlsVisible()).put("danmakuFrames",overlay.drawnFrames).put("refreshRate",display?.refreshRate ?: 60f)
         .put("danmakuMotionFrames",overlay.motionFrames).put("danmakuPosition",overlay.renderedPosition)
         .put("windowBrightness",controls.windowBrightness()).put("effectiveBrightness",controls.effectiveBrightness()).put("mediaVolume",controls.mediaVolume())
+        .put("nativePagesVisible", quickPages.visible)
         .put("fullscreen",fullscreen).put("pane",bounds(currentPane)).put("safeContent",bounds(safeContent)).put("videoBounds",bounds(Pane(video.left,video.top,video.right,video.bottom))).put("controls",controls.diagnostics(video.left,video.top))
         .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown).put("hint",smallParams?.hint?.let { bounds(Pane(it.left,it.top,it.right,it.bottom)) } ?: JSONObject.NULL))
         .put("requestedOrientation",requestedOrientation).put("displayRotation",display?.rotation ?: 0).put("automaticRotation",Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0)
@@ -272,7 +279,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun chooseDanmakuFile() { importToken = danmaku.currentToken(); danmakuFile.launch(arrayOf("text/*","application/json","application/xml","application/octet-stream")) }
     fun danmakuEnabled() = model.settings.bool("mpv","enableDanmaku")
     fun setDanmaku(enabled: Boolean) { model.settings.set("mpv","enableDanmaku",enabled); overlay.rebuild() }
+    fun canReloadPage() = !model.player.state.active && !small && !isFinishing && !isDestroyed
     private fun restorePlayerView() {
+        quickPages.playback(true)
         video.visibility = View.VISIBLE
         setPlaybackScreenAwake(true)
         setFullscreen(true)
@@ -356,7 +365,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         small = false
         DiagnosticsLog.app.record("info","Small window ended")
         rotationHandler.removeCallbacks(closeSmallWindow)
-        if(!videoPlaying) video.visibility = View.GONE
+        if(!videoPlaying) { video.visibility = View.GONE; quickPages.playback(false); webHost.applySettings() }
         controls.visibility = View.VISIBLE; overlay.visibility = View.VISIBLE
         setPlaybackScreenAwake(videoPlaying); if(videoPlaying) controls.showControls()
         // thawSurface() comes first unless the player returns in another size.
@@ -421,6 +430,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         val density = resources.displayMetrics.density
         val metrics = windowManager.currentWindowMetrics
         val webPane = WindowLayout.safeContent(pane,width,height,EdgeInsets(caption.left,caption.top,caption.right,maxOf(caption.bottom,ime.bottom)))
+        quickPages.resize(safeContent.copy(bottom = minOf(safeContent.bottom, webPane.bottom)))
         val webSafe = JSONObject().put("left",(safeContent.left-webPane.left).coerceAtLeast(0)/density).put("top",(safeContent.top-webPane.top).coerceAtLeast(0)/density).put("right",(webPane.right-safeContent.right).coerceAtLeast(0)/density).put("bottom",(webPane.bottom-safeContent.bottom).coerceAtLeast(0)/density)
         val value = JSONObject().put("width",(webPane.right-webPane.left)/density).put("height",(webPane.bottom-webPane.top)/density).put("safeInsets",webSafe).put("density",density).put("displayId",display?.displayId ?: 0).put("refreshRate",display?.refreshRate ?: 60f).put("hinge",hinge).put("boundsWidth",metrics.bounds.width()).put("boundsHeight",metrics.bounds.height())
         val js = "window.tigerestWindowMetrics=$value;if(document.documentElement)document.documentElement.dataset.tigerestWindow=window.innerWidth<600?'compact':window.innerWidth<840?'medium':'expanded';window.dispatchEvent(new CustomEvent('tigerest-window-changed',{detail:window.tigerestWindowMetrics}));"
@@ -439,7 +449,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onPause() { DiagnosticsLog.app.record("info","Activity paused"); if(::controls.isInitialized) controls.cancelGesture(); updates.paused(this); super.onPause() }
     override fun onStop() { super.onStop(); DiagnosticsLog.app.record("info","Activity stopped"); if(::webHost.isInitialized) { controls.playbackHidden();if(!isChangingConfigurations) model.player.background() } }
     override fun onSaveInstanceState(outState: Bundle) { if(::webHost.isInitialized) webHost.view.saveState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { rotationHandler.removeCallbacksAndMessages(null); serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); unregisterReceiver(smallWindowActions); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy() }
+    override fun onDestroy() { rotationHandler.removeCallbacksAndMessages(null); serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); unregisterReceiver(smallWindowActions); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::quickPages.isInitialized) quickPages.close(); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy() }
     private companion object {
         const val NEXT_VIDEO_MS = 3000L; const val TURN_MS = 1000L
         /** How long a small window waits for the next episode of the queue: a slow server can take its time. */

@@ -105,8 +105,11 @@ struct OtherServerButtons: View {
 struct LibraryPresentation: View {
     let host: WebHost
     @ObservedObject var player: PlaybackController
+    @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         WebView(host: host).id(ObjectIdentifier(host)).allowsHitTesting(!player.presented).accessibilityHidden(player.presented)
+            .onChange(of: player.presented, initial: true) { _, presented in host.playbackChanged(presented) }
+            .onChange(of: scenePhase, initial: true) { _, phase in host.backgroundChanged(phase == .background) }
     }
 }
 

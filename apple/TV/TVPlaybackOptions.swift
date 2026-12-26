@@ -1,0 +1,54 @@
+import Foundation
+import AppleCore
+
+/// Track IDs belong to an MPV file. An Emby stream index or the position
+/// in a menu isn't a track ID, and a new episode can reuse the same ID.
+struct TVAudioTrack: Identifiable, Equatable {
+    let id: Int
+    let generation: UUID
+    let title: String
+    let detail: String
+    let selected: Bool
+
+    static func read(_ tracks: [JSONValue], generation: UUID) -> [Self] {
+        var seen: Set<Int> = []
+        let locale = Locale(identifier: "zh_CN")
+        return tracks.prefix(512).compactMap { track in
+            guard track["type"].string == "audio",
+                  let number = track["id"].number ?? track["id"].string.flatMap(Double.init),
+                  let id = Int(exactly: number), (1...1_000_000).contains(id), seen.insert(id).inserted else { return nil }
+            func text(_ key: String) -> String? {
+                guard let s = track[key].string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+                return String(s.prefix(160))
+            }
+            let language = text("lang").map { locale.localizedString(forLanguageCode: $0) ?? $0 }
+            let name = text("title") ?? language ?? "音轨 \(id)"
+            var parts = [language, text("codec")?.uppercased()].compactMap { $0 }.filter { $0 != name }
+            if let count = track["demux-channel-count"].number.flatMap(Int.init(exactly:)), (1...64).contains(count) {
+                parts.append("\(count) 声道")
+            }
+            if track["default"].bool == true { parts.append("默认") }
+            return Self(id: id, generation: generation, title: name, detail: parts.joined(separator: " · "),
+                        selected: track["selected"].bool == true)
+        }
+    }
+}
+
+struct TVChapter: Identifiable, Equatable {
+    let id: Int
+    let generation: UUID
+    let title: String
+    let start: Double
+
+    static func read(_ value: JSONValue, generation: UUID) -> [Self] {
+        var previous = -1.0
+        return (value.array ?? []).prefix(1024).enumerated().compactMap { index, chapter in
+            guard let start = chapter["time"].number, start.isFinite,
+                  (0...1_000_000_000).contains(start), start > previous else { return nil }
+            previous = start
+            let title = chapter["title"].string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return Self(id: index, generation: generation,
+                        title: title.isEmpty ? "章节 \(index + 1)" : String(title.prefix(160)), start: start)
+        }
+    }
+}

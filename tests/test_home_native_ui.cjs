@@ -23,7 +23,8 @@ const page = `<!doctype html><meta charset="utf-8"><style>body{margin:0;backgrou
     ${scripts.map(name => `<script src="/${name}.js"></script>`).join('')}<script>
     const picture = {Primary: 'p'}, work = (Id, Name) => ({Id, Name, Type: 'Series', ProductionYear: 2025, DateCreated: '2026-12-01T00:00:00Z', ImageTags: picture, UserData: {Played: false}});
     const folders = [['a', '番剧', 'tvshows'], ['m', '电影', 'movies'], ['s', '剧集', 'tvshows']].map(([Id, Name, CollectionType]) => ({Id, Name, CollectionType, Type: 'CollectionFolder'}));
-    const api = {serverId: () => 'srv', serverAddress: () => location.origin, getCurrentUserId: () => 'one', isLoggedIn: () => true, getUserViews: async () => ({Items: folders}), getResumableItems: async () => ({Items: []}),
+    window.fixtureUser = answers.has('restore') ? '' : 'one';
+    const api = {serverId: () => 'srv', serverAddress: () => location.origin, getCurrentUserId: () => window.fixtureUser, isLoggedIn: () => !!window.fixtureUser, getUserViews: async () => ({Items: folders}), getResumableItems: async () => ({Items: []}),
         getItems: async (user, query) => query.Limit === 0 ? {Items: [], TotalRecordCount: 3} : {Items: query.IsPlayed || query.Ids ? [] : [work(query.ParentId + '1', '作品一'), work(query.ParentId + '2', '作品二')]},
         getImageUrl: (id, options) => location.origin + '/Items/' + id + '/Images/' + options.type + '?maxWidth=' + options.maxWidth + '&tag=' + (options.tag || '')};
     const events = {on() {}, off() {}}, router = {showItem() {}, showSearch() {}};
@@ -111,6 +112,23 @@ withBrowser(routes, async ({evaluate, call}) => {
 
     // ---- refused: the page as ever ----
     const open = async query => { await call('Page.navigate', {url: await evaluate('location.origin') + '/?' + query}); for (let i = 0; i < 200 && !await evaluate(`location.search === '?${query}' && !!window.started`).catch(() => false); i++) await new Promise(r => setTimeout(r, 20)); };
+    // Jellyfin can restore its session after the native home has mounted.
+    // The model reloads in place. The editor must follow the same identity.
+    await open('restore=1');
+    await evaluate('started.then(() => true)');
+    assert.equal(await evaluate('TigerestHomeModel.current.state'), 'signed-out');
+    const restore = user => evaluate(`(async () => {
+        window.fixtureUser = '${user}';
+        TigerestHomeModel.current.account({key: window.fixtureUser});
+        return until(() => TigerestHomeModel.current.state === 'ready');
+    })()`);
+    assert.equal(await restore('one'), true);
+    assert.deepEqual((await evaluate(`ask('ui', {open: 'homeBanner', id: 'm'})`)).result, {opened: true});
+    assert.equal(await restore('two'), true);
+    assert.equal((await state()).dialogs, 0, 'previous account cannot leave its editor open');
+    assert.equal(await evaluate("gallery.bannerKey(gallery.folder('m'))"), 'srv|two|m');
+    assert.deepEqual((await evaluate(`ask('ui', {open: 'homeBanner', id: 'm'})`)).result, {opened: true});
+
     await open('refuse=1');
     await evaluate('started.then(() => true)');
     let now = await state();

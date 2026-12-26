@@ -37,6 +37,63 @@ class SettingsStoreTest {
   set("main", "knownServers", servers); set("main", "onboardingTour", "done")
  }
 
+ @Test fun previousDebugLoopbackDoesNotTrapTheLauncher() {
+  org.junit.Assume.assumeTrue(BuildConfig.DEBUG)
+  val prefs = Prefs()
+  val old = SettingsStore(prefs, description)
+  old.set("main", "userWebClient", "http://127.0.0.1:1610/")
+  old.set("main", "knownServers", servers)
+  old.set("main", "nativePages", false)
+  val upgraded = SettingsStore(prefs, description)
+  assertEquals("", upgraded.string("main", "userWebClient"))
+  assertEquals(servers, upgraded.string("main", "knownServers"))
+  assertFalse(upgraded.bool("main", "nativePages"))
+  assertEquals("", SettingsStore(prefs, description).string("main", "userWebClient"))
+ }
+
+ @Test fun deliberatelySelectedLocalServerAndLegacyLanAddressArePreserved() {
+  for ((address, mode) in listOf("http://127.0.0.1:1610/" to "custom", "http://192.168.0.4:8096/" to "")) {
+   val prefs = Prefs()
+   val store = SettingsStore(prefs, description)
+   store.set("main", "userWebClient", address)
+   store.set("main", "serverConnectionMode", mode)
+   assertEquals(address, SettingsStore(prefs, description).string("main", "userWebClient"))
+  }
+ }
+
+ @Test fun debugServerIsTemporaryEvenAfterOtherSettingsChange() {
+  org.junit.Assume.assumeTrue(BuildConfig.DEBUG)
+  val prefs = Prefs()
+  val store = configured(prefs)
+  store.openFixture("http://127.0.0.1:1610/")
+  assertEquals("http://127.0.0.1:1610/", store.string("main", "userWebClient"))
+  assertEquals("", store.string("main", "knownServers"))
+  store.set("main", "nativePages", false)
+  store.reset("audio")
+  val reopened = SettingsStore(prefs, description)
+  assertEquals("https://media.example/", reopened.string("main", "userWebClient"))
+  assertEquals("custom", reopened.string("main", "serverConnectionMode"))
+  assertEquals(servers, reopened.string("main", "knownServers"))
+  assertFalse(reopened.bool("main", "nativePages"))
+  store.set("main", "userWebClient", "https://new.example/")
+  store.set("main", "serverConnectionMode", "custom")
+  store.selectionLoaded()
+  assertEquals("https://new.example/", SettingsStore(prefs, description).string("main", "userWebClient"))
+ }
+
+ @Test fun nativePagesCanBeSwitchedOffAndReset() {
+  val prefs = Prefs()
+  val store = configured(prefs)
+  assertTrue(store.bool("main", "nativePages"))
+  val page = store.descriptions.getJSONArray("main")
+  assertTrue((0 until page.length()).any { page.getJSONObject(it).getString("key") == "nativePages" })
+  store.setFromPage("main", "nativePages", false, false)
+  val reopened = SettingsStore(prefs, description)
+  assertFalse(reopened.bool("main", "nativePages"))
+  reopened.reset("main")
+  assertTrue(reopened.bool("main", "nativePages"))
+ }
+
  @Test fun leavingDuringAVideoShrinksItUnlessSwitchedOff() {
   val store = SettingsStore(Prefs(), description)
   assertTrue(store.bool("video", "autoPictureInPicture"))

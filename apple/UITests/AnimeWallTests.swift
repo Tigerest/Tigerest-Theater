@@ -70,6 +70,7 @@ final class AnimeWallTests: XCTestCase {
     @MainActor private func launch(keepProfile: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchEnvironment["TIGEREST_WEB_FIXTURE"] = "1"
         app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"] + (keepProfile ? ["--ui-testing-keep-profile"] : [])
         app.launch()
         return app

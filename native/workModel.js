@@ -553,7 +553,7 @@
                 if (item.LocalTrailerCount || item.RemoteTrailers?.length) add('trailer', '预告片', '播放预告片', watch ? 'menu' : 'row', ['trailer', {id}]);
                 if (whole) add('shuffle', '随机播放', '随机播放', 'menu', ['work.play', {view, what: 'shuffle'}], {command: 'shuffle'});
                 const source = this.source(page)?.Id;
-                if (item.CanDownload) add('download', '下载', '下载到这台电脑', 'menu', ['download', {id, ...(source ? {mediaSourceId: source} : {})}], {command: 'download'});
+                if (item.CanDownload && !window.tigerestAndroidApi) add('download', '下载', window.tigerestIPadApi ? '下载到这台设备' : '下载到这台电脑', 'menu', ['download', {id, ...(source ? {mediaSourceId: source} : {})}], {command: 'download'});
             }
             add('more', '更多', '更多', 'row', ['menu', {id, context: 'detail'}]);
             return out;

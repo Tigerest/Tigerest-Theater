@@ -181,6 +181,11 @@ final class TVAppModel: ObservableObject {
         player.onStopped = { [weak self] item, position, duration in
             self?.updateProgress(item: item, position: position, duration: duration)
         }
+        player.onAutoNext = { [weak self] generation in
+            guard let self, self.player.playbackGeneration == generation, !self.busy,
+                  let next = self.adjacentEpisode(offset: 1) else { return }
+            await self.play(next, resume: false, playbackGeneration: generation)
+        }
         player.onStopReported = { [weak self] _, client in
             guard let self, self.client === client else { return }
             self.pendingStopReports = max(0, self.pendingStopReports - 1)
@@ -1516,7 +1521,7 @@ private enum TVFixtures {
     static let showcase = ProcessInfo.processInfo.arguments.contains("--tv-fixture-showcase")
     static let movie: JSONValue = .object(metadata.merging([
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
-        "ProductionYear": .number(2026), "RunTimeTicks": .number(6_600 * 10_000_000),
+        "ProductionYear": .number(2026), "RunTimeTicks": .number(6_600.0 * 10_000_000),
         "Overview": .string("隔离测试内容：检验遥控器焦点、影片详情和返回导航。此内容未连接真实媒体服务器。"),
     ], uniquingKeysWith: { _, new in new }))
     private static func episodeName(_ number: Int, season: Int) -> String {
@@ -1537,9 +1542,9 @@ private enum TVFixtures {
             "SeriesId": .string("fixture.show"), "SeasonId": .string(season == 1 ? "fixture.season" : "fixture.season.\(season)"),
             "SeasonName": .string(season == 0 ? "特别篇" : "第 \(season) 季"),
             "PremiereDate": .string(String(format: "2026-%02d-%02dT00:00:00.0000000Z", season == 2 ? 10 : 4, min(28, 3 + number * 7))),
-            "IndexNumber": .number(Double(number)), "RunTimeTicks": .number(2_700 * 10_000_000),
+            "IndexNumber": .number(Double(number)), "RunTimeTicks": .number(2_700.0 * 10_000_000),
             "Overview": .string("隔离测试剧集，用于检查 SXXEXX 集数标记、切季选集与继续播放入口。"),
-            "UserData": .object(["PlaybackPositionTicks": .number(season == 1 && number == 1 ? 4 * 10_000_000 : 0),
+            "UserData": .object(["PlaybackPositionTicks": .number(season == 1 && number == 1 ? 40_000_000 : 0),
                                  "Played": .bool(showcase && season == 2 && number == 1)]),
         ], uniquingKeysWith: { _, new in new })
         return .object(fields)

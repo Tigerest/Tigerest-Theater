@@ -567,7 +567,7 @@
             this.home = new JellyfinHome({appRouter, connections: connectionManager});
             // The desktop's native pages, once they have taken this page.
             const pages = window.TigerestNativePages;
-            if (pages && window.TigerestJellyfinPages && window._nativePagesPlugin && window.navigation) {
+            if (pages && window.TigerestJellyfinPages && window._nativePagesPlugin && (window.navigation || window.TigerestMobilePages)) {
                 const begin = () => {
                     if (this.pages || !pages.enabled()) return;
                     try { this.pages = window.TigerestJellyfinPages.start({connections: connectionManager, events, appRouter, playbackManager, confirm, home: this.home}); }

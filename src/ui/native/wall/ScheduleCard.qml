@@ -14,8 +14,8 @@ Item {
     readonly property alias picture: art
     readonly property bool absent: !modelData.id
     readonly property bool here: week.here === modelData.key
-    readonly property bool hot: over.hovered && !week.busy && !week.moving
-    readonly property bool ringed: here && week.keyed
+    readonly property bool hot: !Kit.touchInput && over.hovered && !week.busy && !week.moving
+    readonly property bool ringed: here && (week.keyed || Kit.touchInput)
     readonly property bool lit: hot || ringed
     readonly property var when: String(modelData.time || "").split(" · ")
     readonly property bool clocked: /^\d+:\d+$/.test(when[0])
@@ -111,8 +111,15 @@ Item {
         onHoveredChanged: { if (hovered) card.week.rests(card, point.position); else card.week.leaves(card); if (!hovered) Ui.hideTip(card) }
         onPointChanged: if (hovered) card.week.rests(card, point.position)
     }
-    TapHandler { id: press; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.week.press(card.modelData) }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => card.week.menu(card.modelData, card, point.position) }
+    TapHandler {
+        id: press
+        property bool selectOnly: false
+        gesturePolicy: TapHandler.DragThreshold
+        onPressedChanged: if (pressed) selectOnly = Kit.touchInput && !card.here
+        onTapped: card.week.press(card.modelData, selectOnly)
+        onLongPressed: if (Kit.touchInput) card.week.menu(card.modelData, card, point.position)
+    }
+    TapHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus; acceptedButtons: Qt.RightButton; onTapped: point => card.week.menu(card.modelData, card, point.position) }
     readonly property string tip: [title.truncated ? modelData.title : "", modelData.tip, said.text !== state_[1] || said.truncated ? state_[1] : "", modelData.mine ? week.mineTip : ""].filter(Boolean).join("\n")
     Timer { interval: 700; running: card.hot && card.tip.length > 0; onTriggered: Ui.showTip(card, card.tip) }
     Component.onDestruction: Ui.hideTip(card)

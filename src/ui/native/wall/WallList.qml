@@ -17,6 +17,7 @@ FocusScope {
     property bool busy: Ui.busy || !visible
     property real edge: 24
     property real bottomRoom: 24                   // free below the last line
+    signal sortBy(string order)
     signal peeked(string id)
     signal opened(string id)
     signal menuAsked(string id, point at)          // at: in this item
@@ -101,7 +102,8 @@ FocusScope {
         const share = letter / 13, slim = width < 500, short_ = width < 900, tight = width < 1160, gap = slim ? 10 : tight ? 12 : 18;
         const fixed = {poster: Math.round((lineHeight - 10) / 1.5), quarter: slim ? 74 : (tight ? 124 : 146) * share, eps: (tight ? 88 : 104) * share, score: slim ? 34 : (tight ? 58 : 74) * share,
             rank: (tight ? 56 : 72) * share, updated: (tight ? 80 : 96) * share, state: (tight ? 92 : 108) * share};
-        const names = ["poster", "name", "quarter"].concat(slim ? ["score"] : short_ ? ["eps", "score", "state"] : ["eps", "score", "rank", "studio", "updated", "state"]);
+        const names = works.directory ? (slim ? ["poster", "name", "quarter"] : ["poster", "name", "quarter", "updated", "state"])
+            : ["poster", "name", "quarter"].concat(slim ? ["score"] : short_ ? ["eps", "score", "state"] : ["eps", "score", "rank", "studio", "updated", "state"]);
         let room = width - list.edge * 2 - 16 - gap * (names.length - 1);
         for (const name of names) room -= fixed[name] || 0;
         const wide = names.includes("studio") ? Math.max(90, Math.min(420, room * .3)) : 0, all = {};
@@ -150,7 +152,7 @@ FocusScope {
                     text: modelData[1]
                     tip: order.length && !on ? "按" + text + "排" : ""
                     Accessible.role: Accessible.ColumnHeader
-                    onClicked: Ui.call("wall.sort", {lib: list.data.library, value: order})
+                    onClicked: list.sortBy(order)
                     Keys.onDownPressed: list.focusLines(true)
                     onOnChanged: if (on) mark.go(title)
                     Component.onCompleted: if (on) mark.go(title)
@@ -304,10 +306,22 @@ FocusScope {
                         if (at < 0 || at >= rows.count || x < rows.x || x > rows.x + rows.width) return -1;
                         return lines.isHead(at) ? -1 : at;
                     }
-                    function look() { list.hover = containsMouse && !list.busy ? cellAt(mouseX, mouseY) : -1 }
+                    function look() { list.hover = !Kit.touchInput && containsMouse && !list.busy ? cellAt(mouseX, mouseY) : -1 }
                     onPositionChanged: look()
                     onContainsMouseChanged: look()
-                    onPressed: mouse => { look(); if (mouse.button === Qt.LeftButton) down = list.hover }
+                    property bool selectOnly: false
+                    onPressed: mouse => {
+                        look();
+                        const at = cellAt(mouse.x, mouse.y);
+                        selectOnly = Kit.touchInput && at >= 0 && rows.keyAt(at) !== list.here;
+                        if (mouse.button === Qt.LeftButton) down = at;
+                    }
+                    onPressAndHold: mouse => {
+                        if (!Kit.touchInput || down < 0) { mouse.accepted = false; return }
+                        const id = rows.keyAt(down);
+                        list.point(id);
+                        list.menuAsked(id, mapToItem(list, mouse.x, mouse.y));
+                    }
                     onReleased: down = -1
                     onCanceled: down = -1
                     property int down: -1
@@ -317,7 +331,7 @@ FocusScope {
                         list.keyed = false;
                         rows.forceActiveFocus(Qt.MouseFocusReason);
                         list.point(id);
-                        if (mouse.button === Qt.RightButton) list.menuAsked(id, mapToItem(list, mouse.x, mouse.y)); else list.opened(id);
+                        if (mouse.button === Qt.RightButton) list.menuAsked(id, mapToItem(list, mouse.x, mouse.y)); else if (!selectOnly) list.opened(id);
                     }
                 }
                 Connections { target: area; function onContentYChanged() { over.look() } }

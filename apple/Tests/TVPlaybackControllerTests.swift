@@ -23,6 +23,172 @@ import AppleCore
         let media = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object([:]), mediaSourceID: "source", playSessionID: "session", startSeconds: 0)
         try player.play(media, client: EmbyClient(session: session))
     }
+
+    func testIntroWaitsForTheClockAndStopsAtEpisodeBoundaries() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture", "--tv-fixture-intro"])
+        try playFixture(player); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        engine.pendingEvents = [.loaded]; player.tick()
+        XCTAssertFalse(player.introOffered)
+        engine.properties["time-pos"] = .string("1.5")
+        engine.properties["duration"] = .string("45")
+        player.tick()
+        XCTAssertTrue(player.introOffered)
+        player.skipIntro(); player.skipIntro()
+        player.tick()
+        XCTAssertFalse(player.introOffered)
+        XCTAssertEqual(engine.commands.filter { $0.first == "seek" }, [["seek", "25.0", "absolute+exact"]])
+        engine.properties["time-pos"] = .string("24.5")
+        engine.pendingEvents = [.restarted]; player.tick()
+        XCTAssertFalse(player.introOffered)
+        engine.properties["time-pos"] = .string("5")
+        engine.pendingEvents = [.restarted]; player.tick()
+        XCTAssertTrue(player.introOffered)
+        engine.properties["time-pos"] = .string("35")
+        player.skipIntro()
+        XCTAssertFalse(player.introOffered)
+        XCTAssertEqual(engine.commands.filter { $0.first == "seek" }.count, 1, "A stale offer cannot seek backwards")
+        try playFixture(player)
+        XCTAssertFalse(player.introOffered)
+        player.skipIntro()
+        XCTAssertFalse(player.engine!.commands.contains { $0.first == "seek" })
+    }
+
+    func testResumeOutsideTheIntroDoesNotSkipAnInitialZeroClock() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture", "--tv-fixture-intro"])
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        let media = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object([:]),
+                                 mediaSourceID: "source", playSessionID: "session", startSeconds: 35)
+        try player.play(media, client: EmbyClient(session: session)); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        engine.properties["time-pos"] = .string("0")
+        engine.pendingEvents = [.loaded, .restarted]; player.tick(); player.tick()
+        XCTAssertFalse(player.introOffered)
+        XCTAssertEqual(player.position, 35)
+        engine.properties["time-pos"] = .string("35.2")
+        engine.pendingEvents = [.restarted]; player.tick()
+        XCTAssertFalse(player.introOffered)
+        XCTAssertEqual(engine.commands.filter { $0.first == "seek" }, [["seek", "35.0", "absolute+exact"]])
+    }
+
+    func testOnlyNaturalEpisodeCompletionCanAutoAdvanceAndOnlyOnce() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        defer { player.stop() }
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        let client = try EmbyClient(session: session)
+        let episode = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:],
+                                   item: .object(["Type": .string("Episode")]),
+                                   mediaSourceID: "source", playSessionID: "session", startSeconds: 0)
+        var starts: [UUID] = []
+        player.onAutoNext = { [weak player] id in
+            starts.append(id)
+            try? player?.play(episode, client: client)
+        }
+        try player.play(episode, client: client)
+        player.engine!.pendingEvents = [.loaded, .ended]; player.tick()
+        XCTAssertFalse(player.active, "The existing default stops after this episode")
+        player.settings.set("video.autoNextEpisode", "yes")
+        try playFixture(player)
+        player.engine!.pendingEvents = [.loaded, .ended]; player.tick()
+        XCTAssertFalse(player.active, "Movies have no automatic successor")
+        try player.play(episode, client: client)
+        player.engine!.pendingEvents = [.loaded, .failed]; player.tick()
+        XCTAssertFalse(player.active)
+        try player.play(episode, client: client)
+        player.engine!.pendingEvents = [.loaded, .ended]; player.tick()
+        XCTAssertTrue(player.advancing)
+        player.stop()
+        await Task.yield()
+        XCTAssertTrue(starts.isEmpty, "Leaving cancels a queued handoff")
+        try player.play(episode, client: client)
+        let id = player.playbackGeneration
+        player.engine!.pendingEvents = [.loaded]
+        player.engine!.properties["eof-reached"] = .bool(true)
+        player.tick(); player.tick()
+        for _ in 0..<100 where player.advancing { await Task.yield() }
+        XCTAssertEqual(starts, [id])
+        XCTAssertTrue(player.active)
+        XCTAssertNotEqual(player.playbackGeneration, id)
+        player.onAutoNext = { _ in }
+        player.engine!.pendingEvents = [.loaded, .ended]; player.tick()
+        for _ in 0..<100 where player.advancing { await Task.yield() }
+        XCTAssertFalse(player.active, "The last episode closes playback")
+    }
+
+    func testAudioConfirmsMPVSelectionAndRejectsStaleTracks() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        try playFixture(player); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        func tracks(_ selected: Double) -> JSONValue {
+            .array([.object(["type": .string("sub"), "id": .number(5)]),
+                    .object(["type": .string("audio"), "id": .number(2), "selected": .bool(selected == 2)]),
+                    .object(["type": .string("audio"), "id": .number(7), "title": .string("原声"), "codec": .string("aac"),
+                             "demux-channel-count": .number(6), "ff-index": .number(22), "selected": .bool(selected == 7)]),
+                    .object(["type": .string("audio"), "id": .number(7)]),
+                    .object(["type": .string("audio"), "id": .number(2.5)])])
+        }
+        engine.properties["track-list"] = tracks(2)
+        engine.pendingEvents = [.loaded]; player.tick()
+        XCTAssertEqual(player.audioTracks.map(\.id), [2, 7])
+        let track = try XCTUnwrap(player.audioTracks.last)
+        XCTAssertEqual(track.title, "原声")
+        XCTAssertEqual(track.detail, "AAC · 6 声道")
+        player.selectAudio(track); player.tick()
+        XCTAssertEqual(engine.string("aid"), "7")
+        XCTAssertEqual(player.pendingAudioID, 7)
+        XCTAssertEqual(player.audioTracks.first(where: \.selected)?.id, 2)
+        engine.properties["track-list"] = tracks(7); player.tick()
+        XCTAssertEqual(player.audioTracks.first(where: \.selected)?.id, 7)
+        XCTAssertNil(player.pendingAudioID)
+        let now = ProcessInfo.processInfo.systemUptime
+        player.selectAudio(player.audioTracks[0]); player.tick(now: now + 6)
+        XCTAssertNil(player.pendingAudioID)
+        XCTAssertNotNil(player.mediaError)
+        XCTAssertTrue(player.active)
+        try playFixture(player)
+        let next = try XCTUnwrap(player.engine)
+        next.properties["track-list"] = tracks(2)
+        next.pendingEvents = [.loaded]; player.tick()
+        player.selectAudio(track)
+        XCTAssertEqual(next.string("aid"), "")
+        XCTAssertNil(player.mediaError)
+    }
+
+    func testRateDelayAndChaptersApplyOnlyToOneVideo() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        player.settings.set("video.audio_delay.normal", "150")
+        player.settings.set("video.default_playback_speed", "1.5")
+        try playFixture(player); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        engine.properties["duration"] = .string("45")
+        engine.properties["chapter-list"] = .array([
+            .object(["time": .number(0)]), .object(["time": .number(-1)]),
+            .object(["time": .number(21.75), "title": .string("第二章")]), .object(["time": .number(21.75)])
+        ])
+        engine.pendingEvents = [.loaded]; player.tick()
+        XCTAssertEqual(player.chapters.count, 2)
+        XCTAssertEqual(player.rate, 1.5)
+        XCTAssertEqual(player.audioDelayMS, 150)
+        let chapter = try XCTUnwrap(player.chapters.last)
+        player.jump(to: chapter)
+        XCTAssertEqual(engine.commands.last, ["seek", "21.75", "absolute+exact"])
+        let epoch = player.danmakuEpoch
+        player.selectRate(1.25); player.selectRate(.infinity); player.selectRate(9)
+        XCTAssertEqual(engine.string("speed"), "1.25")
+        XCTAssertEqual(player.rate, 1.25)
+        XCTAssertGreaterThan(player.danmakuEpoch, epoch)
+        player.setAudioDelay(milliseconds: -100); player.setAudioDelay(milliseconds: 5001)
+        XCTAssertEqual(engine.string("audio-delay"), "-0.1")
+        XCTAssertEqual(player.audioDelayMS, -100)
+        try playFixture(player)
+        let next = try XCTUnwrap(player.engine)
+        next.pendingEvents = [.loaded]; player.tick()
+        XCTAssertEqual(player.rate, 1.5)
+        XCTAssertEqual(player.audioDelayMS, 150)
+        XCTAssertTrue(player.chapters.isEmpty)
+        player.jump(to: chapter)
+        XCTAssertFalse(next.commands.contains { $0.first == "seek" })
+    }
     func testMultichannelOutputIsRequestedAndRenegotiatedOnRouteChange() async throws {
         let audio = AVAudioSession.sharedInstance()
         audio.supportsMultichannelContent = false; audio.preferredOutputChannels = 0; audio.maximumOutputNumberOfChannels = 6

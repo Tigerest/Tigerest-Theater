@@ -1,8 +1,9 @@
 import XCTest
 import UIKit
 final class WebHostTests: XCTestCase {
-    @MainActor private func makeApplication() -> XCUIApplication {
+    @MainActor private func makeApplication(webRenderer: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
+        if webRenderer { app.launchEnvironment["TIGEREST_WEB_FIXTURE"] = "1" }
         // Opt-in workaround for device XCTest sessions that never receive the
         // animation-idle notification. This changes the runner's wait only;
         // app animations and all explicit UI/playback assertions remain active.
@@ -631,8 +632,48 @@ extension WebHostTests {
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
         XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20))
+        for _ in 0..<5 where !app.buttons[button].isHittable { app.webViews.firstMatch.swipeUp() }
         app.buttons[button].tap()
         return app
+    }
+
+    @MainActor func testQuickLibraryPlaybackAndIntroSkip() {
+        continueAfterFailure = false
+        let app = openQueueFixture("验证原生播放往返")
+        let skip = app.buttons["player.skipIntro"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 20), app.debugDescription)
+        skip.tap()
+        XCTAssertTrue(skip.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["退出播放"].waitForNonExistence(timeout: 15))
+        // The automatic second jump uses the same clip without another tap.
+        // Wait for the native surface after both loads before swiping back.
+        let scene = app.descendants(matching: .any).matching(identifier: "library.quick").firstMatch
+        XCTAssertTrue(scene.waitForExistence(timeout: 15), app.debugDescription)
+        keep(app, "quick-library-after-video")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard scene.exists else { return false }
+                let page = scene.frame, window = app.frame
+                return (window.width > window.height) == orientation.isLandscape
+                    && window.insetBy(dx: -1, dy: -1).contains(page)
+                    && page.width > window.width * 0.75 && page.height > window.height * 0.75
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 10), .completed,
+                           "横竖屏变化后，原生媒体库应该随当前窗口重新布局")
+            keep(app, orientation.isLandscape ? "quick-library-landscape" : "quick-library-portrait")
+        }
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 10), .completed)
+        app.activate()
+        XCTAssertTrue(scene.waitForExistence(timeout: 10), "返回前台应恢复原生媒体库")
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 8, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 160, dy: 0)))
+        XCTAssertTrue(app.staticTexts["原生播放往返通过"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     /// A new theme colour repaints the progress bar during playback and leaves the
@@ -684,7 +725,7 @@ extension WebHostTests {
     }
 
     @MainActor func testTheDetailPageMountsInTheWebView() {
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
@@ -726,7 +767,7 @@ extension WebHostTests {
     /// page's own scrolling from that copy's effect on it.
     @MainActor func testTheSeriesPageTapsAndReachesTheSeasonsLastEpisode() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
@@ -795,7 +836,7 @@ extension WebHostTests {
     /// figures are kept, the phone's row rules are not asked of it.
     @MainActor func testTheEpisodeActionsFitAndTakeTaps() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
@@ -870,7 +911,7 @@ extension WebHostTests {
     /// wide page the watch-together icon and words share one line. Fixture: verifyEpisodeActions.
     @MainActor func testTheViewersFiveEpisodeControls() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
@@ -900,7 +941,7 @@ extension WebHostTests {
     }
 
     @MainActor private func openFixtureCheck(_ name: String, ready: String, failed: String) -> (XCUIApplication, XCUIElement) {
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
@@ -1042,7 +1083,7 @@ extension WebHostTests {
     /// (Tests/fixtures/index.html, verifySpoilers).
     @MainActor func testEpisodeSpoilerSettingHidesOnlyUnwatched() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
         app.buttons["连接服务器"].tap()
@@ -1091,7 +1132,7 @@ extension WebHostTests {
     /// upright and, on a phone, on its side.
     @MainActor func testTheHomesArrowsAndTabsClearTheBackStrip() throws {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edge")
@@ -1113,7 +1154,7 @@ extension WebHostTests {
     /// right. The pictures are judged from the kept screenshots.
     @MainActor func testTheHomeOnAPalePictureWithAShortTitle() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edgebright")
@@ -1132,7 +1173,7 @@ extension WebHostTests {
     /// /edgeswitch/.
     @MainActor func testTheHomesRowNeverStandsEmptyBetweenLibraries() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeswitch")
@@ -1179,7 +1220,7 @@ extension WebHostTests {
     /// answers after 12 s.
     @MainActor func testTheHomesRowWorksAgainAfterALookAtALibraryThatHasNotAnswered() {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeswitchslow")
@@ -1232,7 +1273,7 @@ extension WebHostTests {
     /// ipadResponsive.css gave the home a compositing layer of its own.)
     @MainActor func testAFingerDragsTheHomesRowBothWays() throws {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgeprobe")
@@ -1335,7 +1376,7 @@ extension WebHostTests {
     @MainActor func testRowDragProbe() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["EDGE_DRAG_PROBE"] != nil, "a probe: EDGE_DRAG_PROBE")
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(base + "edgeprobe")
@@ -1401,7 +1442,7 @@ extension WebHostTests {
     /// Tests/fixtures/gallery.html at /edge/.
     @MainActor func testTheBannerEditorKeepsInsideTheSafeArea() throws {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + (ProcessInfo.processInfo.environment["BANNER_SELECT_FIX"] == nil ? "edgebanner" : "edgebannerfix"))
@@ -1479,7 +1520,7 @@ extension WebHostTests {
     /// Codex, stage 5: frame times of the banner's crossfade in WebKit (下一部, three times,
     /// each measured for 1.2 s from the click). Simulator figures: relative, not a device's.
     @MainActor func testTheBannerCrossfadeFrameTimes() throws {
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(webRenderer: true); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "edgebanner")

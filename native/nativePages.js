@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    // The web page's half of the bridge to the native pages (desktop).
+    // The web page's half of the bridge to the native pages on desktop and mobile.
     // The C++ half is src/ui/NativePages.h, exported as window.api.nativePages; without
     // it nothing in here runs and every script behaves as it always did.
     // It is written against Emby's web client. On a Jellyfin server jellyfinPages.js hands it services that
@@ -86,7 +86,7 @@
     if (framed || !/^https?:$/.test(location.protocol)) return;
 
     const PROTOCOL = 1, READY_MS = 1500, TEXT_LIMIT = 2000000, WALL_LIMIT = 16000000, KNOWN_ITEMS = 3000;
-    const PRESS_MS = 2000, SAME_PLACE_MS = 600, BUSY_MS = 2500, LIBRARY_MS = 1000;
+    const PRESS_MS = 2000, SAME_PLACE_MS = 600, BUSY_MS = 2500, LIBRARY_MS = 1000, ITEM_TYPE_MS = 1500;
     const COVER = 'tg-native-cover', WINDOW = 'data-tg-window';
     const CONTEXT_MENU = './modules/itemcontextmenu.js', ITEM_MANAGER = './modules/common/itemmanager/itemmanager.js';
 
@@ -298,55 +298,203 @@
         }
     }
 
+    // Libraries without an anime index are browsed over the current view.
+    // No server navigation is needed for directories or individual files.
+    const workTypes = new Set(['Series', 'Season', 'Episode', 'Movie']);
+    const folderTypes = new Set(['Folder', 'UserView', 'CollectionFolder', 'PhotoAlbum', 'MusicAlbum', 'MusicArtist',
+        'BoxSet', 'Playlist', 'Season', 'Series', 'AggregateFolder', 'Channel', 'Collection']);
+    const browseFilters = {Person: 'PersonIds', Genre: 'GenreIds', Studio: 'StudioIds', Tag: 'TagIds', MusicArtist: 'ArtistIds'};
+    const browseOrders = {added: 'DateCreated', recent: 'DateCreated', played: 'DatePlayed', duration: 'Runtime'};
+    const searchRow = text => ({id: 'tigerest-search', kind: 'search', title: '搜索', ...(text ? {text} : {})});
+    function libraryRow(item) {
+        const api = signedIn(), type = item.Type || '', info = item.UserData || {}, tags = item.ImageTags || {};
+        // Jellyfin's TagItems are made from Tags by jellyfinPages.js. A tag there is identified by name.
+        const id = String(type === 'Tag' && session.kind === 'jellyfin' && item.Name || item.Id);
+        const kind = (folderTypes.has(type) || item.IsFolder || Object.hasOwn(browseFilters, type)) ? 'folder'
+            : type === 'Photo' || item.MediaType === 'Photo' ? 'photo'
+            : ['Audio', 'AudioBook'].includes(type) || item.MediaType === 'Audio' ? 'audio'
+            : ['Movie', 'Episode', 'Video', 'MusicVideo', 'Trailer', 'Recording', 'Program', 'TvChannel'].includes(type) || item.MediaType === 'Video' ? 'video' : 'file';
+        const image = tags.Primary || item.PrimaryImageTag ? 'Primary' : tags.Thumb ? 'Thumb' : item.BackdropImageTags?.[0] ? 'Backdrop' : 'Primary';
+        const tag = image === 'Backdrop' ? item.BackdropImageTags[0] : tags[image] || item.PrimaryImageTag;
+        const picture = size => {
+            if ((!tag && kind !== 'photo') || !api.getImageUrl) return '';
+            try { return pictureOf(api, id, image, tag, size) || ''; } catch { return ''; }
+        };
+        const seconds = Math.floor(Number(item.RunTimeTicks || 0) / 1e7);
+        const progress = Number(info.PlayedPercentage) || (item.RunTimeTicks ? 100 * info.PlaybackPositionTicks / item.RunTimeTicks : 0);
+        return {id, title: String(item.Name || '未命名'), type, kind, picture: picture(560),
+            full: kind === 'photo' ? picture(2048) : '', favorite: !!info.IsFavorite, played: !!info.Played,
+            percent: Math.max(0, Math.min(100, progress || 0)), seconds, year: item.ProductionYear || 0,
+            added: /^\d{4}-\d{2}-\d{2}/.exec(item.DateCreated || '')?.[0] || ''};
+    }
+    function browse(item, library = false) {
+        if (!enabled() || !session?.signedIn || !item?.Id) return false;
+        if (item.Id === 'tigerest-search') return send('home.browse', searchRow());
+        const favorite = item.kind === 'favorites' || item.Id === 'tigerest-favorites';
+        if (!favorite && (library ? window.TigerestAnimeWall?.enabled?.() && window.TigerestAnimeWall.isLibrary?.(item) : workTypes.has(item.Type))) return false;
+        const row = favorite ? {id: 'tigerest-favorites', title: '我的收藏', kind: 'favorites'}
+            : library ? {id: String(item.Id), title: item.Name || '媒体库', kind: 'folder', type: item.CollectionType || ''} : libraryRow(item);
+        return send('home.browse', row);
+    }
+
+    // One page at a time, also for large music and home video libraries.
+    // Never return file paths, media sources or an arbitrary request from QML.
+    methods['wall.browse'] = async ({id, type, kind, text, filter, state, order, offset}, signal) => {
+        const api = signedIn(), user = api.getCurrentUserId(), start = Number(offset || 0), limit = 60;
+        const global = kind === 'search', term = typeof text === 'string' ? text.trim() : '';
+        if ((!global && !id) || !Number.isSafeInteger(start) || start < 0) throw fault('invalid', 'folder');
+        if (global && !term) return {rows: [], total: 0, next: -1};
+        if (kind === 'item') return {item: libraryRow(await readItem(id))};
+        const sort = Object.hasOwn(browseOrders, order) ? browseOrders[order] : '';
+        const query = {StartIndex: start, Limit: limit, EnableTotalRecordCount: true, EnableUserData: true, Fields: 'DateCreated',
+            SortBy: sort ? sort + ',SortName' : 'SortName', SortOrder: sort ? 'Descending' : 'Ascending',
+            Recursive: !!term, ImageTypeLimit: 1, EnableImageTypes: 'Primary,Thumb,Backdrop'};
+        if (term) query.SearchTerm = term;
+        if (!global && kind !== 'favorites') {
+            if (Object.hasOwn(browseFilters, type)) {
+                const key = type === 'Tag' && session.kind === 'jellyfin' ? 'Tags' : browseFilters[type];
+                query[key] = String(id);
+                query.Recursive = true;
+            } else query.ParentId = String(id);
+        }
+        const filters = [];
+        if (kind === 'favorites' || state === 'favorite') filters.push('IsFavorite');
+        if (filter === 'folder') filters.push('IsFolder');
+        if (filters.length) { query.Filters = filters.join(','); query.Recursive = true; }
+        if (state === 'played' || state === 'unplayed') { query.IsPlayed = state === 'played'; query.Recursive = true; }
+        if (filter === 'video' || filter === 'photo' || filter === 'audio') {
+            query.Recursive = true;
+            query.MediaTypes = {video: 'Video', photo: 'Photo', audio: 'Audio'}[filter];
+        }
+        const result = await api.getItems(user, query, signal);
+        if (!Array.isArray(result?.Items)) throw fault('failed', 'no items');
+        if (signal?.aborted || user !== api.getCurrentUserId()) throw fault('gone', 'folder');
+        const rows = result.Items.filter(row => row?.Id && String(row.Id) !== query.ParentId);
+        items.add(rows);
+        const end = start + result.Items.length;
+        const total = Number.isSafeInteger(result.TotalRecordCount) && result.TotalRecordCount >= end ? result.TotalRecordCount : -1;
+        return {rows: rows.map(libraryRow), total, next: result.Items.length && (total < 0 ? result.Items.length >= limit : end < total) ? end : -1};
+    };
+
     // ---- where the page is -------------------------------------------------------------
     let view = null, viewNode = null, seq = 0, viewIds = 0, pressed = null;
     const ids = new WeakMap(), kept = new WeakMap();
     const idOf = node => { if (!ids.has(node)) ids.set(node, ++viewIds); return ids.get(node); };
     const shows = name => Boolean(document.body?.classList.contains(name));
     const strings = params => Object.fromEntries(Object.entries(params || {}).filter(([, one]) => ['string', 'number', 'boolean'].includes(typeof one)).map(([name, one]) => [name, String(one)]));
-    function nameOf(info, params, phase) {
-        const path = String(info.path || info.contextPath || '').split('?')[0].toLowerCase(), wall = window.TigerestAnimeWall;
-        if (info.startup || path.startsWith('/startup') || !session?.signedIn) return 'login';
+    const routePath = path => String(path || '').split('?')[0].toLowerCase().replace(/\/+$/, '').replace(/\.html$/, '');
+    const libraryPaths = /^\/(?:list|folder|collectionfolder|collection|collections|boxsets?|library|tv|movies|videos|homevideos|photos|photoalbums?|music|musicvideos|albums?|playlists?|books|audiobooks)(?:\/|$)/;
+    const facetLinks = [
+        ['MusicArtist', 'artistId', /\/(?:music)?artists?$/], ['Person', 'personId', /\/(?:person|people)$/],
+        ['Studio', 'studioId', /\/studios?$/], ['Genre', 'genreId', /\/genres?$/], ['Tag', 'tagId', /\/tags?$/]
+    ];
+    function placeOf(info, params, phase) {
+        const path = routePath(info.path || info.contextPath), wall = window.TigerestAnimeWall;
+        if (info.startup || path.startsWith('/startup') || !session?.signedIn) return {name: 'login'};
+        // Emby may report a short path while its controller still owns the
+        // indexed wall. That page can switch to the schedule in place.
+        const mounted = wall?.pageIn?.(info.view);
+        if (mounted || (wall?.PATH && [path, routePath(info.contextPath)].includes(routePath(wall.PATH)))) {
+            const page = mounted?.state?.page || params.page;
+            return {name: page === 'schedule' ? 'schedule' : 'wall'};
+        }
         if (path === '/home') {
             // The favourites are a tab: only the page itself knows it is on them.
-            if (phase === 'shown' && shows('tg-favorites-active')) return 'favorites';
-            if (phase === 'shown' && shows('tg-home-active')) return 'home';
-            return params.tab === 'favorites' ? 'favorites' : 'home';
+            if (phase === 'shown' && shows('tg-favorites-active')) return {name: 'favorites'};
+            if (phase === 'shown' && shows('tg-home-active')) return {name: 'home'};
+            return {name: params.tab === 'favorites' ? 'favorites' : 'home'};
         }
-        if (wall?.PATH && path === wall.PATH.toLowerCase()) {
-            const page = wall.pageIn?.(info.view)?.state?.page;
-            return (page ? page === 'schedule' : params.page === 'schedule') ? 'schedule' : 'wall';
-        }
-        if (path === '/item') return 'item';
+        if (path === '/item' || path === '/details') return {name: 'item'};
         // Emby has one page for both. A film's lies under the player and the native page stays; music has only this one to look at.
-        if (path.startsWith('/videoosd')) return nowPlaying && !pending ? 'other' : 'player';
-        if (/^\/(settings|plugins\/tigerest-native-settings)\b/.test(path)) return 'settings';
-        return 'other';
+        if (path.startsWith('/videoosd')) return {name: nowPlaying && !pending ? 'other' : 'player'};
+        if (/^\/(settings|plugins\/tigerest-native-settings)\b/.test(path)) return {name: 'settings'};
+        if (/^\/(dashboard|metadata)(?:\/|$)/.test(path)) return {name: 'other'};
+        // Deep links and server tabs can bypass showItem. An id on an
+        // unrelated page is not a library id.
+        if (/^\/search(?:\/|$)/.test(path) || (/^\/list(?:\/|$)/.test(path) && params.type === 'search')) {
+            const row = searchRow((params.query || params.searchTerm || params.q || '').trim());
+            return {name: 'wall', libraryId: row.id, browse: row};
+        }
+        for (const [type, field, route] of facetLinks) {
+            const id = params[field] || (route.test(path) && (params.id || (type === 'Tag' && params.tag)));
+            if (!id) continue;
+            const row = libraryRow({Id: id, Type: type, Name: params.name || (type === 'Tag' && params.tag) || items.get(id)?.Name});
+            return {name: 'wall', libraryId: row.id, browse: row};
+        }
+        const library = params.folderId || params.albumId || params.playlistId || params.parentId || params.topParentId || (libraryPaths.test(path) && params.id);
+        if (!library) return {name: 'other'};
+        const folder = items.get(library);
+        return {name: 'wall', libraryId: library, browse: {id: library, kind: 'folder', title: folder?.Name || params.name || '媒体库', type: folder?.CollectionType || params.collectionType || ''}};
+    }
+    const routeKeys = new Map(['id', 'parentId', 'topParentId', 'folderId', 'albumId', 'playlistId', 'searchTerm', 'query', 'q',
+        'page', 'type', 'tag', 'name', 'collectionType', ...facetLinks.map(([, field]) => field)].map(key => [key.toLowerCase(), key]));
+    // Some server routes have only a contextPath. Only use parameters the
+    // native pages understand, with the view manager's own values first.
+    function routeParams(info) {
+        const params = strings(info.params);
+        const take = ([name, value]) => {
+            const key = routeKeys.get(name.toLowerCase());
+            if (key && value && !params[key]) params[key] = value;
+        };
+        Object.entries(params).forEach(take);
+        const address = String(info.contextPath || info.path || ''), at = address.indexOf('?');
+        if (at >= 0) {
+            for (const pair of new URLSearchParams(address.slice(at + 1))) take(pair);
+        }
+        return params;
     }
     function showView(info, phase, more = {}) {
         if (!info || info.params?.asDialog === 'true') return;
-        const node = info.view || document.body, params = strings(info.params), name = nameOf(info, params, phase);
+        const node = info.view || document.body, params = routeParams(info), place = placeOf(info, params, phase);
         if (!(viewNode === node && view?.phase === 'before' && phase === 'shown')) seq++;
         viewNode = node;
-        view = {seq, name, phase, path: String(info.contextPath || info.path || ''), params, isBack: Boolean(info.isBack), isRestored: Boolean(info.isRestored), viewId: idOf(node), ...more};
-        if (name === 'item' && params.id) {
+        view = {seq, ...place, phase, path: String(info.contextPath || info.path || ''), params, isBack: Boolean(info.isBack), isRestored: Boolean(info.isRestored), viewId: idOf(node), ...more};
+        if (view.name === 'item' && params.id) {
             view.itemId = params.id;
             const type = (kept.get(node)?.Id === params.id ? kept.get(node) : items.get(params.id))?.Type;
             if (type) view.itemType = type;
+            else if (phase === 'shown') view.waitingForType = true;
         }
         const library = params.parentId || params.topParentId;
-        if (library) view.libraryId = library;
+        if (library && !view.libraryId) view.libraryId = library;
         if (phase === 'before') {
             view.from = pressed && Date.now() - pressed.at < PRESS_MS ? pressed.card : null;
             pressed = null;
         }
         send('view', view);
+        if (view.waitingForType) resolveType(node, view);
+    }
+    // Keep the native page up while Emby identifies a deep-linked item.
+    // A missing, inaccessible or slow item can still use the native browser's
+    // retry action. A later itemshow can identify the work after all.
+    async function resolveType(node, wanted) {
+        const key = session.key;
+        const current = () => view === wanted && session?.key === key;
+        const fallback = () => {
+            if (!current() || !wanted.waitingForType) return;
+            delete wanted.waitingForType;
+            wanted.itemType = 'Unknown';
+            send('view', wanted);
+        };
+        await Promise.resolve();   // give a synchronous itemshow first turn
+        if (!current() || !wanted.waitingForType) return;
+        const timer = setTimeout(fallback, ITEM_TYPE_MS);
+        try {
+            const api = signedIn(), item = await api.getItem(api.getCurrentUserId(), wanted.itemId);
+            if (!current() || (wanted.itemType && wanted.itemType !== 'Unknown')) return;
+            if (item?.Type && String(item.Id) === wanted.itemId) holds(node, item);
+            else fallback();
+        } catch { fallback(); }
+        finally { clearTimeout(timer); }
     }
     // The favourites and the schedule open inside a page that is already shown.
     function refreshView() {
         if (!begun || !view || view.phase !== 'shown') return;
         const info = services.viewManager.currentViewInfo?.();
-        if (info?.view === viewNode && nameOf(info, strings(info.params), 'shown') !== view.name) showView(info, 'shown', {isBack: false, isRestored: false});
+        if (info?.view !== viewNode) return;
+        const place = placeOf(info, routeParams(info), 'shown');
+        if (place.name !== view.name || place.browse?.id !== view.browse?.id || place.browse?.text !== view.browse?.text)
+            showView(info, 'shown', {isBack: false, isRestored: false});
     }
     const infoOf = event => event.detail?.view ? event.detail : {...event.detail, view: event.target};
     function onBeforeShow(event) {
@@ -362,7 +510,7 @@
         else if (!folderRead) folders().catch(() => { /* with the next page */ });
         // Emby says once per view which item it holds.
         const item = view?.name === 'item' && info.view === viewNode && kept.get(viewNode);
-        if (item && item.Id === view.itemId) { showItem(viewNode, item); readAgain(viewNode, item); }
+        if (item && item.Id === view.itemId && !view.waitingForType) { showItem(viewNode, item); readAgain(viewNode, item); }
     }
     function showItem(node, item) {
         if (node === viewNode && view) send('item', {viewId: view.viewId, seq: view.seq, item: lean(item)});
@@ -386,7 +534,8 @@
     function holds(node, item) {
         kept.set(node, item);
         items.add(item);
-        if (node === viewNode && view?.name === 'item' && !view.itemType && view.itemId === String(item.Id)) {
+        if (node === viewNode && view?.name === 'item' && item.Type && (!view.itemType || view.itemType === 'Unknown') && view.itemId === String(item.Id)) {
+            delete view.waitingForType;
             view.itemType = item.Type;
             send('view', view);
         }
@@ -519,6 +668,7 @@
             await sleep(50);
         }
     }
+    const openedHere = Symbol("native library");
     async function travel(go) {
         await idle();
         const before = seq;
@@ -526,7 +676,9 @@
         const arrived = new Promise(resolve => { off = listen('view', next => { if (next.seq > before) resolve(); }); });
         try {
             // A place that is open already brings no view.
-            await Promise.race([arrived, Promise.resolve().then(go).then(() => sleep(SAME_PLACE_MS)).then(refreshView)]);
+            const result = await Promise.race([arrived, Promise.resolve().then(go).then(value =>
+                value === openedHere ? value : sleep(SAME_PLACE_MS).then(refreshView))]);
+            if (result === openedHere) return {seq, moved: true};
         } finally { off(); }
         return {seq, moved: seq > before};
     }
@@ -545,6 +697,7 @@
             if (!target.Type) target = await readItem(wanted);
             target = {...target, Id: wanted, ServerId: server};
             items.add(target);
+            if (browse(target, ['CollectionFolder', 'UserView'].includes(target.Type))) return openedHere;
             const motion = window.TigerestHomeMotion, navigate = () => router.showItem(target, server);
             if (!motion || !['home', 'wall', 'schedule'].includes(origin)) return navigate();
             const library = origin === 'home' ? libraryId ? await libraryOf(libraryId) : null : motion.library;
@@ -552,6 +705,7 @@
         },
         async library({id, origin}, router, server) {
             const folder = await libraryOf(id);
+            if (browse(folder, true)) return openedHere;
             return enter(folder, () => router.showItem({...folder, ServerId: server}, server), origin === 'bar' ? 'library' : undefined);
         },
         async schedule({id}, router, server) {
@@ -564,19 +718,22 @@
             }, 'schedule');
         },
         home: (args, router) => router.goHome ? router.goHome() : router.show('/home'),
-        favorites: (args, router) => enter(window.TigerestHomeGallery?.FAVORITES || {Id: 'tigerest-favorites', kind: 'favorites'}, () => {
+        favorites: (args, router) => browse({Id: 'tigerest-favorites'}, true) ? openedHere : enter(window.TigerestHomeGallery?.FAVORITES || {Id: 'tigerest-favorites', kind: 'favorites'}, () => {
             const home = view?.name === 'home' ? window.TigerestHomeMotion?.gallery?.options?.openFavorites : null;
             return home ? home() : router.show('/home?tab=favorites');
         }, 'favorites'),
-        search: (args, router) => router.showSearch ? router.showSearch() : searchButton()?.click(),
-        person: ({id, name}, router, server) => router.showItem({Id: String(id), Name: name, Type: 'Person', ServerId: server}, server),
+        search: () => {
+            if (!browse({Id: 'tigerest-search'})) throw fault('unavailable', 'search');
+            return openedHere;
+        },
+        person: ({id, name}, router, server) => browse({Id: id, Name: name, Type: 'Person'}) ? openedHere : router.showItem({Id: String(id), Name: name, Type: 'Person', ServerId: server}, server),
         path: ({path}, router) => {
             if (typeof path !== 'string' || !/^\/(?![/\\])/.test(path)) throw fault('invalid', 'path');
             return router.show(path);
         }
     };
     for (const type of ['Genre', 'Studio', 'Tag']) goes[type.toLowerCase()] = ({id, name}, router, server) =>
-        router.show(router.getRouteUrl({Id: String(id), Name: name, Type: type, ServerId: server}, {serverId: server}));
+        browse({Id: id, Name: name, Type: type}) ? openedHere : router.show(router.getRouteUrl({Id: String(id), Name: name, Type: type, ServerId: server}, {serverId: server}));
     methods.open = async args => {
         const api = signedIn(), go = Object.hasOwn(goes, args.to) ? goes[args.to] : null;
         if (!go) throw fault('invalid', 'open');
@@ -595,7 +752,6 @@
     };
 
     // ---- windows and menus of the page ---------------------------------------------------
-    const searchButton = () => document.querySelector('.drawer-search, .headerSearchButton');
     // Emby places its menus by an element.
     function place(rect) {
         const node = document.createElement('div');
@@ -679,11 +835,12 @@
         signedIn();
         const {menus} = services;
         if (context === 'bar') return {commands: menus ? await menus.bar() : barCommands(), item: null};
-        if (menus) { const item = await readItem(id); return {commands: await menus.of(item, context || 'card'), item: lean(item)}; }
+        const offered = commands => window.tigerestAndroidApi ? commands.filter(one => !/^download(all)?$/i.test(one?.id)) : commands;
+        if (menus) { const item = await readItem(id); return {commands: offered(await menus.of(item, context || 'card')), item: lean(item)}; }
         const manager = await embyModule(ITEM_MANAGER);
         if (typeof manager?.getCommands !== 'function') throw fault('unavailable', 'no item manager');
         const {item, options} = await menuFor(id, context), commands = await manager.getCommands(options);
-        return {commands: (commands || []).filter(one => one?.id && one.name).map(one => ({id: String(one.id), name: String(one.name), icon: glyph(one.icon), divider: Boolean(one.dividerAfter)})), item: lean(item)};
+        return {commands: offered(commands || []).filter(one => one?.id && one.name).map(one => ({id: String(one.id), name: String(one.name), icon: glyph(one.icon), divider: Boolean(one.dividerAfter)})), item: lean(item)};
     };
     methods.menuRun = async ({id, command, context, rect}) => {
         signedIn();
@@ -769,7 +926,8 @@
             sendChanged('bar', {messages: {shown: Boolean(messages?.shown), unread: Number(messages?.unread) || 0},
                 update: {shown: Boolean(update?.shown), actionable: Boolean(update?.actionable), label: String(update?.label || '')},
                 watch: {shown: Boolean(watch?.available), label: String(watch?.label || '')},
-                canSearch: Boolean(services.appRouter.showSearch || searchButton()), scheduleLibraryId: String(scheduleLibrary()?.Id || ''),
+                offline: typeof window.api?.system?.openOfflineLibrary === 'function',
+                canSearch: true, scheduleLibraryId: String(scheduleLibrary()?.Id || ''),
                 folders: everyFolder.map(row => ({id: String(row.Id), name: String(row.Name || ''), collectionType: String(row.CollectionType || '')})), nowPlaying});
         }, 0);
     }
@@ -819,6 +977,10 @@
             if (!node.hasAttribute(WINDOW)) node.setAttribute(WINDOW, kind);
             watched.push(node);
             if (!isOpen(node, kind)) return;
+            // Android renders into a separate surface above the WebView.
+            // Forward the toast's text without handing the surface back.
+            if (kind === 'toast' && window.tigerestAndroidApi)
+                state.notice = String(node.textContent || '').trim().slice(0, 240);
             // On its way out, or only saying something: seen, but not in the way.
             const input = kind !== 'toast' && !node.matches('.is-leaving,.tg-leaving');
             if (!state.open || input || !state.input) state.why = kind;
@@ -911,7 +1073,7 @@
         const info = services.viewManager.currentViewInfo?.();
         if (info?.view) {
             showView(info, 'shown');
-            if (view?.name === 'item') readItem(view.itemId).then(item => { if (!kept.has(info.view)) holds(info.view, item); }, () => { /* itemshow brings it */ });
+            if (view?.name === 'item' && !view.waitingForType) readItem(view.itemId).then(item => { if (!kept.has(info.view)) holds(info.view, item); }, () => { /* itemshow brings it */ });
         }
     }
     async function attach() {
@@ -948,7 +1110,7 @@
     };
     window.TigerestNativePages = {
         enabled, refused: () => refusal, ready: Promise.race([attached, sleep(READY_MS).then(enabled)]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
-        send, methods, ui, fault, on: listen, session: () => session, view: () => view, folders, items,
+        send, methods, ui, fault, browse, on: listen, session: () => session, view: () => view, folders, items,
         imageUrl: (id, type, tag, width) => { const api = client(); return api && id ? pictureOf(api, id, type, tag, width) : ''; },
         imageTemplate: type => { const api = client(); return api ? templateOf(api, type) : ''; },
         anchor: name => anchors.get(name) || null, refreshBar, refreshView, refreshPrefs

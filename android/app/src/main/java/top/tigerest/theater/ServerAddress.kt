@@ -18,6 +18,14 @@ object ServerAddress {
         val uri = URI(base(input))
         return "${uri.scheme}://${uri.rawAuthority}"
     }
+    // A debug intent once wrote a loopback URL without a chooser decision.
+    // A deliberately selected custom server, including a local proxy, is valid.
+    fun isOrphanedFixture(saved: String, mode: String): Boolean {
+        if (saved.isBlank() || mode.isNotBlank()) return false
+        val host = runCatching { URI(base(saved)).host }.getOrNull() ?: return false
+        return host == "localhost" || host == "127.0.0.1" || host == "[::1]"
+    }
+
     /** The dedicated server's public address is HTTPS from 2.9.5; a profile saved on the old one moves to it. */
     fun movedDedicated(saved: String, mode: String): String? =
         if (mode != "custom" && runCatching { origin(saved) }.getOrNull() == "http://nas.tigerest.top:8095") "https://nas.tigerest.top:18445/" else null

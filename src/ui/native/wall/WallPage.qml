@@ -19,10 +19,19 @@ FocusScope {
     property bool busy: false
     readonly property bool plain: true
     readonly property bool ownBar: true
-    readonly property bool ready: shown || planned || status.state === "failed" || status.state === "loading"
+    readonly property bool ready: status.state === "file" || shown || planned || status.state === "failed" || status.state === "loading"
     readonly property bool scrolled: ranUnder
     property string ambient: ""
-    readonly property string library: view.libraryId || ""
+    // Directories use the same field, transitions, list, filters and focus strip.
+    // Only their source of rows and the actions available on a row differ.
+    property var browser: null
+    readonly property string library: browser ? "browse:" + (view.libraryId || view.itemId || "favorites") : view.libraryId || ""
+    readonly property real scrollTop: listed && list.live ? list.live.scrollY : area.contentY
+    readonly property bool nearEnd: {
+        const scroller = listed && list.live ? list.live.scroller : area;
+        return scroller.contentY + scroller.height * 2 >= scroller.contentHeight;
+    }
+    function searchHere() { roof.search.begin(); showTop() }
 
     // ---- What the library says -------------------------------------------------------------
     readonly property alias cards: wall
@@ -30,7 +39,24 @@ FocusScope {
     readonly property var works: wall.works
     readonly property var said: wall.view
     readonly property var controls: said.controls || ({})
-    readonly property bool shown: wall.ready && !blank          // there is a wall
+    // A new route can precede its poster order by several frames. Keep the
+    // textures warm but do not expose the last visit's layout underneath
+    // the transition. Returning from a work restores that layout immediately.
+    property int previousOrder: -1
+    property int leftOrder: -1
+    readonly property bool waitingForOrder: previousOrder >= 0
+    readonly property bool shown: wall.ready && !blank && !waitingForOrder
+    function beforeEnter(how) {
+        const seq = wall.view.seq || 0;
+        previousOrder = !browser && view.name === "wall" && how !== "back" && wall.ready
+            && (view.phase === "before" || leftOrder === seq) ? seq : -1;
+    }
+    function resumeOrder() {
+        if (!waitingForOrder) return;
+        previousOrder = -1;
+        dealing = 2000;
+        say();
+    }
     onShownChanged: if (shown && refused.held) { area.focus = true; list.feed() }      // read after all: the keys go from the button to the works
     property bool blank: false                                  // it is being read again, or could not be
     property var opened: ({})                                   // wall.open
@@ -46,7 +72,7 @@ FocusScope {
     readonly property string planTitle: plan.title || works.scheduleName || "时间表"
     readonly property string planQuarter: plan.quarter || ""
 
-    function call(name, args, done) { return Ui.call("wall." + name, Object.assign({lib: library}, args), done) }
+    function call(name, args, done) { return browser ? browser.directoryCall(name, args, done) : Ui.call("wall." + name, Object.assign({lib: library}, args), done) }
 
     WallData {
         id: wall
@@ -57,6 +83,13 @@ FocusScope {
         onFed: (y, change, focus) => page.fed(y, change)
     }
     Topic { name: "wall.open"; onSaid: data => { if (data.lib === page.library) { page.opened = data; page.told = false; wall.imageTemplate = data.images ? data.images.template || "" : "" } } }
+    // A server may explicitly resume the existing order without sending another.
+    Connections {
+        target: Ui
+        function onHeard(topic, data) {
+            if (topic === "wall.resume" && data.lib === page.library) page.resumeOrder();
+        }
+    }
     Topic { name: "wall.status"; onSaid: data => { if (data.lib === page.library) { page.status = data; page.blank = data.state !== "cards" } } }
     Topic { name: "wall.strip"; onSaid: data => { if (data.lib === page.library) page.stripSaid(data) } }
     Topic { name: "wall.schedule"; onSaid: data => { if (data.lib === page.library) { page.plan = data; page.swap(true) } } }
@@ -65,14 +98,19 @@ FocusScope {
 
     property bool told: false                                   // wall.drawn was called for this visit
     function viewed() {
-        blank = false;
         const now = wall.view;                                  // `said` may not have heard of it yet
+        // An image-template change also feeds the field, with the old order.
+        if (waitingForOrder && (now.seq || 0) === previousOrder) return;
+        if (waitingForOrder && now.reason !== "open") dealing = 2000;
+        previousOrder = -1;
+        blank = false;
         if (weekly && (now.seq || 0) > (plan.seq || 0)) swap(false);
         // A field in which more was typed since keeps its own text.
         const answered = now.textSeq || 0, text = now.controls ? now.controls.text || "" : "";
         if (answered >= typings && roof.search.text !== text) roof.search.text = text;
     }
     function fed(y, change) {
+        if (waitingForOrder) return;
         stopSpin(false);
         if (Math.abs(y - area.contentY) > .5) area.jumpTo(y);       // newer data does not stop a wall that is on its way
         tucked = Math.min(tucked, y);
@@ -82,7 +120,7 @@ FocusScope {
         laid = true;
         say();
     }
-    function say() { if (!told && current && (field.filled || shown && wall.total === 0)) { told = true; call("drawn", {}, () => {}) } }
+    function say() { if (!told && current && shown && (field.filled || wall.total === 0)) { told = true; call("drawn", {}, () => {}) } }
 
     // ---- Coming and going ------------------------------------------------------------------
     // The pieces of the page come in one after the other; intro is the time since it was opened,
@@ -101,6 +139,7 @@ FocusScope {
     readonly property Item keyedPart: planned ? week.item : listed ? list.live : null     // the one that marks a line by itself ("keyed")
     function ringAgain() { Ui.ringAgain(page); if (keyedPart && keyedPart.activeFocus && page.Window.activeFocusItem.focusReason === undefined) keyedPart.keyed = true }
     function enter(how) {
+        if (browser) browser.enterDirectory(how);
         if (how === "back" && lostKeys) Qt.callLater(ringAgain);
         if (how === "back" || Theme.motion === 2 || busy) return;
         stripStays = false;
@@ -114,6 +153,7 @@ FocusScope {
         stopSpin(true);
     }
     function leave() {
+        leftOrder = wall.ready ? wall.view.seq || 0 : -1;
         hurry();
         lostKeys = activeFocus && (Window.activeFocusItem.visualFocus === true || keyedPart !== null && keyedPart.keyed);
         if (shown && !planned) call("scrolled", {top: Math.round(listed && list.live ? list.live.scrollY : area.contentY), focus: listed && list.live ? list.live.here : wall.idAt(field.focusIndex)}, () => {});
@@ -200,6 +240,7 @@ FocusScope {
     function edit(key, from) { hurry(); ahead = false; editor.active = true; if (editor.item) editor.item.open(key || "", from) }
     function act(work) { if (work.main && work.main.act === "play") call("play", {id: work.id}); else openWork(work.id, null) }
     function openWork(id, from) {
+        if (browser) { browser.visit(id, from); return }
         const at = wall.indexOf(id), card = at >= 0 ? wall.card(at) : null, work = strip.work && strip.work.id === id ? strip.work : null;
         // From the strip its own picture flies, unless the card is in sight.
         const seen = placeOf(id), picture = card ? card.poster : work ? pictureOf(work) : "";
@@ -208,6 +249,7 @@ FocusScope {
     }
     // Emby's menu for the work; when Emby is slow it begins with what the wall does itself (Ui.askMenu).
     function askMenu(id, anchor, at) {
+        if (browser) { browser.menuFor(id, anchor, at); return }
         if (!id) return;
         const card = wall.card(wall.indexOf(id)), on = planned;
         Ui.askMenu(anchor, {
@@ -323,6 +365,7 @@ FocusScope {
     function hostAction(action) {
         hurry();
         const way = {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}[action], on = Window.activeFocusItem;
+        if (browser && browser.detail) { if (on && on.click && (action === "enter" || action === "select")) on.click(); return true }
         if (editor.item && editor.item.shown && editor.item.hostAction) return editor.item.hostAction(action);
         if (way) { byKeys = true; return on === field ? walked(way[0], way[1]) || step(way[0], way[1]) : on && on.hostAction && on.hostAction(action) || step(way[0], way[1]) }
         if (action === "enter" || action === "select") { if (on === field) openAt(field.focusIndex); else if (on && on.click) on.click(); else if (on && on.hostAction) return on.hostAction(action); else if (refused.visible) refused.take(); else toWall(); return true }
@@ -333,6 +376,7 @@ FocusScope {
     function handleBack() {
         hurry();
         if (editor.item && (editor.item.shown || editor.item.coming)) { editor.item.close(); return true }
+        if (browser) return browser.backDirectory();
         if (weekly) {
             if (week.item && week.item.handleBack && week.item.handleBack()) return true;
             if (!direct) { call("schedule", {on: false}); return true }
@@ -367,7 +411,7 @@ FocusScope {
     property real tucked: 0
     property real lastY: 0
     property bool rising: false
-    readonly property bool tucks: Theme.narrow && !planned
+    readonly property bool tucks: (Theme.narrow || phoneLandscape) && !planned
     readonly property bool ranUnder: area.contentY - tucked > 12
     onTucksChanged: if (!tucks) tucked = 0
     function moved(y) {
@@ -383,7 +427,10 @@ FocusScope {
     NumberAnimation { id: untuck; target: page; property: "tucked"; duration: Theme.time(240, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } }
 
     // ---- The cards -------------------------------------------------------------------------
-    readonly property real railWidth: Theme.narrow ? 0 : width < 1100 ? 236 : 264
+    // A phone turned sideways can be wider than an iPad split. Keep its
+    // filter button and collapsible header, and fit search beside the title.
+    readonly property bool phoneLandscape: Kit.mobile && height < 480 && width >= 600 && width < 960
+    readonly property real railWidth: Theme.narrow || phoneLandscape ? 0 : width < 1100 ? 236 : 264
     readonly property real cardEdge: width < 560 ? 12 : 24
     readonly property real topPad: planned && padThen > 0 ? padThen : roof.full + 20
     readonly property real bottomPad: strip.height + 16
@@ -435,15 +482,19 @@ FocusScope {
             y: area.contentY; width: area.width; height: area.height
             scrollY: area.contentY; busy: page.busy || !page.current
             focus: true; activeFocusOnTab: true
-            edge: page.cardEdge; gap: page.width < 560 ? 10 : 16
-            leastWidth: width < 560 ? 98 : width < 1100 ? 132 : 144
+            edge: page.cardEdge; gap: page.width < 560 ? 10 : page.phoneLandscape ? 12 : 16
+            leastWidth: page.phoneLandscape ? Math.max(86, Math.min(118, (height - page.topPad) / 2))
+                                            : width < 560 ? 98 : width < 1100 ? 132 : 144
             captionHeight: works.enriched ? 76 : 58
             topPad: page.topPad; bottomPad: page.bottomPad
             veilAt: roof.full - page.tucked; veil: Math.max(0, Math.min(1, (area.contentY - page.tucked) / 24))
             accent: Theme.accent; accentHi: Theme.accentHi; accentDeep: Theme.accentDeep; families: Theme.families
             zoom: Ui.stage ? Ui.stage.zoom : 1; motion: Theme.motion
             onOpened: index => { page.byKeys = false; forceActiveFocus(Qt.MouseFocusReason); page.focusTo(index, true); page.openAt(index) }
-            onPeeked: index => page.focusTo(index, false)
+            onPeeked: index => {
+                if (Kit.touchInput) { page.byKeys = false; forceActiveFocus(Qt.MouseFocusReason) }
+                page.focusTo(index, Kit.touchInput)
+            }
             onMenuAsked: (index, at) => { page.byKeys = false; page.hurry(); forceActiveFocus(Qt.MouseFocusReason); page.menuAt(index, at) }
             onFilledChanged: page.say()
             // What the number or the tick on a poster means, said when the pointer rests on it.
@@ -525,7 +576,7 @@ FocusScope {
             item.shows = needed;
             if (needed && page.activeFocus && field.activeFocus) item.forceActiveFocus(); else if (needed && !page.activeFocus && area.focus) { item.focus = true; list.focus = true }
         }
-        sourceComponent: Component { WallList {} }
+        sourceComponent: Component { WallList { onSortBy: order => page.call("sort", {value: order}) } }
         x: page.railWidth; y: page.topPad - 14; width: parent.width - x; height: strip.y - y
         visible: page.shown && opacity > 0; enabled: !page.planned
         opacity: page.fading * look.lines
@@ -533,7 +584,7 @@ FocusScope {
         Connections {
             target: list.item; ignoreUnknownSignals: true
             // The lines keep the keys when the wall cannot be read any more; the next one goes to the button.
-            function onPeeked(id) { if (page.shown) page.focusTo(wall.indexOf(id), false); else if (refused.visible && list.live && list.live.activeFocus) refused.take() }
+            function onPeeked(id) { if (page.shown) page.focusTo(wall.indexOf(id), Kit.touchInput); else if (refused.visible && list.live && list.live.activeFocus) refused.take() }
             function onOpened(id) { if (page.shown) page.openWork(id, null); else if (refused.visible) refused.take() }
             function onMenuAsked(id, point) { if (page.shown) page.askMenu(id, list.item, point) }
             function onLeftBy(key) { const way = {[Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1]}[key]; if (way) page.step(way[0], way[1]) }
@@ -590,7 +641,7 @@ FocusScope {
         z: 1
         page: page
         y: roof.barHeight; width: page.railWidth; height: parent.height - y
-        visible: !Theme.narrow && page.shown && (!page.planned || opacity > 0); enabled: !page.planned
+        visible: page.railWidth > 0 && page.shown && (!page.planned || opacity > 0); enabled: !page.planned
         opacity: page.fading
     }
 
@@ -598,7 +649,8 @@ FocusScope {
     Item {
         id: nothing
         x: page.railWidth; y: page.topPad; width: parent.width - x; height: strip.y - y
-        visible: !page.planned && !page.shown
+        visible: !page.planned && !page.shown && page.status.state !== "file"
+            && (!page.waitingForOrder || page.status.state === "failed" || page.status.state === "loading")
         Grid {
             id: blanks
             readonly property int fits: Math.max(2, Math.floor((nothing.width - 2 * field.edge + field.gap) / (field.leastWidth + field.gap)))
@@ -634,11 +686,11 @@ FocusScope {
     }
 
     // ---- Over all of it --------------------------------------------------------------------
-    Loader { id: editor; objectName: "wall-editor"; active: false; asynchronous: page.ahead; source: active ? "FilterEditor.qml" : ""; anchors.fill: parent; z: 5; onLoaded: item.wall = wall }
+    Loader { id: editor; objectName: "wall-editor"; active: false; asynchronous: page.ahead; source: active ? "FilterEditor.qml" : ""; anchors.fill: parent; z: 5; onLoaded: { item.wall = wall; item.browser = page.browser } }
     // Both and the list are made ahead, a little with every frame, so that they open at once. Who opens one before that
     // waits for the rest of it.
     property bool ahead: true
-    Timer { interval: 1500; repeat: true; running: page.current && page.shown && !page.busy && !(list.kept && editor.active && (week.active || page.films)); onTriggered: if (!list.kept) list.kept = true; else if (list.status === Loader.Loading) return; else if (!editor.active) editor.active = true; else if (editor.status !== Loader.Loading) week.active = true }
+    Timer { interval: 1500; repeat: true; running: page.current && page.shown && !page.busy && !(list.kept && editor.active && (week.active || page.films || !!page.browser)); onTriggered: if (!list.kept) list.kept = true; else if (list.status === Loader.Loading) return; else if (!editor.active) editor.active = true; else if (editor.status !== Loader.Loading) week.active = true }
 
     // A wall that has not been looked at for a while gives its pictures' memory back.
     Timer { interval: 90000; running: !page.current && page.shown; onTriggered: field.release() }

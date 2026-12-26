@@ -6,6 +6,9 @@ import AppleCore
 @MainActor final class TVPlaybackController: ObservableObject, DanmakuPlaybackState {
     var onStopped: ((JSONValue, Double, Double) -> Void)?
     var onStopReported: ((JSONValue, EmbyClient) -> Void)?
+    var onAutoNext: (@MainActor (UUID) async -> Void)?
+    @Published private(set) var advancing = false
+    private var advanceTask: Task<Void, Never>?
     let surface = MetalSurface(frame: .zero)
     let subtitles = TVSubtitleController()
     let settings: TVPlaybackSettings
@@ -26,7 +29,20 @@ import AppleCore
     private(set) var effectiveQualityPreset = "native"
     private var frameStability = TVFrameStability()
     private(set) var danmakuEpoch: UInt64 = 0
-    var rate: Double { 1 }
+    @Published private(set) var rate = 1.0
+    @Published private(set) var audioTracks: [TVAudioTrack] = []
+    @Published private(set) var audioDelayMS = 0
+    @Published private(set) var mediaError: String?
+    @Published private(set) var pendingAudioID: Int?
+    @Published private(set) var chapters: [TVChapter] = []
+    @Published private(set) var introOffered = false
+    private var audioSnapshot: [JSONValue] = []
+    private var audioDeadline = 0.0
+    private var intro = IntroSkip()
+    private var introTask: Task<Void, Never>?
+    private let fixtureIntro: Bool
+    private var waitingForResume = false
+    private var routeObserver: NSObjectProtocol?
     private var mappingTask: Task<Void, Never>?
     private var timer: Timer?
     private var playback: EmbyPlayback?
@@ -46,12 +62,13 @@ import AppleCore
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         probeEnabled = arguments.contains("--tv-playback-probe")
         fixtureMode = arguments.contains("--tv-fixture")
+        fixtureIntro = arguments.contains("--tv-fixture-intro")
         settings = TVPlaybackSettings(fixtureMode: fixtureMode)
         if !fixtureMode {
             let saved = UserDefaults.standard.string(forKey: "tv.qualityPreset") ?? "native"
             qualityPreset = ["tigerest-default", "tv-balanced"].contains(saved) ? saved : "native"
         }
-        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             // AirPods or an HDMI receiver connected/disconnected: the new route may
             // carry a different channel count; let mpv reopen its output for it.
@@ -59,6 +76,9 @@ import AppleCore
                   reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
             Task { @MainActor in self?.renegotiateOutputChannels() }
         }
+    }
+    deinit {
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
     }
     private func renegotiateOutputChannels() {
         guard active, let engine else { return }
@@ -122,6 +142,7 @@ import AppleCore
         let label = season.map { $0.isFinite && (0...9999).contains($0) } == true && episode.map { $0.isFinite && (0...9999).contains($0) } == true ? String(format: "S%02dE%02d · ", Int(season!), Int(episode!)) : ""
         title = label + (EmbyHomeData.displayName(playback.item) ?? "正在播放")
         watchdog = PlaybackWatchdog(); active = true
+        loadIntro(playback, client: client)
         danmakuEpoch &+= 1
         if let session, !isLocalFixture(playback) {
             let host = TVDanmakuHost(session: session)
@@ -140,28 +161,48 @@ import AppleCore
         }
     }
     func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
-        guard let engine, active else { return }
+        guard let engine, active, !advancing else { return }
+        var restarted = false, restoringPosition = false
         for event in engine.events() {
             switch event {
             case .loaded:
                 loaded = true
+                if let actual = Double(engine.string("speed")), TVPlaybackSettings.rates.contains(actual) { rate = actual }
                 subtitles.fileLoaded()
+                chapters = TVChapter.read(engine.json("chapter-list"), generation: generation)
+                refreshAudioDelay()
                 try? settings.applyAspect(to: engine)
                 if let start = playback?.startSeconds, start > 0 {
-                    do { try engine.command(["seek", String(start), "absolute+exact"]); position = start }
+                    do {
+                        try engine.command(["seek", String(start), "absolute+exact"])
+                        position = start; restoringPosition = true; waitingForResume = true
+                    }
                     catch { self.error = "续播位置未能恢复" }
                 }
                 sendReport(.start)
-            case .ended: stop(); return
+            case .ended: reachedEnd(); return
             case .failed: stop(); error = "无法播放此媒体，请检查服务器连接后重试。"; return
-            case .restarted: watchdog = PlaybackWatchdog(); danmakuEpoch &+= 1; frameStability.interrupt()
+            case .restarted: restarted = true; watchdog = PlaybackWatchdog(); danmakuEpoch &+= 1; frameStability.interrupt()
             }
         }
-        if let value = Double(engine.string("time-pos")), value.isFinite, value >= 0 { position = safeTime(value) }
+        let clock = Double(engine.string("time-pos")).flatMap { $0.isFinite && $0 >= 0 ? safeTime($0) : nil }
+        if let clock, !restoringPosition {
+            if restarted || clock >= (playback?.startSeconds ?? 0) - 0.5 { waitingForResume = false }
+            if !waitingForResume { position = clock }
+        }
         if let value = Double(engine.string("duration")), value.isFinite, value > 0 { duration = safeTime(value) }
         paused = engine.flag("pause"); buffering = !loaded || engine.flag("paused-for-cache")
-        if loaded { subtitles.update(); pollNativeInterpolation(engine, now: now) }
-        if loaded && engine.flag("eof-reached") { stop(); return }
+        if loaded && engine.flag("eof-reached") { reachedEnd(); return }
+        if loaded {
+            let tracks = engine.json("track-list").array ?? []
+            subtitles.update(tracks: tracks)
+            refreshAudio(tracks, now: now)
+            pollNativeInterpolation(engine, now: now)
+            let playingTime = waitingForResume || engine.flag("seeking") || engine.string("seekable") == "no" ? nil : clock
+            let target = restarted ? intro.restarted(playingTime) : intro.decide(playingTime)
+            if introOffered != intro.button { introOffered = intro.button }
+            if let target { seekPastIntro(target) }
+        }
         stabilizeQuality(now: now)
         guard active else { return }
         if probeEnabled, loaded, now - lastProbe >= 10 {
@@ -189,9 +230,9 @@ import AppleCore
     private func sendReport(_ event: EmbyPlaybackEvent) {
         guard let client, let playback, !reporting, !isLocalFixture(playback) else { return }
         reporting = true; lastReport = ProcessInfo.processInfo.systemUptime
-        let id = generation, position = position, paused = paused
+        let id = generation, position = position, paused = paused, rate = rate
         reportTask = Task { [weak self] in
-            do { try await client.report(event, playback: playback, position: position, paused: paused) }
+            do { try await client.report(event, playback: playback, position: position, paused: paused, rate: rate) }
             catch { if self?.generation == id { self?.error = "观看进度暂时未能同步到服务器" } }
             if self?.generation == id { self?.reporting = false }
         }
@@ -202,10 +243,105 @@ import AppleCore
         catch { self.error = "暂停状态未能切换" }
     }
     func seek(by seconds: Double) {
-        guard let engine, seconds.isFinite else { return }
+        guard seconds.isFinite else { return }
         let target = min(duration > 0 ? duration : .greatestFiniteMagnitude, max(0, position + seconds))
+        seek(to: target)
+    }
+    private func seek(to target: Double) {
+        guard let engine else { return }
         do { try engine.command(["seek", String(target), "absolute+exact"]); watchdog = PlaybackWatchdog(); danmakuEpoch &+= 1; frameStability.interrupt() }
         catch { self.error = "未能跳转播放位置" }
+    }
+
+    private func loadIntro(_ playback: EmbyPlayback, client: EmbyClient) {
+        if isLocalFixture(playback) {
+            if fixtureIntro {
+                _ = intro.set(.object(["start": .number(0), "end": .number(25), "auto": .bool(false)]), time: nil)
+            }
+            return
+        }
+        guard !playback.url.isFileURL else { return }
+        let id = generation
+        introTask = Task { [weak self] in
+            guard let marker = try? await client.introSkip(for: playback), !Task.isCancelled,
+                  let self, self.generation == id else { return }
+            // Wait for the next real position. The initial 0 might still be
+            // waiting for the resume seek and must never cause an auto skip.
+            _ = self.intro.set(marker, time: nil)
+        }
+    }
+
+    func skipIntro() {
+        guard active, loaded, !advancing, introOffered, let engine, !engine.flag("seeking") else { return }
+        // The last clock tick can still be inside the intro after a remote seek.
+        let target = intro.decide(Double(engine.string("time-pos"))) ?? intro.skip()
+        introOffered = intro.button
+        if let target { seekPastIntro(target) }
+    }
+
+    private func seekPastIntro(_ seconds: Double) {
+        guard duration <= 0 || seconds < duration else { intro.clear(); return }
+        seek(to: seconds)
+    }
+
+    private func refreshAudio(_ tracks: [JSONValue], now: Double) {
+        let snapshot = tracks.prefix(512).filter { $0["type"].string == "audio" }
+        if audioSnapshot != snapshot {
+            audioSnapshot = snapshot
+            audioTracks = TVAudioTrack.read(snapshot, generation: generation)
+        }
+        guard let pendingAudioID else { return }
+        if audioTracks.contains(where: { $0.id == pendingAudioID && $0.selected }) {
+            self.pendingAudioID = nil
+            danmakuEpoch &+= 1
+        } else if now >= audioDeadline || !audioTracks.contains(where: { $0.id == pendingAudioID }) {
+            self.pendingAudioID = nil
+            mediaError = "未能切换到所选音轨，请重试。"
+        }
+    }
+
+    func selectAudio(_ track: TVAudioTrack) {
+        guard let engine, loaded, track.generation == generation, audioTracks.contains(track) else { return }
+        do {
+            try engine.set("aid", String(track.id))
+            pendingAudioID = track.id
+            audioDeadline = ProcessInfo.processInfo.systemUptime + 5
+            mediaError = nil
+        } catch { pendingAudioID = nil; mediaError = "播放器未能切换音轨。" }
+    }
+
+    func selectRate(_ value: Double) {
+        guard loaded, let engine, TVPlaybackSettings.rates.contains(value) else { return }
+        do {
+            try engine.set("speed", String(value))
+            guard let actual = Double(engine.string("speed")), abs(actual - value) < 0.001 else { throw CoreError.invalidSetting }
+            rate = value; mediaError = nil
+            danmakuEpoch &+= 1
+            frameStability.interrupt()
+            sendReport(.progress)
+        } catch { mediaError = "未能切换播放倍速。" }
+    }
+
+    @discardableResult private func refreshAudioDelay() -> Bool {
+        guard let engine, let seconds = Double(engine.string("audio-delay")),
+              let ms = Int(exactly: (seconds * 1000).rounded()), (-5000...5000).contains(ms) else { return false }
+        audioDelayMS = ms
+        return true
+    }
+
+    func setAudioDelay(milliseconds: Int) {
+        guard loaded, let engine, (-5_000...5_000).contains(milliseconds) else { return }
+        do {
+            try engine.set("audio-delay", String(Double(milliseconds) / 1000))
+            guard refreshAudioDelay(), audioDelayMS == milliseconds else { throw CoreError.invalidSetting }
+            mediaError = nil
+        } catch { mediaError = "未能调整声音时间。" }
+    }
+
+    func jump(to chapter: TVChapter) {
+        guard loaded, chapter.generation == generation, chapters.contains(chapter),
+              duration <= 0 || chapter.start < duration else { return }
+        seek(to: chapter.start)
     }
     #if DEBUG
     /// Validation builds only: the current audio path in Caches for devicectl.
@@ -227,26 +363,50 @@ import AppleCore
     private func isLocalFixture(_ playback: EmbyPlayback) -> Bool {
         fixtureMode && playback.url.isFileURL
     }
+    /// MPV may signal both EOF and end-file. Only natural completion can
+    /// advance and the same generation may request a successor only once.
+    private func reachedEnd() {
+        guard loaded, playback?.item["Type"].string == "Episode",
+              settings.value("video.autoNextEpisode") == "yes", let onAutoNext else { stop(); return }
+        timer?.invalidate(); timer = nil
+        advancing = true
+        let id = generation
+        advanceTask = Task { [weak self] in
+            guard self?.generation == id, !Task.isCancelled else { return }
+            await onAutoNext(id)
+            // No playable neighbour, or a failed request. A successful handoff
+            // has already replaced this generation and owns the presentation.
+            if self?.generation == id { self?.stop() }
+        }
+    }
     func stop() {
         stop(preservingPresentation: false)
     }
     private func stop(preservingPresentation: Bool) {
         let wasActive = active
+        // A successful handoff runs inside advanceTask. It still has to load
+        // the new episode's neighbours after replacing this engine.
+        if !preservingPresentation { advanceTask?.cancel() }
+        advanceTask = nil; advancing = false
         subtitles.reset()
+        introTask?.cancel(); introTask = nil
+        intro.clear(); introOffered = false; waitingForResume = false
+        pendingAudioID = nil; audioTracks = []; audioSnapshot = []; chapters = []; audioDelayMS = 0; mediaError = nil
         mappingTask?.cancel(); mappingTask = nil; danmaku?.clear(); danmaku = nil; danmakuEpoch &+= 1
         if let engine, let final = Double(engine.string("time-pos")), final.isFinite, final >= 0 { position = safeTime(final) }
         timer?.invalidate(); timer = nil; engine?.close(); engine = nil
         if wasActive, loaded, let playback, let client, !isLocalFixture(playback) {
-            let prior = reportTask, position = position, paused = paused
+            let prior = reportTask, position = position, paused = paused, rate = rate
             Task { [weak self] in
                 await prior?.value
-                try? await client.report(.stop, playback: playback, position: position, paused: paused)
+                try? await client.report(.stop, playback: playback, position: position, paused: paused, rate: rate)
                 self?.onStopReported?(playback.item, client)
             }
         }
         if wasActive, loaded, let playback { onStopped?(playback.item, position, duration) }
         generation = UUID(); reportTask = nil; reporting = false
         playback = nil; client = nil; loaded = false; buffering = false; notice = nil
+        rate = 1
         if !preservingPresentation { active = false }
         UIApplication.shared.isIdleTimerDisabled = false
         if wasActive { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
@@ -282,7 +442,9 @@ import AppleCore
     }
     private func stabilizeQuality(now: Double) {
         guard loaded, qualityPreset == "tv-balanced", effectiveQualityPreset == "tv-balanced", let engine else { return }
-        guard let reason = frameStability.observe(now: now, position: position,
+        // The guard compares media progress with wall time. A deliberate 4×
+        // rate must not be mistaken for a seek every 200 ms.
+        guard let reason = frameStability.observe(now: now, position: position / rate,
                 fps: Double(engine.string("estimated-vf-fps")),
                 renderDrops: Double(engine.string("frame-drop-count")),
                 decoderDrops: Double(engine.string("decoder-frame-drop-count")), paused: paused, buffering: buffering) else { return }

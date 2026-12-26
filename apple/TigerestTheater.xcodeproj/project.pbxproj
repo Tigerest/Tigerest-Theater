@@ -442,6 +442,24 @@
 			<key>fileRef</key>
 			<string>8BA29A3008F63FBD47FB56B7</string>
 		</dict>
+		<key>78BD7AA80C1D7D0BB98187CC</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>App/QuickPageHost.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>88D6F33DE5A46BA51F26C343</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>78BD7AA80C1D7D0BB98187CC</string>
+		</dict>
 		<key>E00B640A8BFBAB35463BF8E2</key>
 		<dict>
 			<key>isa</key>
@@ -920,6 +938,7 @@
 				<string>CFAB690FBFEDB01F175F75D1</string>
 				<string>D70AC1CAFF891EC05F90EA92</string>
 				<string>681D570F8347F0D499AF8C12</string>
+				<string>88D6F33DE5A46BA51F26C343</string>
 				<string>77FB5B6B87B252FF950EBBF6</string>
 				<string>37A6B38777EDBE5A7376DC3C</string>
 				<string>F93C911B286FE4163A8E9A1E</string>
@@ -982,6 +1001,59 @@
 			<array>
 				<string>38061E79F23A4A380D6B2C12</string>
 				<string>0653EBD8C58DF26E35D18332</string>
+				<string>00AC09683322207D4226C677</string>
+			</array>
+			<key>runOnlyForDeploymentPostprocessing</key>
+			<integer>0</integer>
+		</dict>
+		<key>46E2D701CD56CB6EEEED9D86</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>wrapper.framework</string>
+			<key>path</key>
+			<string>Generated/NativePages/iphoneos/TigerestPages.framework</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>00AC09683322207D4226C677</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>46E2D701CD56CB6EEEED9D86</string>
+		</dict>
+		<key>B3BDCEA267F18563ADD9448E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>46E2D701CD56CB6EEEED9D86</string>
+			<key>settings</key>
+			<dict>
+				<key>ATTRIBUTES</key>
+				<array>
+					<string>CodeSignOnCopy</string>
+					<string>RemoveHeadersOnCopy</string>
+				</array>
+			</dict>
+		</dict>
+		<key>000C9F18EFAED3CF041D43C7</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXCopyFilesBuildPhase</string>
+			<key>name</key>
+			<string>Embed Qt Quick</string>
+			<key>buildActionMask</key>
+			<integer>2147483647</integer>
+			<key>dstPath</key>
+			<string></string>
+			<key>dstSubfolderSpec</key>
+			<integer>10</integer>
+			<key>files</key>
+			<array>
+				<string>B3BDCEA267F18563ADD9448E</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<integer>0</integer>
@@ -1024,7 +1096,7 @@
 				<key>SDKROOT</key>
 				<string>iphoneos</string>
 				<key>SUPPORTED_PLATFORMS</key>
-				<string>iphoneos iphonesimulator</string>
+				<string>iphoneos</string>
 				<key>SUPPORTS_MACCATALYST</key>
 				<string>NO</string>
 				<key>CLANG_ENABLE_MODULES</key>
@@ -1079,13 +1151,20 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP DEBUG</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_PAGES DEBUG</string>
+				<key>ARCHS</key>
+				<string>arm64</string>
+				<key>FRAMEWORK_SEARCH_PATHS</key>
+				<array>
+					<string>$(inherited)</string>
+					<string>$(SRCROOT)/Generated/NativePages/iphoneos</string>
+				</array>
 				<key>ASSETCATALOG_COMPILER_APPICON_NAME</key>
 				<string>AppIcon</string>
 				<key>SWIFT_OBJC_BRIDGING_HEADER</key>
 				<string>NativePictureInPicture/TigerestPictureInPicture.h</string>
 				<key>ONLY_ACTIVE_ARCH</key>
-				<string>YES</string>
+				<string>NO</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
 				<string>-Onone</string>
 				<key>GCC_PREPROCESSOR_DEFINITIONS</key>
@@ -1119,7 +1198,7 @@
 				<key>SDKROOT</key>
 				<string>iphoneos</string>
 				<key>SUPPORTED_PLATFORMS</key>
-				<string>iphoneos iphonesimulator</string>
+				<string>iphoneos</string>
 				<key>SUPPORTS_MACCATALYST</key>
 				<string>NO</string>
 				<key>CLANG_ENABLE_MODULES</key>
@@ -1174,7 +1253,14 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_PAGES</string>
+				<key>ARCHS</key>
+				<string>arm64</string>
+				<key>FRAMEWORK_SEARCH_PATHS</key>
+				<array>
+					<string>$(inherited)</string>
+					<string>$(SRCROOT)/Generated/NativePages/iphoneos</string>
+				</array>
 				<key>ASSETCATALOG_COMPILER_APPICON_NAME</key>
 				<string>AppIcon</string>
 				<key>SWIFT_OBJC_BRIDGING_HEADER</key>
@@ -1218,6 +1304,7 @@
 				<string>05C78377BDB0B6342769023E</string>
 				<string>3CFB531B63424146A7338AEA</string>
 				<string>C2FFCD06FBE37B042DC2BBB3</string>
+				<string>000C9F18EFAED3CF041D43C7</string>
 			</array>
 			<key>buildRules</key>
 			<array/>
@@ -1460,7 +1547,7 @@
 				<key>SDKROOT</key>
 				<string>iphoneos</string>
 				<key>SUPPORTED_PLATFORMS</key>
-				<string>iphoneos iphonesimulator</string>
+				<string>iphoneos</string>
 				<key>SUPPORTS_MACCATALYST</key>
 				<string>NO</string>
 				<key>CLANG_ENABLE_MODULES</key>
@@ -1518,8 +1605,10 @@
 				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP DEBUG</string>
 				<key>TEST_TARGET_NAME</key>
 				<string>TigerestTheater</string>
+				<key>ARCHS</key>
+				<string>arm64</string>
 				<key>ONLY_ACTIVE_ARCH</key>
-				<string>YES</string>
+				<string>NO</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
 				<string>-Onone</string>
 			</dict>
@@ -1551,7 +1640,7 @@
 				<key>SDKROOT</key>
 				<string>iphoneos</string>
 				<key>SUPPORTED_PLATFORMS</key>
-				<string>iphoneos iphonesimulator</string>
+				<string>iphoneos</string>
 				<key>SUPPORTS_MACCATALYST</key>
 				<string>NO</string>
 				<key>CLANG_ENABLE_MODULES</key>
@@ -1609,6 +1698,8 @@
 				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP</string>
 				<key>TEST_TARGET_NAME</key>
 				<string>TigerestTheater</string>
+				<key>ARCHS</key>
+				<string>arm64</string>
 				<key>ONLY_ACTIVE_ARCH</key>
 				<string>NO</string>
 				<key>SWIFT_OPTIMIZATION_LEVEL</key>
@@ -1757,6 +1848,7 @@
 				<string>43A0510670D1271895546F76</string>
 				<string>339C3C77D4AEE813549FB71A</string>
 				<string>8BA29A3008F63FBD47FB56B7</string>
+				<string>78BD7AA80C1D7D0BB98187CC</string>
 				<string>E00B640A8BFBAB35463BF8E2</string>
 				<string>2DEAE82326365A1243C0B004</string>
 				<string>51576657CDBAAF22ED43C8EF</string>
@@ -1779,6 +1871,7 @@
 				<string>02BFCDCBDC3688A5618F453C</string>
 				<string>9BC62AAE58B9A8635370DDCF</string>
 				<string>C6E8BC90E309B5CA4E00D99C</string>
+				<string>46E2D701CD56CB6EEEED9D86</string>
 				<string>D2BBEBF7DCF58FE69B1CA3EA</string>
 				<string>50FBADD80A6C77D235D8812D</string>
 				<string>003649948865E6EFE67E93E4</string>

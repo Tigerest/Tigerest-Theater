@@ -17,7 +17,9 @@ T.AbstractButton {
     readonly property bool list: pane.list
     readonly property bool small: pane.stillWidth < 200
     readonly property bool gone: row.kind === "missing" || row.kind === "unaired"
-    readonly property bool hot: enabled && !Ui.busy && (hovered || visualFocus)
+    readonly property bool preview: pane.page.touchKey === objectName
+    readonly property bool marked: preview || (!!row.current && !pane.page.touchKey)
+    readonly property bool hot: enabled && !Ui.busy && (preview || (!Kit.touchInput && hovered) || visualFocus)
     property alias picture: still
     signal menuWanted(point at)
 
@@ -29,7 +31,8 @@ T.AbstractButton {
     objectName: "episode-" + (row.id || "")
     Accessible.role: Accessible.Button
     Accessible.name: row.say || ""
-    onClicked: pane.open(card)
+    onClicked: if (pane.page.confirmCard(objectName, marked)) pane.open(card)
+    onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
     onMenuWanted: at => pane.menuOf(card, at)
     onActiveFocusChanged: if (activeFocus) pane.at = index
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
@@ -49,7 +52,7 @@ T.AbstractButton {
     Behavior on leanX { NumberAnimation { duration: Theme.time(180, "move"); easing.type: Easing.OutCubic } }
     Behavior on leanY { NumberAnimation { duration: Theme.time(180, "move"); easing.type: Easing.OutCubic } }
     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => card.menuWanted(point.position) }
+    TapHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus; acceptedButtons: Qt.RightButton; onTapped: point => card.menuWanted(point.position) }
 
     // From the grid to the list and back the still grows from the size it had.
     property real grows: 1
@@ -80,7 +83,7 @@ T.AbstractButton {
                 brightness: (card.gone ? .5 : 1) * (1 - .16 * card.lifted * (card.row.play ? 1 : 0)); saturation: card.gone ? .35 : 1
                 shadow: Qt.rgba(0, 0, 0, .22 + .4 * card.lifted); shadowBlur: 12 + 26 * card.lifted; shadowAt: Qt.point(0, 4 + 10 * card.lifted)
                 progress: card.row.percent > 0 ? Math.min(1, card.row.percent / 100) : -1; progressHeight: 4; progressFrom: Theme.accentDeep; progressTo: Theme.accentHi
-                ring: card.visualFocus || card.row.current ? Theme.accent : "#00000000"; ringWidth: 2; ringGap: 2
+                ring: card.visualFocus || card.marked ? Theme.accent : "#00000000"; ringWidth: 2; ringGap: 2
             }
             Item {
                 anchors.fill: parent
@@ -126,10 +129,15 @@ T.AbstractButton {
                 }
                 Loader {
                     active: card.lifted > .01 && !!card.row.play
+                    // On touch the second tap at the centre still opens the
+                    // episode. Only the explicit play button starts playback.
                     anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: card.preview ? (parent.width - width) / 2 - 6 : 0
+                    anchors.verticalCenterOffset: card.preview ? (height - parent.height) / 2 + 6 : 0
                     opacity: card.lifted; scale: .7 + .3 * card.lifted
                     sourceComponent: Press {
                         objectName: "play-" + card.row.id
+                        enabled: card.hot
                         width: card.small ? 42 : 52; height: width; focusPolicy: Qt.NoFocus; tip: (card.row.percent > 0 ? "继续播放" : "播放") + (card.row.number ? "第 " + card.row.number + " 集" : "")
                         background: Rectangle { radius: width / 2; color: parent.hovered ? Theme.play : "#d910131a"; border { width: parent.hovered ? 0 : 1; color: "#33ffffff" } Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
                         contentItem: Item {

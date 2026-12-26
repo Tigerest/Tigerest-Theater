@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate the deterministic Xcode project without a package-manager dependency."""
-import hashlib, plistlib, json, subprocess, os
+import argparse, hashlib, plistlib, json, subprocess, os
 from pathlib import Path
+from prepare_native_pages import prepare, validate_framework
 from sync_resources import sync
 ROOT = Path(__file__).resolve().parents[1]
 objects = {}
@@ -13,9 +14,24 @@ def file(path, kind):
 def configurations(name, settings):
     configs=[]
     for mode in ['Debug','Release']:
-        configs.append(obj(name+mode,'XCBuildConfiguration',name=mode,**({'baseConfigurationReference':file('Local.xcconfig','text.xcconfig')} if name != 'project' else {}),buildSettings={**settings,'ONLY_ACTIVE_ARCH':'YES' if mode=='Debug' else 'NO','SWIFT_OPTIMIZATION_LEVEL':'-Onone' if mode=='Debug' else '-O', **({'SWIFT_ACTIVE_COMPILATION_CONDITIONS':settings.get('SWIFT_ACTIVE_COMPILATION_CONDITIONS','')+' DEBUG'} if mode=='Debug' else {}), **({'GCC_PREPROCESSOR_DEFINITIONS':'$(inherited) TIGEREST_RIFE_TIMING=1'} if mode=='Debug' and name=='app' else {})}))
+        active = 'YES' if mode == 'Debug' and 'ARCHS' not in settings else 'NO'
+        configs.append(obj(name+mode,'XCBuildConfiguration',name=mode,**({'baseConfigurationReference':file('Local.xcconfig','text.xcconfig')} if name != 'project' else {}),buildSettings={**settings,'ONLY_ACTIVE_ARCH':active,'SWIFT_OPTIMIZATION_LEVEL':'-Onone' if mode=='Debug' else '-O', **({'SWIFT_ACTIVE_COMPILATION_CONDITIONS':settings.get('SWIFT_ACTIVE_COMPILATION_CONDITIONS','')+' DEBUG'} if mode=='Debug' else {}), **({'GCC_PREPROCESSOR_DEFINITIONS':'$(inherited) TIGEREST_RIFE_TIMING=1'} if mode=='Debug' and name=='app' else {})}))
     return obj(name+'config','XCConfigurationList',buildConfigurations=configs,defaultConfigurationIsVisible=0,defaultConfigurationName='Release')
-def generate():
+def generate(simulator=False, web_only=False, qt_ios=None, simulator_arch=None):
+    objects.clear()
+    sdk = 'iphonesimulator' if simulator else 'iphoneos'
+    pages = f'Generated/NativePages/{sdk}/TigerestPages.framework'
+    arch = None
+    # A failed native preparation must leave the last usable project intact.
+    if not web_only:
+        try:
+            if qt_ios:
+                arch = prepare(qt_ios, simulator, simulator_arch)
+            else:
+                arch = validate_framework(ROOT/pages, simulator, simulator_arch if simulator else 'arm64')
+        except ValueError as error:
+            raise SystemExit(f'{error}\n请设置 QT_IOS_ROOT 或传入 --qt-ios 重新构建 {sdk} 原生页面。'
+                             '仅调试网页时请显式传入 --web-only。') from error
     existing=ROOT/'TigerestTheater.xcodeproj/project.pbxproj'
     local=ROOT/'Local.xcconfig'
     if existing.exists():
@@ -28,7 +44,7 @@ def generate():
     sync(ROOT/'Generated/Web')
     sources=[];files=[]
     for path in sorted((ROOT/'App').rglob('*.swift')):
-        relative=str(path.relative_to(ROOT));ref=file(relative,'sourcecode.swift');files.append(ref)
+        relative=path.relative_to(ROOT).as_posix();ref=file(relative,'sourcecode.swift');files.append(ref)
         sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
     assets=file('Generated/Web','folder');files.append(assets)
     resource=obj('web-res','PBXBuildFile',fileRef=assets)
@@ -52,19 +68,19 @@ def generate():
     if native_rife:
         native_sources=[*sorted((ROOT/'NativeRIFE').glob('*.c')),*sorted((ROOT/'NativeRIFE').glob('*.mm')),*([] if native_filters else [ROOT/'Generated/NativeRIFE/user_filters.c']),*[ROOT.parent/'src/player/interpolation'/f'{name}.mm' for name in ['RifeEngine','RifeMetalWarp','RifeCoarseMetal']]]
         for path in native_sources:
-            relative=os.path.relpath(path,ROOT)
+            relative=Path(os.path.relpath(path,ROOT)).as_posix()
             ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.cpp.objcpp');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
         ref=file('Generated/RifeModel','folder');files.append(ref);resources.append(obj('rife-model-resource','PBXBuildFile',fileRef=ref))
     if native_filters:
         registry=ROOT/'Generated/NativeFilters'/('user_filters_ios_rife.c' if native_rife else 'user_filters_ios.c')
         for path in [ROOT/'NativeInterpolation/vf_tigerest_vtfi.c',ROOT/'NativeInterpolation/TigerestVTInterpolator.m',registry]:
-            relative=os.path.relpath(path,ROOT)
+            relative=Path(os.path.relpath(path,ROOT)).as_posix()
             ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
     # Picture in picture: our copy of mpv's vo.c links before the archive's.
     native_pip=(ROOT/'Generated/NativeFilters/mpv/video/out/vo_tigerest.c').exists()
     if native_pip:
         for path in [ROOT/'NativePictureInPicture/TigerestPictureInPicture.m',ROOT/'NativePictureInPicture/TigerestSubtitleBlend.c',ROOT/'Generated/NativeFilters/mpv/video/out/vo_tigerest.c']:
-            relative=os.path.relpath(path,ROOT)
+            relative=Path(os.path.relpath(path,ROOT)).as_posix()
             ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
     phases=[obj('srcphase' ,'PBXSourcesBuildPhase',buildActionMask=2147483647,files=sources,runOnlyForDeploymentPostprocessing=0),obj('resphase','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resources,runOnlyForDeploymentPostprocessing=0),obj('frameworkphase','PBXFrameworksBuildPhase',buildActionMask=2147483647,files=[obj(x+'link','PBXBuildFile',productRef=x) for x in libs],runOnlyForDeploymentPostprocessing=0)]
     settings={'PRODUCT_NAME':'TigerestTheater','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.universal','INFOPLIST_FILE':'Config/Info.plist','SWIFT_VERSION':'5.0','IPHONEOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'1,2','CODE_SIGN_STYLE':'Automatic','SDKROOT':'iphoneos','SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','SUPPORTS_MACCATALYST':'NO','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
@@ -76,10 +92,26 @@ def generate():
         conditions=' '.join((['RIFE_NATIVE'] if native_rife else [])+(['NATIVE_VTFI'] if native_filters else [])+(['NATIVE_PIP'] if native_pip else []))
         frameworks=(' -framework CoreML -framework Metal' if native_rife else '')+(' -framework VideoToolbox -framework CoreMedia -framework CoreVideo' if native_filters else '')
         settings.update({'HEADER_SEARCH_PATHS':include,'HEADER_SEARCH_PATHS[sdk=iphoneos*]':include+[f'$(SRCROOT)/{generated}/device'],'HEADER_SEARCH_PATHS[sdk=iphonesimulator*]':include+[f'$(SRCROOT)/{generated}/simulator'],'CLANG_CXX_LANGUAGE_STANDARD':'c++17','CLANG_ENABLE_OBJC_ARC':'YES','GCC_C_LANGUAGE_STANDARD':'gnu11','OTHER_LDFLAGS':'$(inherited)'+frameworks,'SWIFT_ACTIVE_COMPILATION_CONDITIONS':'$(inherited) '+conditions})
-    target=obj('app' ,'PBXNativeTarget',name='TigerestTheater',productName='TigerestTheater',productReference=product,productType='com.apple.product-type.application',buildConfigurationList=configurations('app',{**settings,'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon',**({'SWIFT_OBJC_BRIDGING_HEADER':'NativePictureInPicture/TigerestPictureInPicture.h'} if native_pip else {})}),buildPhases=phases,buildRules=[],dependencies=[],packageProductDependencies=libs)
+    if not web_only:
+        # The app and its UI test runner must use the same single SDK/slice.
+        settings.update(SDKROOT=sdk, SUPPORTED_PLATFORMS=sdk, ARCHS=arch)
+    app_settings = dict(settings)
+    if not web_only:
+        reference = file(pages, 'wrapper.framework')
+        files.append(reference)
+        link = obj('pages-link', 'PBXBuildFile', fileRef=reference)
+        objects[phases[2]]['files'].append(link)
+        embed = obj('pages-embed', 'PBXBuildFile', fileRef=reference,
+                    settings={'ATTRIBUTES': ['CodeSignOnCopy', 'RemoveHeadersOnCopy']})
+        phases.append(obj('pages-copy', 'PBXCopyFilesBuildPhase', name='Embed Qt Quick',
+                          buildActionMask=2147483647, dstPath='', dstSubfolderSpec=10,
+                          files=[embed], runOnlyForDeploymentPostprocessing=0))
+        app_settings['FRAMEWORK_SEARCH_PATHS'] = ['$(inherited)', f'$(SRCROOT)/Generated/NativePages/{sdk}']
+        app_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = settings.get('SWIFT_ACTIVE_COMPILATION_CONDITIONS', '$(inherited)') + ' NATIVE_PAGES'
+    target=obj('app' ,'PBXNativeTarget',name='TigerestTheater',productName='TigerestTheater',productReference=product,productType='com.apple.product-type.application',buildConfigurationList=configurations('app',{**app_settings,'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon',**({'SWIFT_OBJC_BRIDGING_HEADER':'NativePictureInPicture/TigerestPictureInPicture.h'} if native_pip else {})}),buildPhases=phases,buildRules=[],dependencies=[],packageProductDependencies=libs)
     testFiles=[]
     for path in sorted((ROOT/'UITests').glob('*.swift')):
-        relative=str(path.relative_to(ROOT));ref=file(relative,'sourcecode.swift');files.append(ref);testFiles.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
+        relative=path.relative_to(ROOT).as_posix();ref=file(relative,'sourcecode.swift');files.append(ref);testFiles.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
     # Device tests also run AppleCore logic (release feed signatures) with the desktop fixtures.
     testCore=obj('testcorelib','XCSwiftPackageProductDependency',productName='AppleCore',package=core)
     testResources=[]
@@ -99,4 +131,14 @@ def generate():
     def ref(ident,name,product):return f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{ident}" BuildableName="{product}" BlueprintName="{name}" ReferencedContainer="container:TigerestTheater.xcodeproj"/>'
     app=ref(target,'TigerestTheater','TigerestTheater.app');test=ref(testTarget,'TigerestUITests','TigerestUITests.xctest')
     (schemes/'TigerestTheater.xcscheme').write_text(f'''<?xml version="1.0" encoding="UTF-8"?><Scheme LastUpgradeVersion="2700" version="1.3"><BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">{app}</BuildActionEntry></BuildActionEntries></BuildAction><TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables><TestableReference skipped="NO">{test}</TestableReference></Testables></TestAction><LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugServiceExtension="internal" allowLocationSimulation="YES" enableGPUValidationMode="0"><BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable></LaunchAction><ProfileAction buildConfiguration="Release"><BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable></ProfileAction><AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/></Scheme>''')
-if __name__=='__main__':generate()
+    return arch
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--simulator', action='store_true')
+    parser.add_argument('--qt-ios', default=os.environ.get('QT_IOS_ROOT'))
+    parser.add_argument('--simulator-arch', choices=['arm64', 'x86_64'])
+    parser.add_argument('--web-only', action='store_true')
+    arguments = parser.parse_args()
+    generate(arguments.simulator, arguments.web_only, arguments.qt_ios, arguments.simulator_arch)

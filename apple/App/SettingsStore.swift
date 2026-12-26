@@ -27,7 +27,7 @@ import AppleCore
     private var supported: [String: Set<String>] = [
         "home": ["displayOrder", "summaryEntry", "themeSongs", "libraryLayout"],
         "appearance": ["accent"],
-        "main": ["checkForUpdates", "localSearch", "animeWall", "animeMetadata", "enableMPV", "allowBrowserZoom", "userWebClient", "serverConnectionMode", "knownServers", "onboardingTour"],
+        "main": ["checkForUpdates", "nativePages", "localSearch", "animeWall", "animeMetadata", "enableMPV", "allowBrowserZoom", "userWebClient", "serverConnectionMode", "knownServers", "onboardingTour"],
         "audio": ["channels", "normalize"],
         "video": ["aiRife", "nativeInterpolation", "nativeInterpolationTarget", "autoPictureInPicture", "hardwareDecoding", "deinterlace", "cache", "aspect", "sync_mode", "default_playback_speed", "audio_delay.normal", "force_transcode_hevc", "force_transcode_4k", "force_transcode_av1", "force_transcode_hdr", "force_transcode_hi10p", "force_transcode_dovi", "always_force_transcode", "allow_transcode_to_hevc", "prefer_transcode_to_h265"],
         "mpv": ["shaderPreset", "enableDanmaku", "audioLanguage", "subtitleLanguage", "cachePause", "deband", "toneMapping", "targetColorspaceHint",
@@ -40,6 +40,10 @@ import AppleCore
     ]
     init(directory: URL) throws {
         file = directory.appending(path: "settings.json")
+        #if !NATIVE_PAGES
+        supported["main"]?.remove("nativePages")
+        hidden["main", default: []].insert("nativePages")
+        #endif
         #if !RIFE_NATIVE
         supported["video"]?.remove("aiRife")
         #endif
@@ -114,6 +118,19 @@ import AppleCore
         policy = SettingsPolicy(defaults: values)
         if let saved = try? JSONDecoder().decode([String: [String: JSONValue]].self, from: Data(contentsOf: file)) {
             for (section, entries) in saved { for (key, value) in entries { if supported[section]?.contains(key) == true, let valid = try? policy.validate(section: section, key: key, value: value) { values[section]?[key] = valid } } }
+            #if !NATIVE_PAGES
+            // The fallback build hides the switch, but saving other settings
+            // must not undo the user's choice for their next Qt build.
+            if let enabled = saved["main"]?["nativePages"]?.bool {
+                values["main"]?["nativePages"] = .bool(enabled)
+            }
+            #endif
+        }
+        // DOM fixtures exercise the fallback renderer explicitly. Their test
+        // profile is independent of the installed app and its preferences.
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing"),
+           ProcessInfo.processInfo.environment["TIGEREST_WEB_FIXTURE"] == "1" {
+            values["main"]?["nativePages"] = .bool(false)
         }
         // Migrate the earlier iPad-only picker once. Thereafter the shared key
         // is authoritative, including reset and profile switching.

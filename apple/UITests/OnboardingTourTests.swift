@@ -13,6 +13,7 @@ final class OnboardingTourTests: XCTestCase {
     @MainActor private func launch(_ progress: String, keepProfile: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchEnvironment["TIGEREST_WEB_FIXTURE"] = "1"
         app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES", "-TigerestOnboardingTour", progress]
             + (keepProfile ? ["--ui-testing-keep-profile"] : [])
         app.launch()

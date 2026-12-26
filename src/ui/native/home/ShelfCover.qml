@@ -26,6 +26,7 @@ Cover {
     dot: modelData.dot === true; dotColor: Theme.unread
     progress: filled
     chosen: mine
+    touchPreview: Kit.touchInput && mine
     ringed: false
     Accessible.name: modelData.label || modelData.name || ""
 
@@ -45,17 +46,16 @@ Cover {
 
     opacity: host ? host.seen(index) : 1
     // The pointer by itself: a cover with the ring is hot before it comes.
-    readonly property bool pointed: hot && hovered
+    readonly property bool pointed: hot && hovered && !Kit.touchInput
     onPointedChanged: if (host) host.look(modelData.id, pointed)
     // The keyboard came here: Tab goes on past the edge, and the row with it. Not when visualFocus alone changes: the window is the
     // active one again and shows the ring where it was (markFocus in webview.qml), nobody moved.
     onActiveFocusChanged: if (host && activeFocus) { host.reached(index); if (visualFocus) { host.look(modelData.id, true, true); host.rail.reveal(index) } }
     HoverHandler { id: rests; onPointChanged: if (cover.host && cover.host.still) cover.host.nudge(rests.point.scenePosition) }
-    property bool touched: false                   // by a finger
-    PointHandler { id: finger; acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus }
-    onPressed: touched = finger.active
+    property bool previewOnly: false
+    onPressed: previewOnly = Kit.touchInput && !mine
     onClicked: if (host) host.pressed(modelData.id, cover)
-    onPressAndHold: if (host && touched) host.menuAsked(modelData.id, cover, Qt.point(pressX, pressY))
+    onPressAndHold: if (host && Kit.touchInput) host.menuAsked(modelData.id, cover, Qt.point(pressX, pressY))
     onMenuWanted: at => { if (host) host.menuAsked(modelData.id, cover, at) }
 
     over: [
@@ -76,10 +76,10 @@ Cover {
         width: 40; height: 40
         focusPolicy: Qt.NoFocus
         tip: cover.modelData.resumeText || ""
-        enabled: cover.resumes
+        enabled: cover.resumes && !cover.away && cover.hot
         visible: opacity > 0
-        opacity: cover.resumes && cover.hot && !cover.away ? 1 : 0
-        scale: down ? give : cover.hot ? 1 : .7
+        opacity: enabled ? 1 : 0
+        scale: down ? give : enabled ? 1 : .7
         background: Picture { radius: 20; color: go.hot ? Theme.accent : Theme.play; shadow: "#80000000"; shadowBlur: 16; shadowAt: Qt.point(0, 4) }
         contentItem: Item { Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; width: 20; height: 20; name: "play"; color: Theme.playInk } }
         onClicked: if (cover.host) cover.host.play(cover.modelData.id)

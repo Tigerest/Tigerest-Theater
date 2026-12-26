@@ -31,6 +31,20 @@ test('a new or previously visited server reads the current home layout before re
     await open('a');
 });
 
+test('native page choice follows the host after switching servers, including pre-3.4.1 snapshots', async () => {
+    const shell = fs.readFileSync(__dirname + '/../native/nativeshell.js', 'utf8');
+    const bootstrap = shell.slice(shell.indexOf('let rawSettings ='), shell.indexOf('window.initCompleted = new Promise'));
+    for (const stale of [{}, {nativePages: false}]) {
+        const context = {jmpInfo: {settings: {main: {nativePages: true}}},
+            sessionStorage: {getItem: key => key === 'settings' ? JSON.stringify({main: stale}) : null, setItem() {}},
+            createApi: async () => ({settings: {value: async (_, key) => key === 'nativePages' ? true : ''}})};
+        context.window = context;
+        vm.runInNewContext(bootstrap, context);
+        await context.apiPromise;
+        assert.equal(context.jmpInfo.settings.main.nativePages, true);
+    }
+});
+
 function modules(accountPages) {
     const registrations = new Map();
     // Drive the route list from the shared catalog so a newly exposed page

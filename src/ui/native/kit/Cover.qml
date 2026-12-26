@@ -25,7 +25,8 @@ T.AbstractButton {
     property alias picture: art
     property alias over: extras.data               // more on the picture
     readonly property real pictureHeight: Math.round(width / aspect)
-    readonly property bool hot: enabled && !Ui.busy && (hovered || visualFocus)
+    property bool touchPreview: false
+    readonly property bool hot: enabled && !Ui.busy && (touchPreview || (!Kit.touchInput && hovered) || visualFocus)
     signal menuWanted(point at)
     signal play()
 
@@ -51,7 +52,7 @@ T.AbstractButton {
     Behavior on leanY { NumberAnimation { duration: Theme.time(150, "play"); easing.type: Easing.OutCubic } }
 
     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => cover.menuWanted(point.position) }
+    TapHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus; acceptedButtons: Qt.RightButton; onTapped: point => cover.menuWanted(point.position) }
 
     background: null
     contentItem: Item {
@@ -103,6 +104,7 @@ T.AbstractButton {
             }
             Press {
                 visible: opacity > 0
+                enabled: cover.hot
                 opacity: cover.playable && cover.hot && !cover.away ? 1 : 0
                 anchors.centerIn: parent
                 width: 52; height: 52; focusPolicy: Qt.NoFocus; tip: "播放"

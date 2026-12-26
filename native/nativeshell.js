@@ -273,6 +273,7 @@ if (sectionsFromStorage) {
 }
 
 let rawSettings = {};
+const offersNativePages = typeof jmpInfo.settings?.main?.nativePages === 'boolean';
 Object.assign(rawSettings, jmpInfo.settings);
 const settingsFromStorage = window.sessionStorage.getItem('settings');
 if (settingsFromStorage) {
@@ -298,6 +299,14 @@ window.apiPromise = createApi().then(async api => {
         for (const key of ['userWebClient', 'serverConnectionMode']) {
             const value = await api.settings.value('main', key);
             if (typeof value === 'string') rawSettings.main[key] = value;
+        }
+        // The per-origin snapshot can predate this switch, or another server
+        // may have changed it since the last visit.
+        if (offersNativePages) {
+            try {
+                const current = await api.settings.value('main', 'nativePages');
+                if (typeof current === 'boolean') rawSettings.main.nativePages = current;
+            } catch { /* Hosts with an older settings API keep their injected value. */ }
         }
         // Hosts without the remembered-server setting keep working without it.
         if ('knownServers' in rawSettings.main) {

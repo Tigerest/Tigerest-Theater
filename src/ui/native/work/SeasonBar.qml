@@ -43,6 +43,7 @@ Item {
             tip: "选择季"
             waiting: bar.page.reading.length > 0 && bar.page.slowRead
             onClicked: Ui.menu(pill, bar.list.map(one => ({id: one.id, text: one.text, checked: one.id === bar.chosen, note: one.seen ? "已看完" : one.unwatched ? one.unwatched + " 集未看" : ""})), id => bar.page.season(id))
+            onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
             onMenuWanted: at => { if (bar.current) bar.menuOf(pill, bar.current, at) }
         }
         Item {
@@ -77,6 +78,7 @@ Item {
                         tip: what.seen ? "已看完" : what.unwatched ? what.unwatched + " 集未看" : ""
                         Accessible.role: Accessible.RadioButton; Accessible.checked: on
                         onClicked: bar.page.season(modelData)
+                        onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
                         onMenuWanted: at => bar.menuOf(season, what, at)
                         background: Rectangle { radius: Theme.radius.item; color: season.on ? "#00ffffff" : season.hot ? "#26ffffff" : "#14ffffff"; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
                         contentItem: Item { Label { anchors.centerIn: parent; text: season.what.text; font.pixelSize: 14; weight: season.on ? Font.DemiBold : Font.Medium; color: season.on ? Theme.ink : season.hot ? Theme.text : "#d6dce8"; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } } }

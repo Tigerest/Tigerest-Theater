@@ -40,6 +40,19 @@ FocusScope {
     property string layout: "grid"
     property string target: ""                     // the episode one would look for in a long season
     property string tab: ""
+    // Keep the preview on the work, not on a delegate that a scrolling grid
+    // can reuse for a different episode or person.
+    property string touchKey: ""
+    function confirmCard(key, marked) {
+        if (!Kit.touchInput || marked || !key) return true;
+        touchKey = key;
+        return false;
+    }
+    onTabChanged: touchKey = ""
+    Connections {
+        target: Kit
+        function onTouchInputChanged() { if (!Kit.touchInput) page.touchKey = "" }
+    }
     property var visited: ({})                     // tabs that have been looked at
     property string reading: ""                    // a season that was asked for
     property bool failedSeason: false
@@ -124,6 +137,7 @@ FocusScope {
         if (said.season === reading || said.state === "failed") reading = "";
         if (said.season || said.rows.length) missed = "";
         if (moved) rowsBefore = rows;
+        if (touchKey.startsWith("episode-") && !fresh[touchKey.slice(8)]) touchKey = "";
         const changed = moved ? null : ids.filter(id => news[id]);
         rows = fresh; page.ids = ids;
         const told = Object.assign({}, said); delete told.rows;
@@ -194,6 +208,7 @@ FocusScope {
         const id = view.itemId || "";
         // What was asked for in the view before is not answered any more: it is asked for again.
         if (view.viewId !== viewBefore) {
+            touchKey = "";
             viewBefore = view.viewId;
             if (reading) reading = "";
             const left = {}; let some = false;

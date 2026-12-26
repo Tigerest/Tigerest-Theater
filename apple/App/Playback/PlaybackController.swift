@@ -14,6 +14,10 @@ import AppleCore
     private(set) var engine: MPVEngine?
     private(set) var danmakuEpoch: UInt64 = 0
     private var state = PlaybackState(), temporary = TemporarySpeed(), watchdog = PlaybackWatchdog()
+    private var intro = IntroSkip()
+    private var hasPlaybackClock = false
+    private var lastViewerInput: TimeInterval?
+    @Published private(set) var showSkipIntro = false
     private var timer: Timer?, startSeconds = 0.0, loaded = false, openingUntil = 0.0
     private var audio: JSONValue = .number(1), subtitle: JSONValue = .number(-1)
     private var preferredVolume = 100.0, preferredMuted = false
@@ -138,6 +142,10 @@ import AppleCore
             if video { orientation.begin() }
             if video { model.danmaku.autoMatch(metadata["metadata"],mediaURL:URL(string:url)) }
             emit("windowVisible", [.bool(video)]); emit("onMetaData", [metadata, .string(url)])
+        case "setIntroSkip":
+            guard presented, model.offlinePlayback == nil else { return .bool(false) }
+            let target = intro.set(arg(0), time: introTime)
+            applyIntro(target)
         case "showMessage":
             guard let text = arg(0).string, text.utf8.count <= 8192 else { throw CoreError.invalidRequest }
             // Argument-array command: room/member text cannot become an mpv command.
@@ -184,12 +192,42 @@ import AppleCore
         }
         return .bool(true)
     }
+    /// Emby's inactivity timer cannot see touches on top of the video. Send its
+    /// ordinary input signal, coalesced like the desktop and Android players.
+    func viewerInput() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard presented, model.offlinePlayback == nil,
+              lastViewerInput.map({ now - $0 >= 60 }) ?? true else { return }
+        lastViewerInput = now
+        model.bridge.emit("input", "hostInput", [.array([.string("unknown")])])
+    }
+    /// Before the first playback restart a resume seek may still be pending.
+    /// A missing mpv clock must never look like the beginning of the intro.
+    private var introTime: Double? {
+        guard presented, loaded, hasPlaybackClock, let engine, !engine.flag("seeking"),
+              let time = Double(engine.string("time-pos")), time.isFinite else { return nil }
+        return time
+    }
+    private func applyIntro(_ target: Double?) {
+        if showSkipIntro != intro.button { showSkipIntro = intro.button }
+        guard let target, presented else { return }
+        do { try dispatch("seekTo", [.number(target * 1000)]) }
+        catch { notice = "跳过片头失败" }
+    }
+    func skipIntro() {
+        guard !locked, showSkipIntro, let time = introTime else { return }
+        viewerInput()
+        // Recheck the marker. A drag beyond it may have just completed.
+        let target = intro.decide(time) ?? intro.skip()
+        applyIntro(target)
+    }
     private func tick() {
         #if DEBUG
         writeValidationDiagnostics()
         #endif
         guard let engine, state.active else { return }
         let generation = state.generation
+        var restarted = false
         for event in engine.events() {
             switch event {
             case .loaded:
@@ -206,6 +244,8 @@ import AppleCore
                 // Reset with the newly observed playback position, never with
                 // the stale position present when an asynchronous seek starts.
                 danmakuEpoch &+= 1
+                hasPlaybackClock = true
+                restarted = true
             case .ended: finish(generation); return
             case .failed: fail("无法播放此媒体，请检查格式和网络"); return
             }
@@ -219,11 +259,16 @@ import AppleCore
         }
         if nextDuration != duration { duration = nextDuration; emit("updateDuration", [.number(duration * 1000)]) }
         if nextRate > 0, nextRate != rate { rate = nextRate; emit("playbackRateChanged", [.number(rate)]) }
-        let nextPosition = max(0, engine.number("time-pos")), nextBuffering = engine.flag("paused-for-cache") || !loaded
+        let clock = Double(engine.string("time-pos"))
+        let nextPosition = max(0, clock ?? 0), nextBuffering = engine.flag("paused-for-cache") || !loaded
         let nextTracks = engine.json("track-list").array ?? []
         if nextPosition != position { position = nextPosition }
         if nextBuffering != buffering { buffering = nextBuffering }
         if nextTracks != tracks { tracks = nextTracks; refreshPictureInPicture() }
+        if loaded, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
+            let target = restarted ? intro.restarted(clock) : intro.decide(clock)
+            applyIntro(target)
+        }
         emit("positionUpdate", [.number(position * 1000)]); emit("buffering", [.number(buffering ? 0 : 100)])
         if loaded, !dynamicRangeReported {
             let video = nextTracks.first { $0["type"].string == "video" && $0["selected"].bool == true }
@@ -300,6 +345,7 @@ import AppleCore
     /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
+        intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
         model.diagnostics.record("info", "Player stop; notify=" + String(notify))
         if let (coordinator,id)=model.offlinePlayback {
             // Closed in the last half second counts as watched, as on the TV.

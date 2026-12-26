@@ -11,7 +11,8 @@ T.AbstractButton {
     property bool cell: false                      // years, quarters, days: a box with the number below
     property bool lone: false
     readonly property bool on: modelData.on === true
-    readonly property bool none: !on && !modelData.count
+    readonly property bool counted: modelData.count >= 0
+    readonly property bool none: !on && modelData.count === 0
     readonly property bool hot: hovered || visualFocus
     readonly property real radius: 6
     signal picked()
@@ -25,7 +26,7 @@ T.AbstractButton {
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
     Accessible.role: Accessible.CheckBox
-    Accessible.name: text + (modelData.hint ? "，" + modelData.hint : "") + "，" + (modelData.count || 0) + " 部"
+    Accessible.name: text + (modelData.hint ? "，" + modelData.hint : "") + (counted ? "，" + modelData.count + " 部" : "")
     Accessible.checked: on
     Behavior on scale { NumberAnimation { duration: Theme.time(option.down ? 80 : 240, "move"); easing { type: Easing.OutBack; overshoot: 1.6 } } }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -52,7 +53,7 @@ T.AbstractButton {
             id: name
             readonly property real most: option.cell ? parent.width - 6 : parent.width - 10 - 9 - many.implicitWidth - 6
             x: option.cell ? Math.round((parent.width - width) / 2) : 10
-            y: option.cell ? 4 : 0; height: option.cell ? 18 : parent.height
+            y: option.cell && option.counted ? 4 : 0; height: option.cell && option.counted ? 18 : parent.height
             width: Math.min(implicitWidth, most)
             text: option.text
             font.pixelSize: Theme.size.small
@@ -68,12 +69,12 @@ T.AbstractButton {
             id: many
             x: option.cell ? Math.round((parent.width - width) / 2) : parent.width - width - 9
             y: option.cell ? 20 : 0; height: option.cell ? 13 : parent.height
-            text: option.modelData.count === undefined ? "" : option.modelData.count
+            text: option.counted ? option.modelData.count : ""
             font.pixelSize: option.cell ? 10 : 11
             color: option.on ? Theme.fade(Theme.accentHi, .8) : Theme.faint
         }
     }
-    readonly property string tip: name.truncated || modelData.hint ? (modelData.label || "") + (modelData.hint ? "（" + modelData.hint + "）" : "") + "：" + (modelData.count || 0) + " 部" : ""
+    readonly property string tip: name.truncated || modelData.hint ? text + (modelData.hint ? "（" + modelData.hint + "）" : "") + (counted ? "：" + modelData.count + " 部" : "") : ""
     onHoveredChanged: if (hovered && tip) rest.restart(); else { rest.stop(); Ui.hideTip(option) }
     onPressedChanged: if (pressed) { rest.stop(); Ui.hideTip(option) }
     Component.onDestruction: Ui.hideTip(option)

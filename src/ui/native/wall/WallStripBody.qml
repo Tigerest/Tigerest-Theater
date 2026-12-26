@@ -31,6 +31,7 @@ Item {
         visible: !!body.says.main
         tip: "打开"
         onClicked: body.page.openWork(body.says.id, picture)
+        onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
         onMenuWanted: at => body.page.askMenu(body.says.id, this, at)
     }
 

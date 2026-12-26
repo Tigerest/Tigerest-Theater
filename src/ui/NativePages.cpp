@@ -1,5 +1,8 @@
 #include "NativePages.h"
+#ifndef TIGEREST_MOBILE
 #include "NativePagesTest.h"
+#include "settings/SettingsComponent.h"
+#endif
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -13,8 +16,6 @@
 #include <QTimer>
 #include <QtQml>
 #include <algorithm>
-
-#include "settings/SettingsComponent.h"
 
 namespace
 {
@@ -79,8 +80,12 @@ int NativePagesHost::epoch() const { return m_pages->epoch(); }
 QStringList NativePagesHost::hostActions() const { return NativePages::hostActions(); }
 QUrl NativePagesHost::stage() const
 {
+#ifdef TIGEREST_MOBILE
+  return QUrl("qrc:/native/NativeStage.qml");
+#else
   const QString other = NativePagesTest::wanted() ? qEnvironmentVariable("TIGEREST_NATIVE_STAGE") : QString();
   return other.isEmpty() ? QUrl("qrc:/native/NativeStage.qml") : QUrl::fromLocalFile(other);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -159,6 +164,10 @@ void NativePagesHost::fail(const QString& reason)
 
 void NativePagesHost::letPointerThrough(QQuickItem* view, bool on)
 {
+#ifdef TIGEREST_MOBILE
+  Q_UNUSED(view)
+  Q_UNUSED(on)
+#else
   for (const auto& [object, cursor] : m_through)
     if (auto* item = qobject_cast<QQuickItem*>(object.data()))
     {
@@ -180,6 +189,7 @@ void NativePagesHost::letPointerThrough(QQuickItem* view, bool on)
       self(self, child);
   };
   look(look, view);
+#endif
 }
 
 void NativePagesHost::pageLeaving()
@@ -252,11 +262,23 @@ void NativePagesHost::setActive(bool active)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef TIGEREST_MOBILE
+void NativePages::detach()
+{
+  m_attached = false;
+  m_host->pageLeaving();
+  clear("gone");
+}
+
+NativePages::NativePages(QObject* parent) : QObject(parent), m_host(new NativePagesHost(this))
+#else
 NativePages::NativePages(QObject* parent) : ComponentBase(parent), m_host(new NativePagesHost(this))
+#endif
 {
   setSwitch(true);
 }
 
+#ifndef TIGEREST_MOBILE
 bool NativePages::componentInitialize()
 {
   auto* settings = &SettingsComponent::Get();
@@ -269,6 +291,8 @@ bool NativePages::componentInitialize()
   connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { m_pending.clear(); m_raw.clear(); });
   return true;
 }
+
+#endif
 
 void NativePages::setSwitch(bool on)
 {

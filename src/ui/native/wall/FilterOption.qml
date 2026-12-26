@@ -18,6 +18,7 @@ Item {
     readonly property var last: ({})               // its number, for only those of the group that is shown are told
     readonly property int number: {
         const all = (editor.said.counts || {})[group];
+        if (editor.browser && !all) return -1;
         if (all || last.of !== modelData) { last.of = modelData; last.number = all && all[at] || 0 }
         return last.number;
     }
@@ -30,7 +31,7 @@ Item {
     opacity: dry ? .4 : 1
     Accessible.role: Accessible.CheckBox
     Accessible.name: label + (says[2] ? " " + says[2] : "")
-    Accessible.description: number + " 部"
+    Accessible.description: number >= 0 ? number + " 部" : ""
     Accessible.checked: chosen
     Accessible.focused: here
     Accessible.onPressAction: editor.toggle(modelData)
@@ -61,7 +62,13 @@ Item {
         }
         Label { id: hint; visible: text.length > 0; x: name.x + name.width + 6; height: parent.height; text: option.says[2] || ""; color: Theme.fade(option.front, .6); font.pixelSize: option.editor.letter - 1 }
     }
-    FilterNumber { id: count; anchors { right: parent.right; rightMargin: 13; verticalCenter: parent.verticalCenter } value: option.number; still: option.editor.turned; color: Theme.fade(option.front, option.chosen ? .72 : .62); size: option.editor.letter - 1 }
+    FilterNumber {
+        id: count
+        anchors { right: parent.right; rightMargin: 13; verticalCenter: parent.verticalCenter }
+        visible: option.number >= 0; width: visible ? implicitWidth : 0
+        value: Math.max(0, option.number); still: option.editor.turned
+        color: Theme.fade(option.front, option.chosen ? .72 : .62); size: option.editor.letter - 1
+    }
     FocusRing { target: null; radius: Theme.radius.item + 3; around: 1; shown: option.here }
     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
     TapHandler { id: tap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: option.editor.toggle(option.modelData) }

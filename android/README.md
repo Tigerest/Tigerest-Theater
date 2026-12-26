@@ -1,6 +1,10 @@
 # 大河影院 Android 客户端
 
-独立 Kotlin 工程，最低 Android 15（API 35），目标 API 36，内置 arm64-v8a / x86_64 的 libmpv，无需另装播放器。现有 `native/` 网页插件、消息中心、评论与深色金色样式在构建时同步到 APK；安卓通过限定来源的 WebMessage 桥接替换 Qt WebChannel。
+Kotlin 宿主最低支持 Android 15（API 35），目标 API 36，内置 arm64-v8a / x86_64 的 libmpv 和 Qt Quick。3.4.1 默认使用与 iOS 共用的 QML 首页、媒体墙、放送表、搜索、收藏和详情。服务器选择、登录、客户端设置、评论等继续使用 WebView，播放和小窗沿用安卓播放器。在客户端设置里关闭「原生页面」（`main.nativePages`）可恢复网页浏览。播放期间改动，等播放结束后再重载。
+
+调试启动时传入的 `--es url` 只供当次会话使用，退出后从桌面图标启动仍打开先前选择的服务器。升级调试版时，旧版曾写入且没有选服记录的本机回环地址会被清除。手动选择的自建地址仍保留，启动时若加载失败，应用会回到选服页，可重试或编辑地址。
+
+`QuickPages` 将 QtQuickView 放在 WebView 与视频层之间，在系统安全区内按 dp 布局。只有当前服务器主文档的 WebMessage 通道可以握手，导航时解除连接。Qt 尚未就绪时只暂存握手，握手失败时由网页接管。返回手势先关闭 QML 菜单，再交给网页或系统。
 
 当前正式版见[发行页](https://github.com/Tigerest/Tigerest-Theater/releases/latest)。3.0.0 补上桌面播放器已有的几项：按 Emby 的「片头跳过模式」显示「跳过片头」按钮或自动跳过；服务器单独提供的外挂字幕改在后台线程加载，开始播放前最多等它 10 秒（加载中显示「正在加载字幕…」）；「字幕粗体」（安卓默认关闭）和「字幕垂直位置」，HDR 直出的原生字幕层也按这两项绘制；页面的 `showMessage` 接受时长参数并画在原生提示框里，HDR 直出时也可见；播放器向页面发出 `seekingChanged`，一起看等画面解出再开始；注入 `serverSkinFilter.js`，在 Emby 4.8–4.10 上不运行服务器写进网页的脚本和样式表（#33）。共用网页插件带上 Windows 2.9.5.3–3.0.0 的一起看、启动超时、评论重发、首页过渡和弹幕额度提示。诊断日志记录播放结束的原因和位置。JNI 原生库与 2.9.0 相同。2.9.5 更新共用网页插件和页面转场：从剧集页点「播放」时 Emby 只把这一集排进队列，选集列表现在列出这一季，可以选集和上一集／下一集；点下海报或媒体库后，下一个页面在 0.7 秒内就能操作，海报按下就起飞，页面背景光晕改用预先画好的小图（和 Mac 相同），转场中不再闪烁。大河专属服务器的公网连接改用 HTTPS（局域网不变），保存的旧公网地址在启动时换成新地址，升级后需要重新登录一次 Emby。versionCode 由版本号算出，末两位是四段版本号的第四段（2.9.5.1 为 2090501）；检查更新能识别这类修复版，更新窗口显示「versionCode · 提交编号」形式的构建号。JNI 原生库与 2.9.0 相同。2.9.4 下载更新时先走 GitHub 加速镜像，下载好后用 PackageInstaller 会话直接交给系统安装（首次需允许安装应用，系统不允许更新后自动重新打开）；检查更新先请求社区服务器的签名版本列表，验签失败或连不上时改问 GitHub。共用网页插件更新了桌面的海报转场（0.7 秒截止落地）；触屏设备仍先抬起海报、等新页面稳定后再飞，Android 上的转场方式与 2.9.3 相同。JNI 原生库与 2.9.0 相同。2.9.3 在 HDR 屏幕上把 HDR10／HLG 视频用 MediaCodec 直接输出到 SurfaceView（`vo=mediacodec_embed`），由系统合成 HDR 图层，文本字幕由原生叠加层按用户字幕设置绘制，图形字幕和没有 HDR10 基础层的杜比视界仍走 mpv 色调映射；开始播放时显示与 Mac、iPad 相同的 HDR／SDR 提示；旋转时不再重启解码。更新提醒改为每次启动弹窗一次并提供网盘下载。JNI 原生库与 2.9.0 相同。2.9.1 只更新共用网页插件：Jellyfin 服务器提供的自定义 CSS 默认禁用、默认主题下的海报圆角与标签栏滚动条、首页横滑不再误切标签；原生部分与 2.9.0 相同。2.9.0 支持连接 Jellyfin 服务器（见 [Jellyfin 连接与兼容范围](../docs/jellyfin-compatibility.md)），连接过的自建服务器会记在切换服务器页面；视频在播放器画面就绪后才开始，Jellyfin 页面切换时原生桥保持连接。原生库与 2.8.0 相同。2.9.0 同时带上原定 2.8.1 的首页去重：服务器上同一作品有两个条目时，共用网页首页按 Emby 的作品身份（PresentationUniqueKey）合并；原生部分与 2.8.0 相同。2.8.0 带上与桌面共用的「一起看」：在大河服务器上组房间同步观看，房间里的影片暂停加载、由房间统一开始；应用切到后台时只暂停本机播放，不让整个房间暂停。同时带上独立评论账号自助修改昵称和密码、首页媒体夹的隐藏与排序（设置项 `home.libraryLayout`），以及给不带令牌的本服务器播放地址补上令牌。原生库与 2.7.0 相同。2.6.0 新增跨服务器公共评论、独立评论账号、按服务能力显示 8–128／12–128 字符密码要求，以及发言时的本人 Emby 头像同步。大河登录可直接保存手动共享弹幕绑定，无需管理员令牌文件。正式包沿用已有签名。
 
@@ -40,7 +44,7 @@
 
 ## Windows 构建
 
-需要 Git、Python 3、PowerShell。首次准备依赖与构建：
+需要 Git、Python 3.9+、PowerShell、CMake 和 Ninja。脚本可复用本仓库已有的 `dev/windows/deps/tools-venv` 中的 CMake 和 Ninja，也可直接放入 PATH。先准备 Qt 6.9.3 的 `msvc2022_64`、`android_arm64_v8a` 与 `android_x86_64` 三套组件，默认根目录为 `D:\CodexDeps\TigerestTheater\deps\qt\6.9.3`，也可通过 `TIGEREST_QT` 指定根目录，`QT_HOST_PATH` 可单独指定桌面套件。首次准备其余依赖并构建的命令如下。
 
 ```powershell
 ./android/build.ps1 -Bootstrap
@@ -57,9 +61,13 @@ Windows 上 Gradle/JUnit 对中文路径的类发现有问题，脚本创建 ASC
 
 签名脚本首次生成本地发布密钥，保存到依赖缓存的 `signing` 目录并限制 ACL。请备份该目录中的密钥和配对密码文件；后续更新必须沿用此密钥。密钥、密码、JNI 二进制、构建输出和临时测试资料均不进入 Git。可用 `-SigningDirectory` 指定自己的密钥目录；上架时应使用项目的正式签名流程。
 
-`verify_apk.py` 检查实际 APK 中所有 20 个原生库：与锁文件的 SHA-256 完全相同、ELF PT_LOAD 至少 16 KB 对齐、ZIP 不压缩且数据偏移按 16 KB 对齐。此检查不能替代 16 KB 设备的实际运行测试。
+Gradle 的 `prepareQuick` 用 NDK 28.1.13356709 和 CMake 构建两个 ABI 的宿主，用 androiddeployqt 生成资源包及运行库清单。首次准备 Android TLS 运行库时下载 [KDAB/android_openssl](https://github.com/KDAB/android_openssl/tree/b71f1470962019bd89534a2919f5925f93bc5779) 的固定版本，产物缓存于 `android/build/`。`native-runtime.lock.json` 保留原来的 20 个 mpv 库，`quick-runtime.lock.json` 固定 Qt、插件、JAR 和 OpenSSL 的 SHA-256。两个 ABI 各自复用 mpv 包中的 libc++。新编译的宿主哈希随本次构建生成。
+
+`verify_apk.py` 检查 APK 中的全部原生库、共享脚本和资源包，要求库与各自清单的 SHA-256 一致、ELF PT_LOAD 至少 16 KB 对齐、ZIP 不压缩且数据偏移按 16 KB 对齐。外发前还需复核 TLS 运行库版本和源码附件，旧版 `package_sources.py` 仅可复用 mpv 部分，新增的 Qt 与 OpenSSL 对应源码也需要随包准备。
 
 ## 测试
+
+`node android/tests/test_quick_pages.cjs` 仅在 `ANDROID_SERIAL=emulator-端口号` 的临时模拟器运行。它用本机夹具检查 QML 握手、首页请求、覆盖层、页面切换、返回键和网页模式开关。`QUICK_CAPTURE` 可指定首页截图输出路径，`QUICK_MEDIA` 可指定 10 秒以上的本地 MP4 来验证连续两次播放并回到 QML。多台模拟器并测时分别指定 `TIGEREST_CDP_PORT`。推荐使用 `-gpu host`，SwiftShader 在 API 35 的 16 KB x86_64 镜像上可能绘制出三角形伪影。该镜像的模拟 MediaCodec 可能阻塞，客户端仅在此镜像自动模式下改用软解，真机与手动设置不变。
 
 调试版包名是 `top.tigerest.theater.debug`，与正式版 `top.tigerest.theater` 分开保存数据。设备测试使用本机 HTTP 夹具、`adb reverse` 与调试 WebView 的 CDP；不会向生产评论／消息接口写入。Node.js 24+ 可运行以下脚本；通过环境变量 `ADB`、`ANDROID_SERIAL` 指定设备。
 

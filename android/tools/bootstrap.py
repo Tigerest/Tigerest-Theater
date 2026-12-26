@@ -90,7 +90,7 @@ def main():
     java = next((CACHE / 'java').glob('*/bin/java.exe')).parent.parent
     env = dict(os.environ, JAVA_HOME=str(java), ANDROID_HOME=str(sdk))
     subprocess.run([str(sdkmanager),f'--sdk_root={sdk}','--licenses'], input=('y\n'*80).encode(), env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([str(sdkmanager),f'--sdk_root={sdk}','platform-tools','platforms;android-36','build-tools;36.0.0'], env=env, check=True)
+    subprocess.run([str(sdkmanager),f'--sdk_root={sdk}','platform-tools','platforms;android-36','build-tools;36.0.0','ndk;28.1.13356709'], env=env, check=True)
     native_runtime(paths['mpv.apk'])
     (ROOT / 'local.properties').write_text('sdk.dir=' + str(sdk).replace('\\','/').replace(':','\\:') + '\n', encoding='utf-8')
     (CACHE / 'dependencies.lock.json').write_text(json.dumps(dependencies, indent=2), encoding='utf-8')

@@ -2,11 +2,13 @@
 #include "NativeKit.h"
 #include "Ticker.h"
 #include <QEasingCurve>
+#include <QGuiApplication>
 #include <QHoverEvent>
 #include <QJsonArray>
 #include <QMouseEvent>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStyleHints>
 #include <array>
 #include <cmath>
 
@@ -97,6 +99,16 @@ PosterField::PosterField(QQuickItem *parent) : QQuickItem(parent), m_mail(std::m
     m_look = {QColor(0xff, 0xb6, 0x38), QColor(0xff, 0xd5, 0x8c), QColor(0xe0, 0xa0, 0x31), QColor(0x17, 0x1a, 0x21)};
     m_style.families = NativeKit::instance()->families();
     m_age.start();
+    // A long touch asks for the same menu as the right button. Stop before
+    // release so a held poster cannot open its work as well as its menu.
+    m_hold.setSingleShot(true);
+    connect(&m_hold, &QTimer::timeout, this, [this] {
+        const int index = std::exchange(m_pressed, -1);
+        wake();
+        if (index < 0 || m_busy || !isVisible() || index != indexAt(m_pressAt.x(), m_pressAt.y())) return;
+        setFocusIndex(index);
+        emit menuAsked(index, m_pressAt);
+    });
     m_rest.setSingleShot(true);
     m_rest.setInterval(280);
     connect(&m_rest, &QTimer::timeout, this, [this] { if (m_hover >= 0) { setFocusIndex(m_hover); emit peeked(m_hover); } });
@@ -630,7 +642,7 @@ void PosterField::setFocusIndex(int index)
     wake();
 }
 
-void PosterField::setBusy(bool busy) { if (busy == m_busy) return; m_busy = busy; if (busy) m_rest.stop(); emit busyChanged(); wake(); }
+void PosterField::setBusy(bool busy) { if (busy == m_busy) return; m_busy = busy; if (busy) { m_rest.stop(); m_hold.stop(); m_pressed = -1; } emit busyChanged(); wake(); }
 // Raised by a key or by the page: a pointer that lies still over the wall does not take the focus back
 // while the cards go by under it, only one that moves, or the wheel.
 void PosterField::setFocusLift(bool lift) { if (lift) { m_still = true; setHover(-1); } if (lift == m_focusLift) return; m_focusLift = lift; emit focusLiftChanged(); wake(); }
@@ -669,6 +681,7 @@ void PosterField::rehover()
 
 void PosterField::hoverMoveEvent(QHoverEvent *event)
 {
+    if (NativeKit::instance()->touchInput()) return;
     const QPointF at = event->scenePosition();         // Qt says it again whenever something moved below
     if ((at - m_pointerAt).manhattanLength() > 1) m_still = false;
     m_pointerAt = at; m_pointer = event->position(); m_pointerIn = true;
@@ -682,20 +695,52 @@ void PosterField::mousePressEvent(QMouseEvent *event)
     const int index = indexAt(event->position().x(), event->position().y());
     if (index < 0 || m_busy) { event->ignore(); return; }
     m_pressed = index;
+    // Snapshot the frame *before* preview timers or the strip can move it.
+    // The second tap has no timeout. A connected mouse still opens directly.
+    const bool touch = event->button() == Qt::LeftButton && NativeKit::instance()->touchInput();
+    m_selectOnly = touch && index != m_focus;
+    if (touch) {
+        m_pointerIn = false;
+        setHover(-1);
+        m_pressAt = event->position();
+        m_hold.start(550);
+    }
     if (event->button() == Qt::RightButton) { m_pressed = -1; setFocusIndex(index); emit menuAsked(index, event->position()); }
     wake();
 }
 
+void PosterField::mouseMoveEvent(QMouseEvent *event)
+{
+    // A short wall may have no room to scroll. Even there a swipe across
+    // a single poster must cancel the tap and the pending context menu.
+    if (m_hold.isActive() && (event->position() - m_pressAt).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance()) {
+        m_hold.stop();
+        m_pressed = -1;
+        wake();
+    }
+    QQuickItem::mouseMoveEvent(event);
+}
+
+void PosterField::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    // Qt Quick sends this after the second press. Ignoring it loses the
+    // release on a fast second tap, so keep the existing grab until then.
+    if (m_pressed >= 0 && NativeKit::instance()->touchInput()) event->accept();
+    else QQuickItem::mouseDoubleClickEvent(event);
+}
+
 void PosterField::mouseReleaseEvent(QMouseEvent *event)
 {
+    m_hold.stop();
     const int index = std::exchange(m_pressed, -1);
     wake();
     if (index < 0 || index != indexAt(event->position().x(), event->position().y())) return;
     setFocusIndex(index);
-    emit opened(index);
+    if (m_selectOnly) emit peeked(index);
+    else emit opened(index);
 }
 
-void PosterField::mouseUngrabEvent() { m_pressed = -1; wake(); }     // the Flickable took it: a drag, not a press
+void PosterField::mouseUngrabEvent() { m_hold.stop(); m_pressed = -1; wake(); }     // the Flickable took it: a drag, not a press
 
 // ---- a frame --------------------------------------------------------------------------------
 

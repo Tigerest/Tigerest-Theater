@@ -91,6 +91,9 @@ public:
     Q_INVOKABLE int indexOf(const QString &id) const;
     Q_INVOKABLE QVariantMap card(int index) const;          // every role of one card
     Q_INVOKABLE QString posterOf(const QString &id, const QString &tag) const;     // an address with {width}, or ""
+    // A directory page supplies its server-ordered rows incrementally, without
+    // replacing the indexed wall of the same library in WallHub.
+    Q_INVOKABLE void directory(const QVariantList &rows, bool append, const QVariantMap &header, const QVariantMap &state);
     static PosterField::Change changeFor(const QString &reason);
 
 signals:

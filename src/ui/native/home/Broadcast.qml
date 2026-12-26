@@ -21,7 +21,14 @@ Press {
     text: modelData.title || ""
     tip: [name.truncated ? modelData.title : "", modelData.tip ? modelData.tip + " 播出" : ""].filter(Boolean).join(" · ")
     Accessible.name: modelData.label || modelData.title || ""
-    onClicked: if (host) host.opened(modelData, art)
+    readonly property bool highlighted: Kit.touchInput ? !!host && host.keys && host.at === index : hot
+    property bool previewOnly: false
+    onPressed: previewOnly = Kit.touchInput && !highlighted
+    onClicked: {
+        if (!host) return;
+        if (previewOnly) host.selectLine(index, modelData.key);
+        else host.opened(modelData, art);
+    }
     onHotChanged: if (host) host.look(index, hot, visualFocus)
     // The keys come to the line the pointer rests on: it is lit already.
     onVisualFocusChanged: if (host && hot && visualFocus) host.look(index, true, true)
@@ -57,7 +64,7 @@ Press {
             x: art.x + art.width + line.gap; anchors.verticalCenter: parent.verticalCenter
             width: arrow.x - x - 8
             spacing: 3
-            Label { id: name; width: parent.width; text: line.modelData.title || ""; font.pixelSize: Theme.size.name; weight: Font.DemiBold; color: line.hot ? Theme.accent : Theme.text; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
+            Label { id: name; width: parent.width; text: line.modelData.title || ""; font.pixelSize: Theme.size.name; weight: Font.DemiBold; color: line.highlighted ? Theme.accent : Theme.text; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
             Row {
                 spacing: line.modelData.number ? 10 : 0
                 Label { id: number; text: line.modelData.number || ""; color: Theme.muted; font.pixelSize: line.big ? 14 : 12 }
@@ -71,10 +78,10 @@ Press {
         Icon {
             id: arrow
             x: parent.width - width - 2 + 4 * line.lift; anchors.verticalCenter: parent.verticalCenter
-            width: 20; height: 20; name: "next"; color: line.hot ? Theme.accent : "#8c96aa"
+            width: 20; height: 20; name: "next"; color: line.highlighted ? Theme.accent : "#8c96aa"
         }
     }
     readonly property real gap: Math.round(Theme.scaled(10, 1, 20))
-    property real lift: hot ? 1 : 0
+    property real lift: highlighted ? 1 : 0
     Behavior on lift { NumberAnimation { duration: Theme.time(Theme.hover); easing { type: Easing.BezierSpline; bezierCurve: Theme.soft } } }
 }

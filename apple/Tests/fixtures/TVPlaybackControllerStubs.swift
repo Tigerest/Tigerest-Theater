@@ -46,6 +46,7 @@ let AVAudioSessionRouteChangeReasonKey = "AVAudioSessionRouteChangeReasonKey"
   properties[key] = .string(value)
   if key == "sid", let tracks = properties["track-list"]?.array {
    properties["track-list"] = .array(tracks.map { track in
+    guard track["type"].string == "sub" else { return track }
     var object = track.object ?? [:]
     object["selected"] = .bool(track["id"].number.flatMap(Int.init(exactly:)).map(String.init) == value)
     return .object(object)

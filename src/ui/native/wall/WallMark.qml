@@ -2,7 +2,7 @@ import QtQuick
 import "../kit"
 
 // The plate under the chosen one of a row: it slides to the next one, and grows or shrinks on its way.
-// Two ends that move and a middle that is stretched, so that nothing has to be laid out again.
+// Draw the whole plate once. Overlapping caps blend twice whenever the mark or its page fades.
 Item {
     id: mark
     property Item target: null                     // what it lies under, in the same row; null: nothing is chosen
@@ -32,10 +32,8 @@ Item {
     }
     Behavior on opacity { NumberAnimation { duration: Theme.time(200) } }
 
-    Rectangle { x: mark.from; width: mark.round * 2; height: mark.height; radius: mark.round; color: mark.color }
-    Rectangle { x: mark.to - width; width: mark.round * 2; height: mark.height; radius: mark.round; color: mark.color }
     Rectangle {
-        x: mark.from + mark.round; width: 100; height: mark.height; color: mark.color
-        transform: Scale { xScale: Math.max(0, mark.to - mark.from - 2 * mark.round) / 100 }
+        x: mark.from; width: Math.max(0, mark.to - mark.from); height: mark.height
+        radius: mark.round; color: mark.color
     }
 }

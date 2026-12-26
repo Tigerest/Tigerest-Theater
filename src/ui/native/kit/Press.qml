@@ -21,7 +21,7 @@ T.AbstractButton {
     Accessible.description: text ? tip : ""
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => press.menuWanted(point.position) }
+    TapHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus; acceptedButtons: Qt.RightButton; onTapped: point => press.menuWanted(point.position) }
     Keys.onReturnPressed: event => { if (event.isAutoRepeat) return; click() }
     Keys.onEnterPressed: event => { if (event.isAutoRepeat) return; click() }
     Keys.onMenuPressed: menuWanted(Qt.point(width / 2, height / 2))

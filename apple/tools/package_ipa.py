@@ -19,6 +19,8 @@ import tempfile
 import zipfile
 
 from generate_tv_project import HOME_ART
+from prepare_native_pages import INSTALL_NAME, inspect_binary, validate_framework
+from sync_resources import SCRIPTS
 
 ROOT = Path(__file__).resolve().parents[2]
 MACHO_MAGIC = {bytes.fromhex(value) for value in (
@@ -70,6 +72,19 @@ def verify_tv_resources(app):
     require(not (app / "RifeModel").exists(), "TV package must not contain RIFE models")
     require(not list(app.rglob("tv-fixture*")), "TV fixture media cannot be released")
     return checked
+
+
+def verify_native_pages(app, executable, binaries, web):
+    framework = app / "Frameworks/TigerestPages.framework"
+    require("Frameworks/TigerestPages.framework/TigerestPages" in binaries,
+            "Native Qt Quick framework missing")
+    validate_framework(framework, simulator=False, embedded=True)
+    dependencies = inspect_binary("otool", "-L", app / executable)
+    require(any(line.strip().startswith(INSTALL_NAME + " (") for line in dependencies.splitlines()),
+            "Native Qt Quick framework not linked by application")
+    scripts = [f"{name}.js" for name in SCRIPTS]
+    require(web.get("scripts") == scripts and set(scripts + ["mobilePages.js"]) <= web["files"].keys(),
+            "Native browsing scripts missing or loaded in the wrong order")
 
 
 def package(app, output, version, platform="universal", minimum_installation_os=None):
@@ -143,9 +158,10 @@ def package(app, output, version, platform="universal", minimum_installation_os=
             commands = subprocess.check_output(["otool", "-l", str(path)], text=True)
             require(all(value == "0" for value in re.findall(r"^\s*cryptid\s+(\d+)", commands, re.MULTILINE)), f"Encrypted binary cannot be re-signed: {relative}")
             platforms = re.findall(r"^\s*platform\s+(\S+)", commands, re.MULTILINE)
-            platform_id = "3" if television else "2"
+            platform_ids = {"3", "TVOS"} if television else {"2", "IOS"}
             legacy_command = "LC_VERSION_MIN_TVOS" if television else "LC_VERSION_MIN_IPHONEOS"
-            require((platforms and all(value == platform_id for value in platforms)) or legacy_command in commands, f"Non-device binary in app: {relative}")
+            require(all(value.upper() in platform_ids for value in platforms) if platforms else legacy_command in commands,
+                    f"Non-device binary in app: {relative}")
             binaries.append(relative)
         require(executable in binaries, "Main executable is not Mach-O")
         binary = (copied / executable).read_bytes()
@@ -158,6 +174,8 @@ def package(app, output, version, platform="universal", minimum_installation_os=
             model = {"compiled_sha256": {}}
         else:
             require(b"tigerest-rife" in binary, "Native RIFE missing")
+            if tuple(map(int, version.split("."))) >= (3, 4, 1):
+                verify_native_pages(copied, executable, binaries, web)
             resources_verified = len(web["files"])
             model = verify_manifest(copied / "RifeModel", "compiled_sha256")
             require(model.get("runtime_pipeline") == "split-coarse-metal", "Unexpected RIFE pipeline")

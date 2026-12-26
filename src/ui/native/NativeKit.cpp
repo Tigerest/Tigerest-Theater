@@ -110,6 +110,19 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
         const bool seen = static_cast<QWindow *>(watched)->isExposed();
         if (seen != m_seen) { m_seen = seen; emit seenChanged(); }
     }
+    // A tablet can also have a real mouse. Track the device before focus,
+    // hover or press handlers run; never infer it from platform or view size.
+    bool screenInput = m_touchInput;
+    if (event->type() == QEvent::TouchBegin)
+        screenInput = static_cast<QTouchEvent *>(event)->device()->type() == QInputDevice::DeviceType::TouchScreen;
+    else if (event->type() == QEvent::KeyPress || event->type() == QEvent::Wheel)
+        screenInput = false;
+    else if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::MouseMove) {
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->device()->type() == QInputDevice::DeviceType::TouchScreen) screenInput = true;
+        else if (mouse->source() == Qt::MouseEventNotSynthesized && !m_fingers) screenInput = false;
+    }
+    if (screenInput != m_touchInput) { m_touchInput = screenInput; emit touchInputChanged(); }
     // Before the event goes to any item. A wheel that turns while a button is held leaves the pull alone.
     if (mac() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::Wheel)) {
         setPulls(event->type() == QEvent::MouseButtonPress || static_cast<QWheelEvent *>(event)->buttons() != Qt::NoButton);

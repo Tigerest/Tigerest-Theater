@@ -72,11 +72,11 @@ FocusScope {
     property string here: ""                       // by its key
     property bool keyed: false
     function choose(entry) { here = keyOf(entry); call("scheduleFocus", {at: entry.at, rev: plan.rev}) }
-    function press(entry) {
+    function press(entry, selectOnly) {
         keyed = false; rest.stop();
         grid.forceActiveFocus(Qt.MouseFocusReason);
         choose(entry);
-        open(entry);
+        if (!selectOnly) open(entry);
     }
     function open(entry) {
         if (!entry.id) return;
@@ -145,11 +145,29 @@ FocusScope {
     readonly property real pictureWidth: Math.round(Math.max(3.9 * letter, Math.min(66, columnWidth * .25)))
     readonly property real cardHeight: Math.round(pictureWidth * 1.5 / 4) * 4 + 16
     readonly property real cardGap: 8
-    readonly property alias moving: area.moving
+    readonly property bool moving: area.moving || pan.active || snap.running
     readonly property bool sliding: fits < 7
-    property int first: 0                          // the day at the left when not all seven fit
-    onFitsChanged: slideTo(first)
-    function slideTo(day) { first = Math.max(0, Math.min(7 - fits, day)) }
+    property int anchorDay: 0                      // remember it through a wider layout, e.g. when rotating
+    readonly property int first: limitDay(anchorDay)
+    property real offset: 0                        // in days, including a partial day under the finger
+    function limitDay(day) { return Math.max(0, Math.min(7 - fits, day)) }
+    // The side margins are wider than the gaps. Hide the sliver of an
+    // adjacent day that would otherwise remain in the margin at rest.
+    function inView(day) { return day + 1 > offset && day < offset + fits }
+    onFitsChanged: { snap.stop(); offset = limitDay(anchorDay) }
+    function slideTo(day) {
+        snap.stop();
+        const target = limitDay(Math.round(day));
+        anchorDay = target;
+        if (!settled || Theme.motion === Kit.Off || Math.abs(offset - target) < .001) offset = target;
+        else { snap.to = target; snap.start() }
+    }
+    NumberAnimation {
+        id: snap
+        target: week; property: "offset"
+        duration: Theme.time(300, "move")
+        easing { type: Easing.BezierSpline; bezierCurve: Theme.ease }
+    }
     function showDay(day) { if (day < first) slideTo(day); else if (day >= first + fits) slideTo(day - fits + 1) }
 
     // ---- The entrance: one day after another ----------------------------------------------------
@@ -234,7 +252,7 @@ FocusScope {
         // Today has a ground of its own, from its name down.
         Rectangle {
             id: light
-            visible: week.today >= 0
+            visible: week.today >= 0 && week.inView(week.today)
             x: week.onDot(track.x + week.today * week.step) - 7; y: 0; width: week.columnWidth + 14; height: parent.height + 20
             opacity: week.part(week.today * 55, 500)
             radius: 14
@@ -242,10 +260,8 @@ FocusScope {
         }
         Item {
             id: track
-            property real to: week.edge - week.first * week.step
-            x: to
+            x: week.edge - week.offset * week.step
             width: 7 * week.step; height: 50; z: 3
-            Behavior on x { enabled: week.settled; NumberAnimation { duration: Theme.time(420, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
             Repeater {
                 model: 7
                 Item {
@@ -254,7 +270,7 @@ FocusScope {
                     readonly property var day: week.days[index] || null
                     readonly property bool on: index === week.today
                     x: week.onDot(index * week.step); width: week.columnWidth; height: 50
-                    visible: day !== null
+                    visible: day !== null && week.inView(index)
                     opacity: week.part(index * 55, 320) * (day && day.past ? .72 : 1)
                     transform: Translate { y: Theme.full ? 26 * (1 - week.part(name.index * 55, 420)) : 0 }
                     Label { id: what; x: 4; height: 46; text: name.day ? name.day.name : ""; font.pixelSize: week.letter + 4; weight: Font.Bold; color: name.on ? Theme.accentHi : Theme.text }
@@ -311,7 +327,7 @@ FocusScope {
                             readonly property bool begun: week.intro > index * 55
                             onBegunChanged: if (begun && !entered) { entered = true; flow.enter() }
                             x: week.onDot(track.x + index * week.step); y: 10; width: week.columnWidth; height: flow.implicitHeight
-                            visible: x > -width && x < week.width
+                            visible: week.inView(index)
                             opacity: begun ? day && day.past ? .8 : 1 : 0
                             onHeightChanged: Qt.callLater(column.measure)
                             function measure() { let most = 0; for (let at = 0; at < columns.count; ++at) { const one = columns.itemAt(at); if (one) most = Math.max(most, one.height + (at === week.today && week.line ? week.lineRoom : 0)) } grid.tallest = most }
@@ -334,7 +350,7 @@ FocusScope {
                         readonly property bool on: week.line !== null
                         property real to: on ? week.line.at * (week.cardHeight + week.cardGap) : 0
                         x: week.onDot(track.x + week.today * week.step); y: 10 + to - week.cardGap / 2; width: week.columnWidth; height: week.lineRoom + week.cardGap
-                        visible: opacity > 0; opacity: on ? week.part(week.today * 55 + 320, 400) : 0
+                        visible: opacity > 0 && week.inView(week.today); opacity: on ? week.part(week.today * 55 + 320, 400) : 0
                         Behavior on y { enabled: week.settled; NumberAnimation { duration: Theme.time(620, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                         Label { id: nowText; x: 2; height: parent.height; text: week.minute >= 0 ? "现在 " + week.clockText(week.minute) : ""; font.pixelSize: week.letter - 1.5; weight: Font.Bold; color: Theme.accentHi }
                         Label { id: leftText; visible: week.line !== null && week.line.left > 0 && week.columnWidth > 168; anchors.right: parent.right; anchors.rightMargin: 2; height: parent.height; text: visible ? week.leftText(week.line.left) : ""; font.pixelSize: week.letter - 2; color: Theme.muted }
@@ -388,7 +404,43 @@ FocusScope {
             onRunningChanged: { sum = 0; moved = false }
             onNotched: by => week.slideTo(week.first + Math.sign(by))
         }
-        DragHandler { enabled: week.sliding; acceptedDevices: PointerDevice.TouchScreen; target: null; yAxis.enabled: false; property real from: 0; onActiveChanged: if (active) from = week.first; else week.slideTo(Math.round(from - activeTranslation.x / week.step)) }
+        // The heading, the cards and today's highlight all use the same track.
+        // Work in scene coordinates so an Android surface scaled by the host
+        // travels exactly as far as the finger. Leave vertical drags to area.
+        DragHandler {
+            id: pan
+            enabled: week.sliding && !week.busy && !area.flickable.draggingVertically
+            acceptedDevices: PointerDevice.TouchScreen
+            target: null
+            yAxis.enabled: false
+            property real from: 0
+            property real stride: 1
+            property real speed: 0
+            property double movedAt: 0
+            function follow() {
+                const distance = centroid.scenePosition.x - centroid.scenePressPosition.x;
+                week.offset = week.limitDay(from - distance / stride);
+                speed = -centroid.velocity.x / stride;
+                movedAt = Date.now();
+            }
+            onTranslationChanged: if (active) follow()
+            onActiveChanged: {
+                if (active) {
+                    snap.stop();
+                    rest.stop();
+                    from = week.offset;
+                    stride = Math.max(1, frame.mapToItem(null, week.step, 0).x - frame.mapToItem(null, 0, 0).x);
+                    follow();
+                } else {
+                    // A flick can carry on to the next day. A finger held still
+                    // before release always lands on the nearest column.
+                    const delta = week.offset - from;
+                    const flick = enabled && Date.now() - movedAt < 100 && Math.abs(delta) > .1 && delta * speed > 0;
+                    const extra = flick ? Math.max(-.85, Math.min(.85, speed * .12)) : 0;
+                    week.slideTo(week.offset + extra);
+                }
+            }
+        }
     }
     QtObject { id: week_; readonly property Item it: week }
 

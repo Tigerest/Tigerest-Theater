@@ -10,7 +10,7 @@ Item {
     property var now: null                         // [key, [[option, number], …], [chosen, …]] of wall.view
     readonly property bool cells: info.columns >= 4
     readonly property var chosen: now ? now[2] : []
-    readonly property bool tags: info.key === "tag"
+    readonly property bool tags: info.key === "tag" && (page.works.tagModes || []).length > 0
     readonly property var lone: chosen.length === 1 ? info.options[chosen[0]] : null
     implicitHeight: body.y + options.implicitHeight + (more.visible ? more.height + 2 : 0)
 

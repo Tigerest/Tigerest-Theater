@@ -12,6 +12,15 @@ $java = Get-ChildItem -LiteralPath (Join-Path $DependencyDirectory 'java') -Dire
 if(!$java) { throw 'Run build.ps1 -Bootstrap first, or set DependencyDirectory to the prepared dependency cache.' }
 $env:JAVA_HOME = $java.FullName
 $env:ANDROID_HOME = Join-Path $DependencyDirectory 'sdk'
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:ANDROID_NDK_ROOT = Join-Path $env:ANDROID_HOME 'ndk\28.1.13356709'
+# Reuse a prepared desktop toolchain when present. Qt itself comes from
+# TIGEREST_QT or the dependency directory next to the Android cache.
+$tools = Join-Path $repo 'dev\windows\deps\tools-venv'
+foreach ($folder in @('Scripts','Lib\site-packages\cmake\data\bin')) {
+    $directory = Join-Path $tools $folder
+    if (Test-Path -LiteralPath $directory) { $env:Path = "$directory;$env:Path" }
+}
 if(Test-Path -LiteralPath $AsciiWorkspace) {
     $item = Get-Item -LiteralPath $AsciiWorkspace
     if(!$item.LinkType -or [IO.Path]::GetFullPath($item.Target).TrimEnd('\') -ne $repo.TrimEnd('\')) { throw 'AsciiWorkspace exists and does not point to this repository; choose another path.' }

@@ -1666,7 +1666,13 @@ window.TigerestSearchData = {
         opened(result) {
             const model = this.model;
             if (result === null || !this.active) return;
-            if (!result) { owners.delete(this.id); this.send('leave', {why: 'original'}); return void model.original(true); }
+            if (!result) {
+                owners.delete(this.id);
+                // A disabled or unavailable film index still leaves the native
+                // directory browser. No navigation into the server's pages.
+                this.hooks.browse?.({id: this.id, title: model.library?.name || '媒体库', kind: 'folder', type: model.library?.type || '', replace: true});
+                return;
+            }
             const saved = model.restore;
             model.restore = null;
             Object.assign(this, {index: null, sent: 0, visit: saved ? 'back' : 'open', due: saved ? 'back' : 'open', stale: false, unheard: false, focus: saved?.focus || '', at: 0, top: saved?.native ? saved.scroll : null, typing: null, strip: '', picked: '', up: false, editor: null, images: this.hooks.template() || ''});
@@ -1995,6 +2001,7 @@ window.TigerestSearchData = {
 
     const bridge = pages => ({
         send: (name, data) => pages.send('wall.' + name, data),
+        browse: data => pages.send('home.browse', data),
         call: (method, args, signal, instead) => typeof pages.methods[method] === 'function' ? pages.methods[method](args, signal || new AbortController().signal, instead) : Promise.reject(fault('unavailable', method)),
         template: () => pages.imageTemplate('Primary'), turned: () => pages.refreshView(), show() {},
     });

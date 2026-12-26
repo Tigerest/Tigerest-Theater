@@ -211,6 +211,31 @@ private slots:
         QQuickWindow::setGraphicsApi(Canvas::Api);
     }
 
+    // Freeze the wall preset's highlight halfway through a fade. Overlapping
+    // end caps would blend twice, leaving bright semicircles beside the text.
+    void fadingWallMark()
+    {
+        QQmlEngine engine;
+        NativeKit::install(&engine, {});
+        Canvas canvas({180, 36});
+        QVERIFY(canvas.begin());
+        const auto mark = itemOf(engine, R"(
+            import "qrc:/native/wall"
+            WallMark { color: '#ffb638'; target: Item { x: 10; width: 140; height: 36 } }
+        )", canvas.window);
+        QVERIFY(mark);
+        QTRY_COMPARE(mark->property("to").toReal(), 150.);
+        QTRY_COMPARE(mark->opacity(), 1.);
+        mark->setOpacity(.5);
+        const auto image = canvas.frame();
+        if (Canvas::draws) {
+            const QColor center = image.pixelColor(80, 18);
+            QVERIFY(center.red() >= 126 && center.red() <= 129);
+            for (int x = 13; x < 147; ++x) QCOMPARE(image.pixelColor(x, 18), center);
+            QCOMPARE(image.pixelColor(11, 1), QColor(Qt::black));
+        }
+    }
+
     // No word of a title in two fonts: the Chinese serif ones have no Polish, Czech or Turkish.
     void aTitleHasOneFont()
     {

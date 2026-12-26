@@ -205,7 +205,7 @@ public struct TitleIndex: Sendable {
     public func merged(_ items: [Item]) -> TitleIndex {
         if items.isEmpty { return self }
         var ids = ids, types = types
-        var entries = (0..<count).map { Array(text[starts[$0]..<(starts[$0 + 1] - 1)]) }
+        var entries = (0..<count).map { Array(self.text[starts[$0]..<(starts[$0 + 1] - 1)]) }
         var place = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { _, last in last })
         for item in items {
             let entry = Self.entry(item, tables), code = Self.code(item.type)

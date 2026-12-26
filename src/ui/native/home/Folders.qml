@@ -17,7 +17,7 @@ FocusScope {
     readonly property bool pulling: pulled !== null
     readonly property string leaving: under
     signal previewed(string id)                    // hover, keys, a first tap
-    signal entered(string id, bool touch)
+    signal entered(string id, bool previewOnly)
     signal edited(string id)
     signal moved(string id, string to)
 
@@ -48,11 +48,23 @@ FocusScope {
         if (keys) { rest.stop(); previewed(id); return }
         rest.restart();
     }
-    Timer { id: rest; interval: 120; onTriggered: if (folders.under && !folders.pulling && !folders.passing) folders.previewed(folders.under) }
+    Timer { id: rest; interval: 120; onTriggered: if (!Kit.touchInput && folders.under && !folders.pulling && !folders.passing) folders.previewed(folders.under) }
     property bool passing: false                   // the page moves under the pointer
     onPassingChanged: if (!passing && under) rest.restart()
-    function pressed(id, touch) { entered(id, touch) }
+    function pressed(id, previewOnly) { rest.stop(); entered(id, previewOnly) }
     function edit(id) { rest.stop(); edited(id) }
+    function actions(anchor, folder) {
+        rest.stop();
+        const id = folder.id;
+        Ui.menu(anchor, [
+            {id: "folder-open", text: folder.kind === "favorites" ? "打开收藏" : "进入媒体库", icon: "library"},
+            {id: "folder-banner", text: "更换封面", icon: "image"}
+        ], action => {
+            if (!items.some(item => item.id === id)) return;
+            if (action === "folder-banner") edit(id);
+            else if (action === "folder-open") entered(id, false);
+        }, {title: folder.name || ""});
+    }
 
     // ---- Another order -----------------------------------------------------------------
     property Item pulled: null

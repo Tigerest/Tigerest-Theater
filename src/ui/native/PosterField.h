@@ -177,6 +177,8 @@ protected:
     void hoverLeaveEvent(QHoverEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseUngrabEvent() override;
 
@@ -273,12 +275,14 @@ private:
     qreal m_scrollY = 0, m_lastY = 0;
     float m_speed = 0, m_lean = 0;
     int m_effects = 1, m_focus = -1, m_hover = -1, m_pressed = -1;
+    bool m_selectOnly = false;
     Motion m_motion = Full;
     bool m_busy = false, m_focusLift = false, m_manual = false, m_filled = false, m_unsupported = false;
     QPointF m_pointer, m_pointerAt;            // in here, in the window
     bool m_pointerIn = false, m_still = false;
     quint64 m_frame = 0;
-    QTimer m_rest;
+    QTimer m_rest, m_hold;
+    QPointF m_pressAt;
     std::unique_ptr<FrameClock> m_clock;
     QElapsedTimer m_age;
     std::vector<int> m_order;

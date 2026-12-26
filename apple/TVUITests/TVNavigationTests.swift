@@ -266,6 +266,55 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["tv.login.submit"].exists)
     }
 
+    func testIntroRemainsAOnePressActionWithoutTheControlBar() throws {
+        let app = launchFixture(media: true, intro: true)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        let skip = app.buttons["tv.player.skipIntro"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 15))
+        XCUIRemote.shared.press(.playPause)
+        expect("Pause keeps the transport visible") { app.buttons["tv.player.pause"].label.contains("播放") }
+        XCUIRemote.shared.press(.menu)
+        expect("During the opening the sole action is skip") {
+            !app.buttons["tv.player.pause"].exists && skip.exists && skip.hasFocus
+        }
+        XCUIRemote.shared.press(.select)
+        expect("The player returns to a bare video") { !skip.exists && app.buttons["tv.player.reveal"].exists }
+        expect("The seek landed in the second chapter") { self.position(in: app) >= 24 }
+        try select("tv.player.back", in: app)
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        try select("tv.player.skipIntro", in: app)
+        expect("The visible offer uses the same seek") { !skip.exists && self.position(in: app) >= 24 }
+    }
+
+    func testRateAudioDelayAndChapterPanel() throws {
+        let app = launchFixture(media: true)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        expect("The first chapter is playing", timeout: 15) { self.position(in: app) >= 1 }
+        XCUIRemote.shared.press(.playPause)
+        expect("Pause keeps controls open") { app.buttons["tv.player.pause"].label.contains("播放") }
+        try select("tv.player.options", in: app)
+        try select("tv.options.rate.125", in: app)
+        expect("MPV reports the selected speed") { (app.buttons["tv.options.rate.125"].value as? String) == "已选择" }
+        try select("tv.options.later", in: app)
+        expect("Audio is delayed by 50 ms") { app.staticTexts["tv.options.delay"].label.contains("50") }
+        try select("tv.options.resetDelay", in: app)
+        let second = app.buttons["tv.options.audio.2"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5), "Regenerate the two-track fixture before running this test")
+        try select("tv.options.audio.2", in: app)
+        expect("The second MPV audio track is active") { (second.value as? String) == "已选择" }
+        XCUIRemote.shared.press(.menu)
+        let options = app.buttons["tv.player.options"]
+        expect("Back from options keeps playback and focus") { options.exists && options.hasFocus && options.label.contains("1.25") }
+        try select("tv.player.options", in: app)
+        try focus("tv.options.audio.2", in: app)
+        try select("tv.options.chapter.1", in: app)
+        expect("Chapter selection seeks and closes the panel") { options.exists && self.position(in: app) >= 24 }
+    }
+
     func testEmbeddedSubtitleSelectionAndOff() throws {
         let app = launchFixture(media: true)
         try select("tv.library.fixture.movies", in: app)
@@ -405,10 +454,11 @@ final class TVNavigationTests: XCTestCase {
     }
     #endif
 
-    private func launchFixture(media: Bool = false, probe: Bool = false) -> XCUIApplication {
+    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--tv-fixture"] + (media ? ["--tv-fixture-media", "bundled"] : []) + (probe ? ["--tv-playback-probe"] : [])
+        if intro { app.launchArguments.append("--tv-fixture-intro") }
         app.launch()
         XCTAssertTrue(app.buttons["tv.library.fixture.movies"].waitForExistence(timeout: 15))
         return app

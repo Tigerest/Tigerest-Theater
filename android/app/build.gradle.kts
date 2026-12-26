@@ -1,12 +1,23 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 // MAJOR.MINOR.PATCH, plus a fourth number (1-99) for an Android-only fix such as 2.9.5.1.
-val appVersion = "3.4.0"
+val appVersion = "3.4.1"
 val versionParts = appVersion.split('.').map(String::toInt)
 check(versionParts.size in 3..4 && versionParts.drop(1).take(2).all { it in 0..99 } && versionParts.getOrElse(3) { 1 } in 1..99) { "Invalid app version $appVersion" }
 // The commit this build comes from, shown with the version on the update page.
 val gitRevision = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short=8", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
 }.getOrDefault("").takeIf { it.matches(Regex("[0-9a-f]+")) } ?: ""
+val quickRuntime = rootProject.layout.buildDirectory.dir("quick-runtime")
+val prepareQuick = tasks.register<Exec>("prepareQuick") {
+    workingDir(rootProject.projectDir)
+    commandLine("python", "tools/prepare_qt.py")
+    inputs.files(rootProject.fileTree("quick"), rootProject.fileTree("../mobile"),
+        rootProject.fileTree("../src/ui/native"), rootProject.fileTree("../src/ui") { include("NativePages.*") },
+        rootProject.fileTree("../src/utils") { include("AddressFamilyRace.h") },
+        rootProject.fileTree("../native/home-art"), rootProject.fileTree("../resources/shaders"),
+        rootProject.file("tools/prepare_qt.py"), rootProject.file("quick-runtime.lock.json"))
+    outputs.dir(quickRuntime)
+}
 android {
     namespace = "top.tigerest.theater"
     compileSdk = 36
@@ -27,7 +38,13 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { buildConfig = true }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    sourceSets.getByName("main") {
+        jniLibs.srcDir(quickRuntime.map { it.dir("libs") })
+        assets.srcDir(quickRuntime.map { it.dir("assets") })
+        res.srcDir(quickRuntime.map { it.dir("res") })
+    }
+    androidResources { noCompress += "rcc" }
+    packaging { jniLibs { useLegacyPackaging = false; keepDebugSymbols += "**/*.so" } }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -36,8 +53,9 @@ val sharedAssets = tasks.register<Copy>("syncSharedWebAssets") {
     from(rootProject.file("../resources/settings/settings_description.json"))
     into("src/main/assets/shared")
 }
-tasks.named("preBuild") { dependsOn(sharedAssets) }
+tasks.named("preBuild") { dependsOn(sharedAssets, prepareQuick) }
 dependencies {
+    implementation(files(quickRuntime.map { it.dir("libs").asFileTree.matching { include("*.jar") } }).builtBy(prepareQuick))
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.window:window:1.4.0")

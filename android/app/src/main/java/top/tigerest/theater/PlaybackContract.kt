@@ -4,6 +4,15 @@ import org.json.JSONArray
 
 /** The shared Emby player uses music, #1 and an empty subtitle selection. */
 object PlaybackContract {
+    // API 35's 16 KB x86_64 image can stall in c2.goldfish.h264.decoder while
+    // mpv waits for MediaCodec. Leave physical devices and manual modes alone.
+    fun decoder(mode: String, hardware: String, product: String, api: Int): String = when(mode) {
+        "disabled" -> "no"
+        "copy" -> "mediacodec-copy"
+        else -> if (api == 35 && hardware == "ranchu" && product == "sdk_gphone16k_x86_64")
+            "no" else "mediacodec,mediacodec-copy"
+    }
+
     fun isVideo(type: String) = type.lowercase() !in setOf("audio","music")
     fun track(value: String): String {
         val normalized = value.removePrefix("#")

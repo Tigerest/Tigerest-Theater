@@ -12,11 +12,11 @@ T.AbstractButton {
     property Item host: null                       // Folders
     readonly property var own: host ? host.banners[modelData.id] || null : null         // a picture of the viewer's own
     readonly property bool marked: host !== null && host.marked === modelData.id
-    readonly property bool hot: enabled && !Ui.busy && (hovered || visualFocus)
+    readonly property bool hot: enabled && !Ui.busy && ((hovered && !Kit.touchInput) || visualFocus)
     readonly property alias picture: art
     readonly property real worded: words.x + arrow.x + arrow.width * .7          // as far as the words and their arrow go
     readonly property bool pulled: held_
-    property bool touched: false
+    property bool previewOnly: false
 
     objectName: "folder-" + modelData.id
     focusPolicy: Qt.StrongFocus
@@ -29,19 +29,28 @@ T.AbstractButton {
     Keys.onMenuPressed: if (host) host.edit(modelData.id)
     Keys.onPressed: event => { if (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier && host) { host.edit(modelData.id); event.accepted = true } }
     // The pointer by itself, see ShelfCover.qml. The keyboard goes as well.
-    readonly property bool pointed: hot && hovered
+    readonly property bool pointed: hot && hovered && !Kit.touchInput
     onPointedChanged: if (host) host.look(modelData.id, pointed)
     onHotChanged: if (hot) sweeps.restart(); else if (host) host.look(modelData.id, false)
     // The keyboard came here. Not when only the ring is shown again, see ShelfCover.qml.
     onIndexChanged: if (host && activeFocus) host.reached(index)
     onActiveFocusChanged: if (host && activeFocus) { host.reached(index); if (visualFocus) host.look(modelData.id, true, true) }
-    onPressed: { touched = finger.active; swallows = false }
-    onClicked: if (host && !swallows) host.pressed(modelData.id, touched)
-    onPressAndHold: if (host && touched) host.edit(modelData.id)
+    // Snapshot the ring before a delayed preview or a hover synthesized
+    // during this touch can turn a first tap into an activation.
+    onPressed: { previewOnly = Kit.touchInput && !(marked && host.lit); swallows = false }
+    onClicked: if (host && !swallows) host.pressed(modelData.id, previewOnly)
+    onPressAndHold: {
+        if (!Kit.touchInput || !host || host.passing || Ui.busy) return;
+        swallows = true;
+        host.actions(folder, modelData);
+    }
 
     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
-    PointHandler { id: finger; acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: if (folder.host) folder.host.edit(folder.modelData.id) }
+    TapHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+        acceptedButtons: Qt.RightButton
+        onTapped: if (!Kit.touchInput && folder.host) folder.host.edit(folder.modelData.id)
+    }
 
     // ---- Pulled to another place: it stays under the pointer while the others make room
     // (The button keeps the pointer, this only looks on: so nothing has to be taken from it.)

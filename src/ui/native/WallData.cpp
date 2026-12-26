@@ -162,6 +162,40 @@ void WallData::take()
     feed();
 }
 
+void WallData::directory(const QVariantList &rows, bool append, const QVariantMap &header, const QVariantMap &state)
+{
+    auto works = append && m_works ? std::make_shared<WallWorks>(*m_works) : std::make_shared<WallWorks>();
+    auto view = std::make_shared<WallView>();
+    works->lib = view->lib = m_lib;
+    works->rest = header;
+    view->rest = state;
+    const auto count = works->cards.size() + size_t(rows.size());
+    works->cards.reserve(count);
+    works->more.reserve(count);
+    for (const QVariant &value : rows) {
+        const auto row = value.toMap();
+        WallCard card;
+        card.key = row.value(QStringLiteral("id")).toString();
+        card.title = row.value(QStringLiteral("title")).toString();
+        card.meta = row.value(QStringLiteral("caption")).toString();
+        card.poster = row.value(QStringLiteral("picture")).toString();
+        card.done = row.value(QStringLiteral("played")).toBool();
+        card.progress = row.value(QStringLiteral("percent")).toFloat() / 100;
+        works->cards.push_back(std::move(card));
+        WallWorks::More more;
+        more.second = row.value(QStringLiteral("subtitle")).toString();
+        more.updated = row.value(QStringLiteral("added")).toString();
+        more.state = row.value(QStringLiteral("status")).toString();
+        works->more.push_back(std::move(more));
+    }
+    view->order.reserve(count);
+    for (size_t n = 0; n < count; ++n) view->order.push_back(int(n));
+    m_works = works;
+    m_view = view;
+    emit worksChanged();
+    feed();
+}
+
 void WallData::feed()
 {
     beginResetModel();

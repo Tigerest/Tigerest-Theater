@@ -82,14 +82,17 @@ public struct EmbyPlayback: Sendable {
     public let mediaSourceID: String
     public let playSessionID: String
     public let startSeconds: Double
+    /// PlaybackInfo may carry markers specific to the selected cut.
+    public let chapters: [JSONValue]?
     public let subtitleTracks: [EmbySubtitleTrack]
     /// nil means the server did not choose; -1 is an explicit disabled choice.
     public let defaultSubtitleStreamIndex: Int?
     public init(url: URL, headers: [String: String], item: JSONValue, mediaSourceID: String, playSessionID: String, startSeconds: Double,
-                subtitleTracks: [EmbySubtitleTrack] = [], defaultSubtitleStreamIndex: Int? = nil) {
+                subtitleTracks: [EmbySubtitleTrack] = [], defaultSubtitleStreamIndex: Int? = nil, chapters: [JSONValue]? = nil) {
         self.url = url; self.headers = headers; self.item = item
         self.mediaSourceID = mediaSourceID; self.playSessionID = playSessionID; self.startSeconds = startSeconds
         self.subtitleTracks = subtitleTracks; self.defaultSubtitleStreamIndex = defaultSubtitleStreamIndex
+        self.chapters = chapters
     }
 }
 
@@ -124,7 +127,7 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     private let urlSession: URLSession
     private static let maxResponseBytes = 8 * 1024 * 1024
     private static let fields = "Overview,PrimaryImageAspectRatio,SeriesId,SeasonId,MediaSources,ProviderIds,DisplayOrder,DateCreated,PremiereDate,CommunityRating,UserDataLastPlayedDate,Genres,People,Studios,MediaStreams"
-    static let clientVersion = "2.9.5"
+    static let clientVersion = AppVersion.current == "unknown" ? "3.4.1" : AppVersion.current
     // Jellyfin's Fields parameter is an enum of optional data, not the names of
     // response properties. These are Emby request names, or data Jellyfin always
     // returns; 10.11 also dropped PresentationUniqueKey from the enum.
@@ -401,9 +404,36 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
             return EmbyPlayback(url: mediaURL, headers: [:], item: item, mediaSourceID: sourceID,
                                 playSessionID: playSessionID, startSeconds: resumeTicks / 10_000_000,
                                 subtitleTracks: subtitleTracks(source: source, itemID: id),
-                                defaultSubtitleStreamIndex: Self.subtitleIndex(source["DefaultSubtitleStreamIndex"], allowDisabled: true))
+                                defaultSubtitleStreamIndex: Self.subtitleIndex(source["DefaultSubtitleStreamIndex"], allowDisabled: true),
+                                chapters: source["Chapters"].array)
         }
         throw EmbyClientError.noPlayableMedia
+    }
+
+    /// This runs after playback starts. Only the signed-in Emby server receives
+    /// these requests. A missing or rejected registration is never an offer.
+    public func introSkip(for playback: EmbyPlayback) async throws -> JSONValue? {
+        guard session.kind == .emby, !playback.url.isFileURL else { return nil }
+        var detail = playback.item
+        func chapters(in item: JSONValue) -> [JSONValue]? {
+            let source = item["MediaSources"].array?.first { $0["Id"].string == playback.mediaSourceID }
+            return playback.chapters ?? source?["Chapters"].array ?? item["Chapters"].array
+        }
+        // The episode picker uses short list entries, unlike the detail page.
+        if chapters(in: detail) == nil, detail["Type"].string == "Episode", let id = detail["Id"].string {
+            detail = try await item(id: id)
+        }
+        guard let list = chapters(in: detail), list.contains(where: { $0["MarkerType"].string == "IntroStart" }) else { return nil }
+        try Task.checkCancellation()
+        let user = try await request("Users/\(session.userID)")
+        guard user["Id"].string == session.userID else { return nil }
+        let mode = user["Configuration"]["IntroSkipMode"].string ?? "ShowButton"
+        guard mode != "None", let marker = IntroSkip.marker(chapters: list, durationTicks: detail["RunTimeTicks"].number,
+                                                          automatic: mode == "AutoSkip") else { return nil }
+        try Task.checkCancellation()
+        let feature = try await request("Registrations/dvr")
+        guard feature["IsRegistered"].bool == true, feature["IsValid"].bool != false else { return nil }
+        return marker
     }
 
     private func subtitleTracks(source: JSONValue, itemID: String) -> [EmbySubtitleTrack] {
@@ -516,9 +546,10 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     /// How many answers 继续观看 looks through before giving up on a server's list.
     static let nextEpisodeCandidates = 5
 
-    public func report(_ event: EmbyPlaybackEvent, playback: EmbyPlayback, position: Double, paused: Bool) async throws {
+    public func report(_ event: EmbyPlaybackEvent, playback: EmbyPlayback, position: Double, paused: Bool, rate: Double = 1) async throws {
         let itemID = try Self.identifier(playback.item["Id"].string)
-        guard position.isFinite, position >= 0, position < Double(Int64.max) / 10_000_000 else { throw CoreError.invalidRequest }
+        guard position.isFinite, position >= 0, position < Double(Int64.max) / 10_000_000,
+              rate.isFinite, (0.25...4).contains(rate) else { throw CoreError.invalidRequest }
         let path: String
         switch event {
         case .start: path = "Sessions/Playing"
@@ -529,7 +560,7 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
             "ItemId": .string(itemID), "MediaSourceId": .string(playback.mediaSourceID),
             "PlaySessionId": .string(playback.playSessionID), "PositionTicks": .number((position * 10_000_000).rounded(.down)),
             "IsPaused": .bool(paused), "IsMuted": .bool(false), "CanSeek": .bool(true),
-            "PlayMethod": .string("DirectStream"), "PlaybackRate": .number(1),
+            "PlayMethod": .string("DirectStream"), "PlaybackRate": .number(rate),
             "QueueableMediaTypes": .array([.string("Video")]), "PlaylistIndex": .number(0), "PlaylistLength": .number(1)
         ]
         if case .progress = event { body["EventName"] = .string(paused ? "Pause" : "TimeUpdate") }

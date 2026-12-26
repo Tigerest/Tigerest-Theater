@@ -55,6 +55,59 @@ private func session() -> EmbySession {
 }
 
 @Suite(.serialized) struct EmbyClientTests {
+    @Test func introUsesSelectedSourceUserModeAndServerEntitlement() async throws {
+        for mode in ["AutoSkip", "ShowButton", "None"] {
+            for registered in [true, false] {
+                let transport = EmbyFixtureProtocol.install { request in
+                    #expect(request.url?.host == "emby.test")
+                    #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == "private-token")
+                    switch request.url!.path {
+                    case "/proxy/emby/Items/episode1/PlaybackInfo":
+                        return reply(#"{"PlaySessionId":"p","MediaSources":[{"Id":"cut","SupportsDirectPlay":true,"Chapters":[{"MarkerType":"IntroStart","StartPositionTicks":125000000},{"MarkerType":"IntroEnd","StartPositionTicks":950000000}]}]}"#)
+                    case "/proxy/emby/Users/user1":
+                        return reply(#"{"Id":"user1","Configuration":{"IntroSkipMode":"\#(mode)"}}"#)
+                    case "/proxy/emby/Registrations/dvr":
+                        #expect(mode != "None")
+                        return reply(#"{"IsRegistered":\#(registered),"IsValid":\#(registered)}"#)
+                    default:
+                        Issue.record("Unexpected intro request")
+                        return reply("{}", status: 404)
+                    }
+                }
+                defer { transport.invalidateAndCancel() }
+                let client = try EmbyClient(session: session(), urlSession: transport)
+                let playback = try await client.playback(item: mediaItem())
+                let marker = try await client.introSkip(for: playback)
+                if registered && mode != "None" {
+                    #expect(marker == .object(["start": .number(12.5), "end": .number(95), "auto": .bool(mode == "AutoSkip")]))
+                } else { #expect(marker == nil) }
+            }
+        }
+    }
+
+    @Test func shortEpisodeFetchesMarkersButJellyfinNeverQueriesEmbyRegistration() async throws {
+        let transport = EmbyFixtureProtocol.install { request in
+            switch request.url!.path {
+            case "/proxy/emby/Users/user1/Items/episode1":
+                return reply(#"{"Id":"episode1","Chapters":[{"MarkerType":"IntroStart","StartPositionTicks":0},{"StartPositionTicks":450000000}]}"#)
+            case "/proxy/emby/Users/user1": return reply(#"{"Id":"user1","Configuration":{}}"#)
+            case "/proxy/emby/Registrations/dvr": return reply(#"{"IsRegistered":true,"IsValid":true}"#)
+            default:
+                Issue.record("Unexpected intro request")
+                return reply("{}", status: 404)
+            }
+        }
+        defer { transport.invalidateAndCancel() }
+        let playback = EmbyPlayback(url: URL(string: "https://cdn.test/episode1")!, headers: [:], item: try mediaItem(),
+                                    mediaSourceID: "source1", playSessionID: "play1", startSeconds: 0)
+        let emby = try EmbyClient(session: session(), urlSession: transport)
+        let jellyfin = try EmbyClient(session: jellyfinSession(), urlSession: transport)
+        let marker = try await emby.introSkip(for: playback)
+        #expect(marker == .object(["start": .number(0), "end": .number(45), "auto": .bool(false)]))
+        let none = try await jellyfin.introSkip(for: playback)
+        #expect(none == nil)
+    }
+
     @Test func episodeContextUsesBoundedSeasonAndAdjacentQueries() async throws {
         let transport = EmbyFixtureProtocol.install { request in
             let values = query(request.url!)
@@ -540,6 +593,7 @@ private func session() -> EmbySession {
             #expect(json["MediaSourceId"].string == "source1")
             #expect(json["PlaySessionId"].string == "play1")
             #expect(json["PositionTicks"].number == 427500000)
+            #expect(json["PlaybackRate"].number == 1.5)
             #expect(json["IsPaused"].bool == true)
             #expect(json["PlayMethod"].string == "DirectStream")
             #expect(request.url!.path == expectedPath)
@@ -548,7 +602,7 @@ private func session() -> EmbySession {
         defer { transport.invalidateAndCancel() }
         let client = try EmbyClient(session: session(), urlSession: transport)
         let playback = EmbyPlayback(url: URL(string: "https://emby.test/proxy/emby/Videos/episode1/stream")!, headers: [:], item: try mediaItem(), mediaSourceID: "source1", playSessionID: "play1", startSeconds: 12.5)
-        try await client.report(event, playback: playback, position: 42.75, paused: true)
+        try await client.report(event, playback: playback, position: 42.75, paused: true, rate: 1.5)
     }
 
     @Test func oversizedJSONIsRejectedBeforeDecoding() async throws {
@@ -620,7 +674,7 @@ extension EmbyClientTests {
             #expect(request.url?.absoluteString == "https://media.test/jellyfin/Users/AuthenticateByName")
             let authorization = request.value(forHTTPHeaderField: "Authorization") ?? ""
             #expect(authorization.hasPrefix("MediaBrowser Client=\"Tigerest Theater TV\""))
-            #expect(authorization.contains("DeviceId=\"tv-device\"") && authorization.contains("Version=\"2.9.5\""))
+            #expect(authorization.contains("DeviceId=\"tv-device\"") && authorization.contains("Version=\"\(EmbyClient.clientVersion)\""))
             #expect(!authorization.contains("Token="))
             #expect(request.value(forHTTPHeaderField: "X-Emby-Authorization") == nil)
             #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == nil)

@@ -197,6 +197,34 @@ test('a work nobody has told of: its view is said once more when its kind is kno
     const anew = setup(); await wait(5); anew.turn('/item?id=episode', {id: 'episode'}); await anew.start(); await wait(5);
     assert.deepEqual(anew.sent('view').map(one => [one.phase, one.itemType]), [['shown', undefined], ['shown', 'Episode']]); assert.equal(anew.last('item').item.Id, 'episode'); anew.end();
 });
+test('an item without itemshow resolves its type or stays in the native browser', async t => {
+    const s = await made(); t.after(s.end);
+    s.items.untyped = {Id: 'untyped'};
+    for (const [id, type] of [['film', 'Movie'], ['untyped', 'Unknown'], ['missing', 'Unknown']]) {
+        const node = s.turn('/item', {id}), shown = s.last('view');
+        assert.equal(shown.waitingForType, true);
+        await wait(5);
+        const resolved = s.last('view');
+        assert.deepEqual([resolved.seq, resolved.phase, resolved.itemType, resolved.waitingForType], [shown.seq, 'shown', type, undefined]);
+        if (id === 'missing') {
+            for (const fn of s.listeners.itemshow) fn({target: node, detail: {item: {Id: id, Type: 'Series'}}});
+            assert.equal(s.last('view').itemType, 'Series', 'late metadata upgrades the fallback');
+        }
+    }
+    let finish;
+    s.api.getItem = () => new Promise(resolve => { finish = resolve; });
+    s.go('/item', {id: 'left'}); await wait();
+    s.go('/home');
+    finish({Id: 'left', Type: 'Movie'}); await wait();
+    assert.equal(s.last('view').name, 'home');
+    assert.equal(s.pages.items.get('left'), null);
+    const later = s.c.setTimeout;
+    s.c.setTimeout = (fn, ms) => later(fn, ms === 1500 ? 0 : ms);
+    s.go('/item', {id: 'slow'}); await wait(5);
+    assert.equal(s.last('view').itemType, 'Unknown');
+    finish({Id: 'slow', Type: 'Movie'}); await wait();
+    assert.equal(s.last('view').itemType, 'Movie');
+});
 test('the card that was pressed on a web page goes along once', async () => {
     const s = await made(), card = new Element('div', {className: 'card'}), image = new Element('img'); card.append(image); image.box = {left: 10, top: 20, width: 100, height: 150}; image.currentSrc = 'http://server/a.jpg'; s.body.append(card);
     for (const fn of s.listeners.pointerdown) fn({button: 0, target: image});
@@ -298,11 +326,172 @@ test('open: only places of this server, and the ones of Emby by name', async () 
     const s = await made(); s.go('/home');
     for (const path of ['//evil', '/\\evil', 'https://evil', '', 5]) assert.equal((await s.ask('open', {to: 'path', path})).data.code, 'invalid', String(path));
     assert.equal((await s.ask('open', {to: 'constructor'})).data.code, 'invalid');
-    await s.ask('open', {to: 'genre', id: 'g', name: '科幻'}); assert.deepEqual(s.calls.filter(([name]) => name === 'show').at(-1), ['show', '/genre?parentId=g&serverId=s1']);
+    await s.ask('open', {to: 'genre', id: 'g', name: '科幻'});
+    assert.equal(s.last('home.browse').type, 'Genre');
+    assert.equal(s.calls.some(([name]) => name === 'show'), false);
     await s.ask('open', {to: 'home'}); assert.equal(s.last('view').name, 'home');
     // A place that is open already brings no view.
     s.router.goHome = () => {}; assert.equal((await s.ask('open', {to: 'home'})).data.moved, false); s.end();
 });
+test('native libraries: no legacy navigation from a banner, bar, file or a deep link', async t => {
+    const s = await made();
+    t.after(s.end);
+    s.go('/home');
+    s.c.TigerestAnimeWall = {enabled: () => true, isLibrary: row => ['movies', 'tvshows'].includes(row.CollectionType)};
+    for (const type of ['homevideos', 'mixed', 'music', 'photos', 'books', 'musicvideos', 'boxsets', '']) {
+        const Id = 'library-' + type;
+        const folder = s.items[Id] = {Id, Name: '演示', Type: 'CollectionFolder', CollectionType: type};
+        assert.ok(s.pages.browse(folder, true));
+        const result = await s.ask('open', {to: 'library', id: Id, origin: 'bar'});
+        assert.equal(result.data.moved, true);
+        assert.equal(s.last('home.browse').id, Id);
+    }
+    assert.equal(s.pages.browse({Id: 'tv', CollectionType: 'tvshows'}, true), false);
+    s.c.TigerestAnimeWall.enabled = () => false;
+    assert.equal(s.pages.browse({Id: 'tv', CollectionType: 'tvshows'}, true), true);
+    await s.ask('open', {to: 'favorites'});
+    assert.equal(s.last('home.browse').kind, 'favorites');
+    await s.ask('open', {to: 'item', item: {Id: 'abc', Type: 'Video', Name: '第一讲'}});
+    assert.equal(s.last('home.browse').kind, 'video');
+    assert.equal(s.history.length, 1);
+    for (const [path, params] of [['/homevideos', {parentId: 'folder'}], ['/list', {topParentId: 'folder'}], ['/photos', {ParentId: 'folder'}],
+        ['/music.html', {albumId: 'folder'}], ['/collection', {id: 'folder'}], ['/playlists', {PlaylistId: 'folder'}]]) {
+        s.go(path, params);
+        assert.equal(s.last('view').name, 'wall');
+        assert.equal(s.last('view').browse.id, 'folder');
+        const seq = s.last('view').seq;
+        s.pages.refreshView();
+        assert.equal(s.last('view').seq, seq, 'the server view behind the native library has not changed');
+    }
+    for (const path of ['/settings', '/dashboard', '/metadata']) {
+        s.go(path, {parentId: 'folder'});
+        assert.equal(s.last('view').browse, undefined);
+    }
+    s.go('/music.html?AlbumId=sub&TopParentId=music');
+    assert.equal(s.last('view').browse.id, 'sub');
+    s.go('/music.html?ArtistId=artist');
+    assert.equal(s.last('view').browse.type, 'MusicArtist');
+    s.go('/studios?id=studio');
+    assert.equal(s.last('view').browse.type, 'Studio');
+});
+
+test('a mounted indexed wall and its schedule take precedence over generic library links', async t => {
+    const s = await made(); t.after(s.end);
+    const PATH = '/plugins/tigerest-anime-wall/wall.html', room = new Element('div'), state = {page: 'wall'};
+    s.c.TigerestAnimeWall = {PATH, pageIn: view => view === room ? {state} : null};
+    for (const type of ['movies', 'tvshows']) {
+        s.go(PATH, {type, parentId: '13'}, {view: room, path: '/list'});
+        assert.equal(s.last('view').name, 'wall');
+        assert.equal(s.last('view').browse, undefined);
+    }
+    state.page = 'schedule';
+    s.pages.refreshView();
+    assert.equal(s.last('view').name, 'schedule');
+    assert.equal(s.last('view').browse, undefined);
+    s.go('/schedule', {parentId: '13'}, {view: room});
+    assert.equal(s.last('view').name, 'schedule');
+    s.go(PATH, {parentId: '13', page: 'schedule'}, {path: PATH.slice(0, -5)});
+    assert.equal(s.last('view').name, 'schedule');
+    s.go('/item', {id: 'film', parentId: '13'});
+    assert.equal(s.last('view').name, 'item');
+});
+
+test('the bar, the home and search links use the same native search', async t => {
+    const s = await made(); t.after(s.end);
+    const search = {id: 'tigerest-search', kind: 'search', title: '搜索'};
+    s.go('/home');
+    assert.equal(s.last('bar').canSearch, true);
+    s.router.showSearch = () => s.go('/search');
+    assert.equal((await s.ask('open', {to: 'search', origin: 'bar'})).data.moved, true);
+    s.c.TigerestHomeGallery = {shared: {who: () => 'u1', showSearch: s.router.showSearch}};
+    s.api.getUserViews = async () => ({Items: []});
+    vm.runInNewContext(read('homeData.js'), s.c);
+    vm.runInNewContext(read('homeModel.js'), s.c);
+    Object.assign(s.c.TigerestHomeModel.attach({apiProvider: () => s.api}), {active: true, user: 'u1'});
+    assert.equal((await s.ask('home.go', {to: 'search'})).data.opened, true);
+    assert.deepEqual(s.sent('home.browse'), [search, search]);
+    assert.equal(s.history.length, 1);
+    for (const [path, params] of [['/search', {parentId: '13'}], ['/search.html', {query: '星空'}], ['/list/list.html', {type: 'search', searchTerm: '星空'}]]) {
+        s.go(path, params);
+        assert.equal(s.last('view').name, 'wall');
+        assert.deepEqual(s.last('view').browse, params.parentId ? search : {...search, text: '星空'});
+    }
+    s.go('/search?query=' + encodeURIComponent('搜索内容'));
+    assert.deepEqual(s.last('view').browse, {...search, text: '搜索内容'});
+});
+
+test('native library filtering and ordering stay scoped, with a separate global search', async t => {
+    const s = await made(); t.after(s.end);
+    const queries = [];
+    s.api.getItems = async (user, args) => {
+        queries.push(args);
+        return {Items: [{Id: 'a', Type: 'Movie', DateCreated: '2026-12-06T23:59:00Z'}, {Id: 'b', Type: 'Audio', MediaType: 'Audio'}], TotalRecordCount: 62};
+    };
+    const browse = args => s.ask('wall.browse', args);
+    const search = {kind: 'search', id: 'tigerest-search'};
+    assert.deepEqual((await browse({...search, text: '  '})).data, {rows: [], total: 0, next: -1});
+    assert.equal(queries.length, 0);
+    const result = await browse({...search, text: ' 物理 ', order: 'added', filter: 'photo', state: 'favorite', offset: 60});
+    assert.equal(result.data.rows[0].added, '2026-12-06');
+    assert.equal(result.data.rows[1].added, '');
+    assert.equal(s.pages.items.get('b').MediaType, 'Audio');
+    assert.deepEqual([result.data.total, result.data.next], [62, -1]);
+    const first = queries[0];
+    assert.deepEqual([first.SearchTerm, first.ParentId, first.Recursive, first.MediaTypes, first.Filters, first.SortBy, first.SortOrder, first.StartIndex],
+        ['物理', undefined, true, 'Photo', 'IsFavorite', 'DateCreated,SortName', 'Descending', 60]);
+    assert.match(first.Fields, /DateCreated/);
+    await browse({id: 'folder', text: '弹簧', order: 'played', state: 'unplayed', filter: 'audio'});
+    const second = queries[1];
+    assert.deepEqual([second.SearchTerm, second.ParentId, second.Recursive, second.MediaTypes, second.IsPlayed, second.SortBy],
+        ['弹簧', 'folder', true, 'Audio', false, 'DatePlayed,SortName']);
+    await browse({id: 'folder', filter: 'folder', order: 'name'});
+    assert.deepEqual([queries[2].Filters, queries[2].SortBy, queries[2].SortOrder], ['IsFolder', 'SortName', 'Ascending']);
+    await browse({id: 'tigerest-favorites', kind: 'favorites', order: 'duration', state: 'played', text: '电影'});
+    assert.deepEqual([queries[3].ParentId, queries[3].Filters, queries[3].IsPlayed, queries[3].SortBy], [undefined, 'IsFavorite', true, 'Runtime,SortName']);
+});
+
+test('the tag filter uses the name Jellyfin supplied and Emby’s own id', async t => {
+    for (const kind of ['emby', 'jellyfin']) {
+        const s = await made({kind, version: kind === 'jellyfin' ? '12.2.0' : '4.9.3'}); t.after(s.end);
+        let query;
+        s.api.getItems = async (user, args) => { query = args; return {Items: []}; };
+        await s.ask('open', {to: 'tag', name: '恋爱', id: '11'});
+        await s.ask('wall.browse', s.last('home.browse'));
+        assert.deepEqual([query.Tags, query.TagIds, query.ParentId, query.Recursive], kind === 'jellyfin'
+            ? ['恋爱', undefined, undefined, true] : [undefined, '11', undefined, true]);
+    }
+});
+
+test('native library contents: directory structure, media previews, limited queries and paging', async t => {
+    const s = await made(); t.after(s.end);
+    let query;
+    s.api.getItems = async (id, args) => {
+        assert.equal(id, 'u1'); query = args;
+        return {Items: [
+            {Id: 'course', Name: '视频课', Type: 'PhotoAlbum', MediaType: 'Unknown'},
+            {Id: 'sub', Type: 'Folder'},
+            {Id: 'a', Type: 'Video', Name: '复盘', RunTimeTicks: 6e8, UserData: {PlaybackPositionTicks: 3e8}, Path: '/secret'},
+            {Id: 'b', Type: 'Photo', ImageTags: {Primary: 'pic'}}, {Id: 'track', MediaType: 'Audio'}, {Id: 'd', Type: 'Book'}
+        ], TotalRecordCount: 43};
+    };
+    const result = await s.ask('wall.browse', {id: 'lib', kind: 'folder', offset: 0, Arbitrary: 1});
+    assert.equal(query.Recursive, false); assert.equal(query.ParentId, 'lib'); assert.equal(query.Arbitrary, undefined);
+    assert.deepEqual(result.data.rows.map(row => row.kind), ['folder', 'folder', 'video', 'photo', 'audio', 'file']);
+    assert.equal(result.data.rows[2].percent, 50);
+    assert.equal(result.data.rows[2].seconds, 60);
+    assert.match(result.data.rows[3].full, /maxWidth=2048/);
+    assert.equal(JSON.stringify(result).includes('/secret'), false);
+    assert.equal(result.data.next, 6);
+    await s.ask('wall.browse', {id: 'course', filter: 'video', offset: 6});
+    assert.equal(query.MediaTypes, 'Video'); assert.equal(query.StartIndex, 6); assert.equal(query.Recursive, true);
+    await s.ask('wall.browse', {id: 'tigerest-favorites', kind: 'favorites'});
+    assert.equal(query.Filters, 'IsFavorite'); assert.equal(query.ParentId, undefined);
+    assert.equal((await s.ask('wall.browse', {id: 'lib', offset: -1})).ok, false);
+    s.api.getItems = async () => { throw new Error('offline'); };
+    assert.equal((await s.ask('wall.browse', {id: 'lib'})).ok, false);
+    assert.equal(s.calls.some(([name]) => name === 'showItem'), false);
+});
+
 test('windows: marked, told once, input only while one is really in the way', async () => {
     const s = await made(), now = () => s.last('overlay'), count = () => s.sent('overlay').length;
     s.bridge.covering.emit(7, true, 'home'); assert.equal(s.pages.active(), true);

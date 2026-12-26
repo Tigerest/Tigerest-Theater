@@ -23,8 +23,8 @@ FocusScope {
     z: 100
     Accessible.role: Accessible.PopupMenu
 
-    readonly property real wide: Math.max(width_ || 0, Math.min(360, Math.max(190, list.widest + 26)))
-    readonly property real tall: Math.min(list.contentHeight + 12 + (title.length ? 34 : 0), height - 24)
+    readonly property real wide: Math.min(Math.max(0, width - 24), Math.max(width_ || 0, Math.min(360, Math.max(190, list.widest + 26))))
+    readonly property real tall: Math.max(0, Math.min(list.contentHeight + 12 + (title.length ? 34 : 0), height - 24))
     property rect from: Qt.rect(0, 0, 0, 0)
     readonly property real leftAt: point ? from.x + point.x : alignRight ? from.x + from.width - wide : from.x
     readonly property real below: point ? from.y + point.y : from.y + from.height + 8
@@ -167,7 +167,7 @@ FocusScope {
                     }
                     Icon { visible: !!entry.modelData.icon || entry.modelData.checked === true; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: entry.modelData.checked === true ? "check" : visible ? entry.modelData.icon : ""; color: entry.modelData.checked ? Theme.accent : entry.modelData.danger ? entry.front : Theme.muted }
                     Label { id: words; x: entry.modelData.icon || entry.marks ? 44 : 12; width: parent.width - x - (more.visible ? more.implicitWidth + 24 : 12); height: parent.height; text: entry.modelData.text || ""; color: entry.head ? Theme.muted : entry.modelData.checked ? Theme.accentHi : entry.front; font.pixelSize: entry.head ? 12 : 14 }
-                    Label { id: more; visible: !!entry.modelData.note; anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height; text: entry.modelData.note || ""; color: Theme.faint; font.pixelSize: 12 }
+                    Label { id: more; visible: !!entry.modelData.note; anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height; width: Math.min(implicitWidth, parent.width * .42); text: entry.modelData.note || ""; color: Theme.faint; font.pixelSize: 12 }
                 }
                 Rectangle { visible: entry.parted; y: 44; x: 8; width: parent.width - 16; height: 1; color: "#18ffffff" }
                 HoverHandler { enabled: !entry.head; onHoveredChanged: if (hovered) { menu.at = entry.index; menu.byKeys = false } else if (menu.at === entry.index && !menu.byKeys) menu.at = -1 }

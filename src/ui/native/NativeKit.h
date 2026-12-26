@@ -22,6 +22,10 @@ class NativeKit : public QObject
     Q_PROPERTY(QString sans READ sans CONSTANT)      // the families of this computer, with the others behind them
     Q_PROPERTY(QString serif READ serif CONSTANT)
     Q_PROPERTY(QStringList families READ families CONSTANT)   // sans and those behind it, for PosterField
+    Q_PROPERTY(bool mobile READ mobile CONSTANT)
+    // Retained through release: Qt Quick may deliver a click as a synthetic
+    // mouse event after the original touchscreen contact has ended.
+    Q_PROPERTY(bool touchInput READ touchInput NOTIFY touchInputChanged)
     Q_PROPERTY(bool mac READ mac CONSTANT)           // wheel and touchpad go through kit/Swipe.qml
     // May a Flickable be switched on? On a Mac only from the press of a button until the wheel turns again, since it would
     // take the wheel as well. Elsewhere always, but for a second finger on the screen: then they pinch, and a Flickable
@@ -49,12 +53,18 @@ public:
     QString sans() const;
     QString serif() const;
     QStringList families() const;
+#ifdef TIGEREST_MOBILE
+    static constexpr bool mobile() { return true; }
+#else
+    static constexpr bool mobile() { return false; }
+#endif
 #ifdef Q_OS_MACOS
     static constexpr bool mac() { return true; }
 #else
     static constexpr bool mac() { return false; }
 #endif
 
+    bool touchInput() const { return m_touchInput; }
     bool pulls() const { return m_pulls; }
     bool seen() const { return m_seen; }
 
@@ -80,6 +90,7 @@ public:
     Q_INVOKABLE void turnedTo(QQuickItem *page) { m_page = page; m_turnedAt = m_click; }
 signals:
     void motionChanged();
+    void touchInputChanged();
     void pullsChanged();
     void seenChanged();
     void touched();             // a button, a key or the wheel, before any item hears of it
@@ -91,6 +102,7 @@ private:
     bool press(quint64 at, QPointF where, Qt::MouseButton button, int far);
     void release(const QPointerEvent *event);
     void setPulls(bool pulls) { if (pulls == m_pulls) return; m_pulls = pulls; emit pullsChanged(); }
+    bool m_touchInput = false;
     bool m_pulls = !mac();
     bool m_seen = true;
     qsizetype m_fingers = 0;                                 // on the screen

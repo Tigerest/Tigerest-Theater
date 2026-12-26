@@ -99,9 +99,9 @@ struct TVSubtitleOption: Identifiable, Equatable {
             delay = actual; error = nil
         } catch { self.error = "字幕时间未能调整，请重试。" }
     }
-    func update(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func update(now: TimeInterval = ProcessInfo.processInfo.systemUptime, tracks available: [JSONValue]? = nil) {
         guard let engine, isReady else { return }
-        let tracks = (engine.json("track-list").array ?? []).prefix(512).filter { $0["type"].string == "sub" && Self.integer($0["id"]) != nil }
+        let tracks = (available ?? engine.json("track-list").array ?? []).prefix(512).filter { $0["type"].string == "sub" && Self.integer($0["id"]) != nil }
         rebuild(tracks)
         let sid = Int(engine.string("sid"))
         if engine.string("sid") == "no" { selectedID = nil }

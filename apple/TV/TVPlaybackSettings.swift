@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import AppleCore
 
 /// One choice of a television setting: the stored value and its title.
@@ -31,6 +32,7 @@ struct TVSettingSection: Identifiable {
 /// was before these settings existed. Fixture runs never read or write them.
 @MainActor final class TVPlaybackSettings: ObservableObject {
     static let storageKey = "tv.playbackSettings"
+    static let rates = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
     private static func choices(_ pairs: [(String, String)]) -> [TVSettingChoice] { pairs.map { TVSettingChoice(value: $0.0, title: $0.1) } }
     // Separate declarations keep each literal within the type checker's reach.
     private static let colors: [(String, String)] = [("", "默认"), ("#FFFFFF", "白色"), ("#EEEEEE", "浅灰色"), ("#CCCCCC", "柔和浅灰色"), ("#FBF93E", "黄色"), ("#FFFFCC", "浅黄色"), ("#EEEDB8", "柔和浅黄色"), ("#000000", "黑色")]
@@ -47,6 +49,10 @@ struct TVSettingSection: Identifiable {
                                 choices: choices([("off", "关闭"), ("efficient", "开启（低延迟插帧，2 倍）")]), defaultValue: "off"),
     ])
     private static let videoSection = TVSettingSection(title: "视频", settings: [
+            TVSettingDefinition(key: "video.default_playback_speed", title: "默认播放倍速",
+                                help: "每次打开视频时使用这个倍速。播放中可以单独调整当前视频。",
+                                choices: rates.map { TVSettingChoice(value: String($0), title: String(format: "%.3g×", $0)) },
+                                defaultValue: "1.0"),
             TVSettingDefinition(key: "video.sync_mode", title: "音画同步模式", help: "「显示重采样」让画面贴合电视刷新率，偶有轻微变速；音画不同步时改回「跟随音频时钟」。",
                                 choices: choices([("audio", "跟随音频时钟"), ("display-resample", "显示重采样"), ("display-adrop", "丢弃/补充音频帧")]), defaultValue: "audio"),
             TVSettingDefinition(key: "video.aspect", title: "画面比例", help: nil,
@@ -85,7 +91,12 @@ struct TVSettingSection: Identifiable {
             TVSettingDefinition(key: "subtitles.ass_style_override", title: "ASS 字幕样式覆盖", help: "「遵循字幕脚本」保留特效字幕的原样；需要统一字号和颜色时选「强制覆盖全部样式」。",
                                 choices: choices([("no", "遵循字幕脚本（默认）"), ("scale", "仅额外覆盖缩放"), ("yes", "应用客户端样式"), ("force", "强制覆盖全部样式"), ("strip", "移除 ASS 样式与标签")]), defaultValue: "no"),
     ])
-    static let sections: [TVSettingSection] = [interpolationSection, videoSection, cacheSection, audioSection, subtitleSection]
+    private static let episodeSection = TVSettingSection(title: "剧集", settings: [
+        TVSettingDefinition(key: "video.autoNextEpisode", title: "自动播放下一集",
+                            help: "一集播完后，从头播放同一季的下一集。按返回退出、播放失败或没有下一集时停止。只影响这台 Apple TV。",
+                            choices: choices([("no", "关闭"), ("yes", "开启")]), defaultValue: "no")
+    ])
+    static let sections: [TVSettingSection] = [interpolationSection, episodeSection, videoSection, cacheSection, audioSection, subtitleSection]
     static var all: [TVSettingDefinition] { sections.flatMap(\.settings) }
 
     @Published private(set) var values: [String: String] = [:]
@@ -132,6 +143,7 @@ struct TVSettingSection: Identifiable {
         }
         func bytes(_ key: String) -> String { String((Int(value(key)) ?? 0) * 1_048_576) }
         set("video-sync", value("video.sync_mode"))
+        set("speed", value("video.default_playback_speed"))
         set("deinterlace", value("video.deinterlace"))
         set("tone-mapping", value("mpv.toneMapping").isEmpty ? nil : value("mpv.toneMapping"))
         set("demuxer-max-bytes", bytes("video.cache"))

@@ -157,7 +157,7 @@
         "display_name": "原生页面（首页、海报墙、作品页）",
         "help": "首页、海报墙、新番时间表、作品和单集详情由客户端自己画，动画更流畅；其他页面仍是网页。Emby 和 Jellyfin（10.9 及以上）都能用；关闭后回到网页版，切换时页面会重新载入。",
         "default": true,
-        "platforms": [ "windows", "osx", "linux" ]
+        "platforms": [ "windows", "osx", "linux", "android", "ios" ]
       },
       {
         "value": "enableInputRepeat",

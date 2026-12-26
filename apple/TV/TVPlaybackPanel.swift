@@ -1,0 +1,111 @@
+import SwiftUI
+
+/// Choices affect the current file. A new episode starts with the user's
+/// playback settings and its own track list.
+struct TVPlaybackPanel: View {
+    @ObservedObject var player: TVPlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedRate: Double?
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    Text("音轨与倍速").font(.largeTitle.bold())
+                    Text("仅对本次播放生效").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("完成") { dismiss() }.accessibilityIdentifier("tv.options.done")
+                }
+                if let error = player.mediaError {
+                    Text(error).foregroundStyle(.yellow).accessibilityIdentifier("tv.options.error")
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 24) {
+                        rates.focusSection()
+                        delay.focusSection()
+                        audio
+                        chapters
+                    }.padding(16)
+                }
+            }.padding(60)
+        }
+        .onAppear { focusedRate = player.rate }
+        .onExitCommand { dismiss() }
+    }
+
+    private var rates: some View {
+        HStack(spacing: 20) {
+            ForEach(TVPlaybackSettings.rates, id: \.self) { rate in
+                Button {
+                    player.selectRate(rate)
+                } label: {
+                    HStack(spacing: 6) {
+                        if player.rate == rate { Image(systemName: "checkmark") }
+                        Text("\(rate, specifier: "%.3g")×").monospacedDigit()
+                    }.font(.callout).frame(minWidth: 85)
+                }
+                .focused($focusedRate, equals: rate)
+                .accessibilityIdentifier("tv.options.rate.\(Int(rate * 100))")
+                .accessibilityValue(player.rate == rate ? "已选择" : "未选择")
+            }
+        }.padding(.vertical, 10)
+    }
+
+    private var delay: some View {
+        HStack(spacing: 24) {
+            Text("声音偏移 \(player.audioDelayMS) 毫秒").monospacedDigit()
+                .accessibilityIdentifier("tv.options.delay")
+            Spacer()
+            Button("提前 50 毫秒") { player.setAudioDelay(milliseconds: player.audioDelayMS - 50) }
+                .disabled(player.audioDelayMS <= -5000)
+                .accessibilityIdentifier("tv.options.earlier")
+            Button("延后 50 毫秒") { player.setAudioDelay(milliseconds: player.audioDelayMS + 50) }
+                .disabled(player.audioDelayMS >= 5000)
+                .accessibilityIdentifier("tv.options.later")
+            Button("归零") { player.setAudioDelay(milliseconds: 0) }
+                .disabled(player.audioDelayMS == 0)
+                .accessibilityIdentifier("tv.options.resetDelay")
+        }.padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var audio: some View {
+        Text("音轨").font(.title2.bold())
+        if player.audioTracks.isEmpty { Text("暂未发现音轨").foregroundStyle(.secondary) }
+        ForEach(player.audioTracks) { track in
+            Button { player.selectAudio(track) } label: {
+                HStack(spacing: 20) {
+                    Image(systemName: track.selected ? "checkmark.circle.fill" : "circle")
+                    Text(track.title).lineLimit(1)
+                    Spacer()
+                    if player.pendingAudioID == track.id { ProgressView() }
+                    Text(track.detail).lineLimit(1).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier("tv.options.audio.\(track.id)")
+            .accessibilityValue(track.selected ? "已选择" : "未选择")
+        }
+    }
+
+    @ViewBuilder private var chapters: some View {
+        let items = player.chapters.filter { player.duration <= 0 || $0.start < player.duration }
+        if !items.isEmpty {
+            let current = items.last { $0.start <= player.position }?.id
+            Text("章节").font(.title2.bold())
+            ForEach(items) { chapter in
+                Button {
+                    player.jump(to: chapter)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 20) {
+                        Image(systemName: chapter.id == current ? "play.circle.fill" : "play.circle")
+                        Text(chapter.title).lineLimit(1)
+                        Spacer()
+                        Text(Duration.seconds(chapter.start).formatted(.time(pattern: .hourMinuteSecond))).monospacedDigit()
+                    }
+                }
+                .accessibilityIdentifier("tv.options.chapter.\(chapter.id)")
+            }
+        }
+    }
+}

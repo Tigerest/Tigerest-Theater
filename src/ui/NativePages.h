@@ -40,7 +40,10 @@
 //   object, and TIGEREST_NATIVE_STAGE=<file> for another stage, exist only in the profiles "MessagesFixture…" or
 //   with TIGEREST_NATIVE_TEST=1.
 
+#include <QObject>
+#ifndef TIGEREST_MOBILE
 #include <QCursor>
+#endif
 #include <QHash>
 #include <QJSValue>
 #include <QPointer>
@@ -51,8 +54,10 @@
 #include <functional>
 #include <vector>
 
+#ifndef TIGEREST_MOBILE
 #include "core/ComponentManager.h"
 #include "utils/Utils.h"
+#endif
 
 class NativePages;
 class QQuickItem;
@@ -153,14 +158,22 @@ private:
   bool m_expected = false;
   bool m_blocked = false;
   bool m_active = false;
+#ifndef TIGEREST_MOBILE
   std::vector<std::pair<QPointer<QObject>, QCursor>> m_through;
+#endif
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+#ifdef TIGEREST_MOBILE
+class NativePages : public QObject
+#else
 class NativePages : public ComponentBase
+#endif
 {
   Q_OBJECT
+#ifndef TIGEREST_MOBILE
   DEFINE_SINGLETON(NativePages);
+#endif
 
 public:
   static constexpr int Protocol = 1;
@@ -175,9 +188,14 @@ public:
 
   explicit NativePages(QObject* parent = nullptr);
 
+#ifdef TIGEREST_MOBILE
+  // The embedding view has left the document, even when the next URL is identical.
+  void detach();
+#else
   bool componentInitialize() override;
   const char* componentName() override { return "nativePages"; }
   bool componentExport() override { return true; }
+#endif
 
   // The page's half. Everything else in this class is out of its reach.
   Q_INVOKABLE QVariantMap attach(const QVariantMap& info);

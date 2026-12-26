@@ -4,6 +4,17 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 class PlaybackContractTest {
+ @Test fun onlyTheAffectedEmulatorSkipsAutomaticMediaCodec() {
+  val device = "sdk_gphone16k_x86_64"
+  for (mode in listOf("enabled","safe")) {
+   assertEquals("no", PlaybackContract.decoder(mode,"ranchu",device,35))
+   assertEquals("mediacodec,mediacodec-copy", PlaybackContract.decoder(mode,"ranchu",device,36))
+   assertEquals("mediacodec,mediacodec-copy", PlaybackContract.decoder(mode,"ranchu","sdk_gphone_x86_64",35))
+   assertEquals("mediacodec,mediacodec-copy", PlaybackContract.decoder(mode,"qcom","phone",35))
+  }
+  assertEquals("mediacodec-copy", PlaybackContract.decoder("copy","ranchu",device,35))
+  assertEquals("no", PlaybackContract.decoder("disabled","qcom","phone",35))
+ }
  @Test fun externalSubtitlesAreFetchedByTheirAddressAndSelectedByIt() {
   assertEquals("https://media.example/Videos/1/Subtitles/3/0/Stream.srt",PlaybackContract.externalSubtitle("#,https://media.example/Videos/1/Subtitles/3/0/Stream.srt"))
   for(value in listOf<Any?>("#,","#, ","#3","3","-1","",null,-1)) assertNull(value.toString(),PlaybackContract.externalSubtitle(value))

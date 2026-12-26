@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    // The native pages on a Jellyfin server (desktop). nativePages.js and what feeds the pages behind it
+    // The native pages on a Jellyfin server. nativePages.js and what feeds the pages behind it
     // (homeModel.js, wallModel.js, workModel.js, animeIndex.js) are written against Emby's web client; here
     // is what stands between them and Jellyfin's:
     //   apiOf(client)     Jellyfin's ApiClient, called and answering like Emby's
@@ -140,14 +140,33 @@
 
         connect(hooks) {
             this.hooks = hooks;
-            this.index = window.navigation.currentEntry.index;
-            this.now = this.view(read(), window.navigation.currentEntry.key, false);
-            // Told in the middle of the change: the router has not taken it in yet.
-            window.navigation.addEventListener('currententrychange', event => {
-                const {index, key} = window.navigation.currentEntry, back = event.navigationType === 'traverse' && index < this.index;
-                this.index = index;
-                queueMicrotask(() => this.follow(event.navigationType, key, back));
-            });
+            const nav = window.navigation;
+            if (nav?.currentEntry) {
+                this.index = nav.currentEntry.index;
+                this.now = this.view(read(), nav.currentEntry.key, false);
+                // Told in the middle of the change: the router has not taken it in yet.
+                nav.addEventListener('currententrychange', event => {
+                    const {index, key} = nav.currentEntry, back = event.navigationType === 'traverse' && index < this.index;
+                    this.index = index;
+                    queueMicrotask(() => this.follow(event.navigationType, key, back));
+                });
+            } else {
+                // A system WebView may have no Navigation API. Follow the
+                // router's hash without overwriting the server's history.state.
+                const route = read(), trail = [route.address];
+                this.now = this.view(route, route.address, false);
+                const changed = () => queueMicrotask(() => {
+                    const {address} = read();
+                    if (address === this.now.address) return;
+                    const back = trail.length > 1 && trail[trail.length - 2] === address;
+                    if (back) trail.pop();
+                    else { trail.push(address); if (trail.length > VIEWS) trail.shift(); }
+                    this.follow(back ? 'traverse' : 'push', address, back);
+                });
+                window.addEventListener('popstate', changed);
+                window.addEventListener('hashchange', changed);
+                document.addEventListener('viewshow', changed, true);
+            }
             // nativePages.js tells of the first one, and reads its item.
             const first = this.now;
             setTimeout(() => { if (this.now === first && first.info.kind !== 'item') this.arrive(first, 'push'); }, 0);

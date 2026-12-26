@@ -98,6 +98,9 @@ FocusScope {
     function keyOf(view) {
         if (!view || !view.name) return "";
         if (view.name === "home") return "home";
+        if (view.browse) return "browse:" + view.browse.id;
+        if (view.name === "favorites") return "browse:tigerest-favorites";
+        if (view.name === "item" && view.itemId && view.itemType && !works.includes(view.itemType)) return "browse:" + view.itemId;
         if ((view.name === "wall" || view.name === "schedule") && view.libraryId) return "wall:" + view.libraryId;
         if (view.name === "item" && view.itemId && works.includes(view.itemType)) return "work:" + view.itemId;
         return "";
@@ -106,7 +109,7 @@ FocusScope {
         const kind = key.split(":")[0];
         if (kind === "work" && making) making.forceCompletion();
         if (kind === "work" && spare) { const ready = spare; spare = null; pages[key] = ready; return ready }
-        const made = (kind === "home" ? homePage : kind === "wall" ? wallPage : workPage).createObject(holder, {view: view, visible: false});
+        const made = (kind === "home" ? homePage : kind === "wall" ? wallPage : kind === "browse" ? libraryPage : workPage).createObject(holder, {view: view, visible: false});
         if (!made) { nativePages.fail("the page " + kind + " could not be made"); return null }
         pages[key] = made;
         return made;
@@ -130,7 +133,7 @@ FocusScope {
     }
     // Pages that have not been seen for long are given up.
     function keep(key) {
-        const kind = key.split(":")[0], most = kind === "work" ? 3 : 4;
+        const kind = key.split(":")[0], most = Kit.mobile ? 2 : kind === "work" ? 3 : 4;
         if (kind === "home") return;
         const same = kept.filter(one => one !== key && one.startsWith(kind + ":"));
         while (same.length >= most) { const old = same.shift(); if (pages[old] && pages[old] !== page) { pages[old].destroy(); delete pages[old]; kept = kept.filter(one => one !== old) } }
@@ -142,7 +145,42 @@ FocusScope {
         for (const key of Object.keys(pages)) { pages[key].destroy(); delete pages[key] }
         if (making) making.forceCompletion();
         if (spare) { spare.destroy(); spare = null }
-        page = null; kept = []; pending = leaving = null; late.stop();
+        page = null; kept = []; localLibrary = returnLibrary = null; pending = leaving = null; late.stop();
+    }
+
+    // A directory doesn't need an Emby/Jellyfin history entry. Keep its
+    // underlying page alive while the viewer browses, including during play.
+    property var localLibrary: null
+    property var returnLibrary: null
+    function browse(row) {
+        // QVariantMap properties are live references in QML. Snapshot the
+        // route so a real switch (e.g. to the schedule) can be distinguished
+        // from a repeat notification of the page below us.
+        const base = Object.assign({}, nativePages.view);
+        if (!row.id || !base.name || !nativePages.session.signedIn) return;
+        if (row.replace && base.libraryId !== row.id) return;
+        const view = {name: row.kind === "favorites" ? "favorites" : "wall", libraryId: row.id, browse: row};
+        const history = localLibrary ? localLibrary.history.concat([localLibrary.view]).filter(old => keyOf(old) !== keyOf(view)) : [];
+        localLibrary = {base: base, view: view, history: history.slice(Kit.mobile ? -1 : -3)};
+        show(keyOf(view), view, "slide", null);
+        nativePages.setCovering(true, view.name);
+    }
+    function exitLibrary(toBase) {
+        if (!localLibrary) return false;
+        const history = localLibrary.history;
+        const restore = !toBase && history.length && pages[keyOf(history[history.length - 1])];
+        if (!restore && localLibrary.view.browse.replace) return false;
+        const before = restore ? history[history.length - 1] : localLibrary.base;
+        const key = keyOf(before);
+        if (!key) return false;
+        localLibrary = restore ? {base: localLibrary.base, view: before, history: history.slice(0, -1)} : null;
+        show(key, before, "back", null);
+        nativePages.setCovering(true, before.name);
+        return true;
+    }
+
+    function returnToWall(id) {
+        return !!localLibrary && localLibrary.base.name === "wall" && localLibrary.base.libraryId === id && exitLibrary(true);
     }
 
     function follow() {
@@ -153,7 +191,23 @@ FocusScope {
         // The bridge may not know the kind of a work that was opened here.
         for (const own of [pending, leaving && leaving.work]) if (own && view.name === "item" && !view.itemType && view.itemId === own.id) view.itemType = own.type;
         // The player lies over the page it was started from. A page whose kind is not known yet is waited for.
-        if (view.name === "player" || view.phase === "before" && view.name === "item" && !view.itemType) return;
+        if (view.name === "player" || (view.phase === "before" || view.waitingForType) && view.name === "item" && !view.itemType) return;
+        const samePlace = base => base.name === view.name && (base.libraryId || "") === (view.libraryId || "") && base.itemId === view.itemId;
+        if (localLibrary) {
+            if (samePlace(localLibrary.base)) return;
+            if (view.name === "item") returnLibrary = localLibrary;
+            localLibrary = null;
+        }
+        if (returnLibrary && (view.name !== "item" || samePlace(returnLibrary.base))) {
+            const previous = returnLibrary;
+            returnLibrary = null;
+            if ((view.isBack || view.isRestored) && samePlace(previous.base) && pages[keyOf(previous.view)]) {
+                localLibrary = previous;
+                show(keyOf(previous.view), previous.view, "back", null);
+                nativePages.setCovering(true, previous.view.name);
+                return;
+            }
+        }
         const key = keyOf(view);
         if (leaving) {
             if (view.seq !== undefined && leaving.work.seq !== undefined && view.seq <= leaving.work.seq) return;
@@ -187,15 +241,21 @@ FocusScope {
         }
         const next = pages[key] || make(key, view), last = page;
         if (!next) return;
+        const lastQuery = next.view.browse && next.view.browse.text;
         next.view = view;
         keep(key);
-        if (next === last) return;
-        const level = one => one === "home" ? 0 : one.startsWith("wall:") ? 1 : 2, before = keyNow;
+        if (next === last) {
+            if (view.browse && (how === "slide" || next.directory.kind === "search" && view.browse.text !== lastQuery)) next.enter(how);
+            return;
+        }
+        const level = one => one === "home" ? 0 : one.startsWith("wall:") || one.startsWith("browse:") ? 1 : 2, before = keyNow;
         keyNow = key;
         if (!how) how = !last ? "first" : level(before) < 2 && level(key) < 2 && (view.name === "schedule" || before === "home" && view.name !== "wall" || key === "home") ? "slide" : "open";
         page = next;
         gate.shut();
         if (last) { last.current = false; if (last.leave) last.leave() }
+        // A cached page can receive a queued model as soon as it becomes current.
+        if (next.beforeEnter) next.beforeEnter(how);
         next.current = true;
         // The page that was left for a web page still stands there, and nothing takes its place on the way back. The
         // whole stage may be out of sight here: then "visible" says no for every page.
@@ -335,6 +395,10 @@ FocusScope {
         function onViewChanged() { stage.follow() }
         function onSessionChanged() { stage.follow() }
         function onConnectedChanged() { stage.follow() }
+        function onOverlayChanged() {
+            const message = nativePages.overlay;
+            if (Kit.mobile && !stage.busy && message.why === "toast" && message.notice) Ui.say(message.notice);
+        }
         function onTold(topic, json) { Ui.read(topic, json) }
         function onReset() { stage.forget() }
     }
@@ -372,7 +436,13 @@ FocusScope {
         onTriggered: stage.tellAnchors()
     }
     // The tour comes to a stop: what it speaks of may have been scrolled out of sight.
-    Connections { target: Ui; function onHeard(topic, data) { if (topic === "tour") stage.showPlace(data.at) } }
+    Connections {
+        target: Ui
+        function onHeard(topic, data) {
+            if (topic === "tour") stage.showPlace(data.at);
+            else if (topic === "home.browse") stage.browse(data);
+        }
+    }
     function named(item, name) {
         if (item.objectName === name && item.visible && item.height > 0) return item;
         for (const one of item.children) { const found = one.visible ? named(one, name) : null; if (found) return found }
@@ -465,6 +535,7 @@ FocusScope {
     }
 
     Component { id: homePage; HomePage { width: inside.width; height: inside.height; busy: stage.busy || !visible } }
+    Component { id: libraryPage; LibraryPage { width: inside.width; height: inside.height; busy: stage.busy || !visible } }
     Component { id: wallPage; WallPage { width: inside.width; height: inside.height; busy: stage.busy || !visible } }
     Component { id: workPage; WorkPage { width: inside.width; height: inside.height; busy: stage.busy || !visible } }
 }
