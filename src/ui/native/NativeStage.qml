@@ -100,6 +100,7 @@ FocusScope {
         if (view.name === "home") return "home";
         if (view.browse) return "browse:" + view.browse.id;
         if (view.name === "favorites") return "browse:tigerest-favorites";
+        if (view.name === "item" && ["Program", "TvChannel", "Timer", "SeriesTimer"].includes(view.itemType)) return "";      // the server's own pages
         if (view.name === "item" && view.itemId && view.itemType && !works.includes(view.itemType)) return "browse:" + view.itemId;
         if ((view.name === "wall" || view.name === "schedule") && view.libraryId) return "wall:" + view.libraryId;
         if (view.name === "item" && view.itemId && works.includes(view.itemType)) return "work:" + view.itemId;
@@ -145,13 +146,13 @@ FocusScope {
         for (const key of Object.keys(pages)) { pages[key].destroy(); delete pages[key] }
         if (making) making.forceCompletion();
         if (spare) { spare.destroy(); spare = null }
-        page = null; kept = []; localLibrary = returnLibrary = null; pending = leaving = null; late.stop();
+        page = null; kept = []; localLibrary = null; leftLibraries = []; pending = leaving = null; late.stop();
     }
 
     // A directory doesn't need an Emby/Jellyfin history entry. Keep its
     // underlying page alive while the viewer browses, including during play.
     property var localLibrary: null
-    property var returnLibrary: null
+    property var leftLibraries: []                 // the ones the web page went on from, the last at the end: Back leads to them again
     function browse(row) {
         // QVariantMap properties are live references in QML. Snapshot the
         // route so a real switch (e.g. to the schedule) can be distinguished
@@ -167,8 +168,9 @@ FocusScope {
     }
     function exitLibrary(toBase) {
         if (!localLibrary) return false;
-        const history = localLibrary.history;
-        const restore = !toBase && history.length && pages[keyOf(history[history.length - 1])];
+        // To the place below them all, or to the directory that stands for it.
+        const history = toBase ? localLibrary.history.filter(old => old.browse.replace) : localLibrary.history;
+        const restore = history.length && pages[keyOf(history[history.length - 1])];
         if (!restore && localLibrary.view.browse.replace) return false;
         const before = restore ? history[history.length - 1] : localLibrary.base;
         const key = keyOf(before);
@@ -179,6 +181,13 @@ FocusScope {
         return true;
     }
 
+    // Home while the home is only covered: the web page is there already and says nothing.
+    function goHome() {
+        leftLibraries = [];
+        if (!localLibrary || localLibrary.base.name !== "home") return false;
+        if (pending) turnBack();
+        return exitLibrary(true);
+    }
     function returnToWall(id) {
         return !!localLibrary && localLibrary.base.name === "wall" && localLibrary.base.libraryId === id && exitLibrary(true);
     }
@@ -193,19 +202,22 @@ FocusScope {
         // The player lies over the page it was started from. A page whose kind is not known yet is waited for.
         if (view.name === "player" || (view.phase === "before" || view.waitingForType) && view.name === "item" && !view.itemType) return;
         const samePlace = base => base.name === view.name && (base.libraryId || "") === (view.libraryId || "") && base.itemId === view.itemId;
+        // The web page is back below the directory: whatever waited for that goes on.
+        const arrived = () => { if (leaving && leaving.asked && view.phase !== "before") goOn() };
         if (localLibrary) {
-            if (samePlace(localLibrary.base)) return;
-            if (view.name === "item") returnLibrary = localLibrary;
+            if (samePlace(localLibrary.base)) return arrived();
+            leftLibraries = leftLibraries.concat([localLibrary]).slice(-4);
             localLibrary = null;
         }
-        if (returnLibrary && (view.name !== "item" || samePlace(returnLibrary.base))) {
-            const previous = returnLibrary;
-            returnLibrary = null;
-            if ((view.isBack || view.isRestored) && samePlace(previous.base) && pages[keyOf(previous.view)]) {
+        let at = leftLibraries.length - 1;
+        while (at >= 0 && !samePlace(leftLibraries[at].base)) --at;
+        if (at >= 0) {
+            const previous = leftLibraries[at];
+            leftLibraries = leftLibraries.slice(0, at);
+            if ((view.isBack || view.isRestored) && pages[keyOf(previous.view)]) {
                 localLibrary = previous;
-                show(keyOf(previous.view), previous.view, "back", null);
-                nativePages.setCovering(true, previous.view.name);
-                return;
+                if (!pending) { show(keyOf(previous.view), previous.view, "back", null); nativePages.setCovering(true, previous.view.name) }
+                return arrived();
             }
         }
         const key = keyOf(view);
@@ -350,6 +362,9 @@ FocusScope {
         if (!works.includes(card.type)) { ask(() => Ui.call(method, args, ok => { if (!ok) Ui.say("没能打开，请再试一次") })); return }
         const key = "work:" + card.id, before = {key: keyNow, view: page ? page.view : null}, seq = nativePages.view ? nativePages.view.seq : undefined;
         if (key === keyNow) return;
+        // The directory lies over the page of this very work: the web page is there already and would say nothing.
+        const under = localLibrary && localLibrary.base;
+        if (under && under.name === "item" && under.itemId === card.id) { under.itemType = under.itemType || card.type; if (exitLibrary(true)) return }
         const mine = {key: key, id: card.id, type: card.type, before: before, seq: seq, asked: false};
         pending = mine;
         late.restart();
@@ -418,6 +433,7 @@ FocusScope {
             else if (action === "enter" || action === "select") menu.choose(menu.at); else menu.close(true);
             return true;
         }
+        if (action === "home" && goHome()) return true;
         return !!(page && page.hostAction && page.hostAction(action));
     }
     function testState() {
@@ -501,7 +517,7 @@ FocusScope {
             current: { const view = stage.page ? stage.page.view : null; return !view ? "" : view.name === "home" ? "home" : view.name === "schedule" ? "schedule" : view.name === "favorites" ? "favorites" : "library" }
             back: stage.keyNow !== "home"
             solid: !!(stage.page && stage.page.scrolled)
-            handled: (what, item) => !!(stage.page && stage.page.barLink && stage.page.barLink(what, item))
+            handled: (what, item) => what === "home" && stage.goHome() || !!(stage.page && stage.page.barLink && stage.page.barLink(what, item))
             onBackWanted: if (!stage.handleBack()) Ui.call("back")
             Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
         }

@@ -482,7 +482,7 @@
             const {positions, typed} = index.match(options.SearchTerm, {types, limit: HITS});
             entry = {index, at: this.now(), hits: positions.map(position => index.ids[position]),
                 soft: new Set(positions.slice(typed).map(position => index.ids[position])),
-                kinds: new Set(positions.map(position => index.typeName(position))),
+                kinds: new Set(positions.map(position => index.typeName(position))), total: 0,
                 plain: names.every(name => KNOWN.has(name)), settled: null, others: [], seen: 0, done: false, filling: Promise.resolve()};
             this.entries.delete(key);
             this.entries.set(key, entry);
@@ -536,7 +536,9 @@
             if (start > 0) {
                 await this.fill(context, entry, start + limit);
                 const all = typed.concat(entry.others, entry.done ? soft : []);
-                return {Items: await this.byIds(context, all.slice(start, start + limit)), TotalRecordCount: entry.hits.length + entry.others.length};
+                const read = entry.hits.length + entry.others.length;
+                // Not all read yet: more than this, or as many as the server said at first.
+                return {Items: await this.byIds(context, all.slice(start, start + limit)), TotalRecordCount: entry.done ? read : Math.max(read + 1, entry.total)};
             }
             const wanted = typed.concat(soft).slice(0, limit);
             const [mine, theirs] = await Promise.all([this.byIds(context, wanted), typed.length < limit ? context.native() : null]);
@@ -546,6 +548,7 @@
                 this.forget(gone);
             }
             const known = new Set(entry.hits), rest = (theirs?.Items || []).filter(item => !known.has(idOf(item)));
+            entry.total = Number(theirs?.TotalRecordCount) || 0;
             if (theirs && !entry.seen) {
                 entry.seen = theirs.Items?.length || 0;
                 entry.others = rest.map(idOf);

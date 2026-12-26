@@ -26,12 +26,13 @@ Item {
         fade: 0
     }
     Press {
+        id: poster
         objectName: "strip-poster"
         anchors.fill: picture; radius: 6; give: 1; focusPolicy: Qt.NoFocus
         visible: !!body.says.main
         tip: "打开"
         onClicked: body.page.openWork(body.says.id, picture)
-        onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
+        HeldMenu { button: poster }
         onMenuWanted: at => body.page.askMenu(body.says.id, this, at)
     }
 

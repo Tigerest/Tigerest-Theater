@@ -26,7 +26,8 @@ WallPage {
     property var choices: ({})
     property var draft: ({})
     property string group: ""
-    readonly property var sorts: [["name", "名称"], ["added", "添加时间"], ["played", "最近播放"], ["duration", "时长"]]
+    readonly property bool playlist: directory.type === "Playlist"
+    readonly property var sorts: (playlist ? [["list", "列表顺序"]] : []).concat([["name", "名称"], ["added", "添加时间"], ["played", "最近播放"], ["duration", "时长"]])
     readonly property var facets: [
         ["filter", "内容类型", 2, "", 0, 4, 1, [["video", "视频"], ["photo", "照片"], ["audio", "音频"], ["folder", "文件夹"]]],
         ["state", "观看状态", 2, "", 0, 3, 1, [["unplayed", "未看过"], ["played", "看过"], ["favorite", "已收藏"]]]
@@ -35,6 +36,7 @@ WallPage {
                                     ["added", "添加时间", "c-updated"], ["played", "状态", "c-state"]]
     readonly property var kinds: ({folder: "文件夹", photo: "照片", audio: "音频", video: "视频", file: "文件"})
     readonly property var worksByType: ({Series: "剧集", Season: "季", Movie: "电影", Episode: "单集"})
+    readonly property var typeNames: Object.assign({BoxSet: "合集", Playlist: "播放列表", MusicAlbum: "专辑", MusicArtist: "歌手", PhotoAlbum: "相册", Person: "人物", Book: "书籍"}, worksByType)
     function enterDirectory(how) {
         if (how === "back" && directory.id) { fill(); return }
         parents = [];
@@ -48,6 +50,7 @@ WallPage {
         detail = null;
         term = row.text || "";
         choices = {};
+        if (playlist) order = "list"; else if (order === "list") order = "name";
         selected = "";
         if (!["folder", "favorites", "item", "search"].includes(row.kind)) {
             status = {state: "file", name: row.title};
@@ -60,11 +63,12 @@ WallPage {
         debounce.stop();
         ++revision;
         next = -1;
-        rows = []; byId = new Map(); selected = ""; total = -1;
         reading = failed = false;
         status = {state: "loading", name: directory.title, text: "正在读取媒体库…"};
-        if (reason === "open") { blank = true; stripSaid({none: true}); showTop() }
+        // Until the answer is there the posters on show can still be used.
+        if (reason === "open") { clear(); blank = true; stripSaid({none: true}); showTop() }
         if (directory.kind === "search" && !term.trim()) {
+            clear();
             publishRows([], reason, 0);
             if (reason === "open") Qt.callLater(searchHere);
             return;
@@ -72,13 +76,25 @@ WallPage {
         next = 0;
         readMore(reason);
     }
+    function clear() { rows = []; byId = new Map(); selected = ""; total = -1 }
     Timer { id: debounce; interval: 280; onTriggered: page.refresh("text") }
+    // What the bridge is asked for: this directory as it is filtered and ordered now.
+    function place(more) {
+        return Object.assign({id: directory.id, kind: directory.kind, type: directory.type || "", text: term.trim(),
+            filter: choices.filter || "", state: choices.state || "", order: order}, more);
+    }
+    function prepared(item) {
+        const row = Object.assign({}, item);
+        if (!row.picture) row.picture = "media-icon:" + row.kind;
+        row.caption = metadata(row);
+        annotate(row);
+        return row;
+    }
     function readMore(reason) {
         if (reading || next < 0) return;
         const token = ++revision, start = next, here = directory;
         reading = true; failed = false;
-        Ui.call("wall.browse", {id: here.id, kind: here.kind, type: here.type || "", text: term.trim(),
-                filter: choices.filter || "", state: choices.state || "", order: order, offset: start}, (ok, result) => {
+        Ui.call("wall.browse", place({offset: start}), (ok, result) => {
             if (!page || token !== page.revision) return;
             page.reading = false;
             if (ok && result && result.item) { page.load(result.item); return }
@@ -88,13 +104,11 @@ WallPage {
                 else { page.blank = true; page.status = {state: "failed", text: "未能读取内容", name: here.title} }
                 return;
             }
+            if (!start) page.clear();
             const more = [];
             for (const item of result.rows) {
-                const row = Object.assign({}, item);
-                if (!row.id || page.byId.has(row.id)) continue;
-                if (!row.picture) row.picture = "media-icon:" + row.kind;
-                row.caption = page.metadata(row);
-                page.annotate(row);
+                if (!item.id || page.byId.has(item.id)) continue;
+                const row = page.prepared(item);
                 page.byId.set(row.id, row);
                 more.push(row);
             }
@@ -117,7 +131,9 @@ WallPage {
     Connections {
         target: Ui
         function onHeard(topic, data) {
-            if (topic !== "userData" || !page.rows.length || !page.shown) return;
+            if (topic === "library") { page.drop(data.removed || []); return }
+            if (topic !== "userData" || !page.rows.length) return;
+            const favorites = page.directory.kind === "favorites" || page.choices.state === "favorite", gone = [];
             let changed = false;
             for (const mark of data.items || []) {
                 const row = page.byId.get(mark.itemId);
@@ -127,13 +143,33 @@ WallPage {
                 row.played = mark.played; row.favorite = mark.favorite; row.percent = percent;
                 page.annotate(row);
                 changed = true;
+                if (favorites && !row.favorite) gone.push(row.id);
             }
-            if (changed) page.publishRows(page.rows, "update", 0);
+            if (gone.length) page.drop(gone);
+            else if (changed && page.shown) page.publishRows(page.rows, "update", 0);
         }
+    }
+    // They are no longer here: deleted, or no favourites any more.
+    function drop(ids) {
+        const gone = new Set(ids);
+        parents = parents.map(old => {
+            const left = old.rows.filter(row => !gone.has(row.id)), fewer = old.rows.length - left.length;
+            return !fewer ? old : Object.assign({}, old, {rows: left, next: old.next > 0 ? old.next - fewer : old.next, total: old.total > 0 ? old.total - fewer : old.total});
+        });
+        const left = rows.filter(row => !gone.has(row.id)), fewer = rows.length - left.length;
+        if (!fewer) return;
+        const at = rows.findIndex(row => row.id === selected);
+        rows = left;
+        for (const id of gone) byId.delete(id);
+        if (total > 0) total = Math.max(left.length, total - fewer);
+        if (next > 0) next = Math.max(0, next - fewer);
+        if (gone.has(selected)) selected = left.length ? left[Math.max(0, Math.min(at, left.length - 1))].id : "";
+        if (detail && gone.has(detail.id)) detail = null;
+        if (shown) publishRows(rows, "update", 0);
     }
     function metadata(row) {
         const time = row.seconds > 0 ? Math.floor(row.seconds / 60) + ":" + String(row.seconds % 60).padStart(2, "0") : "";
-        return [worksByType[row.type] || kinds[row.kind] || "文件", time].filter(Boolean).join(" · ");
+        return [typeNames[row.type] || kinds[row.kind] || "文件", time].filter(Boolean).join(" · ");
     }
     function positions(values, facet) {
         const i = facet[7].findIndex(option => option[0] === values[facet[0]]);
@@ -141,8 +177,9 @@ WallPage {
     }
     function publishRows(more, reason, y) {
         const append = reason === "view" || reason === "data", keep = append || reason === "update";
-        const count = total >= 0 ? total : rows.length;
-        const text = count + (total < 0 && next >= 0 ? "+" : "") + " 项";
+        // How much a search finds is known when all of it has been read.
+        const known = total >= 0 && directory.kind !== "search";
+        const text = (known ? total : rows.length) + (!known && next >= 0 ? "+" : "") + " 项";
         const chips = [], rail = [], presets = [["all", null, !choices.filter && !choices.state && !term, "全部"]];
         for (const facet of facets) {
             const key = facet[0], picked = positions(choices, facet);
@@ -166,32 +203,61 @@ WallPage {
         const row = byId.get(id);
         if (!row) { stripSaid({none: true}); return }
         selected = id;
-        const playable = row.kind === "audio" || row.kind === "video";
+        const playable = plays(row);
         const text = [row.caption, row.status].filter(Boolean).join(" · ");
         stripSaid({id: row.id, name: row.title, image: row.picture || "", original: row.year ? String(row.year) : "",
             summary: row.added ? "添加于 " + row.added : "", progress: {text: text, parts: [[text, 0]]},
-            main: {text: playable ? row.percent > 0 ? "继续播放" : "播放" : actionOf(row), act: playable ? "play" : "open"},
+            main: {text: playable ? playText(row) : actionOf(row), act: playable ? "play" : "open"},
             detail: !!worksByType[row.type] && playable});
     }
+    // A book is read in the server's own reader, which is started like a player.
+    function plays(row) { return row.kind === "audio" || row.kind === "video" || row.reads === true }
+    function playText(row) { return row.reads ? "阅读" : row.percent > 0 ? "继续播放" : "播放" }
     function actionOf(row) {
         if (worksByType[row.type]) return "作品详情";
-        return row.kind === "folder" ? "打开文件夹" : row.kind === "photo" ? "查看照片" : row.kind === "file" ? "文件信息" : "播放";
+        return row.kind === "folder" ? row.type === "Person" || row.type === "MusicArtist" ? "查看作品" : "打开" + (typeNames[row.type] || "文件夹") : row.kind === "photo" ? "查看照片" : row.kind === "file" ? "文件信息" : "播放";
     }
     function visit(id, from) {
         const row = byId.get(id);
         if (!row || detail) return;
         focusRow(id);
+        openRow(row, from);
+    }
+    function openRow(row, from) {
         if (worksByType[row.type]) {
-            Ui.openItem({id: id, type: row.type, title: row.title, picture: row.picture, from: from || undefined, origin: "detail"});
+            Ui.openItem({id: row.id, type: row.type, title: row.title, picture: row.picture, from: from || undefined, origin: "detail"});
         } else if (row.kind === "folder") {
-            parents = parents.concat([{directory: directory, rows: rows, selected: id, next: next, total: total,
+            parents = parents.concat([{directory: directory, rows: rows, selected: selected, next: next, total: total,
                 choices: choices, term: term, order: order, layout: layoutMode, y: scrollTop}]);
             load(row);
         } else if (row.kind === "video" || row.kind === "audio") playRow(row);
         else detail = row;
     }
     function playRow(row) {
-        if (row) Ui.call("play", {id: row.id, position: "resume"}, ok => { if (!ok) Ui.say("无法播放，请稍后重试") });
+        if (!row) return;
+        const at = rows.indexOf(row), said = ok => { if (!ok) Ui.say("无法播放，请稍后重试") };
+        // After a song the next one of its list follows. What a search has found is no list.
+        if (row.kind === "audio" && at >= 0 && directory.kind !== "search") Ui.call("wall.playFrom", place({song: row.id, offset: at}), said);
+        else Ui.call("play", {id: row.id, position: "resume"}, said);
+    }
+    // 随机挑选, out of the whole directory: what has not been read yet is asked for by its place.
+    function pick() {
+        if (next < 0 || total <= rows.length) return point(rows[Math.floor(rows.length * Math.random())]);
+        const here = directory;
+        Ui.call("wall.browse", place({offset: Math.floor(total * Math.random())}), (ok, result) => {
+            if (!page || page.directory !== here || page.detail || !page.current) return;
+            const item = ok && result && result.rows && result.rows[0];
+            if (!item) { Ui.say("没能读取，请再试一次"); return }
+            if (page.byId.has(item.id)) return page.point(page.byId.get(item.id));
+            const row = page.prepared(item);
+            if (page.worksByType[row.type] || row.kind === "folder") page.openRow(row, null);
+            else page.detail = row;
+        });
+    }
+    function point(row) {
+        if (!row) return;
+        revealed({id: row.id, why: "random"});
+        focusRow(row.id);
     }
     function backDirectory() {
         if (detail && rows.length) { detail = null; toWall(); return true }
@@ -215,10 +281,13 @@ WallPage {
         const row = byId.get(id);
         if (!row) return;
         const own = [{id: "open", text: actionOf(row), icon: Ui.menuIcon("open")}];
+        // For a folder, an album or a photo the server's own 播放 stays: all of it, or as a slide show.
+        const ours = ["open", "info"].concat(worksByType[row.type] || plays(row) ? ["play", "resume"] : []);
         if (worksByType[row.type]) own.unshift({id: "play", text: "播放", icon: "play"});
+        else if (row.reads) own.unshift({id: "play", text: "阅读", icon: "play"});
         else if (row.kind === "video" || row.kind === "audio") own.push({id: "detail", text: "文件信息", icon: "info"});
         Ui.askMenu(anchor, {
-            ask: ["menu", {id: id}], covers: ["open", "play", "resume", "info"], own: own, always: true,
+            ask: ["menu", {id: id}], covers: ours, own: own, always: true,
             still: () => current && !busy && byId.get(id) === row,
             chosen: (what, one) => {
                 if (what === "play") playRow(row);
@@ -254,7 +323,7 @@ WallPage {
     function directoryCall(action, args, done) {
         if (action === "focus") focusRow(args.id);
         else if (action === "play") playRow(byId.get(args.id));
-        else if (action === "retry") { if (rows.length) readMore("data"); else refresh("open") }
+        else if (action === "retry") { if (next > 0) readMore("data"); else refresh("open") }
         else if (action === "view") { layoutMode = args.value; publishRows([], "view", 0) }
         else if (action === "text") { term = args.value; ++revision; debounce.restart() }
         else if (action === "sort") { order = args.value; refresh("sort") }
@@ -263,11 +332,7 @@ WallPage {
         else if (action === "preset") { choices = toggle(choices, "filter", args.key); refresh("preset") }
         else if (action === "facet" || action === "clear") { choices = toggle(choices, args.key, args.value || ""); refresh("facet") }
         else if (action.startsWith("editor")) editChoices(action, args);
-        else if (action === "random" && rows.length) {
-            const id = rows[Math.floor(rows.length * Math.random())].id;
-            revealed({id: id, why: "random"});
-            focusRow(id);
-        }
+        else if (action === "random") pick();
         if (done) done(true, {});
         return "";
     }
@@ -280,7 +345,7 @@ WallPage {
         anchors.fill: parent
         color: Theme.ground; z: 10
         readonly property var row: page.detail || ({})
-        readonly property bool playable: row.kind === "video" || row.kind === "audio"
+        readonly property bool playable: page.plays(row)
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: event => event.accepted = true }
         IconButton { id: close; x: page.cardEdge; y: 10; width: 36; height: 36; glyph: "back"; tip: "返回"; onClicked: page.goBack() }
         Label { x: close.x + 48; width: Math.max(1, parent.width - x - page.cardEdge); height: 56; text: preview.row.title || ""; font.pixelSize: Theme.size.row; weight: Font.Bold }
@@ -294,7 +359,7 @@ WallPage {
             Icon { anchors.centerIn: parent; visible: !image.ready; name: preview.row.kind === "audio" ? "audio" : preview.row.kind === "video" ? "video" : "image"; width: 48; height: 48; color: Theme.faint }
         }
         Label { x: image.x; y: image.y + image.height + 8; height: 30; width: image.width; text: page.metadata(preview.row); color: Theme.muted }
-        Pill { id: startPlay; x: image.x; y: image.y + image.height + 47; visible: preview.playable; glyph: "play"; look: "main"; text: preview.row.percent > 0 ? "继续播放" : "播放"; onClicked: page.playRow(preview.row) }
+        Pill { id: startPlay; x: image.x; y: image.y + image.height + 47; visible: preview.playable; glyph: "play"; look: "main"; text: page.playText(preview.row); onClicked: page.playRow(preview.row) }
         onVisibleChanged: if (visible) (playable ? startPlay : close).forceActiveFocus()
     }
 }

@@ -364,6 +364,22 @@ test('a first download that fails is tried again five minutes later', async () =
     assert.equal(search.state().titles, WORKS.length);
 });
 
+test('while a long search is read page by page its total stays what the server said, and it goes on past a full page', async () => {
+    const many = [...WORKS, ...Array.from({length: 446}, (_, n) => ({Id: String(1000 + n), Type: 'Episode', Name: '巨人 第 ' + n + ' 集'}))];
+    const {api} = await started(many), query = {SearchTerm: '巨人', Recursive: true, EnableTotalRecordCount: true}, seen = new Set();
+    let start = 0, first = 0;
+    for (;;) {
+        const page = await api.getItems('user', {...query, StartIndex: start, Limit: 60});
+        first ||= page.TotalRecordCount;
+        page.Items.forEach(item => seen.add(item.Id));
+        start += page.Items.length;
+        if (!page.Items.length || start >= page.TotalRecordCount) break;
+        assert.ok(page.TotalRecordCount >= first, start + ': ' + page.TotalRecordCount);
+    }
+    assert.ok(first >= 446);
+    assert.equal([...seen].filter(id => Number(id) >= 1000).length, 446);
+});
+
 test('a search shows the titles found here first, then the server\'s own results', async () => {
     const {search, api, state} = await started();
     const user = 'user', top = {SearchTerm: '巨人', Recursive: true, Limit: 16, EnableTotalRecordCount: false, Fields: 'BasicSyncInfo', GroupProgramsBySeries: true};

@@ -1,0 +1,42 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 10000},
+ {"eval": "Ui.call('open', {to: 'library', id: 'music'})"}, {"until": "keyNow", "is": "browse:music"}, {"until": "page.rows.length", "is": 2},
+ {"eval": "page.menuFor('a1', page, null)"}, {"until": "Ui.openMenu && Ui.openMenu.items.map(one => one.text).join(' ')", "is": "打开专辑 播放 随机播放 删除"}, {"eval": "Ui.closeMenu(false)"},
+
+ {"eval": "page.visit('p1', null)"}, {"until": "page.rows.map(row => row.id).join(' ')", "is": "t3 t1 t2"}, {"eval": "page.order", "is": "list"}, {"eval": "JSON.parse(Ui.last.asked.slice(12)).order", "is": "list"},
+ {"eval": "handleBack()", "is": true}, {"eval": "[page.order, page.selected, page.rows.length].join(' ')", "is": "name p1 2"},
+
+ {"eval": "page.visit('a1', null)"}, {"until": "page.rows.length", "is": 60}, {"wait": 500}, {"eval": "[page.next, page.total].join(' ')", "is": "60 70"},
+ {"eval": "page.visit('t3', null)"}, {"wait": 60}, {"eval": "Ui.last.asked", "is": "wall.playFrom {\"filter\":\"\",\"id\":\"a1\",\"kind\":\"folder\",\"offset\":2,\"order\":\"name\",\"song\":\"t3\",\"state\":\"\",\"text\":\"\",\"type\":\"MusicAlbum\"}"},
+ {"eval": "page.directoryCall('sort', {value: 'added'})"}, {"eval": "page.rows.length", "is": 60}, {"eval": "page.focusRow('t9')"}, {"eval": "page.selected", "is": "t9"}, {"until": "page.selected", "is": "t1"}, {"eval": "page.rows.length", "is": 60},
+ {"send": ["library", {"added": [], "updated": [], "removed": ["t1", "nobody"], "folders": []}]}, {"until": "page.rows.length", "is": 59}, {"eval": "[page.next, page.total, page.selected, page.cards.total].join(' ')", "is": "59 69 t2 59"},
+ {"eval": "page.directoryCall('random')"}, {"wait": 300}, {"eval": "page.detail === null || handleBack()", "is": true}, {"eval": "page.focusRow('t2')"},
+ {"wait": 900}, {"press": "strip-poster"}, {"wait": 1000}, {"release": 1}, {"wait": 100}, {"eval": "JSON.parse(Ui.last.asked.slice(14)).song", "is": "t2"},
+
+ {"send": ["view", {"name": "settings", "seq": 500}]}, {"until": "nativePages.covering", "is": false},
+ {"send": ["view", {"name": "home", "isBack": true, "seq": 501}]}, {"until": "keyNow", "is": "browse:music"}, {"eval": "[page.directory.id, page.rows.length, page.parents.length, nativePages.covering].join(' ')", "is": "a1 59 1 true"},
+ {"send": ["view", {"name": "item", "itemId": "live", "itemType": "Program", "seq": 502}]}, {"until": "nativePages.covering", "is": false},
+ {"send": ["view", {"name": "home", "isBack": true, "seq": 503}]}, {"until": "keyNow", "is": "browse:music"},
+
+ {"eval": "hostAction('home')", "is": true}, {"eval": "keyNow + ' ' + (localLibrary === null)", "is": "home true"},
+
+ {"eval": "Ui.call('open', {to: 'favorites'})"}, {"until": "keyNow", "is": "browse:tigerest-favorites"}, {"until": "page.rows.length", "is": 3},
+ {"eval": "page.visit('book', null)"}, {"eval": "[page.detail.id, page.plays(page.detail), page.playText(page.detail)].join(' ')", "is": "book true 阅读"}, {"eval": "handleBack()", "is": true},
+ {"send": ["userData", {"items": [{"itemId": "book", "played": false, "favorite": false, "positionTicks": 0}]}]}, {"until": "page.rows.length", "is": 2},
+
+ {"eval": "page.visit('s2', null)"}, {"until": "pending === null"}, {"eval": "keyNow", "is": "work:s2"},
+ {"eval": "Ui.call('open', {to: 'person'})"}, {"until": "keyNow", "is": "browse:person"}, {"until": "page.rows.length", "is": 3},
+ {"eval": "page.visit('s2', null)"}, {"eval": "[keyNow, pending, localLibrary].join(' ')", "is": "work:s2  "}, {"wait": 900}, {"eval": "keyNow + Ui.layer.text", "is": "work:s2"},
+ {"eval": "Ui.call('open', {to: 'person'})"}, {"until": "keyNow", "is": "browse:person"}, {"until": "page.rows.length", "is": 3},
+ {"eval": "page.visit('s1', null)"}, {"until": "pending === null"}, {"eval": "keyNow", "is": "work:s1"},
+ {"eval": "handleBack() || Ui.call('back')"}, {"until": "keyNow", "is": "browse:person"}, {"eval": "handleBack()", "is": true}, {"eval": "keyNow", "is": "work:s2"},
+ {"eval": "handleBack() || Ui.call('back')"}, {"until": "keyNow", "is": "browse:tigerest-favorites"},
+
+ {"eval": "Ui.call('open', {to: 'person'})"}, {"until": "keyNow", "is": "browse:person"}, {"until": "page.rows.length", "is": 3},
+ {"eval": "page.visit('far', null)"}, {"wait": 100}, {"eval": "handleBack()", "is": true}, {"eval": "keyNow + ' ' + (leaving !== null)", "is": "browse:person true"},
+ {"until": "leaving === null", "ms": 3000}, {"eval": "keyNow", "is": "browse:person"},
+ {"eval": "page.visit('far', null)"}, {"wait": 100}, {"eval": "handleBack()", "is": true}, {"eval": "page.visit('s1', null)"}, {"until": "pending === null && leaving === null", "ms": 3000}, {"eval": "keyNow", "is": "work:s1"},
+ {"eval": "handleBack() || Ui.call('back')"}, {"until": "keyNow", "is": "browse:person"},
+
+ {"eval": "page.visit('s1', null)"}, {"until": "pending === null"}, {"wait": 400}, {"click": "bar-home"}, {"wait": 40}, {"send": ["view", {"name": "home", "isBack": true, "isRestored": true, "seq": 600}]}, {"until": "keyNow", "is": "home"},
+ {"eval": "nativePages.reset()"}, {"eval": "Object.keys(pages).length", "is": 0}, {"send": ["view", {"name": "home", "seq": 601}]}, {"until": "keyNow", "is": "home"}
+]

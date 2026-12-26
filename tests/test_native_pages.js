@@ -349,6 +349,12 @@ test('native libraries: no legacy navigation from a banner, bar, file or a deep 
     assert.equal(s.pages.browse({Id: 'tv', CollectionType: 'tvshows'}, true), false);
     s.c.TigerestAnimeWall.enabled = () => false;
     assert.equal(s.pages.browse({Id: 'tv', CollectionType: 'tvshows'}, true), true);
+    // Live TV has a guide and recordings: they are the server's own pages.
+    const looked = s.sent('home.browse').length;
+    s.items.tv = {Id: 'tv', Name: '电视直播', Type: 'UserView', CollectionType: 'livetv'};
+    assert.equal(s.pages.browse(s.items.tv, true), false);
+    for (const Type of ['Program', 'TvChannel', 'Timer', 'SeriesTimer']) assert.equal(s.pages.browse({Id: 'x', Type}), false, Type);
+    assert.equal(s.sent('home.browse').length, looked);
     await s.ask('open', {to: 'favorites'});
     assert.equal(s.last('home.browse').kind, 'favorites');
     await s.ask('open', {to: 'item', item: {Id: 'abc', Type: 'Video', Name: '第一讲'}});
@@ -450,6 +456,65 @@ test('native library filtering and ordering stay scoped, with a separate global 
     assert.deepEqual([queries[3].ParentId, queries[3].Filters, queries[3].IsPlayed, queries[3].SortBy], [undefined, 'IsFavorite', true, 'Runtime,SortName']);
 });
 
+test('a playlist keeps its own order, and a song goes on with the next one of its list', async t => {
+    for (const kind of ['emby', 'jellyfin']) {
+        const s = await made({kind, version: kind === 'jellyfin' ? '12.2.0' : '4.9.3'}); t.after(s.end);
+        const long = n => kind === 'jellyfin' ? String(n).padStart(32, '0') : String(n), ask = async args => { const answer = await s.ask('wall.playFrom', args); await wait(); return answer; }, played = () => s.playbackManager.plays.at(-1);
+        let query, special = null;
+        const all = Array.from({length: 600}, (_, n) => ({Id: long(n), Type: n % 10 ? 'Audio' : 'MusicVideo', MediaType: n % 10 ? 'Audio' : 'Video'}));
+        s.api.getItems = async (user, args) => { query = args; return {Items: all.slice(args.StartIndex, args.StartIndex + args.Limit).map(row => row.Id === special ? {...row, SupportsResume: true} : row)}; };
+        const list = {id: 'list', type: 'Playlist', kind: 'folder', order: 'list'};
+        await s.ask('wall.browse', list);
+        assert.deepEqual([query.SortBy, query.SortOrder, query.ParentId], kind === 'jellyfin' ? [undefined, undefined, 'list'] : ['ListItemOrder', 'Ascending', 'list']);
+        assert.ok((await ask({...list, song: long(301), offset: 301})).ok);
+        assert.deepEqual([query.StartIndex, query.SortBy, query.EnableUserData], [101, kind === 'jellyfin' ? undefined : 'ListItemOrder', false]);
+        const options = played();
+        assert.equal(options.ids[options.startIndex || 0], long(301));
+        assert.equal(options.ids[(options.startIndex || 0) + 1], long(302));
+        assert.ok(options.ids.every(id => Number(id) % 10), 'no videos among the songs');
+        assert.ok(options.ids.join(',').length <= 6000);
+        // The last one, one that is not found, and one the server's player keeps the place of.
+        await ask({...list, song: long(599), offset: 599});
+        assert.equal(played().ids[played().startIndex], long(599));
+        await ask({...list, song: 'elsewhere', offset: 3}); assert.deepEqual(played().ids, ['elsewhere']);
+        special = long(7); await ask({...list, song: long(7), offset: 7}); assert.deepEqual(played().ids, [long(7)]);
+        s.api.getItems = async () => { throw new Error('offline'); };
+        await ask({...list, song: long(7), offset: 7}); assert.deepEqual(played().ids, [long(7)]);
+        assert.equal((await ask({...list, offset: 7})).ok, false);
+        s.go('/playlists', {playlistId: 'list'}); assert.equal(s.last('view').browse.type, 'Playlist');
+    }
+});
+
+test('of a person, a genre or a studio the works are shown, and episodes only when there is nothing else', async t => {
+    const s = await made(); t.after(s.end);
+    const asked = [];
+    let works = [{Id: 'film', Type: 'Movie'}];
+    s.api.getItems = async (user, query) => { asked.push(query.ExcludeItemTypes); return {Items: query.ExcludeItemTypes ? works : [{Id: 'e', Type: 'Episode'}]}; };
+    const ids = async type => (await s.ask('wall.browse', {id: 'x', kind: 'folder', type})).data.rows.map(row => row.id);
+    for (const type of ['Person', 'Genre', 'Studio', 'Tag']) assert.deepEqual(await ids(type), ['film'], type);
+    works = [];
+    assert.deepEqual(await ids('Person'), ['e']);
+    assert.deepEqual(asked.slice(-2), ['Season,Episode', undefined]);
+    await ids('MusicArtist'); await ids('homevideos');
+    assert.deepEqual(asked.slice(-2), [undefined, undefined]);
+});
+
+test('people are found on Jellyfin as well, before what was found of the libraries', async t => {
+    for (const kind of ['emby', 'jellyfin']) {
+        const s = await made({kind, version: kind === 'jellyfin' ? '12.2.0' : '4.9.3'}); t.after(s.end);
+        const asked = [];
+        s.api.getItems = async () => ({Items: [{Id: 'a', Type: 'Movie'}], TotalRecordCount: 1});
+        s.api.getPeople = async (user, query) => { asked.push([user, query.SearchTerm]); return {Items: [{Id: 'p', Type: 'Person', Name: '花泽'}]}; };
+        const search = {id: 'tigerest-search', kind: 'search', text: ' 花泽 '}, ids = answer => answer.data.rows.map(row => row.id);
+        const first = await s.ask('wall.browse', search);
+        assert.deepEqual([ids(first), first.data.total, first.data.next], [kind === 'jellyfin' ? ['p', 'a'] : ['a'], 1, -1]);
+        assert.deepEqual(ids(await s.ask('wall.browse', {...search, filter: 'video'})), ['a']);
+        assert.deepEqual(asked, kind === 'jellyfin' ? [['u1', '花泽']] : []);
+        s.api.getPeople = async () => { throw new Error('no'); };
+        assert.deepEqual(ids(await s.ask('wall.browse', search)), ['a']);
+    }
+});
+
 test('the tag filter uses the name Jellyfin supplied and Emby’s own id', async t => {
     for (const kind of ['emby', 'jellyfin']) {
         const s = await made({kind, version: kind === 'jellyfin' ? '12.2.0' : '4.9.3'}); t.after(s.end);
@@ -471,10 +536,12 @@ test('native library contents: directory structure, media previews, limited quer
             {Id: 'course', Name: '视频课', Type: 'PhotoAlbum', MediaType: 'Unknown'},
             {Id: 'sub', Type: 'Folder'},
             {Id: 'a', Type: 'Video', Name: '复盘', RunTimeTicks: 6e8, UserData: {PlaybackPositionTicks: 3e8}, Path: '/secret'},
-            {Id: 'b', Type: 'Photo', ImageTags: {Primary: 'pic'}}, {Id: 'track', MediaType: 'Audio'}, {Id: 'd', Type: 'Book'}
+            {Id: 'b', Type: 'Photo', ImageTags: {Primary: 'pic'}}, {Id: 'track', MediaType: 'Audio'}, {Id: 'd', Type: 'Book', MediaType: 'Book', Path: '/secret/a.epub'}
         ], TotalRecordCount: 43};
     };
+    s.playbackManager.canPlay = item => item.Id === 'd';
     const result = await s.ask('wall.browse', {id: 'lib', kind: 'folder', offset: 0, Arbitrary: 1});
+    assert.deepEqual(result.data.rows.map(row => row.reads), [false, false, false, false, false, true]);
     assert.equal(query.Recursive, false); assert.equal(query.ParentId, 'lib'); assert.equal(query.Arbitrary, undefined);
     assert.deepEqual(result.data.rows.map(row => row.kind), ['folder', 'folder', 'video', 'photo', 'audio', 'file']);
     assert.equal(result.data.rows[2].percent, 50);

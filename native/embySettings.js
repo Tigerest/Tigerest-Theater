@@ -212,7 +212,9 @@
                     const exclude = field => ({key: `${field}.${id}`, read: () => !excluded(field),
                         write: shown => saveConfig(field, shown ? (config[field] || []).filter(other => other !== id) : [...(config[field] || []), id])});
                     const landingKey = `landing-${type === 'livetv' ? type : id}`;
-                    const pages = view.Type !== 'Channel' && !onWall(type) && LANDING[type]?.split(' ').map((page, place) => ({value: place || !['movies', 'tvshows', 'musicvideos', 'music', 'audiobooks', 'livetv'].includes(type) ? page : '', title: PAGES[page]}));
+                    // The native pages open every library themselves, except live TV.
+                    const listed = type !== 'livetv' && window.TigerestNativePages?.enabled?.();
+                    const pages = view.Type !== 'Channel' && !onWall(type) && !listed && LANDING[type]?.split(' ').map((page, place) => ({value: place || !['movies', 'tvshows', 'musicvideos', 'music', 'audiobooks', 'livetv'].includes(type) ? page : '', title: PAGES[page]}));
                     const landing = pages && typeof account.get === 'function' && {key: landingKey, read: () => account.get(landingKey) || pages[0].value,
                         write: next => { account.set(landingKey, next); notify('已保存到账号。'); return true; }};
                     const describe = () => {

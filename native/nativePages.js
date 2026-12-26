@@ -303,17 +303,22 @@
     const workTypes = new Set(['Series', 'Season', 'Episode', 'Movie']);
     const folderTypes = new Set(['Folder', 'UserView', 'CollectionFolder', 'PhotoAlbum', 'MusicAlbum', 'MusicArtist',
         'BoxSet', 'Playlist', 'Season', 'Series', 'AggregateFolder', 'Channel', 'Collection']);
+    // The guide, the channels and the recordings stay on the server's pages.
+    const liveTypes = new Set(['Program', 'TvChannel', 'Timer', 'SeriesTimer']);
     const browseFilters = {Person: 'PersonIds', Genre: 'GenreIds', Studio: 'StudioIds', Tag: 'TagIds', MusicArtist: 'ArtistIds'};
     const browseOrders = {added: 'DateCreated', recent: 'DateCreated', played: 'DatePlayed', duration: 'Runtime'};
+    const mediaKind = item => (folderTypes.has(item.Type) || item.IsFolder || Object.hasOwn(browseFilters, item.Type || '')) ? 'folder'
+        : item.Type === 'Photo' || item.MediaType === 'Photo' ? 'photo'
+        : ['Audio', 'AudioBook'].includes(item.Type) || item.MediaType === 'Audio' ? 'audio'
+        : ['Movie', 'Episode', 'Video', 'MusicVideo', 'Trailer', 'Recording', 'Program', 'TvChannel'].includes(item.Type) || item.MediaType === 'Video' ? 'video' : 'file';
+    // Whether one of the server's readers takes this book. They look at its file name.
+    const reads = item => { try { return item.MediaType === 'Book' && services.playbackManager.canPlay(item) === true; } catch { return false; } };
     const searchRow = text => ({id: 'tigerest-search', kind: 'search', title: '搜索', ...(text ? {text} : {})});
     function libraryRow(item) {
         const api = signedIn(), type = item.Type || '', info = item.UserData || {}, tags = item.ImageTags || {};
         // Jellyfin's TagItems are made from Tags by jellyfinPages.js. A tag there is identified by name.
         const id = String(type === 'Tag' && session.kind === 'jellyfin' && item.Name || item.Id);
-        const kind = (folderTypes.has(type) || item.IsFolder || Object.hasOwn(browseFilters, type)) ? 'folder'
-            : type === 'Photo' || item.MediaType === 'Photo' ? 'photo'
-            : ['Audio', 'AudioBook'].includes(type) || item.MediaType === 'Audio' ? 'audio'
-            : ['Movie', 'Episode', 'Video', 'MusicVideo', 'Trailer', 'Recording', 'Program', 'TvChannel'].includes(type) || item.MediaType === 'Video' ? 'video' : 'file';
+        const kind = mediaKind(item);
         const image = tags.Primary || item.PrimaryImageTag ? 'Primary' : tags.Thumb ? 'Thumb' : item.BackdropImageTags?.[0] ? 'Backdrop' : 'Primary';
         const tag = image === 'Backdrop' ? item.BackdropImageTags[0] : tags[image] || item.PrimaryImageTag;
         const picture = size => {
@@ -324,12 +329,13 @@
         const progress = Number(info.PlayedPercentage) || (item.RunTimeTicks ? 100 * info.PlaybackPositionTicks / item.RunTimeTicks : 0);
         return {id, title: String(item.Name || '未命名'), type, kind, picture: picture(560),
             full: kind === 'photo' ? picture(2048) : '', favorite: !!info.IsFavorite, played: !!info.Played,
-            percent: Math.max(0, Math.min(100, progress || 0)), seconds, year: item.ProductionYear || 0,
+            reads: kind === 'file' && reads(item), percent: Math.max(0, Math.min(100, progress || 0)), seconds, year: item.ProductionYear || 0,
             added: /^\d{4}-\d{2}-\d{2}/.exec(item.DateCreated || '')?.[0] || ''};
     }
     function browse(item, library = false) {
         if (!enabled() || !session?.signedIn || !item?.Id) return false;
         if (item.Id === 'tigerest-search') return send('home.browse', searchRow());
+        if (item.CollectionType === 'livetv' || liveTypes.has(item.Type)) return false;
         const favorite = item.kind === 'favorites' || item.Id === 'tigerest-favorites';
         if (!favorite && (library ? window.TigerestAnimeWall?.enabled?.() && window.TigerestAnimeWall.isLibrary?.(item) : workTypes.has(item.Type))) return false;
         const row = favorite ? {id: 'tigerest-favorites', title: '我的收藏', kind: 'favorites'}
@@ -339,22 +345,23 @@
 
     // One page at a time, also for large music and home video libraries.
     // Never return file paths, media sources or an arbitrary request from QML.
-    methods['wall.browse'] = async ({id, type, kind, text, filter, state, order, offset}, signal) => {
-        const api = signedIn(), user = api.getCurrentUserId(), start = Number(offset || 0), limit = 60;
-        const global = kind === 'search', term = typeof text === 'string' ? text.trim() : '';
-        if ((!global && !id) || !Number.isSafeInteger(start) || start < 0) throw fault('invalid', 'folder');
-        if (global && !term) return {rows: [], total: 0, next: -1};
-        if (kind === 'item') return {item: libraryRow(await readItem(id))};
-        const sort = Object.hasOwn(browseOrders, order) ? browseOrders[order] : '';
-        const query = {StartIndex: start, Limit: limit, EnableTotalRecordCount: true, EnableUserData: true, Fields: 'DateCreated',
-            SortBy: sort ? sort + ',SortName' : 'SortName', SortOrder: sort ? 'Descending' : 'Ascending',
-            Recursive: !!term, ImageTypeLimit: 1, EnableImageTypes: 'Primary,Thumb,Backdrop'};
+    const wordOf = text => typeof text === 'string' ? text.trim() : '';
+    function browseQuery({id, type, kind, text, filter, state, order}) {
+        const term = wordOf(text), sort = Object.hasOwn(browseOrders, order) ? browseOrders[order] : '';
+        const query = {SortBy: sort ? sort + ',SortName' : 'SortName', SortOrder: sort ? 'Descending' : 'Ascending', Recursive: !!term};
+        // A playlist as its owner put it together. Jellyfin has no name for this order and gives it when none is asked for.
+        if (order === 'list') {
+            if (session.kind === 'jellyfin') { delete query.SortBy; delete query.SortOrder; }
+            else query.SortBy = 'ListItemOrder';
+        }
         if (term) query.SearchTerm = term;
-        if (!global && kind !== 'favorites') {
+        if (kind !== 'search' && kind !== 'favorites') {
             if (Object.hasOwn(browseFilters, type)) {
                 const key = type === 'Tag' && session.kind === 'jellyfin' ? 'Tags' : browseFilters[type];
                 query[key] = String(id);
                 query.Recursive = true;
+                // What somebody took part in, not every episode of it.
+                if (type !== 'MusicArtist') query.ExcludeItemTypes = 'Season,Episode';
             } else query.ParentId = String(id);
         }
         const filters = [];
@@ -366,14 +373,44 @@
             query.Recursive = true;
             query.MediaTypes = {video: 'Video', photo: 'Photo', audio: 'Audio'}[filter];
         }
-        const result = await api.getItems(user, query, signal);
+        return query;
+    }
+    methods['wall.browse'] = async ({offset, ...place}, signal) => {
+        const api = signedIn(), user = api.getCurrentUserId(), start = Number(offset || 0), limit = 60;
+        const global = place.kind === 'search', term = wordOf(place.text);
+        if ((!global && !place.id) || !Number.isSafeInteger(start) || start < 0) throw fault('invalid', 'folder');
+        if (global && !term) return {rows: [], total: 0, next: -1};
+        if (place.kind === 'item') return {item: libraryRow(await readItem(place.id))};
+        const query = {StartIndex: start, Limit: limit, EnableTotalRecordCount: true, EnableUserData: true, Fields: 'DateCreated,Path',
+            ImageTypeLimit: 1, EnableImageTypes: 'Primary,Thumb,Backdrop', ...browseQuery(place)};
+        // Jellyfin leaves people out of a search for items. They stand before the first page and are not counted.
+        const people = global && !start && !place.filter && !place.state && session.kind === 'jellyfin' && typeof api.getPeople === 'function';
+        let [result, found] = await Promise.all([api.getItems(user, query, signal),
+            people ? api.getPeople(user, {SearchTerm: term, Limit: 20}).catch(() => null) : null]);
+        // Somebody who was a guest in a few episodes: those, then.
+        if (query.ExcludeItemTypes && result?.Items && !result.Items.length) { delete query.ExcludeItemTypes; result = await api.getItems(user, query, signal); }
         if (!Array.isArray(result?.Items)) throw fault('failed', 'no items');
         if (signal?.aborted || user !== api.getCurrentUserId()) throw fault('gone', 'folder');
-        const rows = result.Items.filter(row => row?.Id && String(row.Id) !== query.ParentId);
+        const rows = [...found?.Items || [], ...result.Items].filter(row => row?.Id && String(row.Id) !== query.ParentId);
         items.add(rows);
         const end = start + result.Items.length;
         const total = Number.isSafeInteger(result.TotalRecordCount) && result.TotalRecordCount >= end ? result.TotalRecordCount : -1;
         return {rows: rows.map(libraryRow), total, next: result.Items.length && (total < 0 ? result.Items.length >= limit : end < total) ? end : -1};
+    };
+    // A song goes on with what follows it where it was chosen: its album, a playlist, a folder. song is its id,
+    // offset its place there, the rest as for wall.browse.
+    methods['wall.playFrom'] = async ({song, offset, ...place}, signal, instead) => {
+        const api = signedIn(), wanted = String(song || ''), start = Math.max(0, Math.floor(Number(offset) || 0) - 200);
+        if (!wanted || !place.id) throw fault('invalid', 'song');
+        const result = await api.getItems(api.getCurrentUserId(), {StartIndex: start, Limit: 1000, EnableTotalRecordCount: false, EnableUserData: false,
+            EnableImages: false, Fields: '', ...browseQuery(place)}, signal).catch(() => null);
+        if (signal?.aborted) throw fault('gone', 'song');
+        const songs = (result?.Items || []).filter(row => row?.Id && mediaKind(row) === 'audio'), at = songs.findIndex(row => String(row.Id) === wanted);
+        // What is heard in parts (audio books) is put together by the server's own player.
+        if (at < 0 || songs[at].SupportsResume || songs[at].Type === 'AudioBook') return methods.play({id: wanted}, signal, instead);
+        // The ids become part of one address, and those of Jellyfin are long.
+        const most = Math.max(1, Math.floor(6000 / (wanted.length + 1))), first = Math.max(0, Math.min(at - Math.floor(most / 8), songs.length - most));
+        return methods.play({ids: songs.slice(first, first + most).map(row => String(row.Id)), startIndex: at - first}, signal, instead);
     };
 
     // ---- where the page is -------------------------------------------------------------
@@ -424,7 +461,8 @@
         const library = params.folderId || params.albumId || params.playlistId || params.parentId || params.topParentId || (libraryPaths.test(path) && params.id);
         if (!library) return {name: 'other'};
         const folder = items.get(library);
-        return {name: 'wall', libraryId: library, browse: {id: library, kind: 'folder', title: folder?.Name || params.name || '媒体库', type: folder?.CollectionType || params.collectionType || ''}};
+        return {name: 'wall', libraryId: library, browse: {id: library, kind: 'folder', title: folder?.Name || params.name || '媒体库',
+            type: folder?.CollectionType || (folder?.Type === 'Playlist' || params.playlistId ? 'Playlist' : params.collectionType || '')}};
     }
     const routeKeys = new Map(['id', 'parentId', 'topParentId', 'folderId', 'albumId', 'playlistId', 'searchTerm', 'query', 'q',
         'page', 'type', 'tag', 'name', 'collectionType', ...facetLinks.map(([, field]) => field)].map(key => [key.toLowerCase(), key]));

@@ -55,7 +55,7 @@ Cover {
     property bool previewOnly: false
     onPressed: previewOnly = Kit.touchInput && !mine
     onClicked: if (host) host.pressed(modelData.id, cover)
-    onPressAndHold: if (host && Kit.touchInput) host.menuAsked(modelData.id, cover, Qt.point(pressX, pressY))
+    HeldMenu { button: cover }
     onMenuWanted: at => { if (host) host.menuAsked(modelData.id, cover, at) }
 
     over: [

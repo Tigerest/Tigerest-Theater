@@ -103,7 +103,7 @@ Item {
             touchPreview: chosen
             onClicked: if (block.page.confirmCard(objectName, chosen)) block.page.openCard(row, picture)
             onPlay: block.page.openCard(row, picture)
-            onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
+            HeldMenu { button: cover }
             onMenuWanted: point => { if (row.id) block.page.menuFor(cover, row.id, point) }
             // A part without a picture of its own shows what it is.
             over: Icon { visible: !cover.row.picture; anchors.centerIn: parent; width: 34; height: 34; name: cover.playable ? "play" : "image"; color: "#4dffffff" }

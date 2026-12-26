@@ -24,7 +24,7 @@ T.AbstractButton {
     Accessible.role: Accessible.Button
     Accessible.name: [row.name, row.note].filter(Boolean).join("，")
     onClicked: if (block.page.confirmCard(previewKey, preview)) block.page.openPerson(row)
-    onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
+    HeldMenu { button: card }
     onMenuWanted: at => block.page.menuFor(card, row.id, at)
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }

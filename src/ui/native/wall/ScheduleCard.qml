@@ -114,7 +114,7 @@ Item {
     TapHandler {
         id: press
         property bool selectOnly: false
-        gesturePolicy: TapHandler.DragThreshold
+        gesturePolicy: Kit.touchInput ? TapHandler.DragThreshold : TapHandler.ReleaseWithinBounds      // a finger that moves turns the page
         onPressedChanged: if (pressed) selectOnly = Kit.touchInput && !card.here
         onTapped: card.week.press(card.modelData, selectOnly)
         onLongPressed: if (Kit.touchInput) card.week.menu(card.modelData, card, point.position)

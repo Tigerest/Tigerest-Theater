@@ -39,10 +39,13 @@ T.AbstractButton {
     // during this touch can turn a first tap into an activation.
     onPressed: { previewOnly = Kit.touchInput && !(marked && host.lit); swallows = false }
     onClicked: if (host && !swallows) host.pressed(modelData.id, previewOnly)
-    onPressAndHold: {
-        if (!Kit.touchInput || !host || host.passing || Ui.busy) return;
-        swallows = true;
-        host.actions(folder, modelData);
+    Connections {                                  // see HeldMenu.qml
+        target: Kit.touchInput ? folder : null
+        function onPressAndHold() {
+            if (!folder.host || folder.host.passing || Ui.busy) return;
+            folder.swallows = true;
+            folder.host.actions(folder, folder.modelData);
+        }
     }
 
     HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }

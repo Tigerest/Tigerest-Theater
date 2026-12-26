@@ -1,0 +1,4 @@
+[
+  ["bar", {"folders": [{"id": "music", "name": "音乐", "collectionType": "music"}, {"id": "8", "name": "电影", "collectionType": "movies"}], "scheduleLibraryId": "", "tools": {}}],
+  ["view", {"name": "home", "seq": 1, "phase": "shown"}]
+]

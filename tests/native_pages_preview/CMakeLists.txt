@@ -23,7 +23,9 @@ add_test(NAME test_native_pages_kit COMMAND native_pages_preview --packed --page
 add_test(NAME test_native_pages_stage COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/stage --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage.json)
 add_test(NAME test_native_pages_focus COMMAND native_pages_preview --packed --page ${CMAKE_CURRENT_SOURCE_DIR}/Behind.qml --samples ${CMAKE_CURRENT_SOURCE_DIR}/stage --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-focus.json)
 add_test(NAME test_native_pages_tour COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size 1600x700 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-tour.json)
-set_tests_properties(test_native_pages_kit test_native_pages_stage test_native_pages_focus test_native_pages_tour PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# Libraries without an index, which lie over the page of the web page: what they read and play, deleted and unloved items, and every way out of them and back.
+add_test(NAME test_native_pages_library COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/library --size 1440x860 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/library.json)
+set_tests_properties(test_native_pages_kit test_native_pages_stage test_native_pages_focus test_native_pages_tour test_native_pages_library PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 # Steps that are misspelt have to fail, or a test would check less than it says.
 foreach(_wrong mistyped-key mistyped-word)
   add_test(NAME test_native_pages_${_wrong} COMMAND native_pages_preview --packed --page kit --size 800x600 --api null --script ${CMAKE_CURRENT_SOURCE_DIR}/${_wrong}.json)

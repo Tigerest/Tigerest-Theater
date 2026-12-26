@@ -32,7 +32,7 @@ T.AbstractButton {
     Accessible.role: Accessible.Button
     Accessible.name: row.say || ""
     onClicked: if (pane.page.confirmCard(objectName, marked)) pane.open(card)
-    onPressAndHold: if (Kit.touchInput) menuWanted(Qt.point(pressX, pressY))
+    HeldMenu { button: card }
     onMenuWanted: at => pane.menuOf(card, at)
     onActiveFocusChanged: if (activeFocus) pane.at = index
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
