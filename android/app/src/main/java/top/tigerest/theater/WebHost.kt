@@ -129,8 +129,7 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     }
     private fun useQuick() = configured != ASSET_ORIGIN && quick.available && settings.bool("main", "nativePages")
     private fun inject(allowed: Set<String>) {
-        if (useQuick()) quick.prepare()
-        quickEnabled = useQuick()
+        quickEnabled = useQuick() && quick.started
         val bootstrap = JSONObject().put("quickPages", quickEnabled).put("version",BuildConfig.VERSION_NAME).put("buildNumber",listOf(BuildConfig.VERSION_CODE.toString(),BuildConfig.GIT_REVISION).filter { it.isNotEmpty() }.joinToString(" · ")).put("deviceName","${android.os.Build.MODEL} / Android").put("mode","desktop").put("userAgent",view.settings.userAgentString).put("scriptPath","$ASSET_ORIGIN/assets/shared").put("mpvConfigMode","embedded").put("mpvConfigDir","安卓应用内配置").put("settings",settings.values).put("sections",settings.sections).put("settingsDescriptions",settings.descriptions)
         val nativeFiles = listOf("serverKind.js","liveMotion.js","mpvVideoPlayer.js","mpvAudioPlayer.js","inputPlugin.js","sessionNavigationPlugin.js","communityClient.js","communityBridge.js","communitySession.js","communityAvatar.js","communityPublicClient.js","communityAccount.js","communityMessages.js","communityPlugin.js","watchTogetherClient.js","watchTogetherSync.js","watchTogether.js","jellyfinPlugin.js","connectivityHelper.js","serverHistory.js","nativeshell.js","offline.js","homeData.js","homeGallery.js","homeBackdrop.js","homeTransitions.js","homeMotion.js","detailPage.js","onboardingTour.js","librarySearchData.js","librarySearch.js","animeIndex.js","animeWall.js","nativePages.js","homeModel.js","wallModel.js","workModel.js","jellyfinPages.js","embySettings.js","embycompat.js","serverSkinFilter.js","webAppearance.js","ambientBackdrop.js","updatePlugin.js")
         val injected = StringBuilder("(()=>{if(window!==window.top)return;\nwindow.__tigerestBootstrap=${bootstrap};\n")
@@ -233,7 +232,8 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     }
     fun back() {
         view.evaluateJavascript("Boolean(window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || (window.TigerestHomeMotion && window.TigerestHomeMotion.handleNativeBack()))") { handled ->
-            if(handled != "true") { if(view.canGoBack()) view.goBack() else activity.finish() }
+            // Not finish(): Android itself only sends the app behind the others, and Qt does not survive a finish, see onDestroy.
+            if(handled != "true") { if(view.canGoBack()) view.goBack() else activity.moveTaskToBack(true) }
         }
     }
     fun applySettings() {
@@ -243,12 +243,19 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
         // Preserve the player's queue. If changed during playback, reload after it ends.
         if (configured.isNotEmpty() && quickEnabled != useQuick()) view.post {
             if (activity.canReloadPage() && selection == null && quickEnabled != useQuick()) {
+                // Switched on while the app runs: the view has to be there before a resume, and this gives it one.
+                if (useQuick() && !quick.started) { activity.recreate(); return@post }
                 quick.reset()
                 script?.remove()
                 inject(setOf(ASSET_ORIGIN, configured))
                 view.reload()
             }
         }
+    }
+    /** [reload]: this document drew with the view. Otherwise it has the web pages already, and only the next ones must not wait for it. */
+    fun quickFailed(reload: Boolean) {
+        if (reload) applySettings()
+        else if (quickEnabled) { script?.remove(); inject(setOf(ASSET_ORIGIN, configured)) }
     }
     fun close() { recoveringStartup = false; script?.remove(); view.destroy() }
 }

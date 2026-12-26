@@ -32,9 +32,13 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
     private var logicalWidth = 0.0
     val visible get() = layer.visibility == View.VISIBLE
     val available get() = !failed && !closed
+    /** Qt runs in this process and has a view in this activity. */
+    val started get() = quick != null
 
     init { parent.addView(layer, FrameLayout.LayoutParams(-1, -1)) }
 
+    /** Only before the activity's first resume. That is what tells Qt that the app is in front: a view made
+     * later gets no window until the user leaves the app and comes back. */
     fun prepare() {
         if (!available || quick != null) return
         try {
@@ -90,7 +94,7 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
         connection = null
         waiting = null
         // Defer until WebHost has finished registering the current document.
-        if (ready) layer.post { if (!closed) activity.webHost.applySettings() }
+        layer.post { if (!closed) activity.webHost.quickFailed(reload = ready) }
     }
 
     fun receive(frame: String, address: String, reply: JavaScriptReplyProxy) {
