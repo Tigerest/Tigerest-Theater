@@ -14,6 +14,7 @@ const page = `<!doctype html><meta charset="utf-8"><style>
     .thin { height: 80px; width: 100px; overflow-y: scroll; scrollbar-width: thin; scrollbar-color: #434954 transparent; } #tigerest-community-drawer .tc-drawer-body { scrollbar-width: thin; } .thin i { display: block; height: 400px; }
     </style><body>
     <div class="dialog dialog-animated dialog-fixedSize dialog-fullscreen-lowres formDialog" id="edit"><div class="formDialogHeader">编辑</div><div class="formDialogFooter">保存</div></div>
+    <div class="dialog dialog-animated formDialog" id="ask"><div class="formDialogHeader formDialogHeader-clear">无法播放</div><div class="formDialogFooter formDialogFooter-clear">取消</div></div>
     <div class="dialog dialog-animated dialog-fullscreen-lowres dialog-transformorigin-righttop actionSheet" id="menu">菜单</div>
     <div class="dialog dialog-animated dialog-fullscreen" id="whole">整页</div>
     <div class="dialog dialog-animated dialog-noanimation" id="plain">不动的</div>
@@ -41,7 +42,12 @@ withBrowser({'/': {type: 'text/html; charset=utf-8', body: page}, '/live.js': na
     await evaluate(`document.documentElement.classList.add('tg-native-cover')`);
     for (const [selector, colour] of [['#edit', 'rgb(26, 31, 41)'], ['#edit .formDialogHeader', 'rgb(29, 34, 44)'], ['#edit .formDialogFooter', 'rgb(29, 34, 44)'], ['#menu', 'rgb(32, 37, 47)'], ['#toast', 'rgb(32, 37, 47)']])
         assert.deepEqual(await ground(selector), [colour, 'none'], selector + ' is solid over a native page');
+    // A short question (Jellyfin's) has no bars of their own for its title and its buttons, over whatever page.
+    const bars = `['#ask .formDialogHeader', '#ask .formDialogFooter'].map(one => { const style = getComputedStyle(document.querySelector(one)); return [style.backgroundColor, style.borderTopWidth, style.boxShadow, style.backdropFilter]; })`;
+    const bare = ['rgba(0, 0, 0, 0)', '0px', 'none', 'none'];
+    assert.deepEqual(await evaluate(bars), [bare, bare]);
     await evaluate(`document.documentElement.classList.remove('tg-native-cover')`);
+    assert.deepEqual(await evaluate(bars), [bare, bare]);
     assert.deepEqual(await ground('#edit'), glass);
 
     // ---- the move, for each choice of appearance.motion

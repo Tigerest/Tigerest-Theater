@@ -689,6 +689,16 @@ ${TIGEREST_BACKDROP_ROOTS ? `
                 backdrop-filter: none !important;
                 background: #1d222c !important;
             }
+            /* Short questions and messages: their title and buttons stand on the window itself. */
+            html.tg-native-cover :is(.formDialogHeader-clear, .formDialogFooter-clear),
+            .formDialogHeader.formDialogHeader-clear,
+            .formDialogFooter.formDialogFooter-clear {
+                -webkit-backdrop-filter: none !important;
+                backdrop-filter: none !important;
+                border: 0 !important;
+                background: none !important;
+                box-shadow: none !important;
+            }
 
             /* Emby's own windows and menus open and close as the client's do (liveMotion.js).
                Emby waits for the end of an animation whose name has changed, so each has one.
