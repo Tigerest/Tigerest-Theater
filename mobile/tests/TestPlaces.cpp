@@ -2,11 +2,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QStandardPaths>
 #include <QtTest>
+#include <memory>
 
 namespace {
 QQuickItem *findItem(QQuickItem *root, const QString &name)
@@ -101,6 +103,26 @@ private slots:
                 + qAbs(is.value("w").toDouble() - at.width());
         };
         QTRY_VERIFY2_WITH_TIMEOUT(off() < 1, qPrintable(QString("off by %1").arg(off())), 4000);
+
+        // The other way: a card of the web page a work was opened from.
+        QQmlComponent component(view.engine());
+        component.setData(R"(
+            import QtQuick
+            import "qrc:/native/kit"
+            QtObject {
+                readonly property rect stage: Ui.fromWeb({x: 100, y: 200, w: 60, h: 90})
+                readonly property var again: Ui.toWeb(stage)
+            }
+        )", {});
+        std::unique_ptr<QObject> ways(component.create());
+        QVERIFY2(ways, qPrintable(component.errorString()));
+        const auto sides = insets.split(',');
+        const QRectF stage = ways->property("stage").toRectF();
+        const QPointF corner(100 + web.x() - sides[0].toDouble(), 200 + web.y() - sides[1].toDouble());
+        QVERIFY2((stage.topLeft() * text - corner).manhattanLength() < .01, qPrintable(QString("%1 %2").arg(stage.x()).arg(stage.y())));
+        QVERIFY(qAbs(stage.width() * text - 60) < .01 && qAbs(stage.height() * text - 90) < .01);
+        const auto again = ways->property("again").value<QJSValue>().toVariant().toMap();
+        QVERIFY(qAbs(again.value("x").toDouble() - 100) < .01 && qAbs(again.value("y").toDouble() - 200) < .01);
     }
 };
 
