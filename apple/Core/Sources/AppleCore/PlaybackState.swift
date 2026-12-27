@@ -21,6 +21,15 @@ public enum PlaybackContract {
         guard let ms = value.number ?? value.string.flatMap(Double.init), ms.isFinite else { return 3 }
         return min(30, max(0.5, ms / 1000))
     }
+    /// The shape of the file itself. mpv's video-params has an override in it already: judged by that, a 4:3
+    /// picture made 16:9 would go back when the settings are applied again.
+    public static func sourceAspect(number: (String) -> Double) -> Double {
+        let decoded = number("video-dec-params/aspect")
+        if decoded > 0 { return decoded }
+        // Before the first picture is decoded: what the file says of itself.
+        let height = number("current-tracks/video/demux-h"), pixel = number("current-tracks/video/demux-par")
+        return height > 0 ? number("current-tracks/video/demux-w") / height * (pixel > 0 ? pixel : 1) : 0
+    }
     /// The player has read the file to its end: an end of file is then the video's own, also when a late
     /// subtitle or a header makes the video longer than its picture and sound. A stream that was cut
     /// short, or one whose size is not known, never answers yes.

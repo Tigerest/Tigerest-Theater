@@ -58,6 +58,7 @@ let AVAudioSessionRouteChangeReasonKey = "AVAudioSessionRouteChangeReasonKey"
  func close() { closed = true }
  func events() -> [Event] { defer { pendingEvents = [] }; return pendingEvents }
  func string(_ key: String) -> String { appliedQuality[key] ?? properties[key]?.string ?? "" }
+ var sourceAspect: Double { PlaybackContract.sourceAspect(number: number) }
  func number(_ key: String) -> Double { properties[key]?.number ?? 0 }
  func flag(_ key: String) -> Bool { properties[key]?.bool ?? false }
  func json(_ key: String) -> JSONValue { properties[key] ?? .null }

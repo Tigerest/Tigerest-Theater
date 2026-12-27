@@ -64,6 +64,7 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
     #endif
     func close() { if let handle { self.handle = nil; mpv_terminate_destroy(handle) } }
     private func check(_ code: Int32, operation: String = "初始化") throws { if code < 0 { throw MPVFailure(operation:operation,code:code) } }
+    var sourceAspect: Double { PlaybackContract.sourceAspect(number: number) }
     func command(_ args: [String]) throws {
         guard let handle else { throw CoreError.invalidRequest }
         let strings = args.map { strdup($0) }

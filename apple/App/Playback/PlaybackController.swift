@@ -855,12 +855,7 @@ import AppleCore
         guard let engine else { return }
         let mode = model.settings.get("video", "aspect").string ?? "normal"
         guard mode != "custom" else { return }
-        // The file's own shape. video-params has an override in it already: asked for again, 4:3 made 16:9 would go back.
-        var sourceAspect = engine.number("video-dec-params/aspect")
-        if sourceAspect <= 0 {
-            let height = engine.number("current-tracks/video/demux-h"), pixel = engine.number("current-tracks/video/demux-par")
-            sourceAspect = height > 0 ? engine.number("current-tracks/video/demux-w") / height * (pixel > 0 ? pixel : 1) : 0
-        }
+        let sourceAspect = engine.sourceAspect
         let force = mode == "force_4_3" ? "4:3" : (mode == "force_16_9" || (mode == "force_16_9_if_4_3" && abs(sourceAspect - 4 / 3) < 0.1) ? "16:9" : "no")
         try engine.set("video-unscaled", mode == "noscaling" ? "yes" : "no")
         try engine.set("video-aspect-override", force)

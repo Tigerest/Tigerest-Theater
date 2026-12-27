@@ -175,7 +175,7 @@ struct TVSettingSection: Identifiable {
     /// The aspect ratio, once the video's own is known (as the iPad does).
     func applyAspect(to engine: MPVEngine) throws {
         let mode = value("video.aspect")
-        let sourceAspect = engine.number("video-params/aspect")
+        let sourceAspect = engine.sourceAspect
         let force = mode == "force_4_3" ? "4:3" : (mode == "force_16_9" || (mode == "force_16_9_if_4_3" && abs(sourceAspect - 4 / 3) < 0.1) ? "16:9" : "no")
         try engine.set("video-unscaled", mode == "noscaling" ? "yes" : "no")
         try engine.set("video-aspect-override", force)

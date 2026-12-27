@@ -73,6 +73,13 @@ import Testing
     #expect(PlaybackContract.cutShortNotice(position:12,duration:0)==nil)
     #expect(PlaybackContract.cutShortNotice(position:.nan,duration:1440)==nil)
 }
+@Test func theShapeOfTheFileIsNotTheOverride() {
+    let decoded=["video-params/aspect":16.0/9,"video-dec-params/aspect":4.0/3]
+    #expect(PlaybackContract.sourceAspect { decoded[$0] ?? 0 }==4.0/3)
+    let demuxed=["current-tracks/video/demux-w":720.0,"current-tracks/video/demux-h":480,"current-tracks/video/demux-par":8.0/9]
+    #expect(abs(PlaybackContract.sourceAspect { demuxed[$0] ?? 0 }-4.0/3)<0.001)
+    #expect(PlaybackContract.sourceAspect { _ in 0 }==0)
+}
 @Test func aFileReadToItsEndWasNotCutShort() {
     #expect(PlaybackContract.readToTheEnd(position:1_721_836,size:1_721_948))
     #expect(!PlaybackContract.readToTheEnd(position:1_029_437,size:1_721_948))
