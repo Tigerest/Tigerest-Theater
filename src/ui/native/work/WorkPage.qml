@@ -486,7 +486,7 @@ FocusScope {
     }
     // Whoever moves the page meanwhile is left alone. Before it is read the place goes along, or the page would end above it.
     function stand() {
-        if (standing.there && (scroll.moving || scroll.contentY !== standing.y)) { place = null; return }
+        if (standing.there && (scroll.moving || Math.abs(scroll.contentY - standing.y) > 1)) { place = null; return }
         if (scroll.moving) { place.y = scroll.contentY; place.below = Math.max(0, scroll.contentY - stuckFrom); standing.rounds = Math.max(39, standing.rounds); return }      // and its words are seen
         const y = place.below > 0 ? stuckFrom + place.below : Math.min(place.y, stuckFrom);
         atLeast = standing.there ? 0 : Math.max(atLeast, y + height);

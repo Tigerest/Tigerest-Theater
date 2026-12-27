@@ -89,8 +89,8 @@ FocusScope {
         property real goal: 0
         anchors.fill: parent
         interactive: !Kit.mac && Kit.pulls
-        // Pushed up by a page that became shorter it has not been scrolled: that may be the new width, said before it is there.
-        onContentYChanged: if (area.moving || width === area.stoodAt && !back.running && (contentY > area.stood || contentY < contentHeight - height - 1)) area.stay()
+        // Everything else is the Flickable's own: pushed up by a page that became shorter, or put on a whole pixel, it has not been scrolled.
+        onContentYChanged: if (area.moving) area.stay()
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2600; maximumFlickVelocity: 9000
         readonly property Item body: contentItem.children.length ? contentItem.children[0] : null
@@ -101,7 +101,7 @@ FocusScope {
             enabled: !Kit.mac; acceptedModifiers: Qt.NoModifier
             onWheel: event => {
                 Ui.hideTip();
-                if (event.phase !== Qt.NoScrollPhase) { glide.stop(); flick.contentY = area.limit(flick.contentY - event.pixelDelta.y); return }
+                if (event.phase !== Qt.NoScrollPhase) { glide.stop(); flick.contentY = area.limit(flick.contentY - event.pixelDelta.y); area.stay(); return }
                 area.glideBy(-event.angleDelta.y / 120 * area.notch);
             }
         }
