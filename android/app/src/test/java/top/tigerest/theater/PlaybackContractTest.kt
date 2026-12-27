@@ -121,6 +121,12 @@ class PlaybackContractTest {
   val tracks = JSONArray("""[{"id":1,"type":"video"},{"id":1,"type":"audio"},{"id":2,"type":"sub"}]""")
   assertTrue(PlaybackContract.hasTrack(tracks,"audio",1)); assertFalse(PlaybackContract.hasTrack(tracks,"audio",2)); assertFalse(PlaybackContract.hasTrack(JSONArray(),"audio",1))
  }
+ @Test fun theLineInUseIsMarkedInTheMenusOfTracks() {
+  val streams = JSONArray("""[{"index":4},{"index":7}]""")
+  assertEquals(1,PlaybackContract.usedLine(streams,7,false)); assertEquals(2,PlaybackContract.usedLine(streams,7,true))
+  assertEquals("no subtitles",0,PlaybackContract.usedLine(streams,-1,true)); assertEquals("no sound track",-1,PlaybackContract.usedLine(streams,-1,false))
+  for(off in listOf(true,false)) for(unknown in listOf(null,9)) assertEquals(-1,PlaybackContract.usedLine(streams,unknown,off))
+ }
  @Test fun playbackDiagnosticRecordsSurviveTheReportSanitizer() {
   // The report drops a whole record that looks private; these must arrive intact.
   for(record in listOf(PlaybackContract.endRecord("end-file without EOF; media load or network failure",3.5,1420.0),

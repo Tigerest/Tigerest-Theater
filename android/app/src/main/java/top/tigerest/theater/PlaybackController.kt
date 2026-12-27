@@ -200,6 +200,11 @@ class PlaybackController(private val context: Context, private val settings: Set
         state.speed,clockEpoch)
     fun tracks(): JSONArray = runCatching { JSONArray(MPVLib.getPropertyString("track-list") ?: "[]") }.getOrDefault(JSONArray())
     fun isVideo() = video
+    /** The server's number of the sound track ("audio") or subtitles ("sub") in use, -1 for none; null when the page has not told it. */
+    fun chosenStream(type: String): Int? = metadata.optJSONObject("media")?.let { media -> streamKey(type).let { if(media.has(it)) media.optInt(it,-1) else null } }
+    /** Another one is in use now. A stream that is opened anew for it brings its own numbers. */
+    fun chooseStream(type: String,index: Int) { metadata.optJSONObject("media")?.put(streamKey(type),index) }
+    private fun streamKey(type: String) = if(type == "sub") "subtitleStreamIndex" else "audioStreamIndex"
     /** The picture on mpv's surface without its black bars; null before the video is there, and on HDR output, whose surface has no bars. */
     fun picture() = if(hdrOutput) null else pictureSize
     private var pictureSize: PlaybackContract.Size? = null
@@ -255,6 +260,7 @@ class PlaybackController(private val context: Context, private val settings: Set
         if (destroyed || !externalSubtitles.complete(request) || !state.active || request.generation != state.generation) return
         val track = PlaybackContract.externalSubtitleTrack(tracks(),request.url)
         MPVLib.setPropertyString("sid",track?.toString() ?: "no")
+        if (track == null) chooseStream("sub",-1)
         DiagnosticsLog.app.record(if (track == null) "warning" else "info","External subtitle ${if (track == null) "failed" else "loaded"}${if (request.late) " after playback started" else ""}")
         // The viewer was told it would follow; say how that ended.
         if (request.late) notice(if (track == null) "字幕加载失败，可以在菜单里重新选择" else "字幕已加载",4000)
@@ -371,6 +377,8 @@ class PlaybackController(private val context: Context, private val settings: Set
             "getDuration" -> return durationMs
             "getAudioStreams" -> return metadata.optJSONObject("media")?.optJSONArray("audioStreams") ?: JSONArray()
             "getSubtitleStreams" -> return metadata.optJSONObject("media")?.optJSONArray("subtitleStreams") ?: JSONArray()
+            // Whoever chose it, the player's menu or another device: the page tells what it switched to.
+            "trackChosen" -> chooseStream(if(args.getString(0) == "Subtitle") "sub" else "audio",args.optInt(1,-1))
             // Before its file is loaded, the item's selection is applied at FILE_LOADED.
             "setAudioStream" -> { audio = args.get(0); setTrack("aid",audio) }
             "setSubtitleStream" -> {

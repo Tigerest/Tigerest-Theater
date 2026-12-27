@@ -25,8 +25,8 @@ add_test(NAME test_native_pages_focus COMMAND native_pages_preview --packed --pa
 add_test(NAME test_native_pages_tour COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size 1600x700 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-tour.json)
 # Libraries without an index, which lie over the page of the web page: what they read and play, deleted and unloved items, and every way out of them and back.
 add_test(NAME test_native_pages_library COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/library --size 1440x860 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/library.json)
-# As narrow as a phone: a list whose later part cannot be read, and the photos of an album under a finger, the keys and the mouse.
-foreach(_name library-torn library-photos)
+# As narrow as a phone: a list whose later part cannot be read, where a directory begins and how it is found again, and the photos of an album under a finger, the keys and the mouse.
+foreach(_name library-torn library-places library-photos)
   if(NOT (APPLE AND _name STREQUAL library-photos))      # a Mac has no touch screen
     add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/library --size 420x860 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
     set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -85,8 +85,8 @@ endforeach()
 if(NOT APPLE)
   # A touchpad that tells no phase but parts of a notch, as on Windows, and wheels that tilt: over a row, over the schedule, and while the page changes.
   # Then a touch screen, which a Mac has not: two fingers zoom over all that scrolls, one still scrolls. In a window as narrow as a phone: what a finger
-  # chose in the home stays, and one that is held asks for the menu; the explanation of the schedule, and how it goes again.
-  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900 home-touch:home:420x860 schedule-touch:wall:360x700)
+  # chose in the home stays, and one that is held asks for the menu; the words of the schedule and of a season in the strip, and how they go again.
+  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900 home-touch:home:420x860 schedule-touch:wall:360x700 strip-touch:wall:1440x900)
     string(REPLACE ":" ";" _steps ${_steps})
     list(GET _steps 0 _name)
     list(GET _steps 1 _sample)

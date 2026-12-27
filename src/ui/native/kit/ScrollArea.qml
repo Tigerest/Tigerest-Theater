@@ -33,6 +33,7 @@ FocusScope {
     property real stoodAt: 0                       // the width of that; another one now: only passing through
     function stay() { back.stop(); stood = flick.contentY; stoodAt = flick.width }
     onWidthChanged: if (width !== stoodAt && stood < 1) stoodAt = width; else if (width === stoodAt && Math.abs(flick.contentY - stood) > 1) { back.tries = 0; back.restart() }
+    Timer { id: settled; interval: 400; onTriggered: if (area.visible && area.width === area.stoodAt && !back.running) area.stay() }
     onVisibleChanged: if (visible && width === stoodAt && Math.abs(flick.contentY - stood) > 1) { back.tries = 0; back.restart() }
     FrameAnimation {
         id: back
@@ -45,7 +46,7 @@ FocusScope {
         }
     }
     function glideTo(y) {
-        if (Theme.motion === 2) return jumpTo(y);
+        if (Theme.motion === 2 || !area.visible) return jumpTo(y);      // nobody sees it glide
         flick.cancelFlick();
         flick.goal = y >= most ? most : limit(Math.round(y));
         if (Math.abs(flick.goal - flick.contentY) > .3) glide.start();
@@ -89,8 +90,10 @@ FocusScope {
         property real goal: 0
         anchors.fill: parent
         interactive: !Kit.mac && Kit.pulls
-        // Everything else is the Flickable's own: pushed up by a page that became shorter, or put on a whole pixel, it has not been scrolled.
-        onContentYChanged: if (area.moving) area.stay()
+        // Everything else is the Flickable's own: pushed up by a page that became shorter, or put on a whole pixel, it has not been
+        // scrolled. That may be the new width, said before it is there, or a page that goes out of sight, also while it glides; what is still
+        // so a while later stays. Whoever puts other things into it says where they begin, by jumpTo(), even if it stands there.
+        onContentYChanged: if (!area.visible) return; else if (area.moving) area.stay(); else settled.restart()
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2600; maximumFlickVelocity: 9000
         readonly property Item body: contentItem.children.length ? contentItem.children[0] : null

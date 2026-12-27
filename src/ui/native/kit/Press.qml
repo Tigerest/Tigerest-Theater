@@ -36,7 +36,7 @@ T.AbstractButton {
     Behavior on opacity { enabled: press.eases; NumberAnimation { duration: Theme.time(Theme.quick) } }
 
     Timer { interval: 550; running: press.hovered && press.tip.length > 0 && !press.down && !Kit.touchInput && !Ui.busy && !Ui.openMenu; onTriggered: Ui.showTip(press, press.tip) }
-    onHoveredChanged: if (!hovered) Ui.hideTip(press)
+    onHoveredChanged: if (!hovered && !Kit.touchInput) Ui.hideTip(press)      // a finger that is lifted leaves it standing, the next touch takes it (Overlay)
     onPressedChanged: if (pressed) Ui.hideTip(press)
     Component.onDestruction: Ui.hideTip(press)
 

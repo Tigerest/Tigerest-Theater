@@ -261,7 +261,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
      */
     fun audio(index: Int,track: Int) {
         webHost.view.evaluateJavascript("Boolean(window.tigerestSelectTrack?.('Audio',$index))") { taken ->
-            if(taken != "true" && videoPlaying && PlaybackContract.hasTrack(model.player.tracks(),"audio",track)) model.player.dispatch("setAudioStream",JSONArray().put(track))
+            if(taken != "true" && videoPlaying && PlaybackContract.hasTrack(model.player.tracks(),"audio",track)) {
+                model.player.chooseStream("audio",index); model.player.dispatch("setAudioStream",JSONArray().put(track))
+            }
         }
     }
     fun subtitle(index: Int) { bridge.emit("player","subtitleStreamRequested",JSONArray().put(index)) }

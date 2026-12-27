@@ -24,5 +24,8 @@
  {"move": [2, 500]}, {"key": "Right", "times": 20, "ms": 40}, {"eval": "page.detail.id", "is": "f70"}, {"until": "slid", "is": 0, "in": "photo-deck"},
  {"eval": "handleBack()", "is": true}, {"wait": 300}, {"eval": "[page.detail, page.selected, page.placeOf('f70') !== null].join(' ')", "is": " f70 true"},
 
- {"eval": "page.visit('f1', null)"}, {"wait": 100}, {"click": ["photo-deck", 60, 40]}, {"click": ["photo-deck", 60, 40]}, {"until": "enlarged", "is": true, "in": "photo-deck"}, {"eval": "handleBack()", "is": true}, {"eval": "page.detail === null", "is": true}, {"eval": "page.visit('f1', null)"}, {"wait": 100}, {"eval": "near", "is": 1, "in": "photo-deck"}
+ {"eval": "page.visit('f1', null)"}, {"wait": 100}, {"click": ["photo-deck", 60, 40]}, {"click": ["photo-deck", 60, 40]}, {"until": "enlarged", "is": true, "in": "photo-deck"}, {"eval": "handleBack()", "is": true}, {"eval": "page.detail === null", "is": true}, {"eval": "page.visit('f1', null)"}, {"wait": 100}, {"eval": "near", "is": 1, "in": "photo-deck"},
+
+ {"eval": "handleBack()", "is": true}, {"eval": "(page.rows[1].full = 'sample:slow/still/f2/slow', page.visit('f2', null), 1)", "is": 1}, {"wait": 60}, {"eval": "shown.ready", "is": false, "in": "photo-deck"}, {"click": ["photo-deck", 0, -330]}, {"click": ["photo-deck", 0, -330]}, {"wait": 500}, {"eval": "near + ' ' + shown.ready", "is": "2.5 false", "in": "photo-deck"},
+ {"until": "shown.ready", "ms": 6000, "in": "photo-deck"}, {"wait": 100}, {"eval": "const was = offX + ' ' + offY; keep(); near + ' ' + (was === offX + ' ' + offY)", "is": "2.5 true", "in": "photo-deck"}
 ]

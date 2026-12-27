@@ -789,6 +789,23 @@ async function main() {
             await settle();
             return asked.at(-1);
         };
+        // Until the first picture it stands where it will begin: another stream asked for by then goes on from there.
+        await failing.play({...options, playerStartPositionTicks: 600000000});
+        assert.strictEqual(failing.currentTime(), 60000);
+        const updates = () => triggered.filter(event => event.name === 'timeupdate').length, told = updates();
+        player.positionUpdate.emit(0);
+        assert.strictEqual(failing.currentTime(), 60000, 'a report from before the first picture');
+        assert.strictEqual(updates(), told, 'Jellyfin would skip an intro in a file that is not open');
+        const wrapped = player.load;
+        player.load = (...args) => { player.positionUpdate.emit(60010); return wrapped(...args); }; // the last word of the stream before
+        await failing.play({...options, playerStartPositionTicks: 600000000});
+        player.load = wrapped;
+        player.positionUpdate.emit(0);
+        assert.strictEqual(failing.currentTime(), 60000);
+        for (const time of [60040, 0]) {
+            player.positionUpdate.emit(time);
+            assert.strictEqual(failing.currentTime(), time);
+        }
         // The connection: the reason in words, and a second try of the same, not a transcode.
         for (const [cause, said] of [
             ['Timeout was reached', /^播放器连不上视频所在的服务器，等了 21 秒没有回应。网页还能打开，不代表新的连接也能连上。可以稍后再试，.*代理或 VPN，也可以开关一下再试。$/],
@@ -1102,9 +1119,14 @@ async function main() {
         assert.deepStrictEqual(loaded.at(-1)[2].media, system.isAndroid || system.isIPad ? {
             subtitleStreams: [{index: 4, title: '简体中文', language: 'chi'}, {index: 5, title: '字幕', language: ''}],
             audioStreams: [{index: 1, title: 'Japanese AAC', language: 'jpn'}, {index: 2, title: 'chi', language: 'chi'}],
+            audioStreamIndex: 2, subtitleStreamIndex: 5,
         } : {}, `${JSON.stringify(system)}: the lists for the native menus`);
         assert.deepStrictEqual(loaded.at(-1).slice(3, 5), [2, 2], 'the tracks of the file itself');
+        const chosen = [];
+        player.trackChosen = system.isAndroid ? (...track) => { chosen.push(track); } : undefined;      // a player without marks has none
+        instance.setSubtitleStreamIndex(4);
         instance.setAudioStreamIndex(1);
+        assert.deepStrictEqual(chosen, system.isAndroid ? [['Subtitle', 4], ['Audio', 1]] : [], 'the server\'s numbers, whoever chose them');
         assert.strictEqual(sounds.at(-1), 1);
         instance.setAudioStreamIndex(-1);
         assert.strictEqual(sounds.at(-1), -1);
@@ -1123,6 +1145,8 @@ async function main() {
         player.subtitleStreamRequested.emit(-1);
         player.audioStreamRequested.emit(1);
         assert.deepStrictEqual([subtitles, sounds], [[1, -1], [2, 1]]);
+        await instance.play(withTracks({playMethod: 'Transcode', mediaSource: {MediaStreams: tracks}}));
+        if (system.isAndroid || system.isIPad) assert.deepStrictEqual([loaded.at(-1)[2].media.audioStreamIndex, loaded.at(-1)[2].media.subtitleStreamIndex], [-1, -1], 'none was chosen');
         await instance.play(withTracks({playMethod: 'Transcode'}));
         assert.strictEqual(loaded.at(-1)[3], 1, 'a transcode has one sound track, whichever was chosen');
         instance.setAudioStreamIndex(2);

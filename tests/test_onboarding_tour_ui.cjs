@@ -230,6 +230,12 @@ function tools({evaluate,call}){
         assert.deepEqual(platforms.windows,[...shared,'window',...detail,'pro','end'],'no interpolation step without an NVIDIA card');
         // The 一起看 button is missing (server without it); the page is light.
         await evaluate(`document.querySelector('.tw-detail-entry').remove();document.body.style.background='#f4f1ea';document.body.style.color='#222';`);
+        // Opened over a video it would begin below it: there it is not offered.
+        await evaluate(`{const gone=new AbortController();window.fromPlayer=gone;window.tigerestMountSettings(null,'main',null,gone.signal,{fromPlayer:true});}`);
+        await t.until(`[...document.querySelectorAll('#tigerest-settings-overlay button')].some(b=>b.textContent==='切换服务器')`,'the client settings over a video');
+        assert.equal(await evaluate(`[...document.querySelectorAll('#tigerest-settings-overlay button')].some(b=>b.textContent==='重新打开引导')`),false);
+        await evaluate('window.fromPlayer.abort()');
+        await t.until(`!document.getElementById('tigerest-settings-overlay')`,'they are gone');
         await evaluate(`window.tigerestMountSettings(null,'main')`);
         await t.until(`[...document.querySelectorAll('#tigerest-settings-overlay button')].some(b=>b.textContent==='重新打开引导')`,'re-open entry in the client settings');
         await evaluate(`[...document.querySelectorAll('#tigerest-settings-overlay button')].find(b=>b.textContent==='重新打开引导').click()`);

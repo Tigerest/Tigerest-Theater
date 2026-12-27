@@ -40,6 +40,9 @@ Item {
         offY = within(offY, room.y, room.height, Math.min(room.height, room.width / shape) * near, height);
     }
     readonly property Item shown: panes.count > 2 ? panes.itemAt(at % 3) : null
+    // Until the photo is there nobody knows its shape: one that was enlarged before comes to its place then.
+    readonly property bool there: shown !== null && shown.ready
+    onThereChanged: if (there) { zooming.complete(); if (enlarged) keep() }
     // What lay under `from` comes under `to`.
     function bring(size, from, to, was) {
         const by = size / was.near;

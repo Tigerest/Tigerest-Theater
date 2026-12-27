@@ -647,6 +647,55 @@ private slots:
         QTRY_COMPARE(page.ask("said").toString(), "a1?|ab2?|abc3");
     }
 
+    // Letters may be a word by the time it is known that they find nothing: then they are asked for as one.
+    void finishedBeforeTheAnswer_data()
+    {
+        QTest::addColumn<QString>("way");
+        QTest::addColumn<QString>("asked");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("a space") << "stays" << "a1?|ab2?|ab3" << "ab";
+        QTest::newRow("the key that searches") << "sent" << "a1?|ab2?|ab3" << "ab";
+        QTest::newRow("a work was tapped") << "left" << "a1?|ab2?" << "a";
+        QTest::newRow("not at all") << "open" << "a1?|ab2?" << "";
+    }
+    void finishedBeforeTheAnswer()
+    {
+        QFETCH(QString, way);
+        Page page(R"(
+            WallPage {
+                id: page
+                current: true
+                view: ({name: "wall", libraryId: "race"})
+                property var asked: []
+                property var late: null
+                function said() { return asked.join("|") }
+                function answer() { late(true, {barren: true, text: "a"}) }
+                QtObject { id: server; property var bar: ({}); property var session: ({}); function call(method, args, done) { if (method === "wall.text") { page.asked = page.asked.concat([args.value + args.seq + (args.open ? "?" : "")]); if (args.open && args.value === "ab") { page.late = done; return "" } } if (done) done(true, {}); return "" } }
+                Component.onCompleted: { Theme.width = Qt.binding(() => page.width); Theme.prefs = {motion: "off"}; Ui.host = server }
+            })");
+        QVERIFY2(page.item, qPrintable(page.error));
+        NativeKit::consume("wall.works", R"({"lib":"race","rev":1,"cards":[["one","一部"]]})");
+        NativeKit::consume("wall.view", R"({"lib":"race","rev":1,"seq":1,"order":[0],"reason":"open","empty":"","textSeq":0,"controls":{"text":""}})");
+        QTRY_VERIFY(page.item->property("shown").toBool());
+        auto *search = page.find("wall-search"), *input = inputOf(search);
+        search->setProperty("composes", true);
+        input->forceActiveFocus();
+        page.compose(input, "a");
+        QTRY_COMPARE(page.ask("said").toString(), "a1?");
+        page.compose(input, "ab");
+        QTRY_COMPARE(page.ask("said").toString(), "a1?|ab2?");
+        if (way != "open") page.compose(input, "", "ab");
+        if (way == "sent") QMetaObject::invokeMethod(input, "accepted");
+        if (way == "sent" || way == "left") input->setFocus(false);
+        QTest::qWait(30);
+        QCOMPARE(page.ask("said").toString(), "a1?|ab2?");
+        page.ask("answer");
+        QTest::qWait(60);
+        QTEST(page.ask("said").toString(), "asked");
+        QTEST(input->property("text").toString(), "text");
+        if (way == "open") QCOMPARE(input->property("preeditText").toString(), "ab");
+    }
+
     // The search inside the filters: the same, for options with names in both scripts.
     void unfinishedOption()
     {

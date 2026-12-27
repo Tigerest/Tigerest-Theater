@@ -1,0 +1,11 @@
+[{"until": "page.shown && field.filled && page.dealing === 2000 && page.intro === 2000", "in": "posters", "ms": 9000}, {"wait": 500},
+ {"eval": "(Ui.hear('wall.strip', Object.assign({}, Ui.last['wall.strip'], {seasons: [{text: 'Season 1, two missing', tone: 'red', tip: '3, 4'}]})), 1)"}, {"wait": 600},
+ {"fingers": ["strip-season"]}, {"wait": 100}, {"fingers": []}, {"wait": 300}, {"eval": "Ui.tipText", "is": "3, 4"},
+ {"fingers": ["strip-season"]}, {"wait": 100}, {"fingers": []}, {"wait": 300}, {"eval": "Ui.tipFor === null", "is": true},
+ {"fingers": ["strip-season"]}, {"wait": 100}, {"fingers": []}, {"wait": 300}, {"eval": "Ui.tipText", "is": "3, 4"},
+ {"move": [700, 400], "ms": 200}, {"wait": 300}, {"eval": "Ui.tipFor === null", "is": true},
+ {"eval": "(Ui.hear('wall.strip', Object.assign({}, Ui.last['wall.strip'], {seasons: [{text: 'Season 1, two missing', tone: 'red', tip: '3, 4'}]})), 1)"}, {"wait": 600},
+ {"fingers": ["strip-season"]}, {"wait": 1100}, {"eval": "Ui.tipText", "is": "3, 4"}, {"fingers": []}, {"wait": 300}, {"eval": "Ui.tipText", "is": "3, 4"},
+ {"fingers": [[700, 860]]}, {"wait": 60}, {"fingers": []}, {"wait": 300}, {"eval": "Ui.tipFor === null", "is": true},
+ {"move": "strip-season"}, {"wait": 300}, {"eval": "Ui.tipText", "is": "3, 4"}, {"move": [1000, 130]}, {"wait": 300}, {"eval": "Ui.tipFor === null", "is": true}
+]

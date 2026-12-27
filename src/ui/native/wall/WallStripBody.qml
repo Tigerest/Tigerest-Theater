@@ -140,13 +140,30 @@ Item {
                 model: body.says.seasons || []
                 Rectangle {
                     id: season
+                    objectName: "strip-season"
                     required property var modelData
                     readonly property color front: modelData.tone === "gold" ? Theme.accentHi : modelData.tone === "red" ? Theme.coral : Theme.muted
                     width: Math.min(seasonText.implicitWidth + 18, parent.width); height: 23; radius: 11.5
                     color: modelData.tone === "gold" ? Theme.fade(Theme.accent, .14) : modelData.tone === "red" ? "#24e03c4a" : "#0fffffff"
                     border { width: 1; color: modelData.tone === "gold" ? Theme.fade(Theme.accent, .45) : modelData.tone === "red" ? "#66e03c4a" : "#14ffffff" }
                     Label { id: seasonText; anchors.centerIn: parent; width: Math.min(implicitWidth, season.width - 16); text: season.modelData.text; font.pixelSize: 12; color: season.front }
-                    HoverHandler { enabled: !!season.modelData.tip; onHoveredChanged: if (hovered) Ui.showTip(season, season.modelData.tip); else Ui.hideTip(season) }
+                    HoverHandler {
+                        id: over
+                        property bool rests: false          // a mouse or a pen; a finger is reported here as well
+                        enabled: !!season.modelData.tip
+                        onHoveredChanged: {
+                            if (hovered) { rests = !Kit.touchInput || !!point.device && point.device.type === PointerDevice.Stylus; if (rests) Ui.showTip(season, season.modelData.tip) }
+                            else if (rests) { rests = false; Ui.hideTip(season) }
+                        }
+                    }
+                    // A finger rests on nothing, and not every pen is seen before it touches: a tap or a hold brings the words, a second tap takes them.
+                    TapHandler {
+                        property bool closes: false
+                        enabled: !!season.modelData.tip; acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+                        onPressedChanged: if (pressed) closes = Ui.tipFor === season
+                        onTapped: if (closes && !over.rests) Ui.hideTip(season); else Ui.showTip(season, season.modelData.tip)
+                        onLongPressed: Ui.showTip(season, season.modelData.tip)
+                    }
                     Component.onDestruction: Ui.hideTip(season)
                 }
             }

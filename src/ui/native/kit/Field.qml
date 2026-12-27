@@ -21,6 +21,7 @@ FocusScope {
     property string word                           // what edited() said last, if composes
     property string barren                         // unfinished letters that found nothing: what begins with them waits as well
     property bool stirred: false
+    property bool sent: false                      // finished with the key of the keyboard that searches
     function take() {
         const byHand = stirred, open = input.preeditText, all = input.text.slice(0, input.cursorPosition) + open + input.text.slice(input.cursorPosition);
         stirred = false;
@@ -34,6 +35,14 @@ FocusScope {
     }
     // What is being written finds nothing: `before` is what counts, until the word is finished or begins otherwise.
     function hold(before) { barren = word; word = before }
+    // That is known only now, and the word may be finished meanwhile. True: then it is to be asked for as one. Left without
+    // finishing it (a work was tapped) the field says again what the wall shows.
+    function missed(before) {
+        if (unfinished) { hold(before); return false }
+        if (input.activeFocus || sent) return true;
+        input.text = word = before;
+        return false;
+    }
 
     implicitWidth: 340; implicitHeight: 40
     function clear() { if (unfinished) Qt.inputMethod.reset(); input.text = word = barren = ""; edited("") }
@@ -63,10 +72,10 @@ FocusScope {
         Accessible.role: Accessible.EditableText
         Accessible.name: field.hint
         // A word that is taken up again leaves text and comes back as unfinished letters: looked at when both are done.
-        onTextEdited: if (field.composes) { field.stirred = true; Qt.callLater(field.take) } else field.edited(text)
-        onPreeditTextChanged: if (field.composes) { field.stirred = true; Qt.callLater(field.take) }
+        onTextEdited: if (field.composes) { field.sent = false; field.stirred = true; Qt.callLater(field.take) } else field.edited(text)
+        onPreeditTextChanged: if (field.composes) { if (preeditText) field.sent = false; field.stirred = true; Qt.callLater(field.take) }
         onTextChanged: if (field.composes) Qt.callLater(field.take)
-        onAccepted: { if (field.composes) field.take(); field.accepted() }
+        onAccepted: { if (field.composes) { field.take(); field.sent = true } field.accepted() }
         Keys.onEscapePressed: event => { if (text.length) field.clear(); else event.accepted = false }
         Label { anchors.fill: parent; visible: !input.text.length && !input.preeditText.length; text: field.hint; color: Theme.faint }
     }

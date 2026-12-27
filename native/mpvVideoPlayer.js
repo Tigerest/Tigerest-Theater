@@ -367,6 +367,9 @@
                 if (time && !this._timeUpdated) {
                     this._timeUpdated = true;
                 }
+                // Some report 0 before the first picture: until then it is where it will begin, and nothing plays that could
+                // be seeked (Jellyfin skips an intro at such a report).
+                if (!this._timeUpdated) return;
 
                 this._currentTime = time;
                 this.events.trigger(this, 'timeupdate');
@@ -894,6 +897,8 @@
                 // Convert to seconds
                 const ms = (options.playerStartPositionTicks || 0) / 10000;
                 this._currentPlayOptions = options;
+                // Another stream asked for before the first picture goes on from here, not from the beginning.
+                if (ms > 0) this._currentTime = ms;
                 this._subtitleTrackIndexToSetOnPlaying = options.mediaSource.DefaultSubtitleStreamIndex == null ? -1 : options.mediaSource.DefaultSubtitleStreamIndex;
                 this._audioTrackIndexToSetOnPlaying = options.mediaSource.DefaultAudioStreamIndex;
 
@@ -919,6 +924,9 @@
                     }));
                     streamdata.media.subtitleStreams = listed('Subtitle', '字幕');
                     streamdata.media.audioStreams = listed('Audio', '音轨');
+                    // Which of them it begins with, by the same numbers; -1 is none. Of a converted stream mpv cannot tell.
+                    streamdata.media.audioStreamIndex = this._audioTrackIndexToSetOnPlaying ?? -1;
+                    streamdata.media.subtitleStreamIndex = this._subtitleTrackIndexToSetOnPlaying;
                 }
 
                 // Handle audio
@@ -963,6 +971,11 @@
                     audioRelIndex,
                     subtitleParam,
                     (loaded) => {
+                        // By now the last report of the stream before has come: it may have been later than the start set above.
+                        if (loaded && this._currentPlayOptions === options) {
+                            this._timeUpdated = false;
+                            if (ms > 0) this._currentTime = ms;
+                        }
                         if (loaded) resolve();
                         else reject(new Error('mpv 拒绝了媒体加载命令'));
                     });
@@ -1026,6 +1039,8 @@
         setSubtitleStreamIndex(index) {
             console.log('[MPV] setSubtitleStreamIndex called with index:', index);
             this._subtitleTrackIndexToSetOnPlaying = index;
+            // For the mark in the menus of the native players: whoever chose it, by the server's number.
+            window.api.player.trackChosen?.('Subtitle', index);
 
             if (index < 0) {
                 window.api.player.setSubtitleStream(-1);
@@ -1112,6 +1127,7 @@
         setAudioStreamIndex(index) {
             console.log('[MPV] setAudioStreamIndex called with index:', index);
             this._audioTrackIndexToSetOnPlaying = index;
+            window.api.player.trackChosen?.('Audio', index);
 
             const streams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
             const relIndex = index < 0 ? -1 : this.getAudioTrack(streams, index);

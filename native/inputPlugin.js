@@ -276,11 +276,58 @@ class inputPlugin {
         this.streamingBitrateSignal = null;
         this.onStreamingBitrateRequested = null;
         this.streamingBitratePending = false;
+        this.selectTrack = null;
         const specials = this.specials = new SpecialOrder(playbackManager, connectionManager);
         const details = new QueueDetails(playbackManager, connectionManager);
 
         (async () => {
             const api = await window.apiPromise;
+
+            // For another quality or sound track of a transcode, and for subtitles that are burnt into its picture, the web clients
+            // get another stream. What is chosen while one is on its way they would switch in the one before it, and of two on
+            // their way the slower one would stay. So there is one change at a time, and the newest of each kind waits for it.
+            const waiting = new Map();
+            let changing = false, owed = null; // a text that Jellyfin has forgotten, because no stream came in place of this one
+            const change = async (kind, value, take, replaced) => {
+                waiting.get(kind)?.replaced?.();
+                waiting.delete(kind);
+                waiting.set(kind, {value, take, replaced});
+                if (changing) return;
+                changing = true;
+                const done = {};
+                while (waiting.size && this.selectTrack) {
+                    const [next, one] = waiting.entries().next().value;
+                    waiting.delete(next);
+                    if (done[next] === one.value) continue; // chosen again while it was on its way
+                    delete done[next];
+                    try {
+                        if (await one.take()) done[next] = one.value;
+                    } catch (error) {
+                        console.error('PlayerMedia: change failed:', error);
+                    }
+                }
+                changing = false;
+            };
+            // True with the next stream of what plays, or with the web client's own answer (Emby gives one); false when something
+            // else plays by then, or nothing. Jellyfin does not tell that no stream comes; a late one would undo what is chosen by then.
+            const answered = (player, before, answer) => new Promise((resolve, reject) => {
+                let over = false, rounds = 0;
+                const end = (tell, value) => { over = true; tell(value); };
+                const look = () => {
+                    const now = player._currentPlayOptions;
+                    if (over) return;
+                    if (!this.selectTrack || playbackManager._currentPlayer !== player || now && now.item?.Id !== before.item?.Id) end(resolve, false);
+                    else if (now && now !== before) {
+                        if (owed?.playing === before && playbackManager.getSubtitleStreamIndex?.(player) < 0) playbackManager.setSubtitleStreamIndex(owed.index, player);
+                        owed = null;
+                        end(resolve, true);
+                    }
+                    else if (++rounds > (answer?.then ? 600 : 150)) end(reject, new Error('no new stream'));
+                    else setTimeout(look, 200);
+                };
+                if (answer?.then) answer.then(() => end(resolve, true), error => end(reject, error));
+                if (before) look();
+            });
 
             // UOSC owns only the quality picker. Emby Web owns the stream
             // change so it can re-run PlaybackInfo with the current position,
@@ -308,25 +355,28 @@ class inputPlugin {
                     return;
                 }
 
-                this.streamingBitratePending = true;
-                let switchPromise;
-                try {
-                    switchPromise = playbackManager.setMaxStreamingBitrate({
-                        enableAutomaticBitrateDetection: bitrate === 0,
-                        maxBitrate: bitrate,
-                    }, currentPlayer);
-                } catch (error) {
-                    console.error('PlayerMedia: streaming bitrate switch failed:', error);
-                    report(false, error?.message || '无法发起品质切换');
-                    return;
-                }
-
-                Promise.resolve(switchPromise).then(() => {
-                    report(true);
-                }).catch(error => {
-                    console.error('PlayerMedia: streaming bitrate switch failed:', error);
-                    report(false, error?.message || 'Emby 服务器拒绝了品质切换');
-                });
+                change('Quality', bitrate, async () => {
+                    this.streamingBitratePending = true;
+                    const player = playbackManager._currentPlayer, playing = player?._currentPlayOptions;
+                    if (!player) return report(false, '当前没有可切换的 Emby 播放流');
+                    let answer;
+                    try {
+                        answer = playbackManager.setMaxStreamingBitrate({
+                            enableAutomaticBitrateDetection: bitrate === 0,
+                            maxBitrate: bitrate,
+                        }, player);
+                    } catch (error) {
+                        console.error('PlayerMedia: streaming bitrate switch failed:', error);
+                        return report(false, error?.message || '无法发起品质切换');
+                    }
+                    Promise.resolve(answer).then(() => {
+                        report(true);
+                    }).catch(error => {
+                        console.error('PlayerMedia: streaming bitrate switch failed:', error);
+                        report(false, error?.message || 'Emby 服务器拒绝了品质切换');
+                    });
+                    if (answer?.then || playing) await answered(player, playing, answer).catch(() => {});
+                }, () => api.player.notifyStreamingBitrateResult(bitrate, true, ''));
             };
             this.streamingBitrateSignal.connect(this.onStreamingBitrateRequested);
 
@@ -335,17 +385,41 @@ class inputPlugin {
             // quality, the next episode and the next visit. It switches a track the
             // stream has in place and gets another stream only for one it lacks.
             // False: no player of this page takes it.
+            const takeTrack = async (type, index, player, item) => {
+                const name = 'set' + type + 'StreamIndex', playing = player._currentPlayOptions, transcode = playing?.playMethod === 'Transcode';
+                if (playbackManager._currentPlayer !== player || playing?.item?.Id !== item) return false; // it was for what played before
+                const held = () => playbackManager.getSubtitleStreamIndex?.(player) ?? -1, left = held();
+                const burnt = at => transcode && !!playing.mediaSource?.MediaStreams?.some(one =>
+                    one.Type === 'Subtitle' && one.Index === at && one.DeliveryMethod === 'Encode');
+                // From burnt-in subtitles to a text they get a stream without any and forget the text. Emby can be told to
+                // get it with the text; Jellyfin is asked for none, and for the text once that stream is there.
+                const out = type === 'Subtitle' && index >= 0 && burnt(left) && !burnt(index), knows = playbackManager[name].length > 2;
+                if (type === 'Subtitle') owed = null;
+                try {
+                    const answer = !out ? playbackManager[name](index, player)
+                        : knows ? playbackManager[name](index, player, true) : playbackManager[name](-1, player);
+                    const comes = transcode && (type === 'Audio' || burnt(index) || burnt(left));
+                    if ((answer?.then || comes) && !await answered(player, playing, answer)) return false;
+                    if (out && !knows) {
+                        if (waiting.has(type) || held() >= 0) return false; // a newer choice, here or on another device
+                        await playbackManager[name](index, player);
+                    }
+                    return true;
+                } catch (error) {
+                    console.error('PlayerMedia: track selection failed:', error);
+                    if (out && !knows) owed = {playing, index};
+                    if (player._currentPlayOptions !== playing || waiting.has(type)) return false; // another stream or choice by now
+                    // A transcode has only the tracks it was made with: they play on.
+                    if (transcode) api.player.showMessage?.(`没有换成这条${type === 'Audio' ? '音轨' : '字幕'}，请稍后再试`, 4000);
+                    else player[name](index);
+                    return false;
+                }
+            };
             this.selectTrack = window.tigerestSelectTrack = (type, index) => {
                 const player = playbackManager?._currentPlayer, name = 'set' + type + 'StreamIndex';
                 if (typeof player?.[name] !== 'function' || typeof playbackManager[name] !== 'function') return false;
-                const playing = player._currentPlayOptions;
-                Promise.resolve().then(() => playbackManager[name](index, player)).catch(error => {
-                    console.error('PlayerMedia: track selection failed:', error);
-                    if (player._currentPlayOptions !== playing) return; // another stream by now
-                    // A transcode has only the tracks it was made with: they play on.
-                    if (playing?.playMethod === 'Transcode') api.player.showMessage?.(`没有换成这条${type === 'Audio' ? '音轨' : '字幕'}，请稍后再试`, 4000);
-                    else player[name](index);
-                });
+                const item = player._currentPlayOptions?.item?.Id;
+                change(type, index, () => takeTrack(type, index, player, item));
                 return true;
             };
 
@@ -772,6 +846,7 @@ class inputPlugin {
             this.onStreamingBitrateRequested = null;
         }
         if (this.selectTrack && window.tigerestSelectTrack === this.selectTrack) delete window.tigerestSelectTrack;
+        this.selectTrack = null;
 
         if (this.durationCheckInterval) {
             clearInterval(this.durationCheckInterval);
