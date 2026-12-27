@@ -51,11 +51,13 @@ async function subtitles(source, kind, steps, first = 3, refused = -1) {
     for (const step of steps) {
         if (step.wait) await wait(step.wait);
         else if (step.next) player.load(held = -1, 'next');
+        else if (step.told) while (!player.told.length) await wait(20);                    // the client gave up
+        else if (step.again) player.load(held = -1);                              // the same film from the start, without any
         else if (step.quality) api.player.streamingBitrateRequested.emit(step.quality);
         else if (step.other) playbackManager.setSubtitleStreamIndex(step.other, player); // from another device
         else context.window.tigerestSelectTrack(step.sound ? 'Audio' : 'Subtitle', step.sound || step.text);
     }
-    await wait(refused < 0 ? 1500 : 4000);
+    await wait(1500);
     plugin.destroy();
     return {...player.seen, streams: player.streams, ...(refused < 0 && !steps.some(step => step.quality) ? {} : {told: player.told.join(' ')})};
 }
@@ -245,10 +247,12 @@ async function main() {
         one('Emby', [sound, pause(50), text(4), pause(50), quality], -1, {picture: -1, text: 4, streams: 3, told: '4000000 true'}),
         // Of three qualities the last one: Jellyfin does not tell when the first is there, so the second waits and gives way.
         one('Jellyfin', [quality, pause(50), {quality: 3000000}, pause(50), {quality: 2000000}], -1, {picture: 3, text: -1, streams: 2, told: '4000000 true 3000000 true 2000000 true'}),
-        // Refused: what is chosen next does not wait for long, and Jellyfin gets the text back that it has forgotten.
-        one('Emby', [text(4), pause(300), sound], 0, {picture: 3, text: -1, streams: 1, told: failed}),
-        one('Jellyfin', [text(4), pause(1000), sound], 0, {picture: -1, text: 4, streams: 1, told: failed}),
-        one('Jellyfin', [text(3), pause(400), text(6)], 0, {picture: -1, text: 6, streams: 1, told: ''}, 4),
+        // Refused: what is chosen next is done after all, and Jellyfin gets the text back that it has forgotten, for that film alone.
+        one('Emby', [text(4), pause(50), sound, {told: true}], 0, {picture: 3, text: -1, streams: 1, told: failed}),
+        one('Jellyfin', [text(4), pause(50), sound, {told: true}], 0, {picture: -1, text: 4, streams: 1, told: failed}),
+        one('Jellyfin', [text(4), {told: true}, sound], 0, {picture: -1, text: 4, streams: 1, told: failed}),
+        one('Jellyfin', [text(4), {told: true}, {again: true}, pause(50), sound], 0, {picture: -1, text: -1, streams: 2, told: failed}),
+        one('Jellyfin', [text(3), pause(50), text(6), pause(4000)], 0, {picture: -1, text: 6, streams: 1, told: ''}, 4),
     ]);
     const wrong = (await Promise.all(cases)).filter(one => JSON.stringify(one.seen) !== JSON.stringify(one.expected));
     assert.deepStrictEqual(wrong.map(one => JSON.stringify(one)), []);

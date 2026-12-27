@@ -287,7 +287,7 @@ class inputPlugin {
             // get another stream. What is chosen while one is on its way they would switch in the one before it, and of two on
             // their way the slower one would stay. So there is one change at a time, and the newest of each kind waits for it.
             const waiting = new Map();
-            let changing = false, owed = null; // a text that Jellyfin has forgotten: its stream did not come
+            let changing = false, owed = null; // a text that Jellyfin has forgotten, because no stream came in place of this one
             const change = async (kind, value, take, replaced) => {
                 waiting.get(kind)?.replaced?.();
                 waiting.delete(kind);
@@ -309,7 +309,7 @@ class inputPlugin {
                 changing = false;
             };
             // True with the next stream of what plays, or with the web client's own answer (Emby gives one); false when something
-            // else plays by then, or nothing. Jellyfin does not tell that no stream comes: nobody waits long behind that.
+            // else plays by then, or nothing. Jellyfin does not tell that no stream comes; a late one would undo what is chosen by then.
             const answered = (player, before, answer) => new Promise((resolve, reject) => {
                 let over = false, rounds = 0;
                 const end = (tell, value) => { over = true; tell(value); };
@@ -318,11 +318,11 @@ class inputPlugin {
                     if (over) return;
                     if (!this.selectTrack || playbackManager._currentPlayer !== player || now && now.item?.Id !== before.item?.Id) end(resolve, false);
                     else if (now && now !== before) {
-                        if (owed?.item === now.item?.Id && playbackManager.getSubtitleStreamIndex?.(player) < 0) playbackManager.setSubtitleStreamIndex(owed.index, player);
+                        if (owed?.playing === before && playbackManager.getSubtitleStreamIndex?.(player) < 0) playbackManager.setSubtitleStreamIndex(owed.index, player);
                         owed = null;
                         end(resolve, true);
                     }
-                    else if (++rounds > (answer?.then ? 600 : waiting.size ? 50 : 150)) end(reject, new Error('no new stream'));
+                    else if (++rounds > (answer?.then ? 600 : 150)) end(reject, new Error('no new stream'));
                     else setTimeout(look, 200);
                 };
                 if (answer?.then) answer.then(() => end(resolve, true), error => end(reject, error));
@@ -407,7 +407,7 @@ class inputPlugin {
                     return true;
                 } catch (error) {
                     console.error('PlayerMedia: track selection failed:', error);
-                    if (out && !knows) owed = {item, index};
+                    if (out && !knows) owed = {playing, index};
                     if (player._currentPlayOptions !== playing || waiting.has(type)) return false; // another stream or choice by now
                     // A transcode has only the tracks it was made with: they play on.
                     if (transcode) api.player.showMessage?.(`没有换成这条${type === 'Audio' ? '音轨' : '字幕'}，请稍后再试`, 4000);
