@@ -367,9 +367,11 @@
                 if (time && !this._timeUpdated) {
                     this._timeUpdated = true;
                 }
+                // Some report 0 before the first picture: until then it is where it will begin, and nothing plays that could
+                // be seeked (Jellyfin skips an intro at such a report).
+                if (!this._timeUpdated) return;
 
-                // Some report 0 before the first picture: until then it is where it will begin.
-                if (this._timeUpdated) this._currentTime = time;
+                this._currentTime = time;
                 this.events.trigger(this, 'timeupdate');
             };
 
@@ -969,6 +971,11 @@
                     audioRelIndex,
                     subtitleParam,
                     (loaded) => {
+                        // By now the last report of the stream before has come: it may have been later than the start set above.
+                        if (loaded && this._currentPlayOptions === options) {
+                            this._timeUpdated = false;
+                            if (ms > 0) this._currentTime = ms;
+                        }
                         if (loaded) resolve();
                         else reject(new Error('mpv 拒绝了媒体加载命令'));
                     });

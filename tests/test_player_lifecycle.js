@@ -792,8 +792,16 @@ async function main() {
         // Until the first picture it stands where it will begin: another stream asked for by then goes on from there.
         await failing.play({...options, playerStartPositionTicks: 600000000});
         assert.strictEqual(failing.currentTime(), 60000);
+        const updates = () => triggered.filter(event => event.name === 'timeupdate').length, told = updates();
         player.positionUpdate.emit(0);
         assert.strictEqual(failing.currentTime(), 60000, 'a report from before the first picture');
+        assert.strictEqual(updates(), told, 'Jellyfin would skip an intro in a file that is not open');
+        const wrapped = player.load;
+        player.load = (...args) => { player.positionUpdate.emit(60010); return wrapped(...args); }; // the last word of the stream before
+        await failing.play({...options, playerStartPositionTicks: 600000000});
+        player.load = wrapped;
+        player.positionUpdate.emit(0);
+        assert.strictEqual(failing.currentTime(), 60000);
         for (const time of [60040, 0]) {
             player.positionUpdate.emit(time);
             assert.strictEqual(failing.currentTime(), time);

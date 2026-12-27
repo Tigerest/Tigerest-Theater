@@ -287,10 +287,11 @@ class inputPlugin {
             // get another stream. What is chosen while one is on its way they would switch in the one before it, and of two on
             // their way the slower one would stay. So there is one change at a time, and the newest of each kind waits for it.
             const waiting = new Map();
-            let changing = false;
-            const change = async (kind, value, take) => {
+            let changing = false, owed = null; // a text that Jellyfin has forgotten: its stream did not come
+            const change = async (kind, value, take, replaced) => {
+                waiting.get(kind)?.replaced?.();
                 waiting.delete(kind);
-                waiting.set(kind, {value, take});
+                waiting.set(kind, {value, take, replaced});
                 if (changing) return;
                 changing = true;
                 const done = {};
@@ -308,7 +309,7 @@ class inputPlugin {
                 changing = false;
             };
             // True with the next stream of what plays, or with the web client's own answer (Emby gives one); false when something
-            // else plays by then, or nothing.
+            // else plays by then, or nothing. Jellyfin does not tell that no stream comes: nobody waits long behind that.
             const answered = (player, before, answer) => new Promise((resolve, reject) => {
                 let over = false, rounds = 0;
                 const end = (tell, value) => { over = true; tell(value); };
@@ -316,8 +317,12 @@ class inputPlugin {
                     const now = player._currentPlayOptions;
                     if (over) return;
                     if (!this.selectTrack || playbackManager._currentPlayer !== player || now && now.item?.Id !== before.item?.Id) end(resolve, false);
-                    else if (now && now !== before) end(resolve, true);
-                    else if (++rounds > 150) end(reject, new Error('no new stream'));
+                    else if (now && now !== before) {
+                        if (owed?.item === now.item?.Id && playbackManager.getSubtitleStreamIndex?.(player) < 0) playbackManager.setSubtitleStreamIndex(owed.index, player);
+                        owed = null;
+                        end(resolve, true);
+                    }
+                    else if (++rounds > (answer?.then ? 600 : waiting.size ? 50 : 150)) end(reject, new Error('no new stream'));
                     else setTimeout(look, 200);
                 };
                 if (answer?.then) answer.then(() => end(resolve, true), error => end(reject, error));
@@ -350,8 +355,8 @@ class inputPlugin {
                     return;
                 }
 
-                this.streamingBitratePending = true;
                 change('Quality', bitrate, async () => {
+                    this.streamingBitratePending = true;
                     const player = playbackManager._currentPlayer, playing = player?._currentPlayOptions;
                     if (!player) return report(false, '当前没有可切换的 Emby 播放流');
                     let answer;
@@ -371,7 +376,7 @@ class inputPlugin {
                         report(false, error?.message || 'Emby 服务器拒绝了品质切换');
                     });
                     if (answer?.then || playing) await answered(player, playing, answer).catch(() => {});
-                });
+                }, () => api.player.notifyStreamingBitrateResult(bitrate, true, ''));
             };
             this.streamingBitrateSignal.connect(this.onStreamingBitrateRequested);
 
@@ -389,6 +394,7 @@ class inputPlugin {
                 // From burnt-in subtitles to a text they get a stream without any and forget the text. Emby can be told to
                 // get it with the text; Jellyfin is asked for none, and for the text once that stream is there.
                 const out = type === 'Subtitle' && index >= 0 && burnt(left) && !burnt(index), knows = playbackManager[name].length > 2;
+                if (type === 'Subtitle') owed = null;
                 try {
                     const answer = !out ? playbackManager[name](index, player)
                         : knows ? playbackManager[name](index, player, true) : playbackManager[name](-1, player);
@@ -401,6 +407,7 @@ class inputPlugin {
                     return true;
                 } catch (error) {
                     console.error('PlayerMedia: track selection failed:', error);
+                    if (out && !knows) owed = {item, index};
                     if (player._currentPlayOptions !== playing || waiting.has(type)) return false; // another stream or choice by now
                     // A transcode has only the tracks it was made with: they play on.
                     if (transcode) api.player.showMessage?.(`没有换成这条${type === 'Audio' ? '音轨' : '字幕'}，请稍后再试`, 4000);
