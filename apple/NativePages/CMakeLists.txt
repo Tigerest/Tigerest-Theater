@@ -22,6 +22,9 @@ if(TIGEREST_PAGES_SOURCES)
     set_source_files_properties("${stamp}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
     target_sources(TigerestPages PRIVATE "${stamp}")
 endif()
+# Static linking leaves the privacy manifests of Qt's own frameworks behind.
+set_source_files_properties(PrivacyInfo.xcprivacy PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+target_sources(TigerestPages PRIVATE PrivacyInfo.xcprivacy)
 if(TIGEREST_PAGES_OUTPUT)
     # Do not override the build directories of the static Qt/QML targets.
     set_property(TARGET TigerestPages PROPERTY XCODE_ATTRIBUTE_CONFIGURATION_BUILD_DIR "${TIGEREST_PAGES_OUTPUT}")
@@ -46,9 +49,7 @@ set_target_properties(TigerestPages PROPERTIES
     INSTALL_NAME_DIR "@rpath"
     BUILD_WITH_INSTALL_NAME_DIR TRUE
 )
-# The static QIOS plugin contains a reference to the app's main in its Qt-only
-# startup trampoline. In a UIKit application the trampoline is never entered.
-target_link_options(TigerestPages PRIVATE "LINKER:-U,_main" "LINKER:-ObjC")
+target_link_options(TigerestPages PRIVATE "LINKER:-ObjC")
 qt_import_plugins(TigerestPages INCLUDE Qt6::QIOSIntegrationPlugin)
 # The entry point and its pages live outside this target's source directory.
 # Scan their actual imports too, including transitive Qt plugin dependencies.

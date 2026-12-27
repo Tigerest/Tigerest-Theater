@@ -19,6 +19,7 @@ def configurations(name, settings):
     return obj(name+'config','XCConfigurationList',buildConfigurations=configs,defaultConfigurationIsVisible=0,defaultConfigurationName='Release')
 def generate(simulator=False, web_only=False, qt_ios=None, simulator_arch=None):
     objects.clear()
+    qt_ios = qt_ios or os.environ.get('QT_IOS_ROOT')   # also for testflight.py, which passes nothing
     sdk = 'iphonesimulator' if simulator else 'iphoneos'
     pages = f'Generated/NativePages/{sdk}/TigerestPages.framework'
     arch = None

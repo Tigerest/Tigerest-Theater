@@ -21,7 +21,7 @@ def source_digest():
     digest = hashlib.sha256()
     for pattern in (
         "apple/NativePages/*.h", "apple/NativePages/*.mm", "apple/NativePages/*.qml",
-        "apple/NativePages/CMakeLists.txt", "mobile/*.cpp", "mobile/*.h", "mobile/*.qml",
+        "apple/NativePages/CMakeLists.txt", "apple/NativePages/*.xcprivacy", "mobile/*.cpp", "mobile/*.h", "mobile/*.qml",
         "mobile/CMakeLists.txt", "src/ui/NativePages.cpp", "src/ui/NativePages.h",
         "src/ui/native/*.cpp", "src/ui/native/*.h", "src/ui/native/**/*.qml",
         "src/ui/native/**/*.js", "src/ui/native/kit/qmldir", "src/ui/native/CMakeLists.txt",
@@ -62,7 +62,7 @@ def simulator_architecture(kit):
 
 def validate_framework(framework, simulator, arch=None, embedded=False):
     binary = framework / "TigerestPages"
-    required = ["TigerestPages", "Info.plist", SOURCE_STAMP]
+    required = ["TigerestPages", "Info.plist", "PrivacyInfo.xcprivacy", SOURCE_STAMP]
     if not embedded:
         required += ["Headers/TigerestPages.h", "Modules/module.modulemap"]
     for entry in required:
@@ -82,6 +82,10 @@ def validate_framework(framework, simulator, arch=None, embedded=False):
     platforms = re.findall(r"^\s*PLATFORM\s+(\S+)", commands.upper(), re.MULTILINE)
     if len(platforms) != 1 or platforms[0] not in ({"7", "IOSSIMULATOR"} if simulator else {"2", "IOS"}):
         raise ValueError(f"TigerestPages built for the wrong SDK: {platforms}")
+    # Bound at launch to whatever the app exports; an archived app exports nothing.
+    loose = [line.strip() for line in inspect_binary("nm", "-um", binary).splitlines() if "dynamically looked up" in line]
+    if loose:
+        raise ValueError(f"TigerestPages leaves symbols to the app: {loose[:3]}")
     if INSTALL_NAME not in inspect_binary("otool", "-D", binary).splitlines():
         raise ValueError("Qt framework has no relocatable install name")
     return actual

@@ -15,7 +15,7 @@ from sync_resources import ROOT, SCRIPTS, source_revision, sync
 
 
 def fixture_framework(framework):
-    for name in ("TigerestPages", "Headers/TigerestPages.h", "Modules/module.modulemap"):
+    for name in ("TigerestPages", "PrivacyInfo.xcprivacy", "Headers/TigerestPages.h", "Modules/module.modulemap"):
         path = framework / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
@@ -24,10 +24,10 @@ def fixture_framework(framework):
     (framework / pages.SOURCE_STAMP).write_text(pages.source_digest())
 
 
-def inspect_fixture(arch, platform):
+def inspect_fixture(arch, platform, undefined="                 (undefined) external _malloc (from libSystem)\n"):
     def inspect(tool, flag, binary):
         return {("lipo", "-archs"): arch, ("otool", "-l"): f"  platform {platform}\n",
-                ("otool", "-D"): f"{binary}:\n{pages.INSTALL_NAME}\n"}[tool, flag]
+                ("nm", "-um"): undefined, ("otool", "-D"): f"{binary}:\n{pages.INSTALL_NAME}\n"}[tool, flag]
     return patch.object(pages, "inspect_binary", side_effect=inspect)
 
 
@@ -57,6 +57,9 @@ class NativePagesTests(unittest.TestCase):
                        "wallModel", "workModel", "jellyfinPages", "embySettings", "embycompat"]
             names = [Path(name).stem for name in scripts]
             self.assertEqual([name for name in names if name in ordered], ordered)
+            for name in ("Qt-NOTICE.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt"):
+                self.assertIn("licenses/" + name, manifest["files"])
+                self.assertGreater((web / "licenses" / name).stat().st_size, 500)
             for name in scripts:
                 self.assertIn(name, manifest["files"])
                 self.assertEqual((web / name).read_bytes(), (ROOT / "native" / name).read_bytes())
@@ -178,7 +181,8 @@ class NativePagesTests(unittest.TestCase):
             for name in ["Headers/TigerestPages.h", "Modules/module.modulemap"]:
                 (app / relative / name).unlink()
             scripts = [f"{name}.js" for name in SCRIPTS]
-            web = {"scripts": list(scripts), "files": dict.fromkeys(scripts + ["mobilePages.js"])}
+            notices = ["licenses/" + name for name in ("Qt-NOTICE.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt")]
+            web = {"scripts": list(scripts), "files": dict.fromkeys(scripts + ["mobilePages.js"] + notices)}
             args = (app, "App", [relative + "/TigerestPages"], web)
             with patch.object(package_ipa, "inspect_binary", return_value="App:\n"):
                 with self.assertRaisesRegex(ValueError, "not linked"):
@@ -189,6 +193,19 @@ class NativePagesTests(unittest.TestCase):
                 web["scripts"].append("mobilePages.js")
                 with self.assertRaisesRegex(ValueError, "wrong order"):
                     package_ipa.verify_native_pages(*args)
+                web["scripts"].pop()
+                del web["files"]["licenses/GPLv3.txt"]
+                with self.assertRaisesRegex(ValueError, "licence notices"):
+                    package_ipa.verify_native_pages(*args)
+
+    def test_nothing_is_left_for_the_app_to_export(self):
+        # Archiving strips the app's exports: a symbol bound to it at launch ends every archived build.
+        loose = "                 (undefined) external _main (dynamically looked up)\n"
+        with tempfile.TemporaryDirectory() as directory, inspect_fixture("arm64", "IOS", loose):
+            framework = Path(directory) / "TigerestPages.framework"
+            fixture_framework(framework)
+            with self.assertRaisesRegex(ValueError, "_main"):
+                pages.validate_framework(framework, simulator=False)
 
 
 if __name__ == "__main__":

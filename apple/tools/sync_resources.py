@@ -37,6 +37,12 @@ def sync(output):
         target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(source,target)
         manifest['files'][relative.as_posix()]=hashlib.sha256(source.read_bytes()).hexdigest()
+    # Qt is linked into the app: its notice, and the licence texts the Android package carries, too.
+    licenses = [*sorted((ROOT/'apple/Resources/Licenses').glob('*.txt')),
+                *(ROOT/'android/app/src/main/assets/licenses'/name for name in ('GPLv3.txt','LGPLv3.txt','Qt-third-party.txt'))]
+    for source in licenses:
+        target=output/'licenses'/source.name;target.parent.mkdir(exist_ok=True);shutil.copyfile(source,target)
+        manifest['files']['licenses/'+source.name]=hashlib.sha256(source.read_bytes()).hexdigest()
     defaults=(ROOT/'native/find-webclient.js').read_text(encoding='utf-8')
     remote=re.search(r"const DEFAULT_REMOTE_SERVER = '([^']+)'",defaults).group(1)
     local_ip=re.search(r"const DEFAULT_LOCAL_SERVER_IP = '([^']+)'",defaults).group(1)

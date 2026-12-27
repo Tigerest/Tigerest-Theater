@@ -14,6 +14,11 @@
 #include <QWindow>
 #include <memory>
 
+// Qt's iOS plugin names the app's main() in a start-up trampoline that a UIKit app never enters. The
+// reference has to be met inside this framework: left to the app, it is bound when the app starts, and
+// archiving strips main() from the app's exports, so every archived build would end there.
+__attribute__((visibility("hidden"))) int main(int, char **) { return 1; }
+
 namespace {
 class EmbeddedQuickView final : public QQuickView
 {

@@ -1,0 +1,14 @@
+The native pages of the iPhone and iPad app use Qt 6.9.3 (qtbase, qtdeclarative and
+qtsvg), Copyright (C) The Qt Company Ltd. and other contributors, licensed under
+LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only. It is taken here under GPL-3.0; the
+texts are in GPLv3.txt and LGPLv3.txt beside this file. The libraries are The Qt
+Company's own builds for iOS, unmodified and linked statically into
+Frameworks/TigerestPages.framework. Sources:
+https://download.qt.io/archive/qt/6.9/6.9.3/submodules/
+The rest of that framework is the client's own code (apple/NativePages, mobile and
+src/ui/native). How to build it, with this or another Qt, is in
+docs/apple/INSTALL.md of the client's source:
+https://github.com/Tigerest/Tigerest-Theater
+Qt-third-party.txt lists the code by others inside Qt (FreeType, HarfBuzz, PCRE2,
+libpng, libjpeg-turbo, MD4C, double-conversion and more) with its copyright notices
+and licences.
