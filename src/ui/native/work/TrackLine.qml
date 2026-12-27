@@ -36,7 +36,7 @@ Item {
                 readonly property var what: line.field(modelData)
                 readonly property bool can: what !== null && what.can
                 objectName: "track-" + modelData
-                height: 36; radius: 10; give: can ? .97 : 1
+                height: 36; radius: 10; give: can ? .97 : 1; reach: [4, 4, 4, 4]
                 implicitWidth: row.implicitWidth + 20
                 text: what ? what.label + " " + what.text : ""
                 tip: what && what.tip && what.tip !== what.text ? what.label + "：" + what.tip : what ? what.label : ""

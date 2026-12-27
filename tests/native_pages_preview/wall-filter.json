@@ -82,6 +82,8 @@
  {"eval": "page.edit('tag')", "in": "wall-back"}, {"until": "editor.shown && editor.t === 1", "in": "editor-options"}, {"wait": 500}, {"shot": "sheet"},
  {"click": "editor-close"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"},
  {"size": [1600, 900]}, {"wait": 300},
+ {"eval": "page.edit('tag')", "in": "wall-back"}, {"until": "editor.t", "is": 1, "in": "editor-options"}, {"wait": 500}, {"key": "Escape"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"}, {"wait": 100},
+ {"eval": "page.edit('tag')", "in": "wall-back"}, {"until": "nav.opacity > 0", "in": "editor-options"}, {"eval": "[nav.at > 2, chosenPlate.y === chosenPlate.on.y].join(' ')", "is": "true true", "in": "editor-options"}, {"until": "editor.t", "is": 1, "in": "editor-options"}, {"key": "Escape"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"},
  {"send": ["prefs", {"motion": "off"}]},
  {"eval": "page.edit('')", "in": "wall-back"}, {"until": "editor.t", "is": 1, "in": "editor-options"}, {"wait": 200}, {"key": "Escape"}, {"until": "editor.item.visible", "is": false, "in": "wall-back"},
  {"wait": 200}, {"eval": "(page.edit('tag'), Ui.stage.handleBack())", "is": true, "in": "wall-back"}, {"wait": 400},

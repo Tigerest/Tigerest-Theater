@@ -3,13 +3,18 @@
 #include "PosterField.h"
 #include <QQuickRenderControl>
 #include <QGuiApplication>
+#include <QInputMethodEvent>
+#include <QJSValue>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QStandardPaths>
+#include <QTcpServer>
 #include <QtTest>
+#include <algorithm>
+#include <memory>
 
 namespace {
 QString json(const QJsonArray &array)
@@ -25,6 +30,105 @@ QQuickItem *findItem(QQuickItem *root, const QString &name)
         if (auto *found = findItem(child, name)) return found;
     return nullptr;
 }
+
+// One page of the libraries by itself, with a server made up in QML. No frame is drawn.
+struct Page
+{
+    QQmlEngine engine;
+    QQuickRenderControl control;
+    QQuickWindow window{&control};
+    std::unique_ptr<QQuickItem> item;
+    QPointingDevice *finger = QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen);
+    QString error;
+
+    explicit Page(const QByteArray &qml, QSize size = {360, 760})
+    {
+        NativeKit::install(&engine, {});
+        window.resize(size);
+        NativeKit::instance()->watchWheel(&window);
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport \"qrc:/native/wall\"\nimport \"qrc:/native/kit\"\n" + qml, {});
+        item.reset(qobject_cast<QQuickItem *>(component.beginCreate(engine.rootContext())));
+        error = component.errorString();
+        if (!item) return;
+        item->setParentItem(window.contentItem());
+        item->setSize(size);
+        component.completeCreate();
+    }
+    QQuickItem *find(const QString &name) { polish(); return findItem(item.get(), name); }
+    void polish()
+    {
+        const auto all = [](auto &&self, QQuickItem *one) -> void { one->ensurePolished(); for (auto *child : one->childItems()) self(self, child); };
+        all(all, item.get());
+    }
+    QVariant ask(const char *function)
+    {
+        QVariant said;
+        QMetaObject::invokeMethod(item.get(), function, Q_RETURN_ARG(QVariant, said));
+        return said;
+    }
+    void tap(QPointF at)
+    {
+        QTest::touchEvent(&window, finger).press(0, at.toPoint(), &window);
+        QTest::touchEvent(&window, finger).release(0, at.toPoint(), &window);
+    }
+    // What a keyboard has not finished yet, and what it has.
+    void compose(QQuickItem *field, const QString &open, const QString &done = {})
+    {
+        QInputMethodEvent event(open, {});
+        if (!done.isEmpty()) event.setCommitString(done);
+        QCoreApplication::sendEvent(field, &event);
+    }
+};
+
+// Where the text of a Field is typed.
+QQuickItem *inputOf(QQuickItem *field)
+{
+    if (field->inherits("QQuickTextInput")) return field;
+    for (auto *child : field->childItems())
+        if (auto *found = inputOf(child)) return found;
+    return nullptr;
+}
+
+// Everything of the page that a finger can press, as far as a touch counts for it.
+void targets(QQuickItem *item, QQuickItem *page, QList<std::pair<QString, QRectF>> &all)
+{
+    if (!item->isVisible() || !item->isEnabled()) return;
+    if (item->property("reach").isValid() && item->isVisible()) {
+        const auto by = item->property("reach").value<QJSValue>();
+        QRectF rect = item->boundingRect();
+        if (by.isArray()) rect.adjust(-by.property(0).toNumber(), -by.property(1).toNumber(), by.property(2).toNumber(), by.property(3).toNumber());
+        all << std::pair(item->objectName().isEmpty() ? item->property("text").toString() : item->objectName(), item->mapRectToItem(page, rect));
+    }
+    for (auto *child : item->childItems()) targets(child, page, all);
+}
+
+const char library[] = R"(
+    LibraryPage {
+        id: page
+        current: true
+        view: ({libraryId: "d", browse: {id: "d", title: "文件夹", kind: "folder"}})
+        property var asked: []
+        property var titles: ["Friday", "Friend", "水果"]
+        property var pictures: ({})
+        QtObject {
+            id: server
+            property var bar: ({})
+            property var session: ({})
+            function call(method, args, done) {
+                if (method === "wall.browse") {
+                    page.asked = page.asked.concat([args.text]);
+                    const rows = page.titles.filter(one => one.toLowerCase().includes(args.text)).map(one => ({id: one, title: one, kind: "photo", type: "Photo", full: page.pictures[one] || ""}));
+                    Qt.callLater(() => done(true, {rows: rows, total: rows.length, next: -1}));
+                }
+                return "";
+            }
+        }
+        function said() { return asked.join("|") }
+        function names() { return rows.map(one => one.title).join("|") }
+        function forget() { asked = [] }
+        Component.onCompleted: { Theme.width = Qt.binding(() => page.width); Theme.height = Qt.binding(() => page.height); Theme.prefs = {motion: "off"}; Ui.host = server; enterDirectory("open") }
+    })";
 }
 
 class TestMobilePages : public QObject
@@ -148,6 +252,7 @@ private slots:
         QCOMPARE(requests(), QStringList({"home.folder", "home.library"}));
         auto *edit = findItem(root, "menu-folder-banner");
         QVERIFY(edit);
+        QVERIFY(edit->height() >= 44);
         const QPoint pick = edit->mapToScene(edit->boundingRect().center()).toPoint();
         QTest::touchEvent(&view, finger).press(0, pick, &view);
         QTest::touchEvent(&view, finger).release(0, pick, &view);
@@ -316,6 +421,16 @@ private slots:
                 QCOMPARE(sort->property("glyph").toString(), "sort");
             }
         }
+        // A new version is marked on the account where its own button has no room.
+        QVERIFY(!findItem(root, "bar-account-dot"));
+        publish("bar", R"({"messages":{"shown":true},"update":{"shown":true,"actionable":true,"label":"客户端有新版本"}})");
+        QVERIFY(findItem(root, "bar-update") && !findItem(root, "bar-account-dot"));
+        root->setSize(QSizeF(393, 759));
+        QTRY_VERIFY(findItem(root, "bar-account-dot"));
+        QVERIFY(!findItem(root, "bar-update"));
+        QVERIFY(findItem(root, "bar-account")->property("tip").toString().contains("客户端有新版本"));
+        root->setSize(QSizeF(1024, 740));
+        QTRY_VERIFY(!findItem(root, "bar-account-dot"));
         control("pause");
         QVERIFY(!root->property("drawing").toBool());
         control("resume");
@@ -365,6 +480,312 @@ private slots:
         publish("view", R"({"name":"home"})");
         QVERIFY(!root->property("presenting").toBool());
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    // Android's keyboards keep letters under a line until the word is finished. They narrow the wall at once there; what is
+    // not a word yet does not empty it.
+    void unfinishedWords()
+    {
+        Page page(library);
+        QVERIFY2(page.item, qPrintable(page.error));
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+        auto *search = page.find("wall-search");
+        QVERIFY(search);
+        auto *input = inputOf(search);
+        QVERIFY(input);
+        const auto type = [&](const QString &open, const QString &done = {}) { page.compose(input, open, done); };
+
+        // Everywhere else a word that is not finished says nothing.
+        page.ask("forget");
+        search->setProperty("composes", false);
+        input->forceActiveFocus();
+        type("fr");
+        QTest::qWait(450);
+        QCOMPARE(page.ask("said").toString(), "");
+        type("", "fr");
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend");
+        QMetaObject::invokeMethod(search, "clear");
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+
+        search->setProperty("composes", true);
+        page.ask("forget");
+        type("f"); type("fr");
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend");
+        QCOMPARE(page.ask("said").toString(), "fr");
+        QCOMPARE(input->property("text").toString(), "");
+        // The keyboard finishes it: nothing new to ask.
+        type("", "fr");
+        QTest::qWait(450);
+        QCOMPARE(page.ask("said").toString(), "fr");
+        QCOMPARE(search->property("text").toString(), "fr");
+        // It takes the word up again, as when the cursor is put into it.
+        QInputMethodEvent again("fr", {});
+        again.setCommitString("", -2, 2);
+        QCoreApplication::sendEvent(input, &again);
+        QCOMPARE(input->property("text").toString(), "");
+        QTest::qWait(450);
+        QCOMPARE(page.ask("said").toString(), "fr");
+        type("frid");
+        QTRY_COMPARE(page.ask("names").toString(), "Friday");
+        // These find nothing: the ones before stay, the letters too, and so does what begins with them.
+        page.ask("forget");
+        type("fridx");
+        QTRY_COMPARE(page.ask("said").toString(), "fridx|frid");
+        type("fridxy");
+        QTest::qWait(450);
+        QCOMPARE(page.ask("said").toString(), "fridx|frid");
+        QCOMPARE(page.ask("names").toString(), "Friday");
+        QCOMPARE(input->property("preeditText").toString(), "fridxy");
+        // Finished it counts whatever it finds.
+        type("", "fridxy");
+        QTRY_COMPARE(page.ask("names").toString(), "");
+        // Left for one of the works on show, before it is finished, it does not take them away.
+        QMetaObject::invokeMethod(search, "clear");
+        type("frid");
+        QTRY_COMPARE(page.ask("names").toString(), "Friday");
+        page.ask("forget");
+        type("fridx");
+        QTRY_COMPARE(page.ask("said").toString(), "fridx|frid");
+        QMetaObject::invokeMethod(page.item.get(), "toWall");
+        QVERIFY(!input->hasActiveFocus());
+        type("", "fridx");
+        QTest::qWait(450);
+        QCOMPARE(page.ask("said").toString(), "fridx|frid");
+        QCOMPARE(page.ask("names").toString(), "Friday");
+        QCOMPARE(search->property("text").toString(), "frid");
+        input->forceActiveFocus();
+
+        // A Chinese word: its letters find nothing, then it is there.
+        QMetaObject::invokeMethod(search, "clear");
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+        page.ask("forget");
+        type("s"); type("shui"); type("shui guo");
+        QTest::qWait(900);
+        QCOMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+        QVERIFY(!page.ask("said").toString().contains("guo"));
+        type("", "水果");
+        QTRY_COMPARE(page.ask("names").toString(), "水果");
+        QCOMPARE(search->property("text").toString(), "水果");
+    }
+
+    // A library with an index of its own answers with a new order.
+    void unfinishedWordsIndexed()
+    {
+        Page page(R"(
+            WallPage {
+                id: page
+                current: true
+                view: ({name: "wall", libraryId: "x"})
+                property var asked: []
+                function said() { return asked.join("|") }
+                QtObject { id: server; property var bar: ({}); property var session: ({}); function call(method, args, done) { if (method === "wall.text") page.asked = page.asked.concat([args.value + args.seq]); if (done) done(true, {}); return "" } }
+                Component.onCompleted: { Theme.width = Qt.binding(() => page.width); Theme.prefs = {motion: "off"}; Ui.host = server }
+            })");
+        QVERIFY2(page.item, qPrintable(page.error));
+        NativeKit::consume("wall.works", R"({"lib":"x","rev":1,"cards":[["one","一部"]]})");
+        int seq = 0;
+        const auto view = [&](const char *order, const char *text, int answers) {
+            NativeKit::consume("wall.view", QString(R"({"lib":"x","rev":1,"seq":%1,"order":%2,"reason":"text","empty":"%3","textSeq":%4,"controls":{"text":"%5"}})")
+                .arg(++seq).arg(order, *text && !qstrcmp(order, "[]") ? "没有" : "").arg(answers).arg(text).toUtf8());
+        };
+        view("[0]", "", 0);
+        QTRY_VERIFY(page.item->property("shown").toBool());
+        auto *search = page.find("wall-search"), *input = inputOf(search);
+        search->setProperty("composes", true);
+        input->forceActiveFocus();
+        page.compose(input, "a");
+        QTRY_COMPARE(page.ask("said").toString(), "a1");
+        view("[0]", "a", 1);
+        page.compose(input, "ab");
+        QTRY_COMPARE(page.ask("said").toString(), "a1|ab2");
+        view("[]", "ab", 2);
+        QTRY_COMPARE(page.ask("said").toString(), "a1|ab2|a3");
+        view("[0]", "a", 3);
+        QTest::qWait(60);
+        QCOMPARE(page.ask("said").toString(), "a1|ab2|a3");
+        QCOMPARE(input->property("preeditText").toString(), "ab");
+        QCOMPARE(input->property("text").toString(), "");
+        page.compose(input, "", "ab");
+        QTRY_COMPARE(page.ask("said").toString(), "a1|ab2|a3|ab4");
+        view("[]", "ab", 4);
+        QTest::qWait(60);
+        QCOMPARE(page.ask("said").toString(), "a1|ab2|a3|ab4");
+        QCOMPARE(search->property("text").toString(), "ab");
+    }
+
+    // The search inside the filters: the same, for options with names in both scripts.
+    void unfinishedOption()
+    {
+        Page page(R"(
+            WallPage {
+                id: page
+                current: true
+                view: ({name: "wall", libraryId: "x"})
+                QtObject { id: server; property var bar: ({}); property var session: ({}); function call(method, args, done) { if (method === "wall.editorOpen") Ui.hear("wall.editor", {lib: "x", open: true, key: "studio", title: "筛选", draft: {}, counts: {}, apply: "查看"}); if (done) done(true, {}); return "" } }
+                Component.onCompleted: { Theme.width = Qt.binding(() => page.width); Theme.prefs = {motion: "off"}; Ui.host = server }
+            })");
+        QVERIFY2(page.item, qPrintable(page.error));
+        QByteArray options = R"(["1","Bones"],["2","Bandai"],["3","京都"])";
+        for (int i = 0; i < 12; ++i) options += QString(R"(,["z%1","Z%1"])").arg(i).toUtf8();
+        NativeKit::consume("wall.works", R"({"lib":"x","rev":1,"cards":[["one","一部"]],"facets":[["studio","制作公司",2,"",1,8,0,[)" + options + "]]]}");
+        NativeKit::consume("wall.view", R"({"lib":"x","rev":1,"seq":1,"order":[0],"reason":"open","controls":{}})");
+        QTRY_VERIFY(page.item->property("shown").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.item.get(), "edit", Q_ARG(QVariant, "studio"), Q_ARG(QVariant, QVariant::fromValue(page.find("wall-filters")))));
+        QTRY_VERIFY(page.find("editor-search"));
+        auto *field = page.find("editor-search");
+        auto *input = inputOf(field), *editor = page.find("wall-editor")->property("item").value<QQuickItem *>();
+        const auto found = [&] { return editor->property("listed").toString(); };
+        const QString everything = found();
+        QCOMPARE(everything.count("studio/"), 15);
+        field->setProperty("composes", true);
+        input->forceActiveFocus();
+        page.compose(input, "b");
+        QTRY_COMPARE(found(), "studio/0,studio/1");
+        page.compose(input, "bo");
+        QTRY_COMPARE(found(), "studio/0");
+        page.compose(input, "box");
+        QTest::qWait(60);
+        QCOMPARE(found(), "studio/0");
+        page.compose(input, "", "box");
+        QTRY_COMPARE(found(), "");
+        QMetaObject::invokeMethod(field, "clear");
+        QTRY_COMPARE(found(), everything);
+        page.compose(input, "jing du");
+        QTest::qWait(60);
+        QCOMPARE(found(), everything);
+        page.compose(input, "", "京");
+        QTRY_COMPARE(found(), "studio/2");
+    }
+
+    // A finger covers more than is drawn: beside a small button it still counts, and never for two of them.
+    void reach_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::newRow("phone") << QSize(360, 760);
+        QTest::newRow("sideways") << QSize(800, 360);
+        QTest::newRow("tablet") << QSize(1024, 740);
+    }
+
+    void reach()
+    {
+        QFETCH(QSize, size);
+        Page page(library, size);
+        QVERIFY2(page.item, qPrintable(page.error));
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+        page.item->setProperty("choices", QVariantMap{{"filter", "photo"}, {"state", "unplayed"}});
+        page.item->setProperty("term", "fri");
+        QMetaObject::invokeMethod(page.item.get(), "refresh", Q_ARG(QVariant, "facet"));
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend");
+        QTRY_VERIFY(page.find("chip-facet-filter-photo") || page.find("wall-chips"));
+        QTest::qWait(60);
+        page.polish();
+
+        QList<std::pair<QString, QRectF>> all;
+        auto *top = page.find("wall-back");
+        while (top && !top->property("presetsY").isValid()) top = top->parentItem();
+        QVERIFY(top);
+        targets(top, page.item.get(), all);
+        QVERIFY(all.size() > 8);
+        for (int i = 0; i < all.size(); ++i)
+            for (int j = 0; j < i; ++j)
+                QVERIFY2(all[i].second.intersected(all[j].second).isEmpty(), qPrintable(all[i].first + " and " + all[j].first));
+
+        // The line of what is chosen scrolls, and what is outside of it gets no touch: it is high enough for this one.
+        const auto chosen = std::find_if(all.cbegin(), all.cend(), [](const auto &one) { return one.first.startsWith("chip-"); });
+        QVERIFY(chosen != all.cend());
+        QSignalSpy dropped(page.find(chosen->first), SIGNAL(clicked()));
+        page.tap({chosen->second.center().x(), chosen->second.bottom() - 2});
+        QCOMPARE(dropped.size(), 1);
+
+        // A tablet has the filters beside the wall instead.
+        if (auto *filters = page.find("wall-filters")) {
+            const QRectF drawn = filters->mapRectToItem(page.item.get(), filters->boundingRect());
+            QSignalSpy pressed(filters, SIGNAL(clicked()));
+            for (const qreal beside : {-drawn.height() / 2 - 3, drawn.height() / 2 + 6}) {
+                const int before = pressed.size();
+                page.tap(drawn.center() + QPointF(0, beside));
+                QCOMPARE(pressed.size(), before + 1);
+                QTRY_VERIFY(page.find("editor-close"));
+                QVERIFY(page.ask("handleBack").toBool());
+                QTRY_VERIFY(!page.find("editor-close"));
+            }
+            // While all of the top is out of sight the works begin at the upper edge.
+            page.item->setProperty("tucked", top->property("full"));
+            const int before = pressed.size();
+            page.tap({drawn.center().x(), 3});
+            QCOMPARE(pressed.size(), before);
+            page.item->setProperty("tucked", 0);
+        } else QVERIFY(size.width() > 960);
+        auto *all_ = page.find("preset-all"), *video = page.find("preset-video");
+        QVERIFY(all_ && video);
+        QSignalSpy first(all_, SIGNAL(clicked())), second(video, SIGNAL(clicked()));
+        const QRectF left = all_->mapRectToItem(page.item.get(), all_->boundingRect()), right = video->mapRectToItem(page.item.get(), video->boundingRect());
+        page.tap(QPointF(left.right() + 2, left.center().y()));
+        QCOMPARE(first.size(), 1);
+        QCOMPARE(second.size(), 0);
+        page.tap(QPointF(right.left() - 2, right.top() - 3));
+        QCOMPARE(first.size(), 1);
+        QCOMPARE(second.size(), 1);
+    }
+
+    // Two fingers bring a photo nearer, the one that stays moves it, and Back leaves it at once.
+    void pinchPhoto()
+    {
+        Page page(library);
+        QVERIFY2(page.item, qPrintable(page.error));
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+        QVERIFY(QMetaObject::invokeMethod(page.item.get(), "visit", Q_ARG(QVariant, "Friday"), Q_ARG(QVariant, QVariant())));
+        auto *deck = page.find("photo-deck");
+        QVERIFY(deck);
+        const auto fingers = [&](QPoint one, QPoint two) { QTest::touchEvent(&page.window, page.finger).move(0, one, &page.window).move(1, two, &page.window); page.control.polishItems(); };
+        // Moves come with the next frame, of which there is none here.
+        const auto move = [&](QPoint to) { QTest::touchEvent(&page.window, page.finger).move(0, to, &page.window); page.control.polishItems(); };
+        QTest::touchEvent(&page.window, page.finger).press(0, QPoint(150, 380), &page.window);
+        QTest::touchEvent(&page.window, page.finger).move(0, QPoint(150, 380), &page.window).press(1, QPoint(210, 380), &page.window);
+        for (int by = 10; by <= 90; by += 10) fingers({150 - by, 380}, {210 + by, 380});
+        const qreal near = deck->property("near").toReal();
+        QVERIFY2(near > 2 && near <= 5, qPrintable(QString::number(near)));
+        QTest::touchEvent(&page.window, page.finger).move(0, QPoint(60, 380), &page.window).release(1, QPoint(300, 380), &page.window);
+        const qreal before = deck->property("offX").toReal();
+        for (int by = 10; by <= 60; by += 10) move({60 - by, 380});
+        QVERIFY(deck->property("offX").toReal() < before - 20);
+        QTest::touchEvent(&page.window, page.finger).release(0, QPoint(0, 380), &page.window);
+        QCOMPARE(deck->property("near").toReal(), near);
+        QCOMPARE(deck->property("at").toInt(), 0);
+        // An arrow key goes on, and the next photo is not enlarged.
+        QVERIFY(QMetaObject::invokeMethod(page.item.get(), "hostAction", Q_ARG(QVariant, "right")));
+        QCOMPARE(deck->property("at").toInt(), 1);
+        QCOMPARE(deck->property("near").toReal(), 1.);
+        // A stroke to the left with one finger.
+        QTest::touchEvent(&page.window, page.finger).press(0, QPoint(300, 380), &page.window);
+        for (int x = 280; x >= 60; x -= 20) move({x, 380});
+        QTest::touchEvent(&page.window, page.finger).release(0, QPoint(60, 380), &page.window);
+        QCOMPARE(deck->property("at").toInt(), 2);
+        QVERIFY(page.ask("handleBack").toBool());
+        QVERIFY(!findItem(page.item.get(), "directory-preview"));
+        QCOMPARE(page.item->property("selected").toString(), "水果");
+    }
+
+    // A photo that takes its time does not look like the one that was in its place before.
+    void slowPhoto()
+    {
+        QTcpServer silent;                                      // is there and never answers
+        QVERIFY(silent.listen(QHostAddress::LocalHost));
+        Page page(library);
+        QVERIFY2(page.item, qPrintable(page.error));
+        QTRY_COMPARE(page.ask("names").toString(), "Friday|Friend|水果");
+        page.item->setProperty("titles", QVariantList{"1", "2", "3", "4"});
+        page.item->setProperty("pictures", QVariantMap{{"4", QString("http://127.0.0.1:%1/").arg(silent.serverPort())},
+            {"1", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}});
+        QMetaObject::invokeMethod(page.item.get(), "refresh", Q_ARG(QVariant, "open"));
+        QTRY_COMPARE(page.ask("names").toString(), "1|2|3|4");
+        QVERIFY(QMetaObject::invokeMethod(page.item.get(), "visit", Q_ARG(QVariant, "1"), Q_ARG(QVariant, QVariant())));
+        auto *pane = page.find("directory-picture");
+        QVERIFY(pane);
+        QTRY_VERIFY(pane->property("ready").toBool());
+        for (int by = 0; by < 2; ++by) QVERIFY(QMetaObject::invokeMethod(page.item.get(), "hostAction", Q_ARG(QVariant, "right")));
+        QCOMPARE(pane->property("place").toInt(), 3);
+        QTRY_VERIFY(!pane->property("ready").toBool());
     }
 
     void touchPosters()

@@ -29,9 +29,11 @@ Rectangle {
             Press {
                 id: cell
                 required property var modelData
+                required property int index
                 readonly property bool on: modelData.id === segment.current
                 objectName: "segment-" + modelData.id
                 width: modelData.text ? words.implicitWidth + 26 : segment.cell; height: segment.height - 6; radius: 8
+                reach: [index ? 0 : 7, 6, index < segment.items.length - 1 ? 0 : 7, 6]
                 tip: modelData.tip || ""; text: modelData.text || ""
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: on

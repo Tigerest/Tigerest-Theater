@@ -24,6 +24,8 @@ FocusScope {
     readonly property real chipsY: presetsY + 46
     readonly property real full: plan ? barHeight : chipsY + 28
     height: full
+    // So far below its last line a touch still counts, but not when all of it is out of sight: there are works then.
+    readonly property real under: page.tucked < full ? 10 : 0
 
     function part(delay, ms) { return page.part(page.intro, delay, ms) }
     function deal(delay, ms) { return page.part(page.dealing, delay, ms) }
@@ -36,7 +38,7 @@ FocusScope {
         Press {
             id: back
             objectName: "wall-back"
-            x: roof.edge; width: 36; height: 36; anchors.verticalCenter: parent.verticalCenter
+            x: roof.edge; width: 36; height: 36; reach: [4, 4, 4, 4]; anchors.verticalCenter: parent.verticalCenter
             focusPolicy: Qt.TabFocus
             tip: roof.plan && !roof.page.direct ? "回海报墙" : "返回"
             eases: false; opacity: roof.part(0, 420); transform: Translate { x: Theme.full ? -30 * (1 - roof.part(0, 420)) : 0 }
@@ -47,7 +49,7 @@ FocusScope {
         Item {
             id: brand
             x: back.x + back.width + (Kit.mobile && bar.width < 360 ? 8 : 16); height: parent.height
-            width: named.width + (count.visible ? count.width + 14 : 0) + (again.visible ? again.width + 10 : 0)
+            width: named.width + (count.visible ? count.width + 14 : 0) + (again.visible && !roof.stacked ? again.width + 10 : 0)
             opacity: roof.part(60, 480); transform: Translate { x: Theme.full ? -30 * (1 - roof.part(60, 480)) : 0 }
             // This bar has no 媒体库: the name of the library opens the list of them.
             Press {
@@ -65,7 +67,7 @@ FocusScope {
                 }
                 enabled: more; opacity: 1; give: .98; radius: 8; focusPolicy: Qt.TabFocus
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(title.implicitWidth + (more ? 22 : 0), available); height: 38
+                width: Math.min(title.implicitWidth + (more ? 22 : 0), available); height: 38; reach: [4, 3, 4, 3]
                 baselineOffset: title.y + title.baselineOffset
                 text: roof.plan ? roof.page.planTitle : roof.page.name
                 tip: (truncated ? text : "") + (truncated && more ? " · " : "") + (more ? "换一个媒体库" : "")
@@ -86,11 +88,13 @@ FocusScope {
                 text: roof.plan ? roof.page.planQuarter : roof.page.failure ? "" : roof.page.count
                 font.pixelSize: 12; color: Theme.muted
             }
+            // On a narrow page the tools leave no room for it beside the name: it is the first of the line of chips there.
             Pill {
                 id: again
                 objectName: "wall-retry"
+                parent: roof.stacked ? chipsArea.contentItem : brand
                 visible: !roof.plan && roof.page.failure.length > 0
-                x: named.width + 14; height: 28; anchors.verticalCenter: parent.verticalCenter
+                x: roof.stacked ? 0 : named.width + 14; y: roof.stacked ? chips.y : (brand.height - height) / 2; height: 28; reach: roof.stacked ? [4, 4, 4, roof.under] : [4, 8, 4, 8]
                 text: "没有读完，重试"; glyph: "refresh"; letter: 12; side: 10; focusPolicy: Qt.TabFocus; tip: roof.page.failure
                 onClicked: if (visible) roof.page.call("retry", {})
                 readonly property bool over: activeFocus && !roof.plan && !roof.page.failure.length      // read after all: the keys go to the works
@@ -125,7 +129,7 @@ FocusScope {
             Pill {
                 id: sort
                 objectName: "wall-sort"
-                height: 38; radius: Theme.radius.item; letter: 13; side: roof.narrow ? 11 : 12; spacing: 7
+                height: 38; reach: [4, 3, 4, 3]; radius: Theme.radius.item; letter: 13; side: roof.narrow ? 11 : 12; spacing: 7
                 glyph: ordering.below && !roof.narrow ? "" : "sort"; more: !roof.narrow
                 readonly property string order: { const one = (roof.controls.sorts || []).find(one => one[0] === roof.controls.sort); return one ? one[1] : "排序" }
                 text: roof.narrow ? "" : order
@@ -143,7 +147,7 @@ FocusScope {
                 id: schedule
                 objectName: "wall-schedule"
                 visible: !!roof.page.works.scheduleName
-                height: 38; radius: Theme.radius.item; implicitWidth: roof.compact ? 40 : words.implicitWidth + 50
+                height: 38; reach: [4, 3, 4, 3]; radius: Theme.radius.item; implicitWidth: roof.compact ? 40 : words.implicitWidth + 50
                 text: roof.page.works.scheduleName || ""; tip: roof.compact ? text : "这一周哪天更新什么"
                 background: Rectangle {
                     radius: schedule.radius; color: Theme.fade(Theme.accent, schedule.hot ? .3 : .15)
@@ -197,12 +201,13 @@ FocusScope {
         x: roof.side; y: roof.presetsY; width: parent.width - x; height: 40
         Line {
             id: presetsArea
-            x: roof.inner - 6; width: (ordering.below ? ordering.x - 10 : parent.width - roof.edge) - x; height: parent.height
+            readonly property real over: Kit.mobile ? 2 : 0        // as high as a finger's touch: what is outside of a line that scrolls gets none
+            x: roof.inner - 6; y: -over; width: (ordering.below ? ordering.x - 10 : parent.width - roof.edge) - x; height: parent.height + 2 * over
             contentWidth: row.width + 12
-            WallMark { id: mark; x: 6; y: 2; target: { const at = roof.keys.findIndex(key => roof.presets[key] && roof.presets[key][2]); return at >= 0 && at < cells.count ? cells.itemAt(at) : null } }
+            WallMark { id: mark; x: 6; y: row.y; target: { const at = roof.keys.findIndex(key => roof.presets[key] && roof.presets[key][2]); return at >= 0 && at < cells.count ? cells.itemAt(at) : null } }
             Row {
                 id: row
-                x: 6; y: 2; spacing: 8
+                x: 6; y: 2 + presetsArea.over; spacing: 8
                 Repeater {
                     id: cells
                     model: roof.keys
@@ -216,7 +221,7 @@ FocusScope {
                         readonly property color front: lit ? Theme.ink : hot ? Theme.text : Theme.link
                         readonly property real come: roof.deal(130 + 36 * index, 420)
                         objectName: "preset-" + modelData
-                        height: 36; implicitWidth: line2.implicitWidth + 30
+                        height: 36; reach: [4, 4, 4, 4]; implicitWidth: line2.implicitWidth + 30
                         text: says[3]
                         Accessible.role: Accessible.RadioButton; Accessible.checked: lit
                         // One that is cut off at the end of the line grows dim there.
@@ -259,7 +264,7 @@ FocusScope {
             id: filters
             objectName: "wall-filters"
             visible: roof.narrow
-            x: roof.inner; height: 30; letter: 13; side: 12; glyph: "tune"; spacing: 6
+            x: roof.inner; height: 30; reach: [12, 4, 6, Math.min(8, roof.under)]; letter: 13; side: 12; glyph: "tune"; spacing: 6
             text: roof.controls.active ? "筛选 · " + roof.controls.active : "筛选"
             onClicked: roof.page.edit("", filters)
         }
@@ -271,12 +276,13 @@ FocusScope {
             text: roof.controls.total || ""; color: Theme.muted; size: 13
         }
         Line {
-            x: total.x + total.implicitWidth + 14; width: parent.width - x - roof.edge; height: parent.height
-            contentWidth: chips.implicitWidth + 4
+            id: chipsArea
+            x: total.x + total.implicitWidth + 14; y: -chips.y; width: parent.width - x - roof.edge; height: parent.height + (Kit.mobile ? 14 : 0)
+            contentWidth: chips.x + chips.implicitWidth + 4
             FlowRepeater {
                 id: chips
                 objectName: "wall-chips"
-                width: 100000; height: 28
+                x: roof.stacked && again.visible ? again.width + 10 : 0; y: Kit.mobile ? 4 : 0; width: 100000; height: 28
                 layout: FlowRepeater.Wrap; gapX: 8; busy: roof.page.busy
                 delegate: Press {
                     id: chip
@@ -286,7 +292,7 @@ FocusScope {
                     readonly property bool closes: modelData.kind === "facet" || modelData.kind === "text"
                     readonly property color front: taken ? Theme.accentHi : hot ? Theme.text : Theme.link
                     objectName: "chip-" + modelData.id
-                    height: 28; implicitWidth: inside.implicitWidth + (closes ? 20 : 26); text: modelData.text || ""
+                    height: 28; reach: [4, 4, 4, roof.under]; implicitWidth: inside.implicitWidth + (closes ? 20 : 26); text: modelData.text || ""
                     tip: modelData.kind === "group" ? "打开这一组" : modelData.kind === "suggest" ? "用它来筛选" : closes ? "去掉“" + text + "”" : ""
                     background: Rectangle {
                         radius: 14

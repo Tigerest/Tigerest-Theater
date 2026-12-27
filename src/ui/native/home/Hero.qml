@@ -163,6 +163,7 @@ FocusScope {
     MouseArea {
         id: ground
         property point from
+        property bool held: false              // a finger that stayed has asked for the menu: lifting it opens nothing, see HeldMenu.qml
         anchors.fill: parent
         enabled: hero.ready
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -170,8 +171,10 @@ FocusScope {
         Accessible.role: Accessible.Button
         Accessible.name: hero.shown ? hero.shown.hero.label || "" : ""
         Accessible.onPressAction: hero.act("detail")
-        onPressed: mouse => from = Qt.point(mouse.x, mouse.y)
+        onPressed: mouse => { held = false; from = Qt.point(mouse.x, mouse.y) }
+        onPressAndHold: mouse => { if (Kit.touchInput && Math.hypot(mouse.x - from.x, mouse.y - from.y) < 9) { held = true; hero.menuWanted(from) } }
         onReleased: mouse => {
+            if (held) return;
             const dx = mouse.x - from.x, dy = mouse.y - from.y;
             if (mouse.button === Qt.RightButton) { if (Math.hypot(dx, dy) < 9) hero.menuWanted(from); return }
             if (Math.abs(dx) > 48 && Math.abs(dx) > 1.3 * Math.abs(dy)) { if (hero.count > 1) hero.turned(dx < 0 ? 1 : -1) }
@@ -323,7 +326,7 @@ FocusScope {
             id: turns
             x: 4; y: 4
             spacing: 2
-            IconButton { id: previous; objectName: "hero-previous"; width: nav.cell; glyph: "back"; glyphSize: 20; tip: "上一部"; onClicked: hero.turned(-1) }
+            IconButton { id: previous; objectName: "hero-previous"; width: nav.cell; reach: [4, 4, 4, 4]; glyph: "back"; glyphSize: 20; tip: "上一部"; onClicked: hero.turned(-1) }
             Item {
                 width: hero.phone ? 48 : 60; height: nav.cell
                 // The number rolls the way it is turned.
@@ -352,7 +355,7 @@ FocusScope {
                     }
                 }
             }
-            IconButton { id: following; objectName: "hero-next"; width: nav.cell; glyph: "next"; glyphSize: 20; tip: "下一部"; onClicked: hero.turned(1) }
+            IconButton { id: following; objectName: "hero-next"; width: nav.cell; reach: [4, 4, 4, 4]; glyph: "next"; glyphSize: 20; tip: "下一部"; onClicked: hero.turned(1) }
         }
     }
 

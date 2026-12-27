@@ -13,8 +13,30 @@ FocusScope {
     signal edited(string text)                     // typed or cleared by hand, not by setting text
     signal accepted()
 
+    // Many keyboards of Android keep plain letters under a line until the word is finished, and only then are they in text.
+    // They count at once there. Everywhere else only a Chinese or Japanese word is put together like that; it counts when it
+    // is finished, and so does everything on Android that is more than plain letters.
+    property bool composes: Qt.platform.os === "android"
+    readonly property bool unfinished: composes && input.preeditText.length > 0
+    property string word                           // what edited() said last, if composes
+    property string barren                         // unfinished letters that found nothing: what begins with them waits as well
+    property bool stirred: false
+    function take() {
+        const byHand = stirred, open = input.preeditText, all = input.text.slice(0, input.cursorPosition) + open + input.text.slice(input.cursorPosition);
+        stirred = false;
+        if (open && (!/^[\w\u00c0-\u024f'’-]+$/.test(open) || barren && all.startsWith(barren))) return;
+        // Left without finishing the word, as for one of the works found before it: they stay, so what found nothing goes.
+        if (barren && !input.activeFocus && all.startsWith(barren)) { barren = ""; input.text = word; return }
+        barren = "";
+        if (all === word) return;
+        word = all;
+        if (byHand) edited(all);
+    }
+    // What is being written finds nothing: `before` is what counts, until the word is finished or begins otherwise.
+    function hold(before) { barren = word; word = before }
+
     implicitWidth: 340; implicitHeight: 40
-    function clear() { input.text = ""; edited("") }
+    function clear() { if (unfinished) Qt.inputMethod.reset(); input.text = word = barren = ""; edited("") }
     function begin() { input.forceActiveFocus(Qt.ShortcutFocusReason); input.selectAll() }
 
     Rectangle {
@@ -39,8 +61,11 @@ FocusScope {
         activeFocusOnTab: true
         Accessible.role: Accessible.EditableText
         Accessible.name: field.hint
-        onTextEdited: field.edited(text)
-        onAccepted: field.accepted()
+        // A word that is taken up again leaves text and comes back as unfinished letters: looked at when both are done.
+        onTextEdited: if (field.composes) { field.stirred = true; Qt.callLater(field.take) } else field.edited(text)
+        onPreeditTextChanged: if (field.composes) { field.stirred = true; Qt.callLater(field.take) }
+        onTextChanged: if (field.composes) Qt.callLater(field.take)
+        onAccepted: { if (field.composes) field.take(); field.accepted() }
         Keys.onEscapePressed: event => { if (text.length) field.clear(); else event.accepted = false }
         Label { anchors.fill: parent; visible: !input.text.length && !input.preeditText.length; text: field.hint; color: Theme.faint }
     }
@@ -48,7 +73,7 @@ FocusScope {
         id: end
         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
         width: 24; height: 24
-        IconButton { anchors.fill: parent; visible: input.text.length > 0; glyph: "close"; glyphSize: 15; tip: "清空"; onClicked: { field.clear(); input.forceActiveFocus() } }
+        IconButton { anchors.fill: parent; visible: input.text.length > 0 || field.unfinished; reach: [8, 10, 8, 10]; glyph: "close"; glyphSize: 15; tip: "清空"; onClicked: { field.clear(); input.forceActiveFocus() } }
         Rectangle { visible: !input.text.length && field.key.length > 0 && !input.activeFocus; anchors.fill: parent; anchors.margins: 1; radius: 5; color: "transparent"; border { width: 1; color: "#26ffffff" } Label { anchors.centerIn: parent; text: field.key; font.pixelSize: 12; color: Theme.faint } }
     }
 }

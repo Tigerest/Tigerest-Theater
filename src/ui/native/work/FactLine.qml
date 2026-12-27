@@ -63,6 +63,8 @@ Item {
                             WordLink {
                                 objectName: "fact-" + fact.modelData.kind + (fact.modelData.parts ? "-" + part.index : "")
                                 anchors.verticalCenter: parent.verticalCenter
+                                // The lines of a narrow window touch each other: only the first and the last have room above and below.
+                                reach: [part.index ? 7 : 10, fact.y < 1 ? 10 : 0, fact.modelData.parts && part.index < fact.modelData.parts.length - 1 ? 7 : 10, fact.y + fact.height > flow.height - 1 ? 10 : 0]
                                 letter: line.letter; ink: fact.ink; text: part.modelData.text; weight: fact.modelData.kind === "season" ? Font.DemiBold : Font.Medium
                                 onClicked: line.page.run(part.modelData.call, {type: fact.modelData.kind === "season" ? "Season" : "", title: part.modelData.text})
                             }

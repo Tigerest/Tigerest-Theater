@@ -11,7 +11,7 @@ Press {
     property bool outlined: false                  // a suggestion, not a choice yet
     readonly property color front: chosen ? Theme.ink : hot ? Theme.text : Theme.link
 
-    height: 32
+    height: 32; reach: [4, 6, 4, 6]
     radius: height / 2
     leftPadding: 13; rightPadding: closable ? 9 : 13
     implicitWidth: Math.ceil(line.implicitWidth) + leftPadding + rightPadding

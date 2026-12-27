@@ -29,7 +29,7 @@ Column {
                         required property var modelData
                         required property int index
                         objectName: "info-" + line.index + "-" + index
-                        width: Math.min(words.implicitWidth + 28, links.width); height: 34; radius: 17
+                        width: Math.min(words.implicitWidth + 28, links.width); height: 34; radius: 17; reach: [4, 4, 4, 4]
                         text: modelData.text
                         Accessible.role: Accessible.Link
                         onClicked: pane.page.run(modelData.call)

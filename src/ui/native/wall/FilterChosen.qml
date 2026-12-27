@@ -9,7 +9,7 @@ Press {
     property int index: -1
     signal dropped(var choice)
     objectName: "chosen-" + modelData.key + "-" + modelData.value
-    height: 32; radius: 16
+    height: 32; reach: [4, 6, 4, 6]; radius: 16
     implicitHeight: 32
     implicitWidth: Math.ceil(row.implicitWidth) + 24
     text: modelData.label || ""; tip: "去掉"
