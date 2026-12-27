@@ -740,7 +740,8 @@ extension WebHostTests {
         if let numbers = (scene.value as? String)?.matches(of: /\d+/).compactMap({ Int($0.output) }), numbers.count == 2 { held[numbers[0]] = numbers[1] }
         print("Native stage: \(held.sorted { $0.key < $1.key })")
         keep(app, "native-after-reloads")
-        guard let first = held.keys.min(), let last = held.keys.max(), last > first, let before = held[first], let after = held[last] else { return XCTFail("the page was not loaded anew: \(held)") }
+        // The first page may be counted before it is complete; a stage that keeps old pages grows with every later one, too.
+        guard let first = held.keys.filter({ $0 > 1 }).min(), let last = held.keys.max(), last > first, let before = held[first], let after = held[last] else { return XCTFail("the page was not loaded anew: \(held)") }
         XCTAssertGreaterThan(before, 5)
         XCTAssertLessThanOrEqual(after, before + 5, "\(held)")
     }

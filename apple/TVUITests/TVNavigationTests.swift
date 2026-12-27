@@ -311,6 +311,8 @@ final class TVNavigationTests: XCTestCase {
         expect("Back from options keeps playback and focus") { options.exists && options.hasFocus && options.label.contains("1.25") }
         try select("tv.player.options", in: app)
         try focus("tv.options.audio.2", in: app)
+        // The list makes its rows as the remote reaches them; the second chapter is below the screen.
+        for _ in 0..<5 where !app.buttons["tv.options.chapter.1"].exists { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.4) }
         try select("tv.options.chapter.1", in: app)
         expect("Chapter selection seeks and closes the panel") { options.exists && self.position(in: app) >= 24 }
     }
