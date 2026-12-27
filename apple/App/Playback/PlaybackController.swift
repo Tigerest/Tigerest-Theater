@@ -416,6 +416,7 @@ import AppleCore
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     /// A subtitle of the server's list: the page knows its address or its place in the file.
+    func selectServerAudio(_ index: Int) { model.bridge.emit("player", "audioStreamRequested", [.number(Double(index))]) }
     func selectServerSubtitle(_ index: Int) { model.bridge.emit("player", "subtitleStreamRequested", [.number(Double(index))]) }
     /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }

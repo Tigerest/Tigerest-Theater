@@ -676,6 +676,29 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["原生播放往返通过"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// The server page as Android and the desktop show it, upright, lying down and with the address field.
+    @MainActor func testTheServerPageFitsTheScreen() {
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let own = app.buttons["连接自建 Emby / Jellyfin 服务器"], dedicated = app.buttons["连接大河李斯特专属 EMBY 服务器"]
+        XCTAssertTrue(own.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(own.isHittable && dedicated.isHittable && app.buttons["离线媒体"].isHittable)
+        for button in [own, dedicated] {
+            XCTAssertGreaterThanOrEqual(button.frame.height, 88)
+            XCTAssertTrue(app.frame.insetBy(dx: 15, dy: 0).contains(button.frame), "\(button.frame) \(app.frame)")
+        }
+        keep(app, "server-page-portrait"); Thread.sleep(forTimeInterval: 1)
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
+        keep(app, "server-page-landscape")
+        XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 1.5)
+        own.tap()
+        XCTAssertTrue(app.textFields["服务器地址"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["连接服务器"].isEnabled, "nothing to connect to yet")
+        keep(app, "server-page-address"); Thread.sleep(forTimeInterval: 1)
+        app.buttons["返回选择服务器"].tap()
+        XCTAssertTrue(own.waitForExistence(timeout: 5))
+    }
+
     /// 3.4.1: what QML let go of was never deleted without a loop of Qt's own, so the last account's
     /// page stayed drawn under the next one, one more with every page load.
     @MainActor func testAPageThatHasGoneLeavesNothingOnTheNativeStage() {
@@ -715,6 +738,7 @@ extension WebHostTests {
             XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 5))
         }
         choose("字幕", "简体中文 (ASS 外挂)", in: "字幕")
+        choose("音轨", "国语 AAC", in: "音轨")
         choose("倍速", "1.5×", in: "播放速度")
         app.buttons["更多"].tap()
         XCTAssertTrue(app.navigationBars["播放选项"].waitForExistence(timeout: 5))
@@ -742,7 +766,7 @@ extension WebHostTests {
         app.buttons["退出播放"].tap()
         let heard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '面板收到'")).firstMatch
         XCTAssertTrue(heard.waitForExistence(timeout: 10))
-        XCTAssertTrue(heard.label.contains("字幕3") && heard.label.contains("倍速1.5") && heard.label.contains("结束"), heard.label)
+        XCTAssertTrue(heard.label.contains("字幕3") && heard.label.contains("音轨2") && heard.label.contains("倍速1.5") && heard.label.contains("结束"), heard.label)
     }
 
     /// A new theme colour repaints the progress bar during playback and leaves the

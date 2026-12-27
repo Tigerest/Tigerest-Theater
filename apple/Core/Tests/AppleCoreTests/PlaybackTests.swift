@@ -84,8 +84,10 @@ import Testing
     let media=JSONValue.object(["subtitleStreams":.array([
         .object(["index":.number(3),"title":.string("简体中文 (ASS)")]),.object(["index":.number(4),"title":.string("  ")]),
         .object(["title":.string("无编号")]),.object(["index":.number(-1),"title":.string("负数")])])])
-    #expect(ServerSubtitle.list(media)==[ServerSubtitle(id:3,title:"简体中文 (ASS)"),ServerSubtitle(id:4,title:"字幕")])
-    #expect(ServerSubtitle.list(.null).isEmpty)
+    #expect(ServerTrack.subtitles(media)==[ServerTrack(id:3,title:"简体中文 (ASS)"),ServerTrack(id:4,title:"字幕")])
+    #expect(ServerTrack.subtitles(.null).isEmpty)
+    #expect(ServerTrack.audio(media).isEmpty)
+    #expect(ServerTrack.audio(.object(["audioStreams":.array([.object(["index":.number(1),"title":.string("")])])]))==[ServerTrack(id:1,title:"音轨")])
 }
 @Test func danmakuSaysWhatThereIsToShow() {
     typealias S=DanmakuSummary.Source

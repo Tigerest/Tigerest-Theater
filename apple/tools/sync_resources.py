@@ -22,7 +22,7 @@ def sync(output):
     output.mkdir(parents=True, exist_ok=True)
     files = [ROOT/'native'/f'{name}.js' for name in SCRIPTS]
     # WebHost loads the transport before ipadBridge.js builds the shared API.
-    files += [ROOT/'native/mobilePages.js']
+    files += [ROOT/'native/mobilePages.js', ROOT/'native/logo.png']   # the logo of the server page
     files += sorted((ROOT/'native').glob('*.css'))
     files += sorted((ROOT/'native'/'home-art').rglob('*'))
     files += list((ROOT/'apple'/'Resources').glob('*'))

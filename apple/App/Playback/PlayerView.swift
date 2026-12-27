@@ -108,7 +108,7 @@ struct PlayerView: View {
             PlayerChoiceList(title: "字幕", choices: subtitleChoices, done: close)
         }
         panelButton(.audio, "音轨", "waveform", height: 300) {
-            PlayerChoiceList(title: "音轨", empty: "没有可以选择的音轨", choices: trackChoices("audio", method: "setAudioStream"), done: close)
+            PlayerChoiceList(title: "音轨", empty: "没有可以选择的音轨", choices: audioChoices, done: close)
         }
         panelButton(.more, "更多", "ellipsis", height: 380) { more }
     }
@@ -135,12 +135,17 @@ struct PlayerView: View {
     private var subtitleChoices: [PlayerChoice] {
         let selected = player.tracks.contains { $0["type"].string == "sub" && $0["selected"].bool == true }
         let off = PlayerChoice(id: "off", title: "关闭字幕", chosen: !selected) { act("setSubtitleStream", [.number(-1)]) }
-        let served = ServerSubtitle.list(player.metadata["media"])
+        let served = ServerTrack.subtitles(player.metadata["media"])
         if served.isEmpty { return [off] + trackChoices("sub", method: "setSubtitleStream") }
         // Files the viewer brought are mpv's alone.
         let own = player.tracks.filter { $0["type"].string == "sub" && $0["external-filename"].string?.hasPrefix("file:") == true }
         return [off] + served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: false) { player.selectServerSubtitle(stream.id) } }
             + own.enumerated().map { trackChoice($1, $0, "setSubtitleStream", name: "导入的字幕") }
+    }
+    private var audioChoices: [PlayerChoice] {
+        let served = ServerTrack.audio(player.metadata["media"])
+        return served.isEmpty ? trackChoices("audio", method: "setAudioStream")
+            : served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: false) { player.selectServerAudio(stream.id) } }
     }
     private func trackChoices(_ type: String, method: String) -> [PlayerChoice] {
         player.tracks.filter { $0["type"].string == type }.enumerated().map { trackChoice($1, $0, method, name: type == "audio" ? "音轨" : "字幕") }

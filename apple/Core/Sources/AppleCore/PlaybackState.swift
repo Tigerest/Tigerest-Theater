@@ -35,15 +35,18 @@ public enum PlaybackContract {
         return "视频提前结束了，还剩约 \(max(1, Int(((duration - position) / 60).rounded()))) 分钟。可能是网络或服务器中断，重新打开可以接着看"
     }
 }
-/// A subtitle of the server's list for this video, files beside it included. The page loads the one that is asked for.
-public struct ServerSubtitle: Equatable, Identifiable, Sendable {
+/// A sound track or a subtitle of the server's list for this video, files beside it included. The page
+/// is asked for one of them: it knows whether that takes a new stream, and keeps the choice for the next video.
+public struct ServerTrack: Equatable, Identifiable, Sendable {
     public let id: Int
     public let title: String
-    public static func list(_ media: JSONValue) -> [ServerSubtitle] {
-        (media["subtitleStreams"].array ?? []).compactMap { stream in
+    public static func subtitles(_ media: JSONValue) -> [ServerTrack] { list(media["subtitleStreams"], unnamed: "字幕") }
+    public static func audio(_ media: JSONValue) -> [ServerTrack] { list(media["audioStreams"], unnamed: "音轨") }
+    private static func list(_ streams: JSONValue, unnamed: String) -> [ServerTrack] {
+        (streams.array ?? []).compactMap { stream in
             guard let index = stream["index"].number.flatMap({ Int(exactly: $0) }), index >= 0 else { return nil }
             let title = stream["title"].string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return ServerSubtitle(id: index, title: title.isEmpty ? "字幕" : title)
+            return ServerTrack(id: index, title: title.isEmpty ? unnamed : title)
         }
     }
 }

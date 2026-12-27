@@ -17,7 +17,8 @@ struct RootView: View {
             // Behind everything: the floating window needs its layer in the app's window, also between two episodes.
             PictureInPictureSurface(view: model.player.pictureInPicture.view).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             #endif
-            Color(red: 0.035, green: 0.045, blue: 0.065).ignoresSafeArea()
+            // The ground of the client's own pages: seen beside them, under the clock and the home indicator.
+            Color(.sRGB, red: 16 / 255, green: 19 / 255, blue: 26 / 255).ignoresSafeArea()
             if model.server != nil { LibraryPresentation(host: model.web, player: model.player).id(model.profiles.currentID).ignoresSafeArea(edges: .bottom) }
             if model.server == nil { OnboardingView(model: model) }
             if model.loading && model.connectionFailure == nil { ConnectingOverlay(model: model) }
