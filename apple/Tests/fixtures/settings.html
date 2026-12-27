@@ -62,9 +62,13 @@ setInterval(()=>{
   const inset=getComputedStyle(document.getElementById('inset')),edge=name=>Math.round(parseFloat(inset['padding'+name])||0);
   const shown=[...window_.querySelectorAll('button,input,select,h1,h2,h3,.tgs-setting')].map(node=>node.getBoundingClientRect()).filter(box=>box.width>0&&box.height>0);
   const close=window_.querySelector('.tgs-close').getBoundingClientRect();
-  const wide=[...window_.querySelectorAll('.tgs-dialog,.tgs-content,.tgs-nav')].map(node=>[node.scrollWidth-node.clientWidth,node]).sort((a,b)=>b[0]-a[0])[0],moving=window_.getAnimations({subtree:true}).some(one=>one.playState==='running'),over=moving?0:Math.max(0,wide?.[0]||0); // pages slide inside the window, clipped
-  if(over>(seen?.over||0)){const edge=wide[1].getBoundingClientRect().right,out=[...wide[1].querySelectorAll('*')].filter(node=>node.getBoundingClientRect().right>edge+1).at(-1);
-   widest=wide[1].className+' ← '+(out?.className||out?.tagName||'?')+' '+(out?.textContent||'').trim().slice(0,20)+' 动画'+(out?.closest('.tgs-dialog')?.getAnimations({subtree:true}).length||0);}
+  // Nothing reaches beyond the window's edge once it is at rest (pages slide inside it, clipped, and its glow
+  // is wider on purpose), and what scrolls up and down does not scroll sideways.
+  const moving=window_.getAnimations({subtree:true}).some(one=>one.playState==='running'),border=innerWidth+1;
+  const beyond=moving?[]:[...window_.querySelectorAll('.tgs-dialog *')].map(node=>[Math.round(node.getBoundingClientRect().right-border),node]).filter(([by,node])=>by>0&&node.getClientRects().length&&!node.closest('.tgs-filters,[data-scrolls]'));
+  const sideways=moving?0:Math.max(0,...[...window_.querySelectorAll('.tgs-content,.tgs-nav')].map(node=>node.scrollWidth-node.clientWidth));
+  const over=Math.max(sideways,...beyond.map(([by])=>by));
+  if(over>(seen?.over||0)&&beyond.length)widest=beyond.sort((a,b)=>b[0]-a[0])[0][1].className||'?';
   seen={top:Math.round(close.top),left:Math.round(Math.min(...shown.map(box=>box.left))),right:Math.round(innerWidth-Math.max(...shown.map(box=>box.right))),
    inset:['Top','Right','Bottom','Left'].map(edge),over:Math.max(seen?.over||0,over),width:innerWidth};
  }

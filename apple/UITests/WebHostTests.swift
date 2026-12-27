@@ -439,21 +439,21 @@ extension WebHostTests {
 extension WebHostTests {
     @MainActor func testQueueSelectionUsesWebPlaylistId() {
         let app = openQueueFixture()
-        XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第一项").waitForExistence(timeout: 10))
         app.buttons["下一集"].tap()
-        XCTAssertTrue(app.staticTexts["重复媒体第二项"].waitForExistence(timeout: 10), "换集须通过共享 inputPlugin 真正加载另一播放列表项")
+        XCTAssertTrue(titled(app, "重复媒体第二项").waitForExistence(timeout: 10), "换集须通过共享 inputPlugin 真正加载另一播放列表项")
         app.buttons["上一集"].tap()
-        XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第一项").waitForExistence(timeout: 10))
         app.buttons["选集"].tap()
         XCTAssertTrue(app.buttons["S01E01 · 第一项"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["S01E02 · 重复媒体第二项"].exists)
         app.buttons["S02E03 · 跨季第三项"].tap()
-        XCTAssertTrue(app.staticTexts["跨季第三项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "跨季第三项").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["下一集"].isEnabled, "末项不能继续向后跳转")
         app.buttons["上一集"].tap()
-        XCTAssertTrue(app.staticTexts["重复媒体第二项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "重复媒体第二项").waitForExistence(timeout: 10))
         app.buttons["上一集"].tap()
-        XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第一项").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["上一集"].isEnabled, "首项不能继续向前跳转")
     }
 
@@ -462,7 +462,7 @@ extension WebHostTests {
     /// them in the same order. Fixture: verifySeasonQueue.
     @MainActor func testContinuingAShowListsItsWholeSeason() {
         let app = openQueueFixture("验证整季选集")
-        XCTAssertTrue(app.staticTexts["第4集标题"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第4集标题").waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["上一集"].isEnabled, "前面还有看过的集")
         app.buttons["选集"].tap()
         XCTAssertTrue(app.buttons["S01E01 · 第1集标题"].waitForExistence(timeout: 5), app.debugDescription)
@@ -470,13 +470,13 @@ extension WebHostTests {
         XCTAssertEqual(listed.map { String($0.prefix(6)) }, (1...6).map { "S01E0\($0)" }, listed.joined(separator: " | "))
         keep(app, "整季选集")
         app.buttons["S01E02 · 第2集标题"].tap()
-        XCTAssertTrue(app.staticTexts["第2集标题"].waitForExistence(timeout: 10), "点前面的集要能播")
+        XCTAssertTrue(titled(app, "第2集标题").waitForExistence(timeout: 10), "点前面的集要能播")
         app.buttons["上一集"].tap()
-        XCTAssertTrue(app.staticTexts["第1集标题"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第1集标题").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["上一集"].isEnabled, "第一集前面没有了")
         for n in 2...6 {
             app.buttons["下一集"].tap()
-            XCTAssertTrue(app.staticTexts["第\(n)集标题"].waitForExistence(timeout: 10), "下一集按同一个顺序走到第 \(n) 集")
+            XCTAssertTrue(titled(app, "第\(n)集标题").waitForExistence(timeout: 10), "下一集按同一个顺序走到第 \(n) 集")
         }
         XCTAssertFalse(app.buttons["下一集"].isEnabled, "最后一集后面没有了")
     }
@@ -548,7 +548,7 @@ extension WebHostTests {
 
     @MainActor func testEpisodeMenuWorksDuringPlayback() {
         let app = openQueueFixture()
-        XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第一项").waitForExistence(timeout: 10))
         app.buttons["播放"].tap()
         app.buttons["选集"].tap()
         let episode = app.buttons["S01E02 · 重复媒体第二项"]
@@ -558,12 +558,12 @@ extension WebHostTests {
         XCTAssertTrue(episode.exists, "选择期间不能被控制栏自动隐藏收掉")
         XCTAssertFalse(statusBarContent.exists, "选集浮层也不能露出系统顶栏")
         episode.tap()
-        XCTAssertTrue(app.staticTexts["重复媒体第二项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "重复媒体第二项").waitForExistence(timeout: 10))
     }
 
     @MainActor func testPlaybackHidesStatusBarUntilExit() {
         let app = openQueueFixture()
-        XCTAssertTrue(app.staticTexts["第一项"].waitForExistence(timeout: 10))
+        XCTAssertTrue(titled(app, "第一项").waitForExistence(timeout: 10))
         XCTAssertTrue(statusBarContent.waitForNonExistence(timeout: 5), "暂停及 OSD 显示时也应隐藏系统顶栏")
         app.buttons["播放"].tap()
         XCTAssertTrue(statusBarContent.waitForNonExistence(timeout: 5))
@@ -624,6 +624,10 @@ extension WebHostTests {
             .descendants(matching: .any).matching(NSPredicate(format: "label != ''")).firstMatch
     }
 
+    /// The player's title: the show and the number stand before the name.
+    @MainActor private func titled(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@ OR label ENDSWITH %@", name, " · " + name)).firstMatch
+    }
     @MainActor private func openQueueFixture(_ button: String = "验证选集") -> XCUIApplication {
         continueAfterFailure = false
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
