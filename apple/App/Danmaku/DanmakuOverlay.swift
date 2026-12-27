@@ -72,7 +72,7 @@ struct DanmakuOverlay<Player: ObservableObject & DanmakuPlaybackState>: UIViewRe
         images.setObject(image,forKey:id,cost:image.cgImage.map{$0.bytesPerRow*$0.height} ?? 0);return image
     }
     fileprivate func drawFrame() {
-        guard let repository,let player,repository.enabled,player.active,bounds.width>0 else {clearLayers();return}
+        guard let repository,let player,repository.enabled,player.active,!player.opening,bounds.width>0 else {clearLayers();return}
         #if PLAYBACK_VALIDATION
         let traceStart = CACurrentMediaTime()
         defer { PlaybackPerformanceTrace.recordDanmakuFrame(host: traceStart, duration: CACurrentMediaTime() - traceStart, visible: labels.count) }

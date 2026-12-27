@@ -831,6 +831,13 @@ extension WebHostTests {
         app.buttons["音轨"].tap()
         XCTAssertTrue(app.buttons["国语 AAC"].waitForExistence(timeout: 5) && app.buttons["国语 AAC"].isSelected, app.debugDescription)
         app.buttons["完成"].firstMatch.tap()
+        // A file that the server does not have: subtitles are off then, and it is said.
+        choose("字幕", "English (SRT)", in: "字幕")
+        XCTAssertTrue(app.staticTexts["字幕加载失败，可以在菜单里重新选择"].waitForExistence(timeout: 8), app.debugDescription)
+        app.buttons["字幕"].tap()
+        XCTAssertTrue(app.buttons["关闭字幕"].waitForExistence(timeout: 5) && app.buttons["关闭字幕"].isSelected, app.debugDescription)
+        XCTAssertFalse(app.buttons["English (SRT)"].isSelected)
+        app.buttons["完成"].firstMatch.tap()
         choose("字幕", "关闭字幕", in: "字幕")
         choose("倍速", "1.5×", in: "播放速度")
         app.buttons["更多"].tap()

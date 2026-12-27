@@ -65,12 +65,13 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
     func close() { if let handle { self.handle = nil; mpv_terminate_destroy(handle) } }
     private func check(_ code: Int32, operation: String = "初始化") throws { if code < 0 { throw MPVFailure(operation:operation,code:code) } }
     var sourceAspect: Double { PlaybackContract.sourceAspect(number: number) }
-    func command(_ args: [String]) throws {
+    /// Commands run beside the player. One with a `reply` of its own that fails later says so in `failedReply`.
+    func command(_ args: [String], reply: UInt64 = 0) throws {
         guard let handle else { throw CoreError.invalidRequest }
         let strings = args.map { strdup($0) }
         defer { strings.forEach { free($0) } }
         var pointers = strings.map { UnsafePointer<CChar>($0) } + [nil]
-        try check(mpv_command_async(handle, 0, &pointers))
+        try check(mpv_command_async(handle, reply, &pointers))
     }
     func set(_ name: String, _ value: String) throws {
         guard let handle else { throw CoreError.invalidRequest }
@@ -127,12 +128,14 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
         default: return .null
         }
     }
+    private(set) var failedReply: UInt64 = 0
     enum Event { case loaded, restarted, ended, failed }
     func events() -> [Event] {
         guard let handle else { return [] }
         var result: [Event] = []
         for _ in 0..<64 {
             guard let event = mpv_wait_event(handle, 0)?.pointee, event.event_id != MPV_EVENT_NONE else { break }
+            if event.event_id == MPV_EVENT_COMMAND_REPLY, event.error < 0, event.reply_userdata != 0 { failedReply = event.reply_userdata }
             if event.event_id == MPV_EVENT_FILE_LOADED { result.append(.loaded) }
             if event.event_id == MPV_EVENT_PLAYBACK_RESTART { result.append(.restarted) }
             if event.event_id == MPV_EVENT_END_FILE, let data = event.data {

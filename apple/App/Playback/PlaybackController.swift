@@ -109,13 +109,18 @@ import AppleCore
     private func emit(_ name: String, _ args: [JSONValue] = []) { model.bridge.emit("player", name, args) }
     private func track(_ name: String, _ value: JSONValue) throws {
         let text = value.string ?? String(Int(value.number ?? -1))
+        if name == "sid" { subtitleRequest &+= 1; subtitleBrought = false }
         if name == "sid", text.hasPrefix("#,") {
-            let url = String(text.dropFirst(2))
-            do { try validateMedia(url); try engine?.command(["sub-add", url, "select"]) } catch {
-                // The one before it would stay on under the name of this one.
-                try? engine?.set("sid", "no"); mark(audio: false, -1); throw error
-            }
+            let url = String(text.dropFirst(2)); try validateMedia(url); try engine?.command(["sub-add", url, "select"], reply: subtitleRequest)
         } else { try engine?.set(name, PlaybackContract.track(text)) }
+    }
+    /// A file of subtitles is fetched beside the video. The newest one asked for tells here that it could not be had.
+    private var subtitleRequest: UInt64 = 0, subtitleBrought = false
+    private func subtitleFailed(_ engine: MPVEngine) {
+        subtitleRequest &+= 1
+        // The one before a file of the viewer's stays on; before one of the server's, it would stay under the name of that.
+        if subtitleBrought { say("这个字幕文件加载失败"); return }
+        try? engine.set("sid", "no"); mark(audio: false, -1); say("字幕加载失败，可以在菜单里重新选择")
     }
     private func mark(audio: Bool, _ index: Int) { objectWillChange.send(); metadata = ServerTrack.marked(metadata, audio: audio, index: index) }
     private func validateMedia(_ address: String) throws {
@@ -220,7 +225,7 @@ import AppleCore
         case "setAudioStream": audio = arg(0); if loaded { try track("aid", audio) }
         case "setSubtitleStream":
             subtitle = arg(0)
-            if loaded { do { try track("sid", subtitle) } catch { say("字幕加载失败，可以在菜单里重新选择"); throw error } }
+            if loaded { try track("sid", subtitle) }
         // Whoever chose it, a menu here or another device: the page tells what it has switched to. That alone moves the mark.
         case "trackChosen":
             if let kind = arg(0).string, ["Audio", "Subtitle"].contains(kind), let index = arg(1).number.flatMap({ Int(exactly: $0) }) { mark(audio: kind == "Audio", index) }
@@ -306,6 +311,7 @@ import AppleCore
             case .failed: fail("无法播放此媒体，请检查格式和网络"); return
             }
         }
+        if engine.failedReply == subtitleRequest, subtitleRequest != 0 { subtitleFailed(engine) }
         if engine.flag("eof-reached") { finish(generation); return }
         let nextPaused = engine.flag("pause"), nextDuration = engine.number("duration"), nextRate = engine.number("speed")
         if nextPaused != paused {
@@ -465,7 +471,8 @@ import AppleCore
     func selectBitrate(_ value: Int) { priorBitrate = askedBitrate; askedBitrate = value; model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(value))]) }
     /// Subtitles from a file of the viewer's, listed under its own name.
     func addSubtitle(_ file: URL, name: String) throws {
-        try validateMedia(file.absoluteString); try engine?.command(["sub-add", file.absoluteString, "select", name])
+        try validateMedia(file.absoluteString); subtitleRequest &+= 1; subtitleBrought = true
+        try engine?.command(["sub-add", file.absoluteString, "select", name], reply: subtitleRequest)
     }
     /// iOS has taken the page's process. Its settings window over the video is gone with it, and what it would
     /// choose, mpv chooses from its own tracks until the next video.

@@ -26,4 +26,7 @@ import AppleCore
     var position: Double { get }
     var rate: Double { get }
     var danmakuEpoch: UInt64 { get }
+    /// The file is not open yet: `position` is where it will begin, and there is no picture to draw over.
+    var opening: Bool { get }
 }
+extension DanmakuPlaybackState { var opening: Bool { false } }
