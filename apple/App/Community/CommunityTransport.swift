@@ -70,9 +70,10 @@ final class NoRedirectSession: NSObject, URLSessionTaskDelegate {
             tasks[id] = nil; model.bridge.emit("system", "communityResponse", [.string(id), result])
         }
     }
-    func data(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+    /// `redirects`: hand a redirect back unfollowed instead of refusing it.
+    func data(_ request: URLRequest, limit: Int, redirects: Bool = false) async throws -> (Data, HTTPURLResponse) {
         let (bytes, response) = try await http.bytes(for: request)
-        guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode), response.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
+        guard let response = response as? HTTPURLResponse, redirects || !(300..<400).contains(response.statusCode), response.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
         var data = Data()
         for try await byte in bytes { guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }; data.append(byte) }
         return (data, response)

@@ -50,6 +50,14 @@ import AppleCore
     /// A jump that takes longer than a moment: the picture stands still, and says why.
     @Published private(set) var seekingSlowly = false
     private var seekingSince: Double?, pausedSince: Double?, resumeAskedAt: Double?, justLoaded = false
+    /// Whether the pause is the room's, that waits for somebody, and not this viewer's; nil until the page has said.
+    private var roomWaits: Bool?, roomAskedAt = -Double.infinity
+    private func askWhetherTheRoomWaits(at uptime: Double) {
+        roomAskedAt = uptime
+        model.web.view.evaluateJavaScript("Boolean(window.TigerestWatch?.waiting?.())") { [weak self] waits, _ in
+            if let self, self.pausedSince != nil { self.roomWaits = waits as? Bool ?? false }
+        }
+    }
     /// The page's settings window is open over the paused video, which waits behind it.
     @Published private(set) var settingsShown = false
     /// Shown once per media when the VO reports its target colorspace.
@@ -85,6 +93,10 @@ import AppleCore
             let target = command.addTarget { [weak self] _ in Task { @MainActor in _ = try? self?.dispatch(method, []) }; return .success }
             remoteTargets.append((command, target))
         }
+        // A headset with one button sends neither play nor pause.
+        remoteTargets.append((center.togglePlayPauseCommand, center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in if let self { _ = try? self.dispatch(self.paused ? "play" : "pause", []) } }; return .success
+        }))
         bind(center.playCommand, "play"); bind(center.pauseCommand, "pause"); bind(center.stopCommand, "stop")
         remoteTargets.append((center.changePlaybackPositionCommand, center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
@@ -172,7 +184,12 @@ import AppleCore
         case "pause": endTemporarySpeed(); state.userPaused(); interruptionIntent = nil; try engine?.set("pause", "yes")
         case "play":
             // Another app may have taken the sound while this one was paused; without the session both would play.
-            if engine != nil { try? AVAudioSession.sharedInstance().setActive(true) }
+            if engine != nil {
+                do { try AVAudioSession.sharedInstance().setActive(true) }
+                catch let error as NSError where error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue {
+                    say("正在通话，挂断后再播放"); return .bool(false)
+                } catch { model.diagnostics.record("warning", "Audio session: \(error.localizedDescription)") }
+            }
             try engine?.set("pause", "no")
         case "seekTo": try engine?.command(["seek", String(try PlaybackContract.seconds(arg(0).number ?? 0)), "absolute+exact"]); watchdog = PlaybackWatchdog()
         case "setPlaybackRate": endTemporarySpeed(); try engine?.set("speed", String(try PlaybackContract.rate(arg(0).number ?? 1000)))
@@ -290,7 +307,9 @@ import AppleCore
         let uptime = ProcessInfo.processInfo.systemUptime
         // The screen stays on for a video that plays, and for two minutes of a pause.
         pausedSince = paused ? pausedSince ?? uptime : nil
-        let awake = pausedSince.map { uptime - $0 < 120 } ?? true
+        let rests = pausedSince.map { uptime - $0 >= 120 } ?? false
+        if !rests { roomWaits = nil; roomAskedAt = -.infinity } else if uptime - roomAskedAt > 20 { askWhetherTheRoomWaits(at: uptime) }
+        let awake = !rests || roomWaits != false
         if presented, UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
         seekingSince = loaded && engine.flag("seeking") ? seekingSince ?? uptime : nil
         let slowly = seekingSince.map { uptime - $0 > 0.4 } ?? false
@@ -388,15 +407,21 @@ import AppleCore
     func turnAway() {
         guard turnedAway == nil, active else { return }
         let resume = !paused
-        emit("backgrounded")
+        // Told before the pause: a room goes on without this viewer instead of stopping with them.
+        model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(true)")
         try? dispatch("pause", [])
         turnedAway = (resume, state.pauseIntent)
     }
     func turnBack() {
         guard let away = turnedAway else { return }
         turnedAway = nil
-        emit("foregrounded")
-        if away.resume, active, away.intent == state.pauseIntent, UIApplication.shared.applicationState == .active { try? dispatch("play", []) }
+        let generation = state.generation
+        model.web.view.evaluateJavaScript("Boolean(window.TigerestWatch?.covered?.(false))") { [weak self] timed, _ in
+            // In a room the page starts the video again, at the room's place.
+            guard let self, (timed as? Bool) != true, away.resume, self.active, self.state.generation == generation,
+                  away.intent == self.state.pauseIntent, UIApplication.shared.applicationState == .active else { return }
+            _ = try? self.dispatch("play", [])
+        }
     }
     /// The settings of the client over the paused video, as on Android. The page owns the window and says
     /// when it closes (`setVideoOnlyMode`); a page that cannot open it leaves the video where it is.
@@ -422,7 +447,8 @@ import AppleCore
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
-        message = nil; opening = false; seekingSlowly = false; seekingSince = nil; turnedAway = nil; resumeAskedAt = nil
+        message = nil; opening = false; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
+        if turnedAway != nil { turnedAway = nil; model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(false)") }
         // Held to the end, the finger's speed must not become the page's, which the next one starts with.
         if let usual = temporary.end() { emit("playbackRateChanged", [.number(usual)]) }
         if settingsShown { settingsShown = false; model.web.view.evaluateJavaScript("window.tigerestPlayerSettings?.close()") }
@@ -829,7 +855,12 @@ import AppleCore
         guard let engine else { return }
         let mode = model.settings.get("video", "aspect").string ?? "normal"
         guard mode != "custom" else { return }
-        let sourceAspect = engine.number("video-params/aspect")
+        // The file's own shape. video-params has an override in it already: asked for again, 4:3 made 16:9 would go back.
+        var sourceAspect = engine.number("video-dec-params/aspect")
+        if sourceAspect <= 0 {
+            let height = engine.number("current-tracks/video/demux-h"), pixel = engine.number("current-tracks/video/demux-par")
+            sourceAspect = height > 0 ? engine.number("current-tracks/video/demux-w") / height * (pixel > 0 ? pixel : 1) : 0
+        }
         let force = mode == "force_4_3" ? "4:3" : (mode == "force_16_9" || (mode == "force_16_9_if_4_3" && abs(sourceAspect - 4 / 3) < 0.1) ? "16:9" : "no")
         try engine.set("video-unscaled", mode == "noscaling" ? "yes" : "no")
         try engine.set("video-aspect-override", force)

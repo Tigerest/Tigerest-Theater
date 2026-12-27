@@ -144,12 +144,18 @@ import AppleCore
     func checkServer(_ input: String, timeout: TimeInterval = 5) async throws -> ServerAddress {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let canonical = ServerHistory.canonicalAddress(value.contains("://") ? value : "http://" + value) else { throw CoreError.invalidAddress }
-        let address = try ServerAddress(canonical)
-        var request = URLRequest(url: address.endpoint("System/Info/Public"))
+        return try await identified(ServerAddress(canonical), timeout: timeout)
+    }
+    /// The address the server answers at: the one given, or its https one where the same host sends http.
+    private func identified(_ address: ServerAddress, timeout: TimeInterval, followed: Bool = false) async throws -> ServerAddress {
+        var request = URLRequest(url: address.endpoint(ServerCheck.who))
         request.timeoutInterval = timeout
-        let (body, response) = try await community.data(request, limit: 65536)
-        let info = try JSONDecoder().decode(JSONValue.self, from: body)
-        guard response.statusCode == 200, info["Id"].string != nil || info["Version"].string != nil else { throw URLError(.badServerResponse) }
+        let (body, response) = try await community.data(request, limit: 65536, redirects: true)
+        if (300..<400).contains(response.statusCode) {
+            guard !followed, let asked = request.url else { throw ServerCheck.Problem("这个地址会转到别处，请填写服务器自己的地址") }
+            return try await identified(ServerCheck.secured(asked: asked, location: response.value(forHTTPHeaderField: "Location")), timeout: timeout, followed: true)
+        }
+        try ServerCheck.identify(status: response.statusCode, body: body)
         return address
     }
     func connectDedicated(replacing: String? = nil) async throws {

@@ -127,7 +127,9 @@ import AppleCore
         webBack()
     }
     func webBack() {
-        view.evaluateJavaScript(Self.backScript) { [weak self] handled, _ in
+        // A page of the server's own that a native page opened was reached without a touch in the web view, and
+        // WebKit's way back may pass over such steps: the page's own router is asked first.
+        view.evaluateJavaScript("(" + Self.backScript + ") || window.TigerestNativePages?.stepBack?.() === true") { [weak self] handled, _ in
             guard (handled as? Bool) != true, let view = self?.view, view.canGoBack else { return }
             view.goBack()
         }
