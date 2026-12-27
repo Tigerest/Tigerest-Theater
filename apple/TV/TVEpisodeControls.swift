@@ -1,4 +1,5 @@
 import SwiftUI
+import AppleCore
 
 struct TVEpisodeControls: View {
     @ObservedObject var model: TVAppModel
