@@ -89,10 +89,21 @@ Row {
     Press {
         id: person
         objectName: "bar-account"
-        width: 36; height: 36; anchors.verticalCenter: parent.verticalCenter
-        tip: "账户与更多菜单"; focusPolicy: Qt.TabFocus
+        // Where the button of the update has no room, its dot is here: this menu leads to it.
+        readonly property bool dot: tools.compact && !!(tools.bar.update && tools.bar.update.shown && tools.bar.update.actionable)
+        width: 36; height: 36; reach: [4, 4, 4, 4]; anchors.verticalCenter: parent.verticalCenter
+        tip: "账户与更多菜单" + (dot ? "，" + (tools.bar.update.label || "客户端更新") : ""); focusPolicy: Qt.TabFocus
         background: Picture { radius: 18; color: person.hot ? "#33ffffff" : "#18ffffff"; line: "#40ffffff"; source: tools.session.avatar || "" }
-        contentItem: Item { Icon { visible: !person.background.ready; anchors.centerIn: parent; width: 20; height: 20; name: "person"; color: Theme.tool } }
+        contentItem: Item {
+            Icon { visible: !person.background.ready; anchors.centerIn: parent; width: 20; height: 20; name: "person"; color: Theme.tool }
+            Rectangle {
+                objectName: "bar-account-dot"
+                x: parent.width - width; y: 0; width: 10; height: 10; radius: 5; color: Theme.unread
+                border { width: 2; color: "#171b24" }
+                scale: person.dot ? 1 : 0; visible: scale > 0
+                Behavior on scale { NumberAnimation { duration: Theme.time(320, "move"); easing.type: Easing.OutBack } }
+            }
+        }
         onClicked: tools.account()
     }
 }

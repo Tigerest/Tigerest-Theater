@@ -19,6 +19,7 @@ FocusScope {
     readonly property real tall: headHeight + 10 + Math.min(reading ? fits : items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
     readonly property bool hovered: over.hovered
     signal opened(var entry, Item art)
+    signal menuWanted(var entry, Item line, point at)
     signal week()
 
     // Not `items`: a handler runs before what is bound to its property is worked out again, so that would be what was told before.
@@ -42,7 +43,7 @@ FocusScope {
         Picture { id: sticker; x: -4; width: 34; height: 34; y: Math.round((parent.height - height) / 2) + 2; source: "qrc:/web-client/extension/home-art/tv.png"; contain: true; mipmap: true }
         Label { id: name; x: sticker.x + sticker.width + 9; height: parent.height + 4; text: today.data_.title || "今日放送"; font.pixelSize: today.phone ? 17 : Theme.size.today; weight: Font.Bold; Accessible.role: Accessible.Heading; Accessible.name: text }
         Label { x: name.x + name.width + 12; width: Math.min(implicitWidth, all.x - x - 4); height: name.height + (name.font.pixelSize - 13) * .34; text: today.data_.date || ""; color: Theme.muted; font.pixelSize: Theme.width <= 1280 ? 12 : 13; visible: width > 40 }
-        Pill { id: all; objectName: "today-week"; anchors.right: parent.right; anchors.rightMargin: -8; y: Math.round((parent.height + 4 - height) / 2); height: 38; side: 9; look: "quiet"; letter: 14; spacing: 3; tail: "next"; text: today.data_.more || "整周"; tip: "查看整周时间表"; onClicked: today.week() }
+        Pill { id: all; objectName: "today-week"; anchors.right: parent.right; anchors.rightMargin: -8; y: Math.round((parent.height + 4 - height) / 2); height: 38; reach: [4, 4, 8, 2]; side: 9; look: "quiet"; letter: 14; spacing: 3; tail: "next"; text: today.data_.more || "整周"; tip: "查看整周时间表"; onClicked: today.week() }
     }
 
     // ---- The list

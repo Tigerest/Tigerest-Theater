@@ -99,7 +99,8 @@ FocusScope {
         const ids = one.tabs.map(tab => tab.id);
         tabIds = same("tabIds", ids);
         if (one.tabs.some(tab => !tab.call && !paneIds.includes(tab.id))) paneIds = paneIds.concat(ids.filter(id => !paneIds.includes(id)));
-        if (!tab || !ids.includes(tab)) { const first = one.tabs.find(tab => !tab.call); if (first) pick(first.id) }
+        if (place && tab !== place.tab && ids.includes(place.tab)) { visited = ({}); pick(place.tab) }
+        else if (!tab || !ids.includes(tab)) { const first = one.tabs.find(tab => !tab.call); if (first) pick(first.id) }
     }
     property var tabIds: []
     property var paneIds: ["episodes", "chapters", "cast", "facts", "related"]      // of those there may be; made when they are looked at
@@ -201,7 +202,9 @@ FocusScope {
         if (last["work.seasons"] && !seasons) hearSeasons(last["work.seasons"]);
         if (last["work.next"] && !next) hearNext(last["work.next"]);
         if (last["work.episodes"] && !episodes) hearEpisodes(last["work.episodes"]);
-        if (faster) get();                         // what was told of this view before its word came is not told again
+        // What was told of this view before its word came is not told again; and of one that was seen before only what is new
+        // is told: a page that was made anew on the way back asks for the whole.
+        if (faster || !told && !card && (view.isBack || view.isRestored)) get();
     }
     property var viewBefore
     onViewChanged: {
@@ -315,6 +318,7 @@ FocusScope {
 
     // ---- Episodes --------------------------------------------------------------------------------
     function season(id, again) {
+        if (place && id !== place.season) place = null;
         if (!id && !again || !again && id === reading || !again && !reading && seasons && id === seasons.selected && !failedSeason) return;
         reading = id; failedSeason = false; missed = "";
         Ui.call("work.season", id ? {view: view.viewId, season: id} : {view: view.viewId}, ok => { if (page.reading !== id) return; page.reading = ""; if (!ok) { if (Object.keys(page.rows).length) Ui.say("这一季没有读到，请再试一次"); else { page.failedSeason = true; page.missed = id } } });
@@ -331,6 +335,7 @@ FocusScope {
     function find(id) {
         const at = pane.item ? pane.item.ids.indexOf(id) : -1;
         if (at < 0) return;
+        place = null;
         const y = pane.item.start + pane.item.yOf(at), here = Math.max(0, y - stuckAt - Math.max(40, (scroll.height - stuckAt - pane.item.cellHigh) * .35));
         pane.item.at = at;
         // A long way is not travelled in full: the last stretch of it is enough.
@@ -374,7 +379,7 @@ FocusScope {
     function adopts(to) { return now.type === "Episode" && to.itemType === "Episode" && to.itemId !== itemId && !!rows[to.itemId] }
     function adopt(to) {
         const row = rows[to.itemId], from = to.card && to.card.known ? to.card : {id: row.id, type: "Episode", title: row.title || row.name, picture: row.picture, known: knownOf(row)};
-        unfold(false, true);
+        unfold(false, true); place = null;
         holds = Theme.motion !== Kit.Off && !busy; swaps = holds;
         coming.stop(); clock = whole;
         told = null; next = null; nextTold = false; wish = ({}); waiting = ""; asked = ""; early = false; lost = false; slow = false; reading = ""; missed = ""; cameFrom = ""; seen = "";
@@ -422,6 +427,7 @@ FocusScope {
         const what = now.tabs.find(one => one.id === id);
         if (!what) return;
         if (what.call) { Ui.call(what.call[0], what.call[1]); return }
+        place = null;
         if (id === tab) { if (scroll.contentY > stuckFrom) scroll.glideTo(stuckFrom); return }
         // The new part begins under the tabs, wherever the one before had been read to.
         if (scroll.contentY > stuckFrom) scroll.jumpTo(stuckFrom);
@@ -448,8 +454,8 @@ FocusScope {
     function enter(how) {
         early = false; swaps = false;
         if (how === "back" && lostKeys) Qt.callLater(Ui.ringAgain, page);
-        if (how === "back") { coming.stop(); clock = whole; fadeWords(0, 250); return }
-        leaving.stop(); faded = 0;
+        if (how === "back") { coming.stop(); clock = whole; if (place) stand(); if (place && scroll.contentY > 0) { leaving.stop(); faded = 1 } else fadeWords(0, 250); return }
+        leaving.stop(); faded = 0; place = null;
         unfold(false, true);
         scroll.jumpTo(0);
         // Opened anew it begins with the first part, as a new page does; the way back finds the one that was left.
@@ -462,7 +468,63 @@ FocusScope {
     NumberAnimation { id: leaving; target: page; property: "faded"; easing.type: Easing.OutQuad }
     function fadeWords(to, ms) { leaving.stop(); if (busy) faded = to; else { leaving.easing.type = to ? Easing.OutQuad : Easing.InQuad; leaving.to = to; leaving.duration = Theme.time(ms); leaving.start() } }
     property bool lostKeys: false
-    function leave() { lostKeys = activeFocus && Window.activeFocusItem.visualFocus === true; Ui.dropMenu(); waiting = ""; early = false; fadeWords(1, 110) }
+    function leave() { lostKeys = activeFocus && Window.activeFocusItem.visualFocus === true; Ui.dropMenu(); waiting = ""; early = false; if (standing.there) place = null; fadeWords(1, 110) }
+
+    // ---- Where it was left -----------------------------------------------------------------------
+    // Only a few pages are kept. The one that is made instead of a page that was given up begins with its part and its
+    // season, at its place: how far below the tabs that was, since what stands above them comes bit by bit. Until all of it
+    // is there the page is long enough for it and its words are not seen (but not for longer than it takes to wonder);
+    // then it holds that place for a while, for whatever still comes above.
+    property var place: null                       // {tab, season, y, below}
+    property real atLeast: 0                       // its height
+    property real tabsStood: 0                     // where the tabs were when it was last in sight: out of sight the lines above them have no height
+    onStuckFromChanged: if (visible) { tabsStood = stuckFrom; if (place) stand() }
+    function leftAt() { return place && !standing.there ? place : {tab: tab, season: episodes ? episodes.season : "", y: Math.min(scroll.contentY, tabsStood), below: Math.max(0, scroll.contentY - tabsStood)} }
+    // Whoever moves the page meanwhile is left alone. Before it is read the place goes along, or the page would end above it.
+    function stand() {
+        if (standing.there && (scroll.moving || scroll.contentY !== standing.y)) { place = null; return }
+        if (scroll.moving) { place.y = scroll.contentY; place.below = Math.max(0, scroll.contentY - stuckFrom); standing.rounds = Math.max(39, standing.rounds); return }      // and its words are seen
+        const y = place.below > 0 ? stuckFrom + place.below : Math.min(place.y, stuckFrom);
+        atLeast = standing.there ? 0 : Math.max(atLeast, y + height);
+        if (Math.abs(scroll.contentY - y) > .5) scroll.jumpTo(y);
+        standing.y = scroll.contentY;
+    }
+    // All that the part shows has been read, or cannot be.
+    function allRead() {
+        if (!now.known) return lost;
+        // The web page keeps the season as well, but not for as long.
+        const other = episodes && place.season && episodes.season !== place.season && seasons && seasons.seasons.some(one => one.id === place.season);
+        if (other && !standing.asked && !reading) { standing.asked = true; season(place.season) }
+        if (tab === "episodes") return tab !== place.tab || episodes && !other && !reading || failedSeason;
+        return ((now.tabs.find(one => one.id === tab) || {}).sections || []).every(name => sections[name] && sections[name].state !== "loading");
+    }
+    onPlaceChanged: if (!place) { atLeast = 0; if (faded > 0 && current) fadeWords(0, 250) }
+    Timer {
+        id: standing
+        property int rounds: 0
+        property bool asked: false                 // for the season
+        property bool read: false                  // in the round before: what is laid out with the next frame is there as well
+        property bool there: false
+        property real y: 0
+        interval: 16; repeat: true; running: page.place !== null && page.current && page.visible      // out of sight the tabs are not where they will be
+        onRunningChanged: if (running) { rounds = 0; asked = read = there = false }
+        onTriggered: {
+            ++rounds;
+            const all = there || page.allRead();
+            if (all && page.tab !== page.place.tab) page.place.below = 0;
+            page.stand();
+            if (!page.place) return;
+            if (there) { if (rounds > 120) page.place = null; return }
+            if (all && read || rounds > 600) {
+                there = true; rounds = 0; page.atLeast = 0;
+                if (scroll.contentY > scroll.most) scroll.jumpTo(scroll.most);
+                y = scroll.contentY; page.place.y = y; page.place.below = Math.max(0, y - page.stuckFrom);
+                if (page.place.below > 0 && page.Window.activeFocusItem === head.mainButton) page.toTab(false);       // out of sight it would play at Enter, and an arrow would lead up there
+                page.fadeWords(0, 250);
+            } else if (rounds === 40) page.fadeWords(0, 250);
+            read = all;
+        }
+    }
 
     // ---- Room ------------------------------------------------------------------------------------
     readonly property bool wide: width > 760
@@ -490,7 +552,7 @@ FocusScope {
     }
     // Something came that needs more or less room than was kept for it.
     property real roomBefore: 0
-    onTabsAtChanged: { const was = roomBefore; roomBefore = tabsAt; if (was && !unfolds && told && Math.abs(tabsAt - was) < 260 && !sized && now.known) slide(was + slip - tabsAt) }
+    onTabsAtChanged: { const was = roomBefore; roomBefore = tabsAt; if (was && !unfolds && told && Math.abs(tabsAt - was) < 260 && !sized && now.known && !place) slide(was + slip - tabsAt) }
     property bool sized: false                     // one new size moves them several times, the last ones with the next frame
     onWidthChanged: { sized = true; settling.restart() }
     onHeightChanged: { sized = true; settling.restart() }
@@ -547,7 +609,7 @@ FocusScope {
             opacity: (1 - page.faded) * page.heard
             enabled: !page.silent; visible: !page.silent || page.heard > 0      // out of sight nothing in it breathes or turns
             width: page.width
-            height: tabLine.from + tabLine.height + Math.max(page.height - page.stuckAt - Theme.foot, 26 + (parts.current ? parts.current.height : 0) + 72 + Theme.foot)
+            height: Math.max(page.atLeast, tabLine.from + tabLine.height + Math.max(page.height - page.stuckAt - Theme.foot, 26 + (parts.current ? parts.current.height : 0) + 72 + Theme.foot))
 
             Keys.onPressed: event => { if (page.walk(event.key, event.modifiers)) event.accepted = true }
 

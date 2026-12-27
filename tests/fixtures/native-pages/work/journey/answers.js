@@ -1,7 +1,9 @@
 // A walk through several works in one window: the samples beside this folder, each with a view of its own as the
 // web page would give it. `open` leads to a work (an episode of the show, the film; anything else is the show),
 // `back` to where one came from. A view is told `late` ms after the call, what is known of the work with it.
-var worlds = {}, late = 140;
+// On the way back only its opening and what is new: the rest was told before (work.get tells it again), unless
+// the work or another episode of its show was also seen in another view (shares() in native/workModel.js).
+var worlds = {}, late = 140, all = [];
 ["series", "episode", "movie"].forEach(function (name) { load("../" + name + "/answers.js"); worlds[name] = {answer: answer, start: readJson("../" + name + "/start.json")}; });
 var seq = 1, views = 10, stack = [];
 function copy(data) { return JSON.parse(JSON.stringify(data)); }
@@ -28,15 +30,17 @@ function show(page, back, delay) {
     world.start.forEach(function (one) {
         if (one.topic === "work.episodes" && page.type === "Episode") told(page, one.topic, one.data);
     });
+    var brief = back && !all.some(function (other) { return other !== page && (other.id === page.id || other.type === "Episode" && page.type === "Episode"); });
     world.start.forEach(function (one) {
         at += one.delay || 0;
+        if (brief && one.topic !== "work.open" && one.topic !== "work.change") return;
         if (one.topic.indexOf("work.") === 0) send(one.topic, told(page, one.topic, one.data), at);
     });
     send("view", {seq: ++seq, name: "item", phase: "shown", isBack: back, isRestored: false, viewId: page.view, itemId: page.id, itemType: page.type, params: {id: page.id}}, at + 40);
 }
 function go(id, delay) {
     var type = typeOf(id), page = {view: ++views, id: id, type: type, world: type === "Episode" ? "episode" : type === "Movie" ? "movie" : "series"};
-    stack.push(page);
+    stack.push(page); all.push(page);
     show(page, false, delay);
 }
 function start() { go("show", 0); }

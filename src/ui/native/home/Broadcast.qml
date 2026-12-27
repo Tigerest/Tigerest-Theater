@@ -29,6 +29,10 @@ Press {
         if (previewOnly) host.selectLine(index, modelData.key);
         else host.opened(modelData, art);
     }
+    // By a finger alone, and only where there is a work: with the mouse a line has no menu.
+    HeldMenu { button: line.modelData.id ? line : null }
+    onMenuWanted: at => { if (host && Kit.touchInput && modelData.id) host.menuWanted(modelData, line, at) }
+    readonly property alias picture: art
     onHotChanged: if (host) host.look(index, hot, visualFocus)
     // The keys come to the line the pointer rests on: it is lit already.
     onVisualFocusChanged: if (host && hot && visualFocus) host.look(index, true, true)

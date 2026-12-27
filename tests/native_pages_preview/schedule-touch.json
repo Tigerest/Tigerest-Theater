@@ -1,0 +1,14 @@
+[{"until": "page.shown && field.filled && page.dealing === 2000 && page.intro === 2000", "in": "wall-back"},
+ {"click": "wall-schedule"}, {"until": "page.planned", "in": "wall-back"}, {"until": "week.intro === 2000 && week.settled", "in": "schedule-note"}, {"wait": 500},
+ {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"}, {"wait": 300}, {"shot": "note"},
+ {"eval": "Ui.layer.tipAt.x >= 8 && Ui.layer.tipAt.right <= Theme.width - 8 && Ui.layer.tipAt.width > 200", "is": true},
+ {"fingers": ["schedule-note"]}, {"wait": 60}, {"fingers": []}, {"wait": 200}, {"eval": "Ui.tipFor === null", "is": true},
+ {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
+ {"fingers": [[180, 690]]}, {"wait": 30}, {"eval": "Ui.tipFor === null", "is": true}, {"fingers": []}, {"wait": 200},
+ {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
+ {"size": [420, 700]}, {"wait": 60}, {"eval": "Ui.tipFor === null", "is": true}, {"size": [360, 700]}, {"wait": 100},
+ {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
+ {"eval": "week.goTo(week.today > 3 ? 0 : 6, 0)", "in": "schedule-note"}, {"wait": 30}, {"eval": "Ui.tipFor === null", "is": true}, {"wait": 500},
+ {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
+ {"send": ["view", {"name": "home", "seq": 70, "isBack": true, "phase": "shown"}]}, {"until": "keyNow", "is": "home"}, {"eval": "Ui.tipFor === null", "is": true}
+]

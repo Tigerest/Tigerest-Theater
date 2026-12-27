@@ -45,7 +45,7 @@ Item {
         height: 28; opacity: p; stays: true
         WordLink {
             objectName: "work-back"
-            x: -6; height: parent.height
+            x: -6; height: parent.height; reach: [8, 10, 10, 6]
             width: Math.min(implicitWidth, head.wordsWide)
             implicitWidth: (mark.visible ? Math.max(60, mark.width) : words.implicitWidth) + 30
             tip: mark.visible ? text : ""
@@ -151,7 +151,7 @@ Item {
             x: prose.width + 10
             // On the line of the last words.
             y: Math.round(about.height - prose.lineHeight + prose.baselineOffset - more.baselineOffset) + (head.page.unfolds ? head.page.slip : 0)
-            implicitWidth: 54; implicitHeight: 28; letter: 14; ink: Theme.link
+            implicitWidth: 54; implicitHeight: 28; letter: 14; ink: Theme.link; reach: [10, 14, 4, 2]
             text: head.page.unfolded ? "收起" : "展开"
             onClicked: head.page.unfold(!head.page.unfolded)
             contentItem: Item {
@@ -165,15 +165,17 @@ Item {
         late: 240
         readonly property var all: head.now.directors
         y: about.y + about.height + (visible ? 6 : 0)
-        height: visible ? 26 : 0
+        height: visible ? names.height : 0
         visible: all.length > 0
         transform: [Translate { x: head.page.shift * (1 - directors.p) - 26 * head.page.gone }, Translate { y: head.page.slip }]
-        Row {
-            height: parent.height; spacing: 10
-            Label { height: parent.height; text: "导演"; font.pixelSize: 14; color: Theme.faint }
+        // Names written in letters may be long: what does not fit goes on below.
+        Flow {
+            id: names
+            width: parent.width; spacing: 10
+            Label { height: 26; text: "导演"; font.pixelSize: 14; color: Theme.faint }
             Repeater {
                 model: directors.all.slice(0, 4)
-                WordLink { required property var modelData; required property int index; objectName: "director-" + index; anchors.verticalCenter: parent.verticalCenter; letter: 14; ink: Theme.link; text: modelData.text; onClicked: head.page.run(modelData.call) }
+                WordLink { required property var modelData; required property int index; objectName: "director-" + index; width: Math.min(implicitWidth, names.width); height: 26; reach: [index ? 5 : 10, 4, 5, names.height > 26 ? 5 : 14]; letter: 14; ink: Theme.link; text: modelData.text; onClicked: head.page.run(modelData.call) }
             }
         }
     }
@@ -260,7 +262,7 @@ Item {
         Press {
             id: coming
             objectName: "work-next"
-            x: -10; height: 36; radius: 10; give: .985
+            x: -10; height: 36; radius: 10; give: .985; reach: [4, 4, 10, 4]
             width: Math.min(implicitWidth, head.wordsWide)
             implicitWidth: inside.implicitWidth + 20
             visible: opacity > 0; enabled: last.folder && last.next !== null

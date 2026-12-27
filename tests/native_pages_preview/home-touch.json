@@ -1,0 +1,28 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 8000},
+ {"eval": "(Ui.last.calls = [], Ui.host = new Proxy(nativePages, {get: (host, name) => name === 'call' ? (method, args, done) => { Ui.last.calls.push(method + ' ' + JSON.stringify(args)); return nativePages.call(method, args, done) } : host[name]}), true)", "is": true},
+ {"until": "showing", "is": "anime-0", "in": "hero"}, {"wait": 900},
+
+ {"fingers": [["hero", -60, -10]]}, {"until": "Ui.openMenu !== null"}, {"wait": 200}, {"eval": "Ui.last.calls.splice(0).filter(one => one.startsWith('menu ')).join('|')", "is": "menu {\"id\":\"anime-0\",\"context\":\"resume\"}"},
+ {"fingers": []}, {"wait": 300}, {"eval": "[keyNow, pending, Ui.openMenu !== null].join(' ')", "is": "home  true"}, {"shot": "held"}, {"eval": "handleBack()", "is": true}, {"until": "Ui.openMenu === null"}, {"wait": 300},
+ {"fingers": [["hero", -60, -10]]}, {"fingers": [["hero", 0, -10]], "ms": 300}, {"wait": 700}, {"eval": "Ui.openMenu === null", "is": true}, {"fingers": []}, {"until": "showing", "is": "anime-6", "in": "hero"}, {"wait": 400},
+ {"fingers": [["hero", -60, -10]]}, {"fingers": []}, {"until": "keyNow", "is": "work:anime-6"}, {"until": "flyer.flying", "is": "false"}, {"wait": 300},
+ {"send": ["view", {"name": "home", "seq": 70, "isBack": true, "phase": "shown"}]}, {"until": "keyNow", "is": "home"}, {"until": "flyer.flying", "is": "false"}, {"wait": 300},
+
+ {"eval": "area.jumpTo(today.y - 120)", "in": "hero"}, {"wait": 200}, {"eval": "Ui.last.calls.splice(0).length > 0", "is": true},
+ {"fingers": ["today-anime-1/0"]}, {"until": "Ui.openMenu !== null"}, {"fingers": []}, {"wait": 300}, {"shot": "held-line"},
+ {"eval": "[keyNow, pending, Ui.openMenu !== null, page.todayData.items[1].id, Ui.last.calls.splice(0).filter(one => one.startsWith('menu ')).join('|')].join(' ')", "is": "home  true anime-1 menu {\"id\":\"anime-1\",\"context\":\"card\"}"},
+ {"click": "menu-own-open"}, {"until": "keyNow", "is": "work:anime-1"}, {"until": "flyer.flying", "is": "false"}, {"wait": 300},
+ {"send": ["view", {"name": "home", "seq": 72, "isBack": true, "phase": "shown"}]}, {"until": "keyNow", "is": "home"}, {"until": "flyer.flying", "is": "false"}, {"wait": 300},
+ {"click": "today-anime-1/0", "button": "right"}, {"wait": 500}, {"eval": "Ui.openMenu === null && keyNow === 'home'", "is": true},
+
+ {"eval": "area.jumpTo(keep.y - 200)", "in": "hero"}, {"move": [6, 100]}, {"until": "page.turnsByItself"},
+ {"fingers": ["keep-anime-0"]}, {"fingers": []}, {"until": "chosen", "is": "anime-0", "in": "keep-rail"}, {"until": "showing", "is": "anime-0", "in": "hero"},
+ {"fingers": [["keep-rail", 120, 0]]}, {"fingers": [["keep-rail", -180, 0]], "ms": 200}, {"fingers": []}, {"until": "!rail.moving && rail.offset > 60", "in": "keep-rail"},
+ {"eval": "(Ui.last.at = rail.offset, 1)", "in": "keep-rail"}, {"wait": 7000}, {"eval": "[rail.offset === Ui.last.at, chosen, page.turnsByItself].join(' ')", "is": "true anime-0 false", "in": "keep-rail"},
+ {"eval": "(rail.jumpTo(rail.most), Ui.last.at = rail.offset, fingered.stop(), page.turnsByItself + ' ' + keep.inSight('anime-0'))", "is": "true false", "in": "keep-rail"},
+ {"until": "chosen !== 'anime-0'", "ms": 9000, "in": "keep-rail"}, {"wait": 500}, {"eval": "rail.offset === Ui.last.at", "is": true, "in": "keep-rail"},
+
+ {"eval": "Ui.say('已经加入收藏')"}, {"wait": 500}, {"eval": "[text.lineCount, height, width < 200].join(' ')", "is": "1 46 true", "in": "notice"},
+ {"eval": "Ui.say('一起看的房间里有人换了一集，这边的服务器还没有准备好这一集，请等它读完再试一次。如果一直这样，就先离开房间，再从作品页面里打开这一集。')"}, {"wait": 500}, {"shot": "long"},
+ {"eval": "[text.lineCount > 1 && text.lineCount <= 3, text.truncated, height > 60, x >= 16 && x + width <= Theme.width - 16, y + height < overlay.height - Theme.foot].join(' ')", "is": "true false true true true", "in": "notice"}
+]

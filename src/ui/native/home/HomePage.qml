@@ -86,12 +86,13 @@ FocusScope {
         resting.restart();
     }
     Timer { id: resting; onTriggered: page.follow(page.source, page.shelf.chosen, 0) }
-    function turn(by) {
-        const one = shelf;
+    // byItself: a row that a finger has moved on from the chosen work is left there.
+    function turn(by, byItself) {
+        const one = shelf, left = byItself && Kit.touchInput && !one.inSight(one.chosen);
         if (one.ids.length < 2) return;
         const at = (one.ids.indexOf(one.chosen) + by + one.ids.length) % one.ids.length;
         follow(source, one.ids[at], by);
-        one.follow();
+        if (!left) one.follow();
     }
     // A row has other works, or its works in another order.
     function rowTurned(row, reason, before) {
@@ -115,7 +116,11 @@ FocusScope {
     property bool unseen: Window.visibility === Window.Minimized                 // it may be so already when the page is made
     Connections { target: page.Window.window; function onVisibilityChanged(now) { page.unseen = now === Window.Hidden || now === Window.Minimized } }
     readonly property bool turnsByItself: current && !busy && !unseen && Kit.seen && Application.state !== Qt.ApplicationHidden && Theme.motion !== Kit.Off && hero.ready && hero.count > 1 && !hero.hovered && !keep.hovered && !recent.hovered
-        && !byKeys && !folders.pulling && !recent.waits && !Ui.openMenu && !area.moving && !keep.moving && !recent.moving && !covered
+        && !byKeys && !folders.pulling && !recent.waits && !Ui.openMenu && !area.moving && !keep.moving && !recent.moving && !covered && !(Kit.touchInput && fingered.running)
+    // A finger does not rest on a row as a pointer does: for a while after it was there the works stay where they are, and the one it chose.
+    Timer { id: fingered; interval: 60000 }
+    // It lies over what it listens for: behind a cover that takes the touch no handler hears of it.
+    component Fingers: Item { anchors.fill: parent; z: 9; PointHandler { acceptedDevices: PointerDevice.TouchScreen; onActiveChanged: fingered.restart() } }
     readonly property bool covered: !!(nativePages.overlay && nativePages.overlay.open)
     readonly property bool toured: covered && nativePages.overlay.why === "tour"          // the tour explains what is at the top
     onTouredChanged: if (toured && current) area.glideTo(0)
@@ -123,7 +128,7 @@ FocusScope {
         id: turning
         interval: 6500; repeat: true
         running: page.turnsByItself
-        onTriggered: page.turn(1)
+        onTriggered: page.turn(1, true)
     }
     onSourceChanged: if (turning.running) turning.restart()
     Connections { target: hero; function onShownChanged() { if (turning.running) turning.restart() } }
@@ -185,6 +190,14 @@ FocusScope {
                 if (what === "own-play") play(row, id); else if (what === "own-open") openWork(row, id, cover);
                 else Ui.call("menuRun", {id: id, command: entry.command, context: context, rect: rectOf(cover)}, failed);
             }
+        }, {point: at});
+    }
+    // A line of today: its work need not be in one of the rows.
+    function menuOfEntry(entry, line, at) {
+        Ui.askMenu(line, {
+            ask: ["menu", {id: entry.id, context: "card"}], own: [{id: "own-open", text: "作品详情", icon: Ui.menuIcon("open")}], always: true,
+            still: () => current && !busy && line.modelData.key === entry.key,
+            chosen: (what, one) => { if (what === "own-open") broadcast(entry, line.picture); else Ui.call("menuRun", {id: entry.id, command: one.command, context: "card", rect: rectOf(line)}, failed) }
         }, {point: at});
     }
     function rectOf(item) { const rect = Kit.rectIn(item, page); return {x: rect.x, y: rect.y, w: rect.width, h: rect.height} }
@@ -463,6 +476,7 @@ FocusScope {
                 opacity: page.todayShown ? page.here(40) : 0
                 transform: [Translate { y: 18 * (1 - page.here(40)) }, Slip { item: today }]
                 onOpened: (entry, art) => page.broadcast(entry, art)
+                onMenuWanted: (entry, line, at) => page.menuOfEntry(entry, line, at)
                 onWeek: page.go("schedule")
                 Behavior on opacity { enabled: page.came >= page.whole; NumberAnimation { duration: Theme.time(320) } }
             }
@@ -491,6 +505,7 @@ FocusScope {
                 onOrganize: Ui.call("ui", {open: "homeOrganize", ratio: folders.shape()}, page.failed)
                 onRetry: Ui.call("home.retry", {}, page.failed)
                 HoverHandler { id: overKeep; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
+                Fingers {}
 
                 // Somebody sleeps on the row.
                 Picture {
@@ -539,6 +554,7 @@ FocusScope {
                 onMore: page.openLibrary(row.library ? row.library.id : "")
                 onRetry: Ui.call("home.retry", {}, page.failed)
                 HoverHandler { id: overRecent; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
+                Fingers {}
             }
         }
     }

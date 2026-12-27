@@ -36,7 +36,7 @@ Item {
             id: pill
             objectName: "season-menu"
             visible: bar.menu
-            height: 36; anchors.verticalCenter: parent.verticalCenter
+            height: 36; reach: [6, 4, 6, 4]; anchors.verticalCenter: parent.verticalCenter
             look: "soft"; letter: 15; side: 14; more: true
             width: Math.min(implicitWidth, Math.max(90, bar.room - bar.beside))
             text: bar.current ? bar.current.text : ""
@@ -73,7 +73,7 @@ Item {
                         readonly property var what: bar.list[index] || ({text: ""})
                         readonly property bool on: modelData === bar.chosen
                         objectName: "season-" + modelData
-                        width: Math.ceil(letters.advanceWidth(what.text)) + 28; height: 36; radius: Theme.radius.item
+                        width: Math.ceil(letters.advanceWidth(what.text)) + 28; height: 36; reach: [2, 4, 2, 4]; radius: Theme.radius.item
                         text: what.text
                         tip: what.seen ? "已看完" : what.unwatched ? what.unwatched + " 集未看" : ""
                         Accessible.role: Accessible.RadioButton; Accessible.checked: on
@@ -94,7 +94,7 @@ Item {
             IconButton {
                 objectName: "episodes-find"
                 visible: bar.page.target.length > 0
-                width: 36; anchors.verticalCenter: parent.verticalCenter; radius: Theme.radius.item; glyphSize: 19
+                width: 36; reach: [6, 4, 2, 4]; anchors.verticalCenter: parent.verticalCenter; radius: Theme.radius.item; glyphSize: 19
                 path: "M12 7.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0-9.6M12 2.8v4M12 17.2v4M2.8 12h4M17.2 12h4"
                 tip: bar.page.now.type === "Episode" ? "回到当前集" : "找到接着看的一集"
                 onClicked: bar.page.find(bar.page.target)
@@ -103,7 +103,7 @@ Item {
                 id: sort
                 objectName: "episodes-order"
                 readonly property bool turned: bar.page.order === "desc"
-                width: 36; anchors.verticalCenter: parent.verticalCenter; radius: Theme.radius.item; glyphSize: 20
+                width: 36; reach: [2, 4, 8, 4]; anchors.verticalCenter: parent.verticalCenter; radius: Theme.radius.item; glyphSize: 20
                 glyph: "sort"; tip: turned ? "改为正序" : "改为倒序"
                 onClicked: bar.page.turn(turned ? "asc" : "desc")
                 transform: Scale { id: flip; origin.y: sort.height / 2; yScale: sort.turned ? -1 : 1; Behavior on yScale { NumberAnimation { duration: Theme.time(420, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } } }
