@@ -1,8 +1,13 @@
 package top.tigerest.theater
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13,10 +18,17 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/** Who asks a page that is gone is told so at once, instead of waiting for an answer that never comes. */
+class PageView(context: Context): WebView(context) {
+    var gone = false
+    override fun evaluateJavascript(script: String,callback: ValueCallback<String>?) { if(gone) callback?.onReceiveValue("null") else super.evaluateJavascript(script,callback) }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
-class WebHost(private val activity: MainActivity, val view: WebView, private val settings: SettingsStore, private val bridge: BridgeDispatcher) {
-    companion object { const val ASSET_ORIGIN = "https://appassets.androidplatform.net"; const val ONBOARDING = "$ASSET_ORIGIN/assets/shared/find-webclient.html" }
+class WebHost(private val activity: MainActivity, val view: PageView, private val settings: SettingsStore, private val bridge: BridgeDispatcher) {
+    companion object { const val ASSET_ORIGIN = "https://appassets.androidplatform.net"; const val ONBOARDING = "$ASSET_ORIGIN/assets/shared/find-webclient.html"; private const val CHOOSE = "choose"; private const val CONNECT_MS = 7000L }
     private val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/",WebViewAssetLoader.AssetsPathHandler(activity)).build()
     private var script: ScriptHandler? = null
     private var configured = ""
@@ -24,18 +36,28 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     private val quick get() = activity.quickPages
     private data class Selection(val target: String, val previousAddress: String, val previousMode: String, val history: String, var started: Boolean = false, var mainUrl: String = target)
     private var selection: Selection? = null
-    private var selectionError = false
+    /** For the chooser: true when the server just chosen did not open, a text when it is the one in use, [CHOOSE] when the viewer gave it up. */
+    private var problem: Any = false
     private var returning = false
     private var returnOrigin = ASSET_ORIGIN
-    private var startingOrigin: String? = null
-    private var recoveringStartup = false
+    private var recovering = false
+    /** A server's page is asked for and not there yet. Each time has its number: what is heard late about one is not said of the next. */
+    private var awaiting = false
+    private var turn = 0
+    /** The page's process has ended and took the view with it. What to open in its place. */
+    private var lost: Bundle? = null
+    val gone get() = lost != null
     init {
         require(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { "请更新 Android System WebView 后重试" }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         view.setBackgroundColor(android.graphics.Color.TRANSPARENT) // the native page shows under its windows
         with(view.settings) { javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false; allowFileAccess = false; allowContentAccess = true; mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE; setSupportMultipleWindows(false); userAgentString = WindowLayout.webUserAgent(userAgentString,BuildConfig.VERSION_NAME) }
         view.webViewClient = object: WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                // Also the way back from the chooser and a reload, which no call of ours starts.
+                if(request.isForMainFrame) { val url = request.url.toString(); if(!url.startsWith(ASSET_ORIGIN)) activity.runOnUiThread { if(!awaiting && !recovering && ServerAddress.isStartPage(url,settings.string("main","userWebClient"))) await(url) } }
+                return loader.shouldInterceptRequest(request.url)
+            }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if(!request.isForMainFrame) return false
                 val address = request.url.toString()
@@ -52,6 +74,8 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
                     if(origin != ASSET_ORIGIN && configured != origin) { configure(origin); view.post { view.loadUrl(address) }; return true }
                     return false
                 }
+                // Its own page is somewhere else: a login in front of it, or an address that has changed.
+                if(awaiting && request.isRedirect) { if(!recover(saved,"服务器把网页转到了别处，请重试，或者编辑它的地址。")) rollbackSelection(); return true }
                 if(request.url.scheme in listOf("http","https")) activity.openExternal(address)
                 return true
             }
@@ -59,12 +83,13 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
                 selection?.let { if(url == it.target) it.started = true; if(!url.startsWith(ASSET_ORIGIN)) it.mainUrl = url }
                 quick.reset(); bridge.pageStarted(); activity.loading(true)
             }
+            override fun onPageCommitVisible(view: WebView,url: String) { arrived() }
             override fun onPageFinished(view: WebView,url: String) {
-                if (recoveringStartup && url.startsWith(ONBOARDING)) {
-                    recoveringStartup = false
+                if (recovering && url.startsWith(ONBOARDING)) {
+                    recovering = false
                     view.clearHistory()
                 }
-                if (url == view.url && !recoveringStartup) startingOrigin = null
+                if (url == view.url) arrived()
                 if(returning && !url.startsWith(ONBOARDING)) { returning = false; returnToChooser() }
                 selection?.let { pending ->
                     if(pending.started && url == view.url && runCatching { ServerAddress.origin(url.substringBefore('?').substringBefore('#')) == ServerAddress.origin(pending.target.substringBefore('?').substringBefore('#')) }.getOrDefault(false)) {
@@ -78,16 +103,17 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
             }
             override fun onReceivedError(view: WebView,request: WebResourceRequest,error: android.webkit.WebResourceError) { if(request.isForMainFrame) {
                 DiagnosticsLog.app.record("error","WebView main document load failed code=${error.errorCode}")
-                if (!recoverStartup(request.url.toString())) { rollbackSelection(errorPage = true); activity.webError("网页加载失败（${error.errorCode}），请检查连接后重试") }
+                if (!recover(request.url.toString(),"没有连上服务器，请检查网络，或看看服务器是不是开着。")) { rollbackSelection(errorPage = true); activity.webError("网页加载失败（${error.errorCode}），请检查连接后重试") }
             } }
             override fun onReceivedHttpError(view: WebView,request: WebResourceRequest,response: WebResourceResponse) {
-                if(request.isForMainFrame && !recoverStartup(request.url.toString())) { rollbackSelection(); activity.webError("网页加载失败（HTTP ${response.statusCode}），请检查地址后重试") }
+                if(request.isForMainFrame && !recover(request.url.toString(),"服务器打不开网页（${response.statusCode}），请稍后重试或检查地址。")) { rollbackSelection(); activity.webError("网页加载失败（HTTP ${response.statusCode}），请检查地址后重试") }
             }
             override fun onReceivedSslError(view: WebView,handler: android.webkit.SslErrorHandler,error: android.net.http.SslError) {
                 handler.cancel()
                 val mainUrl = selection?.mainUrl ?: view.url
-                if(error.url.substringBefore('#') == mainUrl?.substringBefore('#') && !recoverStartup(error.url)) { rollbackSelection(); activity.webError("服务器证书无效，请检查地址后重试") }
+                if(error.url.substringBefore('#') == mainUrl?.substringBefore('#') && !recover(error.url,"服务器的证书无效，请检查地址。")) { rollbackSelection(); activity.webError("服务器证书无效，请检查地址后重试") }
             }
+            override fun onRenderProcessGone(view: WebView,detail: RenderProcessGoneDetail): Boolean { pageGone(detail.didCrash()); return true }
         }
         view.webChromeClient = object: WebChromeClient() {
             override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
@@ -155,37 +181,75 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     private fun asset(path: String) = activity.assets.open(path).bufferedReader().use { it.readText() }
     fun open(url: String) {
         returning = false
-        recoveringStartup = false
+        recovering = false
         val origin = ServerAddress.origin(url.substringBefore('?').substringBefore('#'))
-        startingOrigin = origin.takeUnless { it == ASSET_ORIGIN }
+        if(origin == ASSET_ORIGIN) arrived() else await(url)
         configure(origin)
         view.loadUrl(url)
     }
 
-    // A saved server can disappear between launches. There is no previous
-    // chooser in this WebView's history to roll back to. Keep the address for
-    // retry, but never leave the user on Chromium's dead-end error document.
-    private fun recoverStartup(url: String): Boolean {
-        if (recoveringStartup) return true
-        val expected = startingOrigin ?: return false
-        if (selection != null || runCatching { ServerAddress.origin(url.substringBefore('?').substringBefore('#')) }.getOrNull() != expected) return false
-        startingOrigin = null
-        recoveringStartup = true
-        selectionError = true
+    private fun await(url: String) {
+        val mine = expect()
+        // An address where nobody answers keeps the WebView waiting for minutes. Once somebody does, the page has its time.
+        // What fails at once the WebView finds out itself, a moment later: it goes first, its error page would come in between.
+        thread { if(!ServerCheck.reaches(url.substringBefore('?').substringBefore('#'),CONNECT_MS)) activity.runOnUiThread { view.postDelayed({
+            if(mine == turn) {
+                DiagnosticsLog.app.record("error","Server does not answer")
+                if(!recover(url,"没有连上服务器，请检查网络，或看看服务器是不是开着。")) rollbackSelection()
+            }
+        },1000) } }
+    }
+    private fun expect(): Int {
+        awaiting = true
+        activity.awaitServer(ServerAddress.name(settings.string("main","userWebClient"),settings.string("main","serverConnectionMode"),settings.string("main","knownServers")))
+        return ++turn
+    }
+    private fun arrived() { if(awaiting) { awaiting = false; turn++; activity.awaitServer(null) } }
+
+    // The server in use can go away between launches, and while the client runs. Its address is kept
+    // for another try, but nobody is left on Chromium's own error page, which has no way on: the
+    // chooser says [reason] at the server, with 重试, and has the others.
+    private fun recover(url: String,reason: String): Boolean {
+        if (recovering) return true
+        if (selection != null || configured == ASSET_ORIGIN || runCatching { ServerAddress.origin(url.substringBefore('?').substringBefore('#')) }.getOrNull() != configured ||
+            !awaiting && !ServerAddress.isStartPage(url,settings.string("main","userWebClient"))) return false
+        recovering = true
+        problem = reason
+        arrived()
         view.post {
-            if (!recoveringStartup) return@post
+            if (!recovering) return@post
             view.stopLoading()
             configure(ASSET_ORIGIN)
             view.loadUrl(ONBOARDING)
         }
         return true
     }
-    private fun moveDedicatedAddress(): Boolean {
-        val moved = ServerAddress.movedDedicated(settings.string("main","userWebClient"),settings.string("main","serverConnectionMode")) ?: return false
-        settings.set("main","userWebClient",moved)
-        return true
+    /** [load] gets the address of the server in use. The dedicated one has two, and which it is depends on where the device is now. */
+    private fun withAddress(load: (String) -> Unit) {
+        val saved = settings.string("main","userWebClient")
+        if(!ServerAddress.isDedicated(saved,settings.string("main","serverConnectionMode"))) { load(saved); return }
+        val mine = expect()
+        thread { val address = ServerCheck.dedicated(); activity.runOnUiThread { if(mine == turn) {
+            if(address != saved) settings.set("main","userWebClient",address)
+            load(address)
+        } } }
     }
-    fun openSaved() { moveDedicatedAddress(); val saved = settings.string("main","userWebClient"); open(saved.ifBlank { ONBOARDING }) }
+    fun openSaved() = withAddress { open(it.ifBlank { ONBOARDING }) }
+    /** The card's 重试. */
+    fun retry() {
+        val pending = selection
+        arrived(); view.stopLoading()
+        // After what the stopped load still says of its end.
+        view.post { if(pending == null) openSaved() else if(selection === pending) view.loadUrl(pending.target) }
+    }
+    /** The card's 切换服务器. */
+    fun chooseServer() {
+        if(gone) { lost = Bundle().apply { putBoolean(CHOOSE,true) }; activity.recreate(); return }
+        if(rollbackSelection(false)) return
+        arrived(); view.stopLoading()
+        view.post { openChooser() }
+    }
+    private fun openChooser() { if(configured.isEmpty()) configure(ASSET_ORIGIN); view.loadUrl("$ONBOARDING?choose=1") }
     fun finishServerSelection(server: String, mode: String, target: String, history: String = ""): Boolean {
         if(selection != null || view.url?.substringBefore('?')?.substringBefore('#') != ONBOARDING) return false
         require(mode in setOf("custom","tigerest"))
@@ -204,7 +268,8 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     fun rollbackSelection(failed: Boolean = true,errorPage: Boolean = false): Boolean {
         val pending = selection ?: return false
         selection = null
-        selectionError = failed
+        problem = if(failed) true else CHOOSE
+        arrived()
         settings.set("main","userWebClient",pending.previousAddress); settings.set("main","serverConnectionMode",pending.previousMode)
         returnOrigin = if(pending.previousAddress.isBlank()) ASSET_ORIGIN else ServerAddress.origin(pending.previousAddress)
         returning = errorPage
@@ -220,15 +285,32 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
         else if(chooser == history.currentIndex) view.reload()
         else view.loadUrl("$ONBOARDING?choose=1")
     }
-    fun takeServerSelectionError(): Boolean = selectionError.also { selectionError = false }
-    fun restore(state: android.os.Bundle) {
-        // A page saved on the old address is not restored.
-        if(moveDedicatedAddress()) { openSaved(); return }
+    fun takeServerSelectionError(): Any = problem.also { problem = false }
+    fun save(state: Bundle) { lost?.let(state::putAll) ?: view.saveState(state) }
+    fun restore(state: Bundle) {
+        if(state.getBoolean(CHOOSE)) { openChooser(); return }
         val saved = settings.string("main","userWebClient")
-        if (saved.isBlank()) { openSaved(); return }
-        startingOrigin = ServerAddress.origin(saved)
-        configure(ServerAddress.origin(saved))
-        if(view.restoreState(state) == null) openSaved()
+        withAddress { address ->
+            // A page saved on another address of the server is not restored.
+            if(address.isBlank() || address != saved) open(address.ifBlank { ONBOARDING })
+            else {
+                arrived()
+                configure(ServerAddress.origin(address))
+                if(view.restoreState(state) == null) open(address)
+            }
+        }
+    }
+    private fun pageGone(crashed: Boolean) {
+        DiagnosticsLog.app.record("error","WebView process gone crashed=$crashed")
+        val page = Bundle(); val pending = selection
+        // A server that had not opened is not in use yet.
+        if(pending == null) runCatching { view.saveState(page) }
+        else { selection = null; settings.set("main","userWebClient",pending.previousAddress); settings.set("main","serverConnectionMode",pending.previousMode) }
+        arrived(); recovering = false; returning = false
+        quick.reset(); bridge.pageStarted()
+        lost = page; script = null; view.gone = true
+        (view.parent as? ViewGroup)?.removeView(view); view.destroy()
+        activity.pageGone()
     }
     fun back() {
         view.evaluateJavascript("Boolean(window.tigerestServerSelectionBack?.() || window.tigerestClientMenuBack?.() || (window.TigerestHomeMotion && window.TigerestHomeMotion.handleNativeBack()) || window.TigerestNativePages?.stepBack?.())") { handled ->
@@ -237,12 +319,13 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
         }
     }
     fun applySettings() {
+        if(gone) { activity.renewPage(); return }
         view.settings.setSupportZoom(settings.bool("main","allowBrowserZoom"))
         view.settings.builtInZoomControls = settings.bool("main","allowBrowserZoom")
         view.settings.displayZoomControls = false
         // Preserve the player's queue. If changed during playback, reload after it ends.
         if (configured.isNotEmpty() && quickEnabled != useQuick()) view.post {
-            if (activity.canReloadPage() && selection == null && quickEnabled != useQuick()) {
+            if (!gone && activity.canReloadPage() && selection == null && quickEnabled != useQuick()) {
                 // Switched on while the app runs: the view has to be there before a resume, and this gives it one.
                 if (useQuick() && !quick.started) { activity.recreate(); return@post }
                 quick.reset()
@@ -254,8 +337,15 @@ class WebHost(private val activity: MainActivity, val view: WebView, private val
     }
     /** [reload]: this document drew with the view. Otherwise it has the web pages already, and only the next ones must not wait for it. */
     fun quickFailed(reload: Boolean) {
+        if (gone) return
         if (reload) applySettings()
         else if (quickEnabled) { script?.remove(); inject(setOf(ASSET_ORIGIN, configured)) }
     }
-    fun close() { recoveringStartup = false; script?.remove(); view.destroy() }
+    fun close() { recovering = false; turn++; script?.remove(); view.destroy() }
+}
+
+/** Tells a page that was lost by chance from one that is lost again as soon as it is there. */
+class PageLosses {
+    private var last: Long? = null
+    fun again(now: Long): Boolean { val before = last; last = now; return before != null && now - before < 60000 }
 }

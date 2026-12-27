@@ -59,6 +59,13 @@ async function verify(platform) {
     await new Promise(r=>setImmediate(r));
     assert.deepEqual(selections,(isAndroid || isIPad)?[['q2','native'],['q1','native']]:[['q2','native']],
         platform + ': native selection reaches Emby by queue identity and rejects stale or media IDs');
+    // The next and the previous one go the way that keeps the sound track and the subtitles.
+    selections.length=0; let repeat='RepeatNone';
+    Object.assign(manager,{nextTrack:player=>{selections.push(['next',player.id]);return Promise.resolve();},previousTrack:player=>{selections.push(['previous',player.id]);return Promise.resolve();},getRepeatMode:()=>repeat});
+    playlist.push({...playlist[1],PlaylistItemId:'q3',Name:'Episode 3'});
+    const pick=async(from,to)=>{current=from;api.input.hostInput.emit(['playlist-item:'+to]);await new Promise(r=>setImmediate(r));return selections.pop()?.[0];};
+    assert.deepEqual([await pick('q1','q2'),await pick('q2','q1'),await pick('q1','q3'),await pick('q1','q1')],['next','previous','q3','q1']);
+    repeat='RepeatOne'; assert.equal(await pick('q1','q2'),'q2','one that repeats would only begin again');
     playlist.length=0;current='';index=-1;
     events.trigger(manager,'playlistitemchange');
     assert.equal(snapshots.at(-1).list.length,0,'empty queues clear native episode lists');

@@ -119,7 +119,51 @@ async function main() {
     assert.strictEqual(results[5].success, false, 'no-player request was reported as successful');
     assert.match(results[5].message, /Emby/);
 
+    // A track chosen in the player's own menu: the playback manager keeps it. Emby's answers with a promise,
+    // Jellyfin's with nothing; both switch in place what the stream has.
+    const select = (type, index) => context.window.tigerestSelectTrack(type, index);
+    assert.strictEqual(select('Audio', 2), false, 'nothing plays: the native player is told to do it itself');
+    const done = [];
+    const native = playbackManager._currentPlayer = {
+        setAudioStreamIndex: index => { done.push(['mpv audio', index]); }, setSubtitleStreamIndex: index => { done.push(['mpv subtitle', index]); }};
+    assert.strictEqual(select('Audio', 2), false, 'a manager without the call cannot take it');
+    for (const answer of [() => Promise.resolve(), () => undefined]) {
+        done.length = 0;
+        playbackManager.setAudioStreamIndex = (index, player) => { done.push(['audio', index, player === native]); return answer(); };
+        playbackManager.setSubtitleStreamIndex = (index, player) => { done.push(['subtitle', index, player === native]); return answer(); };
+        assert.strictEqual(select('Audio', 2), true);
+        assert.strictEqual(select('Subtitle', -1), true);
+        await flushPromises();
+        assert.deepStrictEqual(done, [['audio', 2, true], ['subtitle', -1, true]], 'asked once, and mpv only by the manager');
+    }
+    for (const failure of [() => { throw new Error('no such stream'); }, () => Promise.reject(new Error('network failed'))]) {
+        done.length = 0;
+        playbackManager.setAudioStreamIndex = failure;
+        assert.strictEqual(select('Audio', 1), true);
+        await flushPromises();
+        assert.deepStrictEqual(done, [['mpv audio', 1]], 'the viewer still gets the track');
+        // A transcode has no other track, and a stream that came meanwhile has tracks of its own.
+        done.length = 0;
+        playerApi.showMessage = text => { done.push(text); };
+        native._currentPlayOptions = {playMethod: 'Transcode'};
+        select('Audio', 1);
+        await flushPromises();
+        assert.deepStrictEqual(done, ['没有换成这条音轨，请稍后再试']);
+        done.length = 0;
+        select('Audio', 1);
+        native._currentPlayOptions = {playMethod: 'DirectPlay'};
+        await flushPromises();
+        assert.deepStrictEqual(done, [], 'an answer that came too late');
+        delete native._currentPlayOptions;
+    }
+
+    // The next episode starts at the speed the player reported last (a held 2x is over with its episode).
+    native._playRate = 1;
+    for (const rate of [2, 1.25]) playerApi.playbackRateChanged.emit(rate);
+    assert.strictEqual(native._playRate, 1.25);
+
     instance.destroy();
+    assert.strictEqual(context.window.tigerestSelectTrack, undefined, 'the choice outlived its plugin');
     assert.strictEqual(playerApi.streamingBitrateRequested.handlers.size, 0,
         'streaming bitrate bridge leaked after plugin destruction');
 

@@ -30,6 +30,23 @@ class PlaybackLoadingTest {
         assertFalse(state.loading)
     }
 
+    @Test fun aSlowJumpShowsLoadingUntilItsPictureIsThereEvenWhilePaused() {
+        val state = PlaybackState()
+        val generation = state.begin("video")
+        state.ready(generation)
+        // mpv reports no paused-for-cache for a video its viewer has paused.
+        state.update(generation, 12.0, true, 1.0)
+        assertFalse(state.loading)
+        state.seeking(generation, true)
+        assertTrue(state.loading)
+        state.seeking(generation - 1, false); assertTrue("another item's jump ends nothing", state.loading)
+        state.seeking(generation, false); assertFalse(state.loading)
+        state.seeking(generation, true)
+        val next = state.begin("next"); state.ready(next); assertFalse("a new item starts without a jump", state.loading)
+        state.seeking(next, true); assertTrue(state.end(next)); assertFalse(state.loading)
+        state.seeking(next, true); assertFalse("a stopped player waits for nothing", state.loading)
+    }
+
     @Test fun stoppedOrFailedSessionHidesLoadingAndIgnoresLateEvents() {
         val state = PlaybackState()
         val generation = state.begin("unreachable")

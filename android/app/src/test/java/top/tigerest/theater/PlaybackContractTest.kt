@@ -3,6 +3,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import android.media.session.PlaybackState as SystemPlayback
 class PlaybackContractTest {
  @Test fun onlyTheAffectedEmulatorSkipsAutomaticMediaCodec() {
   val device = "sdk_gphone16k_x86_64"
@@ -102,6 +103,24 @@ class PlaybackContractTest {
    PlaybackContract.cutShortNotice(true,812.0,null),PlaybackContract.cutShortNotice(true,812.0,0.0),PlaybackContract.cutShortNotice(false,10.0,240.0),
    PlaybackContract.cutShortNotice(true,null,1420.0),PlaybackContract.cutShortNotice(true,Double.NaN,1420.0))) assertNull(quiet)
  }
+ @Test fun aHeadsetMayPlayPauseAndToggle() {
+  // A key that sends only one of these is dropped by the system when the session does not list it.
+  for(action in listOf(SystemPlayback.ACTION_PLAY,SystemPlayback.ACTION_PAUSE,SystemPlayback.ACTION_PLAY_PAUSE,SystemPlayback.ACTION_SEEK_TO,SystemPlayback.ACTION_STOP))
+   assertEquals(action,PlaybackContract.SESSION_ACTIONS and action)
+  assertEquals("the page's queue has no keys here",0L,PlaybackContract.SESSION_ACTIONS and (SystemPlayback.ACTION_SKIP_TO_NEXT or SystemPlayback.ACTION_SKIP_TO_PREVIOUS))
+ }
+ @Test fun onlyA43VideoIsWidenedByTheConditionalSetting() {
+  assertEquals("16:9",PlaybackContract.aspectOverride("force_16_9_if_4_3",4.0/3)); assertEquals("16:9",PlaybackContract.aspectOverride("force_16_9_if_4_3",1.34))
+  for(other in listOf(0.0,1.25,1.78,2.39)) assertEquals("$other","-1",PlaybackContract.aspectOverride("force_16_9_if_4_3",other))
+  for(natural in listOf(0.0,4.0/3,1.78)) {
+   assertEquals("4:3",PlaybackContract.aspectOverride("force_4_3",natural)); assertEquals("16:9",PlaybackContract.aspectOverride("force_16_9",natural))
+   for(own in listOf("normal","stretch","zoom","noscaling")) assertEquals("-1",PlaybackContract.aspectOverride(own,natural))
+  }
+ }
+ @Test fun aTrackIsFoundByItsKindAndNumber() {
+  val tracks = JSONArray("""[{"id":1,"type":"video"},{"id":1,"type":"audio"},{"id":2,"type":"sub"}]""")
+  assertTrue(PlaybackContract.hasTrack(tracks,"audio",1)); assertFalse(PlaybackContract.hasTrack(tracks,"audio",2)); assertFalse(PlaybackContract.hasTrack(JSONArray(),"audio",1))
+ }
  @Test fun playbackDiagnosticRecordsSurviveTheReportSanitizer() {
   // The report drops a whole record that looks private; these must arrive intact.
   for(record in listOf(PlaybackContract.endRecord("end-file without EOF; media load or network failure",3.5,1420.0),
@@ -111,7 +130,7 @@ class PlaybackContractTest {
    "Audio output became noisy (headphones or Bluetooth disconnected), pausing",
    "External subtitle requested","Player waits up to 10 s for its external subtitle","External subtitle still loading after 10 s; starting playback without it",
    "External subtitle loaded","External subtitle failed after playback started","Intro marker set (button)","Intro marker set (automatic skip)",
-   "Intro marker cleared","Intro skipped (button)","Intro skipped (automatic)"))
+   "Intro marker cleared","Intro skipped (button)","Intro skipped (automatic)","Audio focus refused, not playing"))
    assertEquals(record,ReportLogSanitizer.sanitize(record))
  }
 }

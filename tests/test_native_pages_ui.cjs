@@ -98,6 +98,16 @@ withBrowser(routes,async({call,evaluate})=>{
     for(const id of ['player','pro','end']){await next();await at(id);}
     assert.deepEqual(await spot(),[1092,2+2,56,54],'the last step shows the gear it speaks of');await next();await until('!TigerestTour.active&&!overlay().open');
     assert.deepEqual(await sought(),['libraries','hero','rail','window','hero','detail','watch','comments','client','messages','settings'],'each stop is asked into sight, the poster again before it is opened');
+    // A phone has no shortcuts, and its menu has less in it.
+    for(const [platform,menu] of [['ios','账户、切换服务器和离线媒体'],['android','账户和切换服务器']]){
+        await evaluate(`(()=>{router.shown='';go('/home');cover('home');TigerestTour.debug.environment={platform:'${platform}',touch:true,windowControls:false,interpolation:false};TigerestTour.start('replay');})()`);
+        for(const id of ['welcome','libraries','hero','rail']){await at(id);await next();}
+        await until('router.shown==="show"');await evaluate('cover("item"),tell()');
+        for(const id of ['detail','comments']){await at(id);await next();}
+        await at('client');assert.equal(await evaluate('TigerestTour.current.body'),`齿轮是设置。最右边的头像里有${menu}。`);
+        for(const id of ['player','end']){await next();await at(id);}
+        await next();await until('!TigerestTour.active&&!overlay().open');
+    }
     await evaluate('cover("")');assert.equal(await evaluate('seen(document.querySelector(".itemView:not(.hide) .stubborn"))'),true);
     // The client's own sheets make things visible with !important: a page that comes in, the drawn ground (Mac).
     await evaluate(`(async()=>{for(const name of ['webAppearance','ambientBackdrop'])await new Promise((done,fail)=>document.head.append(Object.assign(document.createElement('script'),{src:'/'+name+'.js',onload:done,onerror:fail})));})()`);

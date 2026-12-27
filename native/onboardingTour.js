@@ -216,7 +216,8 @@
             {id: 'comments', context: 'detail', target: '.tg-detail-sections [data-tg-tab="comments"], #tigerest-community', placement: ['top', 'left', 'right', 'bottom'], title: '评论区',
                 body: '作品和每一集都有公共评论。大河服务器的账号可以直接发言；自建服务器的用户注册一个评论账号就能看、能发。'},
             {id: 'client', context: 'detail', target: '.tg-detail-menu-button, #tigerest-mpv-settings-button', toTop: true, placement: header, title: () => native() ? '设置与账户' : '客户端菜单',
-                body: () => native() ? `齿轮是设置（${command},）。最右边的头像里有账户、切换服务器、离线媒体和打开本地文件（${command}O）。`
+                body: () => native() ? touch ? `齿轮是设置。最右边的头像里有账户${env.platform === 'ios' ? '、切换服务器和离线媒体' : '和切换服务器'}。`
+                    : `齿轮是设置（${command},）。最右边的头像里有账户、切换服务器、离线媒体和打开本地文件（${command}O）。`
                     : env.platform === 'android' ? '切换或管理服务器、播放器设置、客户端设置都在这里。'
                     : env.platform === 'ios' ? '切换或管理服务器、播放器设置、客户端设置、下载与离线媒体都在这里。'
                     : `切换或管理服务器、播放器设置（${command},）、客户端设置、下载与离线媒体、打开本地视频（${command}O）都在这里。`},
@@ -649,7 +650,8 @@ html[data-tigerest-motion="off"] #tigerest-tour :is(.tgt-spot,.tgt-bubble){trans
 
     // Registered before the web client's own handlers so the tour sees keys first.
     function onKey(event) {
-        const s = session; if (!s) return;
+        // A dialog that came up over the tour has the keys.
+        const s = session; if (!s || document.querySelector('dialog[open]')) return;
         const inBubble = s.bubble.contains(event.target);
         if (event.type !== 'keydown') { event.stopImmediatePropagation(); return; }
         const onButton = inBubble && event.target.matches?.('button');

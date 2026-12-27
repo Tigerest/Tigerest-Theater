@@ -746,6 +746,7 @@ test('every client loads the wall after the index it draws from, and shows its t
         assert.ok(android.includes('"' + name + '"'), name + ' on Android: ' + android);
         assert.ok(apple.includes('"' + name + '"'), name + ' on iPhone and iPad: ' + apple);
     }
+    assert.doesNotMatch(main.find(value => value.value === 'animeWall').help, /电脑版/, 'the wall on Jellyfin is for every client');
     // What the help says the wall sends is what the store sends: no account, no watch state.
     assert.match(main.find(value => value.value === 'animeMetadata').help, /TMDB 编号和季号/);
     // The page and its route are registered with Emby's loader, before the plugin that wires the home's motion.

@@ -97,14 +97,24 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     private fun setControlsVisible(shown: Boolean) { header.visibility = if(shown && !activity.playbackTouchLocked) View.VISIBLE else View.GONE; controls.visibility = header.visibility; placeSkipIntro() }
     private fun scheduleHide() { handler.removeCallbacks(hide); if(!player.state.paused && !dragging && !touching && !menuOpen) handler.postDelayed(hide,3500) }
     fun showControls() { if(activity.playbackTouchLocked) { setControlsVisible(false); showUnlock() } else { setControlsVisible(true); updateLoadingIndicator(); scheduleHide() } }
-    fun showUnlock() { unlock.visibility = if(activity.playbackTouchLocked) View.VISIBLE else View.GONE }
+    // The way out of the lock leaves the picture like the controls do; any touch or the Back key brings it again.
+    private val hideUnlock = Runnable { if(!unlockingTouch) unlock.visibility = View.GONE }
+    fun showUnlock() {
+        handler.removeCallbacks(hideUnlock)
+        unlock.visibility = if(activity.playbackTouchLocked) View.VISIBLE else View.GONE
+        if(!activity.playbackTouchLocked) return
+        if(!isInTouchMode) unlock.requestFocus()
+        handler.postDelayed(hideUnlock,3500)
+    }
     private fun lockTouch() {
-        cancelGesture(); handler.removeCallbacks(hide); handler.removeCallbacks(hideFeedback); gestureFeedback.visibility = View.GONE
+        unlockingTouch = false; cancelGesture(); handler.removeCallbacks(hide); handler.removeCallbacks(hideFeedback); gestureFeedback.visibility = View.GONE
         activity.playbackTouchLocked = true; setControlsVisible(false); showUnlock(); refreshIntroSkip()
         unlock.announceForAccessibility("防误触已开启，长按解锁")
     }
-    fun unlockTouch() { activity.playbackTouchLocked = false; unlock.visibility = View.GONE; if(player.state.active) showControls(); refreshIntroSkip() }
+    fun unlockTouch() { activity.playbackTouchLocked = false; showUnlock(); if(player.state.active) showControls(); refreshIntroSkip() }
     fun controlsVisible() = controls.visibility == View.VISIBLE
+    /** The gesture guide lies over the video. */
+    val teaching get() = gestures.teaching
     fun playbackStarted() { post { if(player.state.active && player.isVideo()) gestures.playbackStarted() } }
     fun cancelGesture() { touching = false; gestures.cancelTouch() }
     fun playbackHidden() { touching = false; gestures.suspend();gestureFeedback.visibility=View.GONE;loadingIndicator.visibility=View.GONE;handler.removeCallbacks(hideDanmakuStatus);danmakuStatus.visibility=View.GONE;handler.removeCallbacks(hideNotice);notice.visibility=View.GONE;skipIntro.visibility=View.GONE }
@@ -120,6 +130,9 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         handler.removeCallbacks(hideNotice);notice.text=text;notice.visibility=View.VISIBLE
         handler.postDelayed(hideNotice,ms)
     }
+    /** Where the messages end, for what stands below them; 0 while there is none. */
+    fun messagesBottom() = if(danmakuStatus.visibility == View.VISIBLE || notice.visibility == View.VISIBLE) messages.bottom else 0
+    var messagesMoved: () -> Unit = {}
     /** The "跳过片头" button, while the player offers it; a keyboard or remote gets its focus. */
     fun refreshIntroSkip() {
         val shown = player.introSkipOffered() && !activity.playbackTouchLocked
@@ -166,15 +179,18 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         val headerHeight = dp(64)+value.top
         if(header.layoutParams.height != headerHeight) header.layoutParams = header.layoutParams.apply { height = headerHeight }
         header.setPadding(value.left+dp(8),value.top+dp(8),value.right+dp(8),dp(8))
+        // Messages stand below the bar, shown or not: it comes and goes under them.
+        (messages.layoutParams as? LayoutParams)?.let { if(it.topMargin != headerHeight+dp(12)) messages.layoutParams = it.apply { topMargin = headerHeight+dp(12) } }
         controls.setPadding(value.left+dp(12),dp(8),value.right+dp(12),value.bottom+dp(8))
         (unlock.layoutParams as? LayoutParams)?.let { if(it.leftMargin != value.left+dp(8) || it.topMargin != value.top || it.bottomMargin != value.bottom) unlock.layoutParams = it.apply { leftMargin=value.left+dp(8); topMargin=value.top; bottomMargin=value.bottom } }
         placeSkipIntro()
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if(activity.playbackTouchLocked) {
-            if(event.actionMasked == MotionEvent.ACTION_DOWN) unlockingTouch = event.x >= unlock.left && event.x <= unlock.right && event.y >= unlock.top && event.y <= unlock.bottom
-            val handled = if(unlockingTouch) super.dispatchTouchEvent(event) else { showUnlock(); true }
+            if(event.actionMasked == MotionEvent.ACTION_DOWN) unlockingTouch = unlock.visibility == View.VISIBLE && event.x >= unlock.left && event.x <= unlock.right && event.y >= unlock.top && event.y <= unlock.bottom
+            val handled = !unlockingTouch || super.dispatchTouchEvent(event)
             if(event.actionMasked in listOf(MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL)) unlockingTouch = false
+            showUnlock()
             return handled
         }
         if(event.actionMasked == MotionEvent.ACTION_DOWN) { touching = true; handler.removeCallbacks(hide) }
@@ -237,6 +253,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         messages.addView(danmakuStatus,LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT))
         messages.addView(notice,LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT).apply { topMargin=dp(8) })
         addView(messages,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT,Gravity.TOP).apply { topMargin=dp(76);leftMargin=dp(16);rightMargin=dp(16) })
+        messages.addOnLayoutChangeListener { _,_,_,_,bottom,_,_,_,before -> if(bottom != before) post { messagesMoved() } }
         addView(skipIntro,LayoutParams(LayoutParams.WRAP_CONTENT,dp(48),Gravity.BOTTOM or Gravity.END))
         // The controls' height is known after their layout; the button sits above them.
         controls.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> if(skipIntro.visibility == View.VISIBLE) post { placeSkipIntro() } }
@@ -256,7 +273,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         AlertDialog.Builder(activity).setTitle("播放选项").setItems(arrayOf("音轨","字幕","字幕偏移","画质","播放器设置","手势教程")) { _,index -> when(index) {
             0 -> tracks("audio"); 1 -> tracks("sub"); 2 -> subtitleOffset()
             3 -> { val rates = longArrayOf(0,4000000,8000000,15000000,25000000,40000000); AlertDialog.Builder(activity).setTitle("播放画质").setItems(arrayOf("自动","4 Mbps","8 Mbps","15 Mbps","25 Mbps","40 Mbps")) { _,choice -> activity.bitrate(rates[choice]) }.open() }
-            4 -> { player.dispatch("pause",JSONArray()); activity.showWebSettings() }
+            4 -> activity.showWebSettings()
             5 -> gestures.showTutorial()
         } }.open()
     }
@@ -296,13 +313,15 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     }
     fun setTitle(value: String) { title.text = value }
     private fun tracks(type: String) {
-        if(type == "sub") {
-            val streams = player.dispatch("getSubtitleStreams",JSONArray()) as JSONArray
-            if(streams.length() > 0) {
-                val labels = arrayOf("关闭字幕") + (0 until streams.length()).map { streams.getJSONObject(it).optString("title","字幕") }.toTypedArray()
-                AlertDialog.Builder(activity).setTitle("字幕").setItems(labels) { _,index -> activity.subtitle(if(index == 0) -1 else streams.getJSONObject(index-1).getInt("index")) }.open()
-                return
-            }
+        // The server's own list, when the page gave one: a choice from it counts for the next episode as well.
+        // Without its page the player switches the tracks of the file itself.
+        val streams = if(activity.webHost.gone) JSONArray() else player.dispatch(if(type == "sub") "getSubtitleStreams" else "getAudioStreams",JSONArray()) as JSONArray
+        if(streams.length() > 0) {
+            val names = (0 until streams.length()).map { streams.getJSONObject(it).optString("title",if(type == "sub") "字幕" else "音轨") }
+            fun number(index: Int) = streams.getJSONObject(index).getInt("index")
+            if(type == "sub") AlertDialog.Builder(activity).setTitle("字幕").setItems((listOf("关闭字幕")+names).toTypedArray()) { _,index -> activity.subtitle(if(index == 0) -1 else number(index-1)) }.open()
+            else AlertDialog.Builder(activity).setTitle("音轨").setItems(names.toTypedArray()) { _,index -> activity.audio(number(index),index+1) }.open()
+            return
         }
         val raw = player.tracks(); val tracks = (0 until raw.length()).map { raw.getJSONObject(it) }.filter { it.optString("type") == type }
         val labels = tracks.map { "${it.optString("title",if(type == "audio") "音轨" else "字幕")} · ${it.optString("lang","未标注语言")} #${it.optInt("id")}" }.toMutableList()
@@ -336,8 +355,8 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         for(view in listOf(toggle,state)) head.addView(view,LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT))
         describeDanmaku = describe
         builder.setCustomTitle(head).setOnDismissListener { if(describeDanmaku === describe) describeDanmaku = null }.setItems(arrayOf("搜索弹幕","来源、屏蔽与时间偏移","导入 XML / JSON / ASS","弹幕样式","添加视频网站来源")) { _,index -> when(index) {
-            0 -> searchDialog(); 1 -> sourceDialog(); 2 -> activity.chooseDanmakuFile(); 3 -> { player.dispatch("pause",JSONArray()); activity.showWebSettings("danmaku") }
-            4 -> { val url = EditText(activity).apply { hint = "HTTP(S) 视频页面网址"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }; AlertDialog.Builder(activity).setTitle("添加弹幕来源").setView(url).setPositiveButton("加载") { _,_ -> network { repository.loadUrl(url.text.toString()) } }.setNegativeButton("取消",null).open() }
+            0 -> searchDialog(); 1 -> sourceDialog(); 2 -> activity.chooseDanmakuFile(); 3 -> activity.showWebSettings("danmaku")
+            4 -> { val url = EditText(activity).apply { hint = "HTTP(S) 视频页面网址"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI }; AlertDialog.Builder(activity).setTitle("添加弹幕来源").setView(url).setPositiveButton("加载") { _,_ -> network { repository.loadUrl(url.text.toString().trim()) } }.setNegativeButton("取消",null).open() }
         } }.open()
     }
     private fun searchDialog() {
@@ -380,9 +399,9 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
             }.setNeutralButton(if(source.enabled) "屏蔽此源" else "显示此源") { _,_ -> change(source.id,!source.enabled,source.delay) }.setNegativeButton("取消",null).open()
         }.open()
     }
-    private fun network(action: () -> Unit) { thread { runCatching(action).onFailure { activity.runOnUiThread { activity.notify(it.message ?: "弹幕服务暂不可用") } } } }
+    private fun network(action: () -> Unit) { thread { runCatching(action).onFailure { danmakuProblem(it,"弹幕服务暂不可用","连不上弹幕服务，请检查网络后再试")?.let { text -> activity.runOnUiThread { activity.notify(text) } } } } }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); handler.post(update) }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); menuOpen = !hasWindowFocus; if(hasWindowFocus && visibility == View.VISIBLE) showControls() else { cancelGesture(); handler.removeCallbacks(hide) } }
-    override fun onDetachedFromWindow() { handler.removeCallbacks(update); handler.removeCallbacks(hide);handler.removeCallbacks(hideFeedback);handler.removeCallbacks(hideDanmakuStatus);handler.removeCallbacks(hideNotice);gestures.suspend(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { handler.removeCallbacks(update); handler.removeCallbacks(hide);handler.removeCallbacks(hideFeedback);handler.removeCallbacks(hideDanmakuStatus);handler.removeCallbacks(hideNotice);handler.removeCallbacks(hideUnlock);gestures.suspend(); super.onDetachedFromWindow() }
     private fun format(ms: Long): String { val seconds = ms/1000; return "%d:%02d".format(seconds/60,seconds%60) }
 }

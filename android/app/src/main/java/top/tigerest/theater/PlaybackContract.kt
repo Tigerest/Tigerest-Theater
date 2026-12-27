@@ -30,6 +30,7 @@ object PlaybackContract {
         }
         return id
     }
+    fun hasTrack(tracks: JSONArray, type: String, id: Int) = (0 until tracks.length()).any { tracks.optJSONObject(it)?.let { track -> track.optString("type") == type && track.optInt("id") == id } == true }
     /** How long a page message stays: the page's milliseconds within 0.5–30 s; a page that gives none gets 3 s. */
     fun noticeMillis(value: Any?): Long {
         val ms = (value as? Number)?.toDouble() ?: value?.toString()?.toDoubleOrNull()
@@ -119,6 +120,19 @@ object PlaybackContract {
         return "视频提前结束了，还剩约 ${Math.round(left/60).coerceAtLeast(1)} 分钟。可能是网络或服务器中断，重新打开可以接着看"
     }
     private const val CUT_SHORT_SECONDS = 60.0
+    /** What headsets, cars and watches may send. A key that only pauses or only plays needs its own action beside the toggle. */
+    const val SESSION_ACTIONS = android.media.session.PlaybackState.ACTION_PLAY or android.media.session.PlaybackState.ACTION_PAUSE or
+        android.media.session.PlaybackState.ACTION_PLAY_PAUSE or android.media.session.PlaybackState.ACTION_SEEK_TO or android.media.session.PlaybackState.ACTION_STOP
+    /**
+     * mpv's `video-aspect-override` for the picture setting [setting]. [natural] is the aspect the file itself has
+     * (`video-dec-params`), 0 before it is known: `video-params` already has the override in it.
+     */
+    fun aspectOverride(setting: String, natural: Double): String = when(setting) {
+        "force_4_3" -> "4:3"
+        "force_16_9" -> "16:9"
+        "force_16_9_if_4_3" -> if(kotlin.math.abs(natural-4.0/3) < .02) "16:9" else "-1"
+        else -> "-1"
+    }
     /**
      * The diagnostic line for a playback that ends: why and when, nothing else
      * (no title, address or account). A network stream cut short reaches mpv's

@@ -27,6 +27,15 @@ fun danmakuSummary(enabled: Boolean,matching: Boolean,sources: List<DanmakuSourc
         else -> "已加载 ${shown.sumOf { it.comments.size }} 条"+(if(several) "，来自 ${shown.size} 个来源" else "")+(if(shown.size < sources.size) "，另有 ${sources.size-shown.size} 个被屏蔽" else "")+(if(several) "" else "\n${shown[0].title}")
     }
 }
+/**
+ * What the viewer reads when something about danmaku fails: this app's own words, else [otherwise]; the network's and
+ * the parsers' messages are English and technical. Null: a request that another video ended, nothing to say.
+ */
+fun danmakuProblem(error: Throwable,otherwise: String,offline: String = otherwise): String? = when {
+    error is java.io.IOException -> if(error.message == "Canceled") null else offline
+    (error is IllegalArgumentException || error is IllegalStateException) && error.message?.firstOrNull() in '\u4e00'..'\u9fff' -> error.message
+    else -> otherwise
+}
 class DanmakuRepository(private val context: Context,private val settings: SettingsStore) {
     private val client = OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).build()
     private val mappingClient = OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS)
@@ -155,8 +164,8 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         if(enabled && !wasEnabled && playing && sources.isEmpty() && item.length() > 0) autoMatch(item)
         wasEnabled = enabled
     }
-    fun search(keyword: String): JSONArray { require(keyword.isNotBlank() && keyword.length <= 200); return fetch("/api/v2/search/anime?keyword="+URLEncoder.encode(keyword,"UTF-8")).optJSONArray("animes") ?: JSONArray() }
-    fun episodes(id: String,origin: String = base()): JSONArray { require(id.length <= 100 && id.matches(Regex("(?:[0-9]+|tmdb-[A-Za-z0-9-]+)"))); val bangumi = fetch("/api/v2/bangumi/$id",origin).optJSONObject("bangumi") ?: JSONObject(); return bangumi.optJSONArray("episodes") ?: JSONArray() }
+    fun search(keyword: String): JSONArray { require(keyword.isNotBlank()) { "请输入作品名称" }; require(keyword.length <= 200) { "作品名称太长" }; return fetch("/api/v2/search/anime?keyword="+URLEncoder.encode(keyword,"UTF-8")).optJSONArray("animes") ?: JSONArray() }
+    fun episodes(id: String,origin: String = base()): JSONArray { require(id.length <= 100 && id.matches(Regex("(?:[0-9]+|tmdb-[A-Za-z0-9-]+)"))) { "这部作品没有可以读取的选集" }; val bangumi = fetch("/api/v2/bangumi/$id",origin).optJSONObject("bangumi") ?: JSONObject(); return bangumi.optJSONArray("episodes") ?: JSONArray() }
     private fun cacheName(item: String,id: String) = MessageDigest.getInstance("SHA-256").digest((item+":"+id).toByteArray()).joinToString("") { "%02x".format(it) }+".json"
     @Synchronized private fun add(id: String,title: String,comments: List<DanmakuComment>,token: Long,remember: Boolean = true,policyId: String = id) {
         if(token != generation) return
@@ -177,7 +186,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     }
     fun load(id: String,title: String = "弹幕",token: Long = generation): Int {
         if(token != generation) return 0
-        require(id.matches(Regex("[0-9]+")))
+        require(id.matches(Regex("[0-9]+"))) { "这一集没有可以读取的弹幕" }
         val origin = base()
         return loadLegacy(id,title,token,origin)
     }
@@ -201,7 +210,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         return comments.size
     }
     fun selectEpisode(bangumiId: String,episodeId: String,title: String,token: Long): Int {
-        require(episodeId.matches(Regex("[0-9]{1,32}")))
+        require(episodeId.matches(Regex("[0-9]{1,32}"))) { "这一集没有可以读取的弹幕" }
         val (selectionToken, original, account) = synchronized(this) {
             val next = requestGeneration.manualSelection(token) ?: return 0
             // A choice supersedes pending automatic lookup, legacy inference and
@@ -245,7 +254,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     }
     fun importText(id: String,title: String,text: String,token: Long = generation) { add(id,title,DanmakuParser.parse(text),token) }
     fun sourceSnapshot(): JSONArray = JSONArray().also { result -> sources.forEach { result.put(JSONObject().put("id",it.id).put("title",it.title).put("enabled",it.enabled).put("delay",it.delay).put("count",it.comments.size)) } }
-    @Synchronized fun sourceSetting(id: String,enabled: Boolean,delay: Double) { require(delay.isFinite() && delay in -3600.0..3600.0); val source = sources.find { it.id == id } ?: throw IllegalArgumentException("弹幕来源不存在"); source.enabled = enabled; source.delay = delay; prefs.edit().putBoolean("enabled:$group:${source.policyId}",enabled).putString("delay:$group:${source.policyId}",delay.toString()).apply(); changed() }
+    @Synchronized fun sourceSetting(id: String,enabled: Boolean,delay: Double) { require(delay.isFinite() && delay in -3600.0..3600.0) { "偏移要在 -3600 到 3600 秒之间" }; val source = sources.find { it.id == id } ?: throw IllegalArgumentException("弹幕来源不存在"); source.enabled = enabled; source.delay = delay; prefs.edit().putBoolean("enabled:$group:${source.policyId}",enabled).putString("delay:$group:${source.policyId}",delay.toString()).apply(); changed() }
     @Synchronized fun rememberMatch(bangumi: String,token: Long = generation) { if(token == generation) prefs.edit().putString("match:$group",bangumi).apply() }
     fun currentToken() = generation
     fun isCurrent(token: Long) = generation == token
@@ -261,7 +270,8 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         else -> throw IllegalArgumentException("弹幕操作无效")
     }
     fun loadUrl(url: String): Int {
-        val uri = java.net.URI(url); require(uri.scheme in listOf("http","https") && uri.host != null && uri.userInfo == null && url.length < 4096) { "弹幕来源网址无效" }
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        require(uri != null && uri.scheme in listOf("http","https") && uri.host != null && uri.userInfo == null && url.length < 4096) { "弹幕来源网址无效" }
         val token = generation; val comments = DanmakuParser.parse(fetch("/api/v2/extcomment?url="+URLEncoder.encode(url,"UTF-8")).toString())
         add(url,uri.host,comments,token); return comments.size
     }

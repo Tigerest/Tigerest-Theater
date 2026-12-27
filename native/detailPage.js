@@ -584,6 +584,8 @@
     // The wall plugin receives Emby's real router, including the poster-flight
     // wrapper. Keep native navigation until those services are available.
     let services = null, activeView = null;
+    // The libraries of each account as last told: the next page has them at once, also when they cannot be asked for.
+    const libraries = new Map();
 
     function navigation(view, state, api) {
         const {router} = services;
@@ -636,7 +638,7 @@
         const home = () => router.goHome ? router.goHome() : router.show('/home');
         const search = () => router.showSearch ? router.showSearch() : document.querySelector('.drawer-search, .headerSearchButton')?.click();
         searchButton.hidden = !router.showSearch && !document.querySelector('.drawer-search, .headerSearchButton');
-        let folders = [], week = null;
+        let folders = libraries.get(state.account) || null, week = null;
         const run = action => {
             if (!live()) return;
             hanging.close();
@@ -652,6 +654,12 @@
             favorites: () => visit('favorites', Gallery.FAVORITES, () => router.show('/home?tab=favorites')),
             schedule: () => week && visit('schedule', week, () => window.TigerestAnimeWall.showSchedule({...week, ServerId: api.serverId()})),
             settings: () => window.tigerestOpenSettings(),
+        };
+        // The drawer holds the libraries too. They have a menu of their own. Until they are known, whatever
+        // stands for an item of the server is taken for one.
+        const isLibrary = (node, label) => {
+            const id = node.dataset.id || node.closest('.itemsContainer')?.getItemFromElement?.(node)?.Id;
+            return folders ? folders.some(folder => folder.Id === id || folder.Name === label) : Boolean(id);
         };
         const choices = (anchor, foldersOnly) => live() && hanging.open(anchor, entry => {
             const add = (label, action) => entry(label, () => run(action));
@@ -674,11 +682,10 @@
                         node.disabled || node.closest('.hide,[hidden],.tigerest-moved-settings-row') ||
                         getComputedStyle(node).display === 'none') continue;
                     const label = (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
-                    // The drawer holds the libraries too. They have a menu of their own.
-                    if (label && !folders.some(folder => folder.Id === node.dataset.id || folder.Name === label)) add(label, () => node.click());
+                    if (label && !isLibrary(node, label)) add(label, () => node.click());
                 }
             } else {
-                for (const folder of folders) add(folder.Name, () => openFolder(folder));
+                for (const folder of folders || []) add(folder.Name, () => openFolder(folder));
             }
         });
         menuButton.onclick = () => choices(menuButton, false);
@@ -701,9 +708,9 @@
             // Every library, also those the home leaves out; the week is read from one the home may show.
             const data = new window.TigerestHomeData(api);
             data.views(signal.signal).then(async rows => {
+                libraries.set(state.account, folders = rows.filter(row => row.Name));
                 const home = await data.candidates(signal.signal, rows);
                 if (!live()) return;
-                folders = rows.filter(row => row.Name);
                 week = Gallery.scheduleLibrary(home.filter(row => !row.kind));
                 schedule.hidden = !(week && window.TigerestAnimeIndex?.instance?.enabled?.() && window.TigerestAnimeWall?.showSchedule);
             }).catch(() => { /* The home and original drawer commands still work offline. */ });

@@ -881,7 +881,7 @@
         const label = node => (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
         const ids = new Set(everyFolder.map(row => String(row.Id))), names = new Set(everyFolder.map(row => row.Name));
         // Until they are known, whatever stands for an item of the server is taken for one.
-        const isLibrary = node => { const own = node.dataset?.id || node.dataset?.itemid; return everyFolder.length ? ids.has(own) || names.has(label(node)) : Boolean(own); };
+        const isLibrary = node => { const own = node.dataset?.id; return everyFolder.length ? ids.has(own) || names.has(label(node)) : Boolean(own); };
         barNodes = [...document.querySelectorAll('.skinHeader .headerRight button, .mainDrawer .navMenuOption')].filter(node =>
             !node.matches('.tigerest-window-minimize,#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,#tigerest-mpv-settings-button,#tigerest-window-mode-button,#tigerest-watch-entry,.headerSearchButton,.drawer-search,.drawer-home,.headerUserButton')
             && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !isLibrary(node));

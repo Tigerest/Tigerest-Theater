@@ -97,6 +97,28 @@ withBrowser({'/': {type: 'text/html', body: host}, '/jellyfin/web/index.html': {
     await evaluate(`document.querySelector('#tigerest-mpv-settings-button').click()`);
     assert.equal(await evaluate('window.tigerestClientMenuBack()'), true);
     assert.equal(await evaluate('window.tigerestClientMenuBack()'), false, 'Back continues normally once the menu is closed');
+    // Back is for the window on top: the one under it, and the page, stay. A window that does not let itself be closed keeps it.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend', '<dialog id="late"><p>Notice</p></dialog><dialog id="first"><button>Edit</button></dialog><dialog id="asks"></dialog>');
+      window.asked = 0; document.querySelector('#asks').addEventListener('cancel', event => { event.preventDefault(); asked++; });
+      for (const id of ['first', 'late']) document.getElementById(id).showModal(); document.activeElement.blur()`);
+    const back = () => evaluate(`[window.tigerestClientMenuBack(), ...[...document.querySelectorAll('dialog[open]')].map(dialog => dialog.id)]`);
+    assert.deepEqual(await back(), [true, 'first'], 'the dialog on top closes, wherever it stands in the page');
+    assert.deepEqual(await back(), [true]);
+    await evaluate(`document.querySelector('#asks').showModal()`);
+    assert.deepEqual(await back(), [true, 'asks'], 'a dialog that refuses stays, and so does the page');
+    assert.equal(await evaluate(`document.querySelector('#asks').close(), asked`), 1);
+    assert.deepEqual(await back(), [false]);
+    // Emby's windows take Back as a command.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div class="dialogContainer"><div class="dialog"></div></div><div class="dialogContainer"><div class="dialog opened" id="sheet"></div></div>');
+      document.querySelector('#sheet').addEventListener('command', event => { if (event.detail.command === 'back') { event.preventDefault(); document.querySelector('#sheet').classList.remove('opened'); } })`);
+    assert.deepEqual(await back(), [true]);
+    assert.deepEqual(await back(), [false], 'with nothing open Back is for the page');
+    // Those of Jellyfin's newer layout take Escape. A closed one stays in the page.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div class="dialogContainer MuiModal-root" id="mui"></div><div class="dialogContainer MuiModal-root MuiModal-hidden"></div>');
+      document.querySelector('#mui').addEventListener('keydown', event => { if (event.key === 'Escape') event.currentTarget.classList.add('MuiModal-hidden'); })`);
+    assert.deepEqual(await back(), [true]);
+    assert.deepEqual(await back(), [false]);
+    await evaluate(`document.querySelectorAll('dialog,.dialogContainer').forEach(node => node.remove())`);
     // A replaced header gets one working entry again.
     await evaluate(`document.querySelector('.headerRight').replaceWith(document.querySelector('.headerRight').cloneNode(true))`);
     await wait(80);

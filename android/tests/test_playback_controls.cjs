@@ -29,9 +29,11 @@ const {connect,run,delay,ownDanmakuServer}=require('./cdp.cjs');
   await show();await tap('防误触');
   await wait('api.system.debugInformation().then(d=>d.controls.touchLocked)');
   const locked=await info();assert.equal(locked.controlsVisible,false);assert.deepEqual(locked.controls.buttons.map(b=>b.label),['长按解锁']);
+  const unlockShown=async()=>{run('shell','input','tap',String(locked.width/2|0),String(locked.height/2|0));await wait('api.system.debugInformation().then(d=>d.controls.buttons.some(b=>b.label==="长按解锁"))');};
+  await wait('api.system.debugInformation().then(d=>!d.controls.buttons.length)');await unlockShown(); // the picture is left alone; a touch brings the way out
   run('shell','settings','put','system','font_scale',originalFont==='1.05'?'1.0':'1.05');await delay(1000);c.close();c=await connect();
   await wait('!!window.api');await wait('api.system.debugInformation().then(d=>d.videoVisible && d.controls.touchLocked)');
-  const recreated=await info();assert.equal(recreated.controlsVisible,false);assert.deepEqual(recreated.controls.buttons.map(b=>b.label),['长按解锁'],'recreated locked screen exposes only unlock');
+  await unlockShown();const recreated=await info();assert.equal(recreated.controlsVisible,false);assert.deepEqual(recreated.controls.buttons.map(b=>b.label),['长按解锁'],'recreated locked screen exposes only unlock');
   await c.call('Page.navigate',{url:'https://appassets.androidplatform.net/assets/playback-controls-fixture.html'});await wait('!!window.api && location.pathname==="/assets/playback-controls-fixture.html"');
   const state=await c.evaluate('Promise.all([api.player.getPosition(),api.player.mpvDiagnostics()])');
   run('shell','input','tap',String(locked.width/2|0),String(locked.height/2|0));run('shell','input','tap',String(locked.width/2|0),String(locked.height/2|0));

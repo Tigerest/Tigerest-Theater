@@ -1,5 +1,6 @@
 package top.tigerest.theater
 
+import org.json.JSONObject
 import java.net.URI
 
 object ServerAddress {
@@ -26,7 +27,25 @@ object ServerAddress {
         return host == "localhost" || host == "127.0.0.1" || host == "[::1]"
     }
 
-    /** The dedicated server's public address is HTTPS from 2.9.5; a profile saved on the old one moves to it. */
-    fun movedDedicated(saved: String, mode: String): String? =
-        if (mode != "custom" && runCatching { origin(saved) }.getOrNull() == "http://nas.tigerest.top:8095") "https://nas.tigerest.top:18445/" else null
+    /** The dedicated server at its home, and from everywhere else. */
+    const val DEDICATED_HOME = "http://192.168.5.150:8095/"
+    const val DEDICATED_PUBLIC = "https://nas.tigerest.top:18445/"
+    // The last one was its public address before 2.9.5.
+    private val dedicated = setOf(origin(DEDICATED_HOME), origin(DEDICATED_PUBLIC), "http://nas.tigerest.top:8095")
+    /** A profile from before the choice had a name is told by its address. */
+    fun isDedicated(saved: String, mode: String) = mode == "tigerest" || mode.isBlank() && runCatching { origin(saved) }.getOrNull() in dedicated
+
+    /** Whether [url] is the page a server's web client starts with, and not a file or another page of the same host. */
+    fun isStartPage(url: String, saved: String) = runCatching { base(url.substringBefore('?').substringBefore('#')) == base(saved) }.getOrDefault(false)
+
+    /** What the viewer knows the server by: the name it gave itself, or its host. [known] is main.knownServers, see native/serverHistory.js. */
+    fun name(saved: String, mode: String, known: String): String {
+        if (isDedicated(saved, mode)) return "大河李斯特专属服务器"
+        val base = base(saved)
+        val named = runCatching {
+            val servers = JSONObject(known).getJSONArray("servers")
+            (0 until servers.length()).map(servers::getJSONObject).first { base(it.getString("address")) == base }.optString("name")
+        }.getOrDefault("")
+        return named.ifBlank { URI(base).rawAuthority }
+    }
 }

@@ -104,6 +104,8 @@ withBrowser({
  await evaluate(`emit({platform:'android',retrying:false,source:''});`);
  assert.equal(await evaluate('document.querySelector("[data-update-action=cancel]").textContent'),'暂停下载','Android keeps a paused partial');
  await evaluate(`emit({status:'available',resumable:true,retrying:false});`);
+ const says=(...words)=>evaluate(`(()=>{const text=document.querySelector("#tigerest-update-dialog").textContent;return ${JSON.stringify(words)}.every(word=>text.includes(word))})()`);
+ assert.ok(await says('会自动关闭，请从桌面重新打开'),'Android says before the download that the app closes and does not come back by itself');
  assert.equal(await evaluate('document.querySelector("[data-update-action=download]").textContent'),'继续下载');
  await evaluate(`emit({status:'downloading',resumable:false,retrying:false});`);
  await evaluate(`emit({status:'ready',received:1024});`);
@@ -137,6 +139,7 @@ withBrowser({
  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'narrow phone fits');
  await evaluate(`emit({status:'installing'});`);
+ assert.ok(await says('正在安装更新','会自动关闭，请从桌面重新打开'),'and again while it is installed');
  const dialogGeometry=await evaluate(`(()=>{const dialog=document.querySelector('#tigerest-update-dialog'),title=dialog.querySelector('h2').getBoundingClientRect(),links=dialog.querySelector('.tg-update-links').getBoundingClientRect();return {fits:dialog.scrollWidth<=dialog.clientWidth,overlap:title.right>links.left+1,inside:links.right<=dialog.getBoundingClientRect().right}})()`);
  assert.deepEqual(dialogGeometry,{fits:true,overlap:false,inside:true},'long update status and icons fit the phone dialog without overlap');
  await evaluate('TigerestUpdate.close()');
@@ -192,16 +195,18 @@ withBrowser({
  assert.ok(await evaluate('!document.querySelector("#tigerest-update-dialog").textContent.includes("构建号")'),'no build number line without one');
  // New documents: a check finishing after the user acts waits for the next launch,
  // where the remembered (cached) release prompts even after an early keypress.
- const relaunch=async()=>{
+ const relaunch=async(use=async()=>{for(const type of ['rawKeyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16});})=>{
   await evaluate(`TigerestUpdate.destroy();delete window.TigerestUpdate;window.listeners=[];window.calls=[];window.state={status:'idle',currentVersion:'2.4.1'};
    new Promise(resolve=>{const js=document.createElement('script');js.src='/update.js?'+calls.length+Math.random();js.onload=resolve;document.head.appendChild(js)})`);
   await evaluate('TigerestUpdate.start()');
-  for(const type of ['rawKeyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16});
+  await use();
  };
- await relaunch();
- await evaluate(`emit({status:'available',version:'2.5.0',size:1024,manual:false,deferred:false,error:''})`);
- assert.equal(await dialogOpen(),false,'a check finishing after the user acts does not interrupt');
- assert.deepEqual(await evaluate('calls.at(-1)'),['deferAppUpdate'],'and stays quiet for the rest of this launch');
+ for(const use of [undefined,()=>evaluate('TigerestUpdate.used()')]){
+  await relaunch(use);
+  await evaluate(`emit({status:'available',version:'2.5.0',size:1024,manual:false,deferred:false,error:''})`);
+  assert.equal(await dialogOpen(),false,'a check finishing after the user acts, in the page or in a native one, does not interrupt');
+  assert.deepEqual(await evaluate('calls.at(-1)'),['deferAppUpdate'],'and stays quiet for the rest of this launch');
+ }
  await relaunch();
  await evaluate(`emit({status:'available',version:'2.5.0',size:1024,manual:false,deferred:false,cached:true,error:''})`);
  assert.equal(await dialogOpen(),true,'the remembered release prompts at the next launch');

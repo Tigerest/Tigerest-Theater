@@ -1084,6 +1084,54 @@ async function main() {
     delete player.setSeekPreviews;
     instance.publishSeekPreviews({...options, item: episode}); // Android and iPad hosts have no such call
 
+    // Sound tracks and subtitles: what the players of phones and tablets are told for their own menus, and
+    // mpv's number of the chosen track. A transcode carries the chosen track alone.
+    const sounds = [], subtitles = [], loaded = [], plainLoad = player.load;
+    player.load = (...args) => { loaded.push(args.map((value, at) => at === 2 ? JSON.parse(JSON.stringify(value)) : value)); plainLoad(...args); };
+    player.setAudioStream = track => { sounds.push(track); };
+    player.setSubtitleStream = track => { subtitles.push(track); };
+    player.audioStreamRequested = new Signal();
+    player.subtitleStreamRequested = new Signal();
+    const tracks = [{Index: 0, Type: 'Video'}, {Index: 1, Type: 'Audio', DisplayTitle: 'Japanese AAC', Language: 'jpn'}, {Index: 2, Type: 'Audio', Language: 'chi'},
+        {Index: 3, Type: 'Audio', IsExternal: true, DisplayTitle: 'commentary.mka'}, {Index: 4, Type: 'Subtitle', DisplayTitle: '简体中文', Language: 'chi'}, {Index: 5, Type: 'Subtitle'}];
+    const withTracks = more => ({...options, mediaSource: {DefaultAudioStreamIndex: 2, DefaultSubtitleStreamIndex: 5, MediaStreams: tracks}, ...more});
+    for (const system of [{isAndroid: true}, {isAndroid: false, isIPad: true}, {isAndroid: false}]) {
+        context.window.api.system = system;
+        instance.destroy();
+        await instance.play(withTracks());
+        assert.deepStrictEqual(loaded.at(-1)[2].media, system.isAndroid || system.isIPad ? {
+            subtitleStreams: [{index: 4, title: '简体中文', language: 'chi'}, {index: 5, title: '字幕', language: ''}],
+            audioStreams: [{index: 1, title: 'Japanese AAC', language: 'jpn'}, {index: 2, title: 'chi', language: 'chi'}],
+        } : {}, `${JSON.stringify(system)}: the lists for the native menus`);
+        assert.deepStrictEqual(loaded.at(-1).slice(3, 5), [2, 2], 'the tracks of the file itself');
+        instance.setAudioStreamIndex(1);
+        assert.strictEqual(sounds.at(-1), 1);
+        instance.setAudioStreamIndex(-1);
+        assert.strictEqual(sounds.at(-1), -1);
+        // The page's playback manager takes a choice from the native menu; without one the player does it.
+        const asked = [];
+        context.window.tigerestSelectTrack = (type, index) => { asked.push([type, index]); return true; };
+        subtitles.length = 0;
+        sounds.length = 0;
+        player.subtitleStreamRequested.emit(4);
+        player.audioStreamRequested.emit(2);
+        assert.deepStrictEqual([asked, subtitles, sounds], [[['Subtitle', 4], ['Audio', 2]], [], []]);
+        context.window.tigerestSelectTrack = () => false;
+        player.subtitleStreamRequested.emit(4);
+        player.audioStreamRequested.emit(2);
+        delete context.window.tigerestSelectTrack;
+        player.subtitleStreamRequested.emit(-1);
+        player.audioStreamRequested.emit(1);
+        assert.deepStrictEqual([subtitles, sounds], [[1, -1], [2, 1]]);
+        await instance.play(withTracks({playMethod: 'Transcode'}));
+        assert.strictEqual(loaded.at(-1)[3], 1, 'a transcode has one sound track, whichever was chosen');
+        instance.setAudioStreamIndex(2);
+        assert.strictEqual(sounds.at(-1), 1, 'mpv would fall silent for a track that is not there');
+        await instance.stop(false);
+    }
+    instance.destroy();
+    assert.deepStrictEqual([player.audioStreamRequested.handlers.size, player.subtitleStreamRequested.handlers.size], [0, 0], 'a menu of the next player asks once');
+
     console.log('player lifecycle: all checks passed');
 }
 
