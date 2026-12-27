@@ -49,7 +49,7 @@ import AppleCore
     @Published private(set) var opening = false
     /// A jump that takes longer than a moment: the picture stands still, and says why.
     @Published private(set) var seekingSlowly = false
-    private var seekingSince: Double?
+    private var seekingSince: Double?, pausedSince: Double?
     /// The page's settings window is open over the paused video, which waits behind it.
     @Published private(set) var settingsShown = false
     /// Shown once per media when the VO reports its target colorspace.
@@ -170,7 +170,10 @@ import AppleCore
             else if presented { say(String(text.prefix(200)), seconds: seconds) }
         case "stop": stop(notify: true)
         case "pause": endTemporarySpeed(); state.userPaused(); interruptionIntent = nil; try engine?.set("pause", "yes")
-        case "play": try engine?.set("pause", "no")
+        case "play":
+            // Another app may have taken the sound while this one was paused; without the session both would play.
+            if engine != nil { try? AVAudioSession.sharedInstance().setActive(true) }
+            try engine?.set("pause", "no")
         case "seekTo": try engine?.command(["seek", String(try PlaybackContract.seconds(arg(0).number ?? 0)), "absolute+exact"]); watchdog = PlaybackWatchdog()
         case "setPlaybackRate": endTemporarySpeed(); try engine?.set("speed", String(try PlaybackContract.rate(arg(0).number ?? 1000)))
         case "setVolume":
@@ -284,6 +287,10 @@ import AppleCore
         if nextPosition != position { position = nextPosition }
         if nextBuffering != buffering { buffering = nextBuffering }
         let uptime = ProcessInfo.processInfo.systemUptime
+        // The screen stays on for a video that plays, and for two minutes of a pause.
+        pausedSince = paused ? pausedSince ?? uptime : nil
+        let awake = pausedSince.map { uptime - $0 < 120 } ?? true
+        if presented, UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
         seekingSince = loaded && engine.flag("seeking") ? seekingSince ?? uptime : nil
         let slowly = seekingSince.map { uptime - $0 > 0.4 } ?? false
         if slowly != seekingSlowly { seekingSlowly = slowly }
