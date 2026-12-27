@@ -10,5 +10,7 @@
  {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
  {"eval": "week.goTo(week.today > 3 ? 0 : 6, 0)", "in": "schedule-note"}, {"wait": 30}, {"eval": "Ui.tipFor === null", "is": true}, {"wait": 500},
  {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
+ {"move": [180, 600]}, {"wait": 60}, {"eval": "Ui.tipFor === null", "is": true},
+ {"fingers": ["schedule-note"]}, {"fingers": []}, {"until": "Ui.tipFor === about", "in": "schedule-note"},
  {"send": ["view", {"name": "home", "seq": 70, "isBack": true, "phase": "shown"}]}, {"until": "keyNow", "is": "home"}, {"eval": "Ui.tipFor === null", "is": true}
 ]

@@ -112,12 +112,6 @@ private slots:
         press(note.x(), note.y());
         release(note.x(), note.y());
         QCOMPARE(week->property("told").toString(), "");
-        // On a tablet with a mouse the words go when that is taken.
-        press(note.x(), note.y());
-        release(note.x(), note.y());
-        QCOMPARE(week->property("told").toString(), "schedule-note");
-        QTest::mouseMove(&window, QPoint(200, 500) * zoom);
-        QTRY_COMPARE(week->property("told").toString(), "");
 
         // A swipe starting on a card should move the sheet before release.
         press(70, 190);
