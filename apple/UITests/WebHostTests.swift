@@ -680,6 +680,28 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["原生播放往返通过"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// 3.4.1: the native pages reach the edges of the screen, the web page above them begins at the safe area.
+    /// What one tells the other of places on the screen (the tour's light, menus) must fit all the same.
+    @MainActor func testPlacesOfTheNativePagesFitTheWebPage() {
+        let app = openQueueFixture("验证原生位置")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '原生位置' AND label CONTAINS 'settings'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), app.debugDescription)
+        let scene = app.descendants(matching: .any).matching(identifier: "library.quick").firstMatch
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation; Thread.sleep(forTimeInterval: 2.5)
+            keep(app, orientation.isLandscape ? "native-places-landscape" : "native-places-portrait"); Thread.sleep(forTimeInterval: 0.6)
+            let numbers = line.label.matches(of: /-?\d+/).compactMap { Int($0.output) }
+            guard numbers.count >= 6 else { return XCTFail(line.label) }
+            print("Native places: \(line.label) web \(app.webViews.firstMatch.frame) window \(app.frame)")
+            // width, height of the page, then x y w h of the gear: in the bar at the top, near the right edge.
+            let (width, x, y, w, h) = (numbers[0], numbers[2], numbers[3], numbers[4], numbers[5])
+            XCTAssertTrue((0...40).contains(y) && h >= 20, line.label)
+            XCTAssertTrue(x > width / 2 && x + w <= width, line.label)
+            if scene.exists { XCTAssertEqual(scene.frame.size, app.frame.size, "the native page fills the window") }
+        }
+    }
+
     /// The server page as Android and the desktop show it, upright, lying down and with the address field.
     @MainActor func testTheServerPageFitsTheScreen() {
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
