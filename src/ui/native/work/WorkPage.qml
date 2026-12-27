@@ -479,7 +479,11 @@ FocusScope {
     property real atLeast: 0                       // its height
     property real tabsStood: 0                     // where the tabs were when it was last in sight: out of sight the lines above them have no height
     onStuckFromChanged: if (visible) { tabsStood = stuckFrom; if (place) stand() }
-    function leftAt() { return place && !standing.there ? place : {tab: tab, season: episodes ? episodes.season : "", y: Math.min(scroll.contentY, tabsStood), below: Math.max(0, scroll.contentY - tabsStood)} }
+    function leftAt() {
+        if (place && !standing.there) return place;
+        const y = visible ? scroll.contentY : scroll.stood;      // out of sight it is shorter, which pushes it up
+        return {tab: tab, season: episodes ? episodes.season : "", y: Math.min(y, tabsStood), below: Math.max(0, y - tabsStood)};
+    }
     // Whoever moves the page meanwhile is left alone. Before it is read the place goes along, or the page would end above it.
     function stand() {
         if (standing.there && (scroll.moving || scroll.contentY !== standing.y)) { place = null; return }

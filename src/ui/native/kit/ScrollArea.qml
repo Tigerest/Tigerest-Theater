@@ -27,11 +27,13 @@ FocusScope {
     function jumpTo(y) { glide.stop(); flick.cancelFlick(); flick.contentY = limit(y); flick.goal = flick.contentY; stay() }
 
     // A phone lies on its side for a video and stands up again. In between the page is laid out for another width, where
-    // it is shorter: then it would end up somewhere else. Back at the width it was scrolled at it stands where it stood.
+    // it is shorter: then it would end up somewhere else. Back at the width it was scrolled at it stands where it stood. And out
+    // of sight some of what is in it has no height: at the end of a page that pushes it up as well.
     property real stood: 0
     property real stoodAt: 0                       // the width of that; another one now: only passing through
     function stay() { back.stop(); stood = flick.contentY; stoodAt = flick.width }
     onWidthChanged: if (width !== stoodAt && stood < 1) stoodAt = width; else if (width === stoodAt && Math.abs(flick.contentY - stood) > 1) { back.tries = 0; back.restart() }
+    onVisibleChanged: if (visible && width === stoodAt && Math.abs(flick.contentY - stood) > 1) { back.tries = 0; back.restart() }
     FrameAnimation {
         id: back
         property int tries: 0

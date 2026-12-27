@@ -31,5 +31,11 @@
  {"eval": "(page.scroll.jumpTo(120), 1)", "is": 1},
  {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
  {"eval": "stage.stood['work:show'].tab + ' ' + stage.stood['work:show'].y", "is": "related 120"},
- {"eval": "Ui.last.go('show', 'Series')", "is": 1}, {"until": "Ui.last.came('show')"}, {"until": "page.ids.length > 0"}, {"eval": "page.tab + ' ' + page.scroll.contentY + ' ' + (stage.stood['work:show'] === undefined)", "is": "episodes 0 true"}
+ {"eval": "Ui.last.go('show', 'Series')", "is": 1}, {"until": "Ui.last.came('show')"}, {"until": "page.ids.length > 0"}, {"eval": "page.tab + ' ' + page.scroll.contentY + ' ' + (stage.stood['work:show'] === undefined)", "is": "episodes 0 true"},
+
+ {"wait": 700}, {"eval": "(page.scroll.jumpTo(page.scroll.most), Ui.last.was = Ui.last.place(), page.scroll.contentY > page.stuckFrom + 100)", "is": true}, {"shot": "end"},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"wait": 300}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')"}, {"wait": 300}, {"eval": "Ui.last.place() === Ui.last.was || Ui.last.place() + ' not ' + Ui.last.was", "is": true},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
+ {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')"}, {"until": "page.place === null", "is": true}, {"wait": 400},
+ {"eval": "Ui.last.place() === Ui.last.was || Ui.last.place() + ' not ' + Ui.last.was", "is": true}, {"eval": "(one => one.children[0].visible && one.children[0].width > 0)(stage.named(page, 'episodes-layout'))", "is": true}, {"shot": "end-again"}
 ]
