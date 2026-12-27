@@ -330,7 +330,12 @@
                 this._completeNativeStop?.();
                 this.onError(error);
             };
-            this.onSubtitleStreamRequested = (index) => this.setSubtitleStreamIndex(Number(index));
+            // Chosen in the player's own menu: the page's playback manager takes it, see inputPlugin.js.
+            const takeTrack = (type, index) => {
+                if (!window.tigerestSelectTrack?.(type, Number(index))) this['set' + type + 'StreamIndex'](Number(index));
+            };
+            this.onAudioStreamRequested = index => takeTrack('Audio', index);
+            this.onSubtitleStreamRequested = index => takeTrack('Subtitle', index);
             this.onBuffering = (percent) => {
                 console.log(`[MPV Signal] buffering: ${percent}`);
                 // mpv reports rising percentages only while it refills its
@@ -905,17 +910,20 @@
                 const player = window.api.player;
 
                 const streams = options.mediaSource?.MediaStreams || [];
-                if (window.api.system?.isAndroid) {
-                    streamdata.media.subtitleStreams = streams.filter(stream => stream.Type === 'Subtitle').map(stream => ({
+                // For the player's own menus. A sound track in a file of its own is not in the stream mpv opens.
+                if (window.api.system?.isAndroid || window.api.system?.isIPad) {
+                    const listed = (type, name) => streams.filter(stream => stream.Type === type && !(type === 'Audio' && stream.IsExternal)).map(stream => ({
                         index: stream.Index,
-                        title: stream.DisplayTitle || stream.Title || stream.Language || '字幕',
+                        title: stream.DisplayTitle || stream.Title || stream.Language || name,
                         language: stream.Language || ''
                     }));
+                    streamdata.media.subtitleStreams = listed('Subtitle', '字幕');
+                    streamdata.media.audioStreams = listed('Audio', '音轨');
                 }
 
                 // Handle audio
                 const audioRelIndex = this._audioTrackIndexToSetOnPlaying != null && this._audioTrackIndexToSetOnPlaying >= 0
-                    ? this.getRelativeIndexByType(streams, this._audioTrackIndexToSetOnPlaying, 'Audio')
+                    ? this.getAudioTrack(streams, this._audioTrackIndexToSetOnPlaying)
                     : 1;
 
                 // Handle subtitle - check for external first
@@ -1091,12 +1099,22 @@
             });
         }
 
+        /**
+         * mpv's number for one of the item's sound tracks. A transcode carries
+         * that track alone, whatever its place in the file: with the number it
+         * has there mpv would find nothing and play without sound.
+         * @private
+         */
+        getAudioTrack(streams, index) {
+            return this._currentPlayOptions?.playMethod === 'Transcode' ? 1 : this.getRelativeIndexByType(streams, index, 'Audio');
+        }
+
         setAudioStreamIndex(index) {
             console.log('[MPV] setAudioStreamIndex called with index:', index);
             this._audioTrackIndexToSetOnPlaying = index;
 
             const streams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
-            const relIndex = index < 0 ? -1 : this.getRelativeIndexByType(streams, index, 'Audio');
+            const relIndex = index < 0 ? -1 : this.getAudioTrack(streams, index);
             console.log('[MPV] Mapped audio index:', index, '->', relIndex);
             window.api.player.setAudioStream(relIndex != null ? relIndex : -1);
         }
@@ -1190,6 +1208,7 @@
             player.finished.disconnect(this.onEnded);
             player.canceled.disconnect(this.onCanceled);
             player.stopped.disconnect(this.onStopped);
+            player.audioStreamRequested?.disconnect(this.onAudioStreamRequested);
             player.subtitleStreamRequested?.disconnect(this.onSubtitleStreamRequested);
             this._duration = undefined;
             player.updateDuration.disconnect(this.onDuration);
@@ -1250,6 +1269,7 @@
                     player.finished.connect(this.onEnded);
                     player.canceled.connect(this.onCanceled);
                     player.stopped.connect(this.onStopped);
+                    player.audioStreamRequested?.connect(this.onAudioStreamRequested);
                     player.subtitleStreamRequested?.connect(this.onSubtitleStreamRequested);
                     player.updateDuration.connect(this.onDuration);
                     player.error.connect(this.onNativeError);

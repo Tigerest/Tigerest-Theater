@@ -3,18 +3,14 @@ package top.tigerest.theater
 import android.content.Intent
 import android.net.Uri
 import androidx.webkit.JavaScriptReplyProxy
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 class BridgeDispatcher(private val activity: MainActivity, private val settings: SettingsStore, private val player: PlaybackController) {
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private val network = Executors.newCachedThreadPool()
-    private val http = OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).followRedirects(false).build()
     private var proxy: JavaScriptReplyProxy? = null
     @Volatile private var epoch = 0L
     private var leaving = false
@@ -86,17 +82,11 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
             "hello" -> true
             "getUserAgent" -> "Tigerest Theater Android/${BuildConfig.VERSION_NAME}"
             "systemInformation", "debugInformation" -> activity.diagnostics()
-            "isAddressOnLocalSubnet" -> java.net.NetworkInterface.getNetworkInterfaces().toList().any { item -> item.interfaceAddresses.any { it.address?.hostAddress?.startsWith("192.168.5.") == true } }
+            "isAddressOnLocalSubnet" -> ServerCheck.atHome()
             "checkServerConnectivity" -> { val address = args.getString(0); val token = ++connection; val generation = epoch
                 network.execute {
-                    var success = false; var web = ""; var error = "无法连接 Emby 或 Jellyfin 服务器，请检查网络和地址"
-                    runCatching {
-                        val base = ServerAddress.base(address)
-                        http.newCall(Request.Builder().url(base+"System/Info/Public").build()).execute().use { response ->
-                            require(response.isSuccessful); val info = JSONObject(response.body?.string() ?: "{}"); require(info.has("Id") || info.has("Version"))
-                            web = base+"web/index.html"; success = true
-                        }
-                    }.onFailure { if(it is IllegalArgumentException) error = it.message ?: error }
+                    var success = false; var web = ""; var error = "无法连接 Emby 或 Jellyfin 服务器"
+                    runCatching { web = ServerCheck.address(address)+"web/index.html"; success = true }.onFailure { if(it is IllegalArgumentException) error = it.message ?: error }
                     activity.runOnUiThread { if(token == connection && generation == epoch) emit("system","serverConnectivityResult",JSONArray().put(address).put(success).put(web).put(error)) }
                 }; true
             }

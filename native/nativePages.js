@@ -131,6 +131,8 @@
     }
 
     // ---- requests ----------------------------------------------------------------------
+    // What only the viewer asks for: from then on no window of the client's own accord comes in their way.
+    const USED = new Set(['open', 'back', 'ui', 'menu', 'menuRun', 'play', 'wall.browse', 'wall.playFrom', 'setPlayed', 'setFavorite']);
     async function run(from, id, name, json) {
         if (from !== epoch || !id) return;
         const stop = new AbortController(), account = session?.key;
@@ -139,6 +141,7 @@
         try {
             const method = methods[name];
             if (typeof method !== 'function') throw fault('unavailable', 'no method ' + name);
+            if (USED.has(name)) window.TigerestUpdate?.used?.();     // a touch the page itself does not see
             let args;
             try { args = JSON.parse(json || '{}') || {}; } catch { throw fault('invalid', 'arguments'); }
             out = await method(args, stop.signal);
@@ -791,6 +794,16 @@
         if (view?.name === 'home' && router.canGoBack?.() !== true) return {handled: false};
         return {handled: (await travel(() => router.back())).moved};
     };
+    // Back of the phone on a page of the server's own. Reached from a native page it was opened without a touch in the
+    // web page, and a web view's own way back passes over such steps: it would leave the client. true: gone back.
+    function stepBack() {
+        const router = services?.appRouter;
+        if (!host || on || !view || view.name === 'home' || view.name === 'login' || !router?.back) return false;
+        // Jellyfin's router does not say whether there is a way back.
+        if (!(router.canGoBack ? router.canGoBack() : window.navigation ? window.navigation.canGoBack : history.length > 1)) return false;
+        Promise.resolve(router.back()).catch(error => warn('no way back', error));
+        return true;
+    }
 
     // ---- windows and menus of the page ---------------------------------------------------
     // Emby places its menus by an element.
@@ -867,9 +880,11 @@
     function barCommands() {
         const label = node => (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
         const ids = new Set(everyFolder.map(row => String(row.Id))), names = new Set(everyFolder.map(row => row.Name));
+        // Until they are known, whatever stands for an item of the server is taken for one.
+        const isLibrary = node => { const own = node.dataset?.id; return everyFolder.length ? ids.has(own) || names.has(label(node)) : Boolean(own); };
         barNodes = [...document.querySelectorAll('.skinHeader .headerRight button, .mainDrawer .navMenuOption')].filter(node =>
             !node.matches('.tigerest-window-minimize,#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,#tigerest-mpv-settings-button,#tigerest-window-mode-button,#tigerest-watch-entry,.headerSearchButton,.drawer-search,.drawer-home,.headerUserButton')
-            && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !ids.has(node.dataset?.id) && !names.has(label(node)));
+            && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !isLibrary(node));
         return barNodes.map((node, index) => ({id: String(index), name: label(node), icon: '', divider: false})).filter(entry => entry.name);
     }
     methods.menu = async ({id, context}) => {
@@ -1117,8 +1132,9 @@
             if (view?.name === 'item' && !view.waitingForType) readItem(view.itemId).then(item => { if (!kept.has(info.view)) holds(info.view, item); }, () => { /* itemshow brings it */ });
         }
     }
+    let channel = null;
     async function attach() {
-        const api = await window.apiPromise, native = api?.nativePages, server = window.TigerestServer;
+        const api = await window.apiPromise, native = channel = api?.nativePages, server = window.TigerestServer;
         if (typeof native?.attach !== 'function') return false;
         let kind = server?.kind || await server?.ready || '';
         // Jellyfin before 10.9 was never tried: it keeps its own pages. The version kept from the last visit may be an old one.
@@ -1144,14 +1160,20 @@
         return true;
     }
     const attached = attach().catch(error => { warn('native pages not attached', error); return false; });
+    // Whoever waits for the pages does not wait for ever; a shell that is still making them has a little longer.
+    async function late() {
+        await sleep(READY_MS);
+        while (channel?.starting) await sleep(50);
+        return enabled();
+    }
 
     // Emby makes this one of its plugins (embycompat.js) and hands it the services; on Jellyfin jellyfinPages.js does.
     window._nativePagesPlugin = class {
         constructor(given) { services = given; begin(); }
     };
     window.TigerestNativePages = {
-        enabled, refused: () => refusal, ready: Promise.race([attached, sleep(READY_MS).then(enabled)]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
-        send, methods, ui, fault, browse, on: listen, session: () => session, view: () => view, folders, items,
+        enabled, refused: () => refusal, ready: Promise.race([attached, late()]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
+        send, methods, ui, fault, browse, stepBack, on: listen, session: () => session, view: () => view, folders, items,
         imageUrl: (id, type, tag, width) => { const api = client(); return api && id ? pictureOf(api, id, type, tag, width) : ''; },
         imageTemplate: type => { const api = client(); return api ? templateOf(api, type) : ''; },
         anchor: name => anchors.get(name) || null, refreshBar, refreshView, refreshPrefs

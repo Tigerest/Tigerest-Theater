@@ -460,7 +460,7 @@ withBrowser(routes, async ({evaluate, call}) => {
     // where the home gallery has never run. Simulate a docked Emby drawer.
     await size(1440);
     await evaluate(`(()=>{
-        document.body.insertAdjacentHTML('afterbegin','<aside class="mainDrawer"><button class="navMenuOption">元数据管理器</button>'+['电影','番剧','剧集','直播回放'].map(name=>'<button class="navMenuOption">'+name+'</button>').join('')+'</aside><header class="skinHeader"><div class="headerRight"><button title="投屏"></button></div></header>');
+        document.body.insertAdjacentHTML('afterbegin','<aside class="mainDrawer"><button class="navMenuOption">元数据管理器</button>'+[['films','电影'],['anime','番剧'],['shows','剧集'],['live','直播回放']].map(([id,name])=>'<button class="navMenuOption" data-id="'+id+'">'+name+'</button>').join('')+'</aside><header class="skinHeader"><div class="headerRight"><button title="投屏"></button></div></header>');
         const view=document.querySelector('#a');
         Object.assign(view.style,{left:'238px',width:'calc(100% - 238px)',display:'flex',flexDirection:'column'});
         view.querySelector('.itemMainScrollSlider').style.flexShrink='0';
@@ -475,7 +475,9 @@ withBrowser(routes, async ({evaluate, call}) => {
         // A home that leaves one of the libraries out.
         const candidates=TigerestHomeData.prototype.candidates;
         TigerestHomeData.prototype.candidates=async function(...given){return (await candidates.apply(this,given)).filter(row=>row.Id!=='live');};
-        ApiClient.getUserViews=async()=>({Items:[{Id:'films',Name:'电影',CollectionType:'movies'},{Id:'anime',Name:'番剧',CollectionType:'tvshows'},{Id:'shows',Name:'剧集',CollectionType:'tvshows'},{Id:'live',Name:'直播回放'}]});
+        // The libraries take a while the first time, and cannot be read once more after that.
+        const told=new Promise(done=>window.tellLibraries=done);let asked=0;
+        ApiClient.getUserViews=async()=>{if(asked++>1)throw Error('offline');await told;return {Items:[{Id:'films',Name:'电影',CollectionType:'movies'},{Id:'anime',Name:'番剧',CollectionType:'tvshows'},{Id:'shows',Name:'剧集',CollectionType:'tvshows'},{Id:'live',Name:'直播回放'}]};};
         const router={goHome:()=>eventsSeen.push('home'),back:()=>eventsSeen.push('back'),showSearch:()=>eventsSeen.push('search'),
           showItem:item=>eventsSeen.push('item:'+item.Id),show:p=>eventsSeen.push(p)};
         TigerestDetailPage.attach({router});
@@ -483,6 +485,9 @@ withBrowser(routes, async ({evaluate, call}) => {
         fixture.show(${JSON.stringify(SERIES)});
         return true;
     })()`);
+    const accountMenu=()=>evaluate(`(()=>{const button=document.querySelector('#a .tg-detail-menu-button');button.click();const all=[...document.querySelectorAll('.tg-detail-menu button')].map(b=>b.textContent);button.click();return all;})()`);
+    assert.deepEqual(await accountMenu(),['元数据管理器','投屏'],'the libraries of the drawer stay out of the account menu before they are known');
+    await evaluate('tellLibraries()');
     await until('document.querySelector(".tg-detail-bar [data-go=schedule]:not([hidden])")','library metadata enables schedule');
     await until('document.querySelector(".tg-detail-bar img")?.naturalWidth>0','direct detail loads the real icon');
     await until('document.querySelector(".tg-detail-menu-button img")?.naturalWidth===320','current account photo');
@@ -550,6 +555,11 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.ok(await evaluate(`!document.querySelector('.tg-detail-bar,.tg-detail-back,.tg-detail-live')&&document.querySelector('.mainDrawer').getClientRects().length>0`),'native drawer returns after leaving an episode');
     await evaluate(`ApiClient.getCurrentUser=async()=>({Id:'one'});document.getElementById('a').dispatchEvent(new CustomEvent('viewshow',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelectorAll('.tg-detail-bar').length`),1,'cached episode restores its navigation');
+    await evaluate('new Promise(done=>setTimeout(done,50))');
+    assert.deepEqual(await evaluate(`(()=>{
+        const labels=s=>{const button=document.querySelector('#a '+s);button.click();const all=[...document.querySelectorAll('.tg-detail-menu button')].map(b=>b.textContent);button.click();return all;};
+        return [labels('.tg-detail-menu-button'),labels('[data-go=library]')];
+    })()`),[['元数据管理器','投屏'],['电影','番剧','剧集','直播回放']],'the next page keeps the libraries when they cannot be read again');
     assert.ok(await evaluate(`!!document.querySelector('.tg-detail-menu-button svg')`),'no profile picture keeps the icon');
     // Emby 4.10 puts the administrator's delete action beside More. Its
     // 22.3px icons plus 7.8px spacing make six controls wider than the copy.

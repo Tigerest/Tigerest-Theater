@@ -409,6 +409,7 @@ FocusScope {
 
     // ---- On a narrow page the top goes out of the way --------------------------------------
     property real tucked: 0
+    readonly property real rises: roof.full + Theme.overTop      // so far it has to go to be out of the window
     property real lastY: 0
     property bool rising: false
     readonly property bool tucks: (Theme.narrow || phoneLandscape) && !planned
@@ -420,10 +421,10 @@ FocusScope {
         if (!tucks) return;
         if (Math.abs(by) > .5) rising = by < 0;
         untuck.stop();
-        tucked = roof.search.activeFocus ? 0 : Math.max(0, Math.min(tucked + by, roof.full, y));
+        tucked = roof.search.activeFocus ? 0 : Math.max(0, Math.min(tucked + by, rises, y));
     }
     function showTop() { if (tucked > 0) { untuck.to = 0; untuck.restart() } }
-    function settleTop() { const most = Math.min(roof.full, area.contentY); if (tucked > 0 && tucked < most) { untuck.to = rising ? 0 : most; untuck.restart() } }
+    function settleTop() { const most = Math.min(rises, area.contentY); if (tucked > 0 && tucked < most) { untuck.to = rising ? 0 : most; untuck.restart() } }
     NumberAnimation { id: untuck; target: page; property: "tucked"; duration: Theme.time(240, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } }
 
     // ---- The cards -------------------------------------------------------------------------

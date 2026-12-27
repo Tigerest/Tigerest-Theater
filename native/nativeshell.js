@@ -286,12 +286,11 @@ if (sectionsFromStorage) {
 }
 
 let rawSettings = {};
-const offersNativePages = typeof jmpInfo.settings?.main?.nativePages === 'boolean';
 Object.assign(rawSettings, jmpInfo.settings);
 const settingsFromStorage = window.sessionStorage.getItem('settings');
 if (settingsFromStorage) {
-    // Keep sections added since this server was last opened.
-    Object.assign(rawSettings, JSON.parse(settingsFromStorage));
+    // Keep sections and settings added since this server was last opened.
+    for (const [section, values] of Object.entries(JSON.parse(settingsFromStorage))) rawSettings[section] = {...rawSettings[section], ...values};
     Object.assign(jmpInfo.settings, rawSettings);
 }
 
@@ -306,53 +305,17 @@ window.apiPromise = createApi().then(async api => {
     // Jellyfin constructs its plugins synchronously while these native reads
     // are in flight. Publish the ready bridge before refreshing saved settings.
     window.api = api;
-    // Native selection can commit/roll back while this origin is unloaded.
-    // Both the injected bootstrap and this origin's cache may be stale.
+    // The settings are the client's, the same on every server. The injected ones can date from the
+    // client's start and this origin's copy from its last visit: another server's page, or the
+    // choice of a server, may have changed any of them since.
     if (api.settings.value) {
-        for (const key of ['userWebClient', 'serverConnectionMode']) {
-            const value = await api.settings.value('main', key);
-            if (typeof value === 'string') rawSettings.main[key] = value;
-        }
-        // The per-origin snapshot can predate this switch, or another server
-        // may have changed it since the last visit.
-        if (offersNativePages) {
+        await Promise.all(Object.entries(rawSettings).flatMap(([section, values]) => Object.keys(values || {}).map(async key => {
             try {
-                const current = await api.settings.value('main', 'nativePages');
-                if (typeof current === 'boolean') rawSettings.main.nativePages = current;
-            } catch { /* Hosts with an older settings API keep their injected value. */ }
-        }
-        // Hosts without the remembered-server setting keep working without it.
-        if ('knownServers' in rawSettings.main) {
-            try {
-                const value = await api.settings.value('main', 'knownServers');
-                if (typeof value === 'string') rawSettings.main.knownServers = value;
-            } catch (error) { console.warn('Remembered servers are unavailable'); }
-        }
-        // Every origin has its own bootstrap/session snapshot, but reordering a
-        // folder writes the layout map for ALL servers. Read the current map
-        // (including a reset to "") before the gallery can edit it.
-        if (rawSettings.home) {
-            await Promise.all(Object.keys(rawSettings.home).map(async key => {
-                try {
-                    const value = await api.settings.value('home', key);
-                    if (typeof value === typeof rawSettings.home[key] && value != null) rawSettings.home[key] = value;
-                } catch (error) { /* Older hosts may not expose every home setting. */ }
-            }));
-        }
-        // The app theme is shared between servers. This origin may still have
-        // a colour from before the user changed it on a different server.
-        if (rawSettings.appearance && 'accent' in rawSettings.appearance) {
-            try {
-                const value = await api.settings.value('appearance', 'accent');
-                if (typeof value === 'string') rawSettings.appearance.accent = tigerestAccentValue(value);
-            } catch (error) { /* Older hosts can still use the injected value. */ }
-        }
-        if (rawSettings.appearance && 'motion' in rawSettings.appearance) {
-            try {
-                const value = await api.settings.value('appearance', 'motion');
-                if (typeof value === 'string') rawSettings.appearance.motion = value;
-            } catch (error) { /* As above. */ }
-        }
+                const value = await api.settings.value(section, key);
+                if (value == null || typeof value !== typeof values[key]) return;
+                values[key] = section === 'appearance' && key === 'accent' ? tigerestAccentValue(value) : value;
+            } catch { /* A host that does not know this one keeps the value it has injected. */ }
+        })));
         window.sessionStorage.setItem('settings', JSON.stringify(rawSettings));
     }
     return api;
@@ -2748,21 +2711,30 @@ function closeClientMenu(restoreFocus = true) {
     if (restoreFocus && anchor?.isConnected) anchor.focus({preventScroll: true});
     return true;
 }
-// The banner editor can sit above the organizer. Native Back must consume
-// only the top dialog before the shell considers navigating away from home.
+// Native Back is for the window on top only: the page below stays, and so does a window under that one
+// (the organizer under its banner editor, the settings under a notice).
 window.tigerestClientMenuBack = () => {
+    // The dialog on top has every point of the page, its own or its backdrop. It is asked as by Escape:
+    // whether it closes, and what becomes of a draft in it, is its own business.
+    const dialogs = [...document.querySelectorAll('dialog[open]')].filter(dialog => dialog.getClientRects().length);
+    const top = dialogs.length > 1 && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('dialog[open]') || dialogs.pop();
+    if (top) {
+        if (top.requestClose) top.requestClose();
+        else if (top.dispatchEvent(new Event('cancel', {cancelable: true}))) top.close();
+        return true;
+    }
     if (window.TigerestTour?.back?.() === true) return true;
     if (clientSettingsBack) { clientSettingsBack(); return true; }
-    const dialogs = document.querySelectorAll('dialog.tg-home-dialog[open]');
-    const top = dialogs[dialogs.length - 1];
-    if (!top) {
-        const list = [...document.querySelectorAll('.tg-bar-menu:not([hidden])')].find(menu => menu.getClientRects().length);
-        list?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
-        return list ? true : closeClientMenu();
-    }
-    if (top.requestClose) top.requestClose();
-    else if (top.dispatchEvent(new Event('cancel', {cancelable: true}))) top.close();
-    return true;
+    const list = [...document.querySelectorAll('.tg-bar-menu:not([hidden])')].find(menu => menu.getClientRects().length);
+    if (list) { list.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})); return true; }
+    if (closeClientMenu()) return true;
+    // Emby's own windows are no part of the history: they take Back as a command. One of Jellyfin's that is leaves it alone.
+    const web = [...document.querySelectorAll('.dialogContainer .dialog.opened')].pop();
+    if (web && !web.dispatchEvent(new CustomEvent('command', {detail: {command: 'back'}, cancelable: true}))) return true;
+    // Those of Jellyfin's newer layout take Escape.
+    const sheet = [...document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].pop();
+    sheet?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    return Boolean(sheet);
 };
 function onClientMenuPointer(event) {
     if (!clientMenu?.contains(event.target) && !clientMenuAnchor?.contains(event.target)) closeClientMenu(false);

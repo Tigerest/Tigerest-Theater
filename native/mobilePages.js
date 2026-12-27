@@ -4,9 +4,11 @@
     'use strict';
     if (window.top !== window || window.TigerestMobilePages) return;
     const LIMIT = 60 * 1024;
+    // An answer comes at once or never, unless the shell says that the pages are still being made (see `starting`).
+    const ANSWER_MS = 1350, STARTING_MS = 6000;
     let receive = () => {}, fail = () => {};
     function create(post) {
-        let pending = null, closed = false, timer = 0, epoch = 0;
+        let pending = null, closed = false, timer = 0, epoch = 0, starting = false;
         const documentId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
         const listeners = Object.create(null);
         function signal(name) {
@@ -15,7 +17,7 @@
         }
         function attached(result) {
             const resolve = pending;
-            pending = null;
+            pending = null; starting = false;
             clearTimeout(timer);
             if (result?.accepted) epoch = result.epoch;
             resolve?.(result);
@@ -47,6 +49,11 @@
             const name = args.shift();
             if (name === 'attached') {
                 if (args[0] === documentId && pending) attached(args[1]);
+            } else if (name === 'starting') {
+                if (args[0] !== documentId || !pending || starting) return;
+                starting = true;
+                clearTimeout(timer);
+                timer = setTimeout(fail, STARTING_MS);
             } else if (name === 'failed' && epoch && args[0] === epoch) {
                 fail();
                 window.location.reload();
@@ -55,12 +62,14 @@
             }
         };
         return {
+            // A slow phone, a cold start: whoever waits for the pages may wait on.
+            get starting() { return starting; },
             requested: signal('requested'), cancelled: signal('cancelled'), covering: signal('covering'),
             attach(info, resolve) {
                 if (closed || pending) return resolve({accepted: false, reason: 'stage'});
                 pending = resolve;
                 // Settle before nativePages.ready lets the web models start.
-                timer = setTimeout(fail, 1350);
+                timer = setTimeout(fail, ANSWER_MS);
                 send(['attach', documentId, info]);
             },
             publish: (epoch, topic, json) => send(['publish', epoch, topic, json]),

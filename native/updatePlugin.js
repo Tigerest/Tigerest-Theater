@@ -9,6 +9,8 @@
     // The startup prompt shows once per document, and only before the user starts doing something.
     let prompted = false, interacted = false;
     const touched = event => { if (event.isTrusted) interacted = true; };
+    // The native pages take the touches themselves and pass on that they were used.
+    const used = () => { interacted = true; };
     const touchEvents = ['pointerdown','keydown','touchstart'];
     function invoke(name, ...args) {
         return new Promise((resolve, reject) => {
@@ -89,6 +91,8 @@
         for (let index=0;index<4;index++) { if (next[index] !== current[index]) return next[index] > current[index]; }
         return false;
     }
+    // Android replaces a running app without a word, and the new one may not open itself.
+    const android = () => state.platform === 'android';
     function entryLabel() {
         return actionable() ? `客户端有新版本 ${state.version}，查看更新` : state.status==='downloading' ? '客户端更新正在下载，查看进度' : '客户端更新';
     }
@@ -182,7 +186,7 @@
         const status = state.status;
         if (!detailsOpen) return;
         create();
-        title.textContent = ({available:'发现新版本',checking:'检查更新',downloading:'正在下载更新',ready:'更新已准备好',installing:state.autoRestart?'正在安装更新':'正在打开安装程序',current:'检查完成',unpublished:'iPad / iPhone 版本发布情况',error:'更新未完成'})[status] || '客户端更新';
+        title.textContent = ({available:'发现新版本',checking:'检查更新',downloading:'正在下载更新',ready:'更新已准备好',installing:state.autoRestart||android()?'正在安装更新':'正在打开安装程序',current:'检查完成',unpublished:'iPad / iPhone 版本发布情况',error:'更新未完成'})[status] || '客户端更新';
         const version = state.version ? `当前版本 ${state.currentVersion || '—'} → ${state.version}` : `当前版本 ${state.currentVersion || '—'}`;
         const percent = state.size>0 ? Math.min(100,Math.max(0,Math.round((state.received||0)*100/state.size))) : 0;
         const bytes = value => Number(value)>=1048576 ? `${(Number(value)/1048576).toFixed(1)} MB` : `${(Math.max(0,Number(value)||0)/1024).toFixed(1)} KB`;
@@ -191,8 +195,10 @@
             status === 'checking' ? '正在检查正式发布，请稍候…' :
             status === 'downloading' ? state.retrying ? `${transfer}。${state.retryDelay || 1} 秒后第 ${state.retryAttempt || 1}/${state.retryLimit || 5} 次自动重试${state.source?`（${state.source}）`:''}。${state.resumable?'已保留进度，将继续下载。':''}` :
                 `已下载 ${percent}%（${transfer}）${percent===100?'，正在校验…':state.speed>0?` · ${bytes(state.speed)}/s`:''}${state.source && percent<100?` · 来源 ${state.source}`:''}` :
-            status === 'installing' ? state.autoRestart ? '大河影院马上会自动关闭，装好后自动重新打开。如果出现系统权限提示，请选择「是」。' : '请按系统提示完成更新。取消后可再次安装。' :
-            status === 'available' ? `${state.resumable?`已保留 ${transfer}，可继续下载。`:`大小约 ${(Number(state.size||0)/1048576).toFixed(1)} MB。`}下载校验完成后将${state.installLabel || '打开安装程序'}。` :
+            status === 'installing' ? state.autoRestart ? '大河影院马上会自动关闭，装好后自动重新打开。如果出现系统权限提示，请选择「是」。' :
+                android() ? '装好后大河影院会自动关闭，请从桌面重新打开。如果出现系统提示，请按提示确认；取消后可再次安装。' : '请按系统提示完成更新。取消后可再次安装。' :
+            status === 'available' ? `${state.resumable?`已保留 ${transfer}，可继续下载。`:`大小约 ${(Number(state.size||0)/1048576).toFixed(1)} MB。`}下载校验完成后将${state.installLabel || '打开安装程序'}。${android()?'装好后大河影院会自动关闭，请从桌面重新打开。':''}` :
+            status === 'ready' && android() ? '装好后大河影院会自动关闭，请从桌面重新打开。' :
             status === 'error' && state.resumable ? `已保留 ${transfer}，重试会继续下载。` : '';
         // The build this client was made from, so a test package can be told apart.
         const build = typeof global.jmpInfo?.buildNumber === 'string' && global.jmpInfo.buildNumber ? `构建号 ${global.jmpInfo.buildNumber}` : '';
@@ -285,7 +291,7 @@
         observer?.disconnect();entry?.remove();dialog?.remove();style?.remove();
         for (const copy of document.querySelectorAll('[data-tigerest-update]')) copy.hidden=true;document.removeEventListener('DOMContentLoaded',render);
     }
-    global.TigerestUpdate={start,check,open,close,destroy,
+    global.TigerestUpdate={start,check,open,close,destroy,used,
         get shown() { return Boolean(entry) && !disposed; }, get actionable() { return actionable(); }, get label() { return entryLabel(); }};
     global._updatePlugin=class { constructor() { this.name='Update Plugin';this.type='input';this.id='updatePlugin';start(); } };
     document.addEventListener('DOMContentLoaded',render,{once:true});

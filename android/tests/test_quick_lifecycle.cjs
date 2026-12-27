@@ -89,7 +89,8 @@ async function until(expression,message,ms=25000){
   c=await until("!!window.api&&!api.nativePages&&document.readyState==='complete'",'web pages after the switch');
   await delay(500);c.close();run('shell','am','force-stop',app);launch();
   c=await until("!!window.api&&!api.nativePages&&document.readyState==='complete'",'web pages after a start');
-  assert.equal(run('shell',`grep -c libQt6Core /proc/${pid()}/maps || true`),'0','Qt is not loaded when native pages are off');
+  // Only root and the app itself may read this file; run-as works on every emulator.
+  assert.equal(run('shell',`run-as ${app} grep -c libQt6Core /proc/${pid()}/maps || true`),'0','Qt is not loaded when native pages are off');
   await c.evaluate("void api.settings.setValue('main','nativePages',true)").catch(()=>{});c.close();await shown('switching native pages on');
   console.log('switched on while running: native home without leaving the app');
   await again('Back after the switch',back);

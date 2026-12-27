@@ -7,7 +7,6 @@ import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -19,7 +18,9 @@ class PlayerGestures(private val activity: MainActivity,private val player: Play
     private val audio = activity.getSystemService(AudioManager::class.java)
     private val preferences = activity.getSharedPreferences("player-ui",Context.MODE_PRIVATE)
     private var tutorial: AlertDialog? = null
-    private var resumeTutorial = false
+    val teaching get() = tutorial?.isShowing == true
+    // Closed by its reader, not with the player.
+    private var resumeAfterTutorial = false
     private var axis = Axis.NONE
     private var eligible = false
     private var doubleTap = false
@@ -40,7 +41,7 @@ class PlayerGestures(private val activity: MainActivity,private val player: Play
             return true
         }
         override fun onLongPress(event: MotionEvent) {
-            if(!eligible || doubleTap || axis!=Axis.NONE || tutorial?.isShowing==true || player.state.generation!=gestureGeneration) return
+            if(!eligible || doubleTap || axis!=Axis.NONE || teaching || player.state.generation!=gestureGeneration) return
             player.beginTemporarySpeed() ?: return
             axis = Axis.SPEED
             feedback("")
@@ -61,29 +62,25 @@ class PlayerGestures(private val activity: MainActivity,private val player: Play
         detector.onTouchEvent(cancel);cancel.recycle();feedback("")
     }
     fun refreshPlayback() { if(axis==Axis.SPEED && !player.temporarySpeedActive) cancelTouch() }
-    fun suspend() { resumeTutorial = false;cancelTouch();tutorial?.dismiss();restoreBrightness() }
+    fun suspend() { resumeAfterTutorial = false;cancelTouch();tutorial?.dismiss();restoreBrightness() }
     fun playbackStarted() { cancelTouch(); if(!preferences.getBoolean("gesturesTutorialSeen",false)) showTutorial() }
     fun showTutorial() {
-        if(tutorial?.isShowing==true || activity.isFinishing) return
+        if(teaching || activity.isFinishing) return
         cancelTouch()
-        val generation = player.state.generation
-        val pauseIntent = player.pauseIntent
-        resumeTutorial = player.state.active && !player.isPaused()
-        if(resumeTutorial) player.pauseForTutorial()
+        activity.coverVideo(); resumeAfterTutorial = true
         tutorial = AlertDialog.Builder(activity).setTitle("播放手势")
             .setMessage("轻点画面：显示／隐藏控制栏\n\n双击画面：播放／暂停\n\n长按空白画面：临时 2× 播放，松手恢复原速度；原速度高于 2× 时保持原速度\n\n左右滑动：预览快进／快退，松手跳转\n\n左侧上下滑动：调整本次播放的亮度\n\n右侧上下滑动：调整媒体音量\n\n从画面内部开始操作，屏幕边缘留给系统手势。可在“更多 → 手势教程”再次查看。")
             .setPositiveButton("知道了",null).create()
         tutorial!!.setOnDismissListener {
             preferences.edit().putBoolean("gesturesTutorialSeen",true).apply(); tutorial = null
-            if(resumeTutorial && player.pauseIntent==pauseIntent && player.state.active && player.state.generation==generation && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) player.dispatch("play",JSONArray())
-            resumeTutorial = false
+            activity.uncoverVideo(resumeAfterTutorial)
         }
         tutorial!!.show()
     }
     fun touch(event: MotionEvent,width: Int,height: Int,allowed: Boolean): Boolean {
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {
             player.endTemporarySpeed()
-            eligible = allowed && player.state.active && tutorial?.isShowing!=true; axis = Axis.NONE; doubleTap = false
+            eligible = allowed && player.state.active && !teaching; axis = Axis.NONE; doubleTap = false
             if(!eligible) return true
             startX = event.x; startY = event.y; startPosition = (player.positionSeconds()*1000).toLong()
             duration = player.dispatch("getDuration",JSONArray()) as Long; target = startPosition

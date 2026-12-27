@@ -91,7 +91,10 @@ withBrowser({
   boundaryMinutes.value='10080';boundarySeconds.value='1';const beforeBoundary=payloads.length;click('提交报错',boundary);
   await wait(()=>boundary.textContent.includes('7 天'));check(payloads.length===beforeBoundary&&!boundaryMinutes.disabled,'over-limit time preserves editable draft');
   for(const [m,s]of [['-1','0'],['1.5','0'],['0','-1'],['0','1.5']]){boundaryMinutes.value=m;boundarySeconds.value=s;click('提交报错',boundary);await new Promise(r=>setTimeout(r,10));check(payloads.length===beforeBoundary,'invalid minute/second must not submit');}
-  click('关闭',boundary);
+  boundaryMinutes.value='7';boundarySeconds.value='';click('关闭',boundary);
+  click('上报问题');const again=document.getElementById('tigerest-report-form');
+  check(again!==boundary&&again.querySelector('textarea').value==='超过一周的发生时间应该留在本地。'&&again.querySelector('[aria-label="发生时间：分钟（可选）"]').value==='7','what was typed is there again after the form was closed');
+  click('关闭',again);
   const savedApi=window.api,savedAndroidApi=window.tigerestAndroidApi,savedUserAgent=navigator.userAgent;
   const platforms=[
    [{isWindows:true},null,'Linux','Windows'],[{isMacos:true},null,'Winnt','macOS'],

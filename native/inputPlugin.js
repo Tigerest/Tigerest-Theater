@@ -330,6 +330,25 @@ class inputPlugin {
             };
             this.streamingBitrateSignal.connect(this.onStreamingBitrateRequested);
 
+            // A sound track or subtitle chosen in the player's own menu. Emby and
+            // Jellyfin keep what their playback manager was asked for: for another
+            // quality, the next episode and the next visit. It switches a track the
+            // stream has in place and gets another stream only for one it lacks.
+            // False: no player of this page takes it.
+            this.selectTrack = window.tigerestSelectTrack = (type, index) => {
+                const player = playbackManager?._currentPlayer, name = 'set' + type + 'StreamIndex';
+                if (typeof player?.[name] !== 'function' || typeof playbackManager[name] !== 'function') return false;
+                const playing = player._currentPlayOptions;
+                Promise.resolve().then(() => playbackManager[name](index, player)).catch(error => {
+                    console.error('PlayerMedia: track selection failed:', error);
+                    if (player._currentPlayOptions !== playing) return; // another stream by now
+                    // A transcode has only the tracks it was made with: they play on.
+                    if (playing?.playMethod === 'Transcode') api.player.showMessage?.(`没有换成这条${type === 'Audio' ? '音轨' : '字幕'}，请稍后再试`, 4000);
+                    else player[name](index);
+                });
+                return true;
+            };
+
             // Started from a show, Emby queues the episode that is next to watch
             // and those after it, or that one alone. The episode list then offers
             // the rest of its season as well; choosing one of these starts that
@@ -382,8 +401,12 @@ class inputPlugin {
                 const player = playbackManager._currentPlayer;
                 const playlist = playbackManager._playQueueManager?.getPlaylist() || [];
                 if (!player || typeof id !== 'string') return;
-                if (playlist.some(item => item.PlaylistItemId === id)) {
-                    Promise.resolve().then(() => playbackManager.setCurrentPlaylistItem(id, player)).catch(error => {
+                const at = playlist.findIndex(item => item.PlaylistItemId === id);
+                if (at >= 0) {
+                    // Only on its way to the next or previous one does Jellyfin keep the sound track and the subtitles.
+                    const by = at - playlist.findIndex(item => item.PlaylistItemId === playbackManager.getCurrentPlaylistItemId());
+                    const step = playbackManager.getRepeatMode?.(player) === 'RepeatOne' ? '' : {1: 'nextTrack', '-1': 'previousTrack'}[by];
+                    Promise.resolve().then(() => step && playbackManager[step] ? playbackManager[step](player) : playbackManager.setCurrentPlaylistItem(id, player)).catch(error => {
                         console.error('PlayerMedia: episode selection failed:', error);
                     });
                     return;
@@ -748,6 +771,7 @@ class inputPlugin {
             this.streamingBitrateSignal = null;
             this.onStreamingBitrateRequested = null;
         }
+        if (this.selectTrack && window.tigerestSelectTrack === this.selectTrack) delete window.tigerestSelectTrack;
 
         if (this.durationCheckInterval) {
             clearInterval(this.durationCheckInterval);

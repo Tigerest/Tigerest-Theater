@@ -203,7 +203,7 @@
             events?.on(playbackManager, 'playbackstop', this.onStop);
             this.onVisibility = () => {
                 // An iPhone or iPad with the video in its floating window is still watching.
-                if (['Android', 'iPadOS', 'iOS'].includes(platform())) this.sync?.suspend(document.hidden && !this.floating);
+                if (['Android', 'iPadOS', 'iOS'].includes(platform())) this.sync?.suspend(document.hidden && !this.floating || this.covered === true);
                 if (!document.hidden) { this.connection?.wake(); this.checkSession(); }
             };
             document.addEventListener('visibilitychange', this.onVisibility);
@@ -222,7 +222,12 @@
                 watchItem: itemId => { this.watchItem(itemId); return Boolean(this.panel); },
                 get available() { return watch.available; }, get label() { return watch.entryLabel(); },
                 // A jump the room did not order is a seek for everyone in it.
-                inRoom: () => Boolean(this.connection?.room)};
+                inRoom: () => Boolean(this.connection?.room),
+                // Android: the player's settings or its gesture guide lie over the video. As in the background, this
+                // viewer is away meanwhile. True: the room times this video and starts it again itself.
+                covered: on => { this.covered = on === true; this.onVisibility(); return Boolean(this.sync?.attached && this.connection?.room) && !this.roomOver(); },
+                // The video stands still for the room, not at this viewer's own word: the screen stays on.
+                waiting: () => this.waitsForRoom()};
             this.checkSession();
         }
         apiClient() { return this.connectionManager.currentApiClient?.(); }
@@ -390,7 +395,7 @@
             player.playbackRateChanged?.connect(rate => this.rateChanged(Number(rate)));
             player.backgrounded?.connect(() => sync.suspend(true));
             player.pictureInPictureChanged?.connect(on => { this.floating = on === true; this.onVisibility(); });
-            player.foregrounded?.connect(() => { sync.suspend(false); this.connection?.wake(); });
+            player.foregrounded?.connect(() => { sync.suspend(this.covered === true); this.connection?.wake(); });
             return sync;
         }
         connectionClock() { return this.connection?.clock || {toServer: v => v, toLocal: v => v}; }
@@ -588,6 +593,11 @@
             }
             const starting = room.playback.state === 'waiting' && room.playback.lastAction?.type === 'changeItem';
             if (starting && (this.sync?.attached || this.panel || current)) this.launch();
+        }
+        waitsForRoom() {
+            const connection = this.connection, playback = connection?.room?.playback;
+            if (!this.sync?.attached || this.sync.suspended || !connection?.connected || !playback || this.roomOver()) return false;
+            return playback.state !== 'paused' || Boolean(playback.lastAction?.memberId) && playback.lastAction.memberId !== connection.memberId;
         }
         // Where the room is now, and whether that is the end of its film (with
         // the three seconds a player needs to load).

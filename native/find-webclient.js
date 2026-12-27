@@ -48,10 +48,23 @@ window.tigerestServerSelectionBack = () => {
     if (explicitChoice && window.history.length > 1) { cancelServerSwitch(); return true; }
     return false;
 };
-window.tigerestServerSelectionFailed = () => {
+// reason: what is wrong with the server in use, whose page did not come. Without one it is the server just chosen.
+window.tigerestServerSelectionFailed = (reason = '') => {
     committingSelection = false;
     showChoices();
-    el('choice-description').textContent = '服务器网页加载失败，请重新选择服务器并检查地址。';
+    const current = reason && savedServers().find(server => server.current);
+    if (current && current.mode === 'custom') {
+        cardErrors.set(current.key, reason);
+        renderSavedServers();
+        return true;
+    }
+    el('choice-description').textContent = reason || '服务器网页加载失败，请重新选择服务器并检查地址。';
+    if (current) {
+        const again = node('button', 'saved-server-action', '重试');
+        again.type = 'button';
+        again.addEventListener('click', () => chooseMode('tigerest'));
+        el('choice-description').append(again);
+    }
     return true;
 };
 
@@ -273,9 +286,11 @@ async function connectServers(servers, {card = null, mode: attemptMode = mode, r
                 // remembered list is committed only once the server page loads.
                 committingSelection = true;
                 const main = window.jmpInfo.settings.main;
+                // A host that sends http on to https is remembered by its https address.
+                const address = /^http:/i.test(server) && /^https:/i.test(resolvedUrl) ? resolvedUrl.replace(/web\/index\.html.*$/, '') : server;
                 const remembered = window.TigerestServerHistory && 'knownServers' in main
-                    ? window.TigerestServerHistory.remember(main.knownServers || '', {mode: attemptMode, address: server, replacing, current: currentServer()}) : '';
-                const accepted = await window.api.system.finishServerSelection(server, attemptMode, resolvedUrl, remembered);
+                    ? window.TigerestServerHistory.remember(main.knownServers || '', {mode: attemptMode, address, replacing: replacing || (address !== server ? card : null), current: currentServer()}) : '';
+                const accepted = await window.api.system.finishServerSelection(address, attemptMode, resolvedUrl, remembered);
                 if (accepted === false) throw new Error('无法切换服务器，请重试');
                 return;
             }
@@ -389,10 +404,10 @@ document.addEventListener('keydown', event => {
     const saved = main.userWebClient || '';
     mode = main.serverConnectionMode || savedMode(saved);
     renderSavedServers();
-    if (await window.api.system.takeServerSelectionError?.()) {
-        return window.tigerestServerSelectionFailed();
-    }
-    if (explicitChoice) return showChoices();
+    const problem = await window.api.system.takeServerSelectionError?.();
+    // 'choose': the viewer gave up on a server that was still opening. The one in use before is not opened in its place.
+    if (problem && problem !== 'choose') return window.tigerestServerSelectionFailed(typeof problem === 'string' ? problem : '');
+    if (problem || explicitChoice) return showChoices();
     // Opened with a video file, the client is a local player: no server
     // connects until the user chooses one.
     if (await window.api.system.startedWithLocalFiles?.()) {

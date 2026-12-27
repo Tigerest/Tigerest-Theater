@@ -42,8 +42,8 @@ FocusScope {
 
     MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }
     // Its own piece of the page's light, brighter than behind the cards, so that nothing shows through.
-    GroundArt { anchors.fill: parent; source: strip.page.ambient; accent: Theme.accent; accentHi: Theme.accentHi; accentDeep: Theme.accentDeep; accentCool: Theme.cool; fade: Theme.time(1100); wall: .5 }
-    Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#80141822" } GradientStop { position: 1; color: "#b80b0d13" } } }
+    GroundArt { anchors { fill: parent; leftMargin: strip.x > 0 ? 0 : -Theme.overLeft; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } source: strip.page.ambient; accent: Theme.accent; accentHi: Theme.accentHi; accentDeep: Theme.accentDeep; accentCool: Theme.cool; fade: Theme.time(1100); wall: .5 }
+    Rectangle { anchors { fill: parent; leftMargin: strip.x > 0 ? 0 : -Theme.overLeft; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } gradient: Gradient { GradientStop { position: 0; color: "#80141822" } GradientStop { position: 1; color: "#b80b0d13" } } }
     // The light of the work lies on its upper edge.
     Rectangle { width: parent.width; height: 1; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.fade(Theme.accent, .75) } GradientStop { position: .28; color: Theme.fade(Theme.accent, .28) } GradientStop { position: .75; color: "#1affffff" } } }
     Item {

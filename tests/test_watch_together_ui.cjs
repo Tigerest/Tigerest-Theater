@@ -25,7 +25,7 @@ const fixture = `(() => {
     window.addEventListener('unhandledrejection', event => log.errors.push(String(event.reason?.stack || event.reason)));
     const signal = () => { const set = new Set(); return {connect: f => set.add(f), disconnect: f => set.delete(f), emit: (...a) => set.forEach(f => f(...a))}; };
     const player = window.api = {player: {}};
-    for (const name of ['playing', 'paused', 'positionUpdate', 'finished', 'canceled', 'playbackRateChanged', 'keyframeSeekLanded', 'pictureInPictureChanged']) api.player[name] = signal();
+    for (const name of ['playing', 'paused', 'positionUpdate', 'finished', 'canceled', 'playbackRateChanged', 'keyframeSeekLanded', 'pictureInPictureChanged', 'foregrounded']) api.player[name] = signal();
     for (const name of ['pause', 'play', 'seekTo', 'seekToKeyframe', 'setPlaybackRate', 'showOsdText', 'setRoomTimeline']) api.player[name] = (...args) => log.player.push(name + ':' + args.join(','));
     const episodes = [1, 2, 3].map(n => ({Id: 'ep' + n, Type: 'Episode', Name: '第 ' + n + ' 集', IndexNumber: n, ParentIndexNumber: 1, SeriesId: 'series', SeasonId: 'season1',
         SeriesName: '兽王武神', MediaSources: [{Id: 'src-ep' + n, Name: '1080p'}], UserData: {PlaybackPositionTicks: 0}}));
@@ -359,6 +359,39 @@ withBrowser(routes, async ({evaluate, call}) => {
     assert.equal(await evaluate(`plugin.sync.suspended`), true, 'away once the window is closed in the background');
     await evaluate(`delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))`);
     assert.equal(await evaluate(`plugin.sync.suspended`), false, 'back in the app');
+
+    // On Android the player's settings and its gesture guide lie over the video. The member is away while they
+    // do: the player's own pause under them is no order to the room, which starts it again afterwards.
+    await new Promise(r => setTimeout(r, 2100)); // an item just attached takes no orders yet
+    await evaluate(`api.player.positionUpdate.emit(754002); api.player.playing.emit(); plugin.sync.expect.pause = 0; window.orders = serverLog.length`);
+    assert.equal(await evaluate(`TigerestWatch.covered(true)`), true, 'the room times this video');
+    await evaluate(`plugin.sync.expect.pause = 0; api.player.paused.emit(); document.dispatchEvent(new Event('visibilitychange'))`);
+    await wait(`serverLog.slice(orders).some(m => m.type === 'status' && m.state === 'away')`, 'away under the settings');
+    assert.equal(await evaluate(`plugin.sync.suspended`), true, 'the page behind the settings is visible, the video is not');
+    assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(serverLog.slice(orders).filter(m => ['pause', 'play', 'seek'].includes(m.type)))`)), [], 'the others watch on');
+    assert.equal(await evaluate(`TigerestWatch.waiting()`), false, 'nobody looks at the picture');
+    await evaluate(`api.player.foregrounded.emit()`);
+    assert.equal(await evaluate(`plugin.sync.suspended`), true, 'back in the app, still under the settings');
+    await evaluate(`log.player.length = 0`);
+    assert.equal(await evaluate(`TigerestWatch.covered(false)`), true);
+    assert.equal(await evaluate(`plugin.sync.suspended`), false, 'back at the video');
+    await wait(`log.player.some(x => x === 'play:' || x.startsWith('seekTo:'))`, 'the room takes the player along again');
+    // A still picture keeps the screen on while the room is the reason for it.
+    const roomState = (revision, state, memberId, at = 760000) => evaluate(`sockets[0].deliver({type: 'state', revision: ${revision}, media: snapshot.media, playback: {revision: ${revision}, state: '${state}', positionMs: ${at},
+        serverTime: performance.now() + 1e6, rate: 1, waiting: ${state === 'waiting' ? `{memberIds: ['m2'], deadline: performance.now() + 1e6 + 15000, resumeTo: 'playing'}` : 'null'}, lastAction: {type: 'pause', memberId: '${memberId}'}}})`);
+    assert.equal(await evaluate(`TigerestWatch.waiting()`), true, 'waits on its frame for a room that plays');
+    await roomState(7, 'waiting', 'm1');
+    assert.equal(await evaluate(`TigerestWatch.waiting()`), true, 'the room waits for its members');
+    await roomState(7.1, 'paused', 'm2');
+    assert.equal(await evaluate(`TigerestWatch.waiting()`), true, 'somebody else stopped the room');
+    await roomState(7.2, 'paused', 'm1');
+    assert.equal(await evaluate(`TigerestWatch.waiting()`), false, 'this viewer stopped the room');
+    await roomState(7.3, 'playing', 'm2', 1439000);
+    assert.equal(await evaluate(`TigerestWatch.covered(true) || TigerestWatch.covered(false)`), false, 'a room past the end of the film starts nobody');
+    await roomState(7.4, 'paused', 'm1');
+    assert.deepEqual(JSON.parse(await evaluate(`(() => { const kept = plugin.sync.attached; plugin.sync.attached = null;
+        const alone = [TigerestWatch.covered(true), TigerestWatch.covered(false), TigerestWatch.waiting()]; plugin.sync.attached = kept; return JSON.stringify(alone); })()`)),
+        [false, false, false], 'a video of one\'s own is started by the player');
 
     // "Next episode" in the player: Emby stops the item, which mpv reports as
     // cancelled, and says what follows. The whole room moves to it.

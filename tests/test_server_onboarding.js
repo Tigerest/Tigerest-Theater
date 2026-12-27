@@ -36,7 +36,7 @@ const markup = fs.readFileSync(path.join(__dirname, '../native/find-webclient.ht
 // `local` is a desktop client that plays local files (Windows, or the Mac with
 // `mac`); `startedWithFiles` is that client opened with a video file.
 function page({ saved = '', mode = '', known, lan = false, connect, switching = false, editAddress, finishSelection,
-    local = false, mac = false, startedWithFiles = false } = {}) {
+    local = false, mac = false, startedWithFiles = false, problem } = {}) {
     const elements = new Map();
     function element(id) {
         if (!elements.has(id)) elements.set(id, fakeElement());
@@ -56,7 +56,7 @@ function page({ saved = '', mode = '', known, lan = false, connect, switching = 
         history: { length: switching ? 2 : 1, back() { window.wentBack = true; } },
         tigerestAndroidApi: editAddress ? { system: { editServerAddress: editAddress } } : null,
         api: { system: { isAddressOnLocalSubnet: () => lan, cancelServerConnectivity() {}, finishServerSelection: finishSelection,
-            isMacos: mac, startedWithLocalFiles: () => startedWithFiles } },
+            isMacos: mac, startedWithLocalFiles: () => startedWithFiles, takeServerSelectionError: async () => problem } },
         jmpCheckServerConnectivity: check, tigerestOpenOfflineLibrary() { opened.push('offline'); },
         tigerestOpenMpvSettings(section) { opened.push('settings:' + section); },
         ...(local ? { tigerestLocalPlayerAvailable: () => true, tigerestOpenLocalFiles() { opened.push('files'); } } : {}),
@@ -286,6 +286,37 @@ test('a failed server page leaves the remembered list unchanged and the chooser 
     assert.equal(p.element('server-choice').hidden, false);
     assert.deepEqual(p.cards().map(card => card.key), ['custom:https://a.example/']);
     assert.equal(p.cards()[0].open.disabled, false);
+});
+
+test('the server in use says why its page did not come, with a way to try again', async () => {
+    const commits = [], reason = '没有连上服务器。';
+    const custom = page({ saved: 'http://a.example/', mode: 'custom', known: known(['http://a.example/'], ['https://b.example/']), problem: reason,
+        connect: async url => `${url.replace('http:', 'https:')}web/index.html`, finishSelection: async (...values) => { commits.push(values); return true; } });
+    await settle();
+    assert.equal(custom.screen(), 'server-choice');
+    assert.deepEqual(custom.requests, [], 'it waits for the viewer');
+    assert.deepEqual(custom.cards().map(card => [card.key, card.status.textContent, card.status.hidden]),
+        [['custom:https://b.example/', '', true], ['custom:http://a.example/', reason, false]]);
+    // The host sends http on to https: that address is kept from then on, and in place of the old one.
+    await custom.cards()[1].button('重试').emit('click');
+    assert.deepEqual(commits[0].slice(0, 3), ['https://a.example/', 'custom', 'https://a.example/web/index.html']);
+    assert.deepEqual(history.parse(commits[0][3]).map(server => server.address), ['https://a.example/', 'https://b.example/']);
+    const dedicated = page({ saved: 'https://nas.tigerest.top:18445/', mode: 'tigerest', problem: reason, finishSelection: async (...values) => { commits.push(values); return true; } });
+    await settle();
+    const line = dedicated.element('choice-description');
+    assert.equal(line.textContent, reason);
+    await line.children[0].emit('click');
+    assert.deepEqual(commits[1].slice(0, 2), ['https://nas.tigerest.top:18445/', 'tigerest']);
+    const chosen = page({ saved: 'https://a.example/', mode: 'custom', problem: true });
+    await settle();
+    assert.match(chosen.element('choice-description').textContent, /加载失败/, 'the one just chosen has no card yet');
+    // Given up while it was still opening: the choice again, not the server in use before.
+    const left = page({ saved: 'https://a.example/', mode: 'custom', problem: 'choose' });
+    await settle();
+    assert.equal(left.screen(), 'server-choice');
+    assert.deepEqual(left.requests, []);
+    assert.equal(left.element('choice-description').textContent, '请选择你要连接的服务器。');
+    assert.deepEqual(left.cards().map(card => [card.key, card.status.textContent, card.status.hidden]), [['custom:https://a.example/', '', true]]);
 });
 
 test('rejected native selection retains old settings and allows another choice', async () => {

@@ -46,9 +46,18 @@ FocusScope {
     id: stage
 
     property real zoom: 1                          // web.zoomFactor
+    property real webScale: 1                      // CSS px of the web page to one of the stage's own
+    property var over: [0, 0, 0, 0]                // left, top, right, bottom: under the system's bars, in the stage's own pixels
+    Binding { target: Ui; property: "webScale"; value: stage.webScale }
+    Binding { target: Theme; property: "overLeft"; value: stage.over[0] }
+    Binding { target: Theme; property: "overTop"; value: stage.over[1] }
+    Binding { target: Theme; property: "overRight"; value: stage.over[2] }
+    Binding { target: Theme; property: "overBottom"; value: stage.over[3] }
     property bool covered: false                   // set by the preview; the client says it through nativePages.active
     readonly property bool busy: covered || nativePages.active === false || !visible
     readonly property bool ready: !page || page.ready !== false
+    // Coming back from a window or a video must not bring up the keyboard of the screen for a field used before.
+    onBusyChanged: if (busy && Kit.touchInput && holding && holding.cursorPosition !== undefined) holding.focus = false
     property Item page: null                       // the one on show
     readonly property var pages: ({})              // by key
     property var kept: []                          // keys of works and walls, the last one used at the end
@@ -336,7 +345,7 @@ FocusScope {
         const place = (page, id) => page && page.placeOf ? page.placeOf(id) : null;
         if (back) { start = place(workPage, id); end = place(other, id); picture = workPage.flyingPicture || "" }
         else {
-            start = card && card.from ? Kit.rectIn(card.from, inside) : from && from.rect ? Qt.rect(from.rect.x, from.rect.y, from.rect.w, from.rect.h) : place(other, id);
+            start = card && card.from ? Kit.rectIn(card.from, inside) : from && from.rect ? Ui.fromWeb(from.rect) : place(other, id);
             end = place(next, id); picture = card ? card.picture : from ? from.picture : "";
         }
         if (!start || !end || !picture || start.width < 20 || end.width < 20) return;
@@ -477,16 +486,16 @@ FocusScope {
         const all = page && page.places ? page.places() : {}, told = {};
         for (const name of Object.keys(all)) {
             const one = all[name], rect = one && one.mapToItem ? Kit.rectIn(one, inside) : one;
-            told[name] = rect ? {x: rect.x, y: rect.y, w: rect.width, h: rect.height} : null;
+            told[name] = rect ? Ui.toWeb(rect) : null;
             if (rect && one.id) told[name].id = one.id;
-            if (rect && one.radius) told[name].radius = one.radius;
+            if (rect && one.radius) told[name].radius = one.radius * Ui.webScale;
         }
         // Where the web page has the client's menu, the gear and the account stand side by side here.
         for (const [name, tool, last] of [["messages", "bar-messages"], ["client", "bar-settings", "bar-account"], ["settings", "bar-settings"], ["window", "bar-full"]]) {
             const one = told[name] === undefined && bar.visible ? bar.tool(tool) : null;
             if (!one) continue;
             const rect = Kit.rectIn(one, inside), end = last ? Kit.rectIn(bar.tool(last) || one, inside) : rect;
-            told[name] = {x: rect.x, y: rect.y, w: end.x + end.width - rect.x, h: rect.height, radius: rect.height / 2};
+            told[name] = Object.assign(Ui.toWeb({x: rect.x, y: rect.y, w: end.x + end.width - rect.x, h: rect.height}), {radius: rect.height / 2 * Ui.webScale});
         }
         const said = stage.keyNow + JSON.stringify(told);
         if (said === tour.told && ++tour.rests < 8) return;
@@ -499,10 +508,11 @@ FocusScope {
     Rectangle { anchors.fill: parent; color: Theme.ground }
     Item {
         id: inside
-        width: stage.width / stage.zoom; height: stage.height / stage.zoom
+        x: stage.over[0] * stage.zoom; y: stage.over[1] * stage.zoom
+        width: stage.width / stage.zoom - stage.over[0] - stage.over[2]; height: stage.height / stage.zoom - stage.over[1] - stage.over[3]
         scale: stage.zoom; transformOrigin: Item.TopLeft
 
-        Ground { anchors.fill: parent; picture: stage.page && stage.page.ambient || ""; plain: !!(stage.page && stage.page.plain) }
+        Ground { anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } picture: stage.page && stage.page.ambient || ""; plain: !!(stage.page && stage.page.plain) }
         Item {
             id: holder
             anchors.fill: parent
@@ -526,10 +536,10 @@ FocusScope {
             width: parent.width; anchors.bottom: parent.bottom
             visible: Theme.narrow && bar.wanted
         }
-        // Under a window of the web page the native page steps back a little.
+        // Under a window of the web page the native page steps back a little. The tour darkens it itself, but for what it speaks of.
         Rectangle {
-            anchors.fill: parent; z: 8; color: "#000000"
-            opacity: nativePages.overlay && nativePages.overlay.open && nativePages.overlay.input !== false ? .28 : 0
+            anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } z: 8; color: "#000000"
+            opacity: nativePages.overlay && nativePages.overlay.open && nativePages.overlay.input !== false && nativePages.overlay.why !== "tour" ? .28 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.time(220) } }
         }

@@ -526,7 +526,7 @@ withBrowser({
  assert.deepEqual(await overlayLibraries('signedOut'),{rows:[],message:'登录服务器后，可以在这里选择首页显示的媒体夹。'},'signed out keeps no old account');
  // The non-player Android Back path goes to WebView history or closes the
  // activity when this expression returns false. Neither may happen under a dialog.
- const normalBack=activity.match(/web\.evaluateJavascript\("([^"]*tigerestClientMenuBack[^"]*)"/)[1];
+ const normalBack=fs.readFileSync(path.resolve(__dirname,'../android/app/src/main/java/top/tigerest/theater/WebHost.kt'),'utf8').match(/view\.evaluateJavascript\("([^"]*tigerestClientMenuBack[^"]*)"/)[1];
  const systemBack=()=>evaluate(normalBack);
  await evaluate(`window.tigerestAndroidApi={};window.savedMotion=window.TigerestHomeMotion;
   window.underlyingBacks=0;window.TigerestHomeMotion={handleNativeBack(){underlyingBacks++;return false}};

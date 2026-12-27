@@ -507,7 +507,9 @@ FocusScope {
         component Large: Picture {
             readonly property bool front: page.hero === this
             objectName: front ? "work-hero" : ""
-            x: page.width - width; width: page.heroWidth; height: page.heroHeight
+            // Up to the edges of the window, also where the system's bars lie.
+            readonly property real aside: Theme.overRight + (page.wide ? 0 : Theme.overLeft)
+            x: page.width + Theme.overRight - width; width: page.heroWidth + aside; y: -Theme.overTop; height: page.heroHeight + Theme.overTop
             opacity: front ? 1 : 0; visible: opacity > 0 || front
             Behavior on opacity { NumberAnimation { duration: Theme.time(page.swaps ? 300 : 0); easing.type: Easing.InOutQuad } }
             focusPoint: Qt.point(page.now.pictures.focus ? page.now.pictures.focus[0] : .5, page.now.pictures.focus ? page.now.pictures.focus[1] : .4)
@@ -606,7 +608,7 @@ FocusScope {
                 transform: Translate { y: tabLine.stuck ? 0 : page.slip }
                 MouseArea { anchors.fill: parent; visible: tabLine.stuck; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }       // what goes under it does not feel the pointer
                 Rectangle {
-                    anchors.fill: parent; color: "#f40e121b"; opacity: tabLine.stuck ? 1 : 0; visible: opacity > 0
+                    anchors { fill: parent; leftMargin: -Theme.overLeft; rightMargin: -Theme.overRight } color: "#f40e121b"; opacity: tabLine.stuck ? 1 : 0; visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: Theme.time(Theme.quick) } }
                     // What goes under it is not cut off hard.
                     Rectangle { y: parent.height; width: parent.width; height: 14; gradient: Gradient { GradientStop { position: 0; color: "#c00e121b" } GradientStop { position: 1; color: "#000e121b" } } }
@@ -754,7 +756,7 @@ FocusScope {
 
     // ---- For flights and the tour ----------------------------------------------------------------
     function placeOf(id) {
-        if (id === itemId) return drawn ? Qt.rect(hero.x, back.y, hero.width, hero.height) : poster.visible ? Kit.rectIn(poster, page) : null;
+        if (id === itemId) return drawn ? Qt.rect(hero.x, back.y + hero.y, hero.width, hero.height) : poster.visible ? Kit.rectIn(poster, page) : null;
         const card = pane.item && tab === "episodes" && rows[id] ? pane.item.flow.itemAt(pane.item.ids.indexOf(id)) : null;
         const found = card ? card.picture : null, rect = found ? Kit.rectIn(found, page) : null;
         return rect && rect.y + rect.height > Theme.bar && rect.y < height ? rect : null;

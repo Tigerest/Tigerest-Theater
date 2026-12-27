@@ -45,6 +45,27 @@ test('native page choice follows the host after switching servers, including pre
     }
 });
 
+test('every setting follows the client on a server visited before, and survives a host that lacks one', async () => {
+    const shell = fs.readFileSync(__dirname + '/../native/nativeshell.js', 'utf8');
+    const bootstrap = shell.slice(shell.indexOf('let rawSettings ='), shell.indexOf('window.initCompleted = new Promise'));
+    const host = {main: {}, video: {default_playback_speed: 1.5, force_transcode_hdr: true}, mpv: {config: 'deband=yes'}, appearance: {accent: '#112233', motion: 'reduced'}};
+    const old = {main: {}, video: {default_playback_speed: 1, force_transcode_hdr: false}, mpv: {config: ''}, appearance: {accent: '#445566', motion: 'full'}};
+    let stored = JSON.stringify(old);
+    // The page is given what the client started with; new is a setting this origin has not seen yet.
+    const context = {tigerestAccentValue: value => value.toUpperCase(), jmpInfo: {settings: {...structuredClone(old), danmaku: {apiServer: 'kept'}, video: {...old.video, added: 7}}},
+        sessionStorage: {getItem: key => key === 'settings' ? stored : null, setItem: (key, value) => { stored = value; }},
+        createApi: async () => ({settings: {value: async (section, key) => {
+            if (section === 'danmaku') throw Error('unknown');
+            return host[section][key] ?? null;
+        }}})};
+    context.window = context;
+    vm.runInNewContext(bootstrap, context);
+    await context.apiPromise;
+    const expected = {...host, video: {...host.video, added: 7}, appearance: {accent: '#112233', motion: 'reduced'}, danmaku: {apiServer: 'kept'}};
+    assert.deepEqual(JSON.parse(stored), expected);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.jmpInfo.settings)), expected);
+});
+
 function modules(accountPages) {
     const registrations = new Map();
     // Drive the route list from the shared catalog so a newly exposed page

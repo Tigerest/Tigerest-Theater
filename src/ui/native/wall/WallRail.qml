@@ -35,13 +35,12 @@ FocusScope {
     }
     FrameAnimation { id: feeding; onTriggered: if (!rail.feed() || !rail.feed()) stop() }
     readonly property int active: page.controls.active || 0
-    clip: true
 
-    Rectangle { anchors.fill: parent; color: "#24040609" }
-    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#14ffffff" }
+    Rectangle { anchors { fill: parent; leftMargin: -Theme.overLeft; bottomMargin: -Theme.overBottom } color: "#24040609" }
+    Rectangle { anchors.right: parent.right; width: 1; height: parent.height + Theme.overBottom; color: "#14ffffff" }
     ScrollArea {
         id: area
-        anchors.fill: parent
+        anchors.fill: parent; clip: true
         busy: rail.page.busy
         notch: 120
         Item {

@@ -415,6 +415,10 @@
             const actions=node('div',null,'tm-toolbar');actions.append(submit,retry);
             form.append(categoryLabel,descriptionLabel,position,includeLabel,status,actions);shell.append(head,form);panel.appendChild(shell);
             const state={panel,key:this.sessionKey,busy:false,attempt:null,diagnostics:null};this.reportForm=state;
+            // One Back closes the form. What was typed for this work is there again when it is opened again.
+            const fields={category,description,minutes,seconds},kept=this.unsentReport?.item===String(item.Id)?this.unsentReport.values:null;
+            if(kept)for(const name in fields)fields[name].value=kept[name];
+            state.keep=()=>{this.unsentReport=state.saved?null:{item:String(item.Id),values:Object.fromEntries(Object.entries(fields).map(([name,field])=>[name,field.value]))};};
             const valid=()=>this.reportForm===state&&state.key===JSON.stringify(this.session());
             const controls=()=>{
                 const frozen=Boolean(state.attempt||state.saved||state.busy);
@@ -538,7 +542,7 @@
         closeReportForm(now=false){
             const state=this.reportForm;this.reportForm=null;
             if(state){
-                clearInterval(state.retryTimer);state.attempt=null;state.diagnostics=null;
+                state.keep();clearInterval(state.retryTimer);state.attempt=null;state.diagnostics=null;
                 this.client.cancelReportRequests();shut(state.panel,now);
             }
         }
@@ -551,7 +555,7 @@
         }
         reset(block=false){
             const session=this.session(),key=(this.account?!!session?.token:Client.supported(session))?JSON.stringify(session):'';
-            this.close(true);this.closeReportForm(true);this.client.clear();++this.summaryVersion;
+            this.close(true);this.closeReportForm(true);this.unsentReport=null;this.client.clear();++this.summaryVersion;
             systemCall(this.diagnosticsSystem,'setReportDiagnosticsScope',['']);
             this.diagnosticsSystem=null;this.diagnosticsScope=null;this.diagnosticsReady=null;
             this.entry?.remove();this.entry=null;this.sessionKey='';this.unread=0;this.lastSummary=0;

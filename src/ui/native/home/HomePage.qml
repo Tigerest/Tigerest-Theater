@@ -393,17 +393,17 @@ FocusScope {
             // The drawings of the ground: sky behind the top, a river at the end.
             Picture {
                 id: sky
-                readonly property real wide: Math.max(page.width, 1200)
-                width: wide; height: Math.round(Theme.scaled(300, 34, 760))
-                x: (page.width - wide) / 2
+                readonly property real wide: Math.max(page.width + Theme.overLeft + Theme.overRight, 1200)
+                width: wide; height: Math.round(Theme.scaled(300, 34, 760)) + Theme.overTop; y: -Theme.overTop
+                x: (page.width + Theme.overRight - Theme.overLeft - wide) / 2
                 source: "qrc:/web-client/extension/home-art/sky.png"
                 color: "#00000000"; feather: Qt.vector4d(0, 0, 0, .55); focusPoint: Qt.point(.5, 0)
                 opacity: .5
             }
             Picture {
-                readonly property real wide: Math.max(page.width, 1100)
-                width: wide; height: Math.round(Theme.scaled(170, 21, 460)); y: parent.height - height
-                x: (page.width - wide) / 2
+                readonly property real wide: Math.max(page.width + Theme.overLeft + Theme.overRight, 1100)
+                width: wide; height: Math.round(Theme.scaled(170, 21, 460)); y: parent.height + Theme.overBottom - height
+                x: (page.width + Theme.overRight - Theme.overLeft - wide) / 2
                 source: "qrc:/web-client/extension/home-art/river.png"
                 color: "#00000000"
                 // Pictures go out downwards only: this one stands on its head, and so does what is in it.

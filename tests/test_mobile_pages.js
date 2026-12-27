@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 function page({subframe = false, throwing = false} = {}) {
     let reloads = 0;
-    const messages = [], context = {setTimeout, clearTimeout, location: {reload() { ++reloads; }}};
+    const messages = [], context = {setTimeout: (...args) => setTimeout(...args), clearTimeout: timer => clearTimeout(timer), location: {reload() { ++reloads; }}};
     context.top = subframe ? {} : context;
     context.window = context;
     vm.runInNewContext(fs.readFileSync(__dirname + '/../native/mobilePages.js', 'utf8'), context);
@@ -44,6 +44,30 @@ test('only a top-level view connects and each document accepts its own handshake
     assert.deepEqual(seen, [[2, 'n2-1', 'open', '{}'], [2, 'n2-1'], [2, true, 'home']]);
     api.answer(2, 'n2-1', true, '{"moved":true}');
     assert.deepEqual(JSON.parse(messages[1]), ['answer', 2, 'n2-1', true, '{"moved":true}']);
+});
+
+test('a stage that is still being made is waited for, one that never answers is not', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const silent = page(), slow = page(), stuck = page(), key = made => JSON.parse(made.messages[0])[1];
+    const said = {};
+    for (const [name, made] of Object.entries({silent, slow, stuck})) made.api.attach({}, reply => { said[name] = reply; });
+    slow.transport.receive(JSON.stringify(['starting', 'previous-document']));
+    assert.equal(slow.api.starting, false);
+    slow.transport.receive(JSON.stringify(['starting', key(slow)]));
+    stuck.transport.receive(JSON.stringify(['starting', key(stuck)]));
+    assert.equal(slow.api.starting, true);
+    t.mock.timers.tick(1400);
+    assert.equal(said.silent.accepted, false);
+    assert.equal(said.slow, undefined);
+    t.mock.timers.tick(2000);
+    slow.transport.receive(JSON.stringify(['attached', key(slow), {accepted: true, epoch: 2}]));
+    assert.equal(said.slow.epoch, 2);
+    assert.equal(slow.api.starting, false);
+    // Said again it does not wait on for ever.
+    stuck.transport.receive(JSON.stringify(['starting', key(stuck)]));
+    t.mock.timers.tick(3000);
+    assert.equal(said.stuck.accepted, false);
+    assert.equal(stuck.api.starting, false);
 });
 
 test('a failed renderer returns its own attached document to web mode once', () => {
