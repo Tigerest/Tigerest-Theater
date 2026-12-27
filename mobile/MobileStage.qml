@@ -4,7 +4,8 @@ import Tigerest.Mobile 1.0
 Item {
     id: root
     signal outbound(string json)
-    signal shown(bool show)
+    signal shown(bool show)      // a page is on show and has the touches
+    signal drawn(bool show)      // it is to be seen, also under a window of the web page
     signal unhandledBack()
 
     // QtQuickView on Android exposes property writes and signals. The iOS
@@ -36,15 +37,22 @@ Item {
 
     property bool paused: false
     readonly property var nativePages: Mobile.host
-    // UIKit can put a transparent web view above the scene while its dialog
-    // owns input. A SurfaceView host switches layers instead.
+    // The host puts the web view, whose ground is clear, above the scene while
+    // a window of the web page is open. Without that the scene makes way for it.
     property bool webAbove: false
     // QtQuickView may report surface pixels on Android. UIKit and Qt use
     // points directly. Avoid applying density twice when Qt already did it.
     property real logicalWidth: 0
-    readonly property real pageZoom: logicalWidth > 0 && width > 0 ? width / logicalWidth : 1
+    // How much larger the user wants all writing: the pages grow as a whole.
+    property real textScale: 1
+    readonly property real pageZoom: (logicalWidth > 0 && width > 0 ? width / logicalWidth : 1) * textScale
+    // What the system's bars and the cut-outs take of the four sides, "left,top,right,bottom" in points. The
+    // host gives the scene the whole window; grounds and pictures reach the edges, everything else keeps clear.
+    property string insets: "0,0,0,0"
+    readonly property var over: insets.split(",").map(one => Math.max(0, Number(one) || 0) / textScale)
     readonly property bool drawing: nativePages.covering && !paused && loader.status === Loader.Ready
     readonly property bool presenting: drawing && !(nativePages.overlay.open && nativePages.overlay.input !== false)
+    onDrawingChanged: drawn(drawing)
     onPresentingChanged: {
         nativePages.active = presenting;
         if (presenting) loader.item.forceActiveFocus(); // the loader itself would keep the keys from the pages
@@ -61,12 +69,9 @@ Item {
         source: root.nativePages.enabled ? root.nativePages.stage : ""
         visible: root.webAbove ? root.drawing : root.presenting
         enabled: root.presenting
-        Binding {
-            target: loader.item
-            property: "zoom"
-            value: root.pageZoom
-            when: loader.item !== null
-        }
+        Binding { target: loader.item; property: "zoom"; value: root.pageZoom; when: loader.item !== null }
+        Binding { target: loader.item; property: "webScale"; value: root.textScale; when: loader.item !== null }
+        Binding { target: loader.item; property: "over"; value: root.over; when: loader.item !== null }
         onStatusChanged: if (status === Loader.Error) root.nativePages.fail("mobile stage failed to load")
     }
 }

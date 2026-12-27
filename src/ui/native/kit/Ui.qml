@@ -19,9 +19,17 @@ QtObject {
     function hear(topic, data) { last[topic] = data; heard(topic, data) }
     function forget() { last = ({}); closeMenu(false) }
 
-    // done(ok, result) is optional; without it a failure is said in a notice.
+    // The web page fills the window. The stage may begin below the system's bar and stand on a scale of its own.
+    property real webScale: 1
+    function toWeb(rect) {
+        return {x: (rect.x + Theme.overLeft) * webScale, y: (rect.y + Theme.overTop) * webScale, w: (rect.w === undefined ? rect.width : rect.w) * webScale, h: (rect.h === undefined ? rect.height : rect.h) * webScale};
+    }
+    function fromWeb(rect) { return Qt.rect(rect.x / webScale - Theme.overLeft, rect.y / webScale - Theme.overTop, rect.w / webScale, rect.h / webScale) }
+
+    // done(ok, result) is optional; without it a failure is said in a notice. args.rect: a place on the stage.
     function call(method, args, done) {
         if (!host) return "";
+        if (args && args.rect) args = Object.assign({}, args, {rect: toWeb(args.rect)});
         return host.call(method, args || {}, function(ok, result) {
             if (done) done(ok, result);
             else if (!ok && !["gone", "cancelled", "signed-out"].includes(result && result.code)) ui.say("没有做成，请再试一次");

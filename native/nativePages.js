@@ -791,6 +791,16 @@
         if (view?.name === 'home' && router.canGoBack?.() !== true) return {handled: false};
         return {handled: (await travel(() => router.back())).moved};
     };
+    // Back of the phone on a page of the server's own. Reached from a native page it was opened without a touch in the
+    // web page, and a web view's own way back passes over such steps: it would leave the client. true: gone back.
+    function stepBack() {
+        const router = services?.appRouter;
+        if (!host || on || !view || view.name === 'home' || view.name === 'login' || !router?.back) return false;
+        // Jellyfin's router does not say whether there is a way back.
+        if (!(router.canGoBack ? router.canGoBack() : window.navigation ? window.navigation.canGoBack : history.length > 1)) return false;
+        Promise.resolve(router.back()).catch(error => warn('no way back', error));
+        return true;
+    }
 
     // ---- windows and menus of the page ---------------------------------------------------
     // Emby places its menus by an element.
@@ -1117,8 +1127,9 @@
             if (view?.name === 'item' && !view.waitingForType) readItem(view.itemId).then(item => { if (!kept.has(info.view)) holds(info.view, item); }, () => { /* itemshow brings it */ });
         }
     }
+    let channel = null;
     async function attach() {
-        const api = await window.apiPromise, native = api?.nativePages, server = window.TigerestServer;
+        const api = await window.apiPromise, native = channel = api?.nativePages, server = window.TigerestServer;
         if (typeof native?.attach !== 'function') return false;
         let kind = server?.kind || await server?.ready || '';
         // Jellyfin before 10.9 was never tried: it keeps its own pages. The version kept from the last visit may be an old one.
@@ -1144,14 +1155,20 @@
         return true;
     }
     const attached = attach().catch(error => { warn('native pages not attached', error); return false; });
+    // Whoever waits for the pages does not wait for ever; a shell that is still making them has a little longer.
+    async function late() {
+        await sleep(READY_MS);
+        while (channel?.starting) await sleep(50);
+        return enabled();
+    }
 
     // Emby makes this one of its plugins (embycompat.js) and hands it the services; on Jellyfin jellyfinPages.js does.
     window._nativePagesPlugin = class {
         constructor(given) { services = given; begin(); }
     };
     window.TigerestNativePages = {
-        enabled, refused: () => refusal, ready: Promise.race([attached, sleep(READY_MS).then(enabled)]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
-        send, methods, ui, fault, browse, on: listen, session: () => session, view: () => view, folders, items,
+        enabled, refused: () => refusal, ready: Promise.race([attached, late()]), covering: () => on, active: () => on && !video && !inTheWay, page: () => coverPage,
+        send, methods, ui, fault, browse, stepBack, on: listen, session: () => session, view: () => view, folders, items,
         imageUrl: (id, type, tag, width) => { const api = client(); return api && id ? pictureOf(api, id, type, tag, width) : ''; },
         imageTemplate: type => { const api = client(); return api ? templateOf(api, type) : ''; },
         anchor: name => anchors.get(name) || null, refreshBar, refreshView, refreshPrefs

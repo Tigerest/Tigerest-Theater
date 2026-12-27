@@ -10,6 +10,10 @@ body .skinHeader { padding-top:var(--tgs-safe-top) !important; padding-left:0 !i
 /* Jellyfin 12.2's Modern layout replaces .skinHeader with a fixed MUI app bar and
    sizes the spacer after it from the bar's content box, which padding stays out of. */
 body #reactRoot .MuiAppBar-positionFixed:not(.skinHeader):has(+ div[aria-hidden="true"]:not([class]))::before { content:""; display:block; flex:none; height:var(--tgs-safe-top); }
+/* Its dashboard has no such spacer: the page leaves room for the bar by itself. */
+body #reactRoot .MuiAppBar-positionFixed:not(.skinHeader):not(:has(+ div[aria-hidden="true"]:not([class]))) { padding-top:var(--tgs-safe-top); }
+body #reactRoot .MuiAppBar-positionFixed:not(.skinHeader):not(:has(+ div[aria-hidden="true"]:not([class]))) ~ main .page { top:var(--tgs-safe-top); }
+body .MuiDrawer-paper { padding-top:var(--tgs-safe-top); padding-bottom:var(--tgs-safe-bottom); }
 body .headerTop { padding-left:max(8px,var(--tgs-safe-left)) !important; padding-right:max(8px,var(--tgs-safe-right)) !important; }
 body .headerRight { flex-wrap:nowrap; flex-shrink:0; }
 body .headerLeft,body .headerMiddle { min-width:0; }

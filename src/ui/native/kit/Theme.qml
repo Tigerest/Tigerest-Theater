@@ -8,6 +8,11 @@ QtObject {
 
     property real width: 1600                  // of the stage, in its own pixels (the zoom is taken out)
     property real height: 900
+    // Beyond the stage's four sides, under the system's bars and beside a camera: only grounds and large pictures reach in there.
+    property real overLeft: 0
+    property real overTop: 0
+    property real overRight: 0
+    property real overBottom: 0
     property var prefs: ({})                   // nativePages.prefs
     property bool still: false
 

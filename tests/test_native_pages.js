@@ -324,6 +324,15 @@ test('Back under a native page leads where it does on the web pages, without a f
     assert.deepEqual((await s.ask('back')).data, {handled: false}, 'on the home there is nothing to go back to'); assert.deepEqual(flights, []);
     s.bridge.covering.emit(7, false, ''); await s.c.TigerestHomeMotion.openItem({card: {item: {Id: 'show', Type: 'Series'}}, library: null, navigate: () => s.router.showItem(s.items.show), origin: 'home'}); assert.deepEqual(flights, ['poster'], 'the web page keeps its flights'); s.end();
 });
+test('the phone goes back from a page of the server\'s own to the native page it was opened from', async () => {
+    const s = await made(), backs = () => s.calls.filter(([name]) => name === 'back').length;
+    assert.equal(s.pages.stepBack(), false, 'nothing is shown yet');
+    s.go('/home'); s.bridge.covering.emit(7, true, 'home'); assert.equal(s.pages.stepBack(), false, 'the native page asks for itself');
+    s.go('/dashboard'); s.bridge.covering.emit(7, false, ''); assert.equal(s.last('view').name, 'other');
+    assert.equal(s.pages.stepBack(), true); assert.equal(backs(), 1); assert.equal(s.last('view').name, 'home');
+    assert.equal(s.pages.stepBack(), false, 'from the home the phone leaves the client'); assert.equal(backs(), 1); s.end();
+    const deep = await made(); deep.go('/dashboard'); assert.equal(deep.pages.stepBack(), false, 'there is no page before it'); deep.end();
+});
 test('a work that was left before this page had got there: home at once, not by way of its folder; elsewhere as ever', async () => {
     const s = await made(), steps = () => s.calls.filter(([name]) => ['back', 'replace', 'history.back'].includes(name)).map(([name]) => name);
     s.items.lib = {Id: 'lib', Type: 'CollectionFolder', CollectionType: 'tvshows', Name: '番剧'}; s.go('/home'); s.bridge.covering.emit(7, true, 'home');

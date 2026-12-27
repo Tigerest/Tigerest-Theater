@@ -14,7 +14,9 @@ import org.qtproject.qt.android.QtQuickView
 
 /** The WebView owns login, browsing history and playback. Only the current main
  * document can feed this view, via the same origin-checked channel as the player.
- * The stage stays attached behind the player, including during PiP transitions. */
+ * The stage stays attached behind the player, including during PiP transitions.
+ * It lies over the WebView. A window of the web page lies over the stage: then the
+ * WebView, whose ground is clear, comes to the front and has the touches and keys. */
 class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
     private val keys = HardwareKeys()
     private val layer: FrameLayout = object : FrameLayout(activity) {
@@ -23,21 +25,29 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
             super.dispatchKeyEvent(event) || ready && available && !paused && visibility == View.VISIBLE && key(event)
     }.apply {
         visibility = View.INVISIBLE
-        isClickable = true // never pass a touch in the safe-area margin to the web page
-        setBackgroundColor(Color.rgb(16, 16, 16))
+        isClickable = true // never pass a touch to the web page below
+        setBackgroundColor(Color.rgb(16, 19, 26))
     }
     private var quick: QtQuickView? = null
     private var ready = false
     private var failed = false
     private var closed = false
     private var paused = false
+    private var drawing = false
+    private var leading = false
     private var sequence = 0L
     private var connection: JavaScriptReplyProxy? = null
     private var waiting: JSONObject? = null
     private var backPending = false
     private var bounds = Pane(0, 0, 0, 0)
     private var logicalWidth = 0.0
-    val visible get() = layer.visibility == View.VISIBLE
+    private var insets = "0,0,0,0"
+    // The web view follows the font size of the system too. Beyond this a phone has no room for the pages.
+    private val textScale = activity.resources.configuration.fontScale.toDouble().coerceIn(1.0, 1.3)
+    /** A native page is on show and nothing lies over it. */
+    var visible = false; private set
+    /** It is to be seen, also under a window of the web page. */
+    val drawn get() = layer.visibility == View.VISIBLE
     val available get() = !failed && !closed
     /** Qt runs in this process and has a view in this activity. */
     val started get() = quick != null
@@ -76,9 +86,8 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
             view.connectSignalListener("outbound", String::class.java) { _, text ->
                 if (available) connection?.postMessage(PREFIX + text)
             },
-            view.connectSignalListener("shown", Boolean::class.javaObjectType) { _, show ->
-                showLayer(available && connection != null && show && !paused)
-            },
+            view.connectSignalListener("drawn", Boolean::class.javaObjectType) { _, on -> drawing = on; arrange() },
+            view.connectSignalListener("shown", Boolean::class.javaObjectType) { _, on -> leading = on; arrange() },
             view.connectSignalListener("unhandledBack", Void::class.java) { _, _ ->
                 if (available && backPending && !paused) activity.webHost.back()
                 backPending = false
@@ -86,7 +95,10 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
         )
         if (signals.any { it < 0 }) return failure()
         ready = true
+        view.setProperty("webAbove", true)
+        view.setProperty("textScale", textScale)
         view.setProperty("logicalWidth", logicalWidth)
+        view.setProperty("insets", insets)
         if (paused) control("pause")
         waiting?.let(::deliver)
         waiting = null
@@ -96,7 +108,7 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
     private fun failure() {
         if (!available) return
         failed = true
-        showLayer(false)
+        arrange()
         DiagnosticsLog.app.record("error", "Qt Quick unavailable, using web pages")
         connection?.postMessage(PREFIX + "failed")
         connection = null
@@ -118,7 +130,12 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
         val packet = JSONObject().put("json", frame).put("address", address)
         if (ready) deliver(packet)
         // No model data is requested until attach has been acknowledged.
-        else if (waiting == null) waiting = packet
+        else if (waiting == null) {
+            waiting = packet
+            // It waits a little longer for a stage that is on its way.
+            val document = runCatching { JSONArray(frame).getString(1) }.getOrNull() ?: return
+            reply.postMessage(PREFIX + JSONArray().put("starting").put(document))
+        }
     }
 
     private fun deliver(packet: JSONObject) {
@@ -127,10 +144,16 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
     private fun control(action: String) {
         if (ready && available) deliver(JSONObject().put("control", action))
     }
-    private fun showLayer(show: Boolean) {
+    private fun arrange() {
+        val seen = drawing && available && connection != null && !paused
+        val show = seen && leading
+        layer.visibility = if (seen) View.VISIBLE else View.INVISIBLE
+        layer.importantForAccessibility = if (show) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        val web = activity.webHost.view
+        web.translationZ = if (seen && !show) 1f else 0f
         if (visible == show) return
-        layer.visibility = if (show) View.VISIBLE else View.INVISIBLE
-        if (show) quick?.requestFocus()
+        visible = show
+        if (show) quick?.requestFocus() else web.requestFocus()
         if (BuildConfig.DEBUG) android.util.Log.i("TigerestQuick", "Visible $show")
     }
     private fun key(event: KeyEvent): Boolean {
@@ -148,21 +171,28 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
     fun playback(active: Boolean) {
         if (paused == active) return
         paused = active
-        if (active) {
-            backPending = false
-            showLayer(false)
-        }
+        if (active) backPending = false
+        arrange()
         control(if (active) "pause" else "resume")
     }
     fun reset() {
         connection = null
         waiting = null
         backPending = false
-        showLayer(false)
+        arrange()
         control("reset")
     }
-    fun resize(pane: Pane) {
-        val width = (pane.right - pane.left).coerceAtLeast(1) / activity.resources.displayMetrics.density.toDouble()
+    /** The stage lies exactly over the web view: what one tells the other of places is true for both.
+     * safe: what is left of the pane between the system's bars and the cut-outs. */
+    fun resize(pane: Pane, safe: Pane) {
+        val density = activity.resources.displayMetrics.density.toDouble()
+        val sides = listOf(safe.left - pane.left, safe.top - pane.top, pane.right - safe.right, pane.bottom - safe.bottom)
+            .joinToString(",") { (it.coerceAtLeast(0) / density).toString() }
+        if (sides != insets) {
+            insets = sides
+            if (ready && available) quick?.setProperty("insets", insets)
+        }
+        val width = (pane.right - pane.left).coerceAtLeast(1) / density
         if (width != logicalWidth) {
             logicalWidth = width
             if (ready && available) quick?.setProperty("logicalWidth", logicalWidth)

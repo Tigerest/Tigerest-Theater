@@ -2,13 +2,13 @@ import QtQuick
 import Tigerest.Native
 
 // The links of the bar in a window as narrow as a phone. The pages leave Theme.foot free for them.
-Rectangle {
+Item {
     id: tabs
     property TopBar bar: null
     height: Theme.foot
-    color: "#f5161a23"
     Accessible.role: Accessible.ToolBar
 
+    Rectangle { anchors { fill: parent; leftMargin: -Theme.overLeft; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } color: "#f5161a23" }
     MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }          // not what is under it
     Rectangle { width: parent.width; height: 1; color: "#10ffffff" }
     Row {

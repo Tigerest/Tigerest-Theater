@@ -161,7 +161,7 @@ FocusScope {
     onBusyChanged: if (busy && (grow.running || seeing.running)) { grow.complete(); seeing.complete() }
 
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onPressed: editor.close(); onWheel: wheel => { wheel.accepted = true } }
-    Rectangle { anchors.fill: parent; color: "#000000"; opacity: .58 * editor.seen * Math.min(1, editor.t * 1.6) }
+    Rectangle { anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } color: "#000000"; opacity: .58 * editor.seen * Math.min(1, editor.t * 1.6) }
 
     Picture {
         id: plate

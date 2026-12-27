@@ -344,6 +344,7 @@ WallPage {
         visible: !!page.detail
         anchors.fill: parent
         color: Theme.ground; z: 10
+        Rectangle { z: -1; anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom } color: Theme.ground }
         readonly property var row: page.detail || ({})
         readonly property bool playable: page.plays(row)
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: event => event.accepted = true }

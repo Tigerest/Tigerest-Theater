@@ -30,13 +30,13 @@ Item {
     // Over the page: a slope at rest, a plate once something runs under it. What is under the plate does not feel the pointer.
     MouseArea { anchors.fill: parent; visible: bar.solid; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = false }
     Rectangle {
-        anchors.fill: parent; height: parent.height
+        anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight }
         gradient: Gradient { GradientStop { position: 0; color: "#a6090c12" } GradientStop { position: 1; color: "#00090c12" } }
         opacity: bar.solid ? 0 : 1; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.time(180) } }
     }
     Rectangle {
-        anchors.fill: parent; color: "#ed0e121b"
+        anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight } color: "#ed0e121b"
         opacity: bar.solid ? 1 : 0; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.time(180) } }
         Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: "#12ffffff" }
