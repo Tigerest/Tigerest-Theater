@@ -30,5 +30,5 @@ async function ownDanmakuServer(c,url){
  await c.evaluate(`api.settings.setValue(${key},${JSON.stringify(url)})`);
  return c=>c.evaluate(`api.settings.setValue(${key},${JSON.stringify(original)})`).catch(()=>{});
 }
-module.exports={connect,run,delay,adb,serial,ownDanmakuServer};
+module.exports={connect,run,delay,adb,serial,cdpPort,ownDanmakuServer};
 if(require.main===module)(async()=>{const c=await connect();try{console.log(JSON.stringify(await c.evaluate(process.argv[2] || '({url:location.href,title:document.title,body:document.body?.innerText,api:!!window.api,bootstrap:!!window.jmpInfo})'),null,2));}finally{c.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

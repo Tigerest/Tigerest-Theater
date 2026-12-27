@@ -2,7 +2,7 @@
 // Tilting needs an emulator (adb emu sensor); the large screen is simulated there with wm size.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {execFileSync}=require('node:child_process');
-const {connect,run,delay,ownDanmakuServer}=require('./cdp.cjs');
+const {connect,run,delay,ownDanmakuServer,cdpPort}=require('./cdp.cjs');
 const emulator=/^emulator-/.test(process.env.ANDROID_SERIAL||'');
 const folder=path.resolve(__dirname,'../test-artifacts');fs.mkdirSync(folder,{recursive:true});
 const clip=(name,...args)=>{const file=path.join(folder,name);if(!fs.existsSync(file))execFileSync('ffmpeg',['-v','error','-y',...args,file]);return file;};
@@ -114,6 +114,6 @@ const LANDSCAPE=6,PORTRAIT=1,SYSTEM=-1;
   if(c){await c.evaluate('api.player.stop()').catch(()=>{});await restoreDanmaku?.(c);c.close();}
   if(emulator){tilt('0:9.8:0');run('shell','wm','size','reset');}
   run('shell','settings','put','system','accelerometer_rotation',auto);run('shell','settings','put','system','user_rotation',user);
-  run('reverse','--remove','tcp:'+port);run('forward','--remove','tcp:9223');server.closeAllConnections();await new Promise(r=>server.close(r));
+  run('reverse','--remove','tcp:'+port);run('forward','--remove','tcp:'+cdpPort);server.closeAllConnections();await new Promise(r=>server.close(r));
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
