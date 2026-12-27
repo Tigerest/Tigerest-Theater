@@ -333,6 +333,18 @@ test('the phone goes back from a page of the server\'s own to the native page it
     assert.equal(s.pages.stepBack(), false, 'from the home the phone leaves the client'); assert.equal(backs(), 1); s.end();
     const deep = await made(); deep.go('/dashboard'); assert.equal(deep.pages.stepBack(), false, 'there is no page before it'); deep.end();
 });
+test('until the libraries are known the menu of the account leaves out what may be one', async () => {
+    const s = setup(), drawer = new Element('div', {className: 'mainDrawer'}); s.body.append(drawer);
+    vm.runInNewContext(read('homeData.js'), s.c); const Real = s.c.TigerestHomeData, api = {serverId: () => 's1', getCurrentUserId: () => 'u1', getUserViews: () => new Promise(() => {})}; s.c.TigerestHomeData = function () { return new Real(api); };
+    for (const [name, id] of [['1啊你妹', 'v0'], ['元数据管理器', '']]) { const node = new Element('button', {className: 'navMenuOption'}); node.textContent = name; if (id) node.setAttribute('data-id', id); drawer.append(node); }
+    await wait(5); await s.start(); await wait(10);
+    assert.deepEqual((await s.ask('menu', {context: 'bar'})).data.commands.map(one => one.name), ['元数据管理器']); s.end();
+});
+test('a touch on a native page counts as one on the page for the window of an update', async () => {
+    const s = await made(); let used = 0; s.c.window.TigerestUpdate = {...s.c.window.TigerestUpdate, used: () => used++};
+    s.go('/home'); await s.ask('wall.facets', {}); assert.equal(used, 0, 'what a page asks for by itself is no touch');
+    await s.ask('menu', {context: 'bar'}); assert.equal(used, 1); s.end();
+});
 test('a work that was left before this page had got there: home at once, not by way of its folder; elsewhere as ever', async () => {
     const s = await made(), steps = () => s.calls.filter(([name]) => ['back', 'replace', 'history.back'].includes(name)).map(([name]) => name);
     s.items.lib = {Id: 'lib', Type: 'CollectionFolder', CollectionType: 'tvshows', Name: '番剧'}; s.go('/home'); s.bridge.covering.emit(7, true, 'home');

@@ -131,6 +131,8 @@
     }
 
     // ---- requests ----------------------------------------------------------------------
+    // What only the viewer asks for: from then on no window of the client's own accord comes in their way.
+    const USED = new Set(['open', 'back', 'ui', 'menu', 'menuRun', 'play', 'wall.browse', 'wall.playFrom', 'setPlayed', 'setFavorite']);
     async function run(from, id, name, json) {
         if (from !== epoch || !id) return;
         const stop = new AbortController(), account = session?.key;
@@ -139,6 +141,7 @@
         try {
             const method = methods[name];
             if (typeof method !== 'function') throw fault('unavailable', 'no method ' + name);
+            if (USED.has(name)) window.TigerestUpdate?.used?.();     // a touch the page itself does not see
             let args;
             try { args = JSON.parse(json || '{}') || {}; } catch { throw fault('invalid', 'arguments'); }
             out = await method(args, stop.signal);
@@ -877,9 +880,11 @@
     function barCommands() {
         const label = node => (node.getAttribute('aria-label') || node.title || node.querySelector('.listItemBodyText')?.textContent || node.textContent || '').trim();
         const ids = new Set(everyFolder.map(row => String(row.Id))), names = new Set(everyFolder.map(row => row.Name));
+        // Until they are known, whatever stands for an item of the server is taken for one.
+        const isLibrary = node => { const own = node.dataset?.id || node.dataset?.itemid; return everyFolder.length ? ids.has(own) || names.has(label(node)) : Boolean(own); };
         barNodes = [...document.querySelectorAll('.skinHeader .headerRight button, .mainDrawer .navMenuOption')].filter(node =>
             !node.matches('.tigerest-window-minimize,#tigerest-message-entry,#tigerest-update-button,#tigerest-settings-button,#tigerest-mpv-settings-button,#tigerest-window-mode-button,#tigerest-watch-entry,.headerSearchButton,.drawer-search,.drawer-home,.headerUserButton')
-            && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !ids.has(node.dataset?.id) && !names.has(label(node)));
+            && !node.disabled && !node.closest('.hide,[hidden],.tigerest-moved-settings-row') && getComputedStyle(node).display !== 'none' && !isLibrary(node));
         return barNodes.map((node, index) => ({id: String(index), name: label(node), icon: '', divider: false})).filter(entry => entry.name);
     }
     methods.menu = async ({id, context}) => {
