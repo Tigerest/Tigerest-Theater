@@ -49,7 +49,7 @@ import AppleCore
     @Published private(set) var opening = false
     /// A jump that takes longer than a moment: the picture stands still, and says why.
     @Published private(set) var seekingSlowly = false
-    private var seekingSince: Double?, pausedSince: Double?
+    private var seekingSince: Double?, pausedSince: Double?, resumeAskedAt: Double?, justLoaded = false
     /// The page's settings window is open over the paused video, which waits behind it.
     @Published private(set) var settingsShown = false
     /// Shown once per media when the VO reports its target colorspace.
@@ -257,7 +257,8 @@ import AppleCore
                 func demux(_ name: String) -> Double { engine.number("current-tracks/video/demux-" + name) }
                 orientation.fit(width: demux("w"), height: demux("h"), rotation: demux("rotation"))
                 do {
-                    if startSeconds > 0 { try engine.command(["seek", String(startSeconds), "absolute+exact"]) }
+                    // Until that jump has happened the clock still stands at the start, inside the intro.
+                    if startSeconds > 0 { try engine.command(["seek", String(startSeconds), "absolute+exact"]); resumeAskedAt = ProcessInfo.processInfo.systemUptime; justLoaded = true }
                     try track("aid", audio); try track("sid", subtitle)
                     try applyAspect()
                 } catch { say("部分音轨或字幕设置未能应用") }
@@ -295,7 +296,9 @@ import AppleCore
         let slowly = seekingSince.map { uptime - $0 > 0.4 } ?? false
         if slowly != seekingSlowly { seekingSlowly = slowly }
         if nextTracks != tracks { tracks = nextTracks; refreshPictureInPicture() }
-        if loaded, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
+        if let asked = resumeAskedAt, let clock, clock >= startSeconds - 0.5 || restarted && !justLoaded || uptime - asked > 5 { resumeAskedAt = nil }
+        justLoaded = false
+        if loaded, resumeAskedAt == nil, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
             let target = restarted ? intro.restarted(clock) : intro.decide(clock)
             applyIntro(target)
             if target != nil { say("已跳过片头", seconds: 2) }
@@ -418,7 +421,7 @@ import AppleCore
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
-        message = nil; opening = false; seekingSlowly = false; seekingSince = nil; turnedAway = nil
+        message = nil; opening = false; seekingSlowly = false; seekingSince = nil; turnedAway = nil; resumeAskedAt = nil
         // Held to the end, the finger's speed must not become the page's, which the next one starts with.
         if let usual = temporary.end() { emit("playbackRateChanged", [.number(usual)]) }
         if settingsShown { settingsShown = false; model.web.view.evaluateJavaScript("window.tigerestPlayerSettings?.close()") }

@@ -83,6 +83,14 @@ struct PlayerView: View {
             }
     }
     private func close() { panel = nil }
+    private var skipOffered: Bool { player.showSkipIntro && !player.locked && !seeking && !showTutorial && !player.settingsShown }
+    private var skipButton: some View {
+        Button(action: player.skipIntro) {
+            Label("跳过片头", systemImage: "forward.end.fill")
+                .font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
+                .background(.black.opacity(0.76), in: Capsule())
+        }.buttonStyle(.plain).accessibilityIdentifier("player.skipIntro")
+    }
     private var waiting: Bool { player.buffering || player.seekingSlowly }
     @ViewBuilder private var playbackActions: some View {
         panelButton(.queue, "选集", "list.bullet", disabled: player.queue.isEmpty) {
@@ -201,6 +209,7 @@ struct PlayerView: View {
                                 .disabled(player.adjacentID(1) == nil)
                         }.font(.title2).opacity(waiting ? 0 : 1).allowsHitTesting(!waiting).accessibilityHidden(waiting)
                         Spacer()
+                        if skipOffered { HStack { Spacer(); skipButton } }
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
                             .tint(Color(accentHex: player.accent.accent))
                         // A portrait phone has no room for the time beside the buttons;
@@ -222,15 +231,10 @@ struct PlayerView: View {
                 }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow ? 16 : 28).padding(.horizontal, sideMargin)
             }
             PlayerMessages(player: player, danmaku: player.model.danmaku, danmakuShownInBar: controls && !player.locked)
-            if player.showSkipIntro && !player.locked && !seeking && !showTutorial && !player.settingsShown {
-                Button(action: player.skipIntro) {
-                    Label("跳过片头", systemImage: "forward.end.fill")
-                        .font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(.black.opacity(0.76), in: Capsule())
-                }
-                .buttonStyle(.plain).accessibilityIdentifier("player.skipIntro")
-                .padding(.trailing, sideMargin).padding(.bottom, controls ? (narrow ? 236 : 132) : 48)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            // With the controls it stands among them, above the progress bar it would otherwise lie on.
+            if skipOffered && !controls {
+                skipButton.padding(.trailing, sideMargin).padding(.bottom, 48)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             if player.locked && unlockVisible {
                 HStack {
