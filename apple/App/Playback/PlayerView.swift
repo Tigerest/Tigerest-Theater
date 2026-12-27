@@ -172,7 +172,7 @@ struct PlayerView: View {
             #if NATIVE_PIP
             PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
             #endif
-            if waiting && !player.settingsShown { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
+            if waiting && !player.settingsShown && (!controls || player.locked) { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
             if !dynamicRangeNotice.isEmpty {
                 Text(dynamicRangeNotice).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -203,7 +203,7 @@ struct PlayerView: View {
                     }
                     Spacer()
                     if !player.locked {
-                        // The card in the middle says what is waited for; the buttons come back with the picture.
+                        // What is waited for is said under the buttons: a viewer may pause a server that takes long.
                         HStack(spacing: narrow ? 24 : 40) {
                             Button { player.adjacent(-1) } label: { Image(systemName: "backward.end.fill") }.accessibilityLabel("上一集")
                                 .disabled(player.adjacentID(-1) == nil)
@@ -212,7 +212,10 @@ struct PlayerView: View {
                             Button { act("seekTo", [.number((player.position + 10) * 1000)]) } label: { Image(systemName: "goforward.10") }
                             Button { player.adjacent(1) } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("下一集")
                                 .disabled(player.adjacentID(1) == nil)
-                        }.font(.title2).opacity(waiting ? 0 : 1).allowsHitTesting(!waiting).accessibilityHidden(waiting)
+                        }.font(.title2)
+                            .overlay(alignment: .bottom) {
+                                if waiting { PlayerLoadingLine(opening: player.opening, tint: Color(accentHex: player.accent.accent)).offset(y: 40) }
+                            }
                         Spacer()
                         if skipOffered { HStack { Spacer(); skipButton } }
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })

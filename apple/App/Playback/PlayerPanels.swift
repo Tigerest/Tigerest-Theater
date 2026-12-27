@@ -97,6 +97,16 @@ struct PlayerLoadingCard: View {
     }
 }
 
+/// The same beside the controls, where the buttons keep the middle.
+struct PlayerLoadingLine: View {
+    let opening: Bool, tint: Color
+    var body: some View {
+        HStack(spacing: 8) { ProgressView().tint(tint); Text(opening ? "正在加载视频…" : "正在缓冲…").font(.subheadline).fixedSize() }
+            .padding(.horizontal, 14).frame(height: 32).background(.black.opacity(0.55), in: Capsule())
+            .accessibilityElement(children: .combine).accessibilityIdentifier("player.loading").allowsHitTesting(false)
+    }
+}
+
 /// Messages over the picture, also while the controls are hidden: the page's and the player's, and for a
 /// few seconds what the danmaku has to say.
 struct PlayerMessages: View {

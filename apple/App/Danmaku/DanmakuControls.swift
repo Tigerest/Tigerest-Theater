@@ -21,7 +21,6 @@ struct DanmakuControls: View {
                     Toggle("启用弹幕",isOn:Binding(get:{repository.enabled},set:{ value in run { _ = try await repository.dispatch("setEnabled",[.bool(value)]) } }))
                     Button("重新匹配当前视频") { repository.refresh() }.disabled(busy || !repository.enabled)
                     Text(repository.summary).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("danmakuSummary")
-                    if let openStyle { Button("弹幕样式与服务地址",action:openStyle) }
                 }
                 Section("作品与集数") {
                     Text("动画直接输入名称；其他作品可按 PC 端格式输入：名称|tv（电视剧）、名称|dy（电影）。").font(.caption).foregroundStyle(.secondary)
@@ -55,6 +54,8 @@ struct DanmakuControls: View {
                         Stepper("偏移 \(source.delay,specifier:"%.1f") 秒 · \(source.comments.count) 条", value:Binding(get:{source.delay},set:{ try? repository.setSource(source.id,enabled:source.enabled,delay:$0) }),in:-3600...3600,step:0.5)
                     }
                 }
+                // Last: on a phone lying down the search must be in sight when the panel opens.
+                if let openStyle { Section { Button("弹幕样式与服务地址",action:openStyle) } }
                 if busy { ProgressView() }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }.navigationTitle("弹幕").toolbar { Button("完成") { dismiss() } }
