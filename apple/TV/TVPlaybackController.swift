@@ -409,10 +409,13 @@ import AppleCore
         advanceTask = nil; advancing = false
         subtitles.reset()
         introTask?.cancel(); introTask = nil
+        let resuming = waitingForResume
         intro.clear(); introOffered = false; waitingForResume = false
         pendingAudioID = nil; audioTracks = []; audioSnapshot = []; chapters = []; audioDelayMS = 0; mediaError = nil
         mappingTask?.cancel(); mappingTask = nil; danmaku?.clear(); danmaku = nil; danmakuEpoch &+= 1
-        if let engine, let final = Double(engine.string("time-pos")), final.isFinite, final >= 0 { position = safeTime(final) }
+        // Before the jump to where a video was left has happened the clock still stands at the beginning.
+        if let engine, let final = Double(engine.string("time-pos")), final.isFinite, final >= 0,
+           !resuming || final >= (playback?.startSeconds ?? 0) - 0.5 { position = safeTime(final) }
         timer?.invalidate(); timer = nil; engine?.close(); engine = nil
         if wasActive, loaded, let playback, let client, !isLocalFixture(playback) {
             let prior = reportTask, position = position, paused = paused, rate = rate

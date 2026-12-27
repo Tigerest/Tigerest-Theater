@@ -38,8 +38,8 @@ async function nativeReload(){
 // page was asked for is written down in the order it came.
 async function playerPanels(){
  const asked=[],say=()=>status.textContent='面板收到 '+asked.join(' ');
- api.player.subtitleStreamRequested.connect(index=>{asked.push('字幕'+index);say()});
- api.player.audioStreamRequested.connect(index=>{asked.push('音轨'+index);say()});
+ api.player.subtitleStreamRequested.connect(index=>{asked.push('字幕'+index);api.player.trackChosen('Subtitle',index);say()});
+ api.player.audioStreamRequested.connect(index=>{asked.push('音轨'+index);api.player.trackChosen('Audio',index);say()});
  api.player.streamingBitrateRequested.connect(rate=>{asked.push('画质'+rate/1e6);say()});
  api.player.playbackRateChanged.connect(rate=>{asked.push('倍速'+rate);say()});
  api.player.stopped.connect(()=>{asked.push('结束');say()});

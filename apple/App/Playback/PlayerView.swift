@@ -160,7 +160,7 @@ struct PlayerView: View {
         // Files the viewer brought are mpv's alone.
         func brought(_ track: JSONValue) -> Bool { track["type"].string == "sub" && track["external-filename"].string?.hasPrefix("file:") == true }
         let current = selected.map(brought) == true ? nil
-            : player.askedSubtitle ?? ServerTrack.begun(player.metadata["media"], audio: false) ?? ServerTrack.current(served, type: "sub", tracks: player.tracks)
+            : ServerTrack.begun(player.metadata["media"], audio: false) ?? ServerTrack.current(served, type: "sub", tracks: player.tracks)
         let off = PlayerChoice(id: "off", title: "关闭字幕", chosen: served.isEmpty ? selected == nil : current == -1 || current == nil && selected == nil) {
             if served.isEmpty { act("setSubtitleStream", [.number(-1)]) } else { player.selectServerSubtitle(-1) }
         }
@@ -170,7 +170,7 @@ struct PlayerView: View {
     }
     private var audioChoices: [PlayerChoice] {
         let served = player.pageLost ? [] : ServerTrack.audio(player.metadata["media"])
-        let current = player.askedAudio ?? ServerTrack.begun(player.metadata["media"], audio: true) ?? ServerTrack.current(served, type: "audio", tracks: player.tracks)
+        let current = ServerTrack.begun(player.metadata["media"], audio: true) ?? ServerTrack.current(served, type: "audio", tracks: player.tracks)
         return served.isEmpty ? trackChoices("audio", method: "setAudioStream")
             : served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: stream.id == current) { player.selectServerAudio(stream.id) } }
     }
@@ -237,7 +237,7 @@ struct PlayerView: View {
                                 if waiting { PlayerLoadingLine(opening: player.opening, tint: Color(accentHex: player.accent.accent)).offset(y: 40) }
                             }
                         Spacer()
-                        Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
+                        Slider(value: Binding(get: { seeking ? scrub : player.duration > 0 ? player.position : 0 }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
                             .tint(Color(accentHex: player.accent.accent))
                             // Above its right end and outside the column's height, which a phone lying down has none to spare of.
                             .overlay(alignment: .topTrailing) { if skipOffered { skipButton.offset(y: -48) } }

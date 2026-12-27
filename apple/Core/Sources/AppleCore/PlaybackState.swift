@@ -69,13 +69,20 @@ public struct ServerTrack: Equatable, Identifiable, Sendable {
     public let title: String
     public static func subtitles(_ media: JSONValue) -> [ServerTrack] { list(media["subtitleStreams"], unnamed: "字幕") }
     public static func audio(_ media: JSONValue) -> [ServerTrack] { list(media["audioStreams"], unnamed: "音轨") }
-    /// The one a video began with, where the page says so (-1: no subtitle). A transcode has one sound track whatever
+    /// The one in use, where the page says so: at a video's beginning and each time it has switched (-1: no subtitle). A transcode has one sound track whatever
     /// the server's number of it, and a subtitle drawn into the picture is none of mpv's.
     /// For sound -1 says that the server named none: then it is not known.
     public static func begun(_ media: JSONValue, audio: Bool) -> Int? {
-        media[audio ? "audioStreamIndex" : "subtitleStreamIndex"].number.flatMap { Int(exactly: $0) }.flatMap { audio && $0 < 0 ? nil : $0 }
+        media[place(audio)].number.flatMap { Int(exactly: $0) }.flatMap { audio && $0 < 0 ? nil : $0 }
     }
-    /// The one in use. mpv knows a track of the file by its place among those of its kind and a file beside it by
+    /// What a video was opened with, after the page has switched to another track.
+    public static func marked(_ metadata: JSONValue, audio: Bool, index: Int) -> JSONValue {
+        guard var object = metadata.object, var media = object["media"]?.object else { return metadata }
+        media[place(audio)] = .number(Double(index)); object["media"] = .object(media)
+        return .object(object)
+    }
+    private static func place(_ audio: Bool) -> String { audio ? "audioStreamIndex" : "subtitleStreamIndex" }
+    /// The one in use where the page has not said it. mpv knows a track of the file by its place among those of its kind and a file beside it by
     /// the server's address, which names the number. Where neither can be told for sure, none.
     public static func current(_ listed: [ServerTrack], type: String, tracks: [JSONValue]) -> Int? {
         let own = tracks.filter { $0["type"].string == type }

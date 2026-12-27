@@ -517,6 +517,27 @@ extension WebHostTests {
         XCTAssertFalse(label.contains("原生出错"), label)
     }
 
+    /// 3.4.1: a film left before its first picture, or asked for in another quality by then, keeps its place;
+    /// the first place that is reported is the one it goes on from, or Jellyfin would skip an intro too early.
+    @MainActor func testAHalfWatchedFilmKeepsItsPlaceBeforeThePicture() {
+        var (app, status) = openSlowServer("看了一半，服务器很慢")
+        Thread.sleep(forTimeInterval: 3)
+        keep(app, "half-watched-waiting")
+        if !app.buttons["退出播放"].exists { app.descendants(matching: .any)["playerVideo"].tap() }
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        print("Left before the picture: " + status.label)
+        XCTAssertTrue(status.label.contains("停在6.0@"), status.label)
+        XCTAssertFalse(status.label.contains("首报"), status.label)
+        app.terminate()
+        (app, status) = openSlowServer("看了一半，换清晰度")
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForNonExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        print("Another quality before the picture: " + status.label)
+        let first = status.label.firstMatch(of: /首报([\d.]+)@/).flatMap { Double($0.1) }
+        XCTAssertTrue((5.5...7.5).contains(first ?? 0), status.label)
+    }
+
     @MainActor private func waitForTheEnd(_ button: String, meanwhile: (XCUIApplication, XCUIElement) -> Void = { _, _ in }) -> String {
         let (app, status) = openSlowServer(button)
         let picture = app.descendants(matching: .any)["playerVideo"]

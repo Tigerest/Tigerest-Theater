@@ -113,6 +113,9 @@ import Testing
     #expect(ServerTrack.current(audio,type:"audio",tracks:[])==nil)
     let media=JSONValue.object(["audioStreamIndex":.number(-1),"subtitleStreamIndex":.number(-1)])
     #expect(ServerTrack.begun(media,audio:true)==nil && ServerTrack.begun(media,audio:false) == -1)
+    let switched=ServerTrack.marked(ServerTrack.marked(.object(["title":.string("片"),"media":media]),audio:true,index:2),audio:false,index:4)
+    #expect(ServerTrack.begun(switched["media"],audio:true)==2 && ServerTrack.begun(switched["media"],audio:false)==4)
+    #expect(switched["title"].string=="片" && ServerTrack.marked(.null,audio:true,index:1) == .null)
     #expect(ServerTrack.begun(.object(["audioStreamIndex":.number(2)]),audio:true)==2 && ServerTrack.begun(.null,audio:false)==nil)
 }
 @Test func typedSecondsTakeTheMarksOfAChineseKeyboard() {

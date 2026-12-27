@@ -58,9 +58,6 @@ import AppleCore
             if let self, self.pausedSince != nil { self.roomWaits = waits as? Bool ?? false }
         }
     }
-    /// What was last asked of the page from the player's lists, for the mark beside the row in use.
-    @Published private(set) var askedAudio: Int?
-    @Published private(set) var askedSubtitle: Int?
     @Published private(set) var askedBitrate: Int?
     private var priorBitrate: Int?
     @Published private(set) var pageLost = false
@@ -113,9 +110,14 @@ import AppleCore
     private func track(_ name: String, _ value: JSONValue) throws {
         let text = value.string ?? String(Int(value.number ?? -1))
         if name == "sid", text.hasPrefix("#,") {
-            let url = String(text.dropFirst(2)); try validateMedia(url); try engine?.command(["sub-add", url, "select"])
+            let url = String(text.dropFirst(2))
+            do { try validateMedia(url); try engine?.command(["sub-add", url, "select"]) } catch {
+                // The one before it would stay on under the name of this one.
+                try? engine?.set("sid", "no"); mark(audio: false, -1); throw error
+            }
         } else { try engine?.set(name, PlaybackContract.track(text)) }
     }
+    private func mark(audio: Bool, _ index: Int) { objectWillChange.send(); metadata = ServerTrack.marked(metadata, audio: audio, index: index) }
     private func validateMedia(_ address: String) throws {
         guard let url = URL(string: address), url.user == nil, url.password == nil else { throw CoreError.invalidAddress }
         if ["http", "https"].contains(url.scheme) { return }
@@ -132,8 +134,6 @@ import AppleCore
         case "load":
             guard let url = arg(0).string else { throw CoreError.invalidAddress }; try validateMedia(url)
             stop(notify: false); pageLost = false
-            // The same item in another quality keeps the tracks that were asked for; another one is the page's to say.
-            if metadata["metadata"]["Id"] != arg(2)["metadata"]["Id"] || ServerTrack.begun(arg(2)["media"], audio: true) != nil { askedAudio = nil; askedSubtitle = nil }
             metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? PlaybackContract.title(metadata["metadata"]) ?? "正在播放"
             let session = AVAudioSession.sharedInstance()
             // Playback already permits AirPlay/A2DP. Their explicit options are for
@@ -166,7 +166,7 @@ import AppleCore
                 try next.command(["loadfile", url, "replace"])
             } catch { next.close(); engine = nil; throw error }
             backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
-            model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; opening = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
+            model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; opening = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = startSeconds; duration = 0; watchdog = PlaybackWatchdog()
             // The page waits for a video from a server to open: after 75 seconds it asks a slow one
             // whether it still sends, for 5 minutes at most (mpvVideoPlayer.js), and stops the player.
             // One that sends nothing at all ends sooner: mpv gives up after 60 seconds without data.
@@ -216,8 +216,14 @@ import AppleCore
         case "getPosition": return .number(position * 1000)
         case "getDuration": return .number(duration * 1000)
         case "getSubtitleStreams": return metadata["media"]["subtitleStreams"].array.map(JSONValue.array) ?? .array([])
-        case "setAudioStream": try track("aid", arg(0))
-        case "setSubtitleStream": try track("sid", arg(0))
+        // Before the file is open the choice takes the place of the one it was opened with.
+        case "setAudioStream": audio = arg(0); if loaded { try track("aid", audio) }
+        case "setSubtitleStream":
+            subtitle = arg(0)
+            if loaded { do { try track("sid", subtitle) } catch { say("字幕加载失败，可以在菜单里重新选择"); throw error } }
+        // Whoever chose it, a menu here or another device: the page tells what it has switched to. That alone moves the mark.
+        case "trackChosen":
+            if let kind = arg(0).string, ["Audio", "Subtitle"].contains(kind), let index = arg(1).number.flatMap({ Int(exactly: $0) }) { mark(audio: kind == "Audio", index) }
         case "setAudioDelay": try engine?.set("audio-delay", String((arg(0).number ?? 0) / 1000))
         case "setSubtitleDelay": try engine?.set("sub-delay", String((arg(0).number ?? 0) / 1000))
         case "getAudioDeviceList": return .array([.object(["name": .string("auto"), "description": .string(UIDevice.current.model + " 系统音频输出")])])
@@ -310,11 +316,16 @@ import AppleCore
         if nextDuration != duration { duration = nextDuration; emit("updateDuration", [.number(duration * 1000)]) }
         if nextRate > 0, nextRate != rate { rate = nextRate; emit("playbackRateChanged", [.number(rate)]) }
         let clock = Double(engine.string("time-pos"))
-        let nextPosition = max(0, clock ?? 0), nextBuffering = engine.flag("paused-for-cache") || !loaded
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if let asked = resumeAskedAt, let clock, clock >= startSeconds - 0.5 || restarted && !justLoaded || uptime - asked > 5 { resumeAskedAt = nil }
+        justLoaded = false
+        // Until the jump to where a video was left has happened, that is the place: whoever leaves by then would
+        // find the video at its beginning the next time.
+        let waitsForStart = startSeconds > 0 && (!loaded || resumeAskedAt != nil)
+        let nextPosition = waitsForStart ? startSeconds : max(0, clock ?? 0), nextBuffering = engine.flag("paused-for-cache") || !loaded
         let nextTracks = engine.json("track-list").array ?? []
         if nextPosition != position { position = nextPosition }
         if nextBuffering != buffering { buffering = nextBuffering }
-        let uptime = ProcessInfo.processInfo.systemUptime
         // The screen stays on for a video that plays, and for two minutes of a pause.
         pausedSince = paused ? pausedSince ?? uptime : nil
         let rests = pausedSince.map { uptime - $0 >= 120 } ?? false
@@ -325,13 +336,13 @@ import AppleCore
         let slowly = seekingSince.map { uptime - $0 > 0.4 } ?? false
         if slowly != seekingSlowly { seekingSlowly = slowly }
         if nextTracks != tracks { tracks = nextTracks; refreshPictureInPicture() }
-        if let asked = resumeAskedAt, let clock, clock >= startSeconds - 0.5 || restarted && !justLoaded || uptime - asked > 5 { resumeAskedAt = nil }
-        justLoaded = false
         if loaded, resumeAskedAt == nil, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
             let target = restarted ? intro.restarted(clock) : intro.decide(clock)
             if applyIntro(target) { say("已跳过片头", seconds: 2) }
         }
-        emit("positionUpdate", [.number(position * 1000)]); emit("buffering", [.number(buffering ? 0 : 100)])
+        // The page takes the first report for the picture, and Jellyfin skips an intro at it.
+        if !waitsForStart { emit("positionUpdate", [.number(position * 1000)]) }
+        emit("buffering", [.number(buffering ? 0 : 100)])
         if loaded, !dynamicRangeReported {
             let video = nextTracks.first { $0["type"].string == "video" && $0["selected"].bool == true }
             if let text = DynamicRangeSummary.text(source: engine.json("video-params"), target: engine.json("video-target-params"),
@@ -445,9 +456,8 @@ import AppleCore
     }
     /// Tracks of the server's list are asked of the page: it knows the address or the place in the file, whether
     /// that takes another stream, and keeps the choice for another quality and the next episode. -1: no subtitle.
-    func selectServerAudio(_ index: Int) { askedAudio = index; model.bridge.emit("player", "audioStreamRequested", [.number(Double(index))]) }
+    func selectServerAudio(_ index: Int) { model.bridge.emit("player", "audioStreamRequested", [.number(Double(index))]) }
     func selectServerSubtitle(_ index: Int) {
-        askedSubtitle = index
         // Also at once, and where the page believes that none is on: a file the viewer brought is mpv's alone.
         if index < 0 { _ = try? dispatch("setSubtitleStream", [.number(-1)]) }
         model.bridge.emit("player", "subtitleStreamRequested", [.number(Double(index))])
@@ -455,7 +465,7 @@ import AppleCore
     func selectBitrate(_ value: Int) { priorBitrate = askedBitrate; askedBitrate = value; model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(value))]) }
     /// Subtitles from a file of the viewer's, listed under its own name.
     func addSubtitle(_ file: URL, name: String) throws {
-        try validateMedia(file.absoluteString); try engine?.command(["sub-add", file.absoluteString, "select", name]); askedSubtitle = nil
+        try validateMedia(file.absoluteString); try engine?.command(["sub-add", file.absoluteString, "select", name])
     }
     /// iOS has taken the page's process. Its settings window over the video is gone with it, and what it would
     /// choose, mpv chooses from its own tracks until the next video.

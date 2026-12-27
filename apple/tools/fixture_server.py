@@ -89,7 +89,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 for n in range(200):self.wfile.write(b'\0');self.wfile.flush();time.sleep(1)
             except (BrokenPipeError,ConnectionResetError):pass
             return
-        elif self.path.startswith('/slowstart/slow.mp4'):
+        elif self.path.startswith(('/slowstart/slow.mp4','/slowstart/quick.mp4')):
             data=args.media.read_bytes();mime='video/mp4'
         elif self.path.startswith('/settings/System/Info/Public'):
             data=json.dumps({'Id':'settings-fixture','Version':PAGE_VERSION}).encode();mime='application/json'

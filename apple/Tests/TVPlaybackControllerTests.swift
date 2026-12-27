@@ -71,6 +71,28 @@ import AppleCore
         XCTAssertEqual(engine.commands.filter { $0.first == "seek" }, [["seek", "35.0", "absolute+exact"]])
     }
 
+    /// Whoever leaves a video before the jump to where it was left has happened finds that place again.
+    func testLeavingBeforeTheResumeSeekKeepsThePlace() throws {
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        func leave(at clock: String, events: [MPVEngine.Event]) throws -> [Double] {
+            let player = TVPlaybackController(arguments: ["--tv-fixture"])
+            var stopped: [Double] = []
+            player.onStopped = { _, position, _ in stopped.append(position) }
+            let media = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object([:]),
+                                     mediaSourceID: "source", playSessionID: "session", startSeconds: 100)
+            try player.play(media, client: EmbyClient(session: session))
+            let engine = try XCTUnwrap(player.engine)
+            engine.properties["time-pos"] = .string(clock)
+            engine.pendingEvents = events; player.tick()
+            player.stop()
+            return stopped
+        }
+        XCTAssertEqual(try leave(at: "0", events: []), [], "a file that has not opened is no visit")
+        XCTAssertEqual(try leave(at: "0", events: [.loaded]), [100])
+        XCTAssertEqual(try leave(at: "0.04", events: [.loaded, .restarted]), [100])
+        XCTAssertEqual(try leave(at: "101.5", events: [.loaded]), [101.5], "the jump has happened since the last look")
+    }
+
     func testARefusedResumeSeekNeitherFreezesThePositionNorStopsPlayback() throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
