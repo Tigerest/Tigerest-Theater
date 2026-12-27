@@ -377,7 +377,15 @@ WallPage {
         readonly property bool playable: page.plays(row)
         readonly property rect room: Qt.rect(page.cardEdge, 60, Math.max(1, width - 2 * page.cardEdge), Math.max(1, height - 60 - (playable ? 112 : 58)))
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: event => event.accepted = true }
-        PhotoDeck { id: deck; objectName: "photo-deck"; anchors.fill: parent; photos: page.photos; at: page.photoAt; room: preview.room; onTurned: by => page.turned(by) }
+        PhotoDeck {
+            id: deck
+            objectName: "photo-deck"
+            // An enlarged one goes under the system's bars as well.
+            anchors { fill: parent; leftMargin: -Theme.overLeft; topMargin: -Theme.overTop; rightMargin: -Theme.overRight; bottomMargin: -Theme.overBottom }
+            photos: page.photos; at: page.photoAt
+            room: Qt.rect(preview.room.x + Theme.overLeft, preview.room.y + Theme.overTop, preview.room.width, preview.room.height)
+            onTurned: by => page.turned(by)
+        }
         // An enlarged photo has the whole page: only the way back stays over it.
         Item {
             anchors.fill: parent

@@ -59,6 +59,7 @@ FocusScope {
         font { family: Theme.sans; pixelSize: 14 }
         clip: true; selectByMouse: true
         activeFocusOnTab: true
+        EnterKey.type: Qt.EnterKeySearch           // what the keyboard on the screen shows on it
         Accessible.role: Accessible.EditableText
         Accessible.name: field.hint
         // A word that is taken up again leaves text and comes back as unfinished letters: looked at when both are done.

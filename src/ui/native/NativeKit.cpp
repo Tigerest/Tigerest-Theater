@@ -151,7 +151,15 @@ bool NativeKit::eventFilter(QObject *watched, QEvent *event)
         } else {
             // Not before the items have heard of it: a Flickable would be thrown by the last finger.
             m_fingers = 0;
-            QMetaObject::invokeMethod(this, [this] { if (!m_fingers) setPulls(!mac()); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, window = QPointer(qobject_cast<QWindow *>(watched))] {
+                if (m_fingers) return;
+                setPulls(!mac());
+#ifdef TIGEREST_MOBILE
+                // Qt looks for what is hovered with each frame, under a finger too, and goes on calling hovered what the last one was
+                // lifted from. On the desktop the window holds the web page as well, which has a mouse of its own.
+                if (window) { QEvent gone(QEvent::Leave); QCoreApplication::sendEvent(window, &gone); }
+#endif
+            }, Qt::QueuedConnection);
         }
         if (!m_dropped) break;
         m_dropped = m_fingers > 0;

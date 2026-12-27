@@ -822,6 +822,40 @@ private slots:
         QTRY_VERIFY(!pane->property("ready").toBool());
     }
 
+    // Qt goes on calling hovered what the last finger was lifted from: a button would stay lit as if it had been chosen, and a
+    // notice that comes under that place would wait for a mouse to leave it.
+    void nothingIsHoveredAfterATouch()
+    {
+        Page page(R"(
+            Item {
+                id: page
+                property bool under: over.hovered
+                HoverHandler { id: over }
+                Flickable {
+                    anchors.fill: parent; contentWidth: 1200; contentHeight: height
+                    Row { Repeater { model: 10; Press { required property int index; objectName: "one-" + index; width: 120; height: 60; text: index } } }
+                }
+            })");
+        QVERIFY2(page.item, qPrintable(page.error));
+        const auto lit = [&] {
+            QStringList all;
+            for (int i = 0; i < 10; ++i) if (auto *one = page.find(QString("one-%1").arg(i)); one && one->property("hot").toBool()) all << one->objectName();
+            if (page.item->property("under").toBool()) all << "under";
+            return all.join(' ');
+        };
+        page.tap({180, 30});
+        QTRY_COMPARE(lit(), "");
+        QTest::touchEvent(&page.window, page.finger).press(0, QPoint(300, 30), &page.window);
+        for (int x = 290; x >= 80; x -= 15) { QTest::touchEvent(&page.window, page.finger).move(0, QPoint(x, 30), &page.window); QTest::qWait(12); page.control.polishItems(); }      // where a frame begins it looks for what is hovered
+        QTest::touchEvent(&page.window, page.finger).release(0, QPoint(80, 30), &page.window);
+        QTest::qWait(120);
+        page.control.polishItems();
+        QCOMPARE(lit(), "");
+        // A mouse is told of again as soon as it moves.
+        QTest::mouseMove(&page.window, QPoint(200, 30));
+        QTRY_VERIFY(!lit().isEmpty());
+    }
+
     void touchPosters()
     {
         QQuickRenderControl control;
