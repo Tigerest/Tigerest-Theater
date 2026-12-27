@@ -33,6 +33,7 @@ FocusScope {
     property real stoodAt: 0                       // the width of that; another one now: only passing through
     function stay() { back.stop(); stood = flick.contentY; stoodAt = flick.width }
     onWidthChanged: if (width !== stoodAt && stood < 1) stoodAt = width; else if (width === stoodAt && Math.abs(flick.contentY - stood) > 1) { back.tries = 0; back.restart() }
+    Timer { id: settled; interval: 400; onTriggered: if (area.visible && area.width === area.stoodAt && !back.running) area.stay() }
     onVisibleChanged: if (visible && width === stoodAt && Math.abs(flick.contentY - stood) > 1) { back.tries = 0; back.restart() }
     FrameAnimation {
         id: back
@@ -89,8 +90,9 @@ FocusScope {
         property real goal: 0
         anchors.fill: parent
         interactive: !Kit.mac && Kit.pulls
-        // Everything else is the Flickable's own: pushed up by a page that became shorter, or put on a whole pixel, it has not been scrolled.
-        onContentYChanged: if (area.moving) area.stay()
+        // Everything else is the Flickable's own: pushed up by a page that became shorter, or put on a whole pixel, it has not been
+        // scrolled. That may be the new width, said before it is there, or a page that goes out of sight; what is still so a while later stays.
+        onContentYChanged: if (area.moving) area.stay(); else if (area.visible) settled.restart()
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2600; maximumFlickVelocity: 9000
         readonly property Item body: contentItem.children.length ? contentItem.children[0] : null
