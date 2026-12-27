@@ -319,15 +319,18 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         if(streams.length() > 0) {
             val names = (0 until streams.length()).map { streams.getJSONObject(it).optString("title",if(type == "sub") "字幕" else "音轨") }
             fun number(index: Int) = streams.getJSONObject(index).getInt("index")
-            if(type == "sub") AlertDialog.Builder(activity).setTitle("字幕").setItems((listOf("关闭字幕")+names).toTypedArray()) { _,index -> activity.subtitle(if(index == 0) -1 else number(index-1)) }.open()
-            else AlertDialog.Builder(activity).setTitle("音轨").setItems(names.toTypedArray()) { _,index -> activity.audio(number(index),index+1) }.open()
+            val used = PlaybackContract.usedLine(streams,player.chosenStream(type),type == "sub")
+            if(type == "sub") AlertDialog.Builder(activity).setTitle("字幕").setSingleChoiceItems((listOf("关闭字幕")+names).toTypedArray(),used) { dialog,index -> dialog.dismiss(); activity.subtitle(if(index == 0) -1 else number(index-1)) }.open()
+            else AlertDialog.Builder(activity).setTitle("音轨").setSingleChoiceItems(names.toTypedArray(),used) { dialog,index -> dialog.dismiss(); activity.audio(number(index),index+1) }.open()
             return
         }
         val raw = player.tracks(); val tracks = (0 until raw.length()).map { raw.getJSONObject(it) }.filter { it.optString("type") == type }
         val labels = tracks.map { "${it.optString("title",if(type == "audio") "音轨" else "字幕")} · ${it.optString("lang","未标注语言")} #${it.optInt("id")}" }.toMutableList()
         if(type == "sub") labels.add(0,"关闭字幕")
         if(labels.isEmpty()) { activity.notify("没有可用音轨"); return }
-        AlertDialog.Builder(activity).setTitle(if(type == "audio") "音轨" else "字幕").setItems(labels.toTypedArray()) { _,index ->
+        val used = tracks.indexOfFirst { it.optBoolean("selected") }
+        AlertDialog.Builder(activity).setTitle(if(type == "audio") "音轨" else "字幕").setSingleChoiceItems(labels.toTypedArray(),if(type == "sub") used+1 else used) { dialog,index ->
+            dialog.dismiss()
             val id = if(type == "sub" && index == 0) -1 else tracks[index-if(type == "sub") 1 else 0].getInt("id")
             player.dispatch(if(type == "audio") "setAudioStream" else "setSubtitleStream",JSONArray().put(id))
         }.open()

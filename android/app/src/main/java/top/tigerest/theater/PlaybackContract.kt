@@ -31,6 +31,12 @@ object PlaybackContract {
         return id
     }
     fun hasTrack(tracks: JSONArray, type: String, id: Int) = (0 until tracks.length()).any { tracks.optJSONObject(it)?.let { track -> track.optString("type") == type && track.optInt("id") == id } == true }
+    /** Which line of a menu of the server's [streams] is in use, -1 for none of them; the menu of subtitles has 关闭字幕 as its first ([off]). */
+    fun usedLine(streams: JSONArray, used: Int?, off: Boolean): Int {
+        if(off && used == -1) return 0
+        val at = (0 until streams.length()).indexOfFirst { streams.optJSONObject(it)?.optInt("index",-1) == used }
+        return if(at < 0 || used == -1) -1 else if(off) at+1 else at
+    }
     /** How long a page message stays: the page's milliseconds within 0.5–30 s; a page that gives none gets 3 s. */
     fun noticeMillis(value: Any?): Long {
         val ms = (value as? Number)?.toDouble() ?: value?.toString()?.toDoubleOrNull()

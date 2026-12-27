@@ -2041,7 +2041,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         if (window.TigerestUpdate) add('检查客户端更新', () => window.TigerestUpdate.check().catch(() => {}));
         add('切换服务器', () => window.tigerestSwitchServer());
         // Starts on the home page; from the first-run page, once a server's home page opens.
-        if (window.TigerestTour) add('重新打开引导', async () => { if (await leave()) window.TigerestTour.replay(); });
+        // Over a video it would begin below it, out of sight.
+        if (window.TigerestTour && !options.fromPlayer) add('重新打开引导', async () => { if (await leave()) window.TigerestTour.replay(); });
         if (!window.tigerestAndroidApi) add('打开下载与离线媒体管理', async () => { if (await leave()) window.tigerestOpenOfflineLibrary(); });
         if (window.tigerestIPadApi) add('管理配置档', async () => { if (await leave()) window.api.system.openProfiles(); });
         return actions;
@@ -2511,7 +2512,7 @@ window.tigerestOpenPlayerSettings = section => {
         window.tigerestClosePlayerSettings();
         player.setVideoOnlyMode(true);
     };
-    mountTigerestSettings(null, section, null, session.signal, {onClose}).then(panel => {
+    mountTigerestSettings(null, section, null, session.signal, {onClose, fromPlayer: true}).then(panel => {
         if (!panel) onClose();
     }, error => {
         console.warn('Unable to open player settings', error);

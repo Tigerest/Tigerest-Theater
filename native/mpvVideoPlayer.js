@@ -919,6 +919,9 @@
                     }));
                     streamdata.media.subtitleStreams = listed('Subtitle', '字幕');
                     streamdata.media.audioStreams = listed('Audio', '音轨');
+                    // Which of them it begins with, by the same numbers; -1 is none. Of a converted stream mpv cannot tell.
+                    streamdata.media.audioStreamIndex = this._audioTrackIndexToSetOnPlaying ?? -1;
+                    streamdata.media.subtitleStreamIndex = this._subtitleTrackIndexToSetOnPlaying;
                 }
 
                 // Handle audio

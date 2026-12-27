@@ -200,6 +200,11 @@ class PlaybackController(private val context: Context, private val settings: Set
         state.speed,clockEpoch)
     fun tracks(): JSONArray = runCatching { JSONArray(MPVLib.getPropertyString("track-list") ?: "[]") }.getOrDefault(JSONArray())
     fun isVideo() = video
+    /** The server's number of the sound track ("audio") or subtitles ("sub") in use, -1 for none; null when the page has not told it. */
+    fun chosenStream(type: String): Int? = metadata.optJSONObject("media")?.let { media -> streamKey(type).let { if(media.has(it)) media.optInt(it,-1) else null } }
+    /** Chosen in the player's menu. A stream that is opened anew for it brings its own numbers. */
+    fun chooseStream(type: String,index: Int) { metadata.optJSONObject("media")?.put(streamKey(type),index) }
+    private fun streamKey(type: String) = if(type == "sub") "subtitleStreamIndex" else "audioStreamIndex"
     /** The picture on mpv's surface without its black bars; null before the video is there, and on HDR output, whose surface has no bars. */
     fun picture() = if(hdrOutput) null else pictureSize
     private var pictureSize: PlaybackContract.Size? = null

@@ -260,11 +260,12 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
      * that its server hears of the choice; mpv by itself only when the page has no player to do it with.
      */
     fun audio(index: Int,track: Int) {
+        model.player.chooseStream("audio",index)
         webHost.view.evaluateJavascript("Boolean(window.tigerestSelectTrack?.('Audio',$index))") { taken ->
             if(taken != "true" && videoPlaying && PlaybackContract.hasTrack(model.player.tracks(),"audio",track)) model.player.dispatch("setAudioStream",JSONArray().put(track))
         }
     }
-    fun subtitle(index: Int) { bridge.emit("player","subtitleStreamRequested",JSONArray().put(index)) }
+    fun subtitle(index: Int) { model.player.chooseStream("sub",index); bridge.emit("player","subtitleStreamRequested",JSONArray().put(index)) }
     private fun bounds(value: Pane) = JSONObject().put("left",value.left).put("top",value.top).put("right",value.right).put("bottom",value.bottom)
     fun diagnostics(): JSONObject = JSONObject().put("platform","Android").put("version",android.os.Build.VERSION.RELEASE).put("sdk",android.os.Build.VERSION.SDK_INT).put("width",root.width).put("height",root.height).put("density",resources.displayMetrics.density).put("paused",model.player.state.paused).put("active",model.player.state.active).put("videoVisible",video.visibility == View.VISIBLE).put("controlsVisible",controls.controlsVisible()).put("danmakuFrames",overlay.drawnFrames).put("refreshRate",display?.refreshRate ?: 60f)
         .put("danmakuMotionFrames",overlay.motionFrames).put("danmakuPosition",overlay.renderedPosition)

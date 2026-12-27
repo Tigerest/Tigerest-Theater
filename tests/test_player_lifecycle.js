@@ -1102,6 +1102,7 @@ async function main() {
         assert.deepStrictEqual(loaded.at(-1)[2].media, system.isAndroid || system.isIPad ? {
             subtitleStreams: [{index: 4, title: '简体中文', language: 'chi'}, {index: 5, title: '字幕', language: ''}],
             audioStreams: [{index: 1, title: 'Japanese AAC', language: 'jpn'}, {index: 2, title: 'chi', language: 'chi'}],
+            audioStreamIndex: 2, subtitleStreamIndex: 5,
         } : {}, `${JSON.stringify(system)}: the lists for the native menus`);
         assert.deepStrictEqual(loaded.at(-1).slice(3, 5), [2, 2], 'the tracks of the file itself');
         instance.setAudioStreamIndex(1);
@@ -1123,6 +1124,8 @@ async function main() {
         player.subtitleStreamRequested.emit(-1);
         player.audioStreamRequested.emit(1);
         assert.deepStrictEqual([subtitles, sounds], [[1, -1], [2, 1]]);
+        await instance.play(withTracks({playMethod: 'Transcode', mediaSource: {MediaStreams: tracks}}));
+        if (system.isAndroid || system.isIPad) assert.deepStrictEqual([loaded.at(-1)[2].media.audioStreamIndex, loaded.at(-1)[2].media.subtitleStreamIndex], [-1, -1], 'none was chosen');
         await instance.play(withTracks({playMethod: 'Transcode'}));
         assert.strictEqual(loaded.at(-1)[3], 1, 'a transcode has one sound track, whichever was chosen');
         instance.setAudioStreamIndex(2);
