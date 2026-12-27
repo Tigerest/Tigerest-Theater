@@ -37,6 +37,15 @@ struct RootView: View {
         .sheet(isPresented: Binding(get: { model.showOffline && model.server != nil && !model.showConnection }, set: { model.showOffline = $0 })) { OfflineLibraryView(coordinator:model.downloads,model:model) }
         .sheet(isPresented: Binding(get: { model.showProfiles && model.server != nil && !model.showConnection }, set: { model.showProfiles = $0 })) { ProfileManagerView(model:model) }
         .alert("操作未完成", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("好") { model.error = nil } } message: { Text(model.error ?? "") }
+        .overlay(alignment: .bottom) {
+            if let text = model.passing {
+                Text(text).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 12).background(.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 24).padding(.bottom, 76).allowsHitTesting(false).transition(.opacity)
+                    .accessibilityIdentifier("library.message")
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.passing)
         .overlay { PlayerPresentation(player: model.player) }
         .statusBarHidden(playbackActive)
         .onReceive(model.player.$presented.removeDuplicates()) { playbackActive = $0 }
@@ -107,7 +116,7 @@ struct LibraryPresentation: View {
     @ObservedObject var player: PlaybackController
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
-        WebView(host: host).id(ObjectIdentifier(host)).allowsHitTesting(!player.presented).accessibilityHidden(player.presented)
+        WebView(host: host).id(ObjectIdentifier(host)).allowsHitTesting(!player.presented || player.settingsShown).accessibilityHidden(player.presented && !player.settingsShown)
             .onChange(of: player.presented, initial: true) { _, presented in host.playbackChanged(presented) }
             .onChange(of: scenePhase, initial: true) { _, phase in host.backgroundChanged(phase == .background) }
     }
@@ -115,7 +124,13 @@ struct LibraryPresentation: View {
 
 struct PlayerPresentation: View {
     @ObservedObject var player: PlaybackController
-    var body: some View { if player.presented { PlayerView(player: player) } }
+    var body: some View {
+        // Behind the settings window the player stays mounted: its surface and its place are kept.
+        if player.presented {
+            PlayerView(player: player).opacity(player.settingsShown ? 0 : 1)
+                .allowsHitTesting(!player.settingsShown).accessibilityHidden(player.settingsShown)
+        }
+    }
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {

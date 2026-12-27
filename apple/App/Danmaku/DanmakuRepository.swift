@@ -14,6 +14,11 @@ import CryptoKit
     @Published var sources: [Source] = []
     @Published var status = ""
     @Published var enabled = true
+    /// The first match of this video is still being looked for.
+    @Published private(set) var matching = false
+    var summary: String {
+        DanmakuSummary.text(enabled:enabled,matching:matching,sources:sources.map { .init(title:$0.title,count:$0.comments.count,enabled:$0.enabled) },said:status)
+    }
     private(set) var revision: UInt64 = 0
     var allComments: [DanmakuComment] { sources.filter(\.enabled).flatMap { source in source.comments.map { .init(time:$0.time+source.delay,text:$0.text,mode:$0.mode,color:$0.color) } } }
     private var timelines: [String: DanmakuTimeline] = [:]
@@ -93,14 +98,14 @@ import CryptoKit
         let identity = item["Id"].string ?? String(decoding: (try? JSONEncoder().encode(item)) ?? Data(), as: UTF8.self)
         return host.directory.appending(path: "Danmaku/" + hash(scope + "|" + identity) + ".json")
     }
-    func authorizationChanged() { generation &+= 1; playbackGeneration &+= 1; job?.cancel() }
+    func authorizationChanged() { matching = false; generation &+= 1; playbackGeneration &+= 1; job?.cancel() }
     func refresh() { let current=item, url=mediaURL; if current != .null { autoMatch(current, mediaURL:url) } }
     func applySettings() {
         let next = host.setting("mpv", "enableDanmaku").bool != false
         let retry = (!enabled && next) || activeBase != providers.map(\.url).joined(separator:",")
         enabled = next
         if retry { refresh() }
-        if !enabled { generation &+= 1; job?.cancel(); announce("弹幕已关闭") }
+        if !enabled { generation &+= 1; matching = false; job?.cancel(); announce("弹幕已关闭") }
     }
     private func changed() {
         revision &+= 1
@@ -113,16 +118,17 @@ import CryptoKit
     }
     private func announce(_ text: String) { host.log("info", "Danmaku: " + text); status = text; host.emit("status", [.string(text)]) }
     var snapshot: JSONValue { .array(sources.map { .object(["id": .string($0.id), "title": .string($0.title), "enabled": .bool($0.enabled), "delay": .number($0.delay), "count": .number(Double($0.comments.count))]) }) }
-    func clear() { revision &+= 1; generation &+= 1; playbackGeneration &+= 1; mediaURL=nil; job?.cancel(); job = nil; sources = []; timelines = [:]; item = .null; announce("") }
+    func clear() { revision &+= 1; generation &+= 1; playbackGeneration &+= 1; mediaURL=nil; matching=false; job?.cancel(); job = nil; sources = []; timelines = [:]; item = .null; announce("") }
     func autoMatch(_ metadata: JSONValue, mediaURL: URL? = nil) {
         clear(); item = metadata; self.mediaURL=mediaURL; activeBase = providers.map(\.url).joined(separator:",")
         enabled = host.setting("mpv", "enableDanmaku").bool != false
         guard enabled else { announce("弹幕已关闭"); return }
         guard metadata != .null else { announce("无作品信息，可手动搜索或导入弹幕"); return }
-        announce("正在匹配弹幕…")
+        announce("正在匹配弹幕…"); matching = true
         let token = generation
         job = Task { [weak self] in
             guard let self else { return }
+            defer { if token == generation { matching = false } }
             do {
                 // A shared gateway outage must not prevent cached or direct search.
                 if (try? await shared(selection: nil, token: token)) == true { return }

@@ -43,7 +43,7 @@ struct PlayerView: View {
     @State private var dynamicRangeNotice = ""
     @State private var dynamicRangeTask: Task<Void, Never>?
     @State private var showDanmaku = false
-    @State private var showQueue = false
+    @State private var panel: PlayerPanel?
     @State private var unlockVisible = false
     @State private var unlockTask: Task<Void, Never>?
     @State private var gestureMessage = ""
@@ -61,40 +61,91 @@ struct PlayerView: View {
     private var narrow: Bool { widthClass == .compact && heightClass == .regular }
     /// A landscape phone has its camera in the middle of one side.
     private var sideMargin: CGFloat { narrow ? 16 : heightClass == .compact ? 62 : 28 }
-    private func act(_ method: String, _ args: [JSONValue] = []) { do { try player.dispatch(method, args) } catch { player.notice = "播放操作未完成" } }
+    private func act(_ method: String, _ args: [JSONValue] = []) { do { try player.dispatch(method, args) } catch { player.say("播放操作未完成") } }
     private var playbackTime: some View {
-        Text("\(time(player.position)) / \(time(player.duration))").monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).accessibilityIdentifier("playbackTime")
+        // While the knob is held, the time is the one it would jump to.
+        Text("\(time(seeking ? scrub : player.position)) / \(time(player.duration))").monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).accessibilityIdentifier("playbackTime")
     }
-    @ViewBuilder private var playbackMenus: some View {
-        Menu("\(player.rate, specifier: "%.2g")×") { ForEach([0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4], id: \.self) { rate in Button("\(rate, specifier: "%.2g")×") { act("setPlaybackRate", [.number(rate * 1000)]) } } }
-        Button("弹幕") { showDanmaku = true }
-        Button("选集") { showQueue = true }
-            .disabled(player.queue.isEmpty)
-            .popover(isPresented: $showQueue) {
-                NavigationStack {
-                    List {
-                        ForEach(Array(player.queue.enumerated()), id: \.offset) { _, item in
-                            if let id = item["PlaylistItemId"].string {
-                                Button { player.selectQueueItem(id); showQueue = false } label: {
-                                    if id == player.currentID { Label(queueLabel(item), systemImage: "play.fill") }
-                                    else { Text(queueLabel(item)) }
-                                }
-                            }
-                        }
-                    }.navigationTitle("选集").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("完成") { showQueue = false } }
-                }.buttonStyle(.plain)
-                    .frame(minWidth: 280, idealWidth: 360, maxWidth: 420, minHeight: 260, idealHeight: 440, maxHeight: 560)
+    private static let speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4]
+    /// The choices of the Android player; 0 lets the server send the file as it is.
+    private static let bitrates = [0, 40_000_000, 25_000_000, 15_000_000, 8_000_000, 4_000_000]
+    private var speedText: String { String(format: "%.3g×", player.rate) }
+    /// One button of the bar and what it opens.
+    private func panelButton<Content: View>(_ id: PlayerPanel, _ title: String, _ symbol: String, disabled: Bool = false, height: CGFloat = 440,
+                                            @ViewBuilder content: @escaping () -> Content) -> some View {
+        Button { panel = id } label: { PlayerActionLabel(title: title, symbol: symbol, fills: narrow) }
+            .disabled(disabled).opacity(disabled ? 0.35 : 1)
+            .popover(isPresented: Binding(get: { panel == id }, set: { if !$0, panel == id { panel = nil } })) {
+                NavigationStack { content().toolbar { Button("完成") { panel = nil } } }
+                    .buttonStyle(.plain)
+                    .frame(minWidth: 280, idealWidth: 360, maxWidth: 420, minHeight: 200, idealHeight: height, maxHeight: 560)
                     .presentationCompactAdaptation(.popover)
             }
-        Menu("音轨") { trackMenu("audio", method: "setAudioStream") }
-        Menu("字幕") { Button("关闭") { act("setSubtitleStream", [.number(-1)]) }; trackMenu("sub", method: "setSubtitleStream"); Button("导入字幕") { importSubtitle = true }; Button("提前 0.5 秒") { delay(-0.5) }; Button("延后 0.5 秒") { delay(0.5) } }
-        Menu("码率") { ForEach([0, 20000000, 10000000, 4000000], id: \.self) { bitrate in Button(bitrate == 0 ? "原始画质" : "\(bitrate / 1000000) Mbps") { player.model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(bitrate))]) } } }
+    }
+    private func close() { panel = nil }
+    @ViewBuilder private var playbackActions: some View {
+        panelButton(.queue, "选集", "list.bullet", disabled: player.queue.isEmpty) {
+            PlayerChoiceList(title: "选集", choices: player.queue.compactMap { item in
+                item["PlaylistItemId"].string.map { id in PlayerChoice(id: id, title: queueLabel(item), chosen: id == player.currentID) { if id != player.currentID { player.selectQueueItem(id) } } }
+            }, done: close)
+        }
+        Button { showDanmaku = true } label: { PlayerActionLabel(title: "弹幕", symbol: "text.bubble", fills: narrow) }
+        panelButton(.speed, "倍速", "speedometer") {
+            PlayerChoiceList(title: "播放速度", choices: Self.speeds.map { rate in
+                PlayerChoice(id: String(rate), title: String(format: "%g×", rate), chosen: abs(rate - player.rate) < 0.01) { act("setPlaybackRate", [.number(rate * 1000)]) }
+            }, done: close)
+        }
+        panelButton(.subtitles, "字幕", "captions.bubble") {
+            PlayerChoiceList(title: "字幕", choices: subtitleChoices, done: close)
+        }
+        panelButton(.audio, "音轨", "waveform", height: 300) {
+            PlayerChoiceList(title: "音轨", empty: "没有可以选择的音轨", choices: trackChoices("audio", method: "setAudioStream"), done: close)
+        }
+        panelButton(.more, "更多", "ellipsis", height: 380) { more }
+    }
+    private var more: some View {
+        List {
+            if player.model.offlinePlayback == nil {
+                NavigationLink("画质") {
+                    PlayerChoiceList(title: "播放画质", choices: Self.bitrates.map { bitrate in
+                        PlayerChoice(id: String(bitrate), title: bitrate == 0 ? "自动" : "\(bitrate / 1_000_000) Mbps", chosen: false) { player.model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(bitrate))]) }
+                    }, done: close)
+                }
+            }
+            NavigationLink("字幕偏移") {
+                SubtitleOffsetForm(current: { player.engine?.number("sub-delay") ?? 0 }, set: { act("setSubtitleDelay", [.number($0 * 1000)]) })
+            }
+            Button { close(); importSubtitle = true } label: { row("导入字幕") }
+            if player.model.offlinePlayback == nil { Button { close(); player.openSettings() } label: { row("播放器设置") } }
+            Button { close(); presentTutorial() } label: { row("手势教程") }
+        }.navigationTitle("播放选项").navigationBarTitleDisplayMode(.inline)
+    }
+    private func row(_ title: String) -> some View { Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+    /// The server's list where the page gave one: it has the files beside the video, too, which mpv
+    /// knows only once they are loaded. Else what mpv found in the file.
+    private var subtitleChoices: [PlayerChoice] {
+        let selected = player.tracks.contains { $0["type"].string == "sub" && $0["selected"].bool == true }
+        let off = PlayerChoice(id: "off", title: "关闭字幕", chosen: !selected) { act("setSubtitleStream", [.number(-1)]) }
+        let served = ServerSubtitle.list(player.metadata["media"])
+        if served.isEmpty { return [off] + trackChoices("sub", method: "setSubtitleStream") }
+        // Files the viewer brought are mpv's alone.
+        let own = player.tracks.filter { $0["type"].string == "sub" && $0["external-filename"].string?.hasPrefix("file:") == true }
+        return [off] + served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: false) { player.selectServerSubtitle(stream.id) } }
+            + own.enumerated().map { trackChoice($1, $0, "setSubtitleStream", name: "导入的字幕") }
+    }
+    private func trackChoices(_ type: String, method: String) -> [PlayerChoice] {
+        player.tracks.filter { $0["type"].string == type }.enumerated().map { trackChoice($1, $0, method, name: type == "audio" ? "音轨" : "字幕") }
+    }
+    private func trackChoice(_ track: JSONValue, _ index: Int, _ method: String, name: String) -> PlayerChoice {
+        let id = Int(track["id"].number ?? -1), language = track["lang"].string ?? ""
+        let title = track["title"].string ?? ""
+        let text = [title.isEmpty ? (language.isEmpty ? "\(name) \(index + 1)" : language) : title, title.isEmpty ? "" : language].filter { !$0.isEmpty }.joined(separator: " · ")
+        return PlayerChoice(id: "track-\(id)", title: text, chosen: track["selected"].bool == true) { act(method, [.number(Double(id))]) }
     }
     var body: some View {
         ZStack {
             Color.black
-            PlayerKeyboardInput(enabled:!showTutorial && !showDanmaku && !showQueue && !importSubtitle) { key in
+            PlayerKeyboardInput(enabled:!showTutorial && !showDanmaku && panel == nil && !importSubtitle && !player.settingsShown) { key in
                 player.viewerInput()
                 // A temporary speed always ends, even if the player was locked meanwhile.
                 if case .holdEnded = key { if player.endTemporarySpeedIfActive() { gestureFeedback("", false) }; return }
@@ -107,7 +158,7 @@ struct PlayerView: View {
             #if NATIVE_PIP
             PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
             #endif
-            if player.buffering { ProgressView().controlSize(.large) }
+            if player.buffering && !player.settingsShown { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
             if !dynamicRangeNotice.isEmpty {
                 Text(dynamicRangeNotice).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -127,7 +178,6 @@ struct PlayerView: View {
                     HStack {
                         if !player.locked { Button { act("stop"); player.orientation.end(now: true) } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
                         Spacer()
-                        Button { presentTutorial() } label: { Image(systemName: "hand.draw") }.accessibilityLabel("手势教程")
                         #if NATIVE_PIP
                         if !player.locked { PictureInPictureButton(pictureInPicture: player.pictureInPicture) }
                         #endif
@@ -136,6 +186,7 @@ struct PlayerView: View {
                     }
                     Spacer()
                     if !player.locked {
+                        // The card in the middle says what is waited for; the buttons come back with the picture.
                         HStack(spacing: narrow ? 24 : 40) {
                             Button { player.adjacent(-1) } label: { Image(systemName: "backward.end.fill") }.accessibilityLabel("上一集")
                                 .disabled(player.adjacentID(-1) == nil)
@@ -144,25 +195,29 @@ struct PlayerView: View {
                             Button { act("seekTo", [.number((player.position + 10) * 1000)]) } label: { Image(systemName: "goforward.10") }
                             Button { player.adjacent(1) } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("下一集")
                                 .disabled(player.adjacentID(1) == nil)
-                        }.font(.title2)
+                        }.font(.title2).opacity(player.buffering ? 0 : 1).allowsHitTesting(!player.buffering).accessibilityHidden(player.buffering)
                         Spacer()
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
                             .tint(Color(accentHex: player.accent.accent))
                         // A portrait phone has no room for the time beside the buttons;
                         // an overflowing row would also widen the video surface.
+                        let clock = HStack(spacing: 10) {
+                            playbackTime
+                            if abs(player.rate - 1) > 0.001 { Text(speedText).monospacedDigit().accessibilityLabel("播放速度 \(speedText)") }
+                        }
                         if narrow {
-                            VStack(alignment: .leading, spacing: 4) {
-                                playbackTime
-                                HStack { playbackMenus }.frame(maxWidth: .infinity, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 10) {
+                                clock
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) { playbackActions }
                             }.font(.callout)
                         } else {
-                            HStack { playbackTime; Spacer(); playbackMenus }.font(.callout)
+                            HStack(spacing: 8) { clock; Spacer(minLength: 8); playbackActions }.font(.callout)
                         }
-                        if !player.notice.isEmpty { Text(player.notice).font(.caption) }
                         DanmakuPlaybackStatus(repository: player.model.danmaku)
                     }
                 }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow ? 16 : 28).padding(.horizontal, sideMargin)
             }
+            PlayerMessages(player: player, danmaku: player.model.danmaku, danmakuShownInBar: controls && !player.locked)
             if player.showSkipIntro && !player.locked && !seeking && !showTutorial {
                 Button(action: player.skipIntro) {
                     Label("跳过片头", systemImage: "forward.end.fill")
@@ -170,7 +225,7 @@ struct PlayerView: View {
                         .background(.black.opacity(0.76), in: Capsule())
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("player.skipIntro")
-                .padding(.trailing, sideMargin).padding(.bottom, controls ? (narrow ? 166 : 126) : 48)
+                .padding(.trailing, sideMargin).padding(.bottom, controls ? (narrow ? 236 : 132) : 48)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             if player.locked && unlockVisible {
@@ -193,7 +248,7 @@ struct PlayerView: View {
             .onChange(of: player.dynamicRangeNotice) { _, text in showCornerNotice(text, seconds: 4) }
             .onChange(of: player.performanceNotice) { _, text in showCornerNotice(text, seconds: 7) }
             .onDisappear { unlockTask?.cancel(); hideTask?.cancel(); feedbackTask?.cancel(); dynamicRangeTask?.cancel(); player.endTemporarySpeed() }
-            .onChange(of: [seeking, showTutorial, showDanmaku, showQueue, importSubtitle]) { _, _ in scheduleHide() }
+            .onChange(of: [seeking, showTutorial, showDanmaku, panel != nil, importSubtitle, player.settingsShown]) { _, _ in scheduleHide() }
             .onChange(of: player.locked) { _, locked in
                 feedbackTask?.cancel(); gestureMessage = ""
                 if locked { revealUnlock() } else { unlockTask?.cancel(); unlockVisible = false }
@@ -208,15 +263,17 @@ struct PlayerView: View {
                     }.navigationTitle("播放手势").toolbar { Button("知道了") { showTutorial = false } }
                 }.presentationDetents([.large])
             }
-            .sheet(isPresented:$showDanmaku) { DanmakuControls(repository:player.model.danmaku) }
+            .sheet(isPresented:$showDanmaku) {
+                DanmakuControls(repository:player.model.danmaku,openStyle:player.model.offlinePlayback == nil ? { showDanmaku=false; player.openSettings("danmaku") } : nil)
+            }
             #if DEBUG
             .onReceive(NotificationCenter.default.publisher(for: .tigerestTourPlayer)) { note in
                 switch note.object as? String {
                 case "controls": controls = true; hideTask?.cancel()
                 case "danmaku": showDanmaku = true
-                case "queue": controls = true; hideTask?.cancel(); showQueue = true
+                case "queue": controls = true; hideTask?.cancel(); panel = .queue
                 case "tutorial": showTutorial = true
-                case "none": showDanmaku = false; showQueue = false; showTutorial = false
+                case "none": showDanmaku = false; panel = nil; showTutorial = false
                 default: break
                 }
             }
@@ -229,7 +286,7 @@ struct PlayerView: View {
                     let target = directory.appending(path: UUID().uuidString + "." + source.pathExtension)
                     try FileManager.default.copyItem(at: source, to: target)
                     act("setSubtitleStream", [.string("#," + target.absoluteString)])
-                } catch { player.notice = "字幕导入失败，请检查文件格式" }
+                } catch { player.say("字幕导入失败，请检查文件格式") }
             }
     }
     private func revealUnlock() {
@@ -286,11 +343,11 @@ struct PlayerView: View {
     private func scheduleHide() {
         hideTask?.cancel()
         guard controls, !player.paused, !player.locked, !interacting, !seeking,
-              !showTutorial, !showDanmaku, !showQueue, !importSubtitle else { return }
+              !showTutorial, !showDanmaku, panel == nil, !importSubtitle, !player.settingsShown else { return }
         hideTask = Task { @MainActor in
             do { try await Task.sleep(for: .milliseconds(3500)) } catch { return }
             guard !player.paused, !player.locked, !interacting, !seeking,
-                  !showTutorial, !showDanmaku, !showQueue, !importSubtitle else { return }
+                  !showTutorial, !showDanmaku, panel == nil, !importSubtitle, !player.settingsShown else { return }
             controls = false
         }
     }
@@ -318,12 +375,6 @@ struct PlayerView: View {
         let title = name.isEmpty ? "媒体" : name
         return code.isEmpty ? title : "\(code) · \(title)"
     }
-    @ViewBuilder private func trackMenu(_ type: String, method: String) -> some View {
-        ForEach(Array(player.tracks.filter { $0["type"].string == type }.enumerated()), id: \.offset) { _, track in
-            Button(track["title"].string ?? track["lang"].string ?? "轨道 \(Int(track["id"].number ?? 0))") { act(method, [.number(track["id"].number ?? -1)]) }
-        }
-    }
-    private func delay(_ change: Double) { act("setSubtitleDelay", [.number(((player.engine?.number("sub-delay") ?? 0) + change) * 1000)]) }
     /// H:MM:SS only when the media reaches an hour; shorter media show M:SS.
     private func time(_ value: Double) -> String {
         let v = Int(max(0, value))

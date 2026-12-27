@@ -104,6 +104,11 @@ import AppleCore
         let x = touch.location(in: container).x
         return active && !libraryPaused && x >= 0 && x < 16
     }
+    /// Also a list of the page that scrolls sideways (the schedule) waits until the edge gesture has
+    /// failed: WebKit gives each its own scroll view inside the page's.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other is UIPanGestureRecognizer && other.view is UIScrollView && other.view?.isDescendant(of: view) == true
+    }
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
         let velocity = pan.velocity(in: container)

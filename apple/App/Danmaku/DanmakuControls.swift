@@ -2,6 +2,8 @@ import SwiftUI
 import AppleCore
 struct DanmakuControls: View {
     @ObservedObject var repository: DanmakuRepository
+    /// The page's settings for how danmaku look, over the paused video; none while it cannot open them.
+    var openStyle: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var keyword = ""
     @State private var url = ""
@@ -18,7 +20,8 @@ struct DanmakuControls: View {
                 Section {
                     Toggle("启用弹幕",isOn:Binding(get:{repository.enabled},set:{ value in run { _ = try await repository.dispatch("setEnabled",[.bool(value)]) } }))
                     Button("重新匹配当前视频") { repository.refresh() }.disabled(busy || !repository.enabled)
-                    if !repository.status.isEmpty { Text(repository.status).font(.caption).foregroundStyle(.secondary) }
+                    Text(repository.summary).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("danmakuSummary")
+                    if let openStyle { Button("弹幕样式与服务地址",action:openStyle) }
                 }
                 Section("作品与集数") {
                     Text("动画直接输入名称；其他作品可按 PC 端格式输入：名称|tv（电视剧）、名称|dy（电影）。").font(.caption).foregroundStyle(.secondary)

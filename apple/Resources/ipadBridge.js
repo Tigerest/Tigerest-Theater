@@ -64,5 +64,19 @@
    global.removeEventListener('pagehide',leave);bridge.close();
   };
   global.addEventListener('pagehide',leave);
+  // The client's settings over the paused video. The player waits behind the window and shows itself
+  // again once the window has closed; taken away from the player's side, nothing is told.
+  let settings=null;
+  global.tigerestPlayerSettings={
+   open(section){
+    if(typeof global.tigerestMountSettings!=='function')return false;
+    if(settings)return true;
+    const session=settings=new AbortController();
+    const closed=()=>{if(settings!==session)return;this.close();bridge.api.player.setVideoOnlyMode(true);};
+    global.tigerestMountSettings(null,section||null,null,session.signal,{onClose:closed}).then(panel=>{if(!panel)closed();},error=>{console.warn('播放器设置打不开',error);closed();});
+    return true;
+   },
+   close(){const session=settings;settings=null;session?.abort();}
+  };
  }
 })(window);

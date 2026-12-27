@@ -13,6 +13,16 @@ import AppleCore
     @Published var showProfiles = false
     @Published var showQuality = false
     @Published var error: String?
+    /// Said over the library for a few seconds, with nothing to answer.
+    @Published private(set) var passing: String?
+    private var passingTask: Task<Void, Never>?
+    func say(_ text: String) {
+        passingTask?.cancel(); passing = text
+        passingTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            self?.passing = nil
+        }
+    }
     @Published var loading = false
     @Published var connectionFailure: String?
     /// The server the connecting card names while `loading`.

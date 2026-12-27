@@ -36,7 +36,19 @@ import AppleCore
     @Published var duration = 0.0
     @Published var rate = 1.0
     @Published var title = ""
-    @Published var notice = ""
+    /// Said over the picture for a while, whether the controls are shown or not: the page's messages
+    /// (watching together) and the player's own.
+    struct Message: Equatable { let id: UInt64, text: String, seconds: Double }
+    @Published private(set) var message: Message?
+    private var messageID: UInt64 = 0
+    func say(_ text: String, seconds: Double = 4) {
+        messageID &+= 1; message = text.isEmpty ? nil : Message(id: messageID, text: text, seconds: seconds)
+    }
+    func said(_ id: UInt64) { if message?.id == id { message = nil } }
+    /// The file is not open yet: the wait is for the server, not for the cache.
+    @Published private(set) var opening = false
+    /// The page's settings window is open over the paused video, which waits behind it.
+    @Published private(set) var settingsShown = false
     /// Shown once per media when the VO reports its target colorspace.
     @Published var dynamicRangeNotice = ""
     private var dynamicRangeReported = false
@@ -131,7 +143,7 @@ import AppleCore
                 try next.command(["loadfile", url, "replace"])
             } catch { next.close(); engine = nil; throw error }
             backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
-            model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
+            model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; opening = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = 0; duration = 0; watchdog = PlaybackWatchdog()
             // The page waits for a video from a server to open: after 75 seconds it asks a slow one
             // whether it still sends, for 5 minutes at most (mpvVideoPlayer.js), and stops the player.
             // One that sends nothing at all ends sooner: mpv gives up after 60 seconds without data.
@@ -149,7 +161,10 @@ import AppleCore
         case "showMessage":
             guard let text = arg(0).string, text.utf8.count <= 8192 else { throw CoreError.invalidRequest }
             // Argument-array command: room/member text cannot become an mpv command.
-            try engine?.command(["show-text", String(text.prefix(1024)), "3000"])
+            // The small window shows mpv's picture alone, so there mpv draws the message.
+            let seconds = PlaybackContract.noticeSeconds(arg(1))
+            if showingPictureInPicture { try engine?.command(["show-text", String(text.prefix(1024)), String(Int(seconds * 1000))]) }
+            else if presented { say(String(text.prefix(200)), seconds: seconds) }
         case "stop": stop(notify: true)
         case "pause": endTemporarySpeed(); state.userPaused(); interruptionIntent = nil; try engine?.set("pause", "yes")
         case "play": try engine?.set("pause", "no")
@@ -182,10 +197,11 @@ import AppleCore
         case "clearQueue": break // Internal gapless queue only; Emby owns the visible playlist.
         case "queueMedia": throw CoreError.invalidRequest
         case "setVideoRectangle": emit("onVideoRecangleChanged")
-        case "streamSwitch", "setVideoOnlyMode": break
+        case "streamSwitch": break
+        case "setVideoOnlyMode": if arg(0).bool == true { settingsShown = false }   // the page's settings window has closed
         case "mpvDiagnostics": return diagnostics()
         case "notifyMetadata": if let text = arg(0)["Name"].string { title = text }; updateNowPlaying()
-        case "notifyStreamingBitrateResult": notice = arg(1).bool == true ? "画质已切换" : "画质切换失败"
+        case "notifyStreamingBitrateResult": say(arg(1).bool == true ? "画质已切换" : "画质切换失败")
         default:
             guard ["notifyShuffleChange", "notifyRepeatChange", "notifyFullscreenChange", "notifyRateChange", "notifyQueueChange", "notifyPlaybackStop", "notifyDurationChange", "notifyPlaybackState", "notifyPosition", "notifySeek"].contains(method) else { throw CoreError.invalidRequest }
             updateNowPlaying()
@@ -212,7 +228,7 @@ import AppleCore
         if showSkipIntro != intro.button { showSkipIntro = intro.button }
         guard let target, presented else { return }
         do { try dispatch("seekTo", [.number(target * 1000)]) }
-        catch { notice = "跳过片头失败" }
+        catch { say("跳过片头失败") }
     }
     func skipIntro() {
         guard !locked, showSkipIntro, let time = introTime else { return }
@@ -231,14 +247,14 @@ import AppleCore
         for event in engine.events() {
             switch event {
             case .loaded:
-                loaded = true; model.diagnostics.record("info", "Player file loaded")
+                loaded = true; opening = false; model.diagnostics.record("info", "Player file loaded")
                 func demux(_ name: String) -> Double { engine.number("current-tracks/video/demux-" + name) }
                 orientation.fit(width: demux("w"), height: demux("h"), rotation: demux("rotation"))
                 do {
                     if startSeconds > 0 { try engine.command(["seek", String(startSeconds), "absolute+exact"]) }
                     try track("aid", audio); try track("sid", subtitle)
                     try applyAspect()
-                } catch { notice = "部分音轨或字幕设置未能应用" }
+                } catch { say("部分音轨或字幕设置未能应用") }
                 emit(paused ? "paused" : "playing"); emit("videoPlaybackActive", [.bool(!paused)])
             case .restarted:
                 // Reset with the newly observed playback position, never with
@@ -336,16 +352,35 @@ import AppleCore
         guard state.finish(generation: generation) else { return }
         // Watched to the end: an offline copy starts from the beginning next time.
         if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:0); model.offlinePlayback=nil }
+        // The position is still the last frame's until the stop below.
+        let whole = engine.map { PlaybackContract.readToTheEnd(position: Double($0.string("stream-pos")), size: Double($0.string("file-size"))) } == true
+        let cutShort = presented && !whole ? PlaybackContract.cutShortNotice(position: position, duration: duration) : nil
         stop(notify: false)
         #if NATIVE_PIP
         pictureInPicture.playbackEnded()
         #endif
         emit("finished"); emit("stopped")
+        if let cutShort { model.say(cutShort) }
     }
+    /// The settings of the client over the paused video, as on Android. The page owns the window and says
+    /// when it closes (`setVideoOnlyMode`); a page that cannot open it leaves the video where it is.
+    func openSettings(_ section: String = "video") {
+        guard presented, model.offlinePlayback == nil else { say("离线播放时不能打开设置"); return }
+        try? dispatch("pause", [])
+        let generation = state.generation
+        model.web.view.evaluateJavaScript("Boolean(window.tigerestPlayerSettings?.open(\(String(decoding: (try? JSONEncoder().encode(section)) ?? Data("null".utf8), as: UTF8.self))))") { [weak self] opened, _ in
+            guard let self, self.presented, self.state.generation == generation else { return }
+            if (opened as? Bool) == true { self.settingsShown = true } else { self.say("设置暂时打不开，请退出播放后再试") }
+        }
+    }
+    /// A subtitle of the server's list: the page knows its address or its place in the file.
+    func selectServerSubtitle(_ index: Int) { model.bridge.emit("player", "subtitleStreamRequested", [.number(Double(index))]) }
     /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
+        message = nil; opening = false
+        if settingsShown { settingsShown = false; model.web.view.evaluateJavaScript("window.tigerestPlayerSettings?.close()") }
         model.diagnostics.record("info", "Player stop; notify=" + String(notify))
         if let (coordinator,id)=model.offlinePlayback {
             // Closed in the last half second counts as watched, as on the TV.
