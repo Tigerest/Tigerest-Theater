@@ -1,0 +1,108 @@
+#include "MobilePages.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QStandardPaths>
+#include <QtTest>
+
+namespace {
+QQuickItem *findItem(QQuickItem *root, const QString &name)
+{
+    if (!root || !root->isVisible()) return nullptr;
+    if (root->objectName() == name) return root;
+    for (auto *child : root->childItems())
+        if (auto *found = findItem(child, name)) return found;
+    return nullptr;
+}
+}
+
+// Where a thing of the stage lies for the web page, which lights it up in the tour: the web view may fill
+// the window (Android) or begin below the status bar and beside the cut-out (iPhone and iPad).
+class TestPlaces : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        MobilePages::install(nullptr);
+    }
+
+    void toWeb_data()
+    {
+        QTest::addColumn<QString>("insets");
+        QTest::addColumn<QString>("origin");
+        QTest::addColumn<QPointF>("web");
+        QTest::addColumn<double>("text");
+        QTest::newRow("plain") << "0,0,0,0" << "0,0" << QPointF(0, 0) << 1.0;
+        QTest::newRow("android") << "0,47,0,34" << "0,0" << QPointF(0, 0) << 1.0;
+        QTest::newRow("android, large writing") << "0,47,0,34" << "0,0" << QPointF(0, 0) << 1.25;
+        QTest::newRow("iphone") << "0,47,0,34" << "0,47" << QPointF(0, 47) << 1.0;
+        QTest::newRow("iphone on its side") << "59,20,59,21" << "59,20" << QPointF(59, 20) << 1.0;
+        QTest::newRow("iphone, large writing") << "10,47,10,34" << "10,47" << QPointF(10, 47) << 1.25;
+    }
+
+    void toWeb()
+    {
+        QFETCH(QString, insets);
+        QFETCH(QString, origin);
+        QFETCH(QPointF, web);
+        QFETCH(double, text);
+        QQuickView view;
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(480, 860);
+        view.setSource(QUrl("qrc:/mobile/MobileStage.qml"));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        auto *root = view.rootObject();
+        root->setProperty("webAbove", true);
+        root->setProperty("textScale", text);
+        root->setProperty("insets", insets);
+        root->setProperty("webOrigin", origin);
+        QSignalSpy out(root, SIGNAL(outbound(QString)));
+        QVERIFY(out.isValid());
+        auto event = [&](int i) { return QJsonDocument::fromJson(out.at(i).first().toString().toUtf8()).array(); };
+        auto frame = [&](const QJsonArray &array) {
+            QVERIFY(QMetaObject::invokeMethod(root, "receive", Q_ARG(QString, QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact))),
+                Q_ARG(QString, "https://fixture.invalid/web/index.html")));
+        };
+        frame({"attach", "document", QJsonObject{{"protocol", 1}, {"kind", "emby"}, {"origin", "https://fixture.invalid"},
+            {"methods", QJsonArray{"home.start", "home.folder", "home.library", "wall.browse", "play", "back", "wall.ready", "work.start", "menu", "ui", "open", "anchors"}}}});
+        QCOMPARE(out.size(), 1);
+        const int epoch = event(0).at(2).toObject().value("epoch").toInt();
+        auto publish = [&](const QString &name, const QString &body) { frame({"publish", epoch, name, body}); };
+        publish("session", R"({"signedIn":true,"key":"one","serverName":"测试"})");
+        publish("prefs", R"({"motion":"off"})");
+        publish("view", R"({"name":"home"})");
+        QTRY_VERIFY(root->property("presenting").toBool());
+        publish("home.status", R"({"state":"ready"})");
+        publish("home.folders", R"({"items":[{"id":"f1","visible":true,"name":"动作"}]})");
+        publish("overlay", R"({"open":true,"input":true,"why":"tour"})");
+
+        auto *folders = findItem(root, "folders");
+        QVERIFY(folders);
+        // Said again until it rests; the last word counts.
+        const auto told = [&] {
+            for (int i = out.size() - 1; i >= 0; --i) {
+                const auto cmd = event(i);
+                if (cmd.first() == "requested" && cmd.at(3) == "anchors")
+                    return QJsonDocument::fromJson(cmd.at(4).toString().toUtf8()).object().value("libraries").toObject();
+            }
+            return QJsonObject();
+        };
+        const auto off = [&] {
+            const auto is = told();
+            if (is.isEmpty()) return 1000.0;
+            const QRectF at = folders->mapRectToScene(folders->boundingRect());
+            return qMax(qAbs(is.value("x").toDouble() + web.x() - at.x()), qAbs(is.value("y").toDouble() + web.y() - at.y()))
+                + qAbs(is.value("w").toDouble() - at.width());
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(off() < 1, qPrintable(QString("off by %1").arg(off())), 4000);
+    }
+};
+
+QTEST_MAIN(TestPlaces)
+#include "TestPlaces.moc"

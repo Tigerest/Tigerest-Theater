@@ -48,7 +48,10 @@ FocusScope {
     property real zoom: 1                          // web.zoomFactor
     property real webScale: 1                      // CSS px of the web page to one of the stage's own
     property var over: [0, 0, 0, 0]                // left, top, right, bottom: under the system's bars, in the stage's own pixels
+    property var webAt: [0, 0]                     // left, top: where the web page begins in the window
     Binding { target: Ui; property: "webScale"; value: stage.webScale }
+    Binding { target: Ui; property: "webLeft"; value: stage.webAt[0] }
+    Binding { target: Ui; property: "webTop"; value: stage.webAt[1] }
     Binding { target: Theme; property: "overLeft"; value: stage.over[0] }
     Binding { target: Theme; property: "overTop"; value: stage.over[1] }
     Binding { target: Theme; property: "overRight"; value: stage.over[2] }
