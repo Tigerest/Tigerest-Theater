@@ -307,8 +307,9 @@ FocusScope {
         if (data.why !== "random" || Theme.motion !== 0 || busy || listed) {
             field.focusIndex = at;
             field.focusLift = data.why === "random";
-            const y = field.scrollFor(at, topPad, bottomPad);
+            const y = field.scrollFor(at, topPad, bottomPad), top = tucked;
             if (data.why === "random") area.glideTo(y); else area.jumpTo(y);
+            if (listed) tucked = Math.min(top, area.contentY);      // the list is what is seen: its top stays
             if (data.why === "random") lower.restart();
             if (listed && list.live && list.live.reveal) list.live.reveal(data.id);
             return;

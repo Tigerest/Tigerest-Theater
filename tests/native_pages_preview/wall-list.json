@@ -66,5 +66,9 @@
  {"size": [700, 860]}, {"wait": 400}, {"eval": "(page.call('view', {value: 'poster'}), 1)", "in": "wall-back"}, {"until": "page.listed", "is": false, "in": "wall-back"}, {"wait": 900}, {"eval": "(page.showTop(), 1)", "in": "wall-back"}, {"wait": 900},
  {"eval": "(page.call('view', {value: 'list'}), 1)", "in": "wall-back"}, {"until": "page.listed", "is": true, "in": "wall-back"}, {"wait": 900}, {"eval": "page.cards.idAt(55) !== Ui.last.far", "is": true, "in": "wall-back"},
  {"eval": "(Ui.hear('wall.reveal', {lib: '11', id: page.cards.idAt(55), why: 'random'}), 1)", "in": "wall-back"}, {"wait": 900},
- {"eval": "(page.call('view', {value: 'poster'}), 1)", "in": "wall-back"}, {"until": "page.listed", "is": false, "in": "wall-back"}, {"wait": 1200}, {"eval": "page.inSight(55) || 'number 55 is out of sight at ' + page.scrollTop", "is": true, "in": "wall-back"}
+ {"eval": "(page.call('view', {value: 'poster'}), 1)", "in": "wall-back"}, {"until": "page.listed", "is": false, "in": "wall-back"}, {"wait": 1200}, {"eval": "page.inSight(55) || 'number 55 is out of sight at ' + page.scrollTop", "is": true, "in": "wall-back"},
+
+ {"size": [420, 860]}, {"wait": 500}, {"eval": "(page.call('view', {value: 'list'}), 1)", "in": "wall-back"}, {"until": "page.listed", "is": true, "in": "wall-back"}, {"wait": 900},
+ {"eval": "(page.showTop(), 1)", "in": "wall-back"}, {"until": "page.tucks && page.tucked === 0", "is": true, "in": "wall-back"}, {"eval": "(Ui.hear('wall.reveal', {lib: '11', id: page.cards.idAt(9), why: 'random'}), 1)", "in": "wall-back"}, {"wait": 900},
+ {"eval": "page.tucked", "is": 0, "in": "wall-back"}, {"eval": "(Ui.hear('wall.reveal', {lib: '11', id: page.cards.idAt(50), why: 'random'}), 1)", "in": "wall-back"}, {"wait": 900}, {"eval": "page.tucked", "is": 0, "in": "wall-back"}
 ]

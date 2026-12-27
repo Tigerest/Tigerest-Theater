@@ -789,6 +789,15 @@ async function main() {
             await settle();
             return asked.at(-1);
         };
+        // Until the first picture it stands where it will begin: another stream asked for by then goes on from there.
+        await failing.play({...options, playerStartPositionTicks: 600000000});
+        assert.strictEqual(failing.currentTime(), 60000);
+        player.positionUpdate.emit(0);
+        assert.strictEqual(failing.currentTime(), 60000, 'a report from before the first picture');
+        for (const time of [60040, 0]) {
+            player.positionUpdate.emit(time);
+            assert.strictEqual(failing.currentTime(), time);
+        }
         // The connection: the reason in words, and a second try of the same, not a transcode.
         for (const [cause, said] of [
             ['Timeout was reached', /^播放器连不上视频所在的服务器，等了 21 秒没有回应。网页还能打开，不代表新的连接也能连上。可以稍后再试，.*代理或 VPN，也可以开关一下再试。$/],

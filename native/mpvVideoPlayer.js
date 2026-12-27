@@ -368,7 +368,8 @@
                     this._timeUpdated = true;
                 }
 
-                this._currentTime = time;
+                // Some report 0 before the first picture: until then it is where it will begin.
+                if (this._timeUpdated) this._currentTime = time;
                 this.events.trigger(this, 'timeupdate');
             };
 
@@ -894,6 +895,8 @@
                 // Convert to seconds
                 const ms = (options.playerStartPositionTicks || 0) / 10000;
                 this._currentPlayOptions = options;
+                // Another stream asked for before the first picture goes on from here, not from the beginning.
+                if (ms > 0) this._currentTime = ms;
                 this._subtitleTrackIndexToSetOnPlaying = options.mediaSource.DefaultSubtitleStreamIndex == null ? -1 : options.mediaSource.DefaultSubtitleStreamIndex;
                 this._audioTrackIndexToSetOnPlaying = options.mediaSource.DefaultAudioStreamIndex;
 
