@@ -15,6 +15,46 @@ async function flushPromises() {
     await new Promise(resolve => setImmediate(resolve));
 }
 
+// A film that is being converted, with subtitles 3 burnt into its picture, and what the playback managers of the two web
+// clients do with a choice: 3 and 5 can only be burnt in, 4 and 6 are texts. `steps`: choices, and the ms between them.
+async function subtitles(source, kind, steps) {
+    const streams = [3, 4, 5, 6].map(Index => ({Type: 'Subtitle', Index, DeliveryMethod: Index % 2 ? 'Encode' : 'External'}));
+    const burnt = index => index > 0 && index % 2 === 1, wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const film = (sub, id = 'film') => ({playMethod: 'Transcode', item: {Id: id}, mediaSource: {DefaultSubtitleStreamIndex: sub, MediaStreams: streams}});
+    const player = {_currentPlayOptions: film(3), seen: {picture: 3, text: -1},
+        load(sub, id) { player._currentPlayOptions = film(sub, id); player.seen = {picture: burnt(sub) ? sub : -1, text: burnt(sub) ? -1 : sub}; },
+        setSubtitleStreamIndex(index) { player.seen.text = index; }, setAudioStreamIndex() {}};
+    let held = 3;
+    const another = async sub => { await wait(150); held = sub; await wait(150); if (player._currentPlayOptions.item.Id === 'film') player.load(sub); };
+    const inPlace = index => { player.setSubtitleStreamIndex(index); held = index; };
+    const jellyfin = function (index, to) {
+        if (burnt(index) || burnt(held)) another(burnt(index) ? index : -1);
+        if (index > 0 || held > 0) { to.setSubtitleStreamIndex(burnt(index) ? -1 : index); held = index; }
+    };
+    const emby = function (index, to, refresh) {
+        if (refresh || burnt(index)) return another(index);
+        if (burnt(held)) return another(-1);
+        if (index > 0 || held > 0) inPlace(index);
+    };
+    const playbackManager = {_currentPlayer: player, getSubtitleStreamIndex: () => held, setSubtitleStreamIndex: kind === 'Emby' ? emby : jellyfin,
+        setAudioStreamIndex() { another(held); }, setMaxStreamingBitrate() {}};
+    const signal = () => new Signal(), api = {system: {hello() {}}, player: {streamingBitrateRequested: signal(), playbackRateChanged: signal(), notifyStreamingBitrateResult() {}},
+        input: {hostInput: signal(), volumeChanged: signal(), rateChanged: signal(), positionSeek: signal()}};
+    const context = vm.createContext({console, Promise, Number, setTimeout, setInterval, clearInterval, window: {api, apiPromise: Promise.resolve(api), playbackManager,
+        Events: {on() {}, off() {}, trigger() {}}, jmpInfo: {settings: {main: {fullscreen: false}}, settingsUpdate: []}}});
+    vm.runInContext(source, context, {filename: 'inputPlugin.js'});
+    const plugin = new context.window._inputPlugin({inputManager: {handleCommand() {}}, playbackManager});
+    await flushPromises();
+    for (const step of steps) {
+        if (step.wait) await wait(step.wait);
+        else if (step.next) player.load(-1, 'next');
+        else context.window.tigerestSelectTrack(step.sound ? 'Audio' : 'Subtitle', step.sound || step.text);
+    }
+    await wait(1500);
+    plugin.destroy();
+    return player.seen;
+}
+
 async function main() {
     const currentPlayer = {id: 'mpv-player'};
     const calls = [];
@@ -158,42 +198,16 @@ async function main() {
         delete native._currentPlayOptions;
     }
 
-    // From burnt-in subtitles to a text: Emby's manager takes a third argument and gets the stream with it at once,
-    // Jellyfin's has none; it gets one without any first and is asked again when that plays.
-    const film = streams => ({playMethod: 'Transcode', item: {Id: 'film'}, mediaSource: {MediaStreams: streams}});
-    const subtitles = [{Type: 'Subtitle', Index: 3, DeliveryMethod: 'Encode'}, {Type: 'Subtitle', Index: 4, DeliveryMethod: 'External'}, {Type: 'Subtitle', Index: 5, DeliveryMethod: 'Encode'}];
-    let used = 3;
-    playbackManager.getSubtitleStreamIndex = () => used;
-    native._currentPlayOptions = film(subtitles);
-    done.length = 0;
-    playbackManager.setSubtitleStreamIndex = (index, player, refresh) => { done.push([index, refresh]); return Promise.resolve(); };
-    for (const index of [4, 5, -1]) select('Subtitle', index);
-    await flushPromises();
-    used = 4;
-    select('Subtitle', 3);
-    await flushPromises();
-    assert.deepStrictEqual(done, [[4, true], [5, undefined], [-1, undefined], [3, undefined]], 'only the way out of the picture is special');
-    const soon = () => new Promise(resolve => setTimeout(resolve, 450));
-    playbackManager.setSubtitleStreamIndex = (index, player) => { done.push(index); };
-    for (const [change, expected] of [
-        [() => { native._currentPlayOptions = film(subtitles); }, [-1, 4]],
-        [() => { native._currentPlayOptions = {...film(subtitles), item: {Id: 'next'}}; }, [-1]],     // another episode by now
-        [() => { select('Subtitle', 5); native._currentPlayOptions = film(subtitles); }, [-1, 5]],     // another choice by now
-        [() => { playbackManager._currentPlayer = null; }, [-1]],
-    ]) {
-        used = 3;
-        playbackManager._currentPlayer = native;
-        native._currentPlayOptions = film(subtitles);
-        done.length = 0;
-        select('Subtitle', 4);
-        await flushPromises();
-        assert.deepStrictEqual(done, [-1]);
-        change();
-        await soon();
-        assert.deepStrictEqual(done, expected);
-    }
-    playbackManager._currentPlayer = native;
-    delete native._currentPlayOptions;
+    // A choice counts although the stream of the one before is still on its way: before the server has answered (50 ms) and after (200 ms).
+    const text = index => ({text: index}), pause = ms => ({wait: ms}), none = {text: -1}, cases = [];
+    for (const [steps, picture, words] of [
+        [[text(4)], -1, 4], [[text(5)], 5, -1], [[none], -1, -1], [[text(4), pause(50), {next: true}], -1, -1],
+        ...[50, 200].flatMap(ms => [
+            [[text(4), pause(ms), text(4)], -1, 4], [[text(4), pause(ms), text(6)], -1, 6], [[text(4), pause(ms), none], -1, -1], [[text(4), pause(ms), text(5)], 5, -1],
+            [[none, pause(ms), text(4)], -1, 4], [[text(5), pause(ms), text(4)], -1, 4], [[text(4), pause(ms), {sound: 2}], -1, 4]]),
+    ]) for (const kind of ['Emby', 'Jellyfin']) cases.push(subtitles(source, kind, steps).then(seen => ({kind, steps, seen}), error => ({kind, steps, seen: String(error)})).then(result => ({...result, expected: {picture, text: words}})));
+    const wrong = (await Promise.all(cases)).filter(one => JSON.stringify(one.seen) !== JSON.stringify(one.expected));
+    assert.deepStrictEqual(wrong.map(one => JSON.stringify(one)), []);
 
     // The next episode starts at the speed the player reported last (a held 2x is over with its episode).
     native._playRate = 1;

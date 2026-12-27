@@ -25,15 +25,15 @@ Item {
         Rectangle { anchors.fill: parent; radius: 8; color: "#f22a303d"; border { width: 1; color: "#1fffffff" } }
         Label { id: words; anchors.centerIn: parent; width: Math.min(tip.most, implicitWidth); text: tip.said; font.pixelSize: 12; wrapMode: Text.Wrap; color: Theme.link }
     }
-    // A finger rests on nothing: a tip it asked for goes with the next touch, wherever that is (its own button sees to itself), with
-    // another width of the window, and when something covers the pages.
+    // A finger rests on nothing: a tip it asked for goes with the next press, wherever that is (its own button sees to itself), when
+    // the mouse is taken instead, with another width of the window, and when something covers the pages.
     PointHandler {
-        acceptedDevices: PointerDevice.TouchScreen
         enabled: tip.on !== null
         onActiveChanged: if (active && tip.on && !tip.on.contains(tip.on.mapFromItem(overlay, point.position))) Ui.hideTip()
     }
     onWidthChanged: Ui.hideTip()
     Connections { target: Ui; function onBusyChanged() { if (Ui.busy) Ui.hideTip() } }
+    Connections { target: Kit; function onTouchInputChanged() { if (!Kit.touchInput) Ui.hideTip() } }
 
     // ---- What just happened, for a moment at the foot of the page
     Item {

@@ -336,29 +336,40 @@ class inputPlugin {
             // stream has in place and gets another stream only for one it lacks.
             // False: no player of this page takes it.
             //
-            // From subtitles that are burnt into the picture to some that are not, both get a stream without the first and
-            // forget the second. Emby can be told to get the stream with it at once; Jellyfin is asked again when it is there.
-            let asked = 0;
-            const switched = async (type, index, player, playing) => {
-                const mine = type === 'Subtitle' ? ++asked : 0, name = 'set' + type + 'StreamIndex';
-                const delivery = at => playing?.mediaSource?.MediaStreams?.find(stream => stream.Type === 'Subtitle' && stream.Index === at)?.DeliveryMethod;
-                const drawn = type === 'Subtitle' && index >= 0 && delivery(playbackManager.getSubtitleStreamIndex?.(player)) === 'Encode' && delivery(index) !== 'Encode';
-                if (!drawn) return playbackManager[name](index, player);
-                if (playbackManager[name].length > 2) return playbackManager[name](index, player, true);
-                playbackManager[name](-1, player);
-                for (let round = 0; round < 150; round++) {
-                    await new Promise(resolve => setTimeout(resolve, 200));
-                    const now = player._currentPlayOptions;
-                    if (mine !== asked || playbackManager._currentPlayer !== player || now && now.item?.Id !== playing.item?.Id) return;
-                    if (now && now !== playing) return playbackManager[name](index, player);
-                }
-                throw new Error('the stream without the burnt-in subtitles did not come');
+            // Subtitles that are burnt into the picture of a transcode go only with another stream. From them to a text the web
+            // clients get one without any and forget the text: Emby can be told to get it with the text, Jellyfin cannot. And what
+            // is chosen while a stream is on its way is switched in the one before it. So for a while every new stream of what
+            // plays is compared with what was chosen last.
+            let chosen = null;
+            const chooseSubtitle = (index, player, playing) => {
+                const name = 'setSubtitleStreamIndex', held = () => playbackManager.getSubtitleStreamIndex?.(player);
+                const burnt = (stream, at) => stream.mediaSource?.MediaStreams?.find(one => one.Type === 'Subtitle' && one.Index === at)?.DeliveryMethod === 'Encode';
+                const has = stream => stream.mediaSource?.DefaultSubtitleStreamIndex ?? -1;
+                const ask = stream => index >= 0 && !burnt(stream, index) && burnt(stream, held()) && playbackManager[name].length > 2
+                    ? playbackManager[name](index, player, true) : playbackManager[name](index, player);
+                const left = [held(), has(playing)].filter(at => burnt(playing, at)), mine = chosen = {};
+                (async () => {
+                    let last = playing, repairs = 3;
+                    for (let round = 0; round < 100; round++) {
+                        await new Promise(resolve => setTimeout(resolve, 200));
+                        const now = player._currentPlayOptions;
+                        if (chosen !== mine || playbackManager._currentPlayer !== player || now && now.item?.Id !== playing.item?.Id) return;
+                        if (!now || now === last) continue;
+                        last = now;
+                        // One that is to be in the picture comes with its own stream, and somebody else may have chosen another.
+                        if (has(now) === index || burnt(now, index) || burnt(now, has(now)) && !left.includes(has(now))) continue;
+                        if (!repairs--) return;
+                        await (held() === index && !burnt(now, has(now)) ? player[name](index) : ask(now));
+                    }
+                })().catch(error => console.error('PlayerMedia: subtitle selection failed:', error));
+                return ask(playing);
             };
             this.selectTrack = window.tigerestSelectTrack = (type, index) => {
                 const player = playbackManager?._currentPlayer, name = 'set' + type + 'StreamIndex';
                 if (typeof player?.[name] !== 'function' || typeof playbackManager[name] !== 'function') return false;
                 const playing = player._currentPlayOptions;
-                Promise.resolve().then(() => switched(type, index, player, playing)).catch(error => {
+                Promise.resolve().then(() => type === 'Subtitle' && playing?.playMethod === 'Transcode'
+                    ? chooseSubtitle(index, player, playing) : playbackManager[name](index, player)).catch(error => {
                     console.error('PlayerMedia: track selection failed:', error);
                     if (player._currentPlayOptions !== playing) return; // another stream by now
                     // A transcode has only the tracks it was made with: they play on.

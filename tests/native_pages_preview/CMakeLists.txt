@@ -85,8 +85,8 @@ endforeach()
 if(NOT APPLE)
   # A touchpad that tells no phase but parts of a notch, as on Windows, and wheels that tilt: over a row, over the schedule, and while the page changes.
   # Then a touch screen, which a Mac has not: two fingers zoom over all that scrolls, one still scrolls. In a window as narrow as a phone: what a finger
-  # chose in the home stays, and one that is held asks for the menu; the explanation of the schedule, and how it goes again.
-  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900 home-touch:home:420x860 schedule-touch:wall:360x700)
+  # chose in the home stays, and one that is held asks for the menu; the words of the schedule and of a season in the strip, and how they go again.
+  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900 home-touch:home:420x860 schedule-touch:wall:360x700 strip-touch:wall:1440x900)
     string(REPLACE ":" ";" _steps ${_steps})
     list(GET _steps 0 _name)
     list(GET _steps 1 _sample)

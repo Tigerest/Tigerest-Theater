@@ -46,7 +46,7 @@ FocusScope {
         }
     }
     function glideTo(y) {
-        if (Theme.motion === 2) return jumpTo(y);
+        if (Theme.motion === 2 || !area.visible) return jumpTo(y);      // nobody sees it glide
         flick.cancelFlick();
         flick.goal = y >= most ? most : limit(Math.round(y));
         if (Math.abs(flick.goal - flick.contentY) > .3) glide.start();
