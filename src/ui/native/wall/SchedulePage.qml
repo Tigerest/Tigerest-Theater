@@ -101,7 +101,8 @@ FocusScope {
     }
     function leaves(card) { if (resting === card) { resting = null; rest.stop() } }
     Timer { id: rest; interval: 280; onTriggered: if (week.resting && week.resting.hot && week.keyOf(week.resting.modelData) !== week.here) { week.keyed = false; week.choose(week.resting.modelData) } }
-    onBusyChanged: if (busy) { rest.stop(); resting = null }
+    onBusyChanged: if (busy) { rest.stop(); resting = null; Ui.hideTip(about) }
+    onMovingChanged: if (moving) Ui.hideTip(about)
 
     // ---- The present time ---------------------------------------------------------------------
     property int minute: -1                        // of the day that began at 05:00, as the schedule counts: 25:30 is 1530. A test may set it (fixed)
@@ -226,13 +227,21 @@ FocusScope {
                 }
             }
         }
-        IconButton { id: about; objectName: "schedule-note"; visible: !note.visible && !!week.plan.note; x: summary.width + 6; y: 9; width: 32; height: 32; glyph: "info"; glyphSize: 17; tip: (Theme.narrow ? week.plan.summary || [] : []).concat(week.plan.note || []).join("\n"); onClicked: Ui.showTip(about, tip) }
+        IconButton {
+            id: about
+            readonly property bool said: Ui.tipFor === about
+            property bool closes: false            // the finger went down on it while its words were there: they went with that
+            objectName: "schedule-note"; visible: !note.visible && !!week.plan.note; x: summary.width + 6; y: 9; width: 32; height: 32; reach: [7, 9, 5, 3]; glyph: "info"; glyphSize: 17; tip: (Theme.narrow ? week.plan.summary || [] : []).concat(week.plan.note || []).join("\n")
+            onSaidChanged: if (!said) closes = pressed && Kit.touchInput
+            onClicked: { if (closes) closes = false; else Ui.showTip(about, tip) }
+            onCanceled: closes = false
+        }
         Label { id: note; x: summary.width + 22; width: chips.x - x - 24; height: 50; visible: !Theme.narrow && !week.sliding && implicitWidth <= width; text: week.plan.note || ""; font.pixelSize: week.letter - 1; color: Theme.faint }
         Row {
             id: chips
             x: week.stacked ? 0 : parent.width - width; y: week.stacked ? 48 : 9; spacing: 8
-            Chip { objectName: "schedule-mine"; text: "只看我在追的"; glyph: "heart"; chosen: week.plan.mine === true; onClicked: week.call("scheduleToggle", {mine: !week.plan.mine}, null) }
-            Chip { objectName: "schedule-all"; visible: week.plan.canAll === true; text: "展示全部当季新番"; glyph: "calendar"; chosen: week.plan.all === true; onClicked: week.call("scheduleToggle", {all: !week.plan.all}, null) }
+            Chip { objectName: "schedule-mine"; reach: week.stacked ? [4, 4, 4, 8] : [4, 6, 4, 6]; text: "只看我在追的"; glyph: "heart"; chosen: week.plan.mine === true; onClicked: week.call("scheduleToggle", {mine: !week.plan.mine}, null) }
+            Chip { objectName: "schedule-all"; reach: week.stacked ? [4, 4, 4, 8] : [4, 6, 4, 6]; visible: week.plan.canAll === true; text: "展示全部当季新番"; glyph: "calendar"; chosen: week.plan.all === true; onClicked: week.call("scheduleToggle", {all: !week.plan.all}, null) }
         }
     }
     readonly property bool stacked: width < 860
@@ -240,8 +249,8 @@ FocusScope {
     Row {
         visible: week.sliding
         x: week.stacked ? week.width - week.edge - width : head.x + chips.x - width - 14; y: head.y + 9; spacing: 6
-        IconButton { objectName: "schedule-before"; width: 32; height: 32; glyph: "back"; filled: true; enabled: week.first > 0; tip: "前面几天"; onClicked: week.slideTo(week.first - Math.max(1, week.fits - 1)) }
-        IconButton { objectName: "schedule-after"; width: 32; height: 32; glyph: "next"; filled: true; enabled: week.first < 7 - week.fits; tip: "后面几天"; onClicked: week.slideTo(week.first + Math.max(1, week.fits - 1)) }
+        IconButton { objectName: "schedule-before"; width: 32; height: 32; reach: [9, 9, 3, 3]; glyph: "back"; filled: true; enabled: week.first > 0; tip: "前面几天"; onClicked: week.slideTo(week.first - Math.max(1, week.fits - 1)) }
+        IconButton { objectName: "schedule-after"; width: 32; height: 32; reach: [3, 9, 9, 3]; glyph: "next"; filled: true; enabled: week.first < 7 - week.fits; tip: "后面几天"; onClicked: week.slideTo(week.first + Math.max(1, week.fits - 1)) }
     }
 
     // ---- The days -------------------------------------------------------------------------------

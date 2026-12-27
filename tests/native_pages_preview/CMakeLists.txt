@@ -25,6 +25,13 @@ add_test(NAME test_native_pages_focus COMMAND native_pages_preview --packed --pa
 add_test(NAME test_native_pages_tour COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/home --size 1600x700 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/stage-tour.json)
 # Libraries without an index, which lie over the page of the web page: what they read and play, deleted and unloved items, and every way out of them and back.
 add_test(NAME test_native_pages_library COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/library --size 1440x860 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/library.json)
+# As narrow as a phone: a list whose later part cannot be read, and the photos of an album under a finger, the keys and the mouse.
+foreach(_name library-torn library-photos)
+  if(NOT (APPLE AND _name STREQUAL library-photos))      # a Mac has no touch screen
+    add_test(NAME test_native_pages_${_name} COMMAND native_pages_preview --packed --samples ${CMAKE_CURRENT_SOURCE_DIR}/library --size 420x860 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/${_name}.json)
+    set_tests_properties(test_native_pages_${_name} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
+endforeach()
 set_tests_properties(test_native_pages_kit test_native_pages_stage test_native_pages_focus test_native_pages_tour test_native_pages_library PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 # Steps that are misspelt have to fail, or a test would check less than it says.
 foreach(_wrong mistyped-key mistyped-word)
@@ -34,9 +41,9 @@ endforeach()
 # With the garbage collector at every allocation: code compiled by qmlcachegen never came back from it (src/ui/native/CMakeLists.txt).
 add_test(NAME test_native_pages_collected COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/work/journey --size 1600x900 --latency 30 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/collected.json)
 set_tests_properties(test_native_pages_collected PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QV4_MM_AGGRESSIVE_GC=1")
-# The poster wall: what the mouse does, what the keys do, its states, from the posters to the list and back, somebody quick and careless, and a narrow window; its list, the panel of the filters, the schedule;
+# The poster wall: what the mouse does, what the keys do, its states, from the posters to the list and back, somebody quick and careless, and a narrow window; its list, the panel of the filters, also on a phone held sideways, the schedule;
 # its menus where every answer takes a second and a half, and what the marks on the posters say; double clicks while the page changes. wall-again, home-again and work-again: where the keys are, and whether it is seen, on the way back to a page and when something was read after all.
-foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1440x860 wall-careless:1440x860 wall-narrow:420x860 wall-low:1280x480 wall-list:1600x900 wall-filter:1600x900 wall-schedule:1600x900
+foreach(_steps wall:1440x860 wall-keys:1440x860 wall-states:1440x860 wall-turn:1440x860 wall-careless:1440x860 wall-narrow:420x860 wall-low:1280x480 wall-list:1600x900 wall-filter:1600x900 wall-filter-low:640x360 wall-schedule:1600x900
     wall-menus:1440x860:--latency:1500 wall-marks:1440x860 wall-doubled:1440x860 wall-again:1440x860 wall-pointer:1440x860)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
@@ -64,10 +71,10 @@ endforeach()
 # running when the page changes. Then somebody in a hurry: opening and going back at once, everything pressed again
 # and again, keys held down, the window resized while something flies, answers that take 1.5 s (with the menus, which
 # open before Emby has answered), answers that do not come, a work of which nothing is ever heard, and a narrow window.
-# The same work in more than one visit (work-visits); several things told in one message, and a logo that is not there (work-told).
+# The same work in more than one visit (work-visits); a way back over more works than are kept (work-deep); several things told in one message, and a logo that is not there (work-told).
 foreach(_steps work:journey:30 work-keys:journey:30 work-wheel:journey:30 work-careless:journey:30 work-hammered:journey:30 work-held:journey:30 work-resized:journey:30
     work-slow:journey:1500 work-menus:journey:1500 work-failed:failed:30 work-lost:journey:30 work-again:journey:30 work-narrow:season:30 work-pointer:journey:30 work-bare:bare:30
-    work-visits:journey:30 work-told:journey:30 work-layout:journey:30)
+    work-visits:journey:30 work-deep:journey:30 work-told:journey:30 work-layout:journey:30)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _sample)
@@ -77,8 +84,9 @@ foreach(_steps work:journey:30 work-keys:journey:30 work-wheel:journey:30 work-c
 endforeach()
 if(NOT APPLE)
   # A touchpad that tells no phase but parts of a notch, as on Windows, and wheels that tilt: over a row, over the schedule, and while the page changes.
-  # Then a touch screen, which a Mac has not: two fingers zoom over all that scrolls, one still scrolls.
-  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900)
+  # Then a touch screen, which a Mac has not: two fingers zoom over all that scrolls, one still scrolls. In a window as narrow as a phone: what a finger
+  # chose in the home stays, and one that is held asks for the menu; the explanation of the schedule, and how it goes again.
+  foreach(_steps home-wheel:home:1600x900 wall-wheel:wall:700x860 home-pinch:home:1600x900 wall-pinch:wall:1440x860 work-pinch:work/journey:1600x900 home-touch:home:420x860 schedule-touch:wall:360x700)
     string(REPLACE ":" ";" _steps ${_steps})
     list(GET _steps 0 _name)
     list(GET _steps 1 _sample)

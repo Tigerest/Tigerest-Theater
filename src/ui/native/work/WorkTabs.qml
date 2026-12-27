@@ -50,7 +50,7 @@ FocusScope {
                 readonly property bool on: modelData === tabs.current
                 readonly property string number: what.count === undefined || what.count === null ? "" : String(what.count)
                 objectName: "tab-" + modelData
-                height: row.height; implicitWidth: words.implicitWidth + (count.text.length ? count.implicitWidth + 7 : 0); radius: 6; give: .97; ring: false
+                height: row.height; implicitWidth: words.implicitWidth + (count.text.length ? count.implicitWidth + 7 : 0); reach: [8, 0, 8, 0]; radius: 6; give: .97; ring: false
                 text: what.text
                 Accessible.role: what.call ? Accessible.Button : Accessible.PageTab
                 Accessible.selected: on

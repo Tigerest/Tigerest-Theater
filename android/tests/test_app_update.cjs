@@ -1,14 +1,17 @@
 // Exercise the real native updater using its debug-only loopback transport.
-// Install update-base-2.4.1-debug.apk first. Candidate must be a newer, same-key DEBUG APK.
+// The candidate is a DEBUG APK of the same key, newer than the client on the device; its version is in its name:
+// set TIGEREST_UPDATE_APK=...update-candidate-<version>-debug.apk (default 2.4.2, for a client of 2.4.1).
+// The client on the device must have its setting 自动检查更新 (main/checkForUpdates) on.
 // Ends at Android's install/permission screen; it never approves an OS dialog itself.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {run,connect,delay}=require('./cdp.cjs');
 const apk=path.resolve(process.env.TIGEREST_UPDATE_APK||path.join(__dirname,'../test-artifacts/update-candidate-2.4.2-debug.apk'));
+const version=/candidate-(\d+(?:\.\d+)+)/.exec(path.basename(apk))[1];
 const bytes=fs.readFileSync(apk),hash=crypto.createHash('sha256').update(bytes).digest('hex');
 let mode='good',slow=false,c,port,releaseRequests=0,downloadRequests=0;
-const release=()=>[{tag_name:'v2.4.2',html_url:'https://github.com/Tigerest/Tigerest-Theater/releases/tag/v2.4.2',draft:false,prerelease:false,
- body:'更新检测实机验收\n升级到 2.4.2，保留现有设置。',assets:[{name:'TigerestTheater-2.4.2-android.apk',state:'uploaded',size:bytes.length,
- digest:'sha256:'+(mode==='bad-hash'?'0'.repeat(64):hash),browser_download_url:'https://github.com/Tigerest/Tigerest-Theater/releases/download/v2.4.2/TigerestTheater-2.4.2-android.apk'}]}];
+const release=()=>[{tag_name:'v'+version,html_url:'https://github.com/Tigerest/Tigerest-Theater/releases/tag/v'+version,draft:false,prerelease:false,
+ body:'更新检测实机验收\n升级到 '+version+'，保留现有设置。',assets:[{name:`TigerestTheater-${version}-android.apk`,state:'uploaded',size:bytes.length,
+ digest:'sha256:'+(mode==='bad-hash'?'0'.repeat(64):hash),browser_download_url:`https://github.com/Tigerest/Tigerest-Theater/releases/download/v${version}/TigerestTheater-${version}-android.apk`}]}];
 const server=http.createServer((req,res)=>{
  if(req.url==='/releases'){releaseRequests++;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(release()));return;}
  if(req.url==='/download'){
@@ -33,7 +36,7 @@ async function click(action){await wait(`!!document.querySelector('[data-update-
  run('shell','am','force-stop','top.tigerest.theater.debug');
  run('shell','run-as','top.tigerest.theater.debug','rm','-f','shared_prefs/app-updates.xml');
  await launch();await wait('api.system.appUpdateState().then(s=>s.status==="available")');
- assert.equal((await c.evaluate('api.system.appUpdateState()')).version,'2.4.2');
+ assert.equal((await c.evaluate('api.system.appUpdateState()')).version,version);
  await wait('document.querySelector("#tigerest-update-dialog")?.open');
  const count=releaseRequests;await click('close');await wait('api.system.appUpdateState().then(s=>s.deferred)');
  await reload();await c.evaluate('TigerestUpdate.start()');
@@ -41,7 +44,7 @@ async function click(action){await wait(`!!document.querySelector('[data-update-
  assert.equal(await c.evaluate('!!document.querySelector("#tigerest-update-dialog[open]")'),false,'Later survives page reload');
  await c.evaluate('TigerestUpdate.check()');await wait('api.system.appUpdateState().then(s=>s.status==="available"&&!s.deferred)');await click('skip');
  await wait('api.system.appUpdateState().then(s=>s.status==="idle"&&s.deferred)');
- for(let i=0;i<50;i++){try{if(run('shell','run-as','top.tigerest.theater.debug','cat','shared_prefs/app-updates.xml').includes('2.4.2'))break;}catch{}await delay(100);}
+ for(let i=0;i<50;i++){try{if(run('shell','run-as','top.tigerest.theater.debug','cat','shared_prefs/app-updates.xml').includes('name="skipped-version">'+version))break;}catch{}await delay(100);}
  await launch();await wait('api.system.appUpdateState().then(s=>s.status==="current")');
  assert.equal(await c.evaluate('!!document.querySelector("#tigerest-update-dialog[open]")'),false,'skip survives app restart');
  mode='bad-hash';await c.evaluate('TigerestUpdate.check()');await wait('api.system.appUpdateState().then(s=>s.status==="available")');await click('download');

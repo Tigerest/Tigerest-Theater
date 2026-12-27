@@ -51,6 +51,7 @@ Item {
         x: Math.max(10, bar.edge - 46); width: 36; height: 36; anchors.verticalCenter: parent.verticalCenter
         visible: opacity > 0; enabled: bar.back
         opacity: bar.back ? 1 : 0
+        reach: [8, 8, 4, 8]
         tip: "返回"; focusPolicy: Qt.TabFocus
         background: Rectangle { radius: 18; color: parent.hot ? "#33ffffff" : "#7a10131a"; border { width: 1; color: "#1fffffff" } Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
         contentItem: Item { Icon { anchors.centerIn: parent; width: 16; height: 16; name: "return" } }

@@ -1,0 +1,41 @@
+[
+ {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 9000}, {"size": [900, 620]}, {"wait": 500},
+ {"eval": "(Ui.last.came = id => keyNow === 'work:' + id && pending === null && !flyer.flying && page.now.known && page.clock === 1000 && page.opacity === 1 && page.faded === 0, Ui.last.go = (id, type) => (openItem({id: id, type: type, title: '去看看'}), 1), Ui.last.place = () => [page.tab, page.episodes ? page.episodes.season : '', Math.round(page.scroll.contentY - page.stuckFrom)].join(' '), 1)", "is": 1},
+ {"eval": "(Ui.last.moves = [], Ui.last.eye = Qt.createQmlObject('import QtQuick; Timer { interval: 4; repeat: true; running: true }', stage), Ui.last.eye.triggered.connect(() => { if (keyNow !== 'work:show' || page.faded === 1) return; const place = Ui.last.place(); if (!Ui.last.moves.includes(place)) Ui.last.moves.push(place) }), 1)", "is": 1},
+
+ {"eval": "(page.season('show-s2'), 1)", "is": 1}, {"until": "page.episodes.season + ' ' + page.ids.length + ' ' + page.reading", "is": "show-s2 12 "}, {"wait": 2500},
+ {"eval": "(page.scroll.jumpTo(page.stuckFrom + 260), Ui.last.was = Ui.last.place(), Ui.last.deep = page.scroll.contentY > page.stuckFrom + 100)", "is": true}, {"shot": "left"},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"},
+ {"until": "page.episodes !== null"}, {"eval": "(page.season('show-s2'), 1)", "is": 1}, {"until": "page.episodes.season + ' ' + page.reading", "is": "show-s2 "}, {"eval": "(page.season('show-s1'), 1)", "is": 1}, {"until": "page.episodes.season + ' ' + page.reading", "is": "show-s1 "}, {"wait": 300},
+ {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
+ {"eval": "Object.keys(pages).sort().join(' ')", "is": "work:alike-0 work:film work:show-s1-e4"},
+ {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('film')"}, {"eval": "(Ui.last.moves = [], Ui.call('back'), 1)", "is": 1},
+ {"until": "Ui.last.came('show')"}, {"until": "page.place === null", "is": true}, {"eval": "Ui.last.place() === Ui.last.was || Ui.last.place() + ' not ' + Ui.last.was", "is": true}, {"eval": "page.ids.length + ' ' + (page.seasons || {}).selected", "is": "12 show-s2"},
+ {"wait": 400}, {"eval": "Ui.last.moves.join() === Ui.last.was || Ui.last.moves.join()", "is": true}, {"eval": "Ui.last.place() === Ui.last.was", "is": true}, {"eval": "page.scroll.contentY <= page.scroll.most && page.atLeast === 0", "is": true}, {"shot": "back"},
+ {"eval": "stage.Window.activeFocusItem.objectName", "is": "tab-episodes"}, {"key": "Down"}, {"wait": 500}, {"eval": "(item => item.objectName.startsWith('episode-show-s2-') && item.visualFocus && item.mapToItem(null, 0, 0).y > Theme.bar && item.mapToItem(null, 0, item.height).y <= Theme.height && page.scroll.contentY > page.stuckFrom + 200)(stage.Window.activeFocusItem)", "is": true}, {"shot": "keys"},
+
+ {"eval": "(page.choose('related'), page.tab)", "is": "related"}, {"until": "page.sections.similar ? page.sections.similar.state : ''", "is": "ready"}, {"wait": 500},
+ {"eval": "(page.scroll.jumpTo(page.stuckFrom + 300), Ui.last.was = Ui.last.place(), page.scroll.contentY > page.stuckFrom + 100)", "is": true},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
+ {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('film')"}, {"eval": "(Ui.last.moves = [], Ui.call('back'), 1)", "is": 1},
+ {"until": "Ui.last.came('show')"}, {"until": "page.place === null", "is": true}, {"wait": 400}, {"eval": "Ui.last.place() === Ui.last.was || Ui.last.place() + ' not ' + Ui.last.was", "is": true}, {"eval": "Ui.last.moves.join() === Ui.last.was || Ui.last.moves.join()", "is": true}, {"shot": "related"},
+
+ {"eval": "(page.choose('episodes'), page.tab)", "is": "episodes"}, {"wait": 500}, {"eval": "(page.scroll.jumpTo(page.stuckFrom + 260), Ui.last.place())", "is": "episodes show-s2 260"},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
+ {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('film')"},
+ {"eval": "(Ui.host = new Proxy(nativePages, {get: (host, name) => name !== 'call' ? host[name] : (method, args, done) => method === 'work.get' ? (Ui.last.read = () => { Ui.host = nativePages; nativePages.call(method, args, done) }, '') : nativePages.call(method, args, done)}), Ui.call('back'), 1)", "is": 1},
+ {"until": "Ui.last.came('show') && !!Ui.last.read"}, {"wheel": -1, "at": [450, 450]}, {"wait": 900}, {"eval": "[Ui.last.place(), page.ids.length, page.place !== null].join(' ')", "is": "episodes  110 0 true"}, {"shot": "unread"},
+ {"eval": "(stage.visible = false, Ui.last.read(), 1)", "is": 1}, {"until": "page.ids.length", "is": 12}, {"wait": 2600}, {"eval": "(stage.visible = true, 1)", "is": 1}, {"until": "page.place === null", "is": true}, {"wait": 300}, {"eval": "Ui.last.place()", "is": "episodes show-s2 110"},
+ {"eval": "(page.choose('related'), page.tab)", "is": "related"}, {"wait": 500},
+
+ {"eval": "(page.scroll.jumpTo(120), 1)", "is": 1},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
+ {"eval": "stage.stood['work:show'].tab + ' ' + stage.stood['work:show'].y", "is": "related 120"},
+ {"eval": "Ui.last.go('show', 'Series')", "is": 1}, {"until": "Ui.last.came('show')"}, {"until": "page.ids.length > 0"}, {"eval": "page.tab + ' ' + page.scroll.contentY + ' ' + (stage.stood['work:show'] === undefined)", "is": "episodes 0 true"},
+
+ {"wait": 700}, {"eval": "(page.scroll.jumpTo(page.scroll.most), Ui.last.was = Ui.last.place(), page.scroll.contentY > page.stuckFrom + 100)", "is": true}, {"shot": "end"},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"wait": 300}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')"}, {"wait": 300}, {"eval": "Ui.last.place() === Ui.last.was || Ui.last.place() + ' not ' + Ui.last.was", "is": true},
+ {"eval": "Ui.last.go('film', 'Movie')", "is": 1}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.last.go('alike-0', 'Series')", "is": 1}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.last.go('show-s1-e4', 'Episode')", "is": 1}, {"until": "Ui.last.came('show-s1-e4')"},
+ {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('alike-0')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('film')"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')"}, {"until": "page.place === null", "is": true}, {"wait": 400},
+ {"eval": "Ui.last.place() === Ui.last.was || Ui.last.place() + ' not ' + Ui.last.was", "is": true}, {"eval": "(one => one.children[0].visible && one.children[0].width > 0)(stage.named(page, 'episodes-layout'))", "is": true}, {"shot": "end-again"}
+]

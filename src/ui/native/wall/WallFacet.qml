@@ -27,7 +27,7 @@ Item {
         Press {
             id: title
             objectName: "facet-" + facet.info.key
-            height: 26; implicitWidth: name.implicitWidth + 22; radius: 6; give: .97
+            height: 26; reach: [8, 14, 4, facet.tags ? 1 : 4]; implicitWidth: name.implicitWidth + 22; radius: 6; give: .97
             text: facet.info.label || ""; tip: "展开“" + text + "”的全部选项"
             contentItem: Item {
                 Label { id: name; height: parent.height; text: title.text; weight: Font.DemiBold; font.pixelSize: Theme.size.small; color: title.hot ? Theme.accentHi : Theme.text; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
@@ -39,7 +39,7 @@ Item {
         Press {
             id: clear
             objectName: "clear-" + facet.info.key
-            anchors.right: parent.right; height: 26; implicitWidth: 40; radius: 6
+            anchors.right: parent.right; height: 26; reach: [4, 14, 8, facet.tags ? 1 : 4]; implicitWidth: 40; radius: 6
             enabled: facet.chosen.length > 0; opacity: enabled ? 1 : 0; visible: opacity > 0
             text: "清除"
             contentItem: Label { text: "清除"; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 12; color: clear.hot ? Theme.accentHi : Theme.accent }

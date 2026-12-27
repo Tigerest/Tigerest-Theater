@@ -93,11 +93,12 @@ FocusScope {
     function toggle(id) { ask("editorToggle", {key: key, value: facet[7][placeIn(id)][0]}); if (optionKeys) option = id }
     function turn(name) { if (name !== key) ask("editorGroup", {key: name}) }
 
+    function fits(says, term) { return !term || (says[1] + " " + (says[2] || "")).toLowerCase().includes(term) }
     function fill(other) {
         if (!facet) return;
         const term = editor.term.trim().toLowerCase(), first = [], rest = [];
-        facet[7].forEach(([value, label, hint], at) => {
-            if (term && !(label + " " + (hint || "")).toLowerCase().includes(term)) return;
+        facet[7].forEach((says, at) => {
+            if (!fits(says, term)) return;
             (longList && isChosen(at) ? first : rest).push(key + "/" + at);
         });
         const all = first.concat(rest), mark = all.join();
@@ -121,8 +122,13 @@ FocusScope {
     property real seen: 0
     readonly property bool sheet: width <= 760
     readonly property real letter: Math.round(Theme.scaled(13, .6, 15))
+    // Too low for all of it, as on a phone held sideways: without the group's name, which stands among the groups too, and the
+    // line of what is chosen while nothing is or somebody types. With the keyboard up as well: only the field and what it finds.
+    // The heights below ask for these and not for `visible`, which is false for all of it while the panel is shut.
+    readonly property bool low: height < 440
+    readonly property bool tight: height < 320 && field.activeFocus
     readonly property rect box: {
-        const w = sheet ? width - 16 : Math.min(width - 64, Math.max(780, Math.min(1180, width * .56))), h = sheet ? height - 16 : Math.min(height - 48, Math.max(560, Math.min(900, height * .68)));
+        const w = sheet ? width - 16 : Math.min(width - 64, Math.max(780, Math.min(1180, width * .56))), h = sheet || low ? height - 16 : Math.min(height - 48, Math.max(560, Math.min(900, height * .68)));
         return Qt.rect(Math.round((width - w) / 2), Math.round((height - h) / (sheet ? 2 : 2.15)), Math.round(w), Math.round(h));
     }
     function late(n) { return Math.max(0, Math.min(1, (t - .52 - n * .055) / .3)) }
@@ -190,23 +196,25 @@ FocusScope {
                 else if (event.key === Qt.Key_Slash && editor.searchable) field.begin();
                 else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) editor.focusOptions();
                 else if (editor.wayOf(event.key)) editor.step(...editor.wayOf(event.key));
-                else if (event.text.length === 1 && event.text > " " && editor.searchable) { field.begin(); field.text = event.text; editor.search() }
+                else if (event.text.length === 1 && event.text > " " && editor.searchable) { field.begin(); field.text = event.text; editor.search(event.text) }
             }
 
             // ---- The head
             Item {
                 id: head
-                width: parent.width; height: editor.sheet ? 54 : 64
+                visible: !editor.tight
+                width: parent.width; height: editor.tight ? 0 : editor.sheet ? 54 : 64
                 opacity: editor.late(0); transform: Translate { y: 14 * (1 - editor.late(0)) }
                 Label { id: title; x: editor.sheet ? 18 : 26; height: parent.height; width: parent.width - 90; text: editor.said.title || ""; font.pixelSize: 19; weight: Font.Bold }
-                IconButton { id: cross; objectName: "editor-close"; anchors { right: parent.right; rightMargin: editor.sheet ? 10 : 16; verticalCenter: parent.verticalCenter } width: 38; height: 38; glyph: "close"; tip: "关闭筛选"; onClicked: editor.close(); }
+                IconButton { id: cross; objectName: "editor-close"; anchors { right: parent.right; rightMargin: editor.sheet ? 10 : 16; verticalCenter: parent.verticalCenter } width: 38; height: 38; reach: [6, 3, 6, 3]; glyph: "close"; tip: "关闭筛选"; onClicked: editor.close(); }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#14ffffff" }
             }
 
             // ---- The groups
             FocusScope {
                 id: nav
-                y: head.height; width: editor.sheet ? parent.width : Math.round(Math.max(176, Math.min(220, parent.width * .2))); height: editor.sheet ? 52 : parent.height - y
+                visible: !(editor.sheet && editor.tight)
+                y: head.height; width: editor.sheet ? parent.width : Math.round(Math.max(176, Math.min(220, parent.width * .2))); height: !editor.sheet ? parent.height - y : editor.tight ? 0 : 52
                 opacity: editor.late(1); transform: Translate { x: editor.sheet ? 0 : -16 * (1 - editor.late(1)) }
                 readonly property int at: editor.facets.findIndex(one => one[0] === editor.key)
                 readonly property real step: Math.max(34, Math.min(46, (height - 20) / Math.max(1, editor.facets.length)))
@@ -263,14 +271,15 @@ FocusScope {
                             readonly property int many: (editor.said.draft && editor.said.draft[modelData[0]] || []).length
                             objectName: "group-" + modelData[0]
                             x: editor.sheet ? 12 + (index < tabs.count && tabs.itemAt(index) ? tabs.itemAt(index).x : 0) : 12; y: editor.sheet ? 8 : 12 + index * nav.step
-                            width: editor.sheet ? implicitWidth : nav.width - 24; height: editor.sheet ? 34 : nav.step - 4
+                            width: editor.sheet ? implicitWidth : nav.width - 24; height: editor.sheet ? 34 : nav.step - 4; reach: editor.sheet ? [4, 5, 4, 5] : [0, 2, 0, 2]
                             implicitWidth: name.implicitWidth + (many ? 26 : 0) + 28
                             radius: Theme.radius.item; give: .98
                             text: modelData[1]
-                            focusPolicy: on ? Qt.StrongFocus : Qt.ClickFocus     // not activeFocusOnTab: in the compiled pages Press sets its own policy after it
+                            // Taken from the field at the press, the focus would bring the head back and move this one away under the finger.
+                            focusPolicy: editor.tight ? Qt.NoFocus : on ? Qt.StrongFocus : Qt.ClickFocus     // not activeFocusOnTab: in the compiled pages Press sets its own policy after it
                             Accessible.role: Accessible.PageTab
                             Accessible.selected: on
-                            onClicked: editor.turn(modelData[0])
+                            onClicked: { if (editor.tight) forceActiveFocus(Qt.MouseFocusReason); editor.turn(modelData[0]) }
                             background: Rectangle { radius: group.radius; color: editor.sheet && group.on ? "#22ffffff" : group.hot && !group.on ? "#0fffffff" : "#00ffffff"; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
                             contentItem: Item {
                                 Label { id: name; x: 14; height: parent.height; text: group.text; font.pixelSize: editor.letter + 1; weight: group.on ? Font.DemiBold : Font.Normal; color: group.on ? Theme.text : group.hot ? Theme.link : Theme.muted; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
@@ -299,14 +308,15 @@ FocusScope {
                 opacity: editor.late(2); transform: Translate { y: 18 * (1 - editor.late(2)) }
                 Item {
                     id: caption
-                    x: side.edge; width: side.width - side.edge * 2; height: 56
+                    visible: !editor.low
+                    x: side.edge; width: side.width - side.edge * 2; height: editor.low ? 12 : 56
                     Label { id: heading; height: parent.height; text: editor.facet ? editor.facet[1] : ""; font.pixelSize: editor.letter + 4; weight: Font.Bold }
                     Label { anchors { left: heading.right; leftMargin: 10; right: clear.left; rightMargin: 10; baseline: heading.baseline } text: editor.facet && editor.key !== "tag" ? editor.facet[3] : ""; font.pixelSize: 12; color: Theme.muted }
                     Pill {
                         id: clear
                         objectName: "editor-clear"
                         anchors { right: parent.right; rightMargin: -8; verticalCenter: parent.verticalCenter }
-                        height: 32; letter: 13; look: "quiet"; text: "清除此组"
+                        height: 32; reach: [4, 6, 4, 6]; letter: 13; look: "quiet"; text: "清除此组"
                         enabled: editor.taken.length > 0
                         onClicked: editor.ask("editorClear", {key: editor.key})
                     }
@@ -318,7 +328,7 @@ FocusScope {
                     x: side.edge; y: caption.height - 4; width: caption.width; height: on ? (two ? 92 : 52) : 0
                     Segment {
                         id: modes
-                        visible: editor.key === "tag" && (editor.said.tagModes || []).length > 0
+                        visible: editor.key === "tag" && (editor.said.tagModes || []).length > 0 && !editor.tight
                         objectName: "editor-modes"
                         items: (editor.said.tagModes || []).map(([mode, label]) => ({id: mode, text: label}))
                         current: editor.said.mode || ""
@@ -330,7 +340,7 @@ FocusScope {
                         visible: editor.searchable
                         x: modes.visible && !tools.two ? modes.width + 12 : 0; y: tools.two ? 44 : 0; width: parent.width - x; height: 38
                         hint: "搜索" + (editor.facet ? editor.facet[1] : ""); key: "/"
-                        onEdited: editor.search()
+                        onEdited: text => editor.search(text)
                         onAccepted: editor.focusOptions()
                     }
                 }
@@ -376,7 +386,7 @@ FocusScope {
                 Label { anchors.horizontalCenter: area.horizontalCenter; y: area.y + 48; visible: opacity > 0; opacity: editor.listed.length === 0 && editor.facet !== null ? 1 : 0; text: "没有匹配的选项"; color: Theme.muted; Behavior on opacity { NumberAnimation { duration: Theme.time(200) } } }
                 // The options go on below.
                 Rectangle {
-                    y: area.y + area.height - 26; width: side.width - 18; height: 26
+                    x: editor.tight ? 18 : 0; y: area.y + area.height - 26; width: side.width - 18 - x; height: 26       // the panel's corners are round
                     opacity: area.most - area.contentY > 4 ? 1 : 0; visible: opacity > 0
                     gradient: Gradient { GradientStop { position: 0; color: Theme.fade(Theme.dialog, 0) } GradientStop { position: 1; color: Theme.dialog } }
                     Behavior on opacity { NumberAnimation { duration: Theme.time(160) } }
@@ -386,7 +396,9 @@ FocusScope {
             // ---- What is chosen, from all groups
             Item {
                 id: trayRow
-                x: side.x; y: parent.height - foot.height - height; width: side.width; height: 54
+                readonly property bool wanted: !(editor.tight || editor.low && (!editor.amount || field.activeFocus))
+                visible: wanted
+                x: side.x; y: parent.height - foot.height - height; width: side.width; height: wanted ? 54 : 0
                 opacity: editor.late(3)
                 Rectangle { width: parent.width; height: 1; color: "#14ffffff" }
                 Label { x: side.edge; height: parent.height; visible: opacity > 0; opacity: editor.amount ? 0 : 1; text: "还没有选条件"; font.pixelSize: 13; color: Theme.faint; Behavior on opacity { NumberAnimation { duration: Theme.time(200) } } }
@@ -424,7 +436,8 @@ FocusScope {
             // ---- The foot
             Item {
                 id: foot
-                x: side.x; y: parent.height - height; width: side.width; height: editor.sheet ? 64 : 70
+                visible: !editor.tight
+                x: side.x; y: parent.height - height; width: side.width; height: editor.tight ? 0 : editor.sheet ? 64 : 70
                 opacity: editor.late(4)
                 Rectangle { width: parent.width; height: 1; color: "#14ffffff" }
                 Pill {
@@ -469,7 +482,11 @@ FocusScope {
 
     // ---- Keys ----------------------------------------------------------------------------------
     property int trayNext: -1
-    function search() { term = field.text; option = ""; fill(false) }
+    function search(text) {
+        // Letters that are no word yet and fit nothing: what was found before them stays until they are one.
+        if (field.unfinished && facet && !facet[7].some(says => fits(says, text.trim().toLowerCase()))) { field.hold(term); return }
+        term = text; option = ""; fill(false);
+    }
     function goTo(at) {
         if (at < 0 || at >= options.count) return;
         option = options.keyAt(at); optionKeys = true;

@@ -32,6 +32,13 @@ FocusScope {
         return scroller.contentY + scroller.height * 2 >= scroller.contentHeight;
     }
     function searchHere() { roof.search.begin(); showTop() }
+    // A later part of the rows could not be read: said behind the last one, with a button. cutWaits: it is being asked for again.
+    property bool cut: false
+    property bool cutWaits: false
+    readonly property real cutRoom: cut ? 116 : 0
+    readonly property Item ending: listed && list.live ? list.live.rest : rest
+    onCutChanged: if (!cut && ending.live) toWall(); else if (!cut) toRows()
+    function toRows() { field.focus = true; if (list.live) list.live.toLines() }      // where the keys are inside of either: not at a button that is gone
 
     // ---- What the library says -------------------------------------------------------------
     readonly property alias cards: wall
@@ -105,9 +112,18 @@ FocusScope {
         previousOrder = -1;
         blank = false;
         if (weekly && (now.seq || 0) > (plan.seq || 0)) swap(false);
-        // A field in which more was typed since keeps its own text.
+        // A field in which more was typed since keeps its own text, and so does one in which a word is not finished.
         const answered = now.textSeq || 0, text = now.controls ? now.controls.text || "" : "";
-        if (answered >= typings && roof.search.text !== text) roof.search.text = text;
+        if (!text || !now.empty) found = text; else if (answered >= typings && holdBack()) return;
+        if (answered >= typings && !roof.search.unfinished && roof.search.text !== text) roof.search.text = text;
+    }
+    // Letters that are no word yet find nothing: what was found before them stays until they are one.
+    property string found: ""
+    function holdBack() {
+        if (!roof.search.unfinished || roof.search.word === found) return false;
+        roof.search.hold(found);
+        typed(found);
+        return true;
     }
     function fed(y, change) {
         if (waitingForOrder) return;
@@ -235,7 +251,12 @@ FocusScope {
 
     // ---- What is done ----------------------------------------------------------------------
     property int typings: 0
-    function typed(text) { hurry(); call("text", {value: text, seq: ++typings}) }
+    // open: the keyboard has not made a word of it yet. When that finds nothing the wall says so and stays as it is.
+    function typed(text) {
+        const seq = ++typings, open = roof.search.unfinished;
+        hurry();
+        call("text", open ? {value: text, seq: seq, open: true} : {value: text, seq: seq}, (ok, said) => { if (ok && said && said.barren && seq === typings && roof.search.unfinished) roof.search.hold(found = said.text) });
+    }
     function narrowTo(key, value) { call("facet", {key: key, value: value, mode: "add"}) }
     function edit(key, from) { hurry(); ahead = false; editor.active = true; if (editor.item) editor.item.open(key || "", from) }
     function act(work) { if (work.main && work.main.act === "play") call("play", {id: work.id}); else openWork(work.id, null) }
@@ -334,6 +355,7 @@ FocusScope {
     // To the posters, the lines or the week. A page that is not on show only keeps in mind that they have the keys.
     function toWall() {
         const to = planned ? week : listed ? list : area;
+        toRows();
         if (to.item) to.item.focus = true;
         if (current && !busy) to.forceActiveFocus(Qt.TabFocusReason); else to.focus = true;
     }
@@ -342,8 +364,13 @@ FocusScope {
         if (!from) { toWall(); return true }
         // A library that could not be read has only this button, and the keys may still be where the works were.
         if (refused.visible && !refused.live && !roof.activeFocus) { refused.take(); return true }
+        if (cut && !planned) {
+            if (ending.live && dy < 0) { toWall(); return true }
+            if (listed && dy > 0 && list.live && list.live.scroller.activeFocus && !ending.live) { ending.take(); return true }
+        }
         // The filters are beside the wall: only Left goes there, however near one may stand below.
         const roots = [strip, roof, planned ? week.item : refused.visible ? refused : listed ? list.live : field];
+        if (!planned && !listed) roots.push(rest);
         if (!dy || rail.activeFocus) roots.push(rail);
         const to = Walk.next(page, roots, from, dx, dy);
         if (!to) return false;
@@ -358,6 +385,7 @@ FocusScope {
         hurry(); byKeys = true;
         if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return;
         const way = {[Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1]}[event.key];
+        if (way && browser && browser.detail) { browser.previewStep(way[0], way[1]); event.accepted = true; return }
         if (way) { step(way[0], way[1]); event.accepted = true; return }
         if (event.key === Qt.Key_Slash || event.text === "/") { if (roof.search.visible) { roof.search.begin(); showTop(); event.accepted = true } }
     }
@@ -365,7 +393,7 @@ FocusScope {
     function hostAction(action) {
         hurry();
         const way = {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}[action], on = Window.activeFocusItem;
-        if (browser && browser.detail) { if (on && on.click && (action === "enter" || action === "select")) on.click(); return true }
+        if (browser && browser.detail) { if (way) browser.previewStep(way[0], way[1]); else if (on && on.click && (action === "enter" || action === "select")) on.click(); return true }
         if (editor.item && editor.item.shown && editor.item.hostAction) return editor.item.hostAction(action);
         if (way) { byKeys = true; return on === field ? walked(way[0], way[1]) || step(way[0], way[1]) : on && on.hostAction && on.hostAction(action) || step(way[0], way[1]) }
         if (action === "enter" || action === "select") { if (on === field) openAt(field.focusIndex); else if (on && on.click) on.click(); else if (on && on.hostAction) return on.hostAction(action); else if (refused.visible) refused.take(); else toWall(); return true }
@@ -487,7 +515,7 @@ FocusScope {
             leastWidth: page.phoneLandscape ? Math.max(86, Math.min(118, (height - page.topPad) / 2))
                                             : width < 560 ? 98 : width < 1100 ? 132 : 144
             captionHeight: works.enriched ? 76 : 58
-            topPad: page.topPad; bottomPad: page.bottomPad
+            topPad: page.topPad; bottomPad: page.bottomPad + page.cutRoom
             veilAt: roof.full - page.tucked; veil: Math.max(0, Math.min(1, (area.contentY - page.tucked) / 24))
             accent: Theme.accent; accentHi: Theme.accentHi; accentDeep: Theme.accentDeep; families: Theme.families
             zoom: Ui.stage ? Ui.stage.zoom : 1; motion: Theme.motion
@@ -531,6 +559,15 @@ FocusScope {
                 else return;
                 event.accepted = true;
             }
+        }
+        Notice {
+            id: rest
+            objectName: "wall-rest"
+            visible: page.cut && !page.listed
+            x: (area.width - width) / 2; y: field.contentHeight - page.bottomPad - page.cutRoom + 14; width: Math.min(360, area.width - 40)
+            text: page.cutWaits ? "正在读取后面的…" : "后面的没有读到"; loading: page.cutWaits; retry: page.cutWaits ? "" : "重试"
+            onAgain: page.call("retry", {})
+            Keys.onPressed: event => page.keyed(event)
         }
         // The names of the quarters, a few that are used again as the wall goes by.
         Repeater {
@@ -578,16 +615,17 @@ FocusScope {
             if (needed && page.activeFocus && field.activeFocus) item.forceActiveFocus(); else if (needed && !page.activeFocus && area.focus) { item.focus = true; list.focus = true }
         }
         sourceComponent: Component { WallList { onSortBy: order => page.call("sort", {value: order}) } }
-        x: page.railWidth; y: page.topPad - 14; width: parent.width - x; height: strip.y - y
+        x: page.railWidth; y: page.topPad - (Kit.mobile ? 6 : 14); width: parent.width - x; height: strip.y - y
         visible: page.shown && opacity > 0; enabled: !page.planned
         opacity: page.fading * look.lines
-        onLoaded: { item.data = wall; item.busy = Qt.binding(() => page.busy || !page.current || !page.listed); item.focusId = Qt.binding(() => strip.work ? strip.work.id || "" : ""); feed() }
+        onLoaded: { item.data = wall; item.busy = Qt.binding(() => page.busy || !page.current || !page.listed); item.focusId = Qt.binding(() => strip.work ? strip.work.id || "" : ""); item.cut = Qt.binding(() => page.cut); item.cutWaits = Qt.binding(() => page.cutWaits); feed() }
         Connections {
             target: list.item; ignoreUnknownSignals: true
             // The lines keep the keys when the wall cannot be read any more; the next one goes to the button.
             function onPeeked(id) { if (page.shown) page.focusTo(wall.indexOf(id), Kit.touchInput); else if (refused.visible && list.live && list.live.activeFocus) refused.take() }
             function onOpened(id) { if (page.shown) page.openWork(id, null); else if (refused.visible) refused.take() }
             function onMenuAsked(id, point) { if (page.shown) page.askMenu(id, list.item, point) }
+            function onAgain() { page.call("retry", {}) }
             function onLeftBy(key) { const way = {[Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1]}[key]; if (way) page.step(way[0], way[1]) }
         }
     }

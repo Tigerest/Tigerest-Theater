@@ -16,6 +16,7 @@ FocusScope {
     property int at: -1
     property bool byKeys: false
     property bool open: false
+    readonly property real line: Kit.mobile ? 44 : 40          // the height of an entry
     signal gone()
 
     anchors.fill: parent
@@ -145,18 +146,18 @@ FocusScope {
                 readonly property bool here: menu.at === index && !head
                 readonly property color front: modelData.danger ? "#ff8f9a" : Theme.text
                 width: ListView.view.width
-                height: (head ? 28 : 40) + (parted ? 9 : 0)
+                height: (head ? 28 : menu.line) + (parted ? 9 : 0)
                 opacity: modelData.disabled ? .42 : 1
                 Accessible.role: head ? Accessible.StaticText : Accessible.MenuItem
                 Accessible.name: modelData.text || ""
                 Accessible.focused: here
                 Component.onCompleted: list.widest = Math.max(list.widest, words.implicitWidth + (modelData.icon || marks ? 32 : 0) + (more.visible ? more.implicitWidth + 22 : 0) + 24)
                 readonly property bool marks: menu.items.some(one => one.checked !== undefined || !!one.icon)
-                Rectangle { width: parent.width; height: entry.head ? 28 : 40; radius: 9; color: entry.here ? "#17ffffff" : "#00ffffff"; Behavior on color { ColorAnimation { duration: Theme.time(110) } } }
+                Rectangle { width: parent.width; height: entry.head ? 28 : menu.line; radius: 9; color: entry.here ? "#17ffffff" : "#00ffffff"; Behavior on color { ColorAnimation { duration: Theme.time(110) } } }
                 Item {
                     id: inner
                     // The entries follow the pane one after another.
-                    width: parent.width; height: entry.head ? 28 : 40
+                    width: parent.width; height: entry.head ? 28 : menu.line
                     property real late: entry.index < menu.there ? 0 : 1
                     transform: Translate { y: (menu && menu.upwards ? 10 : -10) * inner.late }
                     opacity: 1 - late
@@ -169,7 +170,7 @@ FocusScope {
                     Label { id: words; x: entry.modelData.icon || entry.marks ? 44 : 12; width: parent.width - x - (more.visible ? more.implicitWidth + 24 : 12); height: parent.height; text: entry.modelData.text || ""; color: entry.head ? Theme.muted : entry.modelData.checked ? Theme.accentHi : entry.front; font.pixelSize: entry.head ? 12 : 14 }
                     Label { id: more; visible: !!entry.modelData.note; anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height; width: Math.min(implicitWidth, parent.width * .42); text: entry.modelData.note || ""; color: Theme.faint; font.pixelSize: 12 }
                 }
-                Rectangle { visible: entry.parted; y: 44; x: 8; width: parent.width - 16; height: 1; color: "#18ffffff" }
+                Rectangle { visible: entry.parted; y: menu.line + 4; x: 8; width: parent.width - 16; height: 1; color: "#18ffffff" }
                 HoverHandler { enabled: !entry.head; onHoveredChanged: if (hovered) { menu.at = entry.index; menu.byKeys = false } else if (menu.at === entry.index && !menu.byKeys) menu.at = -1 }
                 TapHandler { onTapped: if (entry.index < menu.there && menu.paneY === menu.stood || Date.now() - menu.grown > 250) menu.choose(entry.index) }     // not what came under the pointer just now
             }

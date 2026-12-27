@@ -24,6 +24,8 @@ import "work"
 //   property bool ready         false: nothing to see yet (the startup cover waits for it)
 //   function enter(how)         it comes on show; how: 'open' 'back' 'slide' 'first'
 //   function leave()            it goes
+//   function leftAt(): object   a work's page: where it stands, asked for when it is given up. The one that is made
+//                               instead of it on the way back gets it as 'place' before anything else
 //   function handleBack(): bool           a panel or a search of its own was closed
 //   function hostAction(action): bool     from a remote: up down left right enter menu home search ...
 //   function barLink(what, item): bool    a link or tool of the bar it wants to do itself
@@ -64,6 +66,7 @@ FocusScope {
     property Item page: null                       // the one on show
     readonly property var pages: ({})              // by key
     property var kept: []                          // keys of works and walls, the last one used at the end
+    property var stood: ({})                       // by key: where the works stood whose pages were given up
     property var pending: null                     // a work that was opened here and that the web page has not confirmed yet
     property var leaving: null                     // one that was left before that: {work, asked, then}, see turnBack()
 
@@ -118,11 +121,11 @@ FocusScope {
         if (view.name === "item" && view.itemId && works.includes(view.itemType)) return "work:" + view.itemId;
         return "";
     }
-    function make(key, view) {
+    function make(key, view, place) {
         const kind = key.split(":")[0];
         if (kind === "work" && making) making.forceCompletion();
-        if (kind === "work" && spare) { const ready = spare; spare = null; pages[key] = ready; return ready }
-        const made = (kind === "home" ? homePage : kind === "wall" ? wallPage : kind === "browse" ? libraryPage : workPage).createObject(holder, {view: view, visible: false});
+        if (kind === "work" && spare) { const ready = spare; spare = null; ready.place = place; pages[key] = ready; return ready }
+        const made = (kind === "home" ? homePage : kind === "wall" ? wallPage : kind === "browse" ? libraryPage : workPage).createObject(holder, Object.assign(place ? {place: place} : {}, {view: view, visible: false}));
         if (!made) { nativePages.fail("the page " + kind + " could not be made"); return null }
         pages[key] = made;
         return made;
@@ -149,7 +152,7 @@ FocusScope {
         const kind = key.split(":")[0], most = Kit.mobile ? 2 : kind === "work" ? 3 : 4;
         if (kind === "home") return;
         const same = kept.filter(one => one !== key && one.startsWith(kind + ":"));
-        while (same.length >= most) { const old = same.shift(); if (pages[old] && pages[old] !== page) { pages[old].destroy(); delete pages[old]; kept = kept.filter(one => one !== old) } }
+        while (same.length >= most) { const old = same.shift(); if (pages[old] && pages[old] !== page) { if (pages[old].leftAt) stood[old] = pages[old].leftAt(); pages[old].destroy(); delete pages[old]; kept = kept.filter(one => one !== old) } }
         kept = kept.filter(one => one !== key).concat([key]);
     }
     function forget() {
@@ -158,7 +161,7 @@ FocusScope {
         for (const key of Object.keys(pages)) { pages[key].destroy(); delete pages[key] }
         if (making) making.forceCompletion();
         if (spare) { spare.destroy(); spare = null }
-        page = null; kept = []; localLibrary = null; leftLibraries = []; pending = leaving = null; late.stop();
+        page = null; kept = []; stood = ({}); localLibrary = null; leftLibraries = []; pending = leaving = null; late.stop();
     }
 
     // A directory doesn't need an Emby/Jellyfin history entry. Keep its
@@ -254,6 +257,8 @@ FocusScope {
     }
 
     function show(key, view, how, from) {
+        const place = how === "back" && stood[key] || null;
+        delete stood[key];
         if (page && !pages[key] && page.adopts && page.adopts(view)) {
             delete pages[keyNow]; kept = kept.filter(one => one !== keyNow);
             keyNow = key; pages[key] = page; keep(key);
@@ -263,7 +268,7 @@ FocusScope {
             fly(page, page, "open", page.view, from);
             return;
         }
-        const next = pages[key] || make(key, view), last = page;
+        const next = pages[key] || make(key, view, place), last = page;
         if (!next) return;
         const lastQuery = next.view.browse && next.view.browse.text;
         next.view = view;
@@ -291,6 +296,7 @@ FocusScope {
         if (stage.activeFocus) next.forceActiveFocus(Qt.OtherFocusReason);
         else next.focus = true;
         Ui.closeMenu(false);
+        Ui.hideTip();
     }
     property string keyNow: ""
 
