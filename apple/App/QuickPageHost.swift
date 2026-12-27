@@ -19,6 +19,7 @@ import TigerestPages
     private static var documents = 0
     #endif
     private var keyboardLimit: NSLayoutConstraint?
+    private let shade = PageShade()
     private var stage: TGNativePages? { Self.owner === self ? Self.scene : nil }
     #endif
 
@@ -42,18 +43,29 @@ import TigerestPages
         // nativePages.js makes the document transparent over a Quick page.
         // Its independent banners, coach marks and notices still draw above it.
         host.container.insertSubview(canvas, belowSubview: host.view)
-        let safe = host.container.safeAreaLayoutGuide
+        // The web page has nothing outside the safe area. While one of its windows is open, the page behind
+        // it must not go on beside the clock as if there were no window.
+        shade.backgroundColor = host.container.backgroundColor; shade.isUserInteractionEnabled = false; shade.alpha = 0
+        shade.translatesAutoresizingMaskIntoConstraints = false
+        host.container.insertSubview(shade, aboveSubview: canvas)
+        let edges = host.container.keyboardLayoutGuide
+        // Without a keyboard this guide ends at the edge of the screen, not above the home indicator.
+        edges.usesBottomSafeArea = false
         // A UIKit-embedded Qt view does not scroll the hosting window for
         // text input. Resize only for its own docked keyboard. Web sheets
         // and a floating iPad keyboard must leave the underlying page alone.
-        keyboardLimit = canvas.bottomAnchor.constraint(lessThanOrEqualTo: host.container.keyboardLayoutGuide.topAnchor)
-        let bottom = canvas.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
+        keyboardLimit = canvas.bottomAnchor.constraint(lessThanOrEqualTo: edges.topAnchor)
+        let bottom = canvas.bottomAnchor.constraint(equalTo: host.container.bottomAnchor)
         bottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            canvas.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-            canvas.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            canvas.topAnchor.constraint(equalTo: safe.topAnchor),
-            bottom
+            canvas.leadingAnchor.constraint(equalTo: host.container.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: host.container.trailingAnchor),
+            canvas.topAnchor.constraint(equalTo: host.container.topAnchor),
+            bottom,
+            shade.leadingAnchor.constraint(equalTo: host.container.leadingAnchor),
+            shade.trailingAnchor.constraint(equalTo: host.container.trailingAnchor),
+            shade.topAnchor.constraint(equalTo: host.container.topAnchor),
+            shade.bottomAnchor.constraint(equalTo: host.container.bottomAnchor)
         ])
         scene.outbound = { [weak self] json in self?.send(json) }
         scene.shown = { [weak self] visible in self?.show(visible) }
@@ -96,12 +108,20 @@ import TigerestPages
         if presented { web.view.endEditing(true) }
         else { stage.canvas.endEditing(true) }
         keyboardLimit?.isActive = presented
+        shadeEdges(!presented && !stage.canvas.isHidden)
         web.view.isUserInteractionEnabled = !presented
         web.view.accessibilityElementsHidden = presented
         stage.canvas.isUserInteractionEnabled = presented
         stage.canvas.accessibilityElementsHidden = !presented
         #endif
     }
+
+    #if NATIVE_PAGES
+    private func shadeEdges(_ on: Bool) {
+        guard (shade.alpha > 0) != on else { return }
+        UIView.animate(withDuration: 0.2) { self.shade.alpha = on ? 1 : 0 }
+    }
+    #endif
 
     func back() -> Bool {
         #if NATIVE_PAGES
@@ -140,7 +160,7 @@ import TigerestPages
             stage.unhandledBack = nil
             stage.rendererFailed = nil
             keyboardLimit = nil
-            stage.canvas.removeFromSuperview()
+            stage.canvas.removeFromSuperview(); shade.removeFromSuperview()
             Self.owner = nil
         }
         #endif
@@ -148,3 +168,18 @@ import TigerestPages
         enabled = false
     }
 }
+
+#if NATIVE_PAGES
+/// Covers what lies outside the web page: beside the clock and, on a phone lying down, beside the camera.
+private final class PageShade: UIView {
+    private let hole = CAShapeLayer()
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath(rect: bounds)
+        let page = CGRect(x: safeAreaInsets.left, y: safeAreaInsets.top, width: bounds.width - safeAreaInsets.left - safeAreaInsets.right, height: bounds.height - safeAreaInsets.top)
+        path.append(UIBezierPath(rect: page))
+        hole.fillRule = .evenOdd; hole.path = path.cgPath; layer.mask = hole
+    }
+    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
+}
+#endif

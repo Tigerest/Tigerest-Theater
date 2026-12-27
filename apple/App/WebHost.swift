@@ -39,12 +39,14 @@ import AppleCore
         view.scrollView.backgroundColor = .clear
         view.underPageBackgroundColor = .clear
         view.translatesAutoresizingMaskIntoConstraints = false
+        // The container fills the window: native pages reach its edges. The web page keeps to the safe area.
+        container.backgroundColor = UIColor(red: 16 / 255, green: 19 / 255, blue: 26 / 255, alpha: 1)
         container.addSubview(view)
         NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: container.topAnchor),
+            view.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor),
             view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: container.trailingAnchor)
+            view.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor)
         ])
         // WebKit's own swipe rewound the page's history underneath Emby's router;
         // recognize the left edge of this scene (also in iPad Split View).
@@ -102,7 +104,7 @@ import AppleCore
     """
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let x = touch.location(in: container).x
-        return active && !libraryPaused && x >= 0 && x < 16
+        return active && !libraryPaused && x >= 0 && x < container.safeAreaInsets.left + 16
     }
     /// Also a list of the page that scrolls sideways (the schedule) waits until the edge gesture has
     /// failed: WebKit gives each its own scroll view inside the page's.

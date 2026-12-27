@@ -60,7 +60,14 @@ protected:
         _stage->hide();
         return;
     }
-    // The UIKit host has already applied safe areas and keyboard insets.
+    // The canvas reaches the edges of the window. What the system lays over them, and where the web page
+    // begins (the corner of the safe area), is told together with the size, so that no frame is drawn in between.
+    // Above a docked keyboard the canvas ends at the keyboard, and its own bottom inset is 0.
+    if (auto *root = _stage->rootObject()) {
+        const UIEdgeInsets safe = self.safeAreaInsets;
+        root->setProperty("insets", QStringLiteral("%1,%2,%3,%4").arg(safe.left).arg(safe.top).arg(safe.right).arg(safe.bottom));
+        root->setProperty("webOrigin", QStringLiteral("%1,%2").arg(safe.left).arg(safe.top));
+    }
     // The child window uses points relative to the canvas, including on iPad.
     if (_stage->geometry() != area)
         _stage->setGeometry(area);
@@ -79,6 +86,11 @@ protected:
 - (void)layoutSubviews
 {
     [super layoutSubviews];
+    [self syncSurface];
+}
+- (void)safeAreaInsetsDidChange
+{
+    [super safeAreaInsetsDidChange];
     [self syncSurface];
 }
 @end

@@ -19,7 +19,7 @@ struct RootView: View {
             #endif
             // The ground of the client's own pages: seen beside them, under the clock and the home indicator.
             Color(.sRGB, red: 16 / 255, green: 19 / 255, blue: 26 / 255).ignoresSafeArea()
-            if model.server != nil { LibraryPresentation(host: model.web, player: model.player).id(model.profiles.currentID).ignoresSafeArea(edges: .bottom) }
+            if model.server != nil { LibraryPresentation(host: model.web, player: model.player).id(model.profiles.currentID).ignoresSafeArea() }
             if model.server == nil { OnboardingView(model: model) }
             if model.loading && model.connectionFailure == nil { ConnectingOverlay(model: model) }
             if let failure = model.connectionFailure {
