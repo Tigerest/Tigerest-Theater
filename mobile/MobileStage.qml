@@ -49,7 +49,14 @@ Item {
     // What the system's bars and the cut-outs take of the four sides, "left,top,right,bottom" in points. The
     // host gives the scene the whole window; grounds and pictures reach the edges, everything else keeps clear.
     property string insets: "0,0,0,0"
-    readonly property var over: insets.split(",").map(one => Math.max(0, Number(one) || 0) / textScale)
+    readonly property var over: points(insets, 4)
+    // Where the web view begins in the scene, "left,top" in points. On Android it fills the window as well.
+    property string webOrigin: "0,0"
+    readonly property var webAt: points(webOrigin, 2)
+    function points(text, count) {
+        const all = text.split(",");
+        return Array.from({length: count}, (none, n) => Math.max(0, Number(all[n]) || 0) / textScale);
+    }
     readonly property bool drawing: nativePages.covering && !paused && loader.status === Loader.Ready
     readonly property bool presenting: drawing && !(nativePages.overlay.open && nativePages.overlay.input !== false)
     onDrawingChanged: drawn(drawing)
@@ -72,6 +79,7 @@ Item {
         Binding { target: loader.item; property: "zoom"; value: root.pageZoom; when: loader.item !== null }
         Binding { target: loader.item; property: "webScale"; value: root.textScale; when: loader.item !== null }
         Binding { target: loader.item; property: "over"; value: root.over; when: loader.item !== null }
+        Binding { target: loader.item; property: "webAt"; value: root.webAt; when: loader.item !== null }
         onStatusChanged: if (status === Loader.Error) root.nativePages.fail("mobile stage failed to load")
     }
 }

@@ -1667,6 +1667,8 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
         'danmaku.opacity',
         'danmaku.displayarea'
     ]);
+    // The players of phones and tablets draw the danmaku themselves and take these at once.
+    if (window.tigerestAndroidApi || window.tigerestIPadApi) for (const path of [...restartSettings]) if (/^danmaku\.|\.enableDanmaku$/.test(path)) restartSettings.delete(path);
     // On the desktop the mpv.conf editor owns these: the quality preset, the
     // profile parameters and the playback options are lines of that file.
     // Android and iPad keep the plain settings, which they apply themselves.
