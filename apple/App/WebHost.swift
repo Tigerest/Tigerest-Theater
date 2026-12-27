@@ -14,6 +14,10 @@ import AppleCore
     private var tasks: [Int: Task<Void, Never>] = [:]
     private var active: Bool
     private var backgrounded = false
+    /// The library, or the page's settings window over a video.
+    private var pageTakesBack: Bool { !libraryPaused || model.player.settingsShown && !backgrounded }
+    /// The page has begun to show: a server that sends only its interface elsewhere must not lose one that works.
+    var shown: Bool { committed }
     var libraryPaused: Bool { backgrounded || model.player.presented }
     private var queuedRequests: [BridgeRequest] = []
     private var selectionCompletion: CheckedContinuation<Void, Error>?
@@ -104,7 +108,7 @@ import AppleCore
     """
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let x = touch.location(in: container).x
-        return active && !libraryPaused && x >= 0 && x < container.safeAreaInsets.left + 16
+        return active && pageTakesBack && x >= 0 && x < container.safeAreaInsets.left + 16
     }
     /// Also a list of the page that scrolls sideways (the schedule) waits until the edge gesture has
     /// failed: WebKit gives each its own scroll view inside the page's.
@@ -122,7 +126,7 @@ import AppleCore
         return velocity.x > abs(velocity.y)
     }
     @objc private func swipeBack(_ gesture: UIPanGestureRecognizer) {
-        guard active, !libraryPaused, gesture.state == .ended, let host = gesture.view else { return }
+        guard active, pageTakesBack, gesture.state == .ended, let host = gesture.view else { return }
         let moved = gesture.translation(in: host), speed = gesture.velocity(in: host)
         guard moved.x > abs(moved.y), moved.x > 60 || speed.x > 500 else { return }
         if pages.back() { return }
@@ -155,12 +159,13 @@ import AppleCore
         // A video ends typing; leaving the app for a password or a code does not.
         if presented { view.endEditing(true) }
         pages.setPaused(presented || backgrounded)
-        if !presented { refreshPageMode() }
+        if !presented, !openLostPage() { refreshPageMode() }
     }
     func backgroundChanged(_ value: Bool) {
         guard value != backgrounded else { return }
         backgrounded = value
         pages.setPaused(libraryPaused)
+        if !value { _ = openLostPage() }
     }
     private func refreshPageMode() {
         guard active, model.web === self, !model.player.presented, let address = model.server,
@@ -346,18 +351,29 @@ import AppleCore
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     private var lastTermination = -Double.infinity
-    /// iOS takes the page's process when memory is short, mostly behind another app. That is no fault of
-    /// the network: the page the viewer was on is opened again, and only a second end soon after is told.
+    private var lostAt: URL?
+    /// iOS takes the page's process when memory is short, mostly behind another app or a video. That is no
+    /// fault of the network: the page the viewer was on is opened again once it is to be seen, and only a
+    /// second end soon after is told.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         let now = ProcessInfo.processInfo.systemUptime, before = lastTermination
         lastTermination = now
         let place = webView.url
+        if active { model.player.pageGone() }
         resetPage()
-        guard active, now - before > 30, let address = model.server, let place, Self.origin(place) == address.origin else {
-            failed(URLError(.networkConnectionLost)); return
-        }
-        model.diagnostics.record("warning", "The page's process ended; opening the page again")
+        guard active, let address = model.server, let place, Self.origin(place) == address.origin else { failed(URLError(.networkConnectionLost)); return }
+        model.diagnostics.record("warning", "The page's process ended")
+        guard !libraryPaused else { lostAt = place; return }
+        guard now - before > 30 else { failed(URLError(.networkConnectionLost)); return }
         open(address, target: place)
+    }
+    private func openLostPage() -> Bool {
+        guard let place = lostAt, active, !libraryPaused, let address = model.server else { return false }
+        lostAt = nil
+        guard Self.origin(place) == address.origin else { return false }
+        // Music has its controls on the page, and the new one would know nothing of it.
+        if model.player.active { model.player.stop(notify: false) }
+        open(address, target: place); return true
     }
     private func failed(_ error: Error) {
         if !active { completeSelection(.failure(error)); return }

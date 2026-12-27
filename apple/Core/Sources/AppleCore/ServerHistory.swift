@@ -103,6 +103,12 @@ public enum ServerHistory {
         try validate(result)
         return result
     }
+    /// The server of `old` answers at `address` now (its host sends http to https): it stands once, under its name.
+    public static func moved(_ text: String, mode: String, from old: String, to address: String, at: Double = Date().timeIntervalSince1970 * 1000, current: Current? = nil) throws -> String {
+        let before = list(text, current: current).first { $0.key == old }
+        let result = try remember(text, mode: mode, address: address, at: at, replacing: old, current: current)
+        return annotate(result, mode: mode, address: address, name: before?.name, kind: before?.kind, serverId: before?.serverId)
+    }
     public static func annotate(_ text: String, mode: String, address: String, name: String?, kind: String?, serverId: String?) -> String {
         guard let key = key(mode: mode, address: address) else { return text }
         var records = parse(text)

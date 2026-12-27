@@ -96,6 +96,32 @@ import Testing
     #expect(ServerTrack.audio(media).isEmpty)
     #expect(ServerTrack.audio(.object(["audioStreams":.array([.object(["index":.number(1),"title":.string("")])])]))==[ServerTrack(id:1,title:"音轨")])
 }
+@Test func theTrackInUseIsFoundInTheServersList() {
+    func track(_ type: String,_ id: Double,selected: Bool = false,file: String? = nil) -> JSONValue {
+        .object(["type":.string(type),"id":.number(id),"selected":.bool(selected),"external":.bool(file != nil),"external-filename":file.map(JSONValue.string) ?? .null])
+    }
+    let audio=[ServerTrack(id:1,title:"日语"),ServerTrack(id:2,title:"国语")],subs=[ServerTrack(id:3,title:"简"),ServerTrack(id:9,title:"外挂")]
+    let two=[track("video",1,selected:true),track("audio",1),track("audio",2,selected:true),track("sub",1,selected:true)]
+    #expect(ServerTrack.current(audio,type:"audio",tracks:two)==2)
+    #expect(ServerTrack.track(1,of:audio,type:"audio",tracks:two)==1)
+    #expect(ServerTrack.current(audio,type:"audio",tracks:[track("audio",1,selected:true)])==nil) // a transcode has one of the two
+    #expect(ServerTrack.track(2,of:audio,type:"audio",tracks:[track("audio",1,selected:true)])==nil)
+    #expect(ServerTrack.current(subs,type:"sub",tracks:two)==nil) // one of the listed is a file beside it, which one is not said
+    let beside=[track("sub",1),track("sub",2,selected:true,file:"https://s.example/emby/Videos/7/a1/Subtitles/9/Stream.srt?api_key=x")]
+    #expect(ServerTrack.current(subs,type:"sub",tracks:beside)==9)
+    #expect(ServerTrack.current(subs,type:"sub",tracks:[track("sub",1,selected:true,file:"file:///a/Subtitles/12/b.srt")])==nil)
+    #expect(ServerTrack.current(audio,type:"audio",tracks:[])==nil)
+}
+@Test func typedSecondsTakeTheMarksOfAChineseKeyboard() {
+    for (text,value) in [("1.5",1.5),("1。5",1.5),("1，5",1.5),("－２．５",-2.5),(" -3 ",-3),("0",0),("—1",-1)] { #expect(PlaybackContract.typedSeconds(text,limit:600)==value,"\(text)") }
+    for text in ["700","-601","","一","1.2.3","nan","inf"] { #expect(PlaybackContract.typedSeconds(text,limit:600)==nil,"\(text)") }
+}
+@Test func onlyEpisodesAreNumbered() {
+    #expect(PlaybackContract.title(.object(["Type":.string("Episode"),"SeriesName":.string("雨停之前"),"ParentIndexNumber":.number(1),"IndexNumber":.number(3),"Name":.string("回信")]))=="雨停之前 · S1 E3 · 回信")
+    #expect(PlaybackContract.title(.object(["Type":.string("Audio"),"ParentIndexNumber":.number(1),"IndexNumber":.number(5),"Name":.string("歌名")]))=="歌名")
+    #expect(PlaybackContract.title(.object(["Type":.string("Movie"),"Name":.string(" 电影 ")]))=="电影")
+    #expect(PlaybackContract.title(.null)==nil)
+}
 @Test func danmakuSaysWhatThereIsToShow() {
     typealias S=DanmakuSummary.Source
     let one=S(title:"弹弹play",count:120,enabled:true),off=S(title:"文件",count:8,enabled:false)

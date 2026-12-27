@@ -74,8 +74,9 @@ import AppleCore
             case "takeServerSelectionError": return .bool(model.takeServerSelectionError())
             case "openServerSettings": model.openServerSettings(); return .null
             case "openQualitySettings": model.showQuality = true; return .null
-            case "openProfiles": model.showProfiles = true; return .null
-            case "openOfflineLibrary": model.showOffline = true; return .null
+            // Asked for from the settings over a video: it waits for the sheet as it did for the settings.
+            case "openProfiles": if model.player.presented { model.player.turnAway() }; model.showProfiles = true; return .null
+            case "openOfflineLibrary": if model.player.presented { model.player.turnAway() }; model.showOffline = true; return .null
             case "systemInformation": return .object(["platform": .string("ipad"), "version": .string(UIDevice.current.systemVersion)])
             case "openExternalUrl":
                 guard let text = arg(0).string, let url = URL(string: text), ["https", "http"].contains(url.scheme), url.user == nil, url.password == nil else { throw CoreError.invalidAddress }

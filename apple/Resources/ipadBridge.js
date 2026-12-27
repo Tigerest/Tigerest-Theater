@@ -73,7 +73,7 @@
     if(settings)return true;
     const session=settings=new AbortController();
     const closed=()=>{if(settings!==session)return;this.close();bridge.api.player.setVideoOnlyMode(true);};
-    global.tigerestMountSettings(null,section||null,null,session.signal,{onClose:closed}).then(panel=>{if(!panel)closed();},error=>{console.warn('播放器设置打不开',error);closed();});
+    global.tigerestMountSettings(null,section||null,null,session.signal,{onClose:closed,nativeBack:true}).then(panel=>{if(!panel)closed();},error=>{console.warn('播放器设置打不开',error);closed();});
     return true;
    },
    close(){const session=settings;settings=null;session?.abort();}

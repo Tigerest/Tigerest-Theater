@@ -58,6 +58,12 @@ import AppleCore
             if let self, self.pausedSince != nil { self.roomWaits = waits as? Bool ?? false }
         }
     }
+    /// What was last asked of the page from the player's lists, for the mark beside the row in use.
+    @Published private(set) var askedAudio: Int?
+    @Published private(set) var askedSubtitle: Int?
+    @Published private(set) var askedBitrate: Int?
+    private var priorBitrate: Int?
+    @Published private(set) var pageLost = false
     /// The page's settings window is open over the paused video, which waits behind it.
     @Published private(set) var settingsShown = false
     /// Shown once per media when the VO reports its target colorspace.
@@ -125,8 +131,10 @@ import AppleCore
         switch method {
         case "load":
             guard let url = arg(0).string else { throw CoreError.invalidAddress }; try validateMedia(url)
-            stop(notify: false)
-            metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? Self.fullTitle(metadata["metadata"]) ?? "正在播放"
+            stop(notify: false); pageLost = false
+            // The same item in another quality keeps the tracks that were asked for; another one is the page's to say.
+            if metadata["metadata"]["Id"] != arg(2)["metadata"]["Id"] || ServerTrack.begun(arg(2)["media"], audio: true) != nil { askedAudio = nil; askedSubtitle = nil }
+            metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? PlaybackContract.title(metadata["metadata"]) ?? "正在播放"
             let session = AVAudioSession.sharedInstance()
             // Playback already permits AirPlay/A2DP. Their explicit options are for
             // playAndRecord and produce paramErr (-50) on physical iPads.
@@ -172,7 +180,7 @@ import AppleCore
         case "setIntroSkip":
             guard presented, model.offlinePlayback == nil else { return .bool(false) }
             let target = intro.set(arg(0), time: introTime)
-            applyIntro(target)
+            if applyIntro(target) { say("已跳过片头", seconds: 2) }
         case "showMessage":
             guard let text = arg(0).string, text.utf8.count <= 8192 else { throw CoreError.invalidRequest }
             // Argument-array command: room/member text cannot become an mpv command.
@@ -223,8 +231,10 @@ import AppleCore
         case "streamSwitch": break
         case "setVideoOnlyMode": if arg(0).bool == true, settingsShown { settingsShown = false; turnBack() }   // the page's settings window has closed
         case "mpvDiagnostics": return diagnostics()
-        case "notifyMetadata": if let text = Self.fullTitle(arg(0)) { title = text }; updateNowPlaying()
-        case "notifyStreamingBitrateResult": say(arg(1).bool == true ? "画质已切换" : "画质切换失败")
+        case "notifyMetadata": if let text = PlaybackContract.title(arg(0)) { title = text }; updateNowPlaying()
+        case "notifyStreamingBitrateResult":
+            if arg(1).bool != true { askedBitrate = priorBitrate }
+            say(arg(1).bool == true ? "画质已切换" : "画质切换失败")
         default:
             guard ["notifyShuffleChange", "notifyRepeatChange", "notifyFullscreenChange", "notifyRateChange", "notifyQueueChange", "notifyPlaybackStop", "notifyDurationChange", "notifyPlaybackState", "notifyPosition", "notifySeek"].contains(method) else { throw CoreError.invalidRequest }
             updateNowPlaying()
@@ -247,11 +257,11 @@ import AppleCore
               let time = Double(engine.string("time-pos")), time.isFinite else { return nil }
         return time
     }
-    private func applyIntro(_ target: Double?) {
+    @discardableResult private func applyIntro(_ target: Double?) -> Bool {
         if showSkipIntro != intro.button { showSkipIntro = intro.button }
-        guard let target, presented else { return }
-        do { try dispatch("seekTo", [.number(target * 1000)]) }
-        catch { say("跳过片头失败") }
+        guard let target, presented else { return false }
+        do { try dispatch("seekTo", [.number(target * 1000)]); return true }
+        catch { say("跳过片头失败"); return false }
     }
     func skipIntro() {
         guard !locked, showSkipIntro, let time = introTime else { return }
@@ -319,8 +329,7 @@ import AppleCore
         justLoaded = false
         if loaded, resumeAskedAt == nil, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
             let target = restarted ? intro.restarted(clock) : intro.decide(clock)
-            applyIntro(target)
-            if target != nil { say("已跳过片头", seconds: 2) }
+            if applyIntro(target) { say("已跳过片头", seconds: 2) }
         }
         emit("positionUpdate", [.number(position * 1000)]); emit("buffering", [.number(buffering ? 0 : 100)])
         if loaded, !dynamicRangeReported {
@@ -434,15 +443,26 @@ import AppleCore
             if (opened as? Bool) == true { self.settingsShown = true } else { self.turnBack(); self.say("设置暂时打不开，请退出播放后再试") }
         }
     }
-    /// The show, the number and the name, as on Android: a name alone is often just 第 3 集.
-    private static func fullTitle(_ item: JSONValue) -> String? {
-        let number = item["IndexNumber"].number.flatMap { Int(exactly: $0) }, season = item["ParentIndexNumber"].number.flatMap { Int(exactly: $0) } ?? 1
-        let parts = [item["SeriesName"].string, number.map { "S\(season) E\($0)" }, item["Name"].string].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// Tracks of the server's list are asked of the page: it knows the address or the place in the file, whether
+    /// that takes another stream, and keeps the choice for another quality and the next episode. -1: no subtitle.
+    func selectServerAudio(_ index: Int) { askedAudio = index; model.bridge.emit("player", "audioStreamRequested", [.number(Double(index))]) }
+    func selectServerSubtitle(_ index: Int) {
+        askedSubtitle = index
+        // Also at once, and where the page believes that none is on: a file the viewer brought is mpv's alone.
+        if index < 0 { _ = try? dispatch("setSubtitleStream", [.number(-1)]) }
+        model.bridge.emit("player", "subtitleStreamRequested", [.number(Double(index))])
     }
-    /// A subtitle of the server's list: the page knows its address or its place in the file.
-    func selectServerAudio(_ index: Int) { model.bridge.emit("player", "audioStreamRequested", [.number(Double(index))]) }
-    func selectServerSubtitle(_ index: Int) { model.bridge.emit("player", "subtitleStreamRequested", [.number(Double(index))]) }
+    func selectBitrate(_ value: Int) { priorBitrate = askedBitrate; askedBitrate = value; model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(value))]) }
+    /// Subtitles from a file of the viewer's, listed under its own name.
+    func addSubtitle(_ file: URL, name: String) throws {
+        try validateMedia(file.absoluteString); try engine?.command(["sub-add", file.absoluteString, "select", name]); askedSubtitle = nil
+    }
+    /// iOS has taken the page's process. Its settings window over the video is gone with it, and what it would
+    /// choose, mpv chooses from its own tracks until the next video.
+    func pageGone() {
+        if active { pageLost = true }
+        if settingsShown { settingsShown = false; turnBack() }
+    }
     /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {

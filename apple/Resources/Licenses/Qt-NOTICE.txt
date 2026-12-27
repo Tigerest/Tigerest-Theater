@@ -11,4 +11,5 @@ docs/apple/INSTALL.md of the client's source:
 https://github.com/Tigerest/Tigerest-Theater
 Qt-third-party.txt lists the code by others inside Qt (FreeType, HarfBuzz, PCRE2,
 libpng, libjpeg-turbo, MD4C, double-conversion and more) with its copyright notices
-and licences.
+and licences. That list was drawn up from the Android build of the same Qt; what the
+builds for Apple's systems have besides is in Qt-Apple-third-party.txt.

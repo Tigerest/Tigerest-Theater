@@ -58,6 +58,7 @@ struct PlayerView: View {
     /// A portrait phone: rows that fit a landscape screen have to be split or tightened.
     private var narrow: Bool { widthClass == .compact && heightClass == .regular }
     /// A landscape phone has its camera in the middle of one side.
+    private var low: Bool { heightClass == .compact }
     private var sideMargin: CGFloat { narrow ? 16 : heightClass == .compact ? 62 : 28 }
     private func act(_ method: String, _ args: [JSONValue] = []) { do { try player.dispatch(method, args) } catch { player.say("播放操作未完成") } }
     private var playbackTime: some View {
@@ -69,9 +70,9 @@ struct PlayerView: View {
     private static let bitrates = [0, 40_000_000, 25_000_000, 15_000_000, 8_000_000, 4_000_000]
     private var speedText: String { String(format: "%.3g×", player.rate) }
     /// One button of the bar and what it opens.
-    private func panelButton<Content: View>(_ id: PlayerPanel, _ title: String, _ symbol: String, disabled: Bool = false, height: CGFloat = 440,
+    private func panelButton<Content: View>(_ id: PlayerPanel, _ title: String, _ symbol: String, _ size: PlayerActionLabel.Size, disabled: Bool = false, height: CGFloat = 440,
                                             @ViewBuilder content: @escaping () -> Content) -> some View {
-        Button { panel = id } label: { PlayerActionLabel(title: title, symbol: symbol, fills: narrow) }
+        Button { panel = id } label: { PlayerActionLabel(title: title, symbol: symbol, size: size) }
             .disabled(disabled).opacity(disabled ? 0.35 : 1)
             .popover(isPresented: Binding(get: { panel == id }, set: { if !$0, panel == id { panel = nil } })) {
                 NavigationStack { content() }
@@ -92,32 +93,53 @@ struct PlayerView: View {
         }.buttonStyle(.plain).accessibilityIdentifier("player.skipIntro")
     }
     private var waiting: Bool { player.buffering || player.seekingSlowly }
-    @ViewBuilder private var playbackActions: some View {
-        panelButton(.queue, "选集", "list.bullet", disabled: player.queue.isEmpty) {
+    private var clock: some View {
+        HStack(spacing: 10) {
+            playbackTime
+            if abs(player.rate - 1) > 0.001 { Text(speedText).monospacedDigit().lineLimit(1).accessibilityLabel("播放速度 \(speedText)") }
+        }
+    }
+    /// The widest form the window has room for. The time is never cut: it says how long the video is.
+    @ViewBuilder private var bar: some View {
+        let grid = VStack(alignment: .leading, spacing: 10) {
+            clock
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) { playbackActions(.fills) }
+        }
+        if narrow { grid } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { clock.fixedSize(); Spacer(minLength: 8); playbackActions(.full) }
+                HStack(spacing: 8) { clock.fixedSize(); Spacer(minLength: 8); playbackActions(.words) }
+                HStack(spacing: 4) { clock.fixedSize(); Spacer(minLength: 4); playbackActions(.small) }
+                if low { ScrollView(.horizontal) { HStack(spacing: 4) { clock.fixedSize(); playbackActions(.small) } }.scrollIndicators(.hidden) } else { grid }
+            }
+        }
+    }
+    @ViewBuilder private func playbackActions(_ size: PlayerActionLabel.Size) -> some View {
+        panelButton(.queue, "选集", "list.bullet", size, disabled: player.queue.isEmpty) {
             PlayerChoiceList(title: "选集", choices: player.queue.compactMap { item in
                 item["PlaylistItemId"].string.map { id in PlayerChoice(id: id, title: queueLabel(item), chosen: id == player.currentID) { if id != player.currentID { player.selectQueueItem(id) } } }
             }, done: close)
         }
-        Button { showDanmaku = true } label: { PlayerActionLabel(title: "弹幕", symbol: "text.bubble", fills: narrow) }
-        panelButton(.speed, "倍速", "speedometer") {
+        Button { showDanmaku = true } label: { PlayerActionLabel(title: "弹幕", symbol: "text.bubble", size: size) }
+        panelButton(.speed, "倍速", "speedometer", size) {
             PlayerChoiceList(title: "播放速度", choices: Self.speeds.map { rate in
                 PlayerChoice(id: String(rate), title: String(format: "%g×", rate), chosen: abs(rate - player.rate) < 0.01) { act("setPlaybackRate", [.number(rate * 1000)]) }
             }, done: close)
         }
-        panelButton(.subtitles, "字幕", "captions.bubble") {
+        panelButton(.subtitles, "字幕", "captions.bubble", size) {
             PlayerChoiceList(title: "字幕", choices: subtitleChoices, done: close)
         }
-        panelButton(.audio, "音轨", "waveform", height: 300) {
+        panelButton(.audio, "音轨", "waveform", size, height: 300) {
             PlayerChoiceList(title: "音轨", empty: "没有可以选择的音轨", choices: audioChoices, done: close)
         }
-        panelButton(.more, "更多", "ellipsis", height: 380) { more }
+        panelButton(.more, "更多", "ellipsis", size, height: 380) { more }
     }
     private var more: some View {
         List {
             if player.model.offlinePlayback == nil {
                 NavigationLink("画质") {
                     PlayerChoiceList(title: "播放画质", choices: Self.bitrates.map { bitrate in
-                        PlayerChoice(id: String(bitrate), title: bitrate == 0 ? "自动" : "\(bitrate / 1_000_000) Mbps", chosen: false) { player.model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(bitrate))]) }
+                        PlayerChoice(id: String(bitrate), title: bitrate == 0 ? "自动" : "\(bitrate / 1_000_000) Mbps", chosen: bitrate == player.askedBitrate) { player.selectBitrate(bitrate) }
                     }, done: close)
                 }
             }
@@ -131,21 +153,26 @@ struct PlayerView: View {
     }
     private func row(_ title: String) -> some View { Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
     /// The server's list where the page gave one: it has the files beside the video, too, which mpv
-    /// knows only once they are loaded. Else what mpv found in the file.
+    /// knows only once they are loaded. Else, or once the page is gone, what mpv found in the file.
     private var subtitleChoices: [PlayerChoice] {
-        let selected = player.tracks.contains { $0["type"].string == "sub" && $0["selected"].bool == true }
-        let off = PlayerChoice(id: "off", title: "关闭字幕", chosen: !selected) { act("setSubtitleStream", [.number(-1)]) }
-        let served = ServerTrack.subtitles(player.metadata["media"])
-        if served.isEmpty { return [off] + trackChoices("sub", method: "setSubtitleStream") }
+        let served = player.pageLost ? [] : ServerTrack.subtitles(player.metadata["media"])
+        let selected = player.tracks.first { $0["type"].string == "sub" && $0["selected"].bool == true }
         // Files the viewer brought are mpv's alone.
-        let own = player.tracks.filter { $0["type"].string == "sub" && $0["external-filename"].string?.hasPrefix("file:") == true }
-        return [off] + served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: false) { player.selectServerSubtitle(stream.id) } }
-            + own.enumerated().map { trackChoice($1, $0, "setSubtitleStream", name: "导入的字幕") }
+        func brought(_ track: JSONValue) -> Bool { track["type"].string == "sub" && track["external-filename"].string?.hasPrefix("file:") == true }
+        let current = selected.map(brought) == true ? nil
+            : player.askedSubtitle ?? ServerTrack.begun(player.metadata["media"], audio: false) ?? ServerTrack.current(served, type: "sub", tracks: player.tracks)
+        let off = PlayerChoice(id: "off", title: "关闭字幕", chosen: served.isEmpty ? selected == nil : current == -1 || current == nil && selected == nil) {
+            if served.isEmpty { act("setSubtitleStream", [.number(-1)]) } else { player.selectServerSubtitle(-1) }
+        }
+        if served.isEmpty { return [off] + trackChoices("sub", method: "setSubtitleStream") }
+        return [off] + served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: stream.id == current) { player.selectServerSubtitle(stream.id) } }
+            + player.tracks.filter(brought).enumerated().map { trackChoice($1, $0, "setSubtitleStream", name: "导入的字幕") }
     }
     private var audioChoices: [PlayerChoice] {
-        let served = ServerTrack.audio(player.metadata["media"])
+        let served = player.pageLost ? [] : ServerTrack.audio(player.metadata["media"])
+        let current = player.askedAudio ?? ServerTrack.begun(player.metadata["media"], audio: true) ?? ServerTrack.current(served, type: "audio", tracks: player.tracks)
         return served.isEmpty ? trackChoices("audio", method: "setAudioStream")
-            : served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: false) { player.selectServerAudio(stream.id) } }
+            : served.map { stream in PlayerChoice(id: "server-\(stream.id)", title: stream.title, chosen: stream.id == current) { player.selectServerAudio(stream.id) } }
     }
     private func trackChoices(_ type: String, method: String) -> [PlayerChoice] {
         player.tracks.filter { $0["type"].string == type }.enumerated().map { trackChoice($1, $0, method, name: type == "audio" ? "音轨" : "字幕") }
@@ -173,14 +200,6 @@ struct PlayerView: View {
             PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
             #endif
             if waiting && !player.settingsShown && (!controls || player.locked) { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
-            if !dynamicRangeNotice.isEmpty {
-                Text(dynamicRangeNotice).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 72).padding(.leading, 24).allowsHitTesting(false)
-                    .transition(.opacity).accessibilityIdentifier("dynamicRangeNotice")
-            }
             if !gestureMessage.isEmpty {
                 Text(gestureMessage).font(.title3.monospacedDigit()).multilineTextAlignment(.center)
                     .padding(20).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
@@ -191,7 +210,8 @@ struct PlayerView: View {
             // Also out of reach of VoiceOver while the settings cover the player.
             if controls && !player.locked && !player.settingsShown {
                 LinearGradient(colors: [.black.opacity(0.6), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
-                VStack(spacing: 20) {
+                // Laid over the picture, never beside it: controls taller than the screen would make the picture grow with them.
+                Color.clear.overlay { VStack(spacing: low ? 12 : 20) {
                     HStack {
                         if !player.locked { Button { act("stop"); player.orientation.end(now: true) } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
                         Spacer()
@@ -217,28 +237,16 @@ struct PlayerView: View {
                                 if waiting { PlayerLoadingLine(opening: player.opening, tint: Color(accentHex: player.accent.accent)).offset(y: 40) }
                             }
                         Spacer()
-                        if skipOffered { HStack { Spacer(); skipButton } }
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
                             .tint(Color(accentHex: player.accent.accent))
-                        // A portrait phone has no room for the time beside the buttons;
-                        // an overflowing row would also widen the video surface.
-                        let clock = HStack(spacing: 10) {
-                            playbackTime
-                            if abs(player.rate - 1) > 0.001 { Text(speedText).monospacedDigit().accessibilityLabel("播放速度 \(speedText)") }
-                        }
-                        if narrow {
-                            VStack(alignment: .leading, spacing: 10) {
-                                clock
-                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) { playbackActions }
-                            }.font(.callout)
-                        } else {
-                            HStack(spacing: 8) { clock; Spacer(minLength: 8); playbackActions }.font(.callout)
-                        }
+                            // Above its right end and outside the column's height, which a phone lying down has none to spare of.
+                            .overlay(alignment: .topTrailing) { if skipOffered { skipButton.alignmentGuide(.top) { $0[.bottom] + 4 } } }
+                        bar.font(.callout)
                         DanmakuPlaybackStatus(repository: player.model.danmaku)
                     }
-                }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow ? 16 : 28).padding(.horizontal, sideMargin)
+                }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow || low ? 16 : 28).padding(.horizontal, sideMargin) }
             }
-            PlayerMessages(player: player, danmaku: player.model.danmaku, danmakuShownInBar: controls && !player.locked)
+            PlayerMessages(player: player, danmaku: player.model.danmaku, corner: dynamicRangeNotice, danmakuShownInBar: controls && !player.locked)
             // With the controls it stands among them, above the progress bar it would otherwise lie on.
             if skipOffered && !controls {
                 skipButton.padding(.trailing, sideMargin).padding(.bottom, 48)
@@ -265,6 +273,8 @@ struct PlayerView: View {
             .onChange(of: player.performanceNotice) { _, text in showCornerNotice(text, seconds: 7) }
             .onDisappear { unlockTask?.cancel(); hideTask?.cancel(); feedbackTask?.cancel(); dynamicRangeTask?.cancel(); player.endTemporarySpeed() }
             .onChange(of: [seeking, showTutorial, showDanmaku, panel != nil, importSubtitle, player.settingsShown]) { _, _ in scheduleHide() }
+            // The bar takes another form: a list that hangs on one of its buttons goes with it.
+            .onChange(of: [narrow, low]) { _, _ in panel = nil }
             .onChange(of: player.locked) { _, locked in
                 feedbackTask?.cancel(); gestureMessage = ""
                 if locked { revealUnlock() } else { unlockTask?.cancel(); unlockVisible = false }
@@ -301,7 +311,7 @@ struct PlayerView: View {
                     let directory = player.model.profiles.directory.appending(path: "Imported"); try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     let target = directory.appending(path: UUID().uuidString + "." + source.pathExtension)
                     try FileManager.default.copyItem(at: source, to: target)
-                    act("setSubtitleStream", [.string("#," + target.absoluteString)])
+                    try player.addSubtitle(target, name: source.lastPathComponent)
                 } catch { player.say("字幕导入失败，请检查文件格式") }
             }
     }

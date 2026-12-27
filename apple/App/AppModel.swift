@@ -19,7 +19,10 @@ import AppleCore
     func say(_ text: String) {
         passingTask?.cancel(); passing = text
         passingTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            // VoiceOver turns to the page the player leaves behind and would cut a word said at once.
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            UIAccessibility.post(notification: .announcement, argument: text)
+            do { try await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 11 : 5)) } catch { return }
             self?.passing = nil
         }
     }
@@ -123,7 +126,12 @@ import AppleCore
             try await host.loadForSelection(address, mode: mode, target: target)
             try Task.checkCancellation()
             guard profile == profiles.currentID, selection == selectionID else { throw CancellationError() }
-            let history = try suppliedHistory ?? ServerHistory.remember(settings.get("main", "knownServers").string ?? "", mode: mode, address: address.baseURL.absoluteString, replacing: replacing, current: previous)
+            // Sent on from http to https of its host, a server stands in the list once, under its name.
+            let typed = input.trimmingCharacters(in: .whitespacesAndNewlines), known = settings.get("main", "knownServers").string ?? ""
+            let asked = ServerHistory.key(mode: mode, address: typed.contains("://") ? typed : "http://" + typed)
+            let moved = replacing == nil && asked != nil && asked != ServerHistory.key(mode: mode, address: address.baseURL.absoluteString) ? asked : nil
+            let history = try suppliedHistory ?? (moved.map { try ServerHistory.moved(known, mode: mode, from: $0, to: address.baseURL.absoluteString, current: previous) }
+                ?? ServerHistory.remember(known, mode: mode, address: address.baseURL.absoluteString, replacing: replacing, current: previous))
             try settings.setServerConnection(address, mode: mode, history: history.isEmpty ? nil : history)
             // No suspension between persistence and replacement: cancelled or stale
             // documents never write the profile or dispatch native side effects.
@@ -197,7 +205,17 @@ import AppleCore
     /// that cannot reach it ends the attempt early. Only network failures
     /// count; any other answer leaves the decision to the page.
     private func probe(_ server: ServerAddress) async {
-        do { _ = try await checkServer(server.baseURL.absoluteString, timeout: 8) }
+        do {
+            let answers = try await checkServer(server.baseURL.absoluteString, timeout: 8)
+            // Its host sends to https by now, which the page's own origin check refuses: the saved address goes there, too.
+            guard answers.origin != server.origin, !Task.isCancelled, self.server?.origin == server.origin, !web.shown else { return }
+            web.view.stopLoading(); connectionFailure = nil; loading = true
+            do { try await connect(server.baseURL.absoluteString, mode: "custom") }
+            catch {
+                guard !Task.isCancelled, !(error is CancellationError), self.server?.origin == server.origin else { return }
+                serverSelectionError = false; loading = false; connectionFailure = ServerCheck.words(error)
+            }
+        }
         catch {
             let unreachable: [URLError.Code] = [.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
             guard !Task.isCancelled, let code = (error as? URLError)?.code, unreachable.contains(code),

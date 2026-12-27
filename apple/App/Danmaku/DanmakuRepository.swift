@@ -287,9 +287,15 @@ import CryptoKit
     func select(_ episode: JSONValue, work: JSONValue, share: Bool) async throws {
         guard episode["_playback"].number==Double(playbackGeneration),work["_playback"].number==Double(playbackGeneration),
               episode["_bangumi"].string==scalar(work["bangumiId"]),episode["_server"].string != nil,episode["_server"]==work["_server"] else { throw CancellationError() }
-        generation &+= 1; job?.cancel()
+        generation &+= 1; job?.cancel(); matching = false
         try host.setSetting("mpv","enableDanmaku",.bool(true));enabled=true
         let token = generation, id = scalar(episode["episodeId"])
+        announce("正在载入选择的弹幕…"); matching = true
+        defer { if token == generation { matching = false } }
+        do { try await loadSelected(episode, work: work, share: share, token: token, id: id) }
+        catch { if token == generation { announce("弹幕加载失败，请重新选择或稍后再试") }; throw error }
+    }
+    private func loadSelected(_ episode: JSONValue, work: JSONValue, share: Bool, token: UInt64, id: String) async throws {
         if work["_extra"] != .null,let url=episode["_url"].string {
             _ = try await loadExternal(url,token:token);return
         }

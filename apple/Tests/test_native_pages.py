@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -32,6 +33,14 @@ def inspect_fixture(arch, platform, undefined="                 (undefined) exte
 
 
 class NativePagesTests(unittest.TestCase):
+    def setUp(self):
+        # A kit named in the shell, as INSTALL.md has it, must not start a real build from a test.
+        shell = patch.dict(os.environ)
+        shell.start()
+        self.addCleanup(shell.stop)
+        for name in ("QT_IOS_ROOT", "QT_HOST_PATH"):
+            os.environ.pop(name, None)
+
     def test_exported_sources_never_use_parent_checkout(self):
         with tempfile.TemporaryDirectory() as directory, patch("sync_resources.subprocess.check_output") as git:
             root = Path(directory)
@@ -57,7 +66,7 @@ class NativePagesTests(unittest.TestCase):
                        "wallModel", "workModel", "jellyfinPages", "embySettings", "embycompat"]
             names = [Path(name).stem for name in scripts]
             self.assertEqual([name for name in names if name in ordered], ordered)
-            for name in ("Qt-NOTICE.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt"):
+            for name in ("Qt-NOTICE.txt", "Qt-Apple-third-party.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt"):
                 self.assertIn("licenses/" + name, manifest["files"])
                 self.assertGreater((web / "licenses" / name).stat().st_size, 500)
             for name in scripts:
@@ -181,7 +190,7 @@ class NativePagesTests(unittest.TestCase):
             for name in ["Headers/TigerestPages.h", "Modules/module.modulemap"]:
                 (app / relative / name).unlink()
             scripts = [f"{name}.js" for name in SCRIPTS]
-            notices = ["licenses/" + name for name in ("Qt-NOTICE.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt")]
+            notices = ["licenses/" + name for name in ("Qt-NOTICE.txt", "Qt-Apple-third-party.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt")]
             web = {"scripts": list(scripts), "files": dict.fromkeys(scripts + ["mobilePages.js"] + notices)}
             args = (app, "App", [relative + "/TigerestPages"], web)
             with patch.object(package_ipa, "inspect_binary", return_value="App:\n"):

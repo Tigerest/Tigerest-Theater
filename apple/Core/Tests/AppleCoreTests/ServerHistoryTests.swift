@@ -83,3 +83,13 @@ import Testing
     #expect(annotated != remembered)
     #expect(ServerHistory.onlyNamesServers(remembered, annotated))
 }
+@Test func aServerThatMovesToHttpsKeepsItsNameAndStandsOnce() throws {
+    var text = try ServerHistory.remember("", mode: "custom", address: "http://emby.example.com/", at: 1)
+    text = ServerHistory.annotate(text, mode: "custom", address: "http://emby.example.com/", name: "家里", kind: "emby", serverId: "abc")
+    let old = try #require(ServerHistory.key(mode: "custom", address: "http://emby.example.com/"))
+    let moved = ServerHistory.parse(try ServerHistory.moved(text, mode: "custom", from: old, to: "https://emby.example.com/", at: 2))
+    #expect(moved.map(\.address) == ["https://emby.example.com/"])
+    #expect(moved.first?.name == "家里" && moved.first?.kind == "emby")
+    let other = ServerHistory.parse(try ServerHistory.remember(text, mode: "custom", address: "https://other.example.com/", at: 2, replacing: old))
+    #expect(other.count == 1 && other.first?.name != "家里", "an address that was edited may be another server: it is not given the name")
+}

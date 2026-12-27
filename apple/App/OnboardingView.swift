@@ -91,11 +91,15 @@ struct OnboardingView: View {
         Text(failure).font(.footnote).foregroundStyle(Look.wrong).padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(Look.wrongGround, in: RoundedRectangle(cornerRadius: 8)).accessibilityIdentifier("连接错误")
     }
+    @ViewBuilder private var more: some View {
+        Button("离线媒体", systemImage: "arrow.down.circle") { cancelConnection(); model.showOffline = true }.frame(minHeight: 44)
+        Button("管理配置档", systemImage: "person.crop.rectangle") { cancelConnection(); model.showProfiles = true }.frame(minHeight: 44)
+    }
     private var actions: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 28) {
-                Button("离线媒体", systemImage: "arrow.down.circle") { cancelConnection(); model.showOffline = true }.frame(minHeight: 44)
-                Button("管理配置档", systemImage: "person.crop.rectangle") { cancelConnection(); model.showProfiles = true }.frame(minHeight: 44)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 28) { more }
+                VStack(spacing: 6) { more }
             }.font(.subheadline).buttonStyle(.plain).foregroundStyle(Look.soft)
             Text("\(UIDevice.current.userInterfaceIdiom == .phone ? "iOS" : "iPadOS") 26+ · \(AppVersion.current)").font(.caption2).foregroundStyle(Look.soft.opacity(0.7))
         }.padding(.top, 26)

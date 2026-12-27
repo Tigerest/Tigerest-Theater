@@ -10,13 +10,15 @@ struct PlayerChoice: Identifiable { let id: String, title: String, chosen: Bool;
 /// The words of the bar on a quiet plate, wide enough for a thumb, as on Android.
 struct PlayerActionLabel: View {
     let title: String, symbol: String
-    var fills = false
+    /// `full`: with a picture; `words`: without; `small`: as wide as a thumb needs; `fills`: a third of the row.
+    enum Size { case full, words, small, fills }
+    var size = Size.full
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).font(.footnote).accessibilityHidden(true)
-            Text(title).lineLimit(1).minimumScaleFactor(0.8)
+            if size == .full || size == .fills { Image(systemName: symbol).font(.footnote).accessibilityHidden(true) }
+            Text(title).lineLimit(1).minimumScaleFactor(size == .fills ? 0.7 : 1).fixedSize(horizontal: size != .fills, vertical: false)
         }
-        .padding(.horizontal, fills ? 6 : 12).frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
+        .padding(.horizontal, size == .fills || size == .small ? 6 : 12).frame(minWidth: 44, maxWidth: size == .fills ? .infinity : nil, minHeight: 44)
         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)).contentShape(RoundedRectangle(cornerRadius: 12))
     }
 }
@@ -68,19 +70,19 @@ struct SubtitleOffsetForm: View {
                 HStack {
                     Button { apply(max(-600, current() - 0.5)) } label: { Image(systemName: "minus").frame(width: 44, height: 44) }.accessibilityLabel("提前 0.5 秒")
                     TextField("秒", text: $text).multilineTextAlignment(.center).keyboardType(.numbersAndPunctuation).focused($typing)
-                        .submitLabel(.done).onSubmit(typed).accessibilityIdentifier("player.subtitleOffset")
+                        .submitLabel(.done).onSubmit { typed() }.accessibilityIdentifier("player.subtitleOffset")
                     Button { apply(min(600, current() + 0.5)) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }.accessibilityLabel("延后 0.5 秒")
                 }.buttonStyle(.borderless)
                 Button("恢复为 0") { typing = false; apply(0) }.disabled(current() == 0)
             } footer: { Text(wrong ? "请输入 -600 到 600 之间的秒数" : "单位是秒。正数让字幕晚一点出现，负数让字幕早一点出现。").foregroundStyle(wrong ? .red : .secondary) }
-        }.playerPanel("字幕偏移", done: done)
+        }.playerPanel("字幕偏移") { if typed() { done() } }   // stays while the number is wrong, and says so
             .onAppear { show(current()) }
             .onChange(of: typing) { _, now in if !now { typed() } }
     }
-    private func typed() {
-        guard let value = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "，", with: ".").replacingOccurrences(of: ",", with: ".")),
-              value.isFinite, (-600...600).contains(value) else { wrong = true; return }
+    @discardableResult private func typed() -> Bool {
+        guard let value = PlaybackContract.typedSeconds(text, limit: 600) else { wrong = true; return false }
         if value != current() { apply(value) } else { show(value) }
+        return true
     }
 }
 
@@ -112,19 +114,26 @@ struct PlayerLoadingLine: View {
 struct PlayerMessages: View {
     @ObservedObject var player: PlaybackController
     @ObservedObject var danmaku: DanmakuRepository
+    /// The picture's format or a hint of the interpolation, in the corner; the messages stand below it.
+    let corner: String
     let danmakuShownInBar: Bool
     @State private var status = ""
     private func pill(_ text: String) -> some View {
         Text(text).font(.subheadline).multilineTextAlignment(.center).lineLimit(3)
-            .padding(.horizontal, 16).padding(.vertical, 10).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 16).padding(.vertical, 10).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 12)).frame(maxWidth: 572)
     }
     var body: some View {
         VStack(spacing: 8) {
+            if !corner.isEmpty {
+                Text(corner).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
+                    .padding(.horizontal, 14).padding(.vertical, 10).background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, alignment: .leading).transition(.opacity).accessibilityIdentifier("dynamicRangeNotice")
+            }
             if let message = player.message { pill(message.text).accessibilityIdentifier("player.message") }
             if !status.isEmpty && !danmakuShownInBar { pill(status).accessibilityIdentifier("danmakuNotice") }
             Spacer()
         }
-        .padding(.top, 76).padding(.horizontal, 24).frame(maxWidth: 620).allowsHitTesting(false)
+        .padding(.top, 72).padding(.horizontal, 24).allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: player.message).animation(.easeOut(duration: 0.2), value: status)
         .task(id: player.message?.id) {
             guard let message = player.message else { return }

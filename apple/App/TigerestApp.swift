@@ -35,8 +35,8 @@ struct RootView: View {
         }
         .sheet(isPresented: $model.showQuality) { QualitySettings(player: model.player) }
         .sheet(isPresented: Binding(get: { model.showConnection && model.server != nil }, set: { model.showConnection = $0 })) { OnboardingView(model: model) }
-        .sheet(isPresented: Binding(get: { model.showOffline && model.server != nil && !model.showConnection }, set: { model.showOffline = $0 })) { OfflineLibraryView(coordinator:model.downloads,model:model) }
-        .sheet(isPresented: Binding(get: { model.showProfiles && model.server != nil && !model.showConnection }, set: { model.showProfiles = $0 })) { ProfileManagerView(model:model) }
+        .sheet(isPresented: Binding(get: { model.showOffline && model.server != nil && !model.showConnection }, set: { model.showOffline = $0 }), onDismiss: { model.player.turnBack() }) { OfflineLibraryView(coordinator:model.downloads,model:model) }
+        .sheet(isPresented: Binding(get: { model.showProfiles && model.server != nil && !model.showConnection }, set: { model.showProfiles = $0 }), onDismiss: { model.player.turnBack() }) { ProfileManagerView(model:model) }
         .alert("操作未完成", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("好") { model.error = nil } } message: { Text(model.error ?? "") }
         .overlay(alignment: .bottom) {
             if let text = model.passing {

@@ -87,7 +87,7 @@ def verify_native_pages(app, executable, binaries, web):
     scripts = [f"{name}.js" for name in SCRIPTS]
     require(web.get("scripts") == scripts and set(scripts + ["mobilePages.js"]) <= web["files"].keys(),
             "Native browsing scripts missing or loaded in the wrong order")
-    require({"licenses/" + name for name in ("Qt-NOTICE.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt")} <= web["files"].keys(),
+    require({"licenses/" + name for name in ("Qt-NOTICE.txt", "Qt-Apple-third-party.txt", "Qt-third-party.txt", "GPLv3.txt", "LGPLv3.txt")} <= web["files"].keys(),
             "Qt's licence notices missing")
 
 

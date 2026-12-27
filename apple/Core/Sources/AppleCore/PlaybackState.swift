@@ -21,6 +21,24 @@ public enum PlaybackContract {
         guard let ms = value.number ?? value.string.flatMap(Double.init), ms.isFinite else { return 3 }
         return min(30, max(0.5, ms / 1000))
     }
+    /// Seconds as a viewer may type them, with the marks of a Chinese keyboard, too; nil outside ±`limit`.
+    public static func typedSeconds(_ text: String, limit: Double) -> Double? {
+        let plain = (text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text).trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "。", with: ".").replacingOccurrences(of: "｡", with: ".").replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "—", with: "-").replacingOccurrences(of: "–", with: "-")
+        guard let value = Double(plain), value.isFinite, abs(value) <= limit else { return nil }
+        return value
+    }
+    /// The show, the number and the name of an episode, as on Android; of anything else, a song with its
+    /// number on a disc too, the name alone.
+    public static func title(_ item: JSONValue) -> String? {
+        func text(_ key: String) -> String? { item[key].string.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+        guard item["Type"].string == "Episode" || text("SeriesName") != nil else { return text("Name") }
+        let season = item["ParentIndexNumber"].number.flatMap { Int(exactly: $0) } ?? 1
+        let number = item["IndexNumber"].number.flatMap { Int(exactly: $0) }.map { "S\(season) E\($0)" }
+        let parts = [text("SeriesName"), number, text("Name")].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
     /// The shape of the file itself. mpv's video-params has an override in it already: judged by that, a 4:3
     /// picture made 16:9 would go back when the settings are applied again.
     public static func sourceAspect(number: (String) -> Double) -> Double {
@@ -51,6 +69,28 @@ public struct ServerTrack: Equatable, Identifiable, Sendable {
     public let title: String
     public static func subtitles(_ media: JSONValue) -> [ServerTrack] { list(media["subtitleStreams"], unnamed: "字幕") }
     public static func audio(_ media: JSONValue) -> [ServerTrack] { list(media["audioStreams"], unnamed: "音轨") }
+    /// The one a video began with, where the page says so (-1: no subtitle). A transcode has one sound track whatever
+    /// the server's number of it, and a subtitle drawn into the picture is none of mpv's.
+    public static func begun(_ media: JSONValue, audio: Bool) -> Int? { media[audio ? "audioStreamIndex" : "subtitleStreamIndex"].number.flatMap { Int(exactly: $0) } }
+    /// The one in use. mpv knows a track of the file by its place among those of its kind and a file beside it by
+    /// the server's address, which names the number. Where neither can be told for sure, none.
+    public static func current(_ listed: [ServerTrack], type: String, tracks: [JSONValue]) -> Int? {
+        let own = tracks.filter { $0["type"].string == type }
+        guard let selected = own.first(where: { $0["selected"].bool == true }) else { return nil }
+        if selected["external"].bool == true {
+            guard let match = selected["external-filename"].string?.firstMatch(of: /\/Subtitles\/(\d+)\//.ignoresCase()), let id = Int(match.1) else { return nil }
+            return listed.contains { $0.id == id } ? id : nil
+        }
+        let inFile = own.filter { $0["external"].bool != true }
+        guard inFile.count == listed.count, let place = inFile.firstIndex(where: { $0["selected"].bool == true }) else { return nil }
+        return listed[place].id
+    }
+    /// The mpv track of one in the list, for when the page that would choose it is gone.
+    public static func track(_ id: Int, of listed: [ServerTrack], type: String, tracks: [JSONValue]) -> Int? {
+        let inFile = tracks.filter { $0["type"].string == type && $0["external"].bool != true }
+        guard inFile.count == listed.count, let place = listed.firstIndex(where: { $0.id == id }) else { return nil }
+        return inFile[place]["id"].number.flatMap { Int(exactly: $0) }
+    }
     private static func list(_ streams: JSONValue, unnamed: String) -> [ServerTrack] {
         (streams.array ?? []).compactMap { stream in
             guard let index = stream["index"].number.flatMap({ Int(exactly: $0) }), index >= 0 else { return nil }

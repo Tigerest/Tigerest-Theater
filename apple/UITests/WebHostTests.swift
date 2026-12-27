@@ -646,6 +646,14 @@ extension WebHostTests {
         let app = openQueueFixture("验证原生播放往返")
         let skip = app.buttons["player.skipIntro"]
         XCTAssertTrue(skip.waitForExistence(timeout: 20), app.debugDescription)
+        // Paused, so the controls are there with it. Together they must fit: controls taller than the
+        // screen made the picture grow beyond it.
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any)["playerVideo"].firstMatch.frame.size, app.frame.size)
+        XCTAssertTrue(app.frame.contains(app.buttons["退出播放"].frame) && app.frame.contains(app.buttons["更多"].frame))
+        XCTAssertFalse(skip.frame.intersects(app.buttons["更多"].frame) || skip.frame.intersects(app.buttons["下一集"].frame))
+        XCTAssertLessThan(skip.frame.maxY, app.sliders.firstMatch.frame.midY - 8, "beside the progress bar, not on it")
+        keep(app, "player-skip-with-controls")
         skip.tap()
         XCTAssertTrue(skip.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["退出播放"].waitForNonExistence(timeout: 15))
@@ -716,10 +724,16 @@ extension WebHostTests {
         keep(app, "server-page-portrait"); Thread.sleep(forTimeInterval: 1)
         XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
         keep(app, "server-page-landscape")
+        // Lying down the two cards stand side by side; on a small phone the rest is reached by scrolling.
+        XCTAssertTrue(own.frame.minX >= 0 && own.frame.maxX <= app.frame.maxX && dedicated.frame.minX >= 0, "\(own.frame) \(dedicated.frame) \(app.frame)")
+        XCTAssertFalse(own.frame.intersects(dedicated.frame))
+        for _ in 0..<4 where !app.buttons["离线媒体"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["离线媒体"].isHittable)
         XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 1.5)
         own.tap()
         XCTAssertTrue(app.textFields["服务器地址"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["连接服务器"].isEnabled, "nothing to connect to yet")
+        for item in [app.textFields["服务器地址"], app.buttons["连接服务器"]] { XCTAssertTrue(app.frame.insetBy(dx: 15, dy: 0).contains(item.frame), "\(item.frame)") }
         keep(app, "server-page-address"); Thread.sleep(forTimeInterval: 1)
         app.buttons["返回选择服务器"].tap()
         XCTAssertTrue(own.waitForExistence(timeout: 5))
@@ -766,6 +780,11 @@ extension WebHostTests {
         }
         choose("字幕", "简体中文 (ASS 外挂)", in: "字幕")
         choose("音轨", "国语 AAC", in: "音轨")
+        // What was chosen is marked; without subtitles says so to the page as well.
+        app.buttons["音轨"].tap()
+        XCTAssertTrue(app.buttons["国语 AAC"].waitForExistence(timeout: 5) && app.buttons["国语 AAC"].isSelected, app.debugDescription)
+        app.buttons["完成"].firstMatch.tap()
+        choose("字幕", "关闭字幕", in: "字幕")
         choose("倍速", "1.5×", in: "播放速度")
         app.buttons["更多"].tap()
         XCTAssertTrue(app.navigationBars["播放选项"].waitForExistence(timeout: 5))
@@ -784,7 +803,11 @@ extension WebHostTests {
         XCTAssertTrue(closing.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.buttons["退出播放"].exists, "the video waits behind the settings")
         keep(app, "player-settings")
-        closing.tap()
+        // The swipe from the left edge leaves them as it does in the library: first the page, then the window.
+        for _ in 0..<3 where !app.buttons["退出播放"].exists {
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).withOffset(CGVector(dx: 8, dy: 0))
+            edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 260, dy: 0))); Thread.sleep(forTimeInterval: 1.2)
+        }
         XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), "closing the settings gives the player back")
         XCUIDevice.shared.orientation = .portrait
         if app.buttons["player.rotate"].exists { app.buttons["player.rotate"].tap() }
@@ -793,7 +816,7 @@ extension WebHostTests {
         app.buttons["退出播放"].tap()
         let heard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '面板收到'")).firstMatch
         XCTAssertTrue(heard.waitForExistence(timeout: 10))
-        XCTAssertTrue(heard.label.contains("字幕3") && heard.label.contains("音轨2") && heard.label.contains("倍速1.5") && heard.label.contains("结束"), heard.label)
+        XCTAssertTrue(heard.label.contains("字幕3") && heard.label.contains("字幕-1") && heard.label.contains("音轨2") && heard.label.contains("倍速1.5") && heard.label.contains("结束"), heard.label)
     }
 
     /// A new theme colour repaints the progress bar during playback and leaves the
