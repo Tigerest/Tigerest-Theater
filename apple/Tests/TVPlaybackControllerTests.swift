@@ -261,6 +261,8 @@ import AppleCore
         ])
         engine.pendingEvents = [.loaded]; player.tick()
         XCTAssertEqual(player.chapters.count, 2)
+        let rows = TVAudioTrack.read([.object(["type": .string("audio"), "id": .number(1)])], generation: player.playbackGeneration).map(\.row) + player.chapters.map(\.row)
+        XCTAssertEqual(Set(rows).count, rows.count, "tracks and chapters stand in one list")
         XCTAssertEqual(player.rate, 1.5)
         XCTAssertEqual(player.audioDelayMS, 150)
         let chapter = try XCTUnwrap(player.chapters.last)

@@ -9,6 +9,7 @@ struct TVAudioTrack: Identifiable, Equatable {
     let title: String
     let detail: String
     let selected: Bool
+    var row: String { "audio.\(id)" }
 
     static func read(_ tracks: [JSONValue], generation: UUID) -> [Self] {
         var seen: Set<Int> = []
@@ -39,6 +40,7 @@ struct TVChapter: Identifiable, Equatable {
     let generation: UUID
     let title: String
     let start: Double
+    var row: String { "chapter.\(id)" }
 
     static func read(_ value: JSONValue, generation: UUID) -> [Self] {
         var previous = -1.0

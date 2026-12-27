@@ -72,7 +72,8 @@ struct TVPlaybackPanel: View {
     @ViewBuilder private var audio: some View {
         Text("音轨").font(.title2.bold())
         if player.audioTracks.isEmpty { Text("暂未发现音轨").foregroundStyle(.secondary) }
-        ForEach(player.audioTracks) { track in
+        // One lazy list holds tracks and chapters: a number both use would be drawn once only.
+        ForEach(player.audioTracks, id: \.row) { track in
             Button { player.selectAudio(track) } label: {
                 HStack(spacing: 20) {
                     Image(systemName: track.selected ? "checkmark.circle.fill" : "circle")
@@ -92,7 +93,7 @@ struct TVPlaybackPanel: View {
         if !items.isEmpty {
             let current = items.last { $0.start <= player.position }?.id
             Text("章节").font(.title2.bold())
-            ForEach(items) { chapter in
+            ForEach(items, id: \.row) { chapter in
                 Button {
                     player.jump(to: chapter)
                     dismiss()
