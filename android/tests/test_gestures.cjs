@@ -1,7 +1,9 @@
 const assert=require('node:assert/strict');const {run,delay}=require('./cdp.cjs');
 run('shell','am','force-stop','top.tigerest.theater.debug');run('shell','run-as','top.tigerest.theater.debug','rm','-f','shared_prefs/player-ui.xml');
 require('./media_fixture.cjs')(async({c,url,wait,tap,shot})=>{
- const ui=()=>{run('shell','uiautomator','dump','/sdcard/tigerest-ui.xml');return run('shell','cat','/sdcard/tigerest-ui.xml');};
+ // While a window closes there is nothing to dump, and the file of the dump before would stay: it goes first.
+ const ui=()=>{for(let i=0;i<10;i++){run('shell','rm','-f','/sdcard/tigerest-ui.xml');try{run('shell','uiautomator','dump','/sdcard/tigerest-ui.xml');}catch(e){if(!/null root node|hierchary dumped/.test(String(e.stdout)+e.stderr))throw e;}
+  const xml=run('shell','cat /sdcard/tigerest-ui.xml 2>/dev/null || true');if(xml.includes('</hierarchy>'))return xml;}throw Error('nothing to dump');};
  await c.evaluate(`api.player.load('${url}/media.mp4',{autoplay:true,startMilliseconds:10000},{type:'video',metadata:{Name:'播放手势验收'}},1,-1)`);await delay(1200);
  let shown=false;for(let i=0;i<8&&!shown;i++){shown=ui().includes('播放手势');if(!shown)await delay(500);}
  assert.ok(shown,'first playback must show gesture tutorial');shot('gestures-tutorial');await tap('知道了');await wait('api.player.getPosition().then(p=>p>10000)');
