@@ -120,6 +120,51 @@ import AppleCore
         XCTAssertNil(player.error)
     }
 
+    func testAFileReadToItsEndWasNotCutShort() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        defer { player.stop() }
+        player.settings.set("video.autoNextEpisode", "yes")
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        var starts = 0
+        player.onAutoNext = { _ in starts += 1 }
+        // A subtitle later than the end of picture and sound makes the file "longer".
+        for (read, goesOn) in [("900000000", true), ("400000000", false)] {
+            let episode = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object(["Type": .string("Episode")]),
+                                       mediaSourceID: "source", playSessionID: "session", startSeconds: 0)
+            try player.play(episode, client: EmbyClient(session: session))
+            let engine = try XCTUnwrap(player.engine)
+            engine.properties = ["duration": .string("1540"), "time-pos": .string("1440"), "file-size": .string("900010000"), "stream-pos": .string(read)]
+            engine.pendingEvents = [.loaded]; player.tick()
+            engine.properties["eof-reached"] = .bool(true); player.tick()
+            XCTAssertEqual(player.advancing, goesOn)
+            XCTAssertEqual(player.error == nil, goesOn)
+            for _ in 0..<100 where player.advancing { await Task.yield() }
+        }
+        XCTAssertEqual(starts, 1)
+    }
+
+    func testAnEpisodeAskedForAtTheEndIsWaitedForWithoutAutoNext() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        defer { player.stop() }
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        let client = try EmbyClient(session: session)
+        let episode = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object(["Type": .string("Episode")]),
+                                   mediaSourceID: "source", playSessionID: "session", startSeconds: 0)
+        var asked = false, handed = 0
+        player.successorAsked = { asked }
+        player.onAutoNext = { [weak player] _ in handed += 1; try? player?.play(episode, client: client) }
+        try player.play(episode, client: client)
+        player.engine!.pendingEvents = [.loaded, .ended]; player.tick()
+        XCTAssertFalse(player.active || player.advancing, "Nothing was asked for, and none follows by itself")
+        asked = true
+        try player.play(episode, client: client)
+        player.engine!.pendingEvents = [.loaded, .ended]; player.tick()
+        XCTAssertTrue(player.advancing)
+        for _ in 0..<100 where player.advancing { await Task.yield() }
+        XCTAssertEqual(handed, 1)
+        XCTAssertTrue(player.active)
+    }
+
     func testOnlyNaturalEpisodeCompletionCanAutoAdvanceAndOnlyOnce() async throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         defer { player.stop() }

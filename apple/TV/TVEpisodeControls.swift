@@ -4,6 +4,8 @@ struct TVEpisodeControls: View {
     @ObservedObject var model: TVAppModel
     @Environment(\.dismiss) private var dismiss
     @State private var operation: Task<Void, Never>?
+    @State private var chosen: Task<Void, Never>?
+    @State private var closed = false
 
     var body: some View {
         ZStack {
@@ -44,10 +46,7 @@ struct TVEpisodeControls: View {
                         ForEach(Array(model.episodeQueue.enumerated()), id: \.offset) { _, item in
                             let current = model.currentEpisodeID == TVMedia.id(item)
                             Button {
-                                run {
-                                    await model.playEpisode(item)
-                                    if model.currentEpisodeID == TVMedia.id(item), model.player.active { dismiss() }
-                                }
+                                play(item)
                             } label: {
                                 HStack(spacing: 20) {
                                     Image(systemName: current ? "play.circle.fill" : "play.circle")
@@ -70,12 +69,27 @@ struct TVEpisodeControls: View {
                 }
             }.padding(60)
         }
-        .onExitCommand { dismiss() }
-        .onDisappear { operation?.cancel(); operation = nil }
+        .onExitCommand {
+            // Back takes an episode back that has not begun yet.
+            if model.busy { chosen?.cancel() }
+            dismiss()
+        }
+        .onDisappear { closed = true; operation?.cancel(); operation = nil }
+    }
+
+    /// Outlives this panel: it closes when the episode before ends, and the
+    /// neighbours of the new one are read after it has begun.
+    private func play(_ item: JSONValue) {
+        guard operation == nil, chosen == nil else { return }
+        chosen = Task { @MainActor in
+            await model.playEpisode(item)
+            if !closed, model.currentEpisodeID == TVMedia.id(item), model.player.active { dismiss() }
+            chosen = nil
+        }
     }
 
     private func run(_ action: @escaping @MainActor () async -> Void) {
-        guard operation == nil else { return }
+        guard operation == nil, chosen == nil else { return }
         operation = Task { @MainActor in
             await action()
             operation = nil

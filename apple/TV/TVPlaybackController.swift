@@ -7,6 +7,9 @@ import AppleCore
     var onStopped: ((JSONValue, Double, Double) -> Void)?
     var onStopReported: ((JSONValue, EmbyClient) -> Void)?
     var onAutoNext: (@MainActor (UUID) async -> Void)?
+    /// Whether the viewer has asked for another episode that is still being prepared.
+    var successorAsked: (() -> Bool)?
+    var autoNext: Bool { settings.value("video.autoNextEpisode") == "yes" }
     @Published private(set) var advancing = false
     private var advanceTask: Task<Void, Never>?
     let surface = MetalSurface(frame: .zero)
@@ -228,13 +231,17 @@ import AppleCore
         nativeNoticeShown = status
         if let message = NativeInterpolation.notice(status: status, fellBack: false) { notice = message }
     }
+    private static let reportFailed = "观看进度暂时未能同步到服务器"
     private func sendReport(_ event: EmbyPlaybackEvent) {
-        guard let client, let playback, !reporting, !isLocalFixture(playback) else { return }
+        // Before the file is open the position is 0, and the server would take that for the place left at.
+        guard let client, let playback, loaded, !reporting, !isLocalFixture(playback) else { return }
         reporting = true; lastReport = ProcessInfo.processInfo.systemUptime
         let id = generation, position = position, paused = paused, rate = rate
         reportTask = Task { [weak self] in
-            do { try await client.report(event, playback: playback, position: position, paused: paused, rate: rate) }
-            catch { if self?.generation == id { self?.error = "观看进度暂时未能同步到服务器" } }
+            do {
+                try await client.report(event, playback: playback, position: position, paused: paused, rate: rate)
+                if self?.generation == id, self?.error == Self.reportFailed { self?.error = nil }
+            } catch { if self?.generation == id { self?.error = Self.reportFailed } }
             if self?.generation == id { self?.reporting = false }
         }
     }
@@ -368,15 +375,18 @@ import AppleCore
     /// advance and the same generation may request a successor only once.
     private func reachedEnd() {
         // A network stream cut short reaches MPV's end of file as well. The
-        // message's wider margin spares a file whose header promises too much.
-        let left = duration > 0 ? duration - position : 0
+        // message's wider margin spares a file whose header promises too much,
+        // and one that was read to its last byte has ended by itself.
+        let whole = engine.map { PlaybackContract.readToTheEnd(position: Double($0.string("stream-pos")), size: Double($0.string("file-size"))) } == true
+        let left = duration > 0 && !whole ? duration - position : 0
         guard left <= 10 else {
             stop()
             if left > 60 { error = "视频提前结束了，可能是网络或服务器中断，重新打开可以接着看。" }
             return
         }
+        // An episode the viewer has just asked for is waited for, too, when none follows by itself.
         guard loaded, playback?.item["Type"].string == "Episode",
-              settings.value("video.autoNextEpisode") == "yes", let onAutoNext else { stop(); return }
+              autoNext || successorAsked?() == true, let onAutoNext else { stop(); return }
         timer?.invalidate(); timer = nil
         advancing = true
         let id = generation

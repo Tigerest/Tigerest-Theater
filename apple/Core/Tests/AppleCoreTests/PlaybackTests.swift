@@ -58,3 +58,43 @@ import Testing
     #expect(boost == 3)
     #expect(restored == 3)
 }
+@Test func pageMessagesStayAsLongAsThePageSays() {
+    #expect(PlaybackContract.noticeSeconds(.number(1500))==1.5)
+    #expect(PlaybackContract.noticeSeconds(.string("4000"))==4)
+    #expect(PlaybackContract.noticeSeconds(.number(10))==0.5)
+    #expect(PlaybackContract.noticeSeconds(.number(90000))==30)
+    #expect(PlaybackContract.noticeSeconds(.null)==3)
+    #expect(PlaybackContract.noticeSeconds(.number(.nan))==3)
+}
+@Test func aStreamCutShortIsSaid() {
+    #expect(PlaybackContract.cutShortNotice(position:600,duration:1440)=="视频提前结束了，还剩约 14 分钟。可能是网络或服务器中断，重新打开可以接着看")
+    #expect(PlaybackContract.cutShortNotice(position:100,duration:165)?.contains("1 分钟")==true)
+    #expect(PlaybackContract.cutShortNotice(position:1385,duration:1440)==nil)
+    #expect(PlaybackContract.cutShortNotice(position:12,duration:0)==nil)
+    #expect(PlaybackContract.cutShortNotice(position:.nan,duration:1440)==nil)
+}
+@Test func aFileReadToItsEndWasNotCutShort() {
+    #expect(PlaybackContract.readToTheEnd(position:1_721_836,size:1_721_948))
+    #expect(!PlaybackContract.readToTheEnd(position:1_029_437,size:1_721_948))
+    #expect(!PlaybackContract.readToTheEnd(position:nil,size:1_721_948))
+    #expect(!PlaybackContract.readToTheEnd(position:500,size:0))
+    #expect(!PlaybackContract.readToTheEnd(position:500,size:nil))
+}
+@Test func theServersSubtitlesKeepTheirNumbers() {
+    let media=JSONValue.object(["subtitleStreams":.array([
+        .object(["index":.number(3),"title":.string("简体中文 (ASS)")]),.object(["index":.number(4),"title":.string("  ")]),
+        .object(["title":.string("无编号")]),.object(["index":.number(-1),"title":.string("负数")])])])
+    #expect(ServerSubtitle.list(media)==[ServerSubtitle(id:3,title:"简体中文 (ASS)"),ServerSubtitle(id:4,title:"字幕")])
+    #expect(ServerSubtitle.list(.null).isEmpty)
+}
+@Test func danmakuSaysWhatThereIsToShow() {
+    typealias S=DanmakuSummary.Source
+    let one=S(title:"弹弹play",count:120,enabled:true),off=S(title:"文件",count:8,enabled:false)
+    #expect(DanmakuSummary.text(enabled:false,matching:false,sources:[one],said:"")=="已关闭")
+    #expect(DanmakuSummary.text(enabled:true,matching:true,sources:[],said:"")=="已开启 · 正在匹配弹幕…")
+    #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[],said:"\n没有找到作品")=="已开启 · 没有加载到弹幕\n没有找到作品")
+    #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[],said:"")=="已开启 · 没有加载到弹幕，可以搜索或导入")
+    #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[one],said:"")=="已开启 · 已加载 120 条\n弹弹play")
+    #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[one,off],said:"")=="已开启 · 已加载 120 条，来自 1 个来源，另有 1 个被屏蔽")
+    #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[off],said:"")=="已开启 · 已加载的来源被屏蔽")
+}

@@ -15,6 +15,37 @@ public enum PlaybackContract {
     public static func track(_ value: String) -> String { let clean = value.hasPrefix("#") ? String(value.dropFirst()) : value; return (Int(clean).map { $0 >= 0 } == true) ? clean : "no" }
     public static func rate(_ value: Double) throws -> Double { let rate = value / 1000; guard rate.isFinite, (0.25...4).contains(rate) else { throw CoreError.invalidRequest }; return rate }
     public static func seconds(_ milliseconds: Double) throws -> Double { guard milliseconds.isFinite else { throw CoreError.invalidRequest }; return max(0, milliseconds / 1000) }
+    /// How long a page message stays over the picture, in seconds: the page's milliseconds within
+    /// 0.5–30 s; a page that gives none gets 3 s. As on Android.
+    public static func noticeSeconds(_ value: JSONValue) -> Double {
+        guard let ms = value.number ?? value.string.flatMap(Double.init), ms.isFinite else { return 3 }
+        return min(30, max(0.5, ms / 1000))
+    }
+    /// The player has read the file to its end: an end of file is then the video's own, also when a late
+    /// subtitle or a header makes the video longer than its picture and sound. A stream that was cut
+    /// short, or one whose size is not known, never answers yes.
+    public static func readToTheEnd(position: Double?, size: Double?) -> Bool {
+        guard let position, let size, position.isFinite, size.isFinite, size > 0 else { return false }
+        return position >= size - 65_536
+    }
+    /// What to say when a video's data ends long before the video does: the player closes as it does
+    /// after the last picture, which looks like leaving by itself. The same rule and words as on Android.
+    public static func cutShortNotice(position: Double, duration: Double) -> String? {
+        guard position.isFinite, position >= 0, duration.isFinite, duration > 0, duration - position > 60 else { return nil }
+        return "视频提前结束了，还剩约 \(max(1, Int(((duration - position) / 60).rounded()))) 分钟。可能是网络或服务器中断，重新打开可以接着看"
+    }
+}
+/// A subtitle of the server's list for this video, files beside it included. The page loads the one that is asked for.
+public struct ServerSubtitle: Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let title: String
+    public static func list(_ media: JSONValue) -> [ServerSubtitle] {
+        (media["subtitleStreams"].array ?? []).compactMap { stream in
+            guard let index = stream["index"].number.flatMap({ Int(exactly: $0) }), index >= 0 else { return nil }
+            let title = stream["title"].string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return ServerSubtitle(id: index, title: title.isEmpty ? "字幕" : title)
+        }
+    }
 }
 public struct TemporarySpeed {
     private var saved: Double?

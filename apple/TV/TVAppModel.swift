@@ -181,13 +181,15 @@ final class TVAppModel: ObservableObject {
         player.onStopped = { [weak self] item, position, duration in
             self?.updateProgress(item: item, position: position, duration: duration)
         }
+        player.successorAsked = { [weak self] in self?.busy == true }
         player.onAutoNext = { [weak self] generation in
             guard let self else { return }
-            // An episode the viewer has already asked for goes first.
-            while self.busy, !Task.isCancelled, self.player.playbackGeneration == generation {
+            // An episode the viewer has already asked for goes first, and the
+            // neighbours may still be on their way.
+            while self.busy || self.episodeLoading, !Task.isCancelled, self.player.playbackGeneration == generation {
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            guard !Task.isCancelled, self.player.playbackGeneration == generation,
+            guard !Task.isCancelled, self.player.playbackGeneration == generation, self.player.autoNext,
                   let next = self.adjacentEpisode(offset: 1) else { return }
             await self.play(next, resume: false, playbackGeneration: generation)
         }
