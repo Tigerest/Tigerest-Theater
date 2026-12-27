@@ -509,11 +509,14 @@ FocusScope {
         property bool asked: false                 // for the season
         property bool read: false                  // in the round before: what is laid out with the next frame is there as well
         property bool there: false
+        property bool twice: false                 // it was told another season once it stood there: from the start, but only once
         property real y: 0
         interval: 16; repeat: true; running: page.place !== null && page.current && page.visible      // out of sight the tabs are not where they will be
-        onRunningChanged: if (running) { rounds = 0; asked = read = there = false }
+        onRunningChanged: if (running) { rounds = 0; asked = read = there = twice = false }
         onTriggered: {
             ++rounds;
+            // Who chooses a season gives the place up, so this one was only told: the first, and then the one that was chosen last.
+            if (there && !twice && page.tab === "episodes" && page.place.season && page.episodes && page.episodes.season !== page.place.season) { twice = true; asked = read = there = false; rounds = 0 }
             const all = there || page.allRead();
             if (all && page.tab !== page.place.tab) page.place.below = 0;
             page.stand();
