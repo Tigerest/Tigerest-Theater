@@ -97,8 +97,12 @@ def prepare(qt_ios, simulator=False, simulator_arch=None):
     output = ROOT / "Generated/NativePages"
     build = output / f"build-{sdk}-{arch}"
     sources = source_digest()
+    # The kit needs the macOS tools of the same version. Qt's own installer
+    # writes their place into the toolchain file, an unpacked archive does not.
+    host = Path(os.environ.get("QT_HOST_PATH") or kit.parent / "macos").expanduser()
+    host_option = [f"-DQT_HOST_PATH:PATH={host}"] if host.is_dir() else []
     subprocess.run([
-        str(qt_cmake), "-G", "Xcode", "-S", str(ROOT / "NativePages"), "-B", str(build),
+        str(qt_cmake), *host_option, "-G", "Xcode", "-S", str(ROOT / "NativePages"), "-B", str(build),
         "-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0", f"-DCMAKE_OSX_SYSROOT={sdk}",
         f"-DCMAKE_OSX_ARCHITECTURES={arch}", "-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO",
         f"-DTIGEREST_PAGES_OUTPUT:PATH={output / sdk}",

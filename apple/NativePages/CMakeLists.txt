@@ -27,7 +27,6 @@ if(TIGEREST_PAGES_OUTPUT)
     set_property(TARGET TigerestPages PROPERTY XCODE_ATTRIBUTE_CONFIGURATION_BUILD_DIR "${TIGEREST_PAGES_OUTPUT}")
 endif()
 target_link_libraries(TigerestPages PRIVATE tigerest_mobile "-framework UIKit")
-target_compile_options(TigerestPages PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 set_target_properties(TigerestPages PROPERTIES
     FRAMEWORK TRUE
     OBJCXX_STANDARD 20
@@ -36,6 +35,8 @@ set_target_properties(TigerestPages PROPERTIES
     MACOSX_FRAMEWORK_SHORT_VERSION_STRING 1.0
     MACOSX_FRAMEWORK_BUNDLE_VERSION 1
     PUBLIC_HEADER TigerestPages.h
+    # The Xcode generator drops options that depend on the language of a file.
+    XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
     XCODE_ATTRIBUTE_DEFINES_MODULE YES
     XCODE_ATTRIBUTE_CLANG_ENABLE_MODULES YES
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
