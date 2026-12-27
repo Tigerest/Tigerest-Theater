@@ -676,6 +676,75 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["原生播放往返通过"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// 3.4.1: what QML let go of was never deleted without a loop of Qt's own, so the last account's
+    /// page stayed drawn under the next one, one more with every page load.
+    @MainActor func testAPageThatHasGoneLeavesNothingOnTheNativeStage() {
+        let app = openQueueFixture("验证原生页面重载")
+        let scene = app.descendants(matching: .any).matching(identifier: "library.quick").firstMatch
+        var held: [Int: Int] = [:]
+        let end = Date().addingTimeInterval(60)
+        while Date() < end, held[4] == nil || held.count < 2 {
+            if let numbers = (scene.exists ? scene.value as? String : nil)?.matches(of: /\d+/).compactMap({ Int($0.output) }), numbers.count == 2 { held[numbers[0]] = numbers[1] }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        Thread.sleep(forTimeInterval: 2.5)
+        if let numbers = (scene.value as? String)?.matches(of: /\d+/).compactMap({ Int($0.output) }), numbers.count == 2 { held[numbers[0]] = numbers[1] }
+        print("Native stage: \(held.sorted { $0.key < $1.key })")
+        keep(app, "native-after-reloads")
+        guard let first = held.keys.min(), let last = held.keys.max(), last > first, let before = held[first], let after = held[last] else { return XCTFail("the page was not loaded anew: \(held)") }
+        XCTAssertGreaterThan(before, 5)
+        XCTAssertLessThanOrEqual(after, before + 5, "\(held)")
+    }
+
+    /// 3.4.1: the bar opens lists as on Android; the server's own subtitles are among them, the choice is
+    /// asked of the page, and the client's settings open over the paused video and give it back.
+    @MainActor func testPlayerListsMessagesAndSettings() {
+        continueAfterFailure = false
+        let app = openQueueFixture("验证播放器面板")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let message = app.staticTexts["player.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(message.label, "小河 加入了房间")
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 5), "paused, so the controls stay")
+        keep(app, "player-landscape")
+        func choose(_ button: String, _ row: String, in title: String) {
+            app.buttons[button].tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
+            keep(app, "player-list-" + button)
+            app.buttons[row].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 5))
+        }
+        choose("字幕", "简体中文 (ASS 外挂)", in: "字幕")
+        choose("倍速", "1.5×", in: "播放速度")
+        app.buttons["更多"].tap()
+        XCTAssertTrue(app.navigationBars["播放选项"].waitForExistence(timeout: 5))
+        keep(app, "player-list-更多")
+        app.buttons["字幕偏移"].firstMatch.tap()
+        let offset = app.textFields["player.subtitleOffset"]
+        XCTAssertTrue(offset.waitForExistence(timeout: 5))
+        app.buttons["延后 0.5 秒"].tap(); app.buttons["延后 0.5 秒"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(offset.value as? String, "1", "\(String(describing: offset.value))")
+        keep(app, "player-offset")
+        app.buttons["完成"].firstMatch.tap()
+        app.buttons["更多"].tap()
+        app.buttons["播放器设置"].firstMatch.tap()
+        let closing = app.webViews.buttons.matching(NSPredicate(format: "label == '返回' OR label == '关闭' OR label == '完成'")).firstMatch
+        XCTAssertTrue(closing.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["退出播放"].exists, "the video waits behind the settings")
+        keep(app, "player-settings")
+        closing.tap()
+        XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), "closing the settings gives the player back")
+        XCUIDevice.shared.orientation = .portrait
+        if app.buttons["player.rotate"].exists { app.buttons["player.rotate"].tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        keep(app, "player-portrait")
+        app.buttons["退出播放"].tap()
+        let heard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '面板收到'")).firstMatch
+        XCTAssertTrue(heard.waitForExistence(timeout: 10))
+        XCTAssertTrue(heard.label.contains("字幕3") && heard.label.contains("倍速1.5") && heard.label.contains("结束"), heard.label)
+    }
+
     /// A new theme colour repaints the progress bar during playback and leaves the
     /// quality, the tracks and the position alone; reset and a bad value too (3.3.6).
     @MainActor func testThemeColourChangesLeavePlaybackAlone() {

@@ -15,6 +15,9 @@ import TigerestPages
     #if NATIVE_PAGES
     private static let scene: TGNativePages? = TGNativePages()
     private static weak var owner: QuickPageHost?
+    #if DEBUG
+    private static var documents = 0
+    #endif
     private var keyboardLimit: NSLayoutConstraint?
     private var stage: TGNativePages? { Self.owner === self ? Self.scene : nil }
     #endif
@@ -65,8 +68,15 @@ import TigerestPages
         #if NATIVE_PAGES
         guard enabled, let stage, let web, document != retiredDocumentID,
               documentID == nil || documentID == document else { return }
+        #if DEBUG
+        if documentID == nil { Self.documents += 1 }
+        #endif
         documentID = document
         if !stage.receive(json, address: address) { web.pageTransportFailed() }
+        #if DEBUG
+        // What the stage holds, for the UI test of reloads: a page that has gone must leave nothing.
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing") { stage.canvas.accessibilityValue = "页 \(Self.documents) · 元素 \(stage.itemCount)" }
+        #endif
         #endif
     }
 
@@ -103,7 +113,6 @@ import TigerestPages
     func setPaused(_ value: Bool) {
         #if NATIVE_PAGES
         guard let stage else { return }
-        if value { web?.view.endEditing(true) }
         _ = stage.control(value ? "pause" : "resume")
         #endif
     }

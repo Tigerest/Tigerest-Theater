@@ -40,7 +40,15 @@ struct PlayerChoiceList: View {
                     }.id(choice.id).accessibilityAddTraits(choice.chosen ? .isSelected : [])
                 }
             }.onAppear { if let id = choices.first(where: \.chosen)?.id { list.scrollTo(id, anchor: .center) } }
-        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        }.playerPanel(title, done: done)
+    }
+}
+
+extension View {
+    /// Every page of a panel closes it; a bar that belongs to the first page alone is gone on the next.
+    func playerPanel(_ title: String, done: @escaping () -> Void) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline).scrollContentBackground(.hidden)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成", action: done) } }
     }
 }
 
@@ -48,6 +56,7 @@ struct PlayerChoiceList: View {
 struct SubtitleOffsetForm: View {
     let current: () -> Double
     let set: (Double) -> Void
+    let done: () -> Void
     @State private var text = ""
     @State private var wrong = false
     @FocusState private var typing: Bool
@@ -64,7 +73,7 @@ struct SubtitleOffsetForm: View {
                 }.buttonStyle(.borderless)
                 Button("恢复为 0") { typing = false; apply(0) }.disabled(current() == 0)
             } footer: { Text(wrong ? "请输入 -600 到 600 之间的秒数" : "单位是秒。正数让字幕晚一点出现，负数让字幕早一点出现。").foregroundStyle(wrong ? .red : .secondary) }
-        }.navigationTitle("字幕偏移").navigationBarTitleDisplayMode(.inline)
+        }.playerPanel("字幕偏移", done: done)
             .onAppear { show(current()) }
             .onChange(of: typing) { _, now in if !now { typed() } }
     }

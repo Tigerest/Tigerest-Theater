@@ -2,15 +2,38 @@
 <h1>受控 Emby 页面夹具</h1><p id="status">等待原生桥接</p><button style="font:inherit;padding:20px" onclick="verifyBuild()">验证构建号</button><button id="play" style="font:inherit;padding:20px" onclick="playback()">验证播放循环</button><button style="font:inherit;padding:20px" onclick="download()">验证离线下载</button><button style="font:inherit;padding:20px" onclick="window.tigerestOpenOfflineLibrary()">打开离线媒体</button><button style="font:inherit;padding:20px" onclick="verifyQueue()">验证选集</button><button style="font:inherit;padding:20px" onclick="verifySeasonQueue()">验证整季选集</button><button style="font:inherit;padding:20px" onclick="verifySubtitles()">验证字幕设置</button><button style="font:inherit;padding:20px" onclick="verifyVolume()">验证音量保留</button><button style="font:inherit;padding:20px" onclick="startGestures()">验证播放手势</button><a href="http://localhost:18768/foreign.html">外站跳转</a>
 <button style="font:inherit;padding:20px" onclick="verifyAssets()">验证首页资源</button><button style="font:inherit;padding:20px" onclick="verifyQuality()">验证主设置画质</button><button style="font:inherit;padding:20px" onclick="verifyDanmaku()">验证弹幕</button><button style="font:inherit;padding:20px" onclick="verifyTransition()">验证返回转场</button><button style="font:inherit;padding:20px" onclick="verifyAppearance()">验证外观不动播放</button><button style="font:inherit;padding:20px" onclick="verifyDetailMount()">验证详情挂载</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail()">验证剧集详情</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(true)">剧集详情拦下页面副本</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=false;verifyEpisodeActions()">验证单集操作</button><button style="font:inherit;padding:20px" onclick="episodeViewerLast=true;verifyEpisodeActions()">验证单集五控</button><button style="font:inherit;padding:20px" onclick="verifySpoilers()">验证防剧透</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'episode'})">验证合并季</button><button style="font:inherit;padding:20px" onclick="verifyManySeasons()">验证多季</button><button style="font:inherit;padding:20px" onclick="verifySeriesDetail(false,{entry:'season'})">验证季页直达</button><button style="font:inherit;padding:20px" onclick="verifyReturnRoutes()">验证返回路线</button><button style="font:inherit;padding:20px" onclick="compareFonts()">字体对比</button>
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
-<button style="font:inherit;padding:20px" onclick="quickPlayback()">验证原生播放往返</button>
+<button style="font:inherit;padding:20px" onclick="quickPlayback()">验证原生播放往返</button><button style="font:inherit;padding:20px" onclick="playerPanels()">验证播放器面板</button><button style="font:inherit;padding:20px" onclick="sessionStorage.nativeReloads=4;nativeReload()">验证原生页面重载</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
 <button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
 <script>
 let keyboardLoads=0;
 async function startKeyboard(){keyboardLoads++;await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:2000},{type:'video',title:'键盘暂停验证'},1,-1);status.textContent='键盘播放次数 '+keyboardLoads;}
 let api;const status=document.querySelector('#status');
-(async()=>{try{api=await window.apiPromise;if(!window.tigerestIPadApi||jmpInfo.platform!=='ipad')throw Error('missing platform');await api.settings.setValue('video','cache',150);if(await api.settings.value('video','cache')!==150)throw Error('setting');let rejected=false;try{await api.settings.setValue('video','cache','wrong')}catch(_){rejected=true}if(!rejected)throw Error('type');status.textContent='桥接校验通过'}catch(e){status.textContent='失败 '+e.message}})();
+(async()=>{try{api=await window.apiPromise;if(!window.tigerestIPadApi||jmpInfo.platform!=='ipad')throw Error('missing platform');await api.settings.setValue('video','cache',150);if(await api.settings.value('video','cache')!==150)throw Error('setting');let rejected=false;try{await api.settings.setValue('video','cache','wrong')}catch(_){rejected=true}if(!rejected)throw Error('type');status.textContent='桥接校验通过';if(sessionStorage.nativeReloads>0)nativeReload()}catch(e){status.textContent='失败 '+e.message}})();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// The native home, then the page loaded anew, four times over: the stage must hold as much as after the first.
+async function nativeReload(){
+ const pages=window.TigerestNativePages;if(!pages||!await pages.ready)return;
+ const show=()=>{pages.send('session',{key:'fixture'+sessionStorage.nativeReloads,signedIn:true,serverName:'本地测试'});pages.send('prefs',{motion:'off'});pages.send('view',{name:'home'});pages.send('home.status',{state:'ready'});};
+ show();await until(()=>pages.covering()&&pages.page()==='home');await sleep(1500);
+ pages.send('prefs',{motion:'off'});await sleep(500); // one more message, so that the count is told at rest
+ if(--sessionStorage.nativeReloads>0)location.reload();
+}
+// The player's lists, its messages over the picture, and the settings over the paused video. What the
+// page was asked for is written down in the order it came.
+async function playerPanels(){
+ const asked=[],say=()=>status.textContent='面板收到 '+asked.join(' ');
+ api.player.subtitleStreamRequested.connect(index=>{asked.push('字幕'+index);say()});
+ api.player.streamingBitrateRequested.connect(rate=>{asked.push('画质'+rate/1e6);say()});
+ api.player.playbackRateChanged.connect(rate=>{asked.push('倍速'+rate);say()});
+ api.player.stopped.connect(()=>{asked.push('结束');say()});
+ await api.settings.setValue('mpv','enableDanmaku',false);
+ await api.player.setWebPlaylist([1,2,3].map(n=>({PlaylistItemId:'p'+n,Name:'第 '+n+' 集的标题',ParentIndexNumber:1,IndexNumber:n})),'p2');
+ await api.player.load(location.origin+'/fixture.mp4',{autoplay:true},{type:'video',title:'播放器面板',
+  media:{subtitleStreams:[{index:3,title:'简体中文 (ASS 外挂)'},{index:4,title:'English (SRT)'}]}},1,-1);
+ await until(async()=>await api.player.getDuration()>1000);await api.player.pause();
+ window.sayInRoom=()=>api.player.showMessage('小河 加入了房间',6000);sayInRoom();
+}
 async function quickPlayback(){
  const pages=window.TigerestNativePages;
  let inputs=0,done=false;

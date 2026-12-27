@@ -47,6 +47,9 @@ import AppleCore
     func said(_ id: UInt64) { if message?.id == id { message = nil } }
     /// The file is not open yet: the wait is for the server, not for the cache.
     @Published private(set) var opening = false
+    /// A jump that takes longer than a moment: the picture stands still, and says why.
+    @Published private(set) var seekingSlowly = false
+    private var seekingSince: Double?
     /// The page's settings window is open over the paused video, which waits behind it.
     @Published private(set) var settingsShown = false
     /// Shown once per media when the VO reports its target colorspace.
@@ -111,7 +114,7 @@ import AppleCore
         case "load":
             guard let url = arg(0).string else { throw CoreError.invalidAddress }; try validateMedia(url)
             stop(notify: false)
-            metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? metadata["metadata"]["Name"].string ?? "正在播放"
+            metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? Self.fullTitle(metadata["metadata"]) ?? "正在播放"
             let session = AVAudioSession.sharedInstance()
             // Playback already permits AirPlay/A2DP. Their explicit options are for
             // playAndRecord and produce paramErr (-50) on physical iPads.
@@ -198,9 +201,9 @@ import AppleCore
         case "queueMedia": throw CoreError.invalidRequest
         case "setVideoRectangle": emit("onVideoRecangleChanged")
         case "streamSwitch": break
-        case "setVideoOnlyMode": if arg(0).bool == true { settingsShown = false }   // the page's settings window has closed
+        case "setVideoOnlyMode": if arg(0).bool == true, settingsShown { settingsShown = false; turnBack() }   // the page's settings window has closed
         case "mpvDiagnostics": return diagnostics()
-        case "notifyMetadata": if let text = arg(0)["Name"].string { title = text }; updateNowPlaying()
+        case "notifyMetadata": if let text = Self.fullTitle(arg(0)) { title = text }; updateNowPlaying()
         case "notifyStreamingBitrateResult": say(arg(1).bool == true ? "画质已切换" : "画质切换失败")
         default:
             guard ["notifyShuffleChange", "notifyRepeatChange", "notifyFullscreenChange", "notifyRateChange", "notifyQueueChange", "notifyPlaybackStop", "notifyDurationChange", "notifyPlaybackState", "notifyPosition", "notifySeek"].contains(method) else { throw CoreError.invalidRequest }
@@ -280,10 +283,15 @@ import AppleCore
         let nextTracks = engine.json("track-list").array ?? []
         if nextPosition != position { position = nextPosition }
         if nextBuffering != buffering { buffering = nextBuffering }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        seekingSince = loaded && engine.flag("seeking") ? seekingSince ?? uptime : nil
+        let slowly = seekingSince.map { uptime - $0 > 0.4 } ?? false
+        if slowly != seekingSlowly { seekingSlowly = slowly }
         if nextTracks != tracks { tracks = nextTracks; refreshPictureInPicture() }
         if loaded, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
             let target = restarted ? intro.restarted(clock) : intro.decide(clock)
             applyIntro(target)
+            if target != nil { say("已跳过片头", seconds: 2) }
         }
         emit("positionUpdate", [.number(position * 1000)]); emit("buffering", [.number(buffering ? 0 : 100)])
         if loaded, !dynamicRangeReported {
@@ -348,30 +356,54 @@ import AppleCore
                                           displayFps: Double(screen?.maximumFramesPerSecond ?? 60), qualityAvailable: true)
     }
     private func finish(_ generation: UInt64) {
+        guard state.active, generation == state.generation else { return }
         model.diagnostics.record("info", "Player reached end of file")
+        let whole = engine.map { PlaybackContract.readToTheEnd(position: Double($0.string("stream-pos")), size: Double($0.string("file-size"))) } == true
+        let cutShort = presented && !whole ? PlaybackContract.cutShortNotice(position: position, duration: duration) : nil
+        // A stream that broke off is left where it was: the page keeps the place and does not go on to
+        // the next one, and an offline copy keeps its own.
+        if let cutShort { stop(notify: true); model.say(cutShort); return }
         guard state.finish(generation: generation) else { return }
         // Watched to the end: an offline copy starts from the beginning next time.
         if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:0); model.offlinePlayback=nil }
-        // The position is still the last frame's until the stop below.
-        let whole = engine.map { PlaybackContract.readToTheEnd(position: Double($0.string("stream-pos")), size: Double($0.string("file-size"))) } == true
-        let cutShort = presented && !whole ? PlaybackContract.cutShortNotice(position: position, duration: duration) : nil
         stop(notify: false)
         #if NATIVE_PIP
         pictureInPicture.playbackEnded()
         #endif
         emit("finished"); emit("stopped")
-        if let cutShort { model.say(cutShort) }
+    }
+    /// The viewer turns to something else over the video: settings, the gestures' page. The video waits,
+    /// a room is told that this member is away instead of being paused with it, and what played plays on.
+    private var turnedAway: (resume: Bool, intent: UInt64)?
+    func turnAway() {
+        guard turnedAway == nil, active else { return }
+        let resume = !paused
+        emit("backgrounded")
+        try? dispatch("pause", [])
+        turnedAway = (resume, state.pauseIntent)
+    }
+    func turnBack() {
+        guard let away = turnedAway else { return }
+        turnedAway = nil
+        emit("foregrounded")
+        if away.resume, active, away.intent == state.pauseIntent, UIApplication.shared.applicationState == .active { try? dispatch("play", []) }
     }
     /// The settings of the client over the paused video, as on Android. The page owns the window and says
     /// when it closes (`setVideoOnlyMode`); a page that cannot open it leaves the video where it is.
     func openSettings(_ section: String = "video") {
         guard presented, model.offlinePlayback == nil else { say("离线播放时不能打开设置"); return }
-        try? dispatch("pause", [])
+        turnAway()
         let generation = state.generation
         model.web.view.evaluateJavaScript("Boolean(window.tigerestPlayerSettings?.open(\(String(decoding: (try? JSONEncoder().encode(section)) ?? Data("null".utf8), as: UTF8.self))))") { [weak self] opened, _ in
             guard let self, self.presented, self.state.generation == generation else { return }
-            if (opened as? Bool) == true { self.settingsShown = true } else { self.say("设置暂时打不开，请退出播放后再试") }
+            if (opened as? Bool) == true { self.settingsShown = true } else { self.turnBack(); self.say("设置暂时打不开，请退出播放后再试") }
         }
+    }
+    /// The show, the number and the name, as on Android: a name alone is often just 第 3 集.
+    private static func fullTitle(_ item: JSONValue) -> String? {
+        let number = item["IndexNumber"].number.flatMap { Int(exactly: $0) }, season = item["ParentIndexNumber"].number.flatMap { Int(exactly: $0) } ?? 1
+        let parts = [item["SeriesName"].string, number.map { "S\(season) E\($0)" }, item["Name"].string].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     /// A subtitle of the server's list: the page knows its address or its place in the file.
     func selectServerSubtitle(_ index: Int) { model.bridge.emit("player", "subtitleStreamRequested", [.number(Double(index))]) }
@@ -379,7 +411,9 @@ import AppleCore
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
-        message = nil; opening = false
+        message = nil; opening = false; seekingSlowly = false; seekingSince = nil; turnedAway = nil
+        // Held to the end, the finger's speed must not become the page's, which the next one starts with.
+        if let usual = temporary.end() { emit("playbackRateChanged", [.number(usual)]) }
         if settingsShown { settingsShown = false; model.web.view.evaluateJavaScript("window.tigerestPlayerSettings?.close()") }
         model.diagnostics.record("info", "Player stop; notify=" + String(notify))
         if let (coordinator,id)=model.offlinePlayback {

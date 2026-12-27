@@ -160,17 +160,31 @@ protected:
 
 - (UIView *)canvas { return _container; }
 
+// Qt runs on UIKit's loop here, without exec(). What QML lets go of during a call from Swift is marked
+// for a loop that never starts, so the page of the last account stayed drawn under the next one. It is
+// deleted as soon as the call has returned: asked for by type, Qt deletes what was marked at this level.
+- (void)settle
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 - (BOOL)receive:(NSString *)json address:(NSString *)address
 {
-    return QMetaObject::invokeMethod(_stage->rootObject(), "receive", Qt::DirectConnection,
+    const bool taken = QMetaObject::invokeMethod(_stage->rootObject(), "receive", Qt::DirectConnection,
         Q_ARG(QString, QString::fromNSString(json)), Q_ARG(QString, QString::fromNSString(address)));
+    [self settle];
+    return taken;
 }
 
 - (BOOL)control:(NSString *)action
 {
-    return QMetaObject::invokeMethod(_stage->rootObject(), "control", Qt::DirectConnection,
+    const bool taken = QMetaObject::invokeMethod(_stage->rootObject(), "control", Qt::DirectConnection,
         Q_ARG(QString, QString::fromNSString(action)));
+    [self settle];
+    return taken;
 }
+
+- (NSInteger)itemCount { return _stage->rootObject()->findChildren<QQuickItem *>().size(); }
 
 - (void)dealloc
 {

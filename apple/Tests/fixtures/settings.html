@@ -55,19 +55,21 @@ document.getElementById('open').addEventListener('click',()=>window.tigerestOpen
 document.getElementById('other').addEventListener('click',()=>router.show('另一页'));
 // What the window looked like while it was open. It is modal, so a line of the page under it
 // cannot be read by a test until it has closed.
-let seen=null;
+let seen=null,widest='';
 setInterval(()=>{
  const window_=document.getElementById('tigerest-settings-overlay');
  if(window_){
   const inset=getComputedStyle(document.getElementById('inset')),edge=name=>Math.round(parseFloat(inset['padding'+name])||0);
   const shown=[...window_.querySelectorAll('button,input,select,h1,h2,h3,.tgs-setting')].map(node=>node.getBoundingClientRect()).filter(box=>box.width>0&&box.height>0);
   const close=window_.querySelector('.tgs-close').getBoundingClientRect();
-  const over=Math.max(0,...[...window_.querySelectorAll('.tgs-dialog,.tgs-content,.tgs-nav')].map(node=>node.scrollWidth-node.clientWidth));
+  const wide=[...window_.querySelectorAll('.tgs-dialog,.tgs-content,.tgs-nav')].map(node=>[node.scrollWidth-node.clientWidth,node]).sort((a,b)=>b[0]-a[0])[0],moving=window_.getAnimations({subtree:true}).some(one=>one.playState==='running'),over=moving?0:Math.max(0,wide?.[0]||0); // pages slide inside the window, clipped
+  if(over>(seen?.over||0)){const edge=wide[1].getBoundingClientRect().right,out=[...wide[1].querySelectorAll('*')].filter(node=>node.getBoundingClientRect().right>edge+1).at(-1);
+   widest=wide[1].className+' ← '+(out?.className||out?.tagName||'?')+' '+(out?.textContent||'').trim().slice(0,20)+' 动画'+(out?.closest('.tgs-dialog')?.getAnimations({subtree:true}).length||0);}
   seen={top:Math.round(close.top),left:Math.round(Math.min(...shown.map(box=>box.left))),right:Math.round(innerWidth-Math.max(...shown.map(box=>box.right))),
    inset:['Top','Right','Bottom','Left'].map(edge),over:Math.max(seen?.over||0,over),width:innerWidth};
  }
  const now='页 '+pages.at(-1).name+' · 层 '+pages.length+' · 窗口 '+(window_?'开':'关')+' · 发出 '+(sent.join('、')||'无');
  if(state.textContent.startsWith('页 ')||state.textContent==='设置夹具 就绪')state.textContent=now;
- if(seen)measured.textContent=`返回键上 ${seen.top} 左 ${seen.left} 右 ${seen.right} · 留边 ${seen.inset.join('/')} · 横向溢出 ${seen.over} · 宽 ${seen.width}`;
+ if(seen)measured.textContent=`返回键上 ${seen.top} 左 ${seen.left} 右 ${seen.right} · 留边 ${seen.inset.join('/')} · 横向溢出 ${seen.over} · 宽 ${seen.width}${widest?' · 最宽 '+widest:''}`;
 },200);
 </script>

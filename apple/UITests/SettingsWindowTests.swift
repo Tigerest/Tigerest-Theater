@@ -111,7 +111,7 @@ final class SettingsWindowTests: XCTestCase {
             closed(app, name)
             let text = line(app, "返回键上").label
             print("Settings geometry \(name): \(text)")
-            let numbers = text.matches(of: /-?\d+/).compactMap { Int($0.output) }
+            let numbers = text.components(separatedBy: " · 最宽")[0].matches(of: /-?\d+/).compactMap { Int($0.output) }
             XCTAssertEqual(numbers.count, 9, text)
             let (top, left, right, inset, over) = (numbers[0], numbers[1], numbers[2], Array(numbers[3..<7]), numbers[7])
             XCTAssertGreaterThanOrEqual(top, inset[0] + 8, text)

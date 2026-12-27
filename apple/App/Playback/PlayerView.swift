@@ -51,8 +51,6 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var feedbackTask: Task<Void, Never>?
     @State private var showTutorial = false
-    @State private var tutorialResumeIntent: UInt64?
-    @State private var tutorialRevision: UInt64 = 0
     @AppStorage("TigerestPlaybackGesturesSeen") private var tutorialSeen = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var widthClass
@@ -76,13 +74,16 @@ struct PlayerView: View {
         Button { panel = id } label: { PlayerActionLabel(title: title, symbol: symbol, fills: narrow) }
             .disabled(disabled).opacity(disabled ? 0.35 : 1)
             .popover(isPresented: Binding(get: { panel == id }, set: { if !$0, panel == id { panel = nil } })) {
-                NavigationStack { content().toolbar { Button("完成") { panel = nil } } }
+                NavigationStack { content() }
                     .buttonStyle(.plain)
                     .frame(minWidth: 280, idealWidth: 360, maxWidth: 420, minHeight: 200, idealHeight: height, maxHeight: 560)
                     .presentationCompactAdaptation(.popover)
+                    // Glass over a bright picture leaves the words unreadable.
+                    .presentationBackground(Color(red: 0.09, green: 0.1, blue: 0.125).opacity(0.97)).preferredColorScheme(.dark)
             }
     }
     private func close() { panel = nil }
+    private var waiting: Bool { player.buffering || player.seekingSlowly }
     @ViewBuilder private var playbackActions: some View {
         panelButton(.queue, "选集", "list.bullet", disabled: player.queue.isEmpty) {
             PlayerChoiceList(title: "选集", choices: player.queue.compactMap { item in
@@ -113,12 +114,12 @@ struct PlayerView: View {
                 }
             }
             NavigationLink("字幕偏移") {
-                SubtitleOffsetForm(current: { player.engine?.number("sub-delay") ?? 0 }, set: { act("setSubtitleDelay", [.number($0 * 1000)]) })
+                SubtitleOffsetForm(current: { player.engine?.number("sub-delay") ?? 0 }, set: { act("setSubtitleDelay", [.number($0 * 1000)]) }, done: close)
             }
             Button { close(); importSubtitle = true } label: { row("导入字幕") }
             if player.model.offlinePlayback == nil { Button { close(); player.openSettings() } label: { row("播放器设置") } }
             Button { close(); presentTutorial() } label: { row("手势教程") }
-        }.navigationTitle("播放选项").navigationBarTitleDisplayMode(.inline)
+        }.playerPanel("播放选项", done: close)
     }
     private func row(_ title: String) -> some View { Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
     /// The server's list where the page gave one: it has the files beside the video, too, which mpv
@@ -158,7 +159,7 @@ struct PlayerView: View {
             #if NATIVE_PIP
             PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
             #endif
-            if player.buffering && !player.settingsShown { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
+            if waiting && !player.settingsShown { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
             if !dynamicRangeNotice.isEmpty {
                 Text(dynamicRangeNotice).font(.footnote.monospacedDigit()).multilineTextAlignment(.leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -171,8 +172,11 @@ struct PlayerView: View {
                 Text(gestureMessage).font(.title3.monospacedDigit()).multilineTextAlignment(.center)
                     .padding(20).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
                     .allowsHitTesting(false).accessibilityIdentifier("playerGestureFeedback")
+                    // Held for as long as the finger stays down: out of the middle of the picture.
+                    .frame(maxHeight: .infinity, alignment: gestureMessage.hasPrefix("临时") ? .top : .center).padding(.top, gestureMessage.hasPrefix("临时") ? 24 : 0)
             }
-            if controls && !player.locked {
+            // Also out of reach of VoiceOver while the settings cover the player.
+            if controls && !player.locked && !player.settingsShown {
                 LinearGradient(colors: [.black.opacity(0.6), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
                 VStack(spacing: 20) {
                     HStack {
@@ -195,7 +199,7 @@ struct PlayerView: View {
                             Button { act("seekTo", [.number((player.position + 10) * 1000)]) } label: { Image(systemName: "goforward.10") }
                             Button { player.adjacent(1) } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("下一集")
                                 .disabled(player.adjacentID(1) == nil)
-                        }.font(.title2).opacity(player.buffering ? 0 : 1).allowsHitTesting(!player.buffering).accessibilityHidden(player.buffering)
+                        }.font(.title2).opacity(waiting ? 0 : 1).allowsHitTesting(!waiting).accessibilityHidden(waiting)
                         Spacer()
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
                             .tint(Color(accentHex: player.accent.accent))
@@ -218,7 +222,7 @@ struct PlayerView: View {
                 }.buttonStyle(PlayerTouchButtonStyle()).padding(.vertical, narrow ? 16 : 28).padding(.horizontal, sideMargin)
             }
             PlayerMessages(player: player, danmaku: player.model.danmaku, danmakuShownInBar: controls && !player.locked)
-            if player.showSkipIntro && !player.locked && !seeking && !showTutorial {
+            if player.showSkipIntro && !player.locked && !seeking && !showTutorial && !player.settingsShown {
                 Button(action: player.skipIntro) {
                     Label("跳过片头", systemImage: "forward.end.fill")
                         .font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
@@ -354,16 +358,10 @@ struct PlayerView: View {
     private func presentTutorial() {
         guard !player.locked else { return }
         player.endTemporarySpeed(); hideTask?.cancel()
-        let resume = !player.paused
-        if resume { act("pause") }
-        tutorialResumeIntent = resume ? player.pauseIntent : nil
-        tutorialRevision = player.interactionRevision; showTutorial = true
+        player.turnAway(); showTutorial = true
     }
     private func finishTutorial() {
-        tutorialSeen = true
-        if let intent = tutorialResumeIntent, intent == player.pauseIntent,
-           tutorialRevision == player.interactionRevision, player.active, scenePhase == .active { act("play") }
-        tutorialResumeIntent = nil; scheduleHide()
+        tutorialSeen = true; player.turnBack(); scheduleHide()
     }
     private func queueLabel(_ item: JSONValue) -> String {
         let code = [("S", "ParentIndexNumber"), ("E", "IndexNumber")].compactMap { prefix, key -> String? in

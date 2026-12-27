@@ -109,6 +109,11 @@ import AppleCore
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         other is UIPanGestureRecognizer && other.view is UIScrollView && other.view?.isDescendant(of: view) == true
     }
+    /// A page that handles touches itself (the tour, a dialog) must not take the way back: WebKit's
+    /// recogniser for the page's touches would otherwise end this one. Its lists are told to wait above.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        !(other is UIPanGestureRecognizer)
+    }
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
         let velocity = pan.velocity(in: container)
@@ -143,6 +148,8 @@ import AppleCore
         for request in pending { dispatch(request) }
     }
     func playbackChanged(_ presented: Bool) {
+        // A video ends typing; leaving the app for a password or a code does not.
+        if presented { view.endEditing(true) }
         pages.setPaused(presented || backgrounded)
         if !presented { refreshPageMode() }
     }
@@ -334,7 +341,20 @@ import AppleCore
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { resetPage(); failed(URLError(.networkConnectionLost)) }
+    private var lastTermination = -Double.infinity
+    /// iOS takes the page's process when memory is short, mostly behind another app. That is no fault of
+    /// the network: the page the viewer was on is opened again, and only a second end soon after is told.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let now = ProcessInfo.processInfo.systemUptime, before = lastTermination
+        lastTermination = now
+        let place = webView.url
+        resetPage()
+        guard active, now - before > 30, let address = model.server, let place, Self.origin(place) == address.origin else {
+            failed(URLError(.networkConnectionLost)); return
+        }
+        model.diagnostics.record("warning", "The page's process ended; opening the page again")
+        open(address, target: place)
+    }
     private func failed(_ error: Error) {
         if !active { completeSelection(.failure(error)); return }
         model.loading = false
