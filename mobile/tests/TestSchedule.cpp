@@ -46,6 +46,7 @@ private slots:
                 id: week
                 width: 412; height: 640
                 current: true; fixed: true
+                readonly property string told: Ui.tipFor ? Ui.tipFor.objectName : ""
                 transformOrigin: Item.TopLeft
                 Component.onCompleted: {
                     Theme.width = width;
@@ -59,7 +60,7 @@ private slots:
                         }
                         days.push({name: "Day " + day, count: "8", date: "1/" + (day + 1), today: day === 5, items: items});
                     }
-                    Ui.hear("wall.schedule", {lib: "test", seq: 1, days, entries});
+                    Ui.hear("wall.schedule", {lib: "test", seq: 1, days, entries, note: "Three have no day"});
                 }
             }
         )", {});
@@ -94,6 +95,23 @@ private slots:
         QTRY_VERIFY(friday());
         auto *fri = friday();
         QVERIFY(!fri->isVisible());
+
+        // What a button says to a finger stays when the finger is lifted: then the window tells of a pointer that left it.
+        auto *about = findItem(week.get(), "schedule-note");
+        QVERIFY(about && about->isVisible());
+        const QPoint note = about->mapToItem(week.get(), QPointF(16, 16)).toPoint();
+        press(note.x(), note.y());
+        control.polishItems();
+        QCOMPARE(about->property("hovered").toBool(), true);
+        release(note.x(), note.y());
+        QEvent gone(QEvent::Leave);
+        QCoreApplication::sendEvent(&window, &gone);
+        QCOMPARE(about->property("hovered").toBool(), false);
+        QTest::qWait(50);
+        QCOMPARE(week->property("told").toString(), "schedule-note");
+        press(note.x(), note.y());
+        release(note.x(), note.y());
+        QCOMPARE(week->property("told").toString(), "");
 
         // A swipe starting on a card should move the sheet before release.
         press(70, 190);

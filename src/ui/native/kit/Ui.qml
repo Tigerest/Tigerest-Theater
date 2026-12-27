@@ -33,10 +33,10 @@ QtObject {
         if (!host) return "";
         if (args && args.rect) args = Object.assign({}, args, {rect: toWeb(args.rect)});
         return host.call(method, args || {}, function(ok, result) {
-            if (done) done(ok, result);
-            else if (!ok && !["gone", "cancelled", "signed-out"].includes(result && result.code)) ui.say("没有做成，请再试一次");
+            if (done) done(ok, result); else if (!ok) ui.failed(result);
         });
     }
+    function failed(result) { if (!["gone", "cancelled", "signed-out"].includes(result && result.code)) say("没有做成，请再试一次") }
     // Opens a work. card: {id, type, title?, picture?, from?: the Item its picture is in, radius?, method?, args?}
     // The stage begins to move at once; see openItem() there.
     function openItem(card) { if (stage && stage.openItem) stage.openItem(card); else call(card.method || "open", card.args || {to: "item", id: card.id}) }

@@ -1029,6 +1029,8 @@
         setSubtitleStreamIndex(index) {
             console.log('[MPV] setSubtitleStreamIndex called with index:', index);
             this._subtitleTrackIndexToSetOnPlaying = index;
+            // For the mark in the menus of the native players: whoever chose it, by the server's number.
+            window.api.player.trackChosen?.('Subtitle', index);
 
             if (index < 0) {
                 window.api.player.setSubtitleStream(-1);
@@ -1115,6 +1117,7 @@
         setAudioStreamIndex(index) {
             console.log('[MPV] setAudioStreamIndex called with index:', index);
             this._audioTrackIndexToSetOnPlaying = index;
+            window.api.player.trackChosen?.('Audio', index);
 
             const streams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
             const relIndex = index < 0 ? -1 : this.getAudioTrack(streams, index);

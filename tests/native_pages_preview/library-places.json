@@ -1,0 +1,13 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 10000},
+ {"eval": "Ui.call('open', {to: 'library', id: 'shelves'}) >= 0", "is": true}, {"until": "keyNow", "is": "browse:shelves"}, {"until": "page.rows.length", "is": 60}, {"wait": 500}, {"eval": "page.scrollTop", "is": 0},
+ {"wheel": 8, "at": [200, 500], "ms": 300}, {"wait": 900}, {"eval": "(Ui.last.was = page.scrollTop) > 500", "is": true},
+
+ {"eval": "page.visit('box30', null)"}, {"until": "page.rows.length", "is": 1}, {"wait": 600}, {"eval": "page.scrollTop", "is": 0},
+ {"eval": "page.visit('deep', null)"}, {"until": "page.rows.length", "is": 60}, {"eval": "page.scrollTop", "is": 0}, {"wait": 900}, {"eval": "page.scrollTop", "is": 0},
+
+ {"eval": "handleBack()", "is": true}, {"until": "page.rows.length", "is": 1}, {"wait": 500}, {"eval": "page.scrollTop", "is": 0},
+ {"eval": "handleBack()", "is": true}, {"until": "page.rows.length", "is": 60}, {"wait": 500}, {"eval": "page.scrollTop === Ui.last.was || page.scrollTop + ' not ' + Ui.last.was", "is": true},
+
+ {"eval": "page.visit('box31', null)"}, {"until": "page.rows.length", "is": 1}, {"wait": 600}, {"eval": "hostAction('home')"}, {"until": "keyNow", "is": "home"}, {"wait": 500},
+ {"eval": "Ui.call('open', {to: 'library', id: 'shelves'}) >= 0", "is": true}, {"until": "keyNow", "is": "browse:shelves"}, {"until": "page.rows.length", "is": 60}, {"wait": 900}, {"eval": "page.scrollTop", "is": 0}
+]

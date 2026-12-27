@@ -1105,7 +1105,11 @@ async function main() {
             audioStreamIndex: 2, subtitleStreamIndex: 5,
         } : {}, `${JSON.stringify(system)}: the lists for the native menus`);
         assert.deepStrictEqual(loaded.at(-1).slice(3, 5), [2, 2], 'the tracks of the file itself');
+        const chosen = [];
+        player.trackChosen = system.isAndroid ? (...track) => { chosen.push(track); } : undefined;      // a player without marks has none
+        instance.setSubtitleStreamIndex(4);
         instance.setAudioStreamIndex(1);
+        assert.deepStrictEqual(chosen, system.isAndroid ? [['Subtitle', 4], ['Audio', 1]] : [], 'the server\'s numbers, whoever chose them');
         assert.strictEqual(sounds.at(-1), 1);
         instance.setAudioStreamIndex(-1);
         assert.strictEqual(sounds.at(-1), -1);

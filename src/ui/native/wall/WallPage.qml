@@ -128,7 +128,8 @@ FocusScope {
     function fed(y, change) {
         if (waitingForOrder) return;
         stopSpin(false);
-        if (Math.abs(y - area.contentY) > .5) area.jumpTo(y);       // newer data does not stop a wall that is on its way
+        // Newer data does not stop a wall that is on its way. Other works begin where they are told to, also if the wall was pushed there.
+        if (!wall.view.keep || Math.abs(y - area.contentY) > .5) area.jumpTo(y);
         tucked = Math.min(tucked, y);
         if (change === PosterField.Enter) deal();
         if (field.heads.length && change === PosterField.Reorder && wall.view.reason !== "view") headsIn.restart();
@@ -255,7 +256,10 @@ FocusScope {
     function typed(text) {
         const seq = ++typings, open = roof.search.unfinished;
         hurry();
-        call("text", open ? {value: text, seq: seq, open: true} : {value: text, seq: seq}, (ok, said) => { if (ok && said && said.barren && seq === typings && roof.search.unfinished) roof.search.hold(found = said.text) });
+        call("text", open ? {value: text, seq: seq, open: true} : {value: text, seq: seq}, (ok, said) => {
+            if (!ok) Ui.failed(said);
+            else if (said && said.barren && seq === typings) { found = said.text; if (roof.search.missed(found)) typed(roof.search.text) }
+        });
     }
     function narrowTo(key, value) { call("facet", {key: key, value: value, mode: "add"}) }
     function edit(key, from) { hurry(); ahead = false; editor.active = true; if (editor.item) editor.item.open(key || "", from) }

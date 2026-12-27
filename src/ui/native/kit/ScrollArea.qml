@@ -91,8 +91,9 @@ FocusScope {
         anchors.fill: parent
         interactive: !Kit.mac && Kit.pulls
         // Everything else is the Flickable's own: pushed up by a page that became shorter, or put on a whole pixel, it has not been
-        // scrolled. That may be the new width, said before it is there, or a page that goes out of sight; what is still so a while later stays.
-        onContentYChanged: if (area.moving) area.stay(); else if (area.visible) settled.restart()
+        // scrolled. That may be the new width, said before it is there, or a page that goes out of sight, also while it glides; what is still
+        // so a while later stays. Whoever puts other things into it says where they begin, by jumpTo(), even if it stands there.
+        onContentYChanged: if (!area.visible) return; else if (area.moving) area.stay(); else settled.restart()
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2600; maximumFlickVelocity: 9000
         readonly property Item body: contentItem.children.length ? contentItem.children[0] : null

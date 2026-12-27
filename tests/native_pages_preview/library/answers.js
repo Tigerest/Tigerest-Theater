@@ -19,6 +19,8 @@ var torn = 3;                          // so often the second part of this album
 function rowsOf(id) {
   if (id === "photos") { var album = [photo(1), photo(2), {id: "v1", title: "一段视频", type: "Video", kind: "video", seconds: 60, percent: 0}]; for (var at = 3; at <= 70; ++at) album.push(photo(at)); return album; }
   if (id === "torn") return rowsOf("a1");
+  if (id === "shelves" || id === "deep") { var boxes = []; for (var box = 1; box <= 60; ++box) boxes.push({id: (id === "deep" ? "in" : "box") + box, title: "第 " + box + " 盒", type: "Folder", kind: "folder"}); return boxes; }
+  if (id.indexOf("box") === 0) return [{id: "deep", title: "里面还有", type: "Folder", kind: "folder"}];
   if (id === "music") return [{id: "a1", title: "专辑", type: "MusicAlbum", kind: "folder"}, {id: "p1", title: "歌单", type: "Playlist", kind: "folder"}];
   if (id === "a1") { var all = []; for (var n = 1; n <= 70; ++n) all.push(song(n)); return all; }
   if (id === "p1") return [song(3), song(1), song(2)];

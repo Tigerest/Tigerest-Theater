@@ -146,7 +146,7 @@ Item {
                     color: modelData.tone === "gold" ? Theme.fade(Theme.accent, .14) : modelData.tone === "red" ? "#24e03c4a" : "#0fffffff"
                     border { width: 1; color: modelData.tone === "gold" ? Theme.fade(Theme.accent, .45) : modelData.tone === "red" ? "#66e03c4a" : "#14ffffff" }
                     Label { id: seasonText; anchors.centerIn: parent; width: Math.min(implicitWidth, season.width - 16); text: season.modelData.text; font.pixelSize: 12; color: season.front }
-                    HoverHandler { enabled: !!season.modelData.tip; onHoveredChanged: if (hovered) Ui.showTip(season, season.modelData.tip); else Ui.hideTip(season) }
+                    HoverHandler { enabled: !!season.modelData.tip; onHoveredChanged: if (hovered) Ui.showTip(season, season.modelData.tip); else if (!Kit.touchInput) Ui.hideTip(season) }
                     Component.onDestruction: Ui.hideTip(season)
                 }
             }

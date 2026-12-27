@@ -52,6 +52,7 @@ async function main() {
         console,
         Promise,
         Number,
+        setTimeout,
         setInterval,
         clearInterval,
         window: {
@@ -156,6 +157,43 @@ async function main() {
         assert.deepStrictEqual(done, [], 'an answer that came too late');
         delete native._currentPlayOptions;
     }
+
+    // From burnt-in subtitles to a text: Emby's manager takes a third argument and gets the stream with it at once,
+    // Jellyfin's has none; it gets one without any first and is asked again when that plays.
+    const film = streams => ({playMethod: 'Transcode', item: {Id: 'film'}, mediaSource: {MediaStreams: streams}});
+    const subtitles = [{Type: 'Subtitle', Index: 3, DeliveryMethod: 'Encode'}, {Type: 'Subtitle', Index: 4, DeliveryMethod: 'External'}, {Type: 'Subtitle', Index: 5, DeliveryMethod: 'Encode'}];
+    let used = 3;
+    playbackManager.getSubtitleStreamIndex = () => used;
+    native._currentPlayOptions = film(subtitles);
+    done.length = 0;
+    playbackManager.setSubtitleStreamIndex = (index, player, refresh) => { done.push([index, refresh]); return Promise.resolve(); };
+    for (const index of [4, 5, -1]) select('Subtitle', index);
+    await flushPromises();
+    used = 4;
+    select('Subtitle', 3);
+    await flushPromises();
+    assert.deepStrictEqual(done, [[4, true], [5, undefined], [-1, undefined], [3, undefined]], 'only the way out of the picture is special');
+    const soon = () => new Promise(resolve => setTimeout(resolve, 450));
+    playbackManager.setSubtitleStreamIndex = (index, player) => { done.push(index); };
+    for (const [change, expected] of [
+        [() => { native._currentPlayOptions = film(subtitles); }, [-1, 4]],
+        [() => { native._currentPlayOptions = {...film(subtitles), item: {Id: 'next'}}; }, [-1]],     // another episode by now
+        [() => { select('Subtitle', 5); native._currentPlayOptions = film(subtitles); }, [-1, 5]],     // another choice by now
+        [() => { playbackManager._currentPlayer = null; }, [-1]],
+    ]) {
+        used = 3;
+        playbackManager._currentPlayer = native;
+        native._currentPlayOptions = film(subtitles);
+        done.length = 0;
+        select('Subtitle', 4);
+        await flushPromises();
+        assert.deepStrictEqual(done, [-1]);
+        change();
+        await soon();
+        assert.deepStrictEqual(done, expected);
+    }
+    playbackManager._currentPlayer = native;
+    delete native._currentPlayOptions;
 
     // The next episode starts at the speed the player reported last (a held 2x is over with its episode).
     native._playRate = 1;
