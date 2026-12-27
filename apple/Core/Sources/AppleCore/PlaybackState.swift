@@ -71,7 +71,10 @@ public struct ServerTrack: Equatable, Identifiable, Sendable {
     public static func audio(_ media: JSONValue) -> [ServerTrack] { list(media["audioStreams"], unnamed: "音轨") }
     /// The one a video began with, where the page says so (-1: no subtitle). A transcode has one sound track whatever
     /// the server's number of it, and a subtitle drawn into the picture is none of mpv's.
-    public static func begun(_ media: JSONValue, audio: Bool) -> Int? { media[audio ? "audioStreamIndex" : "subtitleStreamIndex"].number.flatMap { Int(exactly: $0) } }
+    /// For sound -1 says that the server named none: then it is not known.
+    public static func begun(_ media: JSONValue, audio: Bool) -> Int? {
+        media[audio ? "audioStreamIndex" : "subtitleStreamIndex"].number.flatMap { Int(exactly: $0) }.flatMap { audio && $0 < 0 ? nil : $0 }
+    }
     /// The one in use. mpv knows a track of the file by its place among those of its kind and a file beside it by
     /// the server's address, which names the number. Where neither can be told for sure, none.
     public static func current(_ listed: [ServerTrack], type: String, tracks: [JSONValue]) -> Int? {

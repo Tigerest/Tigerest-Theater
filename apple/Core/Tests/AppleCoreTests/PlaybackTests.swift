@@ -111,6 +111,9 @@ import Testing
     #expect(ServerTrack.current(subs,type:"sub",tracks:beside)==9)
     #expect(ServerTrack.current(subs,type:"sub",tracks:[track("sub",1,selected:true,file:"file:///a/Subtitles/12/b.srt")])==nil)
     #expect(ServerTrack.current(audio,type:"audio",tracks:[])==nil)
+    let media=JSONValue.object(["audioStreamIndex":.number(-1),"subtitleStreamIndex":.number(-1)])
+    #expect(ServerTrack.begun(media,audio:true)==nil && ServerTrack.begun(media,audio:false) == -1)
+    #expect(ServerTrack.begun(.object(["audioStreamIndex":.number(2)]),audio:true)==2 && ServerTrack.begun(.null,audio:false)==nil)
 }
 @Test func typedSecondsTakeTheMarksOfAChineseKeyboard() {
     for (text,value) in [("1.5",1.5),("1。5",1.5),("1，5",1.5),("－２．５",-2.5),(" -3 ",-3),("0",0),("—1",-1)] { #expect(PlaybackContract.typedSeconds(text,limit:600)==value,"\(text)") }

@@ -688,6 +688,32 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["原生播放往返通过"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// iOS takes the page's process when memory is short. A test cannot do that: run with TEST_RUNNER_TIGEREST_KILL_PAGE=1
+    /// and end the simulator's com.apple.WebKit.WebContent processes whenever this prints "End the page now".
+    @MainActor func testTheAppComesBackWhenThePagesProcessEnds() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["TIGEREST_KILL_PAGE"] == "1", "needs somebody to end the process")
+        func end(_ when: String) { print("End the page now: \(when)"); Thread.sleep(forTimeInterval: 4) }
+        let app = openQueueFixture("验证播放器面板")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 20))
+        app.buttons["更多"].tap(); app.buttons["播放器设置"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["退出播放"].waitForNonExistence(timeout: 10))
+        end("settings over a video")
+        XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), "the player comes back from behind settings that are gone")
+        keep(app, "page-ended-in-settings")
+        app.buttons["音轨"].tap()
+        XCTAssertTrue(app.navigationBars["音轨"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["国语 AAC"].exists, "without the page mpv's own tracks are listed")
+        app.buttons["完成"].firstMatch.tap(); app.buttons["退出播放"].tap()
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20), "the page is opened again behind the video that was left: " + app.debugDescription)
+        Thread.sleep(forTimeInterval: 31)
+        end("library")
+        XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["暂时无法打开媒体库"].exists)
+        end("library again at once")
+        XCTAssertTrue(app.staticTexts["暂时无法打开媒体库"].waitForExistence(timeout: 10), "a page that ends again and again is told")
+    }
+
     /// 3.4.1: the native pages reach the edges of the screen, the web page above them begins at the safe area.
     /// What one tells the other of places on the screen (the tour's light, menus) must fit all the same.
     @MainActor func testPlacesOfTheNativePagesFitTheWebPage() {

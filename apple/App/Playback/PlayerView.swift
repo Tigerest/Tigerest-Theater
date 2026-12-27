@@ -240,7 +240,7 @@ struct PlayerView: View {
                         Slider(value: Binding(get: { seeking ? scrub : player.position }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
                             .tint(Color(accentHex: player.accent.accent))
                             // Above its right end and outside the column's height, which a phone lying down has none to spare of.
-                            .overlay(alignment: .topTrailing) { if skipOffered { skipButton.alignmentGuide(.top) { $0[.bottom] + 4 } } }
+                            .overlay(alignment: .topTrailing) { if skipOffered { skipButton.offset(y: -48) } }
                         bar.font(.callout)
                         DanmakuPlaybackStatus(repository: player.model.danmaku)
                     }
