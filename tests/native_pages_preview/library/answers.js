@@ -14,7 +14,11 @@ function go(place, delay) {
   return say(false, delay);
 }
 function song(n) { return {id: "t" + n, title: "第 " + n + " 首", type: "Audio", kind: "audio", seconds: 200, percent: 0}; }
+function photo(n) { return {id: "f" + n, title: "第 " + n + " 张", type: "Photo", kind: "photo", picture: "sample:still/f" + n + "/x", full: "sample:still/f" + n + "/x"}; }
+var torn = 3;                          // so often the second part of this album cannot be read
 function rowsOf(id) {
+  if (id === "photos") { var album = [photo(1), photo(2), {id: "v1", title: "一段视频", type: "Video", kind: "video", seconds: 60, percent: 0}]; for (var at = 3; at <= 70; ++at) album.push(photo(at)); return album; }
+  if (id === "torn") return rowsOf("a1");
   if (id === "music") return [{id: "a1", title: "专辑", type: "MusicAlbum", kind: "folder"}, {id: "p1", title: "歌单", type: "Playlist", kind: "folder"}];
   if (id === "a1") { var all = []; for (var n = 1; n <= 70; ++n) all.push(song(n)); return all; }
   if (id === "p1") return [song(3), song(1), song(2)];
@@ -25,6 +29,7 @@ function answer(method, args) {
   if (method !== "menu" && method !== "back" && method.indexOf("home.") && method.indexOf("work.")) send("asked", method + " " + JSON.stringify(args));
   if (method === "back") { if (trail.length < 2) return {handled: false}; trail.pop(); say(true); return {handled: true}; }
   if (method === "wall.browse") {
+    if (args.id === "torn" && args.offset && torn-- > 0) return {error: {code: "server", message: "no answer"}};
     var rows = rowsOf(args.id), end = Math.min(rows.length, args.offset + 60);
     return {rows: rows.slice(args.offset, end), total: rows.length, next: end < rows.length ? end : -1};
   }

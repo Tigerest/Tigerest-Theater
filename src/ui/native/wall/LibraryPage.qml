@@ -38,7 +38,7 @@ WallPage {
     readonly property var worksByType: ({Series: "剧集", Season: "季", Movie: "电影", Episode: "单集"})
     readonly property var typeNames: Object.assign({BoxSet: "合集", Playlist: "播放列表", MusicAlbum: "专辑", MusicArtist: "歌手", PhotoAlbum: "相册", Person: "人物", Book: "书籍"}, worksByType)
     function enterDirectory(how) {
-        if (how === "back" && directory.id) { fill(); return }
+        if (how === "back" && directory.id) { fill(true); return }
         parents = [];
         const root = view.browse || (view.name === "favorites"
             ? {id: "tigerest-favorites", title: "我的收藏", kind: "favorites"}
@@ -47,7 +47,7 @@ WallPage {
     }
     function load(row) {
         directory = row;
-        detail = null;
+        detail = null; cut = strayed = false;
         term = row.text || "";
         choices = {};
         if (playlist) order = "list"; else if (order === "list") order = "name";
@@ -63,7 +63,7 @@ WallPage {
         debounce.stop();
         ++revision;
         next = -1;
-        reading = failed = false;
+        reading = failed = cut = false;
         status = {state: "loading", name: directory.title, text: "正在读取媒体库…"};
         // Until the answer is there the posters on show can still be used.
         if (reason === "open") { clear(); blank = true; stripSaid({none: true}); showTop() }
@@ -90,6 +90,7 @@ WallPage {
         annotate(row);
         return row;
     }
+    cutWaits: reading
     function readMore(reason) {
         if (reading || next < 0) return;
         const token = ++revision, start = next, here = directory;
@@ -99,11 +100,13 @@ WallPage {
             page.reading = false;
             if (ok && result && result.item) { page.load(result.item); return }
             if (!ok || !result || !result.rows || typeof result.rows.length !== "number") {
-                page.failed = true;
+                page.failed = true; page.cut = start > 0;
                 if (start) page.publishRows([], "data", 0);
                 else { page.blank = true; page.status = {state: "failed", text: "未能读取内容", name: here.title} }
                 return;
             }
+            if (!start && reason === "text" && !result.rows.length && page.holdBack()) return;
+            page.cut = false;
             if (!start) page.clear();
             const more = [];
             for (const item of result.rows) {
@@ -120,9 +123,10 @@ WallPage {
             if (page.next >= 0) Qt.callLater(page.fill);
         });
     }
-    onNearEndChanged: if (nearEnd) Qt.callLater(fill)
-    function fill() {
-        if (current && !detail && !reading && !failed && !debounce.running && nearEnd && next >= 0) readMore("data");
+    // again: also after a failure, once for each time that somebody comes to the end.
+    onNearEndChanged: if (nearEnd) Qt.callLater(fill, true)
+    function fill(again) {
+        if (current && !reading && !debounce.running && next >= 0 && (again === true || !failed) && (detail ? again === true && lastPhotos : nearEnd)) readMore("data");
     }
     function annotate(row) {
         row.status = row.played ? "已看完" : row.percent > 0 ? "已播放 " + Math.floor(row.percent) + "%" : row.favorite ? "已收藏" : "";
@@ -260,13 +264,20 @@ WallPage {
         focusRow(row.id);
     }
     function backDirectory() {
-        if (detail && rows.length) { detail = null; toWall(); return true }
+        if (detail && rows.length) {
+            detail = null;
+            if (strayed) revealed({id: selected, why: "back"});
+            strayed = false;
+            toWall();
+            Qt.callLater(fill);
+            return true;
+        }
         if (!parents.length) return Ui.stage.exitLibrary(false);
         debounce.stop();
         ++revision;
         const last = parents[parents.length - 1];
         parents = parents.slice(0, -1);
-        reading = failed = false;
+        reading = failed = cut = false;
         directory = last.directory; detail = null;
         choices = last.choices; term = last.term; order = last.order; layoutMode = last.layout;
         rows = last.rows; total = last.total; next = last.next; selected = last.selected;
@@ -274,7 +285,7 @@ WallPage {
         for (const row of rows) byId.set(row.id, row);
         publishRows(rows, "back", last.y);
         toWall();
-        Qt.callLater(fill);
+        Qt.callLater(fill, true);
         return true;
     }
     function menuFor(id, anchor, at) {
@@ -337,6 +348,23 @@ WallPage {
         return "";
     }
 
+    // ---- One of them, large ----------------------------------------------------------------
+    // The photos that have been read, if the one on show is of this directory.
+    readonly property bool among: detail !== null && detail.kind === "photo" && byId.get(detail.id) === detail
+    readonly property var photos: !detail ? [] : among && rows.length ? rows.filter(row => row.kind === "photo") : [detail]
+    readonly property int photoAt: Math.max(0, photos.indexOf(detail))
+    readonly property bool lastPhotos: among && photos.length - photoAt < 4
+    property bool strayed: false                   // it is not the one any more that was opened
+    onDetailChanged: if (detail) Qt.callLater(fill, true)
+    function turned(by) {
+        const row = photos[photoAt + by];
+        if (row) { focusRow(row.id); detail = row; strayed = true } else if (by > 0) fill(true);
+    }
+    // The arrow keys while it is on show: they do not reach what lies under it.
+    function previewStep(dx, dy) {
+        if (detail.kind === "photo") { if (dx) deck.turn(dx) }
+        else (dx + dy > 0 && preview.playable ? startPlay : close).forceActiveFocus(Qt.TabFocusReason);
+    }
     // Full-size photos and standalone files never open a browser tab.
     Rectangle {
         id: preview
@@ -346,20 +374,23 @@ WallPage {
         color: Theme.ground; z: 10
         readonly property var row: page.detail || ({})
         readonly property bool playable: page.plays(row)
+        readonly property rect room: Qt.rect(page.cardEdge, 60, Math.max(1, width - 2 * page.cardEdge), Math.max(1, height - 60 - (playable ? 112 : 58)))
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: event => event.accepted = true }
-        IconButton { id: close; x: page.cardEdge; y: 10; width: 36; height: 36; glyph: "back"; tip: "返回"; onClicked: page.goBack() }
-        Label { x: close.x + 48; width: Math.max(1, parent.width - x - page.cardEdge); height: 56; text: preview.row.title || ""; font.pixelSize: Theme.size.row; weight: Font.Bold }
-        Picture {
-            id: image
-            objectName: "directory-picture"
-            x: page.cardEdge; width: parent.width - 2 * x
-            y: 60; height: Math.max(1, parent.height - y - (preview.playable ? 112 : 58))
-            radius: 12; contain: true; source: preview.row.full || preview.row.picture || ""
-            color: Theme.raised
-            Icon { anchors.centerIn: parent; visible: !image.ready; name: preview.row.kind === "audio" ? "audio" : preview.row.kind === "video" ? "video" : "image"; width: 48; height: 48; color: Theme.faint }
+        PhotoDeck { id: deck; objectName: "photo-deck"; anchors.fill: parent; photos: page.photos; at: page.photoAt; room: preview.room; onTurned: by => page.turned(by) }
+        // An enlarged photo has the whole page: only the way back stays over it.
+        Item {
+            anchors.fill: parent
+            visible: opacity > 0; opacity: deck.enlarged ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: Theme.time(Theme.quick) } }
+            Label { x: close.x + 48; width: Math.max(1, parent.width - x - page.cardEdge); height: 56; text: preview.row.title || ""; font.pixelSize: Theme.size.row; weight: Font.Bold }
+            Label { x: preview.room.x; y: preview.room.y + preview.room.height + 8; height: 30; width: preview.room.width; text: page.metadata(preview.row); color: Theme.muted }
         }
-        Label { x: image.x; y: image.y + image.height + 8; height: 30; width: image.width; text: page.metadata(preview.row); color: Theme.muted }
-        Pill { id: startPlay; x: image.x; y: image.y + image.height + 47; visible: preview.playable; glyph: "play"; look: "main"; text: page.playText(preview.row); onClicked: page.playRow(preview.row) }
+        IconButton {
+            id: close
+            x: page.cardEdge; y: 10; width: 36; height: 36; reach: [10, 10, 10, 10]; glyph: "back"; tip: "返回"; onClicked: page.goBack()
+            background: Rectangle { radius: 18; color: deck.enlarged ? "#eb202532" : close.hot ? Theme.fill : "#00ffffff"; Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } } }
+        }
+        Pill { id: startPlay; x: preview.room.x; y: preview.room.y + preview.room.height + 47; visible: preview.playable; glyph: "play"; look: "main"; text: page.playText(preview.row); onClicked: page.playRow(preview.row) }
         onVisibleChanged: if (visible) (playable ? startPlay : close).forceActiveFocus()
     }
 }

@@ -1,0 +1,17 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 10000},
+ {"eval": "Ui.call('open', {to: 'library', id: 'torn'}) >= 0", "is": true}, {"until": "keyNow", "is": "browse:torn"}, {"until": "page.rows.length", "is": 60}, {"wait": 500}, {"eval": "page.cut", "is": false},
+
+ {"eval": "area.glideTo(1e9)", "in": "posters"}, {"until": "page.cut && !page.reading"}, {"wait": 600}, {"eval": "[page.rows.length, page.next].join(' ')", "is": "60 60"},
+ {"eval": "area.glideTo(1e9)", "in": "posters"}, {"wait": 900},
+ {"eval": "const at = mapToItem(page, 0, 0); at.y > 100 && at.y + height <= strip.y", "is": true, "in": "wall-rest"},
+ {"eval": "area.glideTo(0)", "in": "posters"}, {"wait": 900}, {"eval": "[page.nearEnd, page.cut, page.rows.length].join(' ')", "is": "false true 60"},
+ {"eval": "const at = mapToItem(roof, 0, 0), bar = tools.mapToItem(roof, 0, 0); at.x >= 0 && at.x + width <= roof.width && (at.y >= bar.y + tools.height || at.x + width <= bar.x)", "is": true, "in": "wall-retry"},
+
+ {"eval": "area.glideTo(1e9)", "in": "posters"}, {"until": "page.reading"}, {"until": "page.cut && !page.reading"}, {"wait": 900}, {"eval": "area.jumpTo(1e9)", "in": "posters"}, {"wait": 100},
+ {"eval": "take()", "in": "wall-rest"}, {"eval": "live", "is": true, "in": "wall-rest"}, {"key": "Return"}, {"until": "page.reading"}, {"until": "page.cut && !page.reading"}, {"wait": 300}, {"key": "Up"}, {"wait": 50}, {"eval": "live + ' ' + field.activeFocus", "is": "false true", "in": "wall-rest"}, {"eval": "field.focusIndex = 59", "is": 59, "in": "wall-rest"}, {"key": "Down"}, {"wait": 50}, {"eval": "live", "is": true, "in": "wall-rest"},
+
+ {"eval": "page.directoryCall('view', {value: 'list'})", "is": ""}, {"wait": 900}, {"eval": "area.glideTo(1e9)", "in": "list-rest"}, {"wait": 900},
+ {"eval": "const at = mapToItem(area, 0, 0); at.y > 0 && at.y + height <= area.height", "is": true, "in": "list-rest"},
+ {"eval": "title.forceActiveFocus(Qt.TabFocusReason)", "in": "column-name"}, {"eval": "hostAction('down')", "is": true}, {"eval": "rest.live + ' ' + rows.activeFocus", "is": "false true", "in": "list-area"},
+ {"eval": "list.focusLines(true)", "in": "list-rest"}, {"key": "End"}, {"wait": 100}, {"key": "Down"}, {"wait": 100}, {"eval": "live", "is": true, "in": "list-rest"}, {"key": "Up"}, {"wait": 100}, {"eval": "live", "is": false, "in": "list-rest"}, {"key": "Down"}, {"wait": 100}, {"key": "Return"}, {"until": "page.rows.length", "is": 70}, {"eval": "[page.cut, page.next, page.failure].join(' ')", "is": "false -1 "}
+]

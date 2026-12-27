@@ -1,0 +1,28 @@
+[{"until": "keyNow", "is": "home"}, {"until": "ready", "ms": 10000},
+ {"eval": "Ui.call('open', {to: 'library', id: 'photos'}) >= 0", "is": true}, {"until": "keyNow", "is": "browse:photos"}, {"until": "page.rows.length", "is": 60}, {"wait": 500},
+
+ {"eval": "page.visit('f1', null)"}, {"eval": "[page.detail.id, page.photos.length, page.photoAt].join(' ')", "is": "f1 59 0"}, {"wait": 400},
+ {"fingers": [["photo-deck", 100, 0]]}, {"fingers": [["photo-deck", -120, 0]], "ms": 200}, {"eval": "slid < -100 && near === 1", "is": true, "in": "photo-deck"}, {"fingers": []}, {"until": "page.detail.id", "is": "f2"}, {"until": "slid", "is": 0, "in": "photo-deck"},
+ {"fingers": [["photo-deck", 100, 0]]}, {"fingers": [["photo-deck", 40, 0]], "ms": 200}, {"wait": 200}, {"fingers": []}, {"until": "slid", "is": 0, "in": "photo-deck"}, {"eval": "page.detail.id", "is": "f2"},
+ {"fingers": [["photo-deck", 100, 0]]}, {"fingers": [["photo-deck", -70, 0]], "ms": 100}, {"fingers": []}, {"until": "page.detail.id", "is": "f3"}, {"wait": 500},
+
+ {"key": "Right"}, {"eval": "page.detail.id", "is": "f4"}, {"key": "Left", "times": 3}, {"eval": "[page.detail.id, page.selected].join(' ')", "is": "f1 f1"}, {"key": "Left"}, {"eval": "page.detail.id", "is": "f1"}, {"key": "Down"}, {"eval": "page.detail.id", "is": "f1"},
+ {"eval": "hostAction('right')", "is": true}, {"eval": "page.detail.id", "is": "f2"}, {"wait": 500},
+ {"click": "photo-next"}, {"click": "photo-next"}, {"until": "page.detail.id", "is": "f4"}, {"click": "photo-previous"}, {"click": "photo-previous"}, {"until": "page.detail.id", "is": "f2"}, {"eval": "near", "is": 1, "in": "photo-deck"}, {"wait": 500},
+
+ {"click": ["photo-deck", 60, 40]}, {"click": ["photo-deck", 60, 40]}, {"until": "near", "is": 2.5, "in": "photo-deck"}, {"wait": 100},
+ {"fingers": [["photo-deck", 100, 0]]}, {"fingers": [["photo-deck", -80, 0]], "ms": 200}, {"fingers": []}, {"wait": 100}, {"eval": "page.detail.id + ' ' + near + ' ' + (shown.x <= 0 && shown.x + shown.width * near >= width)", "is": "f2 2.5 true", "in": "photo-deck"},
+ {"fingers": [["photo-deck", -150, 0]]}, {"fingers": [["photo-deck", 180, 0]], "ms": 200}, {"fingers": []}, {"fingers": [["photo-deck", -150, 0]]}, {"fingers": [["photo-deck", 180, 0]], "ms": 200}, {"fingers": []}, {"fingers": [["photo-deck", -150, 0]]}, {"fingers": [["photo-deck", 180, 0]], "ms": 200}, {"fingers": []}, {"wait": 100}, {"eval": "Math.round(shown.x)", "is": 0, "in": "photo-deck"}, {"eval": "page.detail.id", "is": "f2"},
+ {"size": [860, 420]}, {"wait": 200}, {"eval": "const was = offX + ' ' + offY; keep(); near + ' ' + (was === offX + ' ' + offY)", "is": "2.5 true", "in": "photo-deck"}, {"size": [420, 860]}, {"wait": 200},
+ {"key": "Right"}, {"eval": "near + ' ' + page.detail.id", "is": "1 f3", "in": "photo-deck"}, {"wait": 500},
+ {"click": "photo-deck"}, {"click": "photo-deck"}, {"until": "near", "is": 2.5, "in": "photo-deck"}, {"wait": 600}, {"click": "photo-deck"}, {"click": "photo-deck"}, {"until": "near", "is": 1, "in": "photo-deck"}, {"wait": 300},
+ {"fingers": ["photo-deck"]}, {"wait": 50}, {"fingers": []}, {"wait": 60}, {"fingers": ["photo-deck"]}, {"wait": 50}, {"fingers": []}, {"until": "near", "is": 2.5, "in": "photo-deck"}, {"wait": 600},
+ {"fingers": ["photo-deck"]}, {"wait": 50}, {"fingers": []}, {"wait": 60}, {"fingers": ["photo-deck"]}, {"wait": 50}, {"fingers": []}, {"until": "near", "is": 1, "in": "photo-deck"}, {"wait": 300},
+ {"eval": "handleBack()", "is": true}, {"eval": "[page.detail, page.selected, page.rows.length].join(' ')", "is": " f3 60"},
+
+ {"eval": "page.visit('f57', null)"}, {"until": "page.rows.length", "is": 71}, {"eval": "[page.detail.id, page.photos.length, page.next].join(' ')", "is": "f57 70 -1"},
+ {"move": [2, 500]}, {"key": "Right", "times": 20, "ms": 40}, {"eval": "page.detail.id", "is": "f70"}, {"until": "slid", "is": 0, "in": "photo-deck"},
+ {"eval": "handleBack()", "is": true}, {"wait": 300}, {"eval": "[page.detail, page.selected, page.placeOf('f70') !== null].join(' ')", "is": " f70 true"},
+
+ {"eval": "page.visit('f1', null)"}, {"wait": 100}, {"click": ["photo-deck", 60, 40]}, {"click": ["photo-deck", 60, 40]}, {"until": "enlarged", "is": true, "in": "photo-deck"}, {"eval": "handleBack()", "is": true}, {"eval": "page.detail === null", "is": true}, {"eval": "page.visit('f1', null)"}, {"wait": 100}, {"eval": "near", "is": 1, "in": "photo-deck"}
+]

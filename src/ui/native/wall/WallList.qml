@@ -22,6 +22,10 @@ FocusScope {
     signal opened(string id)
     signal menuAsked(string id, point at)          // at: in this item
     signal leftBy(int key)                         // an arrow key that leads out of the list
+    property bool cut: false                       // more lines could not be read: said behind the last one, with a button
+    property bool cutWaits: false                  // they are being asked for again
+    signal again()
+    readonly property alias rest: rest
 
     readonly property alias scroller: area
     readonly property alias scrollY: area.contentY
@@ -148,7 +152,7 @@ FocusScope {
                     enabled: order.length > 0
                     opacity: 1
                     x: at ? at.x - 8 : 0; width: Math.min(at ? at.width + 16 : 0, words.implicitWidth + 34); height: head.height - 4
-                    radius: 7; give: .97
+                    reach: [0, 4, 0, 4]; radius: 7; give: .97
                     text: modelData[1]
                     tip: order.length && !on ? "按" + text + "排" : ""
                     Accessible.role: Accessible.ColumnHeader
@@ -196,7 +200,7 @@ FocusScope {
             clip: true
             focus: true
             busy: list.busy
-            contentHeight: rows.y + list.many * list.lineHeight + list.bottomRoom
+            contentHeight: rows.y + list.many * list.lineHeight + list.bottomRoom + (list.cut ? 100 : 0)
             notch: list.lineHeight * 2.4
 
             FocusScope {
@@ -334,15 +338,25 @@ FocusScope {
                         if (mouse.button === Qt.RightButton) list.menuAsked(id, mapToItem(list, mouse.x, mouse.y)); else if (!selectOnly) list.opened(id);
                     }
                 }
+                Notice {
+                    id: rest
+                    objectName: "list-rest"
+                    visible: list.cut
+                    x: (body.width - width) / 2; y: rows.y + list.many * list.lineHeight + 18; width: Math.min(360, body.width - 40)
+                    text: list.cutWaits ? "正在读取后面的…" : "后面的没有读到"; loading: list.cutWaits; retry: list.cutWaits ? "" : "重试"
+                    onAgain: list.again()
+                    Keys.onPressed: event => { if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key)) { list.leftBy(event.key); event.accepted = true } }
+                }
                 Connections { target: area; function onContentYChanged() { over.look() } }
-                Timer { id: rest; interval: 280; onTriggered: if (list.hover >= 0 && !list.busy) list.point(rows.keyAt(list.hover)) }
+                Timer { id: resting; interval: 280; onTriggered: if (list.hover >= 0 && !list.busy) list.point(rows.keyAt(list.hover)) }
             }
         }
     ]
-    onHoverChanged: if (hover >= 0) rest.restart(); else rest.stop()
-    onBusyChanged: if (busy) { hover = -1; rest.stop() }
+    onHoverChanged: if (hover >= 0) resting.restart(); else resting.stop()
+    onBusyChanged: if (busy) { hover = -1; resting.stop() }
     readonly property alias pressedCell: over.down
 
+    function toLines() { rows.focus = true }
     function focusLines(byKeys) { rows.forceActiveFocus(byKeys ? Qt.TabFocusReason : Qt.OtherFocusReason); keyed = byKeys; if (!here || rows.indexOf(here) < 0) go(beside(-1, 1)); else reveal(here) }
     // The next line that way, past a heading; -1: none.
     function beside(at, by) {

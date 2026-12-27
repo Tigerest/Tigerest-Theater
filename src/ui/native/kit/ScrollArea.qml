@@ -2,8 +2,9 @@ import QtQuick
 import Tigerest.Native
 
 // A page that scrolls: 150 px to a notch of the wheel, gliding; a touchpad's own pixels; the keyboard;
-// a thin bar that can be dragged. The mouse does not drag the page itself, a finger does. It is as high
-// as the first thing in it (a Column), unless contentHeight is set.
+// a thin bar that the mouse can drag. The mouse does not drag the page itself, a finger does, also where the
+// bar is: for a finger that only shows the place. It is as high as the first thing in it (a Column), unless
+// contentHeight is set.
 FocusScope {
     id: area
     default property alias content: flick.flickableData
@@ -99,7 +100,7 @@ FocusScope {
         readonly property real track: area.height - area.barTop - area.barBottom - 8
         readonly property real extent: Math.max(44, track * flick.height / Math.max(1, flick.contentHeight))
         property real grab: 0
-        visible: area.thumb && area.most > 1
+        visible: area.thumb && area.most > 1; enabled: !Kit.touchInput
         anchors.right: parent.right
         width: 16; height: track; y: area.barTop + 4
         hoverEnabled: true
