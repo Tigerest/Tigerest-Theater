@@ -251,7 +251,12 @@ FocusScope {
 
     // ---- What is done ----------------------------------------------------------------------
     property int typings: 0
-    function typed(text) { hurry(); call("text", {value: text, seq: ++typings}) }
+    // open: the keyboard has not made a word of it yet. When that finds nothing the wall says so and stays as it is.
+    function typed(text) {
+        const seq = ++typings, open = roof.search.unfinished;
+        hurry();
+        call("text", open ? {value: text, seq: seq, open: true} : {value: text, seq: seq}, (ok, said) => { if (ok && said && said.barren && seq === typings && roof.search.unfinished) roof.search.hold(found = said.text) });
+    }
     function narrowTo(key, value) { call("facet", {key: key, value: value, mode: "add"}) }
     function edit(key, from) { hurry(); ahead = false; editor.active = true; if (editor.item) editor.item.open(key || "", from) }
     function act(work) { if (work.main && work.main.act === "play") call("play", {id: work.id}); else openWork(work.id, null) }

@@ -613,6 +613,40 @@ private slots:
         QCOMPARE(search->property("text").toString(), "ab");
     }
 
+    // A host that knows of unfinished words keeps the wall itself: nothing is asked for again, and no empty wall comes between.
+    void unfinishedWordsKept()
+    {
+        Page page(R"(
+            WallPage {
+                id: page
+                current: true
+                view: ({name: "wall", libraryId: "kept"})
+                property var asked: []
+                function said() { return asked.join("|") }
+                QtObject { id: server; property var bar: ({}); property var session: ({}); function call(method, args, done) { if (method === "wall.text") page.asked = page.asked.concat([args.value + args.seq + (args.open ? "?" : "")]); if (done) done(true, args.open && args.value === "ab" ? {barren: true, text: "a"} : {}); return "" } }
+                Component.onCompleted: { Theme.width = Qt.binding(() => page.width); Theme.prefs = {motion: "off"}; Ui.host = server }
+            })");
+        QVERIFY2(page.item, qPrintable(page.error));
+        NativeKit::consume("wall.works", R"({"lib":"kept","rev":1,"cards":[["one","一部"]]})");
+        NativeKit::consume("wall.view", R"({"lib":"kept","rev":1,"seq":1,"order":[0],"reason":"open","empty":"","textSeq":0,"controls":{"text":""}})");
+        QTRY_VERIFY(page.item->property("shown").toBool());
+        auto *search = page.find("wall-search"), *input = inputOf(search);
+        search->setProperty("composes", true);
+        input->forceActiveFocus();
+        page.compose(input, "a");
+        QTRY_COMPARE(page.ask("said").toString(), "a1?");
+        NativeKit::consume("wall.view", R"({"lib":"kept","rev":1,"seq":2,"order":[0],"reason":"text","empty":"","textSeq":1,"controls":{"text":"a"}})");
+        page.compose(input, "ab");
+        QTRY_COMPARE(page.ask("said").toString(), "a1?|ab2?");
+        page.compose(input, "abc");                                   // begins with what found nothing
+        QTest::qWait(60);
+        QCOMPARE(page.ask("said").toString(), "a1?|ab2?");
+        QCOMPARE(search->property("word").toString(), "a");
+        QCOMPARE(input->property("preeditText").toString(), "abc");
+        page.compose(input, "", "abc");
+        QTRY_COMPARE(page.ask("said").toString(), "a1?|ab2?|abc3");
+    }
+
     // The search inside the filters: the same, for options with names in both scripts.
     void unfinishedOption()
     {

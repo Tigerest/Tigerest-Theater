@@ -1121,7 +1121,9 @@ window.TigerestSearchData = {
 //   ready {}                      send everything there is once more
 //   drawn {}                      the first rows are up
 //   scrolled {top, focus}         where the wall was left; any number, it comes back as restore.scroll
-//   text {value, seq}             what is in the search field, at every key
+//   text {value, seq, open}       what is in the search field, at every key. open: its last letters are no word
+//                                 yet (keyboards of Android). When that finds nothing the wall stays as it is,
+//                                 and the answer is {barren: true, text}: the text it still goes by.
 //   facet {key, value, mode}      'toggle' (default), 'add' (never removes), 'suggest' (and empties the text).
 //                                 On the schedule this goes back to the wall.
 //   clear {key} · clearText {} · reset {} · tagMode {mode} · sort {value} · view {value} · preset {key}
@@ -1795,8 +1797,8 @@ window.TigerestSearchData = {
             if (this.refused) this.status();
         }
 
-        view(reason) {
-            const {model} = this, state = model.state, made = model.compute(), {index, list, counts, context} = made;
+        view(reason, made = this.model.compute()) {
+            const {model} = this, state = model.state, {index, list, counts, context} = made;
             if (this.sent !== this.rev) this.works();
             // What came while there was nothing to show yet is the visit's first wall.
             if (this.due) { reason = this.due; this.due = ''; }
@@ -1925,7 +1927,16 @@ window.TigerestSearchData = {
             const work = id => { const card = this.index.byId.get(String(id || model.peeked?.card.id || '')); if (!card) throw fault('invalid', 'no such work'); return model.peeked?.card === card ? model.peeked : model.find(card.id) || {card, season: null}; };
             const place = {scroll: this.top, native: true}, go = item => this.hooks.call('open', {to: 'item', id: item.Id, item, origin: state.page === 'schedule' ? 'schedule' : 'wall'}, signal);
             switch (name) {
-                case 'text': this.typing = args.seq === undefined ? null : args.seq; model.typed(String(args.value ?? '')); return draw(state.page === 'wall' ? 'view' : '', 'text');
+                case 'text': {
+                    const before = [state.text, state.sort, model.sortBeforeSearch, model.shown], value = String(args.value ?? '');
+                    this.typing = args.seq === undefined ? null : args.seq;
+                    model.typed(value);
+                    if (state.page !== 'wall') return draw('');
+                    const made = model.compute();
+                    // Letters a keyboard has not made a word of yet find nothing: what was found before them stays on show.
+                    if (args.open && value.trim() && !made.list.length) { [state.text, state.sort, model.sortBeforeSearch, model.shown] = before; return {seq: this.seq, barren: true, text: state.text}; }
+                    return this.view('text', made);
+                }
                 case 'facet': return draw(model.act('facet', args), 'facet');
                 case 'clear': case 'reset': case 'clearText': case 'tagMode': return draw(model.act(name, args), name === 'clearText' ? 'text' : 'facet');
                 case 'sort': case 'view': case 'preset': return draw(model.act(name, args), name);

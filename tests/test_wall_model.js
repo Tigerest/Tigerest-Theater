@@ -116,6 +116,27 @@ test('typing searches at every key, by pinyin too, and offers filters', () => {
     assert.equal(one.view('clearText', {}).controls.sort, 'score', 'the order from before the search is back');
 });
 
+test('letters that are no word yet and find nothing leave the wall as it is', () => {
+    const one = opened();
+    one.call('sort', {value: 'score'});
+    const found = one.view('text', {value: 'deng', seq: 1, open: true});
+    assert.ok(found.order.length > 0 && found.controls.sort === 'match');
+    const barren = one.call('text', {value: 'dengq', seq: 2, open: true});
+    assert.deepEqual([barren.out.barren, barren.out.text, barren.sent], [true, 'deng', []]);
+    // What is asked of the wall now is asked of what it shows.
+    const random = one.call('random', {});
+    assert.ok(one.ids(found).includes(random.out.id));
+    const next = one.view('view', {value: 'list'});
+    assert.deepEqual([next.order, next.controls.text, next.controls.sort, next.textSeq], [found.order, 'deng', 'match', 2]);
+    // The word is finished: now it counts.
+    const none = one.view('text', {value: 'dengq', seq: 3});
+    assert.deepEqual([none.order, none.controls.text, none.textSeq], [[], 'dengq', 3]);
+    one.view('clearText', {});
+    // From the first letter on: the order from before the search is still the one to come back to.
+    assert.equal(one.call('text', {value: 'qqq', seq: 4, open: true}).out.barren, true);
+    assert.deepEqual([one.view('view', {value: 'poster'}).controls.sort, one.view('text', {value: 'deng', seq: 5, open: true}).controls.sort, one.view('clearText', {}).controls.sort], ['score', 'match', 'score']);
+});
+
 test('filters: seasons say so on their cards, choices light up, and everything can be cleared', () => {
     const one = opened(), before = one.works.cards;
     const year = one.view('facet', {key: 'year', value: '2024'});

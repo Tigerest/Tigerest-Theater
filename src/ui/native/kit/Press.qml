@@ -35,7 +35,7 @@ T.AbstractButton {
     Behavior on scale { NumberAnimation { duration: Theme.time(press.down ? 90 : 260, "move"); easing { type: Easing.OutBack; overshoot: press.down ? 0 : 2.2 } } }
     Behavior on opacity { enabled: press.eases; NumberAnimation { duration: Theme.time(Theme.quick) } }
 
-    Timer { interval: 550; running: press.hovered && press.tip.length > 0 && !press.down && !Ui.busy && !Ui.openMenu; onTriggered: Ui.showTip(press, press.tip) }
+    Timer { interval: 550; running: press.hovered && press.tip.length > 0 && !press.down && !Kit.touchInput && !Ui.busy && !Ui.openMenu; onTriggered: Ui.showTip(press, press.tip) }
     onHoveredChanged: if (!hovered) Ui.hideTip(press)
     onPressedChanged: if (pressed) Ui.hideTip(press)
     Component.onDestruction: Ui.hideTip(press)
