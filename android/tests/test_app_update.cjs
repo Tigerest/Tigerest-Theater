@@ -1,6 +1,7 @@
 // Exercise the real native updater using its debug-only loopback transport.
 // The candidate is a DEBUG APK of the same key, newer than the client on the device; its version is in its name:
 // set TIGEREST_UPDATE_APK=...update-candidate-<version>-debug.apk (default 2.4.2, for a client of 2.4.1).
+// The client on the device must have its setting 自动检查更新 (main/checkForUpdates) on.
 // Ends at Android's install/permission screen; it never approves an OS dialog itself.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {run,connect,delay}=require('./cdp.cjs');
@@ -43,7 +44,7 @@ async function click(action){await wait(`!!document.querySelector('[data-update-
  assert.equal(await c.evaluate('!!document.querySelector("#tigerest-update-dialog[open]")'),false,'Later survives page reload');
  await c.evaluate('TigerestUpdate.check()');await wait('api.system.appUpdateState().then(s=>s.status==="available"&&!s.deferred)');await click('skip');
  await wait('api.system.appUpdateState().then(s=>s.status==="idle"&&s.deferred)');
- for(let i=0;i<50;i++){try{if(run('shell','run-as','top.tigerest.theater.debug','cat','shared_prefs/app-updates.xml').includes(version))break;}catch{}await delay(100);}
+ for(let i=0;i<50;i++){try{if(run('shell','run-as','top.tigerest.theater.debug','cat','shared_prefs/app-updates.xml').includes('name="skipped-version">'+version))break;}catch{}await delay(100);}
  await launch();await wait('api.system.appUpdateState().then(s=>s.status==="current")');
  assert.equal(await c.evaluate('!!document.querySelector("#tigerest-update-dialog[open]")'),false,'skip survives app restart');
  mode='bad-hash';await c.evaluate('TigerestUpdate.check()');await wait('api.system.appUpdateState().then(s=>s.status==="available")');await click('download');
