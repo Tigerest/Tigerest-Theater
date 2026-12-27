@@ -47,7 +47,7 @@ Item {
     readonly property bool presenting: drawing && !(nativePages.overlay.open && nativePages.overlay.input !== false)
     onPresentingChanged: {
         nativePages.active = presenting;
-        if (presenting) loader.forceActiveFocus();
+        if (presenting) loader.item.forceActiveFocus(); // the loader itself would keep the keys from the pages
         shown(presenting);
     }
     Connections {

@@ -1,11 +1,13 @@
 package top.tigerest.theater
 
 import android.graphics.Color
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.webkit.JavaScriptReplyProxy
 import org.json.JSONArray
 import org.json.JSONObject
+import org.qtproject.qt.android.HardwareKeys
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQmlStatusChangeListener
 import org.qtproject.qt.android.QtQuickView
@@ -14,7 +16,12 @@ import org.qtproject.qt.android.QtQuickView
  * document can feed this view, via the same origin-checked channel as the player.
  * The stage stays attached behind the player, including during PiP transitions. */
 class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
-    private val layer = FrameLayout(activity).apply {
+    private val keys = HardwareKeys()
+    private val layer: FrameLayout = object : FrameLayout(activity) {
+        // The view with the focus comes first: Qt's text field ends what the screen keyboard has begun.
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+            super.dispatchKeyEvent(event) || ready && available && !paused && visibility == View.VISIBLE && key(event)
+    }.apply {
         visibility = View.INVISIBLE
         isClickable = true // never pass a touch in the safe-area margin to the web page
         setBackgroundColor(Color.rgb(16, 16, 16))
@@ -54,6 +61,7 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
                     }
                 }
             })
+            view.defaultFocusHighlightEnabled = false // the pages mark what has the focus; Android would tint all of them
             layer.addView(view, layout())
         } catch (_: LinkageError) {
             failure()
@@ -124,6 +132,12 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
         layer.visibility = if (show) View.VISIBLE else View.INVISIBLE
         if (show) quick?.requestFocus()
         if (BuildConfig.DEBUG) android.util.Log.i("TigerestQuick", "Visible $show")
+    }
+    private fun key(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_ESCAPE) return quick?.let { keys.send(event, it) } == true
+        // As on the desktop, Escape closes what is open and then leaves the page: what Back does here.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) activity.onBackPressedDispatcher.onBackPressed()
+        return true
     }
     fun back(): Boolean {
         if (!visible || !available || paused) return false

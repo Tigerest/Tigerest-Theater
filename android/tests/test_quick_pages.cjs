@@ -20,7 +20,7 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
     const native=api.nativePages;
     if (!native) return {accepted:false,reason:'no api'};
     const result=await new Promise(resolve=>native.attach({kind:'emby',protocol:1,origin:location.origin,
-      methods:['home.start','home.go','wall.ready','work.start','menu','ui','open']},resolve));
+      methods:['home.start','home.go','home.library','wall.ready','work.start','menu','ui','open']},resolve));
     if(!result.accepted)return result;
     const epoch=result.epoch;
     window.feed=(name,body)=>native.publish(epoch,name,JSON.stringify(body));
@@ -69,6 +69,16 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
   run('shell','input','keyevent','4');
   for(let i=0;i<30&&!(await evaluate("window.handledBack"));i++)await delay(100);
   assert.equal(await evaluate("window.handledBack"),true,'Qt delegates unhandled back to WebView');
+  // A keyboard, a pad or a remote: Tab and the arrows walk, Enter opens, Escape goes back.
+  const before=await evaluate("window.handledBack=false;requests.length");
+  for(const key of ['61','20','66']){run('shell','input','keyevent',key);await delay(250);}
+  for(let i=0;i<30&&await evaluate("requests.length")<=before;i++)await delay(100);
+  const asked=await evaluate(`requests.slice(${before})`);
+  assert.ok(asked.some(([name])=>name==='home.library'),'Enter opens the library the keys chose: '+JSON.stringify(asked));
+  await evaluate("feed('view',{name:'home'})"); await visible(true);
+  run('shell','input','keyevent','111');
+  for(let i=0;i<30&&!(await evaluate("window.handledBack"));i++)await delay(100);
+  assert.equal(await evaluate("window.handledBack"),true,'Escape goes back');
   if(process.env.QUICK_MEDIA){
    const restore=await ownDanmakuServer({evaluate},url);
    const hardware=await evaluate("api.settings.value('video','hardwareDecoding')");
@@ -102,6 +112,6 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
    }
    assert.deepEqual(status,[enabled,enabled],'document switches rendering mode');
   }
-  console.log('Android Qt Quick view: attach, home, requests, overlay, wall, schedule, detail, web, back and settings OK');
+  console.log('Android Qt Quick view: attach, home, requests, overlay, wall, schedule, detail, web, back, keys and settings OK');
  });
 })().catch(error=>{console.error(error);process.exitCode=1;});
