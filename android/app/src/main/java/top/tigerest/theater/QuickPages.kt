@@ -1,6 +1,7 @@
 package top.tigerest.theater
 
 import android.graphics.Color
+import android.os.Build
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -71,6 +72,8 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
                     }
                 }
             })
+            // What moves on the pages, at all the screen can do. Before Android 16 the system decides.
+            if (Build.VERSION.SDK_INT >= 36) view.propagateRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH, true)
             view.defaultFocusHighlightEnabled = false // the pages mark what has the focus; Android would tint all of them
             layer.addView(view, layout())
         } catch (_: LinkageError) {

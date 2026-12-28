@@ -60,6 +60,7 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
   await delay(2300);
   if(process.env.QUICK_CAPTURE){run('shell','screencap','-p','/data/local/tmp/quick.png');run('pull','/data/local/tmp/quick.png',process.env.QUICK_CAPTURE);}
   assert.ok((await evaluate("requests")).some(([name])=>name==='home.start'));
+  assert.equal((await evaluate('api.system.systemInformation()')).nativePagesPaced,true,'Qt draws when the screen asks for it');
   await evaluate("feed('overlay',{open:true,input:true,why:'settings'})"); await visible(false,true);
   await evaluate("feed('overlay',{open:false})"); await visible(true);
   await evaluate("feed('view',{name:'wall',libraryId:'a'})"); await visible(true);
@@ -83,16 +84,31 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
   assert.equal(await evaluate("window.handledBack"),true,'Escape goes back');
   // The tour asks where things are. A finger put there by the web page's own measure meets them.
   // It asks for its stop first, as onboardingTour.js does: on a screen on its side the libraries are further down.
-  await evaluate("requests.length=0;feed('overlay',{open:true,input:true,why:'tour'});feed('tour',{at:'libraries'})");
-  let place;
-  for(let i=0;i<40&&!place;i++){await delay(100);place=await evaluate("requests.filter(([name])=>name==='anchors').map(([,json])=>JSON.parse(json).libraries).filter(Boolean).pop()");}
-  assert.ok(place&&place.w>100&&place.h>30,'the tour is told where the libraries are');
-  const top=await evaluate("tigerestWindowMetrics.safeInsets.top"),density=await evaluate("tigerestWindowMetrics.density");
-  assert.ok(place.y>top,'measured from the top of the window');
-  await evaluate("feed('overlay',{open:false})"); await visible(true);
-  // The upper left corner of the block is the first library: a touch chooses it, or opens it when the keys chose it before.
-  run('shell','input','tap',...[place.x+40,place.y+18].map(value=>String(Math.round(value*density))));await delay(600);
-  assert.ok((await evaluate("requests")).some(([name,json])=>/^home\.(folder|library)$/.test(name)&&JSON.parse(json).id==='a'),'a touch meets the library: '+JSON.stringify((await evaluate("requests")).map(([name])=>name)));
+  async function touchLibrary(when){
+   await evaluate("requests.length=0;feed('overlay',{open:true,input:true,why:'tour'});feed('tour',{at:'libraries'})");
+   let place;
+   for(let i=0;i<40&&!place;i++){await delay(100);place=await evaluate("requests.filter(([name])=>name==='anchors').map(([,json])=>JSON.parse(json).libraries).filter(Boolean).pop()");}
+   assert.ok(place&&place.w>100&&place.h>30,when+': the tour is told where the libraries are');
+   const top=await evaluate("tigerestWindowMetrics.safeInsets.top"),density=await evaluate("tigerestWindowMetrics.density");
+   assert.ok(place.y>top,when+': measured from the top of the window');
+   await evaluate("feed('overlay',{open:false})"); await visible(true);
+   // The upper left corner of the block is the first library: a touch chooses it, or opens it when it was chosen before.
+   run('shell','input','tap',...[place.x+40,place.y+18].map(value=>String(Math.round(value*density))));await delay(600);
+   assert.ok((await evaluate("requests")).some(([name,json])=>/^home\.(folder|library)$/.test(name)&&JSON.parse(json).id==='a'),when+': a touch meets the library: '+JSON.stringify((await evaluate("requests")).map(([name])=>name)));
+  }
+  await touchLibrary('at first');
+  // A fold and a projector add a display, and the window gets another size. That does not make the pages larger.
+  const [,wide,high]=run('shell','wm','size').match(/(\d+)x(\d+)\s*$/).map(Number);
+  try {
+   run('shell','settings','put','global','overlay_display_devices','720x1280/320');await delay(1500);
+   run('shell','wm','size',`${wide}x${Math.round(high*.8)}`);await delay(2000);
+   await touchLibrary('with a second display');
+  } finally {
+   run('shell','settings','delete','global','overlay_display_devices');
+   run('shell','wm','size','reset');
+  }
+  await delay(2000);
+  await touchLibrary('alone again');
   if(process.env.QUICK_MEDIA){
    const restore=await ownDanmakuServer({evaluate},url);
    const hardware=await evaluate("api.settings.value('video','hardwareDecoding')");
@@ -126,6 +142,6 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
    }
    assert.deepEqual(status,[enabled,enabled],'document switches rendering mode');
   }
-  console.log('Android Qt Quick view: attach, home, requests, overlay, wall, schedule, detail, web, back, keys and settings OK');
+  console.log('Android Qt Quick view: attach, home, requests, overlay, wall, schedule, detail, web, back, keys, a second display and settings OK');
  });
 })().catch(error=>{console.error(error);process.exitCode=1;});

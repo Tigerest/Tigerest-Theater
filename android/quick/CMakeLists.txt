@@ -6,7 +6,7 @@ set(repo "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_subdirectory("${repo}/mobile" mobile)
 
 # QtQuickView loads the application library once and owns its QQuickView.
-qt_add_executable(tigerestquick main.cpp)
+qt_add_executable(tigerestquick main.cpp FramePacer.cpp FramePacer.h)
 target_link_libraries(tigerestquick PRIVATE tigerest_mobile)
 # NDK release objects also contain debug data. Keep the upstream binaries
 # byte-identical and strip the app's debug sections and symbol table before
