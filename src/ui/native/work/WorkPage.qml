@@ -591,7 +591,7 @@ FocusScope {
             shadeLeft: !page.wide ? Qt.vector4d(0, 0, 0, 0) : head.longName ? Qt.vector4d(.72, .3, .6, .86) : Qt.vector4d(.66, .16, .5, .62)
             shadeLowColor: "#080b10"; shadeLow: Qt.vector4d(-1.4, 1, .66, 1)
             // Once it lies there it comes a little closer, and gives way to the pointer.
-            readonly property bool rests: Theme.full && front && !away && !page.busy && !page.swaps && page.clock >= page.whole
+            readonly property bool rests: Theme.full && front && !page.flown && !page.busy && !page.swaps && page.clock >= page.whole
             property real near: rests ? 1.024 : 1
             Behavior on near { NumberAnimation { duration: Theme.time(rests ? 1600 : 0, "play"); easing.type: Easing.OutCubic } }
             zoom: near; shift: Qt.point(page.leanX, page.leanY)
@@ -599,7 +599,7 @@ FocusScope {
         Large { id: heroA }
         Large { id: heroB }
     }
-    readonly property bool leans: over.hovered && Theme.full && !hero.away && !busy && !swaps && clock >= whole && over.point.position.y < back.y + heroHeight
+    readonly property bool leans: over.hovered && Theme.full && !flown && !busy && !swaps && clock >= whole && over.point.position.y < back.y + heroHeight
     property real leanX: leans ? (over.point.position.x / width - .5) * -.012 : 0
     property real leanY: leans ? (over.point.position.y / heroHeight - .5) * -.012 : 0
     Behavior on leanX { NumberAnimation { duration: Theme.time(700, "play"); easing.type: Easing.OutCubic } }
@@ -836,8 +836,9 @@ FocusScope {
         const found = card ? card.picture : null, rect = found ? Kit.rectIn(found, page) : null;
         return rect && rect.y + rect.height > Theme.bar && rect.y < height ? rect : null;
     }
+    property bool flown: false                     // its own picture is on its way here
     function setAway(id, away) {
-        if (id === itemId) { heroA.away = away && hero === heroA; heroB.away = away && hero === heroB; poster.away = away }
+        if (id === itemId) { flown = away; heroA.away = away && hero === heroA; heroB.away = away && hero === heroB; poster.away = away }
         if (pane.item && (rows[id] || !away)) pane.item.flow.setAway(id, away);
     }
     function lookOf(id) { return id !== itemId ? null : drawn ? {feather: hero.feather, shadeLeft: hero.shadeLeft, shadeLow: hero.shadeLow, focusPoint: hero.focusPoint, zoom: hero.zoom, opacity: back.opacity, shadow: 0} : {shadow: 1} }
