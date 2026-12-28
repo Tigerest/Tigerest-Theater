@@ -71,7 +71,10 @@ bool restrictFile(const QString& path) {
 }
 }
 
-CommunityBridge::CommunityBridge(QObject* parent,const QString& origin):QObject(parent),m_origin(origin),m_network(this) {}
+CommunityBridge::CommunityBridge(QObject* parent,const QString& origin):QObject(parent),m_origin(origin),m_network(this) {
+  m_userEnds.setSingleShot(true);
+  connect(&m_userEnds,&QTimer::timeout,this,[this]{setUser({},0);});
+}
 QVariantMap CommunityBridge::clientHeaders(){
   // Printable ASCII only; these name the build, never a device or a person.
   const auto clean=[](QString value,int limit){value.remove(QRegularExpression("[^\\x20-\\x7e]"));return value.trimmed().left(limit);};
@@ -114,7 +117,8 @@ void CommunityBridge::request(const QString& id,const QVariantMap& data) {
   const int limit=image?262144:2097152;
   if(path=="/mapping-capabilities"){
     m_mappingCapabilitiesRequest=id;
-    if(m_mappingCapabilitiesStatus!=0){m_mappingCapabilitiesStatus=0;refreshMappingAuth();}
+    // Until it is answered a legacy session has nothing to show; the others do not depend on it (see the answer below).
+    if(m_mappingCapabilitiesStatus!=0){m_mappingCapabilitiesStatus=0;if(m_emby.value("mappingAuth").toString()=="legacy")refreshMappingAuth();}
   }
   QNetworkRequest req(QUrl(m_origin+(path=="/mapping-capabilities"?QStringLiteral("/api/tigerest/v1/danmaku/capabilities"):"/community/v2"+path)));
   raceAddressFamilies(req);
@@ -144,15 +148,19 @@ void CommunityBridge::request(const QString& id,const QVariantMap& data) {
     if(!status)qWarning("Community request got no answer: %s, %lld ms, stage: %s, %s",method.constData(),static_cast<long long>(elapsed.elapsed()),*stage,active?"failed":"cancelled");
     if(active){
       if(path=="/capabilities"){
+        // Only an answer changes whom the service trusts: without one the last stands, as in communitySession.js.
         const auto cap=status==200?QJsonDocument::fromJson(*content).object().value("data").toObject():QJsonObject();
         const auto trusted=cap.value("enabled").toBool()?guid(cap.value("embyExchangeServerId").toString()):QString();
-        if(trusted!=m_trustedServer){m_trustedServer=trusted;refreshMappingAuth();}
+        if(status==200&&trusted!=m_trustedServer){m_trustedServer=trusted;refreshMappingAuth();}
       }
+      // The next two decide something for a legacy session alone. A new generation makes every open choice of danmaku void,
+      // so there is none for a session that stays as it is.
+      const bool legacy=m_emby.value("mappingAuth").toString()=="legacy";
       if(path=="/mapping-capabilities"&&m_mappingCapabilitiesRequest==id){
-        m_mappingCapabilitiesStatus=content->size()<=2097152?status:0;refreshMappingAuth();
+        m_mappingCapabilitiesStatus=content->size()<=2097152?status:0;if(legacy)refreshMappingAuth();
       }
       if(path=="/auth/emby"&&(status==401||status==403||status==503)){
-        m_rejectedEmbyToken=headers.value("X-Emby-Token").toString();refreshMappingAuth();
+        m_rejectedEmbyToken=headers.value("X-Emby-Token").toString();if(legacy)refreshMappingAuth();
       }
       QVariantMap result{{"status",status},{"body",QString::fromUtf8(*content)},{"headers",QVariantMap{{"retry-after",QString::fromLatin1(reply->rawHeader("Retry-After"))}}}};
       const auto mime=QString::fromLatin1(reply->rawHeader("Content-Type")).section(';',0,0).trimmed().toLower();
@@ -234,12 +242,20 @@ QVariantMap CommunityBridge::credential(const QString& op,const QString& key,con
   return {{"ok",ok},{"value",result}};
 }
 bool CommunityBridge::setEmbySession(const QVariantMap& session){
-  if(session==m_emby)return !mappingAuthFile().isEmpty();
+  // Without its file, because it could not be written, the same session tries again.
+  if(session==m_emby&&(m_authFile||session.isEmpty()))return !mappingAuthFile().isEmpty();
   const auto sources=m_sourceIds;for(const auto& id:sources)cancel(id);
   m_emby=session;refreshMappingAuth();return !mappingAuthFile().isEmpty();
 }
+// Files of headers that a crash has left behind.
+static void removeLeftHeaders(const QString& pattern){
+  if(!ProfileManager::Get().hasActiveProfile())return;
+  const QDir directory(ProfileManager::activeProfile().dataDir("private"));
+  for(const auto& name:directory.entryList({pattern},QDir::Files))QFile::remove(directory.filePath(name));
+}
+// Lines of a file for curl's -H @file end in \n: from 8.13 on it takes a \r for a part of the header, except on Windows.
 void CommunityBridge::refreshMappingAuth(){
-  m_authFile.reset();m_legacyAuth=false;++m_generation;
+  m_authFile.reset();removeLeftHeaders("mapping-session-*.headers");m_legacyAuth=false;++m_generation;
   const auto& session=m_emby;
   bool valid=ProfileManager::Get().hasActiveProfile()&&!guid(m_trustedServer).isEmpty()&&guid(session.value("serverId").toString())==guid(m_trustedServer);
   for(const auto& key:{"token","serverId","userId"})valid=valid&&safeHeader(session.value(key).toString());
@@ -255,7 +271,7 @@ void CommunityBridge::refreshMappingAuth(){
       valid=bytes.size()<=4096&&QRegularExpression("\\AAuthorization: Bearer [A-Za-z0-9._~+/=-]{1,4000}(?:\\r?\\n)?\\z").match(QString::fromLatin1(bytes)).hasMatch();
     }
   }else if(valid){
-    bytes=("X-Emby-Token: "+session.value("token").toString()+"\r\nX-Emby-Server-Id: "+session.value("serverId").toString()+"\r\nX-Emby-User-Id: "+session.value("userId").toString()+"\r\n").toUtf8();
+    bytes=("X-Emby-Token: "+session.value("token").toString()+"\nX-Emby-Server-Id: "+session.value("serverId").toString()+"\nX-Emby-User-Id: "+session.value("userId").toString()+"\n").toUtf8();
   }
   if(valid){
     const auto directory=ProfileManager::activeProfile().dataDir("private");QDir().mkpath(directory);
@@ -266,5 +282,21 @@ void CommunityBridge::refreshMappingAuth(){
   }
   bytes.fill(0);emit mappingAuthChanged(mappingAuthFile(),authGeneration());
 }
+void CommunityBridge::setUser(const QString& token,double until){
+  const bool had=m_userFile!=nullptr;
+  m_userEnds.stop();m_userFile.reset();removeLeftHeaders("danmaku-user-*.headers");
+  const double left=until-double(QDateTime::currentMSecsSinceEpoch());
+  if(left>0&&ProfileManager::Get().hasActiveProfile()&&QRegularExpression("\\A[A-Za-z0-9._~+/-]{1,4000}={0,2}\\z").match(token).hasMatch()){
+    const auto directory=ProfileManager::activeProfile().dataDir("private");QDir().mkpath(directory);
+    auto file=std::make_unique<QTemporaryFile>(directory+"/danmaku-user-XXXXXX.headers");
+    if(file->open()&&restrictFile(file->fileName())){
+      auto bytes=("X-Tigerest-User-Token: "+token+"\n").toLatin1();
+      if(file->write(bytes)==bytes.size()&&file->flush()){file->close();m_userFile=std::move(file);m_userEnds.start(int(qMin(left,86400000.)));}
+      bytes.fill(0);
+    }
+  }
+  if(had||m_userFile)emit userAuthChanged(userAuthFile());
+}
+QString CommunityBridge::userAuthFile()const{return m_userFile?m_userFile->fileName():QString();}
 QString CommunityBridge::mappingAuthFile()const{return m_authFile?m_authFile->fileName():QString();}
 QString CommunityBridge::authGeneration()const{return (m_legacyAuth?QStringLiteral("legacy:"):QString())+QString::number(m_generation);}

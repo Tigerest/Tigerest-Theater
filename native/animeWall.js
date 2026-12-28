@@ -408,7 +408,9 @@
     .tgw .sc-item.absent:hover { background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff26; }
     .tgw .sc-item.absent:hover img { filter: grayscale(.25) brightness(.9); }
     .tgw .sc-item.absent:hover b { color: var(--dim); }
-    .tgw .sc-none { padding: 14px 6px; font-size: 12px; color: var(--faint); }
+    .tgw .sc-none { padding: 14px 6px; font-size: 12px; color: var(--faint); text-align: center; }
+    .tgw .sc-art { display: block; width: min(150px, 86%); aspect-ratio: 3 / 4; margin: 0 auto 8px; background: center / contain no-repeat; transform-origin: 50% 97%; }
+    .tgw .sc-day.past .sc-art { opacity: .8; }
     .tgw .sc-loose { flex: none; max-height: min(20vh,120px); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 9px 28px 14px; font-size: 12px; color: var(--mute); border-top: 1px solid var(--line); }
 
     @media (max-width: 1180px) {
@@ -550,8 +552,8 @@
     const listHead = (sort, sorts) => M().listColumns(sort, sorts).map(({key, label, name, on}) => key
         ? `<button class="${name}${on ? ' on' : ''}" data-sort="${key}">${label}${on ? ' ↓' : ''}</button>` : `<span class="${name}">${label}</span>`).join('');
 
-    function scheduleHtml(model, image) {
-        const WEEKDAYS = A().WEEKDAYS, texts = M().weekTexts(model), [airing, mine] = texts.summary.map(partsHtml);
+    function scheduleHtml(model, image, mine_) {
+        const WEEKDAYS = A().WEEKDAYS, off = M().daysOff(model, mine_), texts = M().weekTexts(model), [airing, mine] = texts.summary.map(partsHtml);
         const item = entry => {
             const classes = 'sc-item' + (entry.mine ? ' mine' : '') + (entry.card ? '' : ' absent');
             const time = M().timeOf(entry), picture = image(entry);
@@ -559,8 +561,8 @@
                 + (picture ? `<img loading="lazy" alt="" src="${esc(picture)}">` : '<span class="blank"></span>')
                 + `<div><b>${esc(entry.title)}</b>${time ? `<span class="sc-time" title="${esc(entry.timeTitle)}">${esc(time)}</span>` : ''}<span class="sc-state ${entry.state[0]}">${esc(entry.state[1])}</span></div>${entry.mine ? `<i class="sc-mine" title="${M().MINE}">在追</i>` : ''}</div>`;
         };
-        const columns = model.week.map(day => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${M().md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
-            + (day.items.map(item).join('') || '<div class="sc-none">没有</div>') + '</section>').join('');
+        const columns = model.week.map((day, at) => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${M().md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
+            + (day.items.map(item).join('') || `<div class="sc-none">${off[at].art ? `<i class="sc-art" style="background-image:var(--tg-art-${off[at].art})" aria-hidden="true"></i>` : ''}${off[at].text}</div>`) + '</section>').join('');
         const summary = `<span>${partsHtml(texts.span)}</span><button type="button" class="sc-time-help" aria-expanded="false">时间说明</button><span>${airing} · <span title="${M().MINE}">${mine}</span></span><small>${texts.note}</small>`;
         return `<div class="sc"><div class="sc-summary">${summary}</div><div class="sc-grid">${columns}</div>${texts.loose ? `<div class="sc-loose">${esc(texts.loose)}</div>` : ''}</div>`;
     }
@@ -1194,7 +1196,7 @@
                     <div class="tw-tools"><div class="sc-actions"><button class="tw-toggle${state.mine ? ' on' : ''}" aria-pressed="${state.mine}" data-toggle="mine">只看我在追的</button>
                     ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" aria-pressed="${state.all}" data-toggle="all">展示全部当季新番</button>` : ''}
                     <button class="tw-toggle" data-page="wall">回海报墙</button></div>${HOST_ACTIONS}</div></header>`
-                    + scheduleHtml(week, picture) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
+                    + scheduleHtml(week, picture, state.mine) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
                 // On a phone the bar and the summary go away with the days, and the days' names stay right below them.
                 this.tuck = new Tuck(grid, [this.find('.tw-top'), this.find('.sc-summary')], undefined, grid.querySelectorAll('.sc-day h3'));

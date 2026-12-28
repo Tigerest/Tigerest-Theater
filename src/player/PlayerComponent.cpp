@@ -17,6 +17,7 @@
 #include "settings/SettingsComponent.h"
 #include "system/SystemComponent.h"
 #include "system/CommunityBridge.h"
+#include "system/LocalMedia.h"
 #include "utils/Utils.h"
 #include "utils/Log.h"
 #include "ui/WindowManager.h"
@@ -1105,7 +1106,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   QString host = qurl.host();
 
   QVariantList command;
-  command << QStringLiteral("loadfile") << qurl.toString(QUrl::FullyEncoded);
+  command << QStringLiteral("loadfile") << LocalMedia::address(qurl);
   command << loadMode;
 
 #if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)
@@ -1165,6 +1166,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   // setting, log field or web/bootstrap property. Absence enables read-only mapping.
   updateDanmakuAuthorization(SystemComponent::Get().communityMappingAuthFile(),
                             SystemComponent::Get().communityAuthGeneration());
+  updateDanmakuUser(SystemComponent::Get().communityUserAuthFile());
   setIdentityProperty(QStringLiteral("user-data/tigerest/danmaku/api-server"),
     MpvConfigManager::danmakuApiServer(
       settings.value(SETTINGS_SECTION_MAIN, "userWebClient").toString(),
@@ -1488,9 +1490,14 @@ void PlayerComponent::updatePlaybackState()
   // player is still waiting for that load and has to hear that it ended.
   const bool endedAgain = m_endFileUnreported && !m_inPlayback && newState == m_state;
   m_endFileUnreported = false;
+  // Another stream of a film that is paused stays paused: no change, but the page
+  // starts over with every load and has to hear it of the new file too.
+  const bool pausedAgain = m_tellPaused && newState == State::paused && newState == m_state;
+  m_tellPaused = false;
 
-  if (newState != m_state || endedAgain)
+  if (newState != m_state || endedAgain || pausedAgain)
   {
+    m_stateUntold = false;
     switch (newState) {
     case State::paused:
       qInfo() << "Entering state: paused";
@@ -1762,8 +1769,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       }
       break;
 #endif
+    case MPV_EVENT_FILE_LOADED:
+      m_tellPaused = m_stateUntold;
+      break;
     case MPV_EVENT_START_FILE:
     {
+      m_stateUntold = true;
       m_keyframeSeek = KeyframeSeek::None;
 #ifdef Q_OS_MAC
       m_keyframeLandingPending = false;
@@ -3868,27 +3879,36 @@ void PlayerComponent::setPlaybackRate(int rate)
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
-qint64 PlayerComponent::getPosition()
+qint64 PlayerComponent::filmPosition()
 {
 #ifdef Q_OS_WIN
-  if (m_shuttingDown) return 0;
+  if (m_shuttingDown) return -1;
 #endif
   if (!m_mpv) {
-    qWarning() << "PlayerComponent::getPosition: mpv not initialized yet";
-    return 0;
+    qWarning() << "PlayerComponent::filmPosition: mpv not initialized yet";
+    return -1;
   }
+  // mpv has no playback-time before the file is open and its external tracks are there (on_preloaded).
 #ifdef Q_OS_MAC
-  if (m_nativeVideoOutput)
-  {
-    const QVariant time=m_rifeAccess?m_rifeAccess->value("playback-time"):QVariant();
-    return time.canConvert<double>()
-      ? static_cast<qint64>(qMax(time.toDouble()*1000.0,0.0)) : 0;
-  }
+  const QVariant time = !m_nativeVideoOutput ? m_mpv->getProperty("playback-time")
+      : m_rifeAccess ? m_rifeAccess->value("playback-time") : QVariant();
+#else
+  const QVariant time = m_mpv->getProperty("playback-time");
 #endif
-  QVariant time = m_mpv->getProperty( "playback-time");
-  if (time.canConvert<double>())
-    return static_cast<qint64>(qMax(time.toDouble() * 1000.0, 0.0));
-  return 0;
+  return time.canConvert<double>() ? static_cast<qint64>(qMax(time.toDouble() * 1000.0, 0.0)) : -1;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+qint64 PlayerComponent::getPosition()
+{
+  return qMax<qint64>(filmPosition(), 0);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+qint64 PlayerComponent::getFilmPosition()
+{
+  // The file that is being replaced can still be the open one.
+  return m_replacementPending ? -1 : filmPosition();
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -4439,6 +4459,34 @@ void PlayerComponent::setMpvPreset()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The options the steps of a profile set, those of mpv's own profiles in it too.
+QSet<QString> PlayerComponent::profileKeys(const QList<MpvConf::ProfileStep>& steps)
+{
+  // First asked for while the player is set up, before there is a picture to wait for.
+  if (m_mpvProfiles.isEmpty())
+    for (const QVariant& entry : m_mpv->getProperty("profile-list").toList())
+      m_mpvProfiles.insert(entry.toMap().value("name").toString(), entry.toMap().value("options").toList());
+  const MpvConf::Rules& rules = MpvConfigManager::rules();
+  QSet<QString> keys;
+  const std::function<void(const QString&, int)> add = [&](const QString& name, int depth) {
+    for (const QVariant& entry : m_mpvProfiles.value(name))
+    {
+      const QString key = entry.toMap().value("key").toString();
+      if (key != QStringLiteral("profile"))
+        keys.insert(rules.baseKey(key));
+      else if (depth < 8)
+        add(entry.toMap().value("value").toString(), depth + 1);
+    }
+  };
+  for (const MpvConf::ProfileStep& step : steps)
+    if (step.builtin)
+      add(step.value, 0);
+    else
+      keys.insert(rules.baseKey(step.key));
+  return keys;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 bool PlayerComponent::applyQualityProfile(const QString& profile, bool announce)
 {
   if (!m_mpv)
@@ -4479,22 +4527,25 @@ bool PlayerComponent::applyQualityProfile(const QString& profile, bool announce)
   const bool ownIcc = !SettingsComponent::Get().value(SETTINGS_SECTION_MPV, "advancedProfileOverrides").toBool();
   const auto clientOwned = [&](const QString& key) { return ownIcc && rules.baseKey(key) == QStringLiteral("icc-profile-auto"); };
 
+  // The player's own page stands aside meanwhile (TigerestStage.lua): what it
+  // read on the way would be half of one profile and half of the other.
+  m_mpv->setPropertyAsync("user-data/profile_menu/switching", true);
+
   // Options the profile in use sets and this one does not go back to the
   // global value of mpv.conf, or to mpv's own default: a saturation saved in
-  // one profile must not follow the viewer into the next.
+  // one profile must not follow the viewer into the next. The default arrives
+  // after this profile is in place, so an option of mpv's own high-quality
+  // profile counts as set by whoever names that, and an answer that is still
+  // on its way for the profile before must not write over this one.
+  const QSet<QString> staying = profileKeys(steps);
+  m_profileResets.removeIf([&](QHash<uint64_t, QString>::iterator reset) { return staying.contains(reset.value()); });
   if (!m_appliedProfile.isEmpty() && m_appliedProfile != profile)
   {
-    QSet<QString> staying;
-    for (const MpvConf::ProfileStep& step : steps)
-      if (!step.builtin)
-        staying.insert(rules.baseKey(step.key));
-    QSet<QString> leaving;
-    for (const MpvConf::ProfileStep& step : MpvConf::resolveProfile(lines, m_appliedProfile))
-      if (!step.builtin)
-        leaving.insert(rules.baseKey(step.key));
+    const QSet<QString> leaving = profileKeys(MpvConf::resolveProfile(lines, m_appliedProfile));
     for (const QString& key : leaving - staying)
     {
-      if (key == QStringLiteral("glsl-shaders") || key == QStringLiteral("profile-desc") || MpvConf::isFilterKey(key) || clientOwned(key))
+      if (key == QStringLiteral("glsl-shaders") || key == QStringLiteral("script-opts") || key == QStringLiteral("profile-desc") ||
+          MpvConf::isFilterKey(key) || clientOwned(key))
         continue;
       const MpvConf::ResolvedValue global = MpvConf::resolveValue(lines, QStringLiteral("default"), key);
       if (global.found)
@@ -4532,6 +4583,7 @@ bool PlayerComponent::applyQualityProfile(const QString& profile, bool announce)
   }
   m_appliedProfile = profile;
   m_mpv->setPropertyAsync("user-data/profile_menu/current", profile);
+  m_mpv->setPropertyAsync("user-data/profile_menu/switching", false);
 
   // Switching in the player (uosc menu, Alt+1..3) also moves the settings
   // page's preset, so the page always edits the profile that is playing.
@@ -4612,6 +4664,9 @@ MpvConfRequest mpvConfRequest(const QString& key, const QString& value)
     return {QStringList() << "apply-profile" << value, {}, {}};
   if (key == QStringLiteral("glsl-shader"))
     return {QStringList() << "change-list" << "glsl-shaders" << "append" << value, {}, {}};
+  // Written as a property an empty value is a list of one shader without a name.
+  if (key == QStringLiteral("glsl-shaders") && value.isEmpty())
+    return {QStringList() << "change-list" << "glsl-shaders" << "clr" << "", {}, {}};
   const QString base = MpvConfigManager::rules().baseKey(key);
   if (base != key)
   {
@@ -4884,6 +4939,13 @@ bool PlayerComponent::mpvConfOpenShaderFolder()
   return QDesktopServices::openUrl(QUrl::fromLocalFile(MpvConfigManager::userShaderDir()));
 }
 
+// Where mpv looks for fonts beside those the system has (~~/fonts), for subtitles as for its own text.
+bool PlayerComponent::mpvConfOpenFontFolder()
+{
+  const QString folder = QDir(MpvConfigManager::activeConfigDir()).filePath(QStringLiteral("fonts"));
+  return QDir().mkpath(folder) && QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}
+
 bool PlayerComponent::mpvConfCopyText(const QString& text)
 {
   QClipboard* clipboard = QGuiApplication::clipboard();
@@ -4962,6 +5024,16 @@ bool PlayerComponent::showOsdText(const QString& text, int durationMs)
   // the VO, which waits for this main thread to close the window. Both then hung for good.
   m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), text.left(500), QString::number(qBound(0, durationMs, 60000))});
   return true;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku)
+{
+  for (const QString& file : subtitles)
+    if (m_mpv)
+      m_mpv->commandAsync(QStringList{QStringLiteral("sub-add"), file});
+  for (const QString& file : danmaku)
+    danmakuMessage({QStringLiteral("add-source-event"), file});
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -5986,6 +6058,15 @@ QVariantList PlayerComponent::getWebPlaylist() const
 QString PlayerComponent::getCurrentWebPlaylistItemId() const
 {
   return m_currentWebPlaylistItemId;
+}
+
+// The comment account that danmaku are asked for with. As above: the path of a private file, never the token.
+void PlayerComponent::updateDanmakuUser(const QString& path)
+{
+#ifdef Q_OS_WIN
+  if (m_shuttingDown) return;
+#endif
+  if (m_mpv) m_mpv->setProperty(QStringLiteral("user-data/tigerest/danmaku/user-auth-file"), path);
 }
 
 void PlayerComponent::updateDanmakuAuthorization(const QString& path, const QString& generation)

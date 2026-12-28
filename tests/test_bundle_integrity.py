@@ -294,8 +294,16 @@ def test_mpv_bundle() -> None:
     profiles = set(re.findall(r"^\[([^]]+)]$", config, re.MULTILINE))
     require(profiles == {
         "tigerest-quality-base", "tigerest-default",
-        "tigerest-liveaction", "tigerest-aggressive-test",
+        "tigerest-liveaction", "tigerest-original", "tigerest-aggressive-test",
     }, "retired or unexpected MPV profiles remain in the bundle")
+    # The preset without filters: nothing of the shared base or of mpv's own profiles, whose values stay when they
+    # are left, and nothing that measures or smooths.
+    original = config.split("[tigerest-original]\n", 1)[1].split("\n[", 1)[0]
+    plain = dict(line.split("=", 1) for line in original.splitlines() if line and not line.startswith("#"))
+    require("profile" not in plain and "glsl-shader" not in plain and plain["glsl-shaders"] == "" and
+            {plain[key] for key in ("scale", "cscale", "dscale")} == {"bilinear"} and
+            {plain[key] for key in ("deband", "hdr-compute-peak", "sigmoid-upscaling", "interpolation")} == {"no"},
+            "the original preset must not process the picture")
     catalog = json.loads(read("resources/mpvconf/options.json"))
     locked = {key for group in catalog["locked"] for key in group["keys"]}
     page_owned = {key for group in catalog["pageOwned"] for key in group["keys"]}
@@ -467,7 +475,7 @@ def test_mpv_bundle() -> None:
             "only Alt+1/2/3 profile shortcuts may remain")
 
     profile_menu = read("resources/mpv/plugins/profile_menu.lua")
-    for marker in ("tigerest-default", "tigerest-liveaction", "tigerest-aggressive-test"):
+    for marker in ("tigerest-default", "tigerest-liveaction", "tigerest-original", "tigerest-aggressive-test"):
         require(marker in profile_menu, f"profile menu is missing {marker}")
     for retired in ("tigerest-safe", "tigerest-shader-off", "tigerest-anime-aa"):
         require(retired not in profile_menu, f"profile menu still exposes {retired}")
@@ -483,7 +491,7 @@ def test_mpv_bundle() -> None:
     # Copied addresses carry spaces and line breaks; one with a leading space
     # was taken for a local file path, and an empty Enter closed the menu.
     add_source = danmaku_menu.split('mp.register_script_message("add-source-event"', 1)[1].split("end)", 1)[0]
-    require('gsub("^%s*(.-)%s*$", "%1")' in add_source and 'if query == "" then return end' in add_source,
+    require('query = source_address(query)' in add_source and 'if query == "" then return end' in add_source,
             "a pasted danmaku source address is not trimmed before it is added")
     uosc_menu = read("resources/mpv/plugins/uosc/elements/Menu.lua")
     require("payload = trim((payload:gsub('[\\r\\n\\t]+', ' ')))" in uosc_menu and

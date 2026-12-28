@@ -50,7 +50,7 @@
     // home.today   {state, title, more, text, date, items:[{key,time,tip,title,
     //               number,state,tone,label,id,type,poster}]}
     //     state 'none' (no panel, the big picture takes its room) | 'loading' (text)
-    //     | 'ready'. tone 'new' | 'in' | 'wait' | ''; number '第 7 集' or ''; id ''
+    //     | 'ready' | 'empty' (nothing today: text, date). tone 'new' | 'in' | 'wait' | ''; number '第 7 集' or ''; id ''
     //     = not in the library. more: 整周, calls home.go {to:'schedule'}.
     // home.ahead   {id, posters:[url]}
     //     The works of folder id are known by now: posters worth loading early.
@@ -489,7 +489,7 @@
             this.todayLeave?.(); this.todayLeave = null;
             let shelf = null, timer = 0;
             try { shelf = store.open({id: library.Id, name: library.Name || '', type: 'tvshows'}); } catch (error) { shelf = null; }
-            const show = day => { this.today = {library, day}; this.tellToday(); };
+            const show = (day, quiet = false) => { this.today = {library, day, quiet}; this.tellToday(); };
             if (!shelf) { show(null); return; }
             const draw = async () => {
                 const known = shelf.index;
@@ -503,7 +503,12 @@
                     if (!this.today?.day) slow = setTimeout(() => { const kept = now() && store.keptSchedule(), day = kept && dayOf(kept); if (day?.items.length) show(day); }, 2000);
                     try { answer = await store.schedule(); } catch (error) { answer = null; } finally { clearTimeout(slow); }
                 }
-                if (now()) show(dayOf(answer));
+                if (!now()) return;
+                const day = dayOf(answer);
+                // Works that the backend is being asked about may be on today: what was said stands until it has answered.
+                if (answer && !day?.items.length && shelf.learning) { shelf.learning.then(() => { if (now()) draw(); }); return; }
+                // Without its answer there may be something that is not known.
+                show(day, !!answer && index.keepsUp(known));
             };
             const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
             // The day turns, and what was to come today has been broadcast.
@@ -521,6 +526,8 @@
         }
         tellToday() {
             const items = this.broadcasts(), frame = {title: '今日放送', more: '整周', text: '', date: '', items: []};
+            // Nothing today in a library that new episodes come to: the panel stays and says so.
+            if (this.week && this.today?.quiet && this.today.day && !items.length) { this.tell('home.today', {state: 'empty', ...frame, text: Shared.NOTHING_TODAY, date: Shared.dayText(this.today.day)}); return; }
             if (!this.week || (this.today && !items.length)) { this.tell('home.today', {state: 'none', ...frame}); return; }
             if (!this.today) { this.tell('home.today', {state: 'loading', ...frame, text: '正在读取今日放送…'}); return; }
             this.tell('home.today', {state: 'ready', ...frame, date: Shared.dayText(this.today.day), items: items.map(({key, entry}) => {

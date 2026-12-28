@@ -48,6 +48,7 @@ const TODAY = [airing(0, '22:00', ['in', '已入库']), airing(1, '23:30', ['new
 const STATES = {
     '': {data: library(3), today: TODAY},
     'no-today': {data: library(3)},
+    'off-today': {data: library(3), today: []},
     'five-folders': {data: library(4), today: TODAY.slice(0, 2)},
     'nine-folders': {data: library(8, 8), today: TODAY},
     'long-titles': {data: (() => {

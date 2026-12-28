@@ -15,6 +15,7 @@
 #include "input/InputComponent.h"
 #include "player/PlayerComponent.h"
 #include "player/MpvConfigManager.h"
+#include "system/LocalMedia.h"
 
 // Answers every HTTP request after a delay from its own thread, like Emby
 // extracting an embedded subtitle track on first request.
@@ -273,6 +274,22 @@ private slots:
   // 1 ms after the start; the retry sat on the spinner until the startup
   // watchdog gave up. Whether both events share a batch is a race between mpv
   // and the GUI thread, so the batch is delivered directly.
+  // \\server\share\film.mkv, as "open local video" and a drop on the window give it.
+  void aFileOnAShareIsOpened()
+  {
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(media);
+    const QString share = QStringLiteral("\\\\localhost\\%1$%2").arg(native.at(0)).arg(native.mid(2));
+    if (!QFile::exists(share))
+      QSKIP("this computer does not share its drives with itself");
+    Mpv mpv;
+    QVERIFY(mpv.player.load(LocalMedia::playlist({share})[0].toMap()["url"].toString(), {{"autoplay", true}}, {{"localPlayback", true}}, {}, {}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(), 10000);
+    QCOMPARE(mpv.controller->getProperty("path").toString(), share);
+#else
+    QSKIP("shares have a path of their own everywhere else");
+#endif
+  }
   void failureInOneEventBatchIsReported()
   {
     Mpv mpv;
@@ -379,6 +396,66 @@ private slots:
     for (const QString& message : messages)
       rejected = rejected || (message.contains("options were rejected") && message.contains("deband-iterations"));
     QVERIFY2(rejected, qPrintable(messages.join('\n')));
+  }
+
+  // The preset without filters is what mpv does by itself but for what its section says, also after another one:
+  // nothing of the shared base or of mpv's high-quality profile stays. And that one comes back as it was.
+  void thePresetWithoutFiltersLeavesNothingBehind()
+  {
+    QVERIFY(MpvConfigManager::saveUser(MpvConfigManager::defaultUser()).ok);
+    Mpv mpv;
+    const QStringList keys{"scale", "cscale", "dscale", "scale-antiring", "cscale-antiring", "sigmoid-upscaling", "linear-downscaling",
+                           "correct-downscaling", "deband", "deband-iterations", "deband-threshold", "deband-range", "deband-grain",
+                           "hdr-compute-peak", "hdr-peak-percentile", "hdr-contrast-recovery", "tone-mapping", "gamut-mapping-mode",
+                           "target-colorspace-hint", "dither-depth", "blend-subtitles", "interpolation"};
+    const auto use = [&](const char* profile) {
+      mpv.player.applyQualityProfile(profile, false);
+      return QTest::qWaitFor([&] { return mpv.player.m_profileRequests.isEmpty() && mpv.player.m_profileResets.isEmpty(); });
+    };
+    const auto values = [&] {
+      QMap<QString, QString> result;
+      for (const QString& key : keys)
+        result[key] = mpv.controller->getProperty(key).toString();
+      return result;
+    };
+    // Each of the others as it is with nothing before it. Two values are of mpv's high-quality profile only.
+    QMap<QString, QMap<QString, QString>> fresh;
+    for (const char* profile : {"tigerest-liveaction", "tigerest-aggressive-test", "tigerest-default"})
+    {
+      Mpv alone;
+      alone.player.applyQualityProfile(profile, false);
+      QTRY_VERIFY(alone.player.m_profileRequests.isEmpty() && alone.player.m_profileResets.isEmpty());
+      for (const QString& key : keys)
+        fresh[profile][key] = alone.controller->getProperty(key).toString();
+      QCOMPARE(fresh[profile]["hdr-peak-percentile"].toFloat(), 99.995f);
+      QCOMPARE(fresh[profile]["hdr-contrast-recovery"].toFloat(), 0.3f);
+    }
+    QVERIFY(use("tigerest-default"));
+    QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 3);
+    QVERIFY(use("tigerest-original"));
+    QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 0);
+    QMap<QString, QString> expected;
+    for (const QString& key : keys)
+      expected[key] = mpv.controller->getProperty("option-info/" + key + "/default-value").toString();
+    for (const char* key : {"scale", "cscale", "dscale"})
+      expected[key] = "bilinear";
+    for (const char* key : {"sigmoid-upscaling", "linear-downscaling", "hdr-compute-peak"})
+      expected[key] = "false";
+    expected["target-colorspace-hint"] = "true";
+    QTRY_COMPARE(values(), expected);
+    for (const char* profile : {"tigerest-default", "tigerest-original", "tigerest-liveaction", "tigerest-original", "tigerest-aggressive-test", "tigerest-default"})
+    {
+      QVERIFY(use(profile));
+      QTRY_COMPARE(values(), profile == QByteArrayView("tigerest-original") ? expected : fresh[profile]);
+    }
+
+    // Two switches at once: what the first wanted back must not reach over the second.
+    mpv.player.applyQualityProfile("tigerest-original", false);
+    mpv.player.applyQualityProfile("tigerest-default", false);
+    QTRY_VERIFY(mpv.player.m_profileRequests.isEmpty() && mpv.player.m_profileResets.isEmpty());
+    QTRY_COMPARE(values(), fresh["tigerest-default"]);
+    QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 3);
+    QTRY_COMPARE(mpv.controller->getProperty("user-data/profile_menu/switching").toBool(), false);
   }
 
   // mpv log lines reach the diagnostics log as UTF-8. qPrintable() handed

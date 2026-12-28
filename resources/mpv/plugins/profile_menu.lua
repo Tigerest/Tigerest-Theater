@@ -1,5 +1,5 @@
 -- Tigerest Theater 的 UOSC 画质档菜单。
--- 档位来自客户端的 mpv.conf（默认 / 真人 / 激进测试，以及用户自建的 tigerest-user-* 档位）。
+-- 档位来自客户端的 mpv.conf（默认 / 真人 / 原片 / 激进测试，以及用户自建的 tigerest-user-* 档位）。
 -- 切档由客户端执行：它按 mpv.conf 当前内容逐项设置并核对着色器数量，设置页修改后无需重启。
 
 local mp = require('mp')
@@ -7,10 +7,11 @@ local utils = require('mp.utils')
 
 local current_profile = mp.get_property('user-data/profile_menu/current') or 'tigerest-default'
 
--- 客户端尚未发布档位列表时使用的内置三档。
+-- 客户端尚未发布档位列表时使用的内置档位。
 local profiles = {
 	{ title = '默认', hint = 'Anime AA：SSim + Krig + ravu zoom', profile = 'tigerest-default' },
 	{ title = '真人', hint = '真人影视：SSim + ravu zoom', profile = 'tigerest-liveaction' },
+	{ title = '原片', hint = '不加滤镜，显卡负担最小', profile = 'tigerest-original' },
 	{ title = '激进测试', hint = 'Anime4K 完整链，用于检查 shader 挂载', profile = 'tigerest-aggressive-test' },
 }
 

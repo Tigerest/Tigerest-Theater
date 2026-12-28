@@ -21,7 +21,7 @@ Item {
         id: lines
         anchors.centerIn: parent
         spacing: 16
-        Picture { visible: notice.picture.length > 0; anchors.horizontalCenter: parent.horizontalCenter; width: 150; height: 150; contain: true; source: visible ? "qrc:/web-client/extension/home-art/" + notice.picture + ".png" : "" }
+        Maid { objectName: "notice-maid"; visible: notice.picture.length > 0; anchors.horizontalCenter: parent.horizontalCenter; width: 150; height: 150; source: visible ? "qrc:/web-client/extension/home-art/" + notice.picture + ".png" : "" }
         Spinner { visible: notice.loading; anchors.horizontalCenter: parent.horizontalCenter; width: 28; height: 28; color: Theme.accent }
         Label { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, notice.width); text: notice.text; color: Theme.muted; font.pixelSize: 15; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter }
         Pill { id: button; visible: notice.retry.length > 0; anchors.horizontalCenter: parent.horizontalCenter; height: 40; text: notice.retry; glyph: "refresh"; onClicked: if (visible) notice.again() }

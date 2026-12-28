@@ -90,6 +90,10 @@ withBrowser({
  await evaluate('document.querySelector(".tgs-section.active .tgs-accent-reset").click()');
  assert.deepEqual(await evaluate('saves.at(-1)'),['appearance','accent','#FFB638'],'restore default persists the original accent');
  assert.equal(await selectedAccent(),'日光橙');
+ await evaluate('openSettingsCategory("main")');
+ assert.equal(await evaluate(`document.querySelector('[data-setting="main.playbackFullscreen"] input')?.checked`),true,'videos open in full screen unless somebody turns it off');
+ await evaluate(`document.querySelector('[data-setting="main.playbackFullscreen"] input').click()`);
+ assert.deepEqual(await evaluate('saves.at(-1)'),['main','playbackFullscreen',false],'the switch for playback in the window is saved');
  await evaluate('openSettingsCategory("home")');
  assert.equal(await evaluate(`document.querySelector('[data-setting="main.fullscreen"]')`),null,'runtime fullscreen is not an editable startup setting');
  assert.equal(await evaluate(`document.querySelector('[data-setting="home.startupFullscreen"] input')?.checked`),false,'new home startup preference defaults to windowed');

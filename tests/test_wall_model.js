@@ -263,6 +263,17 @@ test('the filter panel: a draft with live numbers, taken over only when it is ap
     assert.deepEqual(topics(one.take()), ['editor', 'status']);
 });
 
+test('the schedule: a day without anything says so, the two drawings take turns, one is enough in an empty week', () => {
+    const one = opened(), [week] = of(one.call('schedule', {on: true}).sent, 'schedule');
+    for (const day of week.days) assert.equal(day.off === null, day.items.length > 0, day.name);
+    const [mine] = of(one.call('scheduleToggle', {mine: true}).sent, 'schedule'), off = mine.days.filter(day => !day.items.length).map(day => day.off);
+    assert.ok(off.length > 1 && off.length < 7, String(off.length));
+    assert.deepEqual(plain(off), off.map((_, at) => ({text: '没有在追的', art: 'week-off-' + (at % 2 + 1)})));
+    const {daysOff} = one.M, days = (...counts) => ({week: counts.map((count, at) => ({items: Array(count).fill({}), today: at === 2}))});
+    assert.deepEqual(plain(daysOff(days(0, 0, 3, 0, 1, 1, 0)).map(day => day && day.art)), ['week-off-1', 'week-off-2', null, 'week-off-1', null, null, 'week-off-2']);
+    assert.deepEqual(plain(daysOff(days(0, 0, 0, 0, 0, 0, 0)).map(day => [day.text, day.art])), [0, 1, 2, 3, 4, 5, 6].map(at => ['没有更新', at === 2 ? 'week-off-1' : '']));
+});
+
 test('the schedule: the week, the two switches, an entry chosen, and the way back', async () => {
     const one = opened(), {sent, out} = one.call('schedule', {on: true}), [week] = of(sent, 'schedule');
     assert.deepEqual([topics(sent), out.seq], [['schedule', 'strip'], week.seq]);

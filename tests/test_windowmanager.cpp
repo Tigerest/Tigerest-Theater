@@ -61,6 +61,7 @@ private slots:
   void testPlaybackSessionRestoresMaximizedWindow();
   void testPlaybackSessionPreservesPreexistingFullscreen();
   void testNextEpisodeKeepsFullscreen();
+  void testPlaybackStaysInTheWindow();
   void testNextEpisodeKeepsRefreshRate();
   void testDroppedVideosPlayHere();
   void testPlaybackFullscreenTargetsVideoWindow_data();
@@ -616,6 +617,84 @@ void TestWindowManager::testNextEpisodeKeepsFullscreen()
   manager.endPlaybackSessionSoon(true);
   QVERIFY(!manager.awaitsNextPlayback());
   QVERIFY(!manager.m_playbackSessionActive);
+  window.hide();
+}
+
+// 播放时自动全屏 turned off: every episode plays in the window as it is, and full screen is only what somebody chose.
+void TestWindowManager::testPlaybackStaysInTheWindow()
+{
+  auto& settings = SettingsComponent::Get();
+  QVERIFY2(settings.value(SETTINGS_SECTION_MAIN, "playbackFullscreen").toBool(), "on unless somebody turns it off");
+  settings.setValue(SETTINGS_SECTION_MAIN, "playbackFullscreen", false);
+  const auto restore = qScopeGuard([&] { settings.setValue(SETTINGS_SECTION_MAIN, "playbackFullscreen", true); });
+  WindowManager manager;
+  QQuickWindow window;
+  window.resize(640, 360);
+  window.showNormal();
+  QVERIFY(QTest::qWaitForWindowExposed(&window));
+  manager.m_window = &window;
+  manager.m_previousVisibility = QWindow::Windowed;
+  manager.m_isFullScreen = false;
+  connect(&window, SIGNAL(visibilityChanged(QWindow::Visibility)),
+          &manager, SLOT(onVisibilityChanged(QWindow::Visibility)));
+  QSignalSpy changes(&window, &QWindow::visibilityChanged);
+
+  for (int episode = 0; episode < 2; ++episode)
+  {
+    manager.beginPlaybackSession();
+    manager.requestPlaybackFullScreen();
+    QTest::qWait(100);
+    QCOMPARE(window.visibility(), QWindow::Windowed);
+    manager.endPlaybackSessionSoon(true);
+  }
+  QCOMPARE(changes.count(), 0);
+
+  // Chosen during the first one it holds for the next, and ends with the last.
+  manager.m_playbackSessionEnding.setInterval(400);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  manager.setFullScreen(true);
+  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+  manager.endPlaybackSessionSoon(true);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTest::qWait(600);
+  QCOMPARE(window.visibility(), QWindow::FullScreen);
+  // Also when the server takes so long that the window has become small meanwhile.
+  manager.endPlaybackSessionSoon(true);
+  QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+  manager.endPlaybackSession();
+  QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  // The run is over with that: the next film begins in the window.
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTest::qWait(100);
+  QCOMPARE(window.visibility(), QWindow::Windowed);
+  manager.endPlaybackSession();
+
+  // A client in full screen stays there.
+  manager.setFullScreen(true);
+  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  manager.endPlaybackSession();
+  QTest::qWait(100);
+  QCOMPARE(window.visibility(), QWindow::FullScreen);
+
+#if !defined(Q_OS_MACOS)
+  // Begun by somebody else while the window is minimized: it comes back, as a window.
+  manager.setFullScreen(false);
+  QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  window.showMinimized();
+  QTRY_COMPARE(window.visibility(), QWindow::Minimized);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  manager.endPlaybackSession();
+#endif
   window.hide();
 }
 
@@ -1466,7 +1545,12 @@ void TestWindowManager::testDropOnThePlayingVideo()
     return file.fileName();
   };
   const QString video = write("next 1.mkv", ""), subtitle = write("next 1.srt", "1\n00:00:00,000 --> 00:10:00,000\ntext\n"),
-                picture = write("cover.png", "");
+                picture = write("cover.png", ""), comments = write("next 1.XML", "<i></i>");
+  // Stands for the plugin, which is told of danmaku by its name.
+  const QString plugin = write("uosc_danmaku.lua", "mp.register_script_message('add-source-event', function(file)\n"
+                                                   "  mp.set_property('user-data/test/danmaku', file)\nend)\n");
+  item.commandBlocking(QStringList{"load-script", plugin});
+  QVERIFY(player.danmakuLoaded());
   auto& system = SystemComponent::Get();
   QSignalSpy requested(&system, &SystemComponent::localFilesRequested);
   const HWND main = reinterpret_cast<HWND>(window.winId());
@@ -1486,6 +1570,11 @@ void TestWindowManager::testDropOnThePlayingVideo()
     QCOMPARE(drop(subtitle), DWORD(DROPEFFECT_COPY));
     QTRY_COMPARE(item.getProperty("track-list/count").toInt(), tracks + 1);
     QTRY_COMPARE(QFileInfo(item.getProperty("current-tracks/sub/external-filename").toString()), QFileInfo(subtitle));
+
+    item.commandBlocking(QStringList{"set", "user-data/test/danmaku", ""});
+    QTRY_COMPARE_WITH_TIMEOUT([&] { return drop(comments) == DROPEFFECT_COPY ? item.getProperty("user-data/test/danmaku").toString() : QString(); }(),
+                              QDir::toNativeSeparators(comments), 5000);
+    QCOMPARE(item.getProperty("track-list/count").toInt(), tracks + 1);
 
     // Neither the player nor the page below may have it: the page would leave for the picture.
     QCOMPARE(drop(picture), DWORD(DROPEFFECT_NONE));

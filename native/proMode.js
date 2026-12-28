@@ -1033,7 +1033,7 @@ function createProMode(player) {
     const flow = el('div', 'flow');
     const profileSelect = el('select');
     const deleteProfile = el('button', 'tool', '删除');
-    deleteProfile.title = '删除这个自己新建的档位。内置的三个档位不能删除。';
+    deleteProfile.title = '删除这个自己新建的档位。内置的档位不能删除。';
     const shaderList = el('div');
     const rifeRows = el('dl', 'rows');
     const audioRows = el('dl', 'rows');
@@ -1468,7 +1468,7 @@ function createProMode(player) {
             danmakuBox.appendChild(el('p', 'note', '弹幕插件没有加载：在「设置 → MPV 画质与插件」里启用弹幕后重启客户端。'));
             return;
         }
-        const show = buildRow({key: 'show', kind: 'toggle', title: '显示弹幕', help: '本地视频不加载弹幕。'}, () => {
+        const show = buildRow({key: 'show', kind: 'toggle', title: '显示弹幕', help: '本地视频不自动加载弹幕，可以把 XML、JSON 弹幕文件拖进画面。'}, () => {
             danmakuCommand('show_danmaku_keyboard');
             // The plugin may decline (a local file): show what it reports.
             setTimeout(syncDanmaku, 800);

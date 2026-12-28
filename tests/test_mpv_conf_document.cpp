@@ -309,7 +309,9 @@ void TestMpvConfDocument::resolvesProfilesForTheHost()
 {
   const QList<Line> lines = parse(m_default);
   const QList<ProfileInfo> infos = profiles(lines);
-  QCOMPARE(infos.size(), 4);
+  QCOMPARE(infos.size(), 5);
+  QCOMPARE(infos[3].name, QStringLiteral("tigerest-original"));
+  QCOMPARE(infos[3].description, QStringLiteral("原片（不加滤镜）"));
   QCOMPARE(infos[1].name, QStringLiteral("tigerest-default"));
   QCOMPARE(infos[1].description, QStringLiteral("默认（Anime AA 高强度）"));
   QString error;
@@ -320,6 +322,10 @@ void TestMpvConfDocument::resolvesProfilesForTheHost()
   QCOMPARE(shaderCount(steps), 3);
   QCOMPARE(shaderCount(resolveProfile(lines, QStringLiteral("tigerest-liveaction"))), 2);
   QCOMPARE(shaderCount(resolveProfile(lines, QStringLiteral("tigerest-aggressive-test"))), 4);
+  const QList<ProfileStep> plain = resolveProfile(lines, QStringLiteral("tigerest-original"));
+  QCOMPARE(shaderCount(plain), 0);
+  for (const ProfileStep& step : plain)
+    QVERIFY2(!step.builtin, "what a profile of mpv sets is not taken back when it is left");
   resolveProfile(lines, QStringLiteral("absent"), &error);
   QVERIFY(!error.isEmpty());
   error.clear();

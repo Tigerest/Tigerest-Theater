@@ -211,17 +211,35 @@ function cases.comment_empty_and_client_errors_are_not_retried()
     end
 end
 function cases.pending_comment_retry_is_cancelled_on_unload_or_manual_selection()
-    for _,action in ipairs({'unload','manual','account'}) do
+    for _,action in ipairs({'unload','manual'}) do
         local s=sandbox(true,true); comment_request(s)
         s.requests[1](true,{status=28,stdout=''});
         if action=='unload' then s.emit('on_unload')
-        elseif action=='manual' then s.env.begin_manual_danmaku_selection()
-        else s.set('user-data/tigerest/danmaku/auth-generation','1'); s.set('user-data/tigerest/danmaku/auth-generation','2') end
-        s.advance(2); assert(#s.requests==1,'Cancelled playback/selection/account cannot start old retry')
+        else s.env.begin_manual_danmaku_selection() end
+        s.advance(2); assert(#s.requests==1,'Cancelled playback/selection cannot start old retry')
         assert(not s.env.is_async_running(),'Cancelled retry releases loading state')
         http_reply(s,1,200,{count=1,comments={{p='10,1,16777215',m='STALE'}}})
         assert(s.env.COMMENTS==nil,'Late completion after cancellation cannot load')
     end
+end
+function cases.signing_in_or_out_while_a_film_begins_costs_no_comments()
+    local function account(s, value) s.set('user-data/tigerest/danmaku/auth-generation', value) end
+    -- While the shared mapping is looked up, while it waits for its second attempt, ...
+    local s=sandbox(true,true); account(s,'1'); s.emit('file-loaded'); account(s,'2')
+    http_reply(s,1,504,{success=false}); account(s,'3'); s.advance(1.1); account(s,'4')
+    assert(#s.requests==2,'The lookup goes on')
+    mapping_reply(s,2,'shared','198760001','Kept'); assert(s.env.COMMENTS and #s.env.COMMENTS==1,'and its comments arrive')
+    -- ... when nothing is shared and the search follows, ...
+    s=sandbox(true,true); account(s,'1'); s.emit('file-loaded'); account(s,'2')
+    http_reply(s,1,200,{success=true,matched=false}); assert(#s.requests==2,'A search follows'); account(s,'3')
+    assert(s.env.is_async_running(),'and is not taken back')
+    -- ... and while the comments themselves are on their way.
+    s=sandbox(true,true); account(s,'1'); comment_request(s); account(s,'2')
+    http_reply(s,1,200,{count=1,comments={{p='10,1,16777215',m='KEPT'}}})
+    assert(s.env.COMMENTS and #s.env.COMMENTS==1,'The comments are for everybody')
+    -- A choice belongs to who made it.
+    local token=s.env.mapping_playback_token(); account(s,'3')
+    assert(token~=s.env.mapping_playback_token() and s.env.begin_manual_danmaku_selection(token)==false,'A list that another account has opened chooses nothing')
 end
 function cases.shared_lookup_retries_readonly_then_loads_without_get()
     local s=sandbox(true,true); s.emit('file-loaded'); http_reply(s,1,504,{success=false})
@@ -280,6 +298,110 @@ function cases.api_requests_have_connection_and_total_deadlines()
     local connection,total
     for i,v in ipairs(args) do if v=='--connect-timeout' then connection=tonumber(args[i+1]) elseif v=='--max-time' then total=tonumber(args[i+1]) end end
     assert(connection and connection<=5 and total and total<=20,'Legacy API subprocess must have bounded connection and total duration')
+end
+local OURS, USER = 'https://nas.tigerest.top:18446', '/private/danmaku-user-AbCdEf.headers'
+local function sign_in(s, path, contents)
+    s.files = s.files or {}
+    s.files[path or USER] = contents or 'X-Tigerest-User-Token: tga_fixture-secret.1\r\n'
+    s.props['user-data/tigerest/danmaku/user-auth-file'] = path or USER
+    s.env.io = setmetatable({open=function(name)
+        local text = s.files[name]
+        return text and {read=function() return text end, close=function() end} or nil
+    end}, {__index=io})
+end
+-- Which user a command names, after a look that nothing in it tells the token.
+local function named(args)
+    local found
+    for i, value in ipairs(args) do
+        assert(not tostring(value):find('tga_', 1, true), 'The token is on the command line')
+        if value:find('danmaku-user-', 1, true) then
+            assert(args[i - 1] == '-H' or args[i - 1] == '--header', 'The file is not given as a header')
+            found = value
+        end
+    end
+    return found
+end
+local function has(args, flag) for _, value in ipairs(args) do if value == flag then return true end end return false end
+function cases.danmaku_requests_name_who_has_signed_in_to_our_service_only()
+    local s = sandbox(true, true)
+    local url = OURS .. '/api/v2/search/anime?keyword=x'
+    local before = s.env.make_danmaku_request_args('GET', url)
+    assert(not named(before) and has(before, '-L'), 'Nobody has signed in: the request is as it was')
+    sign_in(s)
+    local args = s.env.make_danmaku_request_args('GET', url)
+    assert(named(args) == '@' .. USER, 'A signed-in user goes with the request')
+    assert(not has(args, '-L') and not has(args, '--location'), 'With a user in it a request is sent nowhere else')
+    for _, other in ipairs({'https://danmaku.example.test/api/v2/search/anime', 'https://nas.tigerest.top:18446.example.test/api/v2/x',
+        'http://nas.tigerest.top/api/v2/x', 'https://dandan.example.test/api/v2/match'}) do
+        local foreign = s.env.make_danmaku_request_args('GET', other)
+        assert(not named(foreign) and has(foreign, '-L'), 'Another service must not hear of the user: ' .. other)
+    end
+    for _, bad in ipairs({'', 'Authorization: Bearer tga_x\r\n', 'X-Tigerest-User-Token: tga_x\r\nX-Other: y\r\n', 'X-Tigerest-User-Token: a b\r\n'}) do
+        sign_in(s, USER, bad)
+        assert(not named(s.env.make_danmaku_request_args('GET', url)), 'A file that is not one header is not sent: ' .. bad)
+    end
+    sign_in(s, '/private/other.headers')
+    assert(not named(s.env.make_danmaku_request_args('GET', url)), 'Only the file of the user is taken')
+    s.props['user-data/tigerest/danmaku/user-auth-file'] = ''
+    assert(not named(s.env.make_danmaku_request_args('GET', url)), 'Signed out')
+end
+function cases.a_refused_session_costs_no_comments()
+    for _, case in ipairs({{401, {errorCode='AUTH_INVALID'}}, {503, {errorCode='AUTH_UNAVAILABLE'}}, {0, nil, 26}}) do
+        local s = sandbox(true, true)
+        sign_in(s)
+        comment_request(s)
+        assert(#s.requests == 1 and named(s.request_args[1]) == '@' .. USER, 'The comments are asked for with the user')
+        http_reply(s, 1, case[1], case[2], nil, case[3])
+        assert(#s.requests == 2 and not named(s.request_args[2]), 'Refused: at once the same without the user')
+        http_reply(s, 2, 200, {count=1, comments={{p='10,1,16777215', m='KEPT'}}})
+        assert(s.env.COMMENTS and #s.env.COMMENTS == 1, 'The comments are there')
+        local again = named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1'))
+        if case[1] ~= 503 then
+            assert(not again, 'A token that was refused is not shown again')
+            sign_in(s, '/private/danmaku-user-Second.headers')
+            assert(named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'but the next one is')
+        elseif case[1] == 503 then
+            assert(not again, 'The service of the accounts is left alone for a minute')
+            s.advance(61)
+            assert(named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'and then asked again')
+        end
+    end
+end
+function cases.other_failures_are_not_the_users()
+    local s = sandbox(true, true)
+    sign_in(s)
+    comment_request(s)
+    http_reply(s, 1, 503, {})
+    assert(#s.requests == 1, 'A service that is down is asked again after its second')
+    s.advance(1.1)
+    assert(#s.requests == 2 and named(s.request_args[2]), 'and with the user, whom nobody refused')
+    http_reply(s, 2, 404, {errorCode='NOT_FOUND'})
+    assert(#s.requests == 2 and named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'nor by an answer of 404')
+    -- 401 with and without the user: it is about something else, and the user stays.
+    s = sandbox(true, true); sign_in(s); comment_request(s)
+    http_reply(s, 1, 401, {}); http_reply(s, 2, 401, {})
+    assert(#s.requests == 2 and named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'Refused either way: not because of the user')
+end
+function cases.searches_and_mappings_name_the_user_too()
+    local s = sandbox(true, true)
+    sign_in(s)
+    s.emit('file-loaded')
+    assert(named(s.request_args[1]) and s.request_args[1][#s.request_args[1]]:find('/api/tigerest/v1/danmaku', 1, true), 'The shared mapping is asked for with the user')
+    http_reply(s, 1, 401, {success=false, errorCode='AUTH_INVALID'})
+    assert(#s.requests == 2 and not named(s.request_args[2]), 'and once more without')
+    http_reply(s, 2, 200, {success=true, matched=false})
+    assert(#s.requests == 3 and not named(s.request_args[3]), 'The search that follows leaves out who was refused')
+    -- A search tells no status, only its body.
+    s = sandbox(true, true)
+    sign_in(s)
+    s.env.uosc_available = true
+    s.env.update_menu_uosc = function(_,_,items) return require('mp.utils').format_json({items=items}) end
+    s.env.get_animes('Fixture series')
+    assert(named(s.request_args[1]) and not has(s.request_args[1], '--include'), 'A search names the user')
+    s.respond(1, {success=false, errorCode='AUTH_INVALID', errorMessage='x'})
+    assert(#s.requests == 2 and not named(s.request_args[2]), 'refused: once more without')
+    s.respond(2, {animes={{animeTitle='Work A catalog', bangumiId='tmdb-11'}}})
+    assert(tostring(s.env.latest_menu_anime):find('Work A catalog', 1, true) and not s.env.is_async_running(), 'and it finds what there is')
 end
 function cases.manual_selection_wins_over_delayed_shared_hit()
     local s = sandbox(true, true)
@@ -1524,6 +1646,144 @@ function cases.relay_history_keeps_source_preferences()
     assert(restored and restored.blocked and restored.from_history, 'History lost blocked state')
     assert(restored.delay_segments[1].delay == 3, 'History lost timing correction')
     assert(s.env.DANMAKU.sources[custom].blocked, 'Custom source was overwritten')
+end
+-- What is typed, pasted or dropped: only a file with danmaku in it stays, everything else is told.
+function cases.local_danmaku_files()
+    local s = sandbox(true, true)
+    local env, utils = s.env, require('mp.utils')
+    local said, saved, files, visible = {}, {}, {}, true
+    env.show_message = function(text) said[#said + 1] = text end
+    env.add_source_to_history = function(url, source) saved[url] = source.from end
+    env.get_danmaku_visibility = function() return visible end
+    env.set_danmaku_visibility = function(value) visible = value end
+    env.file_exists = function(path) return files[path] ~= nil end
+    env.read_file = function(path) return files[path] end
+    env.normalize = function(path) return (path:gsub('^(%a:.*)$', function(p) return (p:gsub('/', '\\')) end)) end   -- as mpv does
+    env.PLATFORM = 'windows'
+    local xml = '<?xml version="1.0"?><i><d p="1.5,1,25,16777215,0,0,0,0">一</d><d p="3,5,25,255,0,0,0,0">二</d></i>'
+    local add = s.messages['add-source-event']
+    local function told(what)
+        local last = said[#said] or ''
+        assert(last:find(what, 1, true), 'Expected "' .. what .. '", told "' .. last .. '"')
+        said = {}
+    end
+    local function added(query, path)
+        add(query)
+        local source = env.DANMAKU.sources[path]
+        assert(source and source.from == 'user_local' and #source.data == 2, 'Not loaded: ' .. query)
+        assert(saved[path] == 'user_local', 'Not kept for the next time: ' .. query)
+        told('已加载弹幕文件：2 条')
+    end
+    files['D:\\番剧\\New 01.xml'], files['D:\\番剧\\New 02.XML'] = xml, xml
+    files['/Users/a b/01.xml'], files['\\\\nas\\番剧\\01.xml'], files['C:\\a%b.xml'] = xml, xml, xml
+    added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+    added('  "D:\\番剧\\New 02.XML"\r\n', 'D:\\番剧\\New 02.XML')     -- as Explorer copies a path
+    added('file:///Users/a%20b/01.xml', '/Users/a b/01.xml')
+    added('file://nas/%E7%95%AA%E5%89%A7/01.xml', '\\\\nas\\番剧\\01.xml')
+    added('FILE:///C:/a%25b.xml', 'C:\\a%b.xml')
+    added('C:/a%b.xml', 'C:\\a%b.xml')
+    assert(env.DANMAKU.sources['C:/a%b.xml'] == nil, 'One file in two spellings counts twice')
+    env.DANMAKU.sources['C:\\a%b.xml'].blocked = true
+    added('C:\\a%b.xml', 'C:\\a%b.xml')
+    assert(not env.DANMAKU.sources['C:\\a%b.xml'].blocked, 'Added again to be seen, and still blocked')
+    assert(#s.requests == 0, 'A path of this computer was sent to a service')
+
+    files['D:\\empty.xml'], files['D:\\broken.json'], files['D:\\list.txt'] = '<i></i>', '{', xml
+    files['D:\\numbers.json'], files['D:\\special.xml'] = '[1,2,true,"a",{"c":5}]', '<i><d p="1,7,25,255,0,0,0,0">[0,0,"1-1",4,"字"]</d></i>'
+    files['D:\\text.json'] = '[{"c":"1,16777215,1,25","m":5}]'
+    for query, what in pairs({['D:\\gone.xml'] = '没有找到这个弹幕文件', ['"D:\\gone.xml"'] = '没有找到这个弹幕文件',
+        ['D:\\list.txt'] = '请输入 http', ['www.example.com/play/1'] = '请输入 http',
+        ['D:\\empty.xml'] = '没有读到弹幕', ['D:\\broken.json'] = '没有读到弹幕', ['D:\\numbers.json'] = '没有读到弹幕'}) do
+        add(query)
+        told(what)
+        local path = query:gsub('"', '')
+        assert(env.DANMAKU.sources[path] == nil and saved[path] == nil, 'Kept although it cannot be used: ' .. query)
+    end
+    -- Files of a kind that ended the plugin.
+    add('D:\\text.json')
+    told('已加载弹幕文件：1 条')
+    for url in pairs(env.DANMAKU.sources) do env.DANMAKU.sources[url] = nil end
+    env.COMMENTS = nil
+    add('D:\\special.xml')
+    told('现在共 0 条弹幕')
+
+    -- Restored from the history and gone since: it stays, blocked or shifted as it was, and nothing interrupts the film.
+    env.DANMAKU.sources['D:\\gone.xml'] = {from = 'user_local', blocked = true}
+    env.add_danmaku_source('D:\\gone.xml', false)
+    assert(#said == 0 and env.DANMAKU.sources['D:\\gone.xml'].blocked, 'A missing file of the history')
+
+    -- Added while danmaku are off: they are to be seen. What cannot be used switches nothing on.
+    visible, env.ENABLED = false, false
+    add('D:\\gone.xml')
+    assert(visible == false and not env.ENABLED, 'Switched on by a wrong path')
+    -- Reloaded by itself, it is not: the viewer may have switched danmaku off since.
+    env.add_danmaku_source('D:\\番剧\\New 01.xml', true)
+    env.add_danmaku_source('https://www.example.com/play/2', true)
+    assert(visible == false and not env.ENABLED, 'Switched on without being asked')
+    s.requests = {}
+    said = {}
+    added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+    assert(visible and env.ENABLED, 'Loaded but not shown')
+
+    -- A film of this computer uses no service. Its own danmaku file is none.
+    s.props['user-data/tigerest/local-playback'] = true
+    add('https://www.example.com/play/1')
+    told('本地播放不加载网上的弹幕')
+    assert(#s.requests == 0, 'A service was asked during local playback')
+    added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+    -- It can be hidden and shown again.
+    local toggle = s.messages['show_danmaku_keyboard']
+    toggle(); assert(not env.ENABLED, 'Not hidden')
+    toggle(); assert(env.ENABLED and env.COMMENTS and #env.COMMENTS > 0, 'Not shown again')
+    toggle(); env.COMMENTS = nil; said = {}
+    toggle(); told('本地播放不加载弹幕')
+    assert(not env.ENABLED, 'Switched on with nothing to show')
+end
+-- What was added to a film is there the next time, once, and never goes to a service.
+function cases.local_danmaku_files_of_the_history()
+    local s = sandbox(true, true)
+    local env, utils = s.env, require('mp.utils')
+    local xml = '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>'
+    local path = s.props.path
+    local kept = env.is_protocol(path) and env.remove_query(path) or path
+    local history = {show_danmaku = true, [kept] = {sources = {
+        ['file:///C:/a.xml'] = {from = 'user_custom', delay_segments = {{start = 0, delay = 3}}},
+        ['C:/a.xml'] = {from = 'user_local'}, ['C:\\b.xml'] = {from = 'user_local', blocked = true},
+    }}}
+    env.PLATFORM = 'windows'
+    env.normalize = function(p) return (p:gsub('/', '\\')) end
+    env.file_exists = function(p) return p == 'C:\\a.xml' or p == 'C:\\b.xml' or p == 'C:\\c.xml' end
+    env.read_file = function(p) return env.file_exists(p) and xml or utils.format_json(history) end
+    env.write_json_file = function(_, value) history = value end
+    env.lookup_shared_danmaku = function() end
+    env.read_danmaku_source_record = s.restore_sources
+    -- Dropped while the film is still being opened.
+    s.messages['add-source-event']('C:\\c.xml')
+    assert(env.DANMAKU.sources['C:\\c.xml'].data and env.COMMENTS, 'Not loaded while opening')
+    s.emit('file-loaded'); s.advance(1)
+    local names = {}
+    for name, source in pairs(env.DANMAKU.sources) do
+        names[#names + 1] = name
+        assert(source.data and #source.data == 1, 'Without its danmaku: ' .. name)
+    end
+    table.sort(names)
+    assert(table.concat(names, ' ') == 'C:\\a.xml C:\\b.xml C:\\c.xml', 'Sources: ' .. table.concat(names, ' '))
+    assert(env.DANMAKU.sources['C:\\b.xml'].blocked, 'A blocked file was opened up by the reload')
+    local stored = {}
+    for name in pairs(history[kept].sources) do stored[#stored + 1] = name end
+    table.sort(stored)
+    assert(table.concat(stored, ' ') == 'C:\\a.xml C:\\b.xml C:\\c.xml', 'History: ' .. table.concat(stored, ' '))
+    for _, args in ipairs(s.request_args) do
+        assert(not table.concat(args, ' '):find('a.xml', 1, true), 'A path of this computer was sent to a service')
+    end
+
+    -- A show matched with a video site loads its own web sources; the files are still ours to load.
+    env.DANMAKU.sources = {['C:\\a.xml'] = {from = 'user_local'}, ['https://v.example.com/1'] = {from = 'user_custom'}}
+    history['Show Season 1'] = {extra = {id = '1'}}
+    local asked = #s.request_args
+    env.addon_danmaku('Show Season 1', false)
+    assert(env.DANMAKU.sources['C:\\a.xml'].data, 'The file of a show matched with a video site was left out')
+    assert(#s.request_args == asked, 'Its web source was asked for twice')
 end
 function cases.late_media_properties()
     local s = sandbox()

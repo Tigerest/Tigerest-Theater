@@ -110,6 +110,7 @@ public:
   // A video is loaded, playing or paused.
   bool inPlayback() const { return m_inPlayback; }
   void updateDanmakuAuthorization(const QString& path, const QString& generation);
+  void updateDanmakuUser(const QString& path);
 #ifdef Q_OS_MAC
   // Drain native VO teardown on the Cocoa main thread before QML destroys mpv.
   bool prepareForShutdown();
@@ -182,6 +183,11 @@ public:
   void viewerThere();
   // A script message to the danmaku plugin, its words passed to mpv as they are.
   Q_INVOKABLE bool danmakuMessage(const QStringList& words);
+  // Files of this computer for what is playing: subtitles, of which the last one is shown, and danmaku (XML or JSON),
+  // which the plugin adds to those it has.
+  void addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku);
+  // Whether the plugin was loaded, once, at the start.
+  bool danmakuLoaded() const { return m_shortcutFeatures.danmaku; }
 
   // Set the region in which video should be rendered. This uses Qt pixel
   // coordinates (x=0,y=0 is the top/left corner).
@@ -194,6 +200,8 @@ public:
   Q_INVOKABLE void setPlaybackRate(int rate);
 
   Q_INVOKABLE qint64 getPosition();
+  // The same once the file of the last load is open, and -1 until then: getPosition answers 0, or for the file before.
+  Q_INVOKABLE qint64 getFilmPosition();
   Q_INVOKABLE qint64 getDuration();
   Q_INVOKABLE QVariantMap mpvDiagnostics();
 
@@ -206,6 +214,7 @@ public:
   Q_INVOKABLE QVariantMap mpvConfRestoreDefault();
   Q_INVOKABLE void mpvConfAcknowledgeDefault();
   Q_INVOKABLE bool mpvConfOpenShaderFolder();
+  Q_INVOKABLE bool mpvConfOpenFontFolder();
   Q_INVOKABLE bool mpvConfCopyText(const QString& text);
 
   // Applies a quality profile from the current mpv.conf (settings page,
@@ -482,6 +491,7 @@ private:
   void logAudioVideoSync();
   void publishProfileMenu();
   void storeMpvOptionTable();
+  QSet<QString> profileKeys(const QList<MpvConf::ProfileStep>& steps);
   // (Re)defines the forced input section from shortcuts.bindings and
   // input-custom.conf.
   void applyPlaybackShortcuts();
@@ -658,6 +668,9 @@ private:
 
   State m_state;
   bool m_paused;
+  // The page has not heard yet whether the file being opened is paused or plays.
+  bool m_stateUntold = false;
+  bool m_tellPaused = false;
   bool m_playbackActive;
   bool m_windowVisible;
   // mpv's last reported vo-configured; END_FILE hides the window without it.
@@ -691,6 +704,8 @@ private:
   QVariantMap m_stageRect; // where uosc has put the video (RangeNotice.h)
   void reportDynamicRange();
   void showRangeNotice();
+  // Where the open file stands in ms, -1 without one.
+  qint64 filmPosition();
   bool m_playbackCanceled;
   bool m_replacementPending = false;
   QString m_playbackError;
@@ -752,6 +767,7 @@ private:
   QHash<uint64_t, ProfileRequest> m_profileRequests;
   // Options a profile switch puts back to mpv's default, awaiting that default.
   QHash<uint64_t, QString> m_profileResets;
+  QHash<QString, QVariantList> m_mpvProfiles;   // of mpv itself: name, options
   uint32_t m_profileBatchSerial = 0;
   uint32_t m_profileRequestSerial = 0;
   bool m_proMode = false;

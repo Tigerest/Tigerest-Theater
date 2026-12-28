@@ -423,20 +423,31 @@ end
 
 local LIGHT = {['glsl-shaders'] = {}, scale = 'bilinear', dscale = 'bilinear', cscale = 'bilinear'}
 
+local function is_light(name, value) return type(value) == 'table' and #value == 0 or value == LIGHT[name] end
+
 function TigerestStage:light(on)
+	-- The client is putting another preset in place: what is read or written here now would mix two of them.
+	local switching = mp.get_property_native('user-data/profile_menu/switching') == true
+	local preset = mp.get_property_native('user-data/profile_menu/current')
 	if on and not self.full_quality then
-		self.full_quality = {}
+		if switching then return end
+		self.full_quality, self.preset = {}, preset
 		for name, value in pairs(LIGHT) do
 			-- As text: a cscale nobody has set reads as a number, and mpv does not take that back.
 			self.full_quality[name] = type(value) == 'table' and mp.get_property_native(name) or mp.get_property(name)
 			mp.set_property_native(name, value)
 		end
 	elseif not on and self.full_quality then
+		-- A preset chosen on the way stands. 原片 is exactly what stands here on the way, so the values alone do not tell.
+		local now, chosen, all = {}, preset ~= self.preset, true
+		for name in pairs(LIGHT) do
+			now[name] = is_light(name, mp.get_property_native(name))
+			all = all and now[name]
+		end
 		for name, value in pairs(self.full_quality) do
-			-- A preset chosen on the way stands.
-			local now = mp.get_property_native(name)
-			local untouched = type(now) == 'table' and #now == 0 or now == LIGHT[name]
-			if untouched then mp.set_property_native(name, value) end
+			if now[name] and not switching and not (chosen and (all or name == 'glsl-shaders')) then
+				mp.set_property_native(name, value)
+			end
 		end
 		self.full_quality = nil
 	end

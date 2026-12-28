@@ -663,8 +663,8 @@ withBrowser(routes,async({evaluate,call})=>{
   const minutes=[],every=window.setInterval;window.setInterval=(run,wait,...rest)=>{if(wait===60e3)minutes.push(run);return every(run,wait,...rest);};
   const g=gallery,listeners=[],items=[0,1,2,3].map(i=>({title:['世界尽头的灯','海风来信','星屑电台','在钟楼上等了很久很久的少年与他从未寄出的一百封长长的信'][i],time:['22:00','22:00','22:30','23:45'][i],number:10,
    state:[['new','已入库 · 还有 1 集没看'],['new','已入库 · 还有 1 集没看'],['in','已入库'],['wait','今天 23:45 播出']][i],card:{id:'today'+i,name:'作品'+i,kind:'series'},poster:{id:'today'+i,tag:'t'}}));
-  const shelf={index:{enriched:false,clock:{today:'2026-12-17'}},on:listener=>{listeners.push(listener);return ()=>{listeners.length=0;};}};
-  window.TigerestAnimeIndex={clockAt:now=>({now}),WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{now:Date.now,local:null,enabled:()=>true,open:library=>{fx.scheduleLibrary=library;return shelf;},schedule:async()=>null},
+  const shelf={index:{enriched:true,clock:{today:'2026-12-17'}},on:listener=>{listeners.push(listener);return ()=>{listeners.length=0;};}};
+  window.TigerestAnimeIndex={keepsUp:()=>fx.keepsUp!==false,clockAt:now=>({now}),WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{now:Date.now,local:null,enabled:()=>true,open:library=>{fx.scheduleLibrary=library;return shelf;},schedule:async()=>fx.answer===undefined?{}:fx.answer},
    schedule:()=>({week:[{weekday:3,day:'2026-12-16',today:false,items:[]},{weekday:4,day:'2026-12-17',today:true,items}]})};
   window.TigerestAnimeWall={showSchedule:item=>{fx.schedules.push(item);return true;}};
   await fx.open();
@@ -701,8 +701,26 @@ withBrowser(routes,async({evaluate,call})=>{
   list.firstElementChild.click();check(fx.opened.at(-1).id==='today0','an entry opens its series');
   today.querySelector('.tg-week').click();check(fx.schedules.at(-1)?.Id==='library3'&&fx.schedules.at(-1).ServerId==='fixture-server','整周 opens the week of that library');
   gallery.root.querySelector('.tg-home-links [data-go=schedule]').click();check(fx.schedules.length===2,'the link opens it too');
-  shelf.index={enriched:false,clock:{today:'2026-12-17'}};window.TigerestAnimeIndex.schedule=()=>({week:[{weekday:4,day:'2026-12-17',today:true,items:[]}]});
-  listeners.forEach(listener=>listener());await wait(()=>gallery.today.hidden,'nothing today');
+  shelf.index={enriched:true,clock:{today:'2026-12-17'}};window.TigerestAnimeIndex.schedule=()=>({week:[{weekday:4,day:'2026-12-17',today:true,items:[]}]});
+  // A day without a broadcast in a library that keeps up: somebody keeps the place, and may be patted.
+  listeners.forEach(listener=>listener());await wait(()=>gallery.todayBody.classList.contains('is-off'),'nobody broadcasts today');
+  const off=gallery.todayList.querySelector('.tg-today-off'),note=gallery.todayList.querySelector('.tg-today-note');
+  check(!gallery.today.hidden&&!gallery.root.classList.contains('tg-no-today')&&note.textContent==='今天没有更新'&&off.getAttribute('aria-hidden')==='true','the panel stays, with its words: '+note.textContent);
+  check(at(off).width>=200&&at(off).left>=at(today).left&&at(off).right<=at(today).right&&at(off).bottom<=at(note).top+1&&at(note).bottom<=at(today).bottom&&getComputedStyle(off).backgroundImage.includes('today-off.png'),'who keeps it: '+JSON.stringify(at(off)));
+  const tap=(x,y,by=0)=>{const target=document.elementFromPoint(x,y);for(const [type,dx] of [['pointerdown',0],['pointerup',by]])target.dispatchEvent(new PointerEvent(type,{clientX:x+dx,clientY:y,button:0,pointerId:7,isPrimary:true,bubbles:true,cancelable:true}));};
+  const hearts=()=>document.querySelectorAll('body > .tg-hearts > svg').length,middle=node=>[at(node).left+at(node).width/2,at(node).top+at(node).height*.54];
+  tap(...middle(off));check(hearts()===2&&off.getAnimations().length===1,'one pat, two hearts: '+hearts());
+  await wait(()=>!hearts()&&!off.getAnimations().length,'they go again');
+  tap(...middle(off),40);check(!hearts(),'a finger that scrolls does not pat');
+  tap(at(off).left+3,at(off).top+3);check(!hearts(),'nor one beside her');
+  const lid=document.body.appendChild(document.createElement('div'));lid.style.cssText='position:fixed;inset:0;z-index:99999';
+  tap(...middle(off));check(!hearts(),'nor one on a window over her');lid.remove();
+  for(let i=0;i<4;i++)tap(...middle(off));check(hearts()>=9,'more of them when it goes on: '+hearts());await wait(()=>!hearts(),'and they go, too');
+  const calm=window.TigerestMotion;window.TigerestMotion={level:()=>'off'};await new Promise(r=>setTimeout(r,950));tap(...middle(off));check(!hearts()&&off.getAnimations().length===1,'without motion only a gleam');window.TigerestMotion=calm;
+  const nap=g.rows.keep.track.querySelector('.tg-home-maid'),seen=fx.opened.length;nap.scrollIntoView({block:'center'});await frame();
+  tap(at(nap).left+at(nap).width/2,at(nap).top+at(nap).height*.4);check(hearts()>0&&fx.opened.length===seen,'she who sleeps on the row, too');await wait(()=>!hearts(),'hearts of the row');gallery.root.scrollTop=0;
+  fx.answer=null;listeners.forEach(listener=>listener());await wait(()=>gallery.today.hidden,'without the answer nobody knows');delete fx.answer;listeners.forEach(listener=>listener());await wait(()=>!gallery.today.hidden,'the answer is there again');
+  fx.keepsUp=false;listeners.forEach(listener=>listener());await wait(()=>gallery.today.hidden,'nothing today');check(!gallery.todayBody.classList.contains('is-off')&&!gallery.todayList.children.length,'and nothing stays of it');delete fx.keepsUp;
   check(gallery.root.classList.contains('tg-no-today'),'a day without broadcasts gives the picture the whole width');
   // A failed initial download has no index yet. It still notifies the shelf.
   shelf.index=null;
@@ -835,7 +853,7 @@ withBrowser(routes,async({evaluate,call})=>{
  // Sizes: v3's two columns above, one column with tabs on a phone.
  const directory=process.env.TIGEREST_HOME_SCREENSHOTS;
  if(directory)fs.mkdirSync(directory,{recursive:true});
- await evaluate(`(async()=>{window.TigerestAnimeIndex={clockAt:now=>({now}),WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{now:Date.now,local:null,enabled:()=>true,open:()=>({index:{enriched:false},on:()=>()=>{}}),schedule:async()=>null},
+ await evaluate(`(async()=>{window.TigerestAnimeIndex={keepsUp:()=>fx.keepsUp!==false,clockAt:now=>({now}),WEEKDAYS:['周日','周一','周二','周三','周四','周五','周六'],instance:{now:Date.now,local:null,enabled:()=>true,open:()=>({index:{enriched:true},on:()=>()=>{}}),schedule:async()=>({})},
   schedule:()=>({week:[{weekday:4,day:'2026-12-17',today:true,items:[0,1,2,3].map(i=>({title:'今日作品 '+i,time:'2'+i+':00',number:10,state:['in','已入库'],card:{id:'t'+i,kind:'series'},poster:{id:'t'+i,tag:'t'}}))}]})};
   window.TigerestAnimeWall={showSchedule(){}};await fx.open();await new Promise(r=>setTimeout(r,400));})()`);
  for(const [width,height] of [[1920,1080],[1440,900],[1050,790],[768,1024],[390,844],[320,640]]){

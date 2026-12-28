@@ -18,6 +18,7 @@ Item {
     readonly property alias actions: actions
     readonly property Item watchButton: { for (let at = 0; at < extra.count; ++at) { const one = extra.itemAt(at); if (one && one.modelData === "watch") return one } return null }
     readonly property Item moreButton: { const slot = extra.itemAt(extra.count - 1); return slot ? slot.item : null }
+    readonly property var pressed: [buttons, last.folder ? last : tracks.choices]    // what may lie under the maid
     height: last.y + last.height
     readonly property bool longName: wide && !drawn.visible && title.full > 1
 

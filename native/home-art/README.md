@@ -28,6 +28,8 @@
 | nap | 480 × 320 | 趴在「继续观看」海报上沿打盹 |
 | empty | 480 × 480 | 还没有作品时 |
 | lounge | 720 × 374 | 作品页和单集页，趴在「剧集 / 评论」那条线上；手机不显示 |
+| today-off | 640 × 480 | 「今日放送」今天没有更新时，2026-12-28 加入 |
+| week-off-1、week-off-2 | 360 × 480 | 新番时间表里空着的日子，两张轮流；整周都空时只在今天放一张 |
 | reel | 160 × 160 | 「继续观看」标题旁 |
 | parcel | 160 × 160 | 「最近入库」标题旁 |
 | tv | 160 × 160 | 「今日放送」标题旁 |
@@ -86,3 +88,32 @@ Create ONE borderless full bleed panoramic artwork for an ultra-wide media libra
 ## lounge
 
 Landscape panoramic 2:1 canvas, exactly twice as wide as tall. Draw one finished Japanese anime chibi mascot cutout in native transparent RGBA PNG. Reference 1 maid.png defines this original character. Reference 2 maid-nap.png and reference 3 maid-empty.png define the exact chibi art series to match: same huge round head, tiny body, plump rosy cheeks with fine blush ticks, big luminous amethyst gradient eyes with bright catchlights, small delicate mouth, rich precise dark plum ink outlines, smooth layered cel shading with pink and mauve reflected light. Reproduce her scalloped white ruffled maid headband, violet-black bangs with glossy pink facets, a single hollow pink cat-head silhouette barrette with two pins on HER LEFT fringe (viewer RIGHT), exactly two long flowing dark purple ponytails, one tied with a large rose-pink bow on each side, black puff sleeve maid dress with white frilled cuffs and shoulder ruffles, white apron and large pink bow at her throat. Clean warm peach and cool lavender rim highlights painted INSIDE the dark hair and fabric contours so the edges read on a very dark UI. No exterior glow, no sticker border. New pose: she lies fully prone on her tummy watching her favorite anime off frame to the LEFT. Her large head is in the left third, turned three-quarter toward screen LEFT, BOTH beautiful eyes wide open gazing left, smiling sweetly. Her chin is raised. BOTH hands gently cup her cheeks, one hand on each cheek, with small relaxed fingers. Both forearms rise from two elbows planted side by side on the same level. Her short chibi body lies horizontally toward the RIGHT, fully dressed, voluminous dark skirt and white frilly apron neatly draped over hips, thighs and knees. At far RIGHT two small white-stockinged lower legs bend upward behind her at the knees, ankles gently crossed, two distinct black round-toe Mary Jane shoes, toes pointing up. Wholesome modest pose, no exposed thighs or underskirt. Far ponytail spills down behind the left side of her face, near ponytail flows from the right pink bow over her back and curls onto the baseline beside the skirt. At the far left just beside the elbow place a small unbranded pink-and-cream vertically striped popcorn tub filled with golden popcorn, its flat bottom exactly aligned to both elbows, bottom of torso, skirt hem and hair tips. Very important: align all lowest contact points on ONE perfectly level invisible horizontal baseline at 98% canvas height, like a character resting directly on the top edge of a webpage divider. Nothing hangs below that level. Eye-level view with no ground perspective. Fill the frame to within 1-2% of the four edges while keeping every contour intact. All space outside the figure and bucket must be fully transparent. Absolutely NO drawn baseline, floor, cast shadow, contact shadow, ambient haze, glow, backdrop, gradient background, loose crumbs, symbols, text, logos, watermarks or other props. No book, no screen. One single illustration.
+
+## today-off
+
+Use case: identity-preserve
+4:3 横图，2048 × 1536 px，独立真透明底插画。温柔有趣的瞬间：左边的妹抖酱在对观众做“嘘”的手势，怕吵醒紧挨着她的猫耳小电视。
+将我提供的原创妹抖酱参考图改绘成一张全新的单独姿势，保留角色身份与原画精细度，作为大河影院深色界面的小尺寸插画，输出最高分辨率真透明 RGBA PNG。只画这一幅新姿势。参考图1 empty.png 锁定原角色脸型、刘海、双马尾、发饰、领结、女仆装和胸针的造型与颜色，不带书。图2 lounge.png 锁定精致的日系动画插画笔触、柔和光影、白丝袜、黑色搭带圆头鞋。图3 nap.png 参考微闭双眼的弧线和腮红，不带入趴睡姿势。
+约2.5头身的Q版，大头小身，原图同款柔软的脸蛋和淡粉腮红。深紫黑色有柔顺波浪的长双马尾，恰好两束，发根左右各一枚大樱粉蝴蝶结。白色蓬松荷叶边女仆头饰。观众看到的画面右侧刘海上，清晰佩戴与原画完全相同的樱粉色镂空猫头轮廓发夹，两短横发卡脚。黑色蓬袖女仆连衣裙，白色花边围裙，白花边袖口，领口一枚大樱粉色蝴蝶结，画面右侧胸前的圆形黑底粉色小猫爪徽章露出来。保持参考图的纤细深紫描线、分组发丝高光、细腻的绸缎和花边褶皱、清晰两阶赛璐璐明暗及柔和的渐变。暖光自左上照入，沿着深色头发和裙摆的轮廓内侧勾出暖橙色和淡紫色受光边，能在深色UI上看清。
+图4 tv.png 是右侧唯一一台小电视的造型参考，精确还原圆角厚实的蓝紫色复古外壳，顶上一对粉色内耳的蓝紫猫耳，右边竖排两枚橙色圆钮和深色小喇叭孔，两只短脚。把原本明黄色的屏幕改成暗下来的深靛蓝色玻璃屏，完全不发光，屏幕上仅有两条细细的淡紫色弯弯闭眼线和一个小猫嘴，让它安静睡着了。给电视盖一条柔软樱粉色小毯子，毯子从两耳之间搭在机壳顶部，顺右侧垂下，正面的睡脸、两只耳朵和按钮都清楚可见。
+新动作和布局：妹抖酱位于画面左侧偏中，穿白袜的双膝并拢，朝向画面右边侧身跪坐，双腿收在身下，裙摆铺开。小电视就在画面右侧紧贴她，电视连猫耳约到她胸口高。她的左手自然放在电视两耳之间的毯子上，另一只手在自己唇前，只有一根食指明显地竖直向上贴着嘴唇正中，其余指头收起，清楚的“嘘”手势。她微微歪头，睁着和参考图1一样晶莹的紫水晶色大眼睛看向观众，温柔又有点无奈地笑。两束长双马尾在背后柔软地卷落，别遮住手势和电视。不画书。人物和电视形成一个紧凑横向整体，人物跪坐底部和电视脚底在同一水平线上，线本身不可见。组合宽度约为画布的88%，画面中央上下左右各留约5%透明安全边距。缩至240像素宽后手势和电视睡脸也要一眼可读。
+人物与道具全部完整入画，从头饰最高点到最下沿、双马尾发梢都不可切边。两只自然的小手，每手五指，注意手指关节与遮挡关系。所有空白区域完全透明。没有背景、底色、棋盘格、地面、投影、光晕、白色贴纸边或边框。绝无文字、字母、数字、Zzz、标点、问号、拟声符号、气泡、装饰星星、漂浮图案、商标、水印或第二个人物。
+
+## week-off-1
+
+Use case: identity-preserve
+3:4 竖图，1536 × 2048 px，独立透明底全身立绘。一个正面站立的妹抖酱，抱着猫咪抱枕打大哈欠。
+将我提供的原创妹抖酱参考图改绘成一张全新的单独姿势，保留角色身份与原画精细度，作为大河影院深色界面的小尺寸插画，输出最高分辨率真透明 RGBA PNG。只画这一幅新姿势。参考图1 empty.png 锁定原角色脸型、刘海、双马尾、发饰、领结、女仆装和胸针的造型与颜色，不带书。图2 lounge.png 锁定精致的日系动画插画笔触、柔和光影、白丝袜、黑色搭带圆头鞋。图3 nap.png 参考微闭双眼的弧线和腮红，不带入趴睡姿势。
+约2.5头身的Q版，大头小身，原图同款柔软的脸蛋和淡粉腮红。深紫黑色有柔顺波浪的长双马尾，恰好两束，发根左右各一枚大樱粉蝴蝶结。白色蓬松荷叶边女仆头饰。观众看到的画面右侧刘海上，清晰佩戴与原画完全相同的樱粉色镂空猫头轮廓发夹，两短横发卡脚。黑色蓬袖女仆连衣裙，白色花边围裙，白花边袖口，领口一枚大樱粉色蝴蝶结，画面右侧胸前的圆形黑底粉色小猫爪徽章露出来。保持参考图的纤细深紫描线、分组发丝高光、细腻的绸缎和花边褶皱、清晰两阶赛璐璐明暗及柔和的渐变。暖光自左上照入，沿着深色头发和裙摆的轮廓内侧勾出暖橙色和淡紫色受光边，能在深色UI上看清。
+新动作：身体和脸正对观众，全身站直，穿着白袜和黑色搭带鞋的双脚在画面中央并拢。困得两眼紧闭成两条柔软的弧形睫毛，单侧眼角紧挨着一颗小小的晶莹泪珠，粉色小嘴张成明显的圆椭圆哈欠。她自己的右手（画面左侧）抬起，手背朝观众，指尖自然并拢，轻轻半掩嘴的一侧，留出一半张大的嘴巴让人读懂打哈欠。自己的左臂（画面右侧）从下方环抱一只圆滚滚的淡紫色猫咪抱枕，抱枕贴在腰腹，别遮胸针。只有圆润饱满的浅薰衣草紫软枕、两只小尖猫耳和两道闭眼绣线，枕面无嘴无鼻无胡须，无四肢无尾巴。动作清楚，缩至120像素宽也能一眼读懂。
+正面平视、竖向构图，双马尾收拢顺着身体两侧垂到裙摆下方，长长的发尾向内轻卷，保持瘦高的整体轮廓。头饰上缘在画面高度5%，鞋底到95%，连头饰算在内的人物高约90%，水平居中，左右保留透明安全边距。
+人物与道具全部完整入画，从头饰最高点到最下沿、双马尾发梢都不可切边。两只自然的小手，每手五指，注意手指关节与遮挡关系。所有空白区域完全透明。没有背景、底色、棋盘格、地面、投影、光晕、白色贴纸边或边框。绝无文字、字母、数字、Zzz、标点、问号、拟声符号、气泡、装饰星星、漂浮图案、商标、水印或第二个人物。
+
+## week-off-2
+
+Use case: identity-preserve
+把图1这张我的原创妹抖酱角色立绘改成“闭眼坐着双手捧茶休息”的另一张表情动作差分。严格保持图1的竖版3:4构图和角色，输出单独一张最高分辨率透明底 PNG，画布上下占比、头部位置和大小要与图1高度精确地重合，两张立绘会并排使用。图2 empty.png 仅参考原始角色身份与黑白女仆裙细节。图3 lounge.png 仅参考画面精细度和鞋袜。图4 nap.png 仅参考闭眼微笑的脸，不带入任何其他场景道具。
+保留图1从头顶到下巴的位置、尺寸、角度和发量，完全相同的脸型、眼距和刘海。头饰顶端仍在画面最上方，留约1%透明余量，下巴位于画面高度37%。头绝对不能更大。双马尾一边一束，仍然在身体两侧向下垂至裙边，卷曲收拢。原封保留紫黑发色、两侧各一枚樱粉色大蝴蝶结、观众看到的画面右侧刘海上同样的樱粉色镂空猫头发夹、白色荷叶边头饰。约2.5头身。黑色蓬袖女仆裙、白色花边围裙、白花边袖口、领口一枚樱粉色大蝴蝶结，画面右侧胸口保留露出的黑底粉色小猫爪圆徽章。
+只改表情、手势和身体姿势、道具。没有抱枕，没有泪珠。双眼温柔闭合，满足地抿嘴微笑，粉色腮红。她正对观众，端正坐在一个矮矮的樱粉色圆凳上，圆凳的小圆凳面和短凳腿从裙下露出，圆凳只占画面下方约四分之一。双膝并拢，穿白色丝袜的两条小腿向下自然垂落，两只并拢的黑色圆头搭带鞋都清晰可见，鞋底和凳脚接近画面最下方，与图1鞋底齐平。身体保持窄长，别让裙子和头发向两边铺开。小臂向内，两只手在胸前稍下方温柔捧着同一只干净的小白瓷茶杯，杯身纯白无纹无花无字，没有茶碟。杯口能看到一点浅琥珀色茶水，上方一缕极细柔和半透明的淡白色热气，别遮住脸。双手每手五指，自然贴合杯身，遮挡合理。缩到120像素宽也看得出是在坐着捧杯喝茶。
+保留图1精致日系Q版赛璐璐风格、相同的细深紫描线、成组的发丝高光、明快的两阶阴影与柔和细腻过渡。左上方暖光，头发与黑色裙摆轮廓内侧的暖橙和淡紫边缘光，适合深色界面。
+人物与道具全部完整入画，从头饰最高点到最下沿、双马尾发梢都不可切边。两只自然的小手，每手五指，注意手指关节与遮挡关系。所有空白区域完全透明。没有背景、底色、棋盘格、地面、投影、光晕、白色贴纸边或边框。绝无文字、字母、数字、Zzz、标点、问号、拟声符号、气泡、装饰星星、漂浮图案、商标、水印或第二个人物。

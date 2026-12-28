@@ -25,13 +25,15 @@
             this.listeners=new Set();this.profileListeners=new Set();
             this.bridge=new window.TigerestCommunityBridge(window.api?.system||window.tigerestAndroidApi?.system);
             this.session=new window.TigerestCommunitySession({transport:this.bridge.transport,store:this.bridge.store,
-                onTrust:session=>{window.TigerestCommunityClient.setTrustedServer(this.session?.caps?.embyExchangeServerId||'');this.mappingSession(session);},onChange:()=>this.identityChanged()});
+                onTrust:session=>{window.TigerestCommunityClient.setTrustedServer(this.session?.caps?.embyExchangeServerId||'');this.mappingSession(session);},onChange:()=>{this.identityChanged();this.tellUser();}});
             if(window.TigerestCommunityAvatar)this.avatars=new window.TigerestCommunityAvatar({session:this.session,sourceAvatar:(emby,options)=>this.bridge.sourceAvatar(emby,options)});
-            window.TigerestCommunityClient.setTrustedServer('');this.sync();
+            window.TigerestCommunityClient.setTrustedServer('');this.tellUser();this.sync();
             // Jellyfin's web client dispatches its own pagehide from view elements;
             // only the browser's pagehide for the document ends this page.
             const leave=event=>{if(!event.isTrusted||(event.target!==document&&event.target!==window))return;window.removeEventListener('pagehide',leave);this.session.setSession(null);};
             window.addEventListener('pagehide',leave);
+            const page=window.document;
+            page?.addEventListener?.('visibilitychange',()=>{if(!page.hidden&&this.session.tokens)this.keepUser();});
         }
         subscribe(listener){this.listeners.add(listener);return ()=>this.listeners.delete(listener);}
         // The same author under a new name: lists reload, drafts stay.
@@ -41,6 +43,20 @@
             for(const listener of this.profileListeners)listener(author);
             return author;
         }
+        // Who asks for the danmaku, for the requests that native code makes to our own service. Nobody: ''.
+        tellUser(){
+            const tokens=this.session.tokens,token=tokens?.accessToken||'';
+            if(token===this.toldUser)return;
+            this.toldUser=token;clearTimeout(this.userEnds);
+            // The next token comes before this one ends: a film may begin at any moment, and the phone asks for its danmaku at once.
+            // A window that nobody looks at waits with it until it is seen again.
+            if(token&&this.tellsUser())this.userEnds=setTimeout(()=>{if(!window.document?.hidden||window.playbackManager?.isPlaying?.())this.keepUser();},
+                Math.max(5000,Math.min(Date.parse(tokens.expiresAt)-Date.now()-110000,86400000)));
+            Promise.resolve(this.bridge.setUser?.(token,token?Date.parse(tokens.expiresAt):0)).catch(()=>{if(this.toldUser===token)this.toldUser=null;});
+        }
+        tellsUser(){return typeof this.bridge.system?.communitySetUser==='function';}
+        // Renews a session that is about to end. A film that begins asks for it as well, and does not wait.
+        keepUser(){return this.tellsUser()?this.session.keep().catch(()=>false):Promise.resolve(false);}
         identityChanged(){
             const identity=JSON.stringify([this.session.fingerprint,this.session.tokens?.author?.id||null]);
             if(identity===this.identity)return;
@@ -73,7 +89,7 @@
             this.blockedKey=null;
             if(this.session.setSession(emby)){
                 this.dialog?.close();this.dialog?.remove();this.dialog=null;
-                if(emby)this.session.discover().catch(()=>{});
+                if(emby)this.session.discover().then(()=>this.keepUser()).catch(()=>{});
             }
             if(emby&&this.session.trusted())this.mappingSession(emby);
             return emby;
@@ -232,5 +248,6 @@
             }}
         }
     }
-    window.TigerestCommunityAccount={get(connectionManager){if(!singleton)singleton=new Account(connectionManager);return singleton;}};
+    window.TigerestCommunityAccount={get(connectionManager){if(!singleton)singleton=new Account(connectionManager);return singleton;},
+        get current(){return singleton||null;}};
 })();

@@ -86,7 +86,7 @@ const {connect,run,delay,ownDanmakuServer}=require('./cdp.cjs');
     await c.call('Page.navigate',{url:originalUrl}).catch(()=>{});
     await c.call('Page.reload',{ignoreCache:true}).catch(()=>{});
     restored=false;
-    for(let i=0;i<100;i++){try{if(await c.evaluate('!!window.api && document.readyState==="complete" && !window.__selectedEpisode && !location.pathname.includes("playback-controls-fixture")')){restored=true;break;}}catch{}await delay(100);}
+    for(let i=0;i<100;i++){try{if(await c.evaluate('!!window.api && document.readyState==="complete" && !window.__selectedEpisode && !location.pathname.includes("playback-controls-fixture")')){restored=true;break;}}catch{c.close();c=await connect().catch(()=>c);}await delay(100);}
    }
    c.close();
   }

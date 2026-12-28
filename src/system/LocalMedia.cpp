@@ -63,17 +63,22 @@ QStringList droppedVideos(const QList<QUrl>& urls)
   return filesFromArguments(files, QString());
 }
 
-QStringList droppedSubtitles(const QList<QUrl>& urls)
+ForVideo droppedOnVideo(const QList<QUrl>& urls, bool danmaku)
 {
-  static const QStringList extensions{"srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc", "mks"};
-  QStringList files;
+  static const QStringList subtitles{"srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc", "mks"};
+  static const QStringList comments{"xml", "json"};
+  ForVideo files;
   for (const QUrl& url : urls)
   {
-    if (!url.isLocalFile() || !extensions.contains(QFileInfo(url.toLocalFile()).suffix(), Qt::CaseInsensitive))
+    const QString extension = url.isLocalFile() ? QFileInfo(url.toLocalFile()).suffix() : QString();
+    if (subtitles.contains(extension, Qt::CaseInsensitive))
+      files.subtitles << url.toLocalFile();
+    else if (danmaku && comments.contains(extension, Qt::CaseInsensitive))
+      files.danmaku << url.toLocalFile();
+    else
       return {};
-    files << url.toLocalFile();
   }
-  return filesFromArguments(files, QString());
+  return {filesFromArguments(files.subtitles, QString()), filesFromArguments(files.danmaku, QString())};
 }
 
 QStringList sorted(QStringList files)
@@ -107,6 +112,13 @@ QStringList folderVideos(const QString& file)
       files << path;
   }
   return sorted(files);
+}
+
+QString address(const QUrl& url)
+{
+  if (url.isLocalFile() && !url.host().isEmpty())
+    return QDir::toNativeSeparators(url.toLocalFile());
+  return url.toString(QUrl::FullyEncoded);
 }
 
 QVariantList playlist(const QStringList& files)

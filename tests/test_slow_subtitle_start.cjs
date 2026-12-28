@@ -51,13 +51,20 @@ const routes = {
                     return true;
                 }).toString()})(${JSON.stringify(subtitleUrl)})`);
                 let state;
+                let last = -1, asked = 0;
                 for (let i = 0; i < 300; i++) {
-                    state = await evaluate('window.slowSubtitle');
+                    state = await evaluate('api.player.getFilmPosition().then(place => ({place, ...window.slowSubtitle}))');
+                    if (!state.startedAt && Date.now() - state.loadedAt < 9000) {
+                        assert.equal(state.place, -1, 'a film that waits for its subtitle has no place yet');
+                        asked++;
+                    }
+                    last = state.place;
                     assert.equal(state.error, '', 'playback error: ' + state.error);
                     if (state.startedAt) break;
                     await delay(100);
                 }
                 assert.ok(state.startedAt, 'playback never started while the subtitle was pending');
+                assert.ok(asked > 20 && last >= 0, `no place while it waited (asked ${asked} times), then ${last}`);
                 const waited = state.startedAt - state.loadedAt;
                 assert.equal(subtitle.requests, 1, 'the subtitle is requested once');
                 assert.equal(subtitle.answeredAt, 0, 'playback must start before the server answers the subtitle');

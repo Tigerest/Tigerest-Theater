@@ -33,6 +33,20 @@ private slots:
     QCOMPARE(files, QStringList({second, first}));
   }
 
+  void aFileOnAShareIsOpenedByItsPath()
+  {
+    // As the page has it from playlist(). mpv looks for server/share/… in the folder of the program when it gets such a URL.
+    QCOMPARE(LocalMedia::address(QUrl(QStringLiteral("file://nas/%E7%95%AA%E5%89%A7/100%25%20%232.mkv"))),
+             QDir::toNativeSeparators(QStringLiteral("//nas/番剧/100% #2.mkv")));
+#ifdef Q_OS_WIN
+    const QString share = QStringLiteral("\\\\nas\\番剧\\第 1 集 #a.mkv");
+    QCOMPARE(LocalMedia::address(QUrl(LocalMedia::playlist({share})[0].toMap()["url"].toString())), share);
+#endif
+    // Everything else stays the URL it is.
+    for (const QString& url : {QStringLiteral("file:///D:/a%20%23b.mkv"), QStringLiteral("https://example.org/a%20b.mkv?x=%26"), QStringLiteral("file:///Volumes/x/%E7%95%AA.mkv")})
+      QCOMPARE(LocalMedia::address(QUrl(url)), url);
+  }
+
   void sortsByFolderThenNaturalName()
   {
     const QStringList files = LocalMedia::sorted({QStringLiteral("D:/b/第10集.mkv"), QStringLiteral("D:/a/z.mkv"),
@@ -96,11 +110,22 @@ private slots:
     QCOMPARE(LocalMedia::droppedVideos({url(words), url(dir.filePath("folder.mkv")), url(dir.filePath("gone.mkv")),
                                         QUrl("https://example.invalid/a.mkv"), QUrl()}), QStringList());
     QCOMPARE(LocalMedia::droppedVideos({}), QStringList());
-    // Subtitles only when there is nothing else among them.
-    QCOMPARE(LocalMedia::droppedSubtitles({url(words), url(words)}), QStringList({words}));
-    QCOMPARE(LocalMedia::droppedSubtitles({url(words), url(one)}), QStringList());
-    QCOMPARE(LocalMedia::droppedSubtitles({QUrl("https://example.com/a.srt")}), QStringList());
-    QCOMPARE(LocalMedia::droppedSubtitles({}), QStringList());
+    // On a playing video subtitles and danmaku, when there is nothing else among them.
+    const QString comments = touch(dir, QStringLiteral("第10集.XML")), more = touch(dir, QStringLiteral("第10集.json"));
+    const auto onVideo = [](const QList<QUrl>& urls, bool danmaku = true) {
+      const LocalMedia::ForVideo files = LocalMedia::droppedOnVideo(urls, danmaku);
+      return QList<QStringList>{files.subtitles, files.danmaku};
+    };
+    const QList<QStringList> nothing{{}, {}};
+    QCOMPARE(onVideo({url(words), url(words)}), QList<QStringList>({{words}, {}}));
+    QCOMPARE(onVideo({url(comments), url(words), url(more), url(comments)}), QList<QStringList>({{words}, {comments, more}}));
+    QCOMPARE(onVideo({url(comments)}, false), nothing);
+    QCOMPARE(onVideo({url(words), url(comments)}, false), nothing);
+    QCOMPARE(onVideo({url(words), url(one)}), nothing);
+    QCOMPARE(onVideo({QUrl("https://example.com/a.srt")}), nothing);
+    QCOMPARE(onVideo({QUrl("https://example.com/a.xml")}), nothing);
+    QCOMPARE(onVideo({url(dir.filePath("gone.xml"))}), nothing);
+    QCOMPARE(onVideo({}), nothing);
   }
 
   void dialogOffersVideosFirst()

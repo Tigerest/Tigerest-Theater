@@ -374,6 +374,8 @@ class PlaybackController(private val context: Context, private val settings: Set
             "volume" -> return (MPVLib.getPropertyDouble("volume") ?: 100.0).toInt()
             "muted" -> return MPVLib.getPropertyBoolean("mute") ?: false
             "getPosition" -> return (positionSeconds()*1000).toLong()
+            // -1 until the file is open and does not wait for its external subtitle any more.
+            "getFilmPosition" -> return if(hold == null) loadedPosition()?.let { (it*1000).toLong() } ?: -1L else -1L
             "getDuration" -> return durationMs
             "getAudioStreams" -> return metadata.optJSONObject("media")?.optJSONArray("audioStreams") ?: JSONArray()
             "getSubtitleStreams" -> return metadata.optJSONObject("media")?.optJSONArray("subtitleStreams") ?: JSONArray()
@@ -535,7 +537,11 @@ class PlaybackController(private val context: Context, private val settings: Set
         if(destroyed || !state.active || generation != state.generation) return@post
         if(property == "eof-reached" && value) { finish(generation,"end of file (eof-reached)"); return@post }
         // The hold's own pause is not the viewer's.
-        if(property == "pause" && hold?.generation != generation) { state.update(state.generation,positionSeconds(),value,state.speed); emit(if(value) "paused" else "playing"); emit("videoPlaybackActive",!value); updateMediaSession() }
+        if(property == "pause" && hold?.generation != generation) {
+            state.update(state.generation,positionSeconds(),value,state.speed); updateMediaSession()
+            // The page takes "playing" for the start of a film: before the file is open that comes with FILE_LOADED.
+            if(loadedGeneration == generation) { emit(if(value) "paused" else "playing"); emit("videoPlaybackActive",!value) }
+        }
         if(property == "paused-for-cache") { state.buffering(generation,value); emit("buffering",if(value) 0 else 100) }
     } }
     override fun eventProperty(property: String, value: Long) {}

@@ -508,7 +508,7 @@ FocusScope {
                 Fingers {}
 
                 // Somebody sleeps on the row.
-                Picture {
+                Maid {
                     id: nap
                     objectName: "nap"
                     readonly property real size: Math.round(Math.max(104, Math.min(page.width * .08, 120)))
@@ -519,14 +519,15 @@ FocusScope {
                     Connections { target: keep; function onIdsChanged() { nap.look() } }
                     Behavior on many { enabled: nap.visible && page.current && !Ui.busy; NumberAnimation { duration: Theme.time(Theme.flow, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                     function after(count) { return Theme.homeEdge + count * (keep.cell + keep.spread) - keep.spread - width - 6 }
-                    // On the last cover when there are few; not at all when the heading is there.
-                    readonly property real usual: page.width - Theme.homeEdge - Math.max(64, Math.min(page.inner * .09, 170)) - width
+                    // Beside the buttons of the heading; on the last cover when there are few; not at all when the title is there.
+                    readonly property real usual: Math.min(page.width - Theme.homeEdge - Math.max(64, Math.min(page.inner * .09, 170)), keep.toolsAt - 10) - width
                     readonly property real last: after(keep.ids.length)
                     readonly property bool seated: last >= usual || last > keep.titleEnd + 24
                     x: Math.min(usual, after(many))
                     y: keep.railY - height + height * .095
                     width: size; height: Math.round(size * 2 / 3)
-                    source: "qrc:/web-client/extension/home-art/nap.png"; contain: true; mipmap: true
+                    source: "qrc:/web-client/extension/home-art/nap.png"
+                    crown: Qt.point(.5, .38); foot: .905
                     opacity: keep.ids.length && seated && !Theme.narrow ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: Theme.time(300) } }

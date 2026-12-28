@@ -41,6 +41,8 @@
             });
         }
         setEmby(session){return this.call('communitySetEmbySession',session||{});}
+        // For the danmaku requests, which native code makes. The apps of iPhone and iPad have the session themselves.
+        setUser(token,until){return typeof this.system.communitySetUser==='function'?this.call('communitySetUser',token,until):Promise.resolve(false);}
     }
     window.TigerestCommunityBridge=CommunityBridge;
 })();

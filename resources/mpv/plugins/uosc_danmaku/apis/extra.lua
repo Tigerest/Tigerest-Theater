@@ -11,7 +11,7 @@ local Source = {
     ["优酷"] = "youku",
 }
 
-local function load_extra_danmaku(url, episode, number, class, id, site, title, year)
+local function load_extra_danmaku(url, episode, number, class, id, site, title, year, chosen)
     local play_url = nil
     if url:match("^.-%.html") then
         play_url = url:match("^(.-%.html).*")
@@ -41,7 +41,7 @@ local function load_extra_danmaku(url, episode, number, class, id, site, title, 
         episodenum = tonumber(episode),
     }
     write_history()
-    add_danmaku_source(play_url, true)
+    add_danmaku_source(play_url, true, chosen)
 end
 
 local function query_tmdb(title, class, menu)
@@ -492,7 +492,7 @@ mp.register_script_message("get-extra-event", function(cat, id, playlink, source
         DANMAKU.episode = "电影"
         DANMAKU.source = source_id
         write_history()
-        add_danmaku_source(playlink, true)
+        add_danmaku_source(playlink, true, true)
     else
         get_details(cat, id, source_id, title, year)
     end
@@ -502,5 +502,5 @@ mp.register_script_message("add-extra-event", function(url, episode, number, cla
     if uosc_available then
         mp.commandv("script-message-to", "uosc", "close-menu", "menu_details")
     end
-    load_extra_danmaku(url, episode, number, class, id, site, title, year)
+    load_extra_danmaku(url, episode, number, class, id, site, title, year, true)
 end)

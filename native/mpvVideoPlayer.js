@@ -440,6 +440,7 @@
             this.onError = async (error) => {
                 if (this._errorHandling) return;
                 this._errorHandling = true;
+                window.TigerestWatch?.failed?.();
                 this.clearStartupTimer();
                 this.loading.hide();
                 this._sessionActive = false;
@@ -542,6 +543,7 @@
                 if (options.fullscreen === true) window.api.window.requestPlaybackFullScreen();
             }
 
+            window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
             if (options.fullscreen) {
                 this.loading.show();

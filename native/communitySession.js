@@ -34,7 +34,7 @@
             const fingerprint=JSON.stringify(next);
             if(fingerprint===this.fingerprint)return false;
             this.generation++;for(const c of this.controllers)c.abort();this.controllers.clear();
-            this.emby=next;this.fingerprint=fingerprint;this.tokens=null;this.renewalError=null;this.flight=null;this.capFlight=null;this.loaded=false;this.persisted=false;this.left=false;
+            this.emby=next;this.fingerprint=fingerprint;this.tokens=null;this.renewalError=null;this.flight=null;this.capFlight=null;this.loading=null;this.loaded=false;this.persisted=false;this.left=false;
             this.key=next?JSON.stringify([guid(next.serverId)||next.serverId,next.userId,next.address]):null;
             this.onTrust(null);this.onChange();return true;
         }
@@ -144,15 +144,33 @@
             this.tokens=null;this.renewalError=null;this.flight=null;this.loaded=true;this.persisted=false;
             error.revokedGeneration=this.generation;this.onChange();await this.storage('remove',key).catch(()=>{});
         }
+        // What the secure store holds, read once. Whoever asks meanwhile waits for it, too.
+        async load(generation) {
+            if(!this.loaded){
+                this.loaded=true;
+                const work=(async()=>{
+                    let saved;try{saved=JSON.parse(await this.storage('read',this.key));}catch(_){}
+                    this.check(generation);
+                    this.left=saved?.left===true;
+                    if(validTokens(saved) && (this.trusted()?saved.kind==='emby':saved.kind==='password')){this.tokens=saved;this.persisted=true;this.onChange();}
+                })();
+                const done=()=>{if(this.loading===work)this.loading=null;};
+                this.loading=work;work.then(done,done);
+            }
+            if(this.loading)await this.loading;
+            this.check(generation);
+        }
+        // Whoever has signed in before stays signed in for the danmaku of a film that begins now: a token lives for 15 minutes.
+        // It signs nobody in, and what goes wrong here costs nothing but the name in our own records.
+        async keep(margin=120000) {
+            if(!this.emby||(this.loaded&&!this.loading&&!this.tokens))return false;
+            await this.discover();await this.load(this.generation);
+            if(this.tokens&&!this.renewalError&&Date.parse(this.tokens.expiresAt)<=this.now()+margin)await this.ready(true);
+            return !!this.tokens;
+        }
         async prepare(generation,force) {
             await this.discover();this.check(generation);if(!this.emby)throw fail('LOGIN_REQUIRED');
-            if(!this.loaded){
-                this.loaded=true;let saved;
-                try{saved=JSON.parse(await this.storage('read',this.key));}catch(_){}
-                this.check(generation);
-                this.left=saved?.left===true;
-                if(validTokens(saved) && (this.trusted()?saved.kind==='emby':saved.kind==='password')){this.tokens=saved;this.persisted=true;this.onChange();}
-            }
+            await this.load(generation);
             if(this.tokens && !force && Date.parse(this.tokens.expiresAt)>this.now()+30000)return this.tokens;
             if(this.trusted()){
                 // A deleted identity is never exchanged again until the user asks to rejoin.

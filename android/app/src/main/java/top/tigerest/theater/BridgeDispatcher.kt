@@ -17,7 +17,7 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
     private var connection = 0L
     private val community=CommunityBridge(activity,{id,result->emit("system","communityResponse",JSONArray().put(id).put(result))},{headers,legacyEligible->activity.danmaku.setMappingSession(headers,legacyEligible)})
     init { DiagnosticsLog.app.setScope("") }
-    fun pageStarted() { leaving = false; epoch++; proxy = null; community.clear(); DiagnosticsLog.app.setScope("") }
+    fun pageStarted() { leaving = false; epoch++; proxy = null; community.clear(); activity.danmaku.setUser("",0); DiagnosticsLog.app.setScope("") }
     /**
      * The page's listener gives way to one for another server. Until that server's page starts, the page
      * still shown asks through the new listener, which has nobody to answer to: an answer crashes the WebView.
@@ -69,6 +69,7 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
             "communityCancel" -> { community.cancel(args.getString(0)); true }
             "communityCredential" -> community.credential(args.getString(0),args.getString(1),args.getString(2))
             "communitySetEmbySession" -> community.setSession(args.getJSONObject(0))
+            "communitySetUser" -> { activity.danmaku.setUser(args.getString(0),args.getDouble(1).toLong()); true }
             "setReportDiagnosticsScope" -> { require(args.length() == 1 && args.get(0) is String && args.getString(0).length <= 256); DiagnosticsLog.app.setScope(args.getString(0)); true }
             "collectReportDiagnostics" -> { require(args.length() == 0); DiagnosticsLog.app.collect() }
             "checkForUpdates" -> { require(args.length() <= 1 && (args.length() == 0 || args.get(0) is Boolean)); activity.updates.engine.check(args.optBoolean(0,false)) }
@@ -107,5 +108,5 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
         "danmaku" -> if(method == "importFile") { activity.runOnUiThread { activity.chooseDanmakuFile() }; true } else activity.danmaku.dispatch(method,args)
         else -> throw IllegalArgumentException("客户端组件无效")
     }
-    fun close() { epoch++; proxy = null; community.clear(); DiagnosticsLog.app.setScope(""); worker.shutdownNow(); network.shutdownNow() }
+    fun close() { epoch++; proxy = null; community.clear(); activity.danmaku.setUser("",0); DiagnosticsLog.app.setScope(""); worker.shutdownNow(); network.shutdownNow() }
 }

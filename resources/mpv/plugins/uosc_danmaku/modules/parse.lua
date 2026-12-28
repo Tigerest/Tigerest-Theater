@@ -391,8 +391,9 @@ function parse_json_danmaku(json_string)
     end
 
     for _, entry in ipairs(json) do
+        if type(entry) ~= "table" then entry = {} end   -- 别的 JSON 文件
         local c = entry.c
-        local text = entry.m or ""
+        local text = type(entry.m) == "string" and entry.m or ""
         if type(c) == "string" then
             local params = {}
             local i = 1
@@ -425,9 +426,10 @@ function parse_danmaku_file(danmaku_input)
         local content = read_file(danmaku_input)
         if content then
             local parsed = {}
-            if danmaku_input:match("%.xml$") then
+            local kind = danmaku_input:lower():match("%.(%w+)$")
+            if kind == "xml" then
                 parsed = parse_xml_danmaku(content)
-            elseif danmaku_input:match("%.json$") then
+            elseif kind == "json" then
                 parsed = parse_json_danmaku(content)
             end
 
@@ -792,7 +794,8 @@ function convert_danmaku_to_ass_events(force)
                 source = d.source,
             }
             table.insert(ass_events, event)
-            COMMENTS = ass_events
         end
     end
+    -- 也可能一条能显示的都没有，例如只有高级弹幕的文件。
+    COMMENTS = ass_events
 end

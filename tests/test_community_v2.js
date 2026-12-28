@@ -40,3 +40,25 @@ test('registration counts Unicode codepoints and preserves the original password
  const password='🔑'.repeat(12);await s.register('connlost','Display',password);
  assert.equal(JSON.parse(calls.find(c=>c[0]==='/auth/register')[1].body).password,password);
 });
+test('a session is kept for the danmaku of a film that begins: renewed in time, nobody signed in, read once',async()=>{
+ const soon=Date.now()+60000,later=Date.now()+900000,stored=(s,record)=>s.store.write(s.key,JSON.stringify(record));
+ const auth=calls=>calls.map(call=>call[0]).filter(path=>path.startsWith('/auth/'));
+ // Nobody has signed in: also with an Emby account that could be exchanged, nothing is.
+ for(const serverId of [guid,'external']){const {s,calls}=harness(load());s.setSession({...emby,serverId});assert.equal(await s.keep(),false);assert.deepEqual(auth(calls),[]);assert.equal(s.tokens,null);}
+ {const {s,calls}=harness(load());assert.equal(await s.keep(),false);assert.deepEqual(calls,[]);}
+ // Known to be nobody: not even the service is asked what it can do, at every film.
+ {const {s,calls}=harness(load());s.setSession({...emby,serverId:'external'});await s.keep();const asked=calls.length;await s.keep();await s.keep();assert.equal(calls.length,asked);}
+ // Good for longer than the margin: it stays. About to end: renewed, the way of its kind.
+ for(const [serverId,kind,expiry,expected] of [['external','password',later,[]],['external','password',soon,['/auth/refresh']],[guid,'emby',later,[]],[guid,'emby',soon,['/auth/emby']]]){
+  const {s,calls}=harness(load(),path=>path==='/capabilities'?response(caps):response(tokens('new')));let told=0;s.onChange=()=>told++;
+  s.setSession({...emby,serverId});await stored(s,{...tokens('old',expiry),kind});
+  assert.equal(await s.keep(),true);assert.deepEqual(auth(calls),expected);assert.equal(s.tokens.accessToken,expected.length?'accessnew':'accessold');assert.ok(told>0);
+ }
+ // Deleted by its owner: it is not made again.
+ {const {s,calls}=harness(load());s.setSession(emby);await stored(s,{left:true});assert.equal(await s.keep(),false);assert.deepEqual(auth(calls),[]);}
+ // The comments ask while the store is still being read: they wait for the same answer and do not think that nobody is there.
+ {const {s}=harness(load());s.setSession({...emby,serverId:'external'});await stored(s,{...tokens('old',later),kind:'password'});
+  const read=s.store.read;let reads=0;s.store.read=async key=>{reads++;await new Promise(done=>setTimeout(done,20));return read(key);};
+  const [kept,record]=await Promise.all([s.keep(),new Promise(done=>setTimeout(done,5)).then(()=>s.ready())]);
+  assert.equal(kept,true);assert.equal(record.accessToken,'accessold');assert.equal(reads,1);}
+});

@@ -273,6 +273,32 @@ QString defaultUserText()
   return MpvConf::normalizeNewlines(QString::fromUtf8(readBytes(QStringLiteral(":/mpv/mpv.default.conf"))));
 }
 
+// user with the section [name] of the default configuration and its comments at the end, unless it has one.
+QString withPreset(const QString& user, const QString& defaults, const QString& name)
+{
+  for (const MpvConf::ProfileInfo& info : MpvConf::profiles(MpvConf::parse(user)))
+    if (info.name == name)
+      return user;
+  const QStringList lines = defaults.split(QLatin1Char('\n'));
+  int from = lines.indexOf(QStringLiteral("[%1]").arg(name));
+  if (from < 0)
+    return user;
+  int to = from + 1;
+  while (to < lines.size() && !lines[to].startsWith(QLatin1Char('[')))
+    ++to;
+  // What stands above a section belongs to it.
+  while (from > 0 && lines[from - 1].startsWith(QLatin1Char('#')))
+    --from;
+  while (to < lines.size() && lines[to - 1].startsWith(QLatin1Char('#')))
+    --to;
+  while (lines[to - 1].isEmpty())
+    --to;
+  QString kept = user;
+  while (kept.endsWith(QLatin1Char('\n')))
+    kept.chop(1);
+  return kept + QStringLiteral("\n\n") + lines.mid(from, to - from).join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
 void loadRules()
 {
   const QJsonObject catalog = QJsonDocument::fromJson(readBytes(QStringLiteral(":/mpvconf/options.json"))).object();
@@ -499,6 +525,7 @@ QString MpvConfigManager::profileName(const QString& preset)
 {
   if (preset.startsWith(QStringLiteral("tigerest-user-"))) return preset;
   if (preset == "liveaction") return "tigerest-liveaction";
+  if (preset == "original") return "tigerest-original";
   if (preset == "aggressive" || preset == "anime4k")
     return "tigerest-aggressive-test";
   // Map every retired preset to the new user-confirmed default. This keeps
@@ -522,6 +549,7 @@ QString MpvConfigManager::startupProfile(const QString& user)
 QString MpvConfigManager::presetForProfile(const QString& profile)
 {
   if (profile == QStringLiteral("tigerest-liveaction")) return QStringLiteral("liveaction");
+  if (profile == QStringLiteral("tigerest-original")) return QStringLiteral("original");
   if (profile == QStringLiteral("tigerest-aggressive-test")) return QStringLiteral("aggressive");
   if (profile.startsWith(QStringLiteral("tigerest-user-"))) return profile;
   return QStringLiteral("default");
@@ -930,6 +958,7 @@ bool MpvConfigManager::prepare()
   const QString legacyPreset = settings.value(SETTINGS_SECTION_MPV, "shaderPreset").toString();
   if (legacyPreset != QStringLiteral("default") &&
       legacyPreset != QStringLiteral("liveaction") &&
+      legacyPreset != QStringLiteral("original") &&
       legacyPreset != QStringLiteral("aggressive") &&
       !legacyPreset.startsWith(QStringLiteral("tigerest-user-")))
   {
@@ -1000,6 +1029,10 @@ bool MpvConfigManager::prepare()
     }
     if (recordedHash.isEmpty())
       recordedHash = defaultHash;
+    // 3.4.1 brought a preset without filters. An edited file gets it once, at its end and with nothing else
+    // changed: whoever deletes it there does not find it again.
+    if (!settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool())
+      user = withPreset(user, defaultUser, QStringLiteral("tigerest-original"));
   }
   const QString previousVersion = headValue(readConfig().head, VersionLabel);
 
@@ -1012,6 +1045,7 @@ bool MpvConfigManager::prepare()
     qCritical() << "Failed to write the MPV configuration" << userConfigPath();
     return false;
   }
+  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", true);   // not before: a file that could not be written gets it the next time
   if (!written.ignored.isEmpty())
     addNotice(QStringLiteral("ignored"), QStringLiteral("mpv 配置里有不能生效的行"),
               QStringLiteral("mpv.conf 的用户区写了 %1 行由软件管理的配置，已被注释并标为「已忽略」，请到设置页查看。")
@@ -1048,7 +1082,7 @@ QString MpvConfigManager::aiGuide()
   out << QString();
   out << QStringLiteral("## 文件结构");
   out << QStringLiteral("1. 头部管理区（只读）：版本和默认配置校验值。");
-  out << QStringLiteral("2. 用户区：先是全局选项，然后是档位段 [tigerest-quality-base]（公共基础，不在菜单中显示）、[tigerest-default]、[tigerest-liveaction]、[tigerest-aggressive-test]，以及用户自建的 [tigerest-user-*]。");
+  out << QStringLiteral("2. 用户区：先是全局选项，然后是档位段 [tigerest-quality-base]（公共基础，不在菜单中显示）、[tigerest-default]、[tigerest-liveaction]、[tigerest-original]（不加滤镜，不继承公共基础）、[tigerest-aggressive-test]，以及用户自建的 [tigerest-user-*]。");
   out << QStringLiteral("3. 尾部管理区（只读）：以 [default] 开头，写着由软件和其他设置页决定的配置，以及播放时软件执行的动作说明。它在用户区之后，最终以它为准。");
   out << QString();
   out << QStringLiteral("## 写法规则");

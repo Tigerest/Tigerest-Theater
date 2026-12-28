@@ -85,8 +85,11 @@ WindowManager::WindowManager(QObject* parent)
   m_playbackSessionEnding.setInterval(3000);
   connect(&m_playbackSessionEnding, &QTimer::timeout, this, [this] {
     const QElapsedTimer expected = m_nextPlaybackExpected;
+    const bool full = isFullScreen();
     endPlaybackSession();
     m_nextPlaybackExpected = expected;   // a slow server: it may still follow
+    if (full)
+      m_fullScreenGivenUp.start();
   });
 #if defined(Q_OS_WIN)
   qApp->installNativeEventFilter(this);
@@ -510,7 +513,12 @@ void WindowManager::requestPlaybackFullScreen()
   if (PlayerComponent::Get().usingNativeVideoOutput())
     return;
 #endif
-  setFullScreen(true);
+  // Off: it plays in the window as it is. In full screen it stays there, which is somebody's own choice too,
+  // also when the server took so long for the next episode that the window had become small meanwhile.
+  const bool goesOn = m_fullScreenGivenUp.isValid() && !m_fullScreenGivenUp.hasExpired(30000);
+  m_fullScreenGivenUp.invalidate();
+  if (goesOn || SettingsComponent::Get().value(SETTINGS_SECTION_MAIN, "playbackFullscreen").toBool())
+    setFullScreen(true);
   // Somebody else has begun it, in a room or with a remote control: without the window there is only a sound.
   if (std::exchange(m_playbackIsFirst, false) && m_window && isAway())
     raiseWindow();
@@ -560,6 +568,7 @@ void WindowManager::endPlaybackSession()
 {
   m_playbackSessionEnding.stop();
   m_nextPlaybackExpected.invalidate();
+  m_fullScreenGivenUp.invalidate();
   if (!m_playbackSessionActive)
     return;
 
@@ -893,12 +902,12 @@ bool WindowManager::nativeEventFilter(const QByteArray& eventType, void* message
 MpvVideoItem* WindowManager::shownVideo() const
 {
   auto* video = m_window->findChild<MpvVideoItem*>(QStringLiteral("video"));
-  return video && video->isVisible() ? video : nullptr;
+  return video && video->isVisible() && video->player() ? video : nullptr;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Videos dropped on the window play in it, whatever page is shown. A playing video takes subtitles too and
-// refuses the rest, which the page behind it would leave for. Without one the page gets everything else.
+// Videos dropped on the window play in it, whatever page is shown. A playing video takes subtitles and danmaku
+// too and refuses the rest, which the page behind it would leave for. Without one the page gets everything else.
 bool WindowManager::takesDrop(QEvent* event)
 {
   const QEvent::Type type = event->type();
@@ -908,11 +917,11 @@ bool WindowManager::takesDrop(QEvent* event)
   {
     const QList<QUrl> urls = static_cast<QDropEvent*>(event)->mimeData()->urls();
     m_droppedVideos = LocalMedia::droppedVideos(urls);
-    const bool onVideo = m_droppedVideos.isEmpty() && shownVideo();
-    m_droppedSubtitles = onVideo ? LocalMedia::droppedSubtitles(urls) : QStringList();
-    m_dropRefused = onVideo && m_droppedSubtitles.isEmpty();
+    const MpvVideoItem* video = m_droppedVideos.isEmpty() ? shownVideo() : nullptr;
+    m_droppedOnVideo = video ? LocalMedia::droppedOnVideo(urls, video->player()->danmakuLoaded()) : LocalMedia::ForVideo();
+    m_dropRefused = video && m_droppedOnVideo.isEmpty();
   }
-  const bool taken = !m_droppedVideos.isEmpty() || !m_droppedSubtitles.isEmpty(), refused = m_dropRefused;
+  const bool taken = !m_droppedVideos.isEmpty() || !m_droppedOnVideo.isEmpty(), refused = m_dropRefused;
   if (!taken && !refused)
     return false;
   if (type != QEvent::DragLeave)
@@ -922,15 +931,16 @@ bool WindowManager::takesDrop(QEvent* event)
   }
   if (type == QEvent::DragLeave || type == QEvent::Drop)
   {
-    const QStringList videos = std::exchange(m_droppedVideos, {}), subtitles = std::exchange(m_droppedSubtitles, {});
+    const QStringList videos = std::exchange(m_droppedVideos, {});
+    const LocalMedia::ForVideo forVideo = std::exchange(m_droppedOnVideo, {});
     m_dropRefused = false;
     if (type == QEvent::Drop && !videos.isEmpty())
     {
       raiseWindow();
       SystemComponent::Get().openLocalFiles(videos);
     }
-    else if (MpvVideoItem* video = type == QEvent::Drop && !subtitles.isEmpty() ? shownVideo() : nullptr)
-      video->addSubtitleFiles(subtitles);
+    else if (const MpvVideoItem* video = type == QEvent::Drop ? shownVideo() : nullptr)
+      video->player()->addDroppedFiles(forVideo.subtitles, forVideo.danmaku);
   }
   return true;
 }

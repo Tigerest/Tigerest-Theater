@@ -20,13 +20,23 @@ QStringList dialogFilters();
 QStringList filesFromArguments(const QStringList& arguments, const QString& workingDirectory);
 // The videos among what is dropped on the window, by their extensions; empty when there is none.
 QStringList droppedVideos(const QList<QUrl>& urls);
-// What is dropped, when all of it is subtitles; else empty.
-QStringList droppedSubtitles(const QList<QUrl>& urls);
+// What a playing video takes of what is dropped on it, subtitles and danmaku: all of it, or nothing. Danmaku only
+// where its plugin runs.
+struct ForVideo
+{
+  QStringList subtitles;
+  QStringList danmaku;
+  bool isEmpty() const { return subtitles.isEmpty() && danmaku.isEmpty(); }
+};
+ForVideo droppedOnVideo(const QList<QUrl>& urls, bool danmaku);
 // A batch in file-name order, numbers compared by value ("第2集" before "第10集").
 QStringList sorted(QStringList files);
 // The videos in a file's folder in that order, including the file itself even
 // when its extension is not listed: one opened episode lists its season.
 QStringList folderVideos(const QString& file);
+// What mpv is given to open. It takes file:// URLs, but not one with a server in it: a file on a share
+// (\\server\share\film.mkv, file://server/share/film.mkv) goes to it by its path.
+QString address(const QUrl& url);
 // What the page plays: {url, title, fileName} for each file.
 QVariantList playlist(const QStringList& files);
 }

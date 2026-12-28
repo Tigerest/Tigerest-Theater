@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QTemporaryFile>
 #include <QSet>
+#include <QTimer>
 #include <memory>
 
 class CommunityBridge : public QObject
@@ -18,6 +19,10 @@ public:
   void cancel(const QString& id);
   QVariantMap credential(const QString& operation, const QString& key, const QString& value);
   bool setEmbySession(const QVariantMap& session);
+  // Who has signed in to the comments, for the danmaku requests to our own service: the token (none: "") and until when it is
+  // good, in ms since 1970. It is kept in a private file, and only that file's path goes on from here.
+  void setUser(const QString& token, double until);
+  QString userAuthFile() const;
   QString mappingAuthFile() const;
   QString authGeneration() const;
   static bool allowed(const QVariantMap& request, const QString& trustedServer);
@@ -26,6 +31,7 @@ public:
 signals:
   void response(const QString& id, const QVariantMap& result);
   void mappingAuthChanged(const QString& path, const QString& generation);
+  void userAuthChanged(const QString& path);
 private:
   void refreshMappingAuth();
   void fetchSourceAvatar(const QString& id, const QVariantMap& session, bool image, qint64 deadline);
@@ -40,5 +46,7 @@ private:
   QString m_rejectedEmbyToken;
   bool m_legacyAuth = false;
   std::unique_ptr<QTemporaryFile> m_authFile;
+  std::unique_ptr<QTemporaryFile> m_userFile;
+  QTimer m_userEnds;
   quint64 m_generation = 0;
 };

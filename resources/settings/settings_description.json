@@ -112,6 +112,13 @@
         "hidden": true
       },
       {
+        "value": "playbackFullscreen",
+        "display_name": "播放时自动全屏",
+        "help": "关闭后，视频就在当前的窗口里播放，窗口多大就多大；客户端本来就是全屏时仍是全屏。播放中按 F11 或点控制条上的全屏按钮可以随时切换。只对媒体服务器上的视频有效，本地视频和离线媒体总是在当前窗口里打开。从下一个视频起生效。",
+        "platforms": [ "windows", "linux" ],
+        "default": true
+      },
+      {
         "value": "forceFSScreen",
         "display_name": "指定全屏显示器",
         "help": "指定全屏时使用的显示器；留空表示使用当前显示器。",
@@ -389,7 +396,7 @@
       {
         "value": "refreshrate.auto_switch",
         "display_name": "自动匹配显示刷新率",
-        "help": "按媒体帧率切换显示器刷新率；默认关闭。",
+        "help": "按媒体帧率切换显示器刷新率；开始播放时已经是全屏才切换，播放中再进全屏要到下一个视频才生效。默认关闭。",
         "default": false
       },
       {
@@ -898,6 +905,11 @@
         "hidden": true
       },
       {
+        "value": "originalPresetAdded",
+        "default": false,
+        "hidden": true
+      },
+      {
         "value": "embeddedConfigDefaultMigrated",
         "default": false,
         "hidden": true
@@ -905,7 +917,7 @@
       {
         "value": "shaderPreset",
         "display_name": "画质 / 着色器预设",
-        "help": "只保留已确认的三档：默认档采用 Anime AA 高强度参数；真人档沿用真人影视高画质；激进测试档加载完整 Anime4K 链，主要用于检查 shader 是否真实进入帧处理流水线。macOS 的独立 GPU-Next 窗口可使用完整链。",
+        "help": "默认档采用 Anime AA 高强度参数；真人档沿用真人影视高画质；激进测试档加载完整 Anime4K 链，主要用于检查 shader 是否真实进入帧处理流水线。macOS 的独立 GPU-Next 窗口可使用完整链。",
         "default": "default",
         "possible_values": [
           [ "default", "默认（Anime AA 高强度）" ],
@@ -916,7 +928,7 @@
       {
         "value": "advancedProfileOverrides",
         "display_name": "用下方高级参数覆盖当前档位",
-        "help": "默认关闭，以保证三套档位按预设原样加载。只有需要逐项调试缩放、去色带、HDR 等参数时才开启；开启后，下方高级参数会覆盖所选档位中的同名项。",
+        "help": "默认关闭，以保证内置档位按预设原样加载。只有需要逐项调试缩放、去色带、HDR 等参数时才开启；开启后，下方高级参数会覆盖所选档位中的同名项。",
         "default": false
       },
       {
