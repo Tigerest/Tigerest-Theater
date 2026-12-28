@@ -13,6 +13,7 @@
 #include <QQuickView>
 #include <QWindow>
 #include <memory>
+#import <objc/runtime.h>
 
 // Qt's iOS plugin names the app's main() in a start-up trampoline that a UIKit app never enters. The
 // reference has to be met inside this framework: left to the app, it is bound when the app starts, and
@@ -95,6 +96,26 @@ protected:
 }
 @end
 
+// Qt draws at the pace of a display link that asks for no rate, and an iPhone gives such a link 60 frames
+// (QTBUG-117756). Its own method that makes the link is wrapped, to ask for all the screen can do. At rest
+// Qt pauses the link as before. Before Qt starts: it makes the link as it finds the screen.
+static void askForEveryFrame(void)
+{
+    const SEL name = NSSelectorFromString(@"displayLinkWithBlock:");
+    const Method method = class_getInstanceMethod(UIScreen.class, name);
+    if (!method)
+        return;
+    using Make = CADisplayLink *(*)(UIScreen *, SEL, id);
+    const Make make = reinterpret_cast<Make>(method_getImplementation(method));
+    method_setImplementation(method, imp_implementationWithBlock(^CADisplayLink *(UIScreen *screen, id tick) {
+        CADisplayLink *link = make(screen, name, tick);
+        const float most = screen.maximumFramesPerSecond;
+        if (most > 60)
+            link.preferredFrameRateRange = CAFrameRateRangeMake(80, most, most);
+        return link;
+    }));
+}
+
 @implementation TGNativePages {
     TGPageCanvas *_container;
     std::unique_ptr<QWindow> _parent;
@@ -114,6 +135,7 @@ protected:
         static char *args[] = {name, nullptr};
         static int count = 1;
         const QString workingDirectory = QDir::currentPath();
+        askForEveryFrame();
         static QGuiApplication application(count, args);
         application.setQuitOnLastWindowClosed(false);
         QDir::setCurrent(workingDirectory);
