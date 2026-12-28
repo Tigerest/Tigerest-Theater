@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Prepare the private mpv headers, filter registries and video output for the
 Apple-native interpolation filter (apple/NativeInterpolation) in the iOS and
-tvOS apps and for picture in picture (apple/NativePictureInPicture) on iOS.
+tvOS apps and for picture in picture (apple/NativePictureInPicture) and Dolby
+Atmos (apple/NativeAtmos) on iOS.
 
 MPVKit ships mpv as a static archive. Like prepare_native_rife.py, this writes
 a copy of mpv's filters/user_filters.c whose list starts with our filters; the
@@ -9,12 +10,14 @@ apps compile it, so it links before the archive and every built-in filter
 stays. Three registries: the iOS app with and without the iPad RIFE filter,
 and the tvOS app (interpolation only). The iOS app compiles its own copy of
 mpv's video/out/vo.c the same way: each frame first asks picture in picture
-where it goes. Headers come from the pinned mpv source
+where it goes. For Atmos it compiles mpv's ad_lavc.c and ao_avfoundation.m
+again, with the patch the Mac's mpv is built with. Headers come from the pinned mpv source
 (a checkout at REVISION, or the verified copy prepare_native_rife.py made) and
 from the exact MPVKit artifacts the Swift packages resolved. Nothing installed
 is modified; the output is ignored by git (apple/Generated).
 """
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -27,9 +30,20 @@ CONFIG = ('#define HAVE_POSIX 1\n#define HAVE_VULKAN 1\n#define HAVE_GL 1\n#defi
           '#define HAVE_VAPOURSYNTH 0\n#define HAVE_RUBBERBAND 0\n#define HAVE_VDPAU 0\n#define HAVE_VAAPI 0\n'
           '#define HAVE_D3D_HWACCEL 0\n#define HAVE_GPL 0\n'
           # As MPVKit configures it for Darwin (its feature list is in the archive).
-          '#define HAVE_DARWIN 1\n#define HAVE_MAC_THREAD_NAME 1\n')
+          '#define HAVE_DARWIN 1\n#define HAVE_MAC_THREAD_NAME 1\n'
+          '#define HAVE_AVFOUNDATION 1\n#define HAVE_AUDIOUNIT 1\n#define HAVE_COREAUDIO 0\n'
+          '#define HAVE_MACOS_11_3_FEATURES 1\n#define HAVE_MACOS_12_FEATURES 1\n'
+          # apple/NativeAtmos; only files compiled here know it.
+          '#define HAVE_TIGEREST_ATMOS 1\n')
+ATMOS_PATCH = ROOT / 'dev/macos/rife/mpv-tigerest-atmos.patch'
+ATMOS_SOURCES = ('audio/decode/ad_lavc.c', 'audio/out/ao_avfoundation.m')
 SLICES = [('device', 'ios-arm64'), ('simulator', 'ios-arm64_x86_64-simulator'),
           ('tvos', 'tvos-arm64_arm64e'), ('tvsimulator', 'tvos-arm64_x86_64-simulator')]
+
+
+def inputs():
+    """Tells a prepared folder from one that is older than this script or the patch (generate_project.py asks)."""
+    return hashlib.sha256(Path(__file__).read_bytes() + ATMOS_PATCH.read_bytes()).hexdigest()
 
 
 def mpv_source(argument):
@@ -52,6 +66,35 @@ def registry(text, entries):
     externs = ''.join(f'extern const struct mp_user_filter_entry {name};\n' for name in entries)
     listed = ''.join(f'\n    &{name},' for name in entries)
     return text.replace(anchor, externs + anchor + listed)
+
+
+def atmos(source, out):
+    """Our two files of mpv's sound, from the one patch the Mac's build applies whole."""
+    for name in ATMOS_SOURCES:
+        shutil.copyfile(source / name, out / 'mpv' / name)
+    subprocess.run(['patch', '-s', '-p1', '--no-backup-if-mismatch', '-i', '-'], cwd=out / 'mpv', check=True, text=True,
+                   input=''.join('diff --git' + part for part in ATMOS_PATCH.read_text().split('diff --git')[1:]
+                                 if part.split()[0].removeprefix('a/') in ATMOS_SOURCES))
+    for name in ATMOS_SOURCES:
+        assert 'HAVE_TIGEREST_ATMOS' in (out / 'mpv' / name).read_text(), name
+    output = out / 'mpv/audio/out/ao_avfoundation.m'
+    output.write_text(audio_output(output.read_text()))
+
+
+def audio_output(text):
+    """mpv's ao_avfoundation.m without what only a Mac has: a choice of devices, and a helper for the
+    log. The archive's object has the same changes (MPVKit's 0003-enable-avfoundation-ao-tvos.patch)."""
+    for old, new in [
+        ('#include "ao.h"\n', '#include <MacTypes.h>\ntypedef UInt32 AudioDeviceID, AudioStreamID; // for the headers below\n\n#include "ao.h"\n'),
+        ('    if (ao->device && ao->device[0]) {\n'
+         '        [p->renderer setAudioOutputDeviceUniqueID:(NSString*)cfstr_from_cstr(ao->device)];\n    }\n\n', ''),
+        ('    char *name = cfstr_get_cstr((CFStringRef)notification.name);\n', ''),
+        ('    MP_VERBOSE(ao, "notification name: %s\\n", name);\n    talloc_free(name);\n',
+         '    MP_VERBOSE(ao, "notification name: %s\\n", notification.name.UTF8String);\n'),
+        ('    .list_devs      = ca_get_device_list,\n', '')]:
+        assert text.count(old) == 1, 'mpv audio/out/ao_avfoundation.m changed shape: ' + old
+        text = text.replace(old, new)
+    return text
 
 
 def video_output(text):
@@ -99,11 +142,12 @@ def main():
     (out / 'user_filters_tv.c').write_text(registry(filters, ['vf_tigerest_vtfi']))
     # In its own folder: it includes its neighbours.
     (out / 'mpv/video/out/vo_tigerest.c').write_text(video_output((source / 'video/out/vo.c').read_text()))
+    atmos(source, out)
     artifacts = ROOT / 'apple/DerivedData/SourcePackages/artifacts/mpvkit'
     for variant, slice_name in SLICES:
         headers = out / variant
         headers.mkdir(exist_ok=True)
-        for framework, include in [('Libavutil', 'libavutil'), ('Libplacebo', 'libplacebo')]:
+        for framework, include in [('Libavutil', 'libavutil'), ('Libavcodec', 'libavcodec'), ('Libplacebo', 'libplacebo')]:
             paths = list((artifacts / framework).glob(f'*.xcframework/{slice_name}/{framework}.framework/Headers'))
             assert len(paths) == 1, (framework, slice_name, 'resolve the MPVKit package first')
             target = headers / include
@@ -111,7 +155,7 @@ def main():
                 target.unlink()
             target.symlink_to(paths[0])
     (out / 'source.json').write_text(json.dumps({'mpv': 'https://github.com/mpv-player/mpv', 'revision': REVISION,
-                                                 'mpvkit': MPVKIT}, indent=2) + '\n')
+                                                 'mpvkit': MPVKIT, 'inputs': inputs()}, indent=2) + '\n')
     print('Native filter headers and registries prepared in', out)
 
 

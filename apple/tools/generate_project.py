@@ -2,6 +2,7 @@
 """Generate the deterministic Xcode project without a package-manager dependency."""
 import argparse, hashlib, plistlib, json, subprocess, os
 from pathlib import Path
+from prepare_native_filters import inputs as native_filter_inputs
 from prepare_native_pages import prepare, validate_framework
 from sync_resources import sync
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,10 @@ def generate(simulator=False, web_only=False, qt_ios=None, simulator_arch=None):
         except ValueError as error:
             raise SystemExit(f'{error}\n请设置 QT_IOS_ROOT 或传入 --qt-ios 重新构建 {sdk} 原生页面。'
                              '仅调试网页时请显式传入 --web-only。') from error
+    # An older folder would leave out Dolby Atmos, or build an earlier version of it, without a word.
+    filters=ROOT/'Generated/NativeFilters/source.json'
+    if filters.exists() and json.loads(filters.read_text()).get('inputs') != native_filter_inputs():
+        raise SystemExit('apple/Generated/NativeFilters is older than its sources. Run apple/tools/prepare_native_filters.py again.')
     existing=ROOT/'TigerestTheater.xcodeproj/project.pbxproj'
     local=ROOT/'Local.xcconfig'
     if existing.exists():
@@ -83,14 +88,21 @@ def generate(simulator=False, web_only=False, qt_ios=None, simulator_arch=None):
         for path in [ROOT/'NativePictureInPicture/TigerestPictureInPicture.m',ROOT/'NativePictureInPicture/TigerestSubtitleBlend.c',ROOT/'Generated/NativeFilters/mpv/video/out/vo_tigerest.c']:
             relative=Path(os.path.relpath(path,ROOT)).as_posix()
             ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref))
+    # Dolby Atmos: our copies of two files of mpv's sound link before the archive's too.
+    native_atmos=native_filters and 'HAVE_TIGEREST_ATMOS' in (ROOT/'Generated/NativeFilters/config.h').read_text()
+    if native_atmos:
+        # mpv counts its Objective-C objects by hand.
+        for path,flags in [(ROOT/'NativeAtmos/TigerestAtmos.m',None),(ROOT/'Generated/NativeFilters/mpv/audio/decode/ad_lavc.c',None),(ROOT/'Generated/NativeFilters/mpv/audio/out/ao_avfoundation.m','-fno-objc-arc')]:
+            relative=Path(os.path.relpath(path,ROOT)).as_posix()
+            ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref,**({'settings':{'COMPILER_FLAGS':flags}} if flags else {})))
     phases=[obj('srcphase' ,'PBXSourcesBuildPhase',buildActionMask=2147483647,files=sources,runOnlyForDeploymentPostprocessing=0),obj('resphase','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resources,runOnlyForDeploymentPostprocessing=0),obj('frameworkphase','PBXFrameworksBuildPhase',buildActionMask=2147483647,files=[obj(x+'link','PBXBuildFile',productRef=x) for x in libs],runOnlyForDeploymentPostprocessing=0)]
     settings={'PRODUCT_NAME':'TigerestTheater','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.universal','INFOPLIST_FILE':'Config/Info.plist','SWIFT_VERSION':'5.0','IPHONEOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'1,2','CODE_SIGN_STYLE':'Automatic','SDKROOT':'iphoneos','SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','SUPPORTS_MACCATALYST':'NO','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
     if native_rife or native_filters:
         # Both filters compile against the same private mpv headers.
         generated='Generated/NativeFilters' if native_filters else 'Generated/NativeRIFE'
         include=['$(inherited)',f'$(SRCROOT)/{generated}',f'$(SRCROOT)/{generated}/mpv',f'$(SRCROOT)/{generated}/mpv/filters']
-        include+=(['$(SRCROOT)/NativeRIFE','$(SRCROOT)/../src/player/interpolation'] if native_rife else [])+(['$(SRCROOT)/NativeInterpolation'] if native_filters else [])+(['$(SRCROOT)/NativePictureInPicture'] if native_pip else [])
-        conditions=' '.join((['RIFE_NATIVE'] if native_rife else [])+(['NATIVE_VTFI'] if native_filters else [])+(['NATIVE_PIP'] if native_pip else []))
+        include+=(['$(SRCROOT)/NativeRIFE','$(SRCROOT)/../src/player/interpolation'] if native_rife else [])+(['$(SRCROOT)/NativeInterpolation'] if native_filters else [])+(['$(SRCROOT)/NativePictureInPicture'] if native_pip else [])+(['$(SRCROOT)/NativeAtmos'] if native_atmos else [])
+        conditions=' '.join((['RIFE_NATIVE'] if native_rife else [])+(['NATIVE_VTFI'] if native_filters else [])+(['NATIVE_PIP'] if native_pip else [])+(['NATIVE_ATMOS'] if native_atmos else []))
         frameworks=(' -framework CoreML -framework Metal' if native_rife else '')+(' -framework VideoToolbox -framework CoreMedia -framework CoreVideo' if native_filters else '')
         settings.update({'HEADER_SEARCH_PATHS':include,'HEADER_SEARCH_PATHS[sdk=iphoneos*]':include+[f'$(SRCROOT)/{generated}/device'],'HEADER_SEARCH_PATHS[sdk=iphonesimulator*]':include+[f'$(SRCROOT)/{generated}/simulator'],'CLANG_CXX_LANGUAGE_STANDARD':'c++17','CLANG_ENABLE_OBJC_ARC':'YES','GCC_C_LANGUAGE_STANDARD':'gnu11','OTHER_LDFLAGS':'$(inherited)'+frameworks,'SWIFT_ACTIVE_COMPILATION_CONDITIONS':'$(inherited) '+conditions})
     if not web_only:

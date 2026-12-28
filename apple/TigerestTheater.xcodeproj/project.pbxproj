@@ -924,6 +924,65 @@
 			<key>fileRef</key>
 			<string>C6E8BC90E309B5CA4E00D99C</string>
 		</dict>
+		<key>261EAF8A69BE3B925CB25999</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.objc</string>
+			<key>path</key>
+			<string>NativeAtmos/TigerestAtmos.m</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>EB4334E7AC86F21EF307A81A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>261EAF8A69BE3B925CB25999</string>
+		</dict>
+		<key>0E944BEB06610149CBEC175E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.c</string>
+			<key>path</key>
+			<string>Generated/NativeFilters/mpv/audio/decode/ad_lavc.c</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>8E8C13FE998D9EBBD4EDC028</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>0E944BEB06610149CBEC175E</string>
+		</dict>
+		<key>4D7B0C4C5CA91BB1F67C5A6D</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.objc</string>
+			<key>path</key>
+			<string>Generated/NativeFilters/mpv/audio/out/ao_avfoundation.m</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>AA0FE35B91F5B83B9D0E568F</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>4D7B0C4C5CA91BB1F67C5A6D</string>
+			<key>settings</key>
+			<dict>
+				<key>COMPILER_FLAGS</key>
+				<string>-fno-objc-arc</string>
+			</dict>
+		</dict>
 		<key>05C78377BDB0B6342769023E</key>
 		<dict>
 			<key>isa</key>
@@ -976,6 +1035,9 @@
 				<string>F3FFC67A5E9257B39DC77D2F</string>
 				<string>5F957C1E7FE9FE5CCE913681</string>
 				<string>DBC5626EC7787EB723993C2A</string>
+				<string>EB4334E7AC86F21EF307A81A</string>
+				<string>8E8C13FE998D9EBBD4EDC028</string>
+				<string>AA0FE35B91F5B83B9D0E568F</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<integer>0</integer>
@@ -1136,6 +1198,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1147,6 +1210,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1159,6 +1223,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1170,7 +1235,7 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_PAGES DEBUG</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_ATMOS NATIVE_PAGES DEBUG</string>
 				<key>ARCHS</key>
 				<string>arm64</string>
 				<key>FRAMEWORK_SEARCH_PATHS</key>
@@ -1238,6 +1303,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1249,6 +1315,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1261,6 +1328,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1272,7 +1340,7 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_PAGES</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_ATMOS NATIVE_PAGES</string>
 				<key>ARCHS</key>
 				<string>arm64</string>
 				<key>FRAMEWORK_SEARCH_PATHS</key>
@@ -1587,6 +1655,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1598,6 +1667,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1610,6 +1680,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1621,7 +1692,7 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP DEBUG</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_ATMOS DEBUG</string>
 				<key>ARCHS</key>
 				<string>arm64</string>
 				<key>TEST_TARGET_NAME</key>
@@ -1680,6 +1751,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphoneos*]</key>
 				<array>
@@ -1691,6 +1763,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/device</string>
 				</array>
 				<key>HEADER_SEARCH_PATHS[sdk=iphonesimulator*]</key>
@@ -1703,6 +1776,7 @@
 					<string>$(SRCROOT)/../src/player/interpolation</string>
 					<string>$(SRCROOT)/NativeInterpolation</string>
 					<string>$(SRCROOT)/NativePictureInPicture</string>
+					<string>$(SRCROOT)/NativeAtmos</string>
 					<string>$(SRCROOT)/Generated/NativeFilters/simulator</string>
 				</array>
 				<key>CLANG_CXX_LANGUAGE_STANDARD</key>
@@ -1714,7 +1788,7 @@
 				<key>OTHER_LDFLAGS</key>
 				<string>$(inherited) -framework CoreML -framework Metal -framework VideoToolbox -framework CoreMedia -framework CoreVideo</string>
 				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
-				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP</string>
+				<string>$(inherited) RIFE_NATIVE NATIVE_VTFI NATIVE_PIP NATIVE_ATMOS</string>
 				<key>ARCHS</key>
 				<string>arm64</string>
 				<key>TEST_TARGET_NAME</key>
@@ -1891,6 +1965,9 @@
 				<string>02BFCDCBDC3688A5618F453C</string>
 				<string>9BC62AAE58B9A8635370DDCF</string>
 				<string>C6E8BC90E309B5CA4E00D99C</string>
+				<string>261EAF8A69BE3B925CB25999</string>
+				<string>0E944BEB06610149CBEC175E</string>
+				<string>4D7B0C4C5CA91BB1F67C5A6D</string>
 				<string>46E2D701CD56CB6EEEED9D86</string>
 				<string>D2BBEBF7DCF58FE69B1CA3EA</string>
 				<string>50FBADD80A6C77D235D8812D</string>

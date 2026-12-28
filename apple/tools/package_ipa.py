@@ -178,8 +178,9 @@ def package(app, output, version, platform="universal", minimum_installation_os=
             model = {"compiled_sha256": {}}
         else:
             require(b"tigerest-rife" in binary, "Native RIFE missing")
-            if tuple(map(int, version.split("."))) >= (3, 4, 1):
+            if tuple(map(int, version.split("."))) >= (3, 5, 0):
                 verify_native_pages(copied, executable, binaries, web)
+                require(b"Dolby Atmos: decoding to 7.1.4" in binary, "Dolby Atmos missing: run prepare_native_filters.py and generate_project.py")
             resources_verified = len(web["files"])
             model = verify_manifest(copied / "RifeModel", "compiled_sha256")
             require(model.get("runtime_pipeline") == "split-coarse-metal", "Unexpected RIFE pipeline")
