@@ -46,6 +46,8 @@ test('a session is kept for the danmaku of a film that begins: renewed in time, 
  // Nobody has signed in: also with an Emby account that could be exchanged, nothing is.
  for(const serverId of [guid,'external']){const {s,calls}=harness(load());s.setSession({...emby,serverId});assert.equal(await s.keep(),false);assert.deepEqual(auth(calls),[]);assert.equal(s.tokens,null);}
  {const {s,calls}=harness(load());assert.equal(await s.keep(),false);assert.deepEqual(calls,[]);}
+ // Known to be nobody: not even the service is asked what it can do, at every film.
+ {const {s,calls}=harness(load());s.setSession({...emby,serverId:'external'});await s.keep();const asked=calls.length;await s.keep();await s.keep();assert.equal(calls.length,asked);}
  // Good for longer than the margin: it stays. About to end: renewed, the way of its kind.
  for(const [serverId,kind,expiry,expected] of [['external','password',later,[]],['external','password',soon,['/auth/refresh']],[guid,'emby',later,[]],[guid,'emby',soon,['/auth/emby']]]){
   const {s,calls}=harness(load(),path=>path==='/capabilities'?response(caps):response(tokens('new')));let told=0;s.onChange=()=>told++;

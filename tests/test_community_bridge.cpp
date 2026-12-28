@@ -90,7 +90,16 @@ private slots:
       auto ordinary=session;ordinary.remove("mappingAuth");QVERIFY(bridge.setEmbySession(ordinary));
       QVERIFY(!bridge.authGeneration().startsWith("legacy:"));
       QFile auth(bridge.mappingAuthFile());QVERIFY(auth.open(QIODevice::ReadOnly));
-      const auto bytes=auth.readAll();QVERIFY(bytes.startsWith("X-Emby-Token: fixture-emby-token\r\n"));QVERIFY(!bytes.contains("Authorization:"));
+      const auto bytes=auth.readAll();QVERIFY(bytes.startsWith("X-Emby-Token: fixture-emby-token\nX-Emby-Server-Id: "));QVERIFY(!bytes.contains("Authorization:"));QVERIFY(!bytes.contains('\r'));auth.close();
+      // What fails about the account at the start of a film changes nothing for the danmaku that are being asked for then.
+      const auto file=bridge.mappingAuthFile(),generation=bridge.authGeneration();QSignalSpy changed(&bridge,&CommunityBridge::mappingAuthChanged);
+      QVariantMap headers{{"X-Emby-Token","fixture-emby-token"},{"X-Emby-Server-Id",session["serverId"]},{"X-Emby-User-Id",session["userId"]}};
+      for(int status:{401,403,503})QVERIFY(fixture.observe(bridge,"/auth/emby",status,headers));
+      for(int status:{500,503})QVERIFY(fixture.observe(bridge,"/capabilities",status));
+      QVERIFY(fixture.observe(bridge,"/capabilities",200));QVERIFY(fixture.observe(bridge,"/mapping-capabilities",200));QVERIFY(fixture.observe(bridge,"/mapping-capabilities",503));
+      QCOMPARE(changed.size(),0);QCOMPARE(bridge.authGeneration(),generation);QCOMPARE(bridge.mappingAuthFile(),file);QVERIFY(QFile::exists(file));
+      // Signing out does.
+      bridge.setEmbySession({});QCOMPARE(changed.size(),1);QVERIFY(bridge.authGeneration()!=generation);QVERIFY(!QFile::exists(file));
     }
     QVERIFY(legacy.open(QIODevice::ReadOnly));QCOMPARE(legacy.readAll(),QByteArray("Authorization: Bearer synthetic-legacy-token\n"));legacy.close();
     for(const auto& invalid:{QByteArray("Authorization: Bearer fixture\r\nX-Emby-Token: injected\r\n"),QByteArray("Authorization: Bearer ")+QByteArray(4001,'x'),QByteArray("not-a-header")}){
@@ -110,16 +119,18 @@ private slots:
     ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("User fixture"));
     const auto folder=ProfileManager::activeProfile().dataDir("private");QVERIFY(QDir().mkpath(folder));
     QFile left(folder+"/danmaku-user-Crashd.headers");QVERIFY(left.open(QIODevice::WriteOnly));left.write("old");left.close();
+    bridge.setUser({},0);QVERIFY2(!left.exists(),"what a crash has left goes at the next start, also when nobody signs in");
+    QVERIFY(left.open(QIODevice::WriteOnly));left.write("old");left.close();
     const auto content=[](const QString& path){QFile file(path);return file.open(QIODevice::ReadOnly)?file.readAll():QByteArray();};
     bridge.setUser("tga_first-secret.1",soon);
     const auto first=bridge.userAuthFile();
     QVERIFY2(QRegularExpression("/danmaku-user-\\w+\\.headers$").match(first).hasMatch(),qPrintable(first));     // as modules/utils.lua expects it
     QVERIFY(QFileInfo(first).absolutePath()==QFileInfo(folder+"/x").absolutePath());
-    QCOMPARE(content(first),QByteArray("X-Tigerest-User-Token: tga_first-secret.1\r\n"));
+    QCOMPARE(content(first),QByteArray("X-Tigerest-User-Token: tga_first-secret.1\n"));
     QVERIFY(!left.exists());QCOMPARE(told.size(),1);QCOMPARE(told.last()[0].toString(),first);
     // Another token: another file. The one before is gone, so nobody can show it any more.
     bridge.setUser("tga_second",soon);
-    QVERIFY(bridge.userAuthFile()!=first);QVERIFY(!QFile::exists(first));QCOMPARE(content(bridge.userAuthFile()),QByteArray("X-Tigerest-User-Token: tga_second\r\n"));
+    QVERIFY(bridge.userAuthFile()!=first);QVERIFY(!QFile::exists(first));QCOMPARE(content(bridge.userAuthFile()),QByteArray("X-Tigerest-User-Token: tga_second\n"));
     const auto second=bridge.userAuthFile();
     bridge.setUser({},0);QVERIFY(bridge.userAuthFile().isEmpty());QVERIFY(!QFile::exists(second));QCOMPARE(told.size(),3);QVERIFY(told.last()[0].toString().isEmpty());
     bridge.setUser({},0);QCOMPARE(told.size(),3);

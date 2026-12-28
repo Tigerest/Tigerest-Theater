@@ -145,3 +145,23 @@ test('native code hears who asks for the danmaku: each token once, nobody after 
  let kept=0;account.session.keep=async()=>{kept++;return true;};
  assert.equal(await account.keepUser(),true);system={};account.bridge.system=system;assert.equal(await account.keepUser(),false,'where native code has the session itself nothing is renewed here');assert.equal(kept,1);
 });
+test('the next token is there before one ends, not while nobody looks, and one that failed is not asked for again and again',async()=>{
+ const c=context(),told=[],timers=new Map(),listeners={};let count=0,kept=0,hidden=false,playing=false,now=1e12;
+ c.Date=class extends Date{static now(){return now;}};c.document={get hidden(){return hidden;},addEventListener(name,run){listeners[name]=run;},querySelector:()=>null};
+ c.playbackManager={isPlaying:()=>playing};
+ c.setTimeout=(run,wait)=>{timers.set(++count,{run,wait});return count;};c.clearTimeout=id=>timers.delete(id);
+ c.TigerestCommunityBridge=class{constructor(){this.system={communitySetUser(){}};this.store={read:async()=>null,write:async()=>true,remove:async()=>true};this.setEmby=async()=>{};
+  this.setUser=async(token,until)=>{told.push([token,until]);};this.transport=async()=>{throw Error('offline');};}};
+ const account=c.TigerestCommunityAccount.get({currentApiClient:()=>({serverId:()=>emby.serverId,getCurrentUserId:()=>'user',accessToken:()=>'emby',serverAddress:()=>emby.address})});
+ account.session.keep=async()=>{kept++;return true;};
+ const sign=(id,end)=>{account.session.tokens=id?{accessToken:'tga_'+id,expiresAt:new Date(end).toISOString(),author:{id:'a',name:'A'}}:null;account.session.onChange();};
+ const due=()=>[...timers.values()].filter(one=>one.wait>=5000&&one.wait<9e5),ring=()=>{const [id,one]=[...timers].find(([,one])=>due().includes(one));timers.delete(id);one.run();};
+ timers.clear();sign('one',now+900000);assert.deepEqual(due().map(one=>one.wait),[790000],'110 seconds before its end');
+ sign('one',now+900000);assert.equal(due().length,1,'one timer');
+ now+=790000;ring();assert.equal(kept,1);assert.equal(due().length,0,'a renewal that brings nothing is not repeated by the clock');
+ sign('two',now+900000);assert.equal(due().length,1);
+ hidden=true;ring();assert.equal(kept,1,'nobody looks, nothing plays');
+ sign('three',now+900000);playing=true;ring();assert.equal(kept,2,'the picture of a film stands before the page');
+ playing=false;listeners.visibilitychange();assert.equal(kept,2);hidden=false;listeners.visibilitychange();assert.equal(kept,3,'seen again');
+ sign('four',now+900000);sign(null);assert.equal(due().length,0,'signed out');listeners.visibilitychange();assert.equal(kept,3);
+});

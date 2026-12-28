@@ -528,7 +528,7 @@ function remember_refusal(reason, path, answered)
     if not answered then return end
     if reason == 'invalid' or reason == 'gone' then refused_user = path      -- a file that is gone does not come back under its name
     elseif reason == 'unavailable' then user_rests_until = mp.get_time() + 60 end
-    mp.msg.info('Danmaku: the comment session was not accepted (' .. reason .. '), asked again without it')
+    mp.msg.warn('Danmaku: the comment session was not accepted (' .. reason .. '), asked again without it')
 end
 
 -- 将一个逗号分隔的 api_server 字符串解析为有序列表

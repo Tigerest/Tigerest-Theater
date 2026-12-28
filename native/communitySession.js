@@ -163,7 +163,7 @@
         // Whoever has signed in before stays signed in for the danmaku of a film that begins now: a token lives for 15 minutes.
         // It signs nobody in, and what goes wrong here costs nothing but the name in our own records.
         async keep(margin=120000) {
-            if(!this.emby)return false;
+            if(!this.emby||(this.loaded&&!this.loading&&!this.tokens))return false;
             await this.discover();await this.load(this.generation);
             if(this.tokens&&!this.renewalError&&Date.parse(this.tokens.expiresAt)<=this.now()+margin)await this.ready(true);
             return !!this.tokens;

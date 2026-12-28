@@ -22,10 +22,15 @@ function mapping_source()
     return {title = title, season = season, episode = episode}
 end
 
-function mapping_playback_token()
+-- What plays, whoever has signed in: the automatic lookup belongs to that. The account changes while a film begins (the page
+-- signs in, the service does not answer), and that took its danmaku away without a word.
+local function playing()
     return tostring(generation) .. '\n' .. tostring(mp.get_property('path', '')) .. '\n'
-        .. utils.format_json(mapping_source() or {}) .. '\n'
-        .. tostring(mp.get_property_native('user-data/tigerest/danmaku/auth-generation') or '')
+        .. utils.format_json(mapping_source() or {})
+end
+-- A choice of the viewer is saved for everybody in their name: it belongs to the account, too.
+function mapping_playback_token()
+    return playing() .. '\n' .. tostring(mp.get_property_native('user-data/tigerest/danmaku/auth-generation') or '')
 end
 
 local function current(token) return token == mapping_playback_token() end
@@ -117,8 +122,8 @@ function mapping_observe_response(url, body)
     end
 end
 
-local function request(server, source, selection, token, callback)
-    if not current(token) then return end
+local function request(server, source, selection, valid, callback)
+    if not valid() then return end
     local revision = selection_revision
     if not trusted(server) or not source then callback(nil); return end
     server = resolve_api_server(server)
@@ -139,10 +144,10 @@ local function request(server, source, selection, token, callback)
     if auth_file then args[#args + 1] = '--header'; args[#args + 1] = '@' .. auth_file end
     if options.proxy ~= '' then args[#args + 1] = '--proxy'; args[#args + 1] = options.proxy end
     args[#args + 1] = server .. '/api/tigerest/v1/danmaku'
-    if not current(token) then return end
+    if not valid() then return end
     request_danmaku_http(args, {timeout=35, retry=not selection,
         kind=selection and 'mapping-write' or 'shared-lookup',
-        current=function() return current(token) and revision == selection_revision end}, function(result)
+        current=function() return valid() and revision == selection_revision end}, function(result)
         if not result.ok or result.status ~= 200 then callback(nil); return end
         local data = utils.parse_json(result.body)
         if type(data) ~= 'table' or data.success ~= true or data.matched ~= true
@@ -164,7 +169,8 @@ local function apply(data, server, from_menu)
 end
 
 function lookup_shared_danmaku(fallback)
-    local token, source = mapping_playback_token(), mapping_source()
+    local token, source = playing(), mapping_source()
+    local function valid() return token == playing() end
     if not source then fallback(); return end
     local servers = get_api_server_list(api_server_setting())
     local server
@@ -173,8 +179,8 @@ function lookup_shared_danmaku(fallback)
     if mapping_retry_after(server) > 0 then show_rate_limit(server); fallback(); return end
     if attempted[token] then fallback(); return end
     attempted[token] = true
-    request(server, source, nil, token, function(data)
-        if not current(token) then return end
+    request(server, source, nil, valid, function(data)
+        if not valid() then return end
         if data then apply(data, server, false)
         elseif mapping_retry_after(server) > 0 then show_rate_limit(server); fallback()
         else fallback() end
@@ -189,7 +195,7 @@ function select_shared_danmaku(episode_id, bangumi_id, server, token, fallback)
         or not tostring(bangumi_id or ''):match('^[%w%-]+$') then return false end
     if mapping_retry_after(server) > 0 then show_rate_limit(server); return true end
     if not private_header_file() then fallback('missing-token'); return true end
-    request(server, source, {bangumiId=tostring(bangumi_id), episodeId=tostring(episode_id)}, token, function(data)
+    request(server, source, {bangumiId=tostring(bangumi_id), episodeId=tostring(episode_id)}, function() return current(token) end, function(data)
         if not current(token) then return end
         if data then apply(data, server, true)
         elseif mapping_retry_after(server) > 0 then show_rate_limit(server)
@@ -200,11 +206,4 @@ end
 
 mp.add_hook('on_unload', 39, function()
     generation = generation + 1; selection_revision = 0; attempted = {}
-end)
-local observed_auth
-mp.observe_property('user-data/tigerest/danmaku/auth-generation', 'native', function(_, value)
-    if observed_auth ~= nil and observed_auth ~= value then
-        begin_manual_danmaku_selection()
-    end
-    observed_auth = value
 end)

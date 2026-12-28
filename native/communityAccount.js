@@ -32,6 +32,8 @@
             // only the browser's pagehide for the document ends this page.
             const leave=event=>{if(!event.isTrusted||(event.target!==document&&event.target!==window))return;window.removeEventListener('pagehide',leave);this.session.setSession(null);};
             window.addEventListener('pagehide',leave);
+            const page=window.document;
+            page?.addEventListener?.('visibilitychange',()=>{if(!page.hidden&&this.session.tokens)this.keepUser();});
         }
         subscribe(listener){this.listeners.add(listener);return ()=>this.listeners.delete(listener);}
         // The same author under a new name: lists reload, drafts stay.
@@ -45,11 +47,16 @@
         tellUser(){
             const tokens=this.session.tokens,token=tokens?.accessToken||'';
             if(token===this.toldUser)return;
-            this.toldUser=token;
+            this.toldUser=token;clearTimeout(this.userEnds);
+            // The next token comes before this one ends: a film may begin at any moment, and the phone asks for its danmaku at once.
+            // A window that nobody looks at waits with it until it is seen again.
+            if(token&&this.tellsUser())this.userEnds=setTimeout(()=>{if(!window.document?.hidden||window.playbackManager?.isPlaying?.())this.keepUser();},
+                Math.max(5000,Math.min(Date.parse(tokens.expiresAt)-Date.now()-110000,86400000)));
             Promise.resolve(this.bridge.setUser?.(token,token?Date.parse(tokens.expiresAt):0)).catch(()=>{if(this.toldUser===token)this.toldUser=null;});
         }
-        // A film begins: the session is renewed in time for its danmaku. Nothing waits for it.
-        keepUser(){return typeof this.bridge.system?.communitySetUser==='function'?this.session.keep().catch(()=>false):Promise.resolve(false);}
+        tellsUser(){return typeof this.bridge.system?.communitySetUser==='function';}
+        // Renews a session that is about to end. A film that begins asks for it as well, and does not wait.
+        keepUser(){return this.tellsUser()?this.session.keep().catch(()=>false):Promise.resolve(false);}
         identityChanged(){
             const identity=JSON.stringify([this.session.fingerprint,this.session.tokens?.author?.id||null]);
             if(identity===this.identity)return;
@@ -82,7 +89,7 @@
             this.blockedKey=null;
             if(this.session.setSession(emby)){
                 this.dialog?.close();this.dialog?.remove();this.dialog=null;
-                if(emby)this.session.discover().catch(()=>{});
+                if(emby)this.session.discover().then(()=>this.keepUser()).catch(()=>{});
             }
             if(emby&&this.session.trusted())this.mappingSession(emby);
             return emby;

@@ -211,17 +211,35 @@ function cases.comment_empty_and_client_errors_are_not_retried()
     end
 end
 function cases.pending_comment_retry_is_cancelled_on_unload_or_manual_selection()
-    for _,action in ipairs({'unload','manual','account'}) do
+    for _,action in ipairs({'unload','manual'}) do
         local s=sandbox(true,true); comment_request(s)
         s.requests[1](true,{status=28,stdout=''});
         if action=='unload' then s.emit('on_unload')
-        elseif action=='manual' then s.env.begin_manual_danmaku_selection()
-        else s.set('user-data/tigerest/danmaku/auth-generation','1'); s.set('user-data/tigerest/danmaku/auth-generation','2') end
-        s.advance(2); assert(#s.requests==1,'Cancelled playback/selection/account cannot start old retry')
+        else s.env.begin_manual_danmaku_selection() end
+        s.advance(2); assert(#s.requests==1,'Cancelled playback/selection cannot start old retry')
         assert(not s.env.is_async_running(),'Cancelled retry releases loading state')
         http_reply(s,1,200,{count=1,comments={{p='10,1,16777215',m='STALE'}}})
         assert(s.env.COMMENTS==nil,'Late completion after cancellation cannot load')
     end
+end
+function cases.signing_in_or_out_while_a_film_begins_costs_no_comments()
+    local function account(s, value) s.set('user-data/tigerest/danmaku/auth-generation', value) end
+    -- While the shared mapping is looked up, while it waits for its second attempt, ...
+    local s=sandbox(true,true); account(s,'1'); s.emit('file-loaded'); account(s,'2')
+    http_reply(s,1,504,{success=false}); account(s,'3'); s.advance(1.1); account(s,'4')
+    assert(#s.requests==2,'The lookup goes on')
+    mapping_reply(s,2,'shared','198760001','Kept'); assert(s.env.COMMENTS and #s.env.COMMENTS==1,'and its comments arrive')
+    -- ... when nothing is shared and the search follows, ...
+    s=sandbox(true,true); account(s,'1'); s.emit('file-loaded'); account(s,'2')
+    http_reply(s,1,200,{success=true,matched=false}); assert(#s.requests==2,'A search follows'); account(s,'3')
+    assert(s.env.is_async_running(),'and is not taken back')
+    -- ... and while the comments themselves are on their way.
+    s=sandbox(true,true); account(s,'1'); comment_request(s); account(s,'2')
+    http_reply(s,1,200,{count=1,comments={{p='10,1,16777215',m='KEPT'}}})
+    assert(s.env.COMMENTS and #s.env.COMMENTS==1,'The comments are for everybody')
+    -- A choice belongs to who made it.
+    local token=s.env.mapping_playback_token(); account(s,'3')
+    assert(token~=s.env.mapping_playback_token() and s.env.begin_manual_danmaku_selection(token)==false,'A list that another account has opened chooses nothing')
 end
 function cases.shared_lookup_retries_readonly_then_loads_without_get()
     local s=sandbox(true,true); s.emit('file-loaded'); http_reply(s,1,504,{success=false})
