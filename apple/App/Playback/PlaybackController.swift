@@ -174,6 +174,8 @@ import AppleCore
             catch let error as NSError where error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue {
                 // Said first, and then refused: the page asks the viewer, and what they answer is the answer to its play().
                 // It knows this case by the first words. An offline film and music have no such question.
+                // After an error the page sends no stop, which closes the floating window: the film in it has ended above.
+                closePictureInPicture()
                 if video, served { emit("error", [.string(Self.inCall)]) }
                 throw error
             }
