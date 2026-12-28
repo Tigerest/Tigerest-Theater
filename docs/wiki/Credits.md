@@ -3,8 +3,8 @@
 Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直接使用、改造或参考的主要项目，以及它们用在哪里。这里只是概览：准确的版本、来源提交、哈希和完整许可证文本，以仓库和发行包里的文件为准：
 
 - 桌面（Windows 与 Mac）：[licenses.txt](https://github.com/Tigerest/Tigerest-Theater/blob/main/resources/misc/licenses.txt)，以及各插件、着色器目录里的许可证文件和文件头
-- Android：[licenses 目录](https://github.com/Tigerest/Tigerest-Theater/tree/main/android/app/src/main/assets/licenses)（[NOTICE.txt](https://github.com/Tigerest/Tigerest-Theater/blob/main/android/app/src/main/assets/licenses/NOTICE.txt) 说明原生库的来源）
-- iPhone、iPad 与 Apple TV：[依赖锁定文件](https://github.com/Tigerest/Tigerest-Theater/blob/main/apple/dependencies.lock.json)和[字幕字体说明](https://github.com/Tigerest/Tigerest-Theater/blob/main/apple/Resources/SubtitleFonts/README.md)
+- Android：[licenses 目录](https://github.com/Tigerest/Tigerest-Theater/tree/main/android/app/src/main/assets/licenses)（[NOTICE.txt](https://github.com/Tigerest/Tigerest-Theater/blob/main/android/app/src/main/assets/licenses/NOTICE.txt) 说明原生库的来源，包括 3.5.0 起原生页面用的 Qt 和 OpenSSL）
+- iPhone、iPad 与 Apple TV：[依赖锁定文件](https://github.com/Tigerest/Tigerest-Theater/blob/main/apple/dependencies.lock.json)和[字幕字体说明](https://github.com/Tigerest/Tigerest-Theater/blob/main/apple/Resources/SubtitleFonts/README.md)；iPhone 与 iPad 原生页面用的 Qt（3.5.0 起）的说明在 [Licenses 目录](https://github.com/Tigerest/Tigerest-Theater/tree/main/apple/Resources/Licenses)，许可证全文和 Android 用同一份，在上面的 licenses 目录里
 - Windows NVIDIA 补帧扩展：[extension-NOTICE.txt](https://github.com/Tigerest/Tigerest-Theater/blob/main/dev/windows/rife/extension-NOTICE.txt)
 - Windows 的 NVIDIA VFG 运行库：程序目录里的 `licenses\nvidia-vfx`（NVIDIA 的许可文件、`NOTICE.txt`，以及记录每个文件哈希的 `runtime-lock.json`）
 
@@ -14,8 +14,8 @@ Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直
 | --- | --- | --- |
 | [Jellyfin Desktop](https://github.com/jellyfin/jellyfin-desktop) | Windows 与 Mac 客户端的 Qt 架构和代码基础 | GPL v2 |
 | mpvqt（KDE）、HIDRemote、LetsMove | 随 Jellyfin Desktop 带来的桌面组件：Qt 里的 MPV 画面、Mac 遥控器、Mac 移入「应用程序」提示 | LGPL 2.1／3；BSD；公有领域 |
-| [Qt](https://www.qt.io/) 与 QtWebEngine | 桌面界面和网页层；Windows 与 Mac 使用打过补丁的 QtWebEngine，让网页动画跟随显示器刷新率 | LGPL v3（QtWebEngine 另可选 GPL v2 或更高版本） |
-| [Emby](https://emby.media/) 与 [Jellyfin](https://jellyfin.org/) 网页端 | Windows、Mac、Android 和 iPad 的媒体库页面就是所连接服务器自带的网页端 | 随服务器 |
+| [Qt](https://www.qt.io/) 与 QtWebEngine | 桌面界面和网页层，以及 Android、iPhone 与 iPad 的原生页面（3.5.0 起，使用未修改的 Qt 6.9.3）；Windows 与 Mac 使用打过补丁的 QtWebEngine，让网页动画跟随显示器刷新率 | LGPL v3（QtWebEngine 另可选 GPL v2 或更高版本） |
+| [Emby](https://emby.media/) 与 [Jellyfin](https://jellyfin.org/) 网页端 | Windows、Mac、Android 和 iPhone／iPad 里的登录、直播等网页，以及关掉「原生页面」后的媒体库页面，是所连接服务器自带的网页端 | 随服务器 |
 | [jellyfin-web](https://github.com/jellyfin/jellyfin-web) | 桌面部分界面文字的翻译 | GPL v2 |
 | [Unicode 汉字数据库（Unihan）](https://www.unicode.org/reports/tr38/)、[OpenCC](https://github.com/BYVoid/OpenCC) | 媒体库搜索用的字表：汉字的普通话读音，繁体字和日文汉字对应的简体字 | Unicode License v3；Apache 2.0 |
 
@@ -84,12 +84,12 @@ Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直
 | 项目 | 用在哪里 | 许可证 |
 | --- | --- | --- |
 | Kotlin、AndroidX、[OkHttp](https://github.com/square/okhttp) | Android 客户端 | Apache 2.0 |
-| [OpenSSL](https://www.openssl.org/) | Windows 的加密连接运行库 | Apache 2.0 |
+| [OpenSSL](https://www.openssl.org/) | Windows 的加密连接运行库；Android 原生页面的加密连接（3.5.0 起，取自 [KDAB/android_openssl](https://github.com/KDAB/android_openssl)） | Apache 2.0 |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | Windows 安装程序 | Inno Setup 许可 |
 
 ## 许可证与源码
 
-主项目使用 [GNU GPL v2](https://github.com/Tigerest/Tigerest-Theater/blob/main/LICENSE)，第三方组件按各自的许可证分发。每个正式版的发行页都附带客户端完整源码（`client-Sources.zip`）、Android 源码（`android-Sources.zip`）和 `RELEASE-MANIFEST.json`；Android 原生库的哈希记录在 [native-runtime.lock.json](https://github.com/Tigerest/Tigerest-Theater/blob/main/android/native-runtime.lock.json)，Windows 补帧扩展附带 VapourSynth 和 vs-mlrt 的原始源码。Windows 安装包里的 NVIDIA VFG 运行库（`vfg\nvidia`）是 NVIDIA 的软件，按 NVIDIA 的许可原样分发，不适用本项目的许可证；许可文件在程序目录的 `licenses\nvidia-vfx`。
+主项目使用 [GNU GPL v2](https://github.com/Tigerest/Tigerest-Theater/blob/main/LICENSE)，第三方组件按各自的许可证分发。每个正式版的发行页都附带客户端完整源码（`client-Sources.zip`）、Android 源码（`android-Sources.zip`）和 `RELEASE-MANIFEST.json`；Android 原生库的哈希记录在 [native-runtime.lock.json](https://github.com/Tigerest/Tigerest-Theater/blob/main/android/native-runtime.lock.json) 和 [quick-runtime.lock.json](https://github.com/Tigerest/Tigerest-Theater/blob/main/android/quick-runtime.lock.json)（3.5.0 起原生页面用的 Qt 等），Windows 补帧扩展附带 VapourSynth 和 vs-mlrt 的原始源码。Windows 安装包里的 NVIDIA VFG 运行库（`vfg\nvidia`）是 NVIDIA 的软件，按 NVIDIA 的许可原样分发，不适用本项目的许可证；许可文件在程序目录的 `licenses\nvidia-vfx`。
 
 上述名称和商标归各自所有者所有，本项目是非官方客户端，与它们没有隶属关系。
 

@@ -10,7 +10,7 @@
 
 ## 为什么以前用中文搜片，不从片名开头打就搜不到？
 
-搜索交给的是 Emby 自己的搜索，它只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字：搜「巨人」找不到《进击的巨人》，搜「长安」找不到《長安十二時辰》。3.2.0 起连接 Emby 时，客户端自己记一份片库里的片名，片名中间的字、拼音和首字母、繁简和日文汉字、读音相同的字都能搜到，界面仍是 Emby 自己的搜索页。Jellyfin 自己的搜索已经能搜到片名中间的字，客户端不介入。见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
+搜索交给的是 Emby 自己的搜索，它只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字：搜「巨人」找不到《进击的巨人》，搜「长安」找不到《長安十二時辰》。3.2.0 起连接 Emby 时，客户端自己记一份片库里的片名，片名中间的字、拼音和首字母、繁简和日文汉字、读音相同的字都能搜到；3.5.0 起，搜索页也由客户端自己画，关掉「原生页面」时仍是 Emby 自己的搜索页，一样能这样搜。Jellyfin 自己的搜索已经能搜到片名中间的字，客户端不介入。见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
 
 ## 为什么已经登录 Emby，还要登录评论？
 
@@ -64,13 +64,13 @@
 
 RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果；显示器刷新率是显示设备的能力。三者会共同影响体验，开启最高档不保证更流畅。先从低目标和较轻模型开始。
 
-## 3.3.8 起的新首页和作品页怎么换回原来的？
+## 新的首页和作品页怎么换回原来的网页？
 
-打开「设置 → 客户端」，在「媒体库」一栏关掉「原生页面（首页、海报墙、作品页）」，页面重新载入后就是网页版。只想少一点动画的话，不用关它，把「设置 → 外观 → 动态效果」改成「简洁」或「关闭」。这两项设置只在 Windows 和 Mac 上有。
+打开「设置 → 客户端」，在「媒体库」一栏关掉「原生页面（首页、海报墙、作品页）」，页面重新载入后就是网页版。Windows 和 Mac 3.3.8 起、Android 和 iPhone／iPad 3.5.0 起有这个开关。只想少一点动画的话，不用关它：Windows 和 Mac 上把「设置 → 外观 → 动态效果」改成「简洁」或「关闭」；手机和平板上没有这一项，在系统的辅助功能里减少动画，客户端会跟着减少。
 
 ## 作品页下面怎么没有评论了？
 
-在 Windows 和 Mac 上，评论改成从右边拉出来（连接 Emby 时 3.3.8 起，连接 Jellyfin 时 3.4.0 起）：点作品页上的「评论」打开，点 ×、按 Esc 或点旁边关闭。「评论账号」和「上报问题」也在里面。关上以后，没发出去的内容还在，离开这部作品后清掉。
+开着「原生页面」时（Windows 与 Mac 3.3.8 起，Android 与 iPhone／iPad 3.5.0 起），评论改成从右边拉出来：点作品页上的「评论」打开，点 ×、按 Esc 或点旁边关闭，手机和平板上用返回也行。「评论账号」和「上报问题」也在里面。关上以后，没发出去的内容还在，离开这部作品后清掉。
 
 ## 各平台的功能完全一样吗？
 
@@ -79,7 +79,7 @@ RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果
 - **RIFE：** Windows 使用 NVIDIA 可选扩展；Mac 和 iPad 随包提供，格式范围不同；Android 和 Apple TV 暂无。
 - **一起看：** Windows、Mac、Android、iPad／iPhone 可用，Apple TV 暂不支持。
 - **离线下载：** Windows、Mac、iPad／iPhone 可用；Android 和 Apple TV 暂无。
-- **界面：** Windows、Mac、Android、iPad／iPhone 使用服务器的 Emby／Jellyfin 网页界面加原生播放器。Windows 和 Mac 连接 Emby 时（3.3.8 起）和连接 Jellyfin 时（3.4.0 起），首页、海报墙、新番时间表和作品页由客户端自己画，可以在「设置 → 客户端 → 媒体库」里关掉「原生页面」换回网页；Apple TV 是独立的原生电视界面，没有桌面和手机上的设置窗口。
+- **界面：** Windows、Mac、Android、iPad／iPhone 的首页、海报墙、新番时间表、搜索和作品页由客户端自己画（Windows 与 Mac 连接 Emby 时 3.3.8 起、连接 Jellyfin 时 3.4.0 起，搜索等页面 3.5.0 起；Android 与 iPhone／iPad 都是 3.5.0 起），登录、直播和设置是网页；可以在「设置 → 客户端 → 媒体库」里关掉「原生页面」，全部换回服务器的网页。Apple TV 是独立的原生电视界面，没有桌面和手机上的设置窗口。
 - **HDR：** Windows 自动开启系统 HDR；Android、Mac 和 iPad 在支持 HDR 的屏幕上直接输出；Apple TV 未专门适配。
 - **小窗播放（画中画）：** Android、iPhone／iPad 3.2.2 起可用，见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。没有小窗时切到后台，iPhone／iPad 只留声音，Android 暂停。
 - 正式 Mac 附件只提供 Apple Silicon。
@@ -104,4 +104,4 @@ RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果
 
 ## 我应该在哪里反馈？
 
-大河具体影片或字幕问题用详情页「上报问题」（Windows 和 Mac 的原生页面上先点「评论」）；客户端问题到[GitHub Issues](https://github.com/Tigerest/Tigerest-Theater/issues)。请提供版本、系统、复现步骤和脱敏错误信息，见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。
+大河具体影片或字幕问题用详情页「上报问题」（开着「原生页面」时先点「评论」）；客户端问题到[GitHub Issues](https://github.com/Tigerest/Tigerest-Theater/issues)。请提供版本、系统、复现步骤和脱敏错误信息，见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。
