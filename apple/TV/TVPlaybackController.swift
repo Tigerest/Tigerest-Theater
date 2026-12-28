@@ -89,7 +89,7 @@ import AppleCore
         guard active, let engine else { return }
         let session = AVAudioSession.sharedInstance()
         try? session.setPreferredOutputNumberOfChannels(session.maximumOutputNumberOfChannels)
-        try? engine.command(["ao-reload"])
+        engine.reopenSoundOutput()
     }
 
     func play(_ playback: EmbyPlayback, client: EmbyClient, session: EmbySession? = nil) throws {

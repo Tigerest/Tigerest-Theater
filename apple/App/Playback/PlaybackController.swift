@@ -788,7 +788,11 @@ import AppleCore
     }
     @objc private func routeChanged(_ note: Notification) {
         let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-        if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { _ = try? dispatch("pause", []) }
+        if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+            // The end of a film would go on from the speaker. It is quiet at once, and there again after 播放.
+            if active, let engine, engine.soundIsDecoded { engine.reopenSoundOutput { _ = try? dispatch("pause", []) } }
+            else { _ = try? dispatch("pause", []) }
+        }
         // Headphones or AirPlay connected/disconnected: the new route may carry
         // a different channel count.
         if reason == AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue || reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
@@ -803,7 +807,7 @@ import AppleCore
         // RemoteIO has the channels of the route it was opened for. AVFoundation's
         // output goes on by itself, with every channel; opening it again would
         // lose the three seconds of sound that were decoded in advance.
-        guard engine.string("current-ao") == "avfoundation" else { try? engine.command(["ao-reload"]); return }
+        guard engine.string("current-ao") == "avfoundation" else { engine.reopenSoundOutput(); return }
         // Should it stand still after all, a new one is better than silence.
         routeTask?.cancel()
         routeTask = Task { @MainActor [weak self] in

@@ -100,6 +100,19 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
         for (key, value) in qualityBaseline { try set(key, value) }
         qualityBaseline.removeAll()
     }
+    /// In its last seconds all the sound of a film is decoded, and a pause no longer
+    /// reaches it: what the output has goes on aloud.
+    var soundIsDecoded: Bool {
+        !string("current-ao").isEmpty && string("audio-pts").isEmpty && !flag("seeking") && !flag("eof-reached") && flag("seekable")
+    }
+    /// The decoder has nothing more for a new output then, and the film would never be
+    /// over, so it is read again from here. `between` runs while there is no output.
+    func reopenSoundOutput(_ between: () -> Void = {}) {
+        let decoded = soundIsDecoded
+        try? command(["ao-reload"])
+        between()
+        if decoded { try? command(["seek", "0", "relative+exact"]) }
+    }
     func string(_ name: String) -> String {
         guard let handle, let pointer = mpv_get_property_string(handle, name) else { return "" }
         defer { mpv_free(pointer) }; return String(cString: pointer)
