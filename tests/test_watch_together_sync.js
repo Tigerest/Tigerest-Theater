@@ -1272,6 +1272,48 @@ test('a member on the phone is neither slow nor behind: it is asked again quietl
     }
 });
 
+test('the room pauses while a member is on the phone: its player is told, and does not start the room after the call', () => {
+    const world = new World(), room = new Room(world);
+    const a = playingRoom(world, room), b = playingRoom(world, room, {id: 'b'});
+    world.run(5000);
+    // The phone's player goes on by itself after the call, unless it is told to pause meanwhile.
+    let goesOn = false;
+    const pause = a.player.pause.bind(a.player);
+    a.player.pause = () => { goesOn = false; pause(); };
+    a.player.refuses = goesOn = true; pause(); world.run(2000);
+    room.start(); world.run(8000);
+    assert.ok(a.sync.refused && goesOn);
+    b.player.pause(); world.run(3000);
+    assert.equal(room.playback.state, 'paused');
+    const told = a.player.log.length;
+    world.run(30000);
+    assert.deepEqual([goesOn, a.sync.refused], [false, 0]);
+    assert.ok(a.player.log.slice(told).every(x => x !== 'pause'), 'told once: ' + a.player.log.slice(told).join(','));
+    a.player.refuses = false;
+    if (goesOn) a.player.play();
+    world.run(20000);
+    assert.equal(room.playback.state, 'paused');
+    assert.ok(a.player.paused && b.player.paused);
+    // The viewer may still play for the room.
+    a.player.play(); world.run(5000);
+    assert.equal(room.playback.state, 'playing');
+});
+
+test('the end of a room leaves the speed of a film that is not the room\'s', () => {
+    const world = new World(), room = new Room(world), a = playingRoom(world, room);
+    world.run(3000);
+    a.sync.setRate(975);
+    a.sync.detach();
+    const rates = [];
+    a.player.setRate = rate => rates.push(rate);
+    a.sync.clearRoom();
+    assert.deepEqual(rates, []);
+    a.sync.attach('film');
+    a.sync.setRate(975);
+    a.sync.clearRoom();
+    assert.deepEqual(rates, [1000, 975, 1000]);
+});
+
 test('a player that cannot keep the room\'s speed is moved three times, then left to play behind', () => {
     const world = new World(), room = new Room(world);
     const a = playingRoom(world, room, interpolating({gopMs: 2000}));

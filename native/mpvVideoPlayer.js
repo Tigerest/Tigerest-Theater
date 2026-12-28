@@ -273,6 +273,7 @@
             this._windowSessionActive = false;
             this._windowSessionWaits = false;
             this._startupTimer = null;
+            this._load = {answer: null};                   // of each play(): what the viewer answered about it
             this._errorHandling = false;
             this._retriedUrl = null;
             this._bufferingPercent = 0;
@@ -441,8 +442,8 @@
              * {over: true} when nothing more comes of this load; answered: it is to say so at once.
              */
             this.onError = (error) => {
-                if (!this._errorHandling) { this._errorHandling = true; this._errorAnswer = this.handleError(error); }
-                return this._errorAnswer;
+                if (!this._errorHandling) { this._errorHandling = true; this._load.answer = this.handleError(error); }
+                return this._load.answer;
             };
             this.handleError = async (error) => {
                 window.TigerestWatch?.failed?.();
@@ -457,20 +458,24 @@
                 this._retriedUrl = null;
 
                 const jellyfin = window.TigerestServer?.isJellyfin?.() === true;
+                // Music was started from elsewhere while the question was open: Jellyfin would empty its queue, or go on
+                // with this film in its place. The player from before the film is still named when it plays no more.
+                const elsewhere = () => {
+                    const current = this.playbackManager?._currentPlayer;
+                    return !!current && current !== this && (!this._hasConnection || current !== this._playerBefore || current.currentSrc?.() != null);
+                };
                 // Nothing more comes of it: the end of playback, as if it had been stopped. An 'error' would have the
                 // server's page open a dialog of its own or go on to the next item, and the viewer has answered already.
                 const end = () => {
-                    if (this._sessionId !== session || !this._currentPlayOptions) return;   // another film by now
-                    // Or music: Jellyfin would empty the queue of that. The player from before the film is no such one.
-                    const current = this.playbackManager?._currentPlayer;
-                    if (current && current !== this && (!this._hasConnection || current !== this._playerBefore)) return;
+                    if (this._sessionId !== session || !this._currentPlayOptions || elsewhere()) return;   // another film by now
                     this._sessionActive = true;
                     this.declineNextItem();
                     this.onEndedInternal({playNext: false, resetPlayQueue: true});
                 };
                 const over = () => {
-                    // While Jellyfin changes the stream of what plays it hears of no stop before play() has answered.
-                    if (jellyfin && this._streamChange && this._awaited === session) {
+                    // Jellyfin hears of no stop before play() has answered while it changes the stream of what plays, and
+                    // where another player was before: that one would stay its current player and take no other film.
+                    if (jellyfin && this._awaited === session && (this._streamChange || this._playerBefore && this._playerBefore !== this) && !elsewhere()) {
                         setTimeout(end);
                         return {over: true, answered: true};
                     }
@@ -490,14 +495,14 @@
                 }
                 if (again) {
                     // It may have been ended from elsewhere.
-                    if (this._sessionId !== session || !this._hasConnection || !this._currentPlayOptions) return over();
+                    if (this._sessionId !== session || !this._hasConnection || !this._currentPlayOptions || elsewhere()) return over();
                     this._retriedUrl = failure.later && !retried ? null : url;
                     const change = this._streamChange, second = this.play(this._currentPlayOptions);
                     this._streamChange = change;
                     second.catch(ex => console.error('[MPV] retry failed:', ex));
                     return {retried: second};
                 }
-                if (this._sessionId !== session) return {over: true};
+                if (this._sessionId !== session || elsewhere()) return {over: true};
                 // The page asks for another stream of the same film now, as when the viewer takes another quality.
                 this._handedOver = true;
                 // Both servers show a text for their own name of it only.
@@ -539,7 +544,7 @@
             this._nativeStopRequested = false;
             this._nativeStopPromise = null;
             this._errorHandling = false;
-            const session = this._awaited = this._sessionId;
+            const session = this._awaited = this._sessionId, load = this._load = {answer: null};
 
             if (!this._windowSessionActive && window.api.window) {
                 this._windowSessionActive = true;
@@ -564,7 +569,8 @@
                 if (this._awaited === session) this._awaited = null;
             } catch (error) {
                 // The player may have said already what is wrong, and the viewer is being asked: what comes of that counts.
-                const answer = await this.onError(error?.message || error);
+                // The word of a load that is being tried again by now is not about the second try.
+                const answer = await (this._sessionId !== session && load.answer || this.onError(error?.message || error));
                 if (answer?.retried) return answer.retried;
                 // The server's page knows already. To it a play() that fails now is a new error of whatever is current:
                 // it would play the declined film as a transcode, or stop the one that was started meanwhile.

@@ -141,7 +141,7 @@
             this.room = null;
             this.intent = null;
             this.hold = null;
-            this.setRate(1000);
+            if (this.attached) this.setRate(1000);             // what plays otherwise keeps the viewer's own speed
             this.cancelStart();
             if (now) this.playPlayer();
         }
@@ -426,6 +426,13 @@
         // it is one that will start, not a paused one.
         pausePlayer() {
             const now = this.now();
+            // During a call it stands already, but means to go on after it: it has to hear that the room has stopped.
+            if (this.refused && this.local.paused !== false && this.room?.playback?.state !== 'playing') {
+                this.refused = 0;
+                this.timers.clearTimeout(this.refusedTimer);
+                this.player.pause();
+                return;
+            }
             // The word that it plays may be on its way at this moment.
             if (this.local.starting) this.expect.play = Math.max(this.expect.play, now + 1000);
             if ((this.local.paused === true || this.expect.pause > now) && this.expect.play <= now) return;

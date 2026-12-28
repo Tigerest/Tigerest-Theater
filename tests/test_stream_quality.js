@@ -82,6 +82,7 @@ async function main() {
         notifyStreamingBitrateResult(bitrate, success, message) {
             results.push({bitrate, success, message});
         },
+        notifyQueueChange() {}, notifyPlaybackStop() {},
     };
     const inputApi = {
         hostInput: new Signal(),
@@ -94,7 +95,7 @@ async function main() {
         input: inputApi,
         system: {hello() {}},
     };
-    const Events = {on() {}, off() {}, trigger() {}};
+    const heard = {}, Events = {on(object, name, handler) { if (object === playbackManager) heard[name] = handler; }, off() {}, trigger() {}};
     const context = {
         console,
         Promise,
@@ -160,6 +161,26 @@ async function main() {
     finishDeferred();
     await flushPromises();
     assert.strictEqual(results[4].success, true, 'first deferred quality request did not finish');
+
+    // Emby never answers when the viewer declines the new stream: with the end of the film the choice is over. What it says
+    // of that one later is not about the next.
+    switchImplementation = () => new Promise(resolve => { finishDeferred = resolve; });
+    playerApi.streamingBitrateRequested.emit(5_000_000);
+    await flushPromises();
+    const late = finishDeferred;
+    heard.playbackstop({}, {});
+    assert.deepStrictEqual(results.splice(5), [{bitrate: 5_000_000, success: false, message: '播放已经停止，没有切换品质'}]);
+    playerApi.streamingBitrateRequested.emit(4_000_000);
+    await flushPromises();
+    late();
+    await flushPromises();
+    playerApi.streamingBitrateRequested.emit(3_000_000);
+    await flushPromises();
+    assert.deepStrictEqual(results.splice(5), [{bitrate: 3_000_000, success: false, message: '上一次品质切换尚未完成'}]);
+    finishDeferred();
+    await flushPromises();
+    heard.playbackstop({}, {});
+    assert.deepStrictEqual(results.splice(5), [{bitrate: 4_000_000, success: true, message: ''}]);
 
     playbackManager._currentPlayer = null;
     playerApi.streamingBitrateRequested.emit(3_000_000);

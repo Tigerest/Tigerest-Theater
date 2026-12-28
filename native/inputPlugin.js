@@ -276,6 +276,7 @@ class inputPlugin {
         this.streamingBitrateSignal = null;
         this.onStreamingBitrateRequested = null;
         this.streamingBitratePending = false;
+        this.qualityOver = null;
         this.selectTrack = null;
         const specials = this.specials = new SpecialOrder(playbackManager, connectionManager);
         const details = new QueueDetails(playbackManager, connectionManager);
@@ -335,8 +336,12 @@ class inputPlugin {
             this.streamingBitrateSignal = api.player.streamingBitrateRequested;
             this.onStreamingBitrateRequested = (requestedBitrate) => {
                 const bitrate = Number(requestedBitrate);
+                let told = false;
                 const report = (success, message = '') => {
+                    if (told) return;
+                    told = true;
                     this.streamingBitratePending = false;
+                    this.qualityOver = null;
                     api.player.notifyStreamingBitrateResult(bitrate, success, message);
                 };
 
@@ -359,6 +364,8 @@ class inputPlugin {
                     this.streamingBitratePending = true;
                     const player = playbackManager._currentPlayer, playing = player?._currentPlayOptions;
                     if (!player) return report(false, '当前没有可切换的 Emby 播放流');
+                    // Emby gives no answer when the viewer declines the new stream, or stops the film before it has come.
+                    this.qualityOver = () => report(false, '播放已经停止，没有切换品质');
                     let answer;
                     try {
                         answer = playbackManager.setMaxStreamingBitrate({
@@ -667,8 +674,9 @@ class inputPlugin {
                 window.Events.on(playbackManager, 'playlistitemadd', updateQueueState);
                 window.Events.on(playbackManager, 'playlistitemchange', updateQueueState);
 
-                window.Events.on(playbackManager, 'playbackstop', function(e, playbackStopInfo) {
+                window.Events.on(playbackManager, 'playbackstop', (e, playbackStopInfo) => {
                     updateQueueState();
+                    this.qualityOver?.();
 
                     const isNavigating = !!(playbackStopInfo && playbackStopInfo.nextMediaType);
                     api.player.notifyPlaybackStop(isNavigating);
