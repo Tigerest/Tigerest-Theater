@@ -116,7 +116,7 @@
   },
   {
     "path": "Qt-third-party.txt",
-    "source": "List: sbom/qtbase-6.9.3.spdx, qtdeclarative-6.9.3.spdx and qtsvg-6.9.3.spdx of Qt 6.9.3 for Android. Texts: the same records, external/mpvqt/LICENSES, this directory, legal/ of Temurin JDK 21.0.12.1 (MPL-2.0, libpng, zlib), NOTICE of NDK 28.1.13356709 (Unicode), and the Chromium sources in qtwebengine 6.9.3 (IJG, X11 protocol headers)",
-    "sha256": "c4662fe2557cf1c504c0ab2a18f3ee8c792a7fb75602a587b7db427a556f0035"
+    "source": "List: sbom/qtbase-6.9.3.spdx, qtdeclarative-6.9.3.spdx and qtsvg-6.9.3.spdx of Qt 6.9.3 for Android. Texts: the same records, external/mpvqt/LICENSES, this directory, legal/ of Temurin JDK 21.0.12.1 (MPL-2.0, libpng, zlib), NOTICE of NDK 28.1.13356709 (Unicode), and the Chromium sources in qtwebengine 6.9.3 (IJG, X11 protocol headers), and qtbase 6.9.3 itself (Imlib2, X Consortium)",
+    "sha256": "dea0a46ac6e0eb36ab857a480f97e61a14afe5f2ebe7d6d3cd0ff4cdfa334079"
   }
 ]
