@@ -1,5 +1,6 @@
 [{"until": "page.now.main.act", "is": "resume"}, {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying"}, {"wait": 200},
  {"eval": "page.count", "is": "3 / 28 集已看"}, {"eval": "page.target", "is": "show-s1-e4"},
+ {"click": "work-maid"}, {"until": "hearts > 0 && pats === 1", "in": "work-maid"}, {"until": "hearts + ' ' + soft", "is": "0 0", "in": "work-maid"},
 
  {"click": "work-play"}, {"until": "Ui.last.asked", "is": "work.play {\"view\":11,\"what\":\"main\"}"}, {"eval": "page.waiting", "is": "main"},
  {"send": ["playback", {"phase": "started"}]}, {"until": "page.waiting", "is": ""},

@@ -138,12 +138,14 @@ FocusScope {
             visible: opacity > 0
             opacity: today.off ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }
-            Picture {
+            Maid {
                 id: figure
+                objectName: "today-maid"
                 width: nothing.wide; height: width * .75
                 x: Math.round(nothing.start)
                 y: Math.round(today.phone ? (parent.height - height) / 2 : (parent.height - height - words.implicitHeight - 12) / 2 - 2)
-                source: nothing.said ? "qrc:/web-client/extension/home-art/today-off.png" : ""; contain: true; mipmap: true
+                source: nothing.said ? "qrc:/web-client/extension/home-art/today-off.png" : ""
+                crown: Qt.point(.42, .3)
             }
             Label {
                 id: words

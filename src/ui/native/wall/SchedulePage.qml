@@ -360,7 +360,7 @@ FocusScope {
                                 visible: opacity > 0; opacity: off ? 1 : 0
                                 y: 8; width: parent.width; height: y + words.y + words.implicitHeight + 6
                                 Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }
-                                Picture { id: figure; visible: !!nobody.said.art; width: Math.min(150, parent.width * .86); height: visible ? width * 4 / 3 : 0; x: Math.round((parent.width - width) / 2); source: visible ? "qrc:/web-client/extension/home-art/" + nobody.said.art + ".png" : ""; contain: true; mipmap: true }
+                                Maid { id: figure; objectName: "schedule-maid-" + column.index; visible: !!nobody.said.art; width: Math.min(150, parent.width * .86); height: visible ? width * 4 / 3 : 0; x: Math.round((parent.width - width) / 2); source: visible ? "qrc:/web-client/extension/home-art/" + nobody.said.art + ".png" : "" }
                                 Label { id: words; y: figure.height + (figure.visible ? 8 : 10); width: parent.width; horizontalAlignment: Text.AlignHCenter; text: nobody.said.text || ""; font.pixelSize: week.letter; color: Theme.faint }
                             }
                         }

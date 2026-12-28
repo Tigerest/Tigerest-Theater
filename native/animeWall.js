@@ -409,7 +409,7 @@
     .tgw .sc-item.absent:hover img { filter: grayscale(.25) brightness(.9); }
     .tgw .sc-item.absent:hover b { color: var(--dim); }
     .tgw .sc-none { padding: 14px 6px; font-size: 12px; color: var(--faint); text-align: center; }
-    .tgw .sc-art { display: block; width: min(150px, 86%); aspect-ratio: 3 / 4; margin: 0 auto 8px; background: center / contain no-repeat; }
+    .tgw .sc-art { display: block; width: min(150px, 86%); aspect-ratio: 3 / 4; margin: 0 auto 8px; background: center / contain no-repeat; transform-origin: 50% 97%; }
     .tgw .sc-day.past .sc-art { opacity: .8; }
     .tgw .sc-loose { flex: none; max-height: min(20vh,120px); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 9px 28px 14px; font-size: 12px; color: var(--mute); border-top: 1px solid var(--line); }
 

@@ -508,7 +508,7 @@ FocusScope {
                 Fingers {}
 
                 // Somebody sleeps on the row.
-                Picture {
+                Maid {
                     id: nap
                     objectName: "nap"
                     readonly property real size: Math.round(Math.max(104, Math.min(page.width * .08, 120)))
@@ -526,7 +526,8 @@ FocusScope {
                     x: Math.min(usual, after(many))
                     y: keep.railY - height + height * .095
                     width: size; height: Math.round(size * 2 / 3)
-                    source: "qrc:/web-client/extension/home-art/nap.png"; contain: true; mipmap: true
+                    source: "qrc:/web-client/extension/home-art/nap.png"
+                    crown: Qt.point(.5, .38); foot: .905
                     opacity: keep.ids.length && seated && !Theme.narrow ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: Theme.time(300) } }

@@ -1406,7 +1406,7 @@ const TIGEREST_SETTINGS_CSS = `
     .tgs-nav-item small, .tgs-nav-item .tgs-nav-go { display: none; }
     .tgs-nav-item[data-leaves] .tgs-nav-go { display: block; line-height: 0; }
     .tgs-nav-item[data-leaves] .tgs-nav-go svg { color: #7F8899; }
-    .tgs-nav-art { flex: 1 1 0; min-height: 0; max-height: 190px; margin: auto 0 -16px; container-type: size; pointer-events: none; }
+    .tgs-nav-art { flex: 1 1 0; min-height: 0; max-height: 190px; margin: auto 0 -16px; container-type: size; pointer-events: none; transform-origin: 50% 100%; }
     .tgs-nav-art::before { content: ''; display: block; height: 100%; background: var(--tg-art-lounge) 50% 100% / contain no-repeat; }
     @container (max-height: 88px) { .tgs-nav-art::before { display: none; } }
     .tgs-content { grid-area: content; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; box-sizing: border-box; padding: 30px clamp(20px, 4vw, 64px) calc(72px + var(--tgs-bottom)); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #434954 transparent; }
@@ -1490,7 +1490,8 @@ const TIGEREST_SETTINGS_CSS = `
     #tigerest-settings-overlay .tgs-library-move { flex: none; min-width: 52px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: #ffffff12; color: #D7DCE6; font-size: 13px; }
     #tigerest-settings-overlay .tgs-library-move:hover:not(:disabled) { background: #ffffff24; }
     #tigerest-settings-overlay .tgs-library-move:disabled { opacity: .3; cursor: default; }
-    .tgs-empty { max-width: 820px; margin: 0 auto; padding: 236px 0 0; text-align: center; color: var(--tgs-sub); line-height: 1.7; background: var(--tg-art-empty) 50% 24px / auto 200px no-repeat; }
+    .tgs-empty { max-width: 820px; margin: 0 auto; padding: 24px 0 0; text-align: center; color: var(--tgs-sub); line-height: 1.7; }
+    .tgs-empty-art { display: block; width: 200px; height: 200px; margin: 0 auto 12px; background: var(--tg-art-empty) center / contain no-repeat; transform-origin: 50% 97%; }
     .tgs-found { max-width: 820px; margin: 0 auto 18px; color: var(--tgs-sub); font-size: 14px; }
     .is-searching .tgs-section { margin-bottom: 30px; }
     .is-searching .tgs-section-head { align-items: center; margin-bottom: 12px; }
@@ -2239,6 +2240,7 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
 
     const empty = element('div', 'tgs-empty', '没有找到匹配的设置，换个词试试。');
     empty.hidden = true;
+    empty.prepend(element('i', 'tgs-empty-art'));
     const found = element('div', 'tgs-found');
     found.hidden = true;
     found.setAttribute('role', 'status');

@@ -641,18 +641,19 @@ FocusScope {
             }
 
             // She lies on the tools of the season, and on the line itself when they are not there.
-            Picture {
+            Maid {
                 id: maid
                 objectName: "work-maid"
                 readonly property real onTools: bar.shown && !tabLine.below ? 1 : 0
                 property real up: onTools
                 Behavior on up { NumberAnimation { duration: Theme.time(420, "move"); easing.type: maid.onTools ? Easing.OutCubic : Easing.OutBounce } }
                 visible: page.wide && page.height > 620 && !poster.wanted && page.now.known
-                source: "qrc:/web-client/extension/home-art/lounge.png"; contain: true; mipmap: true
+                source: "qrc:/web-client/extension/home-art/lounge.png"
+                crown: Qt.point(.33, .34); foot: 1
                 width: Math.round(Theme.scaled(190, 15.5, 330)); height: Math.round(width * .525)
                 x: page.width - page.edge - width - 6; y: tabLine.from + tabs.height - 1 - height
                 opacity: page.swaps ? 1 : page.part(420, 480)
-                transform: Translate { y: page.slip - maid.up * (tabs.height - 3 - bar.y) - maid.hop + (page.shift && !page.swaps ? 24 * (1 - page.part(420, 480)) : 0) }
+                lift: page.slip - maid.up * (tabs.height - 3 - bar.y) - maid.hop + (page.shift && !page.swaps ? 24 * (1 - page.part(420, 480)) : 0)
                 // She likes to be noticed.
                 property real hop: 0
                 HoverHandler { onHoveredChanged: if (hovered && Theme.full && !page.busy && !glad.running) glad.start() }

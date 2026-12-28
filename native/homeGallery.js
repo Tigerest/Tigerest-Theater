@@ -216,7 +216,7 @@
     .tg-today-bar:hover i, .tg-today-bar.is-held i { opacity: 1; }
     .tg-today-note { align-self: center; color: var(--sub); font-size: 13px; }
     .tg-today-body.is-off .tg-broadcasts { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; overflow: hidden; }
-    .tg-today-off { flex: 0 1 240px; min-height: 0; aspect-ratio: 4 / 3; max-width: 92%; background: var(--tg-art-today-off) center / contain no-repeat; }
+    .tg-today-off { flex: 0 1 240px; min-height: 0; aspect-ratio: 4 / 3; max-width: 92%; background: var(--tg-art-today-off) center / contain no-repeat; transform-origin: 50% 97%; }
     .tg-today-body.is-off .tg-today-note { flex: none; margin: 0; font-size: 14px; }
     .tg-broadcast { position: relative; width: 100%; min-height: 56px; justify-content: flex-start !important; gap: clamp(10px, 1vw, 20px) !important; text-align: left; }
     .tg-broadcast + .tg-broadcast { border-top: 1px solid #ffffff10; }
@@ -327,7 +327,7 @@
     .tg-sticker[data-art=tv] { background-image: var(--tg-art-tv); }
     .tg-sticker[data-art=album] { background-image: var(--tg-art-album); }
     .tg-today-head .tg-sticker { width: 34px; height: 34px; margin: -2px -3px -2px -4px; }
-    .tg-home-maid { display: none; position: absolute; z-index: 2; right: clamp(64px, 9%, 170px); bottom: 100%; width: clamp(104px, 8vw, 120px); /* fits between the folders and the posters */ aspect-ratio: 3 / 2; pointer-events: none;
+    .tg-home-maid { display: none; position: absolute; z-index: 2; right: clamp(64px, 9%, 170px); bottom: 100%; width: clamp(104px, 8vw, 120px); /* fits between the folders and the posters */ aspect-ratio: 3 / 2; pointer-events: none; transform-origin: 50% 100%;
         background: var(--tg-art-nap) center / contain no-repeat; transform: translateY(9.5%); /* the edge she leans on, in the drawing */ }
     .tg-home-row:has(.tg-cover) .tg-home-maid { display: block; }
 
@@ -352,10 +352,13 @@
     .tg-favorites .cardText { text-align: start; }
     .tg-favorites .cardText-first { font-weight: 600; }
     /* Every section came back empty; they stay hidden until they have something. */
-    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::after { content: '还没有收藏。在作品页点一下爱心，它就会出现在这里。'; display: block; width: min(100% - 48px, 420px); margin: 8vh auto 0; padding-top: 230px;
-        background: var(--tg-art-empty) 50% 0 / 220px 220px no-repeat; color: var(--tgs-text-muted, #A6AEBD); font: 15px/1.7 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; text-align: center;
+    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::before { content: ''; display: block; width: 220px; height: 220px; margin: 8vh auto 10px; background: var(--tg-art-empty) center / contain no-repeat; transform-origin: 50% 97%; animation: tg-appear .3s .9s both; }
+    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::after { content: '还没有收藏。在作品页点一下爱心，它就会出现在这里。'; display: block; width: min(100% - 48px, 420px); margin: 0 auto;
+        color: var(--tgs-text-muted, #A6AEBD); font: 15px/1.7 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; text-align: center;
         animation: tg-appear .3s .9s both; }
     @keyframes tg-appear { from { opacity: 0; } }
+    .tg-hearts { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; pointer-events: none; }
+    .tg-hearts svg { position: absolute; opacity: 0; }
 
     @media (min-width: 1750px) { .tg-cover-list { --columns: 9; } .tg-broadcast time { font-size: 16px; } .tg-broadcast small { font-size: 14px; } }
     @media (max-width: 1280px) { .tg-cover-list { --columns: 7; } .tg-today-date { font-size: 12px; } }
@@ -725,11 +728,67 @@
     function mountStyle(options) {
         if (document.getElementById(styleId)) return;
         const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style);
+        hearPats();
         for (const name of DRAWINGS) {
             // As an address it comes out encoded once, whatever folder the client is in.
             let address; try { address = new URL(artBase(options) + '/' + name + '.png', document.baseURI).href; } catch (error) { continue; }
             document.documentElement.style.setProperty('--tg-art-' + name, 'url("' + address + '")');
         }
+    }
+    // 妹抖酱 may be patted, wherever a page or the settings show her: she gives way and springs back, and hearts go up, more of
+    // them when it goes on. (On the native pages: src/ui/native/kit/Maid.qml.) She takes no click away: her drawings let the pointer
+    // through, a button under her hair is still pressed, and only where nothing can be pressed is it her.
+    const MAIDS = '.tg-home-maid, .tg-today-off, .tg-detail-maid, .tgs-nav-art, .tgs-empty-art, .sc-art, .tg-favorites > .sections';
+    const PRESSED = 'a, button, input, select, textarea, label, summary, [role=button], [role=tab], [role=link], [role=option], [role=menuitem]';
+    const patted = new WeakMap();
+    let finger = null;
+    function maidAt(x, y) {
+        for (const node of document.querySelectorAll(MAIDS)) {
+            const box = node.getBoundingClientRect(), one = {node, x: box.left, y: box.top, width: box.width, height: box.height};
+            if (node.classList.contains('sections')) {       // the favorites, empty: she is drawn before the words
+                if (getComputedStyle(node, '::before').content === 'none') continue;
+                Object.assign(one, {part: '::before', x: box.left + box.width / 2 - 110, y: box.top + innerHeight * .08, width: 220, height: 220});
+            }
+            if (!one.width || !one.height || Math.hypot((x - one.x - one.width / 2) / (one.width * .47), (y - one.y - one.height * .54) / (one.height * .5)) > 1) continue;
+            // Is she on top there, or behind a window or a menu?
+            const before = node.style.pointerEvents; node.style.pointerEvents = 'auto';
+            const top = document.elementFromPoint(x, y); node.style.pointerEvents = before;
+            if (top === node) return one;
+        }
+        return null;
+    }
+    function pat(one) {
+        const level = window.TigerestMotion?.level?.(), still = level === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const now = performance.now(), last = patted.get(one.node), count = last && now - last.at < 900 ? last.count + 1 : 1;
+        patted.set(one.node, {at: now, count});
+        if (!one.node.animate) return;
+        const part = one.part ? {pseudoElement: one.part} : {};
+        try {
+            if (still) { one.node.animate([{filter: 'brightness(1)'}, {filter: 'brightness(1.14)'}, {filter: 'brightness(1)'}], {duration: 220, ...part}); return; }
+            const by = 1 + Math.min(count - 1, 6) * .08, at = soft => `${1 + .07 * soft * by} ${1 - .12 * soft * by}`;
+            one.node.animate([{scale: '1 1', easing: 'ease-out'}, {scale: at(1), offset: .1, easing: 'ease-in-out'}, {scale: at(-.42), offset: .34, easing: 'ease-in-out'}, {scale: at(.18), offset: .58, easing: 'ease-in-out'}, {scale: at(-.07), offset: .8, easing: 'ease-in-out'}, {scale: '1 1'}], {duration: 780, ...part});
+        } catch (error) { return; }                          // an old web view draws no part of its own
+        if (level === 'calm') return;
+        let layer = document.querySelector('body > .tg-hearts');
+        if (!layer) { layer = element('div', 'tg-hearts'); layer.setAttribute('aria-hidden', 'true'); document.body.append(layer); }
+        const many = Math.min(count % 10 ? Math.min(2 + (count >> 1), 6) : 12, 28 - layer.childElementCount), size = Math.max(13, Math.min(one.width * .1, 26));
+        for (let i = 0; i < many; i++) {
+            const side = (many < 2 ? 0 : i / (many - 1) - .5) + (Math.random() - .5) * .3, far = one.height * (.3 + Math.random() * .22), big = .7 + Math.random() * .5;
+            layer.insertAdjacentHTML('beforeend', `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${['#ff86b0', '#ffa9c7', '#ff6f9f'][i % 3]}"><path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg>`);
+            const heart = layer.lastElementChild, turn = `rotate(${side * 40}deg)`, to = (gone, scale) => `translate(${side * one.width * .25 * gone}px, ${-far * gone}px) ${turn} scale(${scale * big})`;
+            heart.style.left = one.x + one.width * (.5 + side * .3) - size / 2 + 'px'; heart.style.top = one.y + one.height * .32 - size / 2 + 'px';
+            const flight = heart.animate([{opacity: 0, transform: to(0, .3)}, {opacity: 1, transform: to(.2, 1), offset: .15}, {opacity: 1, transform: to(.75, 1), offset: .55}, {opacity: 0, transform: to(1, 1)}], {duration: 980, delay: i * 45, easing: 'linear', fill: 'both'});
+            flight.onfinish = flight.oncancel = () => heart.remove();
+        }
+    }
+    function hearPats() {
+        document.addEventListener('pointerdown', event => { finger = event.isPrimary && event.button === 0 && !event.target.closest?.(PRESSED) ? {id: event.pointerId, x: event.clientX, y: event.clientY} : null; }, {capture: true, passive: true});
+        document.addEventListener('pointercancel', () => { finger = null; }, {capture: true, passive: true});
+        document.addEventListener('pointerup', event => {
+            const from = finger; finger = null;
+            if (!from || from.id !== event.pointerId || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 10) return;
+            const one = maidAt(event.clientX, event.clientY); if (one) pat(one);
+        }, {capture: true, passive: true});
     }
     function drawing(className, art) { const node = element('div', className); if (art) node.dataset.art = art; node.setAttribute('aria-hidden', 'true'); return node; }
     function saveHomeSetting(key, value) {

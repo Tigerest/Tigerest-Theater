@@ -55,11 +55,11 @@ endforeach()
 # Newer data while the panel of the filters is open: its options and what is chosen follow. The films, whose studios are others once the backend has answered.
 add_test(NAME test_native_pages_wall-newer COMMAND native_pages_preview --packed --samples ${CMAKE_SOURCE_DIR}/tests/fixtures/native-pages/wall/films --size 1600x900 --api null --works --script ${CMAKE_CURRENT_SOURCE_DIR}/wall-newer.json)
 set_tests_properties(test_native_pages_wall-newer PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-# The home: what the mouse does, what is broadcast today told once and then changed, also with the motion off (home-still), what the keys do, its ways to a work and back with its states, the big picture that
+# The home: what the mouse does, what is broadcast today told once and then changed, also with the motion off (home-still), a day without anything and who keeps its place (home-quiet), what the keys do, its ways to a work and back with its states, the big picture that
 # turns by itself and comes to rest, a library chosen while the upper row is read again, a work that goes while it has the focus, another program in front for a while, a narrow window and a very wide one, and
 # somebody quick and careless, also where every answer takes a second and a half, and the menus there. Then what changes under way: the width of the window, a page and a row
 # that get shorter while they glide, works and banners in another order (home-changes), and what is told late, all at once or while the pages are covered (home-told).
-foreach(_steps home:1600x900 home-today:1600x900 home-today-off:1600x900:--motion:off home-still:1600x900 home-changes:1600x900 home-told:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-gone:1000x900 home-returned:1000x900 home-again:1600x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160 home-pointer:1600x900)
+foreach(_steps home:1600x900 home-today:1600x900 home-quiet:1600x900 home-today-off:1600x900:--motion:off home-still:1600x900 home-changes:1600x900 home-told:1600x900 home-keys:1600x900 home-states:1600x900 home-turning:1600x900 home-chosen:1600x900 home-gone:1000x900 home-returned:1000x900 home-again:1600x900 home-narrow:420x860 home-careless:1600x900 home-slow:1600x900:--latency:1500 home-menus:1600x900:--latency:1500 home-wide:3840x2160 home-pointer:1600x900)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _size)
