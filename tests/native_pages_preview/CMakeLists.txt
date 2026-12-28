@@ -71,10 +71,11 @@ endforeach()
 # running when the page changes. Then somebody in a hurry: opening and going back at once, everything pressed again
 # and again, keys held down, the window resized while something flies, answers that take 1.5 s (with the menus, which
 # open before Emby has answered), answers that do not come, a work of which nothing is ever heard, and a narrow window.
-# The same work in more than one visit (work-visits); a way back over more works than are kept (work-deep); several things told in one message, and a logo that is not there (work-told); a button that the maid lies over (work-maid).
+# The same work in more than one visit (work-visits); a way back over more works than are kept (work-deep); several things told in one message, and a logo that is not there (work-told); a button that the maid lies over (work-maid);
+# the poster that turns into the large picture on its way, also when the page has that one already (work-flight).
 foreach(_steps work:journey:30 work-keys:journey:30 work-wheel:journey:30 work-careless:journey:30 work-hammered:journey:30 work-held:journey:30 work-resized:journey:30
     work-slow:journey:1500 work-menus:journey:1500 work-failed:failed:30 work-lost:journey:30 work-again:journey:30 work-narrow:season:30 work-pointer:journey:30 work-bare:bare:30
-    work-visits:journey:30 work-deep:journey:30 work-told:journey:30 work-layout:journey:30 work-maid:movie:30)
+    work-visits:journey:30 work-deep:journey:30 work-told:journey:30 work-layout:journey:30 work-maid:movie:30 work-flight:journey:30)
   string(REPLACE ":" ";" _steps ${_steps})
   list(GET _steps 0 _name)
   list(GET _steps 1 _sample)
