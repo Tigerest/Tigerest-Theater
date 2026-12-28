@@ -184,6 +184,10 @@ import AppleCore
             let next = try MPVEngine(layer: surface.metal); engine = next
             do {
                 try applySettings()
+                #if NATIVE_ATMOS
+                // Only here: another decoder in the middle of a film would drop the sound that is already waiting.
+                try next.set("ad-lavc-atmos", model.settings.get("audio", "atmos").bool == true && ["", "auto"].contains(model.settings.get("audio", "channels").string ?? "") ? "yes" : "no")
+                #endif
                 interpolationSuspended = video && showingPictureInPicture
                 if video, !interpolationSuspended { try addInterpolation(next) }
                 if !video { try next.set("vid", "no") } // Cover art is not a video.
@@ -874,6 +878,10 @@ import AppleCore
         let decoder = NativeInterpolation.hardwareDecoding(hardware == "disabled" ? "no" : hardware == "copy" ? "videotoolbox-copy" : "videotoolbox", interpolating: interpolating)
         let mapping = ["hwdec": decoder, "demuxer-max-bytes": String(Int((settings.get("video", "cache").number ?? 100) * 1048576)), "demuxer-max-back-bytes": String(Int((settings.get("mpv", "demuxerMaxBackBytes").number ?? 50) * 1048576)), "video-sync": text("video", "sync_mode"), "alang": text("mpv", "audioLanguage"), "slang": text("mpv", "subtitleLanguage"), "cache-pause": text("mpv", "cachePause"), "deband": text("mpv", "deband"), "tone-mapping": text("mpv", "toneMapping"), "target-colorspace-hint": hdrDisplay ? text("mpv", "targetColorspaceHint") : "no", "audio-channels": text("audio", "channels"), "deinterlace": text("video", "deinterlace"), "audio-delay": String((settings.get("video", "audio_delay.normal").number ?? 0) / 1000), "sub-font": nativeSubtitleFont, "sub-ass-override": text("subtitles", "ass_style_override")]
         let decoderChanged = loaded && mapping["hwdec"] != engine.string("hwdec")
+        #if NATIVE_ATMOS
+        // Of 7.1.4 in a smaller layout mpv drops the two speakers above the back: such a choice during a film has it decoded to 5.1 again.
+        if loaded, mapping["audio-channels"] != "auto" { try engine.set("ad-lavc-atmos", "no") }
+        #endif
         if decoderChanged { allowDecoderRestart(engine) }
         for (key, value) in mapping { try engine.setting(key, value.isEmpty ? nil : value) }
         if decoderChanged { try engine.command(["seek", String(engine.number("time-pos")), "absolute+exact"]) }

@@ -1334,7 +1334,7 @@ const TIGEREST_SETTINGS_CARDS = Object.freeze({
     appearance: [['', ['accent', 'motion']]],
     home: [['首页内容', ['displayOrder', 'summaryEntry', 'themeSongs']], ['启动', ['startupFullscreen']]],
     audio: [
-        ['输出', ['devicetype', 'device', 'channels', 'normalize', 'exclusive']],
+        ['输出', ['devicetype', 'device', 'channels', 'atmos', 'normalize', 'exclusive']],
         ['直通到功放', ['passthrough.ac3', 'passthrough.dts', 'passthrough.eac3', 'passthrough.dts-hd', 'passthrough.truehd']]
     ],
     video: [

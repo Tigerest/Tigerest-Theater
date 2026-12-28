@@ -28,7 +28,7 @@ import AppleCore
         "home": ["displayOrder", "summaryEntry", "themeSongs", "libraryLayout"],
         "appearance": ["accent"],
         "main": ["checkForUpdates", "nativePages", "localSearch", "animeWall", "animeMetadata", "enableMPV", "allowBrowserZoom", "userWebClient", "serverConnectionMode", "knownServers", "onboardingTour"],
-        "audio": ["channels", "normalize"],
+        "audio": ["channels", "atmos", "normalize"],
         "video": ["aiRife", "nativeInterpolation", "nativeInterpolationTarget", "autoPictureInPicture", "hardwareDecoding", "deinterlace", "cache", "aspect", "sync_mode", "default_playback_speed", "audio_delay.normal", "force_transcode_hevc", "force_transcode_4k", "force_transcode_av1", "force_transcode_hdr", "force_transcode_hi10p", "force_transcode_dovi", "always_force_transcode", "allow_transcode_to_hevc", "prefer_transcode_to_h265"],
         "mpv": ["shaderPreset", "enableDanmaku", "audioLanguage", "subtitleLanguage", "cachePause", "deband", "toneMapping", "targetColorspaceHint",
                 // The desktop's quality parameters: they override the preset only with advancedProfileOverrides on.
@@ -52,6 +52,9 @@ import AppleCore
         #endif
         #if !NATIVE_PIP
         supported["video"]?.remove("autoPictureInPicture")
+        #endif
+        #if !NATIVE_ATMOS
+        supported["audio"]?.remove("atmos")
         #endif
         let source = Bundle.main.url(forResource: "settings_description", withExtension: "json", subdirectory: "Web")!
         let groups = try JSONDecoder().decode([JSONValue].self, from: Data(contentsOf: source))
@@ -77,6 +80,9 @@ import AppleCore
                     description["help"] = .string("实验性 RIFE 4.25 lite：对 1920×1080、BT.709 SDR、23–30 fps 片源进行 2× 补帧。快于正常速度时暂用原帧，恢复正常速度后自动恢复补帧；不支持的片源保留原帧。开关在重新打开视频后生效。")
                 }
                 if name == "video" && key == "hardwareDecoding" { description["help"] = .string("使用 Apple VideoToolbox 硬件解码。异常时可选择复制模式或关闭。") }
+                if name == "audio" && key == "atmos" {
+                    description["help"] = .string("用系统的解码器播放带杜比全景声的 E-AC3（Dolby Digital Plus）音轨，解出带头顶声道的 7.1.4，再由系统放到当前的耳机或扬声器上。默认开启，重新打开视频后生效。「最大输出声道」不是「自动检测」时仍按 5.1 播放。TrueHD 里的全景声系统解不了，按普通环绕声播放。")
+                }
                 if name == "video" && key == "nativeInterpolation" {
                     description["help"] = .string("用 Apple VideoToolbox 在设备的图形处理器和神经引擎上补帧，不需要下载模型。「画质优先」用帧率转换，鬼影最少；「低功耗」用低延迟插帧，更省电，只有 2 倍和 4 倍。处理 1080p 以内、30 fps 以内的 SDR 视频，其他片源和倍速播放保持原帧；镜头切换和停住的画面不补。跟不上播放时先改用低功耗，再跟不上就恢复原帧。开启后由它代替 RIFE，重新打开视频后生效。")
                 }

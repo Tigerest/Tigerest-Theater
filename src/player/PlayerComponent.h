@@ -677,6 +677,12 @@ private:
   bool m_voConfigured = false;
   bool m_videoPlaybackActive;
   bool m_inPlayback;
+#ifdef Q_OS_MAC
+  bool m_atmosDecoder = false;
+  QString m_audioDevice; // the one mpv has, whoever chose it
+  bool atmosFits() const;
+  void keepAtmosFitting();
+#endif
   bool m_endFileUnreported = false;
   bool m_nativeVideoReady = false;
   bool m_seeking = false;

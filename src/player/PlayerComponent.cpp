@@ -22,6 +22,7 @@
 #include "utils/Log.h"
 #include "ui/WindowManager.h"
 #ifdef Q_OS_MAC
+#include <CoreAudio/CoreAudio.h>
 #include "utils/osx/OSXUtils.h"
 #include "utils/osx/SystemLoad.h"
 #endif
@@ -647,6 +648,10 @@ void PlayerComponent::initializeMpv()
 
   updateAudioDeviceList();
   setAudioConfiguration();
+#ifdef Q_OS_MAC
+  // Only the libmpv of our own build has it; another refuses a film whose options it does not know.
+  m_atmosDecoder = m_mpv->getProperty("option-info/ad-lavc-atmos/name").toString() == QLatin1String("ad-lavc-atmos");
+#endif
   setVideoConfiguration();
   setSubtitleConfiguration();
   setMpvPreset();
@@ -1145,6 +1150,14 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   // Make sure the list of requested codecs is reset.
   fileOptions.insert(QStringLiteral("ad"), QString());
   fileOptions.insert(QStringLiteral("vd"), QString());
+#ifdef Q_OS_MAC
+  // Dolby Atmos belongs to the film as it opens: another decoder in the middle
+  // would drop the sound that is already waiting.
+  if (m_atmosDecoder)
+    fileOptions.insert(QStringLiteral("ad-lavc-atmos"),
+                       SettingsComponent::Get().value(SETTINGS_SECTION_AUDIO, "atmos").toBool() && atmosFits()
+                         ? QStringLiteral("yes") : QStringLiteral("no"));
+#endif
 
   const QVariantMap jellyfinMetadata = metadata["metadata"].toMap();
   const Tigerest::PlaybackIdentity playbackIdentity =
@@ -2142,6 +2155,13 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         updateAudioDeviceList();
       }
+#ifdef Q_OS_MAC
+      else if (strcmp(prop->name, "audio-device") == 0 && prop->format == MPV_FORMAT_STRING)
+      {
+        m_audioDevice = QString::fromUtf8(*static_cast<char**>(prop->data));
+        keepAtmosFitting();
+      }
+#endif
       else if (strcmp(prop->name, "current-ao") == 0)
       {
         auto **raw = prop->format == MPV_FORMAT_STRING ? static_cast<char**>(prop->data) : nullptr;
@@ -4233,6 +4253,97 @@ void PlayerComponent::updateAudioConfiguration()
   refreshMpvConf();
 }
 
+#ifdef Q_OS_MAC
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Does this layout name more than two speakers? A device that has not been set up names none.
+static bool namesSurround(const AudioChannelLayout* layout)
+{
+  if (layout->mChannelLayoutTag == kAudioChannelLayoutTag_UseChannelBitmap)
+    return qPopulationCount(quint32(layout->mChannelBitmap)) > 2;
+  if (layout->mChannelLayoutTag != kAudioChannelLayoutTag_UseChannelDescriptions)
+    return AudioChannelLayoutTag_GetNumberOfChannels(layout->mChannelLayoutTag) > 2;
+  int speakers = 0;
+  for (UInt32 i = 0; i < layout->mNumberChannelDescriptions; i++)
+  {
+    const AudioChannelLabel label = layout->mChannelDescriptions[i].mChannelLabel;
+    speakers += label != kAudioChannelLabel_Unused && label < kAudioChannelLabel_Discrete;
+  }
+  return speakers > 2;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// A receiver, or another device with speakers of its own: 5.1 goes to it channel by channel, as ever.
+// The Mac's own speakers, Apple's displays, Bluetooth and AirPlay are the system's to fill.
+static bool speakersOfItsOwn(const QString& mpvDevice)
+{
+  const auto read = [](AudioObjectID object, AudioObjectPropertySelector selector, auto& value) {
+    const AudioObjectPropertyAddress address{selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 size = sizeof value;
+    return AudioObjectGetPropertyData(object, &address, 0, nullptr, &size, &value) == noErr;
+  };
+  AudioObjectID device = kAudioObjectUnknown;
+  const qsizetype slash = mpvDevice.indexOf(QLatin1Char('/'));
+  if (slash > 0)
+  {
+    CFStringRef uid = mpvDevice.mid(slash + 1).toCFString();
+    const AudioObjectPropertyAddress address{kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
+                                             kAudioObjectPropertyElementMain};
+    UInt32 size = sizeof device;
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof uid, &uid, &size, &device);
+    CFRelease(uid);
+  }
+  else
+    read(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, device);
+  if (device == kAudioObjectUnknown)
+    return false;
+
+  UInt32 transport = 0;
+  read(device, kAudioDevicePropertyTransportType, transport);
+  if (transport == kAudioDeviceTransportTypeBuiltIn || transport == kAudioDeviceTransportTypeBluetooth ||
+      transport == kAudioDeviceTransportTypeBluetoothLE || transport == kAudioDeviceTransportTypeAirPlay)
+    return false;
+  CFStringRef maker = nullptr;
+  if (transport == kAudioDeviceTransportTypeUSB && read(device, kAudioObjectPropertyManufacturer, maker) && maker)
+  {
+    const bool apple = QString::fromCFString(maker).startsWith(QLatin1String("Apple"));
+    CFRelease(maker);
+    if (apple)
+      return false;
+  }
+
+  const AudioObjectPropertyAddress address{kAudioDevicePropertyPreferredChannelLayout, kAudioObjectPropertyScopeOutput,
+                                           kAudioObjectPropertyElementMain};
+  UInt32 size = 0;
+  if (AudioObjectGetPropertyDataSize(device, &address, 0, nullptr, &size) != noErr || size < sizeof(AudioChannelLayout))
+    return false;
+  std::vector<AudioChannelLayout> layout(size / sizeof(AudioChannelLayout) + 1);
+  return AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, layout.data()) == noErr && namesSurround(layout.data());
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// 7.1.4 is for the system to place: no layout of the user's own, no device taken for ourselves,
+// no receiver with speakers of its own.
+bool PlayerComponent::atmosFits() const
+{
+  if (speakersOfItsOwn(m_audioDevice))
+    return false;
+  const auto options = MpvConfigManager::audioOptions();
+  return std::all_of(options.begin(), options.end(), [](const auto& option) {
+    return (option.key != QLatin1String("audio-channels") || option.value.toString() == QLatin1String("auto")) &&
+           (option.key != QLatin1String("audio-exclusive") || !option.value.toBool());
+  });
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Of 7.1.4 in a smaller layout mpv drops the two speakers above the back: such a choice during a
+// film has it decoded to 5.1 again.
+void PlayerComponent::keepAtmosFitting()
+{
+  if (m_atmosDecoder && m_inPlayback && !atmosFits())
+    m_mpv->setPropertyAsync(QStringLiteral("ad-lavc-atmos"), QStringLiteral("no"));
+}
+
+#endif
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::setAudioConfiguration()
 {
@@ -4256,6 +4367,10 @@ void PlayerComponent::setAudioConfiguration()
       layout = option.value;
   }
   m_passthroughCodecs = passthroughCodecs.split(',', Qt::SkipEmptyParts);
+
+#ifdef Q_OS_MAC
+  keepAtmosFitting();
+#endif
 
   // if the user has indicated that PCM only works for stereo, and that
   // the receiver supports AC3, set this extra option that allows us to transcode

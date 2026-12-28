@@ -23,6 +23,7 @@ struct QualitySettings: View {
                     LabeledContent("渲染",value:diagnostic["renderBackend"].string ?? "")
                     LabeledContent("硬件解码",value:diagnostic["hwdec"].string ?? "未启用")
                     LabeledContent("尺寸",value:"\(Int(diagnostic["sourceWidth"].number ?? 0)) × \(Int(diagnostic["sourceHeight"].number ?? 0))")
+                    LabeledContent("声音",value:sound(diagnostic["audioOutput"]))
                     LabeledContent("丢帧",value:"输出 \(Int(diagnostic["voDrops"].number ?? 0)) · 解码 \(Int(diagnostic["decoderDrops"].number ?? 0))")
                     Text("RIFE 状态：\(diagnostic["nativeRife"]["status"].string ?? "未启用")，已生成 \(diagnostic["nativeRife"]["generated"].string ?? "0") 帧\(diagnostic["nativeRife"]["inferenceP95Ms"].string.map { "，推理 p95 " + $0 + " ms" } ?? "")").font(.caption).foregroundStyle(.secondary)
                 }
@@ -39,6 +40,13 @@ struct QualitySettings: View {
                 } else {apply(try String(contentsOf:source,encoding:.utf8))}
             } catch {message="导入失败：配置中只允许画质与字幕选项，着色器需先复制到应用内。"}
         }
+    }
+    /// What the decoder gives, and what goes out where that is something else.
+    private func sound(_ output: JSONValue) -> String {
+        func named(_ channels: String) -> String { channels.contains("-tfl-tfr-") ? "杜比全景声 7.1.4" : channels }
+        let decoded = output["sourceChannels"].string ?? "", played = output["channels"].string ?? ""
+        guard !decoded.isEmpty else { return "未播放" }
+        return named(decoded) + (played.isEmpty || named(played) == named(decoded) ? "" : " → " + named(played))
     }
     private func select(_ selection: QualitySelection) {
         do { try player.selectQuality(selection); message = "已应用，之后播放也会使用此设置" }
