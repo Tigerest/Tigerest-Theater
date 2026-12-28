@@ -108,15 +108,18 @@ FocusScope {
         portrait.source = wide ? "" : url;
     }
     property real push: 1                          // 0..1 of the way closer
-    // In small steps thirty times a second: it is too slow for more to be seen, and the rest of the page rests.
+    readonly property bool nears: push < 1 && !busy && pushes && Theme.full
+    // On the desktop in small steps thirty times a second: a large window at 240 Hz would be drawn all the time for something
+    // this slow. A phone and a tablet show every step their screen has.
     Timer {
         id: pushing
         property real began: 0
         interval: 33; repeat: true
-        running: hero.push < 1 && !hero.busy && hero.pushes && Theme.full
+        running: hero.nears && !Kit.mobile
         onRunningChanged: if (running) began = Date.now() - hero.push * 4600
         onTriggered: hero.push = Math.min(1, (Date.now() - began) / 4600)
     }
+    FrameAnimation { running: hero.nears && Kit.mobile; onTriggered: hero.push = Math.min(1, hero.push + frameTime / 4.6) }
     function begin() { push = Theme.full && pushes && !busy ? 0 : 1; pushing.began = Date.now() }
     // It gives way a little to the pointer.
     property real leanX: over.hovered && Theme.full && !busy ? (over.point.position.x / width - .5) * -.012 : 0

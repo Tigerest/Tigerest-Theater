@@ -414,9 +414,12 @@ FocusScope {
                 opacity: .5
             }
             Picture {
+                objectName: "river"
                 readonly property real wide: Math.max(page.width + Theme.overLeft + Theme.overRight, 1100)
-                width: wide; height: Math.round(Theme.scaled(170, 21, 460)); y: parent.height + Theme.overBottom - height
-                x: (page.width + Theme.overRight - Theme.overLeft - wide) / 2
+                // It ends where the tabs begin: they lie over the end of the page.
+                width: wide; height: Math.round(Theme.scaled(170, 21, 460)); y: parent.height + (Theme.foot ? -Theme.foot : Theme.overBottom) - height
+                // She sits at its left end, and a phone shows not half of it.
+                x: Theme.narrow ? -Theme.overLeft : (page.width + Theme.overRight - Theme.overLeft - wide) / 2
                 source: "qrc:/web-client/extension/home-art/river.png"
                 color: "#00000000"
                 // Pictures go out downwards only: this one stands on its head, and so does what is in it.
@@ -432,7 +435,7 @@ FocusScope {
                 height: page.heroHeight
                 busy: page.busy
                 status: page.status; late: page.lateRow
-                pushes: page.current && !page.covered
+                pushes: page.current && !page.covered && area.contentY < y + height        // out of sight nothing has to be drawn for it
                 opacity: page.here(0)
                 transform: Translate { y: 18 * (1 - page.here(0)) }
                 onAct: what => page.act(what)
