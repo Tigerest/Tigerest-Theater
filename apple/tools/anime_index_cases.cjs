@@ -282,7 +282,18 @@ function fixture() {
             seasons: [{i: 1, first: day, count: 8 + at, watched: [0, 3, 8, 0, 12, 2][at], played: at === 5 ? '2026-11-28' : '2024-03-03', added: '2024-02-02'}].concat(at === 1 ? [{i: 2, first: '2026-11-04', count: 6, watched: 0}] : [])});
     }
 
-    return {now: NOW, today, works: plain(works), schedule: plain(schedule), libraries: [anime, films, live].map(one => ({view: one.view, items: plain(one.lists)}))};
+    // ---- seasons whose cours lie years apart: TMDB counts them as one ----
+    const across = library('44', '跨年番剧', 'tvshows');
+    [['远行的人', ['2023-10-06', '2026-01-09']], ['山道赛车', ['2023-10-02', '2024-10-07', '2026-01-05']], ['雨夜列车', ['2026-10-07']], ['年年秋天', ['2025-10-08', '2026-10-07']]].forEach(([name, starts], at) => {
+        const tmdb = String(9801 + at), days = starts.flatMap(start => Array.from({length: 12}, (unused, week) => addDays(start, week * 7)));
+        across.show({name, original: name + ' JP', tmdb, rating: 7.5, seasons: [{i: 1, first: starts[0], count: days.length, days, watched: at ? 0 : 99, played: '2026-04-01'}]});
+        starts.forEach((date, cour) => match(tmdb, 1, subject(name + ' JP ' + (cour + 1), name + ' ' + (cour + 1), {date}), [cour * 12 + 1, cour * 12 + 12]));
+    });
+    // Two seasons of one cour each, in the same two quarters.
+    across.show({name: '雪国', original: '雪国 JP', tmdb: '9805', rating: 7.5, seasons: [{i: 1, first: '2023-10-04', count: 12}, {i: 2, first: '2026-01-07', count: 12}]});
+    ['2023-10-04', '2026-01-07'].forEach((date, at) => match('9805', at + 1, subject('雪国 JP ' + (at + 1), '雪国 ' + (at + 1), {date}), [1, 12]));
+
+    return {now: NOW, today, works: plain(works), schedule: plain(schedule), libraries: [anime, films, live].map(one => ({view: one.view, items: plain(one.lists)})), across: {view: across.view, items: plain(across.lists)}};
 }
 
 // ---- which subjects a season is -----------------------------------------------
@@ -370,6 +381,11 @@ function rowsOf(A, items) {
     return {series: items.series.map(A.rows.series), seasons: items.seasons.map(A.rows.season), episodes: items.episodes.map(A.rows.episode), movies: items.movies.map(A.rows.movie), strayTmdb: items.strayTmdb};
 }
 
+const indexCase = (A, index, plan) => ({...plan, today: index.clock.today, enriched: index.enriched, complete: index.complete, cards: index.cards.map(cardOf),
+    facets: index.facets.map(facet => ({key: facet.key, label: facet.label, level: facet.level, open: Boolean(facet.open), all: Boolean(facet.all), single: Boolean(facet.single), shown: facet.shown || 0, columns: facet.columns || 0,
+        note: facet.note || '', options: facet.options.map(option => [option.value, option.label, option.hint || ''])})),
+    presets: plain(A.presets(index))});
+
 function make() {
     const A = load(), data = fixture(), {whole, some} = randomness(20261210);
     const cases = {version: 1, now: data.now, zone: ZONE, today: data.today};
@@ -412,10 +428,7 @@ function make() {
     plans.forEach(([at, backed, zone, count], number) => {
         const library = A.assemble(cases.libraries[at].view, cases.libraries[at].lists), clock = A.clockAt(data.now, A.zoneTime(zone));
         const index = A.build(library, backed ? data.works : null, clock);
-        cases.indexes.push({library: at, works: backed, zone, today: clock.today, enriched: index.enriched, complete: index.complete, cards: index.cards.map(cardOf),
-            facets: index.facets.map(facet => ({key: facet.key, label: facet.label, level: facet.level, open: Boolean(facet.open), all: Boolean(facet.all), single: Boolean(facet.single), shown: facet.shown || 0, columns: facet.columns || 0,
-                note: facet.note || '', options: facet.options.map(option => [option.value, option.label, option.hint || ''])})),
-            presets: plain(A.presets(index))});
+        cases.indexes.push(indexCase(A, index, {library: at, works: backed, zone}));
         // Nothing chosen, every option on its own, then choices in two to four groups at once.
         const selections = [{}];
         for (const facet of index.facets) for (const option of facet.options.slice(0, number ? 3 : facet.open ? 4 : 99)) selections.push({[facet.key]: [option.value]});
@@ -466,6 +479,20 @@ function make() {
                     number: item.number, state: item.state, card: item.card ? item.card.id : null, season: item.season ? item.season.i : null, mine: item.mine, carried: item.carried, poster: item.poster, image: item.image, subjectId: item.subjectId}))}))});
         }
     });
+
+    // A year and a quarter hold for one and the same cour. Picked, not drawn, and last: the draws above stay as they were.
+    {
+        const {view} = data.across, lists = plain(rowsOf(A, data.across.items)), library = A.assemble(view, lists), number = cases.indexes.length;
+        const index = A.build(library, data.works, A.clockAt(data.now, A.zoneTime(ZONE)));
+        cases.indexes.push(indexCase(A, index, {library: cases.libraries.length, works: true, zone: ZONE}));
+        cases.libraries.push({view, lists, strays: plain(A.strays(lists)), assembled: plain(library)});
+        for (const selection of [{year: ['2026'], quarter: ['10']}, {year: ['2026'], quarter: ['1']}, {year: ['2023'], quarter: ['10']}, {year: ['2024'], quarter: ['1']}, {year: ['2024', '2026'], quarter: ['10']},
+            {year: ['2026'], quarter: ['1', '10']}, {year: ['2026']}, {quarter: ['10']}, {year: ['2026'], quarter: ['10'], air: ['finished']}, {year: ['2026'], quarter: ['10'], my: ['done']}, {year: ['2023'], quarter: ['1'], air: ['airing']}]) {
+            const result = A.query(index, selection), sorted = A.sort(result.list.slice(), 'premiere', {enriched: index.enriched, selection});
+            cases.queries.push({index: number, selection, allowed: null, list: result.list.map(found => [found.card.id, found.season ? found.season.i : null]), counts: Object.fromEntries([...result.counts].map(([key, row]) => [key, [...row]])),
+                sorts: {premiere: sorted.map(found => [found.card.id, found.premiere, A.groupOf(found.premiere)])}, views: result.list.map(found => plain(A.view(found, {enriched: index.enriched, selection, complete: index.complete})))});
+        }
+    }
     return plain(cases);
 }
 

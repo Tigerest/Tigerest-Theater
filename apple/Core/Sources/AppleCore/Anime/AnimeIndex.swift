@@ -48,6 +48,8 @@ public struct AnimeSeasonCard: Sendable {
     public var eps: [AnimeEpisodeValue]
     /// For each season-level group of filters, the options the season has.
     public var bits: [String: UInt32] = [:]
+    /// Year and quarter together, once for each cour.
+    public var cours: [[String: UInt32]] = []
 
     static let airingWindow = 21.0              // days since the newest episode aired
     static let runningWindow = 200.0            // days a broadcast without an end date is taken to run
@@ -537,6 +539,7 @@ public struct AnimeIndex: Sendable {
         }
         func numbers(_ facet: AnimeFacet, _ values: [String]) -> [Int] { values.compactMap { facet.index[AnimeTextKey($0)] } }
         func bits(_ list: [Int]) -> UInt32 { list.reduce(0) { $0 | (UInt32(1) << UInt32($1)) } }
+        let dates = sources.filter { $0.facet.level == .season && ["year", "quarter"].contains($0.facet.key) }
         for at in self.cards.indices {
             for source in sources {
                 if let pick = source.card {
@@ -544,6 +547,16 @@ public struct AnimeIndex: Sendable {
                     if source.facet.open { self.cards[at].lists[source.facet.key] = found } else { self.cards[at].bits[source.facet.key] = bits(found) }
                 } else if let pick = source.season {
                     for season in self.cards[at].seasons.indices { self.cards[at].seasons[season].bits[source.facet.key] = bits(numbers(source.facet, pick(self.cards[at].seasons[season]))) }
+                }
+            }
+            for season in self.cards[at].seasons.indices {
+                let whole = self.cards[at].seasons[season]
+                self.cards[at].seasons[season].cours = whole.quarters.map { quarter in
+                    var one = whole
+                    one.quarters = [quarter]
+                    var cour: [String: UInt32] = [:]
+                    for source in dates { cour[source.facet.key] = bits(numbers(source.facet, source.season?(one) ?? [])) }
+                    return cour
                 }
             }
         }
@@ -558,7 +571,8 @@ public struct AnimeIndex: Sendable {
     /// group left out keeps its own rule. Returns the cards that pass, each with the
     /// season that made it pass when a season-level group is in use, and for
     /// every option how many cards there would be with it chosen.
-    /// Season-level choices have to hold for one and the same season.
+    /// Season-level choices have to hold for one and the same season, a year and a
+    /// quarter for one and the same cour of it: autumn 2023 and winter 2026 are no autumn 2026.
     public func query(_ selection: Selection = [:], allowed: Set<String>? = nil, modes: [String: String] = [:]) -> (list: [AnimeEntry], counts: [String: [Int]]) {
         enum Chosen { case bits(UInt32), list([Int]) }
         func wantsAll(_ facet: AnimeFacet) -> Bool { modes[facet.key].flatMap { $0.isEmpty ? nil : $0 == "all" } ?? facet.all }
@@ -572,6 +586,13 @@ public struct AnimeIndex: Sendable {
         let activeSeason: [(key: String, want: UInt32)] = seasonFacets.compactMap { facet in
             if case .bits(let want)? = chosen[facet.key] { return (facet.key, want) }
             return nil
+        }
+        let beside = ["year": "quarter", "quarter": "year"]
+        func group(_ key: String) -> String { beside[key] == nil ? key : "cour" }
+        // What a season has of a group; of the years only those of the chosen quarters, and the other way round.
+        func held(_ season: AnimeSeasonCard, _ key: String) -> UInt32 {
+            guard let other = beside[key], case .bits(let want)? = chosen[other] else { return season.bits[key] ?? 0 }
+            return season.cours.reduce(UInt32(0)) { found, cour in (cour[other] ?? 0) & want != 0 ? found | (cour[key] ?? 0) : found }
         }
         func passes(_ facet: AnimeFacet, _ card: AnimeCard) -> Bool {
             switch chosen[facet.key] {
@@ -600,23 +621,23 @@ public struct AnimeIndex: Sendable {
             if failures > 1 { continue }
             // Seasons: which pass every season-level choice, and which fail just one.
             var shown: Int?, seasonOk = activeSeason.isEmpty
-            var nearly: [(season: Int, miss: String?)] = []       // the one group it fails
+            var nearly: [(season: Int, miss: String?)] = []       // the one group it fails; year and quarter are one
             if !seasonFacets.isEmpty && !card.seasons.isEmpty {
                 for index in card.seasons.indices.reversed() {
-                    var miss: String?, misses = 0
-                    for facet in activeSeason where (card.seasons[index].bits[facet.key] ?? 0) & facet.want == 0 { miss = facet.key; misses += 1 }
-                    if misses == 0 {
+                    var misses: Set<String> = []
+                    for facet in activeSeason where held(card.seasons[index], facet.key) & facet.want == 0 { misses.insert(group(facet.key)) }
+                    if misses.isEmpty {
                         seasonOk = true
                         if shown == nil { shown = index }
                         nearly.append((index, nil))
-                    } else if misses == 1 { nearly.append((index, miss)) }
+                    } else if misses.count == 1 { nearly.append((index, misses.first)) }
                 }
             }
             if failures == 0 && seasonOk { list.append(AnimeEntry(card: at, season: activeSeason.isEmpty ? nil : shown)) }
             if failures == 0 {
                 for facet in seasonFacets {
                     var bits: UInt32 = 0
-                    for (season, miss) in nearly where miss == nil || miss == facet.key { bits |= card.seasons[season].bits[facet.key] ?? 0 }
+                    for (season, miss) in nearly where miss == nil || miss == group(facet.key) { bits |= held(card.seasons[season], facet.key) }
                     if activeSeason.isEmpty { for season in card.seasons { bits |= season.bits[facet.key] ?? 0 } }
                     count(facet.key, bits)
                 }

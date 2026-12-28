@@ -161,7 +161,7 @@ private func report(_ problems: [String], of total: Int) {
 
     @Test func theFileIsTheOneThePortWasWrittenFor() {
         #expect(root["version"].number == 1)
-        #expect(root["libraries"].array?.count == 4 && root["indexes"].array?.count == 7)
+        #expect(root["libraries"].array?.count == 5 && root["indexes"].array?.count == 8)
         #expect((root["queries"].array?.count ?? 0) > 300 && root["schedules"].array?.count == 20)
     }
 

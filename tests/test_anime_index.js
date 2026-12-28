@@ -153,6 +153,25 @@ test('choices in season-level groups must hold for one and the same season', () 
     assert.equal(found(anime, {my: ['nothing'], nowhere: ['1']}).length, anime.cards.length, 'values and groups that do not exist choose nothing');
 });
 
+test('a year and a quarter hold for one and the same cour of a season', () => {
+    const across = A.build(A.assemble(data.across.view, cases.rowsOf(A, data.across.items)), data.works, clock);
+    const asked = (year, quarter) => names(found(across, {year: [year], quarter: [quarter]})).sort();
+    same(across.cards.find(one => one.name === '远行的人').seasons[0].quarters.map(quarter => quarter.label), ['2023 秋', '2026 冬'], 'one season, two cours');
+    same(asked('2026', '10'), ['年年秋天', '雨夜列车'], 'autumn 2023 and winter 2026 are no autumn 2026');
+    same(asked('2026', '1'), ['山道赛车', '远行的人', '雪国'].sort());
+    same(asked('2023', '10'), ['山道赛车', '远行的人', '雪国'].sort());
+    same(asked('2024', '1'), []);
+    assert.equal(A.presets(across).find(preset => preset.key === 'quarter').count, 2, 'nor are they new this quarter');
+    // The number beside a year or a quarter is what choosing it leaves, whatever is chosen in the other.
+    for (const selection of [{year: ['2026'], quarter: ['10']}, {year: ['2023', '2026'], quarter: ['1']}, {year: ['2024'], quarter: ['1']}, {year: ['2026']}, {quarter: ['1']}, {year: ['2026'], quarter: ['10'], air: ['finished']}]) {
+        const {counts} = A.query(across, selection);
+        for (const facet of across.facets) facet.options.forEach((option, at) => {
+            const chosen = facet.all ? [...(selection[facet.key] || []), option.value] : [option.value];
+            assert.equal(counts.get(facet.key)[at], found(across, {...selection, [facet.key]: chosen}).length, `${JSON.stringify(selection)} ${facet.key}=${option.value}`);
+        });
+    }
+});
+
 test('the years before 2000 are one option, in whatever year the wall is opened', () => {
     const options = at => plain(A.build(libraryOf(0), data.works, A.clockAt(Date.parse(at), shanghai)).facets.find(facet => facet.key === 'year').options.map(option => [option.value, option.label]));
     same(options('2026-12-09T12:40:00Z').slice(-5), [['2014-2018', '2014–2018'], ['2009-2013', '2009–2013'], ['2004-2008', '2004–2008'], ['2000-2003', '2000–2003'], ['older', '1999 以前']]);

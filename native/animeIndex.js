@@ -448,6 +448,9 @@
             for (const season of card.seasons) {
                 season.bits = {};
                 for (const facet of facets) if (facet.level === 'season') season.bits[facet.key] = bits(numbers(facet, season));
+                // Year and quarter together, once for each cour. A year without an option of its own stands for no option.
+                const [year, quarter] = ['year', 'quarter'].map(key => facets.find(facet => facet.key === key));
+                season.cours = season.quarters.map(one => ({year: bits(numbers(year, {quarters: [one]})), quarter: bits(numbers(quarter, {quarters: [one]}))}));
             }
         }
         return facets;
@@ -474,7 +477,8 @@
     // (the tags); a group left out keeps its own rule. Returns the cards that pass, each with the
     // season that made it pass when a season-level group is in use, and for
     // every option how many cards there would be with it chosen. Season-level
-    // choices have to hold for one and the same season.
+    // choices have to hold for one and the same season, a year and a quarter for
+    // one and the same cour of it: autumn 2023 and winter 2026 are no autumn 2026.
     function query(index, selection = {}, allowed = null, modes = {}) {
         const {cards, facets} = index;
         const wantsAll = facet => modes[facet.key] ? modes[facet.key] === 'all' : Boolean(facet.all);
@@ -486,6 +490,12 @@
         }
         const counts = new Map(facets.map(facet => [facet.key, new Uint32Array(facet.options.length)]));
         const activeSeason = seasonFacets.filter(facet => chosen.has(facet.key));
+        const beside = {year: 'quarter', quarter: 'year'}, group = facet => beside[facet.key] ? 'cour' : facet.key;
+        // What a season has of a group; of the years only those of the chosen quarters, and the other way round.
+        const held = (season, key) => {
+            const other = beside[key], want = other && chosen.get(other);
+            return want === undefined ? season.bits[key] : season.cours.reduce((bits, cour) => cour[other] & want ? bits | cour[key] : bits, 0);
+        };
         const passes = (facet, card) => {
             const want = chosen.get(facet.key);
             if (want === undefined) return true;
@@ -501,20 +511,19 @@
             if (failures > 1) continue;
             // Seasons: which pass every season-level choice, and which fail just one.
             let shown = null, seasonOk = !activeSeason.length;
-            const nearly = [];                 // [season, the one group it fails]
+            const nearly = [];                 // [season, the one group it fails; year and quarter are one]
             if (seasonFacets.length && card.seasons.length) {
                 for (let at = card.seasons.length - 1; at >= 0; at--) {
                     const season = card.seasons[at];
-                    let miss = null, misses = 0;
-                    for (const facet of activeSeason) if (!(season.bits[facet.key] & chosen.get(facet.key))) { miss = facet; misses++; }
-                    if (!misses) { seasonOk = true; if (!shown) shown = season; nearly.push([season, null]); } else if (misses === 1) nearly.push([season, miss]);
+                    const misses = new Set(activeSeason.filter(facet => !(held(season, facet.key) & chosen.get(facet.key))).map(group));
+                    if (!misses.size) { seasonOk = true; if (!shown) shown = season; nearly.push([season, null]); } else if (misses.size === 1) nearly.push([season, [...misses][0]]);
                 }
             }
             if (failures === 0 && seasonOk) list.push({card, season: activeSeason.length ? shown : null});
             if (failures === 0) {
                 for (const facet of seasonFacets) {
                     let bits = 0;
-                    for (const [season, miss] of nearly) if (!miss || miss === facet) bits |= season.bits[facet.key];
+                    for (const [season, miss] of nearly) if (!miss || miss === group(facet)) bits |= held(season, facet.key);
                     if (!activeSeason.length) for (const season of card.seasons) bits |= season.bits[facet.key];
                     const row = counts.get(facet.key);
                     for (let at = 0; bits; at++, bits >>>= 1) if (bits & 1) row[at]++;
