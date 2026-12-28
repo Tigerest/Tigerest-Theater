@@ -702,6 +702,21 @@ extension WebHostTests {
     @MainActor private func titled(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label == %@ OR label ENDSWITH %@", name, " · " + name)).firstMatch
     }
+    /// With 杜比全景声 on, a film without it plays as ever, and one with it in 7.1.4 unless the user chose a
+    /// layout. The second needs a clip nobody may hand on: run a fixture server with one of your own
+    /// (--media, --port), TEST_RUNNER_TIGEREST_FIXTURE_URL for its address and TEST_RUNNER_TIGEREST_ATMOS=1.
+    @MainActor func testTheSwitchForDolbyAtmos() {
+        let app = openQueueFixture("验证全景声")
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '全景声结果' OR label BEGINSWITH '全景声失败'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 60), app.debugDescription)
+        print("Dolby Atmos: " + result.label)
+        let atmos = ProcessInfo.processInfo.environment["TIGEREST_ATMOS"] == "1", films = result.label.components(separatedBy: "；")
+        XCTAssertEqual(films.count, 3, result.label)
+        XCTAssertTrue(films.allSatisfy { $0.hasSuffix("播放中") }, result.label)
+        XCTAssertEqual(films[0].contains("-tfl-tfr-tbl-tbr → "), atmos, result.label)
+        XCTAssertFalse(films.dropFirst().contains { $0.contains("-tfl-") }, result.label)
+    }
+
     @MainActor private func openQueueFixture(_ button: String = "验证选集") -> XCUIApplication {
         continueAfterFailure = false
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
