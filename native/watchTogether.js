@@ -618,7 +618,10 @@
         playbackStopped(info) {
             const sync = this.sync, room = this.connection?.room;
             const wasRoom = Boolean(sync?.attached);
-            if (this.launching?.failed) this.launching = null;
+            if (this.launching?.failed) {
+                this.launching = null;
+                if (!sync?.attached) sync?.resetLocal();       // the next film has not failed
+            }
             sync?.detach();
             this.roomTimed(false);
             this.lastStop = wasRoom && room ? {room: room.roomId, at: performance.now(), next: Boolean(info?.nextMediaType)} : null;

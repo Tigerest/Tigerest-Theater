@@ -595,6 +595,15 @@ test('a film the player refuses before it begins does not keep the room waiting 
         // Declined: the page says that it stopped.
         plugin.playbackStopped({});
         assert.deepEqual([plugin.launching, m.states.at(-1)], [null, 'away'], device);
+        // Declined before the room went on, and another film is started: that one has not failed.
+        plugin.launching = {itemId: 'item1', at: m.world.time};
+        plugin.filmFailed();
+        plugin.playbackStopped({});
+        m.states.length = 0;
+        plugin.launching = {itemId: 'item1', at: m.world.time};
+        plugin.publish(); plugin.reconcile(); await m.run(1000);
+        assert.deepEqual(m.states, ['loading'], device);
+        plugin.sync.detach();
         // Tried again and opened: with the room as ever.
         plugin.launching = {itemId: 'item1', at: m.world.time, failed: true};
         m.load({start: 0}); plugin.attach('item1'); await m.run(500); m.opens(); await m.run(1000);

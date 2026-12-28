@@ -460,8 +460,10 @@
                 // Nothing more comes of it: the end of playback, as if it had been stopped. An 'error' would have the
                 // server's page open a dialog of its own or go on to the next item, and the viewer has answered already.
                 const end = () => {
-                    // Another item may have been started from elsewhere meanwhile.
-                    if (this._sessionId !== session || !this._currentPlayOptions) return;
+                    if (this._sessionId !== session || !this._currentPlayOptions) return;   // another film by now
+                    // Or music: Jellyfin would empty the queue of that. The player from before the film is no such one.
+                    const current = this.playbackManager?._currentPlayer;
+                    if (current && current !== this && (!this._hasConnection || current !== this._playerBefore)) return;
                     this._sessionActive = true;
                     this.declineNextItem();
                     this.onEndedInternal({playNext: false, resetPlayQueue: true});
@@ -496,6 +498,8 @@
                     return {retried: second};
                 }
                 if (this._sessionId !== session) return {over: true};
+                // The page asks for another stream of the same film now, as when the viewer takes another quality.
+                this._handedOver = true;
                 // Both servers show a text for their own name of it only.
                 this.events.trigger(this, 'error', [{type: jellyfin ? 'MEDIA_DECODE_ERROR' : 'mediadecodeerror'}]);
             };
@@ -512,7 +516,9 @@
         }
 
         async play(options) {
-            this._streamChange = this._sessionActive;      // another stream of what plays: nothing stopped it before
+            this._streamChange = this._sessionActive || this._handedOver === true;  // another stream of what plays: nothing stopped it before
+            this._handedOver = false;
+            this._playerBefore = this.playbackManager?._currentPlayer;
             const previousStop = this._nativeStopPromise;
             if (previousStop) {
                 try { await previousStop; }
@@ -1156,7 +1162,7 @@
         onEndedInternal(stopOptions = {}) {
             if (!this._sessionActive) return false;
 
-            this._sessionActive = false;
+            this._sessionActive = this._handedOver = false;
             this.clearStartupTimer();
             this.loading.hide();
             const stopInfo = {
@@ -1225,7 +1231,7 @@
             this.removeMediaDialog();
 
             const player = window.api.player;
-            this._hasConnection = false;
+            this._hasConnection = this._handedOver = false;
             this._bufferedRanges = [];
             player.playing.disconnect(this.onPlaying);
             player.positionUpdate.disconnect(this.onTimeUpdate);
