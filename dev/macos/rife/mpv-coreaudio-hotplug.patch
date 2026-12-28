@@ -29,7 +29,15 @@
      return CONTROL_ERROR;
  }
  
-@@ -435,6 +443,10 @@
+@@ -347,6 +355,7 @@
+     AudioUnitUninitialize(p->audio_unit);
+ coreaudio_error_component:
+     AudioComponentInstanceDispose(p->audio_unit);
++    p->audio_unit = NULL; // a device notification may still ask for its latency
+ coreaudio_error:
+     return false;
+ }
+@@ -435,6 +444,10 @@
  static void uninit(struct ao *ao)
  {
      struct priv *p = ao->priv;
@@ -40,7 +48,7 @@
  
      dispatch_sync(p->queue, ^{
          cancel_and_release_idle_work(p);
-@@ -452,7 +464,6 @@
+@@ -452,7 +465,6 @@
          CHECK_CA_WARN("could not restore physical stream format");
      }
  
@@ -48,7 +56,7 @@
  }
  
  static OSStatus hotplug_cb(AudioObjectID id, UInt32 naddr,
-@@ -497,6 +508,17 @@
+@@ -497,6 +509,17 @@
      if (p->hotplug_cb_registration_times++)
          return true;
  
@@ -66,7 +74,7 @@
      OSStatus err = noErr;
      for (int i = 0; i < MP_ARRAY_SIZE(hotplug_properties); i++) {
          AudioObjectPropertyAddress addr = {
-@@ -504,19 +526,22 @@
+@@ -504,19 +527,22 @@
              kAudioObjectPropertyScopeGlobal,
              kAudioObjectPropertyElementMain
          };
@@ -91,7 +99,7 @@
      return false;
  }
  
-@@ -524,24 +549,37 @@
+@@ -524,24 +550,37 @@
  {
      struct priv *p = ao->priv;
  

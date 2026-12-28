@@ -184,6 +184,17 @@ int main(int count, char **films) { @autoreleasepool {
         for (int n = 0; n < 200 && !(number("audio-pts") > 1); n++) wait_for(.05);
         check(number("audio-pts") > 1, "it plays");
         int before = outputs;
+        double began = CFAbsoluteTimeGetCurrent(), first = now(), last = first, back = 0;
+        for (int n = 0; n < 2400; n++) {
+            if (n % 400 == 0 || n % 400 == 20) another_device();
+            usleep(2000);
+            double time = now();
+            back = fmax(back, last - time);
+            last = time;
+        }
+        double lost = CFAbsoluteTimeGetCurrent() - began - (now() - first);
+        printf("   six times two changes, 40 ms apart: %.3f s lost, at most %.3f s back\n", lost, back);
+        check(lost < .1 && back < .02, "changes that come together cost the film no time");
         for (int paused = 0; paused < 2; paused++) {
             if (paused) { mpv_set_property_string(m, "pause", "yes"); wait_for(.3); }
             for (int n = 0; n < 3; n++) {
