@@ -500,7 +500,7 @@ index 4e5e9e3..fe93888 100644
                          "--audio-device option.\nTry unsetting it.\n");
          }
 diff --git a/audio/out/ao_avfoundation.m b/audio/out/ao_avfoundation.m
-index 09f3ef0..ea23371 100644
+index 09f3ef0..c96e9c2 100644
 --- a/audio/out/ao_avfoundation.m
 +++ b/audio/out/ao_avfoundation.m
 @@ -18,6 +18,9 @@
@@ -630,7 +630,7 @@ index 09f3ef0..ea23371 100644
  
      time_delta = CMTimeGetNanoseconds(CMTimeMake(real_sample_count, samplerate));
      p->end_time_av = end_time_av + time_delta;
-@@ -138,39 +219,102 @@ static void feed(struct ao *ao)
+@@ -138,19 +219,71 @@ static void feed(struct ao *ao)
      if (data[0]) CFAllocatorDeallocate(NULL, data[0]);
      if (block_buffer) CFRelease(block_buffer);
      if (sample_buffer) CFRelease(sample_buffer);
@@ -668,26 +668,30 @@ index 09f3ef0..ea23371 100644
 +    struct priv *p = ao->priv;
 +
 +    dispatch_sync(p->queue, ^{
-+        p->end_time_av = -1;
 +        p->paused = p->ended = false;
 +        [p->synchronizer setRate:1];
-+        request(ao);
++        // After a wait for the network the renderer still has sound. New sound
++        // follows it, and mpv is told at once how much there is to hear.
++        feed(ao);
++        if (!p->ended)
++            request(ao);
 +    });
 +}
 +
- static void stop(struct ao *ao)
- {
-     struct priv *p = ao->priv;
- 
-     dispatch_sync(p->queue, ^{
-         [p->renderer stopRequestingMediaData];
++static void stop(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    dispatch_sync(p->queue, ^{
++        [p->renderer stopRequestingMediaData];
 +        dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
 +        p->paused = true;
-         [p->renderer flush];
++        [p->renderer flush];
 +        CFArrayRemoveAllValues(p->given);
-         [p->synchronizer setRate:0];
-     });
- }
++        p->end_time_av = -1;
++        [p->synchronizer setRate:0];
++    });
++}
 +#else
 +static void start(struct ao *ao)
 +{
@@ -698,16 +702,13 @@ index 09f3ef0..ea23371 100644
 +    request(ao);
 +}
 +
-+static void stop(struct ao *ao)
-+{
-+    struct priv *p = ao->priv;
-+
-+    dispatch_sync(p->queue, ^{
-+        [p->renderer stopRequestingMediaData];
-+        [p->renderer flush];
-+        [p->synchronizer setRate:0];
-+    });
-+}
+ static void stop(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+@@ -161,16 +294,31 @@ static void stop(struct ao *ao)
+         [p->synchronizer setRate:0];
+     });
+ }
 +#endif
  
  static bool set_pause(struct ao *ao, bool paused)
@@ -736,7 +737,7 @@ index 09f3ef0..ea23371 100644
  
      return true;
  }
-@@ -205,13 +349,56 @@ - (instancetype)initWithAO:(struct ao*)_ao {
+@@ -205,13 +353,56 @@ - (instancetype)initWithAO:(struct ao*)_ao {
      }
      return self;
  }
@@ -747,7 +748,7 @@ index 09f3ef0..ea23371 100644
 +        ao = NULL;
 +    }
 +}
-+- (void)handleRestartNotification:(NSNotification*)notification {
+ - (void)handleRestartNotification:(NSNotification*)notification {
 +    @synchronized(self) {
 +        if (ao)
 +            [self restart:notification];
@@ -755,7 +756,7 @@ index 09f3ef0..ea23371 100644
 +}
 +- (void)restart:(NSNotification*)notification {
 +#else
- - (void)handleRestartNotification:(NSNotification*)notification {
++- (void)handleRestartNotification:(NSNotification*)notification {
 +#endif
 +#if HAVE_TIGEREST_ATMOS
 +    MP_VERBOSE(ao, "giving the sound again due to system notification: %s\n", notification.name.UTF8String);
@@ -793,7 +794,7 @@ index 09f3ef0..ea23371 100644
  }
  @end
  
-@@ -278,8 +465,28 @@ static int init(struct ao *ao)
+@@ -278,8 +469,28 @@ static int init(struct ao *ao)
      AudioStreamBasicDescription asbd;
      ca_fill_asbd(ao, &asbd);
      size_t layout_size;
@@ -822,7 +823,7 @@ index 09f3ef0..ea23371 100644
      OSStatus err;
      if ((err = CMAudioFormatDescriptionCreate(
          NULL,
-@@ -300,6 +507,19 @@ static int init(struct ao *ao)
+@@ -300,6 +511,19 @@ static int init(struct ao *ao)
  
      // AVSampleBufferAudioRenderer read ahead aggressively
      ao->device_buffer = ao->samplerate * 2;
@@ -842,7 +843,7 @@ index 09f3ef0..ea23371 100644
  
      p->observer = [[AVObserver alloc] initWithAO:ao];
      NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-@@ -333,14 +553,25 @@ static void uninit(struct ao *ao)
+@@ -333,14 +557,25 @@ static void uninit(struct ao *ao)
  {
      struct priv *p = ao->priv;
  

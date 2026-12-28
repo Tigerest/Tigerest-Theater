@@ -3,9 +3,9 @@
 
 CoreAudio calls whoever listens for that. A sound output that could not be opened left its listener behind,
 with the output already released, and the next change ended the client. And AVFoundation, which plays most of
-the sound, drops what it was given in advance when the sound goes elsewhere: the picture jumped over it. This
-plays silent files on the built-in speakers and tells everybody who listens that there was a change; no device
-is touched:
+the sound, drops what it was given in advance when the sound goes elsewhere: the picture jumped over it. After a
+wait for the network, too, it jumped: new sound was given for a time that had some already. This plays silent
+files on the built-in speakers and tells everybody who listens that there was a change; no device is touched:
 
     TIGEREST_LIBMPV=<build>/libmpv.2.dylib TIGEREST_MPV_INCLUDE=<mpv>/include python3 apple/Tests/test_mac_sound_devices.py
 """
@@ -120,7 +120,8 @@ int main(int count, char **film) {
 '''
 
 # AVFoundation's output: what it was given and nobody heard yet has to be given again, from where the film is and
-# without a hole, while it plays and in a pause.
+# without a hole, while it plays and in a pause. And after a wait for the network new sound follows what it still
+# has; it once came at the same time, and the picture jumped ahead by as much.
 GIVEN = r'''
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
@@ -168,6 +169,36 @@ static void another_device(void) {
     dispatch_async(dispatch_get_global_queue(0, 0), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:AVSampleBufferAudioRendererOutputConfigurationDidChangeNotification object:one];
     });
+}
+// The film arrives up to its third second, then nothing for a while, then all of it.
+static void wait_for_the_network(const char *film) {
+    NSData *all = [NSData dataWithContentsOfFile:@(film)];
+    NSUInteger second = 48000 * 12, there = 44 + 3 * second;
+    NSString *part = [@(film) stringByAppendingString:@".part"];
+    [[all subdataWithRange:NSMakeRange(0, there)] writeToFile:part atomically:NO];
+    NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:part];
+    [file seekToEndOfFile];
+    mpv_set_property_string(m, "cache", "yes");
+    mpv_set_property_string(m, "demuxer-lavf-probe-info", "no");    // it would wait for more of the file first
+    int before = outputs, waits = 0;
+    mpv_command(m, (const char *[]){"loadfile", [@"appending://" stringByAppendingString:part].UTF8String, NULL});
+    for (int n = 0; n < 60 && waits < 4; n++) {     // a file that does not grow at all is taken for a whole one
+        wait_for(.25);
+        [file writeData:[all subdataWithRange:NSMakeRange(there, 12)]];
+        there += 12;
+        int flag = 0;
+        mpv_get_property(m, "paused-for-cache", MPV_FORMAT_FLAG, &flag);
+        if (flag && !waits) hole = 0;
+        waits += flag;
+    }
+    double had = end - now();
+    [file writeData:[all subdataWithRange:NSMakeRange(there, all.length - there)]];
+    double place = now();
+    wait_for(2.5);
+    printf("   waited for the network with %.2f s in hand, new sound %.3f s beside its end, moved %.2f s\n", had, hole, now() - place);
+    check(outputs == before + 1 && waits == 4, "it plays and waits for the network");
+    check(now() - place > 1, "and goes on in the same output");
+    check(hole < .001, "new sound follows what was given before");
 }
 int main(int count, char **films) { @autoreleasepool {
     replace(AVSampleBufferAudioRenderer.class, @selector(enqueueSampleBuffer:), enqueued, &enqueue);
@@ -217,6 +248,7 @@ int main(int count, char **films) { @autoreleasepool {
         mpv_command(m, (const char *[]){"stop", NULL});
         wait_for(.4);
     }
+    wait_for_the_network(films[1]);
     mpv_terminate_destroy(m);
     puts(failed ? "FAILED" : "all checks passed");
     return failed;
