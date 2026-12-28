@@ -2,7 +2,7 @@
 
 <p align="center"><img src="screenshots/library-wall.webp" alt="新海报墙：左边一栏按原作、动画制作、监督、评分和集数筛选，顶上一行是追番更新、本季新番、在追、没看完的等预设，中间的海报标着 Bangumi 评分、更新到第几集和还有几集没看，底部是选中作品的资料、简介和「从第 1 集开始」"></p>
 
-**3.3.0 新增 · 新海报墙与新番时间表（连接 Emby 时）：** 打开剧集或电影媒体库，进的是客户端自己的海报墙。左边一栏按我的状态、放送、季度、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；顶上一行是「追番更新」「本季新番」「没看完的」这类预设，点一下就是一组筛选加一种排序；片名、拼音、谐音和别名都能搜，也可以搜标签和制作公司。海报上标着 Bangumi 评分、更新到第几集和还有几集没看，选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」（下图）把这一季在播的番排成周一到周日七列，写着几点更新、这周第几集、片库里有没有。Windows 和 Mac 连接 Emby 时（3.3.8 起）和连接 Jellyfin 10.9 或更高版本时（3.4.0 起），首页、海报墙和作品页由客户端自己画；Android 和 iPhone／iPad 上是网页，用法基本相同；Apple TV 是用遥控器操作的另一套界面。[详细介绍](#浏览与播放)
+**3.3.0 新增 · 新海报墙与新番时间表（连接 Emby 时）：** 打开剧集或电影媒体库，进的是客户端自己的海报墙。左边一栏按我的状态、放送、季度、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；顶上一行是「追番更新」「本季新番」「没看完的」这类预设，点一下就是一组筛选加一种排序；片名、拼音、谐音和别名都能搜，也可以搜标签和制作公司。海报上标着 Bangumi 评分、更新到第几集和还有几集没看，选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」（下图）把这一季在播的番排成周一到周日七列，写着几点更新、这周第几集、片库里有没有。首页、海报墙和作品页由客户端自己画，不是网页：Windows 和 Mac 连接 Emby 时 3.3.8 起、连接 Jellyfin 10.9 或更高版本时 3.4.0 起，Android 和 iPhone／iPad 3.5.0 起；Apple TV 是用遥控器操作的另一套界面。[详细介绍](#浏览与播放)
 
 <p align="center"><img src="screenshots/anime-schedule.webp" alt="新番时间表：2026 秋这一季在播的番按周一到周日排成七列，今天那一列高亮，每一条写着更新时间、这周第几集、是否已入库和还有几集没看，底部是选中作品的资料和简介"></p>
 
@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 [下载正式版](https://github.com/Tigerest/Tigerest-Theater/releases/latest) · [使用教程](https://github.com/Tigerest/Tigerest-Theater/wiki) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Tigerest/Tigerest-Theater/issues) · [作者 B站](https://space.bilibili.com/12562485)
 
-**当前版本：Windows、Mac 和 Android 3.4.0，iPhone／iPad 3.3.8，Apple TV 3.3.7。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
+**当前版本：Windows、Android、Mac、iPhone／iPad 与 Apple TV 3.5.0。** 2.9.5 起大河专属服务器的公网连接改用加密连接，升级后需要重新登录一次 Emby（Apple TV 不用）；2.9.4 及更早的版本在旧地址关闭后无法从公网连接，请尽快升级。Wiki 由 [docs/wiki](docs/wiki/Home.md) 自动同步，修改请提交到这里。
 
-**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.4.0 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
+**已知问题：** 不开补帧、「音画同步模式」用默认的「显示重采样」时，部分 Windows 高刷新率环境下窗口播放可能持续卡顿、增加输出丢帧，而全屏正常。3.5.0 仍未修复；遇到此现象请先使用全屏播放。详见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。评论服务已停用旧的专属评论接口，2.9.4 及更早版本中大河用户无法发表或回复评论，升级到 2.9.5 后恢复。
 
 客户端不包含影视资源。你需要已有的 Emby 或 Jellyfin 服务器地址和账号；媒体库、播放与下载权限由所连接的服务器提供。本项目是非官方客户端，与 Emby LLC 及 Jellyfin 项目无隶属关系。
 
@@ -82,7 +82,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
   <tr>
     <td colspan="2">
       <b>手机、折叠屏和平板同样顺手</b><br>
-      Android 适配手机、折叠屏和平板的横竖屏与可变窗口；Android 与 iPad 支持横滑跳转、亮度／音量手势、长按倍速和锁定；Android 与 iPhone／iPad 可以小窗播放（画中画），手机播放视频时自动横屏；Apple TV 用遥控器浏览海报墙和选集。<br><br>
+      Android 适配手机、折叠屏和平板的横竖屏与可变窗口；Android 与 iPad 支持横滑跳转、亮度／音量手势、长按倍速和锁定；Android 与 iPhone／iPad 可以小窗播放（画中画），手机播放视频时自动横屏。3.5.0 起，Android 与 iPhone／iPad 的首页、海报墙和作品页也由客户端自己画，和电脑版是同一套。Apple TV 用遥控器浏览海报墙和选集，3.5.0 起可以换音轨、调倍速、跳过片头和自动播放下一集。<br><br>
       <img src="screenshots/android-home.webp" width="32%" alt="Android 竖屏首页：媒体库入口、作品大图与继续观看">
       <img src="screenshots/android-watch-together.webp" width="32%" alt="Android 一起看房间">
       <img src="screenshots/android-messages.webp" width="32%" alt="Android 消息中心：收到的回复与原发言">
@@ -122,9 +122,9 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（Windows、Mac 和 Android 在 `3.4.0` 文件夹，iPhone／iPad 的安装包在 `3.3.8` 文件夹，Apple TV 的在 `3.3.7` 文件夹），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.5.0 在 `3.5.0` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
-Windows、Mac 和 Android 使用 [3.4.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-SHA256SUMS.txt)，iPhone／iPad 使用 [3.3.8 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-SHA256SUMS.txt)，Apple TV 使用 [3.3.7 的清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-SHA256SUMS.txt)，各自覆盖那一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
+五个平台都使用同一份 [3.5.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
 ### 第一次使用
 
@@ -140,7 +140,7 @@ Windows 安装包目前未做 Authenticode 签名。Mac 使用 ad-hoc 签名，�
 
 ### 从旧版更新
 
-Windows、Mac 与 Android 客户端启动时后台检查正式版本；有新版本时每次打开软件弹窗一次，可「直接下载」（先经 GitHub 下载加速镜像，最后才连 GitHub 原址）、展开「备用下载」从夸克或百度网盘获取，或「忽略本次更新」直到下一个版本，右上角更新图标也会显示红点。也可在「客户端设置」中点击「检查客户端更新」。下载会按 GitHub 给出的文件大小与 SHA-256 核验，支持暂停、继续和中断后的续传。Windows 安装版点「安装更新」后自动关闭、安装并重新打开（从 2.9.3 及更早版本升级的这一次仍是安装向导）；Android 下载完成后直接交给系统安装，装好后从桌面重新打开。
+Windows、Mac 与 Android 客户端启动时后台检查正式版本；有新版本时每次打开软件弹窗一次，可「直接下载」（先经 GitHub 下载加速镜像，最后才连 GitHub 原址）、展开「备用下载」从夸克或百度网盘获取，或「忽略本次更新」直到下一个版本，右上角更新图标也会显示红点（手机上放不下这个图标时，红点在账户头像上，更新在头像菜单里）。也可在「客户端设置」中点击「检查客户端更新」。下载会按 GitHub 给出的文件大小与 SHA-256 核验，支持暂停、继续和中断后的续传。Windows 安装版点「安装更新」后自动关闭、安装并重新打开（从 2.9.3 及更早版本升级的这一次仍是安装向导）；Android 下载完成后直接交给系统安装，装好后从桌面重新打开。
 
 手动更新前完全退出客户端，包括 Windows 托盘。安装版覆盖安装；便携版备份并保留 `data`，使用完整新版文件；Mac 替换应用；Android 使用同签名正式 APK 覆盖安装。Apple TV 重新签名后覆盖安装，保留原应用标识和签名身份，不要先卸载。iPad 从 2.9.3 及更早的 `ipad.ipa` 换到 2.9.4 的 `universal.ipa` 时会作为新应用安装，登录、设置和离线媒体需要重新来，确认新版正常后可手动删除旧版；之后的通用包更新同样重新签名覆盖安装。
 
@@ -156,23 +156,25 @@ iPad／iPhone 应用内仅检查和提示更新，不自动替换安装；Apple 
 
 剧集海报上写着「4 集未看」，下方写着「已看 8 / 12 集」，表示当前服务器已有 12 集，你看完了其中 8 集。播放返回后会刷新进度。窗口较窄时，点海报两侧的箭头，或直接拖动、滑动就能翻看这一排。
 
-**原生页面（Windows 与 Mac；连接 Emby 时 3.3.8 起，连接 Jellyfin 时 3.4.0 起）：** 首页、海报墙、新番时间表、作品页和单集页由客户端自己画，不再是网页。换筛选条件或排序时，海报滑到新的位置；动画走到一半就可以点别的。评论改成从右边拉出来。动画可以在「设置 → 外观 → 动态效果」里减少或关掉；想用回网页版，关掉「设置 → 客户端 → 媒体库 → 原生页面（首页、海报墙、作品页）」。Jellyfin 需要 10.9 或更高版本。Android 和 iPhone／iPad 上，这几页仍是网页。
+**原生页面（Windows 与 Mac 连接 Emby 时 3.3.8 起，连接 Jellyfin 时 3.4.0 起；Android 与 iPhone／iPad 3.5.0 起）：** 首页、海报墙、新番时间表、作品页和单集页由客户端自己画，不再是网页。换筛选条件或排序时，海报滑到新的位置；动画走到一半就可以点别的。评论改成从右边拉出来。手机和平板上点一下选中，再点一下打开，长按出菜单。想用回网页版，关掉「设置 → 客户端 → 媒体库 → 原生页面（首页、海报墙、作品页）」。Windows 和 Mac 可以在「设置 → 外观 → 动态效果」里减少或关掉动画，手机和平板跟随系统的设置。Jellyfin 需要 10.9 或更高版本。
+
+3.5.0 起，搜索、收藏、合集、音乐、播放列表、照片、书籍和混合内容的媒体库也在这套页面里打开，能搜索、筛选和排序；照片可以左右滑动看下一张，双指放大。登录、直播和设置仍是网页。
 
 **换横幅和主题色（3.3.6 起）：** 右键或长按媒体库横幅，或在「整理首页」里点缩略图，就能换图、调整构图和恢复默认。自选图只存在本机，按服务器、账号和媒体库分别保存。「设置 → 外观 → 主题色」有 12 种预设，默认日光橙；每个页面的背景是主题色的渐变光晕，首页、作品页和海报墙再叠一层模糊的作品图。设置是客户端自己的窗口，每个页面顶栏的齿轮都能打开。
 
-**新海报墙与新番时间表（连接 Emby 时 3.3.0 起；Windows 与 Mac 连接 Jellyfin 时 3.4.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉；关掉新海报墙后媒体库按名称列出，「原生页面」也关掉就回到服务器自带的页面。3.3.1 起在海报上点右键，可以用 Emby 自己的作品命令（标记为已播放、添加到合集或收藏、编辑元数据等）；3.3.8 起，Windows 和 Mac 首页的海报也可以点右键。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+**新海报墙与新番时间表（连接 Emby 时 3.3.0 起；连接 Jellyfin 时，Windows 与 Mac 3.4.0 起，Android 与 iPhone／iPad 3.5.0 起）：** 打开剧集或电影媒体库时，进的是客户端自己的海报墙：按我的状态、放送、季度、每周几、标签、原作、动画制作、监督、评分和集数筛选，每个选项后面写着还剩几部；片名、拼音、谐音和别名都能搜；八种排序，海报和列表两种视图；选中一部时底部显示它的资料和「继续看第 N 集」。剧集库顶栏的「新番时间表」把这一季在播的番排成周一到周日七列。标签、Bangumi 评分、制作和播出时间由大河的社区服务提供（资料来自 Bangumi 番组计划的公开数据、bangumi-data 和 TMDB），客户端只发送片库里作品的 TMDB 编号和季号；「设置 → 客户端」里的「新海报墙」和「获取番剧资料」可以分别关掉；关掉新海报墙后媒体库按名称列出，「原生页面」也关掉就回到服务器自带的页面。3.3.1 起在海报上点右键，可以用 Emby 自己的作品命令（标记为已播放、添加到合集或收藏、编辑元数据等）；首页的海报也可以点右键（Windows 和 Mac 3.3.8 起），手机和平板上是长按（3.5.0 起）。用法见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
-**媒体库搜索（连接 Emby 时，3.2.0 起）：** Emby 自己的搜索只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字。客户端自己记一份片库里的片名，输入片名中间的字（「巨人」找到《进击的巨人》）、全拼或首字母（`jinjidejuren`、`jjdjr`）、繁体／简体／日文汉字（「长安」和「長安」搜到同一批），或者读音相同的字（「鲁鲁修」找到《反叛的鲁路修》）都能搜到。界面仍是 Emby 自己的搜索页，海报墙、类型标签和近期搜索都没有变。只在连接 Emby 时启用，Jellyfin 不受影响；「设置 → 客户端 → 增强媒体库搜索」默认打开，关掉后和 Emby 原来的搜索完全一样。详见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
+**媒体库搜索（连接 Emby 时，3.2.0 起）：** Emby 自己的搜索只从片名的第一个字找起，不认拼音，繁体和简体也当成不同的字。客户端自己记一份片库里的片名，输入片名中间的字（「巨人」找到《进击的巨人》）、全拼或首字母（`jinjidejuren`、`jjdjr`）、繁体／简体／日文汉字（「长安」和「長安」搜到同一批），或者读音相同的字（「鲁鲁修」找到《反叛的鲁路修》）都能搜到。3.5.0 起，搜索页也由客户端自己画：点顶栏的放大镜，在所有媒体库里找，边输入边出结果；关掉「原生页面」时仍是 Emby 自己的搜索页，一样能这样搜。只在连接 Emby 时启用，Jellyfin 不受影响；「设置 → 客户端 → 增强媒体库搜索」默认打开，关掉后和 Emby 原来的搜索完全一样。详见[媒体库搜索](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#媒体库搜索连接-emby-时320-起)。
 
 Apple TV 没有 Emby 的搜索页，这项增强用在媒体库海报墙上方的「搜索这个媒体库」里：输入后确认，只在当前媒体库里找。Apple TV 上没有开关，连接 Emby 时一直生效。
 
 桌面默认使用 GPU-Next，并提供 Render API 兼容模式。Windows 播放画面嵌入主窗口，Mac 使用独立播放窗口。设置是客户端自己的窗口（3.3.6 起），分「界面」「播放」「账号与客户端」三组（播放一组有视频、音频、字幕、弹幕样式、MPV 画质与插件，Windows 与 Mac 3.1.1 起还有快捷键），支持搜索、即时保存与分类恢复默认值；高级用户可以在 MPV 画质与插件页直接编辑 mpv.conf，见[自定义 MPV 配置](#自定义-mpv-配置)。
 
-Android 提供双击暂停、横滑跳转、左右侧亮度／音量调节、长按临时倍速、防误触锁及选集。手机播放视频时自动横屏，播放器里有横竖屏切换按钮，不受系统旋转锁定影响；离开应用时视频缩成系统小窗继续播放（3.2.2 起）。详见 [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+Android 提供双击暂停、横滑跳转、左右侧亮度／音量调节、长按临时倍速、防误触锁及选集。手机播放视频时自动横屏，播放器里有横竖屏切换按钮，不受系统旋转锁定影响；离开应用时视频缩成系统小窗继续播放（3.2.2 起）。3.5.0 起，选过的音轨和字幕在换清晰度、看下一集时接着用；视频中途断流时停下来并提示，不再直接跳到下一集。详见 [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
-iPad 支持横滑跳转、左右侧亮度／音量调节、长按临时倍速、锁定和季集选择，播放时隐藏系统状态栏；接妙控键盘时上／下键调音量、左／右键快退／快进 15 秒、按住右键临时倍速。戴 AirPods 播放 5.1／7.1 音轨时保留多声道，可开启系统空间音频。3.2.2 起 iPhone／iPad 可以小窗播放（画中画），也可以设成离开应用时自动打开小窗；iPhone 播放时自动横屏，播放器里有横竖屏按钮，不受系统方向锁定影响。
+iPad 支持横滑跳转、左右侧亮度／音量调节、长按临时倍速、锁定和季集选择，播放时隐藏系统状态栏；接妙控键盘时上／下键调音量、左／右键快退／快进 15 秒、按住右键临时倍速。戴 AirPods 播放 5.1／7.1 音轨时保留多声道，可开启系统空间音频。3.2.2 起 iPhone／iPad 可以小窗播放（画中画），也可以设成离开应用时自动打开小窗；iPhone 播放时自动横屏，播放器里有横竖屏按钮，不受系统方向锁定影响。3.5.0 起播放器重新排过：选集、弹幕、倍速、字幕、音轨在底部一排，画质、字幕偏移和导入字幕在「更多」里；连接 Emby 时可以跳过片头。
 
-Mac 与 iPad 在支持 HDR 的屏幕上把 HDR10 与杜比视界直接以 HDR 输出，开始播放时提示输出方式和色彩空间；SDR 屏幕保持色调映射。Apple TV 使用遥控器操作首页与海报墙，支持选季选集、上一集／下一集、字幕选择和详情页内评论；电视端暂不提供音轨选择、离线下载、直播或服务端转码，完整范围见 [电视端说明](apple/TV/README.md)。
+Mac 与 iPad 在支持 HDR 的屏幕上把 HDR10 与杜比视界直接以 HDR 输出，开始播放时提示输出方式和色彩空间；SDR 屏幕保持色调映射。Apple TV 使用遥控器操作首页与海报墙，支持选季选集、上一集／下一集、字幕选择和详情页内评论；3.5.0 起还可以换音轨、调倍速、把声音提前或延后、按章节跳转，连接 Emby 时跳过片头，也可以打开自动播放下一集。电视端暂不提供离线下载、直播或服务端转码，完整范围见 [电视端说明](apple/TV/README.md)。
 
 ### 公共评论、头像与消息
 
@@ -254,7 +256,7 @@ Windows 与 Mac 版（2.9.4 起）把播放器的配置开放给你：缩放算�
 | 区域 | 内容 | 能否修改 |
 | --- | --- | --- |
 | 头部管理区（灰色） | 配置版本和默认配置校验值 | 只读 |
-| 用户区 | 全局选项；公共基础 `[tigerest-quality-base]`；内置档位 `[tigerest-default]`、`[tigerest-liveaction]`、`[tigerest-aggressive-test]`；你自建的 `[tigerest-user-*]` | 可以自由修改 |
+| 用户区 | 全局选项；公共基础 `[tigerest-quality-base]`；内置档位 `[tigerest-default]`、`[tigerest-liveaction]`、`[tigerest-original]`（3.5.0 起）、`[tigerest-aggressive-test]`；你自建的 `[tigerest-user-*]` | 可以自由修改 |
 | 尾部管理区（灰色） | 由软件和「视频」「字幕」「音频」设置页决定的配置，以及播放时软件会执行的动作 | 只读，要改值请到对应设置页 |
 
 mpv 按顺序解析，后写的同名项生效。尾部写在用户区之后，所以软件管理的配置总是以尾部为准。
@@ -389,7 +391,7 @@ vf-append=@user-1:cas=strength=0.4
 
 ## 反馈与支持
 
-播放器问题请提交 [GitHub Issue](https://github.com/Tigerest/Tigerest-Theater/issues)，写明客户端版本、系统、复现步骤与错误提示。日志和截图请先删除密码、访问令牌及私人服务器信息。大河某部作品的播放或字幕问题，可直接在详情页「上报问题」中提交（Windows 和 Mac 的原生页面上先点「评论」）。
+播放器问题请提交 [GitHub Issue](https://github.com/Tigerest/Tigerest-Theater/issues)，写明客户端版本、系统、复现步骤与错误提示。日志和截图请先删除密码、访问令牌及私人服务器信息。大河某部作品的播放或字幕问题，可直接在详情页「上报问题」中提交（开着「原生页面」时先点「评论」）。
 
 项目动态与支持入口：[大河李斯特视频工作室 / 大老师的 B站主页](https://space.bilibili.com/12562485)。
 
@@ -421,7 +423,7 @@ vf-append=@user-1:cas=strength=0.4
 - [iPad / iPhone 安装与构建](docs/apple/INSTALL.md)
 - [Apple TV 安装与构建](apple/TV/README.md)
 - [Windows 测试环境要求](dev/windows/TESTING.md)
-- [版本变化](CHANGELOG.md)与本次发布说明（[3.4.0](docs/releases/2026-12-25-v3.4.0.md)、[3.3.9](docs/releases/2026-12-24-v3.3.9.md)、[3.3.8](docs/releases/2026-12-24-v3.3.8.md)、[3.3.7](docs/releases/2026-12-23-v3.3.7.md)、[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
+- [版本变化](CHANGELOG.md)与本次发布说明（[3.5.0](docs/releases/{{DAY}}-v3.5.0.md)、[3.4.0](docs/releases/2026-12-25-v3.4.0.md)、[3.3.9](docs/releases/2026-12-24-v3.3.9.md)、[3.3.8](docs/releases/2026-12-24-v3.3.8.md)、[3.3.7](docs/releases/2026-12-23-v3.3.7.md)、[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
 
 Windows 每次运行原生测试前，都必须在同一个 PowerShell 调用中加载测试环境脚本并完成运行库预检。测试、包启动检查、生产 API 联调和真实媒体播放的覆盖范围分别记录，不能互相替代。
 
@@ -434,8 +436,8 @@ Tigerest Theater 建立在许多开源项目之上。下面按用途列出直接
 **客户端与界面**
 
 - [Jellyfin Desktop](https://github.com/jellyfin/jellyfin-desktop)：Windows 与 Mac 客户端的 Qt 架构和代码基础，连同其中的 mpvqt、HIDRemote、LetsMove 等组件。
-- [Qt](https://www.qt.io/) 与 QtWebEngine：桌面界面和网页层；Windows 与 Mac 使用打过补丁的 QtWebEngine，让网页动画跟随显示器刷新率。
-- [Emby](https://emby.media/) 与 [Jellyfin](https://jellyfin.org/)：Windows、Mac、Android 和 iPad 的媒体库页面就是所连接服务器自带的网页端；部分界面文字取自 [jellyfin-web](https://github.com/jellyfin/jellyfin-web) 的翻译。
+- [Qt](https://www.qt.io/) 与 QtWebEngine：桌面界面和网页层，以及 Android 与 iPhone／iPad 的原生页面（3.5.0 起）；Windows 与 Mac 使用打过补丁的 QtWebEngine，让网页动画跟随显示器刷新率。
+- [Emby](https://emby.media/) 与 [Jellyfin](https://jellyfin.org/)：Windows、Mac、Android 和 iPhone／iPad 里的登录、直播等网页，以及关掉「原生页面」后的媒体库页面，是所连接服务器自带的网页端；部分界面文字取自 [jellyfin-web](https://github.com/jellyfin/jellyfin-web) 的翻译。
 
 **播放核心**
 
@@ -476,6 +478,6 @@ Tigerest Theater 建立在许多开源项目之上。下面按用途列出直接
 
 - [思源宋体](https://github.com/adobe-fonts/source-han-serif)与[思源黑体](https://github.com/adobe-fonts/source-han-sans)（Adobe）：桌面内置字体，以及 iPad 与 Apple TV 的默认字幕字体。
 - [Noto Emoji](https://github.com/googlefonts/emoji-bw)（Google）：Mac 桌面版弹幕里的 emoji。
-- Kotlin、AndroidX 与 [OkHttp](https://github.com/square/okhttp)：Android 客户端；[OpenSSL](https://www.openssl.org/)：Windows 的加密连接；[Inno Setup](https://jrsoftware.org/isinfo.php)：Windows 安装程序。
+- Kotlin、AndroidX 与 [OkHttp](https://github.com/square/okhttp)：Android 客户端；[OpenSSL](https://www.openssl.org/)：Windows 和 Android 原生页面（3.5.0 起）的加密连接；[Inno Setup](https://jrsoftware.org/isinfo.php)：Windows 安装程序。
 
 感谢以上项目的作者和贡献者，也感谢 Emby 与 Jellyfin 社区。感谢在 GitHub Issue、B站和客户端「上报问题」里反馈问题的用户。上述名称和商标归各自所有者所有，本项目与它们没有隶属关系。
