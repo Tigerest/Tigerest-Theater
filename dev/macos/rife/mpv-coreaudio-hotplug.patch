@@ -8,17 +8,28 @@
  #include <libavutil/mathematics.h>
  
  #include "ao.h"
-@@ -53,6 +54,9 @@
+@@ -53,6 +54,10 @@
      dispatch_queue_t queue;
  
      int hotplug_cb_registration_times;
 +    int hotplug_registered_properties;
 +    dispatch_queue_t hotplug_queue;
 +    AudioObjectPropertyListenerBlock hotplug_listener;
++    dispatch_block_t hotplug_forget;
  };
  
  static int64_t ca_get_hardware_latency(struct ao *ao) {
-@@ -435,6 +439,10 @@
+@@ -196,6 +201,9 @@
+     return CONTROL_OK;
+ 
+ coreaudio_error:
++    // uninit() is not called for an output that could not be opened, such as
++    // for surround sound on a stereo device, and the AO is released next.
++    unregister_hotplug_cb(ao);
+     return CONTROL_ERROR;
+ }
+ 
+@@ -435,6 +443,10 @@
  static void uninit(struct ao *ao)
  {
      struct priv *p = ao->priv;
@@ -29,7 +40,7 @@
  
      dispatch_sync(p->queue, ^{
          cancel_and_release_idle_work(p);
-@@ -452,7 +460,6 @@
+@@ -452,7 +464,6 @@
          CHECK_CA_WARN("could not restore physical stream format");
      }
  
@@ -37,20 +48,25 @@
  }
  
  static OSStatus hotplug_cb(AudioObjectID id, UInt32 naddr,
-@@ -497,6 +504,12 @@
+@@ -497,6 +508,17 @@
      if (p->hotplug_cb_registration_times++)
          return true;
  
 +    p->hotplug_queue = dispatch_queue_create("io.mpv.coreaudio.hotplug",
 +                                              DISPATCH_QUEUE_SERIAL);
++    // Both blocks run on the queue and share this variable, which outlives the
++    // AO for as long as CoreAudio still holds the listener.
++    __block struct ao *listening = ao;
 +    p->hotplug_listener = Block_copy(^(UInt32 naddr,
 +                                      const AudioObjectPropertyAddress addr[]) {
-+        hotplug_cb(kAudioObjectSystemObject, naddr, addr, ao);
++        if (listening)
++            hotplug_cb(kAudioObjectSystemObject, naddr, addr, listening);
 +    });
++    p->hotplug_forget = Block_copy(^{ listening = NULL; });
      OSStatus err = noErr;
      for (int i = 0; i < MP_ARRAY_SIZE(hotplug_properties); i++) {
          AudioObjectPropertyAddress addr = {
-@@ -504,19 +517,22 @@
+@@ -504,19 +526,22 @@
              kAudioObjectPropertyScopeGlobal,
              kAudioObjectPropertyElementMain
          };
@@ -75,7 +91,7 @@
      return false;
  }
  
-@@ -524,24 +540,34 @@
+@@ -524,24 +549,37 @@
  {
      struct priv *p = ao->priv;
  
@@ -105,11 +121,14 @@
      }
 +    p->hotplug_registered_properties = 0;
 +    // Notifications already submitted to the listener queue can still run
-+    // after removal. They must finish before the AO or its log is released.
-+    dispatch_sync(p->hotplug_queue, ^{});
++    // after removal. They must finish before the AO or its log is released, and
++    // one that is submitted later must not find the AO.
++    dispatch_sync(p->hotplug_queue, p->hotplug_forget);
++    Block_release(p->hotplug_forget);
 +    Block_release(p->hotplug_listener);
 +    dispatch_release(p->hotplug_queue);
 +    p->hotplug_listener = NULL;
++    p->hotplug_forget = NULL;
 +    p->hotplug_queue = NULL;
  }
  
