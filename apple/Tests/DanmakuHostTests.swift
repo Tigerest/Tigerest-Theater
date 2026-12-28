@@ -34,6 +34,17 @@ import AppleCore
         XCTAssertTrue(repo.sources.isEmpty)
         XCTAssertEqual(host.paths, ["/api/tigerest/v1/danmaku"])
     }
+    func testDanmakuComeWithoutTheCommentAccountWhenThatIsRefusedOrOutOfOrder() async throws {
+        for refused in [401, 503] {
+            let host = try fixture(); host.token = "comment-session"; host.refusal = refused
+            let repo = DanmakuRepository(host: host)
+            repo.autoMatch(item)
+            for _ in 0..<300 where repo.sources.isEmpty && host.accounts.last != .some(nil) { try await Task.sleep(for: .milliseconds(10)) }
+            try await settled(repo)
+            XCTAssertEqual(repo.sources.first?.comments.first?.text, "来自共享匹配", "\(refused)")
+            XCTAssertEqual(host.accounts.first, "comment-session", "\(refused)"); XCTAssertEqual(host.accounts.last, .some(nil), "\(refused)")
+        }
+    }
     func testManualSelectionAndDelayPreserveProviderAndEpisodeIdentity() async throws {
         let host = try fixture(), repo = DanmakuRepository(host: host)
         let works = try await repo.search("作品")
@@ -87,10 +98,13 @@ import AppleCore
     let cacheScope = "fixture"
     var mappingHeaders: [String: String] = [:]
     let clientHeaders: [String: String] = [:]
-    func communityAccessToken() async -> String? { nil }
+    var token: String?
+    func communityAccessToken() async -> String? { token }
     var paths: [String] = []
     var authenticatedPaths: [String] = []
     var statusCode = 200
+    /// What a request that names the comment account is answered with, and whom each request named.
+    var refusal = 0, accounts: [String?] = []
     private var enabled = true
     init(directory: URL) { self.directory = directory }
     func setting(_ section: String, _ key: String) -> JSONValue { key == "enableDanmaku" ? .bool(enabled) : .null }
@@ -99,6 +113,8 @@ import AppleCore
     func emit(_ event: String, _ args: [JSONValue]) {}
     func data(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
         let path = request.url!.path; paths.append(path)
+        let account = request.value(forHTTPHeaderField: "X-Tigerest-User-Token"); accounts.append(account)
+        if account != nil, refusal != 0 { return (Data(), HTTPURLResponse(url: request.url!, statusCode: refusal, httpVersion: nil, headerFields: nil)!) }
         let body: String
         switch path {
         case "/api/tigerest/v1/danmaku":

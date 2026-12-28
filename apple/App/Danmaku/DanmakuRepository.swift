@@ -54,8 +54,8 @@ import CryptoKit
         guard let user=await host.communityAccessToken() else { return try await send(request,server:server,retry:retry) }
         request.setValue(user,forHTTPHeaderField:"X-Tigerest-User-Token")
         let result=try await send(request,server:server,retry:retry)
-        guard result.1.statusCode==401 else { return result }
-        // An expired comment session must not cost the danmaku: ask again anonymously.
+        guard [401,503].contains(result.1.statusCode) else { return result }
+        // A comment session that has expired, or whose service is out of order, must not cost the danmaku: ask again anonymously.
         request.setValue(nil,forHTTPHeaderField:"X-Tigerest-User-Token")
         return try await send(request,server:server,retry:retry)
     }
