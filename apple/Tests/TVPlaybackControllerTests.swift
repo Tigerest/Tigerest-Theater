@@ -340,6 +340,25 @@ import AppleCore
         XCTAssertEqual(player.engine?.commands.filter { $0 == ["ao-reload"] }.count, 1, "a new route reopens the audio output")
         XCTAssertEqual(audio.preferredOutputChannels, 2)
     }
+    /// All the sound is decoded in a film's last seconds: a new output gets some only from a film read again.
+    func testANewRouteInTheLastSecondsReadsTheFilmAgain() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        try playFixture(player); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        engine.properties.merge(["current-ao": .string("avfoundation"), "seekable": .bool(true), "audio-pts": .string("12.5")]) { $1 }
+        func newRoute() async -> [[String]] {
+            engine.commands = []
+            NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil,
+                                            userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+            for _ in 0..<50 where engine.commands.isEmpty { await Task.yield() }
+            return engine.commands
+        }
+        var asked = await newRoute(); XCTAssertEqual(asked, [["ao-reload"]], "in the middle the sound goes on by itself")
+        engine.properties["audio-pts"] = nil
+        asked = await newRoute(); XCTAssertEqual(asked, [["ao-reload"], ["seek", "0", "relative+exact"]])
+        engine.properties["eof-reached"] = .bool(true)
+        asked = await newRoute(); XCTAssertEqual(asked, [["ao-reload"]], "a film that is over stays there")
+    }
     func testFreshDefaultIsNativeWithoutPersistingOrReducingDrawable() throws {
         try withPreference(nil) {
             let player = TVPlaybackController(arguments: [])
