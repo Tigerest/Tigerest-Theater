@@ -1296,9 +1296,13 @@ final class TVAppModel: ObservableObject {
             episodeQueue = mergedEpisodes(episodeQueue, sameSeasonAdjacent + [item])
             // Once the season's list is whole, its numbers say what comes before and after: the server may list
             // specials by air date, or one between two episodes, where its three items hold no neighbour.
-            let listed = episodeQueue.filter { ($0["SeasonId"].string ?? seasonID) == seasonID }
+            // Not where some of the list has another numbering (a special in the season's own folder) or some of
+            // the season another folder: the server's order knows where those belong.
+            let number = item["ParentIndexNumber"].number
+            let listed = episodeQueue.filter { ($0["SeasonId"].string ?? seasonID) == seasonID || $0["ParentIndexNumber"].number == number }
+            let together = listed.allSatisfy { ($0["SeasonId"].string ?? seasonID) == seasonID && $0["ParentIndexNumber"].number == number }
             let numbers = listed.compactMap { $0["IndexNumber"].number }
-            let whole = episodeOffset > 0 && !episodeHasMore && numbers.count == listed.count && Set(numbers).count == numbers.count
+            let whole = together && episodeOffset > 0 && !episodeHasMore && numbers.count == listed.count && Set(numbers).count == numbers.count
             episodeAdjacent = whole ? listed : sameSeasonAdjacent
             episodeLoading = false
         } catch { episodeFailed(error, generation: generation) }

@@ -94,6 +94,12 @@ import XCTest
         // A special of another season between two episodes: the server's three items hold no neighbour of either.
         let between = ["ep11", "ep12", "sp1", "ep13"]
         await expect(between, "ep12", "ep11", "ep13"); await expect(between, "ep13", "ep12", nil)
+        // A special in the season's own folder has another numbering, and the server knows its place.
+        let inside = ["ep6", "own13", "ep7"]
+        await expect(inside, "ep6", nil, "own13"); await expect(inside, "own13", "ep6", "ep7")
+        // An episode in another folder of the season is no neighbour yet, and must not be passed over in silence.
+        let apart = ["ep3", "ep4", "far5", "ep6"]
+        await expect(apart, "ep4", "ep3", nil); await expect(apart, "ep6", nil, nil)
         // Without a number for each episode the server's order stays.
         await expect(["ep2", "plain7", "ep1"], "plain7", "ep2", "ep1")
     }
@@ -302,13 +308,16 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static var requested: [String] { lock.withLock { _requested } }
     static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _fileNames = false; _requested = []; _order = [] } }
     /// The server calls the episodes by their file names: the odd ones with a title in it.
-    /// Season 1 as this server lists it: "ep3" is episode 3, "sp1" a special of another season, "plain7" one without a number.
+    /// Season 1 as this server lists it: "ep3" is episode 3, "sp1" a special of another season, "own13" a special
+    /// in the season's own folder, "far5" an episode in another folder of the season, "plain7" one without a number.
     static var order: [String] { get { lock.withLock { _order } } set { lock.withLock { _order = newValue } } }
     private static var _order: [String] = []
     static func ordered(_ id: String) -> JSONValue {
         guard case .object(var object) = episode(plain: Int(id.drop { !$0.isNumber }) ?? 1, season: 1) else { return .null }
         object["Id"] = .string(id)
         if id.hasPrefix("sp") { object["SeasonId"] = .string("season0"); object["ParentIndexNumber"] = .number(0) }
+        if id.hasPrefix("own") { object["ParentIndexNumber"] = .number(0) }
+        if id.hasPrefix("far") { object["SeasonId"] = .string("season1b") }
         if id.hasPrefix("plain") { object["IndexNumber"] = nil }
         return .object(object)
     }

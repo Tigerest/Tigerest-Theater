@@ -165,7 +165,7 @@ final class WebHostTests: XCTestCase {
             URLSession.shared.dataTask(with: URL(string: base + path)!) { _, _, _ in done.fulfill() }.resume()
             wait(for: [done], timeout: 5)
         }
-        fixture("unsilence/selection-away")
+        fixture("unsilence/selection-home"); fixture("unsilence/selection-away") // a run that failed may have left them silent
         let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
         func enter(_ url: String) {
             let field = app.textFields["服务器地址"]

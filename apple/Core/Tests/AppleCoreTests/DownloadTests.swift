@@ -40,6 +40,12 @@ import Testing
     let out = signedIn(moved, "", "")
     #expect(listed(out) == ["signed out"] && DownloadOwners(stored: out.stored) == out)
     #expect(listed(signedIn(out, https, user)) == ["old", "home", "imported"])
+    // The download goes: what was imported under its name takes over the address, and passes it on in its turn.
+    let downloaded = records[0], imported = records[2]
+    #expect(DownloadOwners.heir(of: downloaded, in: records) { source[$0.id] }?.id == "imported")
+    #expect(DownloadOwners.heir(of: records[3], in: records) { source[$0.id] } == nil && DownloadOwners.heir(of: records[4], in: records) { source[$0.id] } == nil)
+    var left = DownloadOwners(stored: ""); left.signIn(address: https, user: user, records: [imported]) { _ in http + "/emby/Items/1/Download" }
+    #expect(left.all.contains(imported.owner))
     // Without the address it was downloaded from a record proves nothing.
     var blind = before; blind.signIn(address: https, user: user, records: records) { _ in nil }
     #expect(listed(blind).isEmpty)

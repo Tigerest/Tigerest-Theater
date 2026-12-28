@@ -83,6 +83,10 @@ import AppleCore
         let index=try index(id),record=records[index]
         tasks.removeValue(forKey:id)?.cancel()
         for url in [localURL(record),directory.appending(path:id+".resume")] { if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) } }
+        if let text=source(id),let heir=DownloadOwners.heir(of:record,in:records,source:{ source($0.id) }) {
+            // Without the server's token, which only a download needs.
+            try? credentials.write(Data(text.prefix { $0 != "?" }.utf8),server:"offline-downloads",account:heir.id)
+        }
         try credentials.write(nil,server:"offline-downloads",account:id)
         records.remove(at:index);persist()
     }

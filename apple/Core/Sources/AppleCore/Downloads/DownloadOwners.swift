@@ -30,6 +30,11 @@ public struct DownloadOwners: Equatable, Sendable {
         }
         current = name; all = found
     }
+    /// A file the viewer has imported has no address, and the last download under its name is about to go: the one
+    /// that takes over the address, so that it goes on proving whose they are.
+    public static func heir(of record: DownloadRecord, in records: [DownloadRecord], source: (DownloadRecord) -> String?) -> DownloadRecord? {
+        record.owner.isEmpty ? nil : records.first { $0.id != record.id && $0.owner == record.owner && source($0) == nil }
+    }
     private static func begins(_ url: String, user: String, name: String) -> Bool {
         var place = url.prefix { $0 != "?" && $0 != "#" }
         while let slash = place.lastIndex(of: "/") {

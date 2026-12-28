@@ -121,8 +121,12 @@ import AppleCore
     private func subtitleFailed(_ engine: MPVEngine) {
         subtitleRequest &+= 1
         // The one before a file of the viewer's stays on; before one of the server's, it would stay under the name of that.
-        if subtitleBrought { say("这个字幕文件加载失败"); return }
-        try? engine.set("sid", "no"); mark(audio: false, -1); say("字幕加载失败，可以在菜单里重新选择")
+        if subtitleBrought {
+            say("这个字幕文件加载失败")
+            if ServerTrack.asksAgain(subtitle.string, tracks: engine.json("track-list").array ?? []) { try? track("sid", subtitle) }
+            return
+        }
+        subtitle = .number(-1); try? engine.set("sid", "no"); mark(audio: false, -1); say("字幕加载失败，可以在菜单里重新选择")
     }
     private func mark(audio: Bool, _ index: Int) { objectWillChange.send(); metadata = ServerTrack.marked(metadata, audio: audio, index: index) }
     private func validateMedia(_ address: String) throws {
@@ -141,6 +145,7 @@ import AppleCore
         case "load":
             guard let url = arg(0).string else { throw CoreError.invalidAddress }; try validateMedia(url)
             stop(notify: false); pageLost = false
+            let served = ["http", "https"].contains(URL(string: url)?.scheme?.lowercased() ?? "")
             metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? PlaybackContract.title(metadata["metadata"]) ?? "正在播放"
             let session = AVAudioSession.sharedInstance()
             // Playback already permits AirPlay/A2DP. Their explicit options are for
@@ -152,9 +157,14 @@ import AppleCore
             try? session.setSupportsMultichannelContent(true)
             do { try session.setActive(true) }
             catch let error as NSError where error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue {
-                // Said before the load is refused: the page shows this, and not its own words for a refusal.
-                if video { emit("error", [.string("正在通话，挂断后再播放")]) }
-                throw error
+                // Told as a failure after the load is, and the load itself as taken: refused, the web client would
+                // try again by itself before the viewer has answered. An offline film and music have no such answer.
+                guard video, served else { throw error }
+                let generation = state.generation
+                Task { @MainActor [weak self] in
+                    if let self, !self.active, self.state.generation == generation { self.emit("error", [.string("正在通话，挂断后再播放")]) }
+                }
+                return .bool(true)
             }
             try? session.setPreferredOutputNumberOfChannels(session.maximumOutputNumberOfChannels)
             let next = try MPVEngine(layer: surface.metal); engine = next
@@ -182,7 +192,7 @@ import AppleCore
             // The page waits for a video from a server to open: after 75 seconds it asks a slow one
             // whether it still sends, for 5 minutes at most (mpvVideoPlayer.js), and stops the player.
             // One that sends nothing at all ends sooner: mpv gives up after 60 seconds without data.
-            openingUntil = video && ["http", "https"].contains(URL(string: url)?.scheme?.lowercased() ?? "") ? ProcessInfo.processInfo.systemUptime + 360 : 0
+            openingUntil = video && served ? ProcessInfo.processInfo.systemUptime + 360 : 0
             UIApplication.shared.isIdleTimerDisabled = video
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
             refreshPictureInPicture()

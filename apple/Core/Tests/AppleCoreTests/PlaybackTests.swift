@@ -139,3 +139,17 @@ import Testing
     #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[one,off],said:"")=="已开启 · 已加载 120 条，来自 1 个来源，另有 1 个被屏蔽")
     #expect(DanmakuSummary.text(enabled:true,matching:false,sources:[off],said:"")=="已开启 · 已加载的来源被屏蔽")
 }
+@Test func aSubtitleGivenUpForAFileThatCannotBeReadIsAskedForAgain() {
+    let address = "http://films.example/emby/Videos/1/2/Subtitles/3/Stream.srt", asked = "#," + address
+    func track(_ file: String?, selected: Bool = false, type: String = "sub") -> JSONValue {
+        var object: [String: JSONValue] = ["type": .string(type), "selected": .bool(selected), "external": .bool(file != nil)]
+        if let file { object["external-filename"] = .string(file) }
+        return .object(object)
+    }
+    #expect(ServerTrack.asksAgain(asked, tracks: []))
+    #expect(ServerTrack.asksAgain(asked, tracks: [track(nil, selected: true), track(nil, selected: true, type: "video")]), "one of the film's own was on before")
+    #expect(!ServerTrack.asksAgain(asked, tracks: [track(address, selected: true)]), "it had arrived")
+    #expect(!ServerTrack.asksAgain(asked, tracks: [track("file:///Documents/a.srt", selected: true)]), "an earlier file of the viewer's stays on")
+    #expect(ServerTrack.asksAgain(asked, tracks: [track("file:///Documents/a.srt")]))
+    #expect(!ServerTrack.asksAgain("2", tracks: []) && !ServerTrack.asksAgain(nil, tracks: []))
+}

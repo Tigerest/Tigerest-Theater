@@ -95,6 +95,17 @@ public struct ServerTrack: Equatable, Identifiable, Sendable {
         guard inFile.count == listed.count, let place = inFile.firstIndex(where: { $0["selected"].bool == true }) else { return nil }
         return listed[place].id
     }
+    /// A file of the viewer's could not be read. Whether the server's subtitle that was asked for before it (`asked`, as
+    /// the page gives it) must be fetched once more: it was given up for that file, unless it had arrived. Not where an
+    /// earlier file of the viewer's is on.
+    public static func asksAgain(_ asked: String?, tracks: [JSONValue]) -> Bool {
+        guard let asked, asked.hasPrefix("#,") else { return false }
+        let address = String(asked.dropFirst(2))
+        return !tracks.contains { track in
+            guard track["type"].string == "sub", let file = track["external-filename"].string else { return false }
+            return file == address || track["selected"].bool == true && !file.lowercased().hasPrefix("http")
+        }
+    }
     /// The mpv track of one in the list, for when the page that would choose it is gone.
     public static func track(_ id: Int, of listed: [ServerTrack], type: String, tracks: [JSONValue]) -> Int? {
         let inFile = tracks.filter { $0["type"].string == type && $0["external"].bool != true }
