@@ -500,7 +500,7 @@ index 4e5e9e3..fe93888 100644
                          "--audio-device option.\nTry unsetting it.\n");
          }
 diff --git a/audio/out/ao_avfoundation.m b/audio/out/ao_avfoundation.m
-index 09f3ef0..fa62156 100644
+index 09f3ef0..dcc6b30 100644
 --- a/audio/out/ao_avfoundation.m
 +++ b/audio/out/ao_avfoundation.m
 @@ -18,6 +18,9 @@
@@ -523,20 +523,19 @@ index 09f3ef0..fa62156 100644
  @end
  
  struct priv {
-@@ -45,6 +51,12 @@ - (void)handleRestartNotification:(NSNotification*)notification;
+@@ -45,6 +51,11 @@ - (void)handleRestartNotification:(NSNotification*)notification;
      CMAudioFormatDescriptionRef format_description;
      AVObserver *observer;
      int64_t end_time_av;
 +#if HAVE_TIGEREST_ATMOS
 +    dispatch_source_t rest;     // asks for sound again after a pause in asking
 +    bool paused;                // or not started
-+    bool emptied;               // during the pause: it goes on in a new output
-+    int64_t born;
++    CFMutableArrayRef given;    // sample buffers the renderer has and nobody heard yet
 +#endif
  };
  
  static int64_t CMTimeGetNanoseconds(CMTime time)
-@@ -58,7 +70,54 @@ static CMTime CMTimeFromNanoseconds(int64_t time)
+@@ -58,7 +69,69 @@ static CMTime CMTimeFromNanoseconds(int64_t time)
      return CMTimeMake(time, 1000000000);
  }
  
@@ -586,13 +585,28 @@ index 09f3ef0..fa62156 100644
 +    dispatch_source_set_timer(p->rest, dispatch_time(DISPATCH_TIME_NOW, time),
 +                              DISPATCH_TIME_FOREVER, MP_TIME_MS_TO_NS(2));
 +}
++
++// Forgets what was heard, and keeps what the renderer is given now.
++static void keep(struct priv *p, CMSampleBufferRef sound)
++{
++    CMTime now = [p->synchronizer currentTime];
++    while (CFArrayGetCount(p->given)) {
++        CMSampleBufferRef first = (CMSampleBufferRef)CFArrayGetValueAtIndex(p->given, 0);
++        CMTime end = CMTimeAdd(CMSampleBufferGetPresentationTimeStamp(first), CMSampleBufferGetDuration(first));
++        if (CMTimeCompare(end, now) > 0)
++            break;
++        CFArrayRemoveValueAtIndex(p->given, 0);
++    }
++    if (sound)
++        CFArrayAppendValue(p->given, sound);
++}
 +#endif
 +
 +static int feed(struct ao *ao)
  {
      struct priv *p = ao->priv;
      int samplerate = ao->samplerate;
-@@ -83,6 +142,7 @@ static void feed(struct ao *ao)
+@@ -83,6 +156,7 @@ static void feed(struct ao *ao)
          ao_stop_streaming(ao);
      }
      if (real_sample_count == 0) {
@@ -600,7 +614,17 @@ index 09f3ef0..fa62156 100644
          goto finish;
      }
  
-@@ -138,19 +198,77 @@ static void feed(struct ao *ao)
+@@ -126,6 +200,9 @@ static void feed(struct ao *ao)
+     }
+ 
+     [p->renderer enqueueSampleBuffer:sample_buffer];
++#if HAVE_TIGEREST_ATMOS
++    keep(p, sample_buffer);
++#endif
+ 
+     time_delta = CMTimeGetNanoseconds(CMTimeMake(real_sample_count, samplerate));
+     p->end_time_av = end_time_av + time_delta;
+@@ -138,19 +215,67 @@ static void feed(struct ao *ao)
      if (data[0]) CFAllocatorDeallocate(NULL, data[0]);
      if (block_buffer) CFRelease(block_buffer);
      if (sample_buffer) CFRelease(sample_buffer);
@@ -632,41 +656,31 @@ index 09f3ef0..fa62156 100644
  }
  
 +#if HAVE_TIGEREST_ATMOS
-+// Tigerest: both on the queue. A notice of the system may come while mpv starts
-+// the output, and must not stop it between the two steps for good.
-+static void begin(struct ao *ao)
-+{
-+    struct priv *p = ao->priv;
-+
-+    p->end_time_av = -1;
-+    p->paused = p->emptied = false;
-+    [p->synchronizer setRate:1];
-+    request(ao);
-+}
-+
-+static void halt(struct ao *ao)
-+{
-+    struct priv *p = ao->priv;
-+
-+    [p->renderer stopRequestingMediaData];
-+    dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
-+    p->paused = true;
-+    [p->renderer flush];
-+    [p->synchronizer setRate:0];
-+}
-+
++// Tigerest: both on the queue, where the system's notices are handled, too.
 +static void start(struct ao *ao)
 +{
 +    struct priv *p = ao->priv;
 +
-+    dispatch_sync(p->queue, ^{ begin(ao); });
++    dispatch_sync(p->queue, ^{
++        p->end_time_av = -1;
++        p->paused = false;
++        [p->synchronizer setRate:1];
++        request(ao);
++    });
 +}
 +
 +static void stop(struct ao *ao)
 +{
 +    struct priv *p = ao->priv;
 +
-+    dispatch_sync(p->queue, ^{ halt(ao); });
++    dispatch_sync(p->queue, ^{
++        [p->renderer stopRequestingMediaData];
++        dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
++        p->paused = true;
++        [p->renderer flush];
++        CFArrayRemoveAllValues(p->given);
++        [p->synchronizer setRate:0];
++    });
 +}
 +#else
 +static void start(struct ao *ao)
@@ -681,7 +695,7 @@ index 09f3ef0..fa62156 100644
  static void stop(struct ao *ao)
  {
      struct priv *p = ao->priv;
-@@ -161,16 +279,37 @@ static void stop(struct ao *ao)
+@@ -161,16 +286,31 @@ static void stop(struct ao *ao)
          [p->synchronizer setRate:0];
      });
  }
@@ -694,12 +708,6 @@ index 09f3ef0..fa62156 100644
 +#if HAVE_TIGEREST_ATMOS
 +    // Nothing is asked for in a pause: mpv has nothing to give.
 +    dispatch_sync(p->queue, ^{
-+        // The sound it had taken is gone since a notice in the pause. mpv opens
-+        // the output again and goes on where it was.
-+        if (!paused && p->emptied) {
-+            ao_request_reload(ao);
-+            return;
-+        }
 +        p->paused = paused;
 +        if (paused) {
 +            [p->renderer stopRequestingMediaData];
@@ -719,7 +727,7 @@ index 09f3ef0..fa62156 100644
  
      return true;
  }
-@@ -205,13 +344,49 @@ - (instancetype)initWithAO:(struct ao*)_ao {
+@@ -205,13 +345,55 @@ - (instancetype)initWithAO:(struct ao*)_ao {
      }
      return self;
  }
@@ -740,36 +748,42 @@ index 09f3ef0..fa62156 100644
 +#else
  - (void)handleRestartNotification:(NSNotification*)notification {
 +#endif
++#if HAVE_TIGEREST_ATMOS
++    MP_VERBOSE(ao, "giving the sound again due to system notification: %s\n", notification.name.UTF8String);
++    struct priv *p = ao->priv;
++    dispatch_sync(p->queue, ^{
++        if ([p->renderer status] == AVQueuedSampleBufferRenderingStatusFailed) {
++            ao_request_reload(ao);
++            return;
++        }
++        // The renderer loses what it has taken when the sound goes to another
++        // device. mpv counts it as played: without it the picture would jump, or
++        // wait for later sound in silence. Nothing else changes, also in a pause.
++        CMTime now = [p->synchronizer currentTime];
++        int64_t since = mp_time_ns();
++        [p->renderer stopRequestingMediaData];
++        [p->renderer flush];
++        keep(p, NULL);
++        for (CFIndex i = 0; i < CFArrayGetCount(p->given); i++)
++            [p->renderer enqueueSampleBuffer:(CMSampleBufferRef)CFArrayGetValueAtIndex(p->given, i)];
++        if (p->paused)
++            return;
++        // The clock may stand after such a change; the picture went on meanwhile.
++        [p->synchronizer setRate:1 time:CMTimeAdd(now, CMTimeFromNanoseconds(mp_time_ns() - since))];
++        request(ao);
++    });
++#else
      char *name = cfstr_get_cstr((CFStringRef)notification.name);
      MP_WARN(ao, "restarting due to system notification; this will cause desync\n");
      MP_VERBOSE(ao, "notification name: %s\n", name);
      talloc_free(name);
-+#if HAVE_TIGEREST_ATMOS
-+    struct priv *p = ao->priv;
-+    dispatch_sync(p->queue, ^{
-+        bool rests = p->paused;
-+        // mpv opens the output again and goes on where it was. Not over and over,
-+        // should the new output send such a notice as well; and in a pause only
-+        // once it ends: on an iPhone it would stop the music of another app.
-+        if (!rests && mp_time_ns() - p->born > MP_TIME_S_TO_NS(2)) {
-+            ao_request_reload(ao);
-+            return;
-+        }
-+        halt(ao);
-+        // A pause stays one: with the clock running it would ask for sound without end.
-+        if (rests)
-+            p->emptied = true;
-+        else
-+            begin(ao);
-+    });
-+#else
      stop(ao);
      start(ao);
 +#endif
  }
  @end
  
-@@ -278,8 +453,28 @@ static int init(struct ao *ao)
+@@ -278,8 +460,28 @@ static int init(struct ao *ao)
      AudioStreamBasicDescription asbd;
      ca_fill_asbd(ao, &asbd);
      size_t layout_size;
@@ -798,14 +812,14 @@ index 09f3ef0..fa62156 100644
      OSStatus err;
      if ((err = CMAudioFormatDescriptionCreate(
          NULL,
-@@ -300,6 +495,19 @@ static int init(struct ao *ao)
+@@ -300,6 +502,19 @@ static int init(struct ao *ao)
  
      // AVSampleBufferAudioRenderer read ahead aggressively
      ao->device_buffer = ao->samplerate * 2;
 +#if HAVE_TIGEREST_ATMOS
 +    if (advance(ao))
 +        ao->device_buffer = ao->samplerate / 2; // of mpv's own, for when it is busy
-+    p->born = mp_time_ns();
++    p->given = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
 +    p->paused = true; // until it is started
 +    p->rest = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, p->queue);
 +    dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
@@ -818,7 +832,7 @@ index 09f3ef0..fa62156 100644
  
      p->observer = [[AVObserver alloc] initWithAO:ao];
      NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-@@ -333,14 +541,24 @@ static void uninit(struct ao *ao)
+@@ -333,14 +548,25 @@ static void uninit(struct ao *ao)
  {
      struct priv *p = ao->priv;
  
@@ -831,6 +845,7 @@ index 09f3ef0..fa62156 100644
  
 +#if HAVE_TIGEREST_ATMOS
 +    dispatch_release(p->rest);
++    CFRelease(p->given);
 +#endif
      [p->renderer release];
      [p->synchronizer release];
