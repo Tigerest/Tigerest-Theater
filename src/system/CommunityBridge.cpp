@@ -117,7 +117,8 @@ void CommunityBridge::request(const QString& id,const QVariantMap& data) {
   const int limit=image?262144:2097152;
   if(path=="/mapping-capabilities"){
     m_mappingCapabilitiesRequest=id;
-    if(m_mappingCapabilitiesStatus!=0){m_mappingCapabilitiesStatus=0;refreshMappingAuth();}
+    // Until it is answered a legacy session has nothing to show; the others do not depend on it (see the answer below).
+    if(m_mappingCapabilitiesStatus!=0){m_mappingCapabilitiesStatus=0;if(m_emby.value("mappingAuth").toString()=="legacy")refreshMappingAuth();}
   }
   QNetworkRequest req(QUrl(m_origin+(path=="/mapping-capabilities"?QStringLiteral("/api/tigerest/v1/danmaku/capabilities"):"/community/v2"+path)));
   raceAddressFamilies(req);
