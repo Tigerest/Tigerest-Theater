@@ -1,0 +1,830 @@
+diff --git a/audio/decode/ad_lavc.c b/audio/decode/ad_lavc.c
+index 9c83892..d179f38 100644
+--- a/audio/decode/ad_lavc.c
++++ b/audio/decode/ad_lavc.c
+@@ -19,6 +19,8 @@
+ #include <stdlib.h>
+ #include <stdbool.h>
+ #include <assert.h>
++#include <math.h>
++#include <string.h>
+ 
+ #include <libavcodec/avcodec.h>
+ #include <libavutil/opt.h>
+@@ -31,6 +33,7 @@
+ #include "audio/aframe.h"
+ #include "audio/chmap_avchannel.h"
+ #include "audio/fmt-conversion.h"
++#include "audio/format.h"
+ #include "common/av_common.h"
+ #include "common/codecs.h"
+ #include "common/msg.h"
+@@ -41,6 +44,10 @@
+ #include "options/m_config.h"
+ #include "options/options.h"
+ 
++#if HAVE_TIGEREST_ATMOS
++#include "TigerestAtmos.h"
++#endif
++
+ struct priv {
+     struct mp_codec_params *codec;
+     AVCodecContext *avctx;
+@@ -53,6 +60,22 @@ struct priv {
+     AVRational codec_timebase;
+     struct lavc_state state;
+ 
++#if HAVE_TIGEREST_ATMOS
++    // Tigerest: the system's decoder gives the 7.1.4 of a Dolby Digital Plus
++    // track with Atmos. libavcodec decodes every packet as well: its sound
++    // stands in where the other has none.
++    bool atmos_wanted;
++    struct tigerest_atmos_wait *atmos_wait;
++    struct tigerest_atmos *atmos;
++    AVPacket *atmos_packet;         // the one libavcodec was given last
++    float *atmos_samples;           // room for what the system's decoder gives
++    struct mp_aframe *atmos_last;   // libavcodec's frame of the packet before
++    int atmos_held;                 // the frames at its end still to be given
++    float atmos_end[TIGEREST_ATMOS_CHANNELS]; // the last frame in front of those
++    struct mp_aframe_pool *atmos_pool;
++    int atmos_errors;
++#endif
++
+     struct mp_decoder public;
+ };
+ 
+@@ -62,6 +85,7 @@ struct ad_lavc_params {
+     bool downmix;
+     int threads;
+     char **avopts;
++    bool atmos;
+ };
+ 
+ const struct m_sub_options ad_lavc_conf = {
+@@ -70,6 +94,9 @@ const struct m_sub_options ad_lavc_conf = {
+         {"downmix", OPT_BOOL(downmix)},
+         {"threads", OPT_INT(threads), M_RANGE(0, 16)},
+         {"o", OPT_KEYVALUELIST(avopts)},
++#if HAVE_TIGEREST_ATMOS
++        {"atmos", OPT_BOOL(atmos)},
++#endif
+         {0}
+     },
+     .change_flags = UPDATE_AD,
+@@ -80,6 +107,242 @@ const struct m_sub_options ad_lavc_conf = {
+     },
+ };
+ 
++#if HAVE_TIGEREST_ATMOS
++// In FFmpeg's order: its filters take no other. Apple has the pair at the sides
++// before the pair in the back.
++static const struct mp_chmap atmos_channels =
++    MP_CHMAP12(FL, FR, FC, LFE, BL, BR, SL, SR, TFL, TFR, TBL, TBR);
++
++// Another thread knows by now whether the system has the decoder.
++static void atmos_ready(void *context)
++{
++    mp_filter_wakeup(context);
++}
++
++static void atmos_stop(struct priv *priv)
++{
++    tigerest_atmos_destroy(priv->atmos);
++    priv->atmos = NULL;
++    TA_FREEP(&priv->atmos_last);
++    priv->atmos_held = 0;
++    priv->atmos_errors = 0;
++}
++
++// Which of the twelve channels this one of libavcodec's is, or -1.
++static int atmos_place(const struct mp_chmap *map, int channel)
++{
++    for (int n = 0; n < atmos_channels.num; n++) {
++        if (atmos_channels.speaker[n] == map->speaker[channel])
++            return n;
++    }
++    return -1;
++}
++
++static bool atmos_fits(struct mp_aframe *plain)
++{
++    struct mp_chmap map = {0};
++    if (mp_aframe_get_format(plain) != AF_FORMAT_FLOATP ||
++        mp_aframe_get_rate(plain) != TIGEREST_ATMOS_RATE ||
++        mp_aframe_get_size(plain) > TIGEREST_ATMOS_FRAMES ||
++        !mp_aframe_get_chmap(plain, &map))
++        return false;
++    for (int n = 0; n < map.num; n++) {
++        if (atmos_place(&map, n) < 0)
++            return false;
++    }
++    return true;
++}
++
++// Frames of libavcodec's sound in their places among the twelve channels.
++static void atmos_fill(float *out, struct mp_aframe *plain, int from, int count)
++{
++    struct mp_chmap map = {0};
++    float **planes = (float **)mp_aframe_get_data_ro(plain);
++    if (count <= 0 || !planes || !mp_aframe_get_chmap(plain, &map))
++        return;
++    for (int c = 0; c < map.num; c++) {
++        float *to = out + atmos_place(&map, c);
++        for (int n = 0; n < count; n++)
++            to[n * TIGEREST_ATMOS_CHANNELS] = planes[c][from + n];
++    }
++}
++
++// Whether libavcodec's sound can be heard in these frames.
++static bool atmos_loud(struct mp_aframe *plain, int from, int count)
++{
++    float **planes = (float **)mp_aframe_get_data_ro(plain);
++    for (int c = 0; planes && c < mp_aframe_get_channels(plain); c++) {
++        for (int n = from; n < from + count; n++) {
++            if (fabsf(planes[c][n]) > 0.001f)
++                return true;
++        }
++    }
++    return false;
++}
++
++// The first of the frames held back, in libavcodec's sound. The one before
++// them was the other decoder's: that step fades out, so that it is not heard.
++static void atmos_fill_held(struct priv *priv, float *out, int count)
++{
++    int from = mp_aframe_get_size(priv->atmos_last) - priv->atmos_held;
++    float step[TIGEREST_ATMOS_CHANNELS] = {0};
++    int fade = TIGEREST_ATMOS_RATE / 200;
++    atmos_fill(out, priv->atmos_last, from, count);
++    if (from < 1)
++        return;
++    atmos_fill(step, priv->atmos_last, from - 1, 1);
++    for (int n = 0; n < MPMIN(count, fade); n++) {
++        for (int c = 0; c < TIGEREST_ATMOS_CHANNELS; c++)
++            out[n * TIGEREST_ATMOS_CHANNELS + c] += (priv->atmos_end[c] - step[c]) * (fade - n) / fade;
++    }
++}
++
++static struct mp_aframe *atmos_allocate(struct priv *priv, int frames, float **out)
++{
++    struct mp_aframe *frame = mp_aframe_create();
++    struct mp_chmap channels = atmos_channels;
++    mp_aframe_set_format(frame, AF_FORMAT_FLOAT);
++    mp_aframe_set_rate(frame, TIGEREST_ATMOS_RATE);
++    mp_aframe_set_chmap(frame, &channels);
++    if (!priv->atmos_pool)
++        priv->atmos_pool = mp_aframe_pool_create(priv);
++    uint8_t **planes = mp_aframe_pool_allocate(priv->atmos_pool, frame, frames) >= 0
++                     ? mp_aframe_get_data_rw(frame) : NULL;
++    if (!planes) {
++        talloc_free(frame);
++        return NULL;
++    }
++    *out = (float *)planes[0];
++    memset(*out, 0, frames * TIGEREST_ATMOS_CHANNELS * sizeof(float));
++    return frame;
++}
++
++// Gives the 7.1.4 for `plain`, libavcodec's frame of the packet at hand, once
++// the track has shown Atmos. The system's decoder holds the end of each packet
++// back until the next one, so the new frame begins that much earlier. What it
++// has no sound for comes from libavcodec: its first frames after a jump, packets
++// without Atmos, damaged packets. `follows`: this packet continues the
++// last one; `whole`: nothing may be held back.
++static struct mp_aframe *atmos_mix(struct mp_filter *da, struct mp_aframe *plain,
++                                   bool follows, bool whole)
++{
++    struct priv *priv = da->priv;
++    AVPacket *packet = priv->atmos_packet;
++    bool atmos = packet->size && tigerest_atmos_marked(packet->data, packet->size);
++
++    if (!atmos_fits(plain)) {
++        atmos_stop(priv);
++        return plain;
++    }
++    if (!priv->atmos) {
++        if (!atmos)
++            return plain;
++        priv->atmos = tigerest_atmos_create();
++        if (!priv->atmos) {
++            MP_WARN(da, "The decoder for Dolby Atmos does not start.\n");
++            priv->atmos_wanted = false;
++            return plain;
++        }
++        MP_VERBOSE(da, "Dolby Atmos: decoding to 7.1.4.\n");
++    }
++    // What is held back from before a gap still goes out, in front of this packet.
++    if (!follows)
++        tigerest_atmos_reset(priv->atmos);
++
++    // Places are counted from the start of this packet.
++    int size = mp_aframe_get_size(plain), held = priv->atmos_held;
++    int start = 0, count = 0;
++    float *sound = priv->atmos_samples;
++    if (atmos) {
++        count = tigerest_atmos_decode(priv->atmos, packet->data, packet->size, sound, &start);
++        bool silent = true;
++        for (int n = 0; n < count * TIGEREST_ATMOS_CHANNELS && silent; n++)
++            silent = sound[n] == 0;
++        for (int n = 0; n < count; n++) {
++            float *at = sound + n * TIGEREST_ATMOS_CHANNELS + 4;
++            MPSWAP(float, at[0], at[2]);
++            MPSWAP(float, at[1], at[3]);
++        }
++        // Of what it cannot use the system's decoder makes silence, without a word.
++        int first = MPMAX(start, 0), tail = MPCLAMP(-start, 0, held);
++        if (count < 0 || (count && silent &&
++            ((tail && atmos_loud(priv->atmos_last, mp_aframe_get_size(priv->atmos_last) - tail, tail)) ||
++             atmos_loud(plain, first, MPCLAMP(start + count, first, size) - first))))
++        {
++            MP_ERR(da, "Error decoding Dolby Atmos.\n");
++            priv->atmos_errors++;
++            tigerest_atmos_reset(priv->atmos);
++            count = 0;
++        } else if (!silent) {
++            priv->atmos_errors = 0;
++        }
++    } else {
++        tigerest_atmos_reset(priv->atmos);
++    }
++    if (count && start < -held) { // given already
++        sound += (-held - start) * TIGEREST_ATMOS_CHANNELS;
++        count += start + held;
++        start = -held;
++    }
++    count = MPMIN(count, size - start);
++    if (count <= 0) {
++        start = size;
++        count = 0;
++    }
++    int end = whole || !count ? size : start + count;
++
++    float *out;
++    struct mp_aframe *frame = atmos_allocate(priv, held + end, &out);
++    if (!frame) {
++        atmos_stop(priv);
++        return plain;
++    }
++    int before = MPMIN(start, 0) + held;
++    if (before > 0)
++        atmos_fill_held(priv, out, before);
++    out += held * TIGEREST_ATMOS_CHANNELS;
++    // Behind libavcodec's sound it fades in: the channels at the sides have
++    // another phase in the 5.1.
++    int fade = start > 0 ? MPMIN(count, TIGEREST_ATMOS_RATE / 200) : 0;
++    atmos_fill(out, plain, 0, MPMIN(start, end) + fade);
++    float *to = out + start * TIGEREST_ATMOS_CHANNELS;
++    for (int n = 0; n < fade * TIGEREST_ATMOS_CHANNELS; n++)
++        to[n] += (sound[n] - to[n]) * (n / TIGEREST_ATMOS_CHANNELS) / fade;
++    fade *= TIGEREST_ATMOS_CHANNELS;
++    memcpy(to + fade, sound + fade, (count * TIGEREST_ATMOS_CHANNELS - fade) * sizeof(float));
++    atmos_fill(out + (start + count) * TIGEREST_ATMOS_CHANNELS, plain, start + count, end - start - count);
++    double pts = mp_aframe_get_pts(plain);
++    mp_aframe_set_pts(frame, pts == MP_NOPTS_VALUE ? pts : pts - held / (double)TIGEREST_ATMOS_RATE);
++
++    TA_FREEP(&priv->atmos_last);
++    priv->atmos_last = plain;
++    priv->atmos_held = size - end;
++    if (priv->atmos_held) // it ends in the system's sound then
++        memcpy(priv->atmos_end, sound + (count - 1) * TIGEREST_ATMOS_CHANNELS, sizeof(priv->atmos_end));
++    if (priv->atmos_errors >= 5) {
++        MP_WARN(da, "Going on without Dolby Atmos.\n");
++        atmos_stop(priv);
++        priv->atmos_wanted = false;
++    }
++    return frame;
++}
++
++// What is still held back when no packet follows.
++static struct mp_aframe *atmos_rest(struct priv *priv)
++{
++    int held = priv->atmos_held;
++    float *out;
++    struct mp_aframe *frame = held > 0 ? atmos_allocate(priv, held, &out) : NULL;
++    if (frame) {
++        atmos_fill_held(priv, out, held);
++        if (priv->next_pts != MP_NOPTS_VALUE)
++            mp_aframe_set_pts(frame, priv->next_pts - held / (double)TIGEREST_ATMOS_RATE);
++    }
++    priv->atmos_held = 0;
++    return frame;
++}
++#endif
++
+ static bool init(struct mp_filter *da, struct mp_codec_params *codec,
+                  const char *decoder)
+ {
+@@ -148,6 +411,21 @@ static bool init(struct mp_filter *da, struct mp_codec_params *codec,
+ 
+     ctx->next_pts = MP_NOPTS_VALUE;
+ 
++#if HAVE_TIGEREST_ATMOS
++    // A layout or a device of the user's own choice keeps the 5.1 decoder, and
++    // so does the compression of loud sound, which only libavcodec can do.
++    ctx->atmos_wanted = opts->atmos && lavc_codec->id == AV_CODEC_ID_EAC3 &&
++                        !mpopts->audio_output_channels.num_chmaps &&
++                        !mpopts->audio_exclusive && !ctx->force_channel_map.num &&
++                        opts->ac3drc <= 0;
++    if (ctx->atmos_wanted) {
++        ctx->atmos_packet = av_packet_alloc();
++        MP_HANDLE_OOM(ctx->atmos_packet);
++        ctx->atmos_samples = talloc_array(ctx, float, TIGEREST_ATMOS_CAPACITY * TIGEREST_ATMOS_CHANNELS);
++        ctx->atmos_wait = tigerest_atmos_wake(atmos_ready, da);
++    }
++#endif
++
+     return true;
+ }
+ 
+@@ -155,6 +433,11 @@ static void ad_lavc_destroy(struct mp_filter *da)
+ {
+     struct priv *ctx = da->priv;
+ 
++#if HAVE_TIGEREST_ATMOS
++    tigerest_atmos_forget(ctx->atmos_wait);
++    atmos_stop(ctx);
++    av_packet_free(&ctx->atmos_packet);
++#endif
+     avcodec_free_context(&ctx->avctx);
+     av_frame_free(&ctx->avframe);
+     mp_free_av_packet(&ctx->avpkt);
+@@ -164,6 +447,13 @@ static void ad_lavc_reset(struct mp_filter *da)
+ {
+     struct priv *ctx = da->priv;
+ 
++#if HAVE_TIGEREST_ATMOS
++    if (ctx->atmos)
++        tigerest_atmos_reset(ctx->atmos);
++    TA_FREEP(&ctx->atmos_last);
++    ctx->atmos_held = 0;
++    ctx->atmos_errors = 0;
++#endif
+     avcodec_flush_buffers(ctx->avctx);
+     ctx->skip_samples = 0;
+     ctx->trim_samples = 0;
+@@ -188,6 +478,13 @@ static int send_packet(struct mp_filter *da, struct demux_packet *mpkt)
+     int ret = avcodec_send_packet(avctx, mpkt ? priv->avpkt : NULL);
+     if (ret < 0)
+         MP_ERR(da, "Error decoding audio.\n");
++#if HAVE_TIGEREST_ATMOS
++    if (priv->atmos_wanted) {
++        av_packet_unref(priv->atmos_packet);
++        if (mpkt && ret >= 0 && av_packet_ref(priv->atmos_packet, priv->avpkt) < 0)
++            av_packet_unref(priv->atmos_packet);
++    }
++#endif
+     return ret;
+ }
+ 
+@@ -198,6 +495,16 @@ static int receive_frame(struct mp_filter *da, struct mp_frame *out)
+ 
+     int ret = avcodec_receive_frame(avctx, priv->avframe);
+ 
++#if HAVE_TIGEREST_ATMOS
++    if (ret == AVERROR_EOF && priv->atmos_held) {
++        struct mp_aframe *rest = atmos_rest(priv);
++        if (rest) {
++            *out = MAKE_FRAME(MP_FRAME_AUDIO, rest);
++            return 0; // asked again, libavcodec still says that it has ended
++        }
++    }
++#endif
++
+     if (ret == AVERROR_EOF) {
+         // If flushing was initialized earlier and has ended now, make it start
+         // over in case we get new packets at some point in the future.
+@@ -231,6 +538,10 @@ static int receive_frame(struct mp_filter *da, struct mp_frame *out)
+     if (out_pts == MP_NOPTS_VALUE)
+         out_pts = priv->next_pts;
+     mp_aframe_set_pts(mpframe, out_pts);
++#if HAVE_TIGEREST_ATMOS
++    // Time stamps in milliseconds are off by less than one of them.
++    bool follows = priv->next_pts != MP_NOPTS_VALUE && fabs(out_pts - priv->next_pts) < 0.005;
++#endif
+ 
+     priv->next_pts = mp_aframe_end_pts(mpframe);
+ 
+@@ -242,6 +553,15 @@ static int receive_frame(struct mp_filter *da, struct mp_frame *out)
+         priv->trim_samples += AV_RL32(d + 4);
+     }
+ 
++#if HAVE_TIGEREST_ATMOS
++    if (priv->atmos_wanted) {
++        mpframe = atmos_mix(da, mpframe, follows, priv->trim_samples > 0);
++        av_packet_unref(priv->atmos_packet);
++        if (priv->atmos)
++            priv->codec->channels = atmos_channels;
++    }
++#endif
++
+     if (!priv->preroll_done) {
+         // Skip only if this isn't already handled by AV_FRAME_DATA_SKIP_SAMPLES.
+         if (!priv->skip_samples)
+@@ -278,6 +598,19 @@ static void ad_lavc_process(struct mp_filter *ad)
+ {
+     struct priv *priv = ad->priv;
+ 
++#if HAVE_TIGEREST_ATMOS
++    if (priv->atmos_wait) {
++        if (tigerest_atmos_waking())
++            return; // atmos_ready() calls again
++        tigerest_atmos_forget(priv->atmos_wait);
++        priv->atmos_wait = NULL;
++    }
++    if (priv->atmos_wanted && !priv->atmos && !tigerest_atmos_available()) {
++        MP_WARN(ad, "The system has no decoder for Dolby Atmos.\n");
++        priv->atmos_wanted = false;
++    }
++#endif
++
+     lavc_process(ad, &priv->state, send_packet, receive_frame);
+ }
+ 
+diff --git a/audio/out/ao.c b/audio/out/ao.c
+index 4e5e9e3..fe93888 100644
+--- a/audio/out/ao.c
++++ b/audio/out/ao.c
+@@ -304,7 +304,7 @@ struct ao *ao_init_best(struct mpv_global *global,
+     for (int n = 0; opts->audio_driver_list && opts->audio_driver_list[n].name; n++)
+         MP_TARRAY_APPEND(tmp, ao_list, ao_num, opts->audio_driver_list[n]);
+ 
+-    bool forced_dev = false;
++    bool forced_dev = false, same_dev = false;
+     char *pref_ao, *pref_dev;
+     split_ao_device(tmp, opts->audio_device, &pref_ao, &pref_dev);
+     if (!ao_num && pref_ao) {
+@@ -332,6 +332,24 @@ struct ao *ao_init_best(struct mpv_global *global,
+         }
+     }
+ 
++#if HAVE_TIGEREST_ATMOS && HAVE_COREAUDIO && HAVE_AVFOUNDATION
++    // Tigerest: only AVFoundation plays sound from above, as spatial audio or
++    // folded into the speakers there are. Other sound goes to it when coreaudio
++    // refuses a chosen device, as it does without one. The device stays the same.
++    bool above = mp_chmap_equals(&channels, &(const struct mp_chmap)
++        MP_CHMAP12(FL, FR, FC, LFE, BL, BR, SL, SR, TFL, TFR, TBL, TBR));
++    for (int n = 0; n < ao_num && (above || forced_dev); n++) {
++        if (strcmp(ao_list[n].name, "avfoundation") == 0)
++            break;
++        if (strcmp(ao_list[n].name, "coreaudio") == 0) {
++            MP_TARRAY_INSERT_AT(tmp, ao_list, ao_num, above ? n : n + 1,
++                (struct m_obj_settings){.name = "avfoundation"});
++            same_dev = true;
++            break;
++        }
++    }
++#endif
++
+     if (init_flags & AO_INIT_NULL_FALLBACK) {
+         MP_TARRAY_APPEND(tmp, ao_list, ao_num,
+             (struct m_obj_settings){.name = "null"});
+@@ -342,7 +360,10 @@ struct ao *ao_init_best(struct mpv_global *global,
+         bool probing = n + 1 != ao_num;
+         mp_verbose(log, "Trying audio driver '%s'\n", entry->name);
+         char *dev = NULL;
+-        if (pref_ao && pref_dev && strcmp(entry->name, pref_ao) == 0) {
++        if (pref_ao && pref_dev && (strcmp(entry->name, pref_ao) == 0 ||
++            (same_dev && strcmp(pref_ao, "coreaudio") == 0 &&
++             strcmp(entry->name, "avfoundation") == 0)))
++        {
+             dev = pref_dev;
+             mp_verbose(log, "Using preferred device '%s'\n", dev);
+         }
+@@ -352,7 +373,7 @@ struct ao *ao_init_best(struct mpv_global *global,
+             break;
+         if (!probing)
+             mp_err(log, "Failed to initialize audio driver '%s'\n", entry->name);
+-        if (dev && forced_dev) {
++        if (dev && forced_dev && !same_dev) {
+             mp_err(log, "This audio driver/device was forced with the "
+                         "--audio-device option.\nTry unsetting it.\n");
+         }
+diff --git a/audio/out/ao_avfoundation.m b/audio/out/ao_avfoundation.m
+index 09f3ef0..8ee67e1 100644
+--- a/audio/out/ao_avfoundation.m
++++ b/audio/out/ao_avfoundation.m
+@@ -18,6 +18,9 @@
+ #include "ao.h"
+ #include "audio/format.h"
+ #include "audio/out/ao_coreaudio_chmap.h"
++#if HAVE_TIGEREST_ATMOS && HAVE_COREAUDIO
++#include "audio/out/ao_coreaudio_properties.h"
++#endif
+ #include "audio/out/ao_coreaudio_utils.h"
+ #include "common/common.h"
+ #include "common/msg.h"
+@@ -36,6 +39,9 @@ @interface AVObserver : NSObject {
+     struct ao *ao;
+ }
+ - (void)handleRestartNotification:(NSNotification*)notification;
++#if HAVE_TIGEREST_ATMOS
++- (void)close;
++#endif
+ @end
+ 
+ struct priv {
+@@ -45,6 +51,12 @@ - (void)handleRestartNotification:(NSNotification*)notification;
+     CMAudioFormatDescriptionRef format_description;
+     AVObserver *observer;
+     int64_t end_time_av;
++#if HAVE_TIGEREST_ATMOS
++    dispatch_source_t rest;     // asks for sound again after a pause in asking
++    bool paused;                // or not started
++    bool emptied;               // during the pause: it goes on with new sound
++    int64_t born;
++#endif
+ };
+ 
+ static int64_t CMTimeGetNanoseconds(CMTime time)
+@@ -58,7 +70,54 @@ static CMTime CMTimeFromNanoseconds(int64_t time)
+     return CMTimeMake(time, 1000000000);
+ }
+ 
+-static void feed(struct ao *ao)
++#if HAVE_TIGEREST_ATMOS
++// Tigerest: the renderer takes nearly two seconds of sound in advance, and mute,
++// volume and speed act on what it has not taken yet. The Mac's own speakers and
++// those on a cable need a third of a second, Bluetooth more than that; AirPlay,
++// and what we do not know, keeps all it asks for. 0: no limit. Asked each time,
++// as the system's default device may be another one by now.
++static int64_t advance(struct ao *ao)
++{
++#if HAVE_COREAUDIO
++    AudioDeviceID device = kAudioObjectUnknown;
++    uint32_t transport = 0;
++    if (ao->device && ao->device[0]) {
++        CFStringRef uid = cfstr_from_cstr(ao->device);
++        uint32_t size = sizeof(device);
++        AudioObjectGetPropertyData(kAudioObjectSystemObject, &(AudioObjectPropertyAddress) {
++            kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain
++        }, sizeof(uid), &uid, &size, &device);
++        CFRelease(uid);
++    } else {
++        CA_GET(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, &device);
++    }
++    if (device == kAudioObjectUnknown ||
++        CA_GET(device, kAudioDevicePropertyTransportType, &transport) != noErr)
++        return 0;
++    switch (transport) {
++    case kAudioDeviceTransportTypeBuiltIn:
++    case kAudioDeviceTransportTypeUSB:
++    case kAudioDeviceTransportTypeHDMI:
++    case kAudioDeviceTransportTypeDisplayPort:
++    case kAudioDeviceTransportTypeThunderbolt:
++        return MP_TIME_MS_TO_NS(300);
++    case kAudioDeviceTransportTypeBluetooth:
++    case kAudioDeviceTransportTypeBluetoothLE:
++        return MP_TIME_MS_TO_NS(800);
++    }
++#endif
++    return 0;
++}
++
++static void rest(struct priv *p, int64_t time)
++{
++    [p->renderer stopRequestingMediaData];
++    dispatch_source_set_timer(p->rest, dispatch_time(DISPATCH_TIME_NOW, time),
++                              DISPATCH_TIME_FOREVER, MP_TIME_MS_TO_NS(2));
++}
++#endif
++
++static int feed(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+     int samplerate = ao->samplerate;
+@@ -83,6 +142,7 @@ static void feed(struct ao *ao)
+         ao_stop_streaming(ao);
+     }
+     if (real_sample_count == 0) {
++        real_sample_count = eof ? -1 : 0;
+         goto finish;
+     }
+ 
+@@ -138,25 +198,52 @@ static void feed(struct ao *ao)
+     if (data[0]) CFAllocatorDeallocate(NULL, data[0]);
+     if (block_buffer) CFRelease(block_buffer);
+     if (sample_buffer) CFRelease(sample_buffer);
++    return real_sample_count;
+ }
+ 
+-static void start(struct ao *ao)
++static void request(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+ 
+-    p->end_time_av = -1;
+-    [p->synchronizer setRate:1];
+     [p->renderer requestMediaDataWhenReadyOnQueue:p->queue usingBlock:^{
++#if HAVE_TIGEREST_ATMOS
++        int64_t limit = advance(ao);
++        int64_t over = p->end_time_av - CMTimeGetNanoseconds([p->synchronizer currentTime]) - limit;
++        if (limit && over > 0) {
++            rest(p, over + MP_TIME_MS_TO_NS(5));
++            return;
++        }
++        // Without this it asks again at once, for as long as there is nothing.
++        if (feed(ao) == 0)
++            rest(p, MP_TIME_MS_TO_NS(10));
++#else
+         feed(ao);
++#endif
+     }];
+ }
+ 
++static void start(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    p->end_time_av = -1;
++#if HAVE_TIGEREST_ATMOS
++    p->paused = p->emptied = false;
++#endif
++    [p->synchronizer setRate:1];
++    request(ao);
++}
++
+ static void stop(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+ 
+     dispatch_sync(p->queue, ^{
+         [p->renderer stopRequestingMediaData];
++#if HAVE_TIGEREST_ATMOS
++        dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
++        p->paused = true;
++#endif
+         [p->renderer flush];
+         [p->synchronizer setRate:0];
+     });
+@@ -166,11 +253,28 @@ static bool set_pause(struct ao *ao, bool paused)
+ {
+     struct priv *p = ao->priv;
+ 
++#if HAVE_TIGEREST_ATMOS
++    // Nothing is asked for in a pause: mpv has nothing to give.
++    dispatch_sync(p->queue, ^{
++        p->paused = paused;
++        if (paused) {
++            [p->renderer stopRequestingMediaData];
++            dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
++        } else {
++            if (p->emptied)
++                p->end_time_av = -1;
++            p->emptied = false;
++            request(ao);
++        }
++        [p->synchronizer setRate:!paused];
++    });
++#else
+     if (paused) {
+         [p->synchronizer setRate:0];
+     } else {
+         [p->synchronizer setRate:1];
+     }
++#endif
+ 
+     return true;
+ }
+@@ -205,13 +309,47 @@ - (instancetype)initWithAO:(struct ao*)_ao {
+     }
+     return self;
+ }
++#if HAVE_TIGEREST_ATMOS
++// The system calls on a queue of its own, perhaps while the output is closed.
++- (void)close {
++    @synchronized(self) {
++        ao = NULL;
++    }
++}
+ - (void)handleRestartNotification:(NSNotification*)notification {
++    @synchronized(self) {
++        if (ao)
++            [self restart:notification];
++    }
++}
++- (void)restart:(NSNotification*)notification {
++#else
++- (void)handleRestartNotification:(NSNotification*)notification {
++#endif
+     char *name = cfstr_get_cstr((CFStringRef)notification.name);
+     MP_WARN(ao, "restarting due to system notification; this will cause desync\n");
+     MP_VERBOSE(ao, "notification name: %s\n", name);
+     talloc_free(name);
++#if HAVE_TIGEREST_ATMOS
++    struct priv *p = ao->priv;
++    bool rests = p->paused;
++    // mpv opens the output again and goes on where it was. Not over and over,
++    // should the new output send such a notice as well; and not in a pause: on
++    // an iPhone it would stop the music of another app.
++    if (!rests && mp_time_ns() - p->born > MP_TIME_S_TO_NS(2)) {
++        ao_request_reload(ao);
++        return;
++    }
++    stop(ao);
++    // A pause stays one: with the clock running it would ask for sound without end.
++    if (rests)
++        p->emptied = true;
++    else
++        start(ao);
++#else
+     stop(ao);
+     start(ao);
++#endif
+ }
+ @end
+ 
+@@ -278,8 +416,28 @@ static int init(struct ao *ao)
+     AudioStreamBasicDescription asbd;
+     ca_fill_asbd(ao, &asbd);
+     size_t layout_size;
++#if HAVE_TIGEREST_ATMOS
++    // Tigerest: the 7.1.4 of a Dolby Atmos track goes out under Apple's own
++    // name for it, which has the sides before the back; mpv changes the order.
++    // It has other labels for the two speakers above the back.
++    bool atmos = mp_chmap_equals(&ao->channels, &(const struct mp_chmap)
++        MP_CHMAP12(FL, FR, FC, LFE, BL, BR, SL, SR, TFL, TFR, TBL, TBR));
++    if (atmos) {
++        ao->channels = (struct mp_chmap)
++            MP_CHMAP12(FL, FR, FC, LFE, SL, SR, BL, BR, TFL, TFR, TBL, TBR);
++    }
++#endif
++
+     layout = ca_get_acl(ao, &layout_size);
+ 
++#if HAVE_TIGEREST_ATMOS
++    if (atmos) {
++        layout->mChannelLayoutTag = kAudioChannelLayoutTag_Atmos_7_1_4;
++        layout->mNumberChannelDescriptions = 0;
++        layout_size = sizeof(AudioChannelLayout);
++    }
++#endif
++
+     OSStatus err;
+     if ((err = CMAudioFormatDescriptionCreate(
+         NULL,
+@@ -300,6 +458,19 @@ static int init(struct ao *ao)
+ 
+     // AVSampleBufferAudioRenderer read ahead aggressively
+     ao->device_buffer = ao->samplerate * 2;
++#if HAVE_TIGEREST_ATMOS
++    if (advance(ao))
++        ao->device_buffer = ao->samplerate / 2; // of mpv's own, for when it is busy
++    p->born = mp_time_ns();
++    p->paused = true; // until it is started
++    p->rest = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, p->queue);
++    dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
++    dispatch_source_set_event_handler(p->rest, ^{
++        if (!p->paused)
++            request(ao);
++    });
++    dispatch_resume(p->rest);
++#endif
+ 
+     p->observer = [[AVObserver alloc] initWithAO:ao];
+     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+@@ -333,14 +504,24 @@ static void uninit(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+ 
++#if HAVE_TIGEREST_ATMOS
++    [[NSNotificationCenter defaultCenter] removeObserver:p->observer];
++    [p->observer close];
++    dispatch_sync(p->queue, ^{ dispatch_source_cancel(p->rest); });
++#endif
+     stop(ao);
+ 
++#if HAVE_TIGEREST_ATMOS
++    dispatch_release(p->rest);
++#endif
+     [p->renderer release];
+     [p->synchronizer release];
+     dispatch_release(p->queue);
+     CFRelease(p->format_description);
+ 
++#if !HAVE_TIGEREST_ATMOS
+     [[NSNotificationCenter defaultCenter] removeObserver:p->observer];
++#endif
+     [p->observer release];
+ 
+ #if TARGET_OS_IPHONE
+diff --git a/meson.build b/meson.build
+index 02ef1b0..55b1b04 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1531,6 +1531,16 @@ if features['tigerest-vtfi']
+     sources += files('video/filter/vf_tigerest_vtfi.c', 'video/filter/TigerestVTInterpolator.m')
+ endif
+ 
++# Tigerest: Dolby Atmos with the system's decoder (audio/decode/ad_lavc.c).
++# The build script copies apple/NativeAtmos into audio/decode.
++tigerest_atmos = dependency('appleframeworks', modules: ['AVFoundation', 'AudioToolbox', 'CoreAudio', 'Foundation'],
++                            required: false)
++features += {'tigerest-atmos': features['avfoundation'] and tigerest_atmos.found()}
++if features['tigerest-atmos']
++    dependencies += tigerest_atmos
++    sources += files('audio/decode/TigerestAtmos.m')
++endif
++
+ 
+ # macOS features
+ macos_sdk_version_py = ''
