@@ -151,9 +151,9 @@ function make_danmaku_request_args(method, url, headers, body)
     url = resolve_managed_api_url(url)
     local notice = mapping_rate_limit_message(url:match('^https?://[^/]+'))
     if notice then show_message(notice, 5); return nil, notice end
+    local user = managed_user_header(url)
     local args = {
         "curl",
-        "-L",
         "--connect-timeout", "5",
         "--max-time", "20",
         "-X",
@@ -168,6 +168,8 @@ function make_danmaku_request_args(method, url, headers, body)
         table.insert(args, '-H')
         table.insert(args, header)
     end
+    -- curl takes headers of ours along to wherever it is sent: with the user in them it goes nowhere else.
+    if user then table.insert(args, '-H'); table.insert(args, user) else table.insert(args, 2, '-L') end
 
     if headers then
         for k, v in pairs(headers) do

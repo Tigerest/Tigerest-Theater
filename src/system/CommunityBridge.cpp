@@ -71,7 +71,10 @@ bool restrictFile(const QString& path) {
 }
 }
 
-CommunityBridge::CommunityBridge(QObject* parent,const QString& origin):QObject(parent),m_origin(origin),m_network(this) {}
+CommunityBridge::CommunityBridge(QObject* parent,const QString& origin):QObject(parent),m_origin(origin),m_network(this) {
+  m_userEnds.setSingleShot(true);
+  connect(&m_userEnds,&QTimer::timeout,this,[this]{setUser({},0);});
+}
 QVariantMap CommunityBridge::clientHeaders(){
   // Printable ASCII only; these name the build, never a device or a person.
   const auto clean=[](QString value,int limit){value.remove(QRegularExpression("[^\\x20-\\x7e]"));return value.trimmed().left(limit);};
@@ -266,5 +269,23 @@ void CommunityBridge::refreshMappingAuth(){
   }
   bytes.fill(0);emit mappingAuthChanged(mappingAuthFile(),authGeneration());
 }
+void CommunityBridge::setUser(const QString& token,double until){
+  const bool had=m_userFile!=nullptr;
+  m_userEnds.stop();m_userFile.reset();
+  const double left=until-double(QDateTime::currentMSecsSinceEpoch());
+  if(left>0&&ProfileManager::Get().hasActiveProfile()&&QRegularExpression("\\A[A-Za-z0-9._~+/-]{1,4000}={0,2}\\z").match(token).hasMatch()){
+    const auto directory=ProfileManager::activeProfile().dataDir("private");QDir().mkpath(directory);
+    // One that a crash has left behind.
+    for(const auto& name:QDir(directory).entryList({"danmaku-user-*.headers"},QDir::Files))QFile::remove(directory+"/"+name);
+    auto file=std::make_unique<QTemporaryFile>(directory+"/danmaku-user-XXXXXX.headers");
+    if(file->open()&&restrictFile(file->fileName())){
+      auto bytes=("X-Tigerest-User-Token: "+token+"\r\n").toLatin1();
+      if(file->write(bytes)==bytes.size()&&file->flush()){file->close();m_userFile=std::move(file);m_userEnds.start(int(qMin(left,86400000.)));}
+      bytes.fill(0);
+    }
+  }
+  if(had||m_userFile)emit userAuthChanged(userAuthFile());
+}
+QString CommunityBridge::userAuthFile()const{return m_userFile?m_userFile->fileName():QString();}
 QString CommunityBridge::mappingAuthFile()const{return m_authFile?m_authFile->fileName():QString();}
 QString CommunityBridge::authGeneration()const{return (m_legacyAuth?QStringLiteral("legacy:"):QString())+QString::number(m_generation);}

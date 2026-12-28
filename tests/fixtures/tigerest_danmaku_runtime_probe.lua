@@ -281,6 +281,110 @@ function cases.api_requests_have_connection_and_total_deadlines()
     for i,v in ipairs(args) do if v=='--connect-timeout' then connection=tonumber(args[i+1]) elseif v=='--max-time' then total=tonumber(args[i+1]) end end
     assert(connection and connection<=5 and total and total<=20,'Legacy API subprocess must have bounded connection and total duration')
 end
+local OURS, USER = 'https://nas.tigerest.top:18446', '/private/danmaku-user-AbCdEf.headers'
+local function sign_in(s, path, contents)
+    s.files = s.files or {}
+    s.files[path or USER] = contents or 'X-Tigerest-User-Token: tga_fixture-secret.1\r\n'
+    s.props['user-data/tigerest/danmaku/user-auth-file'] = path or USER
+    s.env.io = setmetatable({open=function(name)
+        local text = s.files[name]
+        return text and {read=function() return text end, close=function() end} or nil
+    end}, {__index=io})
+end
+-- Which user a command names, after a look that nothing in it tells the token.
+local function named(args)
+    local found
+    for i, value in ipairs(args) do
+        assert(not tostring(value):find('tga_', 1, true), 'The token is on the command line')
+        if value:find('danmaku-user-', 1, true) then
+            assert(args[i - 1] == '-H' or args[i - 1] == '--header', 'The file is not given as a header')
+            found = value
+        end
+    end
+    return found
+end
+local function has(args, flag) for _, value in ipairs(args) do if value == flag then return true end end return false end
+function cases.danmaku_requests_name_who_has_signed_in_to_our_service_only()
+    local s = sandbox(true, true)
+    local url = OURS .. '/api/v2/search/anime?keyword=x'
+    local before = s.env.make_danmaku_request_args('GET', url)
+    assert(not named(before) and has(before, '-L'), 'Nobody has signed in: the request is as it was')
+    sign_in(s)
+    local args = s.env.make_danmaku_request_args('GET', url)
+    assert(named(args) == '@' .. USER, 'A signed-in user goes with the request')
+    assert(not has(args, '-L') and not has(args, '--location'), 'With a user in it a request is sent nowhere else')
+    for _, other in ipairs({'https://danmaku.example.test/api/v2/search/anime', 'https://nas.tigerest.top:18446.example.test/api/v2/x',
+        'http://nas.tigerest.top/api/v2/x', 'https://dandan.example.test/api/v2/match'}) do
+        local foreign = s.env.make_danmaku_request_args('GET', other)
+        assert(not named(foreign) and has(foreign, '-L'), 'Another service must not hear of the user: ' .. other)
+    end
+    for _, bad in ipairs({'', 'Authorization: Bearer tga_x\r\n', 'X-Tigerest-User-Token: tga_x\r\nX-Other: y\r\n', 'X-Tigerest-User-Token: a b\r\n'}) do
+        sign_in(s, USER, bad)
+        assert(not named(s.env.make_danmaku_request_args('GET', url)), 'A file that is not one header is not sent: ' .. bad)
+    end
+    sign_in(s, '/private/other.headers')
+    assert(not named(s.env.make_danmaku_request_args('GET', url)), 'Only the file of the user is taken')
+    s.props['user-data/tigerest/danmaku/user-auth-file'] = ''
+    assert(not named(s.env.make_danmaku_request_args('GET', url)), 'Signed out')
+end
+function cases.a_refused_session_costs_no_comments()
+    for _, case in ipairs({{401, {errorCode='AUTH_INVALID'}}, {503, {errorCode='AUTH_UNAVAILABLE'}}, {0, nil, 26}}) do
+        local s = sandbox(true, true)
+        sign_in(s)
+        comment_request(s)
+        assert(#s.requests == 1 and named(s.request_args[1]) == '@' .. USER, 'The comments are asked for with the user')
+        http_reply(s, 1, case[1], case[2], nil, case[3])
+        assert(#s.requests == 2 and not named(s.request_args[2]), 'Refused: at once the same without the user')
+        http_reply(s, 2, 200, {count=1, comments={{p='10,1,16777215', m='KEPT'}}})
+        assert(s.env.COMMENTS and #s.env.COMMENTS == 1, 'The comments are there')
+        local again = named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1'))
+        if case[1] ~= 503 then
+            assert(not again, 'A token that was refused is not shown again')
+            sign_in(s, '/private/danmaku-user-Second.headers')
+            assert(named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'but the next one is')
+        elseif case[1] == 503 then
+            assert(not again, 'The service of the accounts is left alone for a minute')
+            s.advance(61)
+            assert(named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'and then asked again')
+        end
+    end
+end
+function cases.other_failures_are_not_the_users()
+    local s = sandbox(true, true)
+    sign_in(s)
+    comment_request(s)
+    http_reply(s, 1, 503, {})
+    assert(#s.requests == 1, 'A service that is down is asked again after its second')
+    s.advance(1.1)
+    assert(#s.requests == 2 and named(s.request_args[2]), 'and with the user, whom nobody refused')
+    http_reply(s, 2, 404, {errorCode='NOT_FOUND'})
+    assert(#s.requests == 2 and named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'nor by an answer of 404')
+    -- 401 with and without the user: it is about something else, and the user stays.
+    s = sandbox(true, true); sign_in(s); comment_request(s)
+    http_reply(s, 1, 401, {}); http_reply(s, 2, 401, {})
+    assert(#s.requests == 2 and named(s.env.make_danmaku_request_args('GET', OURS .. '/api/v2/bangumi/1')), 'Refused either way: not because of the user')
+end
+function cases.searches_and_mappings_name_the_user_too()
+    local s = sandbox(true, true)
+    sign_in(s)
+    s.emit('file-loaded')
+    assert(named(s.request_args[1]) and s.request_args[1][#s.request_args[1]]:find('/api/tigerest/v1/danmaku', 1, true), 'The shared mapping is asked for with the user')
+    http_reply(s, 1, 401, {success=false, errorCode='AUTH_INVALID'})
+    assert(#s.requests == 2 and not named(s.request_args[2]), 'and once more without')
+    http_reply(s, 2, 200, {success=true, matched=false})
+    assert(#s.requests == 3 and not named(s.request_args[3]), 'The search that follows leaves out who was refused')
+    -- A search tells no status, only its body.
+    s = sandbox(true, true)
+    sign_in(s)
+    s.env.uosc_available = true
+    s.env.update_menu_uosc = function(_,_,items) return require('mp.utils').format_json({items=items}) end
+    s.env.get_animes('Fixture series')
+    assert(named(s.request_args[1]) and not has(s.request_args[1], '--include'), 'A search names the user')
+    s.respond(1, {success=false, errorCode='AUTH_INVALID', errorMessage='x'})
+    assert(#s.requests == 2 and not named(s.request_args[2]), 'refused: once more without')
+    s.respond(2, {animes={{animeTitle='Work A catalog', bangumiId='tmdb-11'}}})
+    assert(tostring(s.env.latest_menu_anime):find('Work A catalog', 1, true) and not s.env.is_async_running(), 'and it finds what there is')
+end
 function cases.manual_selection_wins_over_delayed_shared_hit()
     local s = sandbox(true, true)
     s.emit('file-loaded')

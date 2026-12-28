@@ -25,9 +25,9 @@
             this.listeners=new Set();this.profileListeners=new Set();
             this.bridge=new window.TigerestCommunityBridge(window.api?.system||window.tigerestAndroidApi?.system);
             this.session=new window.TigerestCommunitySession({transport:this.bridge.transport,store:this.bridge.store,
-                onTrust:session=>{window.TigerestCommunityClient.setTrustedServer(this.session?.caps?.embyExchangeServerId||'');this.mappingSession(session);},onChange:()=>this.identityChanged()});
+                onTrust:session=>{window.TigerestCommunityClient.setTrustedServer(this.session?.caps?.embyExchangeServerId||'');this.mappingSession(session);},onChange:()=>{this.identityChanged();this.tellUser();}});
             if(window.TigerestCommunityAvatar)this.avatars=new window.TigerestCommunityAvatar({session:this.session,sourceAvatar:(emby,options)=>this.bridge.sourceAvatar(emby,options)});
-            window.TigerestCommunityClient.setTrustedServer('');this.sync();
+            window.TigerestCommunityClient.setTrustedServer('');this.tellUser();this.sync();
             // Jellyfin's web client dispatches its own pagehide from view elements;
             // only the browser's pagehide for the document ends this page.
             const leave=event=>{if(!event.isTrusted||(event.target!==document&&event.target!==window))return;window.removeEventListener('pagehide',leave);this.session.setSession(null);};
@@ -41,6 +41,15 @@
             for(const listener of this.profileListeners)listener(author);
             return author;
         }
+        // Who asks for the danmaku, for the requests that native code makes to our own service. Nobody: ''.
+        tellUser(){
+            const tokens=this.session.tokens,token=tokens?.accessToken||'';
+            if(token===this.toldUser)return;
+            this.toldUser=token;
+            Promise.resolve(this.bridge.setUser?.(token,token?Date.parse(tokens.expiresAt):0)).catch(()=>{if(this.toldUser===token)this.toldUser=null;});
+        }
+        // A film begins: the session is renewed in time for its danmaku. Nothing waits for it.
+        keepUser(){return typeof this.bridge.system?.communitySetUser==='function'?this.session.keep().catch(()=>false):Promise.resolve(false);}
         identityChanged(){
             const identity=JSON.stringify([this.session.fingerprint,this.session.tokens?.author?.id||null]);
             if(identity===this.identity)return;
@@ -232,5 +241,6 @@
             }}
         }
     }
-    window.TigerestCommunityAccount={get(connectionManager){if(!singleton)singleton=new Account(connectionManager);return singleton;}};
+    window.TigerestCommunityAccount={get(connectionManager){if(!singleton)singleton=new Account(connectionManager);return singleton;},
+        get current(){return singleton||null;}};
 })();

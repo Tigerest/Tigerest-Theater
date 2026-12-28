@@ -67,8 +67,10 @@ public:
   Q_INVOKABLE void communityCancel(const QString& id);
   Q_INVOKABLE QVariantMap communityCredential(const QString& operation, const QString& key, const QString& value);
   Q_INVOKABLE bool communitySetEmbySession(const QVariantMap& session);
+  Q_INVOKABLE bool communitySetUser(const QString& token, double until);
   Q_SIGNAL void communityResponse(const QString& id, const QVariantMap& result);
   QString communityMappingAuthFile() const;
+  QString communityUserAuthFile() const;
   QString communityAuthGeneration() const;
   Q_INVOKABLE bool setReportDiagnosticsScope(const QString& key);
   Q_INVOKABLE QVariantMap collectReportDiagnostics() const;

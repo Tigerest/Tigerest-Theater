@@ -43,6 +43,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         .followRedirects(false).followSslRedirects(false).build()
     private val privateConfiguration = PrivateDanmakuConfiguration(context)
     @Volatile private var mappingAuthorization=MappingAuthorization()
+    private val user = DanmakuUser()
     private val sharedMapping = SharedDanmakuMapping(::mappingRequest,{mappingAuthorization.legacyCredential(privateConfiguration::credential)},sessionHeaders={mappingAuthorization.headers.takeIf{it.isNotEmpty()}})
     private val executor = Executors.newSingleThreadExecutor()
     private val prefs = context.getSharedPreferences("danmaku-sources",Context.MODE_PRIVATE)
@@ -72,8 +73,9 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         val url = origin+path
         val request = Request.Builder().url(url).header("Accept","application/json").header("User-Agent","TigerestTheater Android")
         // Our own service records which client asked; other providers receive nothing.
-        if(SharedDanmakuMapping.trustedOrigin(origin) != null) ClientIdentity.headers().forEach{(name,value)->request.header(name,value)}
-        client.newCall(request.build()).execute().use { response ->
+        val ours = SharedDanmakuMapping.trustedOrigin(origin) != null
+        if(ours) ClientIdentity.headers().forEach{(name,value)->request.header(name,value)}
+        (if(ours) user.execute(client,request.build()) else client.newCall(request.build()).execute()).use { response ->
             if(response.code == 429 && SharedDanmakuMapping.trustedOrigin(origin) != null) {
                 sharedMapping.recordRateLimit(origin,response.header("Retry-After"),errorBody(response))
                 throw IllegalStateException(sharedMapping.rateLimitMessage(origin) ?: "弹幕接口请求过于频繁，请稍后重试")
@@ -92,7 +94,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         // Shared mappings are only ever asked of our own service.
         ClientIdentity.headers().forEach{(name,value)->request.header(name,value)}
         credential?.forEach{(name,value)->request.header(name,value)}
-        mappingClient.newCall(request.build()).execute().use { response ->
+        user.execute(mappingClient,request.build()).use { response ->
             if(response.code != 200) return MappingHttpResponse(response.code,if(response.code == 429) errorBody(response) else "",response.header("Retry-After"))
             val data = response.body
             val bytes = if(data == null) ByteArray(0) else {
@@ -252,6 +254,8 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     @Synchronized fun setMappingSession(headers:Map<String,String>,legacyEligible:Boolean=false){
         requestGeneration.accountChanged();mappingAuthorization=MappingAuthorization(headers.toMap(),legacyEligible)
     }
+    /** The comment account that danmaku are asked for with, until when its token is good. "": nobody. */
+    fun setUser(token: String,until: Long) = user.set(token,until)
     fun importText(id: String,title: String,text: String,token: Long = generation) { add(id,title,DanmakuParser.parse(text),token) }
     fun sourceSnapshot(): JSONArray = JSONArray().also { result -> sources.forEach { result.put(JSONObject().put("id",it.id).put("title",it.title).put("enabled",it.enabled).put("delay",it.delay).put("count",it.comments.size)) } }
     @Synchronized fun sourceSetting(id: String,enabled: Boolean,delay: Double) { require(delay.isFinite() && delay in -3600.0..3600.0) { "偏移要在 -3600 到 3600 秒之间" }; val source = sources.find { it.id == id } ?: throw IllegalArgumentException("弹幕来源不存在"); source.enabled = enabled; source.delay = delay; prefs.edit().putBoolean("enabled:$group:${source.policyId}",enabled).putString("delay:$group:${source.policyId}",delay.toString()).apply(); changed() }

@@ -542,6 +542,7 @@
                 if (options.fullscreen === true) window.api.window.requestPlaybackFullScreen();
             }
 
+            window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
             if (options.fullscreen) {
                 this.loading.show();

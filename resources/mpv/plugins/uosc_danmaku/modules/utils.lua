@@ -481,6 +481,56 @@ function managed_client_headers(url)
     return result
 end
 
+-- Who has signed in to the comments goes with the requests to our own service, whose call records name the user; other
+-- providers never hear of it. The player keeps the token in a private file and publishes that file's path alone, so no
+-- property, command line or log ever holds it. A token that the service refused is not shown to it again.
+local USER_FILE = '^@.*danmaku%-user%-%w+%.headers$'
+local refused_user, user_rests_until = nil, 0
+function managed_user_header(url)
+    local origin = url and url:match('^(https?://[^/]+)')
+    if origin ~= TIGEREST_REMOTE_API and origin ~= TIGEREST_LOCAL_API then return nil end
+    local path = mp.get_property_native('user-data/tigerest/danmaku/user-auth-file')
+    if type(path) ~= 'string' or path == refused_user or user_rests_until > mp.get_time() then return nil end
+    local header = '@' .. path
+    if not header:match(USER_FILE) then return nil end
+    local file = io.open(path, 'rb')
+    if not file then return nil end
+    local contents = file:read(4200) or ''; file:close()
+    if #contents >= 4200 or not contents:match('^X%-Tigerest%-User%-Token: [%w%-%._~%+/=]+\r?\n$') then return nil end
+    return header
+end
+
+-- The same command for nobody in particular. Nil when it names no user.
+function anonymous_command(args)
+    local command, user = {}, nil
+    for _, value in ipairs(args) do
+        if type(value) == 'string' and value:match(USER_FILE) then
+            user = value:sub(2)
+            command[#command] = nil                -- its --header
+        else command[#command + 1] = value end
+    end
+    if user then return command, user end
+end
+
+-- Danmaku are there for everybody: whatever is wrong with the user's session, the request is made once more without it.
+-- code: of curl; 26: the file is gone, somebody has just signed out.
+function user_was_refused(status, body, code)
+    if code == 26 then return 'gone' end
+    if type(body) ~= 'string' or #body > 65536 or (status and status ~= 401 and status ~= 503) then return nil end
+    local name = body:match('"errorCode"%s*:%s*"(AUTH_%u+)"')
+    if name == 'AUTH_INVALID' then return 'invalid' end
+    if name == 'AUTH_UNAVAILABLE' then return 'unavailable' end
+    return status == 401 and 'invalid' or nil
+end
+
+-- answered: the request without the user got something else than the refusal, so it was the user and not another credential.
+function remember_refusal(reason, path, answered)
+    if not answered then return end
+    if reason == 'invalid' or reason == 'gone' then refused_user = path      -- a file that is gone does not come back under its name
+    elseif reason == 'unavailable' then user_rests_until = mp.get_time() + 60 end
+    mp.msg.info('Danmaku: the comment session was not accepted (' .. reason .. '), asked again without it')
+end
+
 -- 将一个逗号分隔的 api_server 字符串解析为有序列表
 function get_api_server_list(api_server_str, meta)
     local want_meta = meta or false
@@ -938,34 +988,49 @@ function call_cmd_async(args, callback)
     -- 标记异步开始
     mark_async_start()
 
-    local abort_signal
-    abort_signal = mp.command_native_async({
-        name = 'subprocess',
-        capture_stderr = true,
-        capture_stdout = true,
-        playback_only = true,
-        args = args,
-    }, function(success, result, error)
-        if generation ~= async_generation then return end
-        async_commands[abort_signal] = nil
-        -- 标记异步结束
-        mark_async_end()
+    local abort_signal, start
+    local refused, user
+    start = function()
+        abort_signal = mp.command_native_async({
+            name = 'subprocess',
+            capture_stderr = true,
+            capture_stdout = true,
+            playback_only = true,
+            args = args,
+        }, function(success, result, error)
+            if generation ~= async_generation then return end
+            async_commands[abort_signal] = nil
+            if success and result and not refused then
+                local anonymous, path = anonymous_command(args)
+                local reason = anonymous and user_was_refused(nil, result.stdout, result.status)
+                if reason then
+                    refused, user, args = reason, path, anonymous
+                    start()
+                    return
+                end
+            elseif refused then
+                remember_refusal(refused, user, success and result and result.status == 0 and not user_was_refused(nil, result.stdout))
+            end
+            -- 标记异步结束
+            mark_async_end()
 
-        if not success or not result or result.status ~= 0 then
-            local exit_code = (result and result.status or 'unknown')
-            local message = error or (
-                result and ((result.stdout or '') .. (result.stderr or ''))
-            ) or ''
-            callback('Calling failed. Exit code: ' .. exit_code .. ' Error: ' .. message, {})
-            return
-        end
+            if not success or not result or result.status ~= 0 then
+                local exit_code = (result and result.status or 'unknown')
+                local message = error or (
+                    result and ((result.stdout or '') .. (result.stderr or ''))
+                ) or ''
+                callback('Calling failed. Exit code: ' .. exit_code .. ' Error: ' .. message, {})
+                return
+            end
 
-        local json = result and type(result.stdout) == 'string' and result.stdout or ''
-        -- Searches run without --include, so only the body shows an exhausted budget.
-        if mapping_observe_response then mapping_observe_response(args[#args], json) end
-        return callback(nil, json)
-    end)
-    async_commands[abort_signal] = true
+            local json = result and type(result.stdout) == 'string' and result.stdout or ''
+            -- Searches run without --include, so only the body shows an exhausted budget.
+            if mapping_observe_response then mapping_observe_response(args[#args], json) end
+            return callback(nil, json)
+        end)
+        async_commands[abort_signal] = true
+    end
+    start()
 
     return function()
         mp.abort_async_command(abort_signal)

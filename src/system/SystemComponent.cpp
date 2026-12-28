@@ -95,6 +95,7 @@ SystemComponent::SystemComponent(QObject* parent) : ComponentBase(parent), m_pla
   connect(m_communityBridge, &CommunityBridge::mappingAuthChanged, this, [](const QString& path, const QString& generation) {
     PlayerComponent::Get().updateDanmakuAuthorization(path, generation);
   });
+  connect(m_communityBridge, &CommunityBridge::userAuthChanged, this, [](const QString& path) { PlayerComponent::Get().updateDanmakuUser(path); });
   m_localFilesBatch.setSingleShot(true);
   m_localFilesBatch.setInterval(500);
   connect(&m_localFilesBatch, &QTimer::timeout, this, &SystemComponent::localFilesRequested);
@@ -1441,5 +1442,7 @@ void SystemComponent::communitySourceAvatar(const QString& id, const QVariantMap
 void SystemComponent::communityCancel(const QString& id) { m_communityBridge->cancel(id); }
 QVariantMap SystemComponent::communityCredential(const QString& operation, const QString& key, const QString& value) { return m_communityBridge->credential(operation, key, value); }
 bool SystemComponent::communitySetEmbySession(const QVariantMap& session) { return m_communityBridge->setEmbySession(session); }
+bool SystemComponent::communitySetUser(const QString& token, double until) { m_communityBridge->setUser(token, until); return true; }
+QString SystemComponent::communityUserAuthFile() const { return m_communityBridge->userAuthFile(); }
 QString SystemComponent::communityMappingAuthFile() const { return m_communityBridge->mappingAuthFile(); }
 QString SystemComponent::communityAuthGeneration() const { return m_communityBridge->authGeneration(); }

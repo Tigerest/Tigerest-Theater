@@ -130,3 +130,18 @@ test('message logout block uses the external session key and explicit sign-in ca
  assert.ok(messages.client.context,'a real sign-in event explicitly releases the message block');
  messages.destroy();
 });
+test('native code hears who asks for the danmaku: each token once, nobody after signing out or on another server',async()=>{
+ const c=context(),told=[];let system={communitySetUser(){}},server=emby.serverId;
+ c.TigerestCommunityBridge=class{constructor(){this.system=system;this.store={read:async()=>null,write:async()=>true,remove:async()=>true};this.setEmby=async()=>{};
+  this.setUser=async(token,until)=>{told.push([token,until]);};this.transport=async()=>{throw Error('offline');};}};
+ const account=c.TigerestCommunityAccount.get({currentApiClient:()=>({serverId:()=>server,getCurrentUserId:()=>'user',accessToken:()=>'emby',serverAddress:()=>emby.address})});
+ assert.deepEqual(told,[['',0]],'a page that starts takes back what the one before has said');
+ assert.equal(c.TigerestCommunityAccount.current,account);
+ const sign=(id,end)=>{account.session.tokens={accessToken:'tga_'+id,expiresAt:new Date(end).toISOString(),author:{id:'a',name:'A'}};account.session.onChange();};
+ sign('one',5e12);account.session.onChange();sign('two',6e12);
+ assert.deepEqual(told.slice(1),[['tga_one',5e12],['tga_two',6e12]]);
+ await account.session.logout().catch(()=>{});assert.deepEqual(told.at(-1),['',0]);
+ sign('three',7e12);server='another';account.sync();assert.deepEqual(told.slice(-2),[['tga_three',7e12],['',0]]);
+ let kept=0;account.session.keep=async()=>{kept++;return true;};
+ assert.equal(await account.keepUser(),true);system={};account.bridge.system=system;assert.equal(await account.keepUser(),false,'where native code has the session itself nothing is renewed here');assert.equal(kept,1);
+});

@@ -45,6 +45,7 @@ function request_danmaku_http(args, policy, callback)
     option('--max-filesize', tostring(MAX_BODY))
     local server = command[#command]:match('^https?://[^/]+')
     local stopped, request_id, timer, attempts = false, nil, nil, 0
+    local refused, user                            -- why the comment session was not accepted, and which it was
     local cancel, finish, start
     mark_async_start()
     cancel = function()
@@ -74,6 +75,16 @@ function request_danmaku_http(args, policy, callback)
             if policy.current and not policy.current() then cancel(); return end
             local status, body, retry = response(result and result.stdout)
             local code = result and result.status
+            if ok and not refused then
+                local anonymous, path = anonymous_command(command)
+                local reason = anonymous and user_was_refused(status, body, code)
+                if reason then
+                    -- Refused before anything was done, so also a mapping may be asked for again. It counts as no attempt.
+                    refused, user, command = reason, path, anonymous
+                    attempts = attempts - 1
+                    start(); return
+                end
+            elseif refused then remember_refusal(refused, user, code == 0 and status and not user_was_refused(status, body)); end
             if status == 429 then mapping_record_rate_limit(server, retry, body) end
             local success = ok and code == 0 and status and status >= 200 and status < 300
             if success then finish({ok=true, status=status, body=body}); return end

@@ -100,6 +100,36 @@ private slots:
     }
     ProfileManager::Get().setActiveProfile(Profile());Paths::setConfigDir({});Paths::setCacheDir({});
   }
+  void theUserOfTheDanmakuIsAPrivateFile(){
+    QTemporaryDir directory;QVERIFY(directory.isValid());
+    Paths::setConfigDir(directory.path()+"/data");Paths::setCacheDir(directory.path()+"/cache");
+    const double soon=double(QDateTime::currentMSecsSinceEpoch())+900000;
+    CommunityBridge bridge;QSignalSpy told(&bridge,&CommunityBridge::userAuthChanged);
+    ProfileManager::Get().setActiveProfile(Profile());
+    bridge.setUser("tga_nobody",soon);QVERIFY(bridge.userAuthFile().isEmpty());QCOMPARE(told.size(),0);
+    ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("User fixture"));
+    const auto folder=ProfileManager::activeProfile().dataDir("private");QVERIFY(QDir().mkpath(folder));
+    QFile left(folder+"/danmaku-user-Crashd.headers");QVERIFY(left.open(QIODevice::WriteOnly));left.write("old");left.close();
+    const auto content=[](const QString& path){QFile file(path);return file.open(QIODevice::ReadOnly)?file.readAll():QByteArray();};
+    bridge.setUser("tga_first-secret.1",soon);
+    const auto first=bridge.userAuthFile();
+    QVERIFY2(QRegularExpression("/danmaku-user-\\w+\\.headers$").match(first).hasMatch(),qPrintable(first));     // as modules/utils.lua expects it
+    QVERIFY(QFileInfo(first).absolutePath()==QFileInfo(folder+"/x").absolutePath());
+    QCOMPARE(content(first),QByteArray("X-Tigerest-User-Token: tga_first-secret.1\r\n"));
+    QVERIFY(!left.exists());QCOMPARE(told.size(),1);QCOMPARE(told.last()[0].toString(),first);
+    // Another token: another file. The one before is gone, so nobody can show it any more.
+    bridge.setUser("tga_second",soon);
+    QVERIFY(bridge.userAuthFile()!=first);QVERIFY(!QFile::exists(first));QCOMPARE(content(bridge.userAuthFile()),QByteArray("X-Tigerest-User-Token: tga_second\r\n"));
+    const auto second=bridge.userAuthFile();
+    bridge.setUser({},0);QVERIFY(bridge.userAuthFile().isEmpty());QVERIFY(!QFile::exists(second));QCOMPARE(told.size(),3);QVERIFY(told.last()[0].toString().isEmpty());
+    bridge.setUser({},0);QCOMPARE(told.size(),3);
+    for(const auto& bad:{QString("tga_x\r\nX-Other: y"),QString("a b"),QString("tga_x\n"),QString(4001,'x')}){bridge.setUser(bad,soon);QVERIFY(bridge.userAuthFile().isEmpty());}
+    bridge.setUser("tga_past",double(QDateTime::currentMSecsSinceEpoch())-1);QVERIFY(bridge.userAuthFile().isEmpty());
+    // It ends when the token does, also while a film plays and no page says so.
+    bridge.setUser("tga_short",double(QDateTime::currentMSecsSinceEpoch())+150);const auto brief=bridge.userAuthFile();QVERIFY(QFile::exists(brief));
+    QTRY_VERIFY_WITH_TIMEOUT(bridge.userAuthFile().isEmpty(),2000);QVERIFY(!QFile::exists(brief));QVERIFY(told.last()[0].toString().isEmpty());
+    ProfileManager::Get().setActiveProfile(Profile());Paths::setConfigDir({});Paths::setCacheDir({});
+  }
   void requestsReportTheClient(){
     CapabilityFixture fixture;QVERIFY(fixture.server.isListening());
     CommunityBridge bridge(nullptr,FixtureOrigin);QVERIFY(fixture.observe(bridge,"/capabilities",200));

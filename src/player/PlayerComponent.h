@@ -110,6 +110,7 @@ public:
   // A video is loaded, playing or paused.
   bool inPlayback() const { return m_inPlayback; }
   void updateDanmakuAuthorization(const QString& path, const QString& generation);
+  void updateDanmakuUser(const QString& path);
 #ifdef Q_OS_MAC
   // Drain native VO teardown on the Cocoa main thread before QML destroys mpv.
   bool prepareForShutdown();
