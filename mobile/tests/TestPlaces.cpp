@@ -124,6 +124,58 @@ private slots:
         const auto again = ways->property("again").value<QJSValue>().toVariant().toMap();
         QVERIFY(qAbs(again.value("x").toDouble() - 100) < .01 && qAbs(again.value("y").toDouble() - 200) < .01);
     }
+
+    void endOfHome_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<bool>("tabs");
+        QTest::newRow("phone") << QSize(411, 960) << true;
+        QTest::newRow("unfolded") << QSize(800, 900) << false;
+    }
+
+    // The drawing at the end of the home page is to be seen whole: above the tabs where there are some, else down to the edge.
+    void endOfHome()
+    {
+        QFETCH(QSize, size);
+        QFETCH(bool, tabs);
+        QQuickView view;
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(size);
+        view.setSource(QUrl("qrc:/mobile/MobileStage.qml"));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        auto *root = view.rootObject();
+        root->setProperty("webAbove", true);
+        root->setProperty("insets", "0,47,0,16");
+        QSignalSpy out(root, SIGNAL(outbound(QString)));
+        auto frame = [&](const QJsonArray &array) {
+            QVERIFY(QMetaObject::invokeMethod(root, "receive", Q_ARG(QString, QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact))),
+                Q_ARG(QString, "https://fixture.invalid/web/index.html")));
+        };
+        frame({"attach", "document", QJsonObject{{"protocol", 1}, {"kind", "emby"}, {"origin", "https://fixture.invalid"},
+            {"methods", QJsonArray{"home.start", "home.folder", "home.library", "wall.browse", "play", "back", "wall.ready", "work.start", "menu", "ui", "open", "anchors"}}}});
+        QCOMPARE(out.size(), 1);
+        const int epoch = QJsonDocument::fromJson(out.at(0).first().toString().toUtf8()).array().at(2).toObject().value("epoch").toInt();
+        auto publish = [&](const QString &name, const QString &body) { frame({"publish", epoch, name, body}); };
+        publish("session", R"({"signedIn":true,"key":"one","serverName":"测试"})");
+        publish("prefs", R"({"motion":"off"})");
+        publish("view", R"({"name":"home"})");
+        QTRY_VERIFY(root->property("presenting").toBool());
+        publish("home.status", R"({"state":"ready"})");
+        publish("home.folders", R"({"items":[{"id":"f1","visible":true,"name":"动作"}]})");
+        QQuickItem *river = nullptr;
+        QTRY_VERIFY((river = findItem(root, "river")));
+        auto *foot = findItem(root, "foot-home");
+        QCOMPARE(foot != nullptr, tabs);
+        QQuickItem *page = river;
+        while (page && !page->property("contentY").isValid()) page = page->parentItem();
+        QVERIFY(page);
+        const auto bottom = [&] {
+            page->setProperty("contentY", page->property("contentHeight").toDouble() - page->height());
+            return river->mapRectToScene(river->boundingRect()).bottom();
+        };
+        const auto edge = [&] { return foot ? foot->mapRectToScene(foot->boundingRect()).top() : qreal(size.height()); };
+        QTRY_VERIFY2(qAbs(bottom() - edge()) < 1, qPrintable(QString("it ends at %1, not at %2").arg(bottom()).arg(edge())));
+    }
 };
 
 QTEST_MAIN(TestPlaces)

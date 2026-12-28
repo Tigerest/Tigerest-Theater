@@ -82,7 +82,8 @@ if(process.env.QUICK_MEDIA)routes['/clip.mp4']={type:'video/mp4',path:process.en
   for(let i=0;i<30&&!(await evaluate("window.handledBack"));i++)await delay(100);
   assert.equal(await evaluate("window.handledBack"),true,'Escape goes back');
   // The tour asks where things are. A finger put there by the web page's own measure meets them.
-  await evaluate("requests.length=0;feed('overlay',{open:true,input:true,why:'tour'})");
+  // It asks for its stop first, as onboardingTour.js does: on a screen on its side the libraries are further down.
+  await evaluate("requests.length=0;feed('overlay',{open:true,input:true,why:'tour'});feed('tour',{at:'libraries'})");
   let place;
   for(let i=0;i<40&&!place;i++){await delay(100);place=await evaluate("requests.filter(([name])=>name==='anchors').map(([,json])=>JSON.parse(json).libraries).filter(Boolean).pop()");}
   assert.ok(place&&place.w>100&&place.h>30,'the tour is told where the libraries are');
