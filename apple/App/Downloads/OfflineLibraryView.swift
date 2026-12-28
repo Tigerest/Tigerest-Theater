@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import AppleCore
 struct OfflineLibraryView: View {
@@ -31,5 +32,9 @@ struct OfflineLibraryView: View {
         }.fileImporter(isPresented:$importing,allowedContentTypes:[.movie,.audio,.data]) { result in perform { try coordinator.importFile(result.get()) } }
             .alert("操作未完成",isPresented:Binding(get:{!error.isEmpty},set:{if !$0 {error=""}})) { Button("好") { error="" } } message: { Text(error) }
     }
-    private func perform(_ action:() throws -> Void) { do {try action()} catch {self.error="请检查文件和可用空间后重试"} }
+    private func perform(_ action:() throws -> Void) {
+        do {try action()}
+        catch let error as NSError where error.code==AVAudioSession.ErrorCode.insufficientPriority.rawValue {self.error="正在通话，挂断后再播放"}
+        catch {self.error="请检查文件和可用空间后重试"}
+    }
 }

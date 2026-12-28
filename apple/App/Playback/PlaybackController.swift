@@ -123,7 +123,8 @@ import AppleCore
         // The one before a file of the viewer's stays on; before one of the server's, it would stay under the name of that.
         if subtitleBrought {
             say("这个字幕文件加载失败")
-            if ServerTrack.asksAgain(subtitle.string, tracks: engine.json("track-list").array ?? []) { try? track("sid", subtitle) }
+            // Before the file is open nothing was given up: it is asked for once it is.
+            if loaded, ServerTrack.asksAgain(subtitle.string, tracks: engine.json("track-list").array ?? []) { try? track("sid", subtitle) }
             return
         }
         subtitle = .number(-1); try? engine.set("sid", "no"); mark(audio: false, -1); say("字幕加载失败，可以在菜单里重新选择")

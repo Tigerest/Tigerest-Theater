@@ -103,7 +103,7 @@ public struct ServerTrack: Equatable, Identifiable, Sendable {
         let address = String(asked.dropFirst(2))
         return !tracks.contains { track in
             guard track["type"].string == "sub", let file = track["external-filename"].string else { return false }
-            return file == address || track["selected"].bool == true && !file.lowercased().hasPrefix("http")
+            return track["selected"].bool == true && (file == address || !file.lowercased().hasPrefix("http"))
         }
     }
     /// The mpv track of one in the list, for when the page that would choose it is gone.

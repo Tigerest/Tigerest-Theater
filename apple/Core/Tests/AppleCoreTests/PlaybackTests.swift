@@ -149,6 +149,7 @@ import Testing
     #expect(ServerTrack.asksAgain(asked, tracks: []))
     #expect(ServerTrack.asksAgain(asked, tracks: [track(nil, selected: true), track(nil, selected: true, type: "video")]), "one of the film's own was on before")
     #expect(!ServerTrack.asksAgain(asked, tracks: [track(address, selected: true)]), "it had arrived")
+    #expect(ServerTrack.asksAgain(asked, tracks: [track(address), track(address + "?other", selected: true)]), "there from an earlier choice, and not on")
     #expect(!ServerTrack.asksAgain(asked, tracks: [track("file:///Documents/a.srt", selected: true)]), "an earlier file of the viewer's stays on")
     #expect(ServerTrack.asksAgain(asked, tracks: [track("file:///Documents/a.srt")]))
     #expect(!ServerTrack.asksAgain("2", tracks: []) && !ServerTrack.asksAgain(nil, tracks: []))
