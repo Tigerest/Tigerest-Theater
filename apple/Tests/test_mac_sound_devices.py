@@ -2,8 +2,10 @@
 """The Mac's sound devices change while films are opened and closed (AirPods, headphones, a screen).
 
 CoreAudio calls whoever listens for that. A sound output that could not be opened left its listener behind,
-with the output already released, and the next change ended the client. This plays a silent file on the
-built-in speakers and tells every listener that there was a change; no device is touched:
+with the output already released, and the next change ended the client. And AVFoundation, which plays most of
+the sound, drops what it was given in advance when the sound goes elsewhere: the picture jumped over it. This
+plays silent files on the built-in speakers and tells everybody who listens that there was a change; no device
+is touched:
 
     TIGEREST_LIBMPV=<build>/libmpv.2.dylib TIGEREST_MPV_INCLUDE=<mpv>/include python3 apple/Tests/test_mac_sound_devices.py
 """
@@ -117,6 +119,99 @@ int main(int count, char **film) {
 }
 '''
 
+# AVFoundation's output: what it was given and nobody heard yet has to be given again, from where the film is and
+# without a hole, while it plays and in a pause.
+GIVEN = r'''
+#import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
+#include <mpv/client.h>
+#include <math.h>
+static AVSampleBufferRenderSynchronizer *clock_;
+static AVSampleBufferAudioRenderer *renderer;
+static void (*enqueue)(id, SEL, CMSampleBufferRef), (*flush)(id, SEL), (*join)(id, SEL, id);
+static double from = -1, end = -1, late, hole;
+static int outputs, failed;
+static double now(void) { return CMTimeGetSeconds(clock_.currentTime); }
+static void enqueued(id self, SEL name, CMSampleBufferRef sound) {
+    double start = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sound));
+    @synchronized([AVSampleBufferAudioRenderer class]) {
+        if (end < 0) { from = start; late = start - now(); }
+        else hole = fmax(hole, fabs(start - end));
+        end = start + CMTimeGetSeconds(CMSampleBufferGetDuration(sound));
+    }
+    enqueue(self, name, sound);
+}
+static void flushed(id self, SEL name) {
+    @synchronized([AVSampleBufferAudioRenderer class]) { end = -1; }
+    flush(self, name);
+}
+static void joined(id self, SEL name, id one) {
+    clock_ = [self retain]; renderer = [one retain]; outputs++; end = -1;
+    [renderer setMuted:YES];
+    if (![renderer.audioOutputDeviceUniqueID isEqualToString:@"BuiltInSpeakerDevice"]) { puts("FAILED: not the built-in speakers"); _exit(3); }
+    join(self, name, one);
+}
+static void replace(Class class, SEL name, void *with, void *was) {
+    Method method = class_getInstanceMethod(class, name);
+    *(IMP *)was = method_getImplementation(method);
+    class_replaceMethod(class, name, with, method_getTypeEncoding(method));
+}
+static mpv_handle *m;
+static void wait_for(double seconds) {
+    double until = CFAbsoluteTimeGetCurrent() + seconds;
+    while (CFAbsoluteTimeGetCurrent() < until) mpv_wait_event(m, .01);
+}
+static double number(const char *name) { double value = NAN; mpv_get_property(m, name, MPV_FORMAT_DOUBLE, &value); return value; }
+static void check(int good, const char *what) { printf("%s: %s\n", good ? "ok" : "FAILED", what); failed |= !good; }
+static void another_device(void) {
+    AVSampleBufferAudioRenderer *one = renderer;
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:AVSampleBufferAudioRendererOutputConfigurationDidChangeNotification object:one];
+    });
+}
+int main(int count, char **films) { @autoreleasepool {
+    replace(AVSampleBufferAudioRenderer.class, @selector(enqueueSampleBuffer:), enqueued, &enqueue);
+    replace(AVSampleBufferAudioRenderer.class, @selector(flush), flushed, &flush);
+    replace(AVSampleBufferRenderSynchronizer.class, @selector(addRenderer:), joined, &join);
+    m = mpv_create();
+    const char *options[][2] = {{"config", "no"}, {"vo", "null"}, {"ao", "avfoundation"}, {"mute", "yes"}, {"volume", "0"},
+        {"audio-device", "avfoundation/BuiltInSpeakerDevice"}, {"audio-channels", "auto"}, {"audio-format", "floatp"}};
+    for (int i = 0; i < 8; i++) mpv_set_option_string(m, options[i][0], options[i][1]);
+    mpv_initialize(m);
+    for (int i = 1; i < count; i++) {
+        printf("%s\n", strrchr(films[i], '/') + 1);
+        mpv_command(m, (const char *[]){"loadfile", films[i], NULL});
+        for (int n = 0; n < 200 && !(number("audio-pts") > 1); n++) wait_for(.05);
+        check(number("audio-pts") > 1, "it plays");
+        int before = outputs;
+        for (int paused = 0; paused < 2; paused++) {
+            if (paused) { mpv_set_property_string(m, "pause", "yes"); wait_for(.3); }
+            for (int n = 0; n < 3; n++) {
+                hole = 0; from = -1; late = 9;
+                double place = paused ? now() : number("audio-pts"), had = end;     // in a pause mpv's own number runs on for a moment
+                another_device();
+                wait_for(paused ? .4 : 1);
+                double moved = (paused ? now() : number("audio-pts")) - place;
+                printf("   %s: %.2f s were given, again from %.3f s beside the clock, most holes %.4f s, moved %.2f s\n", paused ? "paused" : "playing", had - (from - late), late, hole, moved);
+                check(from >= 0 && late <= .001, "what nobody heard is given again");
+                check(end >= had - .001 && hole < .001, "all of it, without a hole");
+                check(paused ? fabs(moved) < .001 : fabs(moved - 1) < .25, paused ? "the film stands" : "the film goes on");
+            }
+        }
+        mpv_set_property_string(m, "pause", "no");
+        double place = now();
+        wait_for(1);
+        check(fabs(now() - place - 1) < .3 && hole < .001, "and goes on after the pause");
+        check(outputs == before, "in the same output");
+        mpv_command(m, (const char *[]){"stop", NULL});
+        wait_for(.4);
+    }
+    mpv_terminate_destroy(m);
+    puts(failed ? "FAILED" : "all checks passed");
+    return failed;
+} }
+'''
+
 
 def main():
     library, include = os.environ.get('TIGEREST_LIBMPV'), os.environ.get('TIGEREST_MPV_INCLUDE')
@@ -146,10 +241,16 @@ print(device == 0 ? "none" : "BuiltInSpeakerDevice")'''], capture_output=True, t
         subprocess.run(['clang', '-o', work / 'player', work / 'player.c', work / 'listeners.dylib', library, '-I', include,
                         '-Wl,-rpath,' + str(Path(library).parent)], check=True)
         # Released memory is overwritten, so that using it shows every time.
-        result = subprocess.run([work / 'player', *films], env=os.environ | {'MallocScribble': '1'}, timeout=120)
-    if result.returncode < 0:
-        print(f'FAILED: ended by signal {-result.returncode}')
-    return 1 if result.returncode else 0
+        crash = subprocess.run([work / 'player', *films], env=os.environ | {'MallocScribble': '1'}, timeout=120)
+        (work / 'given.m').write_text(GIVEN)
+        subprocess.run(['clang', '-o', work / 'given', work / 'given.m', library, '-I', include, '-Wl,-rpath,' + str(Path(library).parent),
+                        '-framework', 'AVFoundation', '-framework', 'CoreMedia', '-framework', 'Foundation'], check=True)
+        sys.stdout.flush()
+        given = subprocess.run([work / 'given', *films[:2]], timeout=120)
+    for result in (crash, given):
+        if result.returncode < 0:
+            print(f'FAILED: ended by signal {-result.returncode}')
+    return 1 if crash.returncode or given.returncode else 0
 
 
 if __name__ == '__main__':
