@@ -223,6 +223,7 @@
                 get available() { return watch.available; }, get label() { return watch.entryLabel(); },
                 // A jump the room did not order is a seek for everyone in it.
                 inRoom: () => Boolean(this.connection?.room),
+                failed: () => this.filmFailed(),
                 // Android: the player's settings or its gesture guide lie over the video. As in the background, this
                 // viewer is away meanwhile. True: the room times this video and starts it again itself.
                 covered: on => { this.covered = on === true; this.onVisibility(); return Boolean(this.sync?.attached && this.connection?.room) && !this.roomOver(); },
@@ -347,6 +348,9 @@
             this.roomTimed(false);
             this.close();
         }
+
+        // The page itself gave the film up; the player says nothing of that.
+        filmFailed() { if (this.sync?.attached) this.sync.onError(); }
 
         // ---- room connection ---------------------------------------------
         connect(room, ticket) {

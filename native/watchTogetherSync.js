@@ -15,6 +15,8 @@
     // its frame from here on; behind it, it is left alone for up to a second
     // and then taken to a keyframe ahead of the room.
     const AHEAD_STILL_MS = 300, BEHIND_OK_MS = 1000;
+    // For as long after another stream was asked for the room may still be taken back to where that was.
+    const RELOAD_LIMIT_MS = 5000;
     // Offsets from here on are told to the viewer.
     const NOTICE_MS = 1000;
     // Position reports reach the page with tens of milliseconds of jitter,
@@ -91,6 +93,7 @@
             this.behind = [];
             this.attachedAt = 0;
             this.reload = null;
+            this.alone = false;
             this.hold = null;
             this.holdTries = 0;
             this.restUntil = 0;
@@ -105,6 +108,7 @@
             const playback = room?.playback;
             if (!playback) return;
             const previous = this.room?.playback?.revision || 0;
+            this.alone = false;
             this.room = {media: room.media, playback};
             if (playback.revision > previous) {
                 this.log('watch room rev ' + playback.revision + ': ' + playback.state + ' at ' + seconds(playback.positionMs) +
@@ -124,6 +128,8 @@
             this.control();
         }
         clearRoom() {
+            // A film that was to start with the room and is still being opened starts by itself: nobody else will ask for it.
+            this.alone = Boolean(this.attached) && !this.suspended && !this.local.failed && this.local.pos === null && ['playing', 'waiting'].includes(this.room?.playback?.state);
             this.room = null;
             this.intent = null;
             this.setRate(1000);
@@ -242,6 +248,7 @@
         // another load, which starts this over.
         onError() {
             this.local.failed = true;
+            this.reload = null;                    // the room has gone on when the viewer answers
             this.cancelStart();
             this.hold = null;
             this.publish();
@@ -454,6 +461,7 @@
             const now = this.now();
             this.controlAt = now;
             const playback = this.room?.playback;
+            if (!playback && this.alone && this.local.pos !== null) { this.alone = false; if (!this.suspended && !this.local.failed) this.playPlayer(); }
             if (!playback || !this.attached || this.suspended || this.local.failed) return this.publish();
             if (this.local.pos === null) {
                 // The room says when its film starts, also for one that was
@@ -759,8 +767,9 @@
             if (this.local.ended) return 'ended';
             if (!playback) return 'loading';
             // The server waits for a buffering member once: after that, or
-            // after anything else the room did, this one catches up.
-            if (this.local.pos === null) return playback.state === 'playing' && this.reload?.revision === playback.revision && !this.scheduled(now) && !this.over(now) ? 'buffering' : 'loading';
+            // after anything else the room did, this one catches up. So it
+            // does when the room was out of reach and has gone on meanwhile.
+            if (this.local.pos === null) return playback.state === 'playing' && this.reload?.revision === playback.revision && this.target(now) - this.reload.pos <= RELOAD_LIMIT_MS && !this.scheduled(now) && !this.over(now) ? 'buffering' : 'loading';
             if (playback.state === 'paused') return 'paused';
             if (playback.state === 'waiting' || this.scheduled(now)) {
                 const settled = !this.seeking() && this.local.paused === true && !this.gesture &&

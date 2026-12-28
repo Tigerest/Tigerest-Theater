@@ -528,6 +528,41 @@ test('a film that cannot be opened: the room does not wait for the answer to tha
         assert.deepEqual([m.states.at(-1), m.sent], ['ready', []], label);
     }
 });
+test('another stream that fails, and a try much later: the room is not taken back to where the member stood', async () => {
+    for (const device of DEVICES) for (const byPage of [false, true]) {
+        const m = new Watcher(device, {state: 'playing', positionMs: 600000}), label = device + (byPage ? ', given up by the page' : '');
+        m.load({start: 603000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(12000);
+        m.change(); await m.run(400);
+        if (byPage) m.plugin.filmFailed(); else m.player.error.emit('loading failed');
+        await m.run(60000); assert.deepEqual([m.states.at(-1), m.sent], ['error', []], label);
+        m.change({start: 612000}); await m.run(4000);
+        assert.deepEqual(m.states, ['loading'], label);
+        m.opens(); await m.run(8000);
+        assert.deepEqual([m.states.at(-1), m.sent, m.stopped], ['playing', [], false], label);
+    }
+});
+test('the room out of reach while another stream opens: what it has played meanwhile is not played again', async () => {
+    for (const device of DEVICES) {
+        const m = new Watcher(device, {state: 'playing', positionMs: 600000});
+        m.load({start: 603000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(12000);
+        m.change(); await m.run(30000);
+        assert.deepEqual(m.states, ['buffering', 'loading'], device);
+    }
+});
+test('the room ends while another stream opens: the film goes on by itself, one that stood stays', async () => {
+    for (const device of DEVICES) for (const state of ['playing', 'waiting', 'paused']) {
+        const m = new Watcher(device, {state: 'playing', positionMs: 600000}), label = `${device}, the room was ${state}`;
+        m.load({start: 603000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(12000);
+        if (state === 'paused') { m.room({state, positionMs: 612000, lastAction: {type: 'pause'}}); await m.run(1000); }
+        m.change(); await m.run(1000);
+        if (state === 'waiting') { m.room({state, positionMs: m.places[0], lastAction: {type: 'buffer'}}); await m.run(1000); }
+        m.plugin.connection.room = null; m.plugin.sync.clearRoom(); await m.run(1500);
+        m.opens(); await m.run(3000);
+        assert.deepEqual([m.stopped, m.sent], [state === 'paused', []], label);
+        if (state === 'paused') continue;
+        m.hold(true); await m.run(3000); assert.ok(m.stopped, label + ': and is not started twice');
+    }
+});
 test('a member that is not with the room does not make it wait for another stream', async () => {
     for (const device of DEVICES) {
         const m = new Watcher(device, {state: 'playing', positionMs: 600000});

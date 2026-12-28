@@ -440,6 +440,7 @@
             this.onError = async (error) => {
                 if (this._errorHandling) return;
                 this._errorHandling = true;
+                window.TigerestWatch?.failed?.();
                 this.clearStartupTimer();
                 this.loading.hide();
                 this._sessionActive = false;

@@ -449,7 +449,10 @@ async function main() {
     assert.strictEqual(timers.size, 1, 'the resumed load has no bounded grace period');
     assert.strictEqual(faults.length, 0, 'a recovered startup was reported as a timeout');
     player.rifeExtensionStatus = async () => ({runtime: {startupWaiting: false, preparationElapsedMs: 0}});
+    let given = 0; context.window.TigerestWatch = {failed: () => { given += 1; }};
     await fireNextTimer();
+    assert.strictEqual(given, 1, 'the others in the room are not told that the film was given up');
+    delete context.window.TigerestWatch;
     assert.strictEqual(nativeStops, stopsBeforeFrozen + 1, 'the grace period never ends');
     assert.strictEqual(faults.length, 1, 'a startup timeout was not reported');
     assert.strictEqual(faults[0].kind, 'startup-timeout');
