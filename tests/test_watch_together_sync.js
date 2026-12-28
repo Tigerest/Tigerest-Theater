@@ -318,6 +318,33 @@ test('a slow file that opens paused does not pause the room', () => {
     }
 });
 
+// iPhone and iPad: until the file is open the player names the place the film is meant to begin at. A file whose
+// source cannot seek then opens at 0. That is no viewer dragging back: the whole room would follow to the start.
+test('a film that cannot begin at the place of the room does not take the room to its beginning', async () => {
+    for (const devicePlatform of ['iPadOS', 'iOS']) for (const opensAt of [0, 600000]) {
+        const world = new World(), sent = [];
+        const signal = () => { const set = new Set(); return {connect: f => set.add(f), emit: (...args) => set.forEach(f => f(...args))}; };
+        const player = {positionUpdate: signal(), paused: signal(), playing: signal(), pause() {}, play() {}, seekTo() {}, setPlaybackRate() {}, getPosition: async () => 600000};
+        const context = vm.createContext({console: {info() {}}, URL, performance: {now: () => world.time}, setTimeout: (f, ms) => world.at(ms, f), clearTimeout: t => world.cancel(t),
+            jmpInfo: {platform: 'ipad', devicePlatform}, api: {player}});
+        context.window = context;
+        for (const name of ['watchTogetherClient', 'watchTogetherSync', 'watchTogether'])
+            vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/' + name + '.js'), 'utf8'), context);
+        const plugin = Object.assign(Object.create(context._watchTogetherPlugin.prototype), {notify() {}, connection: {status() {}, wake() {},
+            room: {media: {itemId: 'item1', runTimeMs: 1440000}, playback: {revision: 3, state: 'paused', positionMs: 600000, serverTime: 0, rate: 1, waiting: null, lastAction: {type: 'pause'}}},
+            clock: {ready: true, rttMs: 0, toServer: v => v, toLocal: v => v}, command: (type, fields) => { sent.push(type + '@' + fields.positionMs); return new Promise(() => {}); }}});
+        plugin.ensureSync().setRoom(plugin.connection.room);
+        plugin.attach('item1');
+        // As the plugin's own clock does while the file is being opened.
+        for (let i = 0; i < 6; i++) { await new Promise(resolve => setImmediate(resolve)); world.run(500); plugin.readPosition(); plugin.sync.control(); }
+        player.paused.emit();
+        for (let i = 0; i < 20; i++) { player.positionUpdate.emit(opensAt); world.run(100); }
+        assert.deepEqual(sent, [], `${devicePlatform}, opened at ${opensAt}: nobody has dragged`);
+        player.positionUpdate.emit(300000); world.run(1000);
+        assert.deepEqual(sent, ['seek@300000'], `${devicePlatform}, opened at ${opensAt}: a drag of the viewer still moves the room`);
+    }
+});
+
 test('a pause by a viewer whose film ran before the room was joined reaches the room', () => {
     const world = new World(), room = new Room(world);
     const a = client(world, room);

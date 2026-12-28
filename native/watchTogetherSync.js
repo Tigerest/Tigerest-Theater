@@ -193,11 +193,16 @@
             this.pausePlayer();
             this.userAction('play', {});
         }
-        onPosition(ms) {
+        // announced: an iPhone or iPad was asked before its file was open and
+        // names the place the film is to begin at. It reports ten times a
+        // second from then on, so the first report is where the film did begin
+        // (0 where its source cannot seek), not a jump of the viewer.
+        onPosition(ms, announced = false) {
             const position = Number(ms);
             if (!Number.isFinite(position)) return;
             const now = this.now(), local = this.local;
-            const previous = local.pos, elapsed = now - local.posAt;
+            const previous = local.pos, elapsed = now - local.posAt, begins = local.announced;
+            local.announced = announced;
             if (previous !== null && position > previous + 5) local.advanceAt = now;
             local.pos = position;
             local.posAt = now;
@@ -209,7 +214,7 @@
                 const jumped = position - previous > advance + JUMP_FORWARD_MS || previous - position > JUMP_BACK_MS;
                 // A keyframe seek lands wherever the keyframe is.
                 const ours = seek && (seek.key || Math.abs(position - seek.target) < JUMP_FORWARD_MS) || now < this.landing;
-                if (jumped && !ours && !this.suspended && this.room) this.userSeek(position);
+                if (jumped && !ours && !begins && !this.suspended && this.room) this.userSeek(position);
             }
             this.sampleDrift(now);
             if (previous === null || now - this.controlAt >= 200 || this.expect.seek === null && seek) this.control();

@@ -564,7 +564,7 @@
             this.readingPosition = true;
             Promise.resolve().then(() => player.getPosition()).then(ms => {
                 const value = Number(ms);
-                if (sync.attached && sync.local.pos === null && Number.isFinite(value) && value >= 0) sync.onPosition(value);
+                if (sync.attached && sync.local.pos === null && Number.isFinite(value) && value >= 0) sync.onPosition(value, ['iPadOS', 'iOS'].includes(platform()));
             }).catch(() => {}).finally(() => { this.readingPosition = false; });
         }
         // info.nextMediaType is set when Emby stopped the item for another
