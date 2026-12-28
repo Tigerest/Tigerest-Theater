@@ -1,6 +1,6 @@
 # 大河影院 Android 客户端
 
-Kotlin 宿主最低支持 Android 15（API 35），目标 API 36，内置 arm64-v8a / x86_64 的 libmpv 和 Qt Quick。3.4.1 默认使用与 iOS 共用的 QML 首页、媒体墙、放送表、搜索、收藏和详情。服务器选择、登录、客户端设置、评论等继续使用 WebView，播放和小窗沿用安卓播放器。在客户端设置里关闭「原生页面」（`main.nativePages`）可恢复网页浏览。播放期间改动，等播放结束后再重载。
+Kotlin 宿主最低支持 Android 15（API 35），目标 API 36，内置 arm64-v8a / x86_64 的 libmpv 和 Qt Quick。3.5.0 默认使用与 iOS 共用的 QML 首页、媒体墙、放送表、搜索、收藏和详情。服务器选择、登录、客户端设置、评论等继续使用 WebView，播放和小窗沿用安卓播放器。在客户端设置里关闭「原生页面」（`main.nativePages`）可恢复网页浏览。播放期间改动，等播放结束后再重载。
 
 调试启动时传入的 `--es url` 只供当次会话使用，退出后从桌面图标启动仍打开先前选择的服务器。升级调试版时，旧版曾写入且没有选服记录的本机回环地址会被清除。手动选择的自建地址仍保留，启动时若加载失败，应用会回到选服页，可重试或编辑地址。
 
@@ -63,7 +63,7 @@ Windows 上 Gradle/JUnit 对中文路径的类发现有问题，脚本创建 ASC
 
 Gradle 的 `prepareQuick` 用 NDK 28.1.13356709 和 CMake 构建两个 ABI 的宿主，用 androiddeployqt 生成资源包及运行库清单。首次准备 Android TLS 运行库时下载 [KDAB/android_openssl](https://github.com/KDAB/android_openssl/tree/b71f1470962019bd89534a2919f5925f93bc5779) 的固定版本，产物缓存于 `android/build/`。`native-runtime.lock.json` 保留原来的 20 个 mpv 库，`quick-runtime.lock.json` 固定 Qt、插件、JAR 和 OpenSSL 的 SHA-256。两个 ABI 各自复用 mpv 包中的 libc++。新编译的宿主哈希随本次构建生成。
 
-`verify_apk.py` 检查 APK 中的全部原生库、共享脚本和资源包，要求库与各自清单的 SHA-256 一致、ELF PT_LOAD 至少 16 KB 对齐、在包内压缩存放，许可文本与 `provenance.json` 的哈希一致。3.4.1 起原生库压缩打包（`useLegacyPackaging = true`）：正式安装包约 92 MB，不压缩约 190 MB；安装时系统只解出本机 ABI 的一份。正式包先执行 `clean` 再构建，增量打包会在 ZIP 里留下空隙。外发前还需复核 TLS 运行库版本，并准备 Qt 与 OpenSSL 的对应源码，见「原生来源与许可」。
+`verify_apk.py` 检查 APK 中的全部原生库、共享脚本和资源包，要求库与各自清单的 SHA-256 一致、ELF PT_LOAD 至少 16 KB 对齐、在包内压缩存放，许可文本与 `provenance.json` 的哈希一致。3.5.0 起原生库压缩打包（`useLegacyPackaging = true`）：正式安装包约 92 MB，不压缩约 190 MB；安装时系统只解出本机 ABI 的一份。正式包先执行 `clean` 再构建，增量打包会在 ZIP 里留下空隙。外发前还需复核 TLS 运行库版本，并准备 Qt 与 OpenSSL 的对应源码，见「原生来源与许可」。
 
 ## 测试
 
@@ -123,4 +123,4 @@ mpv 默认构建为 GPLv2 或更新版，上游 FFmpeg 开启 GPL 和 version3�
 
 原生页面使用未修改的 Qt 6.9.3 官方安卓库（LGPL-3.0 或 GPL-2.0／GPL-3.0，这里按 GPL-3.0 使用）和 KDAB 预编译的 OpenSSL 3.1.8（Apache-2.0）。`NOTICE.txt` 说明来源，`Qt-third-party.txt` 按 Qt 套件 `sbom` 里的 SPDX 记录列出 Qt 内含的第三方代码、版权声明和许可文本。更换 Qt 或 OpenSSL 版本时这两份要一起更新。
 
-正式版同时提供 [TigerestTheater-3.0.0-android-Sources.zip](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-android-Sources.zip) 和[来源清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-android-SOURCE-MANIFEST.json)，包含客户端源码、上游应用／JNI／原生构建脚本及官方发布列出的固定依赖与子模块。源码包内 `unpack_native_sources.py` 可用 Python 3.12+ 解包；具体编译要求见包内 README。未重新编译原生库，不宣称原生二进制逐字节可复现。原生运行库未改变时，可用 `tools/package_sources.py --previous <已验证的源码附件> --apk <签名 APK> --output <新版-Sources.zip>` 更新客户端源码；它验证 `native-runtime.lock.json`、`quick-runtime.lock.json` 与每份旧源档案哈希，并只打包已提交的 Git 源码（`python android/tests/test_package_sources.py` 验证锁文件缺失或不同时会停下）。3.4.0 及更早的源码附件没有 Qt 与 OpenSSL：3.4.1 要先收集 qtbase、qtdeclarative、qtsvg 6.9.3 和 OpenSSL 3.1.8 的源码、KDAB/android_openssl b71f1470 的构建脚本，连同 `quick-runtime.lock.json` 放进附件。原生依赖改变时必须重新收集对应源码。
+正式版同时提供 [TigerestTheater-3.0.0-android-Sources.zip](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-android-Sources.zip) 和[来源清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.0.0/TigerestTheater-3.0.0-android-SOURCE-MANIFEST.json)，包含客户端源码、上游应用／JNI／原生构建脚本及官方发布列出的固定依赖与子模块。源码包内 `unpack_native_sources.py` 可用 Python 3.12+ 解包；具体编译要求见包内 README。未重新编译原生库，不宣称原生二进制逐字节可复现。原生运行库未改变时，可用 `tools/package_sources.py --previous <已验证的源码附件> --apk <签名 APK> --output <新版-Sources.zip>` 更新客户端源码；它验证 `native-runtime.lock.json`、`quick-runtime.lock.json` 与每份旧源档案哈希，并只打包已提交的 Git 源码（`python android/tests/test_package_sources.py` 验证锁文件缺失或不同时会停下）。3.4.0 及更早的源码附件没有 Qt 与 OpenSSL：3.5.0 要先收集 qtbase、qtdeclarative、qtsvg 6.9.3 和 OpenSSL 3.1.8 的源码、KDAB/android_openssl b71f1470 的构建脚本，连同 `quick-runtime.lock.json` 放进附件。原生依赖改变时必须重新收集对应源码。

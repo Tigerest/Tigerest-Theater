@@ -1035,9 +1035,10 @@ bool MpvConfigManager::prepare()
     }
     if (recordedHash.isEmpty())
       recordedHash = defaultHash;
-    // 3.4.1 brought a preset without filters. An edited file gets it once, at its end and with nothing else
-    // changed: whoever deletes it there does not find it again. Which version wrote the file last tells whether
-    // it was offered already; one that an older version, used again meanwhile, has written may never have had it.
+    // 3.5.0, called 3.4.1 until it was published, brought a preset without filters. An edited file gets it once, at
+    // its end and with nothing else changed: whoever deletes it there does not find it again. Which version wrote the
+    // file last tells whether it was offered already; one that an older version, used again meanwhile, has written may
+    // never have had it.
     if (QVersionNumber::fromString(headValue(parts.head, VersionLabel)) < QVersionNumber(3, 4, 1))
       user = withPreset(user, defaultUser, QStringLiteral("tigerest-original"));
   }
