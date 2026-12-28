@@ -305,7 +305,7 @@ local function clear_source()
     write_json_file(HISTORY_PATH, history)
 
     for url, source in pairs(DANMAKU.sources) do
-        if source.from == "user_custom" then
+        if source.from ~= "api_server" then
             DANMAKU.sources[url] = nil
         end
     end

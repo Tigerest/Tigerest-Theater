@@ -22,7 +22,7 @@ const splitConf=text=>{
 const checkFormEdit=(original,saved)=>{
  const before=splitConf(original),after=splitConf(saved);
  const edit='# 色带识别阈值\ndeband-threshold=30\n';
- const live=after.user.slice(after.user.indexOf('[tigerest-liveaction]'),after.user.indexOf('[tigerest-aggressive-test]'));
+ const live=after.user.slice(after.user.indexOf('[tigerest-liveaction]'),after.user.indexOf('[tigerest-original]'));
  assert.ok(live.includes(edit),'the threshold must be in the live-action profile');
  assert.equal(after.user.replace(edit,''),before.user,'the rest of the user area must be byte-for-byte identical');
  assert.equal(after.head,before.head,'the edit must not change the header');
@@ -157,6 +157,12 @@ withBrowser({
 
  // Restoring the default replaces the user area and keeps a backup.
  await evaluate('window.confirm=()=>true');
+ // Without opening a window of the system: the page only tells when that fails.
+ await evaluate(`(()=>{const player=window.api.player,open=player.mpvConfOpenFontFolder;window.fontFolder=typeof open;
+  player.mpvConfOpenFontFolder=async()=>false;[...document.querySelectorAll(".tgs-conf-toolbar button")].find(b=>b.textContent==="打开字体目录").click();
+  setTimeout(()=>{player.mpvConfOpenFontFolder=open},500);})()`);
+ assert.equal(await evaluate('window.fontFolder'),'function','the client can open the folder of fonts');
+ await until(evaluate,'/无法打开目录：.*[\\\\/]fonts/.test(document.querySelector("#tigerest-settings-overlay .tgs-status")?.textContent||"")','a folder that cannot be opened is told');
  await evaluate('[...document.querySelectorAll(".tgs-conf-toolbar button")].find(b=>b.textContent==="恢复默认配置").click()');
  await until(evaluate,'!!document.querySelector(".tgs-conf-modal")','restore did not show the changes');
  await evaluate('[...document.querySelectorAll(".tgs-conf-modal button")].find(b=>b.textContent==="恢复默认").click()');

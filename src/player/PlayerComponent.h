@@ -183,6 +183,11 @@ public:
   void viewerThere();
   // A script message to the danmaku plugin, its words passed to mpv as they are.
   Q_INVOKABLE bool danmakuMessage(const QStringList& words);
+  // Files of this computer for what is playing: subtitles, of which the last one is shown, and danmaku (XML or JSON),
+  // which the plugin adds to those it has.
+  void addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku);
+  // Whether the plugin was loaded, once, at the start.
+  bool danmakuLoaded() const { return m_shortcutFeatures.danmaku; }
 
   // Set the region in which video should be rendered. This uses Qt pixel
   // coordinates (x=0,y=0 is the top/left corner).
@@ -209,6 +214,7 @@ public:
   Q_INVOKABLE QVariantMap mpvConfRestoreDefault();
   Q_INVOKABLE void mpvConfAcknowledgeDefault();
   Q_INVOKABLE bool mpvConfOpenShaderFolder();
+  Q_INVOKABLE bool mpvConfOpenFontFolder();
   Q_INVOKABLE bool mpvConfCopyText(const QString& text);
 
   // Applies a quality profile from the current mpv.conf (settings page,

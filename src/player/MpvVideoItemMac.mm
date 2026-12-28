@@ -1,5 +1,6 @@
 #include "MpvVideoItem.h"
 
+#include "PlayerComponent.h"
 #include "system/LocalMedia.h"
 #include "system/SystemComponent.h"
 
@@ -222,21 +223,19 @@ namespace
 // What is dropped on mpv's own view, mpv would open by itself: the page would
 // go on as if its item still played, and tell the server how far the other
 // file is. Videos go where those dropped on the library page go; subtitles are
-// added by mpv; nothing else is taken.
-enum class Drop { Refused, Videos, Subtitles };
+// added by mpv, danmaku by their plugin; nothing else is taken.
+enum class Drop { Refused, Videos, Subtitles, Danmaku };
 IMP g_mpvDrop = nullptr;
 
-Drop dropped(id<NSDraggingInfo> drag, QStringList* videos = nullptr)
+Drop dropped(id<NSDraggingInfo> drag, QStringList* videos = nullptr, LocalMedia::ForVideo* forVideo = nullptr)
 {
-    static const QStringList subtitles{"srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc", "mks"};
     QList<QUrl> urls;
-    bool allSubtitles = true;
-    for (NSURL* url in [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:nil]) {
+    for (NSURL* url in [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:nil])
         urls << QUrl::fromNSURL(url.filePathURL ?: url);
-        allSubtitles &= urls.last().isLocalFile() &&
-                        subtitles.contains(QFileInfo(urls.last().path()).suffix(), Qt::CaseInsensitive);
-    }
     const QStringList files = LocalMedia::droppedVideos(urls);
+    const LocalMedia::ForVideo added = LocalMedia::droppedOnVideo(urls, PlayerComponent::Get().danmakuLoaded());
+    if (forVideo)
+        *forVideo = added;
     if (videos) {
         // Qt lists a folder with composed names (が is one character), Finder
         // gives them as they are on the disk: the same file would be two.
@@ -244,7 +243,8 @@ Drop dropped(id<NSDraggingInfo> drag, QStringList* videos = nullptr)
         for (QString& file : *videos)
             file = file.normalized(QString::NormalizationForm_C);
     }
-    return !files.isEmpty() ? Drop::Videos : !urls.isEmpty() && allSubtitles ? Drop::Subtitles : Drop::Refused;
+    return !files.isEmpty() ? Drop::Videos : !added.danmaku.isEmpty() ? Drop::Danmaku
+        : !added.subtitles.isEmpty() ? Drop::Subtitles : Drop::Refused;
 }
 
 NSDragOperation dropEntered(id, SEL, id<NSDraggingInfo> drag)
@@ -255,12 +255,16 @@ NSDragOperation dropEntered(id, SEL, id<NSDraggingInfo> drag)
 BOOL dropPerformed(id view, SEL method, id<NSDraggingInfo> drag)
 {
     QStringList videos;
-    switch (dropped(drag, &videos)) {
+    LocalMedia::ForVideo forVideo;
+    switch (dropped(drag, &videos, &forVideo)) {
     case Drop::Videos:
         SystemComponent::Get().openLocalFiles(videos);
         return YES;
     case Drop::Subtitles:
         return reinterpret_cast<BOOL (*)(id, SEL, id<NSDraggingInfo>)>(g_mpvDrop)(view, method, drag);
+    case Drop::Danmaku:   // and the subtitles that came with them
+        PlayerComponent::Get().addDroppedFiles(forVideo.subtitles, forVideo.danmaku);
+        return YES;
     case Drop::Refused:
         break;
     }

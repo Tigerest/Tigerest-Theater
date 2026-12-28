@@ -40,8 +40,7 @@ public:
     // Keyboard input for mpv and uosc: this item in the scene and, with the
     // embedded gpu-next window, its native host.
     Q_INVOKABLE void focusNativeHost();
-    // Subtitle files of this computer for what is playing; the last one is shown.
-    void addSubtitleFiles(const QStringList& files);
+    PlayerComponent* player() const { return m_player; }
 #if defined(Q_OS_MAC)
     // Professional mode on the Mac. mpv's playback window is a window of its
     // own (Cocoa has no wid embedding), so while the mode is on it becomes a

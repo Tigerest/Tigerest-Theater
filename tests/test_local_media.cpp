@@ -110,11 +110,22 @@ private slots:
     QCOMPARE(LocalMedia::droppedVideos({url(words), url(dir.filePath("folder.mkv")), url(dir.filePath("gone.mkv")),
                                         QUrl("https://example.invalid/a.mkv"), QUrl()}), QStringList());
     QCOMPARE(LocalMedia::droppedVideos({}), QStringList());
-    // Subtitles only when there is nothing else among them.
-    QCOMPARE(LocalMedia::droppedSubtitles({url(words), url(words)}), QStringList({words}));
-    QCOMPARE(LocalMedia::droppedSubtitles({url(words), url(one)}), QStringList());
-    QCOMPARE(LocalMedia::droppedSubtitles({QUrl("https://example.com/a.srt")}), QStringList());
-    QCOMPARE(LocalMedia::droppedSubtitles({}), QStringList());
+    // On a playing video subtitles and danmaku, when there is nothing else among them.
+    const QString comments = touch(dir, QStringLiteral("第10集.XML")), more = touch(dir, QStringLiteral("第10集.json"));
+    const auto onVideo = [](const QList<QUrl>& urls, bool danmaku = true) {
+      const LocalMedia::ForVideo files = LocalMedia::droppedOnVideo(urls, danmaku);
+      return QList<QStringList>{files.subtitles, files.danmaku};
+    };
+    const QList<QStringList> nothing{{}, {}};
+    QCOMPARE(onVideo({url(words), url(words)}), QList<QStringList>({{words}, {}}));
+    QCOMPARE(onVideo({url(comments), url(words), url(more), url(comments)}), QList<QStringList>({{words}, {comments, more}}));
+    QCOMPARE(onVideo({url(comments)}, false), nothing);
+    QCOMPARE(onVideo({url(words), url(comments)}, false), nothing);
+    QCOMPARE(onVideo({url(words), url(one)}), nothing);
+    QCOMPARE(onVideo({QUrl("https://example.com/a.srt")}), nothing);
+    QCOMPARE(onVideo({QUrl("https://example.com/a.xml")}), nothing);
+    QCOMPARE(onVideo({url(dir.filePath("gone.xml"))}), nothing);
+    QCOMPARE(onVideo({}), nothing);
   }
 
   void dialogOffersVideosFirst()

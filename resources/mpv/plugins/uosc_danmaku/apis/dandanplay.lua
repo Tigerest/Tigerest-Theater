@@ -690,44 +690,69 @@ function addon_danmaku(dir, from_menu)
     end
 end
 
+-- 自己添加的弹幕是要看的：弹幕关着时打开，否则加载了也没有任何反应。
+local function show_added_danmaku()
+    if not get_danmaku_visibility() then set_danmaku_visibility(true) end
+end
+
 --通过输入源url获取弹幕库
 function add_danmaku_source(query, from_menu)
+    from_menu = from_menu or false
+    if not is_protocol(query) then
+        add_danmaku_source_local(query, from_menu)
+        return
+    end
+
     if DANMAKU.sources[query] == nil then
         DANMAKU.sources[query] = {from = "user_custom"}
     end
-
-    from_menu = from_menu or false
     if from_menu then
         add_source_to_history(query, DANMAKU.sources[query])
+        show_added_danmaku()
     end
+    add_danmaku_source_online(query, from_menu)
+end
 
-    if is_protocol(query) then
-        add_danmaku_source_online(query, from_menu)
-    else
-        add_danmaku_source_local(query, from_menu)
+-- 本地弹幕文件里的弹幕；没有时返回 nil 和给用户看的原因。
+local function read_local_danmaku(query)
+    local path = normalize(query)
+    local kind = path:lower():match("%.(%w+)$")
+    if kind ~= "xml" and kind ~= "json" then
+        return nil, "请输入 http:// 或 https:// 开头的网址\\N或者 XML / JSON 弹幕文件的完整路径"
     end
+    if not file_exists(path) then
+        return nil, "没有找到这个弹幕文件，请检查路径"
+    end
+    local data = parse_danmaku_file(path)
+    if not data then
+        return nil, "这个文件里没有读到弹幕"
+    end
+    return data
 end
 
 function add_danmaku_source_local(query, from_menu)
-    local path = normalize(query)
-    if not file_exists(path) then
-        msg.warn("无效的文件路径")
-        return
-    end
-    if not (string.match(path, "%.xml$") or string.match(path, "%.json$")) then
-        msg.warn("仅支持弹幕文件")
+    local data, reason = read_local_danmaku(query)
+    if not data then
+        -- 不留在来源列表里，也不写进历史：否则这个视频以后每次播放都会再试一遍。
+        msg.warn((reason:gsub("\\N", "，")))
+        if from_menu then show_message(reason, 5) end
         return
     end
 
-    if DANMAKU.sources[query] ~= nil then
-        DANMAKU.sources[query]["from"] = "user_local"
-        DANMAKU.sources[query]["data"] = parse_danmaku_file(path)
-    else
-        DANMAKU.sources[query] = {from = "user_local", data = parse_danmaku_file(path)}
+    local source = DANMAKU.sources[query] or {}
+    source.from = "user_local"
+    source.data = data
+    DANMAKU.sources[query] = source
+    if from_menu then
+        add_source_to_history(query, source)
+        show_added_danmaku()
     end
 
     set_danmaku_button()
     load_danmaku(from_menu)
+    if from_menu then
+        show_message("已加载弹幕文件：" .. #data .. " 条\\N现在共 " .. #COMMENTS .. " 条弹幕", 4)
+    end
 end
 
 --通过输入源url获取弹幕库

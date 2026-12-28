@@ -6,6 +6,7 @@ const MPVCONF_DRAFT_KEY = 'tigerestMpvConfDraft';
 const MPVCONF_PRESETS = {
     'tigerest-default': 'default',
     'tigerest-liveaction': 'liveaction',
+    'tigerest-original': 'original',
     'tigerest-aggressive-test': 'aggressive'
 };
 
@@ -725,6 +726,9 @@ function createMpvConfEditor({element, player, settings, saveSetting, notify}) {
         }),
         button('打开我的着色器目录', 'tgs-action', async () => {
             if (!(await player.mpvConfOpenShaderFolder())) notify(`无法打开目录：${state.userShaderDir}`);
+        }),
+        button('打开字体目录', 'tgs-action', async () => {
+            if (!(await player.mpvConfOpenFontFolder())) notify(`无法打开目录：${state.configDir}/fonts`);
         }),
         button('恢复默认配置', 'tgs-action', async () => {
             const choice = await dialog('恢复默认配置', diffView(textarea.value, state.defaultUser),

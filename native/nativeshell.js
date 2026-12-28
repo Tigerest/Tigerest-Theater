@@ -1325,7 +1325,7 @@ const TIGEREST_SETTINGS_NAV = Object.freeze([
 // comes in a last card of its own, so a new one is never lost.
 const TIGEREST_SETTINGS_CARDS = Object.freeze({
     main: [
-        ['窗口', ['alwaysOnTop', 'forceFSScreen', 'allowBrowserZoom', 'enableInputRepeat']],
+        ['窗口', ['playbackFullscreen', 'alwaysOnTop', 'forceFSScreen', 'allowBrowserZoom', 'enableInputRepeat']],
         ['系统集成', ['enableWindowsMediaIntegration', 'enableWindowsTaskbarIntegration', 'enableWindowsTrayIcon']],
         ['媒体库', ['nativePages', 'localSearch', 'animeWall', 'animeMetadata']],
         ['更新与诊断', ['checkForUpdates', 'autoFaultReports']],

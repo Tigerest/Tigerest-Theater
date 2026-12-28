@@ -1647,6 +1647,70 @@ function cases.relay_history_keeps_source_preferences()
     assert(restored.delay_segments[1].delay == 3, 'History lost timing correction')
     assert(s.env.DANMAKU.sources[custom].blocked, 'Custom source was overwritten')
 end
+-- What is typed, pasted or dropped: only a file with danmaku in it stays, everything else is told.
+function cases.local_danmaku_files()
+    local s = sandbox(true, true)
+    local env, utils = s.env, require('mp.utils')
+    local said, saved, files, visible = {}, {}, {}, true
+    env.show_message = function(text) said[#said + 1] = text end
+    env.add_source_to_history = function(url, source) saved[url] = source.from end
+    env.get_danmaku_visibility = function() return visible end
+    env.set_danmaku_visibility = function(value) visible = value end
+    env.file_exists = function(path) return files[path] ~= nil end
+    env.read_file = function(path) return files[path] end
+    env.normalize = function(path) return path end
+    local xml = '<?xml version="1.0"?><i><d p="1.5,1,25,16777215,0,0,0,0">一</d><d p="3,5,25,255,0,0,0,0">二</d></i>'
+    local add = s.messages['add-source-event']
+    local function told(what)
+        local last = said[#said] or ''
+        assert(last:find(what, 1, true), 'Expected "' .. what .. '", told "' .. last .. '"')
+        said = {}
+    end
+    local function added(query, path)
+        add(query)
+        local source = env.DANMAKU.sources[path]
+        assert(source and source.from == 'user_local' and #source.data == 2, 'Not loaded: ' .. query)
+        assert(saved[path] == 'user_local', 'Not kept for the next time: ' .. query)
+        told('已加载弹幕文件：2 条')
+    end
+    files['D:\\番剧\\New 01.xml'], files['D:\\番剧\\New 02.XML'] = xml, xml
+    files['/Users/a b/01.xml'], files['//nas/番剧/01.xml'], files['C:/a%b.xml'] = xml, xml, xml
+    added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+    added('  "D:\\番剧\\New 02.XML"\r\n', 'D:\\番剧\\New 02.XML')     -- as Explorer copies a path
+    added('file:///Users/a%20b/01.xml', '/Users/a b/01.xml')
+    added('file://nas/%E7%95%AA%E5%89%A7/01.xml', '//nas/番剧/01.xml')
+    added('FILE:///C:/a%25b.xml', 'C:/a%b.xml')
+    assert(#s.requests == 0, 'A path of this computer was sent to a service')
+
+    files['D:\\empty.xml'], files['D:\\broken.json'], files['D:\\list.txt'] = '<i></i>', '{', xml
+    for query, what in pairs({['D:\\gone.xml'] = '没有找到这个弹幕文件', ['"D:\\gone.xml"'] = '没有找到这个弹幕文件',
+        ['D:\\list.txt'] = '请输入 http', ['www.example.com/play/1'] = '请输入 http',
+        ['D:\\empty.xml'] = '没有读到弹幕', ['D:\\broken.json'] = '没有读到弹幕'}) do
+        add(query)
+        told(what)
+        local path = query:gsub('"', '')
+        assert(env.DANMAKU.sources[path] == nil and saved[path] == nil, 'Kept although it cannot be used: ' .. query)
+    end
+    -- Restored from the history and gone since: it stays, blocked or shifted as it was, and nothing interrupts the film.
+    env.DANMAKU.sources['D:\\gone.xml'] = {from = 'user_local', blocked = true}
+    env.add_danmaku_source('D:\\gone.xml', false)
+    assert(#said == 0 and env.DANMAKU.sources['D:\\gone.xml'].blocked, 'A missing file of the history')
+
+    -- Added while danmaku are off: they are to be seen. What cannot be used switches nothing on.
+    visible = false
+    add('D:\\gone.xml')
+    assert(visible == false, 'Switched on by a wrong path')
+    said = {}
+    added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+    assert(visible and env.ENABLED, 'Loaded but not shown')
+
+    -- A film of this computer uses no service. Its own danmaku file is none.
+    s.props['user-data/tigerest/local-playback'] = true
+    add('https://www.example.com/play/1')
+    told('本地播放不加载网上的弹幕')
+    assert(#s.requests == 0, 'A service was asked during local playback')
+    added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+end
 function cases.late_media_properties()
     local s = sandbox()
     local calls = 0; s.env.init = function() calls = calls + 1 end

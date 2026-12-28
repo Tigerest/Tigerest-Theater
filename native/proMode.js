@@ -1033,7 +1033,7 @@ function createProMode(player) {
     const flow = el('div', 'flow');
     const profileSelect = el('select');
     const deleteProfile = el('button', 'tool', '删除');
-    deleteProfile.title = '删除这个自己新建的档位。内置的三个档位不能删除。';
+    deleteProfile.title = '删除这个自己新建的档位。内置的档位不能删除。';
     const shaderList = el('div');
     const rifeRows = el('dl', 'rows');
     const audioRows = el('dl', 'rows');

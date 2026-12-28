@@ -425,9 +425,10 @@ function parse_danmaku_file(danmaku_input)
         local content = read_file(danmaku_input)
         if content then
             local parsed = {}
-            if danmaku_input:match("%.xml$") then
+            local kind = danmaku_input:lower():match("%.(%w+)$")
+            if kind == "xml" then
                 parsed = parse_xml_danmaku(content)
-            elseif danmaku_input:match("%.json$") then
+            elseif kind == "json" then
                 parsed = parse_json_danmaku(content)
             end
 

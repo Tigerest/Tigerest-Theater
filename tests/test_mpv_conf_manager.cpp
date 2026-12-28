@@ -22,6 +22,7 @@ private slots:
   void migrationBacksUpLegacyCustomization();
   void untouchedDefaultFollowsUpgrades();
   void editedUserAreaIsKept();
+  void editedFileGetsThePresetWithoutFiltersOnce();
   void externalLockedLinesAreCommentedOut();
   void rifeSuspendsConflictingLinesAtStartup();
   void startupProfileFallsBackToDefault();
@@ -128,6 +129,39 @@ void TestMpvConfManager::editedUserAreaIsKept()
   QVERIFY(MpvConfigManager::restoreDefault().ok);
   QCOMPARE(user(), MpvConfigManager::defaultUser());
   QCOMPARE(QString::fromUtf8(read(path("mpv.conf.before-restore"))), edited);
+}
+
+void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
+{
+  auto& settings = SettingsComponent::Get();
+  QVERIFY(MpvConfigManager::prepare());
+  QVERIFY(settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool());
+  const QString all = MpvConfigManager::defaultUser(), marker = QStringLiteral("# “原片”档");
+  const int from = all.indexOf(marker), to = all.indexOf(QStringLiteral("# “激进测试”档"));
+  QVERIFY(from > 0 && to > from);
+  const QString section = all.mid(from, to - from).trimmed();
+  // A file of 3.4.0 that was edited: everything stays, the new section follows.
+  const QString edited = all.left(from) + all.mid(to) + QStringLiteral("\n[tigerest-user-mine]\nprofile-desc=我的\ndeband=no\n\n");
+  const MpvConf::Parts parts = MpvConfigManager::readConfig();
+  QString head = parts.head;
+  head.replace(QRegularExpression("# 默认配置校验值：\\S+"), QStringLiteral("# 默认配置校验值：") + MpvConf::sha256("the default of 3.4.0"));
+  const QString before = MpvConf::compose(head, edited, parts.tail);
+  write(path("mpv.conf"), before.toUtf8());
+  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", false);
+  QVERIFY(MpvConfigManager::prepare());
+  QCOMPARE(user(), edited.trimmed() + QStringLiteral("\n\n") + section + QStringLiteral("\n"));
+  QCOMPARE(MpvConf::profiles(MpvConf::parse(user())).last().description, QStringLiteral("原片（不加滤镜）"));
+  QVERIFY2(MpvConfigManager::defaultUpdated(), "it still counts as an edited file");
+  // Chosen, it is there at the next start.
+  settings.setValue(SETTINGS_SECTION_MPV, "shaderPreset", "original");
+  QVERIFY(MpvConfigManager::prepare());
+  QCOMPARE(settings.value(SETTINGS_SECTION_MPV, "shaderPreset").toString(), QStringLiteral("original"));
+  QVERIFY(QString::fromUtf8(read(path("mpv.conf"))).contains("\nprofile=tigerest-original\n"));
+  // Whoever takes it out does not get it back.
+  write(path("mpv.conf"), before.toUtf8());
+  QVERIFY(MpvConfigManager::prepare());
+  QVERIFY(!user().contains(QStringLiteral("[tigerest-original]")));
+  QVERIFY(MpvConfigManager::restoreDefault().ok);
 }
 
 void TestMpvConfManager::externalLockedLinesAreCommentedOut()

@@ -4904,6 +4904,13 @@ bool PlayerComponent::mpvConfOpenShaderFolder()
   return QDesktopServices::openUrl(QUrl::fromLocalFile(MpvConfigManager::userShaderDir()));
 }
 
+// Where mpv looks for fonts beside those the system has (~~/fonts), for subtitles as for its own text.
+bool PlayerComponent::mpvConfOpenFontFolder()
+{
+  const QString folder = QDir(MpvConfigManager::activeConfigDir()).filePath(QStringLiteral("fonts"));
+  return QDir().mkpath(folder) && QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}
+
 bool PlayerComponent::mpvConfCopyText(const QString& text)
 {
   QClipboard* clipboard = QGuiApplication::clipboard();
@@ -4982,6 +4989,16 @@ bool PlayerComponent::showOsdText(const QString& text, int durationMs)
   // the VO, which waits for this main thread to close the window. Both then hung for good.
   m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), text.left(500), QString::number(qBound(0, durationMs, 60000))});
   return true;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku)
+{
+  for (const QString& file : subtitles)
+    if (m_mpv)
+      m_mpv->commandAsync(QStringList{QStringLiteral("sub-add"), file});
+  for (const QString& file : danmaku)
+    danmakuMessage({QStringLiteral("add-source-event"), file});
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

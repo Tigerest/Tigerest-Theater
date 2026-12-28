@@ -669,7 +669,7 @@ function open_add_menu_uosc()
     end
     local menu_props = {
         type = "menu_source",
-        title = "在此输入源地址url",
+        title = "在此输入网址，或本机弹幕文件的路径",
         search_style = "palette",
         search_debounce = "submit",
         on_search = { "script-message-to", mp.get_script_name(), "add-source-event" },
@@ -1446,12 +1446,17 @@ mp.register_script_message("load-danmaku", function(animeTitle, episodeTitle, ep
     set_episode_id(episodeId, true, api_server, bangumiId, playback_token, animeTitle, episodeTitle)
 end)
 
+-- 菜单里输入的来源，以及拖进画面的弹幕文件（PlayerComponent::addDroppedFiles）。
 mp.register_script_message("add-source-event", function(query)
-    -- 复制来的网址常带空格或换行：开头有空格时会被当成本地文件路径。没有内容时保留菜单。
-    query = (query or ""):gsub("^%s*(.-)%s*$", "%1")
+    -- 没有内容时保留菜单。
+    query = source_address(query)
     if query == "" then return end
     if uosc_available then
         mp.commandv("script-message-to", "uosc", "close-menu", "menu_source")
+    end
+    if is_protocol(query) and mp.get_property_native("user-data/tigerest/local-playback") == true then
+        show_message("本地播放不加载网上的弹幕", 3)
+        return
     end
     ENABLED = true
     add_danmaku_source(query, true)

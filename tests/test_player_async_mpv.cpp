@@ -398,6 +398,46 @@ private slots:
     QVERIFY2(rejected, qPrintable(messages.join('\n')));
   }
 
+  // The preset without filters is what mpv does by itself but for what its section says, also after another one:
+  // nothing of the shared base or of mpv's high-quality profile stays. And that one comes back as it was.
+  void thePresetWithoutFiltersLeavesNothingBehind()
+  {
+    QVERIFY(MpvConfigManager::saveUser(MpvConfigManager::defaultUser()).ok);
+    Mpv mpv;
+    const QStringList keys{"scale", "cscale", "dscale", "scale-antiring", "cscale-antiring", "sigmoid-upscaling", "linear-downscaling",
+                           "correct-downscaling", "deband", "deband-iterations", "deband-threshold", "deband-range", "deband-grain",
+                           "hdr-compute-peak", "hdr-peak-percentile", "hdr-contrast-recovery", "tone-mapping", "gamut-mapping-mode",
+                           "target-colorspace-hint", "dither-depth", "blend-subtitles", "interpolation"};
+    const auto use = [&](const char* profile) {
+      mpv.player.applyQualityProfile(profile, false);
+      return QTest::qWaitFor([&] { return mpv.player.m_profileRequests.isEmpty() && mpv.player.m_profileResets.isEmpty(); });
+    };
+    const auto values = [&] {
+      QMap<QString, QString> result;
+      for (const QString& key : keys)
+        result[key] = mpv.controller->getProperty(key).toString();
+      return result;
+    };
+    QVERIFY(use("tigerest-original"));
+    QVERIFY(use("tigerest-default"));
+    const auto before = values();
+    QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 3);
+    QVERIFY(use("tigerest-original"));
+    QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 0);
+    QMap<QString, QString> expected;
+    for (const QString& key : keys)
+      expected[key] = mpv.controller->getProperty("option-info/" + key + "/default-value").toString();
+    for (const char* key : {"scale", "cscale", "dscale"})
+      expected[key] = "bilinear";
+    for (const char* key : {"sigmoid-upscaling", "linear-downscaling"})
+      expected[key] = "false";
+    expected["hdr-compute-peak"] = "no";
+    expected["target-colorspace-hint"] = "yes";
+    QTRY_COMPARE(values(), expected);
+    QVERIFY(use("tigerest-default"));
+    QTRY_COMPARE(values(), before);
+  }
+
   // mpv log lines reach the diagnostics log as UTF-8. qPrintable() handed
   // QDebug the local code page (GBK here), which it read as UTF-8.
   void mpvLogKeepsChineseText()

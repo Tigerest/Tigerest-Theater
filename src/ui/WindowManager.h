@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QWindow>
 #include "core/ComponentManager.h"
+#include "system/LocalMedia.h"
 
 #define WEBUI_MAX_HEIGHT 1440.0
 #define WEBUI_SIZE QSize(1280, 720)
@@ -179,7 +180,7 @@ private:
   bool m_cursorVisible;
   bool m_cursorInsideWindow;
   QStringList m_droppedVideos;               // over the window now, still held by the pointer
-  QStringList m_droppedSubtitles;            // the same, over a playing video
+  LocalMedia::ForVideo m_droppedOnVideo;     // the same, over a playing video
   bool m_dropRefused = false;                // the same: nothing a playing video could use
   bool m_cursorOverrideActive;
 

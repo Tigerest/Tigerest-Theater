@@ -488,12 +488,6 @@ void MpvVideoItem::trackNativeHostCursor()
 }
 #endif
 
-void MpvVideoItem::addSubtitleFiles(const QStringList& files)
-{
-    for (const QString& file : files)
-        commandAsync(QStringList{QStringLiteral("sub-add"), file});
-}
-
 void MpvVideoItem::focusNativeHost()
 {
     forceActiveFocus();

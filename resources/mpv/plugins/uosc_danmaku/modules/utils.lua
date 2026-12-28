@@ -201,6 +201,21 @@ function is_protocol(path)
     return type(path) == 'string' and (path:find('^%a[%w.+-]-://') ~= nil or path:find('^%a[%w.+-]-:%?') ~= nil)
 end
 
+-- 用户输入、粘贴或拖进来的来源。资源管理器的「复制文件地址」带引号；浏览器地址栏里的本地文件是 file:// 网址，
+-- 换成路径，不能当成网址发给弹幕服务。
+function source_address(text)
+    local function trim(value) return (value:gsub("^%s*(.-)%s*$", "%1")) end
+    text = trim(text or "")
+    text = trim(text:match('^"(.*)"$') or text:match("^'(.*)'$") or text:match("^“(.*)”$") or text)
+    local file = text:match("^[Ff][Ii][Ll][Ee]:(//.*)$")
+    if file then
+        file = file:gsub("%%(%x%x)", hex_to_char)
+        -- file:///C:/a.xml、file:///home/a.xml、file://server/share/a.xml
+        text = file:match("^///(%a:.*)$") or file:match("^//(/.*)$") or file
+    end
+    return text
+end
+
 function sanitize_filename(name)
     if not name or name == "" then
         return "danmaku"
