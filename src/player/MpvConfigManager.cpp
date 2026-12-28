@@ -28,6 +28,9 @@
 namespace
 {
 QString g_activeConfigDir;
+// This version has been through the file. Until then the file keeps the version it has: prepare() reads from it
+// what is still to be done.
+bool g_prepared = false;
 bool g_ownsDefaultSvpIpc = false;
 bool g_rulesLoaded = false;
 MpvConf::Rules g_rules;
@@ -140,14 +143,14 @@ QString headValue(const QString& head, const QString& label)
   return QString();
 }
 
-QString renderHead(const QString& defaultHash)
+QString renderHead(const QString& defaultHash, const QString& version)
 {
   QStringList lines;
   lines << MpvConf::HeadBegin;
   lines << QStringLiteral("# 这是大河影院实际使用的唯一一份 mpv 配置，请在客户端「设置 → MPV 画质与插件」的编辑器里修改。");
   lines << QStringLiteral("# 头部和尾部两块管理区由软件在每次启动及相关设置变化时重写，手动修改会被覆盖；两块之间是用户区。");
   lines << QStringLiteral("# 让 AI 修改前，请先把这份说明交给它：%1").arg(MpvConfigManager::aiGuidePath());
-  lines << VersionLabel + QCoreApplication::applicationVersion();
+  lines << VersionLabel + version;
   lines << HashLabel + defaultHash;
   lines << MpvConf::HeadEnd;
   return lines.join('\n') + '\n';
@@ -423,7 +426,8 @@ void backupLegacyCustomization(const QString& bundleDir)
   settings.setValue(SETTINGS_SECTION_OTHER, "other_conf", QString());
 }
 
-MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHash)
+// current: nothing is left for prepare() to add to this text, whatever became of the start.
+MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHash, bool current = false)
 {
   MpvConfigManager::WriteResult result;
   const QVariantMap context = MpvConfigManager::settingsContext();
@@ -433,7 +437,8 @@ MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHa
   result.suspended = suspension.suspended;
   result.restored = suspension.restored;
   result.user = suspension.user;
-  const QString head = renderHead(defaultHash);
+  const QString version = g_prepared || current ? QCoreApplication::applicationVersion() : headValue(MpvConfigManager::readConfig().head, VersionLabel);
+  const QString head = renderHead(defaultHash, version);
   const QString endpoint = ipcEndpoint(SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "aiRife").toBool());
   const QString tail = renderTail(result.user, endpoint);
   const QString text = MpvConf::compose(head, result.user, tail);
@@ -846,7 +851,7 @@ MpvConfigManager::WriteResult MpvConfigManager::restoreDefault()
   const QString backup = QDir(g_activeConfigDir).filePath(QStringLiteral("mpv.conf.before-restore"));
   writeText(backup, MpvConf::normalizeNewlines(parts.user));
   const QString user = defaultUserText();
-  return writeConfig(user, MpvConf::sha256(user));
+  return writeConfig(user, MpvConf::sha256(user), true);
 }
 
 bool MpvConfigManager::defaultUpdated()
@@ -973,6 +978,7 @@ bool MpvConfigManager::prepare()
 
   const QString bundleDir = ProfileManager::activeProfile().dataDir("mpv");
   g_activeConfigDir = bundleDir;
+  g_prepared = false;
   const QJsonObject previousManifest =
       QJsonDocument::fromJson(readBytes(QDir(bundleDir).filePath(QStringLiteral("shaders/manifest.json")))).object();
   if (!QDir().mkpath(bundleDir) || !copyResourceTree(":/mpv", bundleDir))
@@ -1030,8 +1036,9 @@ bool MpvConfigManager::prepare()
     if (recordedHash.isEmpty())
       recordedHash = defaultHash;
     // 3.4.1 brought a preset without filters. An edited file gets it once, at its end and with nothing else
-    // changed: whoever deletes it there does not find it again.
-    if (!settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool())
+    // changed: whoever deletes it there does not find it again. Which version wrote the file last tells whether
+    // it was offered already; one that an older version, used again meanwhile, has written may never have had it.
+    if (QVersionNumber::fromString(headValue(parts.head, VersionLabel)) < QVersionNumber(3, 4, 1))
       user = withPreset(user, defaultUser, QStringLiteral("tigerest-original"));
   }
   const QString previousVersion = headValue(readConfig().head, VersionLabel);
@@ -1039,13 +1046,13 @@ bool MpvConfigManager::prepare()
   const QString testOptions = qEnvironmentVariable("TIGEREST_MPV_TEST_OPTIONS");
   g_ownsDefaultSvpIpc = !testOptions.contains(QRegularExpression(
       QStringLiteral("(^|\\n)\\s*(input-ipc-server|include)\\s*=")));
-  const WriteResult written = writeConfig(user, recordedHash);
+  const WriteResult written = writeConfig(user, recordedHash, true);
+  g_prepared = written.ok;
   if (!written.ok)
   {
     qCritical() << "Failed to write the MPV configuration" << userConfigPath();
     return false;
   }
-  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", true);   // not before: a file that could not be written gets it the next time
   if (!written.ignored.isEmpty())
     addNotice(QStringLiteral("ignored"), QStringLiteral("mpv 配置里有不能生效的行"),
               QStringLiteral("mpv.conf 的用户区写了 %1 行由软件管理的配置，已被注释并标为「已忽略」，请到设置页查看。")

@@ -281,7 +281,10 @@ async function main() {
     assert.strictEqual(nativeStops, 2, 'startup timeout did not stop native playback exactly once');
 
     nextLoadResult = false;
-    await assert.rejects(instance.play(options), /mpv/);
+    let answered = false;
+    instance.play(options).then(() => { answered = true; }, () => { answered = true; });
+    for (let turn = 0; turn < 8; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(answered, false, 'declined, and told to the server once more');
     nextLoadResult = true;
     assert.strictEqual(windowEnds, 5, 'load-command error did not end the window session');
     assert.strictEqual(videoDialog, null, 'load-command error left the media container mounted');
@@ -609,11 +612,11 @@ async function main() {
 
     // The user can end it at any time; the usual dialog offers the transcode.
     load = await openSlowly(sends([65536]));
-    const errorsBefore = triggered.filter(event => event.name === 'error').length;
+    const stopsBefore = triggered.filter(event => event.name === 'stopped').length;
     body.notices[0].children[1].listeners.click();
     await settle();
     assert.strictEqual(load.stopped(), 1, 'the button does not end the wait');
-    assert.strictEqual(triggered.filter(event => event.name === 'error').length, errorsBefore + 1);
+    assert.strictEqual(triggered.filter(event => event.name === 'stopped').length, stopsBefore + 1);
     assert.strictEqual(timers.size, 0);
     assert.strictEqual(body.notices.length, 0);
 
@@ -762,15 +765,15 @@ async function main() {
     context.window.api.system = {isAndroid:false};
     player.stop = () => assert.fail('native error already ended the file; do not stop the idle core again');
     await preparationInstance.play(options);
+    const errorsSoFar = triggered.filter(event => event.name === 'error').length;
     player.error.emit('unplayable URL');
     await flush();
     assert.strictEqual(preparationInstance._nativeStopPromise, null);
-    // Declining the retry: Emby reads streamInfo.url before it checks
-    // SupportsTranscoding, and returnPromise keeps its second error dialog away.
-    const declinedError = triggered.filter(event => event.name === 'error').at(-1).args[0];
-    assert.strictEqual(declinedError.streamInfo.url, '', 'Emby throws on a missing url and skips its stop handling');
-    assert.strictEqual(declinedError.streamInfo.mediaSource.SupportsTranscoding, false);
-    assert.strictEqual(declinedError.returnPromise, true, 'a declined retry must not open a second error dialog');
+    // Declining the retry ends playback as if it had been stopped: an 'error' would open a second dialog or go on to
+    // the next item.
+    assert.strictEqual(triggered.filter(event => event.name === 'error').length, errorsSoFar);
+    const declinedStop = triggered.filter(event => event.name === 'stopped').at(-1).args[0];
+    assert.deepStrictEqual([declinedStop.playNext, declinedStop.resetPlayQueue], [false, true]);
     await preparationInstance.play(options);
     assert.strictEqual(preparationInstance._sessionActive,true,'a native error permanently blocked playback recovery');
     player.finished.emit();
@@ -822,6 +825,103 @@ async function main() {
             assert.match(question.text, said);
             assert.strictEqual(question.confirmText, '重试');
             assert.doesNotMatch(question.text, /转码/, 'a transcode mostly comes over the same connection');
+        }
+        // A phone call: nothing is wrong with the film. It may be tried as often as it takes, a transcode helps nobody.
+        for (let i = 0; i < 3; i++) {
+            answer = async () => {};
+            const before = loads.length, question = await fail('正在通话，挂断后再播放');
+            assert.deepStrictEqual([question.text, question.confirmText], ['正在通话，挂断后再播放。', '重试']);
+            assert.strictEqual(loads.length, before + 2, 'not asked for again');
+        }
+        // The iPhone says so and then refuses the load: play() waits for the viewer's answer and follows it.
+        const given = player.load;
+        const refuse = times => { player.load = (...args) => { if (!times--) { player.load = given; return given(...args); } loads.push(args[0]); player.error.emit('正在通话，挂断后再播放'); args.at(-1)(false); return false; }; };
+        for (const times of [1, 3]) {
+            refuse(times);
+            const before = loads.length, questions = asked.length;
+            await failing.play({...options, playerStartPositionTicks: 600000000});
+            assert.deepStrictEqual([asked.length - questions, loads.length - before], [times, times + 1], 'refused ' + times + ' times');
+            assert.strictEqual(failing._sessionActive, true);
+        }
+        answer = async () => { throw new Error('declined'); };
+        // Declined: the server's page hears of it once. A play() that failed as well would have it play a transcode.
+        const pendingPlay = () => { const one = {}; failing.play({...options, playerStartPositionTicks: 600000000}).then(() => { one.done = 'played'; }, () => { one.done = 'failed'; }); return one; };
+        refuse(1);
+        const stops = () => triggered.filter(event => event.name === 'stopped').length;
+        let once = asked.length, told1 = errors(), stopped1 = stops(), tried = loads.length, declined = pendingPlay();
+        await settle(); await settle();
+        assert.deepStrictEqual([asked.length - once, errors() - told1, stops() - stopped1, loads.length - tried, declined.done], [1, 0, 1, 1, undefined]);
+        player.load = given;
+        // Stopped from elsewhere while the question is open: another try finds nothing to go on with, and says so.
+        {
+            let say;
+            answer = () => new Promise(resolve => { say = resolve; });
+            refuse(1);
+            const old = pendingPlay();
+            await settle();
+            player.load = given;
+            failing.destroy();
+            stopped1 = stops(); tried = loads.length;
+            say();
+            await settle();
+            assert.deepStrictEqual([stops() - stopped1, loads.length - tried, old.done], [1, 0, undefined]);
+        }
+        // Jellyfin hears of no stop while it changes the stream of what plays: play() answers first. Also after a second
+        // try, and not for a film that begins.
+        context.window.TigerestServer = {isJellyfin: () => true};
+        for (const [change, tries, transcoded] of [[true, 1], [true, 2], [false, 1], [true, 1, true], [false, 1]]) {
+            if (change) { answer = null; await failing.play({...options, playerStartPositionTicks: 0}); player.playing.emit(); }
+            // It breaks off, and the viewer takes the transcode: that is another stream of the same film too.
+            if (transcoded) { answer = async () => {}; player.error.emit('loading failed: HTTP error 500'); await settle(); }
+            let changing = change, heard = null, turn = 0;
+            const hear = triggered.length;
+            answer = async () => { if (++turn >= tries) throw new Error('declined'); };
+            refuse(tries);
+            const one = {};
+            failing.play({...options, playerStartPositionTicks: 600000000}).then(() => { one.done = 'played'; changing = false; heard = triggered.slice(hear).some(event => event.name === 'stopped'); }, () => { one.done = 'failed'; });
+            await settle(); await settle();
+            for (const [id, run] of [...timers]) if (timerDelays.get(id) === undefined) { timers.delete(id); run(); }
+            await settle();
+            assert.deepStrictEqual([one.done, heard, changing], change ? ['played', false, false] : [undefined, null, false], JSON.stringify([change, tries]));
+            const last = triggered.slice(hear).filter(event => event.name === 'stopped');
+            assert.deepStrictEqual([last.length, last.at(-1).args[0].playNext], [1, false]);
+            player.load = given;
+        }
+        // The question stays while music is started from elsewhere, which takes the video player down: neither answer
+        // touches what plays now.
+        const music = {name: 'music'};
+        for (const [before, current, down, ended] of [[undefined, music, true, 0], [undefined, music, false, 0], [music, music, false, 1], [undefined, undefined, true, 1]]) for (const yes of [true, false]) {
+            if (yes && !down) continue;                    // tried again: it plays
+            let say;
+            answer = null;
+            failing.playbackManager = {_currentPlayer: before, _playNextAfterEnded: true};
+            await failing.play({...options, playerStartPositionTicks: 0});
+            answer = () => new Promise((resolve, reject) => { say = () => yes ? resolve() : reject(new Error('declined')); });
+            player.error.emit('loading failed: Timeout was reached');
+            await settle();
+            const count = stops();
+            if (down) await failing.stop(true);
+            failing.playbackManager._currentPlayer = current;
+            say();
+            await settle();
+            assert.deepStrictEqual([stops() - count, failing.playbackManager._playNextAfterEnded], [ended, !ended], JSON.stringify([before, current, down, yes]));
+            failing.playbackManager = undefined;
+        }
+        delete context.window.TigerestServer;
+        // Another film was started while the question was open: neither answer touches it.
+        for (const yes of [true, false]) {
+            let say;
+            answer = () => new Promise((resolve, reject) => { say = () => yes ? resolve() : reject(new Error('declined')); });
+            refuse(1);
+            const old = pendingPlay();
+            await settle();
+            player.load = given;
+            answer = null;
+            await failing.play({...options, playerStartPositionTicks: 0});
+            const before = [loads.length, errors(), failing._sessionId, nativeStops];
+            say();
+            await settle(); await settle();
+            assert.deepStrictEqual([[loads.length, errors(), failing._sessionId, nativeStops], old.done], [before, undefined], 'answered ' + yes);
         }
         // Everything else is offered a transcode as before.
         for (const [text, said] of [

@@ -77,7 +77,7 @@ function setup({kind = 'emby', version = '4.9.3', native = true, answer = {accep
         back: () => { calls.push(['back']); pop(); }, goHome: () => { calls.push(['goHome']); go('/home'); }, canGoBack: () => history.length > 1,
         getRouteUrl: item => '/' + item.Type.toLowerCase() + '?parentId=' + item.Id + '&serverId=' + item.ServerId, showUserMenu: async () => calls.push(['userMenu'])};
     const pageJs = {replace: async path => { calls.push(['replace', path]); history.pop(); go(path, Object.fromEntries(new URLSearchParams(path.split('?')[1] || ''))); }, back: () => router.back()};
-    const playbackManager = {plays: [], play: async options => { playbackManager.plays.push(JSON.parse(JSON.stringify(options))); if (playbackManager.fails) throw new Error('no'); }, getCurrentPlayer: () => null};
+    const playbackManager = {plays: [], play: async options => { playbackManager.plays.push(JSON.parse(JSON.stringify(options))); if (playbackManager.fails) throw new Error('no'); if (playbackManager.hangs) await new Promise(() => {}); }, getCurrentPlayer: () => null};
     const services = {connectionManager: {currentApiClient: () => account.user ? api : null}, events, appRouter: router, playbackManager, viewManager: {currentViewInfo: () => info.current || {}}, userSettings: {enableLogoAsTitle: () => true}};
     const c = {console: {...console, info() {}, warn(...args) { calls.push(['warn', args.join(' ')]); }}, document, location: {protocol: 'https:', origin: 'https://server', hash: ''}, history: {back: () => { calls.push(['history.back']); pop(); }}, URL, URLSearchParams, AbortController, performance, Date, Promise, JSON, innerWidth: 1000, innerHeight: 600,
         setTimeout: (fn, ms, ...args) => { const timer = setTimeout(() => { timers.delete(timer); fn(...args); }, ms); timers.add(timer); return timer; }, clearTimeout, setInterval, clearInterval, queueMicrotask, addEventListener() {}, removeEventListener() {},
@@ -284,6 +284,16 @@ test('playback: requested at once, cancelled when it did not start, theme songs 
     assert.deepEqual(phases(), ['requested', 'started', 'stopped']); assert.equal(s.last('playback').next, true);
     manager.fails = true; await s.ask('play', {id: 'film'}); await wait(5); assert.deepEqual(phases().slice(3), ['requested', 'cancelled']); manager.fails = false;
     await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackcancelled'); assert.equal(phases().at(-1), 'cancelled');
+    // The film was refused and the viewer declined another try: Emby says that it stopped, play() never answers.
+    let from = phases().length; manager.hangs = true; await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackrequest', player, {NowPlayingItem: s.items.film}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}});
+    assert.deepEqual(phases().slice(from), ['requested', 'cancelled', 'stopped']); assert.equal('requested' in s.sent('playback').at(-2), false);
+    // Pressed on one that is slow to start, then on another: the stop of the first says nothing about the second.
+    from = phases().length; await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackrequest', player, {NowPlayingItem: s.items.film});
+    for (const second of ['episode', 'film']) { await s.ask('play', {id: second}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}}); }
+    assert.deepEqual(phases().slice(from), ['requested', 'requested', 'stopped', 'requested', 'stopped']); s.fire(manager, 'playbackcancelled'); manager.hangs = false;
+    // One that plays goes on to another: that is not given up.
+    s.fire(manager, 'playbackstart', player, {NowPlayingItem: s.items.film}); from = phases().length; await s.ask('play', {id: 'episode'}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}});
+    assert.deepEqual(phases().slice(from), ['requested', 'stopped']); s.fire(manager, 'playbackcancelled');
     const count = phases().length, song = {NowPlayingItem: {Id: 'song', MediaType: 'Audio'}, IsBackgroundPlayback: true};
     for (const name of ['playbackrequest', 'playbackstart']) s.fire(manager, name, player, song); s.fire(manager, 'playbackstop', {player, state: song}); assert.equal(phases().length, count);
     // Jellyfin's do not say that they are in the background.

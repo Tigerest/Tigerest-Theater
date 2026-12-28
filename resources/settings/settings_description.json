@@ -905,11 +905,6 @@
         "hidden": true
       },
       {
-        "value": "originalPresetAdded",
-        "default": false,
-        "hidden": true
-      },
-      {
         "value": "embeddedConfigDefaultMigrated",
         "default": false,
         "hidden": true

@@ -730,6 +730,13 @@
     function mountStyle(options) {
         if (document.getElementById(styleId)) return;
         const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style);
+        nameDrawings(options);
+    }
+    // Also asked by the poster wall, which may be opened before any home.
+    let named = false;
+    function nameDrawings(options = {}) {
+        if (named) return;
+        named = true;
         hearPats();
         for (const name of DRAWINGS) {
             // As an address it comes out encoded once, whatever folder the client is in.
@@ -2527,7 +2534,7 @@
         this.host.classList.remove('tg-home-host');
     };
     // The words and rules the native home shares with this one.
-    Gallery.shared = Object.freeze({identity, who, everywhere, folderOf, folderName, artKey, artFocus, counted, hasBackdrop, coverText, heroText, rowText, emptyText,
+    Gallery.shared = Object.freeze({nameDrawings, identity, who, everywhere, folderOf, folderName, artKey, artFocus, counted, hasBackdrop, coverText, heroText, rowText, emptyText,
         broadcastText, dayText, NOTHING_TODAY, bannerPicture, saveHomeSetting, searchable, showSearch, LINKS});
     window.TigerestHomeGallery = Gallery;
 }());

@@ -509,6 +509,12 @@ test('past midnight, and past the hour the schedule\'s day begins, the index is 
     one.world.now += 24 * 3600e3;
     one.wall.resume({parentId: '11', type: 'tvshows'}, {refresh: false});
     assert.deepEqual(of(one.take(), 'schedule')[0].days.filter(day => day.today).map(day => day.date), ['12/11'], 'and when it is shown again');
+    // The night before a new quarter still belongs to the old one, as the list does.
+    for (const [at, quarter] of [['2027-01-01T02:00:00+08:00', '2026 秋'], ['2027-01-01T06:00:00+08:00', '2027 冬']]) {
+        one.world.now = Date.parse(at);
+        minute.task();
+        assert.equal(of(one.take(), 'schedule').at(-1).quarter, quarter, at);
+    }
 });
 
 test('a native page that comes late is told everything; behind another page nothing is said or done', () => {

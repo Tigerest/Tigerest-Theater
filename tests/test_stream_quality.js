@@ -261,6 +261,10 @@ async function main() {
     native._playRate = 1;
     for (const rate of [2, 1.25]) playerApi.playbackRateChanged.emit(rate);
     assert.strictEqual(native._playRate, 1.25);
+    // What a room does to close a gap is not the viewer's choice.
+    context.window.TigerestWatch = {ownRate: rate => rate === 0.975};
+    for (const [rate, kept] of [[0.975, 1], [1.5, 1.5], [0.975, 1]]) { playerApi.playbackRateChanged.emit(rate); assert.strictEqual(native._playRate, kept); }
+    delete context.window.TigerestWatch;
 
     instance.destroy();
     assert.strictEqual(context.window.tigerestSelectTrack, undefined, 'the choice outlived its plugin');

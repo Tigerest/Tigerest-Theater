@@ -611,7 +611,8 @@
     function gaveUp(asked) {
         if (!asked || pending !== asked) return;
         pending = null;
-        send('playback', {phase: 'cancelled', ...asked, next: false});
+        const {requested, ...told} = asked;
+        send('playback', {phase: 'cancelled', ...told, next: false});
     }
     function start(play, instead) {
         const asked = pending, ask = asks;
@@ -626,10 +627,13 @@
     // Emby's own menus, a remote control and 一起看 start films too.
     function onRequest(event, player, state) {
         const item = state?.NowPlayingItem;
-        if (pending || aside(state) || item?.MediaType !== 'Video') return;
+        if (aside(state) || item?.MediaType !== 'Video') return;
+        // What Emby makes of it: of a series the episode that is next.
+        if (pending) { pending.requested = String(item.Id || ''); return; }
         asks++;
         pending = played(item, player);
         send('playback', {phase: 'requested', ...pending, next: false});
+        pending.requested = pending.itemId;
     }
     function onStart(event, player, state) {
         if (aside(state)) return;
@@ -650,6 +654,10 @@
         const state = info?.state || info || {}, next = Boolean(info?.nextMediaType || state.NextMediaType);
         if (aside(state)) return;
         const last = state.NowPlayingItem ? played(state.NowPlayingItem, info?.player) : playing || played();
+        // The one that is awaited stopped before it had started: the viewer declined another try, and play() does not
+        // answer after that. Not one that was asked for before it: that stops as well when another takes its place.
+        const awaited = pending && (session?.kind === 'jellyfin' ? pending.itemId : pending.requested);
+        if (!playing && !next && awaited && [last.itemId, last.seriesId].includes(awaited)) gaveUp(pending);
         playing = null;
         if (!next) nowPlaying = null;
         send('playback', {phase: 'stopped', ...last, next});

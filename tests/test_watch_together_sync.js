@@ -68,6 +68,7 @@ class Player {
     // reportOnPlay: mpv shows the next frame and reports it right away.
     play() {
         this.log.push('play');
+        if (this.refuses) return false;             // a phone call has the sound
         this.world.at(this.playMs, () => {
             if (!this.paused) return;
             this.paused = false; this.lastAdvance = this.world.time;
@@ -330,7 +331,7 @@ class Watcher {
         const signal = () => { const set = new Set(); return {connect: f => set.add(f), emit: (...args) => set.forEach(f => f(...args))}; };
         Object.assign(this, {device, sent: [], states: [], places: [], asked: [], open: false, stopped: true, told: '', pos: 0});
         const player = this.player = {setPlaybackRate() {}, getDuration: async () => this.open ? 1440000 : 0, getPosition: async () => apple && !this.open ? this.start : this.pos,
-            pause() { self.asked.push('pause'); self.hold(true); }, play() { self.asked.push('play'); self.hold(false); },
+            pause() { self.asked.push('pause'); self.hold(true); }, play(...who) { assert.deepEqual(who, device === 'Windows' ? [] : ['room'], device); self.asked.push('play'); self.hold(false); },
             seekTo(ms) { self.asked.push('seek'); if (self.open && self.seekable) self.jump(ms); }};
         for (const name of ['onMetaData', 'updateDuration', 'positionUpdate', 'paused', 'playing', 'error']) player[name] = signal();
         if (!apple) player.getFilmPosition = async () => this.open ? this.pos : -1;
@@ -339,7 +340,7 @@ class Watcher {
         context.window = context;
         for (const name of ['watchTogetherClient', 'watchTogetherSync', 'watchTogether'])
             vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/' + name + '.js'), 'utf8'), context);
-        this.plugin = Object.assign(Object.create(context._watchTogetherPlugin.prototype), {notify() {}, connection: {wake() {}, connected: true,
+        this.plugin = Object.assign(Object.create(context._watchTogetherPlugin.prototype), {notify() {}, roomTimed() {}, ensureEntry() {}, render() {}, connection: {wake() {}, connected: true,
             status: report => { if (this.states.at(-1) !== report.state) { this.states.push(report.state); this.places.push(report.positionMs); } },
             room: {media: {itemId: 'item1', runTimeMs: 1440000}, playback: {revision: 3, serverTime: 0, rate: 1, waiting: null, lastAction: {type: 'seek'}, ...playback}},
             clock: {ready: true, rttMs: 0, toServer: v => v, toLocal: v => v}, command: (type, fields) => { this.sent.push(type + '@' + fields.positionMs); return new Promise(() => {}); }},
@@ -561,6 +562,66 @@ test('the room ends while another stream opens: the film goes on by itself, one 
         assert.deepEqual([m.stopped, m.sent], [state === 'paused', []], label);
         if (state === 'paused') continue;
         m.hold(true); await m.run(3000); assert.ok(m.stopped, label + ': and is not started twice');
+    }
+});
+test('the room ends while an open film waits for it: the film goes on, one the viewer stopped does not', async () => {
+    for (const device of DEVICES) for (const [state, stopped] of [['playing', false], ['waiting', false], ['paused', true], ['pausing', true]]) {
+        const m = new Watcher(device, {state: 'waiting', positionMs: 600000}), label = `${device}, the room was ${state}`;
+        m.load({start: 600000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(3000);
+        assert.ok(m.stopped, label + ': it waits');
+        if (state === 'playing') { m.room({state, serverTime: m.world.time + 2000, lastAction: {type: 'play'}}); await m.run(500); assert.ok(m.stopped, label); }
+        if (state === 'paused') { m.room({state, lastAction: {type: 'pause'}}); await m.run(500); }
+        if (state === 'pausing') { m.room({state: 'playing', lastAction: {type: 'play'}}); await m.run(4000); assert.ok(!m.stopped, label); m.hold(true); await m.run(100); assert.equal(m.sent.length, 1, label); }
+        if (device === 'Android') { m.plugin.connection.leave = async () => {}; m.plugin.leave(); } else m.plugin.roomEvent('ended', {reason: 'closed'});
+        await m.run(3000);
+        assert.equal(m.stopped, stopped, label);
+        if (stopped) continue;
+        m.hold(true); await m.run(12000); assert.ok(m.stopped, label + ': and is not started twice');
+    }
+});
+test('a film the player refuses before it begins does not keep the room waiting for the viewer\'s answer', async () => {
+    for (const device of DEVICES) {
+        const m = new Watcher(device, {state: 'waiting', positionMs: 0}), {plugin} = m;
+        plugin.launching = {itemId: 'item1', at: m.world.time};
+        plugin.publish();
+        assert.equal(m.states.at(-1), 'loading', device);
+        plugin.filmFailed();
+        assert.equal(m.states.at(-1), 'away', device);
+        assert.equal(plugin.loadPaused('item1'), true, 'another try still loads stopped');
+        // The room goes on, and its next message has the page follow the film that Emby calls its current one.
+        plugin.currentItemId = () => 'item1';
+        m.room({state: 'playing', positionMs: 5000}); plugin.reconcile(); await m.run(1000);
+        assert.ok(!m.states.slice(m.states.lastIndexOf('away')).includes('loading'), device + ': ' + m.states);
+        // Declined: the page says that it stopped.
+        plugin.playbackStopped({});
+        assert.deepEqual([plugin.launching, m.states.at(-1)], [null, 'away'], device);
+        // Declined before the room went on, and another film is started: that one has not failed.
+        plugin.launching = {itemId: 'item1', at: m.world.time};
+        plugin.filmFailed();
+        plugin.playbackStopped({});
+        m.states.length = 0;
+        plugin.launching = {itemId: 'item1', at: m.world.time};
+        plugin.publish(); plugin.reconcile(); await m.run(1000);
+        assert.deepEqual(m.states, ['loading'], device);
+        plugin.sync.detach();
+        // Tried again and opened: with the room as ever.
+        plugin.launching = {itemId: 'item1', at: m.world.time, failed: true};
+        m.load({start: 0}); plugin.attach('item1'); await m.run(500); m.opens(); await m.run(1000);
+        assert.notEqual(m.states.at(-1), 'away', device);
+    }
+});
+test('the room ends after its film was over: one that stopped on the way is not started', async () => {
+    for (const device of DEVICES) for (const how of ['ended', 'leave']) {
+        const m = new Watcher(device, {state: 'playing', positionMs: 600000});
+        m.plugin.connection.leave = async () => {};
+        m.load({start: 600000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(5000);
+        // Away in the background until long after the end.
+        m.plugin.sync.suspend(true); m.hold(true); await m.run(900000);
+        m.plugin.sync.suspend(false); await m.run(3000);
+        assert.ok(m.stopped, device);
+        if (how === 'ended') m.plugin.roomEvent('ended', {reason: 'ended'}); else m.plugin.leave();
+        await m.run(3000);
+        assert.ok(m.stopped, `${device}, ${how}: started by itself`);
     }
 });
 test('a member that is not with the room does not make it wait for another stream', async () => {
@@ -1183,6 +1244,32 @@ test('with speed correction a member is told from a second off, and is sought on
     world2.run(30000);
     assert.ok(Math.abs(drift(b, room2)) < 50, 'drift ' + drift(b, room2));
     assert.deepEqual(b.notices, []);
+});
+
+test('a member on the phone is neither slow nor behind: it is asked again quietly and is back soon after the call', () => {
+    for (const options of [{}, interpolating({gopMs: 2000})]) {
+        const world = new World(), room = new Room(world);
+        const a = playingRoom(world, room, options), b = playingRoom(world, room, {id: 'b'});
+        world.run(20000);
+        const said = a.notices.length;
+        // The call takes the sound: the player stops by itself, which stops the room, and the others go on without this one.
+        a.player.refuses = true; a.player.pause(); world.run(2000);
+        room.start(); world.run(1000);
+        const asked = a.player.log.length;
+        world.run(120000);
+        const plays = a.player.log.slice(asked).filter(x => x === 'play').length;
+        assert.ok(plays >= 10 && plays <= 13, 'asked ' + plays + ' times in two minutes');
+        assert.ok(!a.player.log.slice(asked).some(x => x === 'seek' || x === 'key'), 'the picture stays: ' + a.player.log.slice(asked).join(','));
+        assert.ok(a.notices.length - said <= 1, JSON.stringify(a.notices.slice(said)));
+        assert.equal(a.status, 'loading', 'nobody waits for it');
+        assert.equal(b.player.paused, false);
+        a.player.refuses = false; world.run(20000);
+        assert.ok(!a.player.paused && Math.abs(drift(a, room)) < 1000, 'back with the room: ' + drift(a, room));
+        const kinds = a.notices.slice(said).map(([kind]) => kind);
+        assert.ok(!kinds.includes('slow') && !kinds.includes('gaveup'), kinds.join(','));
+        // Afterwards it counts as before.
+        assert.equal(a.sync.refused, 0);
+    }
 });
 
 test('a player that cannot keep the room\'s speed is moved three times, then left to play behind', () => {

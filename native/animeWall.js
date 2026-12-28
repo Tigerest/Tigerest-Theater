@@ -485,6 +485,7 @@
         style.id = 'tigerest-wall-style';
         style.textContent = css;
         document.head.appendChild(style);
+        window.TigerestHomeGallery?.shared.nameDrawings();
     }
 
     // ---- what the parts of the page say ---------------------------------------
@@ -1192,7 +1193,7 @@
                 const week = model.schedule();
                 const picture = entry => entry.card ? this.image(entry.poster, 100) : store.imageUrl(entry.subjectId) || '';
                 this.app.innerHTML = `<header class="tw-top${state.direct ? ' direct' : ''}"><button class="tw-back" ${state.direct ? 'data-act="back" title="返回" aria-label="返回"' : 'data-page="wall" title="回海报墙" aria-label="回海报墙"'}><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                    <div class="tw-brand"><small>On air</small><b>${M().scheduleName(index.enriched)}</b><span>${esc(M().quarterLabel(index.clock.today))}</span></div>
+                    <div class="tw-brand"><small>On air</small><b>${M().scheduleName(index.enriched)}</b><span>${esc(M().quarterLabel(week.week.find(day => day.today).day))}</span></div>
                     <div class="tw-tools"><div class="sc-actions"><button class="tw-toggle${state.mine ? ' on' : ''}" aria-pressed="${state.mine}" data-toggle="mine">只看我在追的</button>
                     ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" aria-pressed="${state.all}" data-toggle="all">展示全部当季新番</button>` : ''}
                     <button class="tw-toggle" data-page="wall">回海报墙</button></div>${HOST_ACTIONS}</div></header>`

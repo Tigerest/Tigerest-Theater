@@ -223,6 +223,8 @@
                 get available() { return watch.available; }, get label() { return watch.entryLabel(); },
                 // A jump the room did not order is a seek for everyone in it.
                 inRoom: () => Boolean(this.connection?.room),
+                // This speed is one the room asked for to close a gap, also when the word of it comes after the film.
+                ownRate: rate => Boolean(this.sync?.rate) && this.sync.rate !== 1000 && Math.abs(rate * 1000 - this.sync.rate) < 1,
                 failed: () => this.filmFailed(),
                 // Android: the player's settings or its gesture guide lie over the video. As in the background, this
                 // viewer is away meanwhile. True: the room times this video and starts it again itself.
@@ -342,15 +344,23 @@
             } catch (_) { /* The room page shows errors when opened. */ }
         }
         reset() {
+            this.sync?.clearRoom();                // first: the room's clock goes with the connection
             this.connection?.dispose();
             this.connection = null;
-            this.sync?.clearRoom();
             this.roomTimed(false);
             this.close();
         }
 
         // The page itself gave the film up; the player says nothing of that.
-        filmFailed() { if (this.sync?.attached) this.sync.onError(); }
+        filmFailed() {
+            if (this.sync?.attached) return this.sync.onError();
+            // Refused before it began: the room does not wait for the viewer's answer, also when it comes to follow
+            // the film meanwhile, which the server's page calls its current one already.
+            if (!this.launching) return;
+            this.launching.failed = true;
+            this.sync?.onError();
+            this.publish();
+        }
 
         // ---- room connection ---------------------------------------------
         connect(room, ticket) {
@@ -370,7 +380,10 @@
             const player = window.api?.player;
             if (!player) return null;
             const plugin = this;
-            const controls = {pause: () => player.pause(), play: () => player.play(),
+            // On a phone or tablet the player hears that the room asks, not the viewer: during a call it is asked again
+            // and again, and says so once.
+            const mobile = !['Windows', 'macOS'].includes(platform());
+            const controls = {pause: () => player.pause(), play: () => mobile ? player.play('room') : player.play(),
                 seek: ms => player.seekTo(Math.round(ms)), setRate: rate => player.setPlaybackRate(rate)};
             // Desktop: a seek to a keyframe, which says where it landed.
             if (typeof player.seekToKeyframe === 'function' && player.keyframeSeekLanded)
@@ -427,7 +440,8 @@
         // the page stays "loading" while that start opens the player.
         idleStatus() {
             const playback = this.connection?.room?.playback;
-            if (this.launching && performance.now() - this.launching.at < 30000) return 'loading';
+            if (this.launching && !this.launching.failed && performance.now() - this.launching.at < 30000) return 'loading';
+            if (this.launching?.failed) return 'away';
             if (this.panel && playback?.state === 'paused') return 'paused';
             if (this.panel && playback?.state === 'waiting') return 'loading';
             return 'away';
@@ -440,8 +454,8 @@
             const room = this.connection?.room;
             if (type === 'ended') {
                 const text = endedText[data.reason];
+                this.sync?.clearRoom();            // first: the room's clock goes with the connection
                 this.connection = null;
-                this.sync?.clearRoom();
                 this.roomTimed(false);
                 this.launching = null;
                 if (text) this.notify(text);
@@ -604,6 +618,10 @@
         playbackStopped(info) {
             const sync = this.sync, room = this.connection?.room;
             const wasRoom = Boolean(sync?.attached);
+            if (this.launching?.failed) {
+                this.launching = null;
+                if (!sync?.attached) sync?.resetLocal();       // the next film has not failed
+            }
             sync?.detach();
             this.roomTimed(false);
             this.lastStop = wasRoom && room ? {room: room.roomId, at: performance.now(), next: Boolean(info?.nextMediaType)} : null;
@@ -984,8 +1002,8 @@
         leave() {
             const connection = this.connection;
             if (!connection) return;
+            this.sync?.clearRoom();                // first: the room's clock goes with the connection
             this.connection = null;
-            this.sync?.clearRoom();
             connection.leave().catch(() => {});
             this.ensureEntry();
             this.render();

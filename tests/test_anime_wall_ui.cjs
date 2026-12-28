@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..'), native = name => ({path: path.join(r
 // The client and the Android app bring their own copies of the scripts.
 const embedded = process.argv.includes('--webengine') || Boolean(process.env.TIGEREST_ANDROID_FIXTURE);
 const data = {...cases.fixture(), zone: cases.ZONE}, shots = process.env.TIGEREST_WALL_SHOTS || '';
-const scripts = ['librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'wallModel.js', 'animeWall.js', 'homeTransitions.js', 'homeMotion.js'];
+const scripts = ['librarySearchData.js', 'librarySearch.js', 'animeIndex.js', 'wallModel.js', 'animeWall.js', 'homeTransitions.js', 'homeMotion.js', 'homeData.js', 'homeGallery.js'];
 const routes = {
     '/': {type: 'text/html', body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
@@ -578,6 +578,8 @@ const run = async ({evaluate, call}) => {
         absent: document.querySelectorAll('.sc-item.absent').length, mine: document.querySelectorAll('.sc-item.mine').length, title: document.querySelector('.tw-brand b').textContent, toggles: [...document.querySelectorAll('.tw-toggle')].map(node => node.textContent.trim())})`);
     assert.deepEqual(week.days, ['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
     assert.match(week.today, /周三.*今天/, 'the day the cases are set on');
+    // No home was opened before: an empty day has its picture all the same.
+    assert.deepEqual(await evaluate(`['today-off', 'week-off-1', 'week-off-2'].map(name => getComputedStyle(document.documentElement).getPropertyValue('--tg-art-' + name).includes('/' + name + '.png'))`), [true, true, true]);
     assert.deepEqual([week.title, week.absent, week.toggles], ['新番时间表', 0, ['只看我在追的', '展示全部当季新番', '回海报墙']], 'only what the library holds, until asked: ' + JSON.stringify(week));
     // A plain frame in the colour of today said nothing about what it marks.
     const marks = await evaluate(`[...document.querySelectorAll('.sc-item')].map(node => [node.classList.contains('mine'), node.querySelector('.sc-mine')?.textContent || ''])`);

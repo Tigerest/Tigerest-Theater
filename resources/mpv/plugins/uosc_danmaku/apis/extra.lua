@@ -41,7 +41,7 @@ local function load_extra_danmaku(url, episode, number, class, id, site, title, 
         episodenum = tonumber(episode),
     }
     write_history()
-    add_danmaku_source(play_url, true, chosen)
+    add_danmaku_source(play_url, true, chosen and "match")
 end
 
 local function query_tmdb(title, class, menu)
@@ -492,7 +492,7 @@ mp.register_script_message("get-extra-event", function(cat, id, playlink, source
         DANMAKU.episode = "电影"
         DANMAKU.source = source_id
         write_history()
-        add_danmaku_source(playlink, true, true)
+        add_danmaku_source(playlink, true, "match")
     else
         get_details(cat, id, source_id, title, year)
     end

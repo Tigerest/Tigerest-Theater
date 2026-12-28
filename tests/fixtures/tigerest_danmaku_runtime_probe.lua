@@ -1672,7 +1672,7 @@ function cases.local_danmaku_files()
         local source = env.DANMAKU.sources[path]
         assert(source and source.from == 'user_local' and #source.data == 2, 'Not loaded: ' .. query)
         assert(saved[path] == 'user_local', 'Not kept for the next time: ' .. query)
-        told('已加载弹幕文件：2 条')
+        told('：已加载 2 条')
     end
     files['D:\\番剧\\New 01.xml'], files['D:\\番剧\\New 02.XML'] = xml, xml
     files['/Users/a b/01.xml'], files['\\\\nas\\番剧\\01.xml'], files['C:\\a%b.xml'] = xml, xml, xml
@@ -1701,11 +1701,32 @@ function cases.local_danmaku_files()
     end
     -- Files of a kind that ended the plugin.
     add('D:\\text.json')
-    told('已加载弹幕文件：1 条')
+    told('text.json：已加载 1 条')
+    -- As the service answers, whole or only the list in it.
+    local answer = '[{"cid":1,"p":"5.0,1,16777215,[BiliBili]a","m":"一"},{"p":"2,5,255","m":"二","shift":1.5},{"p":"x","m":"三"},{"p":3}]'
+    files['D:\\answer.json'], files['D:\\list.json'] = '{"count":3,"comments":' .. answer .. '}', '\239\187\191' .. answer
+    for _, path in ipairs({'D:\\answer.json', 'D:\\list.json'}) do
+        added(path, path)
+        local first, second = unpack(env.DANMAKU.sources[path].data)
+        assert(first.time == 3.5 and first.type == 5 and first.color == 255 and first.text == '二', 'Read wrongly')
+        assert(second.time == 5 and second.type == 1 and second.color == 16777215 and second.text == '一', 'Read wrongly')
+    end
     for url in pairs(env.DANMAKU.sources) do env.DANMAKU.sources[url] = nil end
     env.COMMENTS = nil
     add('D:\\special.xml')
     told('现在共 0 条弹幕')
+
+    -- Several at once: each has its line, whichever cannot be read. Later ones start afresh.
+    s.advance(2); said = {}
+    files['D:\\{x}.xml'] = xml
+    for _, path in ipairs({'D:\\empty.xml', 'D:\\{x}.xml', 'D:\\番剧\\New 01.xml'}) do add(path) end
+    local lines = {}
+    for line in (said[#said] .. '\\N'):gmatch('(.-)\\N') do lines[#lines + 1] = line end
+    assert(#lines == 4 and lines[1] == 'empty.xml：这个文件里没有读到弹幕' and lines[2] == '｛x｝.xml：已加载 2 条'
+        and lines[3] == 'New 01.xml：已加载 2 条' and lines[4]:find('^现在共 %d+ 条弹幕$'), 'Told: ' .. said[#said])
+    s.advance(2); add('D:\\番剧\\New 01.xml')
+    assert(not said[#said]:find('empty', 1, true), 'An old result is told again')
+    said = {}
 
     -- Restored from the history and gone since: it stays, blocked or shifted as it was, and nothing interrupts the film.
     env.DANMAKU.sources['D:\\gone.xml'] = {from = 'user_local', blocked = true}
@@ -1735,8 +1756,10 @@ function cases.local_danmaku_files()
     local toggle = s.messages['show_danmaku_keyboard']
     toggle(); assert(not env.ENABLED, 'Not hidden')
     toggle(); assert(env.ENABLED and env.COMMENTS and #env.COMMENTS > 0, 'Not shown again')
+    said = {}
+    s.messages['open_add_total_menu'](); told('本地播放只显示拖进画面的弹幕文件')
     toggle(); env.COMMENTS = nil; said = {}
-    toggle(); told('本地播放不加载弹幕')
+    toggle(); told('本地播放不联网找弹幕')
     assert(not env.ENABLED, 'Switched on with nothing to show')
 end
 -- What was added to a film is there the next time, once, and never goes to a service.
@@ -1784,6 +1807,133 @@ function cases.local_danmaku_files_of_the_history()
     env.addon_danmaku('Show Season 1', false)
     assert(env.DANMAKU.sources['C:\\a.xml'].data, 'The file of a show matched with a video site was left out')
     assert(#s.request_args == asked, 'Its web source was asked for twice')
+end
+-- Danmaku were off and a file was dropped: they go on, and the film's own are looked for as after the key.
+function cases.film_danmaku_after_a_dropped_file()
+    for _, query in ipairs({'C:\\a.xml', 'https://v.example.com/1'}) do
+        local s = sandbox(true, true)
+        local env, visible, inits = s.env, false, 0
+        env.PLATFORM = 'windows'
+        env.normalize = function(p) return p end
+        env.file_exists = function(p) return p == 'C:\\a.xml' end
+        env.read_file = function(p) return p == 'C:\\a.xml' and '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>' or nil end
+        env.write_json_file = function() end
+        env.get_danmaku_visibility = function() return visible end
+        env.set_danmaku_visibility = function(value) visible = value end
+        local init = env.init
+        env.init = function(...) inits = inits + 1; return init(...) end
+        env.lookup_shared_danmaku = function() end
+        s.emit('file-loaded'); s.advance(1)
+        assert(inits == 0 and not env.ENABLED, 'Looked for while off')
+        s.messages['add-source-event'](query); s.advance(1)
+        assert(inits == 1 and env.ENABLED and visible, 'The film\'s own danmaku are not looked for: ' .. query)
+        local asked = 0
+        for _, args in ipairs(s.request_args) do if table.concat(args, ' '):find('v.example.com', 1, true) then asked = asked + 1 end end
+        assert(asked == (query:find('^http') and 1 or 0), 'The added source was asked for ' .. asked .. ' times')
+        -- Another one comes to danmaku that are on.
+        s.messages['add-source-event'](query); s.advance(1)
+        assert(inits == 1, 'Looked for again')
+
+        -- The film's own were loaded and then hidden: an address shows them at once, whatever it brings.
+        env.DANMAKU.sources['https://danmaku.example/1'] = {from = 'api_server', data = {{time = 1, type = 1, color = 255, size = 25, text = '一'}}}
+        env.load_danmaku(false)
+        s.messages['show_danmaku_keyboard'](); visible = false
+        assert(not env.ENABLED and s.props['user-data/uosc_danmaku/has-danmaku'] ~= true, 'Not hidden')
+        s.messages['add-source-event']('https://v.example.com/nothing'); s.advance(1)
+        assert(env.ENABLED and s.props['user-data/uosc_danmaku/has-danmaku'] == true, 'Switched on and not shown')
+        assert(inits == 1, 'Looked for although they are there')
+    end
+    -- Picked from the results of a video site: that is the film's match, and nothing else is looked for.
+    for _, chosen in ipairs({'match', true}) do
+        local s = sandbox(true, true)
+        local env, visible, inits = s.env, false, 0
+        env.get_danmaku_visibility = function() return visible end
+        env.set_danmaku_visibility = function(value) visible = value end
+        env.init = function() inits = inits + 1 end
+        env.PLATFORM = 'windows'
+        env.normalize = function(p) return p end
+        env.file_exists = function(p) return p:find('%.xml$') ~= nil end
+        env.read_file = function(p) return p:find('%.xml$') and '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>' or nil end
+        env.write_json_file = function() end
+        s.emit('file-loaded'); s.advance(1)
+        -- Added on an earlier visit.
+        env.DANMAKU.sources['C:\\a.xml'] = {from = 'user_local'}
+        env.DANMAKU.sources['C:\\b.xml'] = {from = 'user_local', blocked = true}
+        env.DANMAKU.sources['https://v.example.com/before'] = {from = 'user_custom'}   -- a match picked then
+        env.add_danmaku_source('https://v.example.com/picked', true, chosen); s.advance(1)
+        assert(env.ENABLED and visible, 'Not switched on')
+        if chosen == 'match' then
+            assert(env.DANMAKU.sources['C:\\a.xml'].data, 'The file added before is left out')
+            assert(not env.DANMAKU.sources['C:\\b.xml'].data, 'A blocked one is loaded')
+            local asked = {}
+            for _, args in ipairs(s.request_args) do
+                local name = table.concat(args, ' '):gsub('%%2[Ff]', '/'):match('v%.example%.com/(%w+)')
+                if name then asked[name] = (asked[name] or 0) + 1 end
+            end
+            assert(asked.picked == 1 and not asked.before, 'Asked for ' .. tostring(asked.picked) .. ' and ' .. tostring(asked.before) .. ' times')
+        end
+        assert(inits == (chosen == 'match' and 0 or 1), 'Looked for ' .. inits .. ' times: ' .. tostring(chosen))
+    end
+end
+-- A match picked from the list of the search while danmaku are off: they go on, with the files added before.
+function cases.picked_match_turns_danmaku_on()
+    for _, shared in ipairs({true, false}) do
+        local s = sandbox(true, true)
+        local env, visible, on = s.env, false, nil
+        env.PLATFORM = 'windows'
+        env.normalize = function(p) return p end
+        env.file_exists = function(p) return p:find('%.xml$') ~= nil end
+        env.read_file = function(p) return p:find('%.xml$') and '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>' or nil end
+        env.write_json_file = function() end
+        env.get_danmaku_visibility = function() return visible end
+        env.set_danmaku_visibility = function(value) visible = value end
+        env.begin_manual_danmaku_selection = function() return true end
+        env.select_shared_danmaku = function() on = env.ENABLED; return shared end
+        env.fetch_danmaku = function() on = env.ENABLED end
+        s.emit('file-loaded'); s.advance(1)
+        env.DANMAKU.sources['C:\\a.xml'] = {from = 'user_local'}
+        s.messages['load-danmaku']('片名', '第 1 话', '10001', 'https://danmaku.example', '1'); s.advance(1)
+        assert(on and visible and env.ENABLED, 'Picked, and danmaku stay off')
+        assert(env.DANMAKU.sources['C:\\a.xml'].data and env.COMMENTS, 'The file added before is left out')
+    end
+end
+-- What was added belongs to the film on the server: another quality or the address used away from home is another
+-- address of the same film. Records of earlier versions are read and cleared as well.
+function cases.added_sources_belong_to_the_film()
+    local s = sandbox(true, true)
+    local env, utils = s.env, require('mp.utils')
+    local history = {['https://home.test/original.mkv'] = {sources = {['https://v.example.com/old'] = {from = 'user_custom'}, ['https://v.example.com/both'] = {from = 'user_custom'}}}}
+    env.read_file = function() return utils.format_json(history) end
+    env.write_json_file = function(_, value) history = value end
+    local function open(path, server, item)
+        s.props.path, s.props['user-data/tigerest/emby/server-id'], s.props['user-data/tigerest/emby/item-id'] = path, server, item
+        env.DANMAKU.sources = {}
+        s.restore_sources(path)
+        local names = {}
+        for name in pairs(env.DANMAKU.sources) do names[#names + 1] = name:match('[^/]+$') end
+        table.sort(names)
+        return table.concat(names, ' ')
+    end
+    assert(open('https://home.test/original.mkv?a=1', 'S', '7') == 'both old')
+    env.add_source_to_history('https://v.example.com/new', {from = 'user_custom'})
+    env.add_source_to_history('https://v.example.com/both', {from = 'user_custom', blocked = true})
+    assert(open('https://home.test/original.mkv?a=2', 'S', '7') == 'both new old')
+    assert(env.DANMAKU.sources['https://v.example.com/both'].blocked, 'The older record won')
+    assert(open('https://away.test/master.m3u8?b=1', 'S', '7') == 'both new', 'Lost with another address')
+    assert(open('https://away.test/master.m3u8?b=1', 'S', '8') == '', 'Given to another film')
+    assert(open('https://away.test/master.m3u8?b=1', 'T', '7') == '', 'Given to a film of another server')
+    assert(open('https://away.test/master.m3u8', '', '') == '', 'Given to a film without a server')
+    -- Opened from the player's menu while the film's numbers still stand there.
+    assert(open('D:\\holiday.mkv', 'S', '7') == '', 'Given to a file of this computer')
+    open('https://home.test/original.mkv', 'S', '7')
+    env.remove_source_from_history('https://v.example.com/both')
+    assert(open('https://home.test/original.mkv', 'S', '7') == 'new old', 'Not removed from both')
+    env.load_danmaku = function() end
+    s.messages['clear-source']()
+    assert(open('https://home.test/original.mkv', 'S', '7') == '', 'Not cleared')
+    -- Without a server: a file of this computer, or an address opened by itself.
+    open('D:\\a.mkv', nil, nil); env.add_source_to_history('C:\\a.xml', {from = 'user_local'})
+    assert(history['D:\\a.mkv'].sources['C:\\a.xml'] and open('D:\\b.mkv', nil, nil) == '', 'A file of this computer')
 end
 function cases.late_media_properties()
     local s = sandbox()

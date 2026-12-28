@@ -1243,8 +1243,9 @@
             work.then(answered => { if (answered && shelf.live()) this.learn(shelf); });
             return shelf.learning = work;
         }
-        // The quarter of today, as the backend names it: 2026-10.
-        quarter() { const {today} = clockAt(this.now(), this.local); return today.slice(0, 4) + '-' + pad(Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1); }
+        // The quarter of today, as the backend names it: 2026-10. It begins with the schedule's day, at five: in the night
+        // before, the list is still of the evening's broadcasts.
+        quarter() { const {today} = clockAt(this.now() - DAY_STARTS * HOUR, this.local); return today.slice(0, 4) + '-' + pad(Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1); }
         // What is known of this quarter without asking.
         keptSchedule() { const kept = this.works?.schedule; return kept?.quarter === this.quarter() ? kept : null; }
         // This quarter's broadcasts as the backend lists them, or null.
