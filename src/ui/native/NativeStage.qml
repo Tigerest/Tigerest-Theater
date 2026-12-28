@@ -264,8 +264,9 @@ FocusScope {
             keyNow = key; pages[key] = page; keep(key);
             Ui.closeMenu(false);
             gate.shut();
+            const card = page.placeOf(view.itemId);          // before it is the one that is shown large
             page.adopt(view);
-            fly(page, page, "open", page.view, from);
+            if (!fly(page, page, "open", page.view, from, card)) { flyer.stop(); page.setAway(page.itemId, false) }
             return;
         }
         const next = pages[key] || make(key, view, place), last = page;
@@ -344,8 +345,9 @@ FocusScope {
         }
     }
 
-    // The picture of the work goes with it, there and back. false: there is none to go.
-    function fly(last, next, how, view, from) {
+    // The picture of the work goes with it, there and back. false: there is none to go. at: where it lay on the page, when
+    // that page stays and shows another part now.
+    function fly(last, next, how, view, from, at) {
         if (Theme.motion !== Kit.Full || busy) return false;
         const back = how === "back", workPage = back ? last : next, other = back ? next : last;
         if (!workPage || !workPage.placeOf) return false;
@@ -355,11 +357,12 @@ FocusScope {
         const place = (page, id) => page && page.placeOf ? page.placeOf(id) : null;
         if (back) { start = place(workPage, id); end = place(other, id); picture = workPage.flyingPicture || "" }
         else {
-            start = card && card.from ? Kit.rectIn(card.from, inside) : from && from.rect ? Ui.fromWeb(from.rect) : place(other, id);
+            start = card && card.from ? Kit.rectIn(card.from, inside) : from && from.rect ? Ui.fromWeb(from.rect) : last === next ? at : place(other, id);
             end = place(next, id); picture = card ? card.picture : from ? from.picture : "";
         }
         if (!start || !end || !picture || start.width < 20 || end.width < 20) return false;
-        if (start.y > height || start.y + start.height < 0 || end.y > height || end.y + end.height < 0) return false;
+        // A page that stays glides to its top meanwhile, and the picture with it.
+        if (start.y > height || start.y + start.height < 0 || last !== next && (end.y > height || end.y + end.height < 0)) return false;
         const away = on => { for (const one of [last, next]) if (one && one.setAway) one.setAway(id, on) };
         const round = page => page && page.radiusOf ? page.radiusOf(id) : 12, look = page => page && page.lookOf ? page.lookOf(id) : null;
         // One that only waits there for the page's own has arrived: the next begins at its card.
