@@ -11,7 +11,7 @@ import Tigerest.Native
 //             over them instead of being there at once}; left out: a plain card
 //   aim       where the goal is now; asked while it flies, for a page that moves meanwhile
 //   follows   a page whose flyingPicture may still change: the picture changes with it
-//   land      the picture of the goal, when it is another one
+//   land      the picture of the goal, when it is another one: it fades into that one on the way
 //   waits     (): bool: the goal has nothing to show yet. The picture stays there until it has
 Picture {
     id: flyer
@@ -52,17 +52,27 @@ Picture {
     onTChanged: {
         if (!way.running) return;
         follow();
-        if (land.length && ready) { fade = Theme.time(260); source = land; land = "" }
+        change();
         if (t > .4 && finest > ask) ask = finest;
     }
+    // The other picture may be known before it sets out (a page that was opened before has it), on the way, or only at the
+    // end. It is asked for as fine as the goal shows it: a finer copy that came later would end the fade at once.
+    property bool turned: false
+    function change() {
+        if (!land.length || !ready && !follows) return;
+        fade = Theme.time(260); ask = finest; source = land; land = ""; turned = true;
+    }
+    readonly property bool fades: turned && !settled && !failed
     function follow() { const goal = aim ? aim() : null; if (goal && goal.width > 20) to = goal }
-    Connections { target: flyer.follows; ignoreUnknownSignals: true; function onFlyingPictureChanged() { if (flyer.flying && flyer.follows.flyingPicture) { flyer.fade = Theme.time(260); flyer.source = flyer.follows.flyingPicture } } }
+    Connections { target: flyer.follows; ignoreUnknownSignals: true; function onFlyingPictureChanged() { if (flyer.flying && flyer.follows.flyingPicture) { flyer.land = flyer.follows.flyingPicture; if (!hold.running) flyer.change() } } }
     FrameAnimation { id: hold; onTriggered: if (flyer.settled || elapsedTime > .09 || Ui.busy) flyer.begin() }
     function begin() { hold.stop(); const tell = starts; starts = null; if (tell) tell(); if (lookFrom.veils) veils.start(); way.start() }
     FrameAnimation {
         id: stay
-        onTriggered: { flyer.follow(); if (elapsedTime > 4 || Ui.busy || !flyer.waits || !flyer.waits()) { stop(); flyer.finish() } }
+        onTriggered: { flyer.follow(); if (Ui.busy || elapsedTime > 4 || !flyer.empty() && (!flyer.fades || elapsedTime > .6)) { stop(); flyer.finish() } }
     }
+
+    function empty() { return !!waits && waits() }
 
     function fly(picture, start, end, options) {
         const goal = options || {}, look = one => Object.assign({}, plain, one || {});
@@ -74,7 +84,7 @@ Picture {
             if (done) { const before = done; done = null; before() }
         } else { radiusFrom = goal.radiusFrom === undefined ? 12 : goal.radiusFrom; lookFrom = look(goal.lookFrom) }
         radiusTo = goal.radiusTo === undefined ? 12 : goal.radiusTo; lookTo = look(goal.lookTo);
-        aim = null; follows = null; land = "";
+        aim = null; follows = null; land = ""; turned = false;
         const same = visible && ready && source === picture;
         fade = 0; from = start; to = end; t = 0;
         finest = Math.round(end.width * by); ask = Math.round(start.width * by);
@@ -86,6 +96,6 @@ Picture {
         if (same) begin(); else hold.restart();
     }
     function stop() { if (!flying) return; hold.stop(); way.stop(); stay.stop(); finish() }
-    function finish() { visible = false; veils.stop(); veil = 1; starts = null; aim = null; follows = null; waits = null; land = ""; source = ""; const then = done; done = null; if (then) then() }
-    NumberAnimation { id: way; target: flyer; property: "t"; from: 0; to: 1; easing { type: Easing.BezierSpline; bezierCurve: Theme.flight } onFinished: if (flyer.waits && flyer.waits()) stay.restart(); else flyer.finish() }
+    function finish() { visible = false; veils.stop(); veil = 1; starts = null; aim = null; follows = null; waits = null; land = ""; turned = false; source = ""; const then = done; done = null; if (then) then() }
+    NumberAnimation { id: way; target: flyer; property: "t"; from: 0; to: 1; easing { type: Easing.BezierSpline; bezierCurve: Theme.flight } onFinished: if (flyer.empty() || flyer.fades) stay.restart(); else flyer.finish() }
 }

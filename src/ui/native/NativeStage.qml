@@ -367,7 +367,7 @@ FocusScope {
         const both = back ? [moverOf(last), moverOf(next)] : [], on = () => { for (const one of both) if (one && one.paused) one.resume() };
         for (const one of both) one.pause();
         flyer.fly(picture, start, end, {ms: back ? Theme.flyBack : Theme.fly, radiusFrom: card && card.radius !== undefined ? card.radius : last === next ? 12 : round(last), radiusTo: round(next), lookFrom: back ? look(last) : card && card.look || null, lookTo: look(next),
-            aim: () => back ? place(other, id) : place(next, id), follows: back ? null : next, waits: back ? null : () => next.landed === false, land: back && end.width < end.height ? workPage.posterPicture || "" : "", starts: () => { away(true); on() }, done: () => { away(false); on() }});
+            aim: () => back ? place(other, id) : place(next, id), follows: back ? null : next, waits: back ? null : () => next.landed === false, land: !back ? next.flyingPicture || "" : end.width < end.height ? workPage.posterPicture || "" : "", starts: () => { away(true); on() }, done: () => { away(false); on() }});
         // On the page that comes it is never seen before it lands; the other one keeps its own until this one is drawn.
         if (next !== last && next.setAway) next.setAway(id, true);
     }

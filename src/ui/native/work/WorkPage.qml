@@ -17,9 +17,9 @@ FocusScope {
     readonly property bool ready: now.known || lost || now.title.length > 0
     readonly property bool scrolled: scroll.contentY > (wide || !drawn ? 12 : Math.max(12, heroHeight - stuckAt - 60))
     readonly property string ambient: now.pictures.ground || now.pictures.hero || now.pictures.poster
-    readonly property string flyingPicture: hero.source || poster.source
+    readonly property string flyingPicture: hero.failed ? poster.source : hero.source || poster.source
     readonly property string posterPicture: cameFrom || now.pictures.poster
-    readonly property bool landed: hero.ready || hero.failed || hero.source.length === 0
+    readonly property bool landed: hero.ready && hero.settled || hero.failed || hero.source.length === 0      // not while it still comes up out of the dark
     property string cameFrom: ""                   // the poster it was opened from
     readonly property string itemId: view.itemId || ""
 
