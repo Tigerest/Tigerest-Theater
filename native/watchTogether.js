@@ -384,9 +384,11 @@
                 log: text => console.info('[Watch] ' + text)});
             this.sync.onCommandError = (type, error) => this.notify(message(error.code));
             const sync = this.sync;
-            player.playing?.connect(() => sync.onPlaying());
-            player.paused?.connect(() => sync.onPaused());
-            player.positionUpdate?.connect(ms => sync.onPosition(Number(ms)));
+            player.onMetaData?.connect(() => { this.filmOpenAt = null; this.filmLoads = (this.filmLoads || 0) + 1; sync.onLoad(); });
+            player.playing?.connect(() => { this.filmOpened(); sync.onPlaying(); });
+            player.paused?.connect(() => { if (!this.tellsPlace()) this.filmOpened(); sync.onPaused(); this.readPosition(); });
+            player.updateDuration?.connect(() => this.readPosition());
+            player.positionUpdate?.connect(ms => this.filmReported(Number(ms)));
             player.finished?.connect(() => sync.onEnded());
             // Desktop and Android: mpv has the frame of a seek, not just its position.
             player.seekingChanged?.connect(seeking => sync.onSeeking(seeking === true));
@@ -556,20 +558,38 @@
         // more after the room. The room times the starts of the item it
         // follows, so the player is told not to.
         roomTimed(active) { window.api?.player?.setRoomTimeline?.(active); }
+        // ---- where the film stands ------------------------------------------
+        // A file takes from half a second to minutes to open. Until then a
+        // member has no place in it and is loading. Desktop and Android say so
+        // when they are asked (getFilmPosition: -1). An iPhone or iPad does
+        // not: it tells its state only once the file is open, and its place
+        // ten times a second, also before that when the film begins at 0:00.
+        tellsPlace() { return typeof window.api?.player?.getFilmPosition === 'function'; }
+        filmOpened() { this.filmOpenAt ??= performance.now(); }
+        filmReported(ms) {
+            if (this.sync.local.pos !== null) this.sync.onPosition(ms);
+            // A report on its way can still be about the film before this one.
+            else if (this.tellsPlace()) this.readPosition();
+            else if (ms > 0 || this.filmOpenAt != null) this.filmPlace(ms);
+        }
+        // The first place of an open film. That can be 0:00 for a moment
+        // before the player goes to where the film is to begin, and stays so
+        // when the source cannot seek.
+        filmPlace(ms) {
+            this.filmOpened();
+            const later = this.currentPlayer()?._currentPlayOptions?.playerStartPositionTicks > 0;
+            if (!later || ms > 0 || performance.now() - this.filmOpenAt >= 3000) this.sync.onPosition(ms);
+        }
         // A player loaded stopped at the start of the file reports no
-        // position change, so ask for it; until then the member is loading.
-        // A film that is still being opened has no place yet: an iPhone or
-        // iPad answers with the one it is to begin at, the others with 0,
-        // also for a film that begins later (see onPosition).
+        // position change, so ask for it.
         readPosition() {
-            const sync = this.sync, player = window.api?.player;
-            if (!sync?.attached || sync.local.pos !== null || this.readingPosition || typeof player?.getPosition !== 'function') return;
+            const sync = this.sync, player = window.api?.player, load = this.filmLoads;
+            if (!sync?.attached || sync.local.pos !== null || this.readingPosition || !player) return;
+            const tells = this.tellsPlace();
             this.readingPosition = true;
-            Promise.resolve().then(() => player.getPosition()).then(ms => {
-                const value = Number(ms);
-                if (!sync.attached || sync.local.pos !== null || !Number.isFinite(value) || value < 0) return;
-                const later = this.currentPlayer()?._currentPlayOptions?.playerStartPositionTicks > 0;
-                sync.onPosition(value, value ? ['iPadOS', 'iOS'].includes(platform()) : later);
+            Promise.resolve().then(() => tells ? player.getFilmPosition() : player.getDuration()).then(value => {
+                if (load !== this.filmLoads || !sync.attached || sync.local.pos !== null || !Number.isFinite(value)) return;
+                if (tells) { if (value >= 0) this.filmPlace(value); } else if (value > 0) this.filmOpened();
             }).catch(() => {}).finally(() => { this.readingPosition = false; });
         }
         // info.nextMediaType is set when Emby stopped the item for another

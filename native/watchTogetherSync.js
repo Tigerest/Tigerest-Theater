@@ -88,7 +88,6 @@
             this.timers.clearTimeout(this.gesture?.timer);
             this.gesture = null;
             this.landing = 0;
-            this.asked = null;
             this.behind = [];
             this.attachedAt = 0;
             this.hold = null;
@@ -140,6 +139,16 @@
             this.rate = null;
             this.setRate(1000);
             this.log('watch follows this item, speed correction ' + (this.rateCorrection ? 'on' : 'off'));
+            this.control();
+        }
+        // The player was given a file to open: another film, or this one as
+        // another stream. Until that is open its place is unknown (local.pos
+        // is null) and the member is loading: a player drops what it is asked
+        // for by then, and what it says is not about this film.
+        onLoad() {
+            this.resetLocal();
+            if (!this.attached) return;
+            this.attachedAt = this.now();
             this.control();
         }
         detach() {
@@ -194,32 +203,11 @@
             this.pausePlayer();
             this.userAction('play', {});
         }
-        // announced: the player was asked while it may still have been opening
-        // the film, and did not say where it stands. The first report after
-        // that is where the film did begin, not a jump of the viewer that the
-        // room would follow: the member's own place, or 0 where the source
-        // cannot seek. Android can report 0 once more before it moves there.
-        onPosition(ms, announced = false) {
+        onPosition(ms) {
             const position = Number(ms);
             if (!Number.isFinite(position)) return;
             const now = this.now(), local = this.local;
-            const previous = local.pos, elapsed = now - local.posAt, begins = local.announced;
-            local.announced = announced || begins && previous === 0 && position === 0;
-            if (announced) local.lead = this.holdLead;
-            // The file is open now. The seeks sent before that went to a
-            // player without a film: they are not on their way, and they are
-            // no tries that this member has failed. Only the last one may
-            // have met the open file, and then it still lands. (A player that
-            // reports within half a second of its answer had its file open.)
-            else if (begins && !local.announced && (previous === 0 || elapsed > 500)) {
-                if (this.expect.seek) this.asked = {...this.expect.seek, until: now + 3000};
-                this.expect.seek = null;
-                this.hold = null;
-                this.cancelStart();
-                this.holdTries = 0;
-                this.holdLead = local.lead;
-                this.restUntil = 0;
-            }
+            const previous = local.pos, elapsed = now - local.posAt;
             if (previous !== null && position > previous + 5) local.advanceAt = now;
             local.pos = position;
             local.posAt = now;
@@ -230,9 +218,8 @@
                 const advance = local.paused ? 0 : elapsed * this.rateFactor();
                 const jumped = position - previous > advance + JUMP_FORWARD_MS || previous - position > JUMP_BACK_MS;
                 // A keyframe seek lands wherever the keyframe is.
-                const lands = one => one && (one.key || Math.abs(position - one.target) < JUMP_FORWARD_MS);
-                const ours = lands(seek) || this.asked?.until > now && lands(this.asked) || now < this.landing;
-                if (jumped && !ours && !begins && !this.suspended && this.room) this.userSeek(position);
+                const ours = seek && (seek.key || Math.abs(position - seek.target) < JUMP_FORWARD_MS) || now < this.landing;
+                if (jumped && !ours && !this.suspended && this.room) this.userSeek(position);
             }
             this.sampleDrift(now);
             if (previous === null || now - this.controlAt >= 200 || this.expect.seek === null && seek) this.control();
@@ -439,7 +426,13 @@
             const now = this.now();
             this.controlAt = now;
             const playback = this.room?.playback;
-            if (!playback || !this.attached || this.suspended || this.local.pos === null) return this.publish();
+            if (!playback || !this.attached || this.suspended) return this.publish();
+            if (this.local.pos === null) {
+                // The room says when its film starts, also for one that was
+                // opened to start by itself. One that runs already goes on.
+                if (playback.state !== 'playing' || this.local.paused === null && this.clock.ready && !this.over(now)) this.pausePlayer();
+                return this.publish();
+            }
             // The viewer is seeking; the room hears of it when that settles.
             if (this.gesture) return this.publish();
             if (this.intent) {
@@ -738,7 +731,11 @@
             // Stopped with the film over in the room: not waiting for anything.
             if (this.over(now) && this.local.paused !== false) return 'ended';
             if (this.hold || this.seeking() || this.local.paused !== false) return 'loading';
-            return this.stalled(now) ? 'buffering' : 'playing';
+            if (!this.stalled(now)) return 'playing';
+            // The room stops where a buffering member stands. One that was
+            // not with the room when its picture stopped would take it back.
+            const behind = this.target(now) - this.local.pos - (now - this.local.advanceAt);
+            return behind > RATE_SEEK_MS ? 'loading' : 'buffering';
         }
         publish() {
             const now = this.now(), state = this.status(now);

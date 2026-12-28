@@ -62,6 +62,7 @@ const targets = clip ? [21700, 47300, 33900, 58200] : [12000, 30000, 5000];
                 api.player.playing.connect(() => add('playing', 0));
                 api.player.paused.connect(() => add('paused', 0));
                 api.player.error.connect(message => state.error = String(message));
+                if (await api.player.getFilmPosition() !== -1) throw Error('a place without a film');
                 await api.window.beginPlaybackSession();
                 if (!await api.player.load(url, {autoplay: true, startMilliseconds: 0}, {type: 'video', frameRate: 24}, 1, -1))
                     throw Error('native load rejected');
@@ -136,6 +137,17 @@ const targets = clip ? [21700, 47300, 33900, 58200] : [12000, 30000, 5000];
                 await evaluate('api.player.play()');
                 await until(async () => (await events()).findLast(([name]) => name === 'paused' || name === 'playing')?.[0] === 'playing', 'playback after the keyframe seek');
             }
+            // Another load while this film still plays: no place of the old film, and none before the new one is open.
+            // A room would take either for a jump of the viewer.
+            const old = await evaluate('Promise.resolve(api.player.getFilmPosition())');
+            assert.ok(old > 5000, 'an open film has a place: ' + old);
+            const answers = await evaluate(`(async () => {
+                const url = ${JSON.stringify(clip ? pathToFileURL(clip).href : '/clip.y4m')}.replace(/^\\//, location.origin + '/'), seen = [];
+                if (!await api.player.load(url, {autoplay: false, startMilliseconds: 2000}, {type: 'video', frameRate: 24}, 1, -1)) throw Error('native load rejected');
+                for (const end = performance.now() + 20000; performance.now() < end && !(seen.at(-1) >= 0);) seen.push(await api.player.getFilmPosition());
+                return seen;
+            })()`);
+            assert.ok(answers.slice(0, -1).every(ms => ms === -1) && Math.abs(answers.at(-1) - 2000) < span + 50, 'the place of the new film: ' + answers.slice(-5));
             const errors = log().split('\n').filter(line => /Lua error|stack traceback/i.test(line));
             assert.deepEqual(errors, [], 'scripts reported errors');
             result = {seeks, keyframes, rife, clip: clip ? path.basename(clip) : 'generated Y4M'};

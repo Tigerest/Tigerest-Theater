@@ -194,6 +194,8 @@ public:
   Q_INVOKABLE void setPlaybackRate(int rate);
 
   Q_INVOKABLE qint64 getPosition();
+  // The same once the file of the last load is open, and -1 until then: getPosition answers 0, or for the file before.
+  Q_INVOKABLE qint64 getFilmPosition();
   Q_INVOKABLE qint64 getDuration();
   Q_INVOKABLE QVariantMap mpvDiagnostics();
 
@@ -691,6 +693,8 @@ private:
   QVariantMap m_stageRect; // where uosc has put the video (RangeNotice.h)
   void reportDynamicRange();
   void showRangeNotice();
+  // Where the open file stands in ms, -1 without one.
+  qint64 filmPosition();
   bool m_playbackCanceled;
   bool m_replacementPending = false;
   QString m_playbackError;

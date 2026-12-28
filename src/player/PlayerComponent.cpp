@@ -3868,27 +3868,36 @@ void PlayerComponent::setPlaybackRate(int rate)
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
-qint64 PlayerComponent::getPosition()
+qint64 PlayerComponent::filmPosition()
 {
 #ifdef Q_OS_WIN
-  if (m_shuttingDown) return 0;
+  if (m_shuttingDown) return -1;
 #endif
   if (!m_mpv) {
-    qWarning() << "PlayerComponent::getPosition: mpv not initialized yet";
-    return 0;
+    qWarning() << "PlayerComponent::filmPosition: mpv not initialized yet";
+    return -1;
   }
+  // mpv has no playback-time before the file is open and its external tracks are there (on_preloaded).
 #ifdef Q_OS_MAC
-  if (m_nativeVideoOutput)
-  {
-    const QVariant time=m_rifeAccess?m_rifeAccess->value("playback-time"):QVariant();
-    return time.canConvert<double>()
-      ? static_cast<qint64>(qMax(time.toDouble()*1000.0,0.0)) : 0;
-  }
+  const QVariant time = !m_nativeVideoOutput ? m_mpv->getProperty("playback-time")
+      : m_rifeAccess ? m_rifeAccess->value("playback-time") : QVariant();
+#else
+  const QVariant time = m_mpv->getProperty("playback-time");
 #endif
-  QVariant time = m_mpv->getProperty( "playback-time");
-  if (time.canConvert<double>())
-    return static_cast<qint64>(qMax(time.toDouble() * 1000.0, 0.0));
-  return 0;
+  return time.canConvert<double>() ? static_cast<qint64>(qMax(time.toDouble() * 1000.0, 0.0)) : -1;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+qint64 PlayerComponent::getPosition()
+{
+  return qMax<qint64>(filmPosition(), 0);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////
+qint64 PlayerComponent::getFilmPosition()
+{
+  // The file that is being replaced can still be the open one.
+  return m_replacementPending ? -1 : filmPosition();
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

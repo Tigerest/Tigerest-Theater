@@ -288,7 +288,7 @@ withBrowser(routes, async ({evaluate, call}) => {
 
     // The room item loads stopped at the start and reports no position
     // change; the page asks the player for it, then reports ready.
-    await evaluate(`api.player.getPosition = async () => 0; current = {Id: 'ep2', Type: 'Episode'}; api.player.paused.emit(); events.trigger('playbackstart', {})`);
+    await evaluate(`api.player.getFilmPosition = async () => 0; current = {Id: 'ep2', Type: 'Episode'}; api.player.paused.emit(); events.trigger('playbackstart', {})`);
     await wait(`serverLog.some(m => m.type === 'status' && m.state === 'ready' && m.revision === 2)`, 'ready report');
     assert.equal(await evaluate(`log.player.filter(x => x === 'pause:' || x === 'play:' || x.startsWith('seekTo:')).length`), 0, 'a stopped load needs no pause or seek');
     assert.equal(await evaluate(`serverLog.filter(m => ['pause', 'play', 'seek'].includes(m.type)).length`), 0, 'following the room sends no commands');
