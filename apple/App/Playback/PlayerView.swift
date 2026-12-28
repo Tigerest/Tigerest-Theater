@@ -148,6 +148,7 @@ struct PlayerView: View {
             }
             Button { close(); importSubtitle = true } label: { row("导入字幕") }
             if player.model.offlinePlayback == nil { Button { close(); player.openSettings() } label: { row("播放器设置") } }
+            NavigationLink("播放诊断") { List { PlaybackDiagnostics(player: player) }.playerPanel("播放诊断", done: close) }
             Button { close(); presentTutorial() } label: { row("手势教程") }
         }.playerPanel("播放选项", done: close)
     }

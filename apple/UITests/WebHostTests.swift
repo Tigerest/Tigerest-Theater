@@ -1025,6 +1025,53 @@ extension WebHostTests {
         XCTAssertTrue(heard.label.contains("字幕3") && heard.label.contains("字幕-1") && heard.label.contains("音轨2") && heard.label.contains("倍速1.5") && heard.label.contains("结束"), heard.label)
     }
 
+    /// How the video plays is found where one watches it, two taps away. The same rows stand in the settings,
+    /// behind 播放器设置 → 全部设置 → 播放器 → 导入着色器与播放诊断, and that page opens over the video, too.
+    @MainActor func testHowTheVideoPlaysIsFoundInThePlayer() {
+        let app = openQueueFixture("验证播放器面板")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 20), "paused, so the controls stay")
+        let sound = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '声音'")).firstMatch
+        func rows(_ name: String) {
+            app.buttons["更多"].tap()
+            let row = app.buttons["播放诊断"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5) && row.isHittable, app.debugDescription)
+            keep(app, "player-more-" + name)
+            row.tap()
+            XCTAssertTrue(app.navigationBars["播放诊断"].waitForExistence(timeout: 5) && sound.waitForExistence(timeout: 5) && sound.isHittable, app.debugDescription)
+            print("How it plays, \(name): \(sound.label)")
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '未播放'")).firstMatch.exists)
+            keep(app, "player-diagnostics-" + name)
+            app.buttons["完成"].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["播放诊断"].waitForNonExistence(timeout: 5))
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5)
+        rows("landscape")
+        XCUIDevice.shared.orientation = .portrait
+        if app.buttons["player.rotate"].exists { app.buttons["player.rotate"].tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        rows("portrait")
+        app.buttons["更多"].tap(); app.buttons["播放器设置"].firstMatch.tap()
+        // They open at 视频. On a phone the other pages stand behind the button beside its name.
+        let mpv = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH '播放器'")).firstMatch, all = app.webViews.buttons["全部设置"]
+        XCTAssertTrue(app.webViews.buttons["恢复本页默认值"].waitForExistence(timeout: 10), app.debugDescription)
+        if all.exists && all.isHittable { all.tap(); Thread.sleep(forTimeInterval: 1); keep(app, "player-settings-all") }
+        XCTAssertTrue(mpv.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<4 where !mpv.isHittable { app.webViews.firstMatch.swipeUp(); Thread.sleep(forTimeInterval: 0.5) }
+        mpv.tap()
+        let link = app.webViews.buttons["导入着色器与播放诊断"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5) && link.isHittable, app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.8); keep(app, "player-settings-mpv")
+        link.tap()
+        XCTAssertTrue(app.navigationBars["画质设置"].waitForExistence(timeout: 5), "the page lies over the settings and the video: " + app.debugDescription)
+        for _ in 0..<6 where !(sound.exists && sound.isHittable) { app.swipeUp(); Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertTrue(sound.exists && sound.isHittable, app.debugDescription)
+        keep(app, "player-settings-quality")
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["画质设置"].waitForNonExistence(timeout: 5))
+    }
+
     /// A new theme colour repaints the progress bar during playback and leaves the
     /// quality, the tracks and the position alone; reset and a bad value too (3.3.6).
     @MainActor func testThemeColourChangesLeavePlaybackAlone() {

@@ -121,6 +121,23 @@ final class SettingsWindowTests: XCTestCase {
         }
     }
 
+    /// 导入着色器与播放诊断 opens the client's own page over the settings, also while nothing plays.
+    @MainActor func testThePlayersPageLeadsToTheQualityPage() {
+        let app = launch()
+        open(app)
+        choose(app, "播放器")
+        let link = button(app, "导入着色器与播放诊断")
+        XCTAssertTrue(link.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
+        Thread.sleep(forTimeInterval: 0.8); keep("settings-mpv")
+        link.tap()
+        XCTAssertTrue(app.navigationBars["画质设置"].waitForExistence(timeout: 5), app.debugDescription)
+        let sound = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '声音'")).firstMatch
+        for _ in 0..<6 where !(sound.exists && sound.isHittable) { app.swipeUp(); Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertTrue(sound.exists && sound.label.contains("未播放"), app.debugDescription)
+        keep("settings-quality")
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["画质设置"].waitForNonExistence(timeout: 5))
+    }
     /// The switch is there, and on from the start (3.5.0).
     @MainActor func testTheSoundPageOffersDolbyAtmos() {
         let app = launch()
