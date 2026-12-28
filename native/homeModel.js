@@ -503,8 +503,12 @@
                     if (!this.today?.day) slow = setTimeout(() => { const kept = now() && store.keptSchedule(), day = kept && dayOf(kept); if (day?.items.length) show(day); }, 2000);
                     try { answer = await store.schedule(); } catch (error) { answer = null; } finally { clearTimeout(slow); }
                 }
-                // Without the backend's answer there may be something that is not known.
-                if (now()) show(dayOf(answer), (!!answer || !known.enriched) && index.keepsUp(known));
+                if (!now()) return;
+                const day = dayOf(answer);
+                // Works that the backend is being asked about may be on today: what was said stands until it has answered.
+                if (answer && !day?.items.length && shelf.learning) { shelf.learning.then(() => { if (now()) draw(); }); return; }
+                // Without its answer there may be something that is not known.
+                show(day, !!answer && index.keepsUp(known));
             };
             const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
             // The day turns, and what was to come today has been broadcast.

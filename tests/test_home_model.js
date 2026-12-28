@@ -367,13 +367,15 @@ test('today: loading, then the entries with their words; when nothing airs it sa
 // The panel of today over the real animeIndex.js: a library of two shows, one broadcast on Wednesdays at 22:00 and one on Thursdays at 21:00, each with nine
 // episodes that were watched, a backend, and a clock moved by hand with all timers on it. kept: what the device kept from an earlier start.
 const at = text => Date.parse(text + '+08:00');
-function evening(start, {kept = new Map(), backend = 'up', lists = true} = {}) {
+function evening(start, {kept = new Map(), backend = 'up', lists = true, late = false} = {}) {
     const DAY = 864e5, iso = ms => new Date(ms).toISOString(), self = {now: at(start), kept, backend, lists, asked: [], items: []};
     const add = (item, saved = 0) => { self.items.push({item, saved, marked: 0}); };
     const airs = (show, number) => iso(Date.parse(show.first) + (number - 1) * 7 * DAY);
     const episode = (show, number, Played) => ({Type: 'Episode', Id: show.id + 'e' + number, SeriesId: show.id, SeriesName: show.name, SeasonId: show.id + 's', ParentIndexNumber: 1, IndexNumber: number,
         PremiereDate: airs(show, number), DateCreated: airs(show, number), UserData: {Played}});
     const shows = [{id: 'A', tmdb: '71', subject: '501', name: '周三的剧', first: '2026-10-07', hour: 'T14:00:00Z'}, {id: 'B', tmdb: '72', subject: '502', name: '周四的剧', first: '2026-10-08', hour: 'T13:00:00Z'}];
+    // On Tuesdays at 24:30, which Emby dates Wednesday.
+    if (late) Object.assign(shows[0], {name: '深夜的剧', first: '2026-10-07', on: '2026-10-06', hour: 'T16:30:00Z'});
     const works = {tv: {}, movie: {}, subjects: {}, names: {}}, schedule = [];
     for (const show of shows) {
         add({Type: 'Series', Id: show.id, Name: show.name, SortName: show.name, PremiereDate: show.first, DateCreated: show.first, ProviderIds: {Tmdb: show.tmdb}, ImageTags: {Primary: 'p'}, UserData: {}});
@@ -381,7 +383,7 @@ function evening(start, {kept = new Map(), backend = 'up', lists = true} = {}) {
         for (let number = 1; number < 10; number++) add(episode(show, number, true));
         works.tv[show.tmdb] = {seasons: {1: [{subject: show.subject, episodes: [1, 24], match: 'high'}]}};
         works.subjects[show.subject] = {name: show.name, nameCn: show.name, platform: 'TV', date: show.first, eps: 24, tags: [], studios: [], directors: [], aliases: []};
-        schedule.push({subject: show.subject, name: show.name, nameCn: show.name, broadcast: {start: show.first + show.hour, period: 'P7D'}, episodes: Array.from({length: 24}, (_, index) => ({sort: index + 1, airdate: airs(show, index + 1).slice(0, 10)}))});
+        schedule.push({subject: show.subject, name: show.name, nameCn: show.name, broadcast: {start: (show.on || show.first) + show.hour, period: 'P7D'}, episodes: Array.from({length: 24}, (_, index) => ({sort: index + 1, airdate: airs(show, index + 1).slice(0, 10)}))});
     }
     self.schedule = schedule;
     self.arrives = number => add(episode(shows[0], number, false), self.now);
@@ -392,6 +394,7 @@ function evening(start, {kept = new Map(), backend = 'up', lists = true} = {}) {
         const url = new URL(address), query = Object.fromEntries(url.searchParams);
         if (url.host === 'backend.test') {
             if (self.backend === 'down') throw new Error('offline');
+            if (self.backend === 'slow') await new Promise(resolve => window.setTimeout(resolve, 2000));
             if (self.backend === 'hangs') return new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('timeout'))); });
             return answer({data: url.pathname.endsWith('/schedule') ? {quarter: query.quarter, items: schedule} : works});
         }
@@ -518,7 +521,22 @@ test('today: a day without a broadcast keeps the panel, in the week after the la
         await later.enter(5000); assert.equal(later.told().at(-1), state, day);
         later.home.model.stop();
     }
-    // Not known is not "nothing".
+    // Not known is not "nothing". Nothing kept: the works are learned first, and one of them is on tonight.
+    for (const backend of ['up', 'slow', 'down', 'hangs']) {
+        const first = evening('2026-12-08T21:00', {backend, late: true});
+        await first.enter(60e3); const told = first.told();
+        assert.ok(told.every(one => !one.startsWith('empty')), backend + ': ' + told.join(' / '));
+        assert.equal(told.at(-1), backend === 'up' || backend === 'slow' ? 'ready | 12 月 8 日 · 周二 | 24:30 深夜的剧 第 10 集 今天 24:30 播出' : 'none', backend);
+        first.home.model.stop();
+    }
+    // A new work in a library that is known: what was said stands until the backend has told about it.
+    const grown = evening('2026-12-14T13:00', {backend: 'up'});
+    await grown.enter(5000); assert.equal(grown.told().at(-1), 'empty | 12 月 14 日 · 周一');
+    const shelf = grown.home.window.TigerestAnimeIndex.instance.open({id: '11', name: '番剧', type: 'tvshows'});
+    let learned; shelf.learning = new Promise(resolve => { learned = resolve; });
+    await grown.pass(120e3); assert.deepEqual(grown.told(), []);
+    shelf.learning = null; learned(); await grown.pass(1000); assert.ok(grown.told().every(one => one.startsWith('empty')));
+    grown.home.model.stop();
     const hangs = evening('2026-12-14T13:00', {kept: monday.kept, backend: 'down'});
     for (const value of monday.kept.values()) if (value && typeof value === 'object') delete value.schedule;
     await hangs.enter(60e3); assert.ok(hangs.told().every(one => !one.startsWith('empty')));

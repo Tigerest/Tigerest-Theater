@@ -99,6 +99,17 @@ withBrowser(routes, async ({evaluate, call}) => {
             bar: frame.querySelector('.tg-home-bar').getBoundingClientRect().top, kept: document.querySelector('.tg-favorites .card').textContent};
     })()`);
     assert.deepEqual(settled, {changes: 0, active: true, frames: 1, skies: 1, current: '收藏', bar: 0, kept: '作品'}, 'one frame around Emby\'s own page, at rest');
+    // The title is there from the start; with nothing in any section somebody keeps the place under it, and may be patted.
+    const places = await evaluate(`(async () => {
+        const sections = document.querySelector('#home .sections'), one = sections.querySelector('.verticalSection'), maid = document.querySelector('.tg-home-frame .tg-favorites-off'), rest = () => new Promise(r => setTimeout(r, 60));
+        const tap = () => { const x = innerWidth / 2, y = innerHeight * .08 + 162 + 220 * .54, at = document.elementFromPoint(x, y); for (const type of ['pointerdown', 'pointerup']) at.dispatchEvent(new PointerEvent(type, {clientX: x, clientY: y, button: 0, pointerId: 7, isPrimary: true, bubbles: true, cancelable: true})); return document.querySelectorAll('body > .tg-hearts > svg').length; };
+        const say = () => ({title: getComputedStyle(sections, '::before').content, words: getComputedStyle(sections, '::after').content.includes('还没有收藏'), maid: getComputedStyle(maid).display, hearts: tap()});
+        const full = say(); one.classList.add('hide'); await rest(); const empty = say(), box = maid.getBoundingClientRect(), art = getComputedStyle(maid).backgroundImage;
+        await new Promise(r => setTimeout(r, 1100));
+        one.classList.remove('hide'); await rest(); const again = say();
+        return {full, empty, again: again.maid, middle: Math.round(box.left + box.width / 2 - document.querySelector('#home').clientWidth / 2), top: Math.round(box.top), size: box.width + 'x' + box.height, art: /empty\\.png/.test(art)};
+    })()`);
+    assert.deepEqual(places, {full: {title: '"我的收藏"', words: false, maid: 'none', hearts: 0}, empty: {title: '"我的收藏"', words: true, maid: 'block', hearts: 2}, again: 'none', middle: 0, top: 226, size: '220x220', art: true});
     const menu = await evaluate(`(async () => {
         const link = document.querySelector('.tg-home-frame .tg-home-links [data-go=library]'); link.click();
         const menu = document.querySelector('.tg-home-frame .tg-bar-menu'), a = link.getBoundingClientRect(), b = menu.getBoundingClientRect();

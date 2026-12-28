@@ -650,6 +650,7 @@ FocusScope {
                 visible: page.wide && page.height > 620 && !poster.wanted && page.now.known
                 source: "qrc:/web-client/extension/home-art/lounge.png"
                 crown: Qt.point(.33, .34); foot: 1
+                yields: head.pressed
                 width: Math.round(Theme.scaled(190, 15.5, 330)); height: Math.round(width * .525)
                 x: page.width - page.edge - width - 6; y: tabLine.from + tabs.height - 1 - height
                 opacity: page.swaps ? 1 : page.part(420, 480)

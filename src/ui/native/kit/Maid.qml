@@ -4,7 +4,8 @@ import Tigerest.Native
 
 // 妹抖酱, wherever the pages show her. She may be patted: held she gives way, let go she springs back, and hearts go up
 // from her head, more of them when it goes on. She is a picture and no button: the keyboard and a screen reader pass her
-// by, and what is drawn of nothing round her belongs to what lies under it. (On the web pages: homeGallery.js, `pat`.)
+// by, and what is drawn of nothing round her belongs to what lies under it. A button that she lies over is still pressed:
+// who puts her there names the rows of them in `yields`. (On the web pages: homeGallery.js, `pat`.)
 Picture {
     id: maid
     property real lift: 0                          // points she is moved down, for who moves her
@@ -13,6 +14,7 @@ Picture {
     readonly property int pats: pat.count          // in a row
     readonly property real soft: pat.soft          // how far she gives way now. 1: as far as for one pat
     property int hearts: 0                         // that are on their way
+    property var yields: []                        // items whose children are pressed, not she
     readonly property bool gives: Theme.motion !== Kit.Off
 
     contain: true; mipmap: true
@@ -40,7 +42,12 @@ Picture {
         focusPolicy: Qt.NoFocus
         hoverEnabled: true
         Accessible.ignored: true
-        containmentMask: QtObject { function contains(at: point): bool { return Math.hypot((at.x - pat.width / 2) / (pat.width * .47), (at.y - pat.height * .54) / (pat.height * .5)) <= 1 } }
+        containmentMask: QtObject {
+            function contains(at: point): bool {
+                if (Math.hypot((at.x - pat.width / 2) / (pat.width * .47), (at.y - pat.height * .54) / (pat.height * .5)) > 1) return false;
+                return !maid.yields.some(row => { if (!row.visible || !row.enabled) return false; const there = row.mapFromItem(pat, at.x, at.y); return row.childAt(there.x, there.y) !== null });
+            }
+        }
         HoverHandler { enabled: pat.hovered; cursorShape: Qt.PointingHandCursor }
         // A click is shorter than she needs to give way: she always goes all the way down first.
         onPressedChanged: if (pressed) { rise.stop(); sink.restart() } else if (!sink.running) rise.restart()

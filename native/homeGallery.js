@@ -352,8 +352,9 @@
     .tg-favorites .cardText { text-align: start; }
     .tg-favorites .cardText-first { font-weight: 600; }
     /* Every section came back empty; they stay hidden until they have something. */
-    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::before { content: ''; display: block; width: 220px; height: 220px; margin: 8vh auto 10px; background: var(--tg-art-empty) center / contain no-repeat; transform-origin: 50% 97%; animation: tg-appear .3s .9s both; }
-    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::after { content: '还没有收藏。在作品页点一下爱心，它就会出现在这里。'; display: block; width: min(100% - 48px, 420px); margin: 0 auto;
+    .tg-home-frame > .tg-favorites-off { display: none; position: absolute; left: 50%; top: calc(162px + 8vh + var(--tgs-safe-top, 0px)); width: 220px; height: 220px; margin-left: -110px; background: var(--tg-art-empty) center / contain no-repeat; transform-origin: 50% 97%; pointer-events: none; animation: tg-appear .3s .9s both; }
+    .view-home-home:has(> .tg-favorites > .sections > .verticalSection):not(:has(> .tg-favorites > .sections > .verticalSection:not(.hide))) > .tg-home-frame > .tg-favorites-off { display: block; }
+    .tg-favorites > .sections:has(> .verticalSection):not(:has(> .verticalSection:not(.hide)))::after { content: '还没有收藏。在作品页点一下爱心，它就会出现在这里。'; display: block; width: min(100% - 48px, 420px); margin: 8vh auto 0; padding-top: 230px;
         color: var(--tgs-text-muted, #A6AEBD); font: 15px/1.7 'Segoe UI Variable','Segoe UI','HarmonyOS Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; text-align: center;
         animation: tg-appear .3s .9s both; }
     @keyframes tg-appear { from { opacity: 0; } }
@@ -441,6 +442,7 @@
         .tg-home-row[data-showing=favorites] .tg-home-maid { display: none; }
         .tg-favorites { --edge: max(16px, 4.5vw); }
         .tg-favorites > .sections { padding: calc(72px + var(--tgs-safe-top, 0px)) 0 calc(84px + var(--tgs-safe-bottom, 0px)) !important; }
+        .tg-home-frame > .tg-favorites-off { top: calc(118px + 8vh + var(--tgs-safe-top, 0px)); }
         .tg-favorites > .sections::before { margin-bottom: 2px; padding-left: 50px; background-size: 42px 42px; line-height: 44px; }
         .tg-home .tg-cover { width: clamp(104px, 32vw, 172px); }
         .tg-row-head { margin-bottom: 12px; }
@@ -738,17 +740,13 @@
     // 妹抖酱 may be patted, wherever a page or the settings show her: she gives way and springs back, and hearts go up, more of
     // them when it goes on. (On the native pages: src/ui/native/kit/Maid.qml.) She takes no click away: her drawings let the pointer
     // through, a button under her hair is still pressed, and only where nothing can be pressed is it her.
-    const MAIDS = '.tg-home-maid, .tg-today-off, .tg-detail-maid, .tgs-nav-art, .tgs-empty-art, .sc-art, .tg-favorites > .sections';
+    const MAIDS = '.tg-home-maid, .tg-today-off, .tg-detail-maid, .tgs-nav-art, .tgs-empty-art, .sc-art, .tg-favorites-off';
     const PRESSED = 'a, button, input, select, textarea, label, summary, [role=button], [role=tab], [role=link], [role=option], [role=menuitem]';
     const patted = new WeakMap();
     let finger = null;
     function maidAt(x, y) {
         for (const node of document.querySelectorAll(MAIDS)) {
             const box = node.getBoundingClientRect(), one = {node, x: box.left, y: box.top, width: box.width, height: box.height};
-            if (node.classList.contains('sections')) {       // the favorites, empty: she is drawn before the words
-                if (getComputedStyle(node, '::before').content === 'none') continue;
-                Object.assign(one, {part: '::before', x: box.left + box.width / 2 - 110, y: box.top + innerHeight * .08, width: 220, height: 220});
-            }
             if (!one.width || !one.height || Math.hypot((x - one.x - one.width / 2) / (one.width * .47), (y - one.y - one.height * .54) / (one.height * .5)) > 1) continue;
             // Is she on top there, or behind a window or a menu?
             const before = node.style.pointerEvents; node.style.pointerEvents = 'auto';
@@ -762,12 +760,11 @@
         const now = performance.now(), last = patted.get(one.node), count = last && now - last.at < 900 ? last.count + 1 : 1;
         patted.set(one.node, {at: now, count});
         if (!one.node.animate) return;
-        const part = one.part ? {pseudoElement: one.part} : {};
         try {
-            if (still) { one.node.animate([{filter: 'brightness(1)'}, {filter: 'brightness(1.14)'}, {filter: 'brightness(1)'}], {duration: 220, ...part}); return; }
+            if (still) { one.node.animate([{filter: 'brightness(1)'}, {filter: 'brightness(1.14)'}, {filter: 'brightness(1)'}], {duration: 220}); return; }
             const by = 1 + Math.min(count - 1, 6) * .08, at = soft => `${1 + .07 * soft * by} ${1 - .12 * soft * by}`;
-            one.node.animate([{scale: '1 1', easing: 'ease-out'}, {scale: at(1), offset: .1, easing: 'ease-in-out'}, {scale: at(-.42), offset: .34, easing: 'ease-in-out'}, {scale: at(.18), offset: .58, easing: 'ease-in-out'}, {scale: at(-.07), offset: .8, easing: 'ease-in-out'}, {scale: '1 1'}], {duration: 780, ...part});
-        } catch (error) { return; }                          // an old web view draws no part of its own
+            one.node.animate([{scale: '1 1', easing: 'ease-out'}, {scale: at(1), offset: .1, easing: 'ease-in-out'}, {scale: at(-.42), offset: .34, easing: 'ease-in-out'}, {scale: at(.18), offset: .58, easing: 'ease-in-out'}, {scale: at(-.07), offset: .8, easing: 'ease-in-out'}, {scale: '1 1'}], {duration: 780});
+        } catch (error) { return; }                          // an old web view knows no scale of its own
         if (level === 'calm') return;
         let layer = document.querySelector('body > .tg-hearts');
         if (!layer) { layer = element('div', 'tg-hearts'); layer.setAttribute('aria-hidden', 'true'); document.body.append(layer); }
@@ -925,7 +922,7 @@
             const {router, manager} = services, api = manager.currentApiClient?.(), signal = (leaving = new AbortController()).signal;
             const header = Gallery.createHeader({}, 'favorites'), {bar, links} = header, tabs = makeLinks('tg-home-tabs', true, 'favorites');
             const node = element('section', 'tg-home tg-home-frame'); node.setAttribute('aria-label', '我的收藏');
-            node.append(bar, tabs);
+            node.append(bar, drawing('tg-favorites-off'), tabs);
             let folders = [], week = null;
             const home = () => router.goHome ? router.goHome() : router.show('/home');
             const run = action => Promise.resolve().then(action).catch(error => console.warn('Tigerest Theater: unable to leave the favorites', error));
@@ -2349,7 +2346,10 @@
                 if (!this.todayEntries?.length) slow = setTimeout(() => { const kept = now() && store.keptSchedule?.(), day = kept && dayOf(kept); if (day?.items.length) this.showToday({library, day}); }, 2000);
                 try { answer = await store.schedule(); } catch (error) { answer = null; } finally { clearTimeout(slow); }
             }
-            if (now()) this.showToday({library, day: dayOf(answer), quiet: (!!answer || !index.enriched) && A.keepsUp(index)});
+            if (!now()) return;
+            const day = dayOf(answer);
+            if (answer && !day?.items.length && shelf.learning) { shelf.learning.then(() => { if (now()) draw(); }); return; }
+            this.showToday({library, day, quiet: !!answer && A.keepsUp(index)});
         };
         const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
         // The day turns, and what was to come today has been broadcast.

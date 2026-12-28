@@ -1,0 +1,7 @@
+[{"until": "page.now.known === true && page.now.tracks !== null", "is": true}, {"wait": 1500},
+ {"eval": "yields.length", "is": 2, "in": "work-maid"},
+ {"eval": "(x = 300, y = 540, 0)", "in": "work-maid"}, {"wait": 60},
+ {"until": "(() => { const pat = children.find(one => one.containmentMask); let under = 0, taken = 0; for (const row of yields) for (const one of row.children) { if (!one.visible || !one.text) continue; for (let x = 1; x < one.width; x += 3) for (let y = 1; y < one.height; y += 3) { const at = pat.mapFromItem(one, x, y); if (Math.hypot((at.x - pat.width / 2) / (pat.width * .47), (at.y - pat.height * .54) / (pat.height * .5)) > 1) continue; under++; if (pat.containmentMask.contains(at)) taken++; } } return (under > 40) + ' ' + taken })()", "is": "true 0", "in": "work-maid"},
+ {"shot": "over"},
+ {"click": "track-subtitle"}, {"until": "Ui.openMenu !== null"}, {"eval": "pats + ' ' + hearts", "is": "0 0", "in": "work-maid"}, {"key": "Escape"}, {"until": "Ui.openMenu", "is": null}, {"wait": 300},
+ {"click": ["work-maid", 0, 45]}, {"until": "pats + ' ' + (hearts > 0)", "is": "1 true", "in": "work-maid"}, {"until": "hearts + ' ' + soft", "is": "0 0", "in": "work-maid"}]

@@ -160,6 +160,7 @@ FocusScope {
         return true;
     }
     readonly property bool onHead: head.activeFocus
+    readonly property real toolsAt: edge + tools.x
     readonly property real titleEnd: edge + title.x + title.width
     function stepHead(by) {
         const all = [title, moreButton, organizer].filter(one => one.visible && one.enabled && one.activeFocusOnTab), at = all.findIndex(one => one.activeFocus) + by;

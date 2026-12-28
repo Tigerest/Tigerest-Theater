@@ -13,6 +13,7 @@ Item {
     onKeysNowChanged: keys = keysNow
     Component.onCompleted: keys = keysNow
     readonly property bool pending: tracks !== null && tracks.pending === true
+    readonly property alias choices: flow
     implicitHeight: flow.implicitHeight; height: implicitHeight || 36
 
     function field(kind) { return tracks ? tracks.fields.find(one => one.kind === kind) || null : null }
