@@ -318,30 +318,62 @@ test('a slow file that opens paused does not pause the room', () => {
     }
 });
 
-// iPhone and iPad: until the file is open the player names the place the film is meant to begin at. A file whose
-// source cannot seek then opens at 0. That is no viewer dragging back: the whole room would follow to the start.
-test('a film that cannot begin at the place of the room does not take the room to its beginning', async () => {
-    for (const devicePlatform of ['iPadOS', 'iOS']) for (const opensAt of [0, 600000]) {
-        const world = new World(), sent = [];
+// Until the file is open the players do not know where they stand: an iPhone or iPad names the place the film is meant to
+// begin at, the others say 0. The first report after that is no viewer's drag: the whole room would go there. A source
+// that cannot seek opens at 0, and a film started from its own page opens at the member's own place.
+test('where a slow film begins does not move the room', async () => {
+    const cases = [];
+    for (const device of ['iPadOS', 'iOS']) for (const opens of [[0], [600000]]) cases.push([device, 600000, 600000, opens]);
+    for (const device of ['Windows', 'Android']) for (const opens of [[600000], [200000], [0, 200000]]) cases.push([device, opens.at(-1), 0, opens]);
+    cases.push(['Windows', 0, 0, [0]], ['Android', 0, 0, [0]], ['iPadOS', 0, 0, [0]]);
+    for (const [device, start, answer, opens] of cases) {
+        const world = new World(), sent = [], label = `${device}, begins at ${start}, opens at ${opens}`, apple = ['iPadOS', 'iOS'].includes(device);
         const signal = () => { const set = new Set(); return {connect: f => set.add(f), emit: (...args) => set.forEach(f => f(...args))}; };
-        const player = {positionUpdate: signal(), paused: signal(), playing: signal(), pause() {}, play() {}, seekTo() {}, setPlaybackRate() {}, getPosition: async () => 600000};
+        const player = {positionUpdate: signal(), paused: signal(), playing: signal(), pause() {}, play() {}, seekTo() {}, setPlaybackRate() {}, getPosition: async () => answer};
         const context = vm.createContext({console: {info() {}}, URL, performance: {now: () => world.time}, setTimeout: (f, ms) => world.at(ms, f), clearTimeout: t => world.cancel(t),
-            jmpInfo: {platform: 'ipad', devicePlatform}, api: {player}});
+            jmpInfo: apple ? {platform: 'ipad', devicePlatform: device} : {}, api: {player, system: device === 'Android' ? {isAndroid: true} : {}}});
         context.window = context;
         for (const name of ['watchTogetherClient', 'watchTogetherSync', 'watchTogether'])
             vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/' + name + '.js'), 'utf8'), context);
         const plugin = Object.assign(Object.create(context._watchTogetherPlugin.prototype), {notify() {}, connection: {status() {}, wake() {},
             room: {media: {itemId: 'item1', runTimeMs: 1440000}, playback: {revision: 3, state: 'paused', positionMs: 600000, serverTime: 0, rate: 1, waiting: null, lastAction: {type: 'pause'}}},
-            clock: {ready: true, rttMs: 0, toServer: v => v, toLocal: v => v}, command: (type, fields) => { sent.push(type + '@' + fields.positionMs); return new Promise(() => {}); }}});
+            clock: {ready: true, rttMs: 0, toServer: v => v, toLocal: v => v}, command: (type, fields) => { sent.push(type + '@' + fields.positionMs); return new Promise(() => {}); }},
+            currentPlayer: () => ({_currentPlayOptions: {playerStartPositionTicks: start * 10000}})});
         plugin.ensureSync().setRoom(plugin.connection.room);
         plugin.attach('item1');
         // As the plugin's own clock does while the file is being opened.
-        for (let i = 0; i < 6; i++) { await new Promise(resolve => setImmediate(resolve)); world.run(500); plugin.readPosition(); plugin.sync.control(); }
+        for (let i = 0; i < 12; i++) { await new Promise(resolve => setImmediate(resolve)); world.run(500); plugin.readPosition(); plugin.sync.control(); }
         player.paused.emit();
-        for (let i = 0; i < 20; i++) { player.positionUpdate.emit(opensAt); world.run(100); }
-        assert.deepEqual(sent, [], `${devicePlatform}, opened at ${opensAt}: nobody has dragged`);
+        for (const place of opens) { player.positionUpdate.emit(place); world.run(100); }
+        for (let i = 0; i < 20; i++) { player.positionUpdate.emit(opens.at(-1)); world.run(100); }
+        assert.deepEqual(sent, [], label + ': nobody has dragged');
         player.positionUpdate.emit(300000); world.run(1000);
-        assert.deepEqual(sent, ['seek@300000'], `${devicePlatform}, opened at ${opensAt}: a drag of the viewer still moves the room`);
+        assert.deepEqual(sent, ['seek@300000'], label + ': a drag of the viewer still moves the room');
+    }
+});
+
+// The seeks sent to a player that is still opening its film are dropped. They are no failed tries: after four of those a
+// member plays on behind the room. The last one may meet the open file, and is no drag of the viewer when it lands.
+test('a member whose film takes long to open is with the room soon after', () => {
+    for (const interpolating of [false, true]) for (const begins of [603000, 200000]) for (let openAt = 2500; openAt < 14000; openAt += 170) {
+        const world = new World(), room = new Room(world), label = `${interpolating ? 'interpolation, ' : ''}begins at ${begins}, open after ${openAt} ms`;
+        const a = client(world, room, {rateCorrection: !interpolating}), {player, sync} = a, seek = player.seek.bind(player);
+        let open = false;
+        player.paused = true; player.stalled = true;
+        player.pause = () => { if (!player.paused) { player.paused = true; if (open) sync.onPaused(); } };
+        player.play = () => { if (player.paused) { player.paused = false; if (open) sync.onPlaying(); } };
+        player.seek = ms => { if (open) seek(ms); };
+        room.playback = {...room.playback, state: 'playing', positionMs: 600000, serverTime: room.now(), revision: room.playback.revision + 1};
+        sync.setRoom({media: room.media, playback: room.playback}); sync.attach('item1');
+        sync.onPosition(0, true);
+        world.run(openAt);
+        // The film is there; the page hears of its place a moment later, and of the seek that met it.
+        open = true; player.stalled = false; player.pos = begins; player.seekingUntil = world.time + 300;
+        world.at(120, () => sync.onPosition(begins));
+        world.run(9000);
+        assert.deepEqual(room.commands, [], label + ': the room is left alone');
+        const off = drift(a, room);
+        assert.ok(!player.paused && Math.abs(off) < (interpolating ? 1100 : 700), `${label}: ${Math.round(off)} ms off, ${player.paused ? 'stopped' : 'plays'}`);
     }
 });
 

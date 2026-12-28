@@ -88,6 +88,7 @@
             this.timers.clearTimeout(this.gesture?.timer);
             this.gesture = null;
             this.landing = 0;
+            this.asked = null;
             this.behind = [];
             this.attachedAt = 0;
             this.hold = null;
@@ -193,16 +194,32 @@
             this.pausePlayer();
             this.userAction('play', {});
         }
-        // announced: an iPhone or iPad was asked before its file was open and
-        // names the place the film is to begin at. It reports ten times a
-        // second from then on, so the first report is where the film did begin
-        // (0 where its source cannot seek), not a jump of the viewer.
+        // announced: the player was asked while it may still have been opening
+        // the film, and did not say where it stands. The first report after
+        // that is where the film did begin, not a jump of the viewer that the
+        // room would follow: the member's own place, or 0 where the source
+        // cannot seek. Android can report 0 once more before it moves there.
         onPosition(ms, announced = false) {
             const position = Number(ms);
             if (!Number.isFinite(position)) return;
             const now = this.now(), local = this.local;
             const previous = local.pos, elapsed = now - local.posAt, begins = local.announced;
-            local.announced = announced;
+            local.announced = announced || begins && previous === 0 && position === 0;
+            if (announced) local.lead = this.holdLead;
+            // The file is open now. The seeks sent before that went to a
+            // player without a film: they are not on their way, and they are
+            // no tries that this member has failed. Only the last one may
+            // have met the open file, and then it still lands. (A player that
+            // reports within half a second of its answer had its file open.)
+            else if (begins && !local.announced && (previous === 0 || elapsed > 500)) {
+                if (this.expect.seek) this.asked = {...this.expect.seek, until: now + 3000};
+                this.expect.seek = null;
+                this.hold = null;
+                this.cancelStart();
+                this.holdTries = 0;
+                this.holdLead = local.lead;
+                this.restUntil = 0;
+            }
             if (previous !== null && position > previous + 5) local.advanceAt = now;
             local.pos = position;
             local.posAt = now;
@@ -213,7 +230,8 @@
                 const advance = local.paused ? 0 : elapsed * this.rateFactor();
                 const jumped = position - previous > advance + JUMP_FORWARD_MS || previous - position > JUMP_BACK_MS;
                 // A keyframe seek lands wherever the keyframe is.
-                const ours = seek && (seek.key || Math.abs(position - seek.target) < JUMP_FORWARD_MS) || now < this.landing;
+                const lands = one => one && (one.key || Math.abs(position - one.target) < JUMP_FORWARD_MS);
+                const ours = lands(seek) || this.asked?.until > now && lands(this.asked) || now < this.landing;
                 if (jumped && !ours && !begins && !this.suspended && this.room) this.userSeek(position);
             }
             this.sampleDrift(now);

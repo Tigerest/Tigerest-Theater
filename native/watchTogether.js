@@ -558,13 +558,18 @@
         roomTimed(active) { window.api?.player?.setRoomTimeline?.(active); }
         // A player loaded stopped at the start of the file reports no
         // position change, so ask for it; until then the member is loading.
+        // A film that is still being opened has no place yet: an iPhone or
+        // iPad answers with the one it is to begin at, the others with 0,
+        // also for a film that begins later (see onPosition).
         readPosition() {
             const sync = this.sync, player = window.api?.player;
             if (!sync?.attached || sync.local.pos !== null || this.readingPosition || typeof player?.getPosition !== 'function') return;
             this.readingPosition = true;
             Promise.resolve().then(() => player.getPosition()).then(ms => {
                 const value = Number(ms);
-                if (sync.attached && sync.local.pos === null && Number.isFinite(value) && value >= 0) sync.onPosition(value, ['iPadOS', 'iOS'].includes(platform()));
+                if (!sync.attached || sync.local.pos !== null || !Number.isFinite(value) || value < 0) return;
+                const later = this.currentPlayer()?._currentPlayOptions?.playerStartPositionTicks > 0;
+                sync.onPosition(value, value ? ['iPadOS', 'iOS'].includes(platform()) : later);
             }).catch(() => {}).finally(() => { this.readingPosition = false; });
         }
         // info.nextMediaType is set when Emby stopped the item for another
