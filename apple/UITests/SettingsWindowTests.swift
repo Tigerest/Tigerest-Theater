@@ -121,6 +121,20 @@ final class SettingsWindowTests: XCTestCase {
         }
     }
 
+    /// The switch is there, and on from the start (3.5.0).
+    @MainActor func testTheSoundPageOffersDolbyAtmos() {
+        let app = launch()
+        open(app)
+        choose(app, "音频")
+        let row = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '杜比全景声'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.webViews.firstMatch.debugDescription)
+        for _ in 0..<4 where !row.isHittable { app.webViews.firstMatch.swipeUp(); Thread.sleep(forTimeInterval: 0.5) }
+        let toggle = app.webViews.switches.matching(NSPredicate(format: "label CONTAINS '杜比全景声'")).firstMatch
+        XCTAssertTrue(toggle.exists, app.webViews.firstMatch.debugDescription)
+        XCTAssertEqual(toggle.value as? String, "1")
+        keep("settings-sound")
+    }
+
     /// The lowest fields of the account page are written in above the keyboard.
     @MainActor func testThePasswordFieldsStayAboveTheKeyboard() throws {
         let app = launch()
