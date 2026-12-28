@@ -843,12 +843,13 @@ function TigerestPages:draw_set(pen, vw, vh, upright)
 	local presets, preset = {}, mp.get_property_native('user-data/profile_menu/current')
 	local given = mp.get_property_native('user-data/profile_menu/profiles')
 	given = type(given) == 'string' and utils.parse_json(given) or {}
-	for i = 1, math.min(3, #given) do
+	-- The four that come with the client take the room of three and 更多…
+	for i = 1, #given > 4 and 3 or #given do
 		-- Its name without the remark: 「默认（2D 动画）」
 		local name = tostring(given[i].title):gsub('（.*$', ''):gsub('%s*%(.*$', '')
 		presets[i] = {stage.short(name ~= '' and name or given[i].title, 20, 112), given[i].profile}
 	end
-	if #given > 3 then presets[#presets + 1] = {'更多…', 'more'} end
+	if #given > 4 then presets[#presets + 1] = {'更多…', 'more'} end
 	if #presets > 0 then
 		column:choices('滤镜', presets, preset, function(v)
 			if v == 'more' then return mp.add_timeout(0.01, function() mp.command('script-binding profile_menu/open') end) end

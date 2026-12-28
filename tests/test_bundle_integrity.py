@@ -491,7 +491,7 @@ def test_mpv_bundle() -> None:
     # Copied addresses carry spaces and line breaks; one with a leading space
     # was taken for a local file path, and an empty Enter closed the menu.
     add_source = danmaku_menu.split('mp.register_script_message("add-source-event"', 1)[1].split("end)", 1)[0]
-    require('gsub("^%s*(.-)%s*$", "%1")' in add_source and 'if query == "" then return end' in add_source,
+    require('query = source_address(query)' in add_source and 'if query == "" then return end' in add_source,
             "a pasted danmaku source address is not trimmed before it is added")
     uosc_menu = read("resources/mpv/plugins/uosc/elements/Menu.lua")
     require("payload = trim((payload:gsub('[\\r\\n\\t]+', ' ')))" in uosc_menu and

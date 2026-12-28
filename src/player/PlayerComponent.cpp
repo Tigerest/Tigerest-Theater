@@ -4459,6 +4459,34 @@ void PlayerComponent::setMpvPreset()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The options the steps of a profile set, those of mpv's own profiles in it too.
+QSet<QString> PlayerComponent::profileKeys(const QList<MpvConf::ProfileStep>& steps)
+{
+  // First asked for while the player is set up, before there is a picture to wait for.
+  if (m_mpvProfiles.isEmpty())
+    for (const QVariant& entry : m_mpv->getProperty("profile-list").toList())
+      m_mpvProfiles.insert(entry.toMap().value("name").toString(), entry.toMap().value("options").toList());
+  const MpvConf::Rules& rules = MpvConfigManager::rules();
+  QSet<QString> keys;
+  const std::function<void(const QString&, int)> add = [&](const QString& name, int depth) {
+    for (const QVariant& entry : m_mpvProfiles.value(name))
+    {
+      const QString key = entry.toMap().value("key").toString();
+      if (key != QStringLiteral("profile"))
+        keys.insert(rules.baseKey(key));
+      else if (depth < 8)
+        add(entry.toMap().value("value").toString(), depth + 1);
+    }
+  };
+  for (const MpvConf::ProfileStep& step : steps)
+    if (step.builtin)
+      add(step.value, 0);
+    else
+      keys.insert(rules.baseKey(step.key));
+  return keys;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 bool PlayerComponent::applyQualityProfile(const QString& profile, bool announce)
 {
   if (!m_mpv)
@@ -4499,22 +4527,25 @@ bool PlayerComponent::applyQualityProfile(const QString& profile, bool announce)
   const bool ownIcc = !SettingsComponent::Get().value(SETTINGS_SECTION_MPV, "advancedProfileOverrides").toBool();
   const auto clientOwned = [&](const QString& key) { return ownIcc && rules.baseKey(key) == QStringLiteral("icc-profile-auto"); };
 
+  // The player's own page stands aside meanwhile (TigerestStage.lua): what it
+  // read on the way would be half of one profile and half of the other.
+  m_mpv->setPropertyAsync("user-data/profile_menu/switching", true);
+
   // Options the profile in use sets and this one does not go back to the
   // global value of mpv.conf, or to mpv's own default: a saturation saved in
-  // one profile must not follow the viewer into the next.
+  // one profile must not follow the viewer into the next. The default arrives
+  // after this profile is in place, so an option of mpv's own high-quality
+  // profile counts as set by whoever names that, and an answer that is still
+  // on its way for the profile before must not write over this one.
+  const QSet<QString> staying = profileKeys(steps);
+  m_profileResets.removeIf([&](QHash<uint64_t, QString>::iterator reset) { return staying.contains(reset.value()); });
   if (!m_appliedProfile.isEmpty() && m_appliedProfile != profile)
   {
-    QSet<QString> staying;
-    for (const MpvConf::ProfileStep& step : steps)
-      if (!step.builtin)
-        staying.insert(rules.baseKey(step.key));
-    QSet<QString> leaving;
-    for (const MpvConf::ProfileStep& step : MpvConf::resolveProfile(lines, m_appliedProfile))
-      if (!step.builtin)
-        leaving.insert(rules.baseKey(step.key));
+    const QSet<QString> leaving = profileKeys(MpvConf::resolveProfile(lines, m_appliedProfile));
     for (const QString& key : leaving - staying)
     {
-      if (key == QStringLiteral("glsl-shaders") || key == QStringLiteral("profile-desc") || MpvConf::isFilterKey(key) || clientOwned(key))
+      if (key == QStringLiteral("glsl-shaders") || key == QStringLiteral("script-opts") || key == QStringLiteral("profile-desc") ||
+          MpvConf::isFilterKey(key) || clientOwned(key))
         continue;
       const MpvConf::ResolvedValue global = MpvConf::resolveValue(lines, QStringLiteral("default"), key);
       if (global.found)
@@ -4552,6 +4583,7 @@ bool PlayerComponent::applyQualityProfile(const QString& profile, bool announce)
   }
   m_appliedProfile = profile;
   m_mpv->setPropertyAsync("user-data/profile_menu/current", profile);
+  m_mpv->setPropertyAsync("user-data/profile_menu/switching", false);
 
   // Switching in the player (uosc menu, Alt+1..3) also moves the settings
   // page's preset, so the page always edits the profile that is playing.
@@ -4632,6 +4664,9 @@ MpvConfRequest mpvConfRequest(const QString& key, const QString& value)
     return {QStringList() << "apply-profile" << value, {}, {}};
   if (key == QStringLiteral("glsl-shader"))
     return {QStringList() << "change-list" << "glsl-shaders" << "append" << value, {}, {}};
+  // Written as a property an empty value is a list of one shader without a name.
+  if (key == QStringLiteral("glsl-shaders") && value.isEmpty())
+    return {QStringList() << "change-list" << "glsl-shaders" << "clr" << "", {}, {}};
   const QString base = MpvConfigManager::rules().baseKey(key);
   if (base != key)
   {

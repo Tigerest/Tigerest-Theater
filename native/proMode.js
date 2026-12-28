@@ -1468,7 +1468,7 @@ function createProMode(player) {
             danmakuBox.appendChild(el('p', 'note', '弹幕插件没有加载：在「设置 → MPV 画质与插件」里启用弹幕后重启客户端。'));
             return;
         }
-        const show = buildRow({key: 'show', kind: 'toggle', title: '显示弹幕', help: '本地视频不加载弹幕。'}, () => {
+        const show = buildRow({key: 'show', kind: 'toggle', title: '显示弹幕', help: '本地视频不自动加载弹幕，可以把 XML、JSON 弹幕文件拖进画面。'}, () => {
             danmakuCommand('show_danmaku_keyboard');
             // The plugin may decline (a local file): show what it reports.
             setTimeout(syncDanmaku, 800);

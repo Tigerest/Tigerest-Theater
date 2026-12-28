@@ -1658,7 +1658,8 @@ function cases.local_danmaku_files()
     env.set_danmaku_visibility = function(value) visible = value end
     env.file_exists = function(path) return files[path] ~= nil end
     env.read_file = function(path) return files[path] end
-    env.normalize = function(path) return path end
+    env.normalize = function(path) return (path:gsub('^(%a:.*)$', function(p) return (p:gsub('/', '\\')) end)) end   -- as mpv does
+    env.PLATFORM = 'windows'
     local xml = '<?xml version="1.0"?><i><d p="1.5,1,25,16777215,0,0,0,0">一</d><d p="3,5,25,255,0,0,0,0">二</d></i>'
     local add = s.messages['add-source-event']
     local function told(what)
@@ -1674,32 +1675,52 @@ function cases.local_danmaku_files()
         told('已加载弹幕文件：2 条')
     end
     files['D:\\番剧\\New 01.xml'], files['D:\\番剧\\New 02.XML'] = xml, xml
-    files['/Users/a b/01.xml'], files['//nas/番剧/01.xml'], files['C:/a%b.xml'] = xml, xml, xml
+    files['/Users/a b/01.xml'], files['\\\\nas\\番剧\\01.xml'], files['C:\\a%b.xml'] = xml, xml, xml
     added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
     added('  "D:\\番剧\\New 02.XML"\r\n', 'D:\\番剧\\New 02.XML')     -- as Explorer copies a path
     added('file:///Users/a%20b/01.xml', '/Users/a b/01.xml')
-    added('file://nas/%E7%95%AA%E5%89%A7/01.xml', '//nas/番剧/01.xml')
-    added('FILE:///C:/a%25b.xml', 'C:/a%b.xml')
+    added('file://nas/%E7%95%AA%E5%89%A7/01.xml', '\\\\nas\\番剧\\01.xml')
+    added('FILE:///C:/a%25b.xml', 'C:\\a%b.xml')
+    added('C:/a%b.xml', 'C:\\a%b.xml')
+    assert(env.DANMAKU.sources['C:/a%b.xml'] == nil, 'One file in two spellings counts twice')
+    env.DANMAKU.sources['C:\\a%b.xml'].blocked = true
+    added('C:\\a%b.xml', 'C:\\a%b.xml')
+    assert(not env.DANMAKU.sources['C:\\a%b.xml'].blocked, 'Added again to be seen, and still blocked')
     assert(#s.requests == 0, 'A path of this computer was sent to a service')
 
     files['D:\\empty.xml'], files['D:\\broken.json'], files['D:\\list.txt'] = '<i></i>', '{', xml
+    files['D:\\numbers.json'], files['D:\\special.xml'] = '[1,2,true,"a",{"c":5}]', '<i><d p="1,7,25,255,0,0,0,0">[0,0,"1-1",4,"字"]</d></i>'
+    files['D:\\text.json'] = '[{"c":"1,16777215,1,25","m":5}]'
     for query, what in pairs({['D:\\gone.xml'] = '没有找到这个弹幕文件', ['"D:\\gone.xml"'] = '没有找到这个弹幕文件',
         ['D:\\list.txt'] = '请输入 http', ['www.example.com/play/1'] = '请输入 http',
-        ['D:\\empty.xml'] = '没有读到弹幕', ['D:\\broken.json'] = '没有读到弹幕'}) do
+        ['D:\\empty.xml'] = '没有读到弹幕', ['D:\\broken.json'] = '没有读到弹幕', ['D:\\numbers.json'] = '没有读到弹幕'}) do
         add(query)
         told(what)
         local path = query:gsub('"', '')
         assert(env.DANMAKU.sources[path] == nil and saved[path] == nil, 'Kept although it cannot be used: ' .. query)
     end
+    -- Files of a kind that ended the plugin.
+    add('D:\\text.json')
+    told('已加载弹幕文件：1 条')
+    for url in pairs(env.DANMAKU.sources) do env.DANMAKU.sources[url] = nil end
+    env.COMMENTS = nil
+    add('D:\\special.xml')
+    told('现在共 0 条弹幕')
+
     -- Restored from the history and gone since: it stays, blocked or shifted as it was, and nothing interrupts the film.
     env.DANMAKU.sources['D:\\gone.xml'] = {from = 'user_local', blocked = true}
     env.add_danmaku_source('D:\\gone.xml', false)
     assert(#said == 0 and env.DANMAKU.sources['D:\\gone.xml'].blocked, 'A missing file of the history')
 
     -- Added while danmaku are off: they are to be seen. What cannot be used switches nothing on.
-    visible = false
+    visible, env.ENABLED = false, false
     add('D:\\gone.xml')
-    assert(visible == false, 'Switched on by a wrong path')
+    assert(visible == false and not env.ENABLED, 'Switched on by a wrong path')
+    -- Reloaded by itself, it is not: the viewer may have switched danmaku off since.
+    env.add_danmaku_source('D:\\番剧\\New 01.xml', true)
+    env.add_danmaku_source('https://www.example.com/play/2', true)
+    assert(visible == false and not env.ENABLED, 'Switched on without being asked')
+    s.requests = {}
     said = {}
     added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
     assert(visible and env.ENABLED, 'Loaded but not shown')
@@ -1710,6 +1731,59 @@ function cases.local_danmaku_files()
     told('本地播放不加载网上的弹幕')
     assert(#s.requests == 0, 'A service was asked during local playback')
     added('D:\\番剧\\New 01.xml', 'D:\\番剧\\New 01.xml')
+    -- It can be hidden and shown again.
+    local toggle = s.messages['show_danmaku_keyboard']
+    toggle(); assert(not env.ENABLED, 'Not hidden')
+    toggle(); assert(env.ENABLED and env.COMMENTS and #env.COMMENTS > 0, 'Not shown again')
+    toggle(); env.COMMENTS = nil; said = {}
+    toggle(); told('本地播放不加载弹幕')
+    assert(not env.ENABLED, 'Switched on with nothing to show')
+end
+-- What was added to a film is there the next time, once, and never goes to a service.
+function cases.local_danmaku_files_of_the_history()
+    local s = sandbox(true, true)
+    local env, utils = s.env, require('mp.utils')
+    local xml = '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>'
+    local path = s.props.path
+    local kept = env.is_protocol(path) and env.remove_query(path) or path
+    local history = {show_danmaku = true, [kept] = {sources = {
+        ['file:///C:/a.xml'] = {from = 'user_custom', delay_segments = {{start = 0, delay = 3}}},
+        ['C:/a.xml'] = {from = 'user_local'}, ['C:\\b.xml'] = {from = 'user_local', blocked = true},
+    }}}
+    env.PLATFORM = 'windows'
+    env.normalize = function(p) return (p:gsub('/', '\\')) end
+    env.file_exists = function(p) return p == 'C:\\a.xml' or p == 'C:\\b.xml' or p == 'C:\\c.xml' end
+    env.read_file = function(p) return env.file_exists(p) and xml or utils.format_json(history) end
+    env.write_json_file = function(_, value) history = value end
+    env.lookup_shared_danmaku = function() end
+    env.read_danmaku_source_record = s.restore_sources
+    -- Dropped while the film is still being opened.
+    s.messages['add-source-event']('C:\\c.xml')
+    assert(env.DANMAKU.sources['C:\\c.xml'].data and env.COMMENTS, 'Not loaded while opening')
+    s.emit('file-loaded'); s.advance(1)
+    local names = {}
+    for name, source in pairs(env.DANMAKU.sources) do
+        names[#names + 1] = name
+        assert(source.data and #source.data == 1, 'Without its danmaku: ' .. name)
+    end
+    table.sort(names)
+    assert(table.concat(names, ' ') == 'C:\\a.xml C:\\b.xml C:\\c.xml', 'Sources: ' .. table.concat(names, ' '))
+    assert(env.DANMAKU.sources['C:\\b.xml'].blocked, 'A blocked file was opened up by the reload')
+    local stored = {}
+    for name in pairs(history[kept].sources) do stored[#stored + 1] = name end
+    table.sort(stored)
+    assert(table.concat(stored, ' ') == 'C:\\a.xml C:\\b.xml C:\\c.xml', 'History: ' .. table.concat(stored, ' '))
+    for _, args in ipairs(s.request_args) do
+        assert(not table.concat(args, ' '):find('a.xml', 1, true), 'A path of this computer was sent to a service')
+    end
+
+    -- A show matched with a video site loads its own web sources; the files are still ours to load.
+    env.DANMAKU.sources = {['C:\\a.xml'] = {from = 'user_local'}, ['https://v.example.com/1'] = {from = 'user_custom'}}
+    history['Show Season 1'] = {extra = {id = '1'}}
+    local asked = #s.request_args
+    env.addon_danmaku('Show Season 1', false)
+    assert(env.DANMAKU.sources['C:\\a.xml'].data, 'The file of a show matched with a video site was left out')
+    assert(#s.request_args == asked, 'Its web source was asked for twice')
 end
 function cases.late_media_properties()
     local s = sandbox()

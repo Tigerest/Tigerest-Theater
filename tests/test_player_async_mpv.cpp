@@ -418,9 +418,19 @@ private slots:
         result[key] = mpv.controller->getProperty(key).toString();
       return result;
     };
-    QVERIFY(use("tigerest-original"));
+    // Each of the others as it is with nothing before it. Two values are of mpv's high-quality profile only.
+    QMap<QString, QMap<QString, QString>> fresh;
+    for (const char* profile : {"tigerest-liveaction", "tigerest-aggressive-test", "tigerest-default"})
+    {
+      Mpv alone;
+      alone.player.applyQualityProfile(profile, false);
+      QTRY_VERIFY(alone.player.m_profileRequests.isEmpty() && alone.player.m_profileResets.isEmpty());
+      for (const QString& key : keys)
+        fresh[profile][key] = alone.controller->getProperty(key).toString();
+      QCOMPARE(fresh[profile]["hdr-peak-percentile"].toDouble(), 99.995);
+      QCOMPARE(fresh[profile]["hdr-contrast-recovery"].toDouble(), 0.3);
+    }
     QVERIFY(use("tigerest-default"));
-    const auto before = values();
     QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 3);
     QVERIFY(use("tigerest-original"));
     QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 0);
@@ -434,8 +444,19 @@ private slots:
     expected["hdr-compute-peak"] = "no";
     expected["target-colorspace-hint"] = "yes";
     QTRY_COMPARE(values(), expected);
-    QVERIFY(use("tigerest-default"));
-    QTRY_COMPARE(values(), before);
+    for (const char* profile : {"tigerest-default", "tigerest-original", "tigerest-liveaction", "tigerest-original", "tigerest-aggressive-test", "tigerest-default"})
+    {
+      QVERIFY(use(profile));
+      QTRY_COMPARE(values(), profile == QByteArrayView("tigerest-original") ? expected : fresh[profile]);
+    }
+
+    // Two switches at once: what the first wanted back must not reach over the second.
+    mpv.player.applyQualityProfile("tigerest-original", false);
+    mpv.player.applyQualityProfile("tigerest-default", false);
+    QTRY_VERIFY(mpv.player.m_profileRequests.isEmpty() && mpv.player.m_profileResets.isEmpty());
+    QTRY_COMPARE(values(), fresh["tigerest-default"]);
+    QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 3);
+    QTRY_COMPARE(mpv.controller->getProperty("user-data/profile_menu/switching").toBool(), false);
   }
 
   // mpv log lines reach the diagnostics log as UTF-8. qPrintable() handed

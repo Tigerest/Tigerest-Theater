@@ -158,3 +158,38 @@ for _, window in ipairs({{1920, 1080}, {1280, 720}, {1350, 1080}, {3840, 1080}, 
   end
 end
 print('PASS an upright video leaves the pages their room')
+
+-- A preset chosen while the picture is on its way stands, also the one without filters, which is just what stands
+-- there meanwhile.
+local values = {}
+mp.get_property_native = function(name) return values[name] end
+mp.get_property = mp.get_property_native
+mp.set_property_native = function(name, value) values[name] = value end
+local current, switching = 'user-data/profile_menu/current', 'user-data/profile_menu/switching'
+local function is(shaders, scale, case)
+  assert(#values['glsl-shaders'] == shaders and values.scale == scale, case .. ': ' .. #values['glsl-shaders'] .. ' ' .. values.scale)
+end
+local function preset(name, shaders, scale)
+  values[current], values['glsl-shaders'] = name, shaders
+  values.scale, values.cscale, values.dscale = scale, scale, scale
+end
+preset('default', {'a', 'b'}, 'ewa_lanczos')
+video:light(true); is(0, 'bilinear', 'light on the way')
+video:light(false); is(2, 'ewa_lanczos', 'as it was')
+video:light(true); preset('original', {}, 'bilinear')
+video:light(false); is(0, 'bilinear', 'without filters, chosen on the way')
+video:light(true); preset('mine', {}, 'spline36')
+video:light(false); is(0, 'spline36', 'another one without shaders')
+preset('default', {'a', 'b'}, 'ewa_lanczos')
+video:light(true); values[current] = 'mine'   -- which says nothing of the scalers
+video:light(false); is(0, 'bilinear', 'nothing told apart from the one without filters')
+-- Half of it is there when the move begins: nothing is kept, nothing put back.
+preset('default', {}, 'ewa_lanczos'); values[switching] = true
+video:light(true); is(0, 'ewa_lanczos', 'left alone')
+preset('original', {}, 'bilinear'); values[switching] = false
+video:light(false); is(0, 'bilinear', 'and not put back')
+-- Or when it ends.
+preset('default', {'a', 'b'}, 'ewa_lanczos')
+video:light(true); values[switching] = true
+video:light(false); is(0, 'bilinear', 'the rest comes from the client')
+print('PASS a preset chosen on the way stands')

@@ -216,6 +216,15 @@ function source_address(text)
     return text
 end
 
+-- 来源在列表和历史里的名字：网址照原样，文件用完整路径，同一个文件的两种写法（C:/ 和 C:\）才不会算成两个。
+function source_key(text)
+    text = source_address(text)
+    if text == "" or is_protocol(text) then return text end
+    -- mpv 会把 //server/share 收成一个斜杠开头，反斜杠的写法不会。
+    if PLATFORM == "windows" and text:find("^//") then text = text:gsub("/", "\\") end
+    return normalize(text)
+end
+
 function sanitize_filename(name)
     if not name or name == "" then
         return "danmaku"

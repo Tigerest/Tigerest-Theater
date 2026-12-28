@@ -660,8 +660,20 @@ void TestWindowManager::testPlaybackStaysInTheWindow()
   manager.requestPlaybackFullScreen();
   QTest::qWait(600);
   QCOMPARE(window.visibility(), QWindow::FullScreen);
+  // Also when the server takes so long that the window has become small meanwhile.
+  manager.endPlaybackSessionSoon(true);
+  QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTRY_COMPARE(window.visibility(), QWindow::FullScreen);
   manager.endPlaybackSession();
   QTRY_COMPARE(window.visibility(), QWindow::Windowed);
+  // The run is over with that: the next film begins in the window.
+  manager.beginPlaybackSession();
+  manager.requestPlaybackFullScreen();
+  QTest::qWait(100);
+  QCOMPARE(window.visibility(), QWindow::Windowed);
+  manager.endPlaybackSession();
 
   // A client in full screen stays there.
   manager.setFullScreen(true);

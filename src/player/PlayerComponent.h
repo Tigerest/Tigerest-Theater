@@ -491,6 +491,7 @@ private:
   void logAudioVideoSync();
   void publishProfileMenu();
   void storeMpvOptionTable();
+  QSet<QString> profileKeys(const QList<MpvConf::ProfileStep>& steps);
   // (Re)defines the forced input section from shortcuts.bindings and
   // input-custom.conf.
   void applyPlaybackShortcuts();
@@ -766,6 +767,7 @@ private:
   QHash<uint64_t, ProfileRequest> m_profileRequests;
   // Options a profile switch puts back to mpv's default, awaiting that default.
   QHash<uint64_t, QString> m_profileResets;
+  QHash<QString, QVariantList> m_mpvProfiles;   // of mpv itself: name, options
   uint32_t m_profileBatchSerial = 0;
   uint32_t m_profileRequestSerial = 0;
   bool m_proMode = false;

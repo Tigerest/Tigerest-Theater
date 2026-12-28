@@ -191,6 +191,7 @@ private:
   std::optional<bool> m_fullScreenWhenBack;  // what was asked for while the window was away, until it is so
   bool m_wasShown = false;                   // hidden from now on means put into the tray
   QElapsedTimer m_nextPlaybackExpected;      // since when
+  QElapsedTimer m_fullScreenGivenUp;         // while the next playback was waited for: since when
   bool m_playbackIsFirst = false;            // the session that has begun does not follow another one
   bool m_isFullScreen;
   bool m_playbackSessionActive;

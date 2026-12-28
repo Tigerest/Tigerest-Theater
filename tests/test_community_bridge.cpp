@@ -100,6 +100,13 @@ private slots:
       QCOMPARE(changed.size(),0);QCOMPARE(bridge.authGeneration(),generation);QCOMPARE(bridge.mappingAuthFile(),file);QVERIFY(QFile::exists(file));
       // Signing out does.
       bridge.setEmbySession({});QCOMPARE(changed.size(),1);QVERIFY(bridge.authGeneration()!=generation);QVERIFY(!QFile::exists(file));
+      // The file cannot be made for a moment: asked again, the same session has it.
+      const auto folder=ProfileManager::activeProfile().dataDir("private");QVERIFY(QDir().rename(folder,folder+"-away"));
+      QFile inTheWay(folder);QVERIFY(inTheWay.open(QIODevice::WriteOnly));inTheWay.close();
+      QVERIFY(!bridge.setEmbySession(ordinary));QVERIFY(!bridge.setEmbySession(ordinary));
+      QVERIFY(inTheWay.remove());QVERIFY(QDir().rename(folder+"-away",folder));
+      QVERIFY(bridge.setEmbySession(ordinary));const auto again=bridge.authGeneration();
+      QVERIFY(bridge.setEmbySession(ordinary));QCOMPARE(bridge.authGeneration(),again);
     }
     QVERIFY(legacy.open(QIODevice::ReadOnly));QCOMPARE(legacy.readAll(),QByteArray("Authorization: Bearer synthetic-legacy-token\n"));legacy.close();
     for(const auto& invalid:{QByteArray("Authorization: Bearer fixture\r\nX-Emby-Token: injected\r\n"),QByteArray("Authorization: Bearer ")+QByteArray(4001,'x'),QByteArray("not-a-header")}){

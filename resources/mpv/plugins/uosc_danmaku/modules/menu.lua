@@ -1458,8 +1458,7 @@ mp.register_script_message("add-source-event", function(query)
         show_message("本地播放不加载网上的弹幕", 3)
         return
     end
-    ENABLED = true
-    add_danmaku_source(query, true)
+    add_danmaku_source(query, true, true)
 end)
 
 mp.register_script_message("open_danmaku_style_menu", function()

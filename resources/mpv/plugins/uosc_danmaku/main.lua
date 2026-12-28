@@ -392,6 +392,7 @@ end
 function add_source_to_history(add_url, add_source)
     local history_json = read_file(HISTORY_PATH)
     local path = mp.get_property("path")
+    if not path then return end
 
     if is_protocol(path) then
         path = remove_query(path)
@@ -441,6 +442,9 @@ function read_danmaku_source_record(path)
     local upgraded_sources = {}
     local function restore_source(source, data)
         local active_source = resolve_managed_api_url(source)
+        -- Added while the film was still being opened: it is loaded already.
+        local present = DANMAKU.sources[active_source]
+        if present and present.data and present.from == "user_local" then return active_source end
         -- If both an old and current address exist, prefer the current record.
         if active_source == source or DANMAKU.sources[active_source] == nil then
             DANMAKU.sources[active_source] = data
@@ -449,6 +453,21 @@ function read_danmaku_source_record(path)
     end
 
     if is_nested_table(sources) then
+        -- Earlier versions kept a file as it was typed: file:// was then taken for a web address, and one file
+        -- in two spellings for two files.
+        local renamed = {}
+        for source in pairs(sources) do
+            local key = source_key(source)
+            if key ~= source and not is_protocol(key) and sources[source].from ~= "api_server" then renamed[source] = key end
+        end
+        for source, key in pairs(renamed) do
+            local data = sources[source]
+            sources[source] = nil
+            data.from = "user_local"
+            sources[key] = sources[key] or data
+        end
+        if next(renamed) then write_json_file(HISTORY_PATH, history) end
+
         for source, data in pairs(sources) do
             local from = data.from or "user_custom"
             local blocked = data.blocked or false
@@ -714,6 +733,14 @@ local function refuse_local_playback()
     return true
 end
 
+-- Only files added by hand are loaded: the film's own danmaku are still to be looked for.
+local function only_added_files()
+    for _, source in pairs(DANMAKU.sources) do
+        if source.data and source.from ~= "user_local" then return false end
+    end
+    return true
+end
+
 local function try_autoload()
     if not autoload_pending or not ENABLED then return end
     if is_local_playback() then
@@ -741,7 +768,9 @@ local function try_autoload()
     if video["image"] or video["albumart"] or duration < 60 then
         return
     end
-    if COMMENTS ~= nil or is_async_running() then return end
+    local loaded = COMMENTS
+    if loaded ~= nil and only_added_files() then loaded = nil end
+    if loaded ~= nil or is_async_running() then return end
     if autoload_manual then
         init(path)
         return
@@ -753,7 +782,7 @@ local function try_autoload()
         return
     end
 
-    if should_initialize_enabled_stream(ENABLED, path, COMMENTS, is_async_running()) then
+    if should_initialize_enabled_stream(ENABLED, path, loaded, is_async_running()) then
         init(path)
         return
     end
@@ -777,7 +806,7 @@ local function try_autoload()
         return
     end
 
-    if ENABLED and COMMENTS == nil and not is_async_running() then
+    if ENABLED and loaded == nil and not is_async_running() then
         init(path)
     end
 end
@@ -830,7 +859,8 @@ end)
 mp.register_script_message("show_danmaku_keyboard", function()
     autoload_pending = false
     autoload_timer:kill()
-    if not ENABLED and refuse_local_playback() then return end
+    -- A file added by hand is there also during local playback, and can be shown again.
+    if not ENABLED and COMMENTS == nil and refuse_local_playback() then return end
     ENABLED = not ENABLED
     if ENABLED then
         toggle_danmaku_switch("on")

@@ -1034,7 +1034,6 @@ bool MpvConfigManager::prepare()
     if (!settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool())
       user = withPreset(user, defaultUser, QStringLiteral("tigerest-original"));
   }
-  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", true);
   const QString previousVersion = headValue(readConfig().head, VersionLabel);
 
   const QString testOptions = qEnvironmentVariable("TIGEREST_MPV_TEST_OPTIONS");
@@ -1046,6 +1045,7 @@ bool MpvConfigManager::prepare()
     qCritical() << "Failed to write the MPV configuration" << userConfigPath();
     return false;
   }
+  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", true);   // not before: a file that could not be written gets it the next time
   if (!written.ignored.isEmpty())
     addNotice(QStringLiteral("ignored"), QStringLiteral("mpv 配置里有不能生效的行"),
               QStringLiteral("mpv.conf 的用户区写了 %1 行由软件管理的配置，已被注释并标为「已忽略」，请到设置页查看。")

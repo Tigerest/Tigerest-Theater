@@ -148,6 +148,14 @@ void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
   const QString before = MpvConf::compose(head, edited, parts.tail);
   write(path("mpv.conf"), before.toUtf8());
   settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", false);
+  // A file that cannot be written this time gets it at the next start.
+  QVERIFY(QFile::setPermissions(path("mpv.conf"), QFile::ReadOwner | QFile::ReadUser));
+  if (!QFileInfo(path("mpv.conf")).isWritable())
+  {
+    QVERIFY(!MpvConfigManager::prepare());
+    QVERIFY(!settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool());
+  }
+  QVERIFY(QFile::setPermissions(path("mpv.conf"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
   QVERIFY(MpvConfigManager::prepare());
   QCOMPARE(user(), edited.trimmed() + QStringLiteral("\n\n") + section + QStringLiteral("\n"));
   QCOMPARE(MpvConf::profiles(MpvConf::parse(user())).last().description, QStringLiteral("原片（不加滤镜）"));

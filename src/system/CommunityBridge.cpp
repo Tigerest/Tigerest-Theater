@@ -242,7 +242,8 @@ QVariantMap CommunityBridge::credential(const QString& op,const QString& key,con
   return {{"ok",ok},{"value",result}};
 }
 bool CommunityBridge::setEmbySession(const QVariantMap& session){
-  if(session==m_emby)return !mappingAuthFile().isEmpty();
+  // Without its file, because it could not be written, the same session tries again.
+  if(session==m_emby&&(m_authFile||session.isEmpty()))return !mappingAuthFile().isEmpty();
   const auto sources=m_sourceIds;for(const auto& id:sources)cancel(id);
   m_emby=session;refreshMappingAuth();return !mappingAuthFile().isEmpty();
 }
