@@ -63,6 +63,7 @@ class Picture : public QQuickItem
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)                                 // a picture is shown (perhaps still fading in)
     Q_PROPERTY(bool failed READ failed NOTIFY statusChanged)                               // there is none, or no server
     Q_PROPERTY(bool settled READ settled NOTIFY statusChanged)                             // nothing is loading or fading
+    Q_PROPERTY(bool complete READ complete NOTIFY statusChanged)                           // it is shown in full; a finer copy may still come
     Q_PROPERTY(qreal aspect READ aspect NOTIFY statusChanged)                              // of the picture, width to height; 0: not known
 public:
     explicit Picture(QQuickItem *parent = nullptr);
@@ -73,6 +74,7 @@ public:
     bool ready() const { return m_have; }
     bool failed() const { return m_failed; }
     bool settled() const { return !m_loading && m_incoming.isNull() && m_mixed >= 1; }
+    bool complete() const { return m_have && m_loadedW > 0 && m_incoming.isNull() && m_mixed >= 1; }
     qreal aspect() const { return m_aspect; }
     void setAsk(int v) { if (v == m_ask) return; m_ask = v; emit changed(); request(); }
     void setActive(bool v) { if (v == m_active) return; m_active = v; emit changed(); request(); }

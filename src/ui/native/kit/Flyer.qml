@@ -10,6 +10,7 @@ import Tigerest.Native
 //             opacity, shadow: share of the usual, veils: words stand on it and the page keeps it: the picture comes
 //             over them instead of being there at once}; left out: a plain card
 //   aim       where the goal is now; asked while it flies, for a page that moves meanwhile
+//   looks     (): {look, radius}: how the picture is drawn there now; asked with aim
 //   follows   a page whose flyingPicture may still change: the picture changes with it
 //   land      the picture of the goal, when it is another one: it fades into that one on the way
 //   waits     (): bool: the goal has nothing to show yet. The picture stays there until it has
@@ -22,6 +23,7 @@ Picture {
     property var lookFrom: plain
     property var lookTo: plain
     property var aim: null
+    property var looks: null
     property var waits: null
     property string land
     property real finest: 0
@@ -62,8 +64,25 @@ Picture {
         if (!land.length || !ready && !follows) return;
         fade = Theme.time(260); ask = finest; source = land; land = ""; turned = true;
     }
-    readonly property bool fades: turned && !settled && !failed
-    function follow() { const goal = aim ? aim() : null; if (goal && goal.width > 20) to = goal }
+    readonly property bool fades: turned && !complete && !failed
+    function follow() {
+        const goal = aim ? aim() : null;
+        if (!goal || goal.width <= 20) return;
+        to = goal;
+        if (looks) { const now = looks(); turnTo(Object.assign({}, plain, now.look || {}), now.radius) }
+    }
+    // The goal is drawn in another way than when it set out: from the way it is drawn now it goes on to that one.
+    function turnTo(look, round) {
+        if (t < .98) {
+            const part = (a, b, c) => b === c ? a : (mix(a, b) - c * t) / (1 - t), four = (a, b, c) => Qt.vector4d(part(a.x, b.x, c.x), part(a.y, b.y, c.y), part(a.z, b.z, c.z), part(a.w, b.w, c.w));
+            const a = lookFrom, b = lookTo;
+            lookFrom = {feather: four(a.feather, b.feather, look.feather), shadeLeft: four(a.shadeLeft, b.shadeLeft, look.shadeLeft), shadeLow: four(a.shadeLow, b.shadeLow, look.shadeLow),
+                focusPoint: Qt.point(part(a.focusPoint.x, b.focusPoint.x, look.focusPoint.x), part(a.focusPoint.y, b.focusPoint.y, look.focusPoint.y)),
+                zoom: part(a.zoom, b.zoom, look.zoom), opacity: part(a.opacity, b.opacity, look.opacity), shadow: part(a.shadow, b.shadow, look.shadow), veils: a.veils};
+            radiusFrom = part(radiusFrom, radiusTo, round);
+        }
+        lookTo = look; radiusTo = round;
+    }
     Connections { target: flyer.follows; ignoreUnknownSignals: true; function onFlyingPictureChanged() { if (flyer.flying && flyer.follows.flyingPicture) { flyer.land = flyer.follows.flyingPicture; if (!hold.running) flyer.change() } } }
     FrameAnimation { id: hold; onTriggered: if (flyer.settled || elapsedTime > .09 || Ui.busy) flyer.begin() }
     function begin() { hold.stop(); const tell = starts; starts = null; if (tell) tell(); if (lookFrom.veils) veils.start(); way.start() }
@@ -84,18 +103,18 @@ Picture {
             if (done) { const before = done; done = null; before() }
         } else { radiusFrom = goal.radiusFrom === undefined ? 12 : goal.radiusFrom; lookFrom = look(goal.lookFrom) }
         radiusTo = goal.radiusTo === undefined ? 12 : goal.radiusTo; lookTo = look(goal.lookTo);
-        aim = null; follows = null; land = ""; turned = false;
+        aim = null; looks = null; follows = null; land = ""; turned = false;
         const same = visible && ready && source === picture;
         fade = 0; from = start; to = end; t = 0;
         finest = Math.round(end.width * by); ask = Math.round(start.width * by);
         source = picture;
-        aim = goal.aim || null; follows = goal.follows || null; waits = goal.waits || null; land = goal.land && goal.land !== picture ? goal.land : "";
+        aim = goal.aim || null; looks = goal.looks || null; follows = goal.follows || null; waits = goal.waits || null; land = goal.land && goal.land !== picture ? goal.land : "";
         starts = goal.starts || null; done = goal.done || null;
         veil = lookFrom.veils ? 0 : 1; visible = true;
         way.duration = Theme.time(goal.ms || Theme.fly, "move");
         if (same) begin(); else hold.restart();
     }
     function stop() { if (!flying) return; hold.stop(); way.stop(); stay.stop(); finish() }
-    function finish() { visible = false; veils.stop(); veil = 1; starts = null; aim = null; follows = null; waits = null; land = ""; turned = false; source = ""; const then = done; done = null; if (then) then() }
+    function finish() { visible = false; veils.stop(); veil = 1; starts = null; aim = null; looks = null; follows = null; waits = null; land = ""; turned = false; source = ""; const then = done; done = null; if (then) then() }
     NumberAnimation { id: way; target: flyer; property: "t"; from: 0; to: 1; easing { type: Easing.BezierSpline; bezierCurve: Theme.flight } onFinished: if (flyer.empty() || flyer.fades) stay.restart(); else flyer.finish() }
 }
