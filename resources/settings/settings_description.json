@@ -313,7 +313,7 @@
       {
         "value": "channels",
         "display_name": "最大输出声道",
-        "help": "限制播放器可使用的声道数；macOS 默认自动检测，其他平台默认立体声。",
+        "help": "限制播放器可使用的声道数；macOS、iPhone 和 iPad 默认自动检测，其他平台默认立体声。",
         "default": [
           {
             "value": "auto",
