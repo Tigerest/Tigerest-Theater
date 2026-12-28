@@ -17,6 +17,7 @@
 #include "settings/SettingsComponent.h"
 #include "system/SystemComponent.h"
 #include "system/CommunityBridge.h"
+#include "system/LocalMedia.h"
 #include "utils/Utils.h"
 #include "utils/Log.h"
 #include "ui/WindowManager.h"
@@ -1105,7 +1106,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   QString host = qurl.host();
 
   QVariantList command;
-  command << QStringLiteral("loadfile") << qurl.toString(QUrl::FullyEncoded);
+  command << QStringLiteral("loadfile") << LocalMedia::address(qurl);
   command << loadMode;
 
 #if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)

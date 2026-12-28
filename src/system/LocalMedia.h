@@ -27,6 +27,9 @@ QStringList sorted(QStringList files);
 // The videos in a file's folder in that order, including the file itself even
 // when its extension is not listed: one opened episode lists its season.
 QStringList folderVideos(const QString& file);
+// What mpv is given to open. It takes file:// URLs, but not one with a server in it: a file on a share
+// (\\server\share\film.mkv, file://server/share/film.mkv) goes to it by its path.
+QString address(const QUrl& url);
 // What the page plays: {url, title, fileName} for each file.
 QVariantList playlist(const QStringList& files);
 }

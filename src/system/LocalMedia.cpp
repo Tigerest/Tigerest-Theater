@@ -109,6 +109,13 @@ QStringList folderVideos(const QString& file)
   return sorted(files);
 }
 
+QString address(const QUrl& url)
+{
+  if (url.isLocalFile() && !url.host().isEmpty())
+    return QDir::toNativeSeparators(url.toLocalFile());
+  return url.toString(QUrl::FullyEncoded);
+}
+
 QVariantList playlist(const QStringList& files)
 {
   QVariantList entries;

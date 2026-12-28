@@ -15,6 +15,7 @@
 #include "input/InputComponent.h"
 #include "player/PlayerComponent.h"
 #include "player/MpvConfigManager.h"
+#include "system/LocalMedia.h"
 
 // Answers every HTTP request after a delay from its own thread, like Emby
 // extracting an embedded subtitle track on first request.
@@ -273,6 +274,22 @@ private slots:
   // 1 ms after the start; the retry sat on the spinner until the startup
   // watchdog gave up. Whether both events share a batch is a race between mpv
   // and the GUI thread, so the batch is delivered directly.
+  // \\server\share\film.mkv, as "open local video" and a drop on the window give it.
+  void aFileOnAShareIsOpened()
+  {
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(media);
+    const QString share = QStringLiteral("\\\\localhost\\%1$%2").arg(native.at(0)).arg(native.mid(2));
+    if (!QFile::exists(share))
+      QSKIP("this computer does not share its drives with itself");
+    Mpv mpv;
+    QVERIFY(mpv.player.load(LocalMedia::playlist({share})[0].toMap()["url"].toString(), {{"autoplay", true}}, {{"localPlayback", true}}, {}, {}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(), 10000);
+    QCOMPARE(mpv.controller->getProperty("path").toString(), share);
+#else
+    QSKIP("shares have a path of their own everywhere else");
+#endif
+  }
   void failureInOneEventBatchIsReported()
   {
     Mpv mpv;

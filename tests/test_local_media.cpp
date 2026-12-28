@@ -33,6 +33,20 @@ private slots:
     QCOMPARE(files, QStringList({second, first}));
   }
 
+  void aFileOnAShareIsOpenedByItsPath()
+  {
+    // As the page has it from playlist(). mpv looks for server/share/… in the folder of the program when it gets such a URL.
+    QCOMPARE(LocalMedia::address(QUrl(QStringLiteral("file://nas/%E7%95%AA%E5%89%A7/100%25%20%232.mkv"))),
+             QDir::toNativeSeparators(QStringLiteral("//nas/番剧/100% #2.mkv")));
+#ifdef Q_OS_WIN
+    const QString share = QStringLiteral("\\\\nas\\番剧\\第 1 集 #a.mkv");
+    QCOMPARE(LocalMedia::address(QUrl(LocalMedia::playlist({share})[0].toMap()["url"].toString())), share);
+#endif
+    // Everything else stays the URL it is.
+    for (const QString& url : {QStringLiteral("file:///D:/a%20%23b.mkv"), QStringLiteral("https://example.org/a%20b.mkv?x=%26"), QStringLiteral("file:///Volumes/x/%E7%95%AA.mkv")})
+      QCOMPARE(LocalMedia::address(QUrl(url)), url);
+  }
+
   void sortsByFolderThenNaturalName()
   {
     const QStringList files = LocalMedia::sorted({QStringLiteral("D:/b/第10集.mkv"), QStringLiteral("D:/a/z.mkv"),
