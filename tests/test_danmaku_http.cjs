@@ -21,13 +21,18 @@ const wait = async (condition, label, timeout = 5000) => {
 };
 
 (async () => {
-    const hits = {}, encodings = {}, rows = [];
+    const hits = {}, encodings = {}, users = {}, rows = [];
     const server = http.createServer((req, res) => {
         const name = req.url.slice(1), times = hits[name] ||= [];
         times.push(Date.now());
         const encoding = req.headers['accept-encoding'] || '';
         (encodings[name] ||= []).push(encoding);
+        (users[name] ||= []).push(req.headers['x-tigerest-user-token'] ?? null);
         if (name === 'timeout' && times.length === 1) return; // curl must enforce its own deadline
+        if (name === 'user-refused' && req.headers['x-tigerest-user-token']) {
+            res.writeHead(401, {'Content-Type':'application/json'});
+            return res.end(JSON.stringify({success:false, errorCode:'AUTH_INVALID', errorMessage:'fixture'}));
+        }
         // The NAS answers an exhausted upstream budget and plain throttling with the same 429.
         if (name.startsWith('budget') || name === 'throttled') {
             res.writeHead(429, {'Content-Type':'application/json', 'Retry-After':'60'});
@@ -155,6 +160,29 @@ const wait = async (condition, label, timeout = 5000) => {
             assert.equal(reply.raw, false, 'the deflated XML arrives undecoded');
             assert.match(reply.xml, /<d p="1,1,25,16777215">fixture<\/d>/, 'bilibili XML is inflated in Lua');
             rows.push({name:'curl-without-zlib', acceptEncoding:encodings['gzip-plain'][0]}, {name:'budget', notice:quota});
+            // The page tells who has signed in; from there it is the real way: private file, property, curl.
+            const secret = 'tga_fixture-' + Math.random().toString(36).slice(2), later = Date.now() + 600000;
+            const sign = (token, until) => evaluate(`api.system.communitySetUser(${JSON.stringify(token)}, ${until}).then(() => true)`);
+            const asUser = name => result(`script-message http-probe-user ${name} ${quote(origin + '/' + name)}`, name);
+            const files = () => fs.readdirSync(profile, {recursive:true}).filter(file => /danmaku-user-/.test(file));
+            await managed('real');
+            reply = await asUser('user-nobody');
+            assert.equal(reply.named, false); assert.deepEqual(users['user-nobody'], [null, null]);
+            await sign(secret, later); assert.equal(files().length, 1);
+            reply = await asUser('user-known');
+            assert.equal(JSON.parse(reply.body).count, 1); assert.equal(JSON.parse(reply.search).count, 1);
+            assert.deepEqual(users['user-known'], [secret, secret], 'comments and searches name the account');
+            reply = await asUser('user-refused');
+            assert.equal(JSON.parse(reply.body).count, 1); assert.equal(JSON.parse(reply.search).count, 1); assert.equal(reply.running, false);
+            assert.deepEqual(users['user-refused'], [secret, null, secret, null], 'refused: each is asked for once more without it');
+            reply = await asUser('user-after');
+            assert.equal(reply.named, false); assert.deepEqual(users['user-after'], [null, null], 'and it is not shown again');
+            await sign(secret + '2', later); await asUser('user-renewed');
+            assert.deepEqual(users['user-renewed'], [secret + '2', secret + '2']);
+            await sign('', 0); assert.equal(files().length, 0, 'signing out takes the file away');
+            reply = await asUser('user-left');
+            assert.deepEqual(users['user-left'], [null, null]);
+            rows.push({name:'comment-account', requests:Object.keys(users).filter(name => name.startsWith('user-')).length * 2});
             reply = await result('script-message http-probe-compile', 'compiled');
             assert.ok(reply.files >= 20, 'compiled the packaged plugin tree: ' + reply.files);
             assert.equal(reply.count, 0, 'packaged plugin Lua compiles: ' + JSON.stringify(reply.errors));
@@ -164,6 +192,8 @@ const wait = async (condition, label, timeout = 5000) => {
                 .map(file => fs.readFileSync(path.join(profile,file),'utf8')).join('\n');
             assert.match(logs, /Danmaku HTTP retry: kind=comment status=0 curl=28 attempt=1/);
             assert.match(logs, /curl cannot decode compressed responses/);
+            assert.ok(!logs.includes(secret), 'the account is in no log');
+            assert.match(logs, /the comment session was not accepted \(invalid\)/);
             console.log(JSON.stringify({danmakuHttp:rows, scope:'packaged Lua, real libmpv timers and curl, loopback HTTP, isolated profile'}));
         }, {startupTimeout:30000, settings:{mpv:{enableDanmaku:false}}});
     } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

@@ -53,6 +53,18 @@ mp.register_script_message('http-probe-request', function(name, url, compressed)
         save(name, result)
     end)
 end)
+-- Comments and searches with the account that the page has named (communitySetUser), as mapping.lua and dandanplay.lua add it.
+mp.register_script_message('http-probe-user', function(name, url)
+    local user = managed_user_header(url)
+    local args = {'curl', '--silent', '--noproxy', '*'}
+    if user then args[#args + 1] = '--header'; args[#args + 1] = user end
+    args[#args + 1] = url
+    request_danmaku_http(args, {retry=true, kind='comment'}, function(result)
+        call_cmd_async(args, function(err, body)
+            save(name, {named=user ~= nil, status=result.status, body=result.body, search=body, err=err, running=is_async_running()})
+        end)
+    end)
+end)
 -- Searches and catalog reads: call_cmd_async, no --include.
 mp.register_script_message('http-probe-command', function(name, url)
     call_cmd_async({'curl', '--silent', '--noproxy', '*', '--compressed', url}, function(err, body)
