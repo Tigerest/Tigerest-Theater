@@ -790,16 +790,30 @@ import AppleCore
         let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
         if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { _ = try? dispatch("pause", []) }
         // Headphones or AirPlay connected/disconnected: the new route may carry
-        // a different channel count; let mpv reopen its output for it.
+        // a different channel count.
         if reason == AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue || reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
             Task { @MainActor [weak self] in self?.renegotiateOutputChannels() }
         }
     }
+    private var routeTask: Task<Void, Never>?
     private func renegotiateOutputChannels() {
         guard active, let engine else { return }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setPreferredOutputNumberOfChannels(session.maximumOutputNumberOfChannels)
-        try? engine.command(["ao-reload"])
+        let session = AVAudioSession.sharedInstance(), channels = Int(engine.number("audio-out-params/channel-count"))
+        try? session.setPreferredOutputNumberOfChannels(channels > 0 ? min(channels, session.maximumOutputNumberOfChannels) : session.maximumOutputNumberOfChannels)
+        // RemoteIO has the channels of the route it was opened for. AVFoundation's
+        // output goes on by itself, with every channel; opening it again would
+        // lose the three seconds of sound that were decoded in advance.
+        guard engine.string("current-ao") == "avfoundation" else { try? engine.command(["ao-reload"]); return }
+        // Should it stand still after all, a new one is better than silence.
+        routeTask?.cancel()
+        routeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            let before = engine.number("audio-pts")
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self, self.active, self.engine === engine, !self.paused, !engine.flag("core-idle"), !engine.flag("seeking"),
+                  before > 0, engine.number("audio-pts") == before else { return }     // 0: all the sound is decoded
+            try? engine.command(["ao-reload"])
+        }
     }
     #if DEBUG
     /// Validation builds only: the latest diagnostics in Caches for devicectl.
