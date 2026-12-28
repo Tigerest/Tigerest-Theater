@@ -181,6 +181,12 @@ async function main() {
     await flushPromises();
     heard.playbackstop({}, {});
     assert.deepStrictEqual(results.splice(5), [{bitrate: 4_000_000, success: true, message: ''}]);
+    playerApi.streamingBitrateRequested.emit(5_000_000);
+    await flushPromises();
+    heard.playbackstop({}, {nextMediaType: 'Video'});
+    assert.deepStrictEqual(results.splice(5), [{bitrate: 5_000_000, success: true, message: ''}], 'the next episode has the new quality');
+    finishDeferred();
+    await flushPromises();
 
     playbackManager._currentPlayer = null;
     playerApi.streamingBitrateRequested.emit(3_000_000);

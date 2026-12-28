@@ -211,7 +211,7 @@
             this.local.paused = this.local.starting = this.local.failed = false;
             this.local.advanceAt = this.now();
             // It could not play before, which says nothing about how it keeps up.
-            if (this.refused) { this.refused = this.restUntil = this.holdTries = 0; this.behind = []; }
+            if (this.refused) { this.refused = this.restUntil = this.holdTries = 0; this.behind = []; this.alone = false; }
             if (!this.attached) return;
             if (this.expect.play > this.now()) { this.expect.play = 0; this.publish(); return; }
             // Buffering finishing re-sends "playing" without a pause before it.
@@ -426,8 +426,9 @@
         // it is one that will start, not a paused one.
         pausePlayer() {
             const now = this.now();
-            // During a call it stands already, but means to go on after it: it has to hear that the room has stopped.
-            if (this.refused && this.local.paused !== false && this.room?.playback?.state !== 'playing') {
+            // During a call it stands already, but means to go on after it: it has to hear that the room has stopped. Not of
+            // a seek or somebody's slow film: the room is back from that before the call is over.
+            if (this.refused && this.local.paused !== false && this.room?.playback?.state === 'paused') {
                 this.refused = 0;
                 this.timers.clearTimeout(this.refusedTimer);
                 this.player.pause();
@@ -458,6 +459,8 @@
             this.local.starting = false;
             if (!this.refused) this.log('watch player may not play now, asks again every ' + REFUSED_MS / 1000 + ' s');
             this.refused = this.now() + REFUSED_MS;
+            // The room is over: control() has nobody else's word for it that this film is to play.
+            if (!this.room) this.alone = true;
             this.timers.clearTimeout(this.refusedTimer);
             this.refusedTimer = this.timers.setTimeout(() => { if (this.refused) this.control(); }, REFUSED_MS + 50);
             this.publish();

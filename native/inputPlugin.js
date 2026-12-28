@@ -365,7 +365,8 @@ class inputPlugin {
                     const player = playbackManager._currentPlayer, playing = player?._currentPlayOptions;
                     if (!player) return report(false, '当前没有可切换的 Emby 播放流');
                     // Emby gives no answer when the viewer declines the new stream, or stops the film before it has come.
-                    this.qualityOver = () => report(false, '播放已经停止，没有切换品质');
+                    // The next episode is asked for with the new quality all the same.
+                    this.qualityOver = goesOn => goesOn ? report(true) : report(false, '播放已经停止，没有切换品质');
                     let answer;
                     try {
                         answer = playbackManager.setMaxStreamingBitrate({
@@ -676,9 +677,9 @@ class inputPlugin {
 
                 window.Events.on(playbackManager, 'playbackstop', (e, playbackStopInfo) => {
                     updateQueueState();
-                    this.qualityOver?.();
 
                     const isNavigating = !!(playbackStopInfo && playbackStopInfo.nextMediaType);
+                    this.qualityOver?.(isNavigating);
                     api.player.notifyPlaybackStop(isNavigating);
                 });
 

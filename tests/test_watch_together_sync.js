@@ -1299,6 +1299,31 @@ test('the room pauses while a member is on the phone: its player is told, and do
     assert.equal(room.playback.state, 'playing');
 });
 
+test('what happens in the room during a call does not keep the film from going on after it', () => {
+    const seek = (a, b) => b.sync.userSeek ? b.sync.userSeek(60000) : b.player.userSeek(60000, false);
+    const pauses = (a, b, world) => { b.player.pause(); world.run(3000); b.player.play(); };
+    for (const [name, happens, within] of [['nothing', () => {}, 1000], ['a seek', seek, 1000], ['a pause', pauses, 11000]]) for (const ends of [false, true]) {
+        const world = new World(), room = new Room(world), a = playingRoom(world, room), b = playingRoom(world, room, {id: 'b'});
+        world.run(5000);
+        // The phone's player goes on by itself after the call, unless it is told to pause meanwhile.
+        let goesOn = false;
+        const pause = a.player.pause.bind(a.player);
+        a.player.pause = () => { goesOn = false; pause(); };
+        a.player.refuses = goesOn = true; pause(); world.run(2000);
+        room.start(); world.run(5000);
+        happens(a, b, world); world.run(20000);
+        assert.equal(room.playback.state, 'playing', name);
+        if (ends) { a.sync.clearRoom(); world.run(3000); }
+        assert.equal(a.player.paused, true);
+        a.player.refuses = false;
+        if (goesOn) a.player.play();
+        world.run(within);
+        assert.equal(a.player.paused, false, name + (ends ? ', and the room ends' : ''));
+        // The viewer's own pause counts afterwards.
+        if (ends) { pause(); world.run(1000); a.sync.suspend(true); a.sync.suspend(false); world.run(15000); assert.equal(a.player.paused, true); }
+    }
+});
+
 test('the end of a room leaves the speed of a film that is not the room\'s', () => {
     const world = new World(), room = new Room(world), a = playingRoom(world, room);
     world.run(3000);
