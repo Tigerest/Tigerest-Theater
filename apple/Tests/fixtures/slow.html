@@ -8,8 +8,12 @@
 <button style="font:inherit;padding:20px" onclick="start('drip')">每秒一个字节的服务器</button>
 <button style="font:inherit;padding:20px" onclick="start('slow',6)">看了一半，服务器很慢</button>
 <button style="font:inherit;padding:20px" onclick="start('slow',6);setTimeout(again,3000)">看了一半，换清晰度</button>
+<!-- TIGEREST_TEST_CALLS says which times the sound is asked for during a phone call (3.4.1). -->
+<button style="font:inherit;padding:20px" onclick="agrees=2;start('quick')">通话中打开，重试两次</button>
+<button style="font:inherit;padding:20px" onclick="start('quick')">通话中打开，不重试</button>
+<button style="font:inherit;padding:20px" onclick="start('quick');setTimeout(room,4000);setTimeout(room,12000)">通话中，房间在问</button>
 <script>
-const status=document.querySelector('#status'),events=[];let from=0,plugin,reported=false;
+const status=document.querySelector('#status'),events=[];let from=0,plugin,reported=false,agrees=0;
 const note=text=>{if(from)events.push(text+'@'+Math.round((performance.now()-from)/1000));status.textContent=(from?'慢服务器记录 · ':'慢服务器夹具就绪')+events.join(' · ')};
 (async()=>{try{
  const api=await window.apiPromise;
@@ -23,10 +27,12 @@ const note=text=>{if(from)events.push(text+'@'+Math.round((performance.now()-fro
    if(name==='playing'||name==='stopped'||name==='error')note(name)}},
   loading:{show:noop,hide:noop},appRouter:{showVideoOsd:noop},globalize:{translate:text=>text},appHost:{},
   appSettings:{get:()=>null,set:noop},dashboard:{default:{setBackdropTransparency:noop}},
-  confirm:async options=>{note('询问「'+options.text+'」');throw Error('declined')}});
+  confirm:async options=>{note('询问「'+options.text+'」'+options.confirmText);await new Promise(done=>setTimeout(done,500));if(agrees-->0)return;throw Error('declined')}});
  api.player.playing.connect(()=>note('原生播放'));api.player.error.connect(text=>note('原生出错「'+text+'」'));
  note('');
 }catch(e){status.textContent='慢服务器夹具失败 '+e.message}})();
+// As native/watchTogether.js asks for the room.
+async function room(){const player=window.api.player;await player.pause();note('房间得到'+await player.play('room'))}
 // As the web client gets another quality: the same film from where the player says it is.
 function again(){play('quick',plugin.currentTime()/1000)}
 function start(kind,at=0){events.length=0;from=performance.now();reported=false;play(kind,at)}

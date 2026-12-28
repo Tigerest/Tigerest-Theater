@@ -558,6 +558,19 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         #expect(world.store.read(AnimeScheduleRecord.self, .schedule("2026-10")) == nil && world.store.read(AnimeWorksRecord.self, .metadata) == nil)
     }
 
+    /// Until five in the morning the schedule shows the evening before, so the list is still that quarter's (as in animeIndex.js).
+    @Test func theQuarterBeginsWithTheDayOfTheSchedule() async throws {
+        let world = World(), asked = Asked()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        for (time, quarter) in [("2026-12-31T15:59:00Z", "2026-10"), ("2026-12-31T16:01:00Z", "2026-10"), ("2026-12-31T20:59:00Z", "2026-10"), ("2026-12-31T21:00:00Z", "2027-01")] {
+            let backend = world.backend(asked) { _, _ in ["quarter": quarter, "items": []] }
+            world.store.removeMetadata()
+            _ = await backend.schedule(clock: AnimeClock(now: try Date(time, strategy: .iso8601), zone: world.zone))
+            #expect(asked.all.last?.path == "/community/v1/anime/schedule?quarter=" + quarter, "\(time)")
+        }
+        #expect(asked.all.count == 4)
+    }
+
     @Test func aShelfThatWasStoppedTellsNothingMore() async throws {
         let world = World(), shelf = world.shelf()
         defer { try? FileManager.default.removeItem(at: world.root) }

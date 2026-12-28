@@ -563,16 +563,60 @@ extension WebHostTests {
         return status.label
     }
 
-    @MainActor private func openSlowServer(_ button: String) -> (XCUIApplication, XCUIElement) {
+    /// 3.4.1: a film refused because of a phone call is asked about once at a time, and may be tried as often as the viewer likes.
+    @MainActor func testAFilmRefusedDuringACallCanBeTriedAgain() {
+        let (app, status) = openSlowServer("通话中打开，重试两次", calls: "11")
+        Thread.sleep(forTimeInterval: 3)
+        if !app.buttons["退出播放"].exists { app.descendants(matching: .any)["playerVideo"].tap() }
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        print("Tried again during a call: " + status.label)
+        XCTAssertEqual(status.label.components(separatedBy: "原生出错「正在通话，挂断后再播放」").count, 3, status.label)
+        XCTAssertEqual(status.label.components(separatedBy: "」重试@").count, 3, status.label)
+        XCTAssertEqual(status.label.components(separatedBy: "询问").count, 3, status.label)
+        XCTAssertTrue(status.label.contains("原生播放") && !status.label.contains("播放被拒"), status.label)
+    }
+
+    @MainActor func testAFilmDeclinedDuringACallIsOver() {
+        let (app, status) = openSlowServer("通话中打开，不重试", calls: "1", plays: false)
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        Thread.sleep(forTimeInterval: 5)
+        print("Declined during a call: " + status.label)
+        XCTAssertEqual(status.label.components(separatedBy: "询问").count, 2, status.label)
+        XCTAssertTrue(status.label.contains("stopped"), status.label)
+        XCTAssertFalse(status.label.contains("原生播放") || status.label.contains("播放被拒") || status.label.contains("error"), status.label)
+        XCTAssertFalse(app.descendants(matching: .any)["playerVideo"].exists, app.debugDescription)
+    }
+
+    /// The room asks again for as long as the call lasts: that is said once. A viewer who presses play hears it every time.
+    @MainActor func testTheRoomIsToldOfACallOnce() {
+        let (app, status) = openSlowServer("通话中，房间在问", calls: "01110")
+        let notice = app.staticTexts["正在通话，挂断后再播放"], picture = app.descendants(matching: .any)["playerVideo"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 7), app.debugDescription)
+        XCTAssertFalse(notice.waitForExistence(timeout: 8), "said again to the room")
+        func press(_ title: String) { if !app.buttons[title].exists { picture.tap() }; XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), app.debugDescription); app.buttons[title].tap() }
+        press("播放")
+        XCTAssertTrue(notice.waitForExistence(timeout: 3), app.debugDescription)
+        press("播放")
+        XCTAssertTrue(app.buttons["暂停"].waitForExistence(timeout: 5), app.debugDescription)
+        press("退出播放")
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        print("The room during a call: " + status.label)
+        XCTAssertEqual(status.label.components(separatedBy: "房间得到false").count, 3, status.label)
+    }
+
+    @MainActor private func openSlowServer(_ button: String, calls: String = "", plays: Bool = true) -> (XCUIApplication, XCUIElement) {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]
+        app.launchEnvironment["TIGEREST_TEST_CALLS"] = calls; app.launch()
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let entry = app.textFields["服务器地址"]; entry.tap(); entry.typeText(base + "slowstart")
         app.buttons["连接服务器"].tap()
         XCTAssertTrue(app.staticTexts["慢服务器夹具就绪"].waitForExistence(timeout: 30), app.debugDescription)
         app.buttons[button].tap()
-        XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), app.debugDescription)
+        if plays { XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), app.debugDescription) }
         return (app, app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "慢服务器记录")).firstMatch)
     }
 

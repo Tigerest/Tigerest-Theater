@@ -182,7 +182,8 @@ public actor AnimeBackend {
     /// This quarter's broadcasts as the backend lists them; the kept answer
     /// while it is fresh or the backend does not answer, else nil.
     public func schedule(clock: AnimeClock) async -> AnimeSchedule? {
-        let today = clock.today, month = AnimeText.number(AnimeText.slice(today, 5, 7))
+        // The quarter begins with the schedule's day, at five: in the night before, the list is still of the evening's broadcasts.
+        let today = clock.local(clock.now - Double(AnimeSlot.dayStarts) * AnimeDays.hour).day, month = AnimeText.number(AnimeText.slice(today, 5, 7))
         let quarter = AnimeText.slice(today, 0, 4) + "-" + AnimeText.pad(Int((((month.isFinite ? month : 1) - 1) / 3).rounded(.down)) * 3 + 1)
         if schedules[quarter] == nil, let kept = store?.read(AnimeScheduleRecord.self, .schedule(quarter))?.record { schedules[quarter] = kept }
         let kept = schedules[quarter]

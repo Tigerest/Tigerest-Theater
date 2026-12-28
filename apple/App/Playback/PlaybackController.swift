@@ -45,6 +45,20 @@ import AppleCore
         messageID &+= 1; message = text.isEmpty ? nil : Message(id: messageID, text: text, seconds: seconds)
     }
     func said(_ id: UInt64) { if message?.id == id { message = nil } }
+    /// native/mpvVideoPlayer.js knows a film refused because of a call by its first four characters.
+    private static let inCall = "正在通话，挂断后再播放"
+    private var noSoundSaid = false
+    /// A phone call has the sound before everybody else: setActive then throws insufficientPriority.
+    private func takeSound() throws {
+        #if DEBUG
+        // The simulator has no calls. "101": one lasts while the sound is asked for the first and the third time.
+        if !callsInTests.isEmpty, callsInTests.removeFirst() == "1" { throw NSError(domain: NSOSStatusErrorDomain, code: AVAudioSession.ErrorCode.insufficientPriority.rawValue) }
+        #endif
+        try AVAudioSession.sharedInstance().setActive(true)
+    }
+    #if DEBUG
+    private var callsInTests = Array(ProcessInfo.processInfo.arguments.contains("--ui-testing") ? ProcessInfo.processInfo.environment["TIGEREST_TEST_CALLS"] ?? "" : "")
+    #endif
     /// The file is not open yet: the wait is for the server, not for the cache.
     @Published private(set) var opening = false
     /// A jump that takes longer than a moment: the picture stands still, and says why.
@@ -156,17 +170,14 @@ import AppleCore
             // 5.1/7.1 to stereo. Spatial-capable routes (AirPods Pro/Max) then
             // present multichannel output, which the system spatializes.
             try? session.setSupportsMultichannelContent(true)
-            do { try session.setActive(true) }
+            do { try takeSound() }
             catch let error as NSError where error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue {
-                // Told as a failure after the load is, and the load itself as taken: refused, the web client would
-                // try again by itself before the viewer has answered. An offline film and music have no such answer.
-                guard video, served else { throw error }
-                let generation = state.generation
-                Task { @MainActor [weak self] in
-                    if let self, !self.active, self.state.generation == generation { self.emit("error", [.string("正在通话，挂断后再播放")]) }
-                }
-                return .bool(true)
+                // Said first, and then refused: the page asks the viewer, and what they answer is the answer to its play().
+                // It knows this case by the first words. An offline film and music have no such question.
+                if video, served { emit("error", [.string(Self.inCall)]) }
+                throw error
             }
+            noSoundSaid = false
             try? session.setPreferredOutputNumberOfChannels(session.maximumOutputNumberOfChannels)
             let next = try MPVEngine(layer: surface.metal); engine = next
             do {
@@ -216,9 +227,11 @@ import AppleCore
         case "play":
             // Another app may have taken the sound while this one was paused; without the session both would play.
             if engine != nil {
-                do { try AVAudioSession.sharedInstance().setActive(true) }
+                do { try takeSound(); noSoundSaid = false }
                 catch let error as NSError where error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue {
-                    say("正在通话，挂断后再播放"); return .bool(false)
+                    // "room": 一起看 asks, and asks again for as long as the call lasts. That is said once, to a viewer every time.
+                    if arg(0).string != "room" || !noSoundSaid { say(Self.inCall) }
+                    noSoundSaid = true; return .bool(false)
                 } catch { model.diagnostics.record("warning", "Audio session: \(error.localizedDescription)") }
             }
             try engine?.set("pause", "no")
@@ -707,7 +720,7 @@ import AppleCore
     @objc private func interruption(_ note: Notification) {
         guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
-            endTemporarySpeed(); interruptionIntent = !paused ? state.pauseIntent : nil; try? engine?.set("pause", "yes")
+            noSoundSaid = false; endTemporarySpeed(); interruptionIntent = !paused ? state.pauseIntent : nil; try? engine?.set("pause", "yes")
         } else {
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             if let intent = interruptionIntent, state.mayResume(interruptedAt: intent), AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { try? AVAudioSession.sharedInstance().setActive(true); try? engine?.set("pause", "no") }
