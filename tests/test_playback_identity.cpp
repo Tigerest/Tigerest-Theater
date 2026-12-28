@@ -19,6 +19,7 @@ void TestPlaybackIdentity::episodeUsesSeriesSeasonEpisodeAndName()
   const QVariantMap item{
     {QStringLiteral("Type"), QStringLiteral("Episode")},
     {QStringLiteral("Id"), QStringLiteral("72857")},
+    {QStringLiteral("ServerId"), QStringLiteral("5d1c")},
     {QStringLiteral("SeriesName"), QStringLiteral("葬送的芙莉莲")},
     {QStringLiteral("Name"), QStringLiteral("杀人魔法")},
     {QStringLiteral("ParentIndexNumber"), 1},
@@ -30,6 +31,7 @@ void TestPlaybackIdentity::episodeUsesSeriesSeasonEpisodeAndName()
   QCOMPARE(identity.mediaTitle, QStringLiteral("葬送的芙莉莲 S01E03 - 杀人魔法"));
   QVERIFY(identity.validEpisode);
   QCOMPARE(identity.itemId, QStringLiteral("72857"));
+  QCOMPARE(identity.serverId, QStringLiteral("5d1c"));
   QCOMPARE(identity.seriesName, QStringLiteral("葬送的芙莉莲"));
   QCOMPARE(identity.episodeName, QStringLiteral("杀人魔法"));
   QCOMPARE(identity.seasonNumber, 1);

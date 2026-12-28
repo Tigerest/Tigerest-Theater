@@ -223,6 +223,8 @@
                 get available() { return watch.available; }, get label() { return watch.entryLabel(); },
                 // A jump the room did not order is a seek for everyone in it.
                 inRoom: () => Boolean(this.connection?.room),
+                // This speed is one the room asked for to close a gap, also when the word of it comes after the film.
+                ownRate: rate => Boolean(this.sync?.rate) && this.sync.rate !== 1000 && Math.abs(rate * 1000 - this.sync.rate) < 1,
                 failed: () => this.filmFailed(),
                 // Android: the player's settings or its gesture guide lie over the video. As in the background, this
                 // viewer is away meanwhile. True: the room times this video and starts it again itself.

@@ -35,6 +35,7 @@ PlaybackIdentity makePlaybackIdentity(const QVariantMap& item)
 {
   PlaybackIdentity identity;
   identity.itemId = item.value(QStringLiteral("Id")).toString().trimmed();
+  identity.serverId = item.value(QStringLiteral("ServerId")).toString().trimmed();
   identity.seriesName = item.value(QStringLiteral("SeriesName")).toString().trimmed();
   identity.episodeName = item.value(QStringLiteral("Name")).toString().trimmed();
 

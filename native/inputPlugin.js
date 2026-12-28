@@ -615,7 +615,8 @@ class inputPlugin {
                         const currentPlayer = playbackManager._currentPlayer;
 
                         if (currentPlayer && currentPlayer._playRate !== undefined) {
-                            currentPlayer._playRate = rate;
+                            // A room moves the speed a little to close a gap: that is not the viewer's, and not for the next film.
+                            currentPlayer._playRate = window.TigerestWatch?.ownRate?.(rate) ? 1 : rate;
                         }
 
                         if (window.Events && currentPlayer) {

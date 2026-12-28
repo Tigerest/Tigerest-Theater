@@ -80,7 +80,9 @@
     // to tell the viewer, and whether the connection failed: then the same is worth a
     // second try before a transcode, which mostly has to come over the same connection.
     // Not always: a server may send the player on to a cloud drive that it cannot reach.
+    // later: nothing is wrong with the film, only the moment. It may be tried as often as the viewer likes.
     function describeFailure(error, waitedMs) {
+        if (/^正在通话/.test(String(error))) return {text: String(error), again: true, later: true};   // iPhone, iPad
         const cause = /^loading failed: (.+)$/.exec(String(error))?.[1];
         if (!cause) return {text: MPV_SAYS[error] || String(error || '未知错误'), again: false};
         const status = Number(/^HTTP error (\d+)/.exec(cause)?.[1]);
@@ -448,7 +450,7 @@
                 this.removeMediaDialog();
                 console.error(`media error: ${error}`);
                 const failure = describeFailure(error, Date.now() - this._loadStartedAt), session = this._sessionId;
-                const url = this._currentPlayOptions?.url, retried = !!url && this._retriedUrl === url, again = failure.again && !retried;
+                const url = this._currentPlayOptions?.url, retried = !!url && this._retriedUrl === url, again = failure.again && (!retried || failure.later === true);
                 this._retriedUrl = null;
 
                 const jellyfin = window.TigerestServer?.isJellyfin?.() === true;
@@ -467,7 +469,7 @@
                     if (again) {
                         // Another item may have been started, or this one ended, from elsewhere meanwhile.
                         if (this._sessionId === session && this._hasConnection && this._currentPlayOptions) {
-                            this._retriedUrl = url;
+                            this._retriedUrl = failure.later && !retried ? null : url;
                             this.play(this._currentPlayOptions).catch(ex => console.error('[MPV] retry failed:', ex));
                         }
                         return;

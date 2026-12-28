@@ -823,6 +823,14 @@ async function main() {
             assert.strictEqual(question.confirmText, '重试');
             assert.doesNotMatch(question.text, /转码/, 'a transcode mostly comes over the same connection');
         }
+        // A phone call: nothing is wrong with the film. It may be tried as often as it takes, a transcode helps nobody.
+        for (let i = 0; i < 3; i++) {
+            answer = async () => {};
+            const before = loads.length, question = await fail('正在通话，挂断后再播放');
+            assert.deepStrictEqual([question.text, question.confirmText], ['正在通话，挂断后再播放。', '重试']);
+            assert.strictEqual(loads.length, before + 2, 'not asked for again');
+        }
+        answer = async () => { throw new Error('declined'); };
         // Everything else is offered a transcode as before.
         for (const [text, said] of [
             ['loading failed: HTTP error 404', /^服务器没有给出这个视频（HTTP 404）：服务器上找不到这个文件。要让服务器转码后再试一次吗？$/],

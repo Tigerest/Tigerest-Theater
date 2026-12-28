@@ -905,8 +905,8 @@
         "hidden": true
       },
       {
-        "value": "originalPresetAdded",
-        "default": false,
+        "value": "originalPresetBase",
+        "default": "",
         "hidden": true
       },
       {

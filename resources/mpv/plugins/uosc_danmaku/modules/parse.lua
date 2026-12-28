@@ -377,7 +377,8 @@ function parse_xml_danmaku(xml_string)
     return danmakus
 end
 
--- 解析 JSON 弹幕
+-- 解析 JSON 弹幕。两种写法：[{"c":"时间,颜色,类型,字号,…","m":"…"}]，和弹弹play 接口返回的
+-- {"count":2,"comments":[{"p":"时间,类型,颜色,…","m":"…"}]}（只有里面那个数组也行）。
 function parse_json_danmaku(json_string)
     local danmakus = {}
     if json_string:sub(1, 3) == "\239\187\191" then
@@ -390,11 +391,23 @@ function parse_json_danmaku(json_string)
         return danmakus
     end
 
-    for _, entry in ipairs(json) do
+    for _, entry in ipairs(type(json.comments) == "table" and json.comments or json) do
         if type(entry) ~= "table" then entry = {} end   -- 别的 JSON 文件
         local c = entry.c
         local text = type(entry.m) == "string" and entry.m or ""
-        if type(c) == "string" then
+        if c == nil and type(entry.p) == "string" then
+            local fields = {}
+            for val in entry.p:gmatch("[^,]+") do fields[#fields + 1] = tonumber(val) or false end
+            if fields[1] then
+                table.insert(danmakus, {
+                    time = fields[1] + (tonumber(entry.shift) or 0),
+                    color = fields[3] or 0xFFFFFF,
+                    type = fields[2] or 1,
+                    size = 25,
+                    text = text
+                })
+            end
+        elseif type(c) == "string" then
             local params = {}
             local i = 1
             for val in c:gmatch("([^,]+)") do

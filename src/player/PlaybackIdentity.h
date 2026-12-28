@@ -11,6 +11,7 @@ struct PlaybackIdentity
 {
   QString mediaTitle;
   QString itemId;
+  QString serverId;
   QString seriesName;
   QString episodeName;
   int seasonNumber = -1;

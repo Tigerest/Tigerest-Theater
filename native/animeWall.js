@@ -485,6 +485,7 @@
         style.id = 'tigerest-wall-style';
         style.textContent = css;
         document.head.appendChild(style);
+        window.TigerestHomeGallery?.shared.nameDrawings();
     }
 
     // ---- what the parts of the page say ---------------------------------------

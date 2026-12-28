@@ -50,6 +50,8 @@
     // seconds after every move. After this many in a row it is left to play
     // behind for a while, and the viewer is told why.
     const BEHIND_RUN = 3, BEHIND_RUN_MS = 45000, SLOW_REST_MS = 60000;
+    // A player that may not play, because a phone call has the sound, is asked again after this long.
+    const REFUSED_MS = 10000;
     // The room's clock runs on after the film is over. This close to the end
     // there is nothing left to follow.
     const END_MS = 1000;
@@ -97,6 +99,8 @@
             this.hold = null;
             this.holdTries = 0;
             this.restUntil = 0;
+            this.refused = 0;
+            this.timers.clearTimeout(this.refusedTimer);
             this.drifts = [];
             this.timers.clearTimeout(this.startTimer);
             this.startTimer = null;
@@ -128,13 +132,18 @@
             this.control();
         }
         clearRoom() {
-            // A film that was to start with the room and is still being opened starts by itself: nobody else will ask for it.
-            this.alone = Boolean(this.attached) && !this.suspended && !this.local.failed && this.local.pos === null && ['playing', 'waiting'].includes(this.room?.playback?.state);
+            // A film that was to start with the room, or waits for it, goes on by itself: nobody else will ask for it.
+            // One that is still being opened does so once it is open.
+            const local = this.local, goesOn = Boolean(this.attached) && !this.suspended && !local.failed && !local.ended &&
+                ['playing', 'waiting'].includes(this.room?.playback?.state) && this.intent?.type !== 'pause';
+            this.alone = goesOn && local.pos === null;
+            const now = goesOn && local.pos !== null && !this.over();
             this.room = null;
             this.intent = null;
+            this.hold = null;
             this.setRate(1000);
-            this.timers.clearTimeout(this.startTimer);
-            this.startTimer = null;
+            this.cancelStart();
+            if (now) this.playPlayer();
         }
 
         // ---- local player lifecycle ---------------------------------------
@@ -201,6 +210,8 @@
             const wasPaused = this.local.paused;
             this.local.paused = this.local.starting = this.local.failed = false;
             this.local.advanceAt = this.now();
+            // It could not play before, which says nothing about how it keeps up.
+            if (this.refused) { this.refused = this.restUntil = this.holdTries = 0; this.behind = []; }
             if (!this.attached) return;
             if (this.expect.play > this.now()) { this.expect.play = 0; this.publish(); return; }
             // Buffering finishing re-sends "playing" without a pause before it.
@@ -429,7 +440,20 @@
             this.local.starting = true;
             this.reload = null;
             this.resetDrift(DRIFT_SETTLE_MS);
-            this.player.play();
+            const film = this.local, asked = this.player.play(), told = done => { if (done === false && this.local === film) this.playRefused(); };
+            if (typeof asked?.then === 'function') asked.then(told, () => {}); else told(asked);
+        }
+        // Another app has the sound, a phone call above all, and the player says so itself. This member is neither slow
+        // nor behind: nothing is counted, nothing more is told, and it goes on from where it stands once it may.
+        playRefused() {
+            if (this.local.paused === false) return;
+            this.expect.play = 0;
+            this.local.starting = false;
+            if (!this.refused) this.log('watch player may not play now, asks again every ' + REFUSED_MS / 1000 + ' s');
+            this.refused = this.now() + REFUSED_MS;
+            this.timers.clearTimeout(this.refusedTimer);
+            this.refusedTimer = this.timers.setTimeout(() => { if (this.refused) this.control(); }, REFUSED_MS + 50);
+            this.publish();
         }
         seekPlayer(ms) {
             const target = Math.max(0, Math.round(ms));
@@ -521,17 +545,17 @@
             const expected = this.target(now);
             if (this.hold) return this.continueHold(expected, now);
             if (this.local.paused !== false) {
-                if (this.seeking() || this.expect.play > now) return this.publish();
+                if (this.seeking() || this.expect.play > now || this.refused > now) return this.publish();
                 // Slightly behind or barely ahead: start now, and let the
                 // speed close the gap where it may. Further ahead: hold until
                 // the room arrives.
                 // (After another stream further behind too: a seek ahead would
                 // leave out a part of the film.)
                 const offset = this.local.pos - expected;
-                if (offset >= -(!this.rateCorrection ? BEHIND_OK_MS : this.reload ? RATE_SEEK_MS : START_BEHIND_MS) && offset <= PLAY_LEAD_MS + 50 || offset < 0 && this.resting(now)) {
+                if (offset >= -(!this.rateCorrection ? BEHIND_OK_MS : this.reload ? RATE_SEEK_MS : START_BEHIND_MS) && offset <= PLAY_LEAD_MS + 50 || offset < 0 && (this.resting(now) || this.refused)) {
                     this.setRate(1000);
+                    if (!this.resting(now) && !this.refused) this.backWithRoom();
                     this.playPlayer();
-                    if (!this.resting(now)) this.backWithRoom();
                 } else this.startHold(expected);
                 return this.publish();
             }

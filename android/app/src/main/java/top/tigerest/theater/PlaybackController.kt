@@ -364,7 +364,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             }
             "stop" -> { if(state.active) recordEnd("info","stop requested by $source"); endTemporarySpeed(); resetItem(); surfaceGate.cancel(); val generation = state.generation; val active = state.end(generation); MPVLib.command(arrayOf("stop")); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false; main.post { if(!state.active && generation == state.generation) visible(false) }; emit("windowVisible",false); if(active){emit("canceled");emit("stopped")}; updateMediaSession(); return true }
             "pause" -> { endTemporarySpeed();pauseIntent++;sound.settled();setPaused(true) }
-            "play" -> if(!state.active || takeSound()) { sound.settled(); setPaused(false) } else sayNoSound()
+            "play" -> if(!state.active || takeSound()) { sound.settled(); setPaused(false) } else { sayNoSound(); return false } // the room asks again later
             // [text] or [text, ms]: watch-together notices last 1.5–16 s. Drawn natively, so HDR output shows them too.
             "showMessage" -> { val text = args.getString(0).take(200); val ms = PlaybackContract.noticeMillis(args.opt(1)); main.post { if(!destroyed) notice(text,ms) } }
             "seekTo" -> { clockEpoch++; MPVLib.command(arrayOf("seek",(args.getDouble(0)/1000.0).coerceAtLeast(0.0).toString(),"absolute+exact")) }

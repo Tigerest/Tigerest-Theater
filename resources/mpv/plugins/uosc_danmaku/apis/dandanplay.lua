@@ -695,10 +695,35 @@ function addon_danmaku(dir, from_menu)
 end
 
 -- 自己添加的弹幕是要看的：弹幕关着时打开，屏蔽过的解除，否则加载了也没有任何反应。
+-- 返回 true：刚刚打开的，影片自己的弹幕还没有找过。
 local function show_added_danmaku(source)
     source.blocked = false
-    if not get_danmaku_visibility() then set_danmaku_visibility(true) end
+    if get_danmaku_visibility() then return false end
+    set_danmaku_visibility(true)
+    return true
 end
+
+-- 一次拖进几个文件时，每个的结果各占一行，不会只剩最后一个。
+local file_results, file_result_at = {}, nil
+local function tell_file_result(started, line, seconds)
+    if not file_result_at or started - file_result_at > 1 then file_results = {} end
+    file_result_at = mp.get_time()
+    file_results[#file_results + 1] = line
+    local from = math.max(1, #file_results - 7)
+    local text = table.concat(file_results, "\\N", from)
+    if from > 1 then text = "……\\N" .. text end
+    if COMMENTS ~= nil then text = text .. "\\N现在共 " .. #COMMENTS .. " 条弹幕" end
+    show_message(text, seconds)
+end
+
+-- 提示里的文件名：花括号和反斜杠在 ASS 里有别的意思。
+local function shown_file_name(path)
+    local name = path:match("[^/\\]+$") or path
+    if utf8_len(name) > 48 then name = utf8_sub(name, 1, 30) .. "…" .. utf8_sub(name, utf8_len(name) - 15, utf8_len(name)) end
+    return (name:gsub("[\\{}]", { ["\\"] = "＼", ["{"] = "｛", ["}"] = "｝" }))
+end
+
+local asked_online = {}
 
 --通过输入源url获取弹幕库。chosen：用户刚刚自己添加的，不是自动加载。
 function add_danmaku_source(query, from_menu, chosen)
@@ -712,36 +737,48 @@ function add_danmaku_source(query, from_menu, chosen)
     if DANMAKU.sources[query] == nil then
         DANMAKU.sources[query] = {from = "user_custom"}
     end
-    if chosen then show_added_danmaku(DANMAKU.sources[query]) end
+    local opened = chosen and show_added_danmaku(DANMAKU.sources[query])
     if from_menu then
         add_source_to_history(query, DANMAKU.sources[query])
     end
-    add_danmaku_source_online(query, from_menu)
+    asked_online[query] = nil
+    if opened then
+        set_danmaku_button()
+        look_for_film_danmaku()
+    end
+    -- 找影片自己的弹幕时，添加过的来源多半已经一起问了。
+    if not asked_online[query] then add_danmaku_source_online(query, from_menu) end
+end
+
+local function is_danmaku_file(path)
+    local kind = path:lower():match("%.(%w+)$")
+    return kind == "xml" or kind == "json"
 end
 
 -- 本地弹幕文件里的弹幕；没有时返回 nil 和给用户看的原因。
 local function read_local_danmaku(path)
-    local kind = path:lower():match("%.(%w+)$")
-    if kind ~= "xml" and kind ~= "json" then
+    if not is_danmaku_file(path) then
         return nil, "请输入 http:// 或 https:// 开头的网址\\N或者 XML / JSON 弹幕文件的完整路径"
     end
     if not file_exists(path) then
-        return nil, "没有找到这个弹幕文件，请检查路径"
+        return nil, shown_file_name(path) .. "：没有找到这个弹幕文件，请检查路径"
     end
     local data = parse_danmaku_file(path)
     if not data then
-        return nil, "这个文件里没有读到弹幕"
+        return nil, shown_file_name(path) .. "：这个文件里没有读到弹幕"
     end
     return data
 end
 
 function add_danmaku_source_local(query, from_menu, chosen)
     query = source_key(query)
+    local started = mp.get_time()
     local data, reason = read_local_danmaku(query)
     if not data then
         -- 不留在来源列表里，也不写进历史：否则这个视频以后每次播放都会再试一遍。
         msg.warn((reason:gsub("\\N", "，")))
-        if from_menu then show_message(reason, 5) end
+        if from_menu and is_danmaku_file(query) then tell_file_result(started, reason, 5)
+        elseif from_menu then show_message(reason, 5) end
         return
     end
 
@@ -749,20 +786,22 @@ function add_danmaku_source_local(query, from_menu, chosen)
     source.from = "user_local"
     source.data = data
     DANMAKU.sources[query] = source
-    if chosen then show_added_danmaku(source) end
+    local opened = chosen and show_added_danmaku(source)
     if from_menu then
         add_source_to_history(query, source)
     end
 
     set_danmaku_button()
     load_danmaku(from_menu)
+    if opened then look_for_film_danmaku() end
     if from_menu then
-        show_message("已加载弹幕文件：" .. #data .. " 条\\N现在共 " .. #COMMENTS .. " 条弹幕", 4)
+        tell_file_result(started, shown_file_name(query) .. "：已加载 " .. #data .. " 条", 4)
     end
 end
 
 --通过输入源url获取弹幕库
 function add_danmaku_source_online(query, from_menu)
+    asked_online[query] = true
     set_danmaku_button()
     show_message("弹幕加载中...", 30)
     msg.verbose("尝试获取弹幕：" .. query)

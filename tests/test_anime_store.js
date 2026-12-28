@@ -461,6 +461,14 @@ test('the week\'s broadcasts are asked for once in a while', async () => {
     await page.store.schedule();
     assert.equal(server.backend.length, asked + 1);
     assert.equal(page.A.schedule(shelf.index, answer, {all: true}).entries.length, 10);
+    // The night before a quarter belongs to the evening's broadcasts: the schedule's day begins at five.
+    const today = server.now, before = server.backend.length;
+    for (const [at, quarter] of [['2026-12-31T23:59:00+08:00', '2026-10'], ['2027-01-01T04:59:00+08:00', '2026-10'], ['2027-01-01T05:00:00+08:00', '2027-01']]) {
+        server.now = new Date(at).getTime();
+        assert.equal(page.store.quarter(), quarter, at);
+    }
+    server.now = today;
+    assert.equal(server.backend.length, before);
     await page.flush();
     assert.equal(server.kept.get('S|U|#works').schedule.quarter, '2026-10', 'kept with the rest of the backend\'s answers');
     // The next quarter's is another one.

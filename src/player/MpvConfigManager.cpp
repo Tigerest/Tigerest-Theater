@@ -1030,8 +1030,9 @@ bool MpvConfigManager::prepare()
     if (recordedHash.isEmpty())
       recordedHash = defaultHash;
     // 3.4.1 brought a preset without filters. An edited file gets it once, at its end and with nothing else
-    // changed: whoever deletes it there does not find it again.
-    if (!settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool())
+    // changed: whoever deletes it there does not find it again. Remembered is which default the file was made
+    // from: one that an older version, used again meanwhile, has started afresh never had it.
+    if (settings.value(SETTINGS_SECTION_MPV, "originalPresetBase").toString() != recordedHash)
       user = withPreset(user, defaultUser, QStringLiteral("tigerest-original"));
   }
   const QString previousVersion = headValue(readConfig().head, VersionLabel);
@@ -1045,7 +1046,7 @@ bool MpvConfigManager::prepare()
     qCritical() << "Failed to write the MPV configuration" << userConfigPath();
     return false;
   }
-  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", true);   // not before: a file that could not be written gets it the next time
+  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetBase", recordedHash);   // not before: a file that could not be written gets it the next time
   if (!written.ignored.isEmpty())
     addNotice(QStringLiteral("ignored"), QStringLiteral("mpv 配置里有不能生效的行"),
               QStringLiteral("mpv.conf 的用户区写了 %1 行由软件管理的配置，已被注释并标为「已忽略」，请到设置页查看。")

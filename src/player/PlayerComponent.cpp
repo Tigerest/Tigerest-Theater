@@ -1186,6 +1186,8 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   bool identityReady = true;
   identityReady = setIdentityProperty(identityRoot + QStringLiteral("item-id"),
                                       playbackIdentity.itemId) && identityReady;
+  identityReady = setIdentityProperty(identityRoot + QStringLiteral("server-id"),
+                                      playbackIdentity.serverId) && identityReady;
   identityReady = setIdentityProperty(identityRoot + QStringLiteral("series-name"),
                                       playbackIdentity.seriesName) && identityReady;
   identityReady = setIdentityProperty(identityRoot + QStringLiteral("episode-name"),
@@ -6060,13 +6062,14 @@ QString PlayerComponent::getCurrentWebPlaylistItemId() const
   return m_currentWebPlaylistItemId;
 }
 
-// The comment account that danmaku are asked for with. As above: the path of a private file, never the token.
+// The comment account that danmaku are asked for with. The path of a private file, never the token. This and the
+// next come whenever a token is renewed or ends, also while mpv opens or closes its window: see setNativePause.
 void PlayerComponent::updateDanmakuUser(const QString& path)
 {
 #ifdef Q_OS_WIN
   if (m_shuttingDown) return;
 #endif
-  if (m_mpv) m_mpv->setProperty(QStringLiteral("user-data/tigerest/danmaku/user-auth-file"), path);
+  if (m_mpv) m_mpv->setPropertyAsync(QStringLiteral("user-data/tigerest/danmaku/user-auth-file"), path);
 }
 
 void PlayerComponent::updateDanmakuAuthorization(const QString& path, const QString& generation)
@@ -6075,6 +6078,6 @@ void PlayerComponent::updateDanmakuAuthorization(const QString& path, const QStr
   if (m_shuttingDown) return;
 #endif
   if (!m_mpv) return;
-  m_mpv->setProperty(QStringLiteral("user-data/tigerest/danmaku/mapping-auth-file"), path);
-  m_mpv->setProperty(QStringLiteral("user-data/tigerest/danmaku/auth-generation"), generation);
+  m_mpv->setPropertyAsync(QStringLiteral("user-data/tigerest/danmaku/mapping-auth-file"), path);
+  m_mpv->setPropertyAsync(QStringLiteral("user-data/tigerest/danmaku/auth-generation"), generation);
 }

@@ -135,7 +135,9 @@ void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
 {
   auto& settings = SettingsComponent::Get();
   QVERIFY(MpvConfigManager::prepare());
-  QVERIFY(settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool());
+  const auto base = [&] { return settings.value(SETTINGS_SECTION_MPV, "originalPresetBase").toString(); };
+  const QString ours = MpvConf::sha256(MpvConfigManager::defaultUser());
+  QCOMPARE(base(), ours);
   const QString all = MpvConfigManager::defaultUser(), marker = QStringLiteral("# “原片”档");
   const int from = all.indexOf(marker), to = all.indexOf(QStringLiteral("# “激进测试”档"));
   QVERIFY(from > 0 && to > from);
@@ -147,13 +149,13 @@ void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
   head.replace(QRegularExpression("# 默认配置校验值：\\S+"), QStringLiteral("# 默认配置校验值：") + MpvConf::sha256("the default of 3.4.0"));
   const QString before = MpvConf::compose(head, edited, parts.tail);
   write(path("mpv.conf"), before.toUtf8());
-  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetAdded", false);
+  settings.setValue(SETTINGS_SECTION_MPV, "originalPresetBase", QString());
   // A file that cannot be written this time gets it at the next start.
   QVERIFY(QFile::setPermissions(path("mpv.conf"), QFile::ReadOwner | QFile::ReadUser));
   if (!QFileInfo(path("mpv.conf")).isWritable())
   {
     QVERIFY(!MpvConfigManager::prepare());
-    QVERIFY(!settings.value(SETTINGS_SECTION_MPV, "originalPresetAdded").toBool());
+    QCOMPARE(base(), QString());
   }
   QVERIFY(QFile::setPermissions(path("mpv.conf"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
   QVERIFY(MpvConfigManager::prepare());
@@ -169,6 +171,19 @@ void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
   write(path("mpv.conf"), before.toUtf8());
   QVERIFY(MpvConfigManager::prepare());
   QVERIFY(!user().contains(QStringLiteral("[tigerest-original]")));
+  // Nor whoever takes it out of the default file that brought it.
+  QVERIFY(MpvConfigManager::restoreDefault().ok);
+  QVERIFY(MpvConfigManager::prepare());
+  QCOMPARE(base(), ours);
+  const MpvConf::Parts whole = MpvConfigManager::readConfig();
+  write(path("mpv.conf"), MpvConf::compose(whole.head, edited, whole.tail).toUtf8());
+  QVERIFY(MpvConfigManager::prepare());
+  QVERIFY(!user().contains(QStringLiteral("[tigerest-original]")));
+  // An older version, used again meanwhile, put its own default in the place of an unedited file, and that was
+  // edited: this file never had the preset.
+  write(path("mpv.conf"), before.toUtf8());
+  QVERIFY(MpvConfigManager::prepare());
+  QVERIFY(user().contains(QStringLiteral("[tigerest-original]")));
   QVERIFY(MpvConfigManager::restoreDefault().ok);
 }
 

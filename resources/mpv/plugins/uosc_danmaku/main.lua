@@ -292,6 +292,18 @@ local function set_danmaku_delay(dly, time, specific_source)
     end
 end
 
+-- 添加过的来源记在哪个视频上。服务器上的影片记在服务器和条目的编号上：换清晰度、换成外网地址时播放地址会变，
+-- 影片没有变。第二个是 3.4.0 和更早的写法（去掉参数的播放地址），只用来读和清理。
+local function source_records(path)
+    local address = is_protocol(path) and remove_query(path) or path
+    local server = mp.get_property_native("user-data/tigerest/emby/server-id")
+    local item = mp.get_property_native("user-data/tigerest/emby/item-id")
+    if type(server) == "string" and server ~= "" and type(item) == "string" and item ~= "" then
+        return "server-item:" .. server .. ":" .. item, address
+    end
+    return address
+end
+
 local function clear_source()
     local path = mp.get_property("path")
     local history_json = read_file(HISTORY_PATH)
@@ -299,9 +311,11 @@ local function clear_source()
     if not path or not history_json then return end
 
     local history = utils.parse_json(history_json) or {}
-    if history[path] == nil then return end
+    local record, older = source_records(path)
+    if history[record] == nil and (older == nil or history[older] == nil) then return end
 
-    history[path] = nil
+    history[record] = nil
+    if older then history[older] = nil end
     write_json_file(HISTORY_PATH, history)
 
     for url, source in pairs(DANMAKU.sources) do
@@ -369,19 +383,12 @@ function remove_source_from_history(rm_source)
     local history_json = read_file(HISTORY_PATH)
     local path = mp.get_property("path")
 
-    if is_protocol(path) then
-        path = remove_query(path)
-    end
-
-    if history_json then
+    if path and history_json then
         local history = utils.parse_json(history_json) or {}
 
-        if history[path] ~= nil and history[path]["sources"] ~= nil then
-            for source in pairs(history[path]["sources"]) do
-                if source == rm_source then
-                    history[path]["sources"][source] = nil
-                    break
-                end
+        for _, record in ipairs({source_records(path)}) do
+            if history[record] ~= nil and history[record]["sources"] ~= nil then
+                history[record]["sources"][rm_source] = nil
             end
         end
 
@@ -393,10 +400,7 @@ function add_source_to_history(add_url, add_source)
     local history_json = read_file(HISTORY_PATH)
     local path = mp.get_property("path")
     if not path then return end
-
-    if is_protocol(path) then
-        path = remove_query(path)
-    end
+    path = source_records(path)
 
     local history = {}
     if history_json then
@@ -425,17 +429,20 @@ function add_source_to_history(add_url, add_source)
     write_json_file(HISTORY_PATH, history)
 end
 
-function read_danmaku_source_record(path)
-    if is_protocol(path) then
-        path = remove_query(path)
-    end
+local read_source_record
 
+function read_danmaku_source_record(path)
     local history_json = read_file(HISTORY_PATH)
     if not history_json then return end
 
     local history = utils.parse_json(history_json) or {}
-    local record = history[path]
+    local record, older = source_records(path)
+    -- 新的后读：同一个来源以它为准。
+    if older then read_source_record(history, history[older]) end
+    read_source_record(history, history[record])
+end
 
+read_source_record = function(history, record)
     if not record or not record.sources then return end
 
     local sources = record.sources
@@ -729,7 +736,11 @@ end
 
 local function refuse_local_playback()
     if not is_local_playback() then return false end
-    show_message("本地播放不加载弹幕", 3)
+    if COMMENTS ~= nil then
+        show_message("本地播放只显示拖进画面的弹幕文件，没有别的来源可选", 4)
+    else
+        show_message("本地播放不联网找弹幕，可以把弹幕文件（XML / JSON）拖进画面", 4)
+    end
     return true
 end
 
@@ -812,6 +823,12 @@ local function try_autoload()
 end
 
 autoload_timer = mp.add_timeout(0.25, try_autoload, true)
+
+-- 弹幕关着时添加了来源，弹幕因此打开：影片自己的弹幕也要找，和按 J 打开一样。
+function look_for_film_danmaku()
+    autoload_pending, autoload_manual, autoload_attempts = true, true, 0
+    try_autoload()
+end
 mp.register_event("file-loaded", function()
     local path = mp.get_property("path")
     if path then read_danmaku_source_record(path) end

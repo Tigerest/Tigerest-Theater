@@ -68,6 +68,7 @@ class Player {
     // reportOnPlay: mpv shows the next frame and reports it right away.
     play() {
         this.log.push('play');
+        if (this.refuses) return false;             // a phone call has the sound
         this.world.at(this.playMs, () => {
             if (!this.paused) return;
             this.paused = false; this.lastAdvance = this.world.time;
@@ -561,6 +562,20 @@ test('the room ends while another stream opens: the film goes on by itself, one 
         assert.deepEqual([m.stopped, m.sent], [state === 'paused', []], label);
         if (state === 'paused') continue;
         m.hold(true); await m.run(3000); assert.ok(m.stopped, label + ': and is not started twice');
+    }
+});
+test('the room ends while an open film waits for it: the film goes on, one the viewer stopped does not', async () => {
+    for (const device of DEVICES) for (const [state, stopped] of [['playing', false], ['waiting', false], ['paused', true], ['pausing', true]]) {
+        const m = new Watcher(device, {state: 'waiting', positionMs: 600000}), label = `${device}, the room was ${state}`;
+        m.load({start: 600000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(3000);
+        assert.ok(m.stopped, label + ': it waits');
+        if (state === 'playing') { m.room({state, serverTime: m.world.time + 2000, lastAction: {type: 'play'}}); await m.run(500); assert.ok(m.stopped, label); }
+        if (state === 'paused') { m.room({state, lastAction: {type: 'pause'}}); await m.run(500); }
+        if (state === 'pausing') { m.room({state: 'playing', lastAction: {type: 'play'}}); await m.run(4000); assert.ok(!m.stopped, label); m.hold(true); await m.run(100); assert.equal(m.sent.length, 1, label); }
+        m.plugin.connection.room = null; m.plugin.sync.clearRoom(); await m.run(3000);
+        assert.equal(m.stopped, stopped, label);
+        if (stopped) continue;
+        m.hold(true); await m.run(12000); assert.ok(m.stopped, label + ': and is not started twice');
     }
 });
 test('a member that is not with the room does not make it wait for another stream', async () => {
@@ -1183,6 +1198,32 @@ test('with speed correction a member is told from a second off, and is sought on
     world2.run(30000);
     assert.ok(Math.abs(drift(b, room2)) < 50, 'drift ' + drift(b, room2));
     assert.deepEqual(b.notices, []);
+});
+
+test('a member on the phone is neither slow nor behind: it is asked again quietly and is back soon after the call', () => {
+    for (const options of [{}, interpolating({gopMs: 2000})]) {
+        const world = new World(), room = new Room(world);
+        const a = playingRoom(world, room, options), b = playingRoom(world, room, {id: 'b'});
+        world.run(20000);
+        const said = a.notices.length;
+        // The call takes the sound: the player stops by itself, which stops the room, and the others go on without this one.
+        a.player.refuses = true; a.player.pause(); world.run(2000);
+        room.start(); world.run(1000);
+        const asked = a.player.log.length;
+        world.run(120000);
+        const plays = a.player.log.slice(asked).filter(x => x === 'play').length;
+        assert.ok(plays >= 10 && plays <= 13, 'asked ' + plays + ' times in two minutes');
+        assert.ok(!a.player.log.slice(asked).some(x => x === 'seek' || x === 'key'), 'the picture stays: ' + a.player.log.slice(asked).join(','));
+        assert.ok(a.notices.length - said <= 1, JSON.stringify(a.notices.slice(said)));
+        assert.equal(a.status, 'loading', 'nobody waits for it');
+        assert.equal(b.player.paused, false);
+        a.player.refuses = false; world.run(20000);
+        assert.ok(!a.player.paused && Math.abs(drift(a, room)) < 1000, 'back with the room: ' + drift(a, room));
+        const kinds = a.notices.slice(said).map(([kind]) => kind);
+        assert.ok(!kinds.includes('slow') && !kinds.includes('gaveup'), kinds.join(','));
+        // Afterwards it counts as before.
+        assert.equal(a.sync.refused, 0);
+    }
 });
 
 test('a player that cannot keep the room\'s speed is moved three times, then left to play behind', () => {
