@@ -588,6 +588,10 @@ test('a film the player refuses before it begins does not keep the room waiting 
         plugin.filmFailed();
         assert.equal(m.states.at(-1), 'away', device);
         assert.equal(plugin.loadPaused('item1'), true, 'another try still loads stopped');
+        // The room goes on, and its next message has the page follow the film that Emby calls its current one.
+        plugin.currentItemId = () => 'item1';
+        m.room({state: 'playing', positionMs: 5000}); plugin.reconcile(); await m.run(1000);
+        assert.ok(!m.states.slice(m.states.lastIndexOf('away')).includes('loading'), device + ': ' + m.states);
         // Declined: the page says that it stopped.
         plugin.playbackStopped({});
         assert.deepEqual([plugin.launching, m.states.at(-1)], [null, 'away'], device);

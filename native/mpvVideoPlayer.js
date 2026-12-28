@@ -437,8 +437,8 @@
 
             /**
              * @private
-             * Asks the viewer. The answer: {retried: play() of the second try}, or {over: true} when nothing
-             * more is to come of this load: the viewer declined, or something else was started meanwhile.
+             * Asks the viewer. What a play() still waiting is to do: {retried: play() of the second try}, or
+             * {over: true} when nothing more comes of this load; answered: it is to say so at once.
              */
             this.onError = (error) => {
                 if (!this._errorHandling) { this._errorHandling = true; this._errorAnswer = this.handleError(error); }
@@ -457,9 +457,23 @@
                 this._retriedUrl = null;
 
                 const jellyfin = window.TigerestServer?.isJellyfin?.() === true;
-                const errorData = {
-                    // Both servers show a text for their own name of it only.
-                    type: jellyfin ? 'MEDIA_DECODE_ERROR' : 'mediadecodeerror'
+                // Nothing more comes of it: the end of playback, as if it had been stopped. An 'error' would have the
+                // server's page open a dialog of its own or go on to the next item, and the viewer has answered already.
+                const end = () => {
+                    // Another item may have been started from elsewhere meanwhile.
+                    if (this._sessionId !== session || !this._currentPlayOptions) return;
+                    this._sessionActive = true;
+                    this.declineNextItem();
+                    this.onEndedInternal({playNext: false, resetPlayQueue: true});
+                };
+                const over = () => {
+                    // While Jellyfin changes the stream of what plays it hears of no stop before play() has answered.
+                    if (jellyfin && this._streamChange && this._awaited === session) {
+                        setTimeout(end);
+                        return {over: true, answered: true};
+                    }
+                    end();
+                    return {over: true};
                 };
 
                 try {
@@ -469,46 +483,21 @@
                         cancelText: '取消',
                         confirmText: again ? '重试' : '转码重试'
                     });
-                    if (again) {
-                        // Another item may have been started, or this one ended, from elsewhere meanwhile.
-                        if (this._sessionId === session && this._hasConnection && this._currentPlayOptions) {
-                            this._retriedUrl = failure.later && !retried ? null : url;
-                            const second = this.play(this._currentPlayOptions);
-                            second.catch(ex => console.error('[MPV] retry failed:', ex));
-                            return {retried: second};
-                        }
-                        return {over: true};
-                    }
                 } catch (ex) {
-                    // User declined retry
-                    if (jellyfin) {
-                        // Jellyfin follows every error with a dialog of its own. The viewer has
-                        // answered: this is the end of playback, as if it had been stopped.
-                        if (this._sessionId === session && this._currentPlayOptions) {
-                            this._sessionActive = true;
-                            this.declineNextItem();
-                            this.onEndedInternal({playNext: false, resetPlayQueue: true});
-                        }
-                        return {over: true};
-                    }
-                    if (this._sessionId !== session) return {over: true};   // the 'error' would stop what plays now
-                    errorData.streamInfo = {
-                        // Emby reads url before it looks at SupportsTranscoding;
-                        // without one it throws and skips its stop handling.
-                        url: '',
-                        // Prevent jellyfin-web retrying with transcode
-                        // which crashes the player
-                        mediaSource: {
-                            SupportsTranscoding: false
-                        }
-                    };
-                    // The user has already answered: Emby must not open a
-                    // second error dialog and then move on to the next item.
-                    errorData.returnPromise = true;
+                    return over();
                 }
-
-                this.events.trigger(this, 'error', [errorData]);
-                return {over: errorData.returnPromise === true};
+                if (again) {
+                    // It may have been ended from elsewhere.
+                    if (this._sessionId !== session || !this._hasConnection || !this._currentPlayOptions) return over();
+                    this._retriedUrl = failure.later && !retried ? null : url;
+                    const change = this._streamChange, second = this.play(this._currentPlayOptions);
+                    this._streamChange = change;
+                    second.catch(ex => console.error('[MPV] retry failed:', ex));
+                    return {retried: second};
+                }
+                if (this._sessionId !== session) return {over: true};
+                // Both servers show a text for their own name of it only.
+                this.events.trigger(this, 'error', [{type: jellyfin ? 'MEDIA_DECODE_ERROR' : 'mediadecodeerror'}]);
             };
 
             this.onDuration = (duration) => {
@@ -523,6 +512,7 @@
         }
 
         async play(options) {
+            this._streamChange = this._sessionActive;      // another stream of what plays: nothing stopped it before
             const previousStop = this._nativeStopPromise;
             if (previousStop) {
                 try { await previousStop; }
@@ -543,6 +533,7 @@
             this._nativeStopRequested = false;
             this._nativeStopPromise = null;
             this._errorHandling = false;
+            const session = this._awaited = this._sessionId;
 
             if (!this._windowSessionActive && window.api.window) {
                 this._windowSessionActive = true;
@@ -563,14 +554,15 @@
             this.startStartupTimer();
             try {
                 const elem = await this.createMediaElement(options);
-                return await this.setCurrentSrc(elem, options);
+                await this.setCurrentSrc(elem, options);
+                if (this._awaited === session) this._awaited = null;
             } catch (error) {
                 // The player may have said already what is wrong, and the viewer is being asked: what comes of that counts.
                 const answer = await this.onError(error?.message || error);
                 if (answer?.retried) return answer.retried;
                 // The server's page knows already. To it a play() that fails now is a new error of whatever is current:
                 // it would play the declined film as a transcode, or stop the one that was started meanwhile.
-                if (answer?.over) return new Promise(() => {});
+                if (answer?.over) return answer.answered ? undefined : new Promise(() => {});
                 throw error;
             }
         }

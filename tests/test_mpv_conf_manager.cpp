@@ -165,6 +165,13 @@ void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
     QVERIFY(MpvConfigManager::refresh().ok);
     QVERIFY(MpvConfigManager::saveUser(edited).ok);
     QVERIFY(!has());
+    // The default file restored in such a session brings the preset; taken out of it, it stays out.
+    QVERIFY(MpvConfigManager::restoreDefault().ok);
+    QVERIFY(has());
+    QVERIFY(MpvConfigManager::saveUser(edited).ok);
+    QVERIFY(MpvConfigManager::prepare());
+    QVERIFY(!has());
+    writtenBy("3.4.0", older, edited);
   }
   QVERIFY(MpvConfigManager::prepare());
   QCOMPARE(user(), edited.trimmed() + QStringLiteral("\n\n") + section + QStringLiteral("\n"));

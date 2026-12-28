@@ -1852,25 +1852,49 @@ function cases.film_danmaku_after_a_dropped_file()
         env.init = function() inits = inits + 1 end
         env.PLATFORM = 'windows'
         env.normalize = function(p) return p end
-        env.file_exists = function(p) return p == 'C:\\a.xml' end
-        env.read_file = function(p) return p == 'C:\\a.xml' and '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>' or nil end
+        env.file_exists = function(p) return p:find('%.xml$') ~= nil end
+        env.read_file = function(p) return p:find('%.xml$') and '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>' or nil end
         env.write_json_file = function() end
         s.emit('file-loaded'); s.advance(1)
         -- Added on an earlier visit.
         env.DANMAKU.sources['C:\\a.xml'] = {from = 'user_local'}
-        env.DANMAKU.sources['https://v.example.com/before'] = {from = 'user_custom'}
+        env.DANMAKU.sources['C:\\b.xml'] = {from = 'user_local', blocked = true}
+        env.DANMAKU.sources['https://v.example.com/before'] = {from = 'user_custom'}   -- a match picked then
         env.add_danmaku_source('https://v.example.com/picked', true, chosen); s.advance(1)
         assert(env.ENABLED and visible, 'Not switched on')
         if chosen == 'match' then
             assert(env.DANMAKU.sources['C:\\a.xml'].data, 'The file added before is left out')
+            assert(not env.DANMAKU.sources['C:\\b.xml'].data, 'A blocked one is loaded')
             local asked = {}
             for _, args in ipairs(s.request_args) do
                 local name = table.concat(args, ' '):gsub('%%2[Ff]', '/'):match('v%.example%.com/(%w+)')
                 if name then asked[name] = (asked[name] or 0) + 1 end
             end
-            assert(asked.picked == 1 and asked.before == 1, 'Asked for ' .. tostring(asked.picked) .. ' and ' .. tostring(asked.before) .. ' times')
+            assert(asked.picked == 1 and not asked.before, 'Asked for ' .. tostring(asked.picked) .. ' and ' .. tostring(asked.before) .. ' times')
         end
         assert(inits == (chosen == 'match' and 0 or 1), 'Looked for ' .. inits .. ' times: ' .. tostring(chosen))
+    end
+end
+-- A match picked from the list of the search while danmaku are off: they go on, with the files added before.
+function cases.picked_match_turns_danmaku_on()
+    for _, shared in ipairs({true, false}) do
+        local s = sandbox(true, true)
+        local env, visible, on = s.env, false, nil
+        env.PLATFORM = 'windows'
+        env.normalize = function(p) return p end
+        env.file_exists = function(p) return p:find('%.xml$') ~= nil end
+        env.read_file = function(p) return p:find('%.xml$') and '<i><d p="1.5,1,25,16777215,0,0,0,0">一</d></i>' or nil end
+        env.write_json_file = function() end
+        env.get_danmaku_visibility = function() return visible end
+        env.set_danmaku_visibility = function(value) visible = value end
+        env.begin_manual_danmaku_selection = function() return true end
+        env.select_shared_danmaku = function() on = env.ENABLED; return shared end
+        env.fetch_danmaku = function() on = env.ENABLED end
+        s.emit('file-loaded'); s.advance(1)
+        env.DANMAKU.sources['C:\\a.xml'] = {from = 'user_local'}
+        s.messages['load-danmaku']('片名', '第 1 话', '10001', 'https://danmaku.example', '1'); s.advance(1)
+        assert(on and visible and env.ENABLED, 'Picked, and danmaku stay off')
+        assert(env.DANMAKU.sources['C:\\a.xml'].data and env.COMMENTS, 'The file added before is left out')
     end
 end
 -- What was added belongs to the film on the server: another quality or the address used away from home is another

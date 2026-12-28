@@ -55,6 +55,12 @@ end
 
 function set_episode_id(input, from_menu, api_server, bangumi_id, playback_token, anime_title, episode_title)
     if from_menu and not begin_manual_danmaku_selection(playback_token) then return end
+    -- 自己选的是要看的：弹幕关着时打开。
+    if from_menu and not get_danmaku_visibility() then
+        set_danmaku_visibility(true)
+        set_danmaku_button()
+        if COMMENTS ~= nil then show_danmaku_func() else addon_danmaku(nil, false, true) end
+    end
     local selected_server = resolve_api_server(api_server or DANMAKU.api_server
         or get_api_server_list(api_server_setting())[1])
     local function legacy(save_failed)
@@ -675,9 +681,10 @@ function fetch_danmaku(episodeId, from_menu, api_server, save_failed)
 end
 
 -- 从用户添加过的弹幕源添加弹幕
-function addon_danmaku(dir, from_menu)
+-- picked：刚刚自己选了匹配，网上的来源可能是以前选错的，只加载没有屏蔽的本机文件。
+function addon_danmaku(dir, from_menu, picked)
     -- 从视频网站匹配的番剧自己会重新加载网上的来源，只剩本机的文件要加载。
-    local only_files = false
+    local only_files = picked or false
     if dir then
         local history_json = read_file(HISTORY_PATH)
         local history = history_json and utils.parse_json(history_json) or {}
@@ -685,7 +692,8 @@ function addon_danmaku(dir, from_menu)
     end
     local added = {}
     for url, source in pairs(DANMAKU.sources) do
-        if source.from ~= "api_server" and (not only_files or source.from == "user_local") then
+        if source.from ~= "api_server" and (not only_files or source.from == "user_local")
+            and not (picked and source.blocked) then
             added[#added + 1] = url
         end
     end
@@ -749,7 +757,7 @@ function add_danmaku_source(query, from_menu, chosen)
         if chosen ~= "match" then
             look_for_film_danmaku()
         elseif COMMENTS == nil then
-            addon_danmaku(nil, false)   -- 以前给这部影片添加过的，一起加载
+            addon_danmaku(nil, false, true)
         end
     end
     -- 找影片自己的弹幕时，添加过的来源多半已经一起问了。

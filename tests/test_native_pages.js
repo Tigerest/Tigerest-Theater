@@ -285,8 +285,12 @@ test('playback: requested at once, cancelled when it did not start, theme songs 
     manager.fails = true; await s.ask('play', {id: 'film'}); await wait(5); assert.deepEqual(phases().slice(3), ['requested', 'cancelled']); manager.fails = false;
     await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackcancelled'); assert.equal(phases().at(-1), 'cancelled');
     // The film was refused and the viewer declined another try: Emby says that it stopped, play() never answers.
-    let from = phases().length; manager.hangs = true; await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}});
-    assert.deepEqual(phases().slice(from), ['requested', 'cancelled', 'stopped']); manager.hangs = false;
+    let from = phases().length; manager.hangs = true; await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackrequest', player, {NowPlayingItem: s.items.film}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}});
+    assert.deepEqual(phases().slice(from), ['requested', 'cancelled', 'stopped']); assert.equal('requested' in s.sent('playback').at(-2), false);
+    // Pressed on one that is slow to start, then on another: the stop of the first says nothing about the second.
+    from = phases().length; await s.ask('play', {id: 'film'}); s.fire(manager, 'playbackrequest', player, {NowPlayingItem: s.items.film});
+    for (const second of ['episode', 'film']) { await s.ask('play', {id: second}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}}); }
+    assert.deepEqual(phases().slice(from), ['requested', 'requested', 'stopped', 'requested', 'stopped']); s.fire(manager, 'playbackcancelled'); manager.hangs = false;
     // One that plays goes on to another: that is not given up.
     s.fire(manager, 'playbackstart', player, {NowPlayingItem: s.items.film}); from = phases().length; await s.ask('play', {id: 'episode'}); s.fire(manager, 'playbackstop', {player, state: {NowPlayingItem: s.items.film}});
     assert.deepEqual(phases().slice(from), ['requested', 'stopped']); s.fire(manager, 'playbackcancelled');

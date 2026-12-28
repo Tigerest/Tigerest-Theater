@@ -354,8 +354,12 @@
         // The page itself gave the film up; the player says nothing of that.
         filmFailed() {
             if (this.sync?.attached) return this.sync.onError();
-            // Refused before it began: the room does not wait for the viewer's answer.
-            if (this.launching) { this.launching.failed = true; this.publish(); }
+            // Refused before it began: the room does not wait for the viewer's answer, also when it comes to follow
+            // the film meanwhile, which the server's page calls its current one already.
+            if (!this.launching) return;
+            this.launching.failed = true;
+            this.sync?.onError();
+            this.publish();
         }
 
         // ---- room connection ---------------------------------------------

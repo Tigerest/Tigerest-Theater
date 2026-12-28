@@ -426,7 +426,8 @@ void backupLegacyCustomization(const QString& bundleDir)
   settings.setValue(SETTINGS_SECTION_OTHER, "other_conf", QString());
 }
 
-MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHash)
+// current: nothing is left for prepare() to add to this text, whatever became of the start.
+MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHash, bool current = false)
 {
   MpvConfigManager::WriteResult result;
   const QVariantMap context = MpvConfigManager::settingsContext();
@@ -436,7 +437,7 @@ MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHa
   result.suspended = suspension.suspended;
   result.restored = suspension.restored;
   result.user = suspension.user;
-  const QString version = g_prepared ? QCoreApplication::applicationVersion() : headValue(MpvConfigManager::readConfig().head, VersionLabel);
+  const QString version = g_prepared || current ? QCoreApplication::applicationVersion() : headValue(MpvConfigManager::readConfig().head, VersionLabel);
   const QString head = renderHead(defaultHash, version);
   const QString endpoint = ipcEndpoint(SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "aiRife").toBool());
   const QString tail = renderTail(result.user, endpoint);
@@ -850,7 +851,7 @@ MpvConfigManager::WriteResult MpvConfigManager::restoreDefault()
   const QString backup = QDir(g_activeConfigDir).filePath(QStringLiteral("mpv.conf.before-restore"));
   writeText(backup, MpvConf::normalizeNewlines(parts.user));
   const QString user = defaultUserText();
-  return writeConfig(user, MpvConf::sha256(user));
+  return writeConfig(user, MpvConf::sha256(user), true);
 }
 
 bool MpvConfigManager::defaultUpdated()
@@ -1045,11 +1046,10 @@ bool MpvConfigManager::prepare()
   const QString testOptions = qEnvironmentVariable("TIGEREST_MPV_TEST_OPTIONS");
   g_ownsDefaultSvpIpc = !testOptions.contains(QRegularExpression(
       QStringLiteral("(^|\\n)\\s*(input-ipc-server|include)\\s*=")));
-  g_prepared = true;
-  const WriteResult written = writeConfig(user, recordedHash);
+  const WriteResult written = writeConfig(user, recordedHash, true);
+  g_prepared = written.ok;
   if (!written.ok)
   {
-    g_prepared = false;
     qCritical() << "Failed to write the MPV configuration" << userConfigPath();
     return false;
   }
