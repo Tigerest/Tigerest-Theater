@@ -294,6 +294,7 @@ window.TigerestSearchData = {
     const DAY_STARTS = 5;                   // the schedule's day runs 05:00 to 05:00
     const AIRING_WINDOW = 21;               // days since the newest episode aired
     const RUNNING_WINDOW = 200;             // days a broadcast without an end date is taken to run
+    const KEEPS_UP = 120;                   // days since anything in it was broadcast: a quarter, and the weeks before the next one begins
     const FOLLOWING_WINDOW = 90;            // days since the user last watched it
     const NEW_WINDOW = 14;                  // days an unwatched episode counts as new
     const VOTES = 50;                       // a Bangumi score with fewer votes is not shown
@@ -1004,7 +1005,11 @@ window.TigerestSearchData = {
         return {week, entries, finished, later, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
     }
 
-    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
+    // Whether the library is one that new episodes come to: something of it is on the air, is about to begin or was
+    // broadcast not long ago, over the weeks between two quarters too. A shelf of old works has no days to look at.
+    const keepsUp = index => index.cards.some(card => card.airing || card.seasons.some(season => season.upcoming) || Boolean(card.lastAired) && daysBetween(index.clock.today, card.lastAired) <= KEEPS_UP);
+
+    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
         clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS, instance: null};
 })();
 
@@ -1105,7 +1110,8 @@ window.TigerestSearchData = {
 // wall.schedule  On opening it, after each toggle, and when there is newer data.
 //   {lib, rev, seq, mine, all, canAll, direct, title, quarter: '2026 秋', span, spanParts,
 //    summary: [text, ...], summaryParts: [parts, ...], note, mineTip, hint, focus: entry | -1,
-//    days: [{name: '周一', date: '12/7', today, past, count: '9 部', items: [entry, ...]}, 7 of them],
+//    days: [{name: '周一', date: '12/7', today, past, count: '9 部', items: [entry, ...],
+//            off: null | {text, art: a drawing of home-art | ''} (nothing on that day)}, 7 of them],
 //    entries: [{title, time: '25:30 · 第 10 集', tip, state: ['in'|'new'|'wait'|'', text], mine,
 //               id: card id | '', season, poster: null | [id, tag], subject, image: address | ''}, ...],
 //    loose}
@@ -1269,6 +1275,11 @@ window.TigerestSearchData = {
             note: enriched ? '一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。' : '只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。',
             loose: [finished.length ? '这一季已经播完：' + finished.join('、') : '', later.length ? '还没开播：' + later.join('、') : ''].filter(Boolean).join('　·　'),
         };
+    }
+    // A day without anything: what it says, and who keeps its place. The two drawings take turns; one is enough in a week that is empty altogether.
+    function daysOff({week}, mine) {
+        const off = week.filter(day => !day.items.length);
+        return week.map(day => day.items.length ? null : {text: mine ? '没有在追的' : '没有更新', art: off.length < week.length || day.today ? 'week-off-' + (off.indexOf(day) % 2 + 1) : ''});
     }
     const timeOf = entry => [entry.time, entry.number ? `第 ${entry.number} 集` : ''].filter(Boolean).join(' · ');
     const quarterLabel = today => today.slice(0, 4) + ' ' + (A().SEASON_NAMES[Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1] || '');
@@ -1870,14 +1881,14 @@ window.TigerestSearchData = {
         }
 
         schedule() {
-            const {model} = this, state = model.state, week = model.schedule(), index = model.current.index, texts = weekTexts(week), key = entry => entry.card ? entry.card.id + '/' + entry.season?.i : entry.subjectId;
+            const {model} = this, state = model.state, week = model.schedule(), index = model.current.index, texts = weekTexts(week), off = daysOff(week, state.mine), key = entry => entry.card ? entry.card.id + '/' + entry.season?.i : entry.subjectId;
             const chosen = this.picked ? week.entries.findIndex(entry => key(entry) === this.picked) : -1;
             // The first page of the visit is on show; the wall behind it comes in as from the schedule.
             this.due = '';
             this.seq = ++seqs;
             this.send('schedule', {rev: this.rev, seq: this.seq, mine: state.mine, all: state.all, canAll: Boolean(index.enriched && model.answer), direct: Boolean(state.direct), title: scheduleName(index.enriched), quarter: quarterLabel(index.clock.today),
                 span: plainOf(texts.span), spanParts: said(texts.span).parts, summary: texts.summary.map(plainOf), summaryParts: texts.summary.map(parts => said(parts).parts), note: texts.note, mineTip: MINE, hint: '选中一部，这里显示它的资料', focus: chosen,
-                days: week.week.map(day => ({name: A().WEEKDAYS[day.weekday], date: md(day.day), today: day.today, past: day.past, count: day.items.length + ' 部', items: day.items.map(entry => entry.at)})),
+                days: week.week.map((day, at) => ({name: A().WEEKDAYS[day.weekday], date: md(day.day), today: day.today, past: day.past, count: day.items.length + ' 部', items: day.items.map(entry => entry.at), off: off[at]})),
                 entries: week.entries.map(entry => ({title: entry.title, time: timeOf(entry), tip: entry.timeTitle, state: entry.state, mine: entry.mine, id: entry.card?.id || '', season: entry.season?.i || 0, poster: entry.poster ? [entry.poster.id, entry.poster.tag] : null,
                     subject: entry.subjectId, image: entry.card ? this.images ? '' : model.image(entry.poster, 100) : model.store.imageUrl(entry.subjectId) || ''})), loose: texts.loose});
             if (chosen >= 0) this.pick(chosen); else if (this.picked || !this.strip) { this.picked = ''; this.tell(null); }
@@ -2034,7 +2045,7 @@ window.TigerestSearchData = {
     }
     if (window.TigerestNativePages) install(window.TigerestNativePages);
 
-    window.TigerestWallModel = {bridge, WallModel, Editor, NativeWall, METHODS, TYPES, TAG_MODES, MINE, names, kept, prefs, railData, chipsData, stripData, absentData, lineData, listColumns, weekTexts, timeOf, quarterLabel, hintOf, scheduleName, md, people};
+    window.TigerestWallModel = {bridge, WallModel, Editor, NativeWall, METHODS, TYPES, TAG_MODES, MINE, names, kept, prefs, railData, chipsData, stripData, absentData, lineData, listColumns, weekTexts, daysOff, timeOf, quarterLabel, hintOf, scheduleName, md, people};
 })();
 
 // A poster wall without a client: the library of one file, a store that builds the real index from it, and the

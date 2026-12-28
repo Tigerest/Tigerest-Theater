@@ -215,6 +215,9 @@
     .tg-today-bar i { min-height: 24px; background: var(--accent); opacity: .85; }
     .tg-today-bar:hover i, .tg-today-bar.is-held i { opacity: 1; }
     .tg-today-note { align-self: center; color: var(--sub); font-size: 13px; }
+    .tg-today-body.is-off .tg-broadcasts { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; overflow: hidden; }
+    .tg-today-off { flex: 0 1 240px; min-height: 0; aspect-ratio: 4 / 3; max-width: 92%; background: var(--tg-art-today-off) center / contain no-repeat; }
+    .tg-today-body.is-off .tg-today-note { flex: none; margin: 0; font-size: 14px; }
     .tg-broadcast { position: relative; width: 100%; min-height: 56px; justify-content: flex-start !important; gap: clamp(10px, 1vw, 20px) !important; text-align: left; }
     .tg-broadcast + .tg-broadcast { border-top: 1px solid #ffffff10; }
     .tg-broadcast time { flex: none; width: 44px; color: #dbe1ec; font-size: 14px; font-weight: 600; line-height: 1.25; }
@@ -423,6 +426,8 @@
         .tg-broadcasts { display: block; max-height: 252px; }
         .tg-today-body.is-more .tg-broadcasts { max-height: 284px; }
         .tg-broadcast { height: 63px; }
+        .tg-today-body.is-off .tg-broadcasts { flex-direction: row; gap: 16px; padding: 2px 0 8px; }
+        .tg-today-off { flex: none; height: 96px; }
         .tg-broadcast > svg { display: block; }
         .tg-broadcast strong { font-size: 14px; }
         .tg-home-rail { margin-top: 22px; gap: 22px; padding-bottom: 116px; }
@@ -607,6 +612,7 @@
         return {time: entry.time || '待定', tip: entry.timeTitle || '', title: entry.title || '', number, state, tone: entry.state?.[0] || '',
             label: [entry.time || '时间待定', entry.title, number, state].filter(Boolean).join('，')};
     }
+    const NOTHING_TODAY = '今天没有更新';
     function dayText(day) {
         const [, month, date] = day.day.split('-').map(Number);
         return month + ' 月 ' + date + ' 日 · ' + (window.TigerestAnimeIndex.WEEKDAYS[day.weekday] || '');
@@ -715,7 +721,7 @@
     }
     // The drawings are named once for every stylesheet rule; the paths are the
     // client's own, never anything from a server.
-    const DRAWINGS = ['sky', 'river', 'reel', 'parcel', 'tv', 'album', 'nap', 'empty', 'lounge'];
+    const DRAWINGS = ['sky', 'river', 'reel', 'parcel', 'tv', 'album', 'nap', 'empty', 'lounge', 'today-off', 'week-off-1', 'week-off-2'];
     function mountStyle(options) {
         if (document.getElementById(styleId)) return;
         const style = element('style', ''); style.id = styleId; style.textContent = css; document.head.append(style);
@@ -2284,7 +2290,7 @@
                 if (!this.todayEntries?.length) slow = setTimeout(() => { const kept = now() && store.keptSchedule?.(), day = kept && dayOf(kept); if (day?.items.length) this.showToday({library, day}); }, 2000);
                 try { answer = await store.schedule(); } catch (error) { answer = null; } finally { clearTimeout(slow); }
             }
-            if (now()) this.showToday({library, day: dayOf(answer)});
+            if (now()) this.showToday({library, day: dayOf(answer), quiet: (!!answer || !index.enriched) && A.keepsUp(index)});
         };
         const off = shelf.on(() => { clearTimeout(timer); timer = setTimeout(draw, 250); });
         // The day turns, and what was to come today has been broadcast.
@@ -2295,9 +2301,16 @@
     Gallery.prototype.showToday = function (today) {
         const items = today?.day?.items || [], before = this.todayEntries || [], held = before[this.todayList.contains(document.activeElement) ? document.activeElement.dataset?.entry : -1];
         this.todayEntries = items; this.todayLibrary = today?.library || this.todayLibrary;
-        this.today.hidden = !items.length; this.root.classList.toggle('tg-no-today', !items.length);
-        this.todayBody.classList.toggle('is-more', items.length > 4);
-        if (!items.length) { this.todaySaid = ''; this.todayList.replaceChildren(); return; }
+        // Nothing today in a library that new episodes come to: the panel stays and says so.
+        const quiet = !items.length && !!today?.day && today.quiet === true, shown = items.length > 0 || quiet;
+        this.today.hidden = !shown; this.root.classList.toggle('tg-no-today', !shown);
+        this.todayBody.classList.toggle('is-more', items.length > 4); this.todayBody.classList.toggle('is-off', quiet);
+        if (!items.length) {
+            if (quiet && this.todaySaid !== NOTHING_TODAY) this.todayList.replaceChildren(drawing('tg-today-off'), element('p', 'tg-today-note', NOTHING_TODAY));
+            else if (!quiet) this.todayList.replaceChildren();
+            this.todaySaid = quiet ? NOTHING_TODAY : ''; if (quiet) this.todayDate.textContent = dayText(today.day);
+            this.syncToday(); return;
+        }
         const top = this.todayDate.textContent === dayText(today.day) ? this.todayList.scrollTop : 0;
         this.todayDate.textContent = dayText(today.day);
         const pictures = items.map(entry => {
@@ -2456,6 +2469,6 @@
     };
     // The words and rules the native home shares with this one.
     Gallery.shared = Object.freeze({identity, who, everywhere, folderOf, folderName, artKey, artFocus, counted, hasBackdrop, coverText, heroText, rowText, emptyText,
-        broadcastText, dayText, bannerPicture, saveHomeSetting, searchable, showSearch, LINKS});
+        broadcastText, dayText, NOTHING_TODAY, bannerPicture, saveHomeSetting, searchable, showSearch, LINKS});
     window.TigerestHomeGallery = Gallery;
 }());

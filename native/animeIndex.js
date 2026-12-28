@@ -25,6 +25,7 @@
     const DAY_STARTS = 5;                   // the schedule's day runs 05:00 to 05:00
     const AIRING_WINDOW = 21;               // days since the newest episode aired
     const RUNNING_WINDOW = 200;             // days a broadcast without an end date is taken to run
+    const KEEPS_UP = 120;                   // days since anything in it was broadcast: a quarter, and the weeks before the next one begins
     const FOLLOWING_WINDOW = 90;            // days since the user last watched it
     const NEW_WINDOW = 14;                  // days an unwatched episode counts as new
     const VOTES = 50;                       // a Bangumi score with fewer votes is not shown
@@ -737,6 +738,10 @@
         return {week, entries, finished, later, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
     }
 
+    // Whether the library is one that new episodes come to: something of it is on the air, is about to begin or was
+    // broadcast not long ago, over the weeks between two quarters too. A shelf of old works has no days to look at.
+    const keepsUp = index => index.cards.some(card => card.airing || card.seasons.some(season => season.upcoming) || Boolean(card.lastAired) && daysBetween(index.clock.today, card.lastAired) <= KEEPS_UP);
+
     // ---- reading and keeping -----------------------------------------------------
     //
     // From here on the script talks to the server and to the device: it reads
@@ -1283,7 +1288,7 @@
         }
     }
 
-    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
+    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
         clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS, AnimeStore, instance: null};
     window._animeIndexPlugin = class extends AnimeStore {
         constructor(options) { super(options); window.TigerestAnimeIndex.instance = this; }

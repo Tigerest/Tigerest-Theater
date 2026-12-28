@@ -335,7 +335,7 @@ FocusScope {
                             property bool entered: true
                             readonly property bool begun: week.intro > index * 55
                             onBegunChanged: if (begun && !entered) { entered = true; flow.enter() }
-                            x: week.onDot(track.x + index * week.step); y: 10; width: week.columnWidth; height: flow.implicitHeight
+                            x: week.onDot(track.x + index * week.step); y: 10; width: week.columnWidth; height: Math.max(flow.implicitHeight, nobody.off ? nobody.height : 0)
                             visible: week.inView(index)
                             opacity: begun ? day && day.past ? .8 : 1 : 0
                             onHeightChanged: Qt.callLater(column.measure)
@@ -350,7 +350,19 @@ FocusScope {
                                 busy: week.busy
                                 delegate: ScheduleCard { day: column.index; week: week_.it }
                             }
-                            Label { visible: opacity > 0; opacity: column.day && !column.day.items.length ? 1 : 0; y: 18; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "没有"; font.pixelSize: week.letter; color: Theme.faint; Behavior on opacity { NumberAnimation { duration: Theme.time(260) } } }
+                            // Nothing on this day: who keeps its place.
+                            Item {
+                                id: nobody
+                                objectName: "schedule-off-" + column.index
+                                readonly property var off: column.day ? column.day.off || null : null
+                                property var said: ({})              // stands while it fades
+                                onOffChanged: if (off) said = off
+                                visible: opacity > 0; opacity: off ? 1 : 0
+                                y: 8; width: parent.width; height: y + words.y + words.implicitHeight + 6
+                                Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }
+                                Picture { id: figure; visible: !!nobody.said.art; width: Math.min(150, parent.width * .86); height: visible ? width * 4 / 3 : 0; x: Math.round((parent.width - width) / 2); source: visible ? "qrc:/web-client/extension/home-art/" + nobody.said.art + ".png" : ""; contain: true; mipmap: true }
+                                Label { id: words; y: figure.height + (figure.visible ? 8 : 10); width: parent.width; horizontalAlignment: Text.AlignHCenter; text: nobody.said.text || ""; font.pixelSize: week.letter; color: Theme.faint }
+                            }
                         }
                     }
                     // Now. It goes on a little every minute, from the last work towards the next.

@@ -16,7 +16,8 @@ FocusScope {
     readonly property real headHeight: phone ? 48 : 60
     readonly property real cell: phone ? 63 : Math.floor(scrolls ? Math.max(48, body.height * .222) : body.height / fits)
     readonly property bool reading: data_.state === "loading" || data_.state === undefined
-    readonly property real tall: headHeight + 10 + Math.min(reading ? fits : items.length || 1, scrolls ? 4.5 : fits) * 63      // on a phone: as high as it has to be
+    readonly property bool off: data_.state === "empty"
+    readonly property real tall: headHeight + 10 + (off ? 104 : Math.min(reading ? fits : items.length || 1, scrolls ? 4.5 : fits) * 63)      // on a phone: as high as it has to be
     readonly property bool hovered: over.hovered
     signal opened(var entry, Item art)
     signal menuWanted(var entry, Item line, point at)
@@ -25,6 +26,7 @@ FocusScope {
     // Not `items`: a handler runs before what is bound to its property is worked out again, so that would be what was told before.
     onData_Changed: {
         const rows = data_.items || [];
+        if (data_.state === "empty") nothing.said = data_.text || "";
         if (tappedKey) {
             at = rows.findIndex(row => row.key === tappedKey);
             if (at < 0) tappedKey = ""; else last = at;
@@ -122,6 +124,32 @@ FocusScope {
                     if (Ui.busy || Math.abs(left) < .4) { flick.contentY = to; stop(); return }
                     flick.contentY += left * (1 - Math.exp(-Math.min(frameTime, .05) * 13));
                 }
+            }
+        }
+        // Nothing today: who keeps the place. It is no button, and only the words are read out.
+        Item {
+            id: nothing
+            objectName: "today-off"
+            property string said: ""                // stands while it fades
+            readonly property real tallest: height - words.implicitHeight - 26
+            readonly property real wide: today.phone ? 128 : Math.min(320, width * .86, tallest * 4 / 3)
+            readonly property real start: today.phone ? (width - wide - 16 - words.implicitWidth) / 2 : (width - wide) / 2
+            anchors.fill: parent
+            visible: opacity > 0
+            opacity: today.off ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.time(260) } }
+            Picture {
+                id: figure
+                width: nothing.wide; height: width * .75
+                x: Math.round(nothing.start)
+                y: Math.round(today.phone ? (parent.height - height) / 2 : (parent.height - height - words.implicitHeight - 12) / 2 - 2)
+                source: nothing.said ? "qrc:/web-client/extension/home-art/today-off.png" : ""; contain: true; mipmap: true
+            }
+            Label {
+                id: words
+                x: today.phone ? figure.x + figure.width + 16 : Math.round((parent.width - implicitWidth) / 2)
+                y: today.phone ? Math.round((parent.height - implicitHeight) / 2) : figure.y + figure.height + 12
+                text: nothing.said; font.pixelSize: today.phone ? 14 : 15; color: Theme.muted
             }
         }
         // Being read.

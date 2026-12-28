@@ -340,7 +340,7 @@ test('home.start sends everything again', async () => {
     assert.ok(home.take().length > 5, 'away from the home a new page still gets what is known');
 });
 
-test('today: loading, then the entries with their words; gone when nothing airs', async () => {
+test('today: loading, then the entries with their words; when nothing airs it says so, and is gone in a library of old works', async () => {
     const entry = (id, name, extra = {}) => ({title: name, time: '25:30', timeTitle: '次日 01:30', number: 7, state: ['new', '已入库 · 还有 1 集没看'], card: {id, name, kind: 'series'}, season: {i: 0}, poster: {id, tag: 't'}, subjectId: '1', ...extra});
     const today = schedule([entry('a', '长夜微光'), entry('a', '长夜微光'), entry('m', '一部片', {number: 0, time: '', timeTitle: '', state: ['wait', '这周的还没入库'], card: {id: 'm', name: '一部片', kind: 'movie'}, poster: null}), entry('', '片库外', {card: null})]);
     const home = open({data: fixture(), today});
@@ -358,7 +358,9 @@ test('today: loading, then the entries with their words; gone when nothing airs'
     home.model.stop(); await home.model.start({}); await home.settle();
     assert.deepEqual(of(home.take(), 'home.today'), [], 'the panel stays on the way back');
     today.items = []; home.model.loadToday(home.model.generation); await home.settle();
-    assert.equal(last(home.take(), 'home.today').state, 'none');
+    assert.deepEqual(last(home.take(), 'home.today'), {state: 'empty', title: '今日放送', more: '整周', text: '今天没有更新', date: '12 月 23 日 · 周三', items: []});
+    today.keeps = false; home.model.loadToday(home.model.generation); await home.settle();
+    assert.equal(last(home.take(), 'home.today').state, 'none', 'a library of old works has no days');
     home.model.stop();
 });
 
@@ -381,6 +383,7 @@ function evening(start, {kept = new Map(), backend = 'up', lists = true} = {}) {
         works.subjects[show.subject] = {name: show.name, nameCn: show.name, platform: 'TV', date: show.first, eps: 24, tags: [], studios: [], directors: [], aliases: []};
         schedule.push({subject: show.subject, name: show.name, nameCn: show.name, broadcast: {start: show.first + show.hour, period: 'P7D'}, episodes: Array.from({length: 24}, (_, index) => ({sort: index + 1, airdate: airs(show, index + 1).slice(0, 10)}))});
     }
+    self.schedule = schedule;
     self.arrives = number => add(episode(shows[0], number, false), self.now);
     self.leaves = id => { self.items = self.items.filter(({item}) => item.Id !== id); };
     self.watched = id => { const one = self.items.find(({item}) => item.Id === id); one.marked = self.now; one.item = {...one.item, UserData: {Played: true, LastPlayedDate: iso(self.now)}}; };
@@ -388,6 +391,7 @@ function evening(start, {kept = new Map(), backend = 'up', lists = true} = {}) {
     async function fetch(address, {signal} = {}) {
         const url = new URL(address), query = Object.fromEntries(url.searchParams);
         if (url.host === 'backend.test') {
+            if (self.backend === 'down') throw new Error('offline');
             if (self.backend === 'hangs') return new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('timeout'))); });
             return answer({data: url.pathname.endsWith('/schedule') ? {quarter: query.quarter, items: schedule} : works});
         }
@@ -500,6 +504,25 @@ test('today: a backend that hangs. What was kept of this quarter stands after tw
     const bare = evening('2026-12-09T21:00', {kept: noon.kept, backend: 'hangs'});
     await bare.enter(5000); assert.deepEqual(bare.told(), ['loading']);
     bare.home.model.stop();
+});
+
+test('today: a day without a broadcast keeps the panel, in the week after the last one too; months later it is gone', async () => {
+    const monday = evening('2026-12-14T13:00');
+    await monday.enter(5000); assert.equal(monday.told().at(-1), 'empty | 12 月 14 日 · 周一');
+    await monday.later('2026-12-16T05:00'); await monday.pass(60e3);
+    assert.equal(monday.told().at(-1), 'ready | 12 月 16 日 · 周三 | 22:00 周三的剧 第 11 集 今天 22:00 播出');
+    monday.home.model.stop();
+    // The backend has nothing left for the quarter, and the library got its last episode in December.
+    for (const [day, state] of [['2027-01-04T13:00', 'empty | 1 月 4 日 · 周一'], ['2027-04-01T13:00', 'empty | 4 月 1 日 · 周四'], ['2027-06-01T13:00', 'none']]) {
+        const later = evening(day); later.schedule.length = 0;
+        await later.enter(5000); assert.equal(later.told().at(-1), state, day);
+        later.home.model.stop();
+    }
+    // Not known is not "nothing".
+    const hangs = evening('2026-12-14T13:00', {kept: monday.kept, backend: 'down'});
+    for (const value of monday.kept.values()) if (value && typeof value === 'object') delete value.schedule;
+    await hangs.enter(60e3); assert.ok(hangs.told().every(one => !one.startsWith('empty')));
+    hangs.home.model.stop();
 });
 
 test('today: what is told while the home is not in front is asked for on the way back, and a library is not read again and again', async () => {
