@@ -51,8 +51,8 @@ withBrowser(routes, async ({evaluate, call}) => {
     // ---- 整理首页 over the native page ----
     await evaluate('cover(true), true');
     assert.deepEqual((await evaluate(`ask('ui', {open: 'homeOrganize'})`)), {ok: true, result: {opened: true}});
-    const seen = selector => evaluate(`(() => { const node = document.querySelector('${selector}'), box = node?.getBoundingClientRect();
-        return node && {visible: node.checkVisibility({visibilityProperty: true}), hit: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), page: document.getElementById('mark').checkVisibility({visibilityProperty: true})}; })()`);
+    const seen = selector => evaluate(`until(() => document.querySelector('${selector}')?.getClientRects().length).then(() => new Promise(r => setTimeout(r, 60))).then(() => { const node = document.querySelector('${selector}'), box = node?.getBoundingClientRect();
+        return node && {visible: node.checkVisibility({visibilityProperty: true}), hit: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), page: document.getElementById('mark').checkVisibility({visibilityProperty: true})}; })`);
     assert.deepEqual(await evaluate(`new Promise(r => setTimeout(r, 60)).then(() => true)`), true);
     assert.deepEqual(await seen('.tg-organize'), {visible: true, hit: true, page: false}, 'the dialog shows while the page under it is hidden');
     assert.equal(await evaluate(`until(() => last('overlay')?.open === true && last('overlay').why)`), 'dialog');
