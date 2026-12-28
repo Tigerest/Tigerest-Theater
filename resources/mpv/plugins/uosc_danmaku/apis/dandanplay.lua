@@ -725,7 +725,8 @@ end
 
 local asked_online = {}
 
---通过输入源url获取弹幕库。chosen：用户刚刚自己添加的，不是自动加载。
+--通过输入源url获取弹幕库。chosen：用户刚刚自己添加的，不是自动加载；
+--"match"：在视频网站的搜索结果里选的，它就是这部影片的弹幕，不用再找。
 function add_danmaku_source(query, from_menu, chosen)
     from_menu = from_menu or false
     query = source_key(query)
@@ -744,7 +745,8 @@ function add_danmaku_source(query, from_menu, chosen)
     asked_online[query] = nil
     if opened then
         set_danmaku_button()
-        look_for_film_danmaku()
+        if COMMENTS ~= nil then show_danmaku_func() end   -- 关掉之前已经加载的
+        if chosen ~= "match" then look_for_film_danmaku() end
     end
     -- 找影片自己的弹幕时，添加过的来源多半已经一起问了。
     if not asked_online[query] then add_danmaku_source_online(query, from_menu) end

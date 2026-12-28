@@ -1833,6 +1833,27 @@ function cases.film_danmaku_after_a_dropped_file()
         -- Another one comes to danmaku that are on.
         s.messages['add-source-event'](query); s.advance(1)
         assert(inits == 1, 'Looked for again')
+
+        -- The film's own were loaded and then hidden: an address shows them at once, whatever it brings.
+        env.DANMAKU.sources['https://danmaku.example/1'] = {from = 'api_server', data = {{time = 1, type = 1, color = 255, size = 25, text = '一'}}}
+        env.load_danmaku(false)
+        s.messages['show_danmaku_keyboard'](); visible = false
+        assert(not env.ENABLED and s.props['user-data/uosc_danmaku/has-danmaku'] ~= true, 'Not hidden')
+        s.messages['add-source-event']('https://v.example.com/nothing'); s.advance(1)
+        assert(env.ENABLED and s.props['user-data/uosc_danmaku/has-danmaku'] == true, 'Switched on and not shown')
+        assert(inits == 1, 'Looked for although they are there')
+    end
+    -- Picked from the results of a video site: that is the film's match, and nothing else is looked for.
+    for _, chosen in ipairs({'match', true}) do
+        local s = sandbox(true, true)
+        local env, visible, inits = s.env, false, 0
+        env.get_danmaku_visibility = function() return visible end
+        env.set_danmaku_visibility = function(value) visible = value end
+        env.init = function() inits = inits + 1 end
+        s.emit('file-loaded'); s.advance(1)
+        env.add_danmaku_source('https://v.example.com/picked', true, chosen); s.advance(1)
+        assert(env.ENABLED and visible, 'Not switched on')
+        assert(inits == (chosen == 'match' and 0 or 1), 'Looked for ' .. inits .. ' times: ' .. tostring(chosen))
     end
 end
 -- What was added belongs to the film on the server: another quality or the address used away from home is another
@@ -1861,6 +1882,8 @@ function cases.added_sources_belong_to_the_film()
     assert(open('https://away.test/master.m3u8?b=1', 'S', '8') == '', 'Given to another film')
     assert(open('https://away.test/master.m3u8?b=1', 'T', '7') == '', 'Given to a film of another server')
     assert(open('https://away.test/master.m3u8', '', '') == '', 'Given to a film without a server')
+    -- Opened from the player's menu while the film's numbers still stand there.
+    assert(open('D:\\holiday.mkv', 'S', '7') == '', 'Given to a file of this computer')
     open('https://home.test/original.mkv', 'S', '7')
     env.remove_source_from_history('https://v.example.com/both')
     assert(open('https://home.test/original.mkv', 'S', '7') == 'new old', 'Not removed from both')

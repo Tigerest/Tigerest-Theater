@@ -1886,7 +1886,7 @@ window.TigerestSearchData = {
             // The first page of the visit is on show; the wall behind it comes in as from the schedule.
             this.due = '';
             this.seq = ++seqs;
-            this.send('schedule', {rev: this.rev, seq: this.seq, mine: state.mine, all: state.all, canAll: Boolean(index.enriched && model.answer), direct: Boolean(state.direct), title: scheduleName(index.enriched), quarter: quarterLabel(index.clock.today),
+            this.send('schedule', {rev: this.rev, seq: this.seq, mine: state.mine, all: state.all, canAll: Boolean(index.enriched && model.answer), direct: Boolean(state.direct), title: scheduleName(index.enriched), quarter: quarterLabel(week.week.find(day => day.today).day),
                 span: plainOf(texts.span), spanParts: said(texts.span).parts, summary: texts.summary.map(plainOf), summaryParts: texts.summary.map(parts => said(parts).parts), note: texts.note, mineTip: MINE, hint: '选中一部，这里显示它的资料', focus: chosen,
                 days: week.week.map((day, at) => ({name: A().WEEKDAYS[day.weekday], date: md(day.day), today: day.today, past: day.past, count: day.items.length + ' 部', items: day.items.map(entry => entry.at), off: off[at]})),
                 entries: week.entries.map(entry => ({title: entry.title, time: timeOf(entry), tip: entry.timeTitle, state: entry.state, mine: entry.mine, id: entry.card?.id || '', season: entry.season?.i || 0, poster: entry.poster ? [entry.poster.id, entry.poster.tag] : null,

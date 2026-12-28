@@ -293,9 +293,11 @@ local function set_danmaku_delay(dly, time, specific_source)
 end
 
 -- 添加过的来源记在哪个视频上。服务器上的影片记在服务器和条目的编号上：换清晰度、换成外网地址时播放地址会变，
--- 影片没有变。第二个是 3.4.0 和更早的写法（去掉参数的播放地址），只用来读和清理。
+-- 影片没有变。从播放器菜单里打开的本机文件不是那部影片，编号却还是上一部的，所以只认网络地址。
+-- 第二个是 3.4.0 和更早的写法（去掉参数的播放地址），只用来读和清理。
 local function source_records(path)
-    local address = is_protocol(path) and remove_query(path) or path
+    if not is_protocol(path) then return path end
+    local address = remove_query(path)
     local server = mp.get_property_native("user-data/tigerest/emby/server-id")
     local item = mp.get_property_native("user-data/tigerest/emby/item-id")
     if type(server) == "string" and server ~= "" and type(item) == "string" and item ~= "" then

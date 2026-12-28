@@ -331,7 +331,7 @@ class Watcher {
         const signal = () => { const set = new Set(); return {connect: f => set.add(f), emit: (...args) => set.forEach(f => f(...args))}; };
         Object.assign(this, {device, sent: [], states: [], places: [], asked: [], open: false, stopped: true, told: '', pos: 0});
         const player = this.player = {setPlaybackRate() {}, getDuration: async () => this.open ? 1440000 : 0, getPosition: async () => apple && !this.open ? this.start : this.pos,
-            pause() { self.asked.push('pause'); self.hold(true); }, play() { self.asked.push('play'); self.hold(false); },
+            pause() { self.asked.push('pause'); self.hold(true); }, play(...who) { assert.deepEqual(who, device === 'Windows' ? [] : ['room'], device); self.asked.push('play'); self.hold(false); },
             seekTo(ms) { self.asked.push('seek'); if (self.open && self.seekable) self.jump(ms); }};
         for (const name of ['onMetaData', 'updateDuration', 'positionUpdate', 'paused', 'playing', 'error']) player[name] = signal();
         if (!apple) player.getFilmPosition = async () => this.open ? this.pos : -1;
@@ -340,7 +340,7 @@ class Watcher {
         context.window = context;
         for (const name of ['watchTogetherClient', 'watchTogetherSync', 'watchTogether'])
             vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/' + name + '.js'), 'utf8'), context);
-        this.plugin = Object.assign(Object.create(context._watchTogetherPlugin.prototype), {notify() {}, connection: {wake() {}, connected: true,
+        this.plugin = Object.assign(Object.create(context._watchTogetherPlugin.prototype), {notify() {}, roomTimed() {}, ensureEntry() {}, render() {}, connection: {wake() {}, connected: true,
             status: report => { if (this.states.at(-1) !== report.state) { this.states.push(report.state); this.places.push(report.positionMs); } },
             room: {media: {itemId: 'item1', runTimeMs: 1440000}, playback: {revision: 3, serverTime: 0, rate: 1, waiting: null, lastAction: {type: 'seek'}, ...playback}},
             clock: {ready: true, rttMs: 0, toServer: v => v, toLocal: v => v}, command: (type, fields) => { this.sent.push(type + '@' + fields.positionMs); return new Promise(() => {}); }},
@@ -572,10 +572,25 @@ test('the room ends while an open film waits for it: the film goes on, one the v
         if (state === 'playing') { m.room({state, serverTime: m.world.time + 2000, lastAction: {type: 'play'}}); await m.run(500); assert.ok(m.stopped, label); }
         if (state === 'paused') { m.room({state, lastAction: {type: 'pause'}}); await m.run(500); }
         if (state === 'pausing') { m.room({state: 'playing', lastAction: {type: 'play'}}); await m.run(4000); assert.ok(!m.stopped, label); m.hold(true); await m.run(100); assert.equal(m.sent.length, 1, label); }
-        m.plugin.connection.room = null; m.plugin.sync.clearRoom(); await m.run(3000);
+        if (device === 'Android') { m.plugin.connection.leave = async () => {}; m.plugin.leave(); } else m.plugin.roomEvent('ended', {reason: 'closed'});
+        await m.run(3000);
         assert.equal(m.stopped, stopped, label);
         if (stopped) continue;
         m.hold(true); await m.run(12000); assert.ok(m.stopped, label + ': and is not started twice');
+    }
+});
+test('the room ends after its film was over: one that stopped on the way is not started', async () => {
+    for (const device of DEVICES) for (const how of ['ended', 'leave']) {
+        const m = new Watcher(device, {state: 'playing', positionMs: 600000});
+        m.plugin.connection.leave = async () => {};
+        m.load({start: 600000}); m.plugin.attach('item1'); await m.run(500); m.opens(); await m.run(5000);
+        // Away in the background until long after the end.
+        m.plugin.sync.suspend(true); m.hold(true); await m.run(900000);
+        m.plugin.sync.suspend(false); await m.run(3000);
+        assert.ok(m.stopped, device);
+        if (how === 'ended') m.plugin.roomEvent('ended', {reason: 'ended'}); else m.plugin.leave();
+        await m.run(3000);
+        assert.ok(m.stopped, `${device}, ${how}: started by itself`);
     }
 });
 test('a member that is not with the room does not make it wait for another stream', async () => {

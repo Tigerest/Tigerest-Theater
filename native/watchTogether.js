@@ -344,9 +344,9 @@
             } catch (_) { /* The room page shows errors when opened. */ }
         }
         reset() {
+            this.sync?.clearRoom();                // first: the room's clock goes with the connection
             this.connection?.dispose();
             this.connection = null;
-            this.sync?.clearRoom();
             this.roomTimed(false);
             this.close();
         }
@@ -372,7 +372,10 @@
             const player = window.api?.player;
             if (!player) return null;
             const plugin = this;
-            const controls = {pause: () => player.pause(), play: () => player.play(),
+            // On a phone or tablet the player hears that the room asks, not the viewer: during a call it is asked again
+            // and again, and says so once.
+            const mobile = !['Windows', 'macOS'].includes(platform());
+            const controls = {pause: () => player.pause(), play: () => mobile ? player.play('room') : player.play(),
                 seek: ms => player.seekTo(Math.round(ms)), setRate: rate => player.setPlaybackRate(rate)};
             // Desktop: a seek to a keyframe, which says where it landed.
             if (typeof player.seekToKeyframe === 'function' && player.keyframeSeekLanded)
@@ -442,8 +445,8 @@
             const room = this.connection?.room;
             if (type === 'ended') {
                 const text = endedText[data.reason];
+                this.sync?.clearRoom();            // first: the room's clock goes with the connection
                 this.connection = null;
-                this.sync?.clearRoom();
                 this.roomTimed(false);
                 this.launching = null;
                 if (text) this.notify(text);
@@ -986,8 +989,8 @@
         leave() {
             const connection = this.connection;
             if (!connection) return;
+            this.sync?.clearRoom();                // first: the room's clock goes with the connection
             this.connection = null;
-            this.sync?.clearRoom();
             connection.leave().catch(() => {});
             this.ensureEntry();
             this.render();

@@ -137,6 +137,7 @@ class PlaybackController(private val context: Context, private val settings: Set
         if (!granted) DiagnosticsLog.app.record("info","Audio focus refused, not playing")
         return granted
     }
+    private var noSoundSaid = false
     private fun sayNoSound() { main.post { if(!destroyed) (if(video) notice(NO_SOUND,4000) else message(NO_SOUND)) } }
     init {
         val config = File(context.filesDir,"mpv").apply { mkdirs() }
@@ -355,7 +356,8 @@ class PlaybackController(private val context: Context, private val settings: Set
                 sound.settled(); mediaSession.isActive = true
                 main.post { if(!destroyed && state.active && generation == state.generation) { visible(video); itemChanged(metadata.optJSONObject("metadata") ?: JSONObject()) } }
                 // Music may be a page's own theme song: nobody asked for that one.
-                if(wanted && !autoplay && video) sayNoSound()
+                noSoundSaid = wanted && !autoplay && video
+                if(noSoundSaid) sayNoSound()
                 emit("windowVisible",video); emit("onMetaData",metadata,url)
                 // A video waits until the view shown above has its surface. The file it
                 // replaces must not keep playing meanwhile.
@@ -364,7 +366,11 @@ class PlaybackController(private val context: Context, private val settings: Set
             }
             "stop" -> { if(state.active) recordEnd("info","stop requested by $source"); endTemporarySpeed(); resetItem(); surfaceGate.cancel(); val generation = state.generation; val active = state.end(generation); MPVLib.command(arrayOf("stop")); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false; main.post { if(!state.active && generation == state.generation) visible(false) }; emit("windowVisible",false); if(active){emit("canceled");emit("stopped")}; updateMediaSession(); return true }
             "pause" -> { endTemporarySpeed();pauseIntent++;sound.settled();setPaused(true) }
-            "play" -> if(!state.active || takeSound()) { sound.settled(); setPaused(false) } else { sayNoSound(); return false } // the room asks again later
+            "play" -> if(!state.active || takeSound()) { noSoundSaid = false; sound.settled(); setPaused(false) } else {
+                // "room": 一起看 asks, and asks again for as long as a call lasts. That is said once.
+                if(args.optString(0) != "room" || !noSoundSaid) sayNoSound()
+                noSoundSaid = true; return false
+            }
             // [text] or [text, ms]: watch-together notices last 1.5–16 s. Drawn natively, so HDR output shows them too.
             "showMessage" -> { val text = args.getString(0).take(200); val ms = PlaybackContract.noticeMillis(args.opt(1)); main.post { if(!destroyed) notice(text,ms) } }
             "seekTo" -> { clockEpoch++; MPVLib.command(arrayOf("seek",(args.getDouble(0)/1000.0).coerceAtLeast(0.0).toString(),"absolute+exact")) }

@@ -830,7 +830,22 @@ async function main() {
             assert.deepStrictEqual([question.text, question.confirmText], ['正在通话，挂断后再播放。', '重试']);
             assert.strictEqual(loads.length, before + 2, 'not asked for again');
         }
+        // The iPhone says so and then refuses the load: play() waits for the viewer's answer and follows it.
+        const given = player.load;
+        const refuse = times => { player.load = (...args) => { if (!times--) { player.load = given; return given(...args); } loads.push(args[0]); player.error.emit('正在通话，挂断后再播放'); args.at(-1)(false); return false; }; };
+        for (const times of [1, 3]) {
+            refuse(times);
+            const before = loads.length, questions = asked.length;
+            await failing.play({...options, playerStartPositionTicks: 600000000});
+            assert.deepStrictEqual([asked.length - questions, loads.length - before], [times, times + 1], 'refused ' + times + ' times');
+            assert.strictEqual(failing._sessionActive, true);
+        }
         answer = async () => { throw new Error('declined'); };
+        refuse(1);
+        const once = asked.length;
+        await assert.rejects(failing.play({...options, playerStartPositionTicks: 600000000}));
+        assert.strictEqual(asked.length, once + 1, 'asked twice');
+        player.load = given;
         // Everything else is offered a transcode as before.
         for (const [text, said] of [
             ['loading failed: HTTP error 404', /^服务器没有给出这个视频（HTTP 404）：服务器上找不到这个文件。要让服务器转码后再试一次吗？$/],

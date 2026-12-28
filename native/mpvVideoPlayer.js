@@ -437,11 +437,13 @@
 
             /**
              * @private
-             * @param e {Event} The event received from the `<video>` element
+             * Asks the viewer. The answer may be a second try: {retried: its play()}.
              */
-            this.onError = async (error) => {
-                if (this._errorHandling) return;
-                this._errorHandling = true;
+            this.onError = (error) => {
+                if (!this._errorHandling) { this._errorHandling = true; this._errorAnswer = this.handleError(error); }
+                return this._errorAnswer;
+            };
+            this.handleError = async (error) => {
                 window.TigerestWatch?.failed?.();
                 this.clearStartupTimer();
                 this.loading.hide();
@@ -470,7 +472,9 @@
                         // Another item may have been started, or this one ended, from elsewhere meanwhile.
                         if (this._sessionId === session && this._hasConnection && this._currentPlayOptions) {
                             this._retriedUrl = failure.later && !retried ? null : url;
-                            this.play(this._currentPlayOptions).catch(ex => console.error('[MPV] retry failed:', ex));
+                            const second = this.play(this._currentPlayOptions);
+                            second.catch(ex => console.error('[MPV] retry failed:', ex));
+                            return {retried: second};
                         }
                         return;
                     }
@@ -558,7 +562,9 @@
                 const elem = await this.createMediaElement(options);
                 return await this.setCurrentSrc(elem, options);
             } catch (error) {
-                await this.onError(error?.message || error);
+                // The player may have said already what is wrong, and the viewer is being asked: what comes of that counts.
+                const answer = await this.onError(error?.message || error);
+                if (answer?.retried) return answer.retried;
                 throw error;
             }
         }
