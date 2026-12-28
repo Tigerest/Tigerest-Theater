@@ -290,7 +290,8 @@ FocusScope {
         // whole stage may be out of sight here: then "visible" says no for every page.
         if (!last) for (const other of Object.values(pages)) if (other !== next) { moverOf(other).stop(); other.visible = false }
         turn(last, next, how, level(key) < level(before) || how === "back" ? -1 : 1);
-        fly(last, next, how, view, from);
+        // What is still on its way to a page that is left has nowhere to land.
+        if (!fly(last, next, how, view, from)) flyer.stop();
         if (next.enter) next.enter(how);
         // Behind the player or a window of the web page the new page is only the one that gets the keys later.
         if (stage.activeFocus) next.forceActiveFocus(Qt.OtherFocusReason);
@@ -343,13 +344,13 @@ FocusScope {
         }
     }
 
-    // The picture of the work goes with it, there and back.
+    // The picture of the work goes with it, there and back. false: there is none to go.
     function fly(last, next, how, view, from) {
-        if (Theme.motion !== Kit.Full || busy) return;
+        if (Theme.motion !== Kit.Full || busy) return false;
         const back = how === "back", workPage = back ? last : next, other = back ? next : last;
-        if (!workPage || !workPage.placeOf) return;
+        if (!workPage || !workPage.placeOf) return false;
         const work = workPage.view || ({}), id = back ? work.itemId : view.itemId, card = view.card || null;
-        if (!id) return;
+        if (!id) return false;
         let start = null, end = null, picture = "";
         const place = (page, id) => page && page.placeOf ? page.placeOf(id) : null;
         if (back) { start = place(workPage, id); end = place(other, id); picture = workPage.flyingPicture || "" }
@@ -357,19 +358,22 @@ FocusScope {
             start = card && card.from ? Kit.rectIn(card.from, inside) : from && from.rect ? Ui.fromWeb(from.rect) : place(other, id);
             end = place(next, id); picture = card ? card.picture : from ? from.picture : "";
         }
-        if (!start || !end || !picture || start.width < 20 || end.width < 20) return;
-        if (start.y > height || start.y + start.height < 0 || end.y > height || end.y + end.height < 0) return;
+        if (!start || !end || !picture || start.width < 20 || end.width < 20) return false;
+        if (start.y > height || start.y + start.height < 0 || end.y > height || end.y + end.height < 0) return false;
         const away = on => { for (const one of [last, next]) if (one && one.setAway) one.setAway(id, on) };
         const round = page => page && page.radiusOf ? page.radiusOf(id) : 12, look = page => page && page.lookOf ? page.lookOf(id) : null;
+        // One that only waits there for the page's own has arrived: the next begins at its card.
+        if (!back && flyer.t >= 1) flyer.stop();
         // Under the words of the page that comes; over everything on the way back, and first over the cards it leaves.
         flyer.way = back ? 2 : last === next ? 1 : 0;
         // On the way back both pages wait until it is drawn (a frame or two): the large picture of the one would show through the other.
         const both = back ? [moverOf(last), moverOf(next)] : [], on = () => { for (const one of both) if (one && one.paused) one.resume() };
         for (const one of both) one.pause();
         flyer.fly(picture, start, end, {ms: back ? Theme.flyBack : Theme.fly, radiusFrom: card && card.radius !== undefined ? card.radius : last === next ? 12 : round(last), radiusTo: round(next), lookFrom: back ? look(last) : card && card.look || null, lookTo: look(next),
-            aim: () => back ? place(other, id) : place(next, id), follows: back ? null : next, waits: back ? null : () => next.landed === false, land: !back ? next.flyingPicture || "" : end.width < end.height ? workPage.posterPicture || "" : "", starts: () => { away(true); on() }, done: () => { away(false); on() }});
+            aim: () => place(next, id), looks: () => ({look: look(next), radius: round(next)}), follows: back ? null : next, waits: back ? null : () => stage.page === next && next.landed === false, land: !back ? next.flyingPicture || "" : end.width < end.height ? workPage.posterPicture || "" : "", starts: () => { away(true); on() }, done: () => { away(false); on() }});
         // On the page that comes it is never seen before it lands; the other one keeps its own until this one is drawn.
         if (next !== last && next.setAway) next.setAway(id, true);
+        return true;
     }
 
     // Called through Ui.openItem: the page of the work comes at once, the web page follows.

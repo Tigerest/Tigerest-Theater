@@ -19,7 +19,9 @@ FocusScope {
     readonly property string ambient: now.pictures.ground || now.pictures.hero || now.pictures.poster
     readonly property string flyingPicture: hero.failed ? poster.source : hero.source || poster.source
     readonly property string posterPicture: cameFrom || now.pictures.poster
-    readonly property bool landed: hero.ready && hero.settled || hero.failed || hero.source.length === 0      // not while it still comes up out of the dark
+    // Not while it still comes up out of the dark. Out of sight nothing is drawn, and nothing would ever be whole.
+    readonly property Item large: drawn ? hero : poster
+    readonly property bool landed: !large.visible || large.complete || large.failed || large.source.length === 0
     property string cameFrom: ""                   // the poster it was opened from
     readonly property string itemId: view.itemId || ""
 
@@ -451,6 +453,8 @@ FocusScope {
     NumberAnimation { id: coming; target: page; property: "clock"; from: 0; to: page.whole; duration: page.whole; onFinished: page.swaps = false }
     function come() { if (busy) { coming.stop(); clock = whole } else coming.restart() }
     onBusyChanged: if (busy) { if (holds) { swap.stop(); holds = false; tell() } coming.stop(); clock = whole; gone = 0; slip = 0; swaps = false; if (leaving.running) { leaving.stop(); faded = current ? 0 : 1 } }
+    // The flight there is worked out before it enters: the large picture has to be where it will be seen.
+    function beforeEnter(how) { if (how !== "back") scroll.jumpTo(0) }
     function enter(how) {
         early = false; swaps = false;
         if (how === "back" && lostKeys) Qt.callLater(Ui.ringAgain, page);
@@ -587,15 +591,15 @@ FocusScope {
             shadeLeft: !page.wide ? Qt.vector4d(0, 0, 0, 0) : head.longName ? Qt.vector4d(.72, .3, .6, .86) : Qt.vector4d(.66, .16, .5, .62)
             shadeLowColor: "#080b10"; shadeLow: Qt.vector4d(-1.4, 1, .66, 1)
             // Once it lies there it comes a little closer, and gives way to the pointer.
-            readonly property bool settled: Theme.full && front && !page.busy && !page.swaps && page.clock >= page.whole
-            property real near: settled ? 1.024 : 1
-            Behavior on near { NumberAnimation { duration: Theme.time(settled ? 1600 : 0, "play"); easing.type: Easing.OutCubic } }
+            readonly property bool rests: Theme.full && front && !page.flown && !page.busy && !page.swaps && page.clock >= page.whole
+            property real near: rests ? 1.024 : 1
+            Behavior on near { NumberAnimation { duration: Theme.time(rests ? 1600 : 0, "play"); easing.type: Easing.OutCubic } }
             zoom: near; shift: Qt.point(page.leanX, page.leanY)
         }
         Large { id: heroA }
         Large { id: heroB }
     }
-    readonly property bool leans: over.hovered && Theme.full && !busy && !swaps && clock >= whole && over.point.position.y < back.y + heroHeight
+    readonly property bool leans: over.hovered && Theme.full && !flown && !busy && !swaps && clock >= whole && over.point.position.y < back.y + heroHeight
     property real leanX: leans ? (over.point.position.x / width - .5) * -.012 : 0
     property real leanY: leans ? (over.point.position.y / heroHeight - .5) * -.012 : 0
     Behavior on leanX { NumberAnimation { duration: Theme.time(700, "play"); easing.type: Easing.OutCubic } }
@@ -832,8 +836,9 @@ FocusScope {
         const found = card ? card.picture : null, rect = found ? Kit.rectIn(found, page) : null;
         return rect && rect.y + rect.height > Theme.bar && rect.y < height ? rect : null;
     }
+    property bool flown: false                     // its own picture is on its way here
     function setAway(id, away) {
-        if (id === itemId) { heroA.away = away && hero === heroA; heroB.away = away && hero === heroB; poster.away = away }
+        if (id === itemId) { flown = away; heroA.away = away && hero === heroA; heroB.away = away && hero === heroB; poster.away = away }
         if (pane.item && (rows[id] || !away)) pane.item.flow.setAway(id, away);
     }
     function lookOf(id) { return id !== itemId ? null : drawn ? {feather: hero.feather, shadeLeft: hero.shadeLeft, shadeLow: hero.shadeLow, focusPoint: hero.focusPoint, zoom: hero.zoom, opacity: back.opacity, shadow: 0} : {shadow: 1} }

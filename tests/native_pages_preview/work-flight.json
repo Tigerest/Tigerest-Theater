@@ -1,10 +1,15 @@
 [
  {"until": "page.episodes !== null && page.clock === 1000 && !flyer.flying", "ms": 9000}, {"wait": 300},
  {"eval": "(Ui.last.came = id => keyNow === 'work:' + id && pending === null && !flyer.flying && page.now.known && page.clock === 1000 && page.opacity === 1, Ui.last.poster = Qt.createQmlObject('import QtQuick; Item { x: 60; y: 300; width: 200; height: 300; z: -5 }', stage), Ui.last.open = id => { Ui.last.flown = ''; openItem({id: id, type: id === 'film' ? 'Movie' : 'Series', title: '海边的最后一班车', picture: 'sample:poster/' + id + '/x', from: Ui.last.poster}) }, 1)", "is": 1},
- {"eval": "(flyer.visibleChanged.connect(() => Ui.last.flown += flyer.visible ? '' : flyer.source.split('/')[0] + (flyer.settled ? ' whole' : ' fading') + (page.hero.source === flyer.source ? '' : ' of another')), 1)", "is": 1},
+ {"eval": "(flyer.fadesChanged.connect(() => { if (flyer.fades && flyer.fade > 0) Ui.last.flown += 'to ' + flyer.source.split('/')[0] + ', ' }), flyer.visibleChanged.connect(() => { if (!flyer.visible) Ui.last.flown += (page.hero.source === flyer.source ? 'the page has it' : 'the page has another') + (page.landed ? '' : ' not yet') }), 1)", "is": 1},
 
- {"eval": "Ui.last.open('film')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "sample:backdrop whole"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
- {"eval": "Ui.last.open('film')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "sample:backdrop whole"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
- {"eval": "Ui.last.open('other')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('other')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "sample:backdrop whole"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
- {"eval": "Ui.last.open('film')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "sample:backdrop whole"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300}
+ {"eval": "Ui.last.open('film')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "to sample:backdrop, the page has it"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
+ {"eval": "Ui.last.open('film')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "to sample:backdrop, the page has it"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
+ {"eval": "Ui.last.open('other')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('other')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "to sample:backdrop, the page has it"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
+ {"eval": "Ui.last.open('film')"}, {"until": "flyer.flying"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "Ui.last.flown", "is": "to sample:backdrop, the page has it"}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
+
+ {"eval": "Ui.last.open('film')"}, {"until": "Ui.last.came('film')", "ms": 9000}, {"eval": "(page.scroll.jumpTo(260), page.scroll.contentY > 200)", "is": true}, {"eval": "Ui.call('back')"}, {"until": "Ui.last.came('show')", "ms": 9000}, {"wait": 300},
+ {"eval": "(Ui.last.open('film'), page.scroll.contentY + ' ' + flyer.lookTo.opacity)", "is": "0 1"}, {"until": "Ui.last.came('film')", "ms": 9000},
+
+ {"eval": "(flyer.fly('sample:poster/film/x', Qt.rect(60, 300, 200, 300), Qt.rect(400, 0, 1200, 600), {ms: 900, waits: () => true}), flyer.flying)", "is": true}, {"eval": "Ui.call('back')"}, {"until": "keyNow", "is": "work:show"}, {"eval": "flyer.flying", "is": false}
 ]
