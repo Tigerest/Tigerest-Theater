@@ -1299,6 +1299,18 @@ test('the room pauses while a member is on the phone: its player is told, and do
     assert.equal(room.playback.state, 'playing');
 });
 
+test('a film the room left during a call is asked for as seldom as before', () => {
+    const world = new World(), room = new Room(world), a = playingRoom(world, room); playingRoom(world, room, {id: 'b'});
+    world.run(5000);
+    a.player.refuses = true; a.player.pause(); world.run(2000);
+    room.start(); world.run(5000);
+    a.sync.clearRoom();
+    const asked = a.player.log.length;
+    world.run(60000);
+    const plays = a.player.log.slice(asked).filter(x => x === 'play').length;
+    assert.ok(plays >= 5 && plays <= 7, 'asked ' + plays + ' times in a minute');
+});
+
 test('what happens in the room during a call does not keep the film from going on after it', () => {
     const seek = (a, b) => b.sync.userSeek ? b.sync.userSeek(60000) : b.player.userSeek(60000, false);
     const pauses = (a, b, world) => { b.player.pause(); world.run(3000); b.player.play(); };

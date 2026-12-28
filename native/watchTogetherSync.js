@@ -495,7 +495,11 @@
             const now = this.now();
             this.controlAt = now;
             const playback = this.room?.playback;
-            if (!playback && this.alone && this.local.pos !== null) { this.alone = false; if (!this.suspended && !this.local.failed) this.playPlayer(); }
+            // A refused film is asked again when its time comes, not with every round of this loop.
+            if (!playback && this.alone && this.local.pos !== null && (this.suspended || this.refused <= now)) {
+                this.alone = false;
+                if (!this.suspended && !this.local.failed) this.playPlayer();
+            }
             if (!playback || !this.attached || this.suspended || this.local.failed) return this.publish();
             if (this.local.pos === null) {
                 // The room says when its film starts, also for one that was
