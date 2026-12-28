@@ -228,6 +228,18 @@ public struct AnimeClock: Sendable {
     }
 }
 
+public extension AnimeClock {
+    /// The day the schedule is on: it begins at five in the morning, so a show at 00:30 belongs to the evening before.
+    var scheduleDay: String { local(now - Double(AnimeSlot.dayStarts) * AnimeDays.hour).day }
+    /// The quarter the schedule is in, as the backend names it: 2026-10. It begins with the schedule's day, as in animeIndex.js.
+    var quarter: String {
+        let month = AnimeText.number(AnimeText.slice(scheduleDay, 5, 7))
+        return AnimeText.slice(scheduleDay, 0, 4) + "-" + AnimeText.pad(Int((((month.isFinite ? month : 1) - 1) / 3).rounded(.down)) * 3 + 1)
+    }
+    /// Neither midnight nor the start of the schedule's day lies between the two.
+    func isSameDay(as other: AnimeClock) -> Bool { today == other.today && scheduleDay == other.scheduleDay }
+}
+
 /// A quarter of the anime calendar. A show that starts in the last days of
 /// March, June, September or December belongs to the quarter that follows.
 public struct AnimeQuarter: Sendable, Equatable {

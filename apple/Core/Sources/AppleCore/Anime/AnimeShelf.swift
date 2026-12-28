@@ -182,9 +182,7 @@ public actor AnimeBackend {
     /// This quarter's broadcasts as the backend lists them; the kept answer
     /// while it is fresh or the backend does not answer, else nil.
     public func schedule(clock: AnimeClock) async -> AnimeSchedule? {
-        // The quarter begins with the schedule's day, at five: in the night before, the list is still of the evening's broadcasts.
-        let today = clock.local(clock.now - Double(AnimeSlot.dayStarts) * AnimeDays.hour).day, month = AnimeText.number(AnimeText.slice(today, 5, 7))
-        let quarter = AnimeText.slice(today, 0, 4) + "-" + AnimeText.pad(Int((((month.isFinite ? month : 1) - 1) / 3).rounded(.down)) * 3 + 1)
+        let quarter = clock.quarter
         if schedules[quarter] == nil, let kept = store?.read(AnimeScheduleRecord.self, .schedule(quarter))?.record { schedules[quarter] = kept }
         let kept = schedules[quarter]
         if let kept, ms - kept.at < Self.scheduleTTL { return kept.schedule }
@@ -342,6 +340,14 @@ public actor AnimeShelf {
         index = AnimeIndex(library: library, works: works, clock: AnimeClock(now: now(), zone: zone))
         error = ""
         emit()
+    }
+
+    /// The app stayed on a page over midnight, or over the hour at which the schedule's day begins: the index is built again,
+    /// or the table would show yesterday as today. As turned() in wallModel.js.
+    @discardableResult public func turned() async -> Bool {
+        guard let index, rows != nil, !stopped, !index.clock.isSameDay(as: AnimeClock(now: now(), zone: zone)) else { return false }
+        await rebuild()
+        return true
     }
 
     /// Ask the backend, off to the side: the wall does not wait for it.

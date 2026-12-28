@@ -48,7 +48,7 @@ import XCTest
         season("cs2", of: "c", 2, premiere: "2025-10-02", count: 12, watched: 0)
         return lists
     }
-    private static func index(works: AnimeWorks? = nil, complete: Bool = true) -> AnimeIndex {
+    private static func index(works: AnimeWorks? = nil, complete: Bool = true, now: Date = now) -> AnimeIndex {
         var lists = lists()
         lists.complete = complete
         return AnimeIndex(library: AnimeLibrary(id: "lib", name: "番剧", type: "tvshows", lists: lists), works: works, clock: AnimeClock(now: now, zone: zone))
@@ -327,6 +327,32 @@ import XCTest
         XCTAssertEqual(wall.schedulePage.summary, "片库里正在放送 1 部 · 我在追 1 部", "the quarter's list has not been asked for: the table is still the library's own")
     }
 
+    /// The table stays open over the last night of the quarter: at five the new quarter's list is asked for, and the old one is gone.
+    func testTheTableOfTheNewQuarterIsAskedForWhenTheDayTurns() async throws {
+        let session = QuarterBackend.session()
+        let backend = AnimeBackend(client: AnimeMetadataClient(embyAddress: "https://emby.test/emby/", urlSession: session), store: nil)
+        let source = TVAnimeIndexSource(name: "番剧", kind: .series, shelf: nil, backend: backend, tables: nil) { _, _, _ in nil }, wall = TVAnimeWallModel(source: source)
+        func settled(_ quarters: [String]) async throws {
+            for _ in 0..<200 where QuarterBackend.asked != quarters || wall.schedulePage.quarters.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(QuarterBackend.asked, quarters)
+        }
+        func show(_ time: String) throws { source.show(Self.index(works: Self.works(), now: try Date(time, strategy: .iso8601))) }
+        try show("2026-12-31T14:00:00Z")                 // 22:00 in Shanghai
+        wall.openSchedule()
+        try await settled(["2026-10"])
+        XCTAssertEqual(wall.schedulePage.quarters.map(\.id), ["2026-10"])
+        XCTAssertEqual(wall.schedulePage.days.first(where: \.today)?.date, "12/31")
+        try show("2026-12-31T16:30:00Z")                 // 00:30: the evening goes on
+        try await Task.sleep(for: .milliseconds(100))
+        try await settled(["2026-10"])
+        XCTAssertEqual(wall.schedulePage.days.first(where: \.today)?.date, "12/31")
+        try show("2026-12-31T21:00:00Z")                 // 05:00
+        XCTAssertEqual(wall.schedulePage.days.first(where: \.today)?.date, "1/1")
+        XCTAssertTrue(wall.schedulePage.quarters.isEmpty, "the old quarter's list under the new day")
+        try await settled(["2026-10", "2027-01"])
+        XCTAssertEqual(wall.schedulePage.quarters.map(\.id), ["2027-01"])
+    }
+
     func testALibraryThatCannotBeReadGivesThePageBack() {
         let source = source(), wall = TVAnimeWallModel(source: source)
         var failed = 0
@@ -344,4 +370,27 @@ import XCTest
         XCTAssertEqual(kept.cards.count, 3)
         XCTAssertEqual(failed, 1)
     }
+}
+
+/// Answers every question for a quarter's broadcasts with an empty list of it, and remembers which were asked for.
+private final class QuarterBackend: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var quarters: [String] = []
+    static var asked: [String] { lock.withLock { quarters } }
+    static func session() -> URLSession {
+        lock.withLock { quarters = [] }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [QuarterBackend.self]
+        return URLSession(configuration: configuration)
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let quarter = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "quarter" }?.value ?? ""
+        Self.lock.withLock { Self.quarters.append(quarter) }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [:])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"data":{"quarter":"\#(quarter)","items":[]}}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

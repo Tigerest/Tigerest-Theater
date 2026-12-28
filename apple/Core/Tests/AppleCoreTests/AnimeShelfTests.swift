@@ -571,6 +571,32 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         #expect(asked.all.count == 4)
     }
 
+    /// The app stays on the page overnight: at midnight and at five the week is another one, and in between nothing is built.
+    @Test func theDayTurnsWhileThePageStaysOpen() async throws {
+        let world = World(), shelf = world.shelf()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        #expect(await shelf.turned() == false)
+        await shelf.start()
+        // Wednesday 9 December 2026, 20:40 in Shanghai.
+        let evening = try #require(await wait(shelf) { $0.index != nil && !$0.busy }?.index)
+        #expect(evening.week(nil).days.first(where: \.today)?.day == "2026-12-09")
+        #expect(await shelf.turned() == false)
+        world.clock.advance(3 * 3600)                    // 23:40
+        #expect(await shelf.turned() == false)
+        world.clock.advance(3600)                        // 00:40: still the evening's broadcasts
+        #expect(await shelf.turned() == true)
+        #expect(await shelf.turned() == false)
+        let night = try #require(await wait(shelf) { $0.index != nil }?.index)
+        #expect(night.clock.today == "2026-12-10" && night.week(nil).days.first(where: \.today)?.day == "2026-12-09")
+        world.clock.advance(5 * 3600)                    // 05:40
+        #expect(await shelf.turned() == true)
+        let morning = try #require(await wait(shelf) { $0.index != nil }?.index)
+        #expect(morning.week(nil).days.first(where: \.today)?.day == "2026-12-10")
+        await shelf.stop()
+        world.clock.advance(86_400)
+        #expect(await shelf.turned() == false)
+    }
+
     @Test func aShelfThatWasStoppedTellsNothingMore() async throws {
         let world = World(), shelf = world.shelf()
         defer { try? FileManager.default.removeItem(at: world.root) }

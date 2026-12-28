@@ -22,6 +22,9 @@ import Foundation
     private var answer: AnimeSchedule?
     private var following: Task<Void, Never>?
     private var reading: Task<Void, Never>?
+    private var turning: Task<Void, Never>?
+    /// The table was opened: a list that belongs to it is asked for again when the day turns.
+    private var scheduled = false
 
     /// `shelf`: nil in tests, which hand an index over with `show`.
     init(name: String, kind: AnimeLibraryKind, shelf: AnimeShelf?, backend: AnimeBackend?, tables: SearchTables?, image: @escaping (String, String, Int) -> URL?) {
@@ -38,22 +41,34 @@ import Foundation
             }
         }
         reading = Task { await shelf.start() }
+        // The page may stay open for days. An app that slept meanwhile looks as soon as it is awake: the wait is over by then.
+        turning = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { await shelf.turned() }
+            }
+        }
     }
     /// The page is gone, the user signed out, or the wall was switched off.
     func stop() {
-        following?.cancel(); reading?.cancel()
-        following = nil; reading = nil
+        following?.cancel(); reading?.cancel(); turning?.cancel()
+        following = nil; reading = nil; turning = nil
         if let shelf { Task { await shelf.stop() } }
     }
     /// Back on the wall: what was watched in the meantime shows.
     func revisit() {
         guard let shelf else { return }
-        Task { await shelf.refresh() }
+        Task { await shelf.turned(); await shelf.refresh() }
     }
 
     /// A newer index, or word that the library could not be read.
     func show(_ index: AnimeIndex?, error: String = "") {
         if let index {
+            if scheduled, self.index?.clock.isSameDay(as: index.clock) == false {
+                // The list of the quarter before does not belong under the new one's name.
+                if answer?.quarter != index.clock.quarter { answer = nil }
+                Task { await prepareSchedule() }
+            }
             self.index = index
             titles = Self.titles(of: index, tables)
             load = .ready
@@ -305,8 +320,11 @@ import Foundation
 
     /// The backend's list of the quarter, asked for when the table opens.
     func prepareSchedule() async {
+        scheduled = true
         guard let backend, let index, index.enriched else { return }
         let fresh = await backend.schedule(clock: index.clock)
+        // The day turned while the answer was under way: that one is asked for by itself.
+        guard self.index?.clock.quarter == index.clock.quarter else { return }
         if fresh != answer { answer = fresh; changed?() }
     }
 
