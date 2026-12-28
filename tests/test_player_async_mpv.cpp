@@ -427,8 +427,8 @@ private slots:
       QTRY_VERIFY(alone.player.m_profileRequests.isEmpty() && alone.player.m_profileResets.isEmpty());
       for (const QString& key : keys)
         fresh[profile][key] = alone.controller->getProperty(key).toString();
-      QCOMPARE(fresh[profile]["hdr-peak-percentile"].toDouble(), 99.995);
-      QCOMPARE(fresh[profile]["hdr-contrast-recovery"].toDouble(), 0.3);
+      QCOMPARE(fresh[profile]["hdr-peak-percentile"].toFloat(), 99.995f);
+      QCOMPARE(fresh[profile]["hdr-contrast-recovery"].toFloat(), 0.3f);
     }
     QVERIFY(use("tigerest-default"));
     QCOMPARE(mpv.controller->getProperty("glsl-shaders").toList().size(), 3);
@@ -439,10 +439,9 @@ private slots:
       expected[key] = mpv.controller->getProperty("option-info/" + key + "/default-value").toString();
     for (const char* key : {"scale", "cscale", "dscale"})
       expected[key] = "bilinear";
-    for (const char* key : {"sigmoid-upscaling", "linear-downscaling"})
+    for (const char* key : {"sigmoid-upscaling", "linear-downscaling", "hdr-compute-peak"})
       expected[key] = "false";
-    expected["hdr-compute-peak"] = "no";
-    expected["target-colorspace-hint"] = "yes";
+    expected["target-colorspace-hint"] = "true";
     QTRY_COMPARE(values(), expected);
     for (const char* profile : {"tigerest-default", "tigerest-original", "tigerest-liveaction", "tigerest-original", "tigerest-aggressive-test", "tigerest-default"})
     {
