@@ -83,8 +83,7 @@ const {connect,run,delay,ownDanmakuServer}=require('./cdp.cjs');
   if(c){
    await c.evaluate('api?.player.stop().then(()=>api.player.setWebPlaylist([],""))').catch(()=>{});await restoreDanmaku?.(c);
    if(originalUrl){
-    await c.call('Page.navigate',{url:originalUrl}).catch(()=>{});
-    await c.call('Page.reload',{ignoreCache:true}).catch(()=>{});
+    await c.call('Page.navigate',{url:originalUrl}).catch(()=>{}); // no reload after it: that would call it off
     restored=false;
     for(let i=0;i<100;i++){try{if(await c.evaluate('!!window.api && document.readyState==="complete" && !window.__selectedEpisode && !location.pathname.includes("playback-controls-fixture")')){restored=true;break;}}catch{c.close();c=await connect().catch(()=>c);}await delay(100);}
    }
