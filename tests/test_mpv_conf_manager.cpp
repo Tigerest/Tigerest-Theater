@@ -53,7 +53,7 @@ private:
 void TestMpvConfManager::initTestCase()
 {
   QVERIFY(m_root.isValid());
-  QCoreApplication::setApplicationVersion("3.4.1");
+  QCoreApplication::setApplicationVersion("3.5.0");
   Paths::setConfigDir(m_root.path());
   Paths::setCacheDir(m_root.filePath("cache"));
   ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("mpv.conf manager test"));

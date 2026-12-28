@@ -31,7 +31,7 @@ test('a new or previously visited server reads the current home layout before re
     await open('a');
 });
 
-test('native page choice follows the host after switching servers, including pre-3.4.1 snapshots', async () => {
+test('native page choice follows the host after switching servers, including pre-3.5.0 snapshots', async () => {
     const shell = fs.readFileSync(__dirname + '/../native/nativeshell.js', 'utf8');
     const bootstrap = shell.slice(shell.indexOf('let rawSettings ='), shell.indexOf('window.initCompleted = new Promise'));
     for (const stale of [{}, {nativePages: false}]) {

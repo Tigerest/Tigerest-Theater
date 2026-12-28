@@ -19,7 +19,7 @@
 
 账户和密码在 Xcode／设备上自行输入，不需要写进源码。个人签名配置保持本地，不提交或附加到发行包。
 
-### 3.4.1 的 Qt Quick 页面
+### 3.5.0 的 Qt Quick 页面
 
 iPhone 和 iPad 共用一个目标。请在 Mac 准备 Xcode 27、Python 3.9 以上、CMake 3.22 以上、Qt 6.9.3 静态 iOS 工具包和同版本 macOS 工具。Qt 需要包含 Quick、Quick Templates、QmlModels、QmlWorkerScript 和 Gui 的私有头文件。第一次构建还需要 SwiftPM 能解析固定版本的 MPVKit 及其二进制依赖。
 
