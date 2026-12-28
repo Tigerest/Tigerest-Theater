@@ -526,7 +526,7 @@ extension WebHostTests {
         XCTAssertFalse(label.contains("原生出错"), label)
     }
 
-    /// 3.4.1: a film left before its first picture, or asked for in another quality by then, keeps its place;
+    /// 3.5.0: a film left before its first picture, or asked for in another quality by then, keeps its place;
     /// the first place that is reported is the one it goes on from, or Jellyfin would skip an intro too early.
     @MainActor func testAHalfWatchedFilmKeepsItsPlaceBeforeThePicture() {
         var (app, status) = openSlowServer("看了一半，服务器很慢")
@@ -563,7 +563,7 @@ extension WebHostTests {
         return status.label
     }
 
-    /// 3.4.1: a film refused because of a phone call is asked about once at a time, and may be tried as often as the viewer likes.
+    /// 3.5.0: a film refused because of a phone call is asked about once at a time, and may be tried as often as the viewer likes.
     @MainActor func testAFilmRefusedDuringACallCanBeTriedAgain() {
         let (app, status) = openSlowServer("通话中打开，重试两次", calls: "11")
         Thread.sleep(forTimeInterval: 3)
@@ -795,7 +795,7 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["暂时无法打开媒体库"].waitForExistence(timeout: 10), "a page that ends again and again is told")
     }
 
-    /// 3.4.1: the native pages reach the edges of the screen, the web page above them begins at the safe area.
+    /// 3.5.0: the native pages reach the edges of the screen, the web page above them begins at the safe area.
     /// What one tells the other of places on the screen (the tour's light, menus) must fit all the same.
     @MainActor func testPlacesOfTheNativePagesFitTheWebPage() {
         let app = openQueueFixture("验证原生位置")
@@ -846,7 +846,7 @@ extension WebHostTests {
         XCTAssertTrue(own.waitForExistence(timeout: 5))
     }
 
-    /// 3.4.1: what QML let go of was never deleted without a loop of Qt's own, so the last account's
+    /// 3.5.0: what QML let go of was never deleted without a loop of Qt's own, so the last account's
     /// page stayed drawn under the next one, one more with every page load.
     @MainActor func testAPageThatHasGoneLeavesNothingOnTheNativeStage() {
         let app = openQueueFixture("验证原生页面重载")
@@ -867,7 +867,7 @@ extension WebHostTests {
         XCTAssertLessThanOrEqual(after, before + 5, "\(held)")
     }
 
-    /// 3.4.1: the bar opens lists as on Android; the server's own subtitles are among them, the choice is
+    /// 3.5.0: the bar opens lists as on Android; the server's own subtitles are among them, the choice is
     /// asked of the page, and the client's settings open over the paused video and give it back.
     /// The client's page of the settings, opened over the video that plays. A phone's settings open on the
     /// page of the video there and have no way to the others.

@@ -8,7 +8,7 @@ public struct DownloadOwners: Equatable, Sendable {
     public private(set) var current: String
     /// Every name of this viewer that a record is known to have.
     public private(set) var all: Set<String>
-    /// `stored`: what `stored` gave the last time, or the one name that was kept before 3.4.1.
+    /// `stored`: what `stored` gave the last time, or the one name that was kept before 3.5.0.
     public init(stored: String) {
         let lines = stored.split(separator: "\n").map(String.init)
         current = lines.first ?? ""; all = Set(lines).union([current])
