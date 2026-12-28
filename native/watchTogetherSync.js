@@ -141,7 +141,7 @@
             this.room = null;
             this.intent = null;
             this.hold = null;
-            this.setRate(1000);
+            if (this.attached) this.setRate(1000);             // what plays otherwise keeps the viewer's own speed
             this.cancelStart();
             if (now) this.playPlayer();
         }
@@ -211,7 +211,7 @@
             this.local.paused = this.local.starting = this.local.failed = false;
             this.local.advanceAt = this.now();
             // It could not play before, which says nothing about how it keeps up.
-            if (this.refused) { this.refused = this.restUntil = this.holdTries = 0; this.behind = []; }
+            if (this.refused) { this.refused = this.restUntil = this.holdTries = 0; this.behind = []; this.alone = false; }
             if (!this.attached) return;
             if (this.expect.play > this.now()) { this.expect.play = 0; this.publish(); return; }
             // Buffering finishing re-sends "playing" without a pause before it.
@@ -426,6 +426,14 @@
         // it is one that will start, not a paused one.
         pausePlayer() {
             const now = this.now();
+            // During a call it stands already, but means to go on after it: it has to hear that the room has stopped. Not of
+            // a seek or somebody's slow film: the room is back from that before the call is over.
+            if (this.refused && this.local.paused !== false && this.room?.playback?.state === 'paused') {
+                this.refused = 0;
+                this.timers.clearTimeout(this.refusedTimer);
+                this.player.pause();
+                return;
+            }
             // The word that it plays may be on its way at this moment.
             if (this.local.starting) this.expect.play = Math.max(this.expect.play, now + 1000);
             if ((this.local.paused === true || this.expect.pause > now) && this.expect.play <= now) return;
@@ -451,6 +459,8 @@
             this.local.starting = false;
             if (!this.refused) this.log('watch player may not play now, asks again every ' + REFUSED_MS / 1000 + ' s');
             this.refused = this.now() + REFUSED_MS;
+            // The room is over: control() has nobody else's word for it that this film is to play.
+            if (!this.room) this.alone = true;
             this.timers.clearTimeout(this.refusedTimer);
             this.refusedTimer = this.timers.setTimeout(() => { if (this.refused) this.control(); }, REFUSED_MS + 50);
             this.publish();
@@ -485,7 +495,11 @@
             const now = this.now();
             this.controlAt = now;
             const playback = this.room?.playback;
-            if (!playback && this.alone && this.local.pos !== null) { this.alone = false; if (!this.suspended && !this.local.failed) this.playPlayer(); }
+            // A refused film is asked again when its time comes, not with every round of this loop.
+            if (!playback && this.alone && this.local.pos !== null && (this.suspended || this.refused <= now)) {
+                this.alone = false;
+                if (!this.suspended && !this.local.failed) this.playPlayer();
+            }
             if (!playback || !this.attached || this.suspended || this.local.failed) return this.publish();
             if (this.local.pos === null) {
                 // The room says when its film starts, also for one that was

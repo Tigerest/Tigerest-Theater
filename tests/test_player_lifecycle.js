@@ -866,10 +866,25 @@ async function main() {
             await settle();
             assert.deepStrictEqual([stops() - stopped1, loads.length - tried, old.done], [1, 0, undefined]);
         }
+        // The word of the first load comes when it is being tried again: it is no failure of the second try.
+        {
+            let late;
+            answer = async () => {};
+            once = asked.length;
+            player.load = (...args) => { player.load = given; late = args.at(-1); loads.push(args[0]); player.error.emit('正在通话，挂断后再播放'); return false; };
+            const old = pendingPlay();
+            await settle();
+            late(false);
+            await settle(); await settle();
+            assert.deepStrictEqual([asked.length - once, failing._sessionActive, old.done], [1, true, 'played']);
+            answer = async () => { throw new Error('declined'); };
+        }
         // Jellyfin hears of no stop while it changes the stream of what plays: play() answers first. Also after a second
-        // try, and not for a film that begins.
+        // try, and where music was played before the film (it would go on taking that player for the current one), but not
+        // for a film that begins by itself.
         context.window.TigerestServer = {isJellyfin: () => true};
-        for (const [change, tries, transcoded] of [[true, 1], [true, 2], [false, 1], [true, 1, true], [false, 1]]) {
+        for (const [change, tries, transcoded, music] of [[true, 1], [true, 2], [false, 1], [true, 1, true], [false, 1], [false, 1, false, true]]) {
+            failing.playbackManager = music ? {_currentPlayer: {currentSrc: () => null}} : undefined;
             if (change) { answer = null; await failing.play({...options, playerStartPositionTicks: 0}); player.playing.emit(); }
             // It breaks off, and the viewer takes the transcode: that is another stream of the same film too.
             if (transcoded) { answer = async () => {}; player.error.emit('loading failed: HTTP error 500'); await settle(); }
@@ -882,29 +897,30 @@ async function main() {
             await settle(); await settle();
             for (const [id, run] of [...timers]) if (timerDelays.get(id) === undefined) { timers.delete(id); run(); }
             await settle();
-            assert.deepStrictEqual([one.done, heard, changing], change ? ['played', false, false] : [undefined, null, false], JSON.stringify([change, tries]));
+            assert.deepStrictEqual([one.done, heard, changing], change || music ? ['played', false, false] : [undefined, null, false], JSON.stringify([change, tries, music]));
             const last = triggered.slice(hear).filter(event => event.name === 'stopped');
             assert.deepStrictEqual([last.length, last.at(-1).args[0].playNext], [1, false]);
             player.load = given;
         }
-        // The question stays while music is started from elsewhere, which takes the video player down: neither answer
-        // touches what plays now.
-        const music = {name: 'music'};
-        for (const [before, current, down, ended] of [[undefined, music, true, 0], [undefined, music, false, 0], [music, music, false, 1], [undefined, undefined, true, 1]]) for (const yes of [true, false]) {
-            if (yes && !down) continue;                    // tried again: it plays
+        // The question stays while music is started from elsewhere, which takes the video player down: no answer touches
+        // what plays now, neither its queue nor by a film that plays beside it.
+        const song = {currentSrc: () => 'song'}, over = {currentSrc: () => null};
+        for (const [before, current, down, ended] of [[undefined, song, true, 0], [undefined, song, false, 0], [song, song, false, 0], [over, over, false, 1], [undefined, undefined, true, 1]])
+        for (const [yes, text] of [[true, 'Timeout was reached'], [false, 'Timeout was reached'], [true, 'HTTP error 500']]) {
+            if (yes && ended && (!down || /500/.test(text))) continue;   // tried again: it plays
             let say;
             answer = null;
             failing.playbackManager = {_currentPlayer: before, _playNextAfterEnded: true};
             await failing.play({...options, playerStartPositionTicks: 0});
             answer = () => new Promise((resolve, reject) => { say = () => yes ? resolve() : reject(new Error('declined')); });
-            player.error.emit('loading failed: Timeout was reached');
+            player.error.emit('loading failed: ' + text);
             await settle();
-            const count = stops();
+            const count = stops(), told = errors(), opened = loads.length;
             if (down) await failing.stop(true);
             failing.playbackManager._currentPlayer = current;
             say();
             await settle();
-            assert.deepStrictEqual([stops() - count, failing.playbackManager._playNextAfterEnded], [ended, !ended], JSON.stringify([before, current, down, yes]));
+            assert.deepStrictEqual([stops() - count, failing.playbackManager._playNextAfterEnded, errors() - told, loads.length - opened], [ended, !ended, 0, 0], JSON.stringify([before?.currentSrc(), current?.currentSrc(), down, yes, text]));
             failing.playbackManager = undefined;
         }
         delete context.window.TigerestServer;

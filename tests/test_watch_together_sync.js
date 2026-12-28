@@ -1272,6 +1272,85 @@ test('a member on the phone is neither slow nor behind: it is asked again quietl
     }
 });
 
+test('the room pauses while a member is on the phone: its player is told, and does not start the room after the call', () => {
+    const world = new World(), room = new Room(world);
+    const a = playingRoom(world, room), b = playingRoom(world, room, {id: 'b'});
+    world.run(5000);
+    // The phone's player goes on by itself after the call, unless it is told to pause meanwhile.
+    let goesOn = false;
+    const pause = a.player.pause.bind(a.player);
+    a.player.pause = () => { goesOn = false; pause(); };
+    a.player.refuses = goesOn = true; pause(); world.run(2000);
+    room.start(); world.run(8000);
+    assert.ok(a.sync.refused && goesOn);
+    b.player.pause(); world.run(3000);
+    assert.equal(room.playback.state, 'paused');
+    const told = a.player.log.length;
+    world.run(30000);
+    assert.deepEqual([goesOn, a.sync.refused], [false, 0]);
+    assert.ok(a.player.log.slice(told).every(x => x !== 'pause'), 'told once: ' + a.player.log.slice(told).join(','));
+    a.player.refuses = false;
+    if (goesOn) a.player.play();
+    world.run(20000);
+    assert.equal(room.playback.state, 'paused');
+    assert.ok(a.player.paused && b.player.paused);
+    // The viewer may still play for the room.
+    a.player.play(); world.run(5000);
+    assert.equal(room.playback.state, 'playing');
+});
+
+test('a film the room left during a call is asked for as seldom as before', () => {
+    const world = new World(), room = new Room(world), a = playingRoom(world, room); playingRoom(world, room, {id: 'b'});
+    world.run(5000);
+    a.player.refuses = true; a.player.pause(); world.run(2000);
+    room.start(); world.run(5000);
+    a.sync.clearRoom();
+    const asked = a.player.log.length;
+    world.run(60000);
+    const plays = a.player.log.slice(asked).filter(x => x === 'play').length;
+    assert.ok(plays >= 5 && plays <= 7, 'asked ' + plays + ' times in a minute');
+});
+
+test('what happens in the room during a call does not keep the film from going on after it', () => {
+    const seek = (a, b) => b.sync.userSeek ? b.sync.userSeek(60000) : b.player.userSeek(60000, false);
+    const pauses = (a, b, world) => { b.player.pause(); world.run(3000); b.player.play(); };
+    for (const [name, happens, within] of [['nothing', () => {}, 1000], ['a seek', seek, 1000], ['a pause', pauses, 11000]]) for (const ends of [false, true]) {
+        const world = new World(), room = new Room(world), a = playingRoom(world, room), b = playingRoom(world, room, {id: 'b'});
+        world.run(5000);
+        // The phone's player goes on by itself after the call, unless it is told to pause meanwhile.
+        let goesOn = false;
+        const pause = a.player.pause.bind(a.player);
+        a.player.pause = () => { goesOn = false; pause(); };
+        a.player.refuses = goesOn = true; pause(); world.run(2000);
+        room.start(); world.run(5000);
+        happens(a, b, world); world.run(20000);
+        assert.equal(room.playback.state, 'playing', name);
+        if (ends) { a.sync.clearRoom(); world.run(3000); }
+        assert.equal(a.player.paused, true);
+        a.player.refuses = false;
+        if (goesOn) a.player.play();
+        world.run(within);
+        assert.equal(a.player.paused, false, name + (ends ? ', and the room ends' : ''));
+        // The viewer's own pause counts afterwards.
+        if (ends) { pause(); world.run(1000); a.sync.suspend(true); a.sync.suspend(false); world.run(15000); assert.equal(a.player.paused, true); }
+    }
+});
+
+test('the end of a room leaves the speed of a film that is not the room\'s', () => {
+    const world = new World(), room = new Room(world), a = playingRoom(world, room);
+    world.run(3000);
+    a.sync.setRate(975);
+    a.sync.detach();
+    const rates = [];
+    a.player.setRate = rate => rates.push(rate);
+    a.sync.clearRoom();
+    assert.deepEqual(rates, []);
+    a.sync.attach('film');
+    a.sync.setRate(975);
+    a.sync.clearRoom();
+    assert.deepEqual(rates, [1000, 975, 1000]);
+});
+
 test('a player that cannot keep the room\'s speed is moved three times, then left to play behind', () => {
     const world = new World(), room = new Room(world);
     const a = playingRoom(world, room, interpolating({gopMs: 2000}));

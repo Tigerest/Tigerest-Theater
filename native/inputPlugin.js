@@ -276,6 +276,8 @@ class inputPlugin {
         this.streamingBitrateSignal = null;
         this.onStreamingBitrateRequested = null;
         this.streamingBitratePending = false;
+        this.qualityOver = null;
+        this.qualityNext = null;
         this.selectTrack = null;
         const specials = this.specials = new SpecialOrder(playbackManager, connectionManager);
         const details = new QueueDetails(playbackManager, connectionManager);
@@ -335,8 +337,12 @@ class inputPlugin {
             this.streamingBitrateSignal = api.player.streamingBitrateRequested;
             this.onStreamingBitrateRequested = (requestedBitrate) => {
                 const bitrate = Number(requestedBitrate);
+                let told = false, next = false;
                 const report = (success, message = '') => {
+                    if (told) return;
+                    told = true;
                     this.streamingBitratePending = false;
+                    this.qualityOver = this.qualityNext = null;
                     api.player.notifyStreamingBitrateResult(bitrate, success, message);
                 };
 
@@ -359,6 +365,12 @@ class inputPlugin {
                     this.streamingBitratePending = true;
                     const player = playbackManager._currentPlayer, playing = player?._currentPlayOptions;
                     if (!player) return report(false, '当前没有可切换的 Emby 播放流');
+                    // Emby gives no answer when the viewer declines the new stream, or stops the film before it has come.
+                    // The next episode is asked for with the new quality all the same: its start is the answer. Emby names one
+                    // that waits also when it ends with an error, which it then says itself, and when it does not go on to it.
+                    const over = () => report(false, '播放已经停止，没有切换品质');
+                    this.qualityOver = goesOn => { next = goesOn; if (goesOn) setTimeout(over, 30000); else over(); };
+                    this.qualityNext = () => { if (next) report(true); };
                     let answer;
                     try {
                         answer = playbackManager.setMaxStreamingBitrate({
@@ -667,10 +679,11 @@ class inputPlugin {
                 window.Events.on(playbackManager, 'playlistitemadd', updateQueueState);
                 window.Events.on(playbackManager, 'playlistitemchange', updateQueueState);
 
-                window.Events.on(playbackManager, 'playbackstop', function(e, playbackStopInfo) {
+                window.Events.on(playbackManager, 'playbackstop', (e, playbackStopInfo) => {
                     updateQueueState();
 
                     const isNavigating = !!(playbackStopInfo && playbackStopInfo.nextMediaType);
+                    this.qualityOver?.(isNavigating);
                     api.player.notifyPlaybackStop(isNavigating);
                 });
 
@@ -679,6 +692,7 @@ class inputPlugin {
 
             window.Events.on(playbackManager, 'playbackstart', (e, player) => {
                 if (!player) return;
+                this.qualityNext?.();
                 // The native playing signal can precede Emby's playbackstart.
                 // Publish here as well, after Emby has established queue identity.
                 updateQueueState(true);
