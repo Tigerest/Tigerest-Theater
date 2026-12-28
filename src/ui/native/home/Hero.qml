@@ -120,7 +120,8 @@ FocusScope {
         onTriggered: hero.push = Math.min(1, (Date.now() - began) / 4600)
     }
     FrameAnimation { running: hero.nears && Kit.mobile; onTriggered: hero.push = Math.min(1, hero.push + frameTime / 4.6) }
-    function begin() { push = Theme.full && pushes && !busy ? 0 : 1; pushing.began = Date.now() }
+    // One that comes while it is out of sight waits there at the start of its way.
+    function begin() { push = Theme.full && !busy ? 0 : 1; pushing.began = Date.now() }
     // It gives way a little to the pointer.
     property real leanX: over.hovered && Theme.full && !busy ? (over.point.position.x / width - .5) * -.012 : 0
     property real leanY: over.hovered && Theme.full && !busy ? (over.point.position.y / height - .5) * -.012 : 0
