@@ -34,16 +34,37 @@ import AppleCore
         XCTAssertTrue(repo.sources.isEmpty)
         XCTAssertEqual(host.paths, ["/api/tigerest/v1/danmaku"])
     }
-    func testDanmakuComeWithoutTheCommentAccountWhenThatIsRefusedOrOutOfOrder() async throws {
-        for refused in [401, 503] {
-            let host = try fixture(); host.token = "comment-session"; host.refusal = refused
+    /// A comment session that is not accepted costs one request, not the danmaku, and is not named again.
+    func testDanmakuComeWithoutTheCommentAccountWhenThatIsRefusedOrCannotBeChecked() async throws {
+        for (status, body) in [(401, ""), (401, #"{"success":false,"errorCode":"AUTH_INVALID"}"#), (503, #"{"success":false,"errorCode" : "AUTH_UNAVAILABLE"}"#)] {
+            let host = try fixture(); host.token = "comment-session"; host.refusal = (status, body)
             let repo = DanmakuRepository(host: host)
             repo.autoMatch(item)
-            for _ in 0..<300 where repo.sources.isEmpty && host.accounts.last != .some(nil) { try await Task.sleep(for: .milliseconds(10)) }
             try await settled(repo)
-            XCTAssertEqual(repo.sources.first?.comments.first?.text, "来自共享匹配", "\(refused)")
-            XCTAssertEqual(host.accounts.first, "comment-session", "\(refused)"); XCTAssertEqual(host.accounts.last, .some(nil), "\(refused)")
+            XCTAssertEqual(repo.sources.first?.comments.first?.text, "来自共享匹配", "\(status) \(body)")
+            XCTAssertEqual(host.accounts, ["comment-session", nil], "\(status) \(body)")
+            _ = try await repo.search("作品")
+            XCTAssertEqual(host.accounts, ["comment-session", nil, nil], "\(status) \(body)")
+            host.token = "another-session"; host.refusal = nil
+            _ = try await repo.search("作品")
+            XCTAssertEqual(host.accounts.last, "another-session", "\(status) \(body)")
         }
+    }
+    /// A busy service says nothing of the session: a read is repeated once as before, a correction never.
+    func testABusyServiceIsNotTakenForARefusedAccount() async throws {
+        let host = try fixture(); host.token = "comment-session"; host.refusal = (503, #"{"success":false,"errorMessage":"busy"}"#)
+        host.mappingHeaders = ["X-Emby-Token": "fixture-token", "X-Emby-Server-Id": "fixture-server", "X-Emby-User-Id": "fixture-user"]
+        let repo = DanmakuRepository(host: host)
+        repo.autoMatch(item)
+        for _ in 0..<300 where !host.paths.contains("/api/v2/search/anime") { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(host.paths, ["/api/tigerest/v1/danmaku", "/api/tigerest/v1/danmaku", "/api/v2/search/anime"])
+        XCTAssertFalse(host.accounts.contains(nil))
+        host.refusal = nil
+        let works = try await repo.search("作品"), episodes = try await repo.episodes(for: works[0])
+        host.refusal = (503, "{}"); host.paths = []; host.accounts = []
+        try? await repo.select(episodes[0], work: works[0], share: true)
+        XCTAssertEqual(host.paths.filter { $0 == "/api/tigerest/v1/danmaku" }.count, 1, "\(host.paths)")
+        XCTAssertFalse(host.accounts.contains(nil))
     }
     func testManualSelectionAndDelayPreserveProviderAndEpisodeIdentity() async throws {
         let host = try fixture(), repo = DanmakuRepository(host: host)
@@ -104,7 +125,7 @@ import AppleCore
     var authenticatedPaths: [String] = []
     var statusCode = 200
     /// What a request that names the comment account is answered with, and whom each request named.
-    var refusal = 0, accounts: [String?] = []
+    var refusal: (status: Int, body: String)?, accounts: [String?] = []
     private var enabled = true
     init(directory: URL) { self.directory = directory }
     func setting(_ section: String, _ key: String) -> JSONValue { key == "enableDanmaku" ? .bool(enabled) : .null }
@@ -114,7 +135,7 @@ import AppleCore
     func data(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
         let path = request.url!.path; paths.append(path)
         let account = request.value(forHTTPHeaderField: "X-Tigerest-User-Token"); accounts.append(account)
-        if account != nil, refusal != 0 { return (Data(), HTTPURLResponse(url: request.url!, statusCode: refusal, httpVersion: nil, headerFields: nil)!) }
+        if account != nil, let refusal { return (Data(refusal.body.utf8), HTTPURLResponse(url: request.url!, statusCode: refusal.status, httpVersion: nil, headerFields: nil)!) }
         let body: String
         switch path {
         case "/api/tigerest/v1/danmaku":

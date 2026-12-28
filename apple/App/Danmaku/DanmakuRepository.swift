@@ -51,13 +51,27 @@ import CryptoKit
         guard DanmakuProvider.own(server) else { return try await send(base,server:server,retry:retry) }
         var request=base
         for (name,value) in host.clientHeaders { request.setValue(value,forHTTPHeaderField:name) }
-        guard let user=await host.communityAccessToken() else { return try await send(request,server:server,retry:retry) }
+        guard let user=await host.communityAccessToken(), user != refused?.user || Date()>=(refused?.until ?? .distantPast) else { return try await send(request,server:server,retry:retry) }
         request.setValue(user,forHTTPHeaderField:"X-Tigerest-User-Token")
         let result=try await send(request,server:server,retry:retry)
-        guard [401,503].contains(result.1.statusCode) else { return result }
-        // A comment session that has expired, or whose service is out of order, must not cost the danmaku: ask again anonymously.
+        guard let rest=Self.refusal(result) else { return result }
+        // A comment session that has expired, or that cannot be checked now, must not cost the danmaku: ask again anonymously.
+        // Refused before anything was done, so also a correction may be asked for again.
         request.setValue(nil,forHTTPHeaderField:"X-Tigerest-User-Token")
-        return try await send(request,server:server,retry:retry)
+        let anonymous=try await send(request,server:server,retry:retry)
+        // Refused either way: that was about something else.
+        if Self.refusal(anonymous)==nil { refused=(user,rest) }
+        return anonymous
+    }
+    /// The comment session that was not accepted, and until when it is not named again.
+    private var refused: (user: String, until: Date)?
+    /// Until when a session rests that was refused with this answer; nil: the answer is not about the session. Same rule as
+    /// user_was_refused in the PC's modules/utils.lua: a busy service answers 503 too, and says nothing of AUTH.
+    private static func refusal(_ result: (Data,HTTPURLResponse)) -> Date? {
+        guard [401,503].contains(result.1.statusCode) else { return nil }
+        let name=String(decoding:result.0.prefix(65_536),as:UTF8.self).firstMatch(of:#/"errorCode"\s*:\s*"(AUTH_[A-Z]+)"/#)?.1
+        if name=="AUTH_UNAVAILABLE" { return Date().addingTimeInterval(60) }
+        return result.1.statusCode==401 || name=="AUTH_INVALID" ? .distantFuture : nil
     }
     private func send(_ request: URLRequest, server: String, retry: Bool) async throws -> (Data,HTTPURLResponse) {
         let token=generation
@@ -65,7 +79,7 @@ import CryptoKit
             guard token==generation,!Task.isCancelled,Date()>=(cooldowns[server] ?? .distantPast) else {throw CancellationError()}
             do {
                 let result=try await host.data(request,limit:16*1024*1024)
-                if !retry || attempt==1 || ![408,502,503,504].contains(result.1.statusCode) {return result}
+                if !retry || attempt==1 || ![408,502,503,504].contains(result.1.statusCode) || request.value(forHTTPHeaderField:"X-Tigerest-User-Token") != nil && Self.refusal(result) != nil {return result}
             } catch {
                 let transient=(error as? URLError).map { [.timedOut,.cannotFindHost,.cannotConnectToHost,.networkConnectionLost,.dnsLookupFailed].contains($0.code) } ?? false
                 if !retry || attempt==1 || !transient {throw error}
