@@ -660,6 +660,9 @@ private:
 
   State m_state;
   bool m_paused;
+  // The page has not heard yet whether the file being opened is paused or plays.
+  bool m_stateUntold = false;
+  bool m_tellPaused = false;
   bool m_playbackActive;
   bool m_windowVisible;
   // mpv's last reported vo-configured; END_FILE hides the window without it.

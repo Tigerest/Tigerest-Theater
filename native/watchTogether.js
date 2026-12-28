@@ -390,6 +390,7 @@
             player.updateDuration?.connect(() => this.readPosition());
             player.positionUpdate?.connect(ms => this.filmReported(Number(ms)));
             player.finished?.connect(() => sync.onEnded());
+            player.error?.connect(() => sync.onError());
             // Desktop and Android: mpv has the frame of a seek, not just its position.
             player.seekingChanged?.connect(seeking => sync.onSeeking(seeking === true));
             player.keyframeSeekLanded?.connect(ms => sync.onKeyframe(Number(ms)));
@@ -661,12 +662,15 @@
         }
 
         // The player asks this while loading. Items started for the room load
-        // stopped: the room decides when they start, and a player stopped
-        // after it began playing jumps ahead on resume.
+        // stopped, and so does another stream of the film it follows: the room
+        // decides when they start. A player stopped after it began playing
+        // jumps ahead on resume, and one that starts by itself is taken for a
+        // viewer who pressed play.
         loadPaused(itemId) {
-            const launching = this.launching, media = this.connection?.room?.media;
-            return Boolean(launching && media && String(itemId) === String(media.itemId) && String(launching.itemId) === String(media.itemId) &&
-                performance.now() - launching.at < 30000);
+            const launching = this.launching, connection = this.connection, media = connection?.room?.media, id = String(itemId);
+            if (!media || id !== String(media.itemId)) return false;
+            if (this.sync?.attached?.itemId === id && !this.sync.suspended && connection.connected && connection.clock?.ready && !this.roomOver()) return true;
+            return Boolean(launching && String(launching.itemId) === id && performance.now() - launching.at < 30000);
         }
 
         // ---- messages -------------------------------------------------------

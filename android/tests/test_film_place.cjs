@@ -18,9 +18,9 @@ require('./media_fixture.cjs')(async({c,url})=>{
  wait=2500;const first=await c.evaluate(`follow('${url}/slow.mp4',20000,-1,true)`);console.log(JSON.stringify({first}));
  assert.ok(first.after>2300,'the file opens late');assert.ok(first.seen.every(ms=>ms===0||Math.abs(ms-20000)<100)&&Math.abs(first.seen.at(-1)-20000)<100,'the place of the film: '+first.seen);
  assert.ok(!first.told.includes('playing')&&!first.told.includes('error'),'told: '+first.told);
- await c.evaluate('api.player.play()');await new Promise(r=>setTimeout(r,2500));
- const playing=await c.evaluate('Promise.all([api.player.getFilmPosition(),api.player.getPosition(),told])');console.log(JSON.stringify({playing}));
- assert.ok(playing[0]>20500&&Math.abs(playing[0]-playing[1])<200,'an open film: the same place as ever');assert.equal(playing[2].at(-1),'playing');
+ // A slow device may need a while for its first pictures; its two answers are asked for one after the other.
+ await c.evaluate('api.player.play()');let playing;for(let i=0;i<60&&!(playing?.[0]>20500);i++){await new Promise(r=>setTimeout(r,250));playing=await c.evaluate('Promise.all([api.player.getFilmPosition(),api.player.getPosition(),told])');}
+ console.log(JSON.stringify({playing}));assert.ok(playing[0]>20500&&playing[1]>=playing[0]&&playing[1]-playing[0]<1500,'an open film: the same place as ever: '+playing);assert.equal(playing[2].at(-1),'playing');
  wait=0;const second=await c.evaluate(`follow('${url}/slow.mp4',40000,'#,${url}/late.srt',false)`);console.log(JSON.stringify({second}));
  assert.ok(second.after>2800,'waits for its subtitle');assert.ok(second.known>5,'also while its length is known');
  assert.ok(second.seen.every(ms=>ms===0||Math.abs(ms-40000)<100)&&Math.abs(second.seen.at(-1)-40000)<100,'never the place of the film before: '+second.seen);

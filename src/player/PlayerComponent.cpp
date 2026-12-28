@@ -1488,9 +1488,14 @@ void PlayerComponent::updatePlaybackState()
   // player is still waiting for that load and has to hear that it ended.
   const bool endedAgain = m_endFileUnreported && !m_inPlayback && newState == m_state;
   m_endFileUnreported = false;
+  // Another stream of a film that is paused stays paused: no change, but the page
+  // starts over with every load and has to hear it of the new file too.
+  const bool pausedAgain = m_tellPaused && newState == State::paused && newState == m_state;
+  m_tellPaused = false;
 
-  if (newState != m_state || endedAgain)
+  if (newState != m_state || endedAgain || pausedAgain)
   {
+    m_stateUntold = false;
     switch (newState) {
     case State::paused:
       qInfo() << "Entering state: paused";
@@ -1762,8 +1767,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       }
       break;
 #endif
+    case MPV_EVENT_FILE_LOADED:
+      m_tellPaused = m_stateUntold;
+      break;
     case MPV_EVENT_START_FILE:
     {
+      m_stateUntold = true;
       m_keyframeSeek = KeyframeSeek::None;
 #ifdef Q_OS_MAC
       m_keyframeLandingPending = false;

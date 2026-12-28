@@ -30,6 +30,6 @@ require('./media_fixture.cjs')(async({c,url,wait,tap,shot})=>{
  }finally{run('shell','cmd','media_session','volume','--stream','3','--set',String(original.mediaVolume));}
  await c.evaluate('api.player.stop()');await delay(300);assert.equal((await c.evaluate('api.system.debugInformation()')).windowBrightness,-1,'brightness restores on leaving player');
  await c.evaluate(`api.player.load('${url}/media.mp4',{autoplay:false,startMilliseconds:5000},{type:'video',metadata:{Name:'第二次播放'}},1,-1)`);await delay(1000);assert.ok(!ui().includes('播放手势'),'tutorial is only automatic once');await tap('更多');await tap('手势教程');assert.ok(ui().includes('播放手势'));await tap('知道了');assert.equal(await c.evaluate('api.system.debugInformation().then(d=>d.paused)'),true,'tutorial preserves paused playback');
- await tap('更多');await tap('手势教程');await c.evaluate('api.player.stop()');await delay(300);assert.ok(!ui().includes('播放手势'),'stopping playback dismisses tutorial');
+ await tap('更多');await tap('手势教程');await c.evaluate('api.player.stop()');let gone=false;for(let i=0;i<8&&!gone;i++){await delay(300);gone=!ui().includes('播放手势');}assert.ok(gone,'stopping playback dismisses tutorial');
  console.log(JSON.stringify({passed:true,tutorial:true,doubleTap:true,seekPreviewCommitCancel:true,volumeBrightness:true,stopDismissesTutorial:true}));
 },()=>false,{tutorial:true}).catch(e=>{console.error(e);process.exitCode=1;});

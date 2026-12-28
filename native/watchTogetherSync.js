@@ -82,7 +82,7 @@
         // Player signals are tracked even while detached: the "playing" of a
         // freshly loaded item usually arrives before Emby's playbackstart.
         resetLocal(clearPlayer = true) {
-            if (clearPlayer || !this.local) this.local = {paused: null, pos: null, posAt: 0, advanceAt: 0, ended: false, restarting: 0};
+            if (clearPlayer || !this.local) this.local = {paused: null, pos: null, posAt: 0, advanceAt: 0, ended: false, failed: false, starting: false, restarting: 0};
             else this.local.ended = false;
             this.expect = {pause: 0, play: 0, seek: null};
             this.timers.clearTimeout(this.gesture?.timer);
@@ -90,6 +90,7 @@
             this.landing = 0;
             this.behind = [];
             this.attachedAt = 0;
+            this.reload = null;
             this.hold = null;
             this.holdTries = 0;
             this.restUntil = 0;
@@ -145,10 +146,17 @@
         // another stream. Until that is open its place is unknown (local.pos
         // is null) and the member is loading: a player drops what it is asked
         // for by then, and what it says is not about this film.
+        // A member that was with the playing room and takes another quality or
+        // sound track buffers where it stood: the room waits, and nobody
+        // misses what the others would have seen meanwhile.
         onLoad() {
+            const now = this.now(), playback = this.room?.playback;
+            const reload = this.local.pos === null ? this.reload :
+                ['playing', 'buffering'].includes(this.status(now)) && !this.gesture && !this.intent && this.behindRoom(now) <= RATE_SEEK_MS ? {pos: this.position(now), revision: playback.revision} : null;
             this.resetLocal();
             if (!this.attached) return;
-            this.attachedAt = this.now();
+            this.attachedAt = now;
+            this.reload = reload;
             this.control();
         }
         detach() {
@@ -170,6 +178,7 @@
         onPaused() {
             const wasPaused = this.local.paused;
             this.local.paused = true;
+            this.local.starting = false;
             if (!this.attached) return;
             // A hold that stops in place takes its target from this pause.
             if (this.expect.pause > this.now()) { this.expect.pause = 0; return this.hold ? this.control() : this.publish(); }
@@ -184,7 +193,7 @@
         }
         onPlaying() {
             const wasPaused = this.local.paused;
-            this.local.paused = false;
+            this.local.paused = this.local.starting = this.local.failed = false;
             this.local.advanceAt = this.now();
             if (!this.attached) return;
             if (this.expect.play > this.now()) { this.expect.play = 0; this.publish(); return; }
@@ -211,7 +220,7 @@
             if (previous !== null && position > previous + 5) local.advanceAt = now;
             local.pos = position;
             local.posAt = now;
-            if (!this.attached) return;
+            if (!this.attached || local.failed) return;
             const seek = this.expect.seek;
             if (seek && !seek.key && Math.abs(position - seek.target) < READY_MS) this.expect.seek = null;
             if (previous !== null && this.settled()) {
@@ -228,6 +237,15 @@
             this.local.ended = true;
             this.publish();
         }
+        // The film did not open, or broke off: the page asks the viewer what
+        // to do, and the room does not wait for the answer. Another try is
+        // another load, which starts this over.
+        onError() {
+            this.local.failed = true;
+            this.cancelStart();
+            this.hold = null;
+            this.publish();
+        }
         // mpv reports the position of a seek at once and then decodes towards
         // it from the keyframe before, which takes seconds with frame
         // interpolation. A player that says when the frame is there is not
@@ -239,7 +257,8 @@
         // The frame of a keyframe seek is there, and this is where it is.
         onKeyframe(ms) {
             const position = Number(ms), now = this.now();
-            if (!Number.isFinite(position)) return;
+            // Without a place the file is still being opened: this is the old one's.
+            if (!Number.isFinite(position) || this.local.pos === null) return;
             this.local.pos = position;
             this.local.posAt = now;
             if (this.expect.seek?.key) this.expect.seek = null;
@@ -320,7 +339,7 @@
         settled() { return this.now() - this.attachedAt > 2000 && this.local.pos !== null; }
         position(now = this.now()) {
             const local = this.local;
-            if (local.pos === null) return 0;
+            if (local.pos === null) return this.reload?.pos ?? 0;
             if (local.paused !== false || now - local.advanceAt > STALL_MS) return local.pos;
             return local.pos + Math.min(1000, now - local.posAt) * this.rateFactor();
         }
@@ -379,13 +398,20 @@
         stalled(now = this.now()) {
             return this.local.paused === false && now - this.local.advanceAt > STALL_MS;
         }
+        // How far this member was behind the room when its picture last moved.
+        behindRoom(now = this.now()) { return this.target(now) - this.local.pos - (now - this.local.advanceAt); }
 
         // ---- player actions (never echoed) --------------------------------
         // A play still in flight counts as playing (and the reverse), so a
-        // quick play → pause is never skipped because of a stale signal.
+        // quick play → pause is never skipped because of a stale signal. A
+        // player without data says that it plays when it has some: until then
+        // it is one that will start, not a paused one.
         pausePlayer() {
             const now = this.now();
-            if (this.local.paused === true && this.expect.play <= now || this.expect.pause > now && this.expect.play <= now) return;
+            // The word that it plays may be on its way at this moment.
+            if (this.local.starting) this.expect.play = Math.max(this.expect.play, now + 1000);
+            if ((this.local.paused === true || this.expect.pause > now) && this.expect.play <= now) return;
+            this.local.starting = false;
             this.expect.pause = now + 3000;
             this.player.pause();
         }
@@ -393,6 +419,8 @@
             const now = this.now();
             if (this.local.paused === false && this.expect.pause <= now || this.expect.play > now && this.expect.pause <= now) return;
             this.expect.play = now + 3000;
+            this.local.starting = true;
+            this.reload = null;
             this.resetDrift(DRIFT_SETTLE_MS);
             this.player.play();
         }
@@ -426,7 +454,7 @@
             const now = this.now();
             this.controlAt = now;
             const playback = this.room?.playback;
-            if (!playback || !this.attached || this.suspended) return this.publish();
+            if (!playback || !this.attached || this.suspended || this.local.failed) return this.publish();
             if (this.local.pos === null) {
                 // The room says when its film starts, also for one that was
                 // opened to start by itself. One that runs already goes on.
@@ -489,8 +517,10 @@
                 // Slightly behind or barely ahead: start now, and let the
                 // speed close the gap where it may. Further ahead: hold until
                 // the room arrives.
+                // (After another stream further behind too: a seek ahead would
+                // leave out a part of the film.)
                 const offset = this.local.pos - expected;
-                if (offset >= -(this.rateCorrection ? START_BEHIND_MS : BEHIND_OK_MS) && offset <= PLAY_LEAD_MS + 50 || offset < 0 && this.resting(now)) {
+                if (offset >= -(!this.rateCorrection ? BEHIND_OK_MS : this.reload ? RATE_SEEK_MS : START_BEHIND_MS) && offset <= PLAY_LEAD_MS + 50 || offset < 0 && this.resting(now)) {
                     this.setRate(1000);
                     this.playPlayer();
                     if (!this.resting(now)) this.backWithRoom();
@@ -633,6 +663,11 @@
             }
             hold.target = this.local.pos;
             const wait = this.clock.toLocal(playback.serverTime + (hold.target - playback.positionMs)) - now;
+            // Moved away meanwhile, by the viewer just after the film opened.
+            if (!hold.key && wait > MAX_HOLD_MS + 1000) {
+                this.hold = null;
+                return this.control();
+            }
             // The room is already here: the paused branch plays, or seeks.
             if (wait < -PLAY_LEAD_MS) {
                 if (hold.key) this.missedKeyframe(-wait);
@@ -720,8 +755,12 @@
         status(now = this.now()) {
             const playback = this.room?.playback;
             if (!this.attached || this.suspended) return 'away';
+            if (this.local.failed) return 'error';
             if (this.local.ended) return 'ended';
-            if (!playback || this.local.pos === null) return 'loading';
+            if (!playback) return 'loading';
+            // The server waits for a buffering member once: after that, or
+            // after anything else the room did, this one catches up.
+            if (this.local.pos === null) return playback.state === 'playing' && this.reload?.revision === playback.revision && !this.scheduled(now) && !this.over(now) ? 'buffering' : 'loading';
             if (playback.state === 'paused') return 'paused';
             if (playback.state === 'waiting' || this.scheduled(now)) {
                 const settled = !this.seeking() && this.local.paused === true && !this.gesture &&
@@ -734,8 +773,7 @@
             if (!this.stalled(now)) return 'playing';
             // The room stops where a buffering member stands. One that was
             // not with the room when its picture stopped would take it back.
-            const behind = this.target(now) - this.local.pos - (now - this.local.advanceAt);
-            return behind > RATE_SEEK_MS ? 'loading' : 'buffering';
+            return this.behindRoom(now) > RATE_SEEK_MS ? 'loading' : 'buffering';
         }
         publish() {
             const now = this.now(), state = this.status(now);
