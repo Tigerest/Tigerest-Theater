@@ -111,7 +111,7 @@ static void askForEveryFrame(void)
         CADisplayLink *link = make(screen, name, tick);
         const float most = screen.maximumFramesPerSecond;
         if (most > 60)
-            link.preferredFrameRateRange = CAFrameRateRangeMake(80, most, most);
+            link.preferredFrameRateRange = CAFrameRateRangeMake(MIN(80, most), most, most);
         return link;
     }));
 }
