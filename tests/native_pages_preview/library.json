@@ -7,7 +7,7 @@
 
  {"eval": "page.visit('a1', null)"}, {"until": "page.rows.length", "is": 60}, {"wait": 500}, {"eval": "[page.next, page.total].join(' ')", "is": "60 70"},
  {"eval": "page.visit('t3', null)"}, {"wait": 60}, {"eval": "Ui.last.asked", "is": "wall.playFrom {\"filter\":\"\",\"id\":\"a1\",\"kind\":\"folder\",\"offset\":2,\"order\":\"name\",\"song\":\"t3\",\"state\":\"\",\"text\":\"\",\"type\":\"MusicAlbum\"}"},
- {"eval": "page.directoryCall('sort', {value: 'added'})"}, {"eval": "page.rows.length", "is": 60}, {"eval": "page.focusRow('t9')"}, {"eval": "page.selected", "is": "t9"}, {"until": "page.selected", "is": "t1"}, {"eval": "page.rows.length", "is": 60},
+ {"eval": "(page.directoryCall('sort', {value: 'added'}), page.focusRow('t9'), page.rows.length + ' ' + page.selected)", "is": "60 t9"}, {"until": "page.selected", "is": "t1"}, {"eval": "page.rows.length", "is": 60},
  {"send": ["library", {"added": [], "updated": [], "removed": ["t1", "nobody"], "folders": []}]}, {"until": "page.rows.length", "is": 59}, {"eval": "[page.next, page.total, page.selected, page.cards.total].join(' ')", "is": "59 69 t2 59"},
  {"eval": "page.directoryCall('random')"}, {"wait": 300}, {"eval": "page.detail === null || handleBack()", "is": true}, {"eval": "page.focusRow('t2')"},
  {"wait": 900}, {"press": "strip-poster"}, {"wait": 1000}, {"release": 1}, {"wait": 100}, {"eval": "JSON.parse(Ui.last.asked.slice(14)).song", "is": "t2"},

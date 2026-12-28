@@ -67,11 +67,19 @@ Picture {
     readonly property bool fades: turned && !complete && !failed
     function follow() {
         const goal = aim ? aim() : null;
-        if (!goal || goal.width <= 20) return;
-        to = goal;
-        if (looks) { const now = looks(); turnTo(Object.assign({}, plain, now.look || {}), now.radius) }
+        if (goal && goal.width > 20 && goal !== to) {
+            const part = (a, b, c) => b === c ? a : (mix(a, b) - c * t) / (1 - t);
+            if (t < .98) from = Qt.rect(part(from.x, to.x, goal.x), part(from.y, to.y, goal.y), part(from.width, to.width, goal.width), part(from.height, to.height, goal.height));
+            to = goal;
+        }
+        if (looks) { const now = looks(); turnTo(whole(now.look), now.radius) }
     }
-    // The goal is drawn in another way than when it set out: from the way it is drawn now it goes on to that one.
+    // Copies: a point or a vector that is read from a property goes on to be what the property is.
+    function whole(look) {
+        const all = Object.assign({}, plain, look || {}), four = v => Qt.vector4d(v.x, v.y, v.z, v.w);
+        return Object.assign(all, {feather: four(all.feather), shadeLeft: four(all.shadeLeft), shadeLow: four(all.shadeLow), focusPoint: Qt.point(all.focusPoint.x, all.focusPoint.y)});
+    }
+    // The goal is somewhere else, or drawn in another way, than when it set out: from where and how it is now it goes on to that.
     function turnTo(look, round) {
         if (t < .98) {
             const part = (a, b, c) => b === c ? a : (mix(a, b) - c * t) / (1 - t), four = (a, b, c) => Qt.vector4d(part(a.x, b.x, c.x), part(a.y, b.y, c.y), part(a.z, b.z, c.z), part(a.w, b.w, c.w));
@@ -94,15 +102,15 @@ Picture {
     function empty() { return !!waits && waits() }
 
     function fly(picture, start, end, options) {
-        const goal = options || {}, look = one => Object.assign({}, plain, one || {});
+        const goal = options || {};
         const by = Screen.devicePixelRatio * (Kit.pictures ? Kit.pictures.zoom : 1);
         if (flying) {
             hold.stop(); stay.stop();
-            const now = {feather: feather, shadeLeft: shadeLeft, shadeLow: shadeLow, focusPoint: focusPoint, zoom: zoom, opacity: opacity, shadow: mix(lookFrom.shadow, lookTo.shadow)};
+            const now = whole({feather: feather, shadeLeft: shadeLeft, shadeLow: shadeLow, focusPoint: focusPoint, zoom: zoom, opacity: opacity, shadow: mix(lookFrom.shadow, lookTo.shadow)});
             way.stop(); veils.stop(); veil = 1; start = Qt.rect(x, y, width, height); radiusFrom = radius; lookFrom = now;
             if (done) { const before = done; done = null; before() }
-        } else { radiusFrom = goal.radiusFrom === undefined ? 12 : goal.radiusFrom; lookFrom = look(goal.lookFrom) }
-        radiusTo = goal.radiusTo === undefined ? 12 : goal.radiusTo; lookTo = look(goal.lookTo);
+        } else { radiusFrom = goal.radiusFrom === undefined ? 12 : goal.radiusFrom; lookFrom = whole(goal.lookFrom) }
+        radiusTo = goal.radiusTo === undefined ? 12 : goal.radiusTo; lookTo = whole(goal.lookTo);
         aim = null; looks = null; follows = null; land = ""; turned = false;
         const same = visible && ready && source === picture;
         fade = 0; from = start; to = end; t = 0;

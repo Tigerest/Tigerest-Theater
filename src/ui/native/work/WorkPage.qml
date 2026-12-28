@@ -841,7 +841,7 @@ FocusScope {
         if (id === itemId) { flown = away; heroA.away = away && hero === heroA; heroB.away = away && hero === heroB; poster.away = away }
         if (pane.item && (rows[id] || !away)) pane.item.flow.setAway(id, away);
     }
-    function lookOf(id) { return id !== itemId ? null : drawn ? {feather: hero.feather, shadeLeft: hero.shadeLeft, shadeLow: hero.shadeLow, focusPoint: hero.focusPoint, zoom: hero.zoom, opacity: back.opacity, shadow: 0} : {shadow: 1} }
+    function lookOf(id) { return id !== itemId ? null : drawn ? {feather: hero.feather, shadeLeft: hero.shadeLeft, shadeLow: hero.shadeLow, focusPoint: hero.focusPoint, zoom: hero.zoom, opacity: back.opacity, shadow: 0} : poster.visible ? {shadow: 1} : {opacity: 0, shadow: 0} }      // no picture at all: it goes out on its way
     function radiusOf(id) { return id === itemId ? drawn ? 0 : 16 : Theme.radius.cover }
     function places() {
         return {detail: head.mainButton, watch: head.watchButton, comments: tabs.cell("comments")};
