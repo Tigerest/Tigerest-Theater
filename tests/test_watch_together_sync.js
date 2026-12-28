@@ -579,6 +579,24 @@ test('the room ends while an open film waits for it: the film goes on, one the v
         m.hold(true); await m.run(12000); assert.ok(m.stopped, label + ': and is not started twice');
     }
 });
+test('a film the player refuses before it begins does not keep the room waiting for the viewer\'s answer', async () => {
+    for (const device of DEVICES) {
+        const m = new Watcher(device, {state: 'waiting', positionMs: 0}), {plugin} = m;
+        plugin.launching = {itemId: 'item1', at: m.world.time};
+        plugin.publish();
+        assert.equal(m.states.at(-1), 'loading', device);
+        plugin.filmFailed();
+        assert.equal(m.states.at(-1), 'away', device);
+        assert.equal(plugin.loadPaused('item1'), true, 'another try still loads stopped');
+        // Declined: the page says that it stopped.
+        plugin.playbackStopped({});
+        assert.deepEqual([plugin.launching, m.states.at(-1)], [null, 'away'], device);
+        // Tried again and opened: with the room as ever.
+        plugin.launching = {itemId: 'item1', at: m.world.time, failed: true};
+        m.load({start: 0}); plugin.attach('item1'); await m.run(500); m.opens(); await m.run(1000);
+        assert.notEqual(m.states.at(-1), 'away', device);
+    }
+});
 test('the room ends after its film was over: one that stopped on the way is not started', async () => {
     for (const device of DEVICES) for (const how of ['ended', 'leave']) {
         const m = new Watcher(device, {state: 'playing', positionMs: 600000});

@@ -746,7 +746,11 @@ function add_danmaku_source(query, from_menu, chosen)
     if opened then
         set_danmaku_button()
         if COMMENTS ~= nil then show_danmaku_func() end   -- 关掉之前已经加载的
-        if chosen ~= "match" then look_for_film_danmaku() end
+        if chosen ~= "match" then
+            look_for_film_danmaku()
+        elseif COMMENTS == nil then
+            addon_danmaku(nil, false)   -- 以前给这部影片添加过的，一起加载
+        end
     end
     -- 找影片自己的弹幕时，添加过的来源多半已经一起问了。
     if not asked_online[query] then add_danmaku_source_online(query, from_menu) end

@@ -28,6 +28,9 @@
 namespace
 {
 QString g_activeConfigDir;
+// This version has been through the file. Until then the file keeps the version it has: prepare() reads from it
+// what is still to be done.
+bool g_prepared = false;
 bool g_ownsDefaultSvpIpc = false;
 bool g_rulesLoaded = false;
 MpvConf::Rules g_rules;
@@ -140,14 +143,14 @@ QString headValue(const QString& head, const QString& label)
   return QString();
 }
 
-QString renderHead(const QString& defaultHash)
+QString renderHead(const QString& defaultHash, const QString& version)
 {
   QStringList lines;
   lines << MpvConf::HeadBegin;
   lines << QStringLiteral("# 这是大河影院实际使用的唯一一份 mpv 配置，请在客户端「设置 → MPV 画质与插件」的编辑器里修改。");
   lines << QStringLiteral("# 头部和尾部两块管理区由软件在每次启动及相关设置变化时重写，手动修改会被覆盖；两块之间是用户区。");
   lines << QStringLiteral("# 让 AI 修改前，请先把这份说明交给它：%1").arg(MpvConfigManager::aiGuidePath());
-  lines << VersionLabel + QCoreApplication::applicationVersion();
+  lines << VersionLabel + version;
   lines << HashLabel + defaultHash;
   lines << MpvConf::HeadEnd;
   return lines.join('\n') + '\n';
@@ -433,7 +436,8 @@ MpvConfigManager::WriteResult writeConfig(QString user, const QString& defaultHa
   result.suspended = suspension.suspended;
   result.restored = suspension.restored;
   result.user = suspension.user;
-  const QString head = renderHead(defaultHash);
+  const QString version = g_prepared ? QCoreApplication::applicationVersion() : headValue(MpvConfigManager::readConfig().head, VersionLabel);
+  const QString head = renderHead(defaultHash, version);
   const QString endpoint = ipcEndpoint(SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "aiRife").toBool());
   const QString tail = renderTail(result.user, endpoint);
   const QString text = MpvConf::compose(head, result.user, tail);
@@ -973,6 +977,7 @@ bool MpvConfigManager::prepare()
 
   const QString bundleDir = ProfileManager::activeProfile().dataDir("mpv");
   g_activeConfigDir = bundleDir;
+  g_prepared = false;
   const QJsonObject previousManifest =
       QJsonDocument::fromJson(readBytes(QDir(bundleDir).filePath(QStringLiteral("shaders/manifest.json")))).object();
   if (!QDir().mkpath(bundleDir) || !copyResourceTree(":/mpv", bundleDir))
@@ -1040,9 +1045,11 @@ bool MpvConfigManager::prepare()
   const QString testOptions = qEnvironmentVariable("TIGEREST_MPV_TEST_OPTIONS");
   g_ownsDefaultSvpIpc = !testOptions.contains(QRegularExpression(
       QStringLiteral("(^|\\n)\\s*(input-ipc-server|include)\\s*=")));
+  g_prepared = true;
   const WriteResult written = writeConfig(user, recordedHash);
   if (!written.ok)
   {
+    g_prepared = false;
     qCritical() << "Failed to write the MPV configuration" << userConfigPath();
     return false;
   }

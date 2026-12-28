@@ -155,9 +155,17 @@ void TestMpvConfManager::editedFileGetsThePresetWithoutFiltersOnce()
   writtenBy("3.4.0", older, edited);
   // A file that cannot be written this time gets it at the next start.
   QVERIFY(QFile::setPermissions(path("mpv.conf"), QFile::ReadOwner | QFile::ReadUser));
-  if (!QFileInfo(path("mpv.conf")).isWritable())
+  const bool locked = !QFileInfo(path("mpv.conf")).isWritable();
+  if (locked)
     QVERIFY(!MpvConfigManager::prepare());
   QVERIFY(QFile::setPermissions(path("mpv.conf"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+  if (locked)
+  {
+    // Every film writes the parts the program owns, and so does the editor: that offers nothing.
+    QVERIFY(MpvConfigManager::refresh().ok);
+    QVERIFY(MpvConfigManager::saveUser(edited).ok);
+    QVERIFY(!has());
+  }
   QVERIFY(MpvConfigManager::prepare());
   QCOMPARE(user(), edited.trimmed() + QStringLiteral("\n\n") + section + QStringLiteral("\n"));
   QCOMPARE(MpvConf::profiles(MpvConf::parse(user())).last().description, QStringLiteral("原片（不加滤镜）"));

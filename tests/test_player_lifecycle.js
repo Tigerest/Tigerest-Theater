@@ -281,7 +281,10 @@ async function main() {
     assert.strictEqual(nativeStops, 2, 'startup timeout did not stop native playback exactly once');
 
     nextLoadResult = false;
-    await assert.rejects(instance.play(options), /mpv/);
+    let answered = false;
+    instance.play(options).then(() => { answered = true; }, () => { answered = true; });
+    for (let turn = 0; turn < 8; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(answered, false, 'declined, and told to the server once more');
     nextLoadResult = true;
     assert.strictEqual(windowEnds, 5, 'load-command error did not end the window session');
     assert.strictEqual(videoDialog, null, 'load-command error left the media container mounted');
@@ -841,11 +844,28 @@ async function main() {
             assert.strictEqual(failing._sessionActive, true);
         }
         answer = async () => { throw new Error('declined'); };
+        // Declined: the server's page hears of it once. A play() that failed as well would have it play a transcode.
+        const pendingPlay = () => { const one = {}; failing.play({...options, playerStartPositionTicks: 600000000}).then(() => { one.done = 'played'; }, () => { one.done = 'failed'; }); return one; };
         refuse(1);
-        const once = asked.length;
-        await assert.rejects(failing.play({...options, playerStartPositionTicks: 600000000}));
-        assert.strictEqual(asked.length, once + 1, 'asked twice');
+        const once = asked.length, told1 = errors(), tried = loads.length, declined = pendingPlay();
+        await settle(); await settle();
+        assert.deepStrictEqual([asked.length - once, errors() - told1, loads.length - tried, declined.done], [1, 1, 1, undefined]);
         player.load = given;
+        // Another film was started while the question was open: neither answer touches it.
+        for (const yes of [true, false]) {
+            let say;
+            answer = () => new Promise((resolve, reject) => { say = () => yes ? resolve() : reject(new Error('declined')); });
+            refuse(1);
+            const old = pendingPlay();
+            await settle();
+            player.load = given;
+            answer = null;
+            await failing.play({...options, playerStartPositionTicks: 0});
+            const before = [loads.length, errors(), failing._sessionId, nativeStops];
+            say();
+            await settle(); await settle();
+            assert.deepStrictEqual([[loads.length, errors(), failing._sessionId, nativeStops], old.done], [before, undefined], 'answered ' + yes);
+        }
         // Everything else is offered a transcode as before.
         for (const [text, said] of [
             ['loading failed: HTTP error 404', /^服务器没有给出这个视频（HTTP 404）：服务器上找不到这个文件。要让服务器转码后再试一次吗？$/],

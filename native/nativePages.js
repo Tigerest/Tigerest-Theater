@@ -650,6 +650,8 @@
         const state = info?.state || info || {}, next = Boolean(info?.nextMediaType || state.NextMediaType);
         if (aside(state)) return;
         const last = state.NowPlayingItem ? played(state.NowPlayingItem, info?.player) : playing || played();
+        // Stopped before it had started: the viewer declined another try, and play() does not answer after that.
+        if (!playing && !next) gaveUp(pending);
         playing = null;
         if (!next) nowPlaying = null;
         send('playback', {phase: 'stopped', ...last, next});

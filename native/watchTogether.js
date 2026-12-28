@@ -352,7 +352,11 @@
         }
 
         // The page itself gave the film up; the player says nothing of that.
-        filmFailed() { if (this.sync?.attached) this.sync.onError(); }
+        filmFailed() {
+            if (this.sync?.attached) return this.sync.onError();
+            // Refused before it began: the room does not wait for the viewer's answer.
+            if (this.launching) { this.launching.failed = true; this.publish(); }
+        }
 
         // ---- room connection ---------------------------------------------
         connect(room, ticket) {
@@ -432,7 +436,8 @@
         // the page stays "loading" while that start opens the player.
         idleStatus() {
             const playback = this.connection?.room?.playback;
-            if (this.launching && performance.now() - this.launching.at < 30000) return 'loading';
+            if (this.launching && !this.launching.failed && performance.now() - this.launching.at < 30000) return 'loading';
+            if (this.launching?.failed) return 'away';
             if (this.panel && playback?.state === 'paused') return 'paused';
             if (this.panel && playback?.state === 'waiting') return 'loading';
             return 'away';
@@ -609,6 +614,7 @@
         playbackStopped(info) {
             const sync = this.sync, room = this.connection?.room;
             const wasRoom = Boolean(sync?.attached);
+            if (this.launching?.failed) this.launching = null;
             sync?.detach();
             this.roomTimed(false);
             this.lastStop = wasRoom && room ? {room: room.roomId, at: performance.now(), next: Boolean(info?.nextMediaType)} : null;

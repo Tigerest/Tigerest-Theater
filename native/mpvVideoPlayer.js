@@ -437,7 +437,8 @@
 
             /**
              * @private
-             * Asks the viewer. The answer may be a second try: {retried: its play()}.
+             * Asks the viewer. The answer: {retried: play() of the second try}, or {over: true} when nothing
+             * more is to come of this load: the viewer declined, or something else was started meanwhile.
              */
             this.onError = (error) => {
                 if (!this._errorHandling) { this._errorHandling = true; this._errorAnswer = this.handleError(error); }
@@ -476,7 +477,7 @@
                             second.catch(ex => console.error('[MPV] retry failed:', ex));
                             return {retried: second};
                         }
-                        return;
+                        return {over: true};
                     }
                 } catch (ex) {
                     // User declined retry
@@ -488,8 +489,9 @@
                             this.declineNextItem();
                             this.onEndedInternal({playNext: false, resetPlayQueue: true});
                         }
-                        return;
+                        return {over: true};
                     }
+                    if (this._sessionId !== session) return {over: true};   // the 'error' would stop what plays now
                     errorData.streamInfo = {
                         // Emby reads url before it looks at SupportsTranscoding;
                         // without one it throws and skips its stop handling.
@@ -506,6 +508,7 @@
                 }
 
                 this.events.trigger(this, 'error', [errorData]);
+                return {over: errorData.returnPromise === true};
             };
 
             this.onDuration = (duration) => {
@@ -565,6 +568,9 @@
                 // The player may have said already what is wrong, and the viewer is being asked: what comes of that counts.
                 const answer = await this.onError(error?.message || error);
                 if (answer?.retried) return answer.retried;
+                // The server's page knows already. To it a play() that fails now is a new error of whatever is current:
+                // it would play the declined film as a transcode, or stop the one that was started meanwhile.
+                if (answer?.over) return new Promise(() => {});
                 throw error;
             }
         }
