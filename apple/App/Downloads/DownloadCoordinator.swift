@@ -1,12 +1,11 @@
 import Foundation
-import CryptoKit
 import AppleCore
 @MainActor final class DownloadCoordinator: NSObject, ObservableObject, @preconcurrency URLSessionDownloadDelegate {
     static var backgroundCompletions: [String: () -> Void] = [:]
     let profile: UUID
     let directory: URL
     private let credentials: KeychainStore
-    private var currentOwner: String
+    private var owners: DownloadOwners
     @Published private(set) var records: [DownloadRecord] = []
     private var tasks: [String: URLSessionDownloadTask] = [:]
     private lazy var session: URLSession = {
@@ -20,8 +19,7 @@ import AppleCore
     init(profile: UUID, directory: URL) throws {
         self.profile=profile; self.directory=directory.appending(path:"Downloads"); credentials=KeychainStore(profile:profile)
         try FileManager.default.createDirectory(at:self.directory,withIntermediateDirectories:true)
-        let ownerFile=self.directory.appending(path:"owner.txt")
-        currentOwner=(try? String(contentsOf:ownerFile,encoding:.utf8)) ?? ""
+        owners=DownloadOwners(stored:(try? String(contentsOf:self.directory.appending(path:"owner.txt"),encoding:.utf8)) ?? "")
         records=(try? JSONDecoder().decode([DownloadRecord].self,from:Data(contentsOf:self.directory.appending(path:"downloads.json")))) ?? []
         super.init()
         session.getAllTasks { [weak self] existing in
@@ -33,13 +31,15 @@ import AppleCore
             }
         }
     }
-    var visible: [DownloadRecord] { records.filter { $0.owner == currentOwner } }
+    var visible: [DownloadRecord] { records.filter { owners.all.contains($0.owner) } }
     func setOwner(_ session: JSONValue) {
-        let address=session["address"].string ?? "",user=session["userId"].string ?? ""
-        let next = user.isEmpty ? "" : SHA256.hash(data:Data((address+"\n"+user).utf8)).map { String(format:"%02x",$0) }.joined()
-        guard next != currentOwner else { return }
-        currentOwner=next;try? next.write(to:directory.appending(path:"owner.txt"),atomically:true,encoding:.utf8); changed?(snapshot)
+        var next=owners
+        next.signIn(address:session["address"].string ?? "",user:session["userId"].string ?? "",records:records) { source($0.id) }
+        guard next != owners else { return }
+        owners=next;try? next.stored.write(to:directory.appending(path:"owner.txt"),atomically:true,encoding:.utf8); changed?(snapshot)
     }
+    /// The address a record was downloaded from. It holds the server's token, so it is kept in the keychain.
+    private func source(_ id: String) -> String? { credentials.read(server:"offline-downloads",account:id).flatMap { String(data:$0,encoding:.utf8) } }
     private func persist() {
         do { try JSONEncoder().encode(records).write(to:directory.appending(path:"downloads.json"),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication]) }
         catch { records.indices.forEach { if records[$0].status=="downloading" { records[$0].error="下载记录保存失败" } } }
@@ -49,12 +49,12 @@ import AppleCore
     var snapshot: JSONValue { .array(visible.map { record in
         .object(["id":.string(record.id),"itemId":.string(record.itemID),"title":.string(record.title),"fileName":.string(record.fileName),"status":.string(record.status),"received":.number(Double(record.received)),"total":.number(Double(record.total)),"error":.string(record.error),"localUrl":record.status=="completed" ? .string(localURL(record).absoluteString) : .null])
     }) }
-    private func index(_ id: String) throws -> Int { guard let index=records.firstIndex(where:{$0.id==id && $0.owner==currentOwner}) else { throw CoreError.invalidRequest }; return index }
+    private func index(_ id: String) throws -> Int { guard let index=records.firstIndex(where:{$0.id==id && owners.all.contains($0.owner)}) else { throw CoreError.invalidRequest }; return index }
     func start(_ value: JSONValue) throws -> String {
         guard let text=value["url"].string,let url=URL(string:text),["http","https"].contains(url.scheme),url.host != nil,url.user==nil,url.password==nil else { throw CoreError.invalidAddress }
         let id=UUID().uuidString
         let name=String((value["fileName"].string ?? "media.mp4").prefix(240))
-        var record=DownloadRecord(id:id,owner:currentOwner,itemID:value["itemId"].string ?? "",title:String((value["title"].string ?? name).prefix(240)),fileName:name)
+        var record=DownloadRecord(id:id,owner:owners.current,itemID:value["itemId"].string ?? "",title:String((value["title"].string ?? name).prefix(240)),fileName:name)
         try credentials.write(Data(text.utf8),server:"offline-downloads",account:id)
         record.status="downloading";records.append(record)
         let task=session.downloadTask(with:URLRequest(url:url));task.taskDescription=id;tasks[id]=task
@@ -73,7 +73,7 @@ import AppleCore
         let task: URLSessionDownloadTask
         if let data=try? Data(contentsOf:resume) { task=session.downloadTask(withResumeData:data) }
         else {
-            guard let data=credentials.read(server:"offline-downloads",account:id),let text=String(data:data,encoding:.utf8),let url=URL(string:text) else { throw CoreError.invalidAddress }
+            guard let text=source(id),let url=URL(string:text) else { throw CoreError.invalidAddress }
             records[index].received=0;records[index].resumeOffset=0;records[index].validator=nil
             task=session.downloadTask(with:url)
         }
@@ -89,7 +89,7 @@ import AppleCore
     func importFile(_ url: URL) throws {
         let granted=url.startAccessingSecurityScopedResource();defer { if granted { url.stopAccessingSecurityScopedResource() } }
         let id=UUID().uuidString
-        var record=DownloadRecord(id:id,owner:currentOwner,itemID:"",title:url.deletingPathExtension().lastPathComponent,fileName:url.lastPathComponent)
+        var record=DownloadRecord(id:id,owner:owners.current,itemID:"",title:url.deletingPathExtension().lastPathComponent,fileName:url.lastPathComponent)
         try FileManager.default.copyItem(at:url,to:localURL(record));record.status="completed"
         record.received=Int64((try localURL(record).resourceValues(forKeys:[.fileSizeKey])).fileSize ?? 0);record.total=record.received
         records.append(record);persist()

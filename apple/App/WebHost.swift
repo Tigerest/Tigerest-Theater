@@ -211,7 +211,11 @@ import AppleCore
     private func resource(_ file: String) throws -> String {
         try String(contentsOf: Bundle.main.resourceURL!.appending(path: "Web/" + file), encoding: .utf8)
     }
+    /// The app has ended this load itself. WebKit reports that a moment later, and it is not about the attempt that follows.
+    private var stopped = false
+    func stopLoading() { stopped = true; view.stopLoading() }
     func open(_ address: ServerAddress, mode: String? = nil, target: URL? = nil) {
+        stopped = false
         resetPage()
         policy = BridgePolicy(origin: address.origin)
         do {
@@ -341,9 +345,9 @@ import AppleCore
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         resetPage()
-        if active { model.loading = true; model.connectionFailure = nil }
+        if active, !stopped { model.loading = true; model.connectionFailure = nil }
     }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { committed = true }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { committed = true; stopped = false }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if active { model.loading = false; model.connectionFailure = nil }
         else { completeSelection(.success(())) }
@@ -364,6 +368,8 @@ import AppleCore
         guard active, let address = model.server, let place, Self.origin(place) == address.origin else { failed(URLError(.networkConnectionLost)); return }
         model.diagnostics.record("warning", "The page's process ended")
         guard !libraryPaused else { lostAt = place; return }
+        // No video is on here, so this is music, which has its controls on the page: the new one would know nothing of it.
+        if model.player.active { model.player.stop(notify: false) }
         guard now - before > 30 else { failed(URLError(.networkConnectionLost)); return }
         open(address, target: place)
     }
@@ -377,6 +383,7 @@ import AppleCore
     }
     private func failed(_ error: Error) {
         if !active { completeSelection(.failure(error)); return }
+        if stopped { return }
         model.loading = false
         if (error as NSError).code != NSURLErrorCancelled { model.connectionFailure = "服务器页面加载失败，请检查地址和网络后重试。（\((error as NSError).code)）" }
     }

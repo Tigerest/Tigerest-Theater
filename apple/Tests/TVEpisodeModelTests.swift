@@ -70,6 +70,33 @@ import XCTest
             XCTAssertFalse(EpisodeFixtureProtocol.requested.contains { $0.contains("ep3") || $0.contains("ep.3") || $0.contains("season.3") }, "\(odd): \(EpisodeFixtureProtocol.requested)")
         }
     }
+    /// The numbers of a season that is there as a whole say what comes next, not the server's order.
+    func testTheNextEpisodeFollowsTheNumbersAndNotTheServersOrder() async throws {
+        func neighbours(_ order: [String], of id: String) async -> (previous: String?, next: String?) {
+            let model = await model()
+            EpisodeFixtureProtocol.order = order
+            await model.open(EpisodeFixtureProtocol.ordered(id))
+            XCTAssertEqual(model.currentEpisodeID, id)
+            var found: (String?, String?) = (nil, nil)
+            if model.canPlayNextEpisode { await model.playNextEpisode(); found.1 = model.player.played.last?.item["Id"].string }
+            await model.open(EpisodeFixtureProtocol.ordered(id))
+            if model.canPlayPreviousEpisode { await model.playPreviousEpisode(); found.0 = model.player.played.last?.item["Id"].string }
+            return found
+        }
+        func expect(_ order: [String], _ id: String, _ previous: String?, _ next: String?, line: UInt = #line) async {
+            let found = await neighbours(order, of: id)
+            XCTAssertEqual(found.previous, previous, "before \(id)", line: line); XCTAssertEqual(found.next, next, "after \(id)", line: line)
+        }
+        // Specials that the server lists by the day they were shown.
+        let specials = ["ep2", "ep1", "ep4", "ep3"]
+        await expect(specials, "ep1", nil, "ep2"); await expect(specials, "ep2", "ep1", "ep3")
+        await expect(specials, "ep3", "ep2", "ep4"); await expect(specials, "ep4", "ep3", nil)
+        // A special of another season between two episodes: the server's three items hold no neighbour of either.
+        let between = ["ep11", "ep12", "sp1", "ep13"]
+        await expect(between, "ep12", "ep11", "ep13"); await expect(between, "ep13", "ep12", nil)
+        // Without a number for each episode the server's order stays.
+        await expect(["ep2", "plain7", "ep1"], "plain7", "ep2", "ep1")
+    }
     func testSwitchingSeasonAndEpisodeKeepsOneDetailAndOriginalReturnFocus() async throws {
         let model = await model()
         let library: JSONValue = .object(["Id": .string("library"), "Type": .string("CollectionFolder")])
@@ -273,8 +300,18 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static var oddThird: String? { get { lock.withLock { _oddThird } } set { lock.withLock { _oddThird = newValue } } }
     /// Every request's path and query, in order.
     static var requested: [String] { lock.withLock { _requested } }
-    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _fileNames = false; _requested = [] } }
+    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _fileNames = false; _requested = []; _order = [] } }
     /// The server calls the episodes by their file names: the odd ones with a title in it.
+    /// Season 1 as this server lists it: "ep3" is episode 3, "sp1" a special of another season, "plain7" one without a number.
+    static var order: [String] { get { lock.withLock { _order } } set { lock.withLock { _order = newValue } } }
+    private static var _order: [String] = []
+    static func ordered(_ id: String) -> JSONValue {
+        guard case .object(var object) = episode(plain: Int(id.drop { !$0.isNumber }) ?? 1, season: 1) else { return .null }
+        object["Id"] = .string(id)
+        if id.hasPrefix("sp") { object["SeasonId"] = .string("season0"); object["ParentIndexNumber"] = .number(0) }
+        if id.hasPrefix("plain") { object["IndexNumber"] = nil }
+        return .object(object)
+    }
     static var fileNames: Bool { get { lock.withLock { _fileNames } } set { lock.withLock { _fileNames = newValue } } }
     static func episode(_ n: Int, season: Int = 1) -> JSONValue {
         var plain = episode(plain: n, season: season)
@@ -306,7 +343,11 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
         } else if path.hasSuffix("/Episodes") {
             let season = query["SeasonId"] == "season2" ? 2 : 1
             let count = season == 1 ? 501 : 2
-            if let adjacent = query["AdjacentTo"] {
+            let order = Self.order
+            if !order.isEmpty {
+                let at = query["AdjacentTo"].map { order.firstIndex(of: $0) ?? 0 }
+                value = page((at.map { Array(order[max(0, $0 - 1)...min(order.count - 1, $0 + 1)]) } ?? order).map(Self.ordered))
+            } else if let adjacent = query["AdjacentTo"] {
                 let n = Int(adjacent.replacingOccurrences(of: season == 1 ? "ep" : "s2ep", with: "")) ?? 1
                 value = page((max(1,n-1)...min(count,n+1)).map { Self.episode($0, season: season) })
             } else {
@@ -324,7 +365,7 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
             let id = url.lastPathComponent
             let season = id.hasPrefix("s2ep") ? 2 : 1
             let n = Int(id.replacingOccurrences(of: season == 1 ? "ep" : "s2ep", with: "")) ?? 1
-            value = Self.episode(n, season: season)
+            value = Self.order.isEmpty ? Self.episode(n, season: season) : Self.ordered(id)
         } else if path.hasSuffix("/Items") { value = page([Self.episode(1)]) }
         else { client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL)); return }
         let send = { [weak self] in

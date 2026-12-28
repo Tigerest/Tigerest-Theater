@@ -82,6 +82,9 @@ import AppleCore
     func setEmbySession(_ value: JSONValue) { if embySession != value { danmaku.authorizationChanged() };embySession=value;downloads.setOwner(value) }
     func playOffline(_ record: DownloadRecord, coordinator: DownloadCoordinator) throws {
         guard record.status=="completed" else {throw CoreError.invalidRequest}
+        // The page is told that its video ends here, or it would take this file's place and end for that one's.
+        // Not for music: the page answers the end of that with a stop of its own, which would close this film.
+        if player.presented { player.stop(notify: true) }
         try player.dispatch("load",[.string(coordinator.localURL(record).absoluteString),.object(["autoplay":.bool(true),"startMilliseconds":.number((record.progress?.position ?? 0)*1000)]),.object(["title":.string(record.title),"type":.string("video")]),.number(1),.number(-1)])
         offlinePlayback=(coordinator,record.id)
     }
@@ -209,7 +212,7 @@ import AppleCore
             let answers = try await checkServer(server.baseURL.absoluteString, timeout: 8)
             // Its host sends to https by now, which the page's own origin check refuses: the saved address goes there, too.
             guard answers.origin != server.origin, !Task.isCancelled, self.server?.origin == server.origin, !web.shown else { return }
-            web.view.stopLoading(); connectionFailure = nil; loading = true
+            web.stopLoading(); connectionFailure = nil; loading = true
             do { try await connect(server.baseURL.absoluteString, mode: "custom") }
             catch {
                 guard !Task.isCancelled, !(error is CancellationError), self.server?.origin == server.origin else { return }
@@ -220,7 +223,7 @@ import AppleCore
             let unreachable: [URLError.Code] = [.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
             guard !Task.isCancelled, let code = (error as? URLError)?.code, unreachable.contains(code),
                   loading, connectionFailure == nil, self.server?.origin == server.origin else { return }
-            web.view.stopLoading(); loading = false
+            web.stopLoading(); loading = false
             connectionFailure = "\(Self.title(server)) 暂时无法连接。在家和在外使用不同地址时，可以直接改用其他服务器。"
         }
     }
@@ -234,7 +237,7 @@ import AppleCore
     /// candidates, a server being selected, or the saved server's page.
     private func interruptConnection() {
         connectionTask?.cancel(); connectionTask = nil; cancelServerSelection()
-        if loading { web.view.stopLoading() }
+        if loading { web.stopLoading() }
         loading = false
     }
     func switchServer(to record: ServerHistory.Record) {

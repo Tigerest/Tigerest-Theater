@@ -15,3 +15,32 @@ import Testing
     #expect(!progress.mayUpload(serverUpdatedAt:Date(timeIntervalSince1970:101)))
     #expect(progress.mayUpload(serverUpdatedAt:Date(timeIntervalSince1970:99)))
 }
+@Test func downloadsBelongToTheViewerWhateverAddressTheServerIsReachedAt() {
+    let user = "0123456789abcdef0123456789abcdef", other = "fedcba9876543210fedcba9876543210"
+    let http = "http://films.example:8096", https = "https://films.example", home = "http://192.168.1.5:8096/emby", path = "/Items/1/Download?api_key=a/b"
+    func record(_ id: String, _ address: String, _ user: String) -> DownloadRecord {
+        DownloadRecord(id: id, owner: DownloadOwners.name(address: address, user: user), itemID: "", title: id, fileName: id + ".mkv")
+    }
+    let records = [record("old", http, user), record("home", home, user), record("imported", http, user), record("theirs", http, other),
+                   DownloadRecord(id: "signed out", owner: "", itemID: "", title: "", fileName: "")]
+    let source = ["old": http + "/emby" + path, "home": home + path, "theirs": http + "/emby" + path]
+    func listed(_ owners: DownloadOwners) -> [String] { records.filter { owners.all.contains($0.owner) }.map(\.id) }
+    func signedIn(_ owners: DownloadOwners, _ address: String, _ user: String) -> DownloadOwners {
+        var next = owners; next.signIn(address: address, user: user, records: records) { source[$0.id] }; return next
+    }
+    // Kept by 3.4.0: one name. The list is as it was before anyone signs in.
+    let before = DownloadOwners(stored: DownloadOwners.name(address: http, user: user))
+    #expect(listed(before) == ["old", "imported"])
+    let moved = signedIn(before, https, user)
+    #expect(listed(moved) == ["old", "home", "imported"] && moved.current == DownloadOwners.name(address: https, user: user))
+    // Started without a network the names are the ones kept, and there and back changes nothing.
+    #expect(DownloadOwners(stored: moved.stored) == moved)
+    #expect(listed(signedIn(signedIn(moved, home, user), https, user)) == ["old", "home", "imported"])
+    #expect(listed(signedIn(moved, https, other)) == ["theirs"])
+    let out = signedIn(moved, "", "")
+    #expect(listed(out) == ["signed out"] && DownloadOwners(stored: out.stored) == out)
+    #expect(listed(signedIn(out, https, user)) == ["old", "home", "imported"])
+    // Without the address it was downloaded from a record proves nothing.
+    var blind = before; blind.signIn(address: https, user: user, records: records) { _ in nil }
+    #expect(listed(blind).isEmpty)
+}

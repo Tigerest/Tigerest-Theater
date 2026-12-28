@@ -109,13 +109,15 @@ import AppleCore
     private func emit(_ name: String, _ args: [JSONValue] = []) { model.bridge.emit("player", name, args) }
     private func track(_ name: String, _ value: JSONValue) throws {
         let text = value.string ?? String(Int(value.number ?? -1))
-        if name == "sid" { subtitleRequest &+= 1; subtitleBrought = false }
+        if name == "sid" { newSubtitle(brought: false) }
         if name == "sid", text.hasPrefix("#,") {
             let url = String(text.dropFirst(2)); try validateMedia(url); try engine?.command(["sub-add", url, "select"], reply: subtitleRequest)
         } else { try engine?.set(name, PlaybackContract.track(text)) }
     }
     /// A file of subtitles is fetched beside the video. The newest one asked for tells here that it could not be had.
     private var subtitleRequest: UInt64 = 0, subtitleBrought = false
+    /// The file asked for before is given up: arriving late, it would take the place of this choice.
+    private func newSubtitle(brought: Bool) { engine?.abandon(subtitleRequest); subtitleRequest &+= 1; subtitleBrought = brought }
     private func subtitleFailed(_ engine: MPVEngine) {
         subtitleRequest &+= 1
         // The one before a file of the viewer's stays on; before one of the server's, it would stay under the name of that.
@@ -148,7 +150,12 @@ import AppleCore
             // 5.1/7.1 to stereo. Spatial-capable routes (AirPods Pro/Max) then
             // present multichannel output, which the system spatializes.
             try? session.setSupportsMultichannelContent(true)
-            try session.setActive(true)
+            do { try session.setActive(true) }
+            catch let error as NSError where error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue {
+                // Said before the load is refused: the page shows this, and not its own words for a refusal.
+                if video { emit("error", [.string("正在通话，挂断后再播放")]) }
+                throw error
+            }
             try? session.setPreferredOutputNumberOfChannels(session.maximumOutputNumberOfChannels)
             let next = try MPVEngine(layer: surface.metal); engine = next
             do {
@@ -430,9 +437,13 @@ import AppleCore
     /// The viewer turns to something else over the video: settings, the gestures' page. The video waits,
     /// a room is told that this member is away instead of being paused with it, and what played plays on.
     private var turnedAway: (resume: Bool, intent: UInt64)?
+    /// Turned back, but the page has not answered yet whether the video may play on.
+    private var turningBack: (resume: Bool, intent: UInt64)?
     func turnAway() {
         guard turnedAway == nil, active else { return }
-        let resume = !paused
+        // A sheet that is asked for as the settings close takes over their wish to play on.
+        let resume = engine?.flag("pause") == false || turningBack.map { $0.resume && $0.intent == state.pauseIntent } == true
+        turningBack = nil
         // Told before the pause: a room goes on without this viewer instead of stopping with them.
         model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(true)")
         try? dispatch("pause", [])
@@ -440,11 +451,13 @@ import AppleCore
     }
     func turnBack() {
         guard let away = turnedAway else { return }
-        turnedAway = nil
+        turnedAway = nil; turningBack = away
         let generation = state.generation
         model.web.view.evaluateJavaScript("Boolean(window.TigerestWatch?.covered?.(false))") { [weak self] timed, _ in
+            guard let self else { return }
+            if self.turningBack?.intent == away.intent { self.turningBack = nil }
             // In a room the page starts the video again, at the room's place.
-            guard let self, (timed as? Bool) != true, away.resume, self.active, self.state.generation == generation,
+            guard (timed as? Bool) != true, away.resume, self.active, self.state.generation == generation,
                   away.intent == self.state.pauseIntent, UIApplication.shared.applicationState == .active else { return }
             _ = try? self.dispatch("play", [])
         }
@@ -471,7 +484,7 @@ import AppleCore
     func selectBitrate(_ value: Int) { priorBitrate = askedBitrate; askedBitrate = value; model.bridge.emit("player", "streamingBitrateRequested", [.number(Double(value))]) }
     /// Subtitles from a file of the viewer's, listed under its own name.
     func addSubtitle(_ file: URL, name: String) throws {
-        try validateMedia(file.absoluteString); subtitleRequest &+= 1; subtitleBrought = true
+        try validateMedia(file.absoluteString); newSubtitle(brought: true)
         try engine?.command(["sub-add", file.absoluteString, "select", name], reply: subtitleRequest)
     }
     /// iOS has taken the page's process. Its settings window over the video is gone with it, and what it would
@@ -485,6 +498,7 @@ import AppleCore
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
         message = nil; opening = false; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
+        turningBack = nil
         if turnedAway != nil { turnedAway = nil; model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(false)") }
         // Held to the end, the finger's speed must not become the page's, which the next one starts with.
         if let usual = temporary.end() { emit("playbackRateChanged", [.number(usual)]) }

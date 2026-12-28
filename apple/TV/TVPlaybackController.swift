@@ -62,6 +62,8 @@ import AppleCore
     /// playback or replacing an engine invalidates late responses.
     var playbackGeneration: UUID { generation }
     private var watchdog = PlaybackWatchdog()
+    /// A slow server is waited for this long. One that sends nothing at all ends sooner: mpv gives up after 60 seconds without data.
+    private var openingUntil = 0.0
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         probeEnabled = arguments.contains("--tv-playback-probe")
         fixtureMode = arguments.contains("--tv-fixture")
@@ -144,7 +146,7 @@ import AppleCore
         let season = playback.item["ParentIndexNumber"].number, episode = playback.item["IndexNumber"].number
         let label = season.map { $0.isFinite && (0...9999).contains($0) } == true && episode.map { $0.isFinite && (0...9999).contains($0) } == true ? String(format: "S%02dE%02d · ", Int(season!), Int(episode!)) : ""
         title = label + (EmbyHomeData.displayName(playback.item) ?? "正在播放")
-        watchdog = PlaybackWatchdog(); active = true
+        watchdog = PlaybackWatchdog(); active = true; openingUntil = ProcessInfo.processInfo.systemUptime + 360
         loadIntro(playback, client: client)
         danmakuEpoch &+= 1
         if let session, !isLocalFixture(playback) {
@@ -218,7 +220,9 @@ import AppleCore
         #if DEBUG
         if loaded, now - lastAudioTrace >= 5 { lastAudioTrace = now; writeAudioTrace(engine) }
         #endif
-        if watchdog.stalled(position: position, now: now, paused: paused) {
+        // As on iPhone: the 30 seconds begin once the file is open.
+        if !loaded, !paused, now >= openingUntil { stop(); error = "视频一直没有打开，请检查网络和服务器后重试。"; return }
+        if watchdog.stalled(position: position, now: now, paused: paused, opening: !loaded) {
             stop(); error = "播放长时间没有进展，请检查网络后重试。"; return
         }
         if loaded && now - lastReport >= 10 { sendReport(.progress) }

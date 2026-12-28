@@ -4,7 +4,7 @@
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="quickPlayback()">验证原生播放往返</button><button style="font:inherit;padding:20px" onclick="playerPanels()">验证播放器面板</button><button style="font:inherit;padding:20px" onclick="sessionStorage.nativeReloads=4;nativeReload()">验证原生页面重载</button><button style="font:inherit;padding:20px" onclick="nativePlaces()">验证原生位置</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
-<button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button>
+<button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button><button style="font:inherit;padding:20px" onclick="downloadOwners()">换地址后的离线下载</button><button style="font:inherit;padding:20px" onclick="lateSubtitle()">晚到的外挂字幕</button><button style="font:inherit;padding:20px" onclick="stillPlaying()">还有声音吗</button>
 <script>
 let keyboardLoads=0;
 async function startKeyboard(){keyboardLoads++;await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:2000},{type:'video',title:'键盘暂停验证'},1,-1);status.textContent='键盘播放次数 '+keyboardLoads;}
@@ -44,6 +44,7 @@ async function playerPanels(){
  api.player.streamingBitrateRequested.connect(rate=>{asked.push('画质'+rate/1e6);say()});
  api.player.playbackRateChanged.connect(rate=>{asked.push('倍速'+rate);say()});
  api.player.stopped.connect(()=>{asked.push('结束');say()});
+ let begun=false;api.player.playing.connect(()=>{if(begun)asked.push('放');begun=true;say()});
  await api.settings.setValue('mpv','enableDanmaku',false);
  await api.player.setWebPlaylist([1,2,3].map(n=>({PlaylistItemId:'p'+n,Name:'第 '+n+' 集的标题',ParentIndexNumber:1,IndexNumber:n})),'p2');
  await api.player.load(location.origin+'/fixture.mp4',{autoplay:true},{type:'video',title:'播放器面板',
@@ -91,6 +92,36 @@ async function quickPlayback(){
 async function until(check,timeout=12000){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await sleep(150)}throw Error('等待播放状态超时')}
 async function playback(){let playing=0,lastError='';const played=()=>playing++,failed=e=>lastError=e;api.player.playing.connect(played);api.player.error.connect(failed);try{for(let n=0;n<20;n++){const before=playing;const normalize=n%2===0;await api.settings.setValue('audio','normalize',normalize);await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:0},{type:'video',title:'受控播放夹具',metadata:{Name:'受控播放夹具',Id:'fixture'}},1,-1);await until(()=>playing>before||lastError);if(lastError)throw Error(lastError);await until(async()=>{const output=(await api.player.mpvDiagnostics()).audioOutput;return output&&output.driver&&output.sampleRate===48000&&output.normalizeDownmix===normalize});const target=(2+n%6)*1000;await api.player.seekTo(target);await until(async()=>Math.abs((await api.player.getPosition())-target)<650);await api.player.pause();await api.player.play();await api.player.stop();}status.textContent='20 次播放和定位通过'}catch(e){await api.player.stop();status.textContent='播放失败 '+e.message}finally{api.player.playing.disconnect(played);api.player.error.disconnect(failed)}}
 async function download(){try{const id=await api.system.startDownload({url:location.origin+'/fixture.mp4',title:'离线夹具',fileName:'fixture.mp4',itemId:'fixture'});await until(async()=>{const info=await api.system.downloadInfo(id);if(info.status==='error')throw Error(info.error);return info.status==='completed'},30000);status.textContent='下载完成并校验通过'}catch(e){status.textContent='下载失败 '+e.message}}
+// Downloads belong to the viewer, whatever address the server is reached at: http first, https from then on.
+async function downloadOwners(){try{
+ const user='0123456789abcdef0123456789abcdef',moved=location.origin.replace('http:','https:'),steps=[];
+ const seen=async(name,address,userId,expected)=>{await api.system.setEmbySession(userId?{address,userId}:null);const n=(await api.system.downloads()).length;steps.push(name+n);if(n!==expected)throw Error(steps.join(' '))};
+ await seen('空',location.origin,user,0);
+ const id=await api.system.startDownload({url:location.origin+'/fixture.mp4?api_key=x',title:'换地址夹具',fileName:'fixture.mp4',itemId:'moved'});
+ await until(async()=>(await api.system.downloadInfo(id)).status==='completed',30000);
+ await seen('原地址',location.origin,user,1);
+ await seen('换成https',moved,user,1);
+ await seen('别人',moved,'fedcba9876543210fedcba9876543210',0);
+ await seen('退出',null,null,0);
+ await seen('又回来',moved,user,1);
+ await api.system.removeDownload(id);
+ await seen('删掉',moved,user,0);
+ status.textContent='换地址后下载还在';
+}catch(e){status.textContent='换地址失败 '+e.message}}
+// A subtitle file the server needs five seconds for, and none chosen before it comes.
+async function lateSubtitle(){try{
+ await api.settings.setValue('mpv','enableDanmaku',false);
+ await api.player.load(location.origin+'/fixture.mp4',{autoplay:false},{type:'video',title:'晚到的外挂字幕'},1,-1);
+ await until(async()=>await api.player.getDuration()>1000);
+ const shown=async()=>(await api.player.mpvDiagnostics()).tracks.filter(track=>track.type==='sub').map(track=>(track.selected?'选中':'未选'));
+ await api.player.setSubtitleStream('#,'+location.origin+'/late.srt');await sleep(700);
+ await api.player.setSubtitleStream(-1);await sleep(7000);
+ const after=await shown();
+ await api.player.setSubtitleStream('#,'+location.origin+'/fixture.srt');await sleep(1500);
+ const chosen=await shown();await api.player.stop();
+ status.textContent=after.includes('选中')?'晚到的字幕盖掉了选择 '+after.join():chosen.filter(one=>one==='选中').length===1?'晚到的字幕没有盖掉选择':'之后的字幕没有显示 '+chosen.join();
+}catch(e){status.textContent='晚到的字幕失败 '+e.message}}
+async function stillPlaying(){const first=await api.player.getPosition();await sleep(1600);status.textContent=await api.player.getPosition()>first+150?'还有声音':'没有声音'}
 async function verifyQueue(){
  try{
   // These entries name an episode, which is what makes the app look for its danmaku: with the
@@ -189,6 +220,7 @@ async function startThemeSong(){try{
   await until(async()=>await api.player.getPosition()>500);
   const video=(await api.player.mpvDiagnostics()).tracks.filter(track=>track.type==='video'&&track.selected);
   if(video.length)throw Error('封面或视频被解码');
+  await api.player.setPlaybackRate(250); // the clip has 12 seconds, a song has more
   status.textContent='主题曲播放中';
  }catch(e){status.textContent='主题曲失败 '+e.message}}
 async function leaveThemeSong(){try{

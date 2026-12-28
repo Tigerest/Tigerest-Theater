@@ -201,7 +201,16 @@ final class WebHostTests: XCTestCase {
 
         other.tap()
         XCTAssertTrue(app.staticTexts["事务页面 selection-home 就绪"].waitForExistence(timeout: 15))
-        fixture("unsilence/selection-away")
+        // From the connecting card to a server that is slow as well: the card stays until that one answers.
+        fixture("silence/selection-home")
+        app.terminate(); app.launch()
+        XCTAssertTrue(switchServer.waitForExistence(timeout: 5)); XCTAssertTrue(other.exists)
+        other.tap()
+        for _ in 0..<6 {
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertTrue(switchServer.exists, "nothing says that the app is connecting: " + app.debugDescription)
+        }
+        fixture("unsilence/selection-home"); fixture("unsilence/selection-away")
     }
     @MainActor func testRememberedServersConnectEditRemoveAndReturn() {
         continueAfterFailure = false
@@ -728,8 +737,15 @@ extension WebHostTests {
         app.buttons["完成"].firstMatch.tap(); app.buttons["退出播放"].tap()
         XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20), "the page is opened again behind the video that was left: " + app.debugDescription)
         Thread.sleep(forTimeInterval: 31)
+        // Music has its controls on the page, and the page that comes back would know nothing of it.
+        func tap(_ button: String) { for _ in 0..<5 where !app.buttons[button].isHittable { app.webViews.firstMatch.swipeUp() }; app.buttons[button].tap() }
+        tap("播放主题曲")
+        app.webViews.firstMatch.swipeDown(); app.webViews.firstMatch.swipeDown()
+        XCTAssertTrue(app.staticTexts["主题曲播放中"].waitForExistence(timeout: 15), app.debugDescription)
         end("library")
         XCTAssertTrue(app.staticTexts["桥接校验通过"].waitForExistence(timeout: 20), app.debugDescription)
+        tap("还有声音吗")
+        XCTAssertTrue(app.staticTexts["没有声音"].waitForExistence(timeout: 5), "music that nobody can stop: " + app.debugDescription)
         XCTAssertFalse(app.staticTexts["暂时无法打开媒体库"].exists)
         end("library again at once")
         XCTAssertTrue(app.staticTexts["暂时无法打开媒体库"].waitForExistence(timeout: 10), "a page that ends again and again is told")
@@ -809,6 +825,83 @@ extension WebHostTests {
 
     /// 3.4.1: the bar opens lists as on Android; the server's own subtitles are among them, the choice is
     /// asked of the page, and the client's settings open over the paused video and give it back.
+    /// The client's page of the settings, opened over the video that plays. A phone's settings open on the
+    /// page of the video there and have no way to the others.
+    @MainActor private func openClientSettingsOverTheVideo(_ app: XCUIApplication, _ action: String) {
+        let web = app.webViews.firstMatch, wanted = web.buttons[action].firstMatch
+        let client = web.buttons.matching(NSPredicate(format: "label BEGINSWITH '客户端'")).firstMatch
+        if !app.buttons["更多"].exists { app.descendants(matching: .any)["playerVideo"].tap() }
+        app.buttons["更多"].tap(); app.buttons["播放器设置"].firstMatch.tap()
+        let closing = web.buttons.matching(NSPredicate(format: "label == '返回' OR label == '关闭' OR label == '完成'")).firstMatch
+        XCTAssertTrue(closing.waitForExistence(timeout: 10), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.8)
+        for _ in 0..<4 where !client.isHittable { web.swipeUp(); Thread.sleep(forTimeInterval: 0.5) }
+        client.tap()
+        XCTAssertTrue(wanted.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<6 where !wanted.isHittable { web.swipeUp(); Thread.sleep(forTimeInterval: 0.5) }
+        wanted.tap()
+    }
+    @MainActor func testAProfileSheetFromTheSettingsLetsTheVideoPlayOn() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "only an iPad's settings lead there")
+        let app = openQueueFixture("验证播放器面板")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let done = app.navigationBars.buttons["完成"].firstMatch
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 20))
+        // One that waited before the settings goes on waiting.
+        openClientSettingsOverTheVideo(app, "管理配置档")
+        XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
+        keep(app, "profiles-over-a-video")
+        done.tap()
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 10), app.debugDescription); Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(app.buttons["播放"].exists, "a video that was paused stays so: " + app.debugDescription)
+        app.buttons["播放"].tap()
+        openClientSettingsOverTheVideo(app, "管理配置档")
+        XCTAssertTrue(done.waitForExistence(timeout: 10)); done.tap()
+        // The clip has 12 seconds, and a simulator may take a minute until it looks again: the page has kept
+        // count of how often the video began to play.
+        let heard = playedAndLeft(app)
+        XCTAssertEqual(heard.filter { $0 == "放" }.count, 2, "played by the viewer, and again after the sheet: \(heard)")
+    }
+    /// Leaves the video, should it still be on, and gives what the page has heard of it.
+    @MainActor private func playedAndLeft(_ app: XCUIApplication) -> [String] {
+        let video = app.descendants(matching: .any)["playerVideo"], heard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '面板收到' AND label ENDSWITH '结束'")).firstMatch
+        Thread.sleep(forTimeInterval: 1.5)
+        if video.exists {
+            if !app.buttons["退出播放"].exists { video.tap() }
+            if app.buttons["退出播放"].waitForExistence(timeout: 3) { app.buttons["退出播放"].tap() }
+        }
+        XCTAssertTrue(heard.waitForExistence(timeout: 15), app.debugDescription); Thread.sleep(forTimeInterval: 1)
+        return heard.label.components(separatedBy: " ")
+    }
+    /// Needs a signed app: the downloads keep their addresses in the keychain.
+    @MainActor func testAnOfflineFilmFromTheSettingsEndsTheOnlineOneForThePage() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "only an iPad's settings lead there")
+        let app = openQueueFixture("验证离线下载")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.staticTexts["下载完成并校验通过"].waitForExistence(timeout: 40), app.debugDescription)
+        app.webViews.firstMatch.swipeUp(); app.buttons["验证播放器面板"].tap()
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 20))
+        openClientSettingsOverTheVideo(app, "打开下载与离线媒体管理")
+        XCTAssertTrue(app.staticTexts["离线夹具"].waitForExistence(timeout: 10), app.debugDescription)
+        app.collectionViews.buttons["播放"].firstMatch.tap() // the player behind the sheet has one, too
+        XCTAssertTrue(app.staticTexts["离线夹具"].waitForNonExistence(timeout: 10)); Thread.sleep(forTimeInterval: 1)
+        let order = playedAndLeft(app).filter { ["放", "结束"].contains($0) }
+        XCTAssertEqual(order.first, "结束", "the page hears that its video has ended before the offline one plays: \(order)")
+        XCTAssertEqual(order.filter { $0 == "结束" }.count, 2, "\(order)")
+    }
+    /// Needs a signed app, as above.
+    @MainActor func testDownloadsStayWhenTheServerMovesToHTTPS() {
+        let app = openQueueFixture("换地址后的离线下载")
+        let result = app.staticTexts.matching(NSPredicate(format: "label == '换地址后下载还在' OR label BEGINSWITH '换地址失败'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertEqual(result.label, "换地址后下载还在")
+    }
+    @MainActor func testALateSubtitleFileDoesNotTakeTheLaterChoice() {
+        let app = openQueueFixture("晚到的外挂字幕")
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '晚到的字幕' OR label BEGINSWITH '之后的字幕'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertEqual(result.label, "晚到的字幕没有盖掉选择")
+    }
     @MainActor func testPlayerListsMessagesAndSettings() {
         continueAfterFailure = false
         let app = openQueueFixture("验证播放器面板")

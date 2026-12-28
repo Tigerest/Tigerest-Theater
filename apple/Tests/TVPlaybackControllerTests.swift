@@ -93,6 +93,25 @@ import AppleCore
         XCTAssertEqual(try leave(at: "101.5", events: [.loaded]), [101.5], "the jump has happened since the last look")
     }
 
+    /// As on iPhone: a slow server is waited for, and the 30 seconds without progress begin once its file is open.
+    func testASlowServerIsWaitedForUntilItsFileOpens() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        try playFixture(player); defer { player.stop() }
+        for second in [0.0, 31, 200] { player.tick(now: second); XCTAssertTrue(player.active, "second \(second)"); XCTAssertNil(player.error) }
+        let engine = try XCTUnwrap(player.engine)
+        engine.properties["time-pos"] = .string("0")
+        engine.pendingEvents = [.loaded]; player.tick(now: 201)
+        player.tick(now: 229); XCTAssertTrue(player.active)
+        player.tick(now: 232); XCTAssertFalse(player.active)
+        XCTAssertEqual(player.error, "播放长时间没有进展，请检查网络后重试。")
+        // The wait has an end, but not for a viewer who has paused.
+        try playFixture(player)
+        let late = ProcessInfo.processInfo.systemUptime + 361
+        try XCTUnwrap(player.engine).properties["pause"] = .bool(true); player.tick(now: late); XCTAssertTrue(player.active)
+        try XCTUnwrap(player.engine).properties["pause"] = .bool(false); player.tick(now: late); XCTAssertFalse(player.active)
+        XCTAssertEqual(player.error, "视频一直没有打开，请检查网络和服务器后重试。")
+    }
+
     func testARefusedResumeSeekNeitherFreezesThePositionNorStopsPlayback() throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")

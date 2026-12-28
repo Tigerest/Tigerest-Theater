@@ -1293,8 +1293,13 @@ final class TVAppModel: ObservableObject {
             }
             // Neighbours that cannot play (virtual, or an id the client will not send) are no previous or next episode.
             let sameSeasonAdjacent = adjacent.filter { canPlayEpisode($0) && ($0["SeasonId"].string ?? seasonID) == seasonID }
-            episodeAdjacent = sameSeasonAdjacent
             episodeQueue = mergedEpisodes(episodeQueue, sameSeasonAdjacent + [item])
+            // Once the season's list is whole, its numbers say what comes before and after: the server may list
+            // specials by air date, or one between two episodes, where its three items hold no neighbour.
+            let listed = episodeQueue.filter { ($0["SeasonId"].string ?? seasonID) == seasonID }
+            let numbers = listed.compactMap { $0["IndexNumber"].number }
+            let whole = episodeOffset > 0 && !episodeHasMore && numbers.count == listed.count && Set(numbers).count == numbers.count
+            episodeAdjacent = whole ? listed : sameSeasonAdjacent
             episodeLoading = false
         } catch { episodeFailed(error, generation: generation) }
     }

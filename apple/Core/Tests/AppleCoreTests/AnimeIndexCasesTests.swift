@@ -308,7 +308,7 @@ private func report(_ problems: [String], of total: Int) {
                 if let where_ = difference(expected, found, "queries[\(at)] \(shown(one["selection"])) by \(rule)") { problems.append(where_) }
             }
         }
-        #expect(checked == 737)
+        #expect(checked == 748)
         report(problems, of: checked)
     }
 
@@ -324,7 +324,7 @@ private func report(_ problems: [String], of total: Int) {
                 if let where_ = difference(expected, json(index.view(entry, selection: chosen)), "queries[\(at)] \(shown(one["selection"])) view of \(index.cards[entry.card].id)") { problems.append(where_) }
             }
         }
-        #expect(checked == 390)
+        #expect(checked == 416)
         report(problems, of: checked)
     }
 

@@ -73,6 +73,8 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
         var pointers = strings.map { UnsafePointer<CChar>($0) } + [nil]
         try check(mpv_command_async(handle, reply, &pointers))
     }
+    /// Gives up a command that was started with this `reply`; it ends as one that failed.
+    func abandon(_ reply: UInt64) { if let handle, reply != 0 { mpv_abort_async_command(handle, reply) } }
     func set(_ name: String, _ value: String) throws {
         guard let handle else { throw CoreError.invalidRequest }
         if name == "glsl-shaders", value.isEmpty {
@@ -135,7 +137,7 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
         var result: [Event] = []
         for _ in 0..<64 {
             guard let event = mpv_wait_event(handle, 0)?.pointee, event.event_id != MPV_EVENT_NONE else { break }
-            if event.event_id == MPV_EVENT_COMMAND_REPLY, event.error < 0, event.reply_userdata != 0 { failedReply = event.reply_userdata }
+            if event.event_id == MPV_EVENT_COMMAND_REPLY, event.error < 0, event.reply_userdata != 0 { failedReply = max(failedReply, event.reply_userdata) }
             if event.event_id == MPV_EVENT_FILE_LOADED { result.append(.loaded) }
             if event.event_id == MPV_EVENT_PLAYBACK_RESTART { result.append(.restarted) }
             if event.event_id == MPV_EVENT_END_FILE, let data = event.data {
