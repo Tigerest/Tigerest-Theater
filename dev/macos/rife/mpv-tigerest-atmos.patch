@@ -500,7 +500,7 @@ index 4e5e9e3..fe93888 100644
                          "--audio-device option.\nTry unsetting it.\n");
          }
 diff --git a/audio/out/ao_avfoundation.m b/audio/out/ao_avfoundation.m
-index 09f3ef0..8ee67e1 100644
+index 09f3ef0..fa62156 100644
 --- a/audio/out/ao_avfoundation.m
 +++ b/audio/out/ao_avfoundation.m
 @@ -18,6 +18,9 @@
@@ -530,7 +530,7 @@ index 09f3ef0..8ee67e1 100644
 +#if HAVE_TIGEREST_ATMOS
 +    dispatch_source_t rest;     // asks for sound again after a pause in asking
 +    bool paused;                // or not started
-+    bool emptied;               // during the pause: it goes on with new sound
++    bool emptied;               // during the pause: it goes on in a new output
 +    int64_t born;
 +#endif
  };
@@ -600,7 +600,7 @@ index 09f3ef0..8ee67e1 100644
          goto finish;
      }
  
-@@ -138,25 +198,52 @@ static void feed(struct ao *ao)
+@@ -138,19 +198,77 @@ static void feed(struct ao *ao)
      if (data[0]) CFAllocatorDeallocate(NULL, data[0]);
      if (block_buffer) CFRelease(block_buffer);
      if (sample_buffer) CFRelease(sample_buffer);
@@ -631,14 +631,49 @@ index 09f3ef0..8ee67e1 100644
      }];
  }
  
++#if HAVE_TIGEREST_ATMOS
++// Tigerest: both on the queue. A notice of the system may come while mpv starts
++// the output, and must not stop it between the two steps for good.
++static void begin(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    p->end_time_av = -1;
++    p->paused = p->emptied = false;
++    [p->synchronizer setRate:1];
++    request(ao);
++}
++
++static void halt(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    [p->renderer stopRequestingMediaData];
++    dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
++    p->paused = true;
++    [p->renderer flush];
++    [p->synchronizer setRate:0];
++}
++
++static void start(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    dispatch_sync(p->queue, ^{ begin(ao); });
++}
++
++static void stop(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++
++    dispatch_sync(p->queue, ^{ halt(ao); });
++}
++#else
 +static void start(struct ao *ao)
 +{
 +    struct priv *p = ao->priv;
 +
 +    p->end_time_av = -1;
-+#if HAVE_TIGEREST_ATMOS
-+    p->paused = p->emptied = false;
-+#endif
 +    [p->synchronizer setRate:1];
 +    request(ao);
 +}
@@ -646,31 +681,30 @@ index 09f3ef0..8ee67e1 100644
  static void stop(struct ao *ao)
  {
      struct priv *p = ao->priv;
- 
-     dispatch_sync(p->queue, ^{
-         [p->renderer stopRequestingMediaData];
-+#if HAVE_TIGEREST_ATMOS
-+        dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
-+        p->paused = true;
-+#endif
-         [p->renderer flush];
+@@ -161,16 +279,37 @@ static void stop(struct ao *ao)
          [p->synchronizer setRate:0];
      });
-@@ -166,11 +253,28 @@ static bool set_pause(struct ao *ao, bool paused)
+ }
++#endif
+ 
+ static bool set_pause(struct ao *ao, bool paused)
  {
      struct priv *p = ao->priv;
  
 +#if HAVE_TIGEREST_ATMOS
 +    // Nothing is asked for in a pause: mpv has nothing to give.
 +    dispatch_sync(p->queue, ^{
++        // The sound it had taken is gone since a notice in the pause. mpv opens
++        // the output again and goes on where it was.
++        if (!paused && p->emptied) {
++            ao_request_reload(ao);
++            return;
++        }
 +        p->paused = paused;
 +        if (paused) {
 +            [p->renderer stopRequestingMediaData];
 +            dispatch_source_set_timer(p->rest, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
 +        } else {
-+            if (p->emptied)
-+                p->end_time_av = -1;
-+            p->emptied = false;
 +            request(ao);
 +        }
 +        [p->synchronizer setRate:!paused];
@@ -685,7 +719,7 @@ index 09f3ef0..8ee67e1 100644
  
      return true;
  }
-@@ -205,13 +309,47 @@ - (instancetype)initWithAO:(struct ao*)_ao {
+@@ -205,13 +344,49 @@ - (instancetype)initWithAO:(struct ao*)_ao {
      }
      return self;
  }
@@ -696,7 +730,7 @@ index 09f3ef0..8ee67e1 100644
 +        ao = NULL;
 +    }
 +}
- - (void)handleRestartNotification:(NSNotification*)notification {
++- (void)handleRestartNotification:(NSNotification*)notification {
 +    @synchronized(self) {
 +        if (ao)
 +            [self restart:notification];
@@ -704,7 +738,7 @@ index 09f3ef0..8ee67e1 100644
 +}
 +- (void)restart:(NSNotification*)notification {
 +#else
-+- (void)handleRestartNotification:(NSNotification*)notification {
+ - (void)handleRestartNotification:(NSNotification*)notification {
 +#endif
      char *name = cfstr_get_cstr((CFStringRef)notification.name);
      MP_WARN(ao, "restarting due to system notification; this will cause desync\n");
@@ -712,20 +746,22 @@ index 09f3ef0..8ee67e1 100644
      talloc_free(name);
 +#if HAVE_TIGEREST_ATMOS
 +    struct priv *p = ao->priv;
-+    bool rests = p->paused;
-+    // mpv opens the output again and goes on where it was. Not over and over,
-+    // should the new output send such a notice as well; and not in a pause: on
-+    // an iPhone it would stop the music of another app.
-+    if (!rests && mp_time_ns() - p->born > MP_TIME_S_TO_NS(2)) {
-+        ao_request_reload(ao);
-+        return;
-+    }
-+    stop(ao);
-+    // A pause stays one: with the clock running it would ask for sound without end.
-+    if (rests)
-+        p->emptied = true;
-+    else
-+        start(ao);
++    dispatch_sync(p->queue, ^{
++        bool rests = p->paused;
++        // mpv opens the output again and goes on where it was. Not over and over,
++        // should the new output send such a notice as well; and in a pause only
++        // once it ends: on an iPhone it would stop the music of another app.
++        if (!rests && mp_time_ns() - p->born > MP_TIME_S_TO_NS(2)) {
++            ao_request_reload(ao);
++            return;
++        }
++        halt(ao);
++        // A pause stays one: with the clock running it would ask for sound without end.
++        if (rests)
++            p->emptied = true;
++        else
++            begin(ao);
++    });
 +#else
      stop(ao);
      start(ao);
@@ -733,7 +769,7 @@ index 09f3ef0..8ee67e1 100644
  }
  @end
  
-@@ -278,8 +416,28 @@ static int init(struct ao *ao)
+@@ -278,8 +453,28 @@ static int init(struct ao *ao)
      AudioStreamBasicDescription asbd;
      ca_fill_asbd(ao, &asbd);
      size_t layout_size;
@@ -762,7 +798,7 @@ index 09f3ef0..8ee67e1 100644
      OSStatus err;
      if ((err = CMAudioFormatDescriptionCreate(
          NULL,
-@@ -300,6 +458,19 @@ static int init(struct ao *ao)
+@@ -300,6 +495,19 @@ static int init(struct ao *ao)
  
      // AVSampleBufferAudioRenderer read ahead aggressively
      ao->device_buffer = ao->samplerate * 2;
@@ -782,7 +818,7 @@ index 09f3ef0..8ee67e1 100644
  
      p->observer = [[AVObserver alloc] initWithAO:ao];
      NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-@@ -333,14 +504,24 @@ static void uninit(struct ao *ao)
+@@ -333,14 +541,24 @@ static void uninit(struct ao *ao)
  {
      struct priv *p = ao->priv;
  
