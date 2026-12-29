@@ -60,6 +60,15 @@ watch('a1s1e5', False, .4, 1); watch('a4s1e2', False, .7, 2); watch('m3', False,
 for e in range(1, 14): watch(f'a2s1e{e}', True, 0, 20 - e)
 items['a0']['UserData']['IsFavorite'] = items['m2']['UserData']['IsFavorite'] = items['a3']['UserData']['IsFavorite'] = True
 
+# For the detail page: a film in several versions with a large cast, and with TV_LONG=1000 in the environment a work whose only season is that long.
+import os
+items['m4'].update(MediaSources=[dict(items['m4']['MediaSources'][0], Id='ms4k', Name='4K HDR', Bitrate=42_000_000, Size=38_000_000_000, MediaStreams=[{'Type': 'Video', 'Index': 0, 'Codec': 'hevc', 'Width': 3840, 'Height': 1600, 'VideoRange': 'HDR', 'ExtendedVideoType': 'DolbyVision'}, *streams()[1:]]), items['m4']['MediaSources'][0]],
+    People=PEOPLE + [{'Name': f'演员{n}', 'Type': 'Actor', 'Role': f'路人{n}', 'Id': f'p{n}'} for n in range(4, 40)], Overview='一部关于等待的电影。灯塔、码头和一班不再来的船。' * 40)
+if os.environ.get('TV_LONG'):
+    add('lib1', {'Id': 'long', 'Type': 'Series', 'Name': '漫长的航线', 'SortName': 'zz', 'ProductionYear': 1999, 'DateCreated': date(900), 'ImageTags': {'Primary': 'a'}, 'BackdropImageTags': ['a'], 'ProviderIds': {}})
+    add('long', {'Id': 'longs1', 'Type': 'Season', 'Name': '第 1 季', 'IndexNumber': 1, 'SeriesId': 'long', 'SeriesName': '漫长的航线', 'ImageTags': {}, 'ParentBackdropItemId': 'long', 'ParentBackdropImageTags': ['a']})
+    for e in range(1, int(os.environ['TV_LONG']) + 1): add('longs1', video({'Id': f'longs1e{e}', 'Type': 'Episode', 'Name': f'第 {e} 天', 'IndexNumber': e, 'ParentIndexNumber': 1, 'SeriesId': 'long', 'SeriesName': '漫长的航线', 'SeasonId': 'longs1', 'SeasonName': '第 1 季', 'DateCreated': date(900 - e / 10), 'ImageTags': {'Primary': 'a'}, 'UserData': {'Played': e < 640, 'PlaybackPositionTicks': 0, 'IsFavorite': False, **({'LastPlayedDate': date(700 - e / 10)} if e < 640 else {})}}))
+
 def below(id): return [x for child in children.get(id, []) for x in (child, *below(child))]
 def full(item):
     if item['Type'] in ('Series', 'Season'):
