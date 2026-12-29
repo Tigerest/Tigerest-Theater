@@ -94,6 +94,7 @@ PosterField::PosterField(QQuickItem *parent) : QQuickItem(parent), m_mail(std::m
     setAcceptHoverEvents(true);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
     m_mail->field = this;
+    readyForLabels();
     m_painters.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 4, 1, 3));
     m_painters.setThreadPriority(QThread::LowPriority);
     m_look = {QColor(0xff, 0xb6, 0x38), QColor(0xff, 0xd5, 0x8c), QColor(0xe0, 0xa0, 0x31), QColor(0x17, 0x1a, 0x21)};

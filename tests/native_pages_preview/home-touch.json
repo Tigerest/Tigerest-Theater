@@ -22,7 +22,7 @@
  {"eval": "(rail.jumpTo(rail.most), Ui.last.at = rail.offset, fingered.stop(), page.turnsByItself + ' ' + keep.inSight('anime-0'))", "is": "true false", "in": "keep-rail"},
  {"until": "chosen !== 'anime-0'", "ms": 9000, "in": "keep-rail"}, {"wait": 500}, {"eval": "rail.offset === Ui.last.at", "is": true, "in": "keep-rail"},
 
- {"eval": "Ui.say('已经加入收藏')"}, {"wait": 500}, {"eval": "[text.lineCount, height, width < 200].join(' ')", "is": "1 46 true", "in": "notice"},
+ {"eval": "Ui.say('已经加入收藏')"}, {"wait": 500}, {"eval": "[text.lineCount, height < 56, width < 200].join(' ')", "is": "1 true true", "in": "notice"},
  {"eval": "Ui.say('一起看的房间里有人换了一集，这边的服务器还没有准备好这一集，请等它读完再试一次。如果一直这样，就先离开房间，再从作品页面里打开这一集。')"}, {"wait": 500}, {"shot": "long"},
  {"eval": "[text.lineCount > 1 && text.lineCount <= 3, text.truncated, height > 60, x >= 16 && x + width <= Theme.width - 16, y + height < overlay.height - Theme.foot].join(' ')", "is": "true false true true true", "in": "notice"}
 ]

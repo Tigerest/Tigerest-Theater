@@ -51,5 +51,6 @@ struct PaintedLabel
     float dpr = 1;                             // it was painted for: the picture is shown a while longer after a change of size
 };
 
+void readyForLabels();                                                         // before several threads paint; once is enough for the program
 PaintedLabel paintLabel(const WallCard &card, const LabelStyle &style);        // any thread
 QImage fitCover(const QImage &picture, QSize layer);                           // any thread; object-fit: cover, ready for the texture

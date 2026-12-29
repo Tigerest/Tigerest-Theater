@@ -5,6 +5,7 @@
 #include "Pictures.h"
 #include "Player.h"
 #include "PosterField.h"
+#include "WallCard.h"
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
@@ -254,6 +255,7 @@ int main(int argc, char **argv)
     NativeKit::Options options;                                  // no folder: the disk is left alone
     options.makers = previewPictures(host.folder().isEmpty() ? QDir::currentPath() : host.folder());
     NativeKit::install(&engine, options);
+    readyForLabels();      // the made-up posters have a title, painted in the pool of the pictures
     engine.rootContext()->setContextProperty("nativePages", &host);
 
     const bool packed = parser.isSet("packed");

@@ -3,6 +3,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QTextLayout>
+#include <private/qguiapplication_p.h>
 
 WallCard WallCard::fromJson(const QJsonObject &from)
 {
@@ -84,8 +85,20 @@ void plate(QPainter &p, QRectF at, qreal radius, const QColor &fill, const QColo
 
 }
 
+// Qt (6.9.3) makes its tables for the smooth edges of text when the first text is drawn, without a lock. Of two
+// threads that draw their first label in the same moment, the second took away the table the first was drawing with.
+void readyForLabels()
+{
+    static const bool made = [] {
+        auto *qt = QGuiApplicationPrivate::instance();
+        return qt && qt->colorProfileForA8Text() && qt->colorProfileForA32Text();
+    }();
+    Q_UNUSED(made)
+}
+
 PaintedLabel paintLabel(const WallCard &card, const LabelStyle &style)
 {
+    readyForLabels();
     PaintedLabel out;
     out.image = QImage(style.layer, QImage::Format_RGBA8888_Premultiplied);
     out.image.fill(Qt::transparent);
