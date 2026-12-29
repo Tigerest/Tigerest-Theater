@@ -255,7 +255,7 @@ import AppleCore
                 } catch { model.diagnostics.record("warning", "Audio session: \(error.localizedDescription)") }
             }
             if let engine { try resume(engine) }
-        case "seekTo": try engine?.command(["seek", String(try PlaybackContract.seconds(arg(0).number ?? 0)), "absolute+exact"]); watchdog = PlaybackWatchdog(); soundIsReadAgain()
+        case "seekTo": if let engine { try jump(engine, to: try PlaybackContract.seconds(arg(0).number ?? 0)) }; watchdog = PlaybackWatchdog(); soundIsReadAgain()
         case "setPlaybackRate": endTemporarySpeed(); try engine?.set("speed", String(try PlaybackContract.rate(arg(0).number ?? 1000)))
         case "setVolume":
             guard let value = arg(0).number, value.isFinite else { throw CoreError.invalidRequest }
@@ -347,7 +347,7 @@ import AppleCore
                 orientation.fit(width: demux("w"), height: demux("h"), rotation: demux("rotation"))
                 do {
                     // Until that jump has happened the clock still stands at the start, inside the intro.
-                    if startSeconds > 0 { try engine.command(["seek", String(startSeconds), "absolute+exact"]); resumeAskedAt = ProcessInfo.processInfo.systemUptime; justLoaded = true }
+                    if startSeconds > 0 { try jump(engine, to: startSeconds); resumeAskedAt = ProcessInfo.processInfo.systemUptime; justLoaded = true }
                     try track("aid", audio); try track("sid", subtitle)
                     try applyAspect()
                 } catch { say("部分音轨或字幕设置未能应用") }
@@ -357,7 +357,7 @@ import AppleCore
                 // the stale position present when an asynchronous seek starts.
                 danmakuEpoch &+= 1
                 hasPlaybackClock = true
-                restarted = true
+                restarted = true; goingTo = nil
                 if soundEnds != nil { soundEnds = .infinity }
             case .ended: finish(generation); return
             case .failed: fail("无法播放此媒体，请检查格式和网络"); return
@@ -581,7 +581,7 @@ import AppleCore
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
-        message = nil; opening = false; soundEnds = nil; readsAgain = false; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
+        message = nil; opening = false; soundEnds = nil; readsAgain = false; goingTo = nil; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
         turningBack = nil
         if turnedAway != nil { turnedAway = nil; model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(false)") }
         // Held to the end, the finger's speed must not become the page's, which the next one starts with.
@@ -938,10 +938,16 @@ import AppleCore
         let next = AccentPalette(model.settings.get("appearance", "accent").string)
         if next != accent { accent = next }
     }
+    /// Where the last jump goes, until it plays there.
+    private var goingTo: Double?
+    private func jump(_ engine: MPVEngine, to seconds: Double) throws { try engine.command(["seek", String(seconds), "absolute+exact"]); goingTo = seconds }
     func applySettings() throws {
         settingsApplications += 1
         refreshPictureInPicture()
         guard let engine else { return }
+        // Read before anything is set: without a picture the clock follows the sound output, and once that is
+        // another one it stands seconds ahead, or where the last jump went. No place is no jump.
+        let place = goingTo ?? Double(engine.string("time-pos"))
         try engine.resetQuality()
         let settings = model.settings
         func text(_ section: String, _ key: String) -> String { let v = settings.get(section, key); return v.string ?? v.number.map(String.init(describing:)) ?? v.bool.map { $0 ? "yes" : "no" } ?? "" }
@@ -959,20 +965,22 @@ import AppleCore
         let interpolating = false
         #endif
         let decoder = NativeInterpolation.hardwareDecoding(hardware == "disabled" ? "no" : hardware == "copy" ? "videotoolbox-copy" : "videotoolbox", interpolating: interpolating)
-        let mapping = ["hwdec": decoder, "demuxer-max-bytes": String(Int((settings.get("video", "cache").number ?? 100) * 1048576)), "demuxer-max-back-bytes": String(Int((settings.get("mpv", "demuxerMaxBackBytes").number ?? 50) * 1048576)), "video-sync": text("video", "sync_mode"), "alang": text("mpv", "audioLanguage"), "slang": text("mpv", "subtitleLanguage"), "cache-pause": text("mpv", "cachePause"), "deband": text("mpv", "deband"), "tone-mapping": text("mpv", "toneMapping"), "target-colorspace-hint": hdrDisplay ? text("mpv", "targetColorspaceHint") : "no", "audio-channels": text("audio", "channels"), "deinterlace": text("video", "deinterlace"), "audio-delay": String((settings.get("video", "audio_delay.normal").number ?? 0) / 1000), "sub-font": nativeSubtitleFont, "sub-ass-override": text("subtitles", "ass_style_override")]
+        let mapping = ["hwdec": decoder, "demuxer-max-bytes": String(Int((settings.get("video", "cache").number ?? 100) * 1048576)), "demuxer-max-back-bytes": String(Int((settings.get("mpv", "demuxerMaxBackBytes").number ?? 50) * 1048576)), "video-sync": text("video", "sync_mode"), "alang": text("mpv", "audioLanguage"), "slang": text("mpv", "subtitleLanguage"), "cache-pause": text("mpv", "cachePause"), "deband": text("mpv", "deband"), "tone-mapping": text("mpv", "toneMapping"), "target-colorspace-hint": hdrDisplay ? text("mpv", "targetColorspaceHint") : "no", "deinterlace": text("video", "deinterlace"), "audio-delay": String((settings.get("video", "audio_delay.normal").number ?? 0) / 1000), "sub-font": nativeSubtitleFont, "sub-ass-override": text("subtitles", "ass_style_override")]
         let decoderChanged = loaded && mapping["hwdec"] != engine.string("hwdec")
+        let channels = text("audio", "channels")
         #if NATIVE_ATMOS
         // Of 7.1.4 in a smaller layout mpv drops the two speakers above the back: such a choice during a film has it decoded to 5.1 again.
-        if loaded, mapping["audio-channels"] != "auto" { try engine.set("ad-lavc-atmos", "no") }
+        if loaded, channels != "auto" { try engine.set("ad-lavc-atmos", "no") }
         #endif
         let output = { [engine.string("audio-channels"), engine.string("audio-normalize-downmix")] }, before = output()
         if decoderChanged { allowDecoderRestart(engine) }
         for (key, value) in mapping { try engine.setting(key, value.isEmpty ? nil : value) }
+        try engine.setting("audio-channels", channels.isEmpty ? nil : channels)
         // Match PlayerComponent::setAudioConfiguration. The iOS FFmpeg build
         // omits dynaudnorm; an unsupported filter silently disables audio.
         try engine.set("audio-normalize-downmix", settings.get("audio", "normalize").bool == true ? "yes" : "no")
         // Another output starts with what is decoded next, 3.6 seconds on, and in the last seconds there is nothing left for it.
-        if decoderChanged || loaded && !readsAgain && before != output() { try engine.command(["seek", String(engine.number("time-pos")), "absolute+exact"]) }
+        if let place, decoderChanged || loaded && !readsAgain && before != output() { try jump(engine, to: place) }
         try applySubtitles()
         try applyAspect()
         try applyQuality()

@@ -695,6 +695,20 @@ extension WebHostTests {
         XCTAssertEqual(times[5], 6.8, accuracy: 0.8, "levelled again in a pause of about 0.7 seconds: " + result.label)
     }
 
+    /// 3.5.0: without a picture the clock follows the sound output, so the place must be read before that is changed. The
+    /// settings are applied in an order that every start of the app draws anew: one that passes once has not passed yet.
+    @MainActor func testOtherSpeakersInTheMiddleKeepThePlace() throws {
+        for start in 1...3 {
+            let app = openQueueFixture("中途换声道")
+            let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '换声道后'")).firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 60), app.debugDescription)
+            print("Start \(start): " + result.label)
+            let off = result.label.split(separator: " ").dropFirst().compactMap { Double($0) }
+            XCTAssertEqual(off.count, 7, result.label)
+            XCTAssertTrue(off.allSatisfy { abs($0) < 0.8 }, "seconds from its place: " + result.label)
+        }
+    }
+
     /// 3.5.0: paused by another app's sound in its last seconds, a film leaves that app the sound until it plays on.
     @MainActor func testAFilmTurnedDuringACallOpensNoSoundOutput() throws {
         defer { XCUIDevice.shared.orientation = .portrait }

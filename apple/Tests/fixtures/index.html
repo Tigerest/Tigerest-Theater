@@ -4,7 +4,7 @@
 <button style="font:inherit;padding:20px" onclick="this.focus();startKeyboard()">验证实体键盘</button>
 <button style="font:inherit;padding:20px" onclick="quickPlayback()">验证原生播放往返</button><button style="font:inherit;padding:20px" onclick="playerPanels()">验证播放器面板</button><button style="font:inherit;padding:20px" onclick="sessionStorage.nativeReloads=4;nativeReload()">验证原生页面重载</button><button style="font:inherit;padding:20px" onclick="nativePlaces()">验证原生位置</button><button style="font:inherit;padding:20px" onclick="verifyAtmos()">验证全景声</button>
 <button style="font:inherit;padding:20px" onclick="verifyDocumentLifecycle()">验证文档生命周期</button>
-<button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button><button style="font:inherit;padding:20px" onclick="downloadOwners()">换地址后的离线下载</button><button style="font:inherit;padding:20px" onclick="lateSubtitle()">晚到的外挂字幕</button><button style="font:inherit;padding:20px" onclick="stillPlaying()">还有声音吗</button><button style="font:inherit;padding:20px" onclick="songToItsEnd()">听到结尾</button><button style="font:inherit;padding:20px" onclick="songDisturbed()">结尾被打断</button><button style="font:inherit;padding:20px" onclick="filmTurnedInACall()">来电时转动</button><button style="font:inherit;padding:20px" onclick="silentFilm()">没有声音的片子</button>
+<button style="font:inherit;padding:20px" onclick="startThemeSong()">播放主题曲</button><button style="font:inherit;padding:20px" onclick="leaveThemeSong()">离开剧集页</button><button style="font:inherit;padding:20px" onclick="signedOutPage()">退出登录后的登录页</button><button style="font:inherit;padding:20px" onclick="downloadOwners()">换地址后的离线下载</button><button style="font:inherit;padding:20px" onclick="lateSubtitle()">晚到的外挂字幕</button><button style="font:inherit;padding:20px" onclick="stillPlaying()">还有声音吗</button><button style="font:inherit;padding:20px" onclick="songToItsEnd()">听到结尾</button><button style="font:inherit;padding:20px" onclick="songDisturbed()">结尾被打断</button><button style="font:inherit;padding:20px" onclick="otherSpeakers()">中途换声道</button><button style="font:inherit;padding:20px" onclick="filmTurnedInACall()">来电时转动</button><button style="font:inherit;padding:20px" onclick="silentFilm()">没有声音的片子</button>
 <script>
 let keyboardLoads=0;
 async function startKeyboard(){keyboardLoads++;await api.player.load(location.origin+'/fixture.mp4',{autoplay:true,startMilliseconds:2000},{type:'video',title:'键盘暂停验证'},1,-1);status.textContent='键盘播放次数 '+keyboardLoads;}
@@ -250,6 +250,20 @@ async function songDisturbed(){try{
   await song(4600,async()=>{await api.player.pause();await sleep(300);await api.settings.setValue('audio','normalize',true);await sleep(300);await api.player.play()});
   status.textContent='打断后 '+times.map(time=>time.toFixed(1)).join(' ');
  }catch(e){status.textContent='打断后没有听完 '+e.message}finally{await api.settings.setValue('audio','channels','auto');await api.settings.setValue('audio','normalize',true)}}
+// Other speakers chosen in the middle of what plays without a picture: how far from its place it is half a second later.
+// Never moved before, moved before, the volume levelled or not instead or right after, and a jump to 5 seconds right before.
+async function otherSpeakers(){const settings=api.settings;let two=false,level=true;try{
+  const at=()=>api.player.getPosition(),off=[];
+  for(const [file,how] of [['song.wav',''],['fixture.mp4',''],['song.wav','moved'],['fixture.mp4','moved'],['fixture.mp4','level'],['fixture.mp4','twice'],['fixture.mp4','jump']]){
+    await api.player.load(location.origin+'/'+file,{autoplay:true},{type:'audio',title:'中途换声道'},1,-1);await until(async()=>await at()>300&&await at()<2000);
+    if(how==='moved'){await api.player.seekTo(1500);await until(async()=>await at()>1700)}else await until(async()=>await at()>1000);
+    let from=await at(),start=performance.now();
+    if(how==='jump'){api.player.seekTo(5000);from=5000}
+    if(how!=='level')await settings.setValue('audio','channels',(two=!two)?'2.0':'auto');if(how==='level'||how==='twice')await settings.setValue('audio','normalize',level=!level);
+    await sleep(500);off.push((await at()-from-(performance.now()-start))/1000);
+  }
+  status.textContent='换声道后 '+off.map(seconds=>seconds.toFixed(1)).join(' ');
+ }catch(e){status.textContent='换声道后没有放完 '+e.message}finally{await settings.setValue('audio','channels','auto');await settings.setValue('audio','normalize',true)}}
 // A call in a film's last seconds, in which the test turns the picture. An output that is open meanwhile would silence the other app.
 async function filmTurnedInACall(){try{
   let over=false,waits=false;api.player.finished.connect(()=>over=true);api.player.paused.connect(()=>waits=true);api.player.playing.connect(()=>waits=false);
