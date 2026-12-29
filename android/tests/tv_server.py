@@ -386,5 +386,5 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try: self.send({'error': repr(error)}, 500)
             except OSError: pass
     do_GET = do_POST = do_DELETE = do_PUT = safely
-class Server(http.server.ThreadingHTTPServer): daemon_threads = True; allow_reuse_address = True
+class Server(http.server.ThreadingHTTPServer): daemon_threads = True; allow_reuse_address = __import__('os').name != 'nt'  # On Windows two servers would share the port, and the older one answer.
 print(f'{len(items)} items on http://127.0.0.1:{args.port}', flush=True); Server(('127.0.0.1', args.port), Handler).serve_forever()
