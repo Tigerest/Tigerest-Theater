@@ -667,6 +667,73 @@ extension WebHostTests {
         XCTAssertTrue(app.staticTexts["主题曲已停止"].waitForExistence(timeout: 5))
     }
 
+    /// 3.5.0: mpv calls a song over with its last 3.6 seconds still to be heard, and the next one cut them off.
+    @MainActor func testASongIsHeardToItsEnd() throws {
+        let app = openQueueFixture("听到结尾")
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '听完 ' OR label BEGINSWITH '没有听完'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 70), app.debugDescription)
+        let times = result.label.split(separator: " ").dropFirst().compactMap { Double($0) }
+        guard times.count == 6 else { return XCTFail(result.label) }
+        XCTAssertEqual(times[0], 6, accuracy: 0.8, "a song of 6 seconds")
+        XCTAssertEqual(times[1] + times[2], 6, accuracy: 1, "paused near its end, it goes on where it was: " + result.label)
+        XCTAssertEqual(times[3], 1, accuracy: 0.6, "moved to its last second in a pause: " + result.label)
+        XCTAssertLessThan(times[4], 0.6, "a film pauses at once in its last seconds, too: " + result.label)
+        XCTAssertLessThan(times[5], 0.7, "and is over when the rest of it has been shown: " + result.label)
+    }
+
+    @MainActor func testASongDisturbedInItsLastSecondsIsHeardToItsEnd() throws {
+        let app = openQueueFixture("结尾被打断", environment: ["TIGEREST_TEST_CALL_AT": "4 2"])
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '打断后'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 90), app.debugDescription)
+        let times = result.label.split(separator: " ").dropFirst().compactMap { Double($0) }
+        guard times.count == 6 else { return XCTFail(result.label) }
+        XCTAssertEqual(times[0], 8, accuracy: 0.8, "a call of 2 seconds, and then the rest: " + result.label)
+        XCTAssertEqual(times[1], 5.1, accuracy: 0.5, "a jump to where less than two seconds are left: " + result.label)
+        XCTAssertEqual(times[2], 7.2, accuracy: 0.6, "a jump back in the last second: " + result.label)
+        XCTAssertEqual(times[3], 6, accuracy: 0.8, "other speakers in the middle lose nothing: " + result.label)
+        XCTAssertEqual(times[4], 6, accuracy: 0.8, "the volume no longer levelled, in the last seconds: " + result.label)
+        XCTAssertEqual(times[5], 6.8, accuracy: 0.8, "levelled again in a pause of about 0.7 seconds: " + result.label)
+    }
+
+    /// 3.5.0: paused by another app's sound in its last seconds, a film leaves that app the sound until it plays on.
+    @MainActor func testAFilmTurnedDuringACallOpensNoSoundOutput() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openQueueFixture("来电时转动", environment: ["TIGEREST_TEST_CALL_AT": "10.2 12"])
+        let video = app.descendants(matching: .any)["playerVideo"], play = app.buttons["播放"], rotate = app.buttons["player.rotate"]
+        XCTAssertTrue(video.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(play.waitForExistence(timeout: 12), "the call pauses it: " + app.debugDescription)
+        let before = app.frame.size
+        if rotate.exists { rotate.tap() } else { XCUIDevice.shared.orientation = .landscapeLeft }
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.size != before }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [turned], timeout: 5), .completed, "the picture has another size")
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '来电时 '")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 30), "it plays on after the call, to its end: " + app.debugDescription)
+        let seen = result.label.split(separator: " ").dropFirst().compactMap { Int($0) }
+        guard seen.count == 3 else { return XCTFail(result.label) }
+        XCTAssertEqual(seen[0], 0, "an output was open during the call: " + result.label)
+        XCTAssertGreaterThan(seen[1], 20, result.label)
+        XCTAssertEqual(seen[2], 1, "the picture fits its new size once it plays on: " + result.label)
+    }
+
+    /// 3.5.0: with the phone locked a film without sound was taken for one that is over.
+    @MainActor func testAFilmWithoutSoundWaitsForItsPicture() {
+        let app = openQueueFixture("没有声音的片子")
+        XCTAssertTrue(app.buttons["退出播放"].waitForExistence(timeout: 10), app.debugDescription)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").icons.firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 7); app.activate()
+        let video = app.descendants(matching: .any)["playerVideo"]
+        XCTAssertTrue(video.waitForExistence(timeout: 10), app.debugDescription)
+        if !app.buttons["播放"].exists { video.tap() }
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 5), "it waited, paused: " + app.debugDescription)
+        let time = app.staticTexts["playbackTime"], place = time.label
+        XCTAssertNotEqual(place, "0:12 / 0:12")
+        app.buttons["播放"].tap()
+        let moving = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", place), object: time)
+        XCTAssertEqual(XCTWaiter.wait(for: [moving], timeout: 5), .completed, "and goes on from " + place)
+    }
+
     /// Signed out, a swipe back from the sign-in page opens the server list (3.2.1),
     /// also once nothing is left behind the page.
     @MainActor func testSwipeBackFromSignInOpensServerList() {
@@ -717,9 +784,9 @@ extension WebHostTests {
         XCTAssertFalse(films.dropFirst().contains { $0.contains("-tfl-") }, result.label)
     }
 
-    @MainActor private func openQueueFixture(_ button: String = "验证选集") -> XCUIApplication {
+    @MainActor private func openQueueFixture(_ button: String = "验证选集", environment: [String: String] = [:]) -> XCUIApplication {
         continueAfterFailure = false
-        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launchEnvironment.merge(environment) { $1 }; app.launch()
         XCTAssertTrue(statusBarContent.waitForExistence(timeout: 5))
         app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
         let field = app.textFields["服务器地址"]; field.tap(); field.typeText(fixtureURL)
