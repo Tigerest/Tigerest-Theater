@@ -45,6 +45,8 @@ class SettingsStore(private val prefs: SharedPreferences, description: String) {
                 // The small window costs Android nothing: the same decoder goes on drawing.
                 if (name == "video" && key == "autoPictureInPicture") default = true
                 if (name == "subtitles" && key == "font") default = "sans-serif"
+                // A television box has a small graphics chip: nothing that draws the picture once more, or on every refresh.
+                if (BuildConfig.CLIENT_PLATFORM == "Android TV") { if (name == "mpv" && key == "deband") default = false; if (name == "video" && key == "sync_mode") default = "audio" }
                 raw.put(key, default)
                 if (key !in (supported[name] ?: emptySet()) || entry.optBoolean("hidden")) continue
                 shown.getOrPut(name) { mutableSetOf() }.add(key)

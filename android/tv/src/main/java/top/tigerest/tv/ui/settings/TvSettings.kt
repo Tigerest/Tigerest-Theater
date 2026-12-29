@@ -28,9 +28,9 @@ class TvSettings(private val store: SettingsStore) {
             choices = listOf(Choice("enabled", "开启（默认）"), Choice("copy", "硬解后复制"), Choice("disabled", "关闭"))),
         Setting("video", "aspect", without = setOf("custom")),
         Setting("mpv", "toneMapping", help = "HDR 片源显示在 SDR 电视上时使用的亮度曲线。"),
-        Setting("mpv", "deband", help = "减轻渐变天空、暗部的色阶断层，会增加显卡负担。播放卡顿时先关掉这一项。"),
+        Setting("mpv", "deband", help = "减轻渐变天空、暗部的色阶断层，会增加显卡负担，电视版默认关闭。"),
         Setting("video", "deinterlace"),
-        Setting("video", "sync_mode", help = "「显示重采样」让画面贴合电视的刷新率；掉帧或声音变调时改用「跟随音频时钟」。"),
+        Setting("video", "sync_mode", help = "「跟随音频时钟」最省力，是电视版的默认值。「显示重采样」让画面贴合电视的刷新率，负担更重；掉帧或声音变调时改回来。"),
         Setting("video", "cache", help = "网络视频最多先读多少。内存只有 1 GB 的盒子不要超过 75 MB。", without = setOf(500)),
         Setting("mpv", "cachePause"),
     )

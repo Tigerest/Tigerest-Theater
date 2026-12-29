@@ -2,8 +2,9 @@ package top.tigerest.tv.ui
 
 import android.view.View
 import org.json.JSONObject
-import top.tigerest.tv.core.HomeData
 import top.tigerest.tv.core.HomeSummary
+import top.tigerest.tv.core.ServerKind
+import top.tigerest.tv.core.anime.AnimeLibraryKind
 import top.tigerest.tv.core.itemId
 import top.tigerest.tv.core.itemType
 import top.tigerest.tv.core.text
@@ -40,8 +41,9 @@ object Pages {
             else -> if (item.text("CollectionType") != null) library(host, item) else FolderScreen(host, item)
         })
     }
+    /** As on the Apple TV: every library of shows or of films has the anime wall while 新海报墙 is on; only Emby gives what its index needs. */
     fun library(host: Host, library: JSONObject): Screen =
-        if (host.model.prefs.animeWall && HomeData.isAnime(library) && library.text("CollectionType").let { it == "tvshows" || it == null || it == "mixed" }) AnimeWallScreen(host, library) else LibraryScreen(host, library)
+        if (host.model.prefs.animeWall && host.model.client.value?.session?.kind == ServerKind.EMBY && AnimeLibraryKind.of(library.text("CollectionType")) != null) AnimeWallScreen(host, library) else LibraryScreen(host, library)
 }
 /** A part of a page that another part of the program makes. */
 interface Panel { val view: View; fun close() }

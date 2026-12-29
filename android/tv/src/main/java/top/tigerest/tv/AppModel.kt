@@ -27,6 +27,7 @@ import top.tigerest.tv.core.HomeSummary
 import top.tigerest.tv.core.LibrarySort
 import top.tigerest.tv.core.ServerHistory
 import top.tigerest.tv.core.Session
+import top.tigerest.tv.core.search.TitleIndex
 import top.tigerest.tv.core.with
 import java.util.UUID
 
@@ -89,6 +90,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         EmbyClient.device = (Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL.orEmpty()).filter { it.code in 32..126 && it != '"' && it != '\\' }.trim().take(60).ifEmpty { "Android TV" }
         // A setting takes effect at once, whichever page changed it.
         settings.changed = { _, _ -> if (playerMade) player.applySettings(); if (danmakuMade) danmaku.settingsChanged(playerMade && player.state.active) }
+        // The wall finds a title as the search does: by pinyin and by like sounds.
+        anime.finder = { titles ->
+            val index = TitleIndex.of(titles.mapIndexed { at, title -> TitleIndex.Item("$at", "Series", title.name, title.original) }, search.tables);
+            { text -> index.match(text, limit = titles.size).positions }
+        }
+        // Who signed out is not named to the danmaku service any more.
+        scope.launch { client.collect { if (danmakuMade) { danmaku.setMappingSession(emptyMap()); danmaku.setUser("", 0) } } }
         // The log is kept for one signed-in user, in memory only.
         scope.launch { client.collect { DiagnosticsLog.app.setScope(it?.session?.run { "$address|$userId" }.orEmpty()) } }
     }

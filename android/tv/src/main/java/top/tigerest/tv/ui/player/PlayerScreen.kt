@@ -10,12 +10,14 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import top.tigerest.theater.DanmakuOverlay
 import top.tigerest.theater.MpvSurface
 import top.tigerest.theater.SubtitleOverlay
 import top.tigerest.tv.core.*
 import top.tigerest.tv.core.playback.*
 import top.tigerest.tv.ui.*
+import top.tigerest.tv.ui.comments.Community
 
 /**
  * The player. What happens to a film is PlayerDriver's; this page shows it and turns the remote's keys into it.
@@ -129,6 +131,11 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         danmaku.changed = {}; danmaku.status = {}; settings.changed = settingsChanged
     }
 
+    /** The service is told who is asking first, so that shared matches are found; a comment service that does not answer holds up nothing. */
+    private fun findComments(film: PlayerDriver.Film) {
+        scope.launch { withTimeoutOrNull(3000) { Community.introduceToDanmaku(model) }; if (driver.film === film) danmaku.autoMatch(film.item) }
+    }
+
     // What is shown
 
     private fun render() {
@@ -136,7 +143,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         val film = driver.film; val stage = driver.stage
         if (film !== filmShown) {
             filmShown = film; gesture.cancel(); lines.text = ""; bar.timeline.chapters = emptyList()
-            if (film != null) { panels.range = ""; surface.aspect = 0.0; danmaku.autoMatch(film.item); display.follow(RefreshRate.ofSource(film.playback.source)) }
+            if (film != null) { panels.range = ""; surface.aspect = 0.0; findComments(film); display.follow(RefreshRate.ofSource(film.playback.source)) }
             else if (stage is PlayerDriver.Stage.Opening) danmaku.clear()
         }
         if (film != null && film.open && opened !== film) { opened = film; bar.timeline.chapters = panels.chapterList(); engine.fps.takeIf { it > 0 }?.let(display::follow) }
