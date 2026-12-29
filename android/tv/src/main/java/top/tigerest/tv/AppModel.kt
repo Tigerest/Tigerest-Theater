@@ -68,6 +68,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** A debug build started on a made-up server (MainActivity.fixture): nothing of it may reach the real services. */
     var fixture: String? = null; private set
+    /** The index of the anime libraries, and the walls made of it. */
+    val anime = top.tigerest.tv.core.anime.AnimeWalls(this)
     /** The dedicated services (comments, anime metadata) for the server in use: at home the one there, otherwise the public one. Without "/" at the end. */
     val serviceOrigin: String get() = fixture ?: if (client.value?.session?.address?.contains("//192.168.5.150") == true) SharedDanmakuMapping.LAN_ORIGIN else SharedDanmakuMapping.REMOTE_ORIGIN
     /** Debug builds only: signs in to tests/tv_server.py, and sends the danmaku, the comments and the metadata there as well. */

@@ -89,6 +89,82 @@ def picture(id, kind, width):
     draw.text((w * .06, h * (.3 if kind == 'Logo' else .78)), text, font=ImageFont.truetype('C:/Windows/Fonts/msyhbd.ttc', max(10, w // (9 if kind == 'Logo' or h > w else 16))), fill=(255, 255, 255))
     out = io.BytesIO(); image.save(out, 'PNG' if kind == 'Logo' else 'JPEG', quality=85); pictures[key] = out.getvalue(); return pictures[key]
 
+# For the anime wall: the anime service (/community/v1/anime/...), and works that air this very week by the computer's clock.
+# a5 to a18 air weekly, some late at night; the library holds what has been broadcast so far, of some not yet the newest one.
+NOW = datetime.datetime.now(datetime.timezone.utc); JST = datetime.timezone(datetime.timedelta(hours=9)); MONDAY = (NOW.astimezone(JST) - datetime.timedelta(hours=5)).replace(hour=0, minute=0, second=0, microsecond=0); MONDAY -= datetime.timedelta(days=MONDAY.weekday())
+def stamp(moment): return moment.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.0000000Z')
+def quarter(day): return f'{day[:4]}-{(int(day[5:7]) - 1) // 3 * 3 + 1:02d}'
+WEEKDAY = [5, 5, 2, 6, 3, 1, 4, 2, 0, 5, 6, 3, 1, 5]; CLOCK = [(23, 0), (24, 30), (22, 30), (17, 0), (25, 5), (23, 45), (24, 0), (18, 25), (22, 0), (9, 30), (23, 30), (25, 35), (24, 55), (21, 0)]
+class Show:
+    """A broadcast: `number` is the episode of this week, day texts are those of the programme, where 25:05 belongs to the evening before."""
+    def __init__(self, subject, title, weekday, clock, number, episodes, week=0):
+        self.subject, self.title, self.episodes = subject, title, episodes; first = MONDAY + datetime.timedelta(days=weekday + 7 * week - 7 * (number - 1)); self.moments = [first + datetime.timedelta(days=7 * n, hours=clock[0], minutes=clock[1]) for n in range(episodes)]
+        self.days = [(first + datetime.timedelta(days=7 * n)).strftime('%Y-%m-%d') for n in range(episodes)]
+    def broadcast(self): return {'start': self.moments[0].astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+TAGS = ['奇幻', '日常', '科幻', '悬疑', '冒险', '治愈', '校园', '音乐', '恋爱', '战斗', '历史', '美食', '搞笑', '机战', '旅行', '职场']; MAKERS = ['北岸动画', '青灯工作室', '第七映画', '白鹿制作', '潮汐社']; SHOWS = {}
+def last_season(n): return 2 if n % 3 == 0 else 1
+for n in range(5, 19):
+    sid, season = f'a{n}', f'a{n}s{last_season(n)}'
+    if sid not in items: break
+    number = 17 if n == 9 else 3 + n * 7 % 10; show = SHOWS[season] = Show(f'{9000 + n}{season[-1]}', items[sid]['Name'], WEEKDAY[n - 5], CLOCK[n - 5], number, 24 if n % 4 == 1 else 12)
+    held = sum(moment + datetime.timedelta(hours=1) < NOW for moment in show.moments) - (n % 5 == 3); seen = [0, held, held - 2, held - 1, 0, max(0, held - 4)][n % 6]
+    items[season]['PremiereDate'] = show.days[0] + 'T00:00:00.0000000Z'; items[sid].update(Status='Continuing', ProductionYear=int(show.days[0][:4]))
+    if last_season(n) == 1: items[sid]['PremiereDate'] = items[season]['PremiereDate']
+    for e in range(14, held + 1): add(season, video(dict(items[f'{season}e13'], Id=f'{season}e{e}', Name=f'第{e}夜 潮声', IndexNumber=e, UserData={'Played': False, 'PlaybackPositionTicks': 0, 'IsFavorite': False})))
+    for at, id in enumerate(list(children[season])):
+        if at >= held: children[season].remove(id); del items[id]; continue
+        items[id].update(PremiereDate=show.days[at] + 'T00:00:00.0000000Z', DateCreated=stamp(show.moments[at] + datetime.timedelta(hours=1)))
+        if at < seen: items[id]['UserData'].update(Played=True, LastPlayedDate=stamp(min(NOW, show.moments[at] + datetime.timedelta(hours=20))))
+for sid, seen in (('a20', 13), ('a23', 13), ('a29', 4), ('a31', 6)):  # Watched through, and left lying.
+    for e in range(1, seen + 1):
+        if sid in items: items[f'{sid}s1e{e}']['UserData'].update(Played=True, LastPlayedDate=stamp(NOW - datetime.timedelta(days=200 - e)))
+# What the library does not hold: this week's, three that have ended, two that have not begun.
+OUTSIDE = [Show(f'x{n}', title, n * 2 % 7, CLOCK[(n * 3 + 1) % 14], 16 if n < 2 else 4 + n % 7, 24 if n < 2 else 12) for n, title in enumerate(['风穴电台', '旧城巡夜人', '云上邮局', '雪线以北', '糖纸星球', '钟楼合唱团', '盐湖列车长', '明日的裁缝'])]
+OUTSIDE += [Show(f'x{8 + n}', title, 2 + n, (23, 0), 13 + n, 12) for n, title in enumerate(['晚归的鲸', '花火计时员', '松果侦探社'])] + [Show(f'x{11 + n}', title, 3 + n, (22, 30), 1, 12, 1) for n, title in enumerate(['冬眠旅馆', '零点的面包师'])]
+def subject(n, season, name, day, episodes, show=None):
+    """What the service says of an entry; the numbers follow from the name, so they stay the same from run to run."""
+    seed = int(hashlib.md5(name.encode()).hexdigest()[:6], 16)
+    return {'name': f'Work {n}' + (f' {season}' if season > 1 else ''), 'nameCn': name + (f' 第{season}季' if season > 1 else ''), 'aliases': [f'Alias {n}', '别名' + name[:2]], 'date': day, 'eps': episodes, 'score': round(5.6 + seed % 32 / 10, 1), 'votes': 80 + seed % 24000, 'rank': 1 + seed % 6000, 'collects': 300 + seed % 60000,
+        'tags': list(dict.fromkeys(TAGS[(seed >> k) % 16] for k in (0, 3, 6, 9, 12))), 'source': ['漫画', '小说', '原创', '游戏'][seed % 4], 'studios': [MAKERS[seed % 5]], 'directors': [['林晚', '周远', '许青', '陈渡', '沈未'][seed // 5 % 5]],
+        **({'broadcast': show.broadcast(), 'end': show.days[-1]} if show else {}), 'summary': f'{name}讲的是一座靠海的小城里，几个人在等一艘不会准时的船。' * (1 + seed % 4)}
+def works_answer(body):
+    tv, movie, subjects = {}, {}, {}
+    for asked in body.get('tv', []):
+        n = int(asked['id']) - 9000; sid = f'a{n}'
+        if sid not in items or n > 18 and n % 5 == 4: continue  # Works the service cannot place.
+        seasons = {}
+        for number in asked.get('seasons', []):
+            season = f'{sid}s{number}'; eps = [items[x] for x in children.get(season, [])]; show = SHOWS.get(season)
+            if not eps: continue
+            days = show.days if show else [e['PremiereDate'][:10] for e in eps]; id = f'{asked["id"]}{number}'
+            seasons[str(number)] = [{'subject': id, 'episodes': [1, len(days)], 'airs': [days[0], days[-1]], 'match': 'guess' if n % 7 == 6 else 'medium'}]; subjects[id] = subject(n, number, items[sid]['Name'], days[0], len(days), show)
+        if seasons: tv[asked['id']] = {'seasons': seasons}
+    for id in body.get('movie', []):
+        n = int(id) - 500
+        if f'm{n}' in items and n % 9 != 7: movie[id] = {'subject': f'm{n}', 'match': 'medium'}; subjects[f'm{n}'] = subject(f'm{n}', 1, items[f'm{n}']['Name'], items[f'm{n}']['PremiereDate'][:10], 1)
+    return {'tv': tv, 'movie': movie, 'subjects': subjects}
+def schedule_answer(asked):
+    listed = [(show, asked == quarter(MONDAY.strftime('%Y-%m-%d'))) for show in OUTSIDE[8:]] + [(show, False) for show in [*SHOWS.values(), *OUTSIDE[:8]]]
+    return {'quarter': asked, 'items': [{'subject': show.subject, **{k: v for k, v in subject(show.subject, 1, show.title, show.days[0], show.episodes, show).items() if k != 'summary'}, 'episodes': [{'sort': n + 1, 'airdate': day} for n, day in enumerate(show.days)], 'image': f'/community/v1/anime/images/{show.subject}', 'carried': not always and quarter(show.days[0]) < asked}
+        for show, always in listed if always or quarter(show.days[0]) <= asked <= quarter(show.days[-1])]}
+def anime_service(handler, rest, q, body):
+    if rest == ['works']: return handler.send({'data': works_answer(body)})
+    if rest == ['schedule']: return handler.send({'data': schedule_answer(q.get('quarter', ''))})
+    title = next((show.title for show in [*SHOWS.values(), *OUTSIDE] if rest == ['images', show.subject]), None)
+    return handler.send(picture(title, 'Primary', 300), mime='image/jpeg') if title else handler.send({'error': 'unknown'}, 404)
+# The filters the index asks for its news with. Emby stamps what a user watches or marks; here that is seen at the next question about it.
+marks = {}; plain_select = select
+def select(q):
+    pool = plain_select(q)
+    if q.get('MinPremiereDate'): pool = [x for x in pool if x.get('PremiereDate', '') >= q['MinPremiereDate']]
+    if q.get('MinDateLastSaved'): pool = [x for x in pool if x.get('DateLastSaved', x.get('DateCreated', '')) >= q['MinDateLastSaved']]
+    if q.get('MinDateLastSavedForUser'):
+        for x in items.values():
+            now = json.dumps(x['UserData'], sort_keys=True)
+            if marks.get(x['Id'], ('',))[0] != now: marks[x['Id']] = (now, stamp(datetime.datetime.now(datetime.timezone.utc)) if x['Id'] in marks else '')
+        pool = [x for x in pool if marks[x['Id']][1] >= q['MinDateLastSavedForUser']]
+    return pool
+
 SRT = '\n'.join(f'{n + 1}\n00:{n * 3 // 60:02d}:{n * 3 % 60:02d},000 --> 00:{(n * 3 + 2) // 60:02d}:{(n * 3 + 2) % 60:02d},800\n外挂字幕 第 {n + 1} 句\n' for n in range(30))
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -129,6 +205,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parts[:3] == ['api', 'v2', 'search']: return self.send({'success': True, 'animes': [{'type': 'tvseries', 'bangumiId': '77', 'animeId': 77, 'animeTitle': q.get('keyword', '')}, {'type': 'tvseries', 'bangumiId': '78', 'animeId': 78, 'animeTitle': q.get('keyword', '') + ' 第二季'}]})
         if parts[:3] == ['api', 'v2', 'bangumi']: return self.send({'success': True, 'bangumi': {'episodes': [{'episodeId': int(parts[3]) * 10000 + n, 'episodeNumber': str(n), 'episodeTitle': f'第{n}话 潮声'} for n in range(1, 41)]}})
         if parts[:3] == ['api', 'v2', 'comment']: return self.send({'count': 400, 'comments': [{'cid': n, 'p': f'{n * .22:.2f},{5 if n % 40 == 0 else 1},{[16777215, 16760888, 7648741][n % 3]},u', 'm': ['前方高能', '灯塔亮了', '这段配乐太好听了', '来了来了', '第一次看哭了哈哈哈'][n % 5] + str(n)} for n in range(400)]})
+        if parts[:3] == ['community', 'v1', 'anime']: return anime_service(self, parts[3:], q, body)
         if self.headers.get('X-Emby-Token', q.get('api_key')) != 'fixture-token': return self.send(None, 401)
         if parts[0] == 'Videos' and parts[-1].startswith('Stream.'): return self.send(SRT.encode(), mime='text/plain; charset=utf-8')
         if parts[0].lower() == 'videos': return self.media()
