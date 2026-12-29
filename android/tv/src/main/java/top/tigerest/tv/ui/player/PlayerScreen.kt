@@ -1,7 +1,301 @@
 package top.tigerest.tv.ui.player
 
+import android.app.ActivityManager
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.SurfaceHolder
 import android.view.View
-import org.json.JSONObject
+import android.view.WindowManager
+import android.widget.FrameLayout
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.tigerest.theater.DanmakuOverlay
+import top.tigerest.theater.MpvSurface
+import top.tigerest.theater.SubtitleOverlay
+import top.tigerest.tv.core.*
+import top.tigerest.tv.core.playback.*
 import top.tigerest.tv.ui.*
 
-class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) { override fun create(): View = context.label("…", 20).apply { isFocusable = true } }
+/**
+ * The player. What happens to a film is PlayerDriver's; this page shows it and turns the remote's keys into it.
+ *
+ * Without the bar: OK pauses and plays, LEFT and RIGHT seek, UP and DOWN show the bar. With it: the line at first, where
+ * the same keys do the same, the controls below. BACK takes away what lies on top, and at last the player.
+ */
+class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) {
+    private val player = model.player; private val settings = model.settings; private val danmaku = model.danmaku
+    private val client = model.client.value!!
+    private val server = EmbyPlayback(client)
+    private val engine = MpvEngine(player, settings, ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem shr 20)
+    private val display = DisplayMatch(context)
+    private val driver = PlayerDriver(engine, server, scope, model.scope, SystemClock::elapsedRealtime, { model.prefs.autoNext }, model::userDataChanged, ::render)
+    private val gesture = SeekGesture(); private val gate = DanmakuGate()
+
+    private lateinit var root: FrameLayout
+    private lateinit var surface: MpvSurface
+    private lateinit var lines: SubtitleOverlay
+    private lateinit var overlay: DanmakuOverlay
+    private lateinit var comments: DanmakuLayer
+    /** Over the picture until the film is where it was left: the player opens a file at its beginning and jumps then. */
+    private lateinit var cover: View
+    private lateinit var busy: View
+    private lateinit var busyText: android.widget.TextView
+    private lateinit var notice: android.widget.TextView
+    private lateinit var skip: TvButton
+    private lateinit var card: NextCard
+    private lateinit var bar: PlayerBar
+    private lateinit var panel: SidePanel
+    private lateinit var message: MessageBox
+    private lateinit var panels: PlayerPanels
+
+    private var onTop = false
+    /** The bar is wanted; it steps aside while a panel is open. */
+    private var barOn = false; private var barFocus: View? = null
+    private var touchedAt = 0L; private var busySince = 0L
+    private val eaten = HashSet<Int>()
+    private var filmShown: PlayerDriver.Film? = null; private var opened: PlayerDriver.Film? = null
+    private var softInput = 0; private var settingsChanged: (String, org.json.JSONObject) -> Unit = { _, _ -> }
+    private val hideNotice = Runnable { notice.visible(false) }
+    private val seekCheck = object : Runnable { override fun run() { gesture.due(now())?.let(::jump); if (gesture.target != null) root.postDelayed(this, 60) } }
+    private fun now() = SystemClock.elapsedRealtime()
+
+    override fun create(): View {
+        surface = MpvSurface(context, player); lines = SubtitleOverlay(context, settings); overlay = DanmakuOverlay(context, settings, player, danmaku); comments = DanmakuLayer(context, overlay)
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = display.surface(holder.surface)
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) = display.surface(null)
+        })
+        busyText = context.label(size = 15, color = 0xFFC9D0DC.toInt(), lines = 2).apply { gravity = Gravity.CENTER }
+        cover = View(context).apply { setBackgroundColor(0xFF000000.toInt()); visible(false) }
+        busy = context.column(14) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); addView(busyText, linear()); visible(false) }
+        notice = context.label(size = 14, lines = 4).apply { background = round(0xF0262D3A.toInt(), dp(12).toFloat()); setPadding(dp(18), dp(10), dp(18), dp(10)); visible(false) }
+        skip = TvButton(context, "跳过片头", primary = true) { player.skipIntro(); touched() }.apply { visible(false) }
+        card = NextCard(context) { driver.takeOffer() }.apply { visible(false) }
+        bar = PlayerBar(context, ::control).apply { visible(false) }
+        panel = SidePanel(context) { touched(); layout() }
+        message = MessageBox(context)
+        panels = PlayerPanels(panel, driver, engine, server, settings, danmaku, display, scope, ::say)
+        root = FrameLayout(context).apply {
+            setBackgroundColor(0xFF000000.toInt()); isFocusable = true; clipChildren = false
+            addView(surface, frame(gravity = Gravity.CENTER)); addView(lines, frame()); addView(comments, frame()); addView(cover, frame())
+            addView(busy, frame(WRAP, WRAP, Gravity.CENTER)); addView(bar, frame(MATCH, WRAP, Gravity.BOTTOM))
+            addView(skip, frame(WRAP, WRAP, Gravity.END or Gravity.BOTTOM)); addView(card, frame(dp(NextCard.WIDTH), WRAP, Gravity.END or Gravity.BOTTOM))
+            addView(message, frame()); addView(panel, frame(dp(384), MATCH, Gravity.END)); addView(notice, frame(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(Look.EDGE_Y + 6) })
+        }
+        return root
+    }
+
+    // The page's life
+
+    override fun shown(first: Boolean) {
+        onTop = true; if (!first) { resume(); return }
+        softInput = context.window.attributes.softInputMode; context.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        model.images.trim(); listen()
+        driver.say = ::say; driver.open(request.item, if (request.resume) null else 0.0, sourceId = request.sourceId)
+        scope.launch { while (true) { delay(TICK_MS); if (onTop) tick() } }
+    }
+    /** Back from another app: the film waits where it was left, with the bar to say so. */
+    private fun resume() { if (driver.stage is PlayerDriver.Stage.Away) { driver.back(); showBar() } }
+    override fun hidden() { onTop = false; driver.away() }
+    override fun background(on: Boolean) { if (on) { gesture.cancel(); driver.away() } else resume() }
+    override fun closed() {
+        driver.leave(); silence(); danmaku.clear(); display.follow(0.0)
+        root.removeCallbacks(seekCheck); root.removeCallbacks(hideNotice); context.window.setSoftInputMode(softInput)
+    }
+    private fun listen() {
+        player.signal = { name, values ->
+            driver.signal(name, values.opt(0))
+            if (name == "playbackRateChanged" || name == "buffering") render()
+            // The comments of the place the film came to, also when it stands there.
+            if (name == "seekingChanged") comments.redraw()
+            if (name == "positionUpdate" && cover.visibility == View.VISIBLE) waiting()
+        }
+        player.message = { engine.message = it; if (!player.endedEarly) say(it, 5000) }; player.notice = ::say; player.introSkipChanged = { layout() }
+        player.subtitleText = { lines.text = it }; player.dynamicRange = { panels.range = it }; player.displayHdr = { display.isHdr }
+        player.videoLayout = { aspect, embedded -> surface.aspect = if (embedded) aspect else 0.0; lines.aspect = aspect }
+        // The repository works on a thread of its own.
+        danmaku.changed = { root.post { commentsChanged() } }; danmaku.status = { root.post { panel.refresh() } }
+        settingsChanged = settings.changed
+        settings.changed = { section, values ->
+            settingsChanged(section, values)
+            if (section == "danmaku") commentsChanged() else { engine.applySettings(); lines.invalidate() }
+            if (section == "mpv") { danmaku.settingsChanged(driver.film != null); layout() }
+        }
+    }
+    private fun silence() {
+        player.signal = { _, _ -> }; player.message = {}; player.notice = { _, _ -> }; player.introSkipChanged = {}; player.subtitleText = {}; player.dynamicRange = {}; player.displayHdr = { false }; player.videoLayout = { _, _ -> }
+        danmaku.changed = {}; danmaku.status = {}; settings.changed = settingsChanged
+    }
+
+    // What is shown
+
+    private fun render() {
+        if (!::panels.isInitialized) return
+        val film = driver.film; val stage = driver.stage
+        if (film !== filmShown) {
+            filmShown = film; gesture.cancel(); lines.text = ""; bar.timeline.chapters = emptyList()
+            if (film != null) { panels.range = ""; surface.aspect = 0.0; danmaku.autoMatch(film.item); display.follow(RefreshRate.ofSource(film.playback.source)) }
+            else if (stage is PlayerDriver.Stage.Opening) danmaku.clear()
+        }
+        if (film != null && film.open && opened !== film) { opened = film; bar.timeline.chapters = panels.chapterList(); engine.fps.takeIf { it > 0 }?.let(display::follow) }
+        if (stage == PlayerDriver.Stage.Closed) { if (onTop) host.close(); return }
+        root.keepScreenOn = stage is PlayerDriver.Stage.Opening || film != null && !film.paused
+        when (stage) {
+            is PlayerDriver.Stage.Failed -> { panel.drop(); message.show("无法继续播放", stage.text, "重试", driver::retry, host::close) }
+            PlayerDriver.Stage.Over -> if (driver.offered.kind == NextOffer.Kind.AT_END) { panel.drop(); message.show("接下来播放", label(driver.neighbour(1) ?: driver.item), driver.offered.seconds?.let { "播放下一集（$it）" } ?: "播放下一集", driver::takeOffer, driver::refuseOffer) }
+            else -> message.hide()
+        }
+        layout(); panel.refresh()
+    }
+    /** Which of the layers can be seen, and which of them has the focus. */
+    private fun layout() {
+        val film = driver.film; val stage = driver.stage; val talking = message.visibility == View.VISIBLE
+        if (film == null && stage !is PlayerDriver.Stage.Opening || talking) barOn = false
+        val barShown = barOn && !panel.open; val item = driver.item
+        if (barShown) {
+            val name = item.words("SeriesName")
+            bar.show(name ?: ItemText.title(item), if (name == null) "" else label(item))
+            val episode = Season.isEpisode(item); val several = bar.timeline.chapters.size > 1
+            for (control in listOf(Control.PREVIOUS, Control.NEXT, Control.EPISODES)) bar.offer(control, episode)
+            bar.offer(Control.CHAPTERS, several); bar.dim(Control.PREVIOUS, driver.neighbour(-1) == null); bar.dim(Control.NEXT, driver.neighbour(1) == null)
+            bar.word(Control.PLAY, if (driver.paused) "播放" else "暂停"); bar.word(Control.SPEED, engine.rate.let { if (kotlin.math.abs(it - 1) < .01) "倍速" else PlayerPanels.speedText(it) }); line()
+        }
+        val fresh = barShown && bar.visibility != View.VISIBLE
+        bar.visible(barShown)
+        val offer = driver.offered.kind == NextOffer.Kind.NEAR_END && !panel.open && !talking
+        if (offer) driver.neighbour(1)?.let { next ->
+            card.show(label(next), driver.offered.seconds)
+            model.images.load(card.picture, client.artworkUrl(next, Artwork.Purpose.COVER), context.dp(NextCard.PICTURE))
+        }
+        // Above the bar, or in the corner without it.
+        val bottom = if (barShown) context.dp(196) else context.dp(Look.EDGE_Y + 14)
+        for (view in listOf(skip, card)) (view.layoutParams as FrameLayout.LayoutParams).let { if (it.bottomMargin != bottom) { it.marginEnd = context.dp(Look.EDGE_X); it.bottomMargin = bottom; view.layoutParams = it } }
+        card.visible(offer); skip.visible(!offer && !panel.open && !talking && film != null && player.introSkipOffered())
+        waiting(); drift()
+        val focus = root.findFocus()
+        when {
+            panel.open -> if (focus == null || !inside(focus, panel)) panel.requestFocus()
+            talking -> if (focus == null || !inside(focus, message)) message.requestFocus()
+            barShown -> if (fresh || focus == null || focus === root) (barFocus?.takeIf { it.isShown } ?: bar.timeline).requestFocus()
+            card.visibility == View.VISIBLE -> card.requestFocus()
+            skip.visibility == View.VISIBLE -> skip.requestFocus()
+            else -> root.requestFocus()
+        }
+    }
+    private fun inside(view: View, parent: View) = generateSequence(view as Any?) { (it as? View)?.parent }.any { it === parent }
+    /** S01E05 · 名字, or the film's name. */
+    private fun label(item: org.json.JSONObject) = listOfNotNull(ItemText.episodeLabel(item), ItemText.title(item)).joinToString(" · ")
+    private fun line() { val film = driver.film; if (film == null) bar.timeline.show(0.0, driver.item.runTimeTicks / 1.0e7, 0.0, null) else bar.timeline.show(film.clock.place, film.duration, if (film.open) engine.buffered else 0.0, gesture.target) }
+    /** The ring appears when something takes longer than a moment; a jump on a fast network shows none. */
+    private fun waiting() {
+        val stage = driver.stage; val film = driver.film
+        val opening = stage is PlayerDriver.Stage.Opening || film != null && film.clock.arriving
+        cover.visible(opening)
+        val on = opening || film != null && player.state.loading || stage == PlayerDriver.Stage.Over && driver.offered.kind == NextOffer.Kind.NONE
+        if (!on) { busySince = 0; busy.visible(false); return }
+        if (busySince == 0L) busySince = now()
+        if (opening || now() - busySince >= 400) { val text = if (stage == PlayerDriver.Stage.Over) "正在准备下一集…" else if (opening) (driver.item.words("SeriesName")?.let { "$it\n" } ?: "") + label(driver.item) else "正在缓冲"; if (busyText.text.toString() != text) busyText.text = text; busyText.visible(bar.visibility != View.VISIBLE || !opening); busy.visible(true) }
+    }
+    /** Lets the danmaku move only while a comment is on its way over the picture. */
+    private fun drift() {
+        val film = driver.film; val on = settings.bool("mpv", "enableDanmaku") && film != null
+        comments.show(on); if (!on) { comments.move(false); return }
+        comments.move(film!!.open && !film.paused && !player.state.loading && gate.moves(film.clock.place, maxOf(settings.number("danmaku", "scrolltime"), 5.0), 2 * TICK_MS / 1000.0 * engine.rate))
+    }
+    private fun commentsChanged() {
+        gate.comments(danmaku.sources.filter { it.enabled }.flatMap { source -> source.comments.map { it.time + source.delay } }.toDoubleArray())
+        overlay.rebuild(); comments.redraw(); drift(); panel.refresh()
+    }
+    private fun say(text: String, ms: Long = 3000) { if (text.isBlank()) return; notice.text = text; notice.visible(true); root.removeCallbacks(hideNotice); root.postDelayed(hideNotice, ms) }
+    private fun say(text: String) = say(text, 3000)
+
+    private fun tick() {
+        driver.tick(); if (!onTop) return
+        if (barOn && !panel.open && !driver.paused && !driver.opening && gesture.target == null && now() - touchedAt >= BAR_MS) { barOn = false; layout(); return }
+        if (barOn && !panel.open) line()
+        if (panel.top?.live == true) panel.refresh()
+        waiting(); drift()
+    }
+
+    // Keys
+
+    private fun touched() { touchedAt = now() }
+    private fun showBar() { touched(); if (!barOn) { barOn = true; barFocus = null }; layout() }
+    private fun hideBar() { barOn = false; layout() }
+
+    override fun key(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_UP) { gesture.release(now()); return eaten.remove(code) }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        touched()
+        val used = press(event, event.repeatCount == 0)
+        if (used) eaten += code else eaten -= code
+        return used
+    }
+    private fun press(event: KeyEvent, first: Boolean): Boolean {
+        val code = event.keyCode
+        fun once(act: () -> Unit): Boolean { if (first) act(); return true }
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_STOP -> return once(host::close)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> return once { step(1) }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> return once { step(-1) }
+        }
+        if (message.visibility == View.VISIBLE) return false
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> return once { toggle() }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> return once { driver.pause(false); if (!panel.open) showBar() }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> return once { driver.pause(true); if (!panel.open) showBar() }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { seek(true, !first); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD, KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { seek(false, !first); return true }
+            KeyEvent.KEYCODE_CAPTIONS -> return once { shortcut(Control.SUBTITLES) }
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> return once { shortcut(Control.AUDIO) }
+            KeyEvent.KEYCODE_INFO -> return once { shortcut(Control.INFO) }
+        }
+        if (panel.open) return panel.key(event)
+        val focus = root.findFocus(); val onLine = !barOn || focus === bar.timeline; val floating = focus === card || focus === skip
+        return when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (onLine) { seek(code == KeyEvent.KEYCODE_DPAD_RIGHT, !first); true } else floating
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE -> when {
+                gesture.target != null && first -> { val to = gesture.target!!; gesture.cancel(); jump(to); true }
+                floating || !onLine -> false
+                else -> once { toggle() }
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> { if (!barOn) showBar() else if (!onLine && !floating) bar.timeline.requestFocus() else if (card.visibility == View.VISIBLE) card.requestFocus() else if (skip.visibility == View.VISIBLE) skip.requestFocus(); true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (!barOn) showBar() else if (floating) bar.timeline.requestFocus() else if (onLine) (barFocus?.takeIf { it.isShown && it !== bar.timeline } ?: bar.button(Control.PLAY)).requestFocus(); true }
+            KeyEvent.KEYCODE_MENU -> once { if (barOn) hideBar() else showBar() }
+            else -> false
+        }
+    }
+    override fun back(): Boolean {
+        touched()
+        when {
+            message.visibility == View.VISIBLE -> { if (driver.stage == PlayerDriver.Stage.Over) driver.refuseOffer() else host.close() }
+            gesture.target != null -> { gesture.cancel(); line() }
+            panel.open -> panel.pop()
+            barOn -> hideBar()
+            card.visibility == View.VISIBLE -> driver.refuseOffer()
+            else -> return false
+        }
+        return true
+    }
+    private fun toggle() { driver.pause(!driver.paused); if (!panel.open) showBar() }
+    private fun step(offset: Int) { if (!Season.isEpisode(driver.item)) return; if (!driver.step(offset)) say(if (driver.shelf.loading) "正在读取这一季，请稍等" else if (offset > 0) "已经是最后一集" else "已经是第一集") else if (!panel.open) showBar() }
+    private fun shortcut(control: Control) { if (panel.top?.title == panels.page(control)?.title) { panel.drop(); layout() } else open(control) }
+    private fun open(control: Control) { val page = panels.page(control) ?: return; barFocus = if (barOn) bar.button(control) else null; panel.show(page); layout() }
+    private fun control(control: Control) {
+        touched(); barFocus = bar.button(control)
+        when (control) { Control.PLAY -> driver.pause(!driver.paused); Control.PREVIOUS -> step(-1); Control.NEXT -> step(1); else -> open(control) }
+    }
+    private fun seek(forward: Boolean, repeat: Boolean) {
+        val film = driver.film ?: return
+        gesture.press(forward, repeat, film.clock.place, film.duration, now())
+        if (panel.open) panel.drop()
+        if (!barOn) showBar() else line()
+        root.removeCallbacks(seekCheck); root.postDelayed(seekCheck, 60)
+    }
+    private fun jump(to: Double) { driver.seek(to); touched(); line() }
+
+    private companion object { const val TICK_MS = 500L; const val BAR_MS = 4000L }
+}

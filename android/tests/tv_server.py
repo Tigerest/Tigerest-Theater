@@ -110,6 +110,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 part = file.read(min(1 << 18, left))
                 if not part: break
                 self.wfile.write(part); left -= len(part)
+    # For the player: the comments of a work's second episode come only between 40 and 50 s; _set?stall=<bytes> sends no more of a
+    # film than that and leaves the line open, _set?cut=<bytes> hangs up there (0: as usual).
+    def player_case(self, parts):
+        if parts[:3] == ['api', 'v2', 'comment'] and parts[3].endswith('0002'):
+            self.send({'count': 40, 'comments': [{'cid': n, 'p': f'{40 + n * .25:.2f},1,16777215,u', 'm': f'只在这里{n}'} for n in range(40)]}); return True
+        stall = lambda: int(state.get('stall', 0)); limit = stall() or int(state.get('cut', 0))
+        if parts[0].lower() != 'videos' or not limit or parts[-1].startswith('Stream.'): return False
+        size = args.media.stat().st_size; match = re.match(r'bytes=(\d+)-', self.headers.get('Range', '')); start = int(match[1]) if match else 0
+        self.send_response(206 if match else 200); self.send_header('Content-Type', 'video/x-matroska'); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(size - start))
+        if match: self.send_header('Content-Range', f'bytes {start}-{size - 1}/{size}')
+        self.end_headers()
+        with args.media.open('rb') as file: file.seek(start); self.wfile.write(file.read(max(0, limit - start)))
+        while stall(): time.sleep(.2)
+        self.close_connection = True; return True
     def handle_any(self):
         url = urllib.parse.urlsplit(self.path); path = url.path.strip('/'); q = dict(urllib.parse.parse_qsl(url.query)); parts = path.split('/')
         raw = self.rfile.read(int(self.headers.get('Content-Length') or 0)); body = json.loads(raw) if raw[:1] in (b'{', b'[') else {}
@@ -121,6 +135,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with lock: log.append({'method': self.command, 'path': path, 'query': {k: v for k, v in q.items() if k.lower() not in ('api_key', 'apikey')}, 'body': body, 'client': self.headers.get('X-Emby-Authorization', '')})
         if state['slow'] and 'Images' not in path: time.sleep(state['slow'])
         if state['fail'] and state['fail'] in path: return self.send({'error': 'made to fail'}, 500)
+        if self.player_case(parts): return
         if path == 'System/Info/Public': return self.send({'ServerName': '测试影院', 'Id': 'fixture1', 'Version': '4.9.1.80', 'ProductName': 'Emby Server'})
         if path == 'Users/AuthenticateByName':
             if body.get('Username') != '河' or body.get('Pw') != '1234': return self.send(None, 401)
