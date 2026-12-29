@@ -71,6 +71,8 @@ def generate(simulator=False, web_only=False, qt_ios=None, simulator_arch=None):
     resources.append(obj('ipad-subtitle-fonts-resource','PBXBuildFile',fileRef=ref))
     ref=file('Resources/iPad.xcassets','folder.assetcatalog');files.append(ref)
     resources.append(obj('ipad-icons-resource','PBXBuildFile',fileRef=ref))
+    ref=file('Config/PrivacyInfo.xcprivacy','text.xml');files.append(ref)
+    resources.append(obj('ipad-privacy-resource','PBXBuildFile',fileRef=ref))
     if native_rife:
         native_sources=[*sorted((ROOT/'NativeRIFE').glob('*.c')),*sorted((ROOT/'NativeRIFE').glob('*.mm')),*([] if native_filters else [ROOT/'Generated/NativeRIFE/user_filters.c']),*[ROOT.parent/'src/player/interpolation'/f'{name}.mm' for name in ['RifeEngine','RifeMetalWarp','RifeCoarseMetal']]]
         for path in native_sources:
@@ -96,7 +98,7 @@ def generate(simulator=False, web_only=False, qt_ios=None, simulator_arch=None):
             relative=Path(os.path.relpath(path,ROOT)).as_posix()
             ref=file(relative,'sourcecode.c.c' if path.suffix=='.c' else 'sourcecode.c.objc');files.append(ref);sources.append(obj(relative+'build','PBXBuildFile',fileRef=ref,**({'settings':{'COMPILER_FLAGS':flags}} if flags else {})))
     phases=[obj('srcphase' ,'PBXSourcesBuildPhase',buildActionMask=2147483647,files=sources,runOnlyForDeploymentPostprocessing=0),obj('resphase','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resources,runOnlyForDeploymentPostprocessing=0),obj('frameworkphase','PBXFrameworksBuildPhase',buildActionMask=2147483647,files=[obj(x+'link','PBXBuildFile',productRef=x) for x in libs],runOnlyForDeploymentPostprocessing=0)]
-    settings={'PRODUCT_NAME':'TigerestTheater','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.universal','INFOPLIST_FILE':'Config/Info.plist','SWIFT_VERSION':'5.0','IPHONEOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'1,2','CODE_SIGN_STYLE':'Automatic','SDKROOT':'iphoneos','SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','SUPPORTS_MACCATALYST':'NO','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
+    settings={'PRODUCT_NAME':'TigerestTheater','PRODUCT_BUNDLE_IDENTIFIER':'top.tigerest.theater.universal','INFOPLIST_FILE':'Config/Info.plist','SWIFT_VERSION':'5.0','IPHONEOS_DEPLOYMENT_TARGET':'26.0','TARGETED_DEVICE_FAMILY':'1,2','TIGEREST_DISTRIBUTION':'github','CODE_SIGN_STYLE':'Automatic','SDKROOT':'iphoneos','SUPPORTED_PLATFORMS':'iphoneos iphonesimulator','SUPPORTS_MACCATALYST':'NO','CLANG_ENABLE_MODULES':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','ENABLE_USER_SCRIPT_SANDBOXING':'YES','GENERATE_INFOPLIST_FILE':'NO'}
     if native_rife or native_filters:
         # Both filters compile against the same private mpv headers.
         generated='Generated/NativeFilters' if native_filters else 'Generated/NativeRIFE'
