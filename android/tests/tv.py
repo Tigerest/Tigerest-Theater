@@ -25,7 +25,7 @@ class Tv:
         for name in names:
             if re.fullmatch(r'[\d.]+s', name): time.sleep(float(name[:-1])); continue
             count, name = re.fullmatch(r'(?:(\d+)x)?(.+)', name).groups(); hold = name.startswith('long:'); code = KEYS[name.removeprefix('long:')]
-            self.shell('; '.join([f'input keyevent {"--longpress " if hold else ""}{code}'] * int(count or 1))); time.sleep(.15)
+            self.shell('; '.join([f'input dpad keyevent {"--longpress " if hold else ""}{code}'] * int(count or 1))); time.sleep(.15)
     def nodes(self):
         for _ in range(4):
             text = self.adb('exec-out', 'uiautomator dump /dev/tty 2>/dev/null'); start = text.find('<?xml')

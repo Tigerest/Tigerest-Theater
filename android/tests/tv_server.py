@@ -1,6 +1,6 @@
 """A made-up Emby server for the television client's tests, on loopback only.
 
-python tv_server.py --port 18900 --media <file.mkv> [--series 60] [--slow 0]
+python tv_server.py --port 18900 --media <file.mkv> [--series 60] [--browse 10000] [--slow 0]
 The user is 河 with the password 1234. Reach it from an emulator with: adb reverse tcp:18900 tcp:18900
 GET /_log answers what was asked since the last /_log?clear=1; GET /_set?slow=2&fail=PlaybackInfo changes its behaviour.
 It also answers as a dandanplay service (/api/v2/...), for the setting danmaku.apiServer. Nothing here is a real work.
@@ -9,6 +9,7 @@ import argparse, datetime, hashlib, http.server, io, json, pathlib, re, threadin
 from PIL import Image, ImageDraw, ImageFont
 
 parser = argparse.ArgumentParser(); parser.add_argument('--port', type=int, default=18900); parser.add_argument('--media', type=pathlib.Path, required=True)
+parser.add_argument('--browse', type=int, default=0, help='adds a library of this many films and one of folders')
 parser.add_argument('--series', type=int, default=60); parser.add_argument('--slow', type=float, default=0); args = parser.parse_args()
 TICKS = 10_000_000
 LENGTH = 90 * TICKS
@@ -42,6 +43,17 @@ def works(library, prefix, count, names):
                     'DateCreated': date(n * 3 + (14 - min(e, 14)) / 14), 'PremiereDate': f'{year}-{(n + e // 5) % 12 + 1:02d}-{e % 27 + 1:02d}T00:00:00.0000000Z', 'Overview': '灯塔第一次亮起的那个晚上，港口停了一艘没有名字的船。', 'ImageTags': {'Primary': 'a'} if e % 6 else {}, 'SeriesPrimaryImageTag': 'a', 'ParentBackdropItemId': sid, 'ParentBackdropImageTags': series['BackdropImageTags'], 'CommunityRating': 7.8}))
 works('lib1', 'a', args.series, ANIME); works('lib3', 'd', 12, ['深海观测', '一粒盐的旅行', '高原上的火车', '城市的夜班'])
 for n in range(45): add('lib2', video({'Id': f'm{n}', 'Type': 'Movie', 'Name': ['潮汐档案', '最后一盏灯', '长夜电台', '回声旅馆', '白色航线'][n % 5] + ('' if n < 5 else f' {n // 5 + 1}'), 'SortName': f'm{n:03d}', 'ProductionYear': 2026 - n % 20, 'PremiereDate': f'{2026 - n % 20}-06-01T00:00:00.0000000Z', 'CommunityRating': 5 + n % 45 / 10, 'DateCreated': date(n * 2 + 1), 'Overview': '一部关于等待的电影。' * 6, 'Genres': ['剧情'], 'People': PEOPLE, 'ImageTags': {'Primary': 'a', 'Logo': 'a'}, 'BackdropImageTags': ['a'], 'ProviderIds': {'Tmdb': str(500 + n)}}))
+if args.browse:  # For the walls: a long library, and folders in folders with things that are no works.
+    VIEWS += [{'Id': 'lib4', 'Name': '大片库', 'Type': 'CollectionFolder', 'CollectionType': 'movies'}, {'Id': 'lib5', 'Name': '家庭视频', 'Type': 'CollectionFolder', 'CollectionType': 'homevideos'}]
+    FIRST = ['潮汐', '长夜', '回声', '白色', '北岸', '第七', '无人', '蓝色', '沉默', '远方', '重庆']; LAST = ['档案', '电台', '旅馆', '航线', '温室', '来信', '森林', '算盘', '旧港', '列车', '乐园', '長安', '鲁路']
+    for n in range(args.browse): add('lib4', video({'Id': f'n{n}', 'Type': 'Movie', 'Name': f'{FIRST[n % 11]}{LAST[n % 13]} {n + 1}', 'SortName': f'n{n:05d}', 'ProductionYear': 2026 - n % 60, 'PremiereDate': f'{2026 - n % 60}-06-01T00:00:00.0000000Z', 'CommunityRating': 5 + n % 45 / 10, 'DateCreated': date(n % 900), 'ImageTags': {'Primary': 'a'}, 'BackdropImageTags': []}))
+    def folder(parent, id, name, **more): return add(parent, {'Id': id, 'Type': 'Folder', 'IsFolder': True, 'Name': name, 'SortName': name, 'DateCreated': date(3), **more})
+    folder('lib5', 'f1', '一月 旅行'); folder('lib5', 'f2', '二月 运动会', ImageTags={'Primary': 'a'}); folder('f1', 'f3', '第一天'); folder('f1', 'f4', '空的文件夹'); folder('lib5', 'f5', '灯火系列', Type='BoxSet', ImageTags={'Primary': 'a'})
+    for n in range(9): add('f3' if n < 6 else 'f2', video({'Id': f'v{n}', 'Type': 'Video', 'Name': f'片段 {n + 1}', 'SortName': f'v{n}', 'DateCreated': date(n), 'ImageTags': {'Primary': 'a'} if n % 3 else {}}))
+    add('f2', {'Id': 'x1', 'Type': 'Audio', 'MediaType': 'Audio', 'Name': '校歌', 'SortName': 'x1'}); add('f2', {'Id': 'x2', 'Type': 'Photo', 'MediaType': 'Photo', 'Name': '合影', 'SortName': 'x2', 'ImageTags': {'Primary': 'a'}}); children['f5'] = ['a0', 'm1']
+    # Something of every kind under one word that a test can type.
+    folder('f1', 'f6', 'LIVE 合集', Type='BoxSet'); add('f6', video({'Id': 'l0', 'Type': 'Movie', 'Name': 'LIVE 剧场版', 'SortName': 'l0', 'ProductionYear': 2024, 'ImageTags': {'Primary': 'a'}})); add('f6', video({'Id': 'l1', 'Type': 'Video', 'Name': 'LIVE 片花', 'SortName': 'l1', 'ImageTags': {'Primary': 'a'}}))
+    for n in range(90): add('f6', video({'Id': f'le{n}', 'Type': 'Episode', 'Name': f'LIVE 第{n + 1}夜', 'SortName': f'le{n:03d}', 'IndexNumber': n + 1, 'ParentIndexNumber': 1, 'SeriesId': 'a1', 'SeriesName': items['a1']['Name'], 'ImageTags': {'Primary': 'a'}}))
 def watch(id, played, part=0, days=0): items[id]['UserData'].update(Played=played, PlaybackPositionTicks=int(LENGTH * part), LastPlayedDate=date(days))
 for e in range(1, 5): watch(f'a1s1e{e}', True, 0, 6 - e)
 watch('a1s1e5', False, .4, 1); watch('a4s1e2', False, .7, 2); watch('m3', False, .3, 3); watch('m1', True, 0, 9)
@@ -64,6 +76,7 @@ def select(q):
     else: pool = list(items.values())
     if get('IncludeItemTypes'): pool = [x for x in pool if x['Type'] in get('IncludeItemTypes').split(',')]
     if get('IsFavorite') == 'true': pool = [x for x in pool if x['UserData']['IsFavorite']]
+    if get('MinDateLastSaved'): pool = [x for x in pool if x.get('DateLastSaved', x.get('DateCreated', '')) >= get('MinDateLastSaved')]
     if get('IsPlayed'): pool = [x for x in pool if full(x)['UserData']['Played'] == (get('IsPlayed') == 'true')]
     if get('SearchTerm'): pool = [x for x in pool if x['Name'].startswith(get('SearchTerm'))]  # As Emby: from the start of the name.
     keys = {'SortName': lambda x: x.get('SortName', x['Name']), 'DateCreated': lambda x: x.get('DateCreated', ''), 'PremiereDate': lambda x: x.get('PremiereDate', ''), 'CommunityRating': lambda x: x.get('CommunityRating', 0), 'DatePlayed': lambda x: x['UserData'].get('LastPlayedDate', '')}
