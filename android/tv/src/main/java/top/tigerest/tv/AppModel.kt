@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import top.tigerest.theater.BuildConfig
 import top.tigerest.theater.DanmakuRepository
+import top.tigerest.theater.DiagnosticsLog
 import top.tigerest.theater.PlaybackController
 import top.tigerest.theater.SettingsStore
 import top.tigerest.theater.SharedDanmakuMapping
@@ -83,6 +85,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     init {
         EmbyClient.version = BuildConfig.VERSION_NAME
         EmbyClient.device = (Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL.orEmpty()).filter { it.code in 32..126 && it != '"' && it != '\\' }.trim().take(60).ifEmpty { "Android TV" }
+        // A setting takes effect at once, whichever page changed it.
+        settings.changed = { _, _ -> if (playerMade) player.applySettings(); if (danmakuMade) danmaku.settingsChanged(playerMade && player.state.active) }
+        // The log is kept for one signed-in user, in memory only.
+        scope.launch { client.collect { DiagnosticsLog.app.setScope(it?.session?.run { "$address|$userId" }.orEmpty()) } }
     }
 
     /** Keeps [history], then acts on it. */

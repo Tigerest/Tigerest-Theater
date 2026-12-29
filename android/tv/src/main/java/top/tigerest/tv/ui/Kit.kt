@@ -7,16 +7,20 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -75,6 +79,7 @@ fun frame(width: Int = MATCH, height: Int = MATCH, gravity: Int = Gravity.NO_GRA
 
 /** A button. Focused it is white with dark text; [primary] stands out before that, [selected] marks the choice in use. */
 class TvButton(context: Context, text: CharSequence, private val primary: Boolean = false, onClick: () -> Unit) : TextView(context) {
+    private var painted = 0
     init {
         this.text = text; isFocusable = true; isClickable = true; gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setPadding(dp(16), dp(9), dp(16), dp(9)); minimumWidth = dp(44); typeface = Typeface.DEFAULT_BOLD
@@ -82,6 +87,7 @@ class TvButton(context: Context, text: CharSequence, private val primary: Boolea
         onFocusChangeListener = OnFocusChangeListener { view, on -> view.animate().scaleX(if (on) 1.06f else 1f).scaleY(if (on) 1.06f else 1f).setDuration(130).setInterpolator(Look.ease).start() }
     }
     private fun paintStates() {
+        painted = Look.accent
         val radius = dp(20).toFloat()
         val rest = if (primary) round(0xFF343C4C.toInt(), radius) else round(Look.SURFACE, radius)
         background = StateListDrawable().apply {
@@ -92,6 +98,8 @@ class TvButton(context: Context, text: CharSequence, private val primary: Boolea
         setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(Look.INK, Look.FAINT, Look.accent, Look.TEXT)))
     }
     override fun setEnabled(enabled: Boolean) { super.setEnabled(enabled); isFocusable = enabled }
+    /** A page comes back after another one changed the viewer's colour. */
+    override fun onVisibilityAggregated(visible: Boolean) { super.onVisibilityAggregated(visible); if (visible && painted != Look.accent) paintStates() }
 }
 
 /**
@@ -125,12 +133,35 @@ open class FocusCard(context: Context, private val radius: Float = context.dp(7)
 }
 
 /** One line to type into. The remote's OK opens the keyboard. */
-fun Context.field(hint: String, type: Int, action: Int): EditText = EditText(this).apply {
+fun Context.field(hint: String, type: Int, action: Int): EditText = Field(this).apply {
     this.hint = hint; inputType = type; imeOptions = action or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI; isSingleLine = true
     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); setTextColor(Look.TEXT); setHintTextColor(Look.FAINT); setPadding(dp(16), dp(11), dp(16), dp(11))
     background = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), round(Look.RAISED, dp(8).toFloat(), dp(2), Look.accent)); addState(intArrayOf(), round(Look.SURFACE, dp(8).toFloat()))
     }
+}
+/**
+ * Closed with BACK, the keyboard of some televisions (Google's own among them) still swallows the arrow keys, and Android 9
+ * lets a field keep up and down for itself: it could never be left. While the keyboard is closed the keys are taken before it.
+ */
+private class Field(context: Context) : EditText(context) {
+    override fun onKeyPreIme(code: Int, event: KeyEvent): Boolean {
+        val open = keyboardOpen(); val up = code == KeyEvent.KEYCODE_DPAD_UP; val down = code == KeyEvent.KEYCODE_DPAD_DOWN
+        if (open || !up && !down && code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyPreIme(code, event)
+        val line = layout?.getLineForOffset(selectionEnd.coerceAtLeast(0)) ?: 0
+        // Within the text the cursor moves; from its first and last line the focus does.
+        if (up && line == 0 || down && line >= lineCount - 1) { if (event.action == KeyEvent.ACTION_DOWN) (if (up) FOCUS_UP else FOCUS_DOWN).let { focusSearch(it)?.requestFocus(it) } }
+        else if (event.action == KeyEvent.ACTION_DOWN) onKeyDown(code, event) else onKeyUp(code, event)
+        return true
+    }
+    private fun keyboardOpen(): Boolean {
+        if (Build.VERSION.SDK_INT >= 30) return rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != false
+        val frame = Rect(); getWindowVisibleDisplayFrame(frame); val open = rootView.height - frame.bottom > dp(60)
+        // A keyboard that covers nothing cannot be told from none: only one that was seen can be missed.
+        if (open) seen = true
+        return open || !seen
+    }
+    private companion object { var seen = false }
 }
 fun Context.spinner(size: Number = 28): ProgressBar = ProgressBar(this).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(Look.accent); layoutParams = ViewGroup.LayoutParams(dp(size), dp(size)) }
 /** A solid colour that fades to nothing, to lay over a picture. [stops]: colours from the first edge to the other. */
