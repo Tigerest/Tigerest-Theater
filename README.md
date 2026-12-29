@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 <p align="center"><img src="screenshots/poster.webp" alt="大河影院 · Tigerest Theater 宣传海报：电脑、平板、折叠屏与手机上的沉浸式首页"></p>
 
-把 Emby／Jellyfin 媒体库、MPV 播放器、弹幕和作品讨论放在一起。支持 Windows、Apple Silicon Mac、iPad／iPhone、Android 与 Apple TV，提供 MPV 播放、弹幕和对应平台的画质选项。
+把 Emby／Jellyfin 媒体库、MPV 播放器、弹幕和作品讨论放在一起。支持 Windows、Apple Silicon Mac、iPad／iPhone、Android 与 Apple TV，另有 Android TV 测试版，提供 MPV 播放、弹幕和对应平台的画质选项。
 
 [下载正式版](https://github.com/Tigerest/Tigerest-Theater/releases/latest) · [使用教程](https://github.com/Tigerest/Tigerest-Theater/wiki) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Tigerest/Tigerest-Theater/issues) · [作者 B站](https://space.bilibili.com/12562485)
 
@@ -114,17 +114,20 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 | Windows 安装版 | [3.5.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
 | Windows 便携版 | [3.5.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.zip) | 同上；完整解压后运行 |
 | Android | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Android TV（测试版） | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-androidtv-beta.apk) | Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a |
 | Apple Silicon Mac | [3.5.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-arm64.dmg) | macOS 26+，M 系列芯片 |
 | iPad / iPhone | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
 | Apple TV | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
 包内已包含 MPV 和基础运行库，无需另装播放器。Windows RIFE 大型组件是可选扩展；已有 NVIDIA 1.0.0 扩展可以继续使用。Windows 包里还带有 NVIDIA VFG 帧生成用的 NVIDIA 运行库（约 200 MB，按 NVIDIA 的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx`）；3.1.0 起还带有 VFG 用的 Python 和 VapourSynth（约 32 MB，许可文件在 `licenses\vapoursynth`），VFG 不再需要 RIFE 扩展。正式 Mac 下载仅提供 Apple Silicon 版本。
 
+**Android TV 是测试版（2026-12-30 起）：** 单独做的电视应用，用遥控器操作，和手机的 Android 版不是同一个安装包。只在模拟器上试过，没有画面增强滤镜、补帧、一起看和应用内更新，范围和反馈办法见 [Android TV 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)。
+
 iPad／iPhone 与 Apple TV 的 IPA 均未签名，需使用自己的 Apple 身份签名安装；两种设备包不能互换，也不提供 App Store／TestFlight 分发。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)与 [Apple TV 安装与构建](apple/TV/README.md)。
 
-无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.5.0 在 `3.5.0` 文件夹，五个平台的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
+无法访问 GitHub 时，可从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载 Windows／Android 安装包，3.1.1 起也有 Mac、iPhone／iPad 与 Apple TV 的安装包，按版本号分文件夹（3.5.0 在 `3.5.0` 文件夹，五个平台和 Android TV 测试版的安装包都在里面），文件与发行页的附件相同。小版本（如 3.2.0.2、2.9.5.8）放在前三位版本号的文件夹（`3.2.0`、`2.9.5`）里，并替换同一平台的上一个版本；被替换的版本，以及 3.0.0 及更早版本的 Mac、iPad 与 Apple TV 安装包在 GitHub 发行页。
 
-五个平台都使用同一份 [3.5.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
+五个平台和 Android TV 测试版都使用同一份 [3.5.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-SHA256SUMS.txt)，它覆盖这一版发行页的全部文件。来源与验证记录见各发行页的 `RELEASE-MANIFEST.json` 附件。
 
 ### 第一次使用
 

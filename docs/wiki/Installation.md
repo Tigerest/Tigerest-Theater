@@ -9,6 +9,7 @@
 | Windows 安装版 | TigerestTheater-3.5.0-x64.exe | Windows 10 1903+ 或 Windows 11，x64 |
 | Windows 便携版 | TigerestTheater-3.5.0-x64.zip | 同上 |
 | Android | TigerestTheater-3.5.0-android.apk | Android 15+，arm64-v8a / x86_64 |
+| Android TV（测试版） | TigerestTheater-3.5.0-androidtv-beta.apk | Android 9+ 的电视或盒子，arm64-v8a / armeabi-v7a |
 | Apple Silicon Mac | TigerestTheater-3.5.0-arm64.dmg | macOS 26+，M 系列 |
 | iPad / iPhone | TigerestTheater-3.5.0-universal.ipa（2.9.3 及以前为 ipad.ipa） | iPadOS / iOS 26+，需要自行签名 |
 | Apple TV | TigerestTheater-3.5.0-tvos.ipa | tvOS 26+，需要自行签名 |
@@ -54,6 +55,14 @@ Windows 安装版适合日常使用，由安装器管理程序目录；便携版
 4. 如果系统提示签名冲突，先确认当前装的是正式版还是调试版、文件是否来自本项目。不要为了尝试更新立即卸载已有应用，卸载可能清除数据。
 
 应用内更新交给系统安装器时，需要允许“大河影院”安装应用。取消系统安装后仍可返回客户端重试。
+
+## Android TV（测试版）
+
+1. 下载 `androidtv-beta.apk`，放进 U 盘用电视上的文件管理器打开，或用 `adb install` 安装。手机的 `android.apk` 不能装在 Android 14 及更早的电视上。
+2. 第一次要在系统设置里允许文件管理器安装应用。
+3. 没有应用内更新检查。新版本请到发行页查看，直接覆盖安装，不要先卸载。
+
+使用方法和还没有试过的地方见 [Android TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)。
 
 ## iPad / iPhone
 

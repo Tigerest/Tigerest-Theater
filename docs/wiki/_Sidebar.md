@@ -12,6 +12,7 @@
 - [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE)
 - [下载与离线媒体](https://github.com/Tigerest/Tigerest-Theater/wiki/Downloads)
 - [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV)
+- [Android TV（测试版）](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)
 - [故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)
 - [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ)
 - [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture)

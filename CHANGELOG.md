@@ -7,6 +7,7 @@
 | Windows 安装版 | [3.5.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
 | Windows 便携版 | [3.5.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.zip) | 同上；完整解压后运行 |
 | Android | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Android TV（测试版） | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-androidtv-beta.apk) | Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a |
 | Apple Silicon Mac | [3.5.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-arm64.dmg) | macOS 26+，M 系列芯片 |
 | iPad / iPhone | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
 | Apple TV | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
@@ -25,6 +26,7 @@
 - **Apple TV：**
   - 新增换音轨、倍速、声音延迟、章节、跳过片头（连接 Emby 时），以及自动播放下一集（默认关闭）。
   - 网络中断不再被当成看完；刚打开就退出，看了一半的进度不会丢。
+- **Android TV 测试版（12 月 30 日补上）：** 给电视和盒子单独做的应用，Android 9 起就能装，用遥控器浏览、搜索、播放，有弹幕、评论、换音轨和字幕、倍速、跳过片头和下一集。没有转码、画面增强滤镜、补帧、一起看和应用内更新。只在模拟器上试过，没有在真实的电视上用过。
 - **杜比全景声（Mac、iPhone 和 iPad）：** Dolby Digital Plus 的全景声音轨交给苹果系统解码成 7.1.4，默认打开，可以在设置里关掉；TrueHD 的全景声不支持，仍按普通环绕声播放。
 - **更多媒体库用原生海报墙（Apple TV 除外）：** 音乐、播放列表、照片、书籍、合集、混合内容这些库，还有收藏和搜索，都在原生海报墙里打开，能搜索、筛选和排序。照片可以左右滑动、双指放大。
 - **一起看（只限大河服务器，Apple TV 没有）：** 有人打开得慢时，不再把整个房间带回去；从头看时等大家都打开了再开始；有人换清晰度或音轨时，房间等他换好再继续（最多 15 秒）；有人的影片打不开时不再干等。
