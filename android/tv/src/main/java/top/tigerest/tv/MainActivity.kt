@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity(), Host {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = goBack() })
         // adb shell am start -n …/top.tigerest.tv.MainActivity --es fixture http://127.0.0.1:18900
-        if (BuildConfig.DEBUG) intent.getStringExtra("fixture")?.let(model::openFixture)
+        if (BuildConfig.FIXTURE) intent.getStringExtra("fixture")?.let(model::openFixture)
         // Which user is signed in decides what lies at the bottom of the stack.
         model.scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { model.client.collect { client -> if (!isDestroyed) { clear(); open(if (client == null) Pages.login(this@MainActivity, false) else Pages.home(this@MainActivity)) } } }.also { job -> closing += { job.cancel() } }
     }

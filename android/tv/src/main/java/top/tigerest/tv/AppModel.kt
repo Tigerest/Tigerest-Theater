@@ -66,13 +66,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val userDataChanges = MutableSharedFlow<UserDataChange>(extraBufferCapacity = 64)
     val userData: SharedFlow<UserDataChange> = userDataChanges
 
-    /** A debug build started on a made-up server (MainActivity.fixture): nothing of it may reach the real services. */
+    /** A test build started on a made-up server (MainActivity.fixture): nothing of it may reach the real services. */
     var fixture: String? = null; private set
     /** The dedicated services (comments, anime metadata) for the server in use: at home the one there, otherwise the public one. Without "/" at the end. */
     val serviceOrigin: String get() = fixture ?: if (client.value?.session?.address?.contains("//192.168.5.150") == true) SharedDanmakuMapping.LAN_ORIGIN else SharedDanmakuMapping.REMOTE_ORIGIN
-    /** Debug builds only: signs in to tests/tv_server.py, and sends the danmaku, the comments and the metadata there as well. */
+    /** Test builds only: signs in to tests/tv_server.py, and sends the danmaku, the comments and the metadata there as well. */
     fun openFixture(address: String) {
-        check(BuildConfig.DEBUG && android.net.Uri.parse(address).host == "127.0.0.1")
+        check(BuildConfig.FIXTURE && android.net.Uri.parse(address).host == "127.0.0.1")
         fixture = address.trimEnd('/')
         settings.set("danmaku", "apiServer", fixture!!)
         signIn(Session("$fixture/", "u1", "fixture-token", prefs.deviceId, "fixture1", userName = "河"), "custom", "测试影院")

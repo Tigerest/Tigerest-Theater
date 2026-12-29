@@ -27,7 +27,7 @@ val sharedSources = tasks.register<Sync>("syncSharedKotlin") {
 val sharedAssets = tasks.register<Sync>("syncSharedAssets") {
     from(rootProject.file("../resources/settings/settings_description.json")) { into("shared") }
     from(rootProject.file("../native/home-art")) { include("*.png", "*.jpg", "*.webp"); into("shared/home-art") }
-    from(phone.dir("assets/licenses")) { exclude("Qt*"); into("licenses") }
+    from(phone.dir("assets/licenses")) { exclude("Qt*", "OpenSSL*", "NOTICE.txt"); into("licenses") }
     into(layout.buildDirectory.dir("shared/assets"))
 }
 val runtime = tasks.register<Exec>("prepareRuntime") {
@@ -48,12 +48,19 @@ android {
         versionName = "$appVersion-beta$beta"
         buildConfigField("String", "GIT_REVISION", "\"$gitRevision\"")
         buildConfigField("String", "CLIENT_PLATFORM", "\"Android TV\"")
+        // May be started on the made-up server of android/tests (AppModel.openFixture).
+        buildConfigField("boolean", "FIXTURE", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         // The television emulators are x86; what is given out is for ARM only.
-        debug { applicationIdSuffix = ".debug"; resValue("string", "app_name", "大河影院 TV（调试）"); ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86") } }
+        debug { buildConfigField("boolean", "FIXTURE", "true"); applicationIdSuffix = ".debug"; resValue("string", "app_name", "大河影院 TV（调试）"); ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86") } }
         release { isMinifyEnabled = false; resValue("string", "app_name", "大河影院 TV"); ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") } }
+        // The release's code for android/tests/tv_speed.py: debuggable code runs several times slower and says nothing about a television.
+        create("measure") {
+            initWith(getByName("release")); matchingFallbacks += "release"; signingConfig = signingConfigs.getByName("debug"); isProfileable = true
+            buildConfigField("boolean", "FIXTURE", "true"); applicationIdSuffix = ".debug"; resValue("string", "app_name", "大河影院 TV（测速）"); ndk { abiFilters += "x86" }
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { buildConfig = true }

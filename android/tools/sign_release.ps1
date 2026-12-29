@@ -1,7 +1,9 @@
+# The phone's app, or with -Tv the Android TV edition: the same key, its own package and name.
 param(
+    [switch]$Tv,
     [string]$DependencyDirectory = 'D:\CodexDeps\TigerestTheater\android',
     [string]$SigningDirectory = 'D:\CodexDeps\TigerestTheater\android\signing',
-    [string]$Output = (Join-Path $PSScriptRoot ('..\dist\TigerestTheater-' + (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -Raw).Trim() + '-android.apk'))
+    [string]$Output = (Join-Path $PSScriptRoot ('..\dist\TigerestTheater-' + (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -Raw).Trim() + $(if($Tv){'-androidtv-beta.apk'}else{'-android.apk'})))
 )
 $ErrorActionPreference = 'Stop'
 $java = Get-ChildItem -LiteralPath (Join-Path $DependencyDirectory 'java') -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin\java.exe') } | Select-Object -First 1
@@ -21,7 +23,8 @@ if(!(Test-Path -LiteralPath $key)) {
     if($LASTEXITCODE) { throw 'Signing key generation failed.' }
 }
 if(!(Test-Path -LiteralPath $password)) { throw 'Signing password file missing; restore the paired signing backup.' }
-$unsigned = Join-Path $PSScriptRoot '..\app\build\outputs\apk\release\app-release-unsigned.apk'
+$module = if($Tv){'tv'}else{'app'}
+$unsigned = Join-Path $PSScriptRoot "..\$module\build\outputs\apk\release\$module-release-unsigned.apk"
 if(!(Test-Path -LiteralPath $unsigned)) { throw 'Build assembleRelease before signing.' }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Output) | Out-Null
 $signer = Join-Path $DependencyDirectory 'sdk\build-tools\36.0.0\apksigner.bat'
@@ -29,5 +32,5 @@ $signer = Join-Path $DependencyDirectory 'sdk\build-tools\36.0.0\apksigner.bat'
 if($LASTEXITCODE) { throw 'APK signing failed.' }
 & $signer verify --verbose --print-certs $Output
 if($LASTEXITCODE) { throw 'APK signature verification failed.' }
-& python (Join-Path $PSScriptRoot 'verify_apk.py') $Output
+& python (Join-Path $PSScriptRoot $(if($Tv){'verify_tv_apk.py'}else{'verify_apk.py'})) $Output
 if($LASTEXITCODE) { throw 'Signed APK native verification failed.' }
