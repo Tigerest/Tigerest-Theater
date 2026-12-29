@@ -102,6 +102,13 @@ class QuickPages(private val activity: MainActivity, parent: FrameLayout) {
         view.setProperty("textScale", textScale)
         view.setProperty("logicalWidth", logicalWidth)
         view.setProperty("insets", insets)
+        // Qt (6.9.3) hears of no change of size while it is making its window: a phone turned or unfolded in that
+        // moment would keep the pages of the size before. The window is there now, so it is told once more.
+        val (left, top, right, bottom) = listOf(view.left, view.top, view.right, view.bottom)
+        if (bottom - top > 1) {
+            view.layout(left, top, right, bottom - 1)
+            view.layout(left, top, right, bottom)
+        }
         if (paused) control("pause")
         waiting?.let(::deliver)
         waiting = null
