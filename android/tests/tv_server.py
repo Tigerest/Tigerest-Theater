@@ -1,8 +1,8 @@
 """A made-up Emby server for the television client's tests, on loopback only.
 
 python tv_server.py --port 18900 --media <file.mkv> [--series 60] [--slow 0]
-The user is 河 with the password 1234. Reach it from an emulator with: adb reverse tcp:18900 tcp:18900
-GET /_log answers what was asked since the last /_log?clear=1; GET /_set?slow=2&fail=PlaybackInfo changes its behaviour.
+The user is 河 with the password 1234 (also called he: adb types no Chinese). Reach it from an emulator with: adb reverse tcp:18900 tcp:18900
+GET /_log answers what was asked since the last /_log?clear=1; GET /_set?slow=2&fail=PlaybackInfo changes its behaviour; token=other ends the sign-ins.
 It also answers as a dandanplay service (/api/v2/...), for the setting danmaku.apiServer. Nothing here is a real work.
 """
 import argparse, datetime, hashlib, http.server, io, json, pathlib, re, threading, time, urllib.parse
@@ -12,7 +12,7 @@ parser = argparse.ArgumentParser(); parser.add_argument('--port', type=int, defa
 parser.add_argument('--series', type=int, default=60); parser.add_argument('--slow', type=float, default=0); args = parser.parse_args()
 TICKS = 10_000_000
 LENGTH = 90 * TICKS
-state = {'slow': args.slow, 'fail': ''}; log = []; lock = threading.Lock()
+state = {'slow': args.slow, 'fail': '', 'token': 'fixture-token'}; log = []; lock = threading.Lock()
 TODAY = datetime.datetime(2026, 12, 29, 12, tzinfo=datetime.timezone.utc)
 def date(days): return (TODAY - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%S.0000000Z')
 
@@ -123,13 +123,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if state['fail'] and state['fail'] in path: return self.send({'error': 'made to fail'}, 500)
         if path == 'System/Info/Public': return self.send({'ServerName': '测试影院', 'Id': 'fixture1', 'Version': '4.9.1.80', 'ProductName': 'Emby Server'})
         if path == 'Users/AuthenticateByName':
-            if body.get('Username') != '河' or body.get('Pw') != '1234': return self.send(None, 401)
-            return self.send({'User': {'Id': 'u1', 'Name': '河'}, 'AccessToken': 'fixture-token', 'ServerId': 'fixture1'})
+            if body.get('Username') not in ('河', 'he') or body.get('Pw') != '1234': return self.send(None, 401)
+            return self.send({'User': {'Id': 'u1', 'Name': '河'}, 'AccessToken': state['token'], 'ServerId': 'fixture1'})
         if len(parts) == 4 and parts[0] == 'Items' and parts[2] == 'Images' or len(parts) == 5 and parts[2:3] == ['Images']: return self.send(picture(parts[1], parts[3], int(q.get('MaxWidth', 400))), mime='image/png' if parts[3] == 'Logo' else 'image/jpeg')
         if parts[:3] == ['api', 'v2', 'search']: return self.send({'success': True, 'animes': [{'type': 'tvseries', 'bangumiId': '77', 'animeId': 77, 'animeTitle': q.get('keyword', '')}, {'type': 'tvseries', 'bangumiId': '78', 'animeId': 78, 'animeTitle': q.get('keyword', '') + ' 第二季'}]})
         if parts[:3] == ['api', 'v2', 'bangumi']: return self.send({'success': True, 'bangumi': {'episodes': [{'episodeId': int(parts[3]) * 10000 + n, 'episodeNumber': str(n), 'episodeTitle': f'第{n}话 潮声'} for n in range(1, 41)]}})
         if parts[:3] == ['api', 'v2', 'comment']: return self.send({'count': 400, 'comments': [{'cid': n, 'p': f'{n * .22:.2f},{5 if n % 40 == 0 else 1},{[16777215, 16760888, 7648741][n % 3]},u', 'm': ['前方高能', '灯塔亮了', '这段配乐太好听了', '来了来了', '第一次看哭了哈哈哈'][n % 5] + str(n)} for n in range(400)]})
-        if self.headers.get('X-Emby-Token', q.get('api_key')) != 'fixture-token': return self.send(None, 401)
+        if self.headers.get('X-Emby-Token', q.get('api_key')) != state['token']: return self.send(None, 401)
         if parts[0] == 'Videos' and parts[-1].startswith('Stream.'): return self.send(SRT.encode(), mime='text/plain; charset=utf-8')
         if parts[0].lower() == 'videos': return self.media()
         if parts[:2] == ['Users', 'u1']:
