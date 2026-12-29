@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $java = Get-ChildItem -LiteralPath (Join-Path $DependencyDirectory 'java') -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin\java.exe') } | Select-Object -First 1
 if(!$java) { throw 'Prepared JDK not found; run build.ps1 -Bootstrap.' }
 $env:JAVA_HOME = $java.FullName
+$env:TIGEREST_ANDROID_DEPS = $DependencyDirectory
 $key = Join-Path $SigningDirectory 'tigerest-android.p12'
 $password = Join-Path $SigningDirectory 'password.txt'
 if(!(Test-Path -LiteralPath $key)) {
