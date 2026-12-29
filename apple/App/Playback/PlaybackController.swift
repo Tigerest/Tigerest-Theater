@@ -357,7 +357,8 @@ import AppleCore
                 // the stale position present when an asynchronous seek starts.
                 danmakuEpoch &+= 1
                 hasPlaybackClock = true
-                restarted = true; goingTo = nil
+                restarted = true
+                if !justLoaded { goingTo = nil } // Else it is the start of the file, and the jump to the resume place is still to come.
                 if soundEnds != nil { soundEnds = .infinity }
             case .ended: finish(generation); return
             case .failed: fail("无法播放此媒体，请检查格式和网络"); return
@@ -485,7 +486,8 @@ import AppleCore
     private var readsAgain = false
     private func soundIsAllRead(_ engine: MPVEngine) -> Bool { engine.soundIsDecoded || engine.flag("eof-reached") && soundGoesOn(engine) }
     private func pause(_ engine: MPVEngine, interrupted: Bool = false) throws {
-        let last = soundIsAllRead(engine)
+        // A call can come in a pause, too: it is quiet then, and after a jump the clock of the sound is empty in the middle of a film.
+        let last = !engine.flag("pause") && soundIsAllRead(engine)
         if last { engine.closeSoundOutput() }
         try engine.set("pause", "yes")
         if last { if interrupted { readsAgain = true } else { engine.readSoundAgain() } }
@@ -938,9 +940,11 @@ import AppleCore
         let next = AccentPalette(model.settings.get("appearance", "accent").string)
         if next != accent { accent = next }
     }
-    /// Where the last jump goes, until it plays there.
+    /// Where the last jump goes, until it plays there. mpv never answers one that the stream refuses.
     private var goingTo: Double?
-    private func jump(_ engine: MPVEngine, to seconds: Double) throws { try engine.command(["seek", String(seconds), "absolute+exact"]); goingTo = seconds }
+    private func jump(_ engine: MPVEngine, to seconds: Double) throws {
+        try engine.command(["seek", String(seconds), "absolute+exact"]); goingTo = engine.flag("seekable") ? seconds : nil
+    }
     func applySettings() throws {
         settingsApplications += 1
         refreshPictureInPicture()
