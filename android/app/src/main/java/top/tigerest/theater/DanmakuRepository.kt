@@ -66,7 +66,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     private fun base(): String = settings.string("danmaku","apiServer").takeIf { it.isNotBlank() }?.let { ServerAddress.base(it).trimEnd('/') } ?: if(settings.string("main","userWebClient").contains("192.168.5.150")) SharedDanmakuMapping.LAN_ORIGIN else SharedDanmakuMapping.REMOTE_ORIGIN
     // Error bodies are read only far enough to name an exhausted budget.
     private fun errorBody(response: Response): String = runCatching {
-        response.body?.byteStream()?.use { it.readNBytes(SharedDanmakuMapping.MAX_ERROR_BYTES+1) }?.toString(Charsets.UTF_8)
+        response.body?.byteStream()?.use { it.readAtMost(SharedDanmakuMapping.MAX_ERROR_BYTES+1) }?.toString(Charsets.UTF_8)
     }.getOrNull() ?: ""
     private fun fetch(path: String,origin: String = base()): JSONObject {
         sharedMapping.rateLimitMessage(origin)?.let { throw IllegalStateException(it) }
@@ -83,7 +83,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
             require(response.isSuccessful) { "弹幕服务暂不可用（${response.code}）" }
             val body = response.body ?: throw IllegalStateException("弹幕响应为空")
             require(body.contentLength() < 32*1024*1024) { "弹幕文件过大" }
-            val bytes = body.byteStream().use { it.readNBytes(16*1024*1024+1) }; require(bytes.size <= 16*1024*1024) { "弹幕文件过大" }; val text = bytes.toString(Charsets.UTF_8)
+            val bytes = body.byteStream().use { it.readAtMost(16*1024*1024+1) }; require(bytes.size <= 16*1024*1024) { "弹幕文件过大" }; val text = bytes.toString(Charsets.UTF_8)
             return JSONObject(text)
         }
     }
@@ -99,7 +99,7 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
             val data = response.body
             val bytes = if(data == null) ByteArray(0) else {
                 require(data.contentLength() <= SharedDanmakuMapping.MAX_RESPONSE_BYTES) { "弹幕文件过大" }
-                data.byteStream().use { it.readNBytes(SharedDanmakuMapping.MAX_RESPONSE_BYTES+1) }
+                data.byteStream().use { it.readAtMost(SharedDanmakuMapping.MAX_RESPONSE_BYTES+1) }
             }
             require(bytes.size <= SharedDanmakuMapping.MAX_RESPONSE_BYTES) { "弹幕文件过大" }
             return MappingHttpResponse(response.code,bytes.toString(Charsets.UTF_8),response.header("Retry-After"))

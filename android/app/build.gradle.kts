@@ -29,6 +29,7 @@ android {
         versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 10_000 + versionParts[2] * 100 + versionParts.getOrElse(3) { 0 }
         versionName = appVersion
         buildConfigField("String", "GIT_REVISION", "\"$gitRevision\"")
+        buildConfigField("String", "CLIENT_PLATFORM", "\"Android\"")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

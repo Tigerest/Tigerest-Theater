@@ -1,0 +1,277 @@
+{
+  "upstream": "https://github.com/mpv-android/mpv-android",
+  "tag": "2026-09-17",
+  "artifact": {
+    "url": "https://github.com/mpv-android/mpv-android/releases/download/2026-09-17/app-default-universal-release.apk",
+    "sha256": "c3b505e45b919b767b9867e7f0d16fd823d77bc7c9a6e6b181b80ea60c018a70"
+  },
+  "libraries": [
+    {
+      "path": "lib/arm64-v8a/libavcodec.so",
+      "sha256": "403df40505a0d43ec6fb160e08ec21785f0da3ce5bb802b536ce790038598a57",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libavdevice.so",
+      "sha256": "4f4593ea81ae39ee71d71ed08d1e76c8c5961eb93f05fa21f7c625116da6b68b",
+      "loadSegmentAlignment": [
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libavfilter.so",
+      "sha256": "38aa94839ed4183b24165174d1de4ee2cda607973e25466e923170395b35b9b8",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libavformat.so",
+      "sha256": "28812d328fcf7d1833c4df18bd46a67517ccb74d0dd8369f45d4b2aab2959d88",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libavutil.so",
+      "sha256": "7089c47b942828b58d76ed88366eef87a8a4b0956821e4a4d6eb176198921771",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libc++_shared.so",
+      "sha256": "b5d97c38a728afe28d341cda3369f512d35eaf9c680c1b0563cd6a63e395230f",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libmpv.so",
+      "sha256": "03d2d02db0451cebf4da2648188df7b2502005c6409fad1841b1d2b91ca8a814",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libplayer.so",
+      "sha256": "5557256657de1ccfa3bea365dbe7f81b5c1026a8d54b8346807fdda5c170643d",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libswresample.so",
+      "sha256": "31c8d864c63d8f50632b654bffe8cb570100bfb98b2af6d0012faab2a1914759",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/arm64-v8a/libswscale.so",
+      "sha256": "702b612f848bbc58a7f60071778e6a2ca32b73e5d51b4c7885529e9ca7f3704d",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libavcodec.so",
+      "sha256": "018eb15aa54b13f2ec01ade5771ceb3a2634abeb1416ea3a25a700fe3b95156f",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libavdevice.so",
+      "sha256": "0be89605120c354842aecdc056ca2e944d53fdcc831a1771a4e35ad58d81efce",
+      "loadSegmentAlignment": [
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libavfilter.so",
+      "sha256": "54be4201a98d2f0ce6546db66c4028e3ed13e135f9f9b30e29f3714627ccf9b3",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libavformat.so",
+      "sha256": "8e3c6da7dbbe00bcc8702d9fda948d4fe508a31ee8066cbe0bff9c798b68f993",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libavutil.so",
+      "sha256": "eec03260515de0d2afd8861027ee7b0052ef8280b4fd072a3cc6f1429c0b6f4b",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libc++_shared.so",
+      "sha256": "38331a1efcb446eb1a0db440a8db8f41fa4fb698d15c061ab8c491426531c2c0",
+      "loadSegmentAlignment": [
+        4096,
+        4096,
+        4096
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libmpv.so",
+      "sha256": "433381171115bce0d02b53b1402943815678a852fa5eee9a6c38873b25bf5c26",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libplayer.so",
+      "sha256": "3a4893363117f3726654dd7b6694d036cf410e46241c59c902a4aaee9110652e",
+      "loadSegmentAlignment": [
+        4096,
+        4096,
+        4096
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libswresample.so",
+      "sha256": "2e78cdcfc623ad8d18cb6b710c295933bf32aca286f11ca6ddd11258fd195ab8",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/armeabi-v7a/libswscale.so",
+      "sha256": "0b432f812b83e24691b0e99b471e5a68d395bffbf1017371d0f6745c6d6c44d7",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libavcodec.so",
+      "sha256": "f5e497624c20d6b52a65745464f6719265386c743e29b1244e5d314aa66e5bfa",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libavdevice.so",
+      "sha256": "9a146415a92471ba9f6bced2013faf09d121420527c96fb77d6a641291d6f787",
+      "loadSegmentAlignment": [
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libavfilter.so",
+      "sha256": "88b413f72491cae63623b93ea8345a85a2f64fc4a9469329444fd1e4880ee498",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libavformat.so",
+      "sha256": "e9dadb7c5bd123e34818f47fc54f4fac9dfbb69e99903fca3fc619e6f1d3b0c2",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libavutil.so",
+      "sha256": "6633a0aa987442dcc86255ce640dcb62cad79487d30ca1cab97e136ce9689af0",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libc++_shared.so",
+      "sha256": "610038ed52a64e9f050ad7dce363c123cca2237542353afd8930c8d5629b47e7",
+      "loadSegmentAlignment": [
+        4096,
+        4096,
+        4096
+      ]
+    },
+    {
+      "path": "lib/x86/libmpv.so",
+      "sha256": "0a972ac2aaa493722ef913ad0dd5b52ec15804e82ee213fca1da106115ed5d53",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libplayer.so",
+      "sha256": "520a7ece64225528409e9ca4b612558bc96671be6f6ae2a1f81140930abae47d",
+      "loadSegmentAlignment": [
+        4096,
+        4096,
+        4096
+      ]
+    },
+    {
+      "path": "lib/x86/libswresample.so",
+      "sha256": "d64e234f2bfc3a7130f2c18cade11f270209db695211e6969d22769660ef27e5",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    },
+    {
+      "path": "lib/x86/libswscale.so",
+      "sha256": "b4b0a8c9dfe0a81928d6ca088532b89cf2f4fd81978fe0db476e782a0a891c44",
+      "loadSegmentAlignment": [
+        16384,
+        16384,
+        16384
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+package top.tigerest.tv
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+import top.tigerest.theater.BuildConfig
+import top.tigerest.theater.DanmakuRepository
+import top.tigerest.theater.PlaybackController
+import top.tigerest.theater.SettingsStore
+import top.tigerest.tv.core.EmbyClient
+import top.tigerest.tv.core.HomeOrder
+import top.tigerest.tv.core.HomeSummary
+import top.tigerest.tv.core.LibrarySort
+import top.tigerest.tv.core.ServerHistory
+import top.tigerest.tv.core.Session
+import top.tigerest.tv.core.with
+import java.util.UUID
+
+/** Choices of the interface; what concerns the player is in [SettingsStore], shared with the phone. */
+class TvPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("tv", Context.MODE_PRIVATE)
+    var homeOrder: HomeOrder get() = HomeOrder.of(prefs.getString("homeOrder", null)); set(value) = prefs.edit().putString("homeOrder", value.id).apply()
+    var homeSummary: HomeSummary get() = HomeSummary.of(prefs.getString("homeSummary", null)); set(value) = prefs.edit().putString("homeSummary", value.id).apply()
+    var librarySort: LibrarySort get() = LibrarySort.of(prefs.getString("librarySort", null)); set(value) = prefs.edit().putString("librarySort", value.id).apply()
+    /** 新海报墙: the anime wall stands in for the plain poster wall of an anime library. */
+    var animeWall: Boolean get() = prefs.getBoolean("animeWall", true); set(value) = prefs.edit().putBoolean("animeWall", value).apply()
+    /** 获取番剧资料: the anime wall may ask the backend about the works of the library. */
+    var animeMetadata: Boolean get() = prefs.getBoolean("animeMetadata", true); set(value) = prefs.edit().putBoolean("animeMetadata", value).apply()
+    var autoNext: Boolean get() = prefs.getBoolean("autoNext", false); set(value) = prefs.edit().putBoolean("autoNext", value).apply()
+    /** This television's name for the servers, made once. */
+    val deviceId: String get() = prefs.getString("deviceId", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).commit() }
+}
+
+/** An item's user data changed here: watched, favorite or the place it was stopped at. Pages that show the item follow. */
+data class UserDataChange(val itemId: String, val userData: JSONObject, /** The series and season above an episode: their counts changed as well. */ val parents: List<String> = emptyList())
+
+/** What outlives a page: the sign-in, the settings, the player. One for the activity. */
+class AppModel(app: Application) : AndroidViewModel(app) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val prefs = TvPrefs(app)
+    val secure = SecureStore(app)
+    val settings = SettingsStore(app)
+    val images = Images(app)
+    /** Made at the first playback: mpv costs a tenth of a second and some twenty megabytes. */
+    val player: PlaybackController by lazy { playerMade = true; PlaybackController(app, settings) }
+    val danmaku: DanmakuRepository by lazy { danmakuMade = true; DanmakuRepository(app, settings) }
+    private var playerMade = false
+    private var danmakuMade = false
+
+    var servers: ServerHistory = ServerHistory.parse(secure.read(SERVERS)); private set
+    private val signedIn = MutableStateFlow(servers.current?.let { session -> runCatching { EmbyClient(session) }.getOrNull() })
+    /** The client of the signed-in user; null shows the server page. */
+    val client: StateFlow<EmbyClient?> = signedIn
+    private val userDataChanges = MutableSharedFlow<UserDataChange>(extraBufferCapacity = 64)
+    val userData: SharedFlow<UserDataChange> = userDataChanges
+
+    init {
+        EmbyClient.version = BuildConfig.VERSION_NAME
+        EmbyClient.device = (Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL.orEmpty()).filter { it.code in 32..126 && it != '"' && it != '\\' }.trim().take(60).ifEmpty { "Android TV" }
+    }
+
+    /** Keeps [history], then acts on it. */
+    fun setServers(history: ServerHistory) {
+        secure.write(SERVERS, history.serialize()); servers = history
+        val current = history.current
+        if (signedIn.value?.session != current) signedIn.value = current?.let { EmbyClient(it) }
+    }
+    fun signIn(session: Session, mode: String, name: String?, replacing: String? = null) = setServers(servers.signedIn(session, mode, name, System.currentTimeMillis(), replacing))
+    fun signOut() { stopPlayer(); setServers(servers.signedOut()) }
+    fun stopPlayer() { if (playerMade && player.state.active) player.dispatch("stop", org.json.JSONArray(), "sign-out") }
+
+    /** Tells every page what an item's user data is now. [item] is the item as it was. */
+    fun userDataChanged(item: JSONObject, userData: JSONObject) {
+        userDataChanges.tryEmit(UserDataChange(item.optString("Id"), userData, listOfNotNull(item.opt("SeasonId") as? String, item.opt("SeriesId") as? String)))
+    }
+    override fun onCleared() { scope.cancel(); images.close(); if (danmakuMade) danmaku.close(); if (playerMade) player.destroy() }
+    private companion object { const val SERVERS = "servers" }
+}
+/** A copy of the item with this user data. */
+fun JSONObject.withUserData(value: JSONObject) = with("UserData" to value)

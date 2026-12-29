@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="picture_url" type="id"/>
+    <item name="picture_job" type="id"/>
+    <color name="ground">#10131A</color>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorBackground">@color/ground</item>
+        <item name="android:colorAccent">#FFB638</item>
+        <item name="android:windowContentTransitions">false</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+</resources>
