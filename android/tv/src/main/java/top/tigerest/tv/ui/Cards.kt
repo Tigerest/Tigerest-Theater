@@ -59,7 +59,7 @@ class WorkCard(context: Context, pictureWidth: Int, private val wide: Boolean = 
         addView(card, FrameLayout.LayoutParams(pictureWidth, pictureHeight))
         addView(title, FrameLayout.LayoutParams(pictureWidth, WRAP).apply { topMargin = pictureHeight + dp(9) })
         addView(subtitle, FrameLayout.LayoutParams(pictureWidth, WRAP).apply { topMargin = pictureHeight + dp(27) })
-        layoutParams = RecyclerView.LayoutParams(pictureWidth, pictureHeight + dp(46))
+        layoutParams = ViewGroup.LayoutParams(pictureWidth, pictureHeight + dp(46))
     }
     /** What the server says of [item]; [url] overrides the picture. */
     fun show(model: AppModel, item: JSONObject, url: String? = model.client.value?.artworkUrl(item, if (wide) Artwork.Purpose.COVER else Artwork.Purpose.POSTER), marksUnplayed: Boolean = false) {
