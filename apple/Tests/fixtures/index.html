@@ -256,7 +256,7 @@ async function otherSpeakers(){const settings=api.settings;let two=false,level=t
   const at=()=>api.player.getPosition(),off=[];
   for(const [file,how] of [['song.wav',''],['fixture.mp4',''],['song.wav','moved'],['fixture.mp4','moved'],['fixture.mp4','level'],['fixture.mp4','twice'],['fixture.mp4','jump']]){
     await api.player.load(location.origin+'/'+file,{autoplay:true},{type:'audio',title:'中途换声道'},1,-1);await until(async()=>await at()>300&&await at()<2000);
-    if(how==='moved'){await api.player.seekTo(1500);await until(async()=>await at()>1700)}else await until(async()=>await at()>1000);
+    if(how==='moved'){await api.player.seekTo(1500);await until(async()=>await at()>2600)}else await until(async()=>await at()>1000);
     let from=await at(),start=performance.now();
     if(how==='jump'){api.player.seekTo(5000);from=5000}
     if(how!=='level')await settings.setValue('audio','channels',(two=!two)?'2.0':'auto');if(how==='level'||how==='twice')await settings.setValue('audio','normalize',level=!level);
