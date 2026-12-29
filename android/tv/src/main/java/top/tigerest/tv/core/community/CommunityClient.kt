@@ -157,6 +157,8 @@ class CommunityClient(
     }
     private suspend fun forget(kind: String) { reset(); loaded = true; left = kind == "emby"; persist(if (left) """{"left":true}""" else null) }
     suspend fun rejoin() { left = false; persist(null); ready() }
+    /** Nothing that is still on its way is kept any more. */
+    fun end() = reset()
     private fun reset() { epoch++; flight?.cancel(); flight = null; tokens = null; pendingSends.clear(); cooldown = 0 }
 
     suspend fun login(username: String, password: String) {

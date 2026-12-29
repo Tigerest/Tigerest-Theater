@@ -1,11 +1,35 @@
 package top.tigerest.tv.ui.player
 
 import android.app.Activity
+import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecList
 import android.os.Build
 import android.view.Display
 import android.view.Surface
 import top.tigerest.tv.core.playback.RefreshRate
 import kotlin.math.abs
+
+/**
+ * Whether the box itself decodes the 10-bit pictures of a codec. Only its own frames can go to the screen as HDR: with the
+ * decoder of the processor that way stays black, and the film is better shown with its brightness mapped.
+ */
+object TenBit {
+    private val known = HashMap<String, Boolean>()
+    fun inHardware(codec: String?): Boolean {
+        val (type, profiles) = when (codec?.lowercase()) {
+            null, "hevc", "h265", "dvhe", "dvh1" -> "video/hevc" to setOf(CodecProfileLevel.HEVCProfileMain10, CodecProfileLevel.HEVCProfileMain10HDR10, CodecProfileLevel.HEVCProfileMain10HDR10Plus)
+            "av1" -> "video/av01" to setOf(CodecProfileLevel.AV1ProfileMain10, CodecProfileLevel.AV1ProfileMain10HDR10, CodecProfileLevel.AV1ProfileMain10HDR10Plus)
+            "vp9" -> "video/x-vnd.on2.vp9" to setOf(CodecProfileLevel.VP9Profile2, CodecProfileLevel.VP9Profile3, CodecProfileLevel.VP9Profile2HDR, CodecProfileLevel.VP9Profile3HDR, CodecProfileLevel.VP9Profile2HDR10Plus, CodecProfileLevel.VP9Profile3HDR10Plus)
+            else -> return false
+        }
+        return known.getOrPut(type) {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                !info.isEncoder && SOFTWARE.none(info.name::startsWith) && info.supportedTypes.any { it.equals(type, true) } && runCatching { info.getCapabilitiesForType(type).profileLevels.any { it.profile in profiles } }.getOrDefault(false)
+            }
+        }
+    }
+    private val SOFTWARE = listOf("OMX.google.", "c2.android.", "c2.google.")
+}
 
 /** The television's picture rate for a film, and what the television can show. */
 class DisplayMatch(private val activity: Activity) {

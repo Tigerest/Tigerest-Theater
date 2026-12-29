@@ -55,7 +55,7 @@ class PlayerDriver(
 ) {
     sealed interface Stage {
         /** The server is asked for the file. */
-        class Opening(val start: Double?, val play: Boolean, val sourceId: String?) : Stage
+        class Opening(val start: Double?, var play: Boolean, val sourceId: String?) : Stage
         data object Playing : Stage
         /** The film is over and the next episode is offered. */
         data object Over : Stage
@@ -107,7 +107,7 @@ class PlayerDriver(
         asking = scope.launch {
             val playback = try { server.playback(asked, start == null || start > 0, sourceId) } catch (error: CancellationException) { throw error }
                 catch (error: Exception) { fail((error as? ServerException)?.message ?: "无法播放此媒体，请检查服务器连接后重试。", start, sourceId); return@launch }
-            begin(playback, play, sourceId)
+            begin(playback, (stage as? Stage.Opening)?.play ?: play, sourceId)
         }
         changed()
     }
@@ -154,12 +154,16 @@ class PlayerDriver(
     fun away() {
         when (val was = stage) {
             is Stage.Opening -> { end("away"); stage = Stage.Away(was.start, was.play, was.sourceId) }
-            Stage.Playing -> { val left = film ?: return; end("away"); stage = Stage.Away(left.clock.place, !left.open, left.sourceId) }
+            Stage.Playing -> { val left = film ?: return; end("away"); stage = Stage.Away(left.clock.place, !left.open && !left.paused, left.sourceId) }
             else -> return
         }
         offered = NextOffer.NOTHING; changed()
     }
-    fun back() { val was = stage as? Stage.Away ?: return; open(item, was.place, was.play, was.sourceId) }
+    fun back() {
+        // Nobody saw the countdown to the next episode: it begins again.
+        if (stage == Stage.Over) { offer.reset(); overSince = now(); return }
+        val was = stage as? Stage.Away ?: return; open(item, was.place, was.play, was.sourceId)
+    }
 
     // Episodes
 
@@ -176,7 +180,12 @@ class PlayerDriver(
     val paused: Boolean get() = film?.paused ?: (stage as? Stage.Opening)?.play?.not() ?: true
     /** The server is asked, or the file is being opened. */
     val opening: Boolean get() = stage is Stage.Opening || film?.open == false
-    fun pause(on: Boolean) { film?.let { engine.pause(on) } }
+    /** Before the file is open the wish is kept: the player says nothing yet, and another press must know of this one. */
+    fun pause(on: Boolean) {
+        val film = film
+        if (film == null) (stage as? Stage.Opening)?.play = !on else { if (!film.open) film.paused = on; engine.pause(on) }
+        changed()
+    }
     fun seek(to: Double) {
         val film = film ?: return
         if (!film.open) { film.wanted = to; return }
@@ -248,6 +257,8 @@ class PlayerDriver(
         var list: List<JSONObject> = emptyList(); private set
         private var adjacent: List<JSONObject> = emptyList(); private var offset = 0; private var whole = false
         private var job: Job? = null
+        /** The list was opened: this season is wanted to its end. */
+        private var toEnd = false
         var loading = false; private set
         var error: String? = null; private set
         val seasonId get() = season
@@ -260,7 +271,7 @@ class PlayerDriver(
             if (!Season.isEpisode(item) || own == null || show == null) { clear(); return }
             if (own != season || show != series || again) { clear(); season = own; series = show; list = Season.merge(emptyList(), listOf(item)) }
             adjacent = emptyList()
-            if (list.size > 1 && Season.around(item, list, whole, emptyList()).isNotEmpty()) return
+            if (list.size > 1 && Season.around(item, list, whole, emptyList()).isNotEmpty()) { if (toEnd) complete(); return }
             loading = true
             job = scope.launch {
                 try {
@@ -270,7 +281,7 @@ class PlayerDriver(
                         adjacent = near.map(::withPlace); list = Season.merge(list, adjacent.filter { (it.text("SeasonId") ?: own) == own })
                     }
                 } catch (stopped: CancellationException) { throw stopped } catch (failed: Exception) { error = failed.message ?: "服务器没有响应" }
-                loading = false; changed()
+                loading = false; if (toEnd && error == null) complete(); changed()
             }
         }
         private suspend fun page(show: String, own: String) {
@@ -280,16 +291,17 @@ class PlayerDriver(
         }
         /** The list is open: a long season is read to its end. */
         fun complete() {
-            if (loading || whole || season == null) return
+            if (whole || season == null) return
+            toEnd = true; if (loading) return
             error = null; loading = true
             job = scope.launch {
                 try { while (!whole && offset < 5000) { page(series!!, season!!); changed() } } catch (stopped: CancellationException) { throw stopped } catch (failed: Exception) { error = failed.message ?: "服务器没有响应" }
                 loading = false; changed()
             }
         }
-        fun retry() = prepare(item, again = true)
+        fun retry() { prepare(item, again = true); complete() }
         internal fun keep(id: String, data: JSONObject) { list = list.map { if (it.itemId == id) it.with("UserData" to data) else it } }
-        private fun clear() { season = null; series = null; list = emptyList(); adjacent = emptyList(); offset = 0; whole = false }
+        private fun clear() { season = null; series = null; list = emptyList(); adjacent = emptyList(); offset = 0; whole = false; toEnd = false }
         internal fun close() { job?.cancel(); job = null; loading = false }
     }
 }

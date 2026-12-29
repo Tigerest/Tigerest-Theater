@@ -175,13 +175,15 @@ internal class SearchField(private val screen: Screen, hint: String, private val
     private var waiting: Job? = null
     private var silent = false
     var term = ""; private set
+    /** A key was typed: what the search key asked for before is over. */
+    var typed: () -> Unit = {}
     private val keyboard get() = screen.context.getSystemService(InputMethodManager::class.java)
     init {
         view.filters = arrayOf(InputFilter.LengthFilter(100))
         view.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { if (!silent) { waiting?.cancel(); waiting = screen.scope.launch { delay(pause); settle() } } }
+            override fun afterTextChanged(s: Editable?) { if (!silent) { typed(); waiting?.cancel(); waiting = screen.scope.launch { delay(pause); settle() } } }
         })
         view.setOnEditorActionListener { _, _, event ->
             // A real keyboard sends its Enter twice, down and up.

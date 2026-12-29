@@ -40,7 +40,10 @@ class SearchKeeper(app: Context, scope: CoroutineScope, client: StateFlow<EmbyCl
         titles.value = client?.takeIf { it.session.kind == ServerKind.EMBY }?.let { emby ->
             LibraryTitles(object : LibraryTitleApi { override suspend fun bulk(query: Map<String, String>) = emby.bulk(query); override suspend fun items(query: Map<String, String>) = emby.items(query) }, File(user, TITLES)) { tables }
         }?.also { it.start() }
-        old?.close()?.join()
+        old?.close()?.join(); tidy()
+    }
+    /** Takes away what is kept of users who are not signed in any more. */
+    suspend fun tidy() {
         val history = servers(); val signedIn = (history.records.mapNotNull { history.session(it.key) } + listOfNotNull(history.current)).toSet()
         withContext(Dispatchers.IO) { forgetOthers(root, signedIn) }
     }

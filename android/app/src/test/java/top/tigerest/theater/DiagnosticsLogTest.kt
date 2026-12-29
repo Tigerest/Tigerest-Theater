@@ -31,6 +31,7 @@ class DiagnosticsLogTest {
         }
     }
     @Test fun validUnicodeAndControlCharacters() {
+        assertEquals("[tcp] Failed to resolve hostname [redacted host] No address associated with hostname",ReportLogSanitizer.sanitize("[tcp] Failed to resolve hostname emby.example.org: No address associated with hostname"))
         val clean = ReportLogSanitizer.sanitize("播放器失败 😀\n下一行\t线索\r\u0000\u0001\uD800")
         assertTrue(clean.contains("播放器失败 😀")); assertTrue(clean.contains('\n')); assertTrue(clean.contains('\t'))
         assertFalse(clean.contains('\u0000')); assertFalse(clean.contains('\u0001')); assertFalse(clean.contains('\uD800'))

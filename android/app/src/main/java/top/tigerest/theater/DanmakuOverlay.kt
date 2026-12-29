@@ -26,6 +26,27 @@ object DanmakuLanes {
             lane
         }
     }
+    /**
+     * The same as the Apple clients do it (DanmakuLayout.swift), so that a lane carries one comment after another: free once
+     * the comment before has let go of the edge by [gap] and the next one, which may be faster, does not catch up with it.
+     * [width] is asked only of a comment that may find a place.
+     */
+    fun assign(comments: List<Pair<DanmakuComment,Double>>,rows: Int,duration: Double,screen: Double,gap: Double,width: (Int) -> Double): IntArray {
+        class Last(val start: Double,val width: Double,val speed: Double)
+        val moving = arrayOfNulls<Last>(maxOf(rows,1)); val fixed = DoubleArray(maxOf(rows,1)) { Double.NEGATIVE_INFINITY }
+        return IntArray(comments.size) { index ->
+            val (comment,start) = comments[index]
+            if(!scrolls(comment.mode)) return@IntArray fixed.indexOfFirst { it <= start }.also { if(it >= 0) fixed[it] = start+FIXED_SECONDS }
+            var own = Double.NaN
+            fun speed(): Double { if(own.isNaN()) own = width(index); return (screen+own)/duration }
+            val lane = moving.indexOfFirst { last ->
+                last == null || last.start+duration <= start || (start-last.start)*last.speed >= last.width+gap &&
+                    (speed() <= last.speed || screen-(last.start+duration-start)*speed() >= gap)
+            }
+            if(lane >= 0) { val quick = speed(); moving[lane] = Last(start,own,quick) }
+            lane
+        }
+    }
 }
 class DanmakuOverlay(context: Context,private val settings: SettingsStore,private val player: PlaybackController,private val repository: DanmakuRepository): View(context),Choreographer.FrameCallback {
     private data class Glyph(val comment: DanmakuComment,val lane: Int,val width: Float,val start: Double)
@@ -47,10 +68,13 @@ class DanmakuOverlay(context: Context,private val settings: SettingsStore,privat
         val rows = (contentHeight*settings.number("danmaku","displayarea")/rowHeight).toInt().coerceAtLeast(1)
         val scheduled = mutableListOf<Glyph>()
         val merged = repository.sources.filter { it.enabled }.flatMap { source -> source.comments.map { it to (it.time+source.delay) } }.sortedBy { it.second }.take(50000)
-        val lanes = DanmakuLanes.assign(merged,rows,duration)
+        val widths = FloatArray(merged.size) { Float.NaN }
+        fun measured(index: Int): Float { if(widths[index].isNaN()) widths[index] = paint.measureText(merged[index].first.text); return widths[index] }
+        // The phone keeps its sparser lanes until its own next version.
+        val lanes = if(BuildConfig.CLIENT_PLATFORM == "Android TV") DanmakuLanes.assign(merged,rows,duration,width.toDouble(),20.0*resources.displayMetrics.density) { measured(it).toDouble() } else DanmakuLanes.assign(merged,rows,duration)
         for((index,pair) in merged.withIndex()) {
                 val (comment,start) = pair
-                if(lanes[index] >= 0) scheduled += Glyph(comment,lanes[index],paint.measureText(comment.text),start)
+                if(lanes[index] >= 0) scheduled += Glyph(comment,lanes[index],measured(index),start)
         }
         glyphs = scheduled; invalidate()
     }

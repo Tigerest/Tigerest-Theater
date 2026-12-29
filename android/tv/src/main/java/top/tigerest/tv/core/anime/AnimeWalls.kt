@@ -50,12 +50,14 @@ class AnimeWalls(private val model: AppModel) {
         prefs.registerOnSharedPreferenceChangeListener(settings)
         model.scope.launch {
             model.client.collect { client ->
-                val ended = if (same(reading?.client, client)) null else end()
-                // Who signed out leaves nothing behind.
-                val servers = model.servers; val here = (servers.records.mapNotNull { servers.session(it.key) } + listOfNotNull(servers.current)).mapTo(HashSet(), AnimeIndexStore::folder)
-                launch(Dispatchers.IO) { ended?.join(); root.listFiles()?.forEach { if (it.name !in here) it.deleteRecursively() } }
+                tidy(if (same(reading?.client, client)) null else end())
             }
         }
+    }
+    /** Who signed out leaves nothing behind. */
+    fun tidy(ended: Job? = null) {
+        val servers = model.servers; val here = (servers.records.mapNotNull { servers.session(it.key) } + listOfNotNull(servers.current)).mapTo(HashSet(), AnimeIndexStore::folder)
+        model.scope.launch(Dispatchers.IO) { ended?.join(); root.listFiles()?.forEach { if (it.name !in here) it.deleteRecursively() } }
     }
     /** One user's sign-in; the client of it is made anew when the server's version is learnt. */
     private fun same(one: EmbyClient?, other: EmbyClient?) = one?.session?.run { Triple(address, userId, token) } == other?.session?.run { Triple(address, userId, token) }

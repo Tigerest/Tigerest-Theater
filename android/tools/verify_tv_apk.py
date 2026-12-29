@@ -26,7 +26,9 @@ def verify(path):
             if text['path'].startswith(NOT_HERE): continue
             assert hashlib.sha256(archive.read('assets/licenses/' + text['path'])).hexdigest() == text['sha256'], f"Licence text changed: {text['path']}"
         assert archive.read('assets/shared/settings_description.json') == (ROOT.parent / 'resources/settings/settings_description.json').read_bytes()
-        assert not [n for n in names if n.endswith('.js') or n.endswith('.html')], 'The television edition has no web page'
+        tables = 'assets/shared/librarySearchData.js'  # the title search reads its characters from it; no script is run
+        assert tables in names, 'No tables for the title search'
+        assert not [n for n in names if n.endswith(('.js', '.html')) and n != tables], 'The television edition has no web page'
         assert not [n for n in names if n.startswith(tuple('assets/licenses/' + x for x in NOT_HERE))] and b'Qt 6' not in archive.read('assets/licenses/NOTICE.txt')
         assert 'assets/cacert.pem' in names, 'No certificates for the player'
         for item in archive.infolist():

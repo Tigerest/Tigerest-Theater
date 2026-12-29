@@ -37,6 +37,8 @@ class Backdrop(context: Context, private val images: Images) : FrameLayout(conte
     fun show(url: String?) {
         if (url == wanted) return
         wanted = url; removeCallbacks(giveUp); settle()
+        // Given up on, the picture before may still be on its way: it belongs to another work now.
+        if (front == null) images.clear(lower)
         val next = if (front === upper) lower else upper
         if (url == null || url == shown) { images.clear(next); if (url == null) fadeOut(); return }
         postDelayed(giveUp, 1200)

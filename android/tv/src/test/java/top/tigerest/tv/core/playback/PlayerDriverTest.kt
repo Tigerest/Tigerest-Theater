@@ -20,6 +20,8 @@ class PlayerDriverTest {
         override var position = 0.0; override var duration = 0.0; override var rate = 1.0; override var cutShort: String? = null
         private var sub: Int? = null; private var sound: Int? = null
         var slow = 0L; var refuse: String? = null; var automatic = false; var episodes = 5; var marker: JSONObject? = null
+        /** The player says nothing to a press: its file is not open. */
+        var quiet = false; var page = 1000; var slowList = 0L; var brokenAt = -1
         val shown = mutableListOf<Pair<String, Long>>(); val said = mutableListOf<String>()
         val driver = PlayerDriver(this, this, test.backgroundScope, test.backgroundScope, { test.currentTime }, { automatic }, { item, data -> shown += item.itemId to data.number("PlaybackPositionTicks")!!.toLong() }, {}).also { it.say = said::add }
 
@@ -27,7 +29,7 @@ class PlayerDriverTest {
             log += "load ${playback.item.itemId} ${startSeconds.toInt()}" + if (play) "" else " paused"; position = 0.0; duration = 0.0; rate = 1.0; sub = subtitle?.index ?: -1; sound = audio?.index
         }
         override fun stop(source: String) { log += "stop" }
-        override fun pause(on: Boolean) { log += if (on) "pause" else "play"; driver.signal(if (on) "paused" else "playing") }
+        override fun pause(on: Boolean) { log += if (on) "pause" else "play"; if (!quiet) driver.signal(if (on) "paused" else "playing") }
         override fun seek(seconds: Double) { log += "seek ${seconds.toInt()}"; position = seconds }
         override fun speed(rate: Double) { this.rate = rate; log += "speed $rate" }
         override fun subtitle(track: SubtitleTrack?) { sub = track?.index ?: -1 }
@@ -43,7 +45,10 @@ class PlayerDriverTest {
         }
         override suspend fun report(event: PlaybackEvent, playback: Playback, moment: Moment) { log += "$event ${playback.item.itemId} ${moment.position.toInt()}" + if (moment.paused) " paused" else "" }
         override suspend fun introSkip(playback: Playback) = marker
-        override suspend fun episodes(seriesId: String, seasonId: String, start: Int, adjacentTo: String?) = ItemPage((1..episodes).map { episode(it) }, episodes)
+        override suspend fun episodes(seriesId: String, seasonId: String, start: Int, adjacentTo: String?): ItemPage {
+            if (slowList > 0) delay(slowList); if (start == brokenAt) throw ServerException("x")
+            return ItemPage((start + 1..minOf(episodes, start + page)).map { episode(it) }, episodes)
+        }
         override suspend fun seasons(seriesId: String) = emptyList<JSONObject>()
         override suspend fun item(id: String) = throw ServerException("x")
 
@@ -128,6 +133,32 @@ class PlayerDriverTest {
         driver.back(); pass(0); assertEquals(listOf("ask e2", "load e2 700 paused"), taken()); opened(paused = true); assertTrue(driver.paused)
     }
     @Test fun `another app while the server is asked`() = run { slow = 500; driver.open(episode(2, 600)); pass(100); driver.away(); pass(5000); assertEquals(listOf("ask e2"), taken()); driver.back(); pass(600); assertEquals(listOf("ask e2", "load e2 600"), taken()) }
+    @Test fun `play pressed on the way back is not lost`() = run {
+        slow = 500; driver.open(episode(2)); pass(600); opened(at = 700.0); driver.away(); driver.back(); taken(); assertTrue(driver.paused)
+        driver.pause(false); assertFalse(driver.paused); pass(600); assertTrue("load e2 700" in taken())
+    }
+    @Test fun `a second press while the file opens takes the first back`() = run {
+        driver.open(episode(2)); pass(0); taken(); quiet = true
+        driver.pause(!driver.paused); driver.pause(!driver.paused); assertEquals(listOf("pause", "play"), taken()); assertFalse(driver.paused)
+    }
+    @Test fun `away again before the film is open it still waits for the viewer`() = run {
+        driver.open(episode(2)); pass(0); opened(at = 700.0); driver.away(); driver.back(); pass(0); taken()
+        driver.away(); driver.back(); pass(0); assertEquals(listOf("stop", "ask e2", "load e2 700 paused"), taken())
+        driver.leave(); driver.open(episode(3)); pass(0); driver.away(); taken(); driver.back(); pass(0); assertTrue("load e3 0" in taken())
+    }
+    @Test fun `the countdown nobody saw begins again`() = run {
+        automatic = true; driver.open(episode(1)); pass(0); opened(at = 100.0); driver.signal("finished"); pass(3000); driver.tick(); assertEquals(2, driver.offered.seconds)
+        driver.away(); assertEquals(PlayerDriver.Stage.Over, driver.stage); pass(60_000); driver.back(); driver.tick(); assertEquals(5, driver.offered.seconds)
+        pass(5000); driver.tick(); pass(0); assertTrue("load e2 0" in log)
+    }
+    @Test fun `a long season opened early is read to its end`() = run {
+        episodes = 250; page = 100; slowList = 500; driver.open(episode(3)); pass(100); driver.shelf.complete(); pass(5000)
+        assertEquals(250, driver.shelf.list.size); assertFalse(driver.shelf.loading)
+    }
+    @Test fun `asked again after an error a long season is read to its end`() = run {
+        episodes = 250; page = 100; driver.open(episode(3)); pass(0); brokenAt = 100; driver.shelf.complete(); pass(100); assertNotNull(driver.shelf.error); assertEquals(100, driver.shelf.list.size)
+        brokenAt = -1; driver.shelf.retry(); pass(5000); assertEquals(250, driver.shelf.list.size); assertNull(driver.shelf.error)
+    }
     @Test fun `the marker of the opening waits for the real clock`() = run {
         marker = JSONObject().put("start", 0).put("end", 90); driver.open(episode(2, 600)); pass(0); opened(at = 0.0); driver.tick(); assertFalse("intro" in log); play(600.0); driver.tick(); driver.tick(); assertEquals(1, log.count { it == "intro" })
     }

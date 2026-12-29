@@ -12,14 +12,17 @@ class MpvEngine(private val player: PlaybackController, private val settings: Se
     /** Lateness of the sound and of the subtitles in this film, in milliseconds. A film begins with the setting's. */
     var audioDelay = 0; private set
     var subtitleDelay = 0; private set
+    /** The film they belong to: opened again after another app or an error it keeps them. */
+    private var delaysOf = ""
     /** What the player said when a film's data ended before the film. */
     var message = ""
 
     private fun ask(method: String, vararg values: Any?) = player.dispatch(method, JSONArray().also { list -> values.forEach { list.put(it ?: JSONObject.NULL) } }, "tv")
 
     override fun load(playback: Playback, startSeconds: Double, play: Boolean, subtitle: SubtitleTrack?, audio: AudioTrack?) {
-        message = ""; subtitleDelay = 0; audioDelay = settings.number("video", "audio_delay.normal").toInt()
-        applySettings(); ask("setSubtitleDelay", 0)
+        message = ""
+        if (playback.item.itemId != delaysOf) { delaysOf = playback.item.itemId; subtitleDelay = 0; audioDelay = settings.number("video", "audio_delay.normal").toInt() }
+        applySettings(); ask("setSubtitleDelay", subtitleDelay)
         ask("load", playback.url, JSONObject().put("startMilliseconds", startSeconds * 1000).put("autoplay", play),
             JSONObject().put("type", "video").put("headers", JSONObject().put("User-Agent", "${EmbyClient.CLIENT}/${EmbyClient.version}")).put("metadata", playback.item)
                 .put("media", JSONObject().put("audioStreamIndex", audio?.index ?: -1).put("subtitleStreamIndex", subtitle?.index ?: -1)).put("dynamicRange", if (playback.isHdr) "hdr" else "sdr"),

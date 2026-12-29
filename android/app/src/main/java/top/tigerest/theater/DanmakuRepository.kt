@@ -63,7 +63,9 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
     private var itemKey = ""
     private val cache = File(context.filesDir,"danmaku-history").apply { mkdirs() }
     private var item = JSONObject()
-    private fun base(): String = settings.string("danmaku","apiServer").takeIf { it.isNotBlank() }?.let { ServerAddress.base(it).trimEnd('/') } ?: if(settings.string("main","userWebClient").contains("192.168.5.150")) SharedDanmakuMapping.LAN_ORIGIN else SharedDanmakuMapping.REMOTE_ORIGIN
+    /** The dedicated server is reached at its home address, and its danmaku service with it. */
+    var atHome: () -> Boolean = { settings.string("main","userWebClient").contains("192.168.5.150") }
+    private fun base(): String = settings.string("danmaku","apiServer").takeIf { it.isNotBlank() }?.let { ServerAddress.base(it).trimEnd('/') } ?: if(atHome()) SharedDanmakuMapping.LAN_ORIGIN else SharedDanmakuMapping.REMOTE_ORIGIN
     // Error bodies are read only far enough to name an exhausted budget.
     private fun errorBody(response: Response): String = runCatching {
         response.body?.byteStream()?.use { it.readAtMost(SharedDanmakuMapping.MAX_ERROR_BYTES+1) }?.toString(Charsets.UTF_8)
@@ -173,7 +175,10 @@ class DanmakuRepository(private val context: Context,private val settings: Setti
         if(token != generation) return
         require(sources.size < 12 || sources.any { it.id == id }) { "最多添加 12 个弹幕来源" }
         val source = DanmakuSource(id,title,comments,prefs.getBoolean("enabled:$group:$policyId",true),prefs.getString("delay:$group:$policyId","0")?.toDoubleOrNull() ?: 0.0,policyId)
-        sources = sources.filter { it.id != id }+source
+        // On the television, as on the Apple clients, a source of the same service takes the place of the one before:
+        // both would run together, and one switch, kept by the service, would block both.
+        val replaces = BuildConfig.CLIENT_PLATFORM == "Android TV" && remember
+        sources = sources.filter { it.id != id && !(replaces && it.policyId == policyId) }+source
         if(remember) {
             val json = JSONArray(); comments.forEach { json.put(JSONObject().put("p","${it.time},${it.mode},${it.color}").put("m",it.text)) }
             val text = JSONObject().put("comments",json).toString()

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,9 +27,11 @@ import top.tigerest.tv.core.HomeOrder
 import top.tigerest.tv.core.HomeSummary
 import top.tigerest.tv.core.LibrarySort
 import top.tigerest.tv.core.ServerHistory
+import top.tigerest.tv.core.ServerRecord
 import top.tigerest.tv.core.Session
 import top.tigerest.tv.core.search.TitleIndex
 import top.tigerest.tv.core.with
+import top.tigerest.tv.ui.comments.Community
 import java.util.UUID
 
 /** Choices of the interface; what concerns the player is in [SettingsStore], shared with the phone. */
@@ -58,7 +61,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val images = Images(app)
     /** Made at the first playback: mpv costs a tenth of a second and some twenty megabytes. */
     val player: PlaybackController by lazy { playerMade = true; PlaybackController(app, settings) }
-    val danmaku: DanmakuRepository by lazy { danmakuMade = true; DanmakuRepository(app, settings) }
+    val danmaku: DanmakuRepository by lazy { danmakuMade = true; DanmakuRepository(app, settings).also { it.atHome = { serviceOrigin == SharedDanmakuMapping.LAN_ORIGIN } } }
     private var playerMade = false
     private var danmakuMade = false
 
@@ -89,7 +92,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         EmbyClient.version = BuildConfig.VERSION_NAME
         EmbyClient.device = (Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL.orEmpty()).filter { it.code in 32..126 && it != '"' && it != '\\' }.trim().take(60).ifEmpty { "Android TV" }
         // A setting takes effect at once, whichever page changed it.
-        settings.changed = { _, _ -> if (playerMade) player.applySettings(); if (danmakuMade) danmaku.settingsChanged(playerMade && player.state.active) }
+        settings.changed = { section, _ -> if (playerMade && section != "danmaku") player.applySettings(); if (danmakuMade) danmaku.settingsChanged(playerMade && player.state.active) }
         // The wall finds a title as the search does: by pinyin and by like sounds.
         anime.finder = { titles ->
             val index = TitleIndex.of(titles.mapIndexed { at, title -> TitleIndex.Item("$at", "Series", title.name, title.original) }, search.tables);
@@ -97,6 +100,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         // Who signed out is not named to the danmaku service any more.
         scope.launch { client.collect { if (danmakuMade) { danmaku.setMappingSession(emptyMap()); danmaku.setUser("", 0) } } }
+        // Finding mpv's libraries takes a slow box a moment: done before the first film asks for them.
+        scope.launch(Dispatchers.IO) { delay(5000); runCatching { Class.forName("is.xyz.mpv.MPVLib") } }
         // The log is kept for one signed-in user, in memory only.
         scope.launch { client.collect { DiagnosticsLog.app.setScope(it?.session?.run { "$address|$userId" }.orEmpty()) } }
     }
@@ -108,7 +113,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (signedIn.value?.session != current) signedIn.value = current?.let { EmbyClient(it) }
     }
     fun signIn(session: Session, mode: String, name: String?, replacing: String? = null) = setServers(servers.signedIn(session, mode, name, System.currentTimeMillis(), replacing))
-    fun signOut() { stopPlayer(); setServers(servers.signedOut()) }
+    /** Nothing of the user stays: the sign-in, that of the comments, the lists (they follow the client) and the pictures, whose addresses carry the sign-in. */
+    fun signOut() { stopPlayer(); servers.current?.let { Community.forget(this, it) }; setServers(servers.signedOut()); images.forget() }
+    /** Takes a server off the list, with all that was kept of it. */
+    fun forget(record: ServerRecord) {
+        servers.session(record.key)?.let { Community.forget(this, it) }
+        setServers(servers.forgotten(record.key)); images.forget(); scope.launch { search.tidy() }; anime.tidy()
+    }
     fun stopPlayer() { if (playerMade && player.state.active) player.dispatch("stop", org.json.JSONArray(), "sign-out") }
 
     /** Tells every page what an item's user data is now. [item] is the item as it was. */

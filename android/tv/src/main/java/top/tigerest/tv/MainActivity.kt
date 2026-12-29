@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity(), Host {
     private fun clear() { closeDialog(); while (stack.isNotEmpty()) stack.removeLast().let { pages.removeView(it.screen.view); it.screen.end() } }
     override fun open(screen: Screen) {
         closeDialog()
-        stack.lastOrNull()?.let { it.focus = pages.findFocus(); it.screen.hidden(); it.screen.view.visibility = View.GONE }
+        stack.lastOrNull()?.let { it.focus = pages.findFocus(); it.screen.hidden(); it.screen.view.visibility = View.GONE; reachable(it.screen, false) }
         stack.addLast(Entry(screen)); pages.addView(screen.view, frame())
         if (pages.findFocus() == null) screen.view.requestFocus()
         screen.shown(true)
@@ -72,9 +72,11 @@ class MainActivity : ComponentActivity(), Host {
         reveal()
     }
     override fun home() { closeDialog(); if (stack.size <= 1) return; while (stack.size > 1) stack.removeLast().let { if (stack.size == 1 || it.screen === top) it.screen.hidden(); pages.removeView(it.screen.view); it.screen.end() }; reveal() }
+    /** A covered page may not take the focus: an answer that comes late would draw it away from the page on top. */
+    private fun reachable(screen: Screen, on: Boolean) { (screen.view as? ViewGroup)?.descendantFocusability = if (on) ViewGroup.FOCUS_BEFORE_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS }
     private fun reveal() {
         val entry = stack.last()
-        entry.screen.view.visibility = View.VISIBLE
+        reachable(entry.screen, true); entry.screen.view.visibility = View.VISIBLE
         if (entry.focus?.let { it.isAttachedToWindow && it.requestFocus() } != true) entry.screen.view.requestFocus()
         entry.screen.shown(false)
     }

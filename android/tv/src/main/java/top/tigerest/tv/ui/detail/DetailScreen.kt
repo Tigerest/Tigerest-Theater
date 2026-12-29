@@ -141,7 +141,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
     private suspend fun readEpisodes(client: EmbyClient) = coroutineScope {
         val series = seriesId; val own = when (type) { "Season" -> id; "Episode" -> Seasons.idOf(item); else -> null }
         if (series == null || type == "Episode" && own == null) { episodes.tell("服务器没有提供此集的剧集或季信息。", null); nextPending = false; bindMain(); return@coroutineScope }
-        episodes.begin(series)
+        episodes.begin(series); val before = episodes.season
         // A series asks which episode is next; a long season as well, its first page does not tell.
         val asked = if (type == "Series") async { answer { client.nextEpisode(series) } } else null
         if (own != null) { episodes.showSeasons(Seasons.of(episodes.seasons, if (type == "Episode") item else null)); episodes.open(client, own, item.takeIf { type == "Episode" }, id.takeIf { type == "Episode" }) }
@@ -154,7 +154,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
             val episode = asked?.await()?.let(marks::settled)
             if (episode != null) goOn(episode)
             val first = episodes.seasons.firstOrNull { it.itemId == episode?.text("SeasonId") } ?: Seasons.first(episodes.seasons)
-            if (first == null) episodes.tell("这里还没有可观看的剧集", null) else { episodes.open(client, first.itemId, episode, null); episodes.ready() }
+            if (first == null) episodes.tell("这里还没有可观看的剧集", null) else { if (episodes.season == before) episodes.open(client, first.itemId, episode, null); episodes.ready() }
         } else episodes.ready()
         if (container) { chooseNext(client, asked?.await()); episodes.bring(next?.episode) }
     }
@@ -180,7 +180,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         } else if (window == null || window.whole) next = NextEpisode.pick(episodes.items)
         else {
             val episode = answer { client.nextEpisode(seriesId.orEmpty()) }?.takeIf { it.text("SeasonId") == id }?.let(marks::settled)
-            if (episode != null && !window.holds(episode.itemId) && beforePlaying == null) { episodes.open(client, id, episode, null); episodes.ready() }
+            if (episode != null && !window.holds(episode.itemId) && beforePlaying == null && quiet?.isActive != true && !episodes.rail.hasFocus()) { episodes.open(client, id, episode, null); episodes.ready() }
             next = episode?.let(::beyond)?.let { NextEpisode.Choice(it, (it.whole("IndexNumber") ?: 2) > 1 || it.resumeTicks > 0) } ?: NextEpisode.pick(episodes.items)
         }
         nextPending = false; bindMain()
@@ -329,7 +329,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         scope.launch {
             val first = episodes.window?.takeIf { episodes.season == season.itemId && it.start == 0 }?.items?.firstOrNull()
                 ?: try { EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull() } catch (error: ServerException) { host.notice(error.message.orEmpty()); null }
-            if (first != null) play(first, resume = false)
+            if (first != null && view.isShown) play(first, resume = false)
         }
     }
     private fun chooseVersion() = host.choose("版本", details.versions.map { Option(it.name, it.note.ifEmpty { null }) }, details.versions.indexOf(versionShown)) { versionId = details.versions.getOrNull(it)?.id; bindInfo() }

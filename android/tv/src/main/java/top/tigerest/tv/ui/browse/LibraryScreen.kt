@@ -23,7 +23,7 @@ class LibraryScreen(host: Host, private val library: JSONObject) : WallScreen(ho
     private val clearing: TvButton = TvButton(context, "清除搜索") { input.set("") }
     /** The keyboard's search key was pressed: the first poster gets the focus once it is there. */
     private var toResults = false
-    private val input: SearchField = SearchField(this, "搜索这个媒体库", 450, ::search) { if (busy) toResults = true else toWall() }
+    private val input: SearchField = SearchField(this, "搜索这个媒体库", 450, ::search) { if (busy) toResults = true else toWall() }.apply { typed = { toResults = false } }
     override val refuge: View get() = input.view
 
     override fun tools(row: ToolRow) {
@@ -69,7 +69,7 @@ class FavoritesScreen(host: Host) : WallScreen(host) {
     override fun count(shown: Int, total: Int) = "共 $total 部"
     private var changed = false
     init { scope.launch { model.userData.collect { change -> if (concerns(change)) changed = true } } }
-    private fun concerns(change: UserDataChange) = change.userData.flag("IsFavorite") != adapter.items.any { it.itemId == change.itemId }
+    private fun concerns(change: UserDataChange) = change.userData.flag("IsFavorite") != adapter.items.any { it.itemId == change.itemId || it.itemId in change.parents }
     override fun shown(first: Boolean) { super.shown(first); if (changed) { changed = false; if (!first) reload(keep = true) } }
     override suspend fun read(start: Int): ItemPage { val all = HomeData(client).ordered(HomeSummary.FAVORITES.library, HomeOrder.RECENT, Int.MAX_VALUE).map { it.item }; return ItemPage(all, all.size) }
 }

@@ -146,7 +146,9 @@ class PlaybackController(private val context: Context, private val settings: Set
         MPVLib.create(context.applicationContext)
         // Emby supplies direct media URLs. Never spawn absent desktop extractors
         // after a network error (the bundled Android subprocess path is unsafe).
-        val options = mapOf("config" to "no","ytdl" to "no","profile" to "fast","vo" to "gpu","gpu-context" to "android","opengl-es" to "yes","hwdec" to "mediacodec,mediacodec-copy","ao" to "audiotrack,opensles","idle" to "yes","keep-open" to "yes","force-window" to "no","osc" to "no","input-default-bindings" to "no","tls-verify" to "yes","tls-ca-file" to certificate.path,"save-position-on-quit" to "no","gpu-shader-cache-dir" to context.cacheDir.path,"sub-fonts-dir" to "/system/fonts")
+        // The library copies mpv's words into the system log, and the addresses of the media, which carry the
+        // sign-in, are among them from "v" on. The app itself keeps nothing below a warning.
+        val options = mapOf("msg-level" to (if(BuildConfig.DEBUG) "all=v" else "all=warn"),"config" to "no","ytdl" to "no","profile" to "fast","vo" to "gpu","gpu-context" to "android","opengl-es" to "yes","hwdec" to "mediacodec,mediacodec-copy","ao" to "audiotrack,opensles","idle" to "yes","keep-open" to "yes","force-window" to "no","osc" to "no","input-default-bindings" to "no","tls-verify" to "yes","tls-ca-file" to certificate.path,"save-position-on-quit" to "no","gpu-shader-cache-dir" to context.cacheDir.path,"sub-fonts-dir" to "/system/fonts")
         for ((name,value) in options) require(MPVLib.setOptionString(name,value) >= 0) { "mpv 初始化选项失败：$name" }
         MPVLib.init(); MPVLib.addObserver(this); MPVLib.addLogObserver(this)
         for (property in listOf("time-pos","duration","speed","volume","cache-buffering-state","video-params/aspect")) MPVLib.observeProperty(property,MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)

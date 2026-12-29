@@ -151,7 +151,10 @@ private class Field(context: Context) : EditText(context) {
         val line = layout?.getLineForOffset(selectionEnd.coerceAtLeast(0)) ?: 0
         // Within the text the cursor moves; from its first and last line the focus does.
         if (up && line == 0 || down && line >= lineCount - 1) { if (event.action == KeyEvent.ACTION_DOWN) (if (up) FOCUS_UP else FOCUS_DOWN).let { focusSearch(it)?.requestFocus(it) } }
-        else if (event.action == KeyEvent.ACTION_DOWN) onKeyDown(code, event) else onKeyUp(code, event)
+        // At an end of the text the focus goes on within the field's row; a form has nothing else in it.
+        else if (!up && !down && (if (code == KeyEvent.KEYCODE_DPAD_LEFT) selectionEnd <= 0 else selectionEnd >= length())) {
+            if (event.action == KeyEvent.ACTION_DOWN) (parent as? ViewGroup)?.let { android.view.FocusFinder.getInstance().findNextFocus(it, this, if (code == KeyEvent.KEYCODE_DPAD_LEFT) FOCUS_LEFT else FOCUS_RIGHT) }?.requestFocus()
+        } else if (event.action == KeyEvent.ACTION_DOWN) onKeyDown(code, event) else onKeyUp(code, event)
         return true
     }
     private fun keyboardOpen(): Boolean {

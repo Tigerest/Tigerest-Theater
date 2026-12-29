@@ -153,7 +153,7 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
     }
     private fun forget(record: ServerRecord) {
         val at = model.servers.records.indexOfFirst { it.key == record.key }
-        model.setServers(model.servers.forgotten(record.key))
+        model.forget(record)
         servers(model.servers.records.let { it.getOrNull(at) ?: it.lastOrNull() }?.key)
     }
 
@@ -182,6 +182,8 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
     }
     /** Up and down always leave a field (its own cursor would take the first press), and the keyboard's button goes the same way. */
     private fun EditText.chain(before: View?, next: View) {
+        // With the keyboard closed the field asks the focus search. Only the button gets an id: the system would keep the text of a field that has one.
+        if (next !is EditText) { if (next.id == View.NO_ID) next.id = View.generateViewId(); nextFocusDownId = next.id }
         setOnKeyListener { _, code, event ->
             val to = when (code) { KeyEvent.KEYCODE_DPAD_UP -> before; KeyEvent.KEYCODE_DPAD_DOWN -> next; else -> return@setOnKeyListener false }
             if (event.action == KeyEvent.ACTION_DOWN) to?.requestFocus()

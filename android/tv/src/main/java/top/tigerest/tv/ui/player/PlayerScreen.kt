@@ -51,7 +51,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private lateinit var message: MessageBox
     private lateinit var panels: PlayerPanels
 
-    private var onTop = false
+    private var onTop = false; private var asleep = false
     /** The bar is wanted; it steps aside while a panel is open. */
     private var barOn = false; private var barFocus: View? = null
     private var touchedAt = 0L; private var busySince = 0L
@@ -96,12 +96,12 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         softInput = context.window.attributes.softInputMode; context.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         model.images.trim(); listen()
         driver.say = ::say; driver.open(request.item, if (request.resume) null else 0.0, sourceId = request.sourceId)
-        scope.launch { while (true) { delay(TICK_MS); if (onTop) tick() } }
+        scope.launch { while (true) { delay(TICK_MS); if (onTop && !asleep) tick() } }
     }
     /** Back from another app: the film waits where it was left, with the bar to say so. */
-    private fun resume() { if (driver.stage is PlayerDriver.Stage.Away) { driver.back(); showBar() } }
+    private fun resume() { if (driver.stage == PlayerDriver.Stage.Over) driver.back() else if (driver.stage is PlayerDriver.Stage.Away) { driver.back(); showBar() } }
     override fun hidden() { onTop = false; driver.away() }
-    override fun background(on: Boolean) { if (on) { gesture.cancel(); driver.away() } else resume() }
+    override fun background(on: Boolean) { asleep = on; if (on) { gesture.cancel(); driver.away() } else resume() }
     override fun closed() {
         driver.leave(); silence(); danmaku.clear(); display.follow(0.0)
         root.removeCallbacks(seekCheck); root.removeCallbacks(hideNotice); context.window.setSoftInputMode(softInput)
@@ -115,7 +115,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
             if (name == "positionUpdate" && cover.visibility == View.VISIBLE) waiting()
         }
         player.message = { engine.message = it; if (!player.endedEarly) say(it, 5000) }; player.notice = ::say; player.introSkipChanged = { layout() }
-        player.subtitleText = { lines.text = it }; player.dynamicRange = { panels.range = it }; player.displayHdr = { display.isHdr }
+        player.subtitleText = { lines.text = it }; player.dynamicRange = { panels.range = it }; player.displayHdr = { display.isHdr && driver.film?.let { TenBit.inHardware(it.playback.videoCodec) } == true }
         player.videoLayout = { aspect, embedded -> surface.aspect = if (embedded) aspect else 0.0; lines.aspect = aspect }
         // The repository works on a thread of its own.
         danmaku.changed = { root.post { commentsChanged() } }; danmaku.status = { root.post { panel.refresh() } }
@@ -133,7 +133,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
 
     /** The service is told who is asking first, so that shared matches are found; a comment service that does not answer holds up nothing. */
     private fun findComments(film: PlayerDriver.Film) {
-        scope.launch { withTimeoutOrNull(3000) { Community.introduceToDanmaku(model) }; if (driver.film === film) danmaku.autoMatch(film.item) }
+        scope.launch { withTimeoutOrNull(3000) { Community.introduceToDanmaku(model) }; if (driver.film === film) { danmaku.autoMatch(film.item); panels.matched = film.item.itemId } }
     }
 
     // What is shown
@@ -143,8 +143,8 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         val film = driver.film; val stage = driver.stage
         if (film !== filmShown) {
             filmShown = film; gesture.cancel(); lines.text = ""; bar.timeline.chapters = emptyList()
-            if (film != null) { panels.range = ""; surface.aspect = 0.0; findComments(film); display.follow(RefreshRate.ofSource(film.playback.source)) }
-            else if (stage is PlayerDriver.Stage.Opening) danmaku.clear()
+            // The comments of the film before go now, not when the new ones come.
+            if (film != null) { panels.range = ""; panels.matched = ""; surface.aspect = 0.0; danmaku.clear(); findComments(film); display.follow(RefreshRate.ofSource(film.playback.source)) }
         }
         if (film != null && film.open && opened !== film) { opened = film; bar.timeline.chapters = panels.chapterList(); engine.fps.takeIf { it > 0 }?.let(display::follow) }
         if (stage == PlayerDriver.Stage.Closed) { if (onTop) host.close(); return }

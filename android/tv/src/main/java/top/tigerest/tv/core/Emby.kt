@@ -60,7 +60,9 @@ class Playback(
     /** null: the server did not choose; -1: it chose none. */
     val defaultSubtitle: Int?, val defaultAudio: Int?,
 ) {
-    val isHdr: Boolean get() = source.objects("MediaStreams").firstOrNull { it.text("Type") == "Video" }?.let(::hdr) == true
+    private val video get() = source.objects("MediaStreams").firstOrNull { it.text("Type") == "Video" }
+    val isHdr: Boolean get() = video?.let(::hdr) == true
+    val videoCodec: String? get() = video?.text("Codec")
     companion object {
         /** An HDR or Dolby Vision video stream, by the names both servers use for it. */
         fun hdr(stream: JSONObject): Boolean {

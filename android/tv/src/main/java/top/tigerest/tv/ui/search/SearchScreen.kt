@@ -78,7 +78,7 @@ class SearchScreen(host: Host) : Screen(host) {
     private class Holder(view: View) : RecyclerView.ViewHolder(view)
 
     private var toResults = false
-    private val input: SearchField = SearchField(this, "搜索片名", 350, ::search) { if (searching?.isActive == true) toResults = true else toResult(); remember() }
+    private val input: SearchField = SearchField(this, "搜索片名", 350, ::search) { if (searching?.isActive == true) toResults = true else toResult(); remember() }.apply { typed = { toResults = false } }
     private val works = Source("Series,Movie,BoxSet,Video,MusicVideo", 100)
     private val episodes = Source("Episode", 40)
     private val rows = Kind.entries.map(::Row)
@@ -110,7 +110,7 @@ class SearchScreen(host: Host) : Screen(host) {
         row.addView(input.view, linear(dp(560), dp(44))); row.addView(wheel, linear(dp(20), dp(20)).apply { leftMargin = dp(16) })
         addView(row, frame(MATCH, WRAP, Gravity.TOP).apply { setMargins(dp(Look.EDGE_X), dp(Look.EDGE_Y), dp(Look.EDGE_X), 0) })
         // The first search may be older than the list of titles.
-        scope.launch { model.search.ready.collect { ready -> if (ready && input.term.isNotEmpty() && searching?.isActive != true) search(input.term) } }
+        scope.launch { model.search.ready.collect { ready -> if (ready && input.term.isNotEmpty() && searching?.isActive != true && list.isShown && !list.hasFocus()) search(input.term) } }
     }
     override fun shown(first: Boolean) {
         head.follow(true); marks.shown(true)

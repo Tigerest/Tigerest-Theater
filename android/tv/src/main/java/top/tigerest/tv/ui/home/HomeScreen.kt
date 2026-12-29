@@ -167,9 +167,12 @@ class HomeScreen(host: Host) : Screen(host) {
         // The settings page changes these too.
         if (summary != model.prefs.homeSummary) { summary = model.prefs.homeSummary; replaceSummary() }
         if (order != model.prefs.homeOrder) { order = model.prefs.homeOrder; library?.let { show(it) } }
+        // The button pressed may be gone by now: the episode it played is watched.
+        if (inHero && !hero.hasFocus()) heroButton()?.requestFocus()
         focusSomething(); rereadSoon(400)
     }
-    override fun hidden() { onTop = false; view.removeCallbacks(reread); view.removeCallbacks(rest); railJob?.cancel() }
+    private var inHero = false
+    override fun hidden() { inHero = hero.hasFocus(); onTop = false; view.removeCallbacks(reread); view.removeCallbacks(rest); railJob?.cancel() }
     override fun background(on: Boolean) { if (on) { away = true; hidden() } else if (away) { away = false; onTop = true; rereadSoon(400) } }
     override fun closed() { hidden(); view.removeCallbacks(drawHero); view.removeCallbacks(drawBackdrop) }
     /** From anywhere on the page to the libraries first: the next press leaves the app. */

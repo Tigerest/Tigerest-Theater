@@ -10,6 +10,8 @@ object ReportLogSanitizer {
     private val privateField = Regex("""(?i)(?:^|[^a-z0-9])(?:access[-_]?token|refresh[-_]?token|api[-_]?key|token|password(?:hash)?|passwd|pwd|secret|signature|sig|authorization|proxy[-_]?authorization|cookie|set[-_]?cookie|x[-_](?:emby|mediabrowser)[-_](?:token|authorization|user[-_]?id|server[-_]?id)|(?:emby[-_]?)?user[-_]?(?:id|name)|username|account(?:[-_]?(?:id|name))?|user|author|email|device[-_]?id|(?:emby[-_]?)?server[-_]?id|session[-_]?id|credential)[\s"'\\]*[:=]""")
     private val authScheme = Regex("""(?i)(?:^|[\s"'])\b(?:bearer|basic)\s+\S+""")
     private val url = Regex("""(?i)(?:https?|file|content)://[^\s<>"']+""")
+    // FFmpeg names the server it cannot find without any address around it.
+    private val host = Regex("""(?i)(resolve hostname )\S+""")
     private val absolutePath = Regex("""(?:[a-zA-Z]:[\\/]|(?:^|[\s"'=(:\[{])(?:\\\\|/[^\s/]))""")
 
     private fun validText(input: String): String {
@@ -67,7 +69,7 @@ object ReportLogSanitizer {
         if(inspect != text && url.containsMatchIn(inspect)) return REDACTED
         val withoutUrls = url.replace(inspect,"[redacted URL]")
         if(absolutePath.containsMatchIn(withoutUrls)) return REDACTED
-        return url.replace(text,"[redacted URL]")
+        return host.replace(url.replace(text,"[redacted URL]"),"$1[redacted host]")
     }
 }
 

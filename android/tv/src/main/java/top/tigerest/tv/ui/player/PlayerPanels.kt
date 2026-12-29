@@ -24,6 +24,8 @@ class PlayerPanels(
 ) {
     /** What the picture is and becomes, by the player's word; for 信息. */
     var range = ""
+    /** The item the danmaku are for: until its automatic match has begun a choice would be kept for the episode before. */
+    var matched = ""
     private val film get() = driver.film?.takeIf { it.open }
     private val waiting = listOf(Row("busy", "视频打开后可以选择", kind = Row.Kind.BUSY))
 
@@ -157,7 +159,7 @@ class PlayerPanels(
             Row("delay", "弹幕时间", "左右键每次 0.5 秒，确定键归零", lateness(source.delay), step = { direction, held -> set(source.enabled, ((source.delay + direction * if (held) 5.0 else .5) * 10).roundToInt() / 10.0) }) { set(source.enabled, 0.0) })
     }
     private fun search(): PanelPage {
-        val item = driver.item; val token = danmaku.currentToken()
+        val item = driver.item
         var word = item.words("SeriesName") ?: ItemText.title(item); var found: List<JSONObject>? = null; var problem: String? = null; var job: Job? = null
         fun go(text: String) {
             word = text.trim(); if (word.isEmpty()) return
@@ -175,13 +177,14 @@ class PlayerPanels(
                 problem?.let { add(Row("problem", it, kind = Row.Kind.TEXT)) }
                 found?.let { list ->
                     if (list.isEmpty()) add(Row("empty", "未找到对应作品，请尝试其他名称。", kind = Row.Kind.TEXT))
-                    list.forEachIndexed { index, anime -> add(Row("w$index", anime.words("animeTitle") ?: "未命名作品", listOfNotNull(anime.words("typeDescription"), anime.whole("episodeCount")?.takeIf { it > 0 }?.let { "$it 集" }).joinToString(" · ").ifEmpty { null }) { panel.push(works(anime, token)) }) }
+                    list.forEachIndexed { index, anime -> add(Row("w$index", anime.words("animeTitle") ?: "未命名作品", listOfNotNull(anime.words("typeDescription"), anime.whole("episodeCount")?.takeIf { it > 0 }?.let { "$it 集" }).joinToString(" · ").ifEmpty { null }) { panel.push(works(anime)) }) }
                 }
             }
         }
     }
     /** The episodes of a work that was found. */
-    private fun works(anime: JSONObject, token: Long): PanelPage {
+    private fun works(anime: JSONObject): PanelPage {
+        val opened = driver.item.itemId
         val id = anime.opt("bangumiId")?.toString() ?: anime.opt("animeId")?.toString().orEmpty(); val title = anime.words("animeTitle").orEmpty(); val number = driver.item.whole("IndexNumber")
         var list: List<JSONObject>? = null; var problem: String? = null; var busy = true; var choosing: String? = null
         fun read() {
@@ -193,12 +196,16 @@ class PlayerPanels(
         }
         fun choose(episode: JSONObject, page: PanelPage) {
             val target = episode.opt("episodeId")?.toString() ?: return; if (choosing != null) return
+            if (driver.item.itemId != opened || matched != opened) { problem = if (driver.item.itemId != opened) "已经换了一集，请重新搜索" else "正在准备这一集，请稍后再选"; panel.refresh(); return }
+            // Every choice makes the answers to the one before void.
+            val token = danmaku.currentToken(); val said = danmaku.said
             choosing = target; problem = null; panel.refresh()
             scope.launch {
                 val count = try { withContext(Dispatchers.IO) { danmaku.selectEpisode(id, target, "$title - ${episode.words("episodeTitle").orEmpty()}", token) } } catch (stopped: CancellationException) { throw stopped }
                     catch (failed: Exception) { problem = danmakuProblem(failed, "弹幕没有载入，请稍后重试", "连不上弹幕服务，请检查网络后重试"); -1 }
                 choosing = null
-                if (count > 0) say("已载入 $count 条弹幕") else if (count == 0 && problem == null) problem = "这一集没有弹幕"
+                if (count > 0) say("已载入 $count 条弹幕") else if (count == 0 && problem == null)
+                    problem = if (danmaku.sources.any { it.id == target }) "这一集没有弹幕" else danmaku.said.takeIf { it != said && it.isNotBlank() }?.lineSequence()?.first() ?: "弹幕没有载入，请稍后重试"
                 if (count > 0 && panel.top === page) panel.popTo(1) else panel.refresh()
             }
         }
