@@ -63,6 +63,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val signedIn = MutableStateFlow(servers.current?.let { session -> runCatching { EmbyClient(session) }.getOrNull() })
     /** The client of the signed-in user; null shows the server page. */
     val client: StateFlow<EmbyClient?> = signedIn
+    /** The titles of the signed-in user's server, for the search. */
+    val search = top.tigerest.tv.core.search.SearchKeeper(app, scope, client) { servers }
     private val userDataChanges = MutableSharedFlow<UserDataChange>(extraBufferCapacity = 64)
     val userData: SharedFlow<UserDataChange> = userDataChanges
 

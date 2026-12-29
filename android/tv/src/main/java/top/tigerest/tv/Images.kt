@@ -15,6 +15,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -40,6 +42,9 @@ class Images(context: Context) {
         object : LruCache<String, Bitmap>(if (manager.isLowRamDevice) 24 shl 20 else (manager.memoryClass shl 20) / 3) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
     }
 
+    /** While a list rushes by under a held key only pictures in the memory are shown; the others are asked for when it ends. */
+    val rushing = MutableStateFlow(false)
+
     /** Shows [url] in [view], [width] pixels wide (its own width when 0). null empties it. */
     fun load(view: ImageView, url: String?, width: Int = 0, fade: Boolean = true) {
         if (view.getTag(R.id.picture_url) == url && url != null) return
@@ -50,6 +55,7 @@ class Images(context: Context) {
         memory.get(key)?.let { view.setImageBitmap(it); return }
         view.setImageDrawable(null)
         view.setTag(R.id.picture_job, scope.launch {
+            rushing.first { !it }
             val picture = fetch(url, target) ?: return@launch
             memory.put(key, picture)
             if (view.getTag(R.id.picture_url) != url) return@launch
