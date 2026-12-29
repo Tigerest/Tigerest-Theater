@@ -63,7 +63,7 @@ Windows 上 Gradle/JUnit 对中文路径的类发现有问题，脚本创建 ASC
 
 Gradle 的 `prepareQuick` 用 NDK 28.1.13356709 和 CMake 构建两个 ABI 的宿主，用 androiddeployqt 生成资源包及运行库清单。首次准备 Android TLS 运行库时下载 [KDAB/android_openssl](https://github.com/KDAB/android_openssl/tree/b71f1470962019bd89534a2919f5925f93bc5779) 的固定版本，产物缓存于 `android/build/`。`native-runtime.lock.json` 保留原来的 20 个 mpv 库，`quick-runtime.lock.json` 固定 Qt、插件、JAR 和 OpenSSL 的 SHA-256。两个 ABI 各自复用 mpv 包中的 libc++。新编译的宿主哈希随本次构建生成。
 
-`verify_apk.py` 检查 APK 中的全部原生库、共享脚本和资源包，要求库与各自清单的 SHA-256 一致、ELF PT_LOAD 至少 16 KB 对齐、在包内压缩存放，许可文本与 `provenance.json` 的哈希一致。3.5.0 起原生库压缩打包（`useLegacyPackaging = true`）：正式安装包约 {{APK_MB}} MB（3.4.0 是 86.2 MB），不压缩约 190 MB；安装时系统只解出本机 ABI 的一份。正式包先执行 `clean` 再构建，增量打包会在 ZIP 里留下空隙。外发前还需复核 TLS 运行库版本，并准备 Qt 与 OpenSSL 的对应源码，见「原生来源与许可」。
+`verify_apk.py` 检查 APK 中的全部原生库、共享脚本和资源包，要求库与各自清单的 SHA-256 一致、ELF PT_LOAD 至少 16 KB 对齐、在包内压缩存放，许可文本与 `provenance.json` 的哈希一致。3.5.0 起原生库压缩打包（`useLegacyPackaging = true`）：正式安装包约 95.2 MB（3.4.0 是 86.2 MB），不压缩约 190 MB；安装时系统只解出本机 ABI 的一份。正式包先执行 `clean` 再构建，增量打包会在 ZIP 里留下空隙。外发前还需复核 TLS 运行库版本，并准备 Qt 与 OpenSSL 的对应源码，见「原生来源与许可」。
 
 ## 测试
 

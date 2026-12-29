@@ -111,12 +111,12 @@ https://github.com/user-attachments/assets/00231384-980f-45f0-b61b-c0989a566bca
 
 | 平台 | 安装包 | 系统要求 |
 | --- | --- | --- |
-| Windows 安装版 | [3.4.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
-| Windows 便携版 | [3.4.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-x64.zip) | 同上；完整解压后运行 |
-| Android | [3.4.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
-| Apple Silicon Mac | [3.4.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.4.0/TigerestTheater-3.4.0-arm64.dmg) | macOS 26+，M 系列芯片 |
-| iPad / iPhone | [3.3.8 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.8/TigerestTheater-3.3.8-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
-| Apple TV | [3.3.7 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.3.7/TigerestTheater-3.3.7-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+| Windows 安装版 | [3.5.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.5.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Apple Silicon Mac | [3.5.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
 包内已包含 MPV 和基础运行库，无需另装播放器。Windows RIFE 大型组件是可选扩展；已有 NVIDIA 1.0.0 扩展可以继续使用。Windows 包里还带有 NVIDIA VFG 帧生成用的 NVIDIA 运行库（约 200 MB，按 NVIDIA 的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx`）；3.1.0 起还带有 VFG 用的 Python 和 VapourSynth（约 32 MB，许可文件在 `licenses\vapoursynth`），VFG 不再需要 RIFE 扩展。正式 Mac 下载仅提供 Apple Silicon 版本。
 
@@ -172,7 +172,7 @@ Apple TV 没有 Emby 的搜索页，这项增强用在媒体库海报墙上方�
 
 Android 提供双击暂停、横滑跳转、左右侧亮度／音量调节、长按临时倍速、防误触锁及选集。手机播放视频时自动横屏，播放器里有横竖屏切换按钮，不受系统旋转锁定影响；离开应用时视频缩成系统小窗继续播放（3.2.2 起）。3.5.0 起，选过的音轨和字幕在换清晰度、看下一集时接着用；视频中途断流时停下来并提示，不再直接跳到下一集。详见 [播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
 
-iPad 支持横滑跳转、左右侧亮度／音量调节、长按临时倍速、锁定和季集选择，播放时隐藏系统状态栏；接妙控键盘时上／下键调音量、左／右键快退／快进 15 秒、按住右键临时倍速。戴 AirPods 播放 5.1／7.1 音轨时保留多声道，可开启系统空间音频。3.2.2 起 iPhone／iPad 可以小窗播放（画中画），也可以设成离开应用时自动打开小窗；iPhone 播放时自动横屏，播放器里有横竖屏按钮，不受系统方向锁定影响。3.5.0 起播放器重新排过：选集、弹幕、倍速、字幕、音轨在底部一排，画质、字幕偏移和导入字幕在「更多」里；连接 Emby 时可以跳过片头。
+iPad 支持横滑跳转、左右侧亮度／音量调节、长按临时倍速、锁定和季集选择，播放时隐藏系统状态栏；接妙控键盘时上／下键调音量、左／右键快退／快进 15 秒、按住右键临时倍速。戴 AirPods 播放 5.1／7.1 音轨时保留多声道，可开启系统空间音频。3.2.2 起 iPhone／iPad 可以小窗播放（画中画），也可以设成离开应用时自动打开小窗；iPhone 播放时自动横屏，播放器里有横竖屏按钮，不受系统方向锁定影响。3.5.0 起播放器重新排过：选集、弹幕、倍速、字幕、音轨在画面底部，画质、字幕偏移和导入字幕在「更多」里；连接 Emby 时可以跳过片头。
 
 Mac 与 iPad 在支持 HDR 的屏幕上把 HDR10 与杜比视界直接以 HDR 输出，开始播放时提示输出方式和色彩空间；SDR 屏幕保持色调映射。Apple TV 使用遥控器操作首页与海报墙，支持选季选集、上一集／下一集、字幕选择和详情页内评论；3.5.0 起还可以换音轨、调倍速、把声音提前或延后、按章节跳转，连接 Emby 时跳过片头，也可以打开自动播放下一集。电视端暂不提供离线下载、直播或服务端转码，完整范围见 [电视端说明](apple/TV/README.md)。
 
@@ -423,7 +423,7 @@ vf-append=@user-1:cas=strength=0.4
 - [iPad / iPhone 安装与构建](docs/apple/INSTALL.md)
 - [Apple TV 安装与构建](apple/TV/README.md)
 - [Windows 测试环境要求](dev/windows/TESTING.md)
-- [版本变化](CHANGELOG.md)与本次发布说明（[3.5.0](docs/releases/{{DAY}}-v3.5.0.md)、[3.4.0](docs/releases/2026-12-25-v3.4.0.md)、[3.3.9](docs/releases/2026-12-24-v3.3.9.md)、[3.3.8](docs/releases/2026-12-24-v3.3.8.md)、[3.3.7](docs/releases/2026-12-23-v3.3.7.md)、[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
+- [版本变化](CHANGELOG.md)与本次发布说明（[3.5.0](docs/releases/2026-12-29-v3.5.0.md)、[3.4.0](docs/releases/2026-12-25-v3.4.0.md)、[3.3.9](docs/releases/2026-12-24-v3.3.9.md)、[3.3.8](docs/releases/2026-12-24-v3.3.8.md)、[3.3.7](docs/releases/2026-12-23-v3.3.7.md)、[3.3.6](docs/releases/2026-12-22-v3.3.6.md)、[3.3.5](docs/releases/2026-12-16-v3.3.5.md)、[3.3.4](docs/releases/2026-12-15-v3.3.4.md)、[3.3.3](docs/releases/2026-12-14-v3.3.3.md)、[3.3.2](docs/releases/2026-12-10-v3.3.2.md)、[3.3.1](docs/releases/2026-12-10-v3.3.1.md)、[3.3.0](docs/releases/2026-12-10-v3.3.0.md)、[3.2.2](docs/releases/2026-12-09-v3.2.2.md)、[3.2.1](docs/releases/2026-12-07-v3.2.1.md)、[3.2.0.2](docs/releases/2026-12-03-v3.2.0.2.md)、[3.2.0.1](docs/releases/2026-12-03-v3.2.0.1.md)、[3.2.0](docs/releases/2026-12-03-v3.2.0.md)、[3.1.1](docs/releases/2026-12-01-v3.1.1.md)、[3.1.0](docs/releases/2026-11-24-v3.1.0.md)、[3.0.0](docs/releases/2026-11-18-v3.0.0.md)、[2.9.5.9](docs/releases/2026-11-15-v2.9.5.9.md)、[2.9.5.8](docs/releases/2026-11-14-v2.9.5.8.md)、[2.9.5.7](docs/releases/2026-11-12-v2.9.5.7.md)、[2.9.5.6](docs/releases/2026-11-10-v2.9.5.6.md)、[2.9.5.5](docs/releases/2026-11-09-v2.9.5.5.md)、[2.9.5.4](docs/releases/2026-11-09-v2.9.5.4.md)、[2.9.5.3](docs/releases/2026-11-04-v2.9.5.3.md)、[2.9.5.2](docs/releases/2026-11-03-v2.9.5.2.md)、[2.9.5.1](docs/releases/2026-10-30-v2.9.5.1.md)、[2.9.5](docs/releases/2026-10-27-v2.9.5.md)、[2.9.4](docs/releases/2026-10-23-v2.9.4.md)、[2.9.3](docs/releases/2026-10-21-v2.9.3.md)、[2.9.1](docs/releases/2026-10-20-v2.9.1.md)、[2.9.0](docs/releases/2026-10-19-v2.9.0.md)、[2.8.0](docs/releases/2026-10-16-v2.8.0.md)）
 
 Windows 每次运行原生测试前，都必须在同一个 PowerShell 调用中加载测试环境脚本并完成运行库预检。测试、包启动检查、生产 API 联调和真实媒体播放的覆盖范围分别记录，不能互相替代。
 

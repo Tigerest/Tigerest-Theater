@@ -38,7 +38,7 @@
 
 - **原生页面：** 首页、海报墙、新番时间表、作品页和单集页由客户端自己画，不再是网页，和 Windows、Mac 是同一套，连接 Emby 或 Jellyfin 10.9 及以上版本时都有。点一下选中，再点一下打开，长按出菜单；看完视频回来，停在原来的位置。想用回网页版，在设置里关掉「原生页面」。见[原生页面与动态效果](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#原生页面与动态效果)。
 - **播放：** 选过的音轨和字幕，换清晰度、看下一集时接着用；视频中途断流时停下来并提示，不再直接跳到下一集；暂停两分钟后允许屏幕熄灭。
-- **iPhone／iPad 的播放器：** 重新排过，选集、弹幕、倍速、字幕、音轨在底部一排，画质、字幕偏移和导入字幕在「更多」里。连接 Emby 时可以跳过片头，以前的版本没有这个功能。见 [iPhone／iPad 操作](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#iphoneipad-操作)。
+- **iPhone／iPad 的播放器：** 重新排过，选集、弹幕、倍速、字幕、音轨在画面底部，画质、字幕偏移和导入字幕在「更多」里。连接 Emby 时可以跳过片头，以前的版本没有这个功能。见 [iPhone／iPad 操作](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#iphoneipad-操作)。
 - **Android 连不上服务器时：** 一秒后出现「正在连接」，可以重试或换服务器；还是不行就回到选服务器的页面，写明原因。
 
 **Apple TV**
@@ -54,8 +54,12 @@
 
 - **画质预设「原片（不加滤镜）」：** 不挂着色器，不去色带，显卡负担最小。见[画质预设](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#画质预设)。
 - **播放时自动全屏（Windows）：** 新开关，默认打开；关掉以后，服务器上的视频在当前窗口里播放。
-- **字幕字体和弹幕文件：** 「MPV 画质与插件」里多一个「打开字体目录」，字幕要用的字体放进去就能用；Windows 上可以把 XML 或 JSON 弹幕文件直接拖进正在播放的画面。
+- **字幕字体和弹幕文件：** 「MPV 画质与插件」里多一个「打开字体目录」，字幕要用的字体放进去就能用；Windows 和 Mac 上可以把 XML 或 JSON 弹幕文件直接拖进正在播放的画面。
 - **修好的：** 转码播放时选了第一条以外的音轨，不再没有声音；影片打不开时点「取消」就是取消，不再自己改成转码放起来（手机和平板也修了）。
+
+**杜比全景声（Mac、iPhone 和 iPad）**
+
+- Dolby Digital Plus 的全景声音轨交给苹果系统解码成 7.1.4，默认打开，可以在设置的「音频」里关掉；TrueHD 的全景声仍按普通环绕声播放。见[音量与音轨](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback#音量与音轨)。
 
 **一起看、弹幕和新番时间表**
 
