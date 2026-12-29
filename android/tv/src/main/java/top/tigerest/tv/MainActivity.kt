@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.leanback.widget.VerticalGridView
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
+import top.tigerest.theater.BuildConfig
 import top.tigerest.theater.PlayerAccent
 import top.tigerest.tv.ui.*
 
@@ -40,6 +41,8 @@ class MainActivity : ComponentActivity(), Host {
         root = FrameLayout(this).apply { addView(pages, frame()); addView(notice, frame(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(34) }) }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = goBack() })
+        // adb shell am start -n …/top.tigerest.tv.MainActivity --es fixture http://127.0.0.1:18900
+        if (BuildConfig.DEBUG) intent.getStringExtra("fixture")?.let(model::openFixture)
         // Which user is signed in decides what lies at the bottom of the stack.
         model.scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { model.client.collect { client -> if (!isDestroyed) { clear(); open(if (client == null) Pages.login(this@MainActivity, false) else Pages.home(this@MainActivity)) } } }.also { job -> closing += { job.cancel() } }
     }
