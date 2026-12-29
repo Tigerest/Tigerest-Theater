@@ -229,6 +229,7 @@ RIFE 默认关闭：
 | 平台 | RIFE 方式 | 输入范围 |
 | --- | --- | --- |
 | Windows NVIDIA | 下载或离线导入 NVIDIA 1.0.0 扩展；三个 4.25 系列模型与可调目标帧率 | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起）；实际实时性能取决于设备和设置 |
+| Windows 支持 Vulkan 的显卡（NVIDIA、AMD、核显） | 下载或离线导入 rife.cpp 扩展（约 13 MB，Vulkan）；自带一个模型，按显卡速度自动选档，目标帧率可调 | 同上 |
 | Apple Silicon Mac | 模型与插件随包提供，使用 Core ML / Metal | 最高逐行 1080p / 30 fps、恒定帧率，SDR、HDR10 与 HLG（HDR 3.3.5 起），输出两倍帧率 |
 | iPad | 随包 Core ML / Metal 原生滤镜，默认关闭 | 1920×1080、BT.709 SDR（8 位或 10 位）、23–30 fps，固定两倍；其他规格原帧通过 |
 | Android | 暂不提供 RIFE | 使用基础播放 |
@@ -475,6 +476,7 @@ Tigerest Theater 建立在许多开源项目之上。下面按用途列出直接
 - [Practical-RIFE](https://github.com/hzwer/Practical-RIFE)（hzwer）：RIFE 补帧模型；Mac 与 iPad 上转换为 Core ML 运行。
 - [VapourSynth](https://github.com/vapoursynth/vapoursynth)：Windows 与 Mac 补帧的视频处理框架。
 - [vs-mlrt](https://github.com/AmusementClub/vs-mlrt)（AmusementClub）：Windows NVIDIA 补帧扩展的 TensorRT 推理和 ONNX 模型；NVIDIA TensorRT 与 CUDA 运行库按 NVIDIA 许可原样分发。
+- [rife.cpp](https://github.com/playeriv65/rife.cpp)（playeriv65）：Windows 的补帧扩展，NVIDIA、AMD 和核显都能用，用 Vulkan 推理，Apache 2.0，从它的发行页原样下载。
 - NVIDIA Video Effects SDK（[nvidia-vfx](https://pypi.nvidia.com/nvidia-vfx/)）：Windows 的 VFG 帧生成运行库，取自 NVIDIA 发布的 nvidia-vfx 0.2.0.0，按 NVIDIA 许可原样分发。
 
 **字体与其他**

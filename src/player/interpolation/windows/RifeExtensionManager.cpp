@@ -43,6 +43,13 @@ QString deviceCapabilityReport() {
 #endif
 }
 QString versionKey(const QJsonObject& item){return item["id"].toString()+"-"+item["version"].toString()+"-"+item["sha256"].toString().left(16);}
+QString rifeCppPlugin(const QJsonObject& item) {
+    for(const auto& value:item["files"].toArray()) {
+        const auto path=value.toObject()["path"].toString();
+        if(path.endsWith("/rifecpp.dll"))return path;
+    }
+    return "rifecpp.dll";
+}
 bool keyValid(const QString& key){static const QRegularExpression pattern("^[a-z0-9][a-z0-9-]{0,63}-[0-9]+\\.[0-9]+\\.[0-9]+-[0-9a-f]{16}$");return key.size()<=120&&pattern.match(key).hasMatch();}
 bool plain(const QString& path) {
     QString current=QDir::cleanPath(QFileInfo(path).absoluteFilePath());
@@ -109,6 +116,7 @@ QVariantMap RifeExtensionManager::packageSelectionForArchitecture(const QJsonObj
         const auto target=validated["gpuArchitecture"].toString("full");
         if(error.isEmpty()&&(target=="full"||target==architecture))packages.append(QVariantMap{
             {"id",validated["id"].toString()},{"version",validated["version"].toString()},{"gpuArchitecture",target},
+            {"engine",RifeExtensionArchive::isRifeCpp(validated)?"rife.cpp":"TensorRT"},
             {"downloadSize",validated["downloadSize"].toDouble()},{"unpackedSize",validated["unpackedSize"].toDouble()},
             {"downloadAvailable",!validated["url"].toString().isEmpty()}});
     }
@@ -207,7 +215,9 @@ RifeExtensionManager::OperationResult RifeExtensionManager::install(const QStrin
         QTemporaryDir stage(m_root+"/staging/install-XXXXXX");if(!stage.isValid())return fail("Cannot create extension staging directory");
         const auto extracted=RifeExtensionArchive::extract(path,item,stage.path(),options);
         if(!extracted.ok)return fail(extracted.error);
-        for(const auto& required:{"runtime/runtime.json","playback/interpolate_trt.vpy","playback/trt_pipeline.py","playback/tigerest-rife-vs.dll"})if(!QFileInfo(stage.path()+"/"+required).isFile())return fail("Missing required extension payload");
+        const auto payload=RifeExtensionArchive::isRifeCpp(item)?QStringList{rifeCppPlugin(item)}
+            :QStringList{"runtime/runtime.json","playback/interpolate_trt.vpy","playback/trt_pipeline.py","playback/tigerest-rife-vs.dll"};
+        for(const auto& required:payload)if(!QFileInfo(stage.path()+"/"+required).isFile())return fail("Missing required extension payload");
         if(m_cancelled)return fail("Extension operation cancelled");
         if(!plain(destination)||!QDir().rename(stage.path(),destination))return fail("Cannot atomically publish extension version");
         stage.setAutoRemove(false);
@@ -264,7 +274,9 @@ RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QSt
     if(!plain(leaseDirectory)||!QDir().mkpath(leaseDirectory))return fail("Cannot create extension use lease");
     auto lease=std::make_shared<QLockFile>(leaseDirectory+"/"+QUuid::createUuid().toString(QUuid::Id128)+".lock");lease->setStaleLockTime(0);
     if(!lease->tryLock(0))return fail("Cannot acquire extension use lease");
-    result.lease=lease;result.paths={{"runtime",root+"/runtime"},{"monitor",root+"/playback/tigerest-rife-vs.dll"},{"script",root+"/playback/interpolate_trt.vpy"},{"versionKey",key}};
+    result.lease=lease;
+    if(RifeExtensionArchive::isRifeCpp(item))result.paths={{"rifeCpp",root+"/"+rifeCppPlugin(item)},{"versionKey",key}};
+    else result.paths={{"runtime",root+"/runtime"},{"monitor",root+"/playback/tigerest-rife-vs.dll"},{"script",root+"/playback/interpolate_trt.vpy"},{"versionKey",key}};
     result.ok=true;result.status={{"state","ready"},{"restartRequired",false},{"installedVersion",key},{"error",""},
         {"verificationHashedBytes",verified.hashedBytes},{"verificationCachedFiles",verified.cachedFiles}};return result;
 }

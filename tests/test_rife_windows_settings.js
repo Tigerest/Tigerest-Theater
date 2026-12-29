@@ -72,7 +72,7 @@ test('failed install remains retryable and errors are rendered as text',async()=
     await p.get('导入离线包').emit('click');assert.deepEqual(p.calls,[['import']]);p.result.dispose();
 });
 test('presets save actual model and integer target preferences',async()=>{
-    const p=panel();await settle();const select=p.result.node.all().find(n=>n.tag==='select');
+    const p=panel();await settle();const select=p.result.node.all().filter(n=>n.tag==='select')[1];
     for(const [preset,model,fps] of [['quality','rife-4.25-heavy',60],['high','rife-4.25-lite',240],['4k','rife-4.25-lite',120],['balanced','rife-4.25',60]]){
         select.value=preset;await select.emit('change');
         assert.equal(p.settings.aiRifeModel,model);assert.equal(p.settings.aiRifeTarget,fps);
@@ -99,6 +99,26 @@ test('successful removal disables the removal control',async()=>{
     assert.equal(p.get('移除扩展').disabled,false);
     p.update({state:'restartRequired',restartRequired:true,installedVersion:'',removalPending:false});
     assert.equal(p.get('移除扩展').disabled,true);p.result.dispose();
+});
+const nvidia={id:'rife-nvidia-r79',version:'1.0.0',engine:'TensorRT',downloadSize:2.1e9,unpackedSize:2.6e9,downloadAvailable:true};
+const rifeCpp={id:'rife-cpp',version:'0.2.1',engine:'rife.cpp',downloadSize:12623350,unpackedSize:18270000,downloadAvailable:true};
+const visible=p=>p.result.node.children.filter(node=>node.style.display!=='none').flatMap(node=>node.all()).map(node=>node.textContent).join(' ');
+test('without an NVIDIA driver the panel offers rife.cpp and downloads that package',async()=>{
+    const p=panel({packages:[nvidia,rifeCpp],nvidia:false});await settle();
+    assert.match(visible(p),/rife\.cpp 扩展/);assert.match(visible(p),/12\.6 MB/);assert.doesNotMatch(visible(p),/快速方案/);
+    await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
+});
+test('NVIDIA users keep TensorRT until they choose the other engine',async()=>{
+    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:'rife-nvidia-r79-1.0.0-0123456789abcdef'});await settle();
+    assert.match(visible(p),/NVIDIA RIFE 扩展/);assert.match(visible(p),/快速方案/);assert.match(visible(p),/已安装/);
+    const engine=p.result.node.all().find(n=>n.tag==='select');
+    engine.value='rife.cpp';await engine.emit('change');
+    assert.match(visible(p),/正在使用另一个引擎/);
+    await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
+});
+test('the installed engine is the one shown, whatever the graphics card',async()=>{
+    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:'rife-cpp-0.2.1-fe205fdcece8cb4a'});await settle();
+    assert.match(visible(p),/rife\.cpp 扩展/);assert.match(visible(p),/已安装/);p.result.dispose();
 });
 test('Mac player does not receive Windows extension controls',()=>{
     const p=panel();const value=p.context.createRifeExtensionPanel({element:()=>{throw Error('unexpected UI');},player:{}});

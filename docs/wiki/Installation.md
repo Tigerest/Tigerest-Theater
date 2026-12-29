@@ -23,7 +23,7 @@ Windows 安装版适合日常使用，由安装器管理程序目录；便携版
 1. 下载 EXE。升级时先退出运行中的客户端；若启用了系统托盘，还要从托盘退出。
 2. 运行安装器并按向导完成安装，升级时使用原来的安装位置。
 3. 启动客户端，连接 Emby 服务器。首次安装不需要另外下载 MPV、Python 或 CUDA Toolkit。
-4. NVIDIA RIFE 扩展按需要另行安装，见 [RIFE 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE)。
+4. RIFE 扩展（NVIDIA 或 rife.cpp）按需要另行安装，见 [RIFE 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE)。
 
 3.0.0 起，安装版和便携版都带有 NVIDIA VFG 帧生成用的 NVIDIA 运行库，放在程序目录的 `vfg\nvidia`（约 200 MB），只在使用 VFG 时加载。它按 NVIDIA 的许可原样分发，许可文件在程序目录的 `licenses\nvidia-vfx`。3.1.0 起安装包还带有 VFG 用的 Python 和 VapourSynth（程序目录的 `vapoursynth`，约 32 MB，许可文件在 `licenses\vapoursynth`），VFG 不再需要 RIFE 扩展，见 [NVIDIA VFG 帧生成](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE#nvidia-vfg-帧生成windows-300-起)。
 

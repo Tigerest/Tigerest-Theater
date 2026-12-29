@@ -263,7 +263,7 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
   connect(m_rifeExtension.get(),&rife::RifeExtensionManager::operationFinished,this,[this](bool ok,const QString& error){
     if(!m_windowsRifeStartupPending)return;
     const auto paths=m_rifeExtension->runtimePaths();
-    if(ok&&!paths.isEmpty()&&prepareBundledWindowsRife(paths["runtime"].toString(),
+    if(ok&&paths.contains("runtime")&&prepareBundledWindowsRife(paths["runtime"].toString(),
         ProfileManager::activeProfile().cacheDir("rife/engines"),true)) {
       // configure() may complete synchronously on a failed helper launch.
       if(m_windowsRifeStartupPending)m_windowsRifeRuntime->select(
@@ -292,12 +292,26 @@ void PlayerComponent::finishWindowsRifeStartup()
     }
     qInfo()<<"VapourSynth runtime:"<<(m_vapoursynthRoot.isEmpty()?m_vapoursynthError:m_vapoursynthSource+" "+m_vapoursynthRoot);
   }
+  // rife.cpp's package is a plugin for that runtime.
+  const auto rifeCpp=m_rifeExtension?m_rifeExtension->runtimePaths()["rifeCpp"].toString():QString();
+  if(!rifeCpp.isEmpty()&&!m_mpv){
+    const auto playback=rife::bundledWindowsRifePaths(QCoreApplication::applicationDirPath(),&m_windowsRifeError,rife::Backend::RifeCpp);
+    if(m_vapoursynthRoot.isEmpty())m_windowsRifeError=m_vapoursynthError;
+    else if(playback.available){
+      m_windowsRifeRuntime->configureRifeCpp(m_vapoursynthRoot,rifeCpp,playback);
+      m_windowsRifeActivated=true;
+    }
+    qInfo()<<"RIFE engine: rife.cpp"<<(m_windowsRifeActivated?rifeCpp:m_windowsRifeError);
+    emit rifeExtensionStatusChanged(rifeExtensionStatus());
+  }
   emit windowsRifeStartupFinished();
 }
 QVariantMap PlayerComponent::rifeExtensionStatus() const
 {
   auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{{"state","notInstalled"},{"busy",false},{"packages",QVariantList{}}};
   status["runtime"]=windowsRifeStatus();
+  // Without NVIDIA's driver the settings offer rife.cpp first.
+  status["nvidia"]=!vfgComputeCapability().isEmpty();
   return status;
 }
 bool PlayerComponent::downloadRifeExtension(const QString& packageId)

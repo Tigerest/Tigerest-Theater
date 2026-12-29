@@ -441,7 +441,7 @@
       {
         "value": "aiRifeModel",
         "display_name": "RIFE 模型",
-        "help": "4.25 为日常均衡选择；heavy 可对比画质；lite 更适合高帧率或 4K。实际表现取决于显卡和素材。",
+        "help": "4.25 为日常均衡选择；heavy 可对比画质；lite 更适合高帧率或 4K。实际表现取决于显卡和素材。只用于 NVIDIA 扩展；rife.cpp 扩展自带模型，不看这一项。",
         "default": "rife-4.25",
         "platforms": "windows",
         "possible_values": [["rife-4.25-lite", "4.25 lite"], ["rife-4.25", "4.25"], ["rife-4.25-heavy", "4.25 heavy"]]

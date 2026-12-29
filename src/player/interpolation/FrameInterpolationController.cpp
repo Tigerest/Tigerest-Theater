@@ -1,6 +1,7 @@
 #include "FrameInterpolationController.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,8 +20,8 @@ QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="dolby-vision")return QStringLiteral("杜比视界视频保持原帧播放");
     if(reason=="system-config")return QStringLiteral("AI 补帧需要使用内置播放配置");
     if(reason=="external-filter")return QStringLiteral("已有外部补帧滤镜，保持当前播放配置");
-    if(reason=="unsupported-size")return backend==Backend::TensorRT?QStringLiteral("当前分辨率保持原帧播放（最高 4K）"):QStringLiteral("当前分辨率保持原帧播放（最高 1080p）");
-    if(reason=="unsupported-fps")return backend==Backend::TensorRT?QStringLiteral("当前帧率保持原帧播放（最高 60 fps）"):QStringLiteral("当前帧率保持原帧播放（最高 30 fps）");
+    if(reason=="unsupported-size")return backend!=Backend::CoreMLMetal?QStringLiteral("当前分辨率保持原帧播放（最高 4K）"):QStringLiteral("当前分辨率保持原帧播放（最高 1080p）");
+    if(reason=="unsupported-fps")return backend!=Backend::CoreMLMetal?QStringLiteral("当前帧率保持原帧播放（最高 60 fps）"):QStringLiteral("当前帧率保持原帧播放（最高 30 fps）");
     if(reason=="engine-preparing")return QStringLiteral("正在准备补帧引擎，完成后自动播放");
     if(reason=="engine-prepare-error")return QStringLiteral("补帧引擎准备失败，已恢复原帧播放");
     if(reason=="dynamic-format")return QStringLiteral("视频格式发生变化，本次保持原帧播放");
@@ -34,16 +35,17 @@ QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
 }
 }
 FrameInterpolationController::FrameInterpolationController(MpvAccess a,RuntimePaths p):mpv(std::move(a)),paths(std::move(p)),
-    guard(paths.backend==Backend::TensorRT?GuardParameters::windows():GuardParameters{}){}
+    guard(windowsBackend()?GuardParameters::windows():GuardParameters{}){}
 FrameInterpolationController::~FrameInterpolationController(){closeSession(session);} // mpv may already be destroyed
 bool FrameInterpolationController::setRuntimePaths(RuntimePaths replacement){
     if(filterOwned)return false;
+    if(replacement.backend==Backend::RifeCpp&&!validInterpolationMultiplier(replacement.factor))return false;
     if(replacement.backend==Backend::TensorRT&&
        (!validInterpolationMultiplier(replacement.factor)||replacement.numStreams<1||replacement.numStreams>4||
         !((replacement.implementation==1&&(replacement.alignment==32||replacement.alignment==64||replacement.alignment==128))||
           (replacement.implementation==2&&replacement.alignment==1))))return false;
     paths=std::move(replacement);
-    guard=PerformanceGuard(paths.backend==Backend::TensorRT?GuardParameters::windows():GuardParameters{});
+    guard=PerformanceGuard(windowsBackend()?GuardParameters::windows():GuardParameters{});
     return true;
 }
 bool FrameInterpolationController::hasFilter(bool requireEnabled)const{
@@ -85,7 +87,7 @@ void FrameInterpolationController::configureVideoSync(const QString& mode){
     if(!applyVideoSync(mode,filterOwned)&&filterOwned)disable("video-sync-error");
 }
 bool FrameInterpolationController::asynchronousClock()const{
-    return paths.backend==Backend::TensorRT&&mpv.asyncPropertyReplies&&mpv.setAsyncTagged&&mpv.getAsyncTagged;
+    return windowsBackend()&&mpv.asyncPropertyReplies&&mpv.setAsyncTagged&&mpv.getAsyncTagged;
 }
 void FrameInterpolationController::requestClock(ClockStep step,const QString& value){
     clockStep=step;clockWriteValue=value;
@@ -177,7 +179,7 @@ void FrameInterpolationController::onClockReadReply(uint64_t id,int error,const 
     clockRestore=false;clockExplicit=false;advanceClock();
 }
 bool FrameInterpolationController::applyVideoSync(const QString& mode,bool interpolating){
-    const bool override=paths.backend==Backend::TensorRT&&interpolating&&mode=="display-resample"&&audioPacing();
+    const bool override=windowsBackend()&&interpolating&&mode=="display-resample"&&audioPacing();
     if(asynchronousClock()&&(override||clockMarker||clockRequest)){
         ++clockIntent;oldVideoSync=mode;clockWanted=override;clockRestore=!override;clockExplicit=!override;
         if(override){clockReleaseOnly=false;clockTakenOver=false;clockItem=itemSequence;}
@@ -230,7 +232,7 @@ void FrameInterpolationController::onVideoSyncChanged(const QString& mode){
 bool FrameInterpolationController::audioPacing()const{return !fullScreen||displaySyncFallback;}
 bool FrameInterpolationController::watchesDisplaySync()const{
     // Only the user's own fullscreen display-resample, while this item keeps it.
-    return paths.backend==Backend::TensorRT&&filterOwned&&!audioPacing()&&!clockTakenOver&&
+    return windowsBackend()&&filterOwned&&!audioPacing()&&!clockTakenOver&&
            !videoSyncOwned&&!clockMarker&&!clockRequest&&effectiveVideoSync=="display-resample";
 }
 void FrameInterpolationController::fallBackToAudio(){
@@ -244,7 +246,7 @@ void FrameInterpolationController::setFullScreen(bool enabled){
     if(fullScreen==enabled)return;
     fullScreen=enabled;displaySyncWatch.reset();
     // A graph still waiting for its engine applies this when it attaches.
-    if(paths.backend!=Backend::TensorRT||!filterOwned)return;
+    if(!windowsBackend()||!filterOwned)return;
     if(!audioPacing()){restoreVideoSync();return;}
     // Never reclaim a clock that an external writer took during this item.
     if(clockTakenOver)return;
@@ -304,11 +306,11 @@ void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
     if(current==State::Off||current==State::DisabledForCurrentItem)return;
     if(current==State::Bypassed)return; // re-evaluate only on the next item
     if(filterOwned&&same(info,source))return;
-    if(filterOwned&&paths.backend==Backend::TensorRT){disable("dynamic-format",true);return;}
+    if(filterOwned&&windowsBackend()){disable("dynamic-format",true);return;}
     // A new item must wait for the previous marker/clock transaction to finish.
     if(asynchronousClock()&&!clockWanted&&(clockMarker||clockRequest))return;
     source=info;
-    const auto eligibility=qualify(source,paths.backend==Backend::TensorRT?SourceLimits{3840,2160,60.001}:SourceLimits{});
+    const auto eligibility=qualify(source,windowsBackend()?SourceLimits{3840,2160,60.001}:SourceLimits{});
     if(!eligibility.enabled){disable(QString::fromStdString(eligibility.reason),true);return;}
     if(filterOwned){
         ++serial;closeSession(session);session=0;
@@ -318,10 +320,10 @@ void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
     }
     if(conflict()){disable("external-filter",true);return;}
     if(!asynchronousClock()||!clockWanted)effectiveVideoSync=optionText(mpv.read("video-sync"));
-    if(paths.backend==Backend::TensorRT&&paths.engine.isEmpty()){
+    if(windowsBackend()&&paths.engine.isEmpty()){
         reason="engine-preparing";current=State::Preparing;return;
     }
-    if(paths.backend==Backend::TensorRT){
+    if(windowsBackend()){
         if(!asynchronousClock()||!clockWanted)oldVideoSync=effectiveVideoSync;
         // DWM composition presents unevenly and display-resample drops frames
         // against it, so windowed playback paces by audio. Fullscreen usually
@@ -345,6 +347,10 @@ void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
         options.insert("trt_plugin_path",paths.trtPlugin);options.insert("factor",paths.factor);
         options.insert("alignment",paths.alignment);options.insert("implementation",paths.implementation);
         options.insert("num_streams",paths.numStreams);options.insert("device_id",paths.deviceId);
+    }
+    if(paths.backend==Backend::RifeCpp){
+        options.insert("rife_cpp_path",paths.engine);options.insert("counters_path",paths.counters);
+        options.insert("factor",paths.factor);
     }
     const QString filter="@tigerest-rife:vapoursynth=file="+quote(paths.script)+
         ":buffered-frames=4:concurrent-frames=2:eof-aware=yes:user-data="+
@@ -372,7 +378,7 @@ void FrameInterpolationController::poll(int64_t now,bool suspended){
     if(!hasFilter()){disable("filter-error");return;}
     const auto voDrops=mpv.read("frame-drop-count").toULongLong(),decoderDrops=mpv.read("decoder-frame-drop-count").toULongLong();
     const auto av=mpv.read("avsync");
-    onMetrics(serial,readMetrics(session),now,suspended,paths.backend==Backend::TensorRT?voDrops:voDrops+decoderDrops,
+    onMetrics(serial,readMetrics(session),now,suspended,windowsBackend()?voDrops:voDrops+decoderDrops,
               av.isValid()?av.toDouble():std::numeric_limits<double>::quiet_NaN(),decoderDrops,
               mpv.read("mistimed-frame-count").toULongLong());
 }
@@ -418,23 +424,35 @@ QString FrameInterpolationController::status()const{
     return message(reason,paths.backend);
 }
 QVariantMap FrameInterpolationController::diagnostics()const{
+    QString model=paths.model;
+    QVariant generated=qulonglong(latest.predictions),p95;
+    if(paths.backend==Backend::RifeCpp&&current==State::Active){
+        // rife.cpp writes what it did in the last two seconds once a second,
+        // and leaves frames out where the GPU has no time for them.
+        QFile file(paths.counters);
+        const auto counted=file.open(QIODevice::ReadOnly)?QJsonDocument::fromJson(file.readAll()).object():QJsonObject{};
+        if(counted.contains("frames")){
+            model+=" "+counted["level"].toString();generated=counted["frames"].toInteger();p95=counted["p95_ms"].toDouble();
+        }
+    }
     // The TRT plugin does not expose GPU inference timing. Core ML samples
     // become available only after the monitor's 30-prediction warmup.
     const bool timingAvailable=paths.backend==Backend::CoreMLMetal&&latest.epoch!=0&&
                                latest.predictions>30&&latest.timingAvailable;
+    if(timingAvailable)p95=latest.p95Ms;
     return {
     {"requestedForItem",requested},{"runtimeAvailable",paths.available},{"state",int(current)},{"status",status()},{"reason",reason},
     {"effectiveSync",effectiveVideoSync},{"savedSync",oldVideoSync},{"ownsVideoSync",videoSyncOwned},{"fullScreen",fullScreen},
     {"displaySyncFallback",displaySyncFallback},
     {"clockRequest",clockRequest},{"clockMarkerOwned",clockMarker},{"clockCleanupFailed",clockCleanupFailed},
     {"generation",qulonglong(serial)},{"epoch",qulonglong(latest.epoch)},
-    {"generatedFrames",qulonglong(latest.predictions)},{"cutBypasses",qulonglong(latest.cuts)},
+    {"generatedFrames",generated},{"cutBypasses",qulonglong(latest.cuts)},
     {"processedPairs",qulonglong(latest.pairs)},
-    {"timingAvailable",timingAvailable},
-    {"p95Ms",timingAvailable?QVariant(latest.p95Ms):QVariant()},
-    {"factor",paths.factor},{"model",paths.model},
+    {"timingAvailable",p95.isValid()},
+    {"p95Ms",p95},
+    {"factor",paths.factor},{"model",model},
     {"performanceWarning",performanceWarning},{"warningMetrics",lastFailure},
-    {"pipeline",paths.backend==Backend::TensorRT?QStringLiteral("TensorRT"):QStringLiteral("Core ML + Metal (split)")}};}
+    {"pipeline",paths.backend==Backend::RifeCpp?QStringLiteral("rife.cpp (Vulkan)"):paths.backend==Backend::TensorRT?QStringLiteral("TensorRT"):QStringLiteral("Core ML + Metal (split)")}};}
 SourceInfo sourceInfo(const QVariantMap& p,const QVariantMap& frame,double fps){
     const auto rate=rationalFrameRate(fps);
     const QString transfer=p.value("gamma").toString(),primaries=p.value("primaries").toString(),matrix=p.value("colormatrix").toString(),range=p.value("colorlevels").toString();

@@ -15,6 +15,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'dev/windows/rife'))
 from package_extension import build_extension
+import catalog_rife_cpp
 from verify_extension import verify_extension, catalog_item
 
 
@@ -86,6 +87,22 @@ class ExtensionPackageTests(unittest.TestCase):
         app = re.match(r'\d+\.\d+\.\d+', (ROOT/'VERSION').read_text().strip()).group(0)
         item = catalog_item(catalog, 'rife-nvidia-r79', app)
         self.assertTrue(item['url'].startswith('https://github.com/Tigerest/'))
+
+    def test_shipped_catalog_pins_every_file_of_rife_cpp(self):
+        catalog = json.loads((ROOT/'resources/rife/windows-catalog.json').read_text(encoding='utf-8'))
+        item = next(item for item in catalog['packages'] if item['id'] == 'rife-cpp')
+        app = re.match(r'\d+\.\d+\.\d+', (ROOT/'VERSION').read_text().strip()).group(0)
+        numbers = lambda text: tuple(map(int, text.split('.')))
+        self.assertTrue(numbers(item['minAppVersion']) <= numbers(app) < numbers(item['maxAppVersion']))
+        header = catalog_rife_cpp.manifest(item)
+        self.assertEqual(item['manifestSha256'], hashlib.sha256(header).hexdigest())
+        self.assertEqual(item['unpackedSize'], len(header) + sum(file['size'] for file in item['files']))
+        self.assertEqual(item['fileCount'], len(item['files']) + 1)
+        folder = f"rife.cpp-{item['version']}-mpv-windows-x64"
+        self.assertEqual(item['url'], 'https://github.com/playeriv65/rife.cpp/releases/download/'
+                                      f"v{item['version']}/{folder}.zip")
+        self.assertLessEqual({f'{folder}/{name}' for name in ('LICENSE', 'NOTICE', 'rifecpp.dll')},
+                             {file['path'] for file in item['files']})
 
     def test_explicit_compatibility_keeps_hash_and_abi_checks(self):
         self.item['compatibleAppVersions'] = ['3.0.0']

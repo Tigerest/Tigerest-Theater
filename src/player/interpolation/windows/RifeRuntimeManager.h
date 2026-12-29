@@ -10,7 +10,7 @@
 namespace rife {
 // The lightweight playback graph and monitor track the app's native ABI. The
 // separately verified extension supplies only the heavyweight GPU runtime.
-RuntimePaths bundledWindowsRifePaths(const QString& applicationDirectory,QString* error=nullptr);
+RuntimePaths bundledWindowsRifePaths(const QString& applicationDirectory,QString* error=nullptr,Backend backend=Backend::TensorRT);
 class RifeRuntimeManager : public QObject {
     Q_OBJECT
 public:
@@ -21,6 +21,9 @@ public:
     // Standalone roots get full verification. Only the native extension-manager
     // success path may assert extensionVerified and reuse its completed check.
     bool configure(const QString& runtime,const QString& cache,const QString& monitor,const QString& script,bool extensionVerified=false);
+    // rife.cpp is a VapourSynth plugin with its model beside it. It runs on the
+    // activated VapourSynth and needs no probe and no engine per picture size.
+    void configureRifeCpp(const QString& vapoursynth,const QString& plugin,const RuntimePaths& playback);
     bool select(const QString& model,int targetFps);
     void prepare(const SourceInfo& source,quint64 generation);
     void cancel(quint64 generation);
@@ -38,6 +41,7 @@ private:
     QJsonObject identityFor(const SourceInfo& source) const;
     QString cachedEngine(const SourceInfo& source) const;
     QString root,cache,monitor,script,modelId,error;
+    RuntimePaths rifeCpp;
     int targetFps=60;
     bool available=false,probing=false,compiling=false,cacheHit=false;
     quint64 serial=0,generation=0;

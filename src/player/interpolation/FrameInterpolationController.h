@@ -6,11 +6,12 @@
 #include <functional>
 namespace rife {
 enum class State {Off,Preparing,Active,Bypassed,DisabledForCurrentItem};
-enum class Backend {CoreMLMetal,TensorRT};
+enum class Backend {CoreMLMetal,TensorRT,RifeCpp};
 struct RuntimePaths {
     QString model,plugin,script;bool available=false;QString pipeline="split-coarse-metal",compute="cpu-ane";
     Backend backend=Backend::CoreMLMetal;
-    QString engine,runtime,trtPlugin;
+    // rife.cpp: engine is its plugin, counters the file with its times.
+    QString engine,runtime,trtPlugin,counters;
     double factor=2;
     int alignment=128,implementation=1,numStreams=1,deviceId=0;
 };
@@ -56,6 +57,8 @@ public:
     bool ownsDecoding()const{return hwdecOwned;}
     bool ownsFilter()const{return filterOwned;}
 private:
+    // Both Windows engines share the limits, the clock and the drop guard.
+    bool windowsBackend()const{return paths.backend!=Backend::CoreMLMetal;}
     bool conflict()const;
     bool hasFilter(bool requireEnabled=true)const;
     bool applyVideoSync(const QString& mode,bool interpolating);

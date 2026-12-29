@@ -43,6 +43,17 @@ int main(int argc,char**argv){
     assert(bundled.available&&bundledError.isEmpty());
     assert(bundled.plugin==QFileInfo(appDirectory+"/rife/tigerest-rife-vs.dll").canonicalFilePath());
     assert(bundled.script==QFileInfo(appDirectory+"/rife/interpolate_trt.vpy").canonicalFilePath());
+    // rife.cpp: its plugin is the engine for every size, nothing is prepared.
+    assert(!bundledWindowsRifePaths(appDirectory,&bundledError,Backend::RifeCpp).available&&bundledError.contains("interpolate_rifecpp.vpy"));
+    write(appDirectory+"/rife/interpolate_rifecpp.vpy","current app playback fixture");
+    RifeRuntimeManager vulkan(nullptr,[](auto...){assert(false);});
+    vulkan.configureRifeCpp(root,root+"/rifecpp.dll",bundledWindowsRifePaths(appDirectory,&bundledError,Backend::RifeCpp));
+    assert(vulkan.select("rife-4.25-heavy",60)&&!vulkan.select("rife-4.25-heavy",23));
+    const auto vulkanPaths=vulkan.pathsFor({1920,1080,24000,1001,true,true,false,true});
+    assert(vulkanPaths.available&&vulkanPaths.backend==Backend::RifeCpp&&vulkanPaths.factor==2.5);
+    assert(vulkanPaths.engine==root+"/rifecpp.dll"&&vulkanPaths.runtime==root&&!vulkanPaths.counters.isEmpty());
+    assert(vulkanPaths.script.endsWith("/interpolate_rifecpp.vpy")&&vulkanPaths.plugin==bundled.plugin);
+    assert(vulkan.diagnostics()["runtimeReady"].toBool()&&vulkan.select("rife-4.25",0)&&vulkan.pathsFor({}).factor==2);
     QJsonArray files;
     for(const QString path:{"python/python.exe","scripts/probe_runtime.py","scripts/prepare_engine.py","plugins/model.onnx","plugins/vstrt.dll","scripts/native_probe.py"}){
         const QByteArray bytes="Qt lifecycle fixture";write(root+"/"+path,bytes);

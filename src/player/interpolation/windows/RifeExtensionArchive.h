@@ -16,6 +16,8 @@ public:
         QString verificationCachePath;
     };
     struct Result { bool ok=false; QString error; QJsonObject manifest; qint64 hashedBytes=0; int cachedFiles=0; };
+    // The package with rife.cpp's plugin and model, for every GPU with Vulkan.
+    static bool isRifeCpp(const QJsonObject& item);
     static QJsonObject catalogPackage(const QJsonObject& catalog,const QString& id,
         const QString& appVersion,QString* error);
     static Result extract(const QString& archive,const QJsonObject& trustedItem,

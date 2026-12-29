@@ -5,6 +5,8 @@
 #include "MpvPollAccess.h"
 #include "RifeSessionMetrics.h"
 #include <QCoreApplication>
+#include <QFile>
+#include <QTemporaryDir>
 #include <cassert>
 using namespace rife;
 struct Fake {
@@ -182,6 +184,30 @@ int main(int argc,char**argv) {
     queuedEnd.props["vf"]=withSvp;
     queuedEndController.beginItem(true,false);queuedEndController.onFormatChanged(source);
     assert(queuedEndController.state()==State::Bypassed&&queuedEndController.diagnostics()["reason"]=="external-filter");
+    {
+        // rife.cpp plays under the rules of the other Windows engine and says itself what it made.
+        QTemporaryDir folder;assert(folder.isValid());
+        auto vulkanPaths=paths;vulkanPaths.backend=Backend::RifeCpp;vulkanPaths.engine="C:/rife.cpp/rifecpp.dll";
+        vulkanPaths.counters=folder.filePath("counters.json");vulkanPaths.factor=2.5;vulkanPaths.model="4.25.lite-exits";
+        struct FilterText : Fake {
+            QString text;
+            MpvAccess access(){auto result=Fake::access();result.command=[this](const QStringList& args){if(args.value(1)=="add")text=args[2];return execute(args);};return result;}
+        } vulkan;
+        FrameInterpolationController vulkanController(vulkan.access(),vulkanPaths);
+        const SourceInfo film{3840,2160,60,1,true,true,true,true}; // the limits of Windows, not of the Mac
+        vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
+        assert(vulkan.adds==1&&vulkan.props["hwdec"]=="auto-copy");
+        for(const QString part:{"\"rife_cpp_path\":\"C:/rife.cpp/rifecpp.dll\"","\"factor\":2.5","\"counters_path\":","eof-aware=yes"})assert(vulkan.text.contains(part));
+        Metrics played;played.epoch=1;played.pairs=40;
+        vulkanController.onMetrics(vulkanController.generation(),played,0,false,0);
+        assert(vulkanController.state()==State::Active&&!vulkanController.diagnostics()["timingAvailable"].toBool());
+        QFile counters(vulkanPaths.counters);assert(counters.open(QIODevice::WriteOnly));
+        counters.write(R"({"new_frames": true, "level": "720/4", "mean_ms": 5.10, "p95_ms": 7.25, "late": 0.0, "left_out": 0, "frames": 96})");counters.close();
+        const auto report=vulkanController.diagnostics();
+        assert(report["generatedFrames"].toInt()==96&&report["p95Ms"].toDouble()==7.25&&report["timingAvailable"].toBool());
+        assert(report["model"]=="4.25.lite-exits 720/4"&&report["pipeline"]=="rife.cpp (Vulkan)");
+        vulkanPaths.factor=2.25;vulkanController.stop();assert(!vulkanController.setRuntimePaths(vulkanPaths));
+    }
     auto windowsPaths=paths;windowsPaths.backend=Backend::TensorRT;windowsPaths.engine="prepared.engine";
     AsyncClockFake delayed;delayed.props["video-sync"]="display-resample";
     FrameInterpolationController delayedController(delayed.access(),windowsPaths);

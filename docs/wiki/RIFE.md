@@ -7,6 +7,7 @@ RIFE 在原视频帧之间生成中间帧，提高运动画面的输出帧率。
 | 平台 | 组件 | 支持输入 |
 | --- | --- | --- |
 | Windows x64，受支持的 NVIDIA GPU | NVIDIA 1.0.0 可选扩展，TensorRT | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
+| Windows x64，支持 Vulkan 的显卡（NVIDIA、AMD、核显） | rife.cpp 可选扩展，Vulkan，见[下文](#rifecpp-扩展windows支持-vulkan-的显卡) | 同上 |
 | Windows x64，RTX 40／50 系（NVIDIA VFG，3.0.0 起） | 安装包自带的 NVIDIA 运行库和 VapourSynth，不需要 RIFE 扩展（3.1.0 起） | 逐行、恒定帧率的 SDR、HDR10 与 HLG（HDR 3.3.5 起），见[下文](#nvidia-vfg-帧生成windows-300-起) |
 | Apple Silicon Mac | 包内模型与插件，Core ML / Metal | 最高逐行 1080p / 30 fps、恒定帧率，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | iPad | 包内原生滤镜，Core ML / Metal | 1920×1080、BT.709 SDR（8 位或 10 位）、23–30 fps，固定两倍 |
@@ -15,7 +16,7 @@ RIFE 在原视频帧之间生成中间帧，提高运动画面的输出帧率。
 
 以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 不自动缩小推理分辨率。HDR10 和 HLG 从 3.3.5 起在 HDR 信号上直接补帧，不转成 SDR，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示；判断镜头切换时按同一画面在 SDR 下的样子算（HDR 参考白 203 nits），和 SDR 片源切得一样多。杜比视界视频保持原帧播放，画面上会写明原因。以上 Windows 和 Mac 都一样。iPad 的 HDR，以及 Mac 和 iPad 的 4K、变帧率及色彩信息不完整的视频保持原帧播放。
 
-Windows Intel／AMD 显卡可以使用基础播放，但不能使用这里的 NVIDIA 扩展。Mac 使用自己的内置方案，不安装 Windows ZIP。
+Windows Intel／AMD 显卡不能使用 NVIDIA 扩展，补帧用 rife.cpp 扩展。Mac 使用自己的内置方案，不安装 Windows ZIP。
 
 ## Windows 在线安装
 
@@ -89,6 +90,19 @@ Windows 提供 4.25 lite、4.25、4.25 heavy：
 - 暂停 5 秒以上再继续时，客户端先在当前位置重新准备画面再继续，期间显示缓冲，约 1–3 秒；实测恢复后不再落后、掉帧。
 
 2.9.5 在全屏和窗口都用音频时钟，翻页也不对齐屏幕刷新。
+
+## rife.cpp 扩展（Windows，支持 Vulkan 的显卡）
+
+[rife.cpp](https://github.com/playeriv65/rife.cpp) 用 Vulkan 运行 RIFE，不需要 NVIDIA 显卡。扩展约 13 MB，跑在安装包自带的 VapourSynth 上，引擎和模型从它的发行页原样下载，Apache 2.0 许可，许可文件在扩展包里。
+
+1. 在「设置 → 视频」的 RIFE 扩展里，补帧引擎选「所有显卡（rife.cpp，Vulkan）」。没有找到 NVIDIA 驱动时默认就是它。
+2. 点击「下载扩展」，或用「导入离线包」选中 [rife.cpp-0.2.1-mpv-windows-x64.zip](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.1/rife.cpp-0.2.1-mpv-windows-x64.zip)。
+3. 完全退出并重启客户端，开启「AI 补帧（RIFE）」，设好「RIFE 目标帧率」，重新打开视频。
+
+- **模型：** 自带一个由 4.25 lite 微调的模型，不看「RIFE 模型」这一项。模型有几个速度档，按显卡实际速度选最好的一档；最快的一档也来不及时少补几帧，声音和画面保持同步。
+- **第一次播放：** 显卡驱动要先编译着色器，这段时间先放原帧，编译好后自动开始补帧。以后直接使用缓存。
+- **核对速度：** 专业模式（`F2`）的「补帧」页显示正在用的档位、每张新画面的耗时（P95）和每秒生成的帧数。
+- **换引擎：** 同一时间只有一个扩展生效，下载或导入另一个就切换过去，重启后生效。NVIDIA 显卡也可以选它。
 
 ## NVIDIA VFG 帧生成（Windows 3.0.0 起）
 

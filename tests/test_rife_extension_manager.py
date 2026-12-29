@@ -7,6 +7,7 @@ import subprocess
 import unittest
 import zipfile
 import test_rife_extension_package as fixture_api
+import catalog_rife_cpp
 
 
 class NativeManagerTests(unittest.TestCase):
@@ -45,6 +46,26 @@ class NativeManagerTests(unittest.TestCase):
         self.assertTrue(self.run_host()['ok'])
         self.assertEqual((self.data/'active.json').read_bytes(),before)
         self.assertEqual(len(list((self.data/'versions').iterdir())),1)
+
+    def test_rife_cpp_package_replaces_the_active_engine_and_back(self):
+        self.assertTrue(self.run_host()['ok'])
+        archive=self.root/'rife.cpp.zip'
+        with zipfile.ZipFile(archive,'w') as target:
+            target.writestr('rife.cpp/rifecpp.dll',b'plugin')
+            target.mkdir('rife.cpp/models')
+            target.writestr('rife.cpp/models/rife.gguf',b'weights')
+        item=catalog_rife_cpp.entry(archive,'0.2.1','a'*40,'2.1.2','3.0.0')
+        item.pop('url') # As the fixture's package: for offline import only.
+        self.fixture.catalog['packages'].append(item)
+        packages=self.run_host('packageSelection')['packages']
+        self.assertEqual([(x['id'],x['engine']) for x in packages],[('rife-test-win64','TensorRT'),('rife-cpp','rife.cpp')])
+        self.assertTrue(self.run_host(archive)['ok'])
+        loaded=self.run_host('initialize')
+        self.assertTrue(loaded['ok'],loaded)
+        self.assertEqual(Path(loaded['paths']['rifeCpp']).read_bytes(),b'plugin')
+        self.assertNotIn('runtime',loaded['paths'])
+        self.assertTrue(self.run_host()['ok'])
+        self.assertIn('runtime',self.run_host('initialize')['paths'])
 
     def architecture_catalog(self,count,major,minor):
         common=dict(self.fixture.item,url='https://example.invalid/full.zip')

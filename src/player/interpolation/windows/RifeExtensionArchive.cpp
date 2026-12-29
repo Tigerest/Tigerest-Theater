@@ -26,6 +26,14 @@ constexpr qint64 MaxManifest=256*1024;
 constexpr qint64 ReserveBytes=256*1024*1024;
 constexpr int MaxFiles=4096;
 const QString Abi=QStringLiteral("windows-nvidia-trt-r79-v1");
+const QStringList IdentityKeys{"id","version","platform","architecture","abi","runtimeId","minAppVersion","maxAppVersion","sourceSha","gpuArchitecture"};
+// rife.cpp's archive is the one its project publishes, without a manifest of
+// ours. The trusted catalog lists its files; the manifest is made from that.
+QByteArray catalogManifest(const QJsonObject& item) {
+    QJsonObject manifest{{"schemaVersion",1},{"files",item["files"]}};
+    for(const auto& key:IdentityKeys)manifest.insert(key,item[key]);
+    return QJsonDocument(manifest).toJson(QJsonDocument::Compact);
+}
 bool integer(const QJsonValue& value,qint64* out,qint64 minimum=0) {
     if(!value.isDouble())return false;
     const auto n=value.toDouble();
@@ -109,6 +117,8 @@ struct Writer {
 };
 }
 
+bool RifeExtensionArchive::isRifeCpp(const QJsonObject& item){return item["abi"]=="windows-rife-cpp-vapoursynth-v1";}
+
 QJsonObject RifeExtensionArchive::catalogPackage(const QJsonObject& catalog,const QString& id,
     const QString& appVersion,QString* error)
 {
@@ -121,7 +131,7 @@ QJsonObject RifeExtensionArchive::catalogPackage(const QJsonObject& catalog,cons
     static const QRegularExpression idPattern(QStringLiteral("^[a-z0-9][a-z0-9-]{0,63}$"));
     static const QRegularExpression shaPattern(QStringLiteral("^[0-9a-f]{40}$"));
     if(!idPattern.match(id).hasMatch()||!shaPattern.match(item["sourceSha"].toString()).hasMatch()||item["runtimeId"].toString().isEmpty())return fail("Invalid catalog identity");
-    if(item["platform"]!="windows"||item["architecture"]!="x64"||item["abi"]!=Abi)return fail("Unsupported extension architecture or ABI");
+    if(item["platform"]!="windows"||item["architecture"]!="x64"||(item["abi"]!=Abi&&!isRifeCpp(item)))return fail("Unsupported extension architecture or ABI");
     if(item.contains("gpuArchitecture")&&(!item["gpuArchitecture"].isString()||!validGpuPackageArchitecture(item["gpuArchitecture"].toString())))return fail("Unsupported extension GPU architecture");
     QVersionNumber app,minimum,maximum,packageVersion;
     if(!version(appVersion,&app)||!version(item["minAppVersion"].toString(),&minimum)||!version(item["maxAppVersion"].toString(),&maximum)||!version(item["version"].toString(),&packageVersion)||!(minimum<maximum))return fail("Extension is incompatible with this application version");
@@ -160,12 +170,14 @@ RifeExtensionArchive::Result RifeExtensionArchive::extract(const QString& archiv
     Reader reader(archive);
     if(!reader.file.open(QIODevice::ReadOnly)||reader.file.size()!=downloadSize||digest(reader.file,options)!=item["sha256"].toString())return fail(cancelled(options)?"Extension operation cancelled":"Archive size/hash differs from trusted catalog");
     if(!reader.open())return fail("Invalid ZIP64 archive");
-    if(reader.zip.m_total_files!=fileCount)return fail("Archive entry count differs from catalog");
+    const bool listed=isRifeCpp(item);
+    if(!listed&&reader.zip.m_total_files!=fileCount)return fail("Archive entry count differs from catalog");
     QMap<QString,Entry> entries;
     qint64 total=0;
     for(mz_uint i=0;i<reader.zip.m_total_files;++i) {
         Entry entry;
         if(!mz_zip_reader_file_stat(&reader.zip,i,&entry.stat))return fail("Invalid ZIP64 entry");
+        if(listed&&entry.stat.m_is_directory)continue; // Folders come from the listed files.
         const auto length=mz_zip_reader_get_filename(&reader.zip,i,nullptr,0);
         if(length<2||length>961)return fail("Invalid archive file path");
         QByteArray raw(static_cast<qsizetype>(length),'\0');
@@ -193,21 +205,28 @@ RifeExtensionArchive::Result RifeExtensionArchive::extract(const QString& archiv
         if(entry.stat.m_uncomp_size>static_cast<mz_uint64>(unpackedSize-total))return fail("Archive unpacked size exceeds catalog");
         total+=static_cast<qint64>(entry.stat.m_uncomp_size);entries.insert(key,entry);
     }
+    QByteArray bytes;
+    if(listed) {
+        bytes=catalogManifest(item);total+=bytes.size();
+        if(entries.contains("extension.json")||entries.size()+1!=fileCount)return fail("Archive entry count differs from catalog");
+    }
     if(total!=unpackedSize)return fail("Archive unpacked size differs from catalog");
     for(auto it=entries.cbegin();it!=entries.cend();++it) {
         auto path=it.key();
         while(path.contains('/')){path=path.left(path.lastIndexOf('/'));if(entries.contains(path))return fail("Archive file/directory path collision");}
     }
-    const auto header=entries.constFind("extension.json");
-    if(header==entries.cend()||header->name!="extension.json"||header->stat.m_uncomp_size>MaxManifest)return fail("Missing/oversized extension file manifest");
-    QByteArray bytes(static_cast<qsizetype>(header->stat.m_uncomp_size),'\0');
-    if(!mz_zip_reader_extract_to_mem(&reader.zip,header->stat.m_file_index,bytes.data(),static_cast<size_t>(bytes.size()),0))return fail("Corrupt extension manifest");
+    if(!listed) {
+        const auto header=entries.constFind("extension.json");
+        if(header==entries.cend()||header->name!="extension.json"||header->stat.m_uncomp_size>MaxManifest)return fail("Missing/oversized extension file manifest");
+        bytes.resize(static_cast<qsizetype>(header->stat.m_uncomp_size));
+        if(!mz_zip_reader_extract_to_mem(&reader.zip,header->stat.m_file_index,bytes.data(),static_cast<size_t>(bytes.size()),0))return fail("Corrupt extension manifest");
+    }
     if(QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex())!=item["manifestSha256"].toString())return fail("Extension manifest hash differs from catalog");
     QJsonParseError parseError;
     const auto document=QJsonDocument::fromJson(bytes,&parseError);
     if(parseError.error!=QJsonParseError::NoError||!document.isObject()||document.object()["schemaVersion"]!=1)return fail("Unsupported extension manifest");
     result.manifest=document.object();
-    for(const auto& key:{"id","version","platform","architecture","abi","runtimeId","minAppVersion","maxAppVersion","sourceSha","gpuArchitecture"})if(result.manifest.value(key)!=item.value(key))return fail(QStringLiteral("Extension identity differs from catalog: ")+key);
+    for(const auto& key:IdentityKeys)if(result.manifest.value(key)!=item.value(key))return fail(QStringLiteral("Extension identity differs from catalog: ")+key);
     const auto files=result.manifest["files"].toArray();
     if(!result.manifest["files"].isArray()||files.size()+1!=fileCount)return fail("Extension file list differs from archive entries");
     QMap<QString,QJsonObject> expected;
@@ -220,7 +239,7 @@ RifeExtensionArchive::Result RifeExtensionArchive::extract(const QString& archiv
         if(!hashValid(file["sha256"]))return fail("Invalid extension file hash");
         expected.insert(key,file);
     }
-    if(expected.size()+1!=entries.size())return fail("Unlisted archive file entry");
+    if(expected.size()+(listed?0:1)!=entries.size())return fail("Unlisted archive file entry");
     const auto root=stageInfo.canonicalFilePath();
     qint64 done=0;
     for(auto it=entries.cbegin();it!=entries.cend();++it) {
@@ -237,6 +256,10 @@ RifeExtensionArchive::Result RifeExtensionArchive::extract(const QString& archiv
         if(cancelled(options))return fail("Extension operation cancelled");
         if(!output.commit())return fail("Cannot commit private staging file");
         done+=writer.offset;
+    }
+    if(listed) {
+        QSaveFile output(root+"/extension.json");output.setDirectWriteFallback(false);
+        if(!output.open(QIODevice::WriteOnly)||output.write(bytes)!=bytes.size()||!output.commit())return fail("Cannot commit private staging file");
     }
     result.ok=true;return result;
 }
@@ -255,7 +278,7 @@ RifeExtensionArchive::Result RifeExtensionArchive::verifyInstalled(const QString
     QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
     if(error.error!=QJsonParseError::NoError||!doc.isObject()||doc.object()["schemaVersion"]!=1)return fail("Unsupported installed manifest");
     result.manifest=doc.object();
-    for(const auto& key:{"id","version","platform","architecture","abi","runtimeId","minAppVersion","maxAppVersion","sourceSha","gpuArchitecture"})if(result.manifest.value(key)!=item.value(key))return fail("Installed extension identity differs from catalog");
+    for(const auto& key:IdentityKeys)if(result.manifest.value(key)!=item.value(key))return fail("Installed extension identity differs from catalog");
     qint64 fileCount=0,unpackedSize=0;
     const auto files=result.manifest["files"].toArray();
     if(!integer(item["fileCount"],&fileCount,1)||fileCount>MaxFiles||!integer(item["unpackedSize"],&unpackedSize,1)||!result.manifest["files"].isArray()||files.size()+1!=fileCount)return fail("Installed file count differs from catalog");

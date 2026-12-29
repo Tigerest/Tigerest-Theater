@@ -1,4 +1,5 @@
 #include "RifeRuntimeManager.h"
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -43,19 +44,21 @@ bool verifiedEntry(const QString& root,const QJsonObject& manifest,const QString
     return false;
 }
 }
-RuntimePaths bundledWindowsRifePaths(const QString& applicationDirectory,QString* error){
+RuntimePaths bundledWindowsRifePaths(const QString& applicationDirectory,QString* error,Backend backend){
     if(error)error->clear();
     const QDir directory(QDir(applicationDirectory).filePath("rife"));
-    for(const QString name:{"tigerest-rife-vs.dll","interpolate_trt.vpy","trt_pipeline.py"}){
+    const QString script=backend==Backend::RifeCpp?"interpolate_rifecpp.vpy":"interpolate_trt.vpy";
+    for(const QString& name:backend==Backend::RifeCpp?QStringList{"tigerest-rife-vs.dll",script}
+                                                     :QStringList{"tigerest-rife-vs.dll",script,"trt_pipeline.py"}){
         const QFileInfo file(directory.filePath(name));
         if(!file.isFile()||!file.isReadable()){
             if(error)*error=QStringLiteral("Missing bundled RIFE playback component: %1").arg(file.absoluteFilePath());
             return {};
         }
     }
-    RuntimePaths paths;paths.backend=Backend::TensorRT;paths.available=true;
+    RuntimePaths paths;paths.backend=backend;paths.available=true;
     paths.plugin=QFileInfo(directory.filePath("tigerest-rife-vs.dll")).canonicalFilePath();
-    paths.script=QFileInfo(directory.filePath("interpolate_trt.vpy")).canonicalFilePath();
+    paths.script=QFileInfo(directory.filePath(script)).canonicalFilePath();
     return paths;
 }
 RifeRuntimeManager::RifeRuntimeManager(QObject* parent,Launch launcher):QObject(parent),launch(std::move(launcher)){
@@ -76,7 +79,7 @@ void RifeRuntimeManager::cancelActive(){
     active.clear();cancellation.clear();compiling=false;probing=false;
 }
 bool RifeRuntimeManager::configure(const QString& runtime,const QString& engineCache,const QString& monitorPath,const QString& scriptPath,bool extensionVerified){
-    cancelActive();available=false;manifest={};gpu={};error.clear();cacheHit=false;
+    cancelActive();available=false;manifest={};gpu={};error.clear();cacheHit=false;rifeCpp={};
     const QFileInfo runtimeInfo(runtime),cacheInfo(engineCache);
     root=runtimeInfo.canonicalFilePath();
     if(root.isEmpty()||runtimeInfo.isSymLink()||cacheInfo.isSymLink()||!QFileInfo(monitorPath).isFile()||!QFileInfo(scriptPath).isFile())return false;
@@ -102,9 +105,17 @@ bool RifeRuntimeManager::configure(const QString& runtime,const QString& engineC
     });
     return true;
 }
+void RifeRuntimeManager::configureRifeCpp(const QString& vapoursynth,const QString& plugin,const RuntimePaths& playback){
+    cancelActive();manifest={};gpu={};error.clear();cacheHit=false;
+    rifeCpp=playback;rifeCpp.runtime=vapoursynth;rifeCpp.engine=plugin;rifeCpp.model="4.25.lite-exits";
+    rifeCpp.counters=QDir::temp().filePath(QStringLiteral("tigerest-rife-%1.json").arg(QCoreApplication::applicationPid()));
+    available=playback.available;
+}
 QJsonObject RifeRuntimeManager::model()const{for(const auto& m:manifest["models"].toArray())if(m.toObject()["id"]==modelId)return m.toObject();return {};}
 bool RifeRuntimeManager::select(const QString& id,int fps){
     if(fps!=0&&(fps<24||fps>360))return false;
+    // The model setting names TensorRT's models; rife.cpp's package has one.
+    if(rifeCpp.available){targetFps=fps;return true;}
     bool found=false;for(const auto& m:manifest["models"].toArray())if(m.toObject()["id"]==id)found=true;
     if(!found)return false;
     if(id==modelId&&fps==targetFps)return true;
@@ -131,10 +142,12 @@ QString RifeRuntimeManager::cachedEngine(const SourceInfo& source)const{
     return validHash(digest)&&complete["identity"].toObject()==identity&&size>=1024&&QFileInfo(path).size()==size&&hashFile(path)==digest?path:QString();
 }
 RuntimePaths RifeRuntimeManager::pathsFor(const SourceInfo& source)const{
+    const double factor=targetFps?interpolationMultiplier({source.fpsNum,source.fpsDen},targetFps):2;
+    if(rifeCpp.available){auto paths=rifeCpp;paths.factor=factor;return paths;}
     RuntimePaths paths;paths.backend=Backend::TensorRT;paths.available=available;paths.runtime=root;paths.model=modelId;
     paths.plugin=monitor;paths.script=script;paths.trtPlugin=privateFile(root,manifest["entrypoints"].toObject()["plugin"].toString());
     paths.alignment=model()["alignment"].toInt(1);paths.implementation=model()["implementation"].toInt(2);paths.numStreams=2;
-    paths.factor=targetFps?interpolationMultiplier({source.fpsNum,source.fpsDen},targetFps):2;
+    paths.factor=factor;
     paths.engine=cachedEngine(source);return paths;
 }
 void RifeRuntimeManager::prepare(const SourceInfo& source,quint64 itemGeneration){
@@ -187,5 +200,5 @@ void RifeRuntimeManager::run(const QString& worker,const QJsonObject& request,bo
     launch(process,privateFile(root,manifest["entrypoints"].toObject()["python"].toString()),args,env);
 }
 QVariantMap RifeRuntimeManager::diagnostics()const{return {{"runtimeReady",available},{"runtimePreparing",probing},{"enginePreparing",compiling},
-    {"runtimeId",manifest["runtimeId"].toString()},{"model",modelId},{"targetFps",targetFps},{"cacheHit",cacheHit},{"gpu",gpu.toVariantMap()},{"error",error},{"generation",qulonglong(generation)}};}
+    {"runtimeId",manifest["runtimeId"].toString()},{"model",rifeCpp.available?rifeCpp.model:modelId},{"targetFps",targetFps},{"cacheHit",cacheHit},{"gpu",gpu.toVariantMap()},{"error",error},{"generation",qulonglong(generation)}};}
 }
