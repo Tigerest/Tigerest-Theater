@@ -29,10 +29,11 @@ def frames(tv):
             if row['Flags'] == 0: rows.append(((row['SyncQueued'] - row['HandleInputStart']) / 1e6, (row['SwapBuffers'] - row['SyncStart']) / 1e6))
     return rows
 def share(values, part): return sorted(values)[min(len(values) - 1, int(len(values) * part))] if values else 0.0
-def run(tv, name, keys, ratio):
+def run(tv, name, keys, ratio, watch=0):
     """[keys] one after another without a pause, as a held key: the hardest thing a remote can do."""
     tv.shell(f'dumpsys gfxinfo {APP} reset > /dev/null'); before = threads(tv); start = time.time()
-    tv.shell('input keyevent ' + ' '.join(str(KEYS[k]) for k in keys)); time.sleep(.4)
+    if keys: tv.shell('input keyevent ' + ' '.join(str(KEYS[k]) for k in keys))
+    time.sleep(watch or .4)
     after = threads(tv); seconds = time.time() - start; rows = frames(tv); ui = [r[0] for r in rows]; draw = [r[1] for r in rows]
     cost = {k: after[k] - before.get(k, 0) for k in after}; count = max(1, len(rows)); others = sum(v for k, v in cost.items() if k not in ('main', 'RenderThread'))
     late = sum(1 for u in ui if u * ratio > 1000 / 60 * 2)
@@ -42,5 +43,12 @@ def main():
     parser = argparse.ArgumentParser(); parser.add_argument('serial'); parser.add_argument('url'); parser.add_argument('--ratio', type=float, default=16); args = parser.parse_args()
     tv = Tv(args.serial); tv.shell(f'cmd package compile -m speed -f {APP}'); tv.start(args.url); time.sleep(3)
     run(tv, 'home, along the rail', ['RIGHT'] * 14 + ['LEFT'] * 14, args.ratio)
+    tv.start(args.url); time.sleep(4); tv.keys('OK', '6s')
+    run(tv, 'the anime wall, down and up', ['DOWN'] * 14 + ['UP'] * 12, args.ratio)
+    tv.start(args.url); time.sleep(4); tv.keys('RIGHT', '.6s', 'OK', '5s')
+    run(tv, 'a series, its page', ['DOWN'] + ['RIGHT'] * 8 + ['DOWN'] * 3 + ['UP'] * 4, args.ratio)
+    # With the danmaku of the made-up server, some five a second: the drawing goes on by itself.
+    tv.keys('BACK', '1.5s', 'OK', '4s', 'OK', '15s'); run(tv, 'a film with danmaku', [], args.ratio, 10)
+    run(tv, 'a film, its bar', ['DOWN', 'DOWN'] + ['RIGHT'] * 6 + ['LEFT'] * 6, args.ratio)
     print(tv.shell(f'dumpsys meminfo {APP} | grep -E "TOTAL|Native Heap|Dalvik Heap|Graphics" | head -5'))
 if __name__ == '__main__': main()
