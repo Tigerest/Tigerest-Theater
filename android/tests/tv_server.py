@@ -90,6 +90,104 @@ def picture(id, kind, width):
     out = io.BytesIO(); image.save(out, 'PNG' if kind == 'Logo' else 'JPEG', quality=85); pictures[key] = out.getvalue(); return pictures[key]
 
 SRT = '\n'.join(f'{n + 1}\n00:{n * 3 // 60:02d}:{n * 3 % 60:02d},000 --> 00:{(n * 3 + 2) // 60:02d}:{(n * 3 + 2) % 60:02d},800\n外挂字幕 第 {n + 1} 句\n' for n in range(30))
+# The comments service: community/v1 (the known server's own discussion, read only) and community/v2 (everybody's). The account is river / 1234.
+# GET /_set?comments=<words> changes it (ok: nothing special): terms (not agreed to yet), muted, empty, down, lost (what is posted next is kept, but its answer is not sent), busy.
+KNOWN_SERVER = '11111111111111111111111111111111'  # Not the server above: its viewers sign in with an account of their own.
+for item in items.values():
+    if item['Type'] == 'Series': item['DisplayOrder'] = 'Aired'
+class Comments:
+    people = [{'id': f'p{n}', 'name': name} for n, name in enumerate(['林晚', '周远', '许青', 'harbor_light', '钟表匠的学徒', '一个名字特别特别长的观众用来看看会不会挤到时间'])]
+    mine = {'id': 'river', 'name': 'river'}
+    texts = ['灯塔第一次亮起来的时候我真的起鸡皮疙瘩了。', '这一段的配乐是谁写的？想找来单独听。', '第二遍看才发现，开头那艘船的名字在第三集的信里出现过。',
+             '长评：' + '导演没有急着解释灯塔里住着谁，而是让每个角色用自己的方式去猜。' * 14 + '\n\n所以最后一幕的沉默才那么有分量。', 'The harbour at dawn is gorgeous. Best background art this season!', '前半段有点慢，但是值得等。\n分三行写\n看看换行。']
+    def __init__(self): self.topics, self.tokens, self.flags, self.blocked, self.kinds, self.sent, self.agreed, self.count, self.lock = {}, {}, set(), {}, {}, {}, False, 0, threading.RLock()
+    def new(self, author, text, minutes, root=None, to=None, **more):
+        self.count += 1; id = f'c{self.count}'
+        return {'id': id, 'rootId': root or id, 'author': author, 'body': text, 'createdAt': (TODAY - datetime.timedelta(minutes=minutes)).strftime('%Y-%m-%dT%H:%M:%S.000Z'), 'state': 'visible', 'replyToAuthor': to, 'viewerFlagged': False, **more}
+    def topic(self, id, title):
+        if id not in self.topics:
+            rows = []
+            for n in range(23):
+                root = self.new(self.people[n % 6], f'{self.texts[n % 6]}', 37 * n + 3, all=[])
+                if n % 4 == 0: root['all'] = [self.new(self.people[(n + r + 1) % 6], ['同感！', '我也是这么想的，第二集那里更明显。', '求出处。'][r % 3] + f'（{r + 1}）', 37 * n + 2 - r / 10, root['id'], root['author'] if r else None) for r in range([7, 2, 1][n // 4 % 3])]
+                if n == 5: root.update(state='pending_review', author=self.mine)
+                if n == 6: root.update(state='deleted', body=None, author=None)
+                rows.append(root)
+            self.topics[id] = {'id': id, 'title': title, 'rows': [] if 'empty' in state.get('comments', '') else rows}
+        return self.topics[id]
+    def every(self): return [c for t in self.topics.values() for root in t['rows'] for c in (root, *root['all'])]
+    def shown(self, comment, write):
+        c = {k: v for k, v in comment.items() if k != 'all'}; author = c['author'] or {}
+        if author.get('id') in self.blocked: c.update(author=None, body=None, state='blocked_by_viewer')
+        elif c['id'] in self.flags: c.update(viewerFlagged=True, body=None)
+        live = c['state'] in ('visible', 'pending_review'); c['permissions'] = {'canReply': write and c['state'] == 'visible', 'canDelete': write and live and author.get('id') == 'river'}
+        if 'all' in comment: c.update(replies=[self.shown(r, write) for r in comment['all'][:3]], repliesNextCursor='3' if len(comment['all']) > 3 else None)
+        return c
+    def sign_in(self, kind):
+        self.count += 1; access, refresh = f'access-{self.count}', f'refresh-{self.count}'; self.tokens[access] = refresh; self.kinds[access] = kind
+        when = lambda hours: (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        return {'accessToken': access, 'refreshToken': refresh, 'tokenType': 'Bearer', 'expiresAt': when(1), 'refreshExpiresAt': when(720), 'author': self.mine}
+    def answer(self, handler, version, path, q, body):
+        """(status, data or error code)"""
+        word, method, header = state.get('comments', ''), handler.command, handler.headers.get
+        if path == ['terms']: return 200, ('<html><style>p{}</style><h1>使用条款</h1>' + '<p>对不当内容和辱骂行为零容忍，违规内容会被删除，违规账号会被禁言或封禁。</p><p>你可以举报评论或屏蔽用户。</p>' * 12).encode()
+        if 'down' in word: return 503, 'NETWORK_UNAVAILABLE'
+        if path == ['capabilities']: return 200, {'enabled': True, 'auth': ['password', 'emby-exchange'], 'mediaIdentity': 'tmdb-aired', 'embyExchangeServerId': KNOWN_SERVER, 'moderation': {'flagReasons': ['spam', 'harassment', 'sexual', 'illegal', 'other'], 'blocks': True, 'accountDeletion': {'authKinds': ['password', 'emby']},
+            'terms': {'version': '2026-10-24', 'url': f'http://127.0.0.1:{args.port}/community/v2/terms', 'contact': 'mailto:owner@example.com'}}}
+        emby = header('X-Emby-Token') == 'fixture-token' and header('X-Emby-Server-Id') == KNOWN_SERVER and header('X-Emby-User-Id') == 'u1'
+        if path == ['auth', 'login']: return (200, self.sign_in('password')) if (body.get('username'), body.get('password')) == ('river', '1234') else (401, 'AUTH_INVALID')
+        if path == ['auth', 'emby']: return (200, self.sign_in('emby')) if emby else (401, 'AUTH_INVALID')
+        if path == ['auth', 'refresh']:
+            old = next((a for a, r in self.tokens.items() if r == body.get('refreshToken')), None)
+            return (200, self.sign_in(self.kinds[old])) if old and not self.tokens.update({old: None}) else (401, 'AUTH_INVALID')
+        access = header('Authorization', '')[7:]
+        if version == 'v1' and not emby or version == 'v2' and access not in self.tokens: return 401, 'AUTH_INVALID'
+        write = version == 'v2'
+        if path == ['auth', 'logout']: self.tokens.pop(access); return 200, {}
+        if path == ['me']: return 200, {'author': self.mine, 'muted': 'muted' in word, 'account': {'authKind': self.kinds.get(access)}, 'termsAcceptedVersion': '2026-10-24' if self.agreed or 'terms' not in word else None}
+        if path == ['me', 'terms']: self.agreed = True; return 200, {}
+        if path == ['me', 'delete']: return (200, {'deleted': True}) if self.kinds[access] == 'emby' or body.get('password') == '1234' else (401, 'AUTH_INVALID')
+        if path[:2] == ['me', 'blocks']:
+            if method == 'GET': return 200, {'items': [{'author': a} for a in self.blocked.values()], 'nextCursor': None}
+            if method == 'PUT': self.blocked[path[2]] = next(p for p in self.people if p['id'] == path[2])
+            else: self.blocked.pop(path[2], None)
+            return 200, {'ok': True}
+        if path == ['topics', 'resolve']:
+            item = items.get(body.get('itemId')); id = 'own-' + item['Id'] + '-' + body['scope'] if version == 'v1' else '-'.join(str(body[k]) for k in ('mediaType', 'tmdbId', 'scope', 'season', 'episode') if k in body)
+            if not item: item = next(x for x in items.values() if x['Type'] == {'tv': 'Series', 'movie': 'Movie'}[body['mediaType']] and x['ProviderIds']['Tmdb'] == body['tmdbId'])
+            return 200, {'id': id, 'scope': body['scope'], 'title': self.topic(id, item['Name'] + (f" · 第{body['season']}季第{body['episode']}集" if 'season' in body else ''))['title']}
+        rows = self.topics[path[1]]['rows'] if path[0] == 'topics' else None
+        if method == 'GET' and path[2] in ('comments', 'replies'):
+            pool = rows if rows is not None else next(c for c in self.every() if c['id'] == path[1])['all']; at, size = int(q.get('cursor', 0)), int(q['limit'])
+            return 200, {'items': [self.shown(c, write) for c in pool[at:at + size]], 'nextCursor': str(at + size) if at + size < len(pool) else None}
+        if not write: return 410, 'COMMENT_API_RETIRED'
+        if method == 'POST' and path[2] in ('comments', 'replies'):
+            if 'terms' in word and not self.agreed: return 403, 'TERMS_NOT_ACCEPTED'
+            if 'busy' in word: return 429, 'RATE_LIMITED'
+            if body['clientRequestId'] in self.sent: return 200, {'comment': self.sent[body['clientRequestId']], 'replayed': True}
+            if rows is not None: comment = self.new(self.mine, body['body'], 0, all=[]); rows.insert(0, comment)
+            else:
+                root = next(c for c in self.every() if c['id'] == path[1]); to = next(c for c in self.every() if c['id'] == body['replyToId']); comment = self.new(self.mine, body['body'], 0, root['id'], to['author']); root['all'].append(comment)
+            self.sent[body['clientRequestId']] = self.shown(comment, True)
+            if 'lost' in word: state['comments'] = word.replace('lost', ''); raise ConnectionError
+            return 201, {'comment': self.sent[body['clientRequestId']], 'replayed': False}
+        comment = next((c for c in self.every() if c['id'] == path[1]), None)
+        if not comment: return 404, 'NOT_FOUND'
+        if method == 'DELETE':
+            if comment.get('all'): comment.update(state='deleted', body=None, author=None)
+            else:
+                for topic in self.topics.values():
+                    topic['rows'] = [c for c in topic['rows'] if c is not comment]
+                    for root in topic['rows']: root['all'] = [c for c in root['all'] if c is not comment]
+            return 200, {'rootId': comment['rootId']}
+        if path[2] == 'flags': self.flags.add(comment['id']); return 201, {'ok': True}
+        return 404, 'NOT_FOUND'
+    def handle(self, handler, parts, q, body):
+        with self.lock: status, data = self.answer(handler, parts[1], parts[2:], q, body)
+        if isinstance(data, bytes): return handler.send(data, mime='text/html; charset=utf-8')
+        handler.send({'data': data} if status < 300 else {'error': {'code': data}}, status, headers=[('Retry-After', '5')] if status == 429 else ())
+comments = Comments()
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -129,6 +227,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parts[:3] == ['api', 'v2', 'search']: return self.send({'success': True, 'animes': [{'type': 'tvseries', 'bangumiId': '77', 'animeId': 77, 'animeTitle': q.get('keyword', '')}, {'type': 'tvseries', 'bangumiId': '78', 'animeId': 78, 'animeTitle': q.get('keyword', '') + ' 第二季'}]})
         if parts[:3] == ['api', 'v2', 'bangumi']: return self.send({'success': True, 'bangumi': {'episodes': [{'episodeId': int(parts[3]) * 10000 + n, 'episodeNumber': str(n), 'episodeTitle': f'第{n}话 潮声'} for n in range(1, 41)]}})
         if parts[:3] == ['api', 'v2', 'comment']: return self.send({'count': 400, 'comments': [{'cid': n, 'p': f'{n * .22:.2f},{5 if n % 40 == 0 else 1},{[16777215, 16760888, 7648741][n % 3]},u', 'm': ['前方高能', '灯塔亮了', '这段配乐太好听了', '来了来了', '第一次看哭了哈哈哈'][n % 5] + str(n)} for n in range(400)]})
+        if parts[0] == 'community': return comments.handle(self, parts, q, body)
         if self.headers.get('X-Emby-Token', q.get('api_key')) != 'fixture-token': return self.send(None, 401)
         if parts[0] == 'Videos' and parts[-1].startswith('Stream.'): return self.send(SRT.encode(), mime='text/plain; charset=utf-8')
         if parts[0].lower() == 'videos': return self.media()
@@ -172,6 +271,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             try: self.send({'error': repr(error)}, 500)
             except OSError: pass
-    do_GET = do_POST = do_DELETE = safely
+    do_GET = do_POST = do_DELETE = do_PUT = safely
 class Server(http.server.ThreadingHTTPServer): daemon_threads = True; allow_reuse_address = True
 print(f'{len(items)} items on http://127.0.0.1:{args.port}', flush=True); Server(('127.0.0.1', args.port), Handler).serve_forever()
