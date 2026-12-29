@@ -106,13 +106,15 @@ struct MPVFailure: Error { let operation: String; let code: Int32; var message: 
         !string("current-ao").isEmpty && string("audio-pts").isEmpty && !flag("seeking") && !flag("eof-reached") && flag("seekable")
     }
     /// The decoder has nothing more for a new output then, and the film would never be
-    /// over, so it is read again from here. `between` runs while there is no output.
-    func reopenSoundOutput(_ between: () -> Void = {}) {
+    /// over, so it is read again from here.
+    func reopenSoundOutput() {
         let decoded = soundIsDecoded
-        try? command(["ao-reload"])
-        between()
-        if decoded { try? command(["seek", "0", "relative+exact"]) }
+        closeSoundOutput()
+        if decoded { readSoundAgain() }
     }
+    /// Not beside the player: what follows must find the output gone.
+    func closeSoundOutput() { if let handle { _ = mpv_command_string(handle, "ao-reload") } }
+    func readSoundAgain() { try? command(["seek", "0", "relative+exact"]) }
     func string(_ name: String) -> String {
         guard let handle, let pointer = mpv_get_property_string(handle, name) else { return "" }
         defer { mpv_free(pointer) }; return String(cString: pointer)

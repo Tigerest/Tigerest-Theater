@@ -55,6 +55,13 @@ let AVAudioSessionRouteChangeReasonKey = "AVAudioSessionRouteChangeReasonKey"
  }
  func setting(_ key: String, _ value: String?) throws { try set(key, value ?? "") }
  func command(_ args: [String]) throws { actions.append(args[0]); commands.append(args); if failCommands.contains(args[0]) { throw CoreError.invalidRequest } }
+ // As in App/Playback/MPVEngine.swift.
+ var soundIsDecoded: Bool { !string("current-ao").isEmpty && string("audio-pts").isEmpty && !flag("seeking") && !flag("eof-reached") && flag("seekable") }
+ func reopenSoundOutput() {
+  let decoded = soundIsDecoded
+  try? command(["ao-reload"])
+  if decoded { try? command(["seek", "0", "relative+exact"]) }
+ }
  func close() { closed = true }
  func events() -> [Event] { defer { pendingEvents = [] }; return pendingEvents }
  func string(_ key: String) -> String { appliedQuality[key] ?? properties[key]?.string ?? "" }

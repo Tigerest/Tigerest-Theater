@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated fixtures; loopback by default, optional LAN binding for device tests."""
-import argparse,http.server,json,socketserver,subprocess,threading,time,urllib.parse
+import argparse,http.server,json,socketserver,struct,subprocess,threading,time,urllib.parse
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=18768);parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--media',type=Path,required=True);args=parser.parse_args()
@@ -162,6 +162,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path=='/late.srt':time.sleep(5)
             # An external subtitle for the clip, chosen as an Emby page chooses one (sid "#,<address>").
             data='\n'.join(f'{n+1}\n00:00:{n*4:02d},000 --> 00:00:{n*4+3:02d},500\n夹具字幕 {n+1}\n' for n in range(15)).encode();mime='application/x-subrip; charset=utf-8'
+        elif self.path=='/song.wav':
+            # 6 seconds of silence; 48 kHz, 16 bits, stereo.
+            size=6*192000;data=b'RIFF'+struct.pack('<I4s4sIHHIIHH4sI',36+size,b'WAVE',b'fmt ',16,1,2,48000,192000,4,16,b'data',size)+bytes(size);mime='audio/wav'
         elif self.path.split('?')[0]=='/fixture.mp4':
             data=args.media.read_bytes();mime='video/mp4'
         else:

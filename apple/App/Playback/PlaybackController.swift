@@ -57,6 +57,17 @@ import AppleCore
         try AVAudioSession.sharedInstance().setActive(true)
     }
     #if DEBUG
+    /// "4 2": a call comes 4 seconds into the first thing that plays and lasts 2 seconds.
+    private var callInTests = (ProcessInfo.processInfo.arguments.contains("--ui-testing") ? ProcessInfo.processInfo.environment["TIGEREST_TEST_CALL_AT"] ?? "" : "").split(separator: " ").compactMap { Double($0) }
+    private func callForTests() {
+        guard callInTests.count == 2, position >= callInTests[0] else { return }
+        let length = callInTests[1]; callInTests = []
+        func tell(_ type: AVAudioSession.InterruptionType) {
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), userInfo: [
+                AVAudioSessionInterruptionTypeKey: type.rawValue, AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue])
+        }
+        tell(.began); DispatchQueue.main.asyncAfter(deadline: .now() + length) { tell(.ended) }
+    }
     private var callsInTests = Array(ProcessInfo.processInfo.arguments.contains("--ui-testing") ? ProcessInfo.processInfo.environment["TIGEREST_TEST_CALLS"] ?? "" : "")
     #endif
     /// The file is not open yet: the wait is for the server, not for the cache.
@@ -191,6 +202,7 @@ import AppleCore
                 interpolationSuspended = video && showingPictureInPicture
                 if video, !interpolationSuspended { try addInterpolation(next) }
                 if !video { try next.set("vid", "no") } // Cover art is not a video.
+                try next.set("keep-open-pause", "no") // At the end the system still has sound, see `soundGoesOn`.
                 try next.set("volume", String(preferredVolume))
                 try next.set("mute", preferredMuted ? "yes" : "no")
                 audio = arg(3); subtitle = arg(4)
@@ -229,7 +241,9 @@ import AppleCore
             if showingPictureInPicture { try engine?.command(["show-text", String(text.prefix(1024)), String(Int(seconds * 1000))]) }
             else if presented { say(String(text.prefix(200)), seconds: seconds) }
         case "stop": stop(notify: true)
-        case "pause": endTemporarySpeed(); state.userPaused(); interruptionIntent = nil; try engine?.set("pause", "yes")
+        case "pause":
+            endTemporarySpeed(); state.userPaused(); interruptionIntent = nil
+            if let engine { try pause(engine) }
         case "play":
             // Another app may have taken the sound while this one was paused; without the session both would play.
             if engine != nil {
@@ -240,8 +254,8 @@ import AppleCore
                     noSoundSaid = true; return .bool(false)
                 } catch { model.diagnostics.record("warning", "Audio session: \(error.localizedDescription)") }
             }
-            try engine?.set("pause", "no")
-        case "seekTo": try engine?.command(["seek", String(try PlaybackContract.seconds(arg(0).number ?? 0)), "absolute+exact"]); watchdog = PlaybackWatchdog()
+            if let engine { try resume(engine) }
+        case "seekTo": if let engine { try jump(engine, to: try PlaybackContract.seconds(arg(0).number ?? 0)) }; watchdog = PlaybackWatchdog(); soundIsReadAgain()
         case "setPlaybackRate": endTemporarySpeed(); try engine?.set("speed", String(try PlaybackContract.rate(arg(0).number ?? 1000)))
         case "setVolume":
             guard let value = arg(0).number, value.isFinite else { throw CoreError.invalidRequest }
@@ -320,7 +334,7 @@ import AppleCore
     }
     private func tick() {
         #if DEBUG
-        writeValidationDiagnostics()
+        writeValidationDiagnostics(); callForTests()
         #endif
         guard let engine, state.active else { return }
         let generation = state.generation
@@ -333,7 +347,7 @@ import AppleCore
                 orientation.fit(width: demux("w"), height: demux("h"), rotation: demux("rotation"))
                 do {
                     // Until that jump has happened the clock still stands at the start, inside the intro.
-                    if startSeconds > 0 { try engine.command(["seek", String(startSeconds), "absolute+exact"]); resumeAskedAt = ProcessInfo.processInfo.systemUptime; justLoaded = true }
+                    if startSeconds > 0 { try jump(engine, to: startSeconds); resumeAskedAt = ProcessInfo.processInfo.systemUptime; justLoaded = true }
                     try track("aid", audio); try track("sid", subtitle)
                     try applyAspect()
                 } catch { say("部分音轨或字幕设置未能应用") }
@@ -343,13 +357,14 @@ import AppleCore
                 // the stale position present when an asynchronous seek starts.
                 danmakuEpoch &+= 1
                 hasPlaybackClock = true
-                restarted = true
+                restarted = true; goingTo = nil
+                if soundEnds != nil { soundEnds = .infinity }
             case .ended: finish(generation); return
             case .failed: fail("无法播放此媒体，请检查格式和网络"); return
             }
         }
         if engine.failedReply == subtitleRequest, subtitleRequest != 0 { subtitleFailed(engine) }
-        if engine.flag("eof-reached") { finish(generation); return }
+        if !engine.flag("eof-reached") { soundEnds = nil } else if !soundGoesOn(engine) { finish(generation); return }
         let nextPaused = engine.flag("pause"), nextDuration = engine.number("duration"), nextRate = engine.number("speed")
         if nextPaused != paused {
             paused = nextPaused
@@ -447,6 +462,45 @@ import AppleCore
                                           target: model.settings.get("video", "nativeInterpolationTarget").string ?? "2x",
                                           displayFps: Double(screen?.maximumFramesPerSecond ?? 60), qualityAvailable: true)
     }
+    /// Music, and a film whose picture is off, are over for mpv as soon as the last of the sound is on its way:
+    /// up to 3.6 seconds are still to be heard then, and in a pause all of them. This is when they have been;
+    /// infinity after a jump and in a pause, it is counted when it plays on.
+    private var soundEnds: TimeInterval?
+    private func soundGoesOn(_ engine: MPVEngine) -> Bool {
+        guard soundEnds != nil || engine.string("vid") == "no" else { return false }
+        let now = ProcessInfo.processInfo.systemUptime
+        let left = max(0, engine.number("duration") - engine.number("time-pos")) / max(0.1, engine.number("speed"))
+        try? engine.command(["ignore"]) // mpv is asleep by now; its clock goes on only when it is woken.
+        if engine.flag("pause") {
+            guard soundEnds != nil || left > 0.1 else { return false }
+            soundEnds = .infinity; return true
+        }
+        let end = soundEnds.flatMap { $0.isFinite ? $0 : nil } ?? now + min(5, left)
+        soundEnds = end
+        return now < end
+    }
+    /// In the last seconds the system has all the rest of the sound: it is quiet at once only without that output,
+    /// and the rest is read again. After a call only when it plays on, as a new output takes the sound back.
+    /// Until then nothing else may seek: that opens one, too, and the other app falls silent.
+    private var readsAgain = false
+    private func soundIsAllRead(_ engine: MPVEngine) -> Bool { engine.soundIsDecoded || engine.flag("eof-reached") && soundGoesOn(engine) }
+    private func pause(_ engine: MPVEngine, interrupted: Bool = false) throws {
+        let last = soundIsAllRead(engine)
+        if last { engine.closeSoundOutput() }
+        try engine.set("pause", "yes")
+        if last { if interrupted { readsAgain = true } else { engine.readSoundAgain() } }
+    }
+    private func resume(_ engine: MPVEngine) throws {
+        if backgroundVideoTrack != nil, engine.string("aid") == "no" { return } // It would be over at once; it waits for its picture.
+        if readsAgain { engine.readSoundAgain(); soundIsReadAgain() }
+        try engine.set("pause", "no")
+    }
+    /// It plays on, or the viewer has jumped: now comes what had to wait.
+    private func soundIsReadAgain() {
+        guard readsAgain else { return }
+        readsAgain = false; surfaceResized()
+        if !showingPictureInPicture, UIApplication.shared.applicationState != .background { resumeInterpolation() }
+    }
     private func finish(_ generation: UInt64) {
         guard state.active, generation == state.generation else { return }
         model.diagnostics.record("info", "Player reached end of file")
@@ -527,7 +581,7 @@ import AppleCore
     private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
     func stop(notify: Bool) {
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
-        message = nil; opening = false; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
+        message = nil; opening = false; soundEnds = nil; readsAgain = false; goingTo = nil; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
         turningBack = nil
         if turnedAway != nil { turnedAway = nil; model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(false)") }
         // Held to the end, the finger's speed must not become the page's, which the next one starts with.
@@ -596,6 +650,7 @@ import AppleCore
         let track = engine.string("vid")
         guard !track.isEmpty, track != "no" else { return }
         foregroundCheckTask?.cancel()
+        if engine.string("aid") == "no" { _ = try? dispatch("pause", []) } // Nothing is left of a film without sound.
         do { try engine.set("vid", "no"); backgroundVideoTrack = track; model.diagnostics.record("info", "Background: video decoding stopped") }
         catch { model.diagnostics.record("warning", "Background: video decoding could not be stopped") }
     }
@@ -620,7 +675,7 @@ import AppleCore
         let position = engine.flag("pause") ? engine.number("time-pos") : nil
         do {
             try engine.set("vid", track); model.diagnostics.record("info", "Foreground: video track " + track + " restored")
-            if let position { try engine.command(["seek", String(position), "absolute+exact"]) }
+            if let position, !readsAgain { try engine.command(["seek", String(position), "absolute+exact"]) }
         }
         catch { model.diagnostics.record("warning", "Foreground: video track could not be restored") }
         resumeInterpolation(); checkOutputAfterReturn()
@@ -654,7 +709,7 @@ import AppleCore
     /// Taken out for the floating window; back once the player shows the video.
     private var interpolationSuspended = false
     private func resumeInterpolation() {
-        guard interpolationSuspended, active, presented, backgroundVideoTrack == nil, let engine else { return }
+        guard interpolationSuspended, !readsAgain, active, presented, backgroundVideoTrack == nil, let engine else { return }
         interpolationSuspended = false
         do { try addInterpolation(engine) } catch { model.diagnostics.record("warning", "Interpolation could not be resumed") }
     }
@@ -726,10 +781,13 @@ import AppleCore
     @objc private func interruption(_ note: Notification) {
         guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
-            noSoundSaid = false; endTemporarySpeed(); interruptionIntent = !paused ? state.pauseIntent : nil; try? engine?.set("pause", "yes")
+            noSoundSaid = false; endTemporarySpeed(); interruptionIntent = !paused ? state.pauseIntent : nil
+            // Pulled out headphones interrupt as well, but nobody else has the sound then.
+            let reason = (note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt).flatMap(AVAudioSession.InterruptionReason.init)
+            if let engine { try? pause(engine, interrupted: reason != .routeDisconnected) }
         } else {
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-            if let intent = interruptionIntent, state.mayResume(interruptedAt: intent), AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { try? AVAudioSession.sharedInstance().setActive(true); try? engine?.set("pause", "no") }
+            if let intent = interruptionIntent, state.mayResume(interruptedAt: intent), AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { try? AVAudioSession.sharedInstance().setActive(true); if let engine { try? resume(engine) } }
             interruptionIntent = nil
         }
     }
@@ -776,7 +834,11 @@ import AppleCore
     /// A momentary aspect change reconfigures the output on the next frame and keeps
     /// the decoder (reopening the output would drop VideoToolbox). While paused,
     /// redecode the shown frame so there is a next frame.
+    /// One at a time: a second one would take the momentary aspect for the viewer's and put that back.
+    private var reconfiguring = false
     private func reconfigureVideoOutput(_ engine: MPVEngine) async {
+        if readsAgain || reconfiguring { return } // `soundIsReadAgain` sees to it, or the next look at the size.
+        reconfiguring = true; defer { reconfiguring = false }
         let aspect = engine.string("video-aspect-override"), paused = engine.flag("pause")
         let refresh = { if paused { try? engine.command(["seek", String(engine.number("time-pos")), "absolute+exact"]) } }
         try? engine.set("video-aspect-override", aspect == "1.000000" ? "2" : "1"); refresh()
@@ -786,17 +848,15 @@ import AppleCore
         while waited < 30, outputMismatched(engine) { try? await Task.sleep(for: .milliseconds(50)); waited += 1 }
         try? engine.set("video-aspect-override", aspect); refresh()
     }
-    @objc private func routeChanged(_ note: Notification) {
-        let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-        if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-            // The end of a film would go on from the speaker. It is quiet at once, and there again after 播放.
-            if active, let engine, engine.soundIsDecoded { engine.reopenSoundOutput { _ = try? dispatch("pause", []) } }
-            else { _ = try? dispatch("pause", []) }
-        }
-        // Headphones or AirPlay connected/disconnected: the new route may carry
-        // a different channel count.
-        if reason == AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue || reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-            Task { @MainActor [weak self] in self?.renegotiateOutputChannels() }
+    @objc nonisolated private func routeChanged(_ note: Notification) {
+        // The system says so on a thread of its own.
+        let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+        guard reason == .oldDeviceUnavailable || reason == .newDeviceAvailable else { return }
+        Task { @MainActor [weak self] in
+            if reason == .oldDeviceUnavailable { _ = try? self?.dispatch("pause", []) }
+            // Headphones or AirPlay connected/disconnected: the new route may carry
+            // a different channel count.
+            self?.renegotiateOutputChannels()
         }
     }
     private var routeTask: Task<Void, Never>?
@@ -807,7 +867,12 @@ import AppleCore
         // RemoteIO has the channels of the route it was opened for. AVFoundation's
         // output goes on by itself, with every channel; opening it again would
         // lose the three seconds of sound that were decoded in advance.
-        guard engine.string("current-ao") == "avfoundation" else { engine.reopenSoundOutput(); return }
+        // One that is only about to open does so for the new route anyway.
+        if engine.string("current-ao") == "audiounit" {
+            let last = soundIsAllRead(engine); engine.closeSoundOutput()
+            if last { engine.readSoundAgain() }
+            return
+        }
         // Should it stand still after all, a new one is better than silence.
         routeTask?.cancel()
         routeTask = Task { @MainActor [weak self] in
@@ -868,15 +933,21 @@ import AppleCore
     #else
     private func resetValidationTimeline() {}
     #endif
-    func diagnostics() -> JSONValue { .object(["nativeRife": engine?.json("vf-metadata/tigerest-rife") ?? .null, "nativeInterpolation": engine?.json("vf-metadata/" + NativeInterpolation.label) ?? .null,"qualityPreset": .string(qualitySelection.preset), "shaderPaths": engine?.json("glsl-shaders") ?? .array([]), "renderPasses": engine?.json("vo-passes") ?? .null, "brightness": .number(brightness), "systemVolume": .number(systemVolume.value), "version": .string(engine?.string("mpv-version") ?? ""), "renderBackend": .string("Metal / Vulkan (MoltenVK)"), "currentVo": .string(engine?.string("current-vo") ?? ""), "audioOutput": .object(["driver": .string(engine?.string("current-ao") ?? ""), "sampleRate": .number(engine?.number("audio-out-params/samplerate") ?? 0), "normalizeDownmix": .bool(engine?.flag("audio-normalize-downmix") ?? false), "channels": .string(engine?.string("audio-out-params/channels") ?? ""), "sourceChannels": .string(engine?.string("audio-params/channels") ?? ""), "sessionOutputChannels": .number(Double(AVAudioSession.sharedInstance().outputNumberOfChannels)), "sessionMaximumOutputChannels": .number(Double(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels)), "supportsMultichannel": .bool(AVAudioSession.sharedInstance().supportsMultichannelContent), "route": .array(AVAudioSession.sharedInstance().currentRoute.outputs.map { .object(["type": .string($0.portType.rawValue), "channels": .number(Double($0.channels?.count ?? 0)), "spatialAudio": .bool($0.isSpatialAudioEnabled)]) })]), "hwdec": .string(engine?.string("hwdec-current") ?? ""), "voDrops": .number(engine?.number("frame-drop-count") ?? 0), "decoderDrops": .number(engine?.number("decoder-frame-drop-count") ?? 0), "tracks": .array(tracks), "subtitleSettings": .object(Dictionary(uniqueKeysWithValues: ["sub-scale", "sub-border-size", "sub-align-x", "sub-pos", "sub-font", "sub-fonts-dir"].map { ($0, JSONValue.string(engine?.string($0) ?? "")) })), "videoParams": engine?.json("video-params") ?? .null, "videoOutParams": engine?.json("video-out-params") ?? .null, "edrHeadroom": .object(["current": .number(Double(surface.window?.screen.currentEDRHeadroom ?? 0)), "potential": .number(Double(surface.window?.screen.potentialEDRHeadroom ?? 0)), "brightness": .number(Double(surface.window?.screen.brightness ?? -1))]), "colorOutput": .object(Dictionary(uniqueKeysWithValues: ["target-colorspace-hint", "tone-mapping", "target-trc", "target-prim", "target-peak"].map { ($0, JSONValue.string(engine?.string($0) ?? "")) })), "sourceWidth": .number(engine?.number("video-params/w") ?? 0), "sourceHeight": .number(engine?.number("video-params/h") ?? 0), "accent": .string(accent.accent), "settingsApplications": .number(Double(settingsApplications))]) }
+    func diagnostics() -> JSONValue { .object(["nativeRife": engine?.json("vf-metadata/tigerest-rife") ?? .null, "nativeInterpolation": engine?.json("vf-metadata/" + NativeInterpolation.label) ?? .null,"qualityPreset": .string(qualitySelection.preset), "shaderPaths": engine?.json("glsl-shaders") ?? .array([]), "renderPasses": engine?.json("vo-passes") ?? .null, "brightness": .number(brightness), "systemVolume": .number(systemVolume.value), "version": .string(engine?.string("mpv-version") ?? ""), "renderBackend": .string("Metal / Vulkan (MoltenVK)"), "currentVo": .string(engine?.string("current-vo") ?? ""), "outputFits": .bool(engine.map { !outputMismatched($0) } ?? false), "audioOutput": .object(["driver": .string(engine?.string("current-ao") ?? ""), "sampleRate": .number(engine?.number("audio-out-params/samplerate") ?? 0), "normalizeDownmix": .bool(engine?.flag("audio-normalize-downmix") ?? false), "channels": .string(engine?.string("audio-out-params/channels") ?? ""), "sourceChannels": .string(engine?.string("audio-params/channels") ?? ""), "sessionOutputChannels": .number(Double(AVAudioSession.sharedInstance().outputNumberOfChannels)), "sessionMaximumOutputChannels": .number(Double(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels)), "supportsMultichannel": .bool(AVAudioSession.sharedInstance().supportsMultichannelContent), "route": .array(AVAudioSession.sharedInstance().currentRoute.outputs.map { .object(["type": .string($0.portType.rawValue), "channels": .number(Double($0.channels?.count ?? 0)), "spatialAudio": .bool($0.isSpatialAudioEnabled)]) })]), "hwdec": .string(engine?.string("hwdec-current") ?? ""), "voDrops": .number(engine?.number("frame-drop-count") ?? 0), "decoderDrops": .number(engine?.number("decoder-frame-drop-count") ?? 0), "tracks": .array(tracks), "subtitleSettings": .object(Dictionary(uniqueKeysWithValues: ["sub-scale", "sub-border-size", "sub-align-x", "sub-pos", "sub-font", "sub-fonts-dir"].map { ($0, JSONValue.string(engine?.string($0) ?? "")) })), "videoParams": engine?.json("video-params") ?? .null, "videoOutParams": engine?.json("video-out-params") ?? .null, "edrHeadroom": .object(["current": .number(Double(surface.window?.screen.currentEDRHeadroom ?? 0)), "potential": .number(Double(surface.window?.screen.potentialEDRHeadroom ?? 0)), "brightness": .number(Double(surface.window?.screen.brightness ?? -1))]), "colorOutput": .object(Dictionary(uniqueKeysWithValues: ["target-colorspace-hint", "tone-mapping", "target-trc", "target-prim", "target-peak"].map { ($0, JSONValue.string(engine?.string($0) ?? "")) })), "sourceWidth": .number(engine?.number("video-params/w") ?? 0), "sourceHeight": .number(engine?.number("video-params/h") ?? 0), "accent": .string(accent.accent), "settingsApplications": .number(Double(settingsApplications))]) }
     func refreshAccent() {
         let next = AccentPalette(model.settings.get("appearance", "accent").string)
         if next != accent { accent = next }
     }
+    /// Where the last jump goes, until it plays there.
+    private var goingTo: Double?
+    private func jump(_ engine: MPVEngine, to seconds: Double) throws { try engine.command(["seek", String(seconds), "absolute+exact"]); goingTo = seconds }
     func applySettings() throws {
         settingsApplications += 1
         refreshPictureInPicture()
         guard let engine else { return }
+        // Read before anything is set: without a picture the clock follows the sound output, and once that is
+        // another one it stands seconds ahead, or where the last jump went. No place is no jump.
+        let place = goingTo ?? Double(engine.string("time-pos"))
         try engine.resetQuality()
         let settings = model.settings
         func text(_ section: String, _ key: String) -> String { let v = settings.get(section, key); return v.string ?? v.number.map(String.init(describing:)) ?? v.bool.map { $0 ? "yes" : "no" } ?? "" }
@@ -894,20 +965,24 @@ import AppleCore
         let interpolating = false
         #endif
         let decoder = NativeInterpolation.hardwareDecoding(hardware == "disabled" ? "no" : hardware == "copy" ? "videotoolbox-copy" : "videotoolbox", interpolating: interpolating)
-        let mapping = ["hwdec": decoder, "demuxer-max-bytes": String(Int((settings.get("video", "cache").number ?? 100) * 1048576)), "demuxer-max-back-bytes": String(Int((settings.get("mpv", "demuxerMaxBackBytes").number ?? 50) * 1048576)), "video-sync": text("video", "sync_mode"), "alang": text("mpv", "audioLanguage"), "slang": text("mpv", "subtitleLanguage"), "cache-pause": text("mpv", "cachePause"), "deband": text("mpv", "deband"), "tone-mapping": text("mpv", "toneMapping"), "target-colorspace-hint": hdrDisplay ? text("mpv", "targetColorspaceHint") : "no", "audio-channels": text("audio", "channels"), "deinterlace": text("video", "deinterlace"), "audio-delay": String((settings.get("video", "audio_delay.normal").number ?? 0) / 1000), "sub-font": nativeSubtitleFont, "sub-ass-override": text("subtitles", "ass_style_override")]
+        let mapping = ["hwdec": decoder, "demuxer-max-bytes": String(Int((settings.get("video", "cache").number ?? 100) * 1048576)), "demuxer-max-back-bytes": String(Int((settings.get("mpv", "demuxerMaxBackBytes").number ?? 50) * 1048576)), "video-sync": text("video", "sync_mode"), "alang": text("mpv", "audioLanguage"), "slang": text("mpv", "subtitleLanguage"), "cache-pause": text("mpv", "cachePause"), "deband": text("mpv", "deband"), "tone-mapping": text("mpv", "toneMapping"), "target-colorspace-hint": hdrDisplay ? text("mpv", "targetColorspaceHint") : "no", "deinterlace": text("video", "deinterlace"), "audio-delay": String((settings.get("video", "audio_delay.normal").number ?? 0) / 1000), "sub-font": nativeSubtitleFont, "sub-ass-override": text("subtitles", "ass_style_override")]
         let decoderChanged = loaded && mapping["hwdec"] != engine.string("hwdec")
+        let channels = text("audio", "channels")
         #if NATIVE_ATMOS
         // Of 7.1.4 in a smaller layout mpv drops the two speakers above the back: such a choice during a film has it decoded to 5.1 again.
-        if loaded, mapping["audio-channels"] != "auto" { try engine.set("ad-lavc-atmos", "no") }
+        if loaded, channels != "auto" { try engine.set("ad-lavc-atmos", "no") }
         #endif
+        let output = { [engine.string("audio-channels"), engine.string("audio-normalize-downmix")] }, before = output()
         if decoderChanged { allowDecoderRestart(engine) }
         for (key, value) in mapping { try engine.setting(key, value.isEmpty ? nil : value) }
-        if decoderChanged { try engine.command(["seek", String(engine.number("time-pos")), "absolute+exact"]) }
-        try applySubtitles()
-        try applyAspect()
+        try engine.setting("audio-channels", channels.isEmpty ? nil : channels)
         // Match PlayerComponent::setAudioConfiguration. The iOS FFmpeg build
         // omits dynaudnorm; an unsupported filter silently disables audio.
         try engine.set("audio-normalize-downmix", settings.get("audio", "normalize").bool == true ? "yes" : "no")
+        // Another output starts with what is decoded next, 3.6 seconds on, and in the last seconds there is nothing left for it.
+        if let place, decoderChanged || loaded && !readsAgain && before != output() { try jump(engine, to: place) }
+        try applySubtitles()
+        try applyAspect()
         try applyQuality()
         try applyAdvancedQuality()
     }
