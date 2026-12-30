@@ -481,6 +481,9 @@ private slots:
         const QVariant answer = mpv.controller->command(StartSign::overlay(title, detail, true, 3));
         QVERIFY2(answer.metaType() != QMetaType::fromType<ErrorReturn>(), qPrintable(title + detail));
       }
+    // Over a film the mouse's Back is mpv's and does nothing: it is not named.
+    const QString drawn = StartSign::overlay(QStringLiteral("正在打开视频…"), QStringLiteral("正在读取视频数据"), true, 3).at(3);
+    QVERIFY(drawn.contains(QStringLiteral("按 Esc 可以离开")));
   }
 
   // Neither RIFE nor frame generation begins by itself on a 4K picture; its
