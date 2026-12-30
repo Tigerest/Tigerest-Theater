@@ -1,4 +1,5 @@
 #include "StartCurtain.h"
+#include "WaitWords.h"
 
 #include <QDateTime>
 #include <QGuiApplication>
@@ -103,17 +104,16 @@ void StartCurtain::drop()
   step();
 }
 
-void StartCurtain::setSign(const QString& title, const QString& detail)
+void StartCurtain::setSign(const StartWords& words)
 {
-  if (title == m_title && detail == m_detail)
+  if (words == m_said)
     return;
   // What was said goes with the black, not before it.
-  if (title.isEmpty() && m_phase == Phase::Opening)
+  if (words.title.isEmpty() && m_phase == Phase::Opening)
     return;
-  if (m_title.isEmpty())
+  if (m_said.title.isEmpty())
     m_signSince.start();
-  m_title = title;
-  m_detail = detail;
+  m_said = words;
   m_wordsPicture = {};
   step();
 }
@@ -138,7 +138,7 @@ void StartCurtain::setSeen(bool seen)
 
 double StartCurtain::signStrength() const
 {
-  if (m_title.isEmpty() || m_window.isEmpty())
+  if (m_said.title.isEmpty() || m_window.isEmpty())
     return 0;
   const double here = qMin(1.0, double(m_signSince.elapsed()) / SignMs);
   return m_phase == Phase::Opening ? qMax(0.0, here - double(m_since.elapsed()) / SignMs) : here;
@@ -155,8 +155,7 @@ void StartCurtain::step()
   if (m_phase == Phase::Gone)
   {
     m_step.stop();
-    m_title.clear();
-    m_detail.clear();
+    m_said = {};
     m_wordsPicture = {};
     // The sign first: it would be seen on the picture.
     for (const auto [id, shown] : {std::pair{SpinnerId, &m_spinner}, std::pair{WordsId, &m_words}, std::pair{BlackId, &m_black}})
@@ -168,7 +167,7 @@ void StartCurtain::step()
   drawWords();
   drawSpinner();
   const double sign = signStrength();
-  const int interval = moves || (sign > 0 && sign < 1 && m_seen) ? 8 : m_title.isEmpty() ? 0 : m_seen ? 30 : 110;
+  const int interval = moves || (sign > 0 && sign < 1 && m_seen) ? 8 : m_said.title.isEmpty() ? 0 : m_seen ? 30 : 110;
   if (!interval)
     m_step.stop();
   else if (!m_step.isActive() || m_step.interval() != interval)
@@ -206,12 +205,12 @@ void StartCurtain::drawWords()
     return;
   if (m_wordsPicture.isNull())
   {
-    // As in LoadingSign.qml: the line, and what is waited for beneath it.
+    // As in LoadingSign.qml: the line, how fast or how far in a place that is kept for it, and what is waited for.
     struct Line { QString text; int size; QColor colour; int gap; };
-    QList<Line> lines{{m_title, 15, QColor(0xd8, 0xdc, 0xe2), 0}};
-    if (!m_detail.isEmpty())
-      lines << Line{m_detail, 14, QColor(0xa8, 0xb0, 0xbc), 12} << Line{QStringLiteral("按 Esc 可以离开"), 13, QColor(0x7c, 0x84, 0x90), 5};
-    m_wordsPicture = QImage(qMin(m_window.width(), qRound(420 * m_unit)), qRound(100 * m_unit), QImage::Format_ARGB32_Premultiplied);
+    QList<Line> lines{{m_said.title, 15, QColor(0xd8, 0xdc, 0xe2), 0}, {m_said.progress, 13, QColor(0x7c, 0x84, 0x90), 5}};
+    if (!m_said.detail.isEmpty())
+      lines << Line{m_said.detail, 14, QColor(0xa8, 0xb0, 0xbc), 10} << Line{WaitWords::leaveVideo(), 13, QColor(0x7c, 0x84, 0x90), 5};
+    m_wordsPicture = QImage(qMin(m_window.width(), qRound(420 * m_unit)), qRound(200 * m_unit), QImage::Format_ARGB32_Premultiplied);
     m_wordsPicture.fill(Qt::transparent);
     QPainter painter(&m_wordsPicture);
     painter.setRenderHint(QPainter::TextAntialiasing);
@@ -223,10 +222,13 @@ void StartCurtain::drawWords()
       painter.setFont(font);
       painter.setPen(line.colour);
       y += line.gap * m_unit;
-      const double height = QFontMetricsF(font).height();
-      painter.drawText(QRectF(0, y, m_wordsPicture.width(), height), Qt::AlignHCenter | Qt::AlignTop, line.text);
-      y += height;
+      // A narrow window breaks it, and cuts nothing.
+      QRectF drawn;
+      painter.drawText(QRectF(0, y, m_wordsPicture.width(), m_wordsPicture.height() - y), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, line.text, &drawn);
+      y += qMax(QFontMetricsF(font).height(), drawn.height());
     }
+    painter.end();
+    m_wordsPicture = m_wordsPicture.copy(0, 0, m_wordsPicture.width(), qMin(m_wordsPicture.height(), int(std::ceil(y))));
   }
   m_words = strength;
   QImage picture = m_wordsPicture;

@@ -2,14 +2,16 @@
 
 #include <QStringList>
 
+#include "../../WaitWords.h"
+
 namespace rife {
 struct PreparationWords {QString title,progress;int estimated=0;};
 inline PreparationWords preparationWords(bool compiling,qint64 elapsedMs)
 {
     const qint64 elapsed=qMax<qint64>(0,elapsedMs);
     const int estimated=int(90.0*double(elapsed)/(double(elapsed)+60000.0));
-    return compiling?PreparationWords{QStringLiteral("正在准备补帧引擎"),QStringLiteral("估算进度 %1% · 已用时 %2 秒").arg(estimated).arg(elapsed/1000),estimated}
-                    :PreparationWords{QStringLiteral("正在载入补帧引擎"),QStringLiteral("已用时 %1 秒").arg(elapsed/1000),estimated};
+    return compiling?PreparationWords{WaitWords::compiling(),QStringLiteral("估算进度 %1% · 已用时 %2 秒").arg(estimated).arg(elapsed/1000),estimated}
+                    :PreparationWords{WaitWords::engine(),QStringLiteral("已用时 %1 秒").arg(elapsed/1000),estimated};
 }
 // For a wait in the middle of a film; at its start the black tells it (PlayerComponent::showStartSign).
 // mpv renders this in both native VO and Render API output, so fullscreen

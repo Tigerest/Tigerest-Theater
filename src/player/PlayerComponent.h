@@ -409,7 +409,8 @@ Q_SIGNALS:
   void videoPlaybackActive(bool active);
   void windowVisible(bool visible);
   // What to say on the black over the pages until the first picture; an empty title for nothing.
-  void startSignChanged(const QString& title, const QString& detail);
+  // {title, progress, detail, leave, opening}, as StartWords; empty: nothing is said.
+  void startSignChanged(const QVariantMap& said);
   // The pages go to black within ms, or come out of it.
   void startBlackChanged(bool black, int ms);
   // The viewer went back before the page had an answer about the film it asked for.
@@ -814,7 +815,7 @@ private:
   double m_startUnit = 1;
   bool m_pictureOut = false;          // of the file that plays the first picture is there
   QElapsedTimer m_startBlackSince;
-  QString m_startTitle, m_startDetail;
+  StartWords m_startWords;
   QTimer m_startGuard;                // the film plays, and nothing said that its picture is there
   QTimer m_startLinger;               // after a film that ran to its end: the next one may follow at once
   QHash<uint64_t, QImage> m_curtainPictures;

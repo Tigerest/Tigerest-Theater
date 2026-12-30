@@ -1,28 +1,29 @@
 #include "StartSign.h"
+#include "WaitWords.h"
+
+#include <QRandomGenerator>
 
 #include <cmath>
 
-namespace
-{
-QString waitingFor(StartSign::Stage stage)
+QString StartSign::waitingFor(Stage stage)
 {
   switch (stage)
   {
-    case StartSign::Stage::Asked: return QStringLiteral("服务器还没有回应");
-    case StartSign::Stage::Display: return QStringLiteral("正在切换显示器的模式");
+    case Stage::Asked: return WaitWords::asked();
+    case Stage::Display: return WaitWords::display();
     // mpv does not tell a server that is silent from one that sends slowly.
-    case StartSign::Stage::Server: return QStringLiteral("正在等服务器传来视频数据");
-    case StartSign::Stage::Subtitle: return QStringLiteral("正在准备字幕");
-    case StartSign::Stage::Audio: return QStringLiteral("正在准备音轨");
-    case StartSign::Stage::LocalFile:
-    case StartSign::Stage::Reading: return QStringLiteral("正在读取视频数据");
-    case StartSign::Stage::None: break;
+    case Stage::Server: return WaitWords::server();
+    case Stage::Subtitle: return WaitWords::subtitle();
+    case Stage::Audio: return WaitWords::audio();
+    case Stage::LocalFile:
+    case Stage::Reading: return WaitWords::reading();
+    case Stage::None: break;
   }
   return {};
 }
-}
 
-StartSign::StartSign(QObject* parent) : QObject(parent)
+// Who opens the client for one film only does not read the same line every time.
+StartSign::StartSign(QObject* parent) : QObject(parent), m_opening(QRandomGenerator::global()->bounded(int(WaitWords::opening().size())))
 {
   m_next.setSingleShot(true);
   connect(&m_next, &QTimer::timeout, this, &StartSign::update);
@@ -35,7 +36,10 @@ void StartSign::enter(Stage stage)
   const bool ran = running();
   // One wait from the click to the picture, whatever it goes through.
   if (!ran)
+  {
     m_since.start();
+    m_opening = int((m_opening + 1) % WaitWords::opening().size());
+  }
   m_stage = stage;
   if (ran != running())
     forgetSpeed();
@@ -99,19 +103,19 @@ void StartSign::update()
   }
   if (due > 0)
     m_next.start(int(due));
-  const QString title = !shown ? QString() : m_speedShown.isEmpty() ? QStringLiteral("正在加载") : m_speedShown;
-  const QString detail = shown && elapsed >= DetailMs ? waitingFor(m_stage) : QString();
-  if (title == m_title && detail == m_detail)
+  StartWords words;
+  if (shown)
+    words = {m_opening, WaitWords::opening().at(m_opening), m_speedShown, elapsed >= DetailMs ? waitingFor(m_stage) : QString()};
+  if (words == m_words)
     return;
-  m_title = title;
-  m_detail = detail;
+  m_words = words;
   emit changed();
 }
 
-QStringList StartSign::overlay(const QString& title, const QString& detail, int turn)
+QStringList StartSign::overlay(const StartWords& words, int turn)
 {
   const QString id = QStringLiteral("7332");
-  if (title.isEmpty())
+  if (words.title.isEmpty())
     return {QStringLiteral("osd-overlay"), id, QStringLiteral("none"), QString()};
   // A card over the picture that stands still, on a height of 720.
   const auto box = [](int x, int y, int w, int h, const char* alpha) {
@@ -129,8 +133,9 @@ QStringList StartSign::overlay(const QString& title, const QString& detail, int 
   const auto line = [&](int y, int size, const char* colour, const QString& text) {
     return QStringLiteral("{\\an4\\pos(520,%1)\\bord0\\shad0\\fn%2\\fs%3\\1c&H%4&}").arg(y).arg(font).arg(size).arg(QLatin1String(colour)) + text + QLatin1Char('\n');
   };
-  const bool more = !detail.isEmpty();
-  QString ass = box(420, more ? 296 : 316, 440, more ? 128 : 88, "1A");
+  // What is said later stands below what is there, and moves nothing.
+  const bool more = !words.detail.isEmpty();
+  QString ass = box(420, 316, 440, more ? 144 : 88, "1A");
   constexpr int dots = 8;
   for (int i = 0; i < dots; ++i)
   {
@@ -140,13 +145,10 @@ QStringList StartSign::overlay(const QString& title, const QString& detail, int 
         .arg(472 + std::lround(18 * std::cos(angle))).arg(360 + std::lround(18 * std::sin(angle)))
         .arg(qMin(230, 20 + 30 * age), 2, 16, QLatin1Char('0'));
   }
+  ass += line(348, 24, "F7F2F0", words.title);
+  if (!words.progress.isEmpty())
+    ass += line(377, 17, "A8998E", words.progress);
   if (more)
-  {
-    ass += line(330, 24, "F7F2F0", title) + line(362, 19, "D8CBC2", detail);
-    // The mouse is mpv's here, and its Back does nothing over a film.
-    ass += line(391, 17, "A8998E", QStringLiteral("按 Esc 可以离开"));
-  }
-  else
-    ass += line(360, 24, "F7F2F0", title);
+    ass += line(412, 19, "D8CBC2", words.detail) + line(438, 17, "A8998E", WaitWords::leaveVideo());
   return {QStringLiteral("osd-overlay"), id, QStringLiteral("ass-events"), ass, QStringLiteral("1280"), QStringLiteral("720"), QStringLiteral("900")};
 }

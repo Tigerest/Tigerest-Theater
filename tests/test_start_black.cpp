@@ -1,4 +1,8 @@
 #include <QtTest/QtTest>
+#include <QAccessible>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QtEndian>
@@ -15,6 +19,10 @@
 #include "settings/SettingsComponent.h"
 #include "input/InputComponent.h"
 #include "player/PlayerComponent.h"
+#include "player/WaitWords.h"
+#ifdef Q_OS_WIN
+#include "player/interpolation/windows/RifePreparationOverlay.h"
+#endif
 #include "player/MpvConfigManager.h"
 
 // A film starts in black (StartCurtain, StartSign, PlayerComponent): the way in, the way out, and that
@@ -120,32 +128,78 @@ private slots:
     QCOMPARE(StartSign::speedText(45600), QStringLiteral("45 KB/s"));
     QCOMPARE(StartSign::speedText(1999741), QStringLiteral("2.0 MB/s"));
     StartSign sign;
+    const auto speed = [&] { return sign.words().progress; };
     sign.enter(StartSign::Stage::Server);
     sign.readSpeed(382342);
-    QCOMPARE(sign.title(), QString());
-    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1000);
+    QCOMPARE(sign.words(), StartWords());
+    QTRY_VERIFY_WITH_TIMEOUT(!sign.words().title.isEmpty(), 1000);
+    const QString line = sign.words().title;
+    QCOMPARE(speed(), QString());
     // mpv's means of two seconds, of which the first one was empty: the server sends two megabytes.
     sign.readSpeed(1385329);
-    QCOMPARE(sign.title(), QStringLiteral("2.0 MB/s"));
+    QCOMPARE(speed(), QStringLiteral("2.0 MB/s"));
     sign.readSpeed(3000000);
-    QCOMPARE(sign.title(), QStringLiteral("2.0 MB/s"));
-    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("3.0 MB/s"), 1200);
-    // Never 0.0: a line that stands still is loading.
+    QCOMPARE(speed(), QStringLiteral("2.0 MB/s"));
+    QTRY_COMPARE_WITH_TIMEOUT(speed(), QStringLiteral("3.0 MB/s"), 1200);
+    // Never 0.0: where nothing comes there is no speed.
     sign.readSpeed(0);
-    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1200);
+    QTRY_COMPARE_WITH_TIMEOUT(speed(), QString(), 1200);
+    QCOMPARE(sign.words().title, line);
     sign.end();
-    QCOMPARE(sign.title(), QString());
+    QCOMPARE(sign.words(), StartWords());
     // mpv tells it while the film plays, too. That is not how fast the next one comes.
     for (int i = 0; i < 3; ++i)
       sign.readSpeed(5000000);
     sign.enter(StartSign::Stage::Server);
-    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(!sign.words().title.isEmpty(), 1000);
+    QCOMPARE(speed(), QString());
+  }
+
+  // Every client says the same, and the file is the one list of it.
+  void theWordsAreThoseOfEveryClient()
+  {
+    QFile file(QStringLiteral(WAIT_WORDS_JSON));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object(), soon = all["soon"].toObject(), ways = all["leaveWays"].toObject();
+    QCOMPARE(WaitWords::opening(), QVariant(all["opening"].toArray().toVariantList()).toStringList());
+    const auto leave = [&](const char* way) { return all["leave"].toString().replace(QStringLiteral("{leave}"), ways[QLatin1String(way)].toString()); };
+    QCOMPARE(WaitWords::leavePage(), leave("desktop"));
+    QCOMPARE(WaitWords::leaveVideo(), leave("desktopVideo"));
+    QCOMPARE(WaitWords::subtitleComes(), all["moving"].toObject()["subtitleLoading"].toString());
+    QCOMPARE(WaitWords::compiling(), all["interpolation"].toObject()["compiling"].toString());
+    QCOMPARE(WaitWords::engine(), all["interpolation"].toObject()["loading"].toString());
+#ifdef Q_OS_WIN
+    QCOMPARE(rife::preparationWords(true, 1000).title, WaitWords::compiling());
+    QCOMPARE(rife::preparationWords(false, 1000).title, WaitWords::engine());
+#endif
+    using Stage = StartSign::Stage;
+    for (const auto& [stage, key] : {std::pair{Stage::Asked, "asked"}, {Stage::Display, "display"}, {Stage::Server, "server"}, {Stage::LocalFile, "reading"},
+                                     {Stage::Reading, "reading"}, {Stage::Subtitle, "subtitle"}, {Stage::Audio, "audio"}})
+      QVERIFY2(!soon[QLatin1String(key)].toString().isEmpty() && StartSign::waitingFor(stage) == soon[QLatin1String(key)].toString(), key);
+    QVERIFY(StartSign::waitingFor(Stage::None).isEmpty());
+    // One line from the click to the picture, and the next one at the next start.
+    StartSign sign;
+    int before = -1;
+    for (int i = 0; i < 3; ++i)
+    {
+      sign.enter(Stage::Asked);
+      QTRY_VERIFY_WITH_TIMEOUT(!sign.words().title.isEmpty(), 1000);
+      const StartWords first = sign.words();
+      QCOMPARE(first.title, WaitWords::opening().at(first.opening));
+      QVERIFY(before < 0 || first.opening == (before + 1) % WaitWords::opening().size());
+      sign.enter(Stage::Server);
+      sign.enter(Stage::Reading);
+      QCOMPARE(sign.words(), first);
+      before = first.opening;
+      sign.end();
+    }
   }
 
   void theCurtain()
   {
     StartCurtain curtain;
     Shown shown(&curtain);
+    const StartWords line{0, WaitWords::opening().first(), {}, {}};
     curtain.setPlace(QSize(1920, 1080), 1.5);
     curtain.setSeen(true);
     // It goes on where the pages are, up to full black.
@@ -153,13 +207,13 @@ private slots:
     QVERIFY2(shown.black >= 120 && shown.black < 140, qPrintable(QString::number(shown.black)));
     QTRY_COMPARE_WITH_TIMEOUT(shown.black, 255, 1000);
     QVERIFY(!shown.words && !shown.spinner);
-    curtain.setSign(QStringLiteral("正在加载"), QString());
+    curtain.setSign(line);
     QTRY_VERIFY_WITH_TIMEOUT(shown.words && shown.spinner, 200);
     QVERIFY(std::is_sorted(shown.course.cbegin(), shown.course.cend()));
     // The sign is gone before the picture is there, and at the end mpv has nothing left.
     shown.course.clear();
     curtain.open(400);
-    curtain.setSign(QString(), QString());
+    curtain.setSign({});
     QVERIFY(shown.words && shown.black == 255);
     QTRY_VERIFY_WITH_TIMEOUT(!shown.words && !shown.spinner, 300);
     QVERIFY(shown.black > 100);
@@ -189,7 +243,7 @@ private slots:
 
     // The window gets another size after the words have gone, and before that was drawn: they do not stay over the film.
     curtain.close(0);
-    curtain.setSign(QStringLiteral("正在加载"), QString());
+    curtain.setSign(line);
     QTRY_VERIFY_WITH_TIMEOUT(shown.words, 200);
     QTest::qWait(StartCurtain::SignMs);
     curtain.open(400);
@@ -199,18 +253,18 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(shown.nothing(), 700);
     // The next film is chosen while the picture comes: it has said nothing yet.
     curtain.close(0);
-    curtain.setSign(QStringLiteral("正在加载"), QString());
+    curtain.setSign(line);
     QTest::qWait(StartCurtain::SignMs + 50);
     curtain.open(400);
     QTest::qWait(50);
     QVERIFY(shown.words);
     curtain.close(400);
-    curtain.setSign(QString(), QString());
+    curtain.setSign({});
     QVERIFY(!shown.words && !shown.spinner && shown.black > 0);
 
     // At once.
     curtain.close(0);
-    curtain.setSign(QStringLiteral("正在加载"), QStringLiteral("正在等服务器传来视频数据"));
+    curtain.setSign({0, line.title, QStringLiteral("2.0 MB/s"), WaitWords::server()});
     curtain.drop();
     QVERIFY(shown.nothing() && curtain.gone());
     curtain.close(0);
@@ -258,8 +312,31 @@ private slots:
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     start(true, 100);
-    QMetaObject::invokeMethod(sign, "tell", Q_ARG(QVariant, QStringLiteral("正在加载")), Q_ARG(QVariant, QString()));
+    const auto tell = [&](const QVariantMap& said) { QMetaObject::invokeMethod(sign, "tell", Q_ARG(QVariant, said)); };
+    QVariantMap said{{"title", WaitWords::opening().first()}, {"progress", ""}, {"detail", ""}, {"leave", WaitWords::leavePage()}, {"opening", 0}};
+    tell(said);
     QTRY_COMPARE_WITH_TIMEOUT(black->opacity(), 1.0, 700);
+    // The speed and what is waited for come into places that were kept for them.
+    const auto lines = sign->findChild<QQuickItem*>("startLines")->childItems();
+    const auto places = [&] { QList<QPointF> all; for (const auto* item : lines) all << item->position(); return all; };
+    QTRY_VERIFY_WITH_TIMEOUT(places().last().y() > 60, 500);
+    const QList<QPointF> kept = places();
+    said["progress"] = QStringLiteral("2.0 MB/s");
+    said["detail"] = WaitWords::display();
+    tell(said);
+    QTest::qWait(50);
+    QCOMPARE(places(), kept);
+    QStringList read;
+    for (const auto* item : lines)
+      if (const QString text = item->property("text").toString(); !text.isEmpty())
+        read << text;
+    QCOMPARE(read, QStringList({WaitWords::opening().first(), QStringLiteral("2.0 MB/s"), WaitWords::display(), WaitWords::leavePage()}));
+    QFile table(QStringLiteral(WAIT_WORDS_JSON));
+    QVERIFY(table.open(QIODevice::ReadOnly));
+    const QAccessibleInterface* heard = QAccessible::queryAccessibleInterface(sign);
+    QVERIFY(heard);
+    QCOMPARE(heard->text(QAccessible::Name), QJsonDocument::fromJson(table.readAll()).object()["openingLabel"].toString());
+    QCOMPARE(heard->text(QAccessible::Description), WaitWords::display());
     // What is pressed is not for the page beneath: the ways back lead out, the rest nowhere.
     QSignalSpy leave(sign, SIGNAL(leave()));
     sign->forceActiveFocus();
@@ -445,7 +522,7 @@ private slots:
       mpv.player.m_proVfgMode = 1;
       if (!QTest::qWaitFor([&] { return mpv.player.m_pictureOut; }, 4000)) return false;
       QTest::qWait(400);
-      return mpv.player.m_startBlack && mpv.shown.black == 255 && mpv.player.m_startTitle == QStringLiteral("正在准备补帧") && mpv.controller->getProperty("pause").toBool();
+      return mpv.player.m_startBlack && mpv.shown.black == 255 && mpv.player.m_startWords.detail == WaitWords::engine() && mpv.controller->getProperty("pause").toBool();
     };
     const auto plays = [&] { return mpv.over() && !mpv.player.m_rifeStartup.waiting() && !mpv.controller->getProperty("pause").toBool(); };
     // mpv has taken it in and shows the picture again.

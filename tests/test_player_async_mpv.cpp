@@ -14,6 +14,7 @@
 #include "settings/SettingsComponent.h"
 #include "input/InputComponent.h"
 #include "player/PlayerComponent.h"
+#include "player/WaitWords.h"
 #include "player/MpvConfigManager.h"
 #ifdef Q_OS_WIN
 #include "player/interpolation/FrameInterpolationController.h"
@@ -306,7 +307,7 @@ private slots:
     // Playing while the server is still working on the subtitle: a second is all it gets.
     QTRY_VERIFY_WITH_TIMEOUT(mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(),
                              2500);
-    QTRY_VERIFY_WITH_TIMEOUT(messages.join('\n').contains(QStringLiteral("字幕还在准备，好了会自动加载")), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(messages.join('\n').contains(WaitWords::subtitleComes()), 1000);
     QCOMPARE(server->answered.loadRelaxed(), 0);
     QCOMPARE(server->requests.loadRelaxed(), 1);
     QVERIFY(mpv.controller->getProperty("current-tracks/sub/id").metaType() ==
@@ -410,18 +411,19 @@ private slots:
     struct Told { qint64 at; QString title, detail; };
     QList<Told> told;
     connect(&mpv.player, &PlayerComponent::startSignChanged, this,
-            [&](const QString& title, const QString& detail) { told.append({clock.elapsed(), title, detail}); });
+            [&](const QVariantMap& said) { told.append({clock.elapsed(), said["title"].toString(), said["detail"].toString()}); });
     const auto playing = [&] { return mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(); };
 
     clock.start();
     mpv.player.expectPlayback(true);
     QTRY_COMPARE_WITH_TIMEOUT(int(told.size()), 1, 2000);
-    QCOMPARE(told[0].title, QStringLiteral("正在加载"));
+    QVERIFY(WaitWords::opening().contains(told[0].title));
     QVERIFY2(told[0].at >= 380, qPrintable(QString::number(told[0].at)));
     QVERIFY(told[0].detail.isEmpty());
     QVERIFY(mpv.player.load(url, {{"autoplay", true}}, {}, QVariant(), -1));
     QTRY_COMPARE_WITH_TIMEOUT(int(told.size()), 2, 5000);
-    QCOMPARE(told[1].detail, QStringLiteral("正在等服务器传来视频数据"));
+    QCOMPARE(told[1].title, told[0].title);
+    QCOMPARE(told[1].detail, WaitWords::server());
     QVERIFY2(told[1].at >= 2950, qPrintable(QString::number(told[1].at)));
     QVERIFY(!playing());
     QTRY_VERIFY_WITH_TIMEOUT(told.last().title.isEmpty(), 5000);
@@ -472,15 +474,15 @@ private slots:
   void mpvDrawsTheStartSign()
   {
     Mpv mpv;
-    for (const QString& title : {QStringLiteral("正在加载"), QString()})
-      for (const QString& detail : {QStringLiteral("正在读取视频数据"), QString()})
+    for (const QString& title : {WaitWords::opening().first(), QString()})
+      for (const QString& detail : {WaitWords::reading(), QString()})
       {
-        const QVariant answer = mpv.controller->command(StartSign::overlay(title, detail, 3));
+        const QVariant answer = mpv.controller->command(StartSign::overlay({0, title, QStringLiteral("2.0 MB/s"), detail}, 3));
         QVERIFY2(answer.metaType() != QMetaType::fromType<ErrorReturn>(), qPrintable(title + detail));
       }
     // Over a film the mouse's Back is mpv's and does nothing: it is not named.
-    const QString drawn = StartSign::overlay(QStringLiteral("正在加载"), QStringLiteral("正在读取视频数据"), 3).at(3);
-    QVERIFY(drawn.contains(QStringLiteral("按 Esc 可以离开")));
+    const QString drawn = StartSign::overlay({0, WaitWords::opening().first(), QString(), WaitWords::reading()}, 3).at(3);
+    QVERIFY(drawn.contains(WaitWords::leaveVideo()) && !drawn.contains(WaitWords::leavePage()));
   }
 
   // Neither RIFE nor frame generation begins by itself on a 4K picture; its
@@ -668,12 +670,13 @@ private slots:
     }
     Mpv mpv;
     QStringList titles;
-    connect(&mpv.player, &PlayerComponent::startSignChanged, this, [&](const QString& title) { titles.append(title); });
+    connect(&mpv.player, &PlayerComponent::startSignChanged, this, [&](const QVariantMap& said) { titles.append(said["title"].toString()); });
     QVERIFY(mpv.player.load(QUrl::fromLocalFile(song).toString(), {{"autoplay", true}}, {{"type", "music"}}, 1, -1));
     QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
     QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::None);
     mpv.player.expectPlayback(true);
-    QTRY_COMPARE_WITH_TIMEOUT(titles, QStringList{QStringLiteral("正在加载")}, 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(int(titles.size()), 1, 1000);
+    QVERIFY(WaitWords::opening().contains(titles.first()));
     // The page ends the song once it knows what to play.
     mpv.player.stop();
     QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);

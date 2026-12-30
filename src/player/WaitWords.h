@@ -1,0 +1,39 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+// What the player says while it waits, in 妹抖酱's voice: the same on every client. tests/fixtures/wait-words.json is the
+// one table of it, and test_start_black compares these with it. Errors, questions and settings are said plainly.
+namespace WaitWords
+{
+inline const QStringList& opening()
+{
+  static const QStringList lines{
+      QStringLiteral("妹抖酱正在全力烧烤~"),
+      QStringLiteral("影片马上出炉，妹抖酱先闻一下~"),
+      QStringLiteral("妹抖酱去搬影片啦，稍等一小下~"),
+      QStringLiteral("妹抖酱准备拉幕啦，偷偷数到三~"),
+      QStringLiteral("妹抖酱端着影片一路小跑~"),
+      QStringLiteral("妹抖酱偷尝了一颗爆米花，马上开演~"),
+  };
+  return lines;
+}
+
+// What is waited for, after some seconds.
+inline QString asked() { return QStringLiteral("服务器还没有回应，妹抖酱再去敲敲门~"); }
+inline QString server() { return QStringLiteral("妹抖酱正在哄服务器交出影片~"); }
+inline QString reading() { return QStringLiteral("影片来啦，让妹抖酱先帮你瞅一眼~"); }
+inline QString subtitle() { return QStringLiteral("妹抖酱正在摆字幕，摆得整整齐齐~"); }
+inline QString audio() { return QStringLiteral("妹抖酱正在试音，先偷听一小段~"); }
+inline QString display() { return QStringLiteral("妹抖酱正在给显示器换挡，黑一下别担心~"); }
+inline QString compiling() { return QStringLiteral("妹抖酱正在给补帧引擎生火~"); }
+inline QString engine() { return QStringLiteral("妹抖酱正在把补帧引擎推出来~"); }
+
+// The way out: over the pages, and over mpv's window, where the mouse is mpv's and its Back does nothing.
+inline QString leavePage() { return QStringLiteral("等不及的话，按 Esc 或返回就能开溜"); }
+inline QString leaveVideo() { return QStringLiteral("等不及的话，按 Esc 就能开溜"); }
+
+// The film plays already.
+inline QString subtitleComes() { return QStringLiteral("妹抖酱正在翻找字幕~"); }
+}

@@ -24,7 +24,8 @@
     const SERVER_PROBE_BYTES = 65536;
     const SERVER_PROBE_TIMEOUT_MS = 15000;
     const SERVER_PROBE_INTERVAL_MS = 20000;
-    const SLOW_NOTICE = '服务器传来的数据很慢，还在继续等视频打开';
+    // As every client says it (tests/fixtures/wait-words.json).
+    const SLOW_NOTICE = '影片送得很慢，请检查一下网络和服务器。可以再等等，或者按 Esc 就能开溜';
 
     // Asking for a transcode, a playlist or a live channel would start work on
     // the server, so only plain files are asked for.
@@ -729,7 +730,7 @@
                 // Another quality of what plays, or a file whose first picture is out:
                 // the page cannot be seen. Lasts until the next time the server is asked.
                 this._slowOsd = true;
-                player.showOsdText(`${SLOW_NOTICE}，按 Esc 不等了`, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
+                player.showOsdText(SLOW_NOTICE, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
                 return;
             }
             // On the desktop the page is black: what is awaited, how fast it comes and how to leave stands there already.
@@ -743,7 +744,8 @@
                 'padding:10px 10px 10px 18px;border-radius:12px;background:#141d2bee;border:1px solid #3a4b62;' +
                 'color:#e9eff8;font-size:14px;line-height:1.5;box-shadow:0 12px 40px #0008';
             const text = document.createElement('span');
-            text.textContent = SLOW_NOTICE;
+            // The button beside it is the way out.
+            text.textContent = SLOW_NOTICE.split('。')[0];
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '不等了';

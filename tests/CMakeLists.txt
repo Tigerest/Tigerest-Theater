@@ -262,7 +262,8 @@ qt_add_resources(test_start_black "test_start_black_resources"
         "${CMAKE_SOURCE_DIR}/resources/settings/settings_description.json")
 target_link_libraries(test_start_black jmp_core Qt6::Test)
 target_include_directories(test_start_black PRIVATE ${TEST_INCLUDE_DIRS})
-target_compile_definitions(test_start_black PRIVATE ${TEST_COMPILE_DEFS} LOADING_SIGN_QML="${CMAKE_SOURCE_DIR}/src/ui/LoadingSign.qml")
+target_compile_definitions(test_start_black PRIVATE ${TEST_COMPILE_DEFS} LOADING_SIGN_QML="${CMAKE_SOURCE_DIR}/src/ui/LoadingSign.qml"
+  WAIT_WORDS_JSON="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/wait-words.json")
 add_test(NAME test_start_black COMMAND test_start_black)
 set_tests_properties(test_start_black PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 

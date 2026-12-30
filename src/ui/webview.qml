@@ -502,9 +502,9 @@ Window
   Connections
   {
     target: components.player
-    function onStartSignChanged(title, detail)
+    function onStartSignChanged(said)
     {
-      loadingSign.tell(title, detail)
+      loadingSign.tell(said)
     }
     function onStartBlackChanged(black, ms)
     {

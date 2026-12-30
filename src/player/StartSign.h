@@ -5,6 +5,18 @@
 #include <QStringList>
 #include <QTimer>
 
+// One of WaitWords::opening(), how fast or how far, and what is waited for. Without a title nothing is said.
+struct StartWords
+{
+  int opening = 0;     // which line it is, for a picture that belongs to it
+  QString title, progress, detail;
+  bool operator==(const StartWords& other) const
+  {
+    return opening == other.opening && title == other.title && progress == other.progress && detail == other.detail;
+  }
+  bool operator!=(const StartWords& other) const { return !(*this == other); }
+};
+
 // What is said on screen between the click on a film and its first picture:
 // that it is loading and how fast, after a few seconds what it waits for, and
 // how to leave. The start goes on in black: src/ui/LoadingSign.qml draws both
@@ -46,13 +58,13 @@ public:
   // Another file: what it said until now is not about this one.
   void forgetSpeed();
 
-  // Empty while nothing is to be said.
-  QString title() const { return m_title; }
-  QString detail() const { return m_detail; }
+  // Its line is the same from the click to the picture, and the next one at the next start.
+  const StartWords& words() const { return m_words; }
+  static QString waitingFor(Stage stage);
   static QString speedText(qint64 bytesPerSecond);
 
   // As an osd-overlay command; `turn` moves the spinner on.
-  static QStringList overlay(const QString& title, const QString& detail, int turn);
+  static QStringList overlay(const StartWords& words, int turn);
 
 Q_SIGNALS:
   void changed();
@@ -64,7 +76,8 @@ private:
   Stage m_stage = Stage::None;
   QElapsedTimer m_since;
   QTimer m_next;
-  QString m_title, m_detail;
+  int m_opening;
+  StartWords m_words;
   int m_speedReadings = 0;
   qint64 m_speedLast = 0, m_speed = 0;
   QString m_speedShown;

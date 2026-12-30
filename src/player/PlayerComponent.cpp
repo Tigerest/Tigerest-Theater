@@ -61,6 +61,7 @@
 #include "SeekPreviews.h"
 #include "PageGround.h"
 #include "RangeNotice.h"
+#include "WaitWords.h"
 #include "utils/AddressFamilyRace.h"
 #include "input/InputComponent.h"
 #include <MpvController>
@@ -3522,7 +3523,7 @@ void PlayerComponent::beginStart(bool black, StartSign::Stage stage)
     m_startBlack = true;
     m_startBlackSince.start();
     if (m_startSignTurn.isActive() && m_mpv)
-      m_mpv->commandAsync(StartSign::overlay({}, {}, 0));
+      m_mpv->commandAsync(StartSign::overlay({}, 0));
     m_startSignTurn.stop();
     emit startBlackChanged(true, startMs(StartCloseMs));
   }
@@ -3600,37 +3601,38 @@ void PlayerComponent::endStart()
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::showStartSign()
 {
-  QString title = m_startSign->title(), detail = m_startSign->detail();
+  StartWords words = m_startSign->words();
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
   // The file is there and stands at its first picture.
-  if (m_startBlack && !title.isEmpty() && m_startSignLoaded && m_pictureOut && m_rifeStartup.waiting())
+  if (m_startBlack && !words.title.isEmpty() && m_startSignLoaded && m_pictureOut && m_rifeStartup.waiting())
   {
-    title = QStringLiteral("正在准备补帧");
-    detail.clear();
+    words.detail = WaitWords::engine();
+    words.progress.clear();
 #ifdef Q_OS_WIN
     if (m_vfgStart == VfgStart::None)
     {
-      const auto words = rife::preparationWords(m_windowsRifePlayback && m_windowsRifePlayback->preparingEngine(),
-                                                m_rifeStartup.elapsed(m_rifeClock.elapsed()));
-      title = words.title;
-      detail = words.progress;
+      const auto preparation = rife::preparationWords(m_windowsRifePlayback && m_windowsRifePlayback->preparingEngine(),
+                                                      m_rifeStartup.elapsed(m_rifeClock.elapsed()));
+      words.detail = preparation.title;
+      words.progress = preparation.progress;
     }
 #endif
     if (!m_rifeStartup.waitingToPlay())
-      detail += (detail.isEmpty() ? QString() : QStringLiteral(" · ")) + QStringLiteral("准备完成后保持暂停");
+      words.progress += (words.progress.isEmpty() ? QString() : QStringLiteral(" · ")) + QStringLiteral("准备完成后保持暂停");
   }
 #endif
-  if (m_startBlack || title.isEmpty())
+  if (m_startBlack || words.title.isEmpty())
   {
-    m_startCurtain->setSign(title, detail);
-    if (title != m_startTitle || detail != m_startDetail)
+    m_startCurtain->setSign(words);
+    if (words != m_startWords)
     {
-      m_startTitle = title;
-      m_startDetail = detail;
-      emit startSignChanged(title, detail);
+      m_startWords = words;
+      emit startSignChanged(words.title.isEmpty() ? QVariantMap()
+                                                  : QVariantMap{{"title", words.title}, {"progress", words.progress}, {"detail", words.detail},
+                                                                {"leave", WaitWords::leavePage()}, {"opening", words.opening}});
     }
   }
-  if (!m_startBlack && !title.isEmpty())
+  if (!m_startBlack && !words.title.isEmpty())
     m_startSignTurn.start();
   drawStartSign();
 }
@@ -3639,14 +3641,14 @@ void PlayerComponent::drawStartSign()
 {
   if (!m_startSignTurn.isActive() || !m_mpv)
     return;
-  bool shown = !m_startSign->title().isEmpty();
+  bool shown = !m_startSign->words().title.isEmpty();
   if (!shown)
     m_startSignTurn.stop();
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
   // That one covers the whole picture and says what it waits for.
   shown = shown && !m_rifeStartup.waiting();
 #endif
-  m_mpv->commandAsync(StartSign::overlay(shown ? m_startSign->title() : QString(), m_startSign->detail(), m_startSignTurns));
+  m_mpv->commandAsync(StartSign::overlay(shown ? m_startSign->words() : StartWords(), m_startSignTurns));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4340,9 +4342,9 @@ void PlayerComponent::tellStartNotices()
     if (add.stale || !add.late || add.told)
       continue;
     add.told = true;
-    const QString name = add.target == MediaType::Subtitle ? QStringLiteral("字幕") : QStringLiteral("音轨");
-    if (!waiting.contains(name))
-      waiting << name;
+    const QString words = add.target == MediaType::Subtitle ? WaitWords::subtitleComes() : WaitWords::audio();
+    if (!waiting.contains(words))
+      waiting << words;
   }
   if (waiting.isEmpty() && m_startNotices.isEmpty())
     return;
@@ -4350,9 +4352,7 @@ void PlayerComponent::tellStartNotices()
   m_startNoticeKept = m_startNotices.join(QLatin1Char('\n'));
   m_startNoticeSince.start();
   m_startNotices.clear();
-  QStringList lines{m_startNoticeKept};
-  if (!waiting.isEmpty())
-    lines.prepend(QStringLiteral("%1还在准备，好了会自动加载").arg(waiting.join(QStringLiteral("和"))));
+  QStringList lines = waiting + QStringList{m_startNoticeKept};
   lines.removeAll(QString());
   qInfo().noquote() << "Told at the first picture:" << lines.join(QStringLiteral(" / "));
   m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), lines.join(QLatin1Char('\n')),
