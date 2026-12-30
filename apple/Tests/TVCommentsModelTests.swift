@@ -40,6 +40,10 @@ private final class TVCommentsResponses: @unchecked Sendable {
     private var paths: [String] = []
     var failFirstDiscovery = false
     var failFirstSeries = false
+    var emptyOld = false, failFirstOld = false
+    var order = "Aired"
+    /// What the server knows of an item whose card came without its identity.
+    var items: [String: JSONValue] = [:]
     static let trustedID = "62526c3bf747439c99327ddec5fed4a8"
     func count(_ path: String) -> Int { lock.withLock { paths.filter { $0 == path }.count } }
     func respond(_ request: URLRequest) throws -> (Int, JSONValue) {
@@ -51,8 +55,9 @@ private final class TVCommentsResponses: @unchecked Sendable {
         }
         if path == "/Users/user/Items/series" {
             if failFirstSeries && count == 1 { throw URLError(.networkConnectionLost) }
-            return (200, try JSONValue(any: ["Id": "series", "Type": "Series", "ProviderIds": ["Tmdb": "123"], "DisplayOrder": "Aired"]))
+            return (200, try JSONValue(any: ["Id": "series", "Type": "Series", "ProviderIds": ["Tmdb": "123"], "DisplayOrder": order]))
         }
+        if let item = items[path] { return (200, item) }
         if path.hasSuffix("/auth/emby") {
             return (200, try JSONValue(any: ["data": ["accessToken": "fixture-access", "refreshToken": "fixture-refresh", "tokenType": "Bearer",
                 "expiresAt": "2099-01-01T00:00:00Z", "refreshExpiresAt": "2099-02-01T00:00:00Z", "author": ["id": "fixture", "name": "Fixture"]]]))
@@ -60,6 +65,8 @@ private final class TVCommentsResponses: @unchecked Sendable {
         if path.hasSuffix("/me") { return (200, try JSONValue(any: ["data": ["author": ["id": "fixture", "name": "Fixture"]]])) }
         if path.hasSuffix("/topics/resolve") { return (200, try JSONValue(any: ["data": ["id": "topic", "title": "Fixture topic"]])) }
         if path.hasSuffix("/topics/topic/comments") {
+            if path.contains("/v1/"), failFirstOld, count == 1 { throw URLError(.networkConnectionLost) }
+            if path.contains("/v1/"), emptyOld { return (200, try JSONValue(any: ["data": ["items": [], "nextCursor": NSNull()]])) }
             let paged = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "cursor" } == true
             return (200, try JSONValue(any: ["data": ["items": [["id": paged ? "second" : "first", "body": "Fixture comment", "state": "visible"]], "nextCursor": paged ? NSNull() : "next"]]))
         }
@@ -70,6 +77,7 @@ private final class TVCommentsResponses: @unchecked Sendable {
 
 @MainActor @Suite(.serialized) struct TVCommentsModelTests {
     private func model(_ fixture: TVCommentsResponses, trusted: Bool = true, item suppliedItem: JSONValue? = nil) throws -> (TVCommentsModel, URLSession) {
+        for item in [suppliedItem].compactMap({ $0 }) { fixture.items["/Users/user/Items/" + (item["Id"].string ?? "")] = fixture.items["/Users/user/Items/" + (item["Id"].string ?? "")] ?? item }
         let transport = TVCommentsFixture.session { try fixture.respond($0) }
         let session = EmbySession(serverURL: "https://comments-fixture.invalid", userID: "user", accessToken: "fixture-emby", deviceID: "fixture-tv", serverID: trusted ? TVCommentsResponses.trustedID : "foreign")
         let emby = try EmbyClient(session: session, urlSession: transport)
@@ -87,6 +95,76 @@ private final class TVCommentsResponses: @unchecked Sendable {
         }
         Issue.record("Comments operation did not finish")
     }
+    private func until(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<200 { if done() { return }; try await Task.sleep(for: .milliseconds(10)) }
+        Issue.record("Never: \(what)")
+    }
+
+    @Test func theOldDiscussionGetsATabOnlyWithSomethingInIt() async throws {
+        let fixture = TVCommentsResponses()
+        let (model, transport) = try model(fixture)
+        defer { model.close(); transport.invalidateAndCancel() }
+        #expect(!model.oldOffered)
+        model.start(); try await settled(model)
+        #expect(model.channel == .publicCommunity && model.hasLoadedComments)
+        try await until("old comments found") { model.oldOffered }
+        // Both names of the episode were asked for, and nobody was taken anywhere.
+        #expect(fixture.count("/community/v1/topics/topic/comments") == 2)
+        #expect(model.channel == .publicCommunity && model.scope == "episode" && !model.readOnly)
+        model.select(channel: .privateServer); try await settled(model)
+        #expect(model.readOnly && model.oldOffered && !model.canSend && model.status.isEmpty)
+
+        let empty = TVCommentsResponses(); empty.emptyOld = true
+        let (other, second) = try self.model(empty)
+        defer { other.close(); second.invalidateAndCancel() }
+        other.start(); try await settled(other)
+        try await until("the old discussion was looked at") { empty.count("/community/v1/topics/topic/comments") == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!other.oldOffered)
+        other.refresh(); try await settled(other); try await Task.sleep(for: .milliseconds(100))
+        #expect(empty.count("/community/v1/topics/topic/comments") == 2)
+    }
+
+    @Test func anOldDiscussionThatDidNotAnswerIsAskedAgain() async throws {
+        let fixture = TVCommentsResponses(); fixture.failFirstOld = true
+        let (model, transport) = try model(fixture)
+        defer { model.close(); transport.invalidateAndCancel() }
+        model.start(); try await settled(model)
+        try await until("the old discussion was asked") { fixture.count("/community/v1/topics/topic/comments") == 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        // Its failure is not the viewer's concern.
+        #expect(!model.oldOffered && model.hasLoadedComments && model.status.contains("身份发言"))
+        model.refresh(); try await settled(model)
+        try await until("old comments found") { model.oldOffered }
+    }
+
+    @Test func aWorkWithoutIdentityElsewhereIsAnAnswerAndNotAFailure() async throws {
+        let fixture = TVCommentsResponses()
+        let (model, transport) = try model(fixture, trusted: false, item: try unidentified())
+        defer { model.close(); transport.invalidateAndCancel() }
+        model.start(); try await settled(model)
+        #expect(!model.publicPossible && !model.canSend && !model.oldOffered && model.status.isEmpty && !model.loginRequired)
+        #expect(fixture.count("/community/v2/topics/resolve") == 0)
+    }
+
+    @Test func aCardWithoutIdentityIsAskedForOnTheServer() async throws {
+        let fixture = TVCommentsResponses()
+        fixture.items["/Users/user/Items/movie"] = try JSONValue(any: ["Id": "movie", "Type": "Movie", "Name": "Fixture movie", "ProviderIds": ["Tmdb": "9"]])
+        let (model, transport) = try model(fixture, item: try unidentified())
+        defer { model.close(); transport.invalidateAndCancel() }
+        model.start(); try await settled(model)
+        #expect(model.publicPossible && model.channel == .publicCommunity && model.hasLoadedComments)
+        #expect(fixture.count("/Users/user/Items/movie") == 1)
+    }
+
+    @Test func anEpisodeWithoutACommonNumberIsTalkedAboutUnderItsWork() async throws {
+        let fixture = TVCommentsResponses(); fixture.order = "DVD"; fixture.emptyOld = true
+        let (model, transport) = try model(fixture)
+        defer { model.close(); transport.invalidateAndCancel() }
+        #expect(model.episodeOffered)
+        model.start(); try await settled(model)
+        #expect(model.publicPossible && model.scope == "work" && !model.episodeOffered && model.hasLoadedComments)
+    }
 
     @Test func refreshRecoversDiscoveryAndPublicDefault() async throws {
         let fixture = TVCommentsResponses(); fixture.failFirstDiscovery = true
@@ -103,7 +181,6 @@ private final class TVCommentsResponses: @unchecked Sendable {
         #expect(model.comments.first?["id"].string == "first")
         #expect(fixture.count("/community/v2/capabilities") == 2)
         #expect(fixture.count("/community/v2/topics/topic/comments") == 1)
-        #expect(fixture.count("/community/v1/topics/topic/comments") == 0)
     }
 
     @Test func anItemWithoutIdentityOpensItsDedicatedDiscussionReadOnly() async throws {
@@ -116,6 +193,7 @@ private final class TVCommentsResponses: @unchecked Sendable {
         model.draft = "Cannot be sent"
         #expect(model.readOnly)
         #expect(!model.canSend)
+        #expect(!model.publicPossible && !model.oldOffered)
         #expect(fixture.count("/community/v1/topics/topic/comments") == 1)
         #expect(fixture.count("/community/v2/topics/topic/comments") == 0)
     }
