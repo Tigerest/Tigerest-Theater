@@ -604,6 +604,8 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "osd-dimensions", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "image-subs-hdr-peak", MPV_FORMAT_STRING);
 #ifdef Q_OS_MAC
+  mpv_observe_property(m_mpv->mpv(), 0, "vid", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "current-tracks/video/albumart", MPV_FORMAT_FLAG);
   // Where the video is while a page of uosc is open, for the notice of reportDynamicRange().
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/stage/rect", MPV_FORMAT_NODE);
 #endif
@@ -2246,7 +2248,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
             "scripts","load-scripts","video-out-params","aid","sid",
             "audio-params","audio-device","audio-device-list","current-ao","gpu-api",
             "vo","fullscreen","playback-time","audio-pts","audio-delay","duration","avsync","speed","display-fps","video-sync",
-            "mistimed-frame-count"};
+            "mistimed-frame-count","vid","current-tracks/video/albumart"};
         if(watched.contains(prop->name)) {
           QVariant value;
           switch(prop->format) {
@@ -3151,10 +3153,13 @@ void PlayerComponent::releaseInterpolationResumePrime()
 #endif
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
 // mpv gives "no" back as a boolean, not as the word it was set with.
+static bool noTrack(const QVariant& track)
+{
+  return track.typeId()==QMetaType::Bool?!track.toBool():track.toString()=="no";
+}
 bool PlayerComponent::playsNoPicture() const
 {
-  const QVariant track=m_mpv->getProperty("vid");
-  return track.typeId()==QMetaType::Bool?!track.toBool():track.toString()=="no";
+  return noTrack(m_mpv->getProperty("vid"));
 }
 void PlayerComponent::beginInterpolationItem()
 {
@@ -3254,6 +3259,11 @@ void PlayerComponent::pollInterpolation()
   // Render API also reports provisional color metadata during a replacement;
   // wait for its first ready frame before fixing this item's source identity.
   if(!m_rife||!m_mpv||!m_rifeAccess||!m_inPlayback||!m_nativeVideoReady)return;
+#ifdef Q_OS_MAC
+  // Sound without a picture has nothing to wait for, and the cover of a song stands still.
+  if(m_rifeStartup.waiting()&&(noTrack(m_rifeAccess->value("vid"))||m_rifeAccess->value("current-tracks/video/albumart").toBool()))
+    finishInterpolationStartup();
+#endif
   // Property-change events are delivered by libmpv without waiting for its
   // core. The timer must never use mpv_get_property or mpv_command while
   // macvk can be waiting for this same Cocoa main thread to remove its VO.
