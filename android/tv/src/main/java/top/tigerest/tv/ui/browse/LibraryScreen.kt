@@ -49,8 +49,8 @@ internal class LibraryScreen(host: Host, private val library: JSONObject) : List
     }
 }
 
-/** What a folder, a collection or a playlist holds; folders in it open the same way. */
-internal class FolderScreen(host: Host, folder: JSONObject) : ListedScreen(host, null, folder, ServerLibrary(folder, true, host::server))
+/** What a folder, a collection or a playlist holds, by name until another order is chosen; folders in it open the same way. */
+internal class FolderScreen(host: Host, folder: JSONObject) : ListedScreen(host, null, folder, ServerLibrary(folder, true, host::server), LibrarySort.NAME)
 
 /** Everything marked as a favorite, an episode under its series as on the home page. */
 internal class FavoritesScreen(host: Host) : ListedScreen(host, null, HomeSummary.FAVORITES.library, LocalLibrary("部") {
@@ -157,7 +157,7 @@ internal abstract class ListedScreen(host: Host, library: JSONObject?, private v
     override fun hidden() { super.hidden(); marks.shown(false); wall.active(false) }
     override fun background(on: Boolean) { if (!on) revisit() }
     /** Back from a search shows the library again. */
-    override fun back(): Boolean { if (wall.query.value.search.isEmpty()) return false; wall.search(""); return true }
+    override fun back(): Boolean { if (wall.query.value.search.isEmpty()) return false; search.text.clear(); wall.search(""); return true }
 
     private companion object { /** The server has to have taken in what was just reported to it. */ const val SETTLE = 1200L }
 }
