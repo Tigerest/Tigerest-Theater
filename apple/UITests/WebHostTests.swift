@@ -521,7 +521,7 @@ extension WebHostTests {
         let picture = app.descendants(matching: .any)["playerVideo"], sign = app.descendants(matching: .any)["player.waiting"]
         Thread.sleep(forTimeInterval: 45)
         XCTAssertTrue(sign.exists, "45 秒时还在等：" + app.debugDescription)
-        XCTAssertTrue(sign.label.contains("退出"), "要说怎么离开：" + sign.label)
+        XCTAssertTrue(sign.label.contains("或者返回后重试"), "要说怎么离开：" + sign.label)
         XCTAssertEqual(app.alerts.count, 0)
         keep(app, "慢服务器-等待中")
         // (The tree lists the picture under the black as well.)
