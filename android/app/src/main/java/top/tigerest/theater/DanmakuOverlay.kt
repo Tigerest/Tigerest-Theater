@@ -81,10 +81,11 @@ class DanmakuOverlay(context: Context,private val settings: SettingsStore,privat
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) { rebuild() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); Choreographer.getInstance().postFrameCallback(this) }
     override fun onDetachedFromWindow() { Choreographer.getInstance().removeFrameCallback(this); super.onDetachedFromWindow() }
-    override fun doFrame(frameTimeNanos: Long) { if(isAttachedToWindow){ frameTime = frameTimeNanos; if(isShown && player.state.active && settings.bool("mpv","enableDanmaku")) invalidate(); Choreographer.getInstance().postFrameCallback(this) } }
+    override fun doFrame(frameTimeNanos: Long) { if(isAttachedToWindow){ frameTime = frameTimeNanos; if(isShown && player.state.active && !player.state.opening && settings.bool("mpv","enableDanmaku")) invalidate(); Choreographer.getInstance().postFrameCallback(this) } }
     override fun onDraw(canvas: Canvas) {
         if(!settings.bool("mpv","enableDanmaku")) return
-        val position = player.danmakuPosition(if(frameTime>0) frameTime else System.nanoTime()); var count = 0; var scrolling = false
+        // Until the picture is there nothing moves, and mpv answers only once its decoder is open: every key would wait for that.
+        val position = if(player.state.opening) renderedPosition else player.danmakuPosition(if(frameTime>0) frameTime else System.nanoTime()); var count = 0; var scrolling = false
         paint.alpha = (settings.number("danmaku","opacity")*255).toInt().coerceIn(0,255)
         var lo = 0; var hi = glyphs.size
         val oldest = position-maxOf(duration,5.0)
