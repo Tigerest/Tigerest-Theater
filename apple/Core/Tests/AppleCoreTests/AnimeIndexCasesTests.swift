@@ -312,6 +312,47 @@ private func report(_ problems: [String], of total: Int) {
         report(problems, of: checked)
     }
 
+    /// Every order both ways, by the cases all clients are held to (tests/fixtures/anime-index/make.cjs).
+    @Test func ordersInBothDirections() throws {
+        let file = URL(fileURLWithPath: #filePath).appending(path: "../../../../../tests/fixtures/anime-index/sort-directions.json").standardizedFileURL
+        // The table writes a TMDB id with a letter before it; the client takes only the digits of one.
+        let text = try String(contentsOf: file, encoding: .utf8).replacing(#/"[tm](\d+)"/#) { "\"\($0.output.1)\"" }
+        let root = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), works = AnimeMetadataClient.works(root["works"])
+        let libraries: [AnimeLibrary] = (root["libraries"].array ?? []).map { one in
+            AnimeLibrary(id: one["view"]["id"].string ?? "", name: one["view"]["name"].string ?? "", type: one["view"]["type"].string ?? "", lists: decoded(one["lists"]))
+        }
+        let indexes = (root["indexes"].array ?? []).map { plan in
+            AnimeIndex(library: libraries[Int(plan["library"].number ?? 0)], works: plan["works"].bool == true ? works : nil,
+                       clock: AnimeClock(now: root["now"].number ?? 0, local: AnimeClock.zoneTime(TimeZone(identifier: plan["zone"].string ?? "")!)))
+        }
+        var problems: [String] = [], checked = 0
+        for (at, one) in (root["queries"].array ?? []).enumerated() {
+            let index = indexes[Int(one["index"].number ?? 0)], chosen = selection(one["selection"])
+            // The other way round to begin with: equal keys are put in order, not left as they came.
+            let list = Array(index.query(chosen).list.reversed())
+            for (rule, expected) in (one["sorts"].object ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let name = "queries[\(at)] \(shown(one["selection"])) by \(rule)", own = expected["own"].string ?? ""
+                if AnimeIndex.direction(of: rule).rawValue != own { problems.append("\(name): its own way is \(own)") }
+                for direction in SortDirection.allCases {
+                    checked += 1
+                    let sorted = index.sorted(list, by: rule, selection: chosen, direction: direction)
+                    let found: JSONValue = rule == "premiere"
+                        ? .array(sorted.map { .array([.string(index.cards[$0.card].id), .string($0.premiere), .string(AnimeIndex.group(of: $0.premiere))]) })
+                        : texts(sorted.map { index.cards[$0.card].id })
+                    if let where_ = difference(expected[direction == .own ? own : direction.rawValue], found, name + " " + direction.rawValue) { problems.append(where_) }
+                }
+            }
+        }
+        #expect(indexes.count == 4 && indexes.filter(\.enriched).count == 2 && checked == 198)
+        report(problems, of: checked)
+    }
+
+    @Test func whichWayAnOrderRuns() {
+        #expect(AnimeIndex.sorts.map { AnimeIndex.direction(of: $0.value) } == [.descending, .descending, .ascending, .descending, .descending, .descending, .descending, .ascending])
+        #expect(AnimeIndex.direction(of: "rank", .descending) == .descending && AnimeIndex.direction(of: "recent", .ascending) == .ascending)
+        #expect(SortDirection.descending.kept(descending: true) == .own && SortDirection.ascending.kept(descending: true) == .ascending && SortDirection.own.kept(descending: false) == .own)
+    }
+
     @Test func whatACardShows() {
         var problems: [String] = [], checked = 0
         for (at, one) in (root["queries"].array ?? []).enumerated() {
