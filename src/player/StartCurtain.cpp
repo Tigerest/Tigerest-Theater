@@ -115,7 +115,6 @@ void StartCurtain::setSign(const QString& title, const QString& detail)
   m_title = title;
   m_detail = detail;
   m_wordsPicture = {};
-  m_words = -1;
   step();
 }
 
@@ -126,7 +125,6 @@ void StartCurtain::setPlace(const QSize& window, double unit)
   m_window = window;
   m_unit = unit;
   m_wordsPicture = {};
-  m_words = -1;
   step();
 }
 
@@ -197,14 +195,15 @@ void StartCurtain::drawBlack()
 void StartCurtain::drawWords()
 {
   const int strength = qRound(255 * signStrength());
-  if (strength == m_words)
-    return;
   if (!strength)
   {
-    if (std::exchange(m_words, -1) > 0)
+    if (std::exchange(m_words, -1) >= 0)
       remove(WordsId);
     return;
   }
+  // Other words, or another size of the window, are drawn whatever is there now.
+  if (strength == m_words && !m_wordsPicture.isNull())
+    return;
   if (m_wordsPicture.isNull())
   {
     // As in LoadingSign.qml: the line, and what is waited for beneath it.

@@ -37,7 +37,7 @@ void StartSign::enter(Stage stage)
   if (!ran)
     m_since.start();
   m_stage = stage;
-  if (!running())
+  if (ran != running())
     forgetSpeed();
   // First, so that what is said can go together with the black it stands on.
   if (ran != running())
@@ -47,6 +47,9 @@ void StartSign::enter(Stage stage)
 
 void StartSign::readSpeed(qint64 told)
 {
+  // mpv goes on telling it for as long as the film plays.
+  if (!running())
+    return;
   // mpv measures once a second and tells the mean of the last two seconds; its first word is about hardly any time, and
   // counts as one of the two (0.4, 1.4, 2.0 at a server that sends 2.0 MB/s).
   const qint64 last = qMax<qint64>(0, 2 * told - m_speedLast);

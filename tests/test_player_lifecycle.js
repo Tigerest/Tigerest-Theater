@@ -1355,6 +1355,7 @@ async function main() {
     player.startLeft = new Signal();
     player.startBlackChanged = new Signal();
     const desktop = new Player(parts);
+    assert.deepStrictEqual([player.startBlackChanged.handlers.size, waits.length], [1, 0], 'a local file begins without a word of the page, and Back went to the page beneath its black');
     const request = (state, by = desktop) => heard.playbackrequest({}, by, state);
     request({NowPlayingItem: {MediaType: 'Audio'}});
     request({NowPlayingItem: {Id: '8', MediaType: 'Video'}, IsBackgroundPlayback: true});
@@ -1428,17 +1429,37 @@ async function main() {
     await leaving.play({...fullscreen, item: {...options.item, Id: '9'}});
     assert.strictEqual(loaded.length, ++begun);
     await leaving.stop(false);
-    // Left at the moment the address goes to mpv.
+    // Left when the address is on its way to mpv: that one is stopped there.
     ask('8');
-    const last = leaving.play(fullscreen), stops = nativeStops;
+    await leaving.play(fullscreen);
+    const stops = nativeStops;
     player.startLeft.emit();
-    await last;
     assert.strictEqual(nativeStops, stops + 1);
     begun = loaded.length;
     await leaving.stop(false);
     ask('8');
     await leaving.play(fullscreen);
     assert.strictEqual(loaded.length, begun + 1, 'the next film was taken for the one that was left');
+    await leaving.stop(false);
+    // Left while the film before is still being closed (it takes long on the Mac): there is nothing to stop yet, and nothing begins later.
+    ask('8');
+    let closed;
+    leaving._nativeStopPromise = new Promise(resolve => { closed = resolve; });
+    begun = loaded.length;
+    told.length = 0;
+    const held = leaving.play(fullscreen), stopped = nativeStops;
+    await settle();
+    player.startLeft.emit();
+    closed();
+    await held;
+    await fireNextTimer();
+    assert.deepStrictEqual([loaded.length, nativeStops, told.filter(one => one[0] === 'stopped').length], [begun, stopped, 1], 'a film that was left while the one before closed began');
+    // What the viewer left came to nothing, and the page said so. Jellyfin's own page starts the next one without a word before play().
+    TigerestStart.click();
+    player.startLeft.emit();
+    TigerestStart.tell(false);
+    await leaving.play({...fullscreen, item: {...options.item, Id: '9'}});
+    assert.strictEqual(loaded.length, begun + 1, 'a film was declined for one that never came');
     await leaving.stop(true);
 
     // A button of a remote is for the black, the one that ended it too; with the picture there the page has it again.

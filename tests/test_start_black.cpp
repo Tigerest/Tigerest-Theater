@@ -4,7 +4,9 @@
 #include <QtEndian>
 #include <QTcpSocket>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <MpvController>
@@ -133,6 +135,9 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1200);
     sign.end();
     QCOMPARE(sign.title(), QString());
+    // mpv tells it while the film plays, too. That is not how fast the next one comes.
+    for (int i = 0; i < 3; ++i)
+      sign.readSpeed(5000000);
     sign.enter(StartSign::Stage::Server);
     QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1000);
   }
@@ -182,6 +187,27 @@ private slots:
     curtain.m_step.stop();
     QTRY_VERIFY_WITH_TIMEOUT(shown.nothing(), 1200);
 
+    // The window gets another size after the words have gone, and before that was drawn: they do not stay over the film.
+    curtain.close(0);
+    curtain.setSign(QStringLiteral("正在加载"), QString());
+    QTRY_VERIFY_WITH_TIMEOUT(shown.words, 200);
+    QTest::qWait(StartCurtain::SignMs);
+    curtain.open(400);
+    QThread::msleep(StartCurtain::SignMs + 50);
+    curtain.setPlace(QSize(2560, 1440), 2);
+    QVERIFY(!shown.words);
+    QTRY_VERIFY_WITH_TIMEOUT(shown.nothing(), 700);
+    // The next film is chosen while the picture comes: it has said nothing yet.
+    curtain.close(0);
+    curtain.setSign(QStringLiteral("正在加载"), QString());
+    QTest::qWait(StartCurtain::SignMs + 50);
+    curtain.open(400);
+    QTest::qWait(50);
+    QVERIFY(shown.words);
+    curtain.close(400);
+    curtain.setSign(QString(), QString());
+    QVERIFY(!shown.words && !shown.spinner && shown.black > 0);
+
     // At once.
     curtain.close(0);
     curtain.setSign(QStringLiteral("正在加载"), QStringLiteral("正在等服务器传来视频数据"));
@@ -206,10 +232,15 @@ private slots:
     sign->setSize(QSizeF(1280, 720));
     const auto* black = sign->findChild<QQuickItem*>("startBlack");
     QVERIFY(black && !black->isVisible() && !sign->isVisible());
+    // What takes the keyboard is there by then (onStartWaitsChanged in webview.qml).
+    QQmlExpression look(qmlContext(sign), sign, QStringLiteral("startingChanged.connect(function() { if (starting) objectName = visible ? 'there' : 'nowhere' })"));
+    look.evaluate();
+    QVERIFY2(!look.hasError(), qPrintable(look.error().toString()));
     const auto start = [&](bool on, int ms) { QMetaObject::invokeMethod(sign, "start", Q_ARG(QVariant, on), Q_ARG(QVariant, ms)); };
     const auto cover = [&](bool film, int ms) { QMetaObject::invokeMethod(sign, "cover", Q_ARG(QVariant, film), Q_ARG(QVariant, ms)); };
     start(true, 100);
     QVERIFY(black->isVisible());
+    QCOMPARE(sign->objectName(), QStringLiteral("there"));
     QTRY_COMPARE_WITH_TIMEOUT(black->opacity(), 1.0, 700);
     // The film covers the pages: they stay black under it, and come back at its end.
     cover(true, 0);
@@ -276,7 +307,25 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
     mpv.player.stop();
     QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    // Nor at its end: the page is being read.
+    QVERIFY(mpv.load(QUrl::fromLocalFile(other).toString(), {{"background", true}}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
     QCOMPARE(int(mpv.pages.size()), told);
+    // A film chosen while that plays starts at the click, and what the page begins and ends meanwhile lets no light in.
+    QVERIFY(mpv.load(file(), {{"background", true}}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    mpv.player.expectPlayback(true);
+    QVERIFY(int(mpv.pages.size()) == told + 1 && mpv.pages.last().first);
+    QVERIFY(mpv.load(QUrl::fromLocalFile(other).toString(), {{"background", true}}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QTest::qWait(50);
+    QCOMPARE(int(mpv.pages.size()), told + 1);
+    QVERIFY(mpv.load(file(), named("3")));
+    QCOMPARE(int(mpv.pages.size()), told + 1);
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
   }
 
   // The page asked for it: black from there on, and the way back is open at every moment.
@@ -344,9 +393,12 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
     mpv.player.beginStart(true, StartSign::Stage::Reading);
     mpv.player.m_startSignLoaded = true;
+    mpv.player.m_pictureOut = false;
     mpv.player.closeCurtain();
     QVERIFY(!mpv.over());
     QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+    // It opened on a film, and not as over one that came to nothing.
+    QCOMPARE(mpv.pages.last().second, mpv.player.startMs(400));
 
     // A film that is stopped before its picture, and one that takes the place of another before that.
     QVERIFY(mpv.load(file(), named("6")));
@@ -473,7 +525,11 @@ private slots:
     mpv.player.m_preloadedResume = [] {};
     mpv.player.resumePreloadedHook();
     QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::Reading);
+    // Nor of one that the viewer has left: nothing would end that start any more.
     mpv.player.m_startSign->end();
+    mpv.player.m_preloadedResume = [] {};
+    mpv.player.resumePreloadedHook();
+    QVERIFY(mpv.over());
   }
 
   // Several files put in the list at once: each has its own size and name when its turn comes.

@@ -199,7 +199,11 @@ PlayerComponent::PlayerComponent(QObject* parent)
   });
   m_startGuard.setSingleShot(true);
   m_startGuard.setInterval(1500);
-  connect(&m_startGuard, &QTimer::timeout, m_startSign, &StartSign::end);
+  connect(&m_startGuard, &QTimer::timeout, this, [this] {
+    // It plays: whatever was not said, this is a film and no start that came to nothing.
+    m_pictureOut = m_inPlayback;
+    m_startSign->end();
+  });
   m_startLinger.setSingleShot(true);
   m_startLinger.setInterval(300);
   connect(&m_startLinger, &QTimer::timeout, this, [this] {
@@ -376,6 +380,8 @@ bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
   snapshot.command=command;
   const auto entryId=m_windowsCurrentEntryId;
   m_windowsRifeReloaded=true;
+  // A start that is still black stays so until the picture of the second try: this one's is gone.
+  m_pictureOut=false;
   if(m_windowsRifePlayback)m_windowsRifePlayback->endItem(); // asynchronous owned-filter cleanup
   m_rifeStartup.cancel();publishInterpolationPause();
   const auto generation=++m_windowsPlaybackGeneration;
@@ -387,6 +393,8 @@ bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
       m_windowsReplacementTargetEntryId=-1;
       m_replacementPending=false;m_inPlayback=false;m_windowVisible=false;
       m_playbackError=QStringLiteral("补帧滤镜失败，恢复原帧播放失败");
+      // Its END_FILE has gone by.
+      m_startSign->end();m_startCurtain->setSeen(false);
       emit windowVisible(false);updatePlaybackState();
     };
     const auto playlist=m_mpv->getProperty("playlist").toList();
@@ -1263,10 +1271,12 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   command << fileOptions;
 
-  m_filmAsked = false;
   m_localPlayback = localPlayback;
-  m_songPlays = metadata["type"] == "music";
-  if (!m_songPlays && !metadata["background"].toBool() && next)
+  m_songPlays = metadata["type"] == "music" || metadata["background"].toBool();
+  // The song of a page may come after the viewer has asked for a film there.
+  if (!m_songPlays)
+    m_filmAsked = false;
+  if (!m_songPlays && next)
   {
     m_startSignLoaded = false;
     beginStart(!anotherStream, localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
@@ -2015,13 +2025,14 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       }
       m_startGuard.stop();
       // The next film may have been asked for while this one played, or while
-      // a song did: then it is being told already, and goes on.
-      if (!std::exchange(m_filmAsked, false))
-        m_startSign->end();
-      else if (m_startSign->stage() != StartSign::Stage::Asked)
+      // a song did: then it is being told already, and goes on. A question
+      // that has had no answer for long is about nothing that comes now.
+      const bool asked = std::exchange(m_filmAsked, false) && m_filmAskedSince.elapsed() < StartSign::AskedLimitMs;
+      if (m_startSign->stage() != StartSign::Stage::Asked)
       {
         m_startSign->end();
-        expectPlayback(true);
+        if (asked)
+          expectPlayback(true);
       }
       m_startDark = m_startDark && m_startSign->running();
       m_startCurtain->drop();
@@ -2613,7 +2624,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         auto resume = [=] {
           qInfo() << "resuming loading";
           if (m_startSign->stage() == StartSign::Stage::Display)
-            m_startSign->enter(m_localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
+            startStage(m_localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
           m_mpv->commandAsync(QStringList() << "hook-ack" << resumeId);
         };
         const bool rangeSwitched = switchDisplayDynamicRange();
@@ -2627,8 +2638,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           int pause = rateSwitched ? SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "refreshrate.delay").toInt() * 1000
                                    : HdrSwitchDelayMs;
           qInfo() << "waiting" << pause << "msec after display mode switch before loading";
-          if (m_startSignLoaded)
-            m_startSign->enter(StartSign::Stage::Display);
+          startStage(StartSign::Stage::Display);
           QTimer::singleShot(pause, resume);
         }
         else
@@ -2661,7 +2671,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         auto resume = [=] {
           qInfo() << "resuming loading";
           if (m_startSign->stage() == StartSign::Stage::Display)
-            m_startSign->enter(m_localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
+            startStage(m_localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
           mpv_hook_continue(m_mpv->mpv(), id);
         };
         const bool rangeSwitched = switchDisplayDynamicRange();
@@ -2675,8 +2685,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           int pause = rateSwitched ? SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "refreshrate.delay").toInt() * 1000
                                    : HdrSwitchDelayMs;
           qInfo() << "waiting" << pause << "msec after display mode switch before loading";
-          if (m_startSignLoaded)
-            m_startSign->enter(StartSign::Stage::Display);
+          startStage(StartSign::Stage::Display);
           QTimer::singleShot(pause, resume);
         }
         else
@@ -3459,6 +3468,7 @@ void PlayerComponent::expectPlayback(bool coming)
   // While a film plays, its end is not in sight yet. The theme song of a page
   // covers nothing.
   m_filmAsked = coming && m_inPlayback;
+  m_filmAskedSince.start();
   if (coming && (!m_inPlayback || m_songPlays) && !m_startSign->running())
   {
     m_startSignLoaded = false;
@@ -3519,6 +3529,12 @@ void PlayerComponent::beginStart(bool black, StartSign::Stage stage)
   else if (began)
     m_startBlack = false;
   m_startSign->enter(stage);
+}
+
+void PlayerComponent::startStage(StartSign::Stage stage)
+{
+  if (m_startSignLoaded && m_startSign->loading())
+    m_startSign->enter(stage);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4288,8 +4304,7 @@ void PlayerComponent::holdPreloadedHook(std::function<void()> resume)
     return;
   const bool sound = std::any_of(m_pendingStreamAdds.cbegin(), m_pendingStreamAdds.cend(),
                                  [](const PendingStreamAdd& add) { return !add.stale && add.target == MediaType::Audio; });
-  if (m_startSignLoaded)
-    m_startSign->enter(sound ? StartSign::Stage::Audio : StartSign::Stage::Subtitle);
+  startStage(sound ? StartSign::Stage::Audio : StartSign::Stage::Subtitle);
   QTimer::singleShot(m_subtitleWaitMs, this, [this, hold] { startWithoutPendingStreams(hold, MediaType::Subtitle); });
   QTimer::singleShot(m_soundWaitMs, this, [this, hold] { startWithoutPendingStreams(hold, MediaType::Audio); });
 }
@@ -4409,9 +4424,7 @@ void PlayerComponent::resumePreloadedHook()
     return;
   auto resume = std::move(m_preloadedResume);
   m_preloadedResume = nullptr;
-  // Its film may have been replaced while the server was asked for a subtitle.
-  if (m_startSignLoaded)
-    m_startSign->enter(StartSign::Stage::Reading);
+  startStage(StartSign::Stage::Reading);
 #ifdef Q_OS_WIN
   if(m_windowsRifeReloaded) {
     if(m_windowsCurrentLoad.restoreAudioId.isValid())m_mpv->setProperty("aid",m_windowsCurrentLoad.restoreAudioId);

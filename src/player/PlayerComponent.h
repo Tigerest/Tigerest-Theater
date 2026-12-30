@@ -821,12 +821,15 @@ private:
   uint32_t m_curtainSerial = 0;
   int startMs(int ms) const;
   void beginStart(bool black, StartSign::Stage stage);
+  // How far mpv is with the film whose start is still going on. It may have ended, or be about another one.
+  void startStage(StartSign::Stage stage);
   void closeCurtain();
   void placeCurtain();
   void pictureOut();
   void endStart();
   bool m_filmAsked = false;           // asked for while something else plays
-  bool m_songPlays = false;           // that is no film
+  QElapsedTimer m_filmAskedSince;
+  bool m_songPlays = false;           // that is no film: a song, or what moves behind a page
   bool m_localPlayback = false;
   QTimer m_startSignTurn;
   int m_startSignTurns = 0;

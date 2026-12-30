@@ -18,8 +18,9 @@ FocusScope
 
   // The start of a film, as PlayerComponent tells it.
   function start(black, ms) {
+    // First, so that it is there when it is given the keyboard.
+    ground.fade(black || covered ? 1 : 0, ms)
     starting = black
-    ground.fade(starting || covered ? 1 : 0, ms)
   }
   // Whether a film covers the pages whole.
   function cover(film, ms) {
