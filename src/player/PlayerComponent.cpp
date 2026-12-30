@@ -1760,8 +1760,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #ifdef Q_OS_WIN
     if (event->error < 0 && key == QStringLiteral("vfg"))
     {
-      m_proVfgMode = -1;
-      publishVfg();
+      vfgFailed(QString::fromUtf8(mpv_error_string(event->error)));
+      return;
     }
 #endif
     if (event->error < 0 && !key.isEmpty())
@@ -2399,6 +2399,17 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
             m_rife->bypassCurrentItem("filter-error");
         });
       }
+      // The same of frame generation, which mpv took in before its script had run once.
+      if (m_proVfgMode >= 0 && !(m_rife && m_rife->ownsFilter()) && msg->log_level <= MPV_LOG_LEVEL_ERROR &&
+          (strncmp(msg->text, "Disabling filter vapoursynth", 28) == 0 || strncmp(msg->text, "Disabling filter tigerest-vfg", 29) == 0 ||
+           (strcmp(msg->prefix, "vapoursynth") == 0 && strncmp(msg->text, "Filter error at frame ", 22) == 0)))
+      {
+        const auto generation = m_windowsPlaybackGeneration;
+        QTimer::singleShot(0, this, [this, generation] {
+          if (generation == m_windowsPlaybackGeneration && m_inPlayback)
+            vfgFailed(QStringLiteral("滤镜没能运行，详情见客户端日志"));
+        });
+      }
 #endif
       // mpv warns once per file or seek without saying which side drifted.
       // Record the numbers then and a little later: a start-up jump settles,
@@ -3007,6 +3018,17 @@ void PlayerComponent::watchFrameGeneration()
   proSetVfg(-1,0);
   m_vfgGaveUpAt=m_rifeClock.elapsed();
   m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),QStringLiteral("显卡跟不上，已关闭补帧"),QStringLiteral("6000")});
+}
+// mpv answers the wish for it at once; whether it runs shows only with the next picture.
+void PlayerComponent::vfgFailed(const QString& reason)
+{
+  if(m_proVfgMode<0)return;
+  qWarning().noquote()<<"Frame generation failed:"<<reason;
+  proSetVfg(-1,0);
+  emit proSetFailed(QStringLiteral("vfg"),reason);
+  if(!m_proMode)
+    m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),
+        QStringLiteral("NVIDIA 帧生成没能启动，这个视频按原来的帧率播放"),QStringLiteral("6000")});
 }
 void PlayerComponent::publishVfg()
 {

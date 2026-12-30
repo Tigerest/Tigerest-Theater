@@ -904,6 +904,7 @@ private:
   // For the player's own menus: user-data/tigerest/vfg {available, mode, factor}.
   bool m_vfgOffered = false;
   void publishVfg();
+  void vfgFailed(const QString& reason);
   // The factor asked for (0 follows the target frame rate) and the one in use.
   double m_proVfgFactor = 0;
   double m_proVfgEffectiveFactor = 0;

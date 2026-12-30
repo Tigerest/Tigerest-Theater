@@ -592,6 +592,42 @@ private slots:
 #endif
   }
 
+  // mpv takes the filter in and finds out with the next picture that its script cannot run. The viewer, who was told that
+  // it is on, is told that too, in professional mode by the page.
+  void frameGenerationThatFailsIsTold()
+  {
+#ifdef Q_OS_WIN
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    QSignalSpy failed(&mpv.player, &PlayerComponent::proSetFailed);
+    const auto filters = [&] { return mpv.controller->getProperty("vf").toList().size(); };
+    const QString script = profile.filePath("broken.vpy");
+    QFile file(script);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("raise RuntimeError('no effect here')\n");
+    file.close();
+    mpv.player.m_proVfgMode = 1;
+    const QVariant taken = mpv.controller->command(QStringList{"vf", "add", "@tigerest-vfg:vapoursynth=file=%" + QString::number(script.toUtf8().size()) + "%" + script});
+    QVERIFY(taken.metaType() != QMetaType::fromType<ErrorReturn>());
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_proVfgMode, -1, 3000);
+    QCOMPARE(int(failed.count()), 1);
+    QCOMPARE(failed.at(0).at(0).toString(), QStringLiteral("vfg"));
+    QTRY_COMPARE_WITH_TIMEOUT(int(filters()), 0, 1000);
+    QVERIFY(mpv.player.m_inPlayback);
+
+    // Refused at once: the answer comes with the command.
+    mpv.player.m_proVfgMode = 1;
+    const uint64_t reply = 0x58000000 | 1;
+    mpv.player.m_proRequests.insert(reply, QStringLiteral("vfg"));
+    mpv.controller->commandAsync(QStringList{"vf", "add", "@tigerest-vfg:nosuchfilter"}, int(reply));
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_proVfgMode, -1, 3000);
+    QCOMPARE(int(failed.count()), 2);
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
+#endif
+  }
+
   // A seek is over between two looks of the timer. In a film without sound the
   // clock then says that the picture is as far behind as the seek went back.
   void aQuickSeekIsNoLag()
