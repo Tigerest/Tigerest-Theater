@@ -10,6 +10,7 @@ struct TVSubtitleControls: View {
             VStack(alignment: .leading, spacing: 28) {
                 HStack {
                     Text("字幕").font(.largeTitle.bold())
+                    Text(TVPlaybackPanel.holds).foregroundStyle(.secondary)
                     Spacer()
                     Button("完成") { dismiss() }.accessibilityIdentifier("tv.subtitles.done")
                 }

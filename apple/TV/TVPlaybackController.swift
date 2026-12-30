@@ -69,6 +69,8 @@ import AppleCore
     /// Paused while the viewer writes a report about it; it goes on by itself afterwards.
     private var held = false
     @Published private(set) var rate = 1.0
+    /// Sound, speed and shape as chosen by hand; `subtitles` keeps its own.
+    private var wishes = TVPlaybackWishes(), soundWished = false
     @Published private(set) var audioTracks: [TVAudioTrack] = []
     @Published private(set) var audioDelayMS = 0
     @Published private(set) var mediaError: String?
@@ -258,6 +260,8 @@ import AppleCore
         let next: MPVEngine
         do { next = try MPVEngine(layer: surface.metal) }
         catch { try? audio.setActive(false); throw error }
+        let work = playback.item["SeriesId"].string ?? playback.item["Id"].string ?? ""
+        if work.isEmpty || wishes.work != work { forgetWishes(); wishes.work = work }
         do {
             if !playback.headers.isEmpty {
                 let headers = try playback.headers.map { key, value -> String in
@@ -295,7 +299,7 @@ import AppleCore
         frameStability = TVFrameStability()
         goingTo = nil; ranOut = false; ranFromStart = 0
         position = 0; duration = 0; paused = false; buffering = true; error = nil; failed = nil; held = false
-        aspect = settings.value("video.aspect")
+        aspect = wishes.aspect ?? settings.value("video.aspect"); soundWished = false
         let source = playback.item["MediaSources"].array?.first { $0["Id"].string == playback.mediaSourceID } ?? .null
         notes.file(source, subtitle: playback.defaultSubtitleStreamIndex.map { $0 < 0 ? "none" : "stream \($0)" } ?? "the player's choice", screen: screen())
         pictured = false; movedAt = 0; movedTo = 0; speed = TransferSpeed(); subtitleError = nil
@@ -329,11 +333,12 @@ import AppleCore
             switch event {
             case .loaded:
                 loaded = true
+                if let wish = wishes.rate { try? engine.set("speed", String(wish)) }
                 if let actual = Double(engine.string("speed")), TVPlaybackSettings.rates.contains(actual) { rate = actual }
                 subtitles.fileLoaded()
                 chapters = TVChapter.read(engine.json("chapter-list"), generation: generation)
                 refreshAudioDelay()
-                try? settings.applyAspect(to: engine)
+                try? settings.applyAspect(to: engine, mode: aspect)
                 if let start = playback?.startSeconds, start > 0 {
                     do {
                         try engine.command(["seek", String(start), "absolute+exact"])
@@ -515,6 +520,10 @@ import AppleCore
             audioSnapshot = snapshot
             audioTracks = TVAudioTrack.read(snapshot, generation: generation)
         }
+        if !soundWished, !audioTracks.isEmpty {
+            soundWished = true
+            if let track = wishes.find(audioTracks), !track.selected { apply(track) }
+        }
         guard let pendingAudioID else { return }
         if audioTracks.contains(where: { $0.id == pendingAudioID && $0.selected }) {
             self.pendingAudioID = nil
@@ -526,7 +535,12 @@ import AppleCore
     }
 
     func selectAudio(_ track: TVAudioTrack) {
-        guard let engine, loaded, track.generation == generation, audioTracks.contains(track) else { return }
+        guard engine != nil, loaded, track.generation == generation, audioTracks.contains(track) else { return }
+        wishes.audio = (track.title, track.language)
+        apply(track)
+    }
+    private func apply(_ track: TVAudioTrack) {
+        guard let engine else { return }
         do {
             try engine.set("aid", String(track.id))
             pendingAudioID = track.id
@@ -540,7 +554,7 @@ import AppleCore
         do {
             try engine.set("speed", String(value))
             guard let actual = Double(engine.string("speed")), abs(actual - value) < 0.001 else { throw CoreError.invalidSetting }
-            rate = value; mediaError = nil
+            rate = value; wishes.rate = value; mediaError = nil
             danmakuEpoch &+= 1
             frameStability.interrupt()
             sendReport(.progress)
@@ -617,12 +631,15 @@ import AppleCore
     }
     func stop() {
         stop(preservingPresentation: false)
+        forgetWishes()
     }
+    private func forgetWishes() { wishes = TVPlaybackWishes(); subtitles.forgetWish() }
     /// The film ends though nobody asked for it.
     private func breakOff(_ reason: String) {
         let what = subject
         log("error", "Playback broke off: " + (loaded ? "at \(Int(position)) s" : "before the file was open"))
-        stop()
+        // 重试 goes on with what was chosen.
+        stop(preservingPresentation: false)
         error = reason; failed = what
     }
     /// What a report made now is about.
@@ -637,10 +654,10 @@ import AppleCore
     func hold() { if active, loaded, !paused { togglePause(); held = paused } }
     func release() { if held, active, paused { togglePause() }; held = false }
     func dismissError() { error = nil; failed = nil }
-    /// 画面比例 for this film; the next one opens with the one set in the settings.
+    /// 画面比例 for this film and the episodes that follow it; the next one opens with the one set in the settings.
     func selectAspect(_ mode: String) {
         guard loaded, let engine else { return }
-        do { try settings.applyAspect(to: engine, mode: mode); aspect = mode; mediaError = nil } catch { mediaError = "未能切换画面比例。" }
+        do { try settings.applyAspect(to: engine, mode: mode); aspect = mode; wishes.aspect = mode; mediaError = nil } catch { mediaError = "未能切换画面比例。" }
     }
     /// 播放信息: what plays, in words, as it is at the moment.
     var facts: [(title: String, text: String)] {

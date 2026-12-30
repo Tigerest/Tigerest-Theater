@@ -8,6 +8,7 @@ struct TVAudioTrack: Identifiable, Equatable {
     let generation: UUID
     let title: String
     let detail: String
+    let language: String?
     let selected: Bool
     var row: String { "audio.\(id)" }
 
@@ -30,8 +31,24 @@ struct TVAudioTrack: Identifiable, Equatable {
             }
             if track["default"].bool == true { parts.append("默认") }
             return Self(id: id, generation: generation, title: name, detail: parts.joined(separator: " · "),
-                        selected: track["selected"].bool == true)
+                        language: text("lang"), selected: track["selected"].bool == true)
         }
+    }
+}
+
+/// What the viewer chose by hand while the episodes of one series follow each other. A film chosen anew begins with the settings.
+struct TVPlaybackWishes: Equatable {
+    /// The series, or the film, it was chosen for.
+    var work = ""
+    var audio: (title: String, language: String?)?
+    var rate: Double?, aspect: String?
+    func find(_ tracks: [TVAudioTrack]) -> TVAudioTrack? {
+        guard let audio else { return nil }
+        let same = tracks.filter { TVSubtitleController.sameLanguage($0.language, audio.language) }
+        return same.first { $0.title == audio.title } ?? (audio.language == nil ? nil : same.first)
+    }
+    static func == (one: Self, other: Self) -> Bool {
+        one.work == other.work && one.rate == other.rate && one.aspect == other.aspect && one.audio?.title == other.audio?.title && one.audio?.language == other.audio?.language
     }
 }
 

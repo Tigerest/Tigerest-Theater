@@ -16,6 +16,22 @@ struct TVSubtitleOption: Identifiable, Equatable {
     var accessibilityID: String { mpvID.map { "tv.subtitles.track.\($0)" } ?? "tv.subtitles.\(id)" }
 }
 
+/// What the viewer chose by hand, to be found again among the next episode's subtitles; nothing in it: none.
+/// The rules are those of Android TV (Tracks.kt).
+struct TVSubtitleWish: Equatable {
+    var title: String?, language: String?, external = false, forced = false
+    init(_ option: TVSubtitleOption?) {
+        guard let option else { return }
+        title = option.title; language = option.language; external = option.isExternal; forced = option.isForced
+    }
+    func find(_ options: [TVSubtitleOption]) -> TVSubtitleOption? {
+        guard let title else { return nil }
+        let same = options.filter { $0.canSelect && $0.isForced == forced && TVSubtitleController.sameLanguage($0.language, language) }
+        return same.first { $0.title == title && $0.isExternal == external } ?? same.first { $0.title == title }
+            ?? (language == nil ? nil : same.first { $0.isExternal == external } ?? same.first)
+    }
+}
+
 /// MPV commands are asynchronous. A subtitle is selected only after its actual
 /// track appears and MPV reports that SID as selected; failed subtitles never
 /// tear down the video engine.
@@ -33,6 +49,9 @@ struct TVSubtitleOption: Identifiable, Equatable {
     private var requestedURLs: Set<URL> = []
     private struct Pending { let id: String; let deadline: TimeInterval; var appliedSID: Int?; var missingSince: TimeInterval? }
     private var pending: Pending?
+    /// The choice made by hand goes over the server's word for as long as one episode follows another.
+    private(set) var wish: TVSubtitleWish?
+    func forgetWish() { wish = nil }
     var status: String {
         if isLoading { return "正在载入字幕…" }
         if let selectedID, let option = options.first(where: { $0.id == selectedID }) { return "已选择：" + option.title }
@@ -70,12 +89,22 @@ struct TVSubtitleOption: Identifiable, Equatable {
     func fileLoaded() {
         guard !isReady, engine != nil else { return }
         isReady = true; update()
+        if let wish {
+            if wish.title == nil { apply(nil); return }
+            if let option = wish.find(options) { apply(option); return }
+        }
         if let initialIndex, initialIndex >= 0 {
-            if let option = options.first(where: { $0.id == "emby.\(initialIndex)" }) { select(option) }
-            else { select(nil); error = "服务器指定的字幕不可用，请手动选择。" }
-        } else { select(nil) }
+            if let option = options.first(where: { $0.id == "emby.\(initialIndex)" }) { apply(option) }
+            else { apply(nil); error = "服务器指定的字幕不可用，请手动选择。" }
+        } else { apply(nil) }
     }
     func select(_ option: TVSubtitleOption?) {
+        guard engine != nil, isReady else { return }
+        if let option, option.generation != generation { return }
+        wish = TVSubtitleWish(option)
+        apply(option)
+    }
+    private func apply(_ option: TVSubtitleOption?) {
         guard let engine, isReady else { return }
         if let option {
             guard option.generation == generation, options.contains(where: { $0.id == option.id }) else { return }
@@ -134,7 +163,7 @@ struct TVSubtitleOption: Identifiable, Equatable {
     }
     private func fail(_ message: String) {
         if let id = pending?.id, let url = options.first(where: { $0.id == id })?.externalURL { requestedURLs.remove(url) }
-        pending = nil; isLoading = false; error = message
+        pending = nil; isLoading = false; error = message; wish = nil
         try? engine?.set("sid", "no")
         if engine?.string("sid") == "no" { selectedID = nil }
     }
@@ -185,7 +214,11 @@ struct TVSubtitleOption: Identifiable, Equatable {
               (minimum...1_000_000).contains(value) else { return nil }
         return value
     }
-    private static func language(_ value: String) -> String {
+    nonisolated static func sameLanguage(_ one: String?, _ other: String?) -> Bool {
+        guard let one, let other, !one.isEmpty, !other.isEmpty else { return (one ?? "").isEmpty && (other ?? "").isEmpty }
+        return language(one) == language(other)
+    }
+    private nonisolated static func language(_ value: String) -> String {
         let code = value.lowercased().replacingOccurrences(of: "_", with: "-").split(separator: "-").first.map(String.init) ?? ""
         return ["chi": "zh", "cmn": "zh", "fre": "fr", "ger": "de"][code] ?? Locale.LanguageCode(code).identifier(.alpha2) ?? code
     }

@@ -540,6 +540,50 @@ import AppleCore
         XCTAssertFalse(player.active, "The last episode closes playback")
     }
 
+    func testWhatWasChosenHoldsForTheEpisodesThatFollow() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        defer { player.stop() }
+        let client = try EmbyClient(session: EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device"))
+        // The server chooses the Chinese subtitles, mpv the first sound; the tracks lie elsewhere in every file.
+        func episode(_ id: String, series: String, swapped: Bool = false) throws {
+            let tracks = [EmbySubtitleTrack(index: 3, embeddedIndex: swapped ? 2 : 1, title: "简体中文", language: "chi", codec: "ass"),
+                          EmbySubtitleTrack(index: 4, embeddedIndex: swapped ? 1 : 2, title: "English", language: "eng", codec: "ass")]
+            try player.play(EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:],
+                item: .object(["Type": .string("Episode"), "Id": .string(id), "SeriesId": .string(series)]), mediaSourceID: "source", playSessionID: "session",
+                startSeconds: 0, subtitleTracks: tracks, defaultSubtitleStreamIndex: 3), client: client)
+            func track(_ kind: String, _ id: Int, _ title: String, _ language: String, selected: Bool = false) -> JSONValue {
+                .object(["type": .string(kind), "id": .number(Double(id)), "title": .string(title), "lang": .string(language), "codec": .string(kind == "sub" ? "ass" : "aac"), "selected": .bool(selected)])
+            }
+            player.engine!.properties["track-list"] = .array([track("audio", swapped ? 2 : 1, "国语", "chi", selected: !swapped), track("audio", swapped ? 1 : 2, "日语原声", "jpn", selected: swapped),
+                track("sub", swapped ? 2 : 1, "简体中文", "chi"), track("sub", swapped ? 1 : 2, "English", "eng")])
+            player.engine!.pendingEvents = [.loaded]; player.tick()
+        }
+        try episode("1", series: "a")
+        XCTAssertEqual(player.engine!.string("sid"), "1"); XCTAssertEqual(player.engine!.string("aid"), "", "Nothing was chosen: mpv's own")
+        player.subtitles.select(player.subtitles.options.last); player.selectAudio(player.audioTracks[1]); player.selectRate(1.25); player.selectAspect("zoom")
+        try episode("2", series: "a", swapped: true)
+        XCTAssertEqual(player.engine!.string("sid"), "1", "English, wherever it lies now")
+        XCTAssertEqual(player.engine!.string("aid"), "", "The Japanese sound plays already")
+        XCTAssertEqual(player.engine!.string("speed"), "1.25"); XCTAssertEqual(player.rate, 1.25)
+        XCTAssertEqual(player.engine!.string("panscan"), "1"); XCTAssertEqual(player.aspect, "zoom")
+        try episode("3", series: "a")
+        XCTAssertEqual(player.engine!.string("aid"), "2"); XCTAssertEqual(player.engine!.string("sid"), "2")
+        player.subtitles.select(nil)
+        try episode("4", series: "a")
+        XCTAssertEqual(player.engine!.string("sid"), "no", "Turned off is a choice as well")
+        // Broken off: 重试 goes on with it.
+        player.engine!.pendingEvents = [.failed]; player.tick()
+        XCTAssertFalse(player.active)
+        try episode("4", series: "a")
+        XCTAssertEqual(player.engine!.string("sid"), "no"); XCTAssertEqual(player.rate, 1.25)
+        // Another series, and a film chosen anew, begin with the settings.
+        try episode("9", series: "b")
+        XCTAssertEqual(player.engine!.string("sid"), "1"); XCTAssertEqual(player.rate, 1); XCTAssertEqual(player.aspect, player.settings.value("video.aspect"))
+        player.selectRate(2); player.stop()
+        try episode("10", series: "b")
+        XCTAssertEqual(player.rate, 1)
+    }
+
     func testAudioConfirmsMPVSelectionAndRejectsStaleTracks() throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         try playFixture(player); defer { player.stop() }
