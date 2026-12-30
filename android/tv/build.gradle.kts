@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 // The television edition: its own app beside the phone's. No web page and no Qt; the player, the danmaku and the
 // settings are the phone app's own files (sharedKotlin below), everything on screen is made for a remote.
-val appVersion = "3.5.0"
+val appVersion = "3.5.1"
 /** Above every beta package of the same version (3.5.0-beta1 was 30500_01): the television installs it over them. */
 val stable = 99
 val versionParts = appVersion.split('.').map(String::toInt)
