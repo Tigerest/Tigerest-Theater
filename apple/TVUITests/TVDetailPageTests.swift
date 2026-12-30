@@ -362,7 +362,8 @@ final class TVDetailPageTests: XCTestCase {
             for _ in 0..<6 where !target.waitForExistence(timeout: 1) { XCUIRemote.shared.press(.down) }
         }
         XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing button: \(identifier)")
-        for _ in 0..<30 {
+        // The settings are a long page.
+        for _ in 0..<70 {
             if target.hasFocus { return }
             // Where no button has the focus the search field of a wall does.
             let current = app.buttons.allElementsBoundByIndex.first(where: { $0.hasFocus }) ?? app.textFields.firstMatch
