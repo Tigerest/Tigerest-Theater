@@ -71,7 +71,8 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private val eaten = HashSet<Int>()
     private var filmShown: PlayerDriver.Film? = null; private var opened: PlayerDriver.Film? = null; private var stageShown: PlayerDriver.Stage? = null
     /** Over the film, its end and its failure alike: what somebody writes there is not taken away by either. */
-    private var reporting: PanelPage? = null
+    private var reportPage: PanelPage? = null
+    private val reporting get() = panel.holds(reportPage)
     private var softInput = 0; private var settingsChanged: (String, org.json.JSONObject) -> Unit = { _, _ -> }
     private val hideNotice = Runnable { notice.visible(false) }
     private val seekCheck = object : Runnable { override fun run() { gesture.due(now())?.let(::jump); if (gesture.target != null) root.postDelayed(this, 60) } }
@@ -99,7 +100,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         skip = TvButton(context, "跳过片头", primary = true) { player.skipIntro(); touched() }.apply { visible(false) }
         card = NextCard(context) { driver.takeOffer() }.apply { visible(false) }
         bar = PlayerBar(context, ::control).apply { visible(false) }
-        panel = SidePanel(context) { touched(); reporting = null; if (driver.stage == PlayerDriver.Stage.Closed) render() else { layout(); if (message.visibility == View.VISIBLE) message.focusReport() } }
+        panel = SidePanel(context) { touched(); if (driver.stage == PlayerDriver.Stage.Closed) render() else { layout(); if (message.visibility == View.VISIBLE) message.focusReport() } }
         message = MessageBox(context)
         panels = PlayerPanels(panel, driver, engine, server, settings, danmaku, display, scope, ::say, ::report)
         root.apply {
@@ -180,11 +181,11 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         }
         if (film != null && film.open && opened !== film) { opened = film; bar.timeline.chapters = panels.chapterList(); engine.fps.takeIf { it > 0 }?.let(display::follow) }
         // A report being written stays until it is done with.
-        if (stage == PlayerDriver.Stage.Closed && reporting == null) { if (onTop) host.close(); return }
+        if (stage == PlayerDriver.Stage.Closed && !reporting) { if (onTop) host.close(); return }
         root.keepScreenOn = stage is PlayerDriver.Stage.Opening || film != null && !film.paused
         when (stage) {
-            is PlayerDriver.Stage.Failed -> { if (fresh && reporting == null) panel.drop(); message.show("无法继续播放", stage.text, "重试", driver::retry, host::close) { open(Control.REPORT) } }
-            PlayerDriver.Stage.Over -> if (driver.offered.kind == NextOffer.Kind.AT_END) { if (reporting == null) panel.drop(); message.show("接下来播放", label(driver.neighbour(1) ?: driver.item), driver.offered.seconds?.let { "播放下一集（$it）" } ?: "播放下一集", driver::takeOffer, driver::refuseOffer) }
+            is PlayerDriver.Stage.Failed -> { if (fresh && !reporting) panel.drop(); message.show("无法继续播放", stage.text, "重试", driver::retry, host::close) { open(Control.REPORT) } }
+            PlayerDriver.Stage.Over -> if (driver.offered.kind == NextOffer.Kind.AT_END) { if (!reporting) panel.drop(); message.show("接下来播放", label(driver.neighbour(1) ?: driver.item), driver.offered.seconds?.let { "播放下一集（$it）" } ?: "播放下一集", driver::takeOffer, driver::refuseOffer) }
             else -> message.hide()
         }
         layout(); panel.refresh()
@@ -231,7 +232,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun report(): PanelPage {
         val film = driver.film; val failed = driver.stage as? PlayerDriver.Stage.Failed
         if (film != null) notes.state(display.mode)
-        return ReportFlow(host, panel, FaultSubject(driver.item, film?.clock?.place ?: failed?.place, film?.playback?.sourceId ?: failed?.sourceId, if (film?.open == true) engine.stream(true) else null)).start().also { reporting = it }
+        return ReportFlow(host, panel, FaultSubject(driver.item, film?.clock?.place ?: failed?.place, film?.playback?.sourceId ?: failed?.sourceId, if (film?.open == true) engine.stream(true) else null)).start().also { reportPage = it }
     }
     /** What keeps the picture from the screen, or from going on; null when nothing does. */
     private fun waitsFor(): WaitSign.What? {
@@ -354,7 +355,11 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     }
     private fun toggle() { driver.pause(!driver.paused); if (!panel.open) showBar() }
     private fun step(offset: Int) { if (!Season.isEpisode(driver.item)) return; if (!driver.step(offset)) say(if (driver.shelf.loading) "正在读取这一季，请稍等" else if (offset > 0) "已经是最后一集" else "已经是第一集") else if (!panel.open) showBar() }
-    private fun shortcut(control: Control) { if (panel.top?.title == panels.page(control)?.title) { panel.drop(); layout() } else open(control) }
+    private fun shortcut(control: Control) {
+        // The film is over and only the report is still here: these would take its place, with nothing behind them.
+        if (driver.stage == PlayerDriver.Stage.Closed) return
+        if (panel.top?.title == panels.page(control)?.title) { panel.drop(); layout() } else open(control)
+    }
     private fun open(control: Control) { val page = panels.page(control) ?: return; barFocus = if (barOn) bar.button(control) else null; panel.show(page); layout() }
     private fun control(control: Control) {
         touched(); barFocus = bar.button(control)

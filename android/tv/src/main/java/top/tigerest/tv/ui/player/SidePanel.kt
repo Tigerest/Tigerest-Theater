@@ -51,6 +51,8 @@ class SidePanel(context: Context, private val onClosed: () -> Unit) : FrameLayou
     private val stack = ArrayDeque<Shown>()
     val open get() = stack.isNotEmpty()
     val top: PanelPage? get() = stack.lastOrNull()?.page
+    /** On top or below; gone however the panel lost it. */
+    fun holds(page: PanelPage?) = stack.any { it.page === page }
 
     init { visible(false); setBackgroundColor(Look.SURFACE); isClickable = true; isFocusable = false }
     /** Instead of whatever is open. */
