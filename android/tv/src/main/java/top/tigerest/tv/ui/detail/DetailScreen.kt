@@ -326,16 +326,18 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
             else -> replay()
         }
     }
-    /** From the first episode on; of a series that is the first season's, wherever the rail is. */
     private var replaying = false
+    /** From the first episode on; of a series that is the first season's, wherever the rail is. */
     private fun replay() {
         val client = model.client.value ?: return
         val season = if (type == "Season") item else Seasons.first(episodes.seasons) ?: return
         if (replaying) return
         replaying = true; val sign = scope.launch { kotlinx.coroutines.delay(400); host.notice("正在打开第一集…") }
         scope.launch {
-            val first = episodes.window?.takeIf { episodes.season == season.itemId && it.start == 0 }?.items?.firstOrNull()
-                ?: try { EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull() } catch (error: ServerException) { host.notice(error.message.orEmpty()); null } finally { sign.cancel(); replaying = false }
+            val first = try {
+                episodes.window?.takeIf { episodes.season == season.itemId && it.start == 0 }?.items?.firstOrNull()
+                    ?: EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull()
+            } catch (error: ServerException) { host.notice(error.message.orEmpty()); null } finally { sign.cancel(); replaying = false }
             if (first != null && view.isShown) play(first, resume = false)
         }
     }
