@@ -69,7 +69,12 @@ final class TVAnimeWallTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         let opened = app.buttons["tv.anime.card.fixture.anime.13"]
         expect("Back returns to the card that was opened", timeout: 10) { opened.exists && opened.hasFocus }
-        expect("The order is kept") { app.staticTexts["2027 冬 · 1 部"].exists }
+        // The card is in the middle of the wall, so the first quarter may be above it.
+        expect("The order is kept") {
+            app.buttons["tv.anime.sort"].label.contains("开播时间")
+                && app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "20\\d\\d [春夏秋冬] · \\d+ 部")).firstMatch.exists
+        }
+        keep("quarters-after-back", of: app)
 
         // The schedule, and Back from it to the wall.
         try select("tv.anime.schedule", in: app)
