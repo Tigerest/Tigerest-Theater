@@ -32,28 +32,72 @@ void StartSign::enter(Stage stage)
 {
   if (stage == m_stage)
     return;
+  const bool ran = running();
   // One wait from the click to the picture, whatever it goes through.
-  if (m_stage == Stage::None)
+  if (!ran)
     m_since.start();
   m_stage = stage;
+  if (!running())
+    forgetSpeed();
+  // First, so that what is said can go together with the black it stands on.
+  if (ran != running())
+    emit runs(running());
   update();
+}
+
+void StartSign::readSpeed(qint64 told)
+{
+  // mpv measures once a second and tells the mean of the last two seconds; its first word is about hardly any time, and
+  // counts as one of the two (0.4, 1.4, 2.0 at a server that sends 2.0 MB/s).
+  const qint64 last = qMax<qint64>(0, 2 * told - m_speedLast);
+  m_speedLast = last;
+  if (++m_speedReadings < 2)
+    return;
+  m_speed = m_speedReadings == 2 ? last : told;
+  update();
+}
+
+void StartSign::forgetSpeed()
+{
+  m_speedReadings = 0;
+  m_speedLast = m_speed = 0;
+  m_speedShown.clear();
+}
+
+QString StartSign::speedText(qint64 bytesPerSecond)
+{
+  if (bytesPerSecond < 1000)
+    return {};
+  if (bytesPerSecond < 100000)
+    return QStringLiteral("%1 KB/s").arg(bytesPerSecond / 1000);
+  return QStringLiteral("%1 MB/s").arg(double(bytesPerSecond) / 1e6, 0, 'f', 1);
 }
 
 void StartSign::update()
 {
   m_next.stop();
-  const qint64 elapsed = m_stage == Stage::None ? 0 : m_since.elapsed();
+  const qint64 elapsed = running() ? m_since.elapsed() : 0;
   if (m_stage == Stage::Asked && elapsed >= AskedLimitMs)
-    m_stage = Stage::None;
-  const bool shown = m_stage != Stage::None && elapsed >= DelayMs;
-  const QString title = shown ? QStringLiteral("正在打开视频…") : QString();
-  const QString detail = shown && elapsed >= DetailMs ? waitingFor(m_stage) : QString();
-  if (m_stage != Stage::None)
+    return end();
+  const bool shown = running() && elapsed >= DelayMs;
+  qint64 due = !running() ? 0 : elapsed < DelayMs ? DelayMs - elapsed : elapsed < DetailMs ? DetailMs - elapsed
+      : m_stage == Stage::Asked ? AskedLimitMs - elapsed : 0;
+  if (const QString speed = speedText(m_speed); speed != m_speedShown)
   {
-    const qint64 due = elapsed < DelayMs ? DelayMs : elapsed < DetailMs ? DetailMs : m_stage == Stage::Asked ? AskedLimitMs : 0;
-    if (due)
-      m_next.start(int(due - elapsed));
+    // A number that changes more often cannot be read.
+    constexpr int every = 950;
+    if (m_speedShown.isEmpty() || m_speedSince.elapsed() >= every)
+    {
+      m_speedShown = speed;
+      m_speedSince.start();
+    }
+    else
+      due = due ? qMin(due, every - m_speedSince.elapsed()) : every - m_speedSince.elapsed();
   }
+  if (due > 0)
+    m_next.start(int(due));
+  const QString title = !shown ? QString() : m_speedShown.isEmpty() ? QStringLiteral("正在加载") : m_speedShown;
+  const QString detail = shown && elapsed >= DetailMs ? waitingFor(m_stage) : QString();
   if (title == m_title && detail == m_detail)
     return;
   m_title = title;
@@ -61,12 +105,12 @@ void StartSign::update()
   emit changed();
 }
 
-QStringList StartSign::overlay(const QString& title, const QString& detail, bool leavable, int turn)
+QStringList StartSign::overlay(const QString& title, const QString& detail, int turn)
 {
   const QString id = QStringLiteral("7332");
   if (title.isEmpty())
     return {QStringLiteral("osd-overlay"), id, QStringLiteral("none"), QString()};
-  // The card and its lines as in LoadingSign.qml, on a height of 720.
+  // A card over the picture that stands still, on a height of 720.
   const auto box = [](int x, int y, int w, int h, const char* alpha) {
     return QStringLiteral("{\\an7\\pos(%1,%2)\\bord0\\shad0\\1c&H261A12&\\1a&H%5&\\p1}m 0 0 l %3 0 %3 %4 0 %4{\\p0}\n")
         .arg(x).arg(y).arg(w).arg(h).arg(QLatin1String(alpha));
@@ -97,8 +141,7 @@ QStringList StartSign::overlay(const QString& title, const QString& detail, bool
   {
     ass += line(330, 24, "F7F2F0", title) + line(362, 19, "D8CBC2", detail);
     // The mouse is mpv's here, and its Back does nothing over a film.
-    if (leavable)
-      ass += line(391, 17, "A8998E", QStringLiteral("按 Esc 可以离开"));
+    ass += line(391, 17, "A8998E", QStringLiteral("按 Esc 可以离开"));
   }
   else
     ass += line(360, 24, "F7F2F0", title);

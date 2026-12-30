@@ -120,8 +120,16 @@ async function main() {
     const source = fs.readFileSync(path.join(__dirname, '..', 'native', 'inputPlugin.js'), 'utf8');
     vm.runInContext(source, context, {filename: 'inputPlugin.js'});
     const Plugin = context.window._inputPlugin;
-    const instance = new Plugin({inputManager: {handleCommand() {}}, playbackManager});
+    const commands = [];
+    const instance = new Plugin({inputManager: {handleCommand(command) { commands.push(command); }}, playbackManager});
     await flushPromises();
+
+    // While a film starts in black its buttons are not for the page as well.
+    context.window.TigerestStart = {takesInput: () => true};
+    inputApi.hostInput.emit(['back']);
+    context.window.TigerestStart = {takesInput: () => false};
+    inputApi.hostInput.emit(['back']);
+    assert.deepStrictEqual(commands, ['back']);
 
     assert.strictEqual(playerApi.streamingBitrateRequested.handlers.size, 1,
         'streaming bitrate bridge was not connected exactly once');

@@ -1,96 +1,161 @@
 import QtQuick
 
-// From the click on a film to its first picture, over the page that is there (StartSign.h says what to tell and when).
-// It takes no key and no click but the mouse's own Back; what leads back otherwise is asked in webview.qml.
-Item
+// From the click on a film to its first picture: the page goes to black, and on the black a sign tells how far it is
+// (StartSign.h says what and when). mpv's own window covers all of this as soon as it is there and goes on from the same
+// darkness, with the same sign in the same place: StartCurtain.cpp has these measures and the curve too.
+// Under a film the pages stay black, so that they are never seen between two films, and come out of it at its end.
+FocusScope
 {
   id: sign
+  property bool starting: false
+  property bool covered: false
   property string title: ""
   property string detail: ""
-  // Whether Esc ends the wait.
-  property bool leavable: false
-  readonly property bool shown: title !== ""
   // The zoom of the pages it lies over. On a large screen it is read from further away.
   property real zoom: 1
   readonly property real unit: Math.max(zoom, Math.min(1.6, height / 1080), 1)
   signal leave()
 
-  // What is told stays readable while the card goes.
+  // The start of a film, as PlayerComponent tells it.
+  function start(black, ms) {
+    starting = black
+    ground.fade(starting || covered ? 1 : 0, ms)
+  }
+  // Whether a film covers the pages whole.
+  function cover(film, ms) {
+    covered = film
+    ground.fade(starting || covered ? 1 : 0, ms)
+  }
+
+  // What is told stays readable while it goes.
   property string shownTitle: ""
   property string shownDetail: ""
-  function tell(title, detail, leavable) {
+  function tell(title, detail) {
     if (title !== "") {
       shownTitle = title
       shownDetail = detail
     }
     sign.title = title
     sign.detail = detail
-    sign.leavable = leavable
   }
 
-  visible: card.opacity > 0
+  visible: ground.there
 
   Rectangle
   {
-    id: card
-    anchors.centerIn: parent
-    width: Math.min(parent.width - 32, Math.max(260 * sign.unit, line.width + 56 * sign.unit))
-    height: line.height + 44 * sign.unit
-    radius: 16 * sign.unit
-    color: "#f0121a26"
-    border { width: 1; color: "#24ffffff" }
-    opacity: sign.shown ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: sign.shown ? 180 : 120; easing.type: Easing.OutCubic } }
-    Behavior on height { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    id: ground
+    objectName: "startBlack"
+    anchors.fill: parent
+    color: "black"
+    opacity: 0
+    readonly property bool there: opacity > 0 || fading.running
 
-    Row
+    property real from: 0
+    property real goal: 0
+    property double since: 0
+    property int time: 0
+    // The render thread moves it; the property itself hears of that at the end only.
+    function now() {
+      const part = time > 0 ? Math.min(1, (Date.now() - since) / time) : 1
+      return from + (goal - from) * (0.5 - 0.5 * Math.cos(Math.PI * part))
+    }
+    function fade(to, ms) {
+      if (to === goal)
+        return
+      const here = now()
+      fading.stop()
+      from = here
+      goal = to
+      since = Date.now()
+      time = ms * Math.abs(to - here)
+      opacity = here
+      if (time < 1)
+        return settle()
+      fading.from = here
+      fading.to = to
+      fading.duration = time
+      fading.start()
+      late.interval = time + 300
+      late.restart()
+    }
+    function settle() {
+      late.stop()
+      fading.stop()
+      opacity = goal
+    }
+
+    OpacityAnimator { id: fading; target: ground; easing.type: Easing.InOutSine; onFinished: ground.settle() }
+    // A window that is minimized or behind a dark screen draws nothing, and nothing moves: black must not stay for that.
+    Timer { id: late; onTriggered: ground.settle() }
+  }
+
+  Item
+  {
+    id: words
+    anchors.fill: parent
+    opacity: sign.starting && sign.title !== "" ? 1 : 0
+    visible: opacity > 0
+    Behavior on opacity { NumberAnimation { duration: 150 } }
+    onVisibleChanged: {
+      turning.stop()
+      if (visible) {
+        turning.from = Date.now() % 900 / 900 * 360
+        turning.to = turning.from + 360
+        turning.start()
+      }
+    }
+
+    Item
     {
-      id: line
+      id: spinner
+      width: 34 * sign.unit
+      height: width
       anchors.centerIn: parent
-      spacing: 20 * sign.unit
-
-      Item
+      Repeater
       {
-        id: spinner
-        width: 34 * sign.unit
-        height: width
-        anchors.verticalCenter: parent.verticalCenter
-        Repeater
+        model: 8
+        Rectangle
         {
-          model: 8
-          Rectangle
-          {
-            required property int index
-            readonly property real angle: index * Math.PI / 4
-            width: 6 * sign.unit
-            height: width
-            radius: width / 2
-            x: 14 * sign.unit * (1 + Math.cos(angle))
-            y: 14 * sign.unit * (1 + Math.sin(angle))
-            color: "#ffffff"
-            opacity: 0.12 + 0.11 * index
-          }
+          required property int index
+          readonly property real angle: index * Math.PI / 4
+          width: 6 * sign.unit
+          height: width
+          radius: width / 2
+          x: 14 * sign.unit * (1 + Math.cos(angle))
+          y: 14 * sign.unit * (1 + Math.sin(angle))
+          color: "#ffffff"
+          opacity: 0.12 + 0.11 * index
         }
-        // On the render thread: the player and the page keep the others busy just now.
-        RotationAnimator on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite; running: sign.visible }
       }
+      // On the render thread: the player and the page keep the others busy just now. It turns by the clock, as mpv's does.
+      RotationAnimator { id: turning; target: spinner; duration: 900; loops: Animation.Infinite }
+    }
 
-      Column
-      {
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 5 * sign.unit
-        Text { text: sign.shownTitle; color: "#f4f1ea"; font { pixelSize: 19 * sign.unit; weight: Font.Medium } }
-        Text { text: sign.shownDetail; visible: text !== ""; color: "#c2cbd8"; font.pixelSize: 15 * sign.unit }
-        Text { text: "按 Esc 或返回可以离开"; visible: sign.shownDetail !== "" && sign.leavable; color: "#8e98a8"; font.pixelSize: 13 * sign.unit }
-      }
+    Column
+    {
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: parent.height / 2 + 30 * sign.unit
+      Text { anchors.horizontalCenter: parent.horizontalCenter; text: sign.shownTitle; color: "#d8dce2"; font.pixelSize: 15 * sign.unit }
+      Item { width: 1; height: 12 * sign.unit }
+      Text { anchors.horizontalCenter: parent.horizontalCenter; text: sign.shownDetail; color: "#a8b0bc"; font.pixelSize: 14 * sign.unit }
+      Item { width: 1; height: 5 * sign.unit }
+      Text { anchors.horizontalCenter: parent.horizontalCenter; visible: sign.shownDetail !== ""; text: "按 Esc 或返回可以离开"; color: "#7c8490"; font.pixelSize: 13 * sign.unit }
     }
   }
 
+  // The page beneath is neither seen nor meant: what is pressed here is for the way back or for nobody.
   MouseArea
   {
     anchors.fill: parent
-    enabled: sign.leavable && sign.shown
-    acceptedButtons: Qt.BackButton
-    onClicked: sign.leave()
+    enabled: sign.starting
+    hoverEnabled: true
+    acceptedButtons: Qt.AllButtons
+    onClicked: function(mouse) { if (mouse.button === Qt.BackButton) sign.leave() }
+    onWheel: function(wheel) { wheel.accepted = true }
+  }
+  Keys.onPressed: function(event) {
+    if ([Qt.Key_Escape, Qt.Key_Backspace, Qt.Key_Back].includes(event.key) && !event.isAutoRepeat)
+      sign.leave()
+    event.accepted = true
   }
 }

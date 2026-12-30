@@ -1,0 +1,277 @@
+#include "StartCurtain.h"
+
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QPainter>
+
+#include <array>
+#include <cmath>
+#include <utility>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+namespace
+{
+// Above every number that the player's own pages use (page_lines.lua).
+constexpr int BlackId = 61, WordsId = 62, SpinnerId = 63;
+constexpr int GuardMs = 600;
+constexpr double Pi = 3.14159265358979;
+
+// Four by four points for each of 256 strengths. They are never freed, so mpv may read them whenever it likes.
+const std::array<quint32, 256 * 16>& blackPoints()
+{
+  static const auto points = [] {
+    std::array<quint32, 256 * 16> all;
+    for (size_t i = 0; i < all.size(); ++i)
+      all[i] = quint32(i / 16) << 24;
+    return all;
+  }();
+  return points;
+}
+
+QString address(const void* memory)
+{
+  return QLatin1Char('&') + QString::number(quintptr(memory));
+}
+}
+
+double StartCurtain::course(double part)
+{
+  return 0.5 - 0.5 * std::cos(Pi * qBound(0.0, part, 1.0));
+}
+
+bool StartCurtain::systemKeepsStill()
+{
+#ifdef Q_OS_WIN
+  BOOL moves = TRUE;
+  return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0) && !moves;
+#else
+  return false;   // the pages know it (PlayerComponent::setStartLook)
+#endif
+}
+
+StartCurtain::StartCurtain(QObject* parent) : QObject(parent)
+{
+  m_step.setTimerType(Qt::PreciseTimer);
+  connect(&m_step, &QTimer::timeout, this, &StartCurtain::step);
+  // Black must not stay, whatever becomes of the steps.
+  m_guard.setSingleShot(true);
+  connect(&m_guard, &QTimer::timeout, this, &StartCurtain::drop);
+}
+
+double StartCurtain::darkness() const
+{
+  if (m_phase == Phase::Gone)
+    return 0;
+  const double part = m_ms > 0 ? course(double(m_before + m_since.elapsed()) / m_ms) : 1;
+  return m_phase == Phase::Closing ? m_from + (1 - m_from) * part : m_from * (1 - part);
+}
+
+void StartCurtain::close(int ms, int gone)
+{
+  m_guard.stop();
+  const double reached = darkness();
+  const double already = ms > 0 ? course(double(gone) / ms) : 1;
+  m_phase = Phase::Closing;
+  m_ms = ms;
+  // The rest of the page's own movement, or from what is still there of the last one.
+  m_before = already > reached ? gone : 0;
+  m_from = already > reached ? 0 : reached;
+  m_since.start();
+  step();
+}
+
+void StartCurtain::open(int ms)
+{
+  if (m_phase != Phase::Closing)
+    return;
+  m_from = darkness();
+  m_phase = Phase::Opening;
+  m_ms = int(ms * m_from);
+  m_before = 0;
+  m_since.start();
+  m_guard.start(m_ms + GuardMs);
+  step();
+}
+
+void StartCurtain::drop()
+{
+  m_phase = Phase::Gone;
+  m_guard.stop();
+  step();
+}
+
+void StartCurtain::setSign(const QString& title, const QString& detail)
+{
+  if (title == m_title && detail == m_detail)
+    return;
+  // What was said goes with the black, not before it.
+  if (title.isEmpty() && m_phase == Phase::Opening)
+    return;
+  if (m_title.isEmpty())
+    m_signSince.start();
+  m_title = title;
+  m_detail = detail;
+  m_wordsPicture = {};
+  m_words = -1;
+  step();
+}
+
+void StartCurtain::setPlace(const QSize& window, double unit)
+{
+  if (window == m_window && qFuzzyCompare(unit, m_unit))
+    return;
+  m_window = window;
+  m_unit = unit;
+  m_wordsPicture = {};
+  m_words = -1;
+  step();
+}
+
+void StartCurtain::setSeen(bool seen)
+{
+  if (m_seen == seen)
+    return;
+  m_seen = seen;
+  step();
+}
+
+double StartCurtain::signStrength() const
+{
+  if (m_title.isEmpty() || m_window.isEmpty())
+    return 0;
+  const double here = qMin(1.0, double(m_signSince.elapsed()) / SignMs);
+  return m_phase == Phase::Opening ? qMax(0.0, here - double(m_since.elapsed()) / SignMs) : here;
+}
+
+void StartCurtain::step()
+{
+  const bool moves = m_phase != Phase::Gone && m_before + m_since.elapsed() < m_ms;
+  if (m_phase == Phase::Opening && !moves)
+  {
+    m_phase = Phase::Gone;
+    m_guard.stop();
+  }
+  if (m_phase == Phase::Gone)
+  {
+    m_step.stop();
+    m_title.clear();
+    m_detail.clear();
+    m_wordsPicture = {};
+    // The sign first: it would be seen on the picture.
+    for (const auto [id, shown] : {std::pair{SpinnerId, &m_spinner}, std::pair{WordsId, &m_words}, std::pair{BlackId, &m_black}})
+      if (std::exchange(*shown, -1) >= 0)
+        remove(id);
+    return;
+  }
+  drawBlack();
+  drawWords();
+  drawSpinner();
+  const double sign = signStrength();
+  const int interval = moves || (sign > 0 && sign < 1 && m_seen) ? 8 : m_title.isEmpty() ? 0 : m_seen ? 30 : 110;
+  if (!interval)
+    m_step.stop();
+  else if (!m_step.isActive() || m_step.interval() != interval)
+    m_step.start(interval);
+}
+
+void StartCurtain::remove(int id)
+{
+  emit draw({QStringLiteral("overlay-remove"), QString::number(id)}, {});
+}
+
+void StartCurtain::drawBlack()
+{
+  const int strength = qRound(255 * darkness());
+  if (strength == m_black)
+    return;
+  m_black = strength;
+  // Each point covers 16384 pixels, and the window lies among the inner ones: at the edges they are mixed with nothing.
+  emit draw({QStringLiteral("overlay-add"), QString::number(BlackId), QStringLiteral("-16384"), QStringLiteral("-16384"),
+             address(blackPoints().data()), QString::number(strength * 64), QStringLiteral("bgra"), QStringLiteral("4"), QStringLiteral("4"),
+             QStringLiteral("16"), QStringLiteral("65536"), QStringLiteral("65536")}, {});
+}
+
+void StartCurtain::drawWords()
+{
+  const int strength = qRound(255 * signStrength());
+  if (strength == m_words)
+    return;
+  if (!strength)
+  {
+    if (std::exchange(m_words, -1) > 0)
+      remove(WordsId);
+    return;
+  }
+  if (m_wordsPicture.isNull())
+  {
+    // As in LoadingSign.qml: the line, and what is waited for beneath it.
+    struct Line { QString text; int size; QColor colour; int gap; };
+    QList<Line> lines{{m_title, 15, QColor(0xd8, 0xdc, 0xe2), 0}};
+    if (!m_detail.isEmpty())
+      lines << Line{m_detail, 14, QColor(0xa8, 0xb0, 0xbc), 12} << Line{QStringLiteral("按 Esc 可以离开"), 13, QColor(0x7c, 0x84, 0x90), 5};
+    m_wordsPicture = QImage(qMin(m_window.width(), qRound(420 * m_unit)), qRound(100 * m_unit), QImage::Format_ARGB32_Premultiplied);
+    m_wordsPicture.fill(Qt::transparent);
+    QPainter painter(&m_wordsPicture);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    double y = 0;
+    for (const Line& line : lines)
+    {
+      QFont font = QGuiApplication::font();
+      font.setPixelSize(qMax(1, qRound(line.size * m_unit)));
+      painter.setFont(font);
+      painter.setPen(line.colour);
+      y += line.gap * m_unit;
+      const double height = QFontMetricsF(font).height();
+      painter.drawText(QRectF(0, y, m_wordsPicture.width(), height), Qt::AlignHCenter | Qt::AlignTop, line.text);
+      y += height;
+    }
+  }
+  m_words = strength;
+  QImage picture = m_wordsPicture;
+  if (strength < 255)
+  {
+    picture = QImage(m_wordsPicture.size(), QImage::Format_ARGB32_Premultiplied);
+    picture.fill(Qt::transparent);
+    QPainter painter(&picture);
+    painter.setOpacity(strength / 255.0);
+    painter.drawImage(0, 0, m_wordsPicture);
+  }
+  emit draw({QStringLiteral("overlay-add"), QString::number(WordsId), QString::number((m_window.width() - picture.width()) / 2),
+             QString::number(m_window.height() / 2 + qRound(30 * m_unit)), address(picture.constBits()), QStringLiteral("0"), QStringLiteral("bgra"),
+             QString::number(picture.width()), QString::number(picture.height()), QString::number(picture.bytesPerLine())}, picture);
+}
+
+void StartCurtain::drawSpinner()
+{
+  const double strength = signStrength();
+  if (strength <= 0)
+  {
+    if (std::exchange(m_spinner, -1) >= 0)
+      remove(SpinnerId);
+    return;
+  }
+  m_spinner = 1;
+  const int side = qMax(8, qRound(40 * m_unit));
+  QImage picture(side, side, QImage::Format_ARGB32_Premultiplied);
+  picture.fill(Qt::transparent);
+  {
+    QPainter painter(&picture);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(Qt::white);
+    painter.translate(side / 2.0, side / 2.0);
+    // The page's spinner turns by the same clock.
+    painter.rotate(double(QDateTime::currentMSecsSinceEpoch() % 900) / 900 * 360);
+    for (int i = 0; i < 8; ++i)
+    {
+      painter.setOpacity(strength * (0.12 + 0.11 * i));
+      painter.drawEllipse(QPointF(14 * m_unit * std::cos(i * Pi / 4), 14 * m_unit * std::sin(i * Pi / 4)), 3 * m_unit, 3 * m_unit);
+    }
+  }
+  emit draw({QStringLiteral("overlay-add"), QString::number(SpinnerId), QString::number((m_window.width() - side) / 2),
+             QString::number((m_window.height() - side) / 2), address(picture.constBits()), QStringLiteral("0"), QStringLiteral("bgra"),
+             QString::number(side), QString::number(side), QString::number(picture.bytesPerLine())}, picture);
+}

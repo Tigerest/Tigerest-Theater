@@ -1,0 +1,80 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QImage>
+#include <QObject>
+#include <QSize>
+#include <QStringList>
+#include <QTimer>
+
+// The black of a film's start in mpv's own window, which covers the pages and
+// their black (src/ui/LoadingSign.qml) as soon as there is a picture: closed
+// before that window is seen, it opens with the first picture, and nothing of
+// it is left in mpv then.
+//
+// Pictures of overlay-add, not ASS: mpv packs and uploads everything drawn as
+// ASS again whenever any of it changes, and a black of the whole window is
+// 8 MB at 4K. Sixteen black points, enlarged by the graphics card, cost nothing;
+// they lie over the comments, the subtitles and the controls. Where the picture
+// follows the screen (display-resample, comments, interpolation) mpv draws at
+// every refresh, so the fade is as smooth as the screen; on the sound's clock
+// it has one step for each picture of the film.
+class StartCurtain : public QObject
+{
+  Q_OBJECT
+public:
+  // The words and the spinner are gone long before the picture is there in full.
+  static constexpr int SignMs = 150;
+
+  explicit StartCurtain(QObject* parent = nullptr);
+
+  // To full black within ms, of which `gone` are over: the page began to darken before mpv had the film.
+  void close(int ms, int gone = 0);
+  // From the darkness there is to the picture in full; ms are for all of it.
+  void open(int ms);
+  // Nothing is left, at once.
+  void drop();
+  // Full, or on its way there.
+  bool closed() const { return m_phase == Phase::Closing; }
+  bool gone() const { return m_phase == Phase::Gone; }
+  double darkness() const;
+
+  // As over the pages. Empty: none.
+  void setSign(const QString& title, const QString& detail);
+  // Of the window, in its pixels; unit: how many of them the sign's own pixel has.
+  void setPlace(const QSize& window, double unit);
+  // Without a window the spinner turns for nobody.
+  void setSeen(bool seen);
+
+  // How far a movement is after `part` of its time; LoadingSign.qml has the same curve.
+  static double course(double part);
+  // The system's own switch against movement.
+  static bool systemKeepsStill();
+
+Q_SIGNALS:
+  // `picture` is what the command's address points to, and has to be kept until mpv has run it.
+  void draw(const QStringList& command, const QImage& picture);
+
+private:
+  friend class TestStartBlack;
+  enum class Phase { Gone, Closing, Opening };
+  void step();
+  void drawBlack();
+  void drawWords();
+  void drawSpinner();
+  void remove(int id);
+  double signStrength() const;
+
+  Phase m_phase = Phase::Gone;
+  double m_from = 0;
+  int m_ms = 0, m_before = 0;
+  QElapsedTimer m_since, m_signSince;
+  QTimer m_step, m_guard;
+  QString m_title, m_detail;
+  QSize m_window;
+  double m_unit = 1;
+  bool m_seen = false;
+  // What mpv shows of each, or -1.
+  int m_black = -1, m_words = -1, m_spinner = -1;
+  QImage m_wordsPicture;
+};

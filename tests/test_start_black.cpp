@@ -1,0 +1,419 @@
+#include <QtTest/QtTest>
+#include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <MpvController>
+#include "Paths.h"
+#include "core/ProfileManager.h"
+#include "settings/SettingsComponent.h"
+#include "input/InputComponent.h"
+#include "player/PlayerComponent.h"
+#include "player/MpvConfigManager.h"
+
+// A film starts in black (StartCurtain, StartSign, PlayerComponent): the way in, the way out, and that
+// nothing of it stays, whatever becomes of the film.
+class TestStartBlack : public QObject
+{
+  Q_OBJECT
+  QTemporaryDir profile;
+  QString media, other;
+
+  // What the curtain has mpv show: the strength of the black, or -1, and whether there is a sign.
+  struct Shown {
+    int black = -1;
+    bool words = false, spinner = false;
+    QList<int> course;
+    explicit Shown(StartCurtain* curtain)
+    {
+      QObject::connect(curtain, &StartCurtain::draw, curtain, [this](const QStringList& command, const QImage& picture) {
+        const bool add = command[0] == QLatin1String("overlay-add");
+        QVERIFY(add || (command[0] == QLatin1String("overlay-remove") && command.size() == 2 && picture.isNull()));
+        QCOMPARE(int(command.size()), add ? (command[1] == QLatin1String("61") ? 12 : 10) : 2);
+        if (command[1] == QLatin1String("61"))
+        {
+          black = add ? command[5].toInt() / 64 : -1;
+          course << black;
+          // The points themselves are what the number says, or mpv would read past them.
+          if (add)
+            QCOMPARE(*reinterpret_cast<const quint32*>(command[4].mid(1).toULongLong() + command[5].toULongLong()), quint32(black) << 24);
+        }
+        else
+          (command[1] == QLatin1String("62") ? words : spinner) = add;
+        QVERIFY(picture.isNull() || quintptr(picture.constBits()) == command[4].mid(1).toULongLong());
+      });
+    }
+    bool nothing() const { return black < 0 && !words && !spinner; }
+  };
+
+  struct Mpv {
+    QObject owner;
+    MpvController* controller = nullptr;
+    PlayerComponent player;
+    QList<QPair<bool, int>> pages;     // what the pages were told
+    Shown shown{player.m_startCurtain};
+    Mpv()
+    {
+      controller = new MpvController(&owner);
+      controller->init();
+      player.setMpvController(controller);
+      player.setNativeVideoOutput(true);
+      player.initializeMpv();
+      for (const char* name : {"vo", "ao"})
+        controller->setProperty(name, "null");
+      controller->setProperty("audio", "no");
+      controller->setProperty("force-window", true);     // it stays between two films, as in the client
+      QObject::connect(&player, &PlayerComponent::startBlackChanged, &owner, [this](bool black, int ms) { pages.append({black, ms}); });
+    }
+    ~Mpv()
+    {
+      mpv_set_wakeup_callback(controller->mpv(), nullptr, nullptr);
+      mpv_terminate_destroy(controller->mpv());
+    }
+    bool load(const QString& url, const QVariantMap& metadata = {})
+    {
+      return player.load(url, {{"autoplay", true}}, metadata, QVariant(), -1);
+    }
+    bool over() const { return !player.m_startSign->running() && player.m_startCurtain->gone() && shown.nothing() && (pages.isEmpty() || !pages.last().first); }
+  };
+  static QVariantMap named(const char* id) { return {{"metadata", QVariantMap{{"Id", id}}}}; }
+  QString file() const { return QUrl::fromLocalFile(media).toString(); }
+
+private slots:
+  void initTestCase()
+  {
+    QVERIFY(profile.isValid());
+    Paths::setConfigDir(profile.path());
+    Paths::setCacheDir(profile.filePath("cache"));
+    ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("Black start fixture"));
+    QVERIFY(SettingsComponent::Get().componentInitialize());
+    SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "hdr.auto_switch", false);
+    SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "refreshrate.auto_switch", false);
+    QVERIFY(InputComponent::Get().componentInitialize());
+    QVERIFY(MpvConfigManager::prepare());
+    const auto make = [&](const QString& name, int frames) {
+      const QString path = profile.filePath(name);
+      QFile out(path);
+      if (!out.open(QIODevice::WriteOnly))
+        return QString();
+      out.write("YUV4MPEG2 W64 H36 F25:1 Ip A1:1 C420jpeg\n");
+      for (int i = 0; i < frames; ++i)
+        out.write(QByteArray("FRAME\n") + QByteArray(64 * 36 * 3 / 2, char(0x80)));
+      return path;
+    };
+    media = make("film.y4m", 500);
+    other = make("short.y4m", 15);
+    QVERIFY(!media.isEmpty() && !other.isEmpty());
+  }
+
+  // Something of a second before it is told, and not more often than it can be read.
+  void theSpeedIsTold()
+  {
+    QCOMPARE(StartSign::speedText(0), QString());
+    QCOMPARE(StartSign::speedText(999), QString());
+    QCOMPARE(StartSign::speedText(45600), QStringLiteral("45 KB/s"));
+    QCOMPARE(StartSign::speedText(1999741), QStringLiteral("2.0 MB/s"));
+    StartSign sign;
+    sign.enter(StartSign::Stage::Server);
+    sign.readSpeed(382342);
+    QCOMPARE(sign.title(), QString());
+    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1000);
+    // mpv's means of two seconds, of which the first one was empty: the server sends two megabytes.
+    sign.readSpeed(1385329);
+    QCOMPARE(sign.title(), QStringLiteral("2.0 MB/s"));
+    sign.readSpeed(3000000);
+    QCOMPARE(sign.title(), QStringLiteral("2.0 MB/s"));
+    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("3.0 MB/s"), 1200);
+    // Never 0.0: a line that stands still is loading.
+    sign.readSpeed(0);
+    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1200);
+    sign.end();
+    QCOMPARE(sign.title(), QString());
+    sign.enter(StartSign::Stage::Server);
+    QTRY_COMPARE_WITH_TIMEOUT(sign.title(), QStringLiteral("正在加载"), 1000);
+  }
+
+  void theCurtain()
+  {
+    StartCurtain curtain;
+    Shown shown(&curtain);
+    curtain.setPlace(QSize(1920, 1080), 1.5);
+    curtain.setSeen(true);
+    // It goes on where the pages are, up to full black.
+    curtain.close(200, 100);
+    QVERIFY2(shown.black >= 120 && shown.black < 140, qPrintable(QString::number(shown.black)));
+    QTRY_COMPARE_WITH_TIMEOUT(shown.black, 255, 1000);
+    QVERIFY(!shown.words && !shown.spinner);
+    curtain.setSign(QStringLiteral("正在加载"), QString());
+    QTRY_VERIFY_WITH_TIMEOUT(shown.words && shown.spinner, 200);
+    QVERIFY(std::is_sorted(shown.course.cbegin(), shown.course.cend()));
+    // The sign is gone before the picture is there, and at the end mpv has nothing left.
+    shown.course.clear();
+    curtain.open(400);
+    curtain.setSign(QString(), QString());
+    QVERIFY(shown.words && shown.black == 255);
+    QTRY_VERIFY_WITH_TIMEOUT(!shown.words && !shown.spinner, 300);
+    QVERIFY(shown.black > 100);
+    QTRY_VERIFY_WITH_TIMEOUT(shown.nothing() && curtain.gone(), 800);
+    QVERIFY(std::is_sorted(shown.course.crbegin(), shown.course.crend()));
+    QVERIFY(!curtain.m_step.isActive() && !curtain.m_guard.isActive());
+
+    // A picture that comes before full black: from the darkness there is, in a part of the time.
+    curtain.close(400);
+    QTest::qWait(120);
+    const double dark = curtain.darkness();
+    QVERIFY(dark > 0.05 && dark < 0.7);
+    curtain.open(400);
+    QVERIFY(curtain.m_ms <= 400 * dark + 20);
+    QTRY_VERIFY_WITH_TIMEOUT(shown.nothing(), 700);
+
+    // Nothing is due in between: it ends by the clock, also when nobody had the time to draw it.
+    curtain.close(0);
+    QCOMPARE(shown.black, 255);
+    curtain.open(400);
+    QThread::msleep(500);
+    QTRY_VERIFY_WITH_TIMEOUT(shown.nothing(), 50);
+    curtain.close(0);
+    curtain.open(400);
+    curtain.m_step.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(shown.nothing(), 1200);
+
+    // At once.
+    curtain.close(0);
+    curtain.setSign(QStringLiteral("正在加载"), QStringLiteral("正在等服务器传来视频数据"));
+    curtain.drop();
+    QVERIFY(shown.nothing() && curtain.gone());
+    curtain.close(0);
+    curtain.open(0);
+    QVERIFY(shown.nothing() && curtain.gone());
+  }
+
+  // Over the pages. A window that nobody sees draws nothing, and the animation of the render thread never ends there.
+  void thePages()
+  {
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(LOADING_SIGN_QML)));
+    std::unique_ptr<QObject> made(component.create());
+    QVERIFY2(made, qPrintable(component.errorString()));
+    auto* sign = qobject_cast<QQuickItem*>(made.get());
+    QQuickWindow window;
+    window.resize(1280, 720);
+    sign->setParentItem(window.contentItem());
+    sign->setSize(QSizeF(1280, 720));
+    const auto* black = sign->findChild<QQuickItem*>("startBlack");
+    QVERIFY(black && !black->isVisible() && !sign->isVisible());
+    const auto start = [&](bool on, int ms) { QMetaObject::invokeMethod(sign, "start", Q_ARG(QVariant, on), Q_ARG(QVariant, ms)); };
+    const auto cover = [&](bool film, int ms) { QMetaObject::invokeMethod(sign, "cover", Q_ARG(QVariant, film), Q_ARG(QVariant, ms)); };
+    start(true, 100);
+    QVERIFY(black->isVisible());
+    QTRY_COMPARE_WITH_TIMEOUT(black->opacity(), 1.0, 700);
+    // The film covers the pages: they stay black under it, and come back at its end.
+    cover(true, 0);
+    start(false, 100);
+    QTest::qWait(500);
+    QCOMPARE(black->opacity(), 1.0);
+    cover(false, 100);
+    QTRY_VERIFY_WITH_TIMEOUT(!black->isVisible() && black->opacity() == 0, 700);
+    // Without movement there is nothing to wait for; and turned back half way it goes on from there.
+    start(true, 0);
+    QCOMPARE(black->opacity(), 1.0);
+    start(false, 0);
+    QVERIFY(!black->isVisible());
+
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    start(true, 100);
+    QMetaObject::invokeMethod(sign, "tell", Q_ARG(QVariant, QStringLiteral("正在加载")), Q_ARG(QVariant, QString()));
+    QTRY_COMPARE_WITH_TIMEOUT(black->opacity(), 1.0, 700);
+    // What is pressed is not for the page beneath: the ways back lead out, the rest nowhere.
+    QSignalSpy leave(sign, SIGNAL(leave()));
+    sign->forceActiveFocus();
+    for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Escape, Qt::Key_Backspace, Qt::Key_Left})
+      QTest::keyClick(&window, key);
+    QCOMPARE(int(leave.count()), 2);
+    QTest::mouseClick(&window, Qt::LeftButton, {}, {600, 300});
+    QTest::mouseClick(&window, Qt::BackButton, {}, {600, 300});
+    QCOMPARE(int(leave.count()), 3);
+    start(false, 100);
+    QTRY_VERIFY_WITH_TIMEOUT(!sign->isVisible(), 700);
+  }
+
+  // Into the black, out of it with the picture; the next film in the same window; another quality without.
+  void aFilmBeginsInBlack()
+  {
+    Mpv mpv;
+    QVERIFY(mpv.load(file(), named("1")));
+    QCOMPARE(int(mpv.pages.size()), 1);
+    QVERIFY(mpv.pages[0].first && mpv.player.m_startCurtain->closed());
+    QCOMPARE(mpv.pages[0].second, mpv.player.startMs(350));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 700);
+    QCOMPARE(int(mpv.pages.size()), 2);
+    QVERIFY(mpv.player.m_curtainPictures.isEmpty());
+    QVERIFY(!mpv.shown.course.isEmpty());
+
+    mpv.shown.course.clear();
+    QVERIFY(mpv.load(file(), named("1")));
+    QVERIFY(mpv.player.m_startSign->running() && !mpv.player.m_startBlack);
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_startSign->running(), 3000);
+    QVERIFY(mpv.shown.course.isEmpty());
+    QCOMPARE(int(mpv.pages.size()), 2);
+
+    QVERIFY(mpv.load(file(), named("2")));
+    QVERIFY(mpv.player.m_startCurtain->closed() && mpv.pages.last().first);
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+    QVERIFY(!mpv.shown.course.isEmpty());
+
+    // Not for what plays behind a page, nor for a song.
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    const int told = int(mpv.pages.size());
+    QVERIFY(mpv.load(file(), {{"background", true}}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QCOMPARE(int(mpv.pages.size()), told);
+  }
+
+  // The page asked for it: black from there on, and the way back is open at every moment.
+  void theViewerLeaves()
+  {
+    QTcpServer server;     // takes the call and says nothing
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    const QString silent = QStringLiteral("http://127.0.0.1:%1/film.y4m").arg(server.serverPort());
+    Mpv mpv;
+    QSignalSpy left(&mpv.player, &PlayerComponent::startLeft), canceled(&mpv.player, &PlayerComponent::canceled);
+    QVERIFY(!mpv.player.leaveStart());
+    mpv.player.expectPlayback(true);
+    QCOMPARE(int(mpv.pages.size()), 1);
+    QVERIFY(mpv.pages[0].first);
+    QVERIFY(mpv.player.leaveStart());
+    QCOMPARE(int(left.count()), 1);
+    QVERIFY(mpv.over());
+    QVERIFY(!mpv.player.leaveStart());
+
+    // Of what comes to nothing the page speaks itself.
+    mpv.player.expectPlayback(true);
+    mpv.player.expectPlayback(false);
+    QVERIFY(mpv.over());
+    QCOMPARE(int(left.count()), 1);
+
+    // mpv goes on from the darkness of the page.
+    mpv.player.expectPlayback(true);
+    QTest::qWait(450);
+    QVERIFY(mpv.shown.nothing());
+    QVERIFY(mpv.load(silent));
+    QCOMPARE(mpv.shown.black, 255);
+    QTest::qWait(300);
+    QVERIFY(mpv.player.leaveStart());
+    QVERIFY(mpv.over());
+    QCOMPARE(int(left.count()), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(int(canceled.count()), 1, 3000);
+    QVERIFY(mpv.over());
+  }
+
+  void nothingStaysOfTheBlack()
+  {
+    Mpv mpv;
+    // A film that cannot be read.
+    QSignalSpy failed(&mpv.player, &PlayerComponent::error);
+    QVERIFY(mpv.load(QUrl::fromLocalFile(profile.filePath("none.y4m")).toString()));
+    QVERIFY(mpv.player.m_startBlack);
+    QTRY_VERIFY_WITH_TIMEOUT(failed.count() >= 1, 5000);
+    QVERIFY(mpv.over());
+
+    // One that ran to its end leaves the pages dark for a moment: the next one may follow at once.
+    QVERIFY(mpv.load(QUrl::fromLocalFile(other).toString(), named("3")));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QVERIFY(mpv.pages.last().first && mpv.player.m_startLinger.isActive());
+    mpv.player.expectPlayback(true);
+    QVERIFY(!mpv.player.m_startLinger.isActive());
+    QVERIFY(mpv.load(QUrl::fromLocalFile(other).toString(), named("4")));
+    QCOMPARE(mpv.shown.black, 255);
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 600);
+
+    // The film plays, and nobody said that its picture is there.
+    QVERIFY(mpv.load(file(), named("5")));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+    mpv.player.beginStart(true, StartSign::Stage::Reading);
+    mpv.player.m_startSignLoaded = true;
+    mpv.player.closeCurtain();
+    QVERIFY(!mpv.over());
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+
+    // A film that is stopped before its picture, and one that takes the place of another before that.
+    QVERIFY(mpv.load(file(), named("6")));
+    mpv.player.stop();
+    QVERIFY(mpv.over());
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QVERIFY(mpv.over());
+    QVERIFY(mpv.load(file(), named("7")));
+    QVERIFY(mpv.load(file(), named("8")));
+    QCOMPARE(mpv.player.m_mediaId, QStringLiteral("8"));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+  }
+
+  // With 动态效果 off everything takes a tenth of a second at most.
+  void withoutMovement()
+  {
+    Mpv mpv;
+    mpv.player.setStartLook(1.5, true);
+    QCOMPARE(mpv.player.startMs(350), 100);
+    QVERIFY(mpv.load(file(), named("1")));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+    for (const auto& [black, ms] : std::as_const(mpv.pages))
+      QVERIFY(ms <= 100);
+    mpv.player.setStartLook(1.5, false);
+    SettingsComponent::Get().setValue("appearance", "motion", "off");
+    QCOMPARE(mpv.player.startMs(400), 100);
+    SettingsComponent::Get().setValue("appearance", "motion", "calm");
+    QCOMPARE(mpv.player.startMs(400), StartCurtain::systemKeepsStill() ? 100 : 400);
+  }
+
+  // The answer about a subtitle of a film that was replaced says nothing of the one after it.
+  void aLateSubtitleOfTheFilmBefore()
+  {
+    Mpv mpv;
+    mpv.player.beginStart(true, StartSign::Stage::Server);
+    mpv.player.m_startSignLoaded = false;     // the next film was asked for, and mpv has not begun with it
+    bool resumed = false;
+    mpv.player.m_preloadedResume = [&] { resumed = true; };
+    mpv.player.resumePreloadedHook();
+    QVERIFY(resumed);
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::Server);
+    mpv.player.m_startSignLoaded = true;
+    mpv.player.m_preloadedResume = [] {};
+    mpv.player.resumePreloadedHook();
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::Reading);
+    mpv.player.m_startSign->end();
+  }
+
+  // Several files put in the list at once: each has its own size and name when its turn comes.
+  void filesInARowKeepTheirOwn()
+  {
+#ifdef Q_OS_WIN
+    Mpv mpv;
+    const auto sized = [](int width, int height) { return QVariantMap{{"localPlayback", true}, {"videoWidth", width}, {"videoHeight", height}}; };
+    const QString first = file(), second = QUrl::fromLocalFile(other).toString();
+    QVERIFY(mpv.player.loadMedia(first, {{"autoplay", true}}, sized(3840, 2160), {}, {}, QStringLiteral("append-play")));
+    QVERIFY(mpv.player.loadMedia(second, {{"autoplay", true}}, sized(1280, 720), {}, {}, QStringLiteral("append-play")));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_pictureOut, 3000);
+    QCOMPARE(mpv.player.m_mediaSize, QSize(3840, 2160));
+    QCOMPARE(mpv.player.m_mediaId, first);
+    mpv.controller->command(QStringList{"playlist-next"});
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_mediaId, second, 3000);
+    QCOMPARE(mpv.player.m_mediaSize, QSize(1280, 720));
+#else
+    QSKIP("What mpv is to open is kept for every entry on Windows only");
+#endif
+  }
+};
+
+QTEST_MAIN(TestStartBlack)
+#include "test_start_black.moc"

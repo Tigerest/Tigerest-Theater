@@ -36,6 +36,7 @@ class SystemLoad;
 #include "MpvConfDocument.h"
 #include "PlaybackShortcuts.h"
 #include "StartSign.h"
+#include "StartCurtain.h"
 
 #include <mpv/client.h>
 
@@ -187,12 +188,16 @@ public:
   // Files of this computer for what is playing: subtitles, of which the last one is shown, and danmaku (XML or JSON),
   // which the plugin adds to those it has.
   void addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku);
-  // The page asks the server about a film that the viewer chose, or that comes to nothing. The time
-  // up to its first picture is told on screen (StartSign.h, startSignChanged).
+  // The page asks the server about a film that the viewer chose, or that comes to nothing. From here
+  // to its first picture the screen is black and tells how far it is (startBlackChanged, startSignChanged).
   Q_INVOKABLE void expectPlayback(bool coming);
-  // Esc and the ways back while that is told: ends the start as a stop in the player does.
+  // Esc and the ways back in that time: ends the start as a stop in the player does. A film the page
+  // has only asked for cannot be stopped: startLeft tells the page not to begin with it.
   // False when there is nothing to end.
   Q_INVOKABLE bool leaveStart();
+  // How large the pages draw the sign of a start, in pixels of the screen for one of its own, and
+  // that nothing is to move: the system's own switch, as the page knows it.
+  Q_INVOKABLE void setStartLook(double unit, bool still);
   // Whether the plugin was loaded, once, at the start.
   bool danmakuLoaded() const { return m_shortcutFeatures.danmaku; }
 
@@ -403,9 +408,12 @@ Q_SIGNALS:
   // false if nothing is loaded, playback is paused, during seeking, or media is being loaded
   void videoPlaybackActive(bool active);
   void windowVisible(bool visible);
-  // What to say over the pages until the first picture; an empty title for nothing. `leavable`:
-  // leaveStart() ends it.
-  void startSignChanged(const QString& title, const QString& detail, bool leavable);
+  // What to say on the black over the pages until the first picture; an empty title for nothing.
+  void startSignChanged(const QString& title, const QString& detail);
+  // The pages go to black within ms, or come out of it.
+  void startBlackChanged(bool black, int ms);
+  // The viewer went back before the page had an answer about the film it asked for.
+  void startLeft();
   // Raised by the bundled UOSC quality menu. JavaScript deliberately performs
   // the switch through Emby Web so position, track choices and session survive.
   void streamingBitrateRequested(qint64 bitrate);
@@ -521,6 +529,7 @@ private:
 private:
   friend class RifePlayerPlayback;
   friend class TestPlayerAsyncMpv;
+  friend class TestStartBlack;
   friend class TestWindowManager;
   // A command line for mpv, from the client's input map (host:player) and userCommand.
   bool runMpvCommand(const QString& command);
@@ -543,6 +552,8 @@ private:
     QVariant audioStream,subtitleStream;
     QVariant restoreAudioId,restoreSubtitleId;
     bool recovery=false;
+    QSize mediaSize;
+    QString mediaId;
   };
   QHash<qint64,WindowsRecoveryLoad> m_windowsRecoveryLoads;
   WindowsRecoveryLoad m_windowsCurrentLoad;
@@ -788,10 +799,31 @@ private:
   QElapsedTimer m_startNoticeSince;
   void tellStartNotices();
 
-  // The time from the click to the first picture.
+  // The server's name for the film.
+  QString m_mediaId;
+  // The time from the click to the first picture. It goes by in black: over the pages, and in mpv's
+  // own window by m_startCurtain. Another stream of the film that plays has a card over its last picture.
+  static constexpr int StartCloseMs = 350, StartOpenMs = 400, StartLeaveMs = 200, StartStillMs = 100;
   StartSign* m_startSign = nullptr;
+  StartCurtain* m_startCurtain = nullptr;
   bool m_startSignLoaded = false;     // mpv has begun with the file it is about
-  bool m_startSignOverVideo = false;  // mpv's window was there before, and covers the pages
+  bool m_startBlack = false;
+  bool m_startDark = false;           // the film before it left the pages black
+  bool m_startStill = false;
+  double m_startUnit = 1;
+  bool m_pictureOut = false;          // of the file that plays the first picture is there
+  QElapsedTimer m_startBlackSince;
+  QString m_startTitle, m_startDetail;
+  QTimer m_startGuard;                // the film plays, and nothing said that its picture is there
+  QTimer m_startLinger;               // after a film that ran to its end: the next one may follow at once
+  QHash<uint64_t, QImage> m_curtainPictures;
+  uint32_t m_curtainSerial = 0;
+  int startMs(int ms) const;
+  void beginStart(bool black, StartSign::Stage stage);
+  void closeCurtain();
+  void placeCurtain();
+  void pictureOut();
+  void endStart();
   bool m_filmAsked = false;           // asked for while something else plays
   bool m_songPlays = false;           // that is no film
   bool m_localPlayback = false;
@@ -857,8 +889,7 @@ private:
   int m_proVfgMode = -1;
   // The size the server gives for the picture, before mpv has opened it.
   QSize m_mediaSize;
-  // Its name for the film; what was said once about one is not said again.
-  QString m_mediaId;
+  // What was said once about a film is not said again.
   QSet<QString> m_largePictureTold;
   bool m_largePicture = false, m_pictureUnchecked = false;
   // The first picture is out: a 4K one is not interpolated by itself.
@@ -873,6 +904,7 @@ private:
   // For the player's own menus: user-data/tigerest/vfg {available, mode, factor}.
   bool m_vfgOffered = false;
   void publishVfg();
+  void vfgFailed(const QString& reason);
   // The factor asked for (0 follows the target frame rate) and the one in use.
   double m_proVfgFactor = 0;
   double m_proVfgEffectiveFactor = 0;
