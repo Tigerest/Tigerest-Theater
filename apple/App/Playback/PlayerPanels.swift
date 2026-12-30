@@ -100,9 +100,13 @@ struct StartCover: View {
             if black { Color.clear.contentShape(Rectangle()).onTapGesture { touched = true }.accessibilityHidden(true) }
             WaitingSign(words: black ? player.waiting : nil, black: true, still: still).allowsHitTesting(false)
             if black {
-                Button { player.leaveStart() } label: { Image(systemName: "chevron.down").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                // Not to be seen yet, but who knows the corner leaves with the first touch: only the
+                // arrow is hidden, for a button that is itself as good as transparent takes no touch.
+                Button { player.leaveStart() } label: {
+                    Image(systemName: "chevron.down").font(.title2).opacity(touched || player.waiting?.note != nil ? 1 : 0)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
                     .buttonStyle(.plain).foregroundStyle(.white.opacity(0.86)).accessibilityLabel("退出播放").accessibilityIdentifier("player.start.leave")
-                    .opacity(touched || player.waiting?.note != nil ? 1 : 0.001)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 24).padding(.vertical, 20)
                     .safeAreaPadding()
             }
