@@ -288,7 +288,7 @@ class Comments:
 comments = Comments()
 
 # Faults seen on a real television. The film `many` (--many <file.mkv> with nine subtitle streams) is answered as Emby answers one with SRT inside: every one of them
-# DeliveryMethod External, and what is asked for them never comes. Beside it lie a file that takes _set?subtitle=<seconds> (8) and one that is not there.
+# DeliveryMethod External, and what is asked for them never comes. Beside it lie a file that takes _set?subtitle=<seconds> (8) and one that is not there; _set?default=12 begins with the first of them.
 # `bare` has no TMDB number. _set?comments=bare: the known server's own discussion holds nothing. _set?reports=down|log|big|login: reports fail, or only their log.
 # Open the app on http://127.0.0.1:18900?server=11111111111111111111111111111111 to be a viewer of the known server.
 SPOKEN = ['English', 'English SDH', '简体中文', '繁體中文', '日本語', '한국어', 'Français', 'Deutsch', 'Español']
@@ -328,7 +328,7 @@ def fault_case(handler, parts, q, body):
     if parts[:2] == ['community', 'v1'] and (parts[2] == 'reports' or parts[2:4] == ['me', 'reports']): report_service(handler, parts[2:], q, body); return True
     if parts[:3] == ['community', 'v1', 'topics'] and parts[-1] == 'comments' and 'bare' in state.get('comments', ''): handler.send({'data': {'items': [], 'nextCursor': None}}); return True
     if parts[:2] == ['Items', 'many'] and parts[-1] == 'PlaybackInfo':
-        source = json.loads(json.dumps(items['many']['MediaSources'][0])); source.update(SupportsDirectPlay=True, SupportsDirectStream=True, DefaultAudioStreamIndex=1, DefaultSubtitleStreamIndex=3, DirectStreamUrl='/videos/many/stream.mkv?MediaSourceId=msmany')
+        source = json.loads(json.dumps(items['many']['MediaSources'][0])); source.update(SupportsDirectPlay=True, SupportsDirectStream=True, DefaultAudioStreamIndex=1, DefaultSubtitleStreamIndex=int(state.get('default', 3)), DirectStreamUrl='/videos/many/stream.mkv?MediaSourceId=msmany')
         for stream in source['MediaStreams'][3:]: stream.update(DeliveryMethod='External', DeliveryUrl=f"/Videos/many/msmany/Subtitles/{stream['Index']}/Stream.srt")
         handler.send({'MediaSources': [source], 'PlaySessionId': 'play-many'}); return True
     if parts[:2] == ['Videos', 'many'] and parts[-1].startswith('Stream.'):
