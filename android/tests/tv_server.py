@@ -9,6 +9,7 @@ import argparse, datetime, hashlib, http.server, io, json, pathlib, re, threadin
 from PIL import Image, ImageDraw, ImageFont
 
 parser = argparse.ArgumentParser(); parser.add_argument('--port', type=int, default=18900); parser.add_argument('--media', type=pathlib.Path, required=True)
+parser.add_argument('--many', type=pathlib.Path, help='the file of the film with nine subtitles, see fault_case')
 parser.add_argument('--browse', type=int, default=0, help='adds a library of this many films and one of folders')
 parser.add_argument('--series', type=int, default=60); parser.add_argument('--slow', type=float, default=0); args = parser.parse_args()
 TICKS = 10_000_000
@@ -286,6 +287,55 @@ class Comments:
         handler.send({'data': data} if status < 300 else {'error': {'code': data}}, status, headers=[('Retry-After', '5')] if status == 429 else ())
 comments = Comments()
 
+# Faults seen on a real television. The film `many` (--many <file.mkv> with nine subtitle streams) is answered as Emby answers one with SRT inside: every one of them
+# DeliveryMethod External, and what is asked for them never comes. Beside it lie a file that takes _set?subtitle=<seconds> (8) and one that is not there.
+# `bare` has no TMDB number. _set?comments=bare: the known server's own discussion holds nothing. _set?reports=down|log|big|login: reports fail, or only their log.
+# Open the app on http://127.0.0.1:18900?server=11111111111111111111111111111111 to be a viewer of the known server.
+SPOKEN = ['English', 'English SDH', '简体中文', '繁體中文', '日本語', '한국어', 'Français', 'Deutsch', 'Español']
+def beside(index, title): return {'Type': 'Subtitle', 'Index': index, 'Codec': 'srt', 'Language': 'chi', 'DisplayTitle': title, 'IsExternal': True, 'IsTextSubtitleStream': True}
+def extra_film(id, name, streams, **more):
+    film = add('lib2', video(dict(json.loads(json.dumps({k: v for k, v in items['m0'].items() if k not in ('MediaSources', 'Chapters', 'UserData')})), Id=id, Name=name, SortName=id, DateCreated=stamp(NOW), **more)))
+    film['MediaSources'][0].update(Id='ms' + id, MediaStreams=streams); film['UserData'].update(LastPlayedDate=stamp(NOW)); return film
+extra_film('many', '九条字幕', [{**streams()[0], 'Codec': 'hevc', 'Profile': 'Main 10', 'Level': 153, 'Width': 3840, 'Height': 2160, 'BitDepth': 10, 'RealFrameRate': 23.976, 'VideoRange': 'HDR 10'}, *streams()[1:3],
+    *({'Type': 'Subtitle', 'Index': 3 + n, 'Codec': 'subrip', 'Language': language, 'DisplayTitle': title, 'IsExternal': False, 'IsTextSubtitleStream': True} for n, (title, language) in enumerate(zip(SPOKEN, ['eng', 'eng', 'chi', 'chi', 'jpn', 'kor', 'fre', 'ger', 'spa']))), beside(12, '外挂字幕（慢）'), beside(13, '外挂字幕（坏）')])['UserData'].update(PlaybackPositionTicks=int(LENGTH * .2))
+extra_film('bare', '没有编号的片子', streams(), ProviderIds={})
+reports = []
+earlier_select = select
+def select(q): return [x for x in earlier_select(q) if q.get('Filters') != 'IsPlayed' or x['UserData']['Played']]
+def report_service(handler, path, q, body):
+    word, method, header = state.get('reports', ''), handler.command, handler.headers.get
+    def fail(status, code): handler.send({'error': {'code': code}}, status, headers=[('Retry-After', '5')] if status == 429 else ())
+    if 'login' in word or (header('X-Emby-Token'), header('X-Emby-Server-Id'), header('X-Emby-User-Id')) != ('fixture-token', KNOWN_SERVER, 'u1'): return fail(401, 'AUTH_INVALID')
+    if 'down' in word: return fail(503, 'NETWORK_UNAVAILABLE')
+    if path == ['reports'] and method == 'POST':
+        old = next((r for r in reports if r['request'] == body['clientRequestId']), None); item = items.get(body['itemId'])
+        if not item or item['Type'] not in ('Movie', 'Series', 'Episode'): return fail(404, 'NOT_FOUND')
+        if set(body) - {'itemId', 'category', 'description', 'clientRequestId', 'context'} or not 3 <= len(body['description']) <= 2000 or body['category'] not in ('playback_error', 'subtitle_missing', 'subtitle_error', 'other'): return fail(400, 'INVALID_REQUEST')
+        place = {'workTitle': item.get('SeriesName', item['Name']), 'title': item['Name'], 'seasonNumber': item.get('ParentIndexNumber'), 'episodeNumber': item.get('IndexNumber'), 'itemId': item['Id']}
+        row = old or {'request': body['clientRequestId'], 'id': f'report{len(reports) + 1}', 'category': body['category'], 'description': body['description'], 'context': body.get('context'), 'status': 'open', 'createdAt': stamp(datetime.datetime.now(datetime.timezone.utc))[:19] + 'Z', 'resolvedAt': None, 'resolution': None, 'location': place, 'diagnostics': None}
+        if not old: reports.insert(0, row)
+        return handler.send({'data': {'report': row, 'replayed': bool(old)}}, 200 if old else 201)
+    if path[0] == 'reports' and path[2:] == ['diagnostics'] and method == 'PUT':
+        if 'log' in word: return fail(503, 'DIAGNOSTICS_STORAGE_UNAVAILABLE')
+        if 'big' in word and len(body['logText']) > 6000: return fail(413, 'DIAGNOSTICS_TOO_LARGE')
+        next(r for r in reports if r['id'] == path[1])['diagnostics'] = {'bytes': len(body['logText'].encode()), 'truncated': body['truncated']}; return handler.send({'data': {'diagnostics': {}, 'replayed': False}}, 201)
+    if path == ['me', 'reports']:
+        told = {**(reports[-1] if reports else {}), 'request': '', 'id': 'report0', 'category': 'subtitle_missing', 'description': '没有中文字幕', 'status': 'resolved', 'createdAt': '2026-12-20T12:00:00Z', 'resolvedAt': '2026-12-21T09:30:00Z', 'resolution': '已经补上简体中文字幕，请重新打开这一集。', 'location': {'workTitle': '灯火之海', 'seasonNumber': 1, 'episodeNumber': 3}}
+        rows = [*reports, told]; at = int(q.get('cursor', 0)); return handler.send({'data': {'items': [{k: v for k, v in r.items() if k != 'request'} for r in rows[at:at + int(q['limit'])]], 'nextCursor': None, 'totalCount': len(rows)}})
+    return fail(404, 'NOT_FOUND')
+def fault_case(handler, parts, q, body):
+    """True when the request was answered here."""
+    if parts[:2] == ['community', 'v1'] and (parts[2] == 'reports' or parts[2:4] == ['me', 'reports']): report_service(handler, parts[2:], q, body); return True
+    if parts[:3] == ['community', 'v1', 'topics'] and parts[-1] == 'comments' and 'bare' in state.get('comments', ''): handler.send({'data': {'items': [], 'nextCursor': None}}); return True
+    if parts[:2] == ['Items', 'many'] and parts[-1] == 'PlaybackInfo':
+        source = json.loads(json.dumps(items['many']['MediaSources'][0])); source.update(SupportsDirectPlay=True, SupportsDirectStream=True, DefaultAudioStreamIndex=1, DefaultSubtitleStreamIndex=3, DirectStreamUrl='/videos/many/stream.mkv?MediaSourceId=msmany')
+        for stream in source['MediaStreams'][3:]: stream.update(DeliveryMethod='External', DeliveryUrl=f"/Videos/many/msmany/Subtitles/{stream['Index']}/Stream.srt")
+        handler.send({'MediaSources': [source], 'PlaySessionId': 'play-many'}); return True
+    if parts[:2] == ['Videos', 'many'] and parts[-1].startswith('Stream.'):
+        index = int(parts[-2]); time.sleep(300 if index < 12 else float(state.get('subtitle', 8)) if index == 12 else 1)
+        handler.send(SRT.encode(), mime='text/plain; charset=utf-8') if index == 12 else handler.send(None, 404); return True
+    return False
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -295,12 +345,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for name, value in headers: self.send_header(name, value)
         self.end_headers(); self.wfile.write(body)
     def media(self):
-        size = args.media.stat().st_size; match = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', '')); start = int(match[1]) if match else 0; end = min(size - 1, int(match[2])) if match and match[2] else size - 1
+        file = args.many if args.many and '/many/' in self.path else args.media; size = file.stat().st_size; match = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', '')); start = int(match[1]) if match else 0; end = min(size - 1, int(match[2])) if match and match[2] else size - 1
         if start >= size: return self.send(None, 416)
         self.send_response(206 if match else 200); self.send_header('Content-Type', 'video/x-matroska'); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(end - start + 1))
         if match: self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
         self.end_headers()
-        with args.media.open('rb') as file:
+        with file.open('rb') as file:
             file.seek(start); left = end - start + 1
             while left > 0:
                 part = file.read(min(1 << 18, left))
@@ -331,7 +381,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with lock: log.append({'method': self.command, 'path': path, 'query': {k: v for k, v in q.items() if k.lower() not in ('api_key', 'apikey')}, 'body': body, 'client': self.headers.get('X-Emby-Authorization', '')})
         if state['slow'] and 'Images' not in path: time.sleep(state['slow'])
         if state['fail'] and state['fail'] in path: return self.send({'error': 'made to fail'}, 500)
-        if self.player_case(parts): return
+        if fault_case(self, parts, q, body) or self.player_case(parts): return
         if path == 'System/Info/Public': return self.send({'ServerName': '测试影院', 'Id': 'fixture1', 'Version': '4.9.1.80', 'ProductName': 'Emby Server'})
         if path == 'Users/AuthenticateByName':
             if body.get('Username') not in ('河', 'he') or body.get('Pw') != '1234': return self.send(None, 401)
