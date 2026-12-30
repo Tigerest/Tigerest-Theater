@@ -5,10 +5,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.graphics.text.LineBreaker
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.Layout
 import android.view.Gravity
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -34,7 +34,7 @@ class StartSign(context: Context, private val line: TextView, private val speed:
         orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
         addView(figure, LayoutParams(0, 0)); addView(dots, LayoutParams(size, size)); addView(words, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         for (view in listOf(line, speed, note)) {
-            view.gravity = Gravity.CENTER; view.breakStrategy = Layout.BREAK_STRATEGY_BALANCED
+            view.gravity = Gravity.CENTER; view.breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
             words.addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = if (view === speed) gap / 2 else gap })
         }
         line.contentDescription = WaitWords.OPENING_LABEL
