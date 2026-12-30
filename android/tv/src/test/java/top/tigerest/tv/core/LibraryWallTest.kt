@@ -115,4 +115,17 @@ class LibraryWallTest {
         wall.update(video(119, true)); wall.revisit(true); settle(); assertEquals("59 / 120 部", wall.countText()); assertEquals(1, reads)
         all = all.drop(20); wall.revisit(true, moved = true); settle(); assertEquals(2, reads); assertEquals("50 / 100 部", wall.countText())
     }
+
+    // What comes at a bad moment
+
+    @Test fun `a mark that comes while the works are being read is looked at afterwards`() = runTest {
+        // A slow server answers with what it knew when it was asked.
+        val server = library(300); val slow = object : LibrarySource by server { override suspend fun read(query: LibraryQuery, years: List<Int>, start: Int, limit: Int): ItemPage { val known = server.items; delay(1500); return LibraryLocal.select(known, query).let { ItemPage(it.drop(start).take(limit), it.size) } } }
+        val wall = wall(slow).wall; settle(5000); wall.toggle("state.unseen"); settle(5000); val here = wall.works.value!![3]!!.id
+        // Back from the player the works are read again at once, before the server has heard that this one was watched to its end; that it has is told in the middle of it.
+        wall.revisit(true); settle(100); server.items = server.items.map { if (it.itemId == here) video(here.drop(1).toInt(), true) else it }; settle(1200); wall.revisit(true)
+        settle(20_000); assertEquals("it is gone from the works not watched", -1, wall.works.value!!.indexOf(here)); assertEquals("269 / 300 项", wall.countText())
+        // The same while the page is read for the first time.
+        val early = wall(slow).wall; early.toggle("state.unseen"); settle(100); server.items = server.items.map { if (it.itemId == "v1") video(1, true) else it }; early.revisit(true); settle(20_000); assertEquals(-1, early.works.value!!.indexOf("v1"))
+    }
 }

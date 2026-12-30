@@ -144,6 +144,8 @@ class LibraryWall(
     private var first: Job? = null; private var asking: Job? = null; private val reading = HashMap<Int, Job>()
     private var place = 0; private var active = true; private var settled = false; private var readAt = 0L
     private var failures = 0; private var waiting: Job? = null
+    /** Something was marked while the works were being read: they are looked at once more. Holds whether works came or went. */
+    private var late: Boolean? = null
 
     init { read(0) }
 
@@ -176,6 +178,7 @@ class LibraryWall(
                 // Looking again for changes found the server away: what is shown stays.
                 if (!quiet || answers.value == null) { answers.value = null; loads.value = Load.Failed(words(error)) }
             }
+            late?.let { moved -> late = null; revisit(true, moved) }
         }
     }
     /** Reads what is missing around the viewer, two parts at a time. */
@@ -210,7 +213,9 @@ class LibraryWall(
     fun retry() { loads.value = Load.Loading; source.renew(); read(0) }
     /** The page is on screen again, or a work was marked on it. [marked]: something was watched or marked since the last time. [moved]: works joined the list or left it. */
     fun revisit(marked: Boolean, moved: Boolean = false) {
-        val old = now() - readAt > STALE || moved; if (answers.value == null || !settled || !marked && !old) return
+        // What is on its way was perhaps asked for before the server knew of the mark.
+        if (!settled) { if (marked || moved) late = moved || late == true; return }
+        val old = now() - readAt > STALE || moved; if (answers.value == null || !marked && !old) return
         if (old) source.renew()
         if (old || LibraryFilters.marks(queries.value)) read(place, quiet = true)
         readOffers()
