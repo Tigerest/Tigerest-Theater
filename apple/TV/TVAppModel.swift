@@ -198,6 +198,8 @@ final class TVAppModel: ObservableObject {
     private var titles: LibraryTitles?
     private var titlesTask: Task<Void, Never>?
     private var titlesScope: String?
+    /// The list has titles in it; until then a search knows only what the server finds.
+    private var titlesReady = false
     /// These choices stay on this Apple TV; the fixture mode neither reads nor writes them.
     private let defaults: UserDefaults
     /// Where the anime wall keeps what it has read, one folder for each user of each server.
@@ -506,11 +508,18 @@ final class TVAppModel: ObservableObject {
         guard scope != titlesScope else { return }
         titlesTask?.cancel()
         if let old = titles { Task { await old.close() } }
-        titles = nil; titlesTask = nil; titlesScope = scope
+        titles = nil; titlesTask = nil; titlesScope = scope; titlesReady = false
         guard scope != nil, let session, let client, let searchTables else { return }
         let list = LibraryTitles(api: client, tables: searchTables, file: LibraryTitles.file(root: searchRoot, session: session))
         titles = list
-        titlesTask = Task { await list.start() }
+        titlesTask = Task { [weak self] in
+            await list.load(); await self?.titlesCame(list)
+            await list.start(); await self?.titlesCame(list)
+        }
+    }
+    private func titlesCame(_ list: LibraryTitles) async {
+        guard await list.count != nil, titles === list, !titlesReady else { return }
+        titlesReady = true; search?.titlesCame()
     }
 
     /// What the previous session was asked or was changing is dropped: its late
@@ -1065,7 +1074,7 @@ final class TVAppModel: ObservableObject {
                 return EmbyItemPage(items: Array(found.dropFirst(start).prefix(limit)), totalRecordCount: found.count)
             }
         } else if let client {
-            search = TVSearch(recent: recentSearches[scope] ?? [], keep: { [weak self] in self?.keepSearches($0, of: scope) }) { term, types, start, limit in
+            search = TVSearch(recent: recentSearches[scope] ?? [], preparing: titles != nil && !titlesReady, keep: { [weak self] in self?.keepSearches($0, of: scope) }) { term, types, start, limit in
                 try await client.search(term, types: types, start: start, limit: limit, titles: titles)
             }
         } else { return }

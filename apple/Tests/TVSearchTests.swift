@@ -48,6 +48,32 @@ import XCTest
         XCTAssertTrue(search.rows.isEmpty && search.term.isEmpty)
     }
 
+    /// Before the list of titles is there only the server's own search answers; what the list adds comes by itself.
+    func testWhatTheListOfTitlesFindsComesOnceTheListIsThere() async throws {
+        let server = Server()
+        let search = TVSearch(recent: [], preparing: true, keep: { _ in }) { try await server.read($0, $1, $2, $3) }
+        search.text = "xinghai"; search.submit()
+        try await until { search.term == "xinghai" && !search.asking }
+        XCTAssertTrue(search.rows.isEmpty && search.preparing)
+        await server.give("xinghai", [item("星海", "Series")])
+        search.titlesCame()
+        try await until { search.rows.count == 1 }
+        XCTAssertFalse(search.preparing)
+        search.titlesCame(); try await Task.sleep(for: .milliseconds(40))
+        let asks = await server.asks.filter { $0.types != "Episode" }
+        XCTAssertEqual(asks.count, 2, "Once more and not again")
+
+        // It comes while a search is under way: that one is completed.
+        let other = TVSearch(recent: [], preparing: true, keep: { _ in }) { try await server.read($0, $1, $2, $3) }
+        await server.holdEpisodes(true)
+        other.text = "lvtu"; other.submit()
+        try await until { other.term == "lvtu" }
+        await server.give("lvtu", [item("旅途", "Movie")])
+        other.titlesCame(); XCTAssertTrue(other.rows.isEmpty)
+        await server.holdEpisodes(false)
+        try await until { other.rows.count == 1 && !other.asking }
+    }
+
     func testAnOlderAnswerNeverReplacesTheNewer() async throws {
         let server = Server(), search = make(server)
         await server.give("old", [item("old", "Movie")]); await server.give("new", [item("new", "Movie")]); await server.hold("old", true)

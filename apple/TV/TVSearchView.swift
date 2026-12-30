@@ -21,7 +21,7 @@ struct TVSearchView: View {
             if search.text.trimmingCharacters(in: .whitespaces).isEmpty { before } else if let problem = search.problem {
                 TVWallMessage(text: problem, symbol: "exclamationmark.triangle", id: "tv.search.problem", action: "重试", focused: $focused) { search.again() }
             } else if search.rows.isEmpty {
-                if !search.asking, !search.term.isEmpty { TVWallMessage(text: "没有找到「\(search.term)」", symbol: "magnifyingglass", id: "tv.search.none", focused: $focused) }
+                if !search.asking, !search.term.isEmpty { TVWallMessage(text: "没有找到「\(search.term)」" + (search.preparing ? "\n片名列表还在准备，拼音和简繁搜索稍后可用。" : ""), symbol: "magnifyingglass", id: "tv.search.none", focused: $focused) }
             } else {
                 ScrollViewReader { proxy in
                     results
