@@ -36,9 +36,7 @@ struct TVAnimeScheduleView: View {
                 }
                 .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 30)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let entry = wall.scheduleSelected { TVAnimeInfoBar(card: entry.card, note: note(entry)).padding(.top, 8) }
-            }
+            .infoBar { if let entry = wall.scheduleSelected { TVAnimeInfoBar(card: entry.card, note: note(entry)) } }
         }
         // The table opens on today's column: the button that opened it is gone,
         // and the focus would otherwise fall on the first tool of the bar.

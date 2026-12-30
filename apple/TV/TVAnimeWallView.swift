@@ -118,10 +118,7 @@ struct TVAnimeWallView: View {
                     list
                 }
             }
-            // The info bar lies over the foot of the wall; the focused row stays above it.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let card = wall.selected { TVAnimeInfoBar(card: card).padding(.top, 8) }
-            }
+            .infoBar { if let card = wall.selected { TVAnimeInfoBar(card: card) } }
             .onChange(of: wall.focusRequest) { _, request in
                 guard let request else { return }
                 proxy.scrollTo(request.id, anchor: .center)
@@ -307,6 +304,14 @@ struct TVAnimePoster: View {
 }
 
 // MARK: - The info bar
+
+extension View {
+    /// The info bar under a wall. It has a place of its own: over the foot of the wall, as a safe area, tvOS brings the
+    /// row with the focus to rest a quarter of the screen too high, with the head of its posters cut.
+    func infoBar(@ViewBuilder _ bar: () -> some View) -> some View {
+        VStack(spacing: 8) { self; bar() }
+    }
+}
 
 /// What the wall knows of the card the focus is on. It only shows: on Apple
 /// TV the focus stays among the cards, and a long press offers its entries.
