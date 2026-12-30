@@ -9,7 +9,7 @@ import top.tigerest.tv.core.playback.WaitSign.What
 class WaitSignTest {
     private val sign = WaitSign()
     @Test fun `opening a film is one wait, said at once and in more words later`() {
-        assertEquals(WaitSign.Words("正在打开视频…", null), sign.look(1000, What.SERVER))
+        assertEquals(WaitSign.Words("正在加载", null), sign.look(1000, What.SERVER))
         assertEquals(null, sign.look(4900, What.FILE)!!.note)
         // Four seconds after OK, whatever it waits for by then.
         assertEquals("正在等服务器送来影片的开头", sign.look(5000, What.FILE)!!.note)
@@ -22,9 +22,9 @@ class WaitSignTest {
         sign.look(30_000, What.FILE); assertNull(sign.look(31_000, What.FILE)!!.note); sign.look(31_500, null); assertEquals(listOf("file" to 1500L), sign.steps)
     }
     @Test fun `the box is blamed for a missing picture only when the data are there`() {
-        sign.look(0, What.FILE); sign.look(1000, What.PICTURE, dry = true)
-        assertEquals("影片已经打开，正在等服务器送来画面的数据", sign.look(5000, What.PICTURE, dry = true)!!.note)
-        assertEquals("画面的数据来得很慢，请检查网络和服务器", sign.look(16_000, What.PICTURE, dry = true)!!.note)
+        sign.look(0, What.FILE); sign.look(1000, What.PICTURE, dry = { true })
+        assertEquals("影片已经打开，正在等服务器送来画面的数据", sign.look(5000, What.PICTURE, dry = { true })!!.note)
+        assertEquals("画面的数据来得很慢，请检查网络和服务器", sign.look(16_000, What.PICTURE, dry = { true })!!.note)
         assertTrue(sign.look(16_500, What.PICTURE)!!.note!!.contains("解码"))
         assertEquals(listOf("file" to 1000L, "picture" to 16_000L), sign.steps(17_000)); assertEquals(listOf("file" to 1000L), sign.steps)
     }

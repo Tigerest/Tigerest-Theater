@@ -22,8 +22,10 @@ class PlayerDriverTest {
         var slow = 0L; var refuse: String? = null; var automatic = false; var episodes = 5; var marker: JSONObject? = null
         /** The player says nothing to a press: its file is not open. */
         var quiet = false; var page = 1000; var slowList = 0L; var brokenAt = -1
+        /** How often the player itself was made. */
+        var made = 0
         val shown = mutableListOf<Pair<String, Long>>(); val said = mutableListOf<String>()
-        val driver = PlayerDriver(this, this, test.backgroundScope, test.backgroundScope, { test.currentTime }, { automatic }, { item, data -> shown += item.itemId to data.number("PlaybackPositionTicks")!!.toLong() }, {}).also { it.say = said::add }
+        val driver = PlayerDriver(lazy { made++; this }, this, test.backgroundScope, test.backgroundScope, { test.currentTime }, { automatic }, { item, data -> shown += item.itemId to data.number("PlaybackPositionTicks")!!.toLong() }, {}).also { it.say = said::add }
 
         override fun load(playback: Playback, startSeconds: Double, play: Boolean, subtitle: SubtitleTrack?, audio: AudioTrack?) {
             log += "load ${playback.item.itemId} ${startSeconds.toInt()}" + if (play) "" else " paused"; position = 0.0; duration = 0.0; rate = 1.0; sub = subtitle?.index ?: -1; sound = audio?.index
@@ -67,6 +69,11 @@ class PlayerDriverTest {
     }
     private fun run(body: Box.() -> Unit) = runTest { Box(this).body() }
 
+    @Test fun `the player is made for the first film that can be loaded and for nothing before`() = run {
+        slow = 6000; driver.open(episode(1)); pass(5000); driver.tick(); driver.leave(); pass(5000); assertEquals("left while the server was asked", 0, made)
+        slow = 0; refuse = "x"; driver.open(episode(1)); pass(0); assertTrue(driver.stage is PlayerDriver.Stage.Failed); driver.tick(); driver.away(); assertEquals(0, made)
+        refuse = null; driver.retry(); pass(0); assertEquals(1, made); assertEquals("load e1 0", taken().last())
+    }
     @Test fun `a film is resumed, reported and left`() = run {
         driver.open(episode(2, 600)); pass(0); assertEquals(listOf("ask e2", "load e2 600"), taken()); assertTrue(driver.opening)
         opened(); assertEquals(listOf("START e2 600"), taken()); assertFalse(driver.opening)

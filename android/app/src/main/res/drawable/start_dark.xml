@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page going black before a film (StartCurtain, also of the television edition): BlackStart.DARKEN_MS from clear to full. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="4dp" android:height="4dp" android:viewportWidth="4" android:viewportHeight="4">
+            <path android:name="black" android:fillColor="#000" android:fillAlpha="0" android:pathData="M0,0 h4 v4 h-4 z" />
+        </vector>
+    </aapt:attr>
+    <target android:name="black">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType" android:valueFrom="0" android:valueTo="1"
+                android:duration="350" android:interpolator="@android:anim/linear_interpolator" />
+        </aapt:attr>
+    </target>
+</animated-vector>

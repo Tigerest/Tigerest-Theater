@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ring of dots on the black before a film (StartSign), also of the television edition. The colour is put over it. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:name="dots" android:width="32dp" android:height="32dp" android:viewportWidth="32" android:viewportHeight="32">
+            <group android:name="ring" android:pivotX="16" android:pivotY="16">
+                <path android:fillColor="#fff" android:pathData="M13.2,4 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0" />
+                <path android:fillColor="#fff" android:fillAlpha=".86" android:pathData="M4.96,7.51 a2.55,2.55 0 1,0 5.1,0 a2.55,2.55 0 1,0 -5.1,0" />
+                <path android:fillColor="#fff" android:fillAlpha=".72" android:pathData="M1.7,16 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+                <path android:fillColor="#fff" android:fillAlpha=".58" android:pathData="M5.46,24.49 a2.05,2.05 0 1,0 4.1,0 a2.05,2.05 0 1,0 -4.1,0" />
+                <path android:fillColor="#fff" android:fillAlpha=".45" android:pathData="M14.2,28 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+                <path android:fillColor="#fff" android:fillAlpha=".32" android:pathData="M22.94,24.49 a1.55,1.55 0 1,0 3.1,0 a1.55,1.55 0 1,0 -3.1,0" />
+                <path android:fillColor="#fff" android:fillAlpha=".2" android:pathData="M26.7,16 a1.3,1.3 0 1,0 2.6,0 a1.3,1.3 0 1,0 -2.6,0" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="dots">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="alpha" android:valueType="floatType" android:valueFrom="0" android:valueTo="1"
+                android:duration="350" android:interpolator="@android:anim/linear_interpolator" />
+        </aapt:attr>
+    </target>
+    <target android:name="ring">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="360" android:duration="1100"
+                android:repeatCount="infinite" android:interpolator="@android:anim/linear_interpolator" />
+        </aapt:attr>
+    </target>
+</animated-vector>

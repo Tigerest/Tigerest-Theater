@@ -44,16 +44,18 @@ interface PlaybackApi {
  *
  * At any moment there is at most one [film]. Another episode, BACK or another app ends it first, at once and with its
  * place reported, and only then the next one is asked for: no sound of one film runs under the name of another, and an
- * answer that comes too late finds nobody. All calls come from one thread; [reporting] outlives the page.
+ * answer that comes too late finds nobody. All calls come from one thread; [reporting] outlives the page. The player is
+ * made for the first film that can be loaded, not sooner: a slow box needs a second for it.
  */
 class PlayerDriver(
-    private val engine: Engine, private val server: PlaybackApi, private val scope: CoroutineScope, private val reporting: CoroutineScope,
+    player: Lazy<Engine>, private val server: PlaybackApi, private val scope: CoroutineScope, private val reporting: CoroutineScope,
     private val now: () -> Long, private val automatic: () -> Boolean,
     /** An item's user data after it was played: first by this device's reckoning, then the server's answer. */
     private val userData: (JSONObject, JSONObject) -> Unit,
     /** Something the screen shows is different. */
     private val changed: () -> Unit,
 ) {
+    private val engine by player
     sealed interface Stage {
         /** The server is asked for the file. */
         class Opening(val start: Double?, var play: Boolean, val sourceId: String?) : Stage

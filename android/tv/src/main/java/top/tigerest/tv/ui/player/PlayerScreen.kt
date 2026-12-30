@@ -10,12 +10,15 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.tigerest.theater.DanmakuOverlay
 import top.tigerest.theater.DiagnosticsLog
 import top.tigerest.theater.MpvSurface
+import top.tigerest.theater.StartCurtain
+import top.tigerest.theater.StartSign
 import top.tigerest.theater.SubtitleOverlay
 import top.tigerest.tv.core.*
 import top.tigerest.tv.core.community.FaultSubject
@@ -23,21 +26,28 @@ import top.tigerest.tv.core.playback.*
 import top.tigerest.tv.ui.*
 import top.tigerest.tv.ui.comments.Community
 import top.tigerest.tv.ui.report.ReportFlow
+import kotlin.concurrent.thread
 
 /**
  * The player. What happens to a film is PlayerDriver's; this page shows it and turns the remote's keys into it.
  *
  * Without the bar: OK pauses and plays, LEFT and RIGHT seek, UP and DOWN show the bar. With it: the line at first, where
  * the same keys do the same, the controls below. BACK takes away what lies on top, and at last the player.
+ *
+ * It comes over the page it was opened from, which goes dark below it ([StartCurtain]); a film's first picture comes out
+ * of that dark. Black is only ever there together with the sign: both follow from what is waited for.
  */
 class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) {
-    // The first film of the day makes the player, which takes a slow box a second or more: the page and its sign come first.
+    // The first film of the day makes the player, which takes a slow box a second or more: that comes when all is dark, for nothing moves meanwhile.
     private val player by lazy { model.player }; private val settings = model.settings; private val danmaku = model.danmaku
     private val client = model.client.value!!
-    private val server = EmbyPlayback(client)
+    private val emby = EmbyPlayback(client)
+    /** Asked at once; the answer waits for the player. */
+    private val made = CompletableDeferred<Unit>()
+    private val server = object : PlaybackApi by emby { override suspend fun playback(item: org.json.JSONObject, resume: Boolean, sourceId: String?) = emby.playback(item, resume, sourceId).also { made.await() } }
     private val engine by lazy { MpvEngine(player, settings, ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem shr 20) }
     private val display = DisplayMatch(context)
-    private val driver by lazy { PlayerDriver(engine, server, scope, model.scope, SystemClock::elapsedRealtime, { model.prefs.autoNext }, model::userDataChanged, ::render) }
+    private val driver by lazy { PlayerDriver(lazy { engine }, server, scope, model.scope, SystemClock::elapsedRealtime, { model.prefs.autoNext }, model::userDataChanged, ::render) }
     private val sign = WaitSign()
     /** For a fault report: what the film is and how it runs on this box. */
     private val notes = PlaybackNotes({ MPVLib.getPropertyString(it) }, DiagnosticsLog.app::record)
@@ -48,11 +58,11 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private lateinit var lines: SubtitleOverlay
     private lateinit var overlay: DanmakuOverlay
     private lateinit var comments: DanmakuLayer
-    /** Over the picture until the film is where it was left: the player opens a file at its beginning and jumps then. */
-    private lateinit var cover: View
+    /** Over the page and the picture until the film is where it was left: the player opens a file at its beginning and jumps then. */
+    private lateinit var curtain: StartCurtain
+    /** In mid-film: what a picture that stands still waits for. */
     private lateinit var busy: View
     private lateinit var busyText: TextView
-    private lateinit var busyTitle: TextView
     private lateinit var busyNote: TextView
     private lateinit var notice: TextView
     private lateinit var skip: TvButton
@@ -63,8 +73,14 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private lateinit var panels: PlayerPanels
 
     private var onTop = false; private var asleep = false
-    /** The player is there and was asked for the film. */
+    /** The player is there, and its views. */
     private var ready = false; private var gone = false
+    /** The film has its picture on the screen, or had it until just now. */
+    private var pictured = false
+    /** The page this one was opened from can still be seen. */
+    private var below = true
+    override val comesOver = true
+    override val darkness get() = curtain.darkness
     /** The bar is wanted; it steps aside while a panel is open. */
     private var barOn = false; private var barFocus: View? = null
     private var touchedAt = 0L; private var askedAt = 0L
@@ -79,14 +95,13 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun now() = SystemClock.elapsedRealtime()
 
     override fun create(): View {
-        cover = View(context).apply { setBackgroundColor(0xFF000000.toInt()) }
+        val sign = StartSign(context, context.label(size = 14), context.label(size = 13, color = Look.MUTED, lines = 3).apply { maxWidth = dp(360) }, context.dp(34), context.dp(12)).apply { colour(Look.accent) }
+        curtain = StartCurtain(context, sign).also { it.covered = ::covered }
         busyText = context.label(size = 16, bold = true).apply { gravity = Gravity.CENTER }
-        busyTitle = context.label(size = 14, color = 0xFFC9D0DC.toInt(), lines = 2).apply { gravity = Gravity.CENTER }
         busyNote = context.label(size = 13, color = Look.MUTED, lines = 3).apply { gravity = Gravity.CENTER; maxWidth = dp(360) }
-        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(248); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyTitle, busyNote)) addView(line, linear()) }
-        root = FrameLayout(context).apply { setBackgroundColor(0xFF000000.toInt()); isFocusable = true; clipChildren = false; addView(cover, frame()); addView(busy, frame(WRAP, WRAP, Gravity.CENTER)) }
-        show(sign.look(now(), WaitSign.What.SERVER), request.item)
-        if (model.playerMade) build()
+        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(248); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyNote)) addView(line, linear()); visible(false) }
+        root = FrameLayout(context).apply { isFocusable = true; clipChildren = false; keepScreenOn = true; addView(curtain, frame()); addView(busy, frame(WRAP, WRAP, Gravity.CENTER)) }
+        if (model.playerMade) { build(); surface.open = false }
         return root
     }
     private fun build() {
@@ -104,7 +119,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         message = MessageBox(context)
         panels = PlayerPanels(panel, driver, engine, server, settings, danmaku, display, scope, ::say, ::report)
         root.apply {
-            // Below the cover and the sign, which are there already.
+            // Below the black and the sign, which are there already.
             addView(surface, 0, frame(gravity = Gravity.CENTER)); addView(lines, 1, frame()); addView(comments, 2, frame()); addView(bar, frame(MATCH, WRAP, Gravity.BOTTOM))
             addView(skip, frame(WRAP, WRAP, Gravity.END or Gravity.BOTTOM)); addView(card, frame(dp(NextCard.WIDTH), WRAP, Gravity.END or Gravity.BOTTOM))
             addView(message, frame()); addView(panel, frame(dp(PANEL), MATCH, Gravity.END)); addView(notice, frame(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(Look.EDGE_Y + 6) })
@@ -115,24 +130,30 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
 
     override fun shown(first: Boolean) {
         onTop = true; if (!first) { resume(); return }
-        // Two pictures later, so that the sign is on the screen before the thread is busy.
-        if (model.playerMade) begin() else root.postOnAnimation { root.postOnAnimation { root.post { if (!gone) { build(); begin() } } } }
+        if (model.playerMade) begin() else thread(name = "mpv library", isDaemon = true) { runCatching { Class.forName(MPVLib::class.java.name) } }
+        driver.open(request.item, if (request.resume) null else 0.0, sourceId = request.sourceId); waiting()
+        scope.launch { while (true) { delay(TICK_MS); if (onTop && !asleep) tick() } }
     }
     private fun begin() {
         ready = true
         softInput = context.window.attributes.softInputMode; context.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        model.images.trim(); listen(); engine.leaving = { notes.end(sign.steps(now())) }
-        driver.say = ::say; driver.open(request.item, if (request.resume) null else 0.0, sourceId = request.sourceId)
-        scope.launch { while (true) { delay(TICK_MS); if (onTop && !asleep) tick() } }
-        if (!onTop || asleep) driver.away()
+        listen(); engine.leaving = { notes.end(sign.steps(now())) }; driver.say = ::say
+        made.complete(Unit)
+    }
+    /** All is black, or the picture comes already: the page below goes, and the player is made if there was none. */
+    private fun covered() {
+        if (below) { below = false; root.setBackgroundColor(0xFF000000.toInt()); host.covered(this); model.images.trim() }
+        if (ready) { surface.open = true; layout() }
+        // The last step of the fade has to reach the screen first.
+        else root.postOnAnimation { root.post { if (!gone && !ready) { build(); begin(); render() } } }
     }
     /** Back from another app: the film waits where it was left, with the bar to say so. */
-    private fun resume() { if (!ready) return; if (driver.stage == PlayerDriver.Stage.Over) driver.back() else if (driver.stage is PlayerDriver.Stage.Away) { driver.back(); showBar() } }
-    override fun hidden() { onTop = false; if (ready) driver.away() }
-    override fun background(on: Boolean) { asleep = on; if (!ready) return; if (on) { gesture.cancel(); driver.away() } else resume() }
+    private fun resume() { val was = driver.stage; if (was == PlayerDriver.Stage.Over || was is PlayerDriver.Stage.Away) driver.back(); if (ready && was is PlayerDriver.Stage.Away && !was.play) showBar() else waiting() }
+    override fun hidden() { onTop = false; driver.away() }
+    override fun background(on: Boolean) { asleep = on; if (on) { gesture.cancel(); curtain.cut(); driver.away() } else resume() }
     override fun closed() {
-        gone = true; if (!ready) return
-        driver.leave(); silence(); danmaku.clear(); display.follow(0.0)
+        gone = true; driver.leave(); if (!ready) return
+        silence(); danmaku.clear(); display.follow(0.0)
         root.removeCallbacks(seekCheck); root.removeCallbacks(hideNotice); context.window.setSoftInputMode(softInput)
     }
     private fun listen() {
@@ -141,7 +162,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
             if (name == "playbackRateChanged" || name == "buffering") render()
             // The comments of the place the film came to, also when it stands there.
             if (name == "seekingChanged") comments.redraw()
-            if (cover.visibility == View.VISIBLE) waiting()
+            if (curtain.waiting) waiting()
         }
         player.message = { engine.message = it; if (!player.endedEarly) say(it, 5000) }; player.notice = ::say; player.subtitleChanged = { panel.refresh() }; player.introSkipChanged = { layout() }
         player.subtitleText = { lines.text = it }; player.dynamicRange = { panels.range = it }; player.displayHdr = { display.isHdr && driver.film?.let { TenBit.inHardware(it.playback.videoCodec) } == true }
@@ -213,8 +234,9 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         // Above the bar, or in the corner without it.
         val bottom = if (barShown) context.dp(196) else context.dp(Look.EDGE_Y + 14)
         for (view in listOf(skip, card)) (view.layoutParams as FrameLayout.LayoutParams).let { if (it.bottomMargin != bottom) { it.marginEnd = context.dp(Look.EDGE_X); it.bottomMargin = bottom; view.layoutParams = it } }
-        card.visible(offer); skip.visible(!offer && !panel.open && !talking && film != null && player.introSkipOffered())
-        waiting(); drift()
+        card.visible(offer); waiting(); skip.visible(!offer && !panel.open && !talking && film != null && !curtain.waiting && player.introSkipOffered()); drift()
+        // The page below keeps the focus for as long as it is seen: its card would move without it.
+        if (below) return
         val focus = root.findFocus()
         when {
             panel.open -> if (focus == null || !inside(focus, panel)) panel.requestFocus()
@@ -236,31 +258,40 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     }
     /** What keeps the picture from the screen, or from going on; null when nothing does. */
     private fun waitsFor(): WaitSign.What? {
-        val stage = driver.stage; val film = driver.film; val state = player.state
+        val stage = driver.stage; val film = driver.film
         return when {
             stage is PlayerDriver.Stage.Opening -> WaitSign.What.SERVER
             stage == PlayerDriver.Stage.Over -> WaitSign.What.NEXT.takeIf { driver.offered.kind == NextOffer.Kind.NONE }
             film == null -> null
             !film.open -> WaitSign.What.FILE
             film.clock.arriving -> WaitSign.What.PLACE
-            state.opening -> WaitSign.What.PICTURE
-            state.jumping -> WaitSign.What.JUMP
-            state.loading || driver.still(now()) >= WaitSign.STILL_MS -> WaitSign.What.DATA
+            player.state.opening -> WaitSign.What.PICTURE
+            player.state.jumping -> WaitSign.What.JUMP
+            player.state.loading || driver.still(now()) >= WaitSign.STILL_MS -> WaitSign.What.DATA
             else -> null
         }
     }
-    /** From OK to the first picture there is always the sign; later it appears when something takes longer than a moment. */
+    /** From OK to the first picture there is black and always the sign on it; later one appears when something takes longer than a moment. */
     private fun waiting() {
         val time = now(); val what = waitsFor(); val film = driver.film; val opening = what?.first == true
         val words = sign.look(time, what, film?.let { it.playback.startSeconds.takeIf { at -> at >= 1 }?.let(ItemText::clock) }, if (what == WaitSign.What.DATA) engine.whole("cache-buffering-state") else null,
-            what == WaitSign.What.PICTURE && engine.ahead < WaitSign.DRY_SECONDS)
+            { engine.ahead < WaitSign.DRY_SECONDS })
         if (film != null && !opening) notes.picture(time, sign.steps, display.mode)
         notes.waiting(time, what == WaitSign.What.DATA && words != null, film?.clock?.place ?: 0.0)
-        cover.visible(opening); show(words, driver.item.takeIf { opening && bar.visibility != View.VISIBLE })
+        show(words.takeIf { !opening })
+        val dark = curtain.waiting
+        if (opening) {
+            curtain.dark(film?.let { player.loadSpeed() } ?: words!!.text, words?.note)
+            // The player lets go of the last picture at once: there is little left of it to fade.
+            if (!dark && pictured) curtain.hurry(LAST_PICTURE_MS)
+            pictured = false
+        } else if (film != null) { curtain.picture(); pictured = true } else { curtain.over(); if (driver.stage != PlayerDriver.Stage.Playing) pictured = false }
+        // What is offered over the film waits for its picture.
+        if (dark && !curtain.waiting && ready) root.post { if (!gone) layout() }
     }
-    private fun show(words: WaitSign.Words?, item: org.json.JSONObject?) {
+    private fun show(words: WaitSign.Words?) {
         fun line(view: TextView, text: String?) { if (view.text.toString() != text.orEmpty()) view.text = text; view.visible(!text.isNullOrEmpty()) }
-        if (words != null) { line(busyText, words.text); line(busyTitle, item?.let { listOfNotNull(it.words("SeriesName"), label(it)).joinToString("\n") }); line(busyNote, words.note) }
+        if (words != null) { line(busyText, words.text); line(busyNote, words.note) }
         busy.visible(words != null)
     }
     /** Lets the danmaku move only while a comment is on its way over the picture. */
@@ -283,6 +314,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
 
     private fun tick() {
         driver.tick(); if (!onTop) return
+        if (!ready) { waiting(); return }
         if (barOn && !panel.open && !driver.paused && !driver.opening && gesture.target == null && now() - touchedAt >= BAR_MS) { barOn = false; layout(); return }
         if (barOn && !panel.open) line()
         if (panel.top?.live == true) panel.refresh()
@@ -297,7 +329,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun hideBar() { barOn = false; layout() }
 
     override fun key(event: KeyEvent): Boolean {
-        if (!ready) return true
+        if (!ready || below) return true
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) { gesture.release(now()); return eaten.remove(code) }
         if (event.action != KeyEvent.ACTION_DOWN) return false
@@ -375,5 +407,5 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     }
     private fun jump(to: Double) { driver.seek(to); touched(); line() }
 
-    private companion object { const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
+    private companion object { const val LAST_PICTURE_MS = 100L; const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
 }

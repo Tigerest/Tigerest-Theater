@@ -16,6 +16,18 @@ class PlaybackLoadingTest {
         assertFalse(state.loading)
     }
 
+    @Test fun theBeginningOfAFilmThatGoesOnElsewhereIsNotItsFirstPicture() {
+        val state = PlaybackState()
+        val generation = state.begin("video")
+        state.startJump(generation, true)
+        assertFalse("the picture of the file's beginning", state.ready(generation)); assertTrue(state.opening)
+        state.startJump(generation, false)
+        assertTrue(state.ready(generation)); assertFalse(state.opening)
+        // Another film starts without what the last one left.
+        state.startJump(generation, true); val next = state.begin("next")
+        assertFalse(state.ready(generation)); assertTrue(state.opening); assertTrue(state.ready(next)); assertFalse(state.opening)
+    }
+
     @Test fun realBufferingShowsAfterReadyButUserPauseHidesIt() {
         val state = PlaybackState()
         val generation = state.begin("video")
