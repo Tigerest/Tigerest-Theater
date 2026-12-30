@@ -31,7 +31,9 @@ private struct TVRootContainer: View {
             .fullScreenCover(isPresented: Binding(get: { model.report != nil && !player.curtain.shown }, set: { if !$0, !player.curtain.shown { model.closeReport() } })) {
                 if let report = model.report { TVReportView(flow: report) { model.closeReport() }.environment(\.tvAccent, TVAccent(model.accent)) }
             }
-            .onChange(of: scenePhase) { _, phase in if phase == .background { model.suspend(); player.stop() } }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { model.suspend(); player.stop() } else if phase == .active { model.cameBack() }
+            }
             // Outside the covers, so the settings and the player paint the same accent.
             .environment(\.tvAccent, TVAccent(model.accent))
     }

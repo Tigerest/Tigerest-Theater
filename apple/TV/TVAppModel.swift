@@ -153,6 +153,8 @@ final class TVAppModel: ObservableObject {
     private var homeCache: [String: (Date, [EmbyHomeCard])] = [:]
     private var homeDirty = false
     private var pendingStopReports = 0
+    /// When another app took the screen.
+    private var leftAt: Date?
     private var returnPageTask: Task<Void, Never>?
     private var detailReturnItemID: String?
     private var seriesNextTask: Task<Void, Never>?
@@ -1427,7 +1429,8 @@ final class TVAppModel: ObservableObject {
     }
 
     /// A response that arrives after backgrounding must not open a new player.
-    func suspend() {
+    func suspend(now: Date = Date()) {
+        leftAt = now
         guard busy else { return }
         // `work`: started from a card, where the server is first asked which episode it is.
         switch retryAction {
@@ -1436,6 +1439,46 @@ final class TVAppModel: ObservableObject {
             error = "播放准备已暂停，请重试。"
             focusTarget = "tv.retry"
         default: break
+        }
+    }
+
+    /// Another app was in front, or the Apple TV slept, and more than a moment has gone by: something may have been
+    /// watched elsewhere, or have arrived. What shows is read again in its place; what lies under it, on the way back.
+    func cameBack(now: Date = Date()) {
+        guard let left = leftAt else { return }
+        leftAt = nil
+        guard now.timeIntervalSince(left) > 60, isAuthenticated, !fixtureActive else { return }
+        homeDirty = true; homeCache = [:]
+        for index in pages.indices where [.library, .folder, .favorites].contains(pages[index].kind) { pages[index].stale = true; pages[index].offersStale = true }
+        guard !busy else { return }
+        if libraries.isEmpty, !canGoBack { Task { await refresh() }; return }
+        refreshDirtyHome()
+        refreshShownWall()
+        if selectedItem == nil { currentAnimeWall?.source.marked() }
+        rereadShownWork()
+    }
+    /// The page of a work or a film, without its loading sign and without moving the focus. A mark set meanwhile is newer.
+    private func rereadShownWork() {
+        guard let client else { return }
+        if let shown = selectedItem {
+            let id = TVMedia.id(shown)
+            Task { [weak self] in
+                guard let fresh = try? await client.item(id: id), let self, self.client === client, !self.busy, let now = self.selectedItem, now == shown else { return }
+                self.selectedItem = self.withLocalEpisodeProgress(fresh)
+            }
+        } else if let page = currentPage, page.kind == .work, page.readAt != nil {
+            Task { [weak self] in
+                // A long season comes in parts: of those the first is read, and the rest stays as it is.
+                async let children = client.children(of: page.item, startIndex: 0, limit: 100)
+                guard let fresh = try? await client.item(id: TVMedia.id(page.item)), let items = try? await children, let self, self.client === client, !self.busy,
+                      let index = self.pages.firstIndex(where: { $0.id == page.id }), self.pages[index].items == page.items, self.pages[index].item == page.item else { return }
+                self.pages[index].item = fresh; self.pages[index].readAt = Date()
+                if page.hasMore || items.count == 100 {
+                    let known = Dictionary(items.map { (TVMedia.id($0), $0) }, uniquingKeysWith: { first, _ in first })
+                    self.pages[index].items = page.items.map { known[TVMedia.id($0)] ?? $0 }
+                } else { self.pages[index].items = items; self.pages[index].received = items.count }
+                self.loadSeriesNext()
+            }
         }
     }
 

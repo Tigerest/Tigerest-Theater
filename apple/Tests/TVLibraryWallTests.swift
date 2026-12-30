@@ -48,6 +48,29 @@ import XCTest
         XCTAssertEqual(WallServer.asked().count, asked, "there is nothing more")
     }
 
+    func testWhatWasWatchedElsewhereShowsWhenTheAppComesBack() async throws {
+        let model = try await model(), left = Date()
+        func played(_ id: String) -> Bool? { model.currentPage?.items.first { TVMedia.id($0) == id }?["UserData"]["Played"].bool }
+        try await open("films", in: model)
+        WallServer.playElsewhere(5)
+        let asked = WallServer.asked().count, target = model.focusTarget
+        model.suspend(now: left); model.cameBack(now: left.addingTimeInterval(20))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(WallServer.asked().count, asked, "A moment is nothing to ask for")
+        model.suspend(now: left); model.cameBack(now: left.addingTimeInterval(4000))
+        try await eventually { played("w005") == true }
+        XCTAssertEqual(model.focusTarget, target); XCTAssertFalse(model.busy)
+        // A film's page, too; the wall under it on the way back.
+        await model.open(try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == "w006" }))
+        XCTAssertEqual(model.selectedItem?["UserData"]["Played"].bool, false)
+        WallServer.playElsewhere(6); WallServer.playElsewhere(7)
+        model.suspend(now: left); model.cameBack(now: left.addingTimeInterval(4000))
+        try await eventually { model.selectedItem?["UserData"]["Played"].bool == true }
+        XCTAssertFalse(model.busy)
+        model.goBack()
+        try await eventually { played("w007") == true }
+    }
+
     func testAPartThatCannotBeReadIsSaidAndLeavesTheFocus() async throws {
         let model = try await model()
         try await open("films", in: model)
@@ -439,6 +462,7 @@ private final class WallServer: URLProtocol, @unchecked Sendable {
     /// The requests whose path or library names one of these wait until they are let go.
     nonisolated(unsafe) private static var holding: [String] = [], waiting: [WallServer] = []
     static func reset() { lock.withLock { seen = []; failing = false; played = Set(0..<130).filter { $0 % 13 == 12 }; favorites = []; many = false; holding = []; waiting = [] } }
+    static func playElsewhere(_ number: Int) { lock.withLock { _ = played.insert(number) } }
     static func manyFavorites(_ on: Bool) { lock.withLock { many = on } }
     static func held(_ name: String = "") -> Int { lock.withLock { waiting.filter { name.isEmpty || $0.request.url?.absoluteString.contains(name) == true }.count } }
     static func hold(_ name: String?, also: Bool = false) {
