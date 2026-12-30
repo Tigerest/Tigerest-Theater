@@ -238,6 +238,7 @@ final class TVAppModel: ObservableObject {
         }
         player.log = { [weak self] in self?.diagnostics.record($0, $1) }
         player.successorAsked = { [weak self] in self?.busy == true }
+        player.hasSuccessor = { [weak self] in self?.nextEpisode != nil }
         player.onAutoNext = { [weak self] generation in
             guard let self else { return }
             // An episode the viewer has already asked for goes first, and the
@@ -1747,7 +1748,8 @@ final class TVAppModel: ObservableObject {
     }
 
     var canPlayPreviousEpisode: Bool { adjacentEpisode(offset: -1) != nil }
-    var canPlayNextEpisode: Bool { adjacentEpisode(offset: 1) != nil }
+    var canPlayNextEpisode: Bool { nextEpisode != nil }
+    var nextEpisode: JSONValue? { adjacentEpisode(offset: 1) }
 
     func playPreviousEpisode() async {
         if let item = adjacentEpisode(offset: -1) { await playEpisode(item) }

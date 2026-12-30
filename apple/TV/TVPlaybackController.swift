@@ -9,7 +9,12 @@ import AppleCore
     var onAutoNext: (@MainActor (UUID) async -> Void)?
     /// Whether the viewer has asked for another episode that is still being prepared.
     var successorAsked: (() -> Bool)?
-    var autoNext: Bool { settings.value("video.autoNextEpisode") == "yes" }
+    /// Whether an episode follows this one.
+    var hasSuccessor: (() -> Bool)?
+    var autoNext: Bool { settings.value("video.autoNextEpisode") == "yes" && !offers.dismissed }
+    /// The card with the next episode, near the end of one.
+    @Published private(set) var offer: NextOffer.Card?
+    private var offers = NextOffer(), credits: Double?
     @Published private(set) var advancing = false
     private var advanceTask: Task<Void, Never>?
     let surface = MetalSurface(frame: .zero)
@@ -301,6 +306,7 @@ import AppleCore
         position = 0; duration = 0; paused = false; buffering = true; error = nil; failed = nil; held = false
         aspect = wishes.aspect ?? settings.value("video.aspect"); soundWished = false
         let source = playback.item["MediaSources"].array?.first { $0["Id"].string == playback.mediaSourceID } ?? .null
+        offers = NextOffer(); offer = nil; credits = NextOffer.credits(playback.chapters ?? source["Chapters"].array ?? playback.item["Chapters"].array)
         notes.file(source, subtitle: playback.defaultSubtitleStreamIndex.map { $0 < 0 ? "none" : "stream \($0)" } ?? "the player's choice", screen: screen())
         pictured = false; movedAt = 0; movedTo = 0; speed = TransferSpeed(); subtitleError = nil
         let season = playback.item["ParentIndexNumber"].number, episode = playback.item["IndexNumber"].number
@@ -390,6 +396,7 @@ import AppleCore
             let target = restarted ? intro.restarted(playingTime) : intro.decide(playingTime)
             if introOffered != intro.button { introOffered = intro.button }
             if let target { seekPastIntro(target) }
+            lookForOffer()
         }
         stabilizeQuality(now: now)
         guard active else { return }
@@ -500,6 +507,13 @@ import AppleCore
             _ = self.intro.set(marker, time: nil)
         }
     }
+
+    private func lookForOffer() {
+        let card = waitingForResume ? nil : offers.look(position: position, duration: duration, credits: credits, rate: rate, hasNext: hasSuccessor?() == true, automatic: autoNext)
+        if offer != card { offer = card }
+    }
+    /// The card is sent away, and the next episode does not follow by itself either.
+    func declineOffer() { offers.dismiss(); offer = nil }
 
     func skipIntro() {
         guard active, loaded, !advancing, introOffered, let engine, !engine.flag("seeking") else { return }
@@ -617,7 +631,7 @@ import AppleCore
         // An episode the viewer has just asked for is waited for, too, when none follows by itself.
         guard loaded, playback?.item["Type"].string == "Episode",
               autoNext || successorAsked?() == true, let onAutoNext else { stop(); return }
-        advancing = true
+        advancing = true; offer = nil
         // The next episode is a start like any other.
         fallToBlack()
         let id = generation
@@ -697,6 +711,7 @@ import AppleCore
         introTask?.cancel(); introTask = nil
         let resuming = waitingForResume
         intro.clear(); introOffered = false; waitingForResume = false; goingTo = nil; ranOut = false
+        offer = nil
         pendingAudioID = nil; audioTracks = []; audioSnapshot = []; chapters = []; audioDelayMS = 0; mediaError = nil
         mappingTask?.cancel(); mappingTask = nil; danmaku?.clear(); danmaku = nil; danmakuEpoch &+= 1
         // Before the jump to where a video was left has happened the clock still stands at the beginning.

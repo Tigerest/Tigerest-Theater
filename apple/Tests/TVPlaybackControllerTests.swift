@@ -584,6 +584,41 @@ import AppleCore
         XCTAssertEqual(player.rate, 1)
     }
 
+    func testTheNextEpisodeIsOfferedNearTheEndAndCanBeDeclined() async throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        defer { player.stop() }
+        player.settings.set("video.autoNextEpisode", "yes")
+        let client = try EmbyClient(session: EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device"))
+        var follows = true, starts = 0
+        player.hasSuccessor = { follows }
+        player.onAutoNext = { _ in starts += 1 }
+        func open(chapters: [JSONValue]? = nil) throws {
+            try player.play(EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object(["Type": .string("Episode"), "Id": .string("1")]),
+                                         mediaSourceID: "source", playSessionID: "session", startSeconds: 0, chapters: chapters), client: client)
+            player.engine!.properties["duration"] = .string("1440")
+            player.engine!.pendingEvents = [.loaded]; player.tick()
+        }
+        func at(_ seconds: Double) { player.engine!.properties["time-pos"] = .string(String(seconds)); player.tick() }
+        try open()
+        at(1400); XCTAssertNil(player.offer)
+        at(1415); XCTAssertEqual(player.offer, .init(seconds: 25))
+        follows = false; at(1416); XCTAssertNil(player.offer, "Nothing follows the last episode")
+        follows = true; player.settings.set("video.autoNextEpisode", "no")
+        at(1417); XCTAssertEqual(player.offer, .init(seconds: nil), "It waits for the viewer")
+        player.settings.set("video.autoNextEpisode", "yes")
+        at(1418); player.declineOffer(); XCTAssertNil(player.offer)
+        at(1430); XCTAssertNil(player.offer)
+        player.engine!.properties["time-pos"] = .string("1440"); player.engine!.properties["eof-reached"] = .bool(true); player.tick()
+        XCTAssertFalse(player.active || player.advancing, "Declined: the film ends and nothing follows")
+        // The server's mark for the credits goes first, and a new film knows nothing of the refusal.
+        try open(chapters: [.object(["MarkerType": .string("CreditsStart"), "StartPositionTicks": .number(13_300_000_000)])])
+        at(1335); XCTAssertEqual(player.offer, .init(seconds: 105))
+        player.engine!.properties["time-pos"] = .string("1440"); player.engine!.properties["eof-reached"] = .bool(true); player.tick()
+        XCTAssertTrue(player.advancing); XCTAssertNil(player.offer)
+        for _ in 0..<100 where player.advancing { await Task.yield() }
+        XCTAssertEqual(starts, 1)
+    }
+
     func testAudioConfirmsMPVSelectionAndRejectsStaleTracks() throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         try playFixture(player); defer { player.stop() }

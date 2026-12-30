@@ -69,6 +69,42 @@ private struct TVUnseenStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(0.001) }
 }
 
+/// Dark of its own on any picture; with the focus it has the theme colour around it.
+private struct TVNextCardStyle: ButtonStyle {
+    let colour: Color
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.padding(20)
+            .background(Color(red: 0.05, green: 0.06, blue: 0.08).opacity(0.94), in: RoundedRectangle(cornerRadius: 24))
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(focused ? colour : .white.opacity(0.14), lineWidth: focused ? 5 : 1) }
+            .scaleEffect(focused ? 1.03 : 1).animation(.easeOut(duration: 0.16), value: focused)
+    }
+}
+
+/// 下一集 near the end of an episode: one press plays it, Back sends it away.
+private struct TVNextCard: View {
+    let episode: JSONValue
+    let artwork: URL?
+    let seconds: Int?
+    let play: () -> Void
+    @Environment(\.tvAccent) private var accent
+    var body: some View {
+        Button(action: play) {
+            HStack(spacing: 24) {
+                TVArtwork(url: artwork, symbol: "play.tv").frame(width: 240, height: 135).clipped().clipShape(RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(seconds.map { "\($0) 秒后播放下一集" } ?? "下一集").font(.callout.bold()).foregroundStyle(accent.color).monospacedDigit()
+                    Text([TVMedia.episodeLabel(episode), TVMedia.title(episode)].compactMap { $0 }.joined(separator: " · ")).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    Text("确定键播放，返回键关闭").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }.frame(width: 680, alignment: .leading)
+        }
+        .buttonStyle(TVNextCardStyle(colour: accent.color)).focusEffectDisabled()
+        .accessibilityLabel("播放下一集，" + TVMedia.title(episode)).accessibilityIdentifier("tv.player.offer")
+    }
+}
+
 struct TVPlayerView: View {
     @ObservedObject var player: TVPlaybackController
     @ObservedObject var model: TVAppModel
@@ -86,6 +122,7 @@ struct TVPlayerView: View {
     @FocusState private var focused: Bool
     @FocusState private var optionsFocused: Bool
     @FocusState private var introFocused: Bool
+    @FocusState private var offerFocused: Bool
     @FocusState private var startFocused: Bool
     @FocusState private var lineFocused: Bool
     /// The last press of left or right: the move SwiftUI makes of it is not a second one.
@@ -130,6 +167,10 @@ struct TVPlayerView: View {
         }
         .accessibilityIdentifier("tv.player.skipIntro")
         .focused($introFocused)
+    }
+    private func nextCard(_ card: NextOffer.Card, _ episode: JSONValue) -> some View {
+        TVNextCard(episode: episode, artwork: model.artworkURL(for: episode, purpose: .cover), seconds: card.seconds) { Task { await model.playNextEpisode() } }
+            .disabled(model.busy).focused($offerFocused)
     }
     private func time(_ value: Double) -> String {
         let s = value.isFinite ? Int(min(1_000_000_000, max(0, value))) : 0; return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
@@ -212,7 +253,17 @@ struct TVPlayerView: View {
                 // Nothing but the sign on the black. The remote still needs something to stand on, for its Back.
                 Button("正在打开视频") {}.buttonStyle(TVUnseenStyle()).focused($startFocused).accessibilityHidden(true)
             } else if controlsVisible {
-                controlBar.onAppear { if toLine { toLine = false; holdLine() } }.transition(.opacity)
+                VStack(alignment: .trailing, spacing: 24) {
+                    // Above the controls it waits to be gone to: nobody who seeks loses the focus to it.
+                    if let card = player.offer, let next = model.nextEpisode { nextCard(card, next).padding(.trailing, 50).focusSection() }
+                    controlBar.onAppear { if toLine { toLine = false; holdLine() } }
+                }.transition(.opacity)
+            } else if let card = player.offer, let next = model.nextEpisode {
+                HStack {
+                    Spacer()
+                    nextCard(card, next).onAppear { offerFocused = true }
+                }
+                .padding(50)
             } else if player.introOffered {
                 HStack {
                     Spacer()
@@ -242,6 +293,7 @@ struct TVPlayerView: View {
             // Back first takes a jump back that has not been made, then hides the controls; only a bare video leaves.
             if player.seekTarget != nil { seeking = false; player.cancelSeek(); return }
             if controlsVisible { controlsVisible = false; return }
+            if player.offer != nil { player.declineOffer(); return }
             player.stop()
         }
         // Pausing (remote, route loss or a room) shows the controls; they stay
@@ -263,6 +315,9 @@ struct TVPlayerView: View {
         .onChange(of: optionsFocused) { _, active in if active { reveal() } }
         .onChange(of: player.introOffered) { _, offered in
             if !offered && introFocused && controlsVisible && !panelVisible { focused = true }
+        }
+        .onChange(of: player.offer == nil) { _, gone in
+            if gone && offerFocused && controlsVisible && !panelVisible { focused = true }
         }
         // A new playback notice (settings, interpolation) shows with the controls.
         .onChange(of: player.notice) { _, notice in if notice != nil { reveal() } }
