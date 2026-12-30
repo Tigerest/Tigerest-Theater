@@ -62,8 +62,9 @@ class CommentsPanel private constructor(private val host: Host, item: JSONObject
     private val signIn = box("登录评论账号后可以查看和发表公共评论。自建服务器的媒体账号密码不会发送给公共评论服务。", TvButton(context, "登录评论账号", primary = true) { signIn() })
     private val rejoin = box("你已注销评论身份，不会自动重新加入。", TvButton(context, "重新加入公共评论") { act { model.rejoin() } })
     private val agree = box(TERMS, TvButton(context, "阅读使用条款") { readTerms() }, TvButton(context, "同意并继续", primary = true) { act { model.acceptTerms() } })
-    private val readOnly = box("专属评论已停止发言。这部作品缺少可靠的 TMDB 信息时，暂时无法在公共评论中讨论。")
-    private val boxes = listOf(writing, signIn, rejoin, agree, readOnly)
+    private val old = box("旧的专属评论只能查看。想发言请到「公共评论」。")
+    private val unnamed = box("这部作品缺少可靠的 TMDB 信息，暂时不能发表评论。")
+    private val boxes = listOf(writing, signIn, rejoin, agree, old, unnamed)
     private var shownBox: View? = null
 
     private val message = context.label(size = 14, color = Look.MUTED, lines = 3)
@@ -85,7 +86,8 @@ class CommentsPanel private constructor(private val host: Host, item: JSONObject
         orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
         spinner.visibility = View.INVISIBLE
         addView(context.row(12) { addView(context.label("评论", 19, bold = true)); addView(title, linear(0, WRAP, 1f)); addView(spinner, linear(dp(18), dp(18))) }, linear(MATCH))
-        addView(context.row(10) { for (chip in listOf(episode, work, everybody, own, refresh)) addView(chip) }, linear(MATCH).below(12))
+        // The old discussion is offered when it is known to hold something: behind the others, so that nothing moves for it.
+        addView(context.row(10) { for (chip in listOf(episode, work, everybody, refresh, own)) addView(chip) }, linear(MATCH).below(12))
         for (box in boxes) addView(box, linear(MATCH).below(12))
         addView(context.row(12) { addView(message); addView(retry) }, linear(MATCH).below(12))
         addView(rows, linear(MATCH).below(4)); addView(more, linear().below(12))
@@ -114,7 +116,8 @@ class CommentsPanel private constructor(private val host: Host, item: JSONObject
     // Drawing. Whatever is taken away gives the focus on before it goes: Android would send it to the top of the page.
 
     private fun render() {
-        episode.visible(model.isEpisode); work.visible(model.isEpisode); everybody.visible(model.privateAvailable); own.visible(model.privateAvailable)
+        val tabs = model.privateAvailable && model.publicPossible
+        for ((chip, there) in listOf(episode to model.episodeOffered, work to model.isEpisode, everybody to tabs, own to (tabs && model.oldOffered))) { if (!there && chip.hasFocus()) refresh.requestFocus(); chip.visible(there) }
         episode.isSelected = model.scopeName == CommentsModel.EPISODE; work.isSelected = model.scopeName == CommentsModel.WORK
         everybody.isSelected = model.channel == CommunityChannel.PUBLIC; own.isSelected = model.channel == CommunityChannel.PRIVATE
         title.text = model.title
@@ -125,7 +128,7 @@ class CommentsPanel private constructor(private val host: Host, item: JSONObject
             model.left -> rejoin
             model.loginRequired -> signIn
             first -> shownBox.takeIf { model.loading } // Until the answer is there.
-            model.readOnly -> readOnly
+            model.readOnly -> if (model.publicPossible) old else unnamed
             model.termsRequired -> agree
             else -> writing
         }

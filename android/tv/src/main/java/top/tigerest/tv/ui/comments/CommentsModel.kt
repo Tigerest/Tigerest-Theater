@@ -29,6 +29,17 @@ class CommentsModel(private var item: JSONObject, private val emby: EmbyClient, 
     var channel = CommunityChannel.PUBLIC; private set
     var scopeName = if (isEpisode) EPISODE else WORK; private set
     var privateAvailable = false; private set
+    /** The public discussion can name this work, so there is a place to write. Known once the work's identity is. */
+    var publicPossible = true; private set
+    /** The public discussion can name this episode by itself, too. */
+    var episodePossible = isEpisode; private set
+    /** Under which of the names the known server's old discussion holds any comment; null until somebody looked. */
+    private var old: Set<String>? = null
+    /** The old discussion is worth a tab: there is something in it to read, and another one to come back to. */
+    val oldOffered get() = publicPossible && (channel == CommunityChannel.PRIVATE || !old.isNullOrEmpty())
+    internal val lookingAtOld get() = looking?.isActive == true
+    /** The episode has comments of its own in the discussion shown, or can have. */
+    val episodeOffered get() = isEpisode && (episodePossible || channel == CommunityChannel.PRIVATE)
     var comments: List<JSONObject> = emptyList(); private set
     var nextCursor: String? = null; private set
     var title = ""; private set
@@ -63,6 +74,7 @@ class CommentsModel(private var item: JSONObject, private val emby: EmbyClient, 
     private var series: JSONObject? = null
     private var topic: JSONObject? = null
     private var reading: Job? = null
+    private var looking: Job? = null
     private val reports = HashMap<String, String>()
     private val itemId = item.itemId
 
@@ -76,6 +88,8 @@ class CommentsModel(private var item: JSONObject, private val emby: EmbyClient, 
 
     fun select(channel: CommunityChannel = this.channel, scopeName: String = this.scopeName) {
         selected = true
+        // Another discussion opens where it has something, or takes something.
+        val scopeName = if (channel == this.channel) scopeName else if (channel == CommunityChannel.PRIVATE) old?.let { if (scopeName in it) scopeName else it.firstOrNull() } ?: scopeName else if (scopeName == EPISODE && !episodePossible) WORK else scopeName
         if (channel == this.channel && scopeName == this.scopeName && loadedComments) return
         this.channel = channel; this.scopeName = scopeName; comments = emptyList(); nextCursor = null; topic = null; me = JSONObject(); loadedComments = false; title = ""
         refresh()
@@ -92,8 +106,13 @@ class CommentsModel(private var item: JSONObject, private val emby: EmbyClient, 
             if (!item.has("ProviderIds")) item = emby.item(itemId)
         }
         if (channel == CommunityChannel.PUBLIC && series == null && item.itemType in PARTS) item.text("SeriesId")?.let { series = emby.item(it) }
-        // Every new comment goes to the public discussion; a work of the known server without a reliable identity still shows its old one.
-        if (!selected && channel == CommunityChannel.PUBLIC && privateAvailable && runCatching { CommunityClient.mediaIdentity(item, series, scopeName) }.isFailure) channel = CommunityChannel.PRIVATE
+        // Every new comment goes to the public discussion, to the work's when the episode has no number everybody agrees on.
+        // Only a work without a reliable identity still shows the known server's old one.
+        if (channel == CommunityChannel.PUBLIC) {
+            publicPossible = named(WORK); episodePossible = isEpisode && named(EPISODE)
+            if (!selected && !publicPossible && privateAvailable) channel = CommunityChannel.PRIVATE
+            else if (!selected && publicPossible && scopeName == EPISODE && !episodePossible) scopeName = WORK
+        }
         val me = community.me(channel); val topic = community.resolve(item, series, scopeName, channel)
         val id = topic.text("id") ?: throw CommunityException("NETWORK_UNAVAILABLE")
         var rows = emptyList<JSONObject>(); var cursor: String? = null
@@ -106,6 +125,21 @@ class CommentsModel(private var item: JSONObject, private val emby: EmbyClient, 
         this.me = me; this.topic = topic; title = topic.words("title") ?: item.itemName; loginRequired = false; left = false
         termsRequired = channel == CommunityChannel.PUBLIC && terms.let { it != null && me.text("termsAcceptedVersion") != it.text("version") }
         comments = rows; nextCursor = cursor; loadedComments = true
+    }
+    private fun named(scopeName: String) = runCatching { CommunityClient.mediaIdentity(item, series, scopeName) }.isSuccess
+    /** Whether the old discussion holds anything, asked quietly once the public one is there. Without an answer it is asked again with the next reading. */
+    private fun lookAtOld() {
+        if (!discovered || !privateAvailable || !publicPossible || old != null || channel != CommunityChannel.PUBLIC || looking?.isActive == true) return
+        looking = scope.launch {
+            val found = LinkedHashSet<String>()
+            try {
+                for (name in if (isEpisode) listOf(EPISODE, WORK) else listOf(WORK)) {
+                    val id = community.resolve(item, series, name, CommunityChannel.PRIVATE).text("id") ?: return@launch
+                    if (community.comments(id, itemId, CommunityChannel.PRIVATE).objects("items").isNotEmpty()) found += name
+                }
+            } catch (_: Exception) { coroutineContext.ensureActive(); return@launch }
+            old = found; if (found.isNotEmpty()) changed()
+        }
     }
     private suspend fun append() {
         val answer = community.comments(topic?.text("id") ?: return, itemId, channel, nextCursor)
@@ -170,7 +204,7 @@ class CommentsModel(private var item: JSONObject, private val emby: EmbyClient, 
             try { work() } catch (error: Exception) { coroutineContext.ensureActive(); problem = noted(error) }
         }
         reading = own
-        own.invokeOnCompletion { if (reading === own) { reading = null; loading = false; changed() } }
+        own.invokeOnCompletion { ended -> if (reading === own) { reading = null; loading = false; changed(); if (ended == null) lookAtOld() } }
         own.start()
     }
     /** Runs in the panel's own scope: a page that asked for it and is left does not end it. */

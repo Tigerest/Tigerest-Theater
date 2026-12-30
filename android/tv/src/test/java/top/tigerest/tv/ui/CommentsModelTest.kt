@@ -33,6 +33,9 @@ class CommentsModelTest {
     private val failFirst = mutableSetOf<String>()
     private var accepted = "v1"
     private var refuse: String? = null
+    /** Ids of the old discussion's topics that hold comments. */
+    private var old = setOf("work", "episode")
+    private var order = "Aired"
     @After fun stop() = server.shutdown()
 
     private fun data(text: String) = MockResponse().setBody("""{"data":$text}""")
@@ -43,10 +46,12 @@ class CommentsModelTest {
             if (path in failFirst && count(path) == 1) return MockResponse().setResponseCode(503)
             return when {
                 path == "/community/v2/capabilities" -> data("""{"enabled":true,"auth":["password","emby-exchange"],"mediaIdentity":"tmdb-aired","embyExchangeServerId":"$known","moderation":{"flagReasons":["spam"],"terms":{"version":"v1","url":"http://service.example/terms"}}}""")
-                path == "/Users/user/Items/series" -> MockResponse().setBody("""{"Id":"series","Type":"Series","ProviderIds":{"Tmdb":"123"},"DisplayOrder":"Aired"}""")
+                path == "/Users/user/Items/series" -> MockResponse().setBody("""{"Id":"series","Type":"Series","ProviderIds":{"Tmdb":"123"},"DisplayOrder":"$order"}""")
                 path.endsWith("/auth/emby") -> data(signedIn)
                 path.endsWith("/me") -> data("""{"author":{"id":"fixture","name":"Fixture"},"termsAcceptedVersion":"$accepted"}""")
                 path.endsWith("/me/terms") -> { accepted = "v1"; data("{}") }
+                path == "/community/v1/topics/resolve" -> data("""{"id":"old-${JSONObject(request.body.readUtf8()).getString("scope")}","title":"Old topic"}""")
+                path.startsWith("/community/v1/topics/old-") -> data("""{"items":[${if (path.split('/')[4].removePrefix("old-") in old) """{"id":"past","body":"Old comment","state":"visible","replies":[]}""" else ""}],"nextCursor":null}""")
                 path.endsWith("/topics/resolve") -> data("""{"id":"topic","title":"Fixture topic"}""")
                 request.method == "GET" && path.endsWith("/replies") -> data("""{"items":[{"id":"r1","state":"visible"},{"id":"r2","state":"visible"}],"nextCursor":null}""")
                 request.method == "POST" && (path.endsWith("/comments") || path.endsWith("/replies")) -> { bodies += JSONObject(request.body.readUtf8()); refuse?.let { MockResponse().setResponseCode(403).setBody("""{"error":{"code":"$it"}}""") } ?: data("""{"comment":{"id":"mine"},"replayed":false}""") }
@@ -68,7 +73,7 @@ class CommentsModelTest {
         val store = Store(JSONObject(signedIn).put("kind", if (trusted) "emby" else "password").toString())
         return CommentsModel(item, EmbyClient(session), CommunityClient(session, origin.trimEnd('/'), origin.trimEnd('/'), store, scope), scope)
     }
-    private suspend fun CommentsModel.settled() = apply { withContext(kotlinx.coroutines.Dispatchers.IO) { repeat(500) { if (!loading && !sending) return@withContext; delay(10) }; fail("still loading") } }
+    private suspend fun CommentsModel.settled() = apply { withContext(kotlinx.coroutines.Dispatchers.IO) { repeat(500) { if (!loading && !sending && !lookingAtOld) return@withContext; delay(10) }; fail("still loading") } }
     private val CommentsModel.ids get() = comments.map { it.text("id") }
 
     @Test fun `a refresh recovers from a service that was away`() = runTest {
@@ -77,13 +82,32 @@ class CommentsModelTest {
         assertFalse(model.loadedComments); assertFalse(model.privateAvailable); assertEquals("评论服务暂不可用，请稍后重试。", model.problem)
         model.refresh(); model.settled()
         assertTrue(model.privateAvailable); assertEquals(CommunityChannel.PUBLIC, model.channel); assertFalse(model.readOnly); assertNull(model.problem); assertEquals(listOf("first"), model.ids)
-        assertEquals(2, count("/community/v2/capabilities")); assertEquals(1, count("/community/v2/topics/topic/comments")); assertEquals(0, count("/community/v1/topics/topic/comments"))
+        assertEquals(2, count("/community/v2/capabilities")); assertEquals(1, count("/community/v2/topics/topic/comments")); assertTrue(model.oldOffered)
     }
     @Test fun `a work nobody could name opens the known server's old discussion`() = runTest {
         val model = model(unnamed); model.refresh(); model.settled()
-        assertEquals(CommunityChannel.PRIVATE, model.channel); assertTrue(model.loadedComments); assertTrue(model.readOnly)
+        assertEquals(CommunityChannel.PRIVATE, model.channel); assertTrue(model.loadedComments); assertTrue(model.readOnly); assertFalse("no other tab to come back to", model.oldOffered); assertFalse(model.publicPossible)
         model.draft = "Cannot be sent"; assertFalse(model.canWrite); assertNotNull(model.send())
-        assertEquals(1, count("/community/v1/topics/topic/comments")); assertEquals(0, count("/community/v2/topics/topic/comments"))
+        assertEquals(1, count("/community/v1/topics/old-work/comments")); assertEquals(0, count("/community/v2/topics/topic/comments"))
+    }
+    @Test fun `the old discussion is offered only where it holds a comment`() = runTest {
+        old = emptySet(); val empty = model(); empty.refresh(); empty.settled()
+        assertEquals(CommunityChannel.PUBLIC, empty.channel); assertTrue(empty.loadedComments); assertFalse(empty.oldOffered); assertTrue(empty.canWrite)
+        old = setOf("work"); val some = model(); some.refresh(); some.settled()
+        assertTrue(some.oldOffered); assertEquals("the tab shown stays", CommunityChannel.PUBLIC to "episode", some.channel to some.scopeName)
+        some.select(CommunityChannel.PRIVATE); some.settled(); assertEquals("it opens where it holds something", "work", some.scopeName); assertTrue(some.readOnly); assertTrue(some.publicPossible); assertEquals(listOf("past"), some.ids)
+        val foreign = model(trusted = false); paths.clear(); foreign.refresh(); foreign.settled(); assertFalse(foreign.oldOffered); assertTrue(paths.none { it.startsWith("/community/v1") })
+    }
+    @Test fun `the old discussion that does not answer is not offered, and holds up nothing`() = runTest {
+        failFirst += "/community/v1/topics/resolve"; val model = model(); model.refresh(); model.settled()
+        assertTrue(model.loadedComments); assertNull(model.problem); assertFalse(model.oldOffered)
+        model.refresh(); model.settled(); assertTrue(model.oldOffered)
+    }
+    @Test fun `an episode without a number everybody agrees on opens the public comments of its work`() = runTest {
+        order = "DVD"; val model = model(); model.refresh(); model.settled()
+        assertEquals(CommunityChannel.PUBLIC to "work", model.channel to model.scopeName); assertTrue(model.canWrite); assertTrue(model.publicPossible); assertFalse(model.episodeOffered)
+        model.select(CommunityChannel.PRIVATE); model.settled(); assertTrue(model.episodeOffered); model.select(scopeName = "episode"); model.settled(); assertTrue(model.readOnly)
+        model.select(CommunityChannel.PUBLIC); model.settled(); assertEquals("work", model.scopeName); assertTrue(model.canWrite); assertNull(model.problem)
     }
     @Test fun `the series is asked for again when it failed`() = runTest {
         failFirst += "/Users/user/Items/series"; val model = model(trusted = false)
@@ -105,7 +129,7 @@ class CommentsModelTest {
     @Test fun `a channel that was chosen stays`() = runTest {
         failFirst += "/community/v2/capabilities"; val model = model(unnamed)
         model.refresh(); model.settled(); model.select(CommunityChannel.PUBLIC); model.settled()
-        assertEquals(CommunityChannel.PUBLIC, model.channel); assertTrue(model.privateAvailable); assertFalse(model.loadedComments); assertEquals("缺少可靠的作品 TMDB 信息，暂不支持公共评论。", model.problem)
+        assertEquals(CommunityChannel.PUBLIC, model.channel); assertTrue(model.privateAvailable); assertFalse(model.loadedComments); assertEquals("这部作品缺少可靠的 TMDB 信息，暂时不能发表评论。", model.problem)
     }
     @Test fun `more replies join the ones shown`() = runTest {
         val model = model(); model.refresh(); model.settled(); model.moreReplies("first"); model.settled()
