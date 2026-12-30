@@ -23,6 +23,8 @@ class StartSign(context: Context, private val line: TextView, private val note: 
     private val stillRing = context.getDrawable(R.drawable.start_dots)!!
     private val dots = View(context)
     private val words = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+    /** It stands there or is coming. One that is leaving is not there any more, however much of it can still be seen. */
+    var there = false; private set
     init {
         orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
         addView(dots, LayoutParams(size, size)); addView(words, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -42,13 +44,13 @@ class StartSign(context: Context, private val line: TextView, private val note: 
     fun words() = listOf(line, note).filter { it.visibility == VISIBLE && it.text.isNotEmpty() }.joinToString("\n") { it.text }
     /** Comes with the black, the dots by themselves; without [moves] they stand still. */
     fun appear(moves: Boolean) {
-        animate().cancel(); alpha = 1f; visibility = VISIBLE; ring.reset(); words.animate().cancel()
+        there = true; animate().cancel(); alpha = 1f; visibility = VISIBLE; ring.reset(); words.animate().cancel()
         dots.background = if (moves) ring else stillRing
         if (!moves) { words.alpha = 1f; return }
         ring.start(); words.alpha = .4f; words.animate().alpha(1f).setDuration(WORDS_MS).setInterpolator(EVEN).start()
     }
     fun leave(ms: Long) {
-        animate().cancel()
+        there = false; animate().cancel()
         val gone = { alpha = 0f; visibility = INVISIBLE; ring.stop(); words.animate().cancel() }
         if (ms <= 0 || visibility != VISIBLE) gone() else animate().alpha(0f).setDuration(ms).setInterpolator(EVEN).withEndAction(gone).start()
     }
@@ -117,7 +119,7 @@ class StartCurtain(context: Context, private val sign: StartSign? = null) : Fram
         main.removeCallbacks(guard); black.animate().cancel(); visibility = VISIBLE
         if (!waiting || full) tell()
         if (moving != null) { black.alpha = reached; stopAlone() }
-        if (move.sign == 0f) sign?.leave(move.signMs) else if (sign?.alpha != 1f || sign.visibility != VISIBLE) sign?.appear(move.signMs > 0)
+        if (move.sign == 0f) sign?.leave(move.signMs) else if (sign?.there == false) sign.appear(move.signMs > 0)
         if (move.ms <= 0) { black.alpha = move.black; after() }
         else if (reached == 0f && move.black == 1f && move.ms == BlackStart.DARKEN_MS) moveAlone(falling, move.ms)
         else if (reached == 1f && move.black == 0f && move.ms == BlackStart.REVEAL_MS) moveAlone(rising, move.ms)

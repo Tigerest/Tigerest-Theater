@@ -55,6 +55,8 @@ class BlackStartTest {
         assertNull(black.leftAt(0f, 0)); assertEquals(Stage.CLEAR, black.stage)
         assertEquals(Move(0f, 200, 0f, 0), black.leftAt(.6f, 1000)); assertEquals(.6f, black.darkness(1000), 0f); assertEquals(.3f, black.darkness(1100), .01f)
         assertNotNull(black.due(1800)); assertEquals(Stage.CLEAR, black.stage)
+        // Another page that leaves no dark behind takes the guard from none that is still fading.
+        black.leftAt(1f, 3000); assertNull(black.leftAt(0f, 3100)); assertEquals(.5f, black.darkness(3100), .01f); assertNotNull(black.due(3800)); assertEquals(Stage.CLEAR, black.stage)
     }
     @Test fun `with the system's animations off it is black and clear at once`() {
         val still = BlackStart { false }
