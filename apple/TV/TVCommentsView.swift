@@ -526,7 +526,7 @@ struct TVCommentsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(comment["author"]["name"].string ?? (comment["state"].string == "blocked_by_viewer" ? "已屏蔽的用户" : "已注销用户")).font(.headline)
-                Text(comment["createdAt"].string?.prefix(16).replacingOccurrences(of: "T", with: " ") ?? "")
+                Text(TVReport.time(comment["createdAt"]) ?? "")
                     .font(.caption).foregroundStyle(.secondary)
             }
             TVCommentBody(text: Self.text(comment))
