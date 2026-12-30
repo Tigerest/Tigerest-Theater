@@ -1294,6 +1294,49 @@ async function main() {
         assert.deepStrictEqual(subtitles, ['#,' + chinese.url], 'one of them is opened by its address');
         await instance.stop(false);
     }
+    // A 27 GB film with nine text subtitles in it: the server says "External" of every one, because it could hand
+    // them out as files, and reads the whole film before it can. In the file that plays they are there already, so
+    // each is taken by its place among them. Files beside the video do not count, wherever the server lists them.
+    const text = (Index, more) => ({Index, Type: 'Subtitle', DeliveryMethod: 'External', DeliveryUrl: `/Videos/8/s/Subtitles/${Index}/0/Stream.srt`, ...more});
+    const film = [{Index: 0, Type: 'Video'}, {Index: 1, Type: 'Audio'}, {Index: 2, Type: 'Audio'},
+        text(9, {IsExternal: true}), text(3), text(4, {IsExternal: false}), {Index: 5, Type: 'Subtitle', DeliveryMethod: 'Encode'}, text(10, {IsExternal: true}), text(7), text(6)];
+    const file = index => '#,' + new URL(`/Videos/8/s/Subtitles/${index}/0/Stream.srt`, options.url).href;
+    const direct = {3: 1, 4: 2, 5: 3, 6: 4, 7: 5, 9: file(9), 10: file(10)};
+    const converted = {...direct, 3: file(3), 4: file(4), 6: file(6), 7: file(7)};
+    for (const system of [{}, {isAndroid: true}, {isIPad: true}]) {
+        context.window.api.system = system;
+        for (const [playMethod, expected] of [['DirectPlay', direct], ['DirectStream', direct], [undefined, direct], ['Transcode', converted]]) {
+            for (const [index, wanted] of Object.entries(expected)) {
+                await instance.play({...options, playMethod, mediaSource: {DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: Number(index), MediaStreams: film}});
+                assert.strictEqual(loaded.at(-1)[4], wanted, `${JSON.stringify(system)} ${playMethod}: subtitle ${index} at the start`);
+            }
+            subtitles.length = 0;
+            for (const index of Object.keys(expected)) instance.setSubtitleStreamIndex(Number(index));
+            instance.setSubtitleStreamIndex(-1);
+            instance.setSubtitleStreamIndex(42);
+            assert.deepStrictEqual(subtitles, [...Object.values(expected), -1, -1], `${JSON.stringify(system)} ${playMethod}: chosen while it plays`);
+            // Another sound track does not change which file or track a subtitle is.
+            instance.setAudioStreamIndex(2);
+            instance.setSubtitleStreamIndex(7);
+            assert.strictEqual(subtitles.at(-1), expected[7]);
+            // The desktop's own list has the files and nothing that is a track of the stream: one entry for each of them.
+            if (!system.isAndroid && !system.isIPad) assert.deepStrictEqual(
+                loaded.at(-1)[2].media.subtitleFiles.map(({index, url}) => [index, '#,' + url]),
+                film.filter(stream => String(expected[stream.Index]).startsWith('#')).map(stream => [stream.Index, expected[stream.Index]]));
+        }
+        await instance.stop(false);
+    }
+    // Jellyfin answers in the same way, with addresses that lack its Base URL.
+    context.window.api.system = {};
+    context.window.TigerestServer = {isJellyfin: () => true};
+    context.window.ApiClient = {serverAddress: () => 'http://127.0.0.1/jellyfin'};
+    for (const [playMethod, index, wanted] of [['DirectPlay', 7, 5], ['DirectPlay', 9, '#,http://127.0.0.1/jellyfin/Videos/8/s/Subtitles/9/0/Stream.srt'],
+        ['Transcode', 7, '#,http://127.0.0.1/jellyfin/Videos/8/s/Subtitles/7/0/Stream.srt']]) {
+        await instance.play({...options, item: {Name: 'x', ServerId: 'other'}, playMethod, mediaSource: {DefaultSubtitleStreamIndex: index, MediaStreams: film}});
+        assert.strictEqual(loaded.at(-1)[4], wanted, `Jellyfin ${playMethod} ${index}`);
+    }
+    await instance.stop(false);
+    delete context.window.TigerestServer; delete context.window.ApiClient;
     context.window.api.system = {isAndroid: false};
     instance.destroy();
     assert.deepStrictEqual([player.audioStreamRequested.handlers.size, player.subtitleStreamRequested.handlers.size], [0, 0], 'a menu of the next player asks once');
