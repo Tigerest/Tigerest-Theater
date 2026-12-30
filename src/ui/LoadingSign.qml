@@ -139,6 +139,9 @@ FocusScope
       width: lines.width
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
+      // 中文 comes from another font, whose lines may be higher than the empty one.
+      lineHeightMode: Text.FixedHeight
+      lineHeight: Math.ceil(font.pixelSize * 1.4)
       Accessible.ignored: true
     }
     Column

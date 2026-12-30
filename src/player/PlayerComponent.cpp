@@ -3696,6 +3696,8 @@ void PlayerComponent::stop()
     m_audioOutputWarningTimer.stop();
     m_reloadAudioTimer.stop();
   }
+  // What was to take the film's place is stopped with it: the film's end is an end.
+  m_replacementPending = false;
 #endif
   if (!m_mpv) {
     qWarning() << "PlayerComponent::stop: mpv not initialized yet";

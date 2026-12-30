@@ -485,7 +485,8 @@ private slots:
     QVERIFY(mpv.over());
     QVERIFY(mpv.load(file(), named("7")));
     QVERIFY(mpv.load(file(), named("8")));
-    QCOMPARE(mpv.player.m_mediaId, QStringLiteral("8"));
+    // On the Mac a film waits until the window of the last one is gone.
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_mediaId, QStringLiteral("8"), 3000);
     QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
   }
 
