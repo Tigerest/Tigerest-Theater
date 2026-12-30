@@ -393,6 +393,24 @@ const run = async ({evaluate, call}) => {
     assert.ok(heads.length > 1 && heads.every(head => /^\d{4} [冬春夏秋]$/.test(head)), 'quarters head the rows: ' + heads.slice(0, 3).join(' | '));
     assert.equal(await evaluate(`JSON.parse(localStorage.getItem('tigerest-wall-prefs'))['S|U|11'].sort`), 'premiere', 'the order of a library is remembered');
     await shot('02-quarters');
+    // Under the orders stands the direction: the one in force is marked, and an arrow says it in the closed list.
+    const order = async value => { await evaluate(`(() => { const sort = document.querySelector('.tw-sort'); sort.value = ${JSON.stringify(value)}; sort.dispatchEvent(new Event('change', {bubbles: true})); })()`); await frames(); };
+    const sortMenu = () => evaluate(`(() => { const sort = document.querySelector('.tw-sort'); return {shown: sort.selectedOptions[0].textContent, value: sort.value, ways: [...sort.querySelectorAll('optgroup option')].map(one => one.value + ' ' + one.textContent), last: sort.lastElementChild.tagName, height: sort.getBoundingClientRect().height,
+        kept: JSON.parse(localStorage.getItem('tigerest-wall-prefs'))['S|U|11']}; })()`);
+    let menu = await sortMenu();
+    assert.deepEqual([menu.shown, menu.ways, menu.last, menu.kept.direction], ['开播时间 ↓', ['asc 升序', 'desc 降序 ✓'], 'OPTGROUP', '']);
+    await order('asc');
+    menu = await sortMenu();
+    assert.deepEqual([menu.shown, menu.value, menu.ways, menu.kept.sort, menu.kept.direction], ['开播时间 ↑', 'premiere', ['asc 升序 ✓', 'desc 降序'], 'premiere', 'asc']);
+    assert.deepEqual(await texts('.tw-head b').then(all => all.slice(0, 3)), await evaluate(`[...new Set(fixture.page().shown.map(entry => TigerestAnimeIndex.groupOf(entry.premiere)))].slice(0, 3)`), 'the headings go the same way');
+    assert.ok((await texts('.tw-head b'))[0] < heads[0], 'the oldest quarter first');
+    await shot('02-quarters-oldest');
+    await order('asc');
+    assert.deepEqual([(await sortMenu()).shown, (await sortMenu()).value], ['开播时间 ↑', 'premiere'], 'the direction it has already, chosen again, leaves the list on the order');
+    await order('name');
+    assert.deepEqual([(await sortMenu()).shown, (await sortMenu()).kept.direction], ['片名 ↑', ''], 'another order begins in its own direction');
+    await order('premiere');
+    assert.equal((await sortMenu()).shown, '开播时间 ↓');
     await click('.tw-seg [data-view="list"]');
     seen = await view();
     assert.equal(seen.look, 'list');
@@ -403,6 +421,19 @@ const run = async ({evaluate, call}) => {
     const scores = await evaluate(`[...document.querySelectorAll('.tw-line .c-score')].map(node => Number(node.textContent) || 0).slice(0, 8)`);
     assert.deepEqual(scores, [...scores].sort((a, b) => b - a), 'highest score first: ' + scores);
     await shot('03-list');
+    // Pressed again the column turns round; works without a score stay at the end.
+    const head = () => evaluate(`(() => { const on = document.querySelector('.tw-listhead button.on'); return [on.dataset.sort, on.textContent, on.title, document.activeElement === on]; })()`);
+    assert.deepEqual((await head()).slice(0, 3), ['score', '评分 ↓', '改为升序']);
+    await click('.tw-listhead button[data-sort="score"]');
+    assert.deepEqual((await head()).slice(0, 3), ['score', '评分 ↑', '改为降序']);
+    const rising = await evaluate(`[...document.querySelectorAll('.tw-line .c-score')].map(node => Number(node.textContent) || 0).slice(0, 8)`);
+    assert.ok(rising[0] > 0, 'no work without a score at the head of the list: ' + rising);
+    assert.deepEqual(rising, [...rising].sort((a, b) => a - b), 'lowest score first: ' + rising);
+    assert.deepEqual(await evaluate(`fixture.page().shown.slice(-3).map(entry => entry.card.votes >= 50 ? entry.card.score : 0)`), [0, 0, 0]);
+    await shot('03-list-rising');
+    await evaluate(`(() => { const on = document.querySelector('.tw-listhead button.on'); on.focus(); on.click(); })()`);
+    assert.deepEqual(await head(), ['score', '评分 ↓', '改为升序', true], 'turned from the keyboard, the head keeps the focus');
+    await evaluate('document.activeElement.blur()');
     await click('.tw-seg [data-view="poster"]');
     await evaluate(`(() => { const sort = document.querySelector('.tw-sort'); sort.value = 'recent'; sort.dispatchEvent(new Event('change', {bubbles: true})); })()`);
 
@@ -412,6 +443,7 @@ const run = async ({evaluate, call}) => {
     seen = await view();
     assert.ok(seen.total >= 1 && seen.total < 34 && seen.focus === '星海旅团', 'pinyin finds a title: ' + JSON.stringify(seen));
     assert.equal(seen.sort, 'match', 'what was typed is ordered by how well it matches');
+    assert.deepEqual([(await sortMenu()).shown, (await sortMenu()).ways], ['匹配度', []], 'which has no direction');
     await click('.tw-facet h3 [data-more="tag"]');
     assert.equal(await draftTotal(), seen.total, 'the wall search restricts the draft count');
     const searchedTag = await evaluate("Array.from(document.querySelectorAll('.tw-filters [data-option]')).find(n=>Number(n.querySelector('em').textContent)>0).dataset.option");

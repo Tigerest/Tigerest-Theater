@@ -56,6 +56,12 @@ withBrowser(routes, async ({evaluate, call}) => {
     await evaluate(`document.querySelector('.tc-pagination span').textContent = '第 1 页 · 共 128 条'; document.querySelector('.tc-pagination').hidden = false`); await settle(60);
     let change = await evaluate(`stub.sent.filter(one => one.topic === 'work.change').at(-1).data`);
     assert.equal(change.set.tabs.find(tab => tab.id === 'comments').count, '128'); assert.equal(change.show, undefined);
+    // The old comments beside the public ones are not what the page counts; where they are all there is, they are.
+    await evaluate(`document.querySelector('#tigerest-community .list').insertAdjacentHTML('beforebegin', '<span class="tc-channels"><button data-channel="public" aria-pressed="false"></button></span>'); document.querySelector('.tc-pagination span').textContent = '第 1 页 · 共 3 条'`); await settle(60);
+    const counted = () => evaluate(`stub.sent.filter(one => one.topic === 'work.change' && one.data.set?.tabs).at(-1).data.set.tabs.find(tab => tab.id === 'comments').count`);
+    assert.equal(await counted(), '128');
+    await evaluate(`document.querySelector('.tc-channels').hidden = true`); await settle(60);
+    assert.equal(await counted(), '3');
     await evaluate(`document.querySelector('#tigerest-community .list').innerHTML = '<article class="tc-highlight"></article>'`); await settle(60);
     assert.equal(await evaluate(`stub.sent.at(-1).data.show`), 'comments');
     // Gone: the page is drawn here, from the item it has. And back.

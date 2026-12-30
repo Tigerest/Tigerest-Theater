@@ -15,6 +15,10 @@
 #include "input/InputComponent.h"
 #include "player/PlayerComponent.h"
 #include "player/MpvConfigManager.h"
+#ifdef Q_OS_WIN
+#include "player/interpolation/FrameInterpolationController.h"
+#include "player/interpolation/MpvPollAccess.h"
+#endif
 #include "system/LocalMedia.h"
 
 // Answers every HTTP request after a delay from its own thread, like Emby
@@ -151,6 +155,7 @@ private slots:
     const QString subtitle = QStringLiteral("http://127.0.0.1:%1/Subtitles/2/0/Stream.srt").arg(port);
 
     Mpv mpv;
+    mpv.player.m_subtitleWaitMs = 5000;
     QElapsedTimer clock;
     qint64 last = 0, longestGap = 0;
     bool playedBeforeSubtitle = false;
@@ -287,21 +292,21 @@ private slots:
     serverThread.start();
     const auto stopServer = qScopeGuard([&] { serverThread.quit(); serverThread.wait(); });
     quint16 port = 0;
-    QMetaObject::invokeMethod(server, [&] { port = server->listen(3000); }, Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(server, [&] { port = server->listen(4000); }, Qt::BlockingQueuedConnection);
     QVERIFY(port);
     const QString subtitle = QStringLiteral("http://127.0.0.1:%1/Subtitles/7/0/Stream.srt").arg(port);
 
     Mpv mpv;
-    mpv.player.m_preloadedStreamWaitMs = 500;
     QStringList messages;
     g_messages = &messages;
     g_previousHandler = qInstallMessageHandler(captureMessage);
     const auto restore = qScopeGuard([] { qInstallMessageHandler(g_previousHandler); g_messages = nullptr; });
     QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(),
                             QStringLiteral("#,") + subtitle));
-    // Playing while the server is still working on the subtitle.
+    // Playing while the server is still working on the subtitle: a second is all it gets.
     QTRY_VERIFY_WITH_TIMEOUT(mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(),
                              2500);
+    QTRY_VERIFY_WITH_TIMEOUT(messages.join('\n').contains(QStringLiteral("字幕还在准备，好了会自动加载")), 1000);
     QCOMPARE(server->answered.loadRelaxed(), 0);
     QCOMPARE(server->requests.loadRelaxed(), 1);
     QVERIFY(mpv.controller->getProperty("current-tracks/sub/id").metaType() ==
@@ -310,6 +315,8 @@ private slots:
     QVERIFY(std::any_of(messages.cbegin(), messages.cend(), [](const QString& message) {
       return message.contains("starting playback without them");
     }));
+    QVERIFY(std::any_of(mpv.player.m_pendingStreamAdds.cbegin(), mpv.player.m_pendingStreamAdds.cend(),
+                        [](const auto& add) { return add.late && add.told; }));
 
     // The same request is answered later and its track is selected.
     QTRY_COMPARE_WITH_TIMEOUT(mpv.controller->getProperty("current-tracks/sub/external-filename").toString(),
@@ -348,6 +355,297 @@ private slots:
     QVERIFY(std::none_of(messages.cbegin(), messages.cend(), [](const QString& message) {
       return message.contains("Late external subtitle stream failed");
     }));
+  }
+
+  // The film starts without a subtitle that the server does not have, and the
+  // viewer hears of it with the first picture.
+  void aMissingExternalSubtitleIsTold()
+  {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    connect(&server, &QTcpServer::newConnection, this, [&server] {
+      while (auto* socket = server.nextPendingConnection())
+        connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+          socket->readAll();
+          socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+          socket->disconnectFromHost();
+        });
+    });
+    QStringList messages;
+    g_messages = &messages;
+    g_previousHandler = qInstallMessageHandler(captureMessage);
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(g_previousHandler); g_messages = nullptr; });
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(),
+                            QStringLiteral("#,http://127.0.0.1:%1/Subtitles/2/0/Stream.srt").arg(server.serverPort())));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(messages.join('\n').count(QStringLiteral("字幕加载失败，可以在菜单里重新选择")), 1, 2000);
+    QVERIFY(mpv.player.m_pendingStreamAdds.isEmpty());
+  }
+
+  // Between the click and the first picture: what is told, and when it ends.
+  void theStartIsTold()
+  {
+    QFile film(media);
+    QVERIFY(film.open(QIODevice::ReadOnly));
+    const QByteArray body = film.readAll();
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int delay = 3500;
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+      while (auto* socket = server.nextPendingConnection())
+        connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+          if (!socket->readAll().contains("\r\n\r\n"))
+            return;
+          QTimer::singleShot(delay, socket, [&, socket] {
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: video/x-yuv4mpeg\r\nContent-Length: " + QByteArray::number(body.size()) +
+                          "\r\nConnection: close\r\n\r\n" + body);
+          });
+        });
+    });
+    const QString url = QStringLiteral("http://127.0.0.1:%1/Videos/1/stream.y4m").arg(server.serverPort());
+
+    Mpv mpv;
+    QElapsedTimer clock;
+    struct Told { qint64 at; QString title, detail; bool leavable; };
+    QList<Told> told;
+    connect(&mpv.player, &PlayerComponent::startSignChanged, this,
+            [&](const QString& title, const QString& detail, bool leavable) { told.append({clock.elapsed(), title, detail, leavable}); });
+    const auto playing = [&] { return mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(); };
+
+    // The page asks the server first; there is nothing to stop then.
+    clock.start();
+    mpv.player.expectPlayback(true);
+    QVERIFY(!mpv.player.leaveStart());
+    QTRY_COMPARE_WITH_TIMEOUT(int(told.size()), 1, 2000);
+    QCOMPARE(told[0].title, QStringLiteral("正在打开视频…"));
+    QVERIFY2(told[0].at >= 380, qPrintable(QString::number(told[0].at)));
+    QVERIFY(told[0].detail.isEmpty() && !told[0].leavable);
+    QVERIFY(mpv.player.load(url, {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_COMPARE_WITH_TIMEOUT(int(told.size()), 2, 5000);
+    QCOMPARE(told[1].detail, QStringLiteral("正在等服务器传来视频数据"));
+    QVERIFY2(told[1].at >= 2950, qPrintable(QString::number(told[1].at)));
+    QVERIFY(told[1].leavable);
+    QVERIFY(!playing());
+    QTRY_VERIFY_WITH_TIMEOUT(told.last().title.isEmpty(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(playing(), 1000);
+    QVERIFY(!mpv.player.leaveStart());
+    const int before = int(told.size());
+
+    // The next film is asked for while this one plays, which goes on until its end.
+    mpv.player.expectPlayback(true);
+    QTest::qWait(600);
+    QCOMPARE(int(told.size()), before);
+    mpv.player.stop();
+    QTRY_COMPARE_WITH_TIMEOUT(int(told.size()), before + 1, 3000);
+    QVERIFY(!told.last().title.isEmpty() && !told.last().leavable);
+    // It comes to nothing.
+    mpv.player.expectPlayback(false);
+    QCOMPARE(int(told.size()), before + 2);
+    QVERIFY(told.last().title.isEmpty());
+
+    // Leaving the wait is a stop of the viewer's.
+    QSignalSpy canceled(&mpv.player, &PlayerComponent::canceled);
+    delay = 60000;
+    QVERIFY(mpv.player.load(url, {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_COMPARE_WITH_TIMEOUT(int(told.size()), before + 3, 2000);
+    QVERIFY(mpv.player.leaveStart());
+    QVERIFY(told.last().title.isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(int(canceled.count()), 1, 3000);
+
+    // An error ends it too, and a start that is quick enough shows nothing, nor does a video behind the page.
+    server.close();
+    QSignalSpy failed(&mpv.player, &PlayerComponent::error);
+    QVERIFY(mpv.player.load(url, {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(failed.count() >= 1, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(told.last().title.isEmpty(), 1000);
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::None);
+    const int quiet = int(told.size());
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(playing(), 3000);
+    QTest::qWait(500);
+    QCOMPARE(int(told.size()), quiet);
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QVERIFY(mpv.player.load(url, {{"autoplay", true}}, {{"background", true}}, QVariant(), -1));
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::None);
+  }
+
+  // Where mpv keeps its window the page's sign is covered: mpv has to take these.
+  void mpvDrawsTheStartSign()
+  {
+    Mpv mpv;
+    for (const QString& title : {QStringLiteral("正在打开视频…"), QString()})
+      for (const QString& detail : {QStringLiteral("正在读取视频数据"), QString()})
+      {
+        const QVariant answer = mpv.controller->command(StartSign::overlay(title, detail, true, 3));
+        QVERIFY2(answer.metaType() != QMetaType::fromType<ErrorReturn>(), qPrintable(title + detail));
+      }
+  }
+
+  // Neither RIFE nor frame generation begins by itself on a 4K picture; its
+  // viewer is told once how to have it. The film after it is as ever.
+  void aLargePictureIsNotInterpolated()
+  {
+#ifdef Q_OS_WIN
+    const QString large = profile.filePath("large.y4m");
+    {
+      QFile file(large);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write("YUV4MPEG2 W3840 H2160 F2:1 Ip A1:1 Cmono\n");
+      const QByteArray frame(3840 * 2160, char(0x40));
+      for (int i = 0; i < 4; ++i)
+        file.write(QByteArray("FRAME\n") + frame);
+    }
+    const auto remove = qScopeGuard([&] { QFile::remove(large); });
+    QStringList messages;
+    g_messages = &messages;
+    g_previousHandler = qInstallMessageHandler(captureMessage);
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(g_previousHandler); g_messages = nullptr; });
+    auto& settings = SettingsComponent::Get();
+    const auto put = qScopeGuard([&] {
+      settings.setValue(SETTINGS_SECTION_VIDEO, "aiRife", false);
+      settings.setValue(SETTINGS_SECTION_VIDEO, "aiRife4k", false);
+    });
+    settings.setValue(SETTINGS_SECTION_VIDEO, "aiRife", true);
+    QCOMPARE(settings.value(SETTINGS_SECTION_VIDEO, "aiRife4k").toBool(), false);
+
+    Mpv mpv;
+    const auto count = [&] { return messages.join('\n').count(QStringLiteral("4K 视频也用 RIFE 补帧")); };
+    const auto play = [&](const QString& file, const QString& id, const QVariantMap& known) {
+      QVariantMap metadata = known;
+      metadata["metadata"] = QVariantMap{{"Id", id}};
+      if (!mpv.player.load(QUrl::fromLocalFile(file).toString(), {{"autoplay", true}}, metadata, QVariant(), -1))
+        return false;
+      return QTest::qWaitFor([&] { return mpv.player.m_inPlayback && !mpv.player.m_replacementPending &&
+                                          mpv.player.m_nativeVideoReady && !mpv.player.m_pictureUnchecked; }, 15000);
+    };
+    const QVariantMap known{{"videoWidth", 3840}, {"videoHeight", 2160}};
+
+    // The server knew the size: RIFE does not even prepare.
+    QVERIFY(play(large, "a", known));
+    QCOMPARE(mpv.player.m_rife->state(), rife::State::Off);
+    QVERIFY(mpv.player.m_largePicture);
+    QTRY_COMPARE_WITH_TIMEOUT(count(), 1, 2000);
+    // The same film again (another quality of it): said once.
+    QVERIFY(play(large, "a", known));
+    QTest::qWait(400);
+    QCOMPARE(count(), 1);
+    // The next one is asked again, whether it has 4K ...
+    QVERIFY(play(media, "b", {{"videoWidth", 64}, {"videoHeight", 36}}));
+    QVERIFY(mpv.player.m_rife->state() != rife::State::Off);
+    QVERIFY(!mpv.player.m_largePicture);
+    QCOMPARE(count(), 1);
+    // ... or not, or only mpv sees how large it is: then RIFE gives it back.
+    QVERIFY(play(large, "c", {}));
+    QTRY_COMPARE_WITH_TIMEOUT(count(), 2, 2000);
+    QTRY_VERIFY(!mpv.player.m_rifeStartup.waiting());
+    QCOMPARE(mpv.player.m_rife->state(), rife::State::Bypassed);
+    QVERIFY(!mpv.player.m_rife->ownsFilter());
+
+    // Asked for in the settings, a 4K film is RIFE's as every other one.
+    settings.setValue(SETTINGS_SECTION_VIDEO, "aiRife4k", true);
+    QVERIFY(play(large, "d", known));
+    QVERIFY(mpv.player.m_rife->state() != rife::State::Off);
+    QTest::qWait(400);
+    QCOMPARE(count(), 2);
+#else
+    QSKIP("the Mac's filters take no picture above 1080p");
+#endif
+  }
+
+  // A picture that falls behind the sound loses its frame generation and goes
+  // on. The filter here is a stand-in; so is the sound that runs ahead.
+  void slowFrameGenerationIsTakenOut()
+  {
+#ifdef Q_OS_WIN
+    QStringList messages;
+    g_messages = &messages;
+    g_previousHandler = qInstallMessageHandler(captureMessage);
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(g_previousHandler); g_messages = nullptr; });
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    mpv.controller->command(QStringList{"vf", "add", "@tigerest-vfg:format"});
+    const auto filters = [&] { return mpv.controller->getProperty("vf").toList().size(); };
+    QCOMPARE(filters(), 1);
+    mpv.player.m_proVfgMode = 2;
+    mpv.player.m_proVfgEffectiveFactor = 2.5;
+    double rate = 1;
+    QTimer sound;
+    connect(&sound, &QTimer::timeout, this, [&] {
+      const double picture = mpv.player.m_rifeAccess->value("playback-time").toDouble();
+      mpv.player.m_rifeAccess->observe("audio-pts", picture * rate);
+    });
+    sound.start(20);
+    // In step: nothing happens, for as long as it takes to look.
+    QTest::qWait(7000);
+    QCOMPARE(mpv.player.m_proVfgMode, 2);
+    rate = 1.5;
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_proVfgMode, -1, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(filters(), 0, 1000);
+    QCOMPARE(mpv.controller->getProperty("user-data/tigerest/vfg").toMap().value("mode").toInt(), -1);
+    QVERIFY(messages.join('\n').contains("Frame generation does not keep up"));
+    QVERIFY(mpv.player.m_inPlayback);
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
+#endif
+  }
+
+  // A seek is over between two looks of the timer. In a film without sound the
+  // clock then says that the picture is as far behind as the seek went back.
+  void aQuickSeekIsNoLag()
+  {
+#ifdef Q_OS_WIN
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    mpv.player.m_proVfgMode = 2;
+    for (int i = 0; i < 2; ++i)
+    {
+      QTest::qWait(6600);
+      mpv.controller->command(QStringList{"seek", "0", "absolute+exact"});
+      QTest::qWait(1700);
+      QCOMPARE(mpv.player.m_proVfgMode, 2);
+    }
+    mpv.player.m_proVfgMode = -1;
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
+#endif
+  }
+
+  // The theme song of a page covers nothing: the film that is asked for
+  // meanwhile is told of like any other, in one piece until its picture.
+  void theStartIsToldWhileASongPlays()
+  {
+    const QString song = profile.filePath("song.wav");
+    {
+      QFile file(song);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      const QByteArray samples(16000 * 10, char(0));
+      QDataStream out(&file);
+      out.setByteOrder(QDataStream::LittleEndian);
+      out.writeRawData("RIFF", 4); out << quint32(36 + samples.size());
+      out.writeRawData("WAVEfmt ", 8); out << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16000) << quint16(2) << quint16(16);
+      out.writeRawData("data", 4); out << quint32(samples.size());
+      out.writeRawData(samples.constData(), int(samples.size()));
+    }
+    Mpv mpv;
+    QStringList titles;
+    connect(&mpv.player, &PlayerComponent::startSignChanged, this, [&](const QString& title) { titles.append(title); });
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(song).toString(), {{"autoplay", true}}, {{"type", "music"}}, 1, -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::None);
+    mpv.player.expectPlayback(true);
+    QTRY_COMPARE_WITH_TIMEOUT(titles, QStringList{QStringLiteral("正在打开视频…")}, 1000);
+    // The page ends the song once it knows what to play.
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QTest::qWait(600);
+    QCOMPARE(int(titles.size()), 1);
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_COMPARE_WITH_TIMEOUT(titles.last(), QString(), 3000);
+    QCOMPARE(int(titles.size()), 2);
   }
 
   // A load that fails at once can put START_FILE and END_FILE in one event

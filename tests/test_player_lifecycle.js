@@ -1294,13 +1294,104 @@ async function main() {
         assert.deepStrictEqual(subtitles, ['#,' + chinese.url], 'one of them is opened by its address');
         await instance.stop(false);
     }
+    // A 27 GB film with nine text subtitles in it: the server says "External" of every one, because it could hand
+    // them out as files, and reads the whole film before it can. In the file that plays they are there already, so
+    // each is taken by its place among them. Files beside the video do not count, wherever the server lists them.
+    const text = (Index, more) => ({Index, Type: 'Subtitle', DeliveryMethod: 'External', DeliveryUrl: `/Videos/8/s/Subtitles/${Index}/0/Stream.srt`, ...more});
+    const film = [{Index: 0, Type: 'Video'}, {Index: 1, Type: 'Audio'}, {Index: 2, Type: 'Audio'},
+        text(9, {IsExternal: true}), text(3), text(4, {IsExternal: false}), {Index: 5, Type: 'Subtitle', DeliveryMethod: 'Encode'}, text(10, {IsExternal: true}), text(7), text(6)];
+    const file = index => '#,' + new URL(`/Videos/8/s/Subtitles/${index}/0/Stream.srt`, options.url).href;
+    const direct = {3: 1, 4: 2, 5: 3, 6: 4, 7: 5, 9: file(9), 10: file(10)};
+    const converted = {...direct, 3: file(3), 4: file(4), 6: file(6), 7: file(7)};
+    for (const system of [{}, {isAndroid: true}, {isIPad: true}]) {
+        context.window.api.system = system;
+        for (const [playMethod, expected] of [['DirectPlay', direct], ['DirectStream', direct], [undefined, direct], ['Transcode', converted]]) {
+            for (const [index, wanted] of Object.entries(expected)) {
+                await instance.play({...options, playMethod, mediaSource: {DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: Number(index), MediaStreams: film}});
+                assert.strictEqual(loaded.at(-1)[4], wanted, `${JSON.stringify(system)} ${playMethod}: subtitle ${index} at the start`);
+            }
+            subtitles.length = 0;
+            for (const index of Object.keys(expected)) instance.setSubtitleStreamIndex(Number(index));
+            instance.setSubtitleStreamIndex(-1);
+            instance.setSubtitleStreamIndex(42);
+            assert.deepStrictEqual(subtitles, [...Object.values(expected), -1, -1], `${JSON.stringify(system)} ${playMethod}: chosen while it plays`);
+            // Another sound track does not change which file or track a subtitle is.
+            instance.setAudioStreamIndex(2);
+            instance.setSubtitleStreamIndex(7);
+            assert.strictEqual(subtitles.at(-1), expected[7]);
+            // The desktop's own list has the files and nothing that is a track of the stream: one entry for each of them.
+            if (!system.isAndroid && !system.isIPad) assert.deepStrictEqual(
+                loaded.at(-1)[2].media.subtitleFiles.map(({index, url}) => [index, '#,' + url]),
+                film.filter(stream => String(expected[stream.Index]).startsWith('#')).map(stream => [stream.Index, expected[stream.Index]]));
+        }
+        await instance.stop(false);
+    }
+    // Jellyfin answers in the same way, with addresses that lack its Base URL.
+    context.window.api.system = {};
+    context.window.TigerestServer = {isJellyfin: () => true};
+    context.window.ApiClient = {serverAddress: () => 'http://127.0.0.1/jellyfin'};
+    for (const [playMethod, index, wanted] of [['DirectPlay', 7, 5], ['DirectPlay', 9, '#,http://127.0.0.1/jellyfin/Videos/8/s/Subtitles/9/0/Stream.srt'],
+        ['Transcode', 7, '#,http://127.0.0.1/jellyfin/Videos/8/s/Subtitles/7/0/Stream.srt']]) {
+        await instance.play({...options, item: {Name: 'x', ServerId: 'other'}, playMethod, mediaSource: {DefaultSubtitleStreamIndex: index, MediaStreams: film}});
+        assert.strictEqual(loaded.at(-1)[4], wanted, `Jellyfin ${playMethod} ${index}`);
+    }
+    await instance.stop(false);
+    delete context.window.TigerestServer; delete context.window.ApiClient;
     context.window.api.system = {isAndroid: false};
     instance.destroy();
     assert.deepStrictEqual([player.audioStreamRequested.handlers.size, player.subtitleStreamRequested.handlers.size], [0, 0], 'a menu of the next player asks once');
 
+    // The desktop's own sign for the time until the first picture: from the request to the server on, and gone when nothing comes of it.
+    const manager = {}, waits = [], heard = {};
+    const parts = {...failureParts, requests: manager, events: {trigger() {}, on(target, name, handler) {
+        assert.strictEqual(target, manager); heard[name] = handler; }}};
+    let shown = loading.showCount;
+    const phone = new Player(parts);
+    heard.playbackrequest({}, phone, {NowPlayingItem: {Id: '8', MediaType: 'Video'}});
+    await phone.play({...options, fullscreen: true});
+    assert.strictEqual(loading.showCount, ++shown, 'a player without that sign keeps the one of the page');
+    await phone.stop(true);
+    player.expectPlayback = coming => waits.push(coming);
+    const desktop = new Player(parts);
+    const request = (state, by = desktop) => heard.playbackrequest({}, by, state);
+    request({NowPlayingItem: {MediaType: 'Audio'}});
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}, IsBackgroundPlayback: true});
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, {isLocalPlayer: false});
+    // Trailers of the web play in the page, with a player of its own: nothing would ever end the sign over them.
+    const tube = {isLocalPlayer: true, canPlayMediaType: () => true};
+    request({NowPlayingItem: {MediaType: 'Video', Type: 'Trailer', Url: 'https://example.com/watch?v=1'}}, tube);
+    request({NowPlayingItem: {MediaType: 'Video', Type: 'Trailer', Url: 'https://example.com/watch?v=1'}}, null);
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, tube);
+    request({});
+    request(undefined);
+    assert.deepStrictEqual(waits, [], 'music, a video behind a page, another device and another player are not waited for here');
+    // The player that was there before can be named, or none yet.
+    for (const by of [desktop, null, {isLocalPlayer: true, canPlayMediaType: type => type === 'Audio'}]) {
+        request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, by);
+        heard.playbackcancelled();
+    }
+    assert.deepStrictEqual(waits.splice(2), [true, false, true, false]);
+    assert.deepStrictEqual(waits, [true, false]);
+    const streams = [{Type: 'Audio'}, {Type: 'Video', Width: 3840, Height: 1608}];
+    await desktop.play({...options, playMethod: 'DirectPlay', mediaSource: {...options.mediaSource, MediaStreams: streams}});
+    assert.deepStrictEqual(waits, [true, false, true]);
+    assert.strictEqual(loading.showCount, shown, 'two signs turned side by side');
+    assert.deepStrictEqual([loaded.at(-1)[2].videoWidth, loaded.at(-1)[2].videoHeight, loaded.at(-1)[2].background], [3840, 1608, undefined]);
+    player.error.emit('loading failed: HTTP error 404');
+    await settle();
+    assert.strictEqual(waits.at(-1), false, 'the sign stayed beside the question about the failure');
+    await desktop.play({...options, fullscreen: false, playMethod: 'Transcode', mediaSource: {...options.mediaSource, MediaStreams: streams}});
+    assert.strictEqual(waits.filter(Boolean).length, 2, 'the video behind a page put a sign over it');
+    assert.deepStrictEqual([loaded.at(-1)[2].videoWidth, loaded.at(-1)[2].background], [undefined, true], 'a transcode can be smaller than its source');
+    await desktop.stop(true);
+    delete player.expectPlayback;
+
     console.log('player lifecycle: all checks passed');
+    process.exitCode = 0;
 }
 
+// A promise that never comes ends Node without a word: that is not a pass.
+process.exitCode = 1;
 main().catch(error => {
     console.error(error);
     process.exitCode = 1;

@@ -1,6 +1,7 @@
 #pragma once
 #include "FrameTiming.h"
 #include <string>
+#include <algorithm>
 #include <limits>
 #include <cmath>
 namespace rife {
@@ -14,6 +15,9 @@ struct SourceInfo {
 struct Eligibility {bool enabled;std::string reason;};
 struct SourceLimits {int width=1920,height=1080;double fps=30.001;};
 Eligibility qualify(const SourceInfo& source,SourceLimits limits={});
+// A 4K picture: interpolation costs so much there that hardly any graphics
+// card keeps up, so neither RIFE nor frame generation starts by itself.
+inline bool largePicture(int width,int height){return width>=3200||height>=1800;}
 Rational rationalFrameRate(double fps);
 double interpolationMultiplier(Rational source,int targetFps);
 inline bool validInterpolationMultiplier(double factor){
@@ -118,6 +122,56 @@ private:
     uint64_t first=0;
     unsigned streak=0;
     bool warming=true;
+};
+// Whether the picture stays behind the sound: a filter that makes its frames
+// slower than they are due holds every one of them up, and mpv shows them all.
+// At 4K the film ran at a quarter of its speed under a sound that went on (log
+// of 2026-12-30). mpv's own avsync is no measure for that: it falls back to
+// zero at every frame that comes. A film without sound is measured by the clock:
+// it counts as behind while it runs at less than two thirds of its speed.
+class LagGuard {
+public:
+    // A graph that starts is late by its start and catches up.
+    static constexpr int64_t warmupMs=6000,behindMs=4000,farMs=1000,clockWindowMs=1500;
+    static constexpr double behindSeconds=.5,farSeconds=2.;
+    void reset(){start=windowStart=behindSince=farSince=-1;windowBehind=behind=0;}
+    // Positions in seconds; audio is NaN where there is none.
+    // True once the picture was clearly behind for some time and did not catch up.
+    bool update(int64_t now,double position,double audio,double speed=1.){
+        if(!std::isfinite(position)||!(speed>0)||(start>=0&&(now<start||std::isfinite(audio)!=heard||speed!=rate)))reset();
+        if(!std::isfinite(position)||!(speed>0))return false;
+        if(start<0){
+            start=windowStart=now;windowPosition=position;heard=std::isfinite(audio);rate=speed;
+            // Files exist whose two streams are apart.
+            least=heard?audio-position:0;
+        }
+        if(heard){
+            least=(std::min)(least,audio-position);
+            behind=audio-position-least;
+        } else {
+            // One stall is in two windows at most, which is less than behindMs.
+            const double current=speed*double(now-windowStart)/1000.-(position-windowPosition);
+            behind=(std::max)(current,windowBehind);
+            if(now-windowStart>=clockWindowMs){windowStart=now;windowPosition=position;windowBehind=current;}
+        }
+        if(now-start<warmupMs){behindSince=farSince=-1;return false;}
+        const bool slow=lasts(behindSeconds,behindMs,now,behindSince,behindFirst);
+        return lasts(farSeconds,farMs,now,farSince,farFirst)||slow;
+    }
+    double seconds()const{return behind;}
+private:
+    // One that catches up gets another round.
+    bool lasts(double limit,int64_t time,int64_t now,int64_t& since,double& first){
+        if(behind<=limit){since=-1;return false;}
+        if(since<0){since=now;first=behind;return false;}
+        if(now-since<time)return false;
+        if(behind>=first-.1)return true;
+        since=now;first=behind;
+        return false;
+    }
+    int64_t start=-1,windowStart=-1,behindSince=-1,farSince=-1;
+    double least=0,behind=0,windowPosition=0,windowBehind=0,behindFirst=0,farFirst=0,rate=1;
+    bool heard=false;
 };
 struct GuardParameters {
     bool windowsBackend=false;

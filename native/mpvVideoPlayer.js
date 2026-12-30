@@ -153,7 +153,7 @@
     }
 
     class mpvVideoPlayer {
-        constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager }) {
+        constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager, requests }) {
             this.events = events;
             // Passed by Jellyfin's plugin manager only.
             this.playbackManager = playbackManager;
@@ -166,6 +166,18 @@
             this.appSettings = appSettings;
 
             this.setTransparency = dashboard.default.setBackdropTransparency.bind(dashboard);
+
+            // Emby's playback manager, for these two alone: it asks the server about a film before it calls play().
+            if (requests) {
+                events.on(requests, 'playbackrequest', (event, player, state) => {
+                    // A trailer of the web has no number: it plays in the page, with the page's own player. Nothing here would
+                    // hear of it, and the sign would stay over the picture.
+                    const item = state?.NowPlayingItem;
+                    const elsewhere = !!player && player !== this && (player.isLocalPlayer === false || !!player.canPlayMediaType?.('Video'));
+                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) this.expectPlayback(true);
+                });
+                events.on(requests, 'playbackcancelled', () => this.expectPlayback(false));
+            }
 
             /**
              * @type {string}
@@ -447,6 +459,7 @@
             };
             this.handleError = async (error) => {
                 window.TigerestWatch?.failed?.();
+                this.expectPlayback(false);
                 this.clearStartupTimer();
                 this.loading.hide();
                 this._sessionActive = false;
@@ -556,7 +569,8 @@
 
             window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
-            if (options.fullscreen) {
+            // The desktop has a sign of its own for the time until the first picture; two would turn side by side.
+            if (options.fullscreen && !this.expectPlayback(true)) {
                 this.loading.show();
             }
             window.TigerestFaultReports?.setPlayback({
@@ -577,6 +591,19 @@
                 if (answer?.over) return answer.answered ? undefined : new Promise(() => {});
                 throw error;
             }
+        }
+
+        /**
+         * Tells the desktop player that a film was asked for, or that it does
+         * not come: it says on screen how far the start is (StartSign.h). The
+         * phone and iPad players have a loading sign of their own.
+         * @private
+         */
+        expectPlayback(coming) {
+            const player = window.api?.player;
+            if (typeof player?.expectPlayback !== 'function') return false;
+            player.expectPlayback(coming);
+            return true;
         }
 
         clearStartupTimer() {
@@ -858,6 +885,18 @@
         }
 
         /**
+         * How large the picture is that arrives; nothing for a transcode, which
+         * can be smaller. A 4K film is not interpolated by itself.
+         * @private
+         */
+        tryGetVideoSize(options) {
+            const source = options.mediaSource;
+            if (!source || options.playMethod === 'Transcode' || source.TranscodingUrl || options.url?.includes('/master.m3u8')) return {};
+            const {Width: videoWidth, Height: videoHeight} = (source.MediaStreams || []).find(stream => stream.Type === 'Video') || {};
+            return videoWidth > 0 && videoHeight > 0 ? {videoWidth, videoHeight} : {};
+        }
+
+        /**
          * @private
          */
         getStreamByIndex(mediaStreams, jellyIndex) {
@@ -870,20 +909,30 @@
         }
 
         /**
+         * mpv's number for a stream inside the file: its place among those of
+         * its type, from 1. Files beside the video do not count, wherever the
+         * server lists them.
          * @private
          */
         getRelativeIndexByType(mediaStreams, jellyIndex, streamType) {
-            let relIndex = 1;
-            for (const source of mediaStreams) {
-                if (source.Type != streamType || source.IsExternal) {
-                    continue;
-                }
-                if (source.Index == jellyIndex) {
-                    return relIndex;
-                }
-                relIndex += 1;
-            }
-            return null;
+            const inside = mediaStreams.filter(stream => stream.Type == streamType && !stream.IsExternal);
+            if (!inside.some(stream => stream.Index == jellyIndex)) return null;
+            return 1 + inside.filter(stream => Number(stream.Index) < Number(jellyIndex)).length;
+        }
+
+        /**
+         * The address of a subtitle that has to be fetched as a file; empty for
+         * one that mpv finds in the stream it plays. The server says "External"
+         * of a text subtitle inside the video as well, because it could hand it
+         * out as a file: it would have to read the whole video for that first
+         * (27 GB in a report, and the start waited for it). Only a transcode has
+         * none of the video's own subtitles in it.
+         * @private
+         */
+        getSubtitleFileUrl(stream, playMethod) {
+            if (!stream || stream.DeliveryMethod !== 'External' || !stream.DeliveryUrl) return '';
+            if (!stream.IsExternal && playMethod !== 'Transcode') return '';
+            return this.getExternalSubtitleUrl(stream.DeliveryUrl, stream);
         }
 
         /** Resolve Emby's root-relative external subtitle URL for libmpv. */
@@ -931,6 +980,9 @@
                     streamdata.frameRate = fps;
                 }
                 streamdata.dynamicRange = this.tryGetDynamicRange(options);
+                Object.assign(streamdata, this.tryGetVideoSize(options));
+                // The video behind a page that is read (theme videos): nobody waits for it.
+                if (options.fullscreen === false) streamdata.background = true;
 
                 const player = window.api.player;
 
@@ -949,16 +1001,14 @@
                     streamdata.media.subtitleStreamIndex = this._subtitleTrackIndexToSetOnPlaying;
                 } else {
                     // The desktop player lists what mpv has opened, and mpv opens a subtitle in a file of its own only
-                    // once it is chosen. So it is told of those too. A transcode has none of the video's own subtitles
-                    // in it: the server hands out the text ones as files as well.
-                    const files = streams.filter(stream => stream.Type === 'Subtitle' && stream.DeliveryMethod === 'External' && stream.DeliveryUrl &&
-                        (stream.IsExternal || options.playMethod === 'Transcode'));
-                    if (files.length) streamdata.media.subtitleFiles = files.map(stream => ({
+                    // once it is chosen. So it is told of those too.
+                    const files = streams.filter(stream => stream.Type === 'Subtitle').map(stream => ({
                         index: stream.Index,
                         title: stream.DisplayTitle || stream.Title || stream.Language || '字幕',
                         language: stream.Language || '',
-                        url: this.getExternalSubtitleUrl(stream.DeliveryUrl, stream)
-                    }));
+                        url: this.getSubtitleFileUrl(stream, options.playMethod)
+                    })).filter(file => file.url);
+                    if (files.length) streamdata.media.subtitleFiles = files;
                 }
 
                 // Handle audio
@@ -966,21 +1016,7 @@
                     ? this.getAudioTrack(streams, this._audioTrackIndexToSetOnPlaying)
                     : 1;
 
-                // Handle subtitle - check for external first
-                let subtitleParam;
-                if (this._subtitleTrackIndexToSetOnPlaying >= 0) {
-                    const subStream = this.getStreamByIndex(streams, this._subtitleTrackIndexToSetOnPlaying);
-                    if (subStream && subStream.DeliveryMethod === 'External' && subStream.DeliveryUrl) {
-                        subtitleParam = '#,' + this.getExternalSubtitleUrl(subStream.DeliveryUrl, subStream);
-                        console.log('[MPV] External subtitle stream selected');
-                    } else {
-                        const relIndex = this.getRelativeIndexByType(streams, this._subtitleTrackIndexToSetOnPlaying, 'Subtitle');
-                        subtitleParam = relIndex != null ? relIndex : -1;
-                        console.log('[MPV] Mapped subtitle index:', this._subtitleTrackIndexToSetOnPlaying, '->', subtitleParam);
-                    }
-                } else {
-                    subtitleParam = -1;
-                }
+                const subtitleParam = this.getSubtitleSelection(streams, this._subtitleTrackIndexToSetOnPlaying);
 
                 console.log('[MPV] Mapped audio index:', this._audioTrackIndexToSetOnPlaying, '->', audioRelIndex);
 
@@ -1068,31 +1104,31 @@
             }
         }
 
+        /**
+         * What the native player is told for one of the item's subtitles: a file
+         * to fetch, the number of a track inside the stream, or -1 for none.
+         * @private
+         */
+        getSubtitleSelection(streams, index) {
+            if (!(index >= 0)) return -1;
+            const file = this.getSubtitleFileUrl(this.getStreamByIndex(streams, index), this._currentPlayOptions?.playMethod);
+            if (file) {
+                console.log('[MPV] Subtitle stream', index, 'comes as a file of its own');
+                return '#,' + file;
+            }
+            const track = this.getRelativeIndexByType(streams, index, 'Subtitle') ?? -1;
+            console.log('[MPV] Mapped subtitle index:', index, '->', track);
+            return track;
+        }
+
         setSubtitleStreamIndex(index) {
             console.log('[MPV] setSubtitleStreamIndex called with index:', index);
             this._subtitleTrackIndexToSetOnPlaying = index;
             // For the mark in the menus of the native players: whoever chose it, by the server's number.
             window.api.player.trackChosen?.('Subtitle', index);
 
-            if (index < 0) {
-                window.api.player.setSubtitleStream(-1);
-                return;
-            }
-
             const streams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
-            const stream = this.getStreamByIndex(streams, index);
-
-            // Handle external subtitle URL
-            if (stream && stream.DeliveryMethod === 'External' && stream.DeliveryUrl) {
-                console.log('[MPV] Loading external subtitle stream');
-                window.api.player.setSubtitleStream('#,' + this.getExternalSubtitleUrl(stream.DeliveryUrl, stream));
-                return;
-            }
-
-            // Handle embedded subtitle via relative index
-            const relIndex = this.getRelativeIndexByType(streams, index, 'Subtitle');
-            console.log('[MPV] Mapped subtitle index:', index, '->', relIndex);
-            window.api.player.setSubtitleStream(relIndex != null ? relIndex : -1);
+            window.api.player.setSubtitleStream(this.getSubtitleSelection(streams, index));
         }
 
         setSecondarySubtitleStreamIndex(index) {

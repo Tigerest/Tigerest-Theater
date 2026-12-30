@@ -287,9 +287,21 @@ FocusScope {
             }
         }, Object.assign({title: card && card.title || ""}, at ? {point: at} : {alignRight: true}));
     }
-    readonly property var ways: ({recent: "新的在前", premiere: "新的在前", rank: "名次高的在前", score: "高的在前", collects: "多的在前", played: "近的在前", added: "新的在前", name: "按拼音"})
+    // What stands first in each order: ascending, descending.
+    readonly property var ways: ({recent: ["旧的在前", "新的在前"], premiere: ["旧的在前", "新的在前"], rank: ["名次高的在前", "名次低的在前"], score: ["低的在前", "高的在前"], collects: ["少的在前", "多的在前"],
+        played: ["早的在前", "近的在前"], added: ["旧的在前", "新的在前"], duration: ["短的在前", "长的在前"], name: byPinyin ? ["拼音 A 到 Z", "拼音 Z 到 A"] : ["A 到 Z", "Z 到 A"]})
+    property bool byPinyin: true                    // the directory browser's names are ordered by the server, in a way of its own
+    readonly property var directions: ({asc: "升序", desc: "降序"})
+    readonly property string direction: controls.direction || ""         // in force; "" for an order that has none
+    // The orders, and after them the direction. Another order begins in its own.
     function chooseOrder(anchor) {
-        Ui.menu(anchor, (controls.sorts || []).map(one => ({id: one[0], text: one[1], note: ways[one[0]] || "", checked: one[0] === controls.sort})), id => { if (id !== controls.sort) call("sort", {value: id}) }, {alignRight: true});
+        const now = controls.sort, way = direction, first = (order, to) => to && ways[order] ? ways[order][to === "desc" ? 1 : 0] : "";
+        const all = (controls.sorts || []).map(one => ({id: one[0], text: one[1], note: first(one[0], one[0] === now ? way : one[2]), checked: one[0] === now}));
+        if (way && all.length) {
+            all[all.length - 1].divider = true;
+            for (const to in directions) all.push({id: to, text: directions[to], note: first(now, to), checked: to === way});
+        }
+        Ui.menu(anchor, all, id => { if (directions[id]) { if (id !== way) call("sort", {direction: id}) } else if (id !== now) call("sort", {value: id}) }, {alignRight: true});
     }
 
     // ---- 随机一部 --------------------------------------------------------------------------
@@ -619,7 +631,7 @@ FocusScope {
             item.shows = needed;
             if (needed && page.activeFocus && field.activeFocus) item.forceActiveFocus(); else if (needed && !page.activeFocus && area.focus) { item.focus = true; list.focus = true }
         }
-        sourceComponent: Component { WallList { onSortBy: order => page.call("sort", {value: order}) } }
+        sourceComponent: Component { WallList { onSortBy: order => page.call("sort", {value: order, turn: true}) } }
         x: page.railWidth; y: page.topPad - (Kit.mobile ? 6 : 14); width: parent.width - x; height: strip.y - y
         visible: page.shown && opacity > 0; enabled: !page.planned
         opacity: page.fading * look.lines

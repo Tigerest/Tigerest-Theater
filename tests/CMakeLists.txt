@@ -1054,6 +1054,9 @@ if(LUAJIT_EXECUTABLE)
   add_test(NAME test_uosc_pen
            COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_uosc_pen.lua
                    ${CMAKE_SOURCE_DIR}/resources/mpv/plugins/uosc)
+  add_test(NAME test_profile_menu
+           COMMAND ${LUAJIT_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_profile_menu.lua
+                   ${CMAKE_SOURCE_DIR}/resources/mpv/plugins)
 endif()
 
 # The native pages (src/ui/native): the preview program, and what is tested without a client.

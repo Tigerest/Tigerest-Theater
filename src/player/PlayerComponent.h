@@ -35,6 +35,7 @@ class SystemLoad;
 #include "QtHelper.h"
 #include "MpvConfDocument.h"
 #include "PlaybackShortcuts.h"
+#include "StartSign.h"
 
 #include <mpv/client.h>
 
@@ -186,6 +187,12 @@ public:
   // Files of this computer for what is playing: subtitles, of which the last one is shown, and danmaku (XML or JSON),
   // which the plugin adds to those it has.
   void addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku);
+  // The page asks the server about a film that the viewer chose, or that comes to nothing. The time
+  // up to its first picture is told on screen (StartSign.h, startSignChanged).
+  Q_INVOKABLE void expectPlayback(bool coming);
+  // Esc and the ways back while that is told: ends the start as a stop in the player does.
+  // False when there is nothing to end.
+  Q_INVOKABLE bool leaveStart();
   // Whether the plugin was loaded, once, at the start.
   bool danmakuLoaded() const { return m_shortcutFeatures.danmaku; }
 
@@ -396,6 +403,9 @@ Q_SIGNALS:
   // false if nothing is loaded, playback is paused, during seeking, or media is being loaded
   void videoPlaybackActive(bool active);
   void windowVisible(bool visible);
+  // What to say over the pages until the first picture; an empty title for nothing. `leavable`:
+  // leaveStart() ends it.
+  void startSignChanged(const QString& title, const QString& detail, bool leavable);
   // Raised by the bundled UOSC quality menu. JavaScript deliberately performs
   // the switch through Emby Web so position, track choices and session survive.
   void streamingBitrateRequested(qint64 bitrate);
@@ -630,7 +640,7 @@ private:
   void holdPreloadedHook(std::function<void()> resume);
   void completeStreamAdd(uint64_t reply, int error);
   void finishPreloadedStreams();
-  void startWithoutPendingStreams(quint64 hold);
+  void startWithoutPendingStreams(quint64 hold, MediaType target);
   void resumePreloadedHook();
   QString sanitizeMediaUrl(const QString& url, bool retainExistingCredential = false);
   void applyMediaAccessToken(const QString& token);
@@ -747,8 +757,10 @@ private:
     QString streamID;
     QString streamName;
     bool stale = false;
-    // Playback started without waiting for this add any longer.
+    // Playback started without waiting for this add any longer, and the
+    // viewer was told so.
     bool late = false;
+    bool told = false;
     // Chosen in the player's menu, which has closed by now.
     bool asked = false;
   };
@@ -762,11 +774,31 @@ private:
   bool m_subtitleAsked = false;
   // Continues the on_preloaded hook once the item's stream adds have answered.
   std::function<void()> m_preloadedResume;
-  // How long on_preloaded waits for those answers. Emby extracts an embedded
-  // subtitle of a large file for minutes; the item starts without the track
-  // after this and takes it when it arrives.
-  int m_preloadedStreamWaitMs = 10000;
+  // How long on_preloaded waits for those answers. A subtitle that is there at
+  // once is in the first picture; a later one is taken when it arrives (Emby
+  // can need minutes for one it has to read out of a large file). Without its
+  // sound a film is not begun as soon.
+  int m_subtitleWaitMs = 1000;
+  int m_soundWaitMs = 10000;
   quint64 m_preloadedHold = 0;
+  // Told together once the first picture is out: a message before that is
+  // over before anybody can see it, and mpv has room for one only.
+  QStringList m_startNotices;
+  QString m_startNoticeKept;
+  QElapsedTimer m_startNoticeSince;
+  void tellStartNotices();
+
+  // The time from the click to the first picture.
+  StartSign* m_startSign = nullptr;
+  bool m_startSignLoaded = false;     // mpv has begun with the file it is about
+  bool m_startSignOverVideo = false;  // mpv's window was there before, and covers the pages
+  bool m_filmAsked = false;           // asked for while something else plays
+  bool m_songPlays = false;           // that is no film
+  bool m_localPlayback = false;
+  QTimer m_startSignTurn;
+  int m_startSignTurns = 0;
+  void showStartSign();
+  void drawStartSign();
   // Quality profiles queued to mpv. Requests run in order, so the shader
   // count read last in a batch answers after all of its options.
   struct ProfileApplication {
@@ -823,6 +855,24 @@ private:
 #ifdef Q_OS_WIN
   class SystemLoad* m_proLoadSampler = nullptr;
   int m_proVfgMode = -1;
+  // The size the server gives for the picture, before mpv has opened it.
+  QSize m_mediaSize;
+  // Its name for the film; what was said once about one is not said again.
+  QString m_mediaId;
+  QSet<QString> m_largePictureTold;
+  bool m_largePicture = false, m_pictureUnchecked = false;
+  // The first picture is out: a 4K one is not interpolated by itself.
+  void checkPictureSize();
+  // Whether RIFE may take the item, by its size.
+  bool rifeTakesSize(int width, int height) const;
+  rife::LagGuard m_vfgLag;
+  double m_vfgLagDelay = 0;
+  qint64 m_vfgLagFrom = 0;
+  qint64 m_vfgGaveUpAt = -1;
+  void watchFrameGeneration();
+  // For the player's own menus: user-data/tigerest/vfg {available, mode, factor}.
+  bool m_vfgOffered = false;
+  void publishVfg();
   // The factor asked for (0 follows the target frame rate) and the one in use.
   double m_proVfgFactor = 0;
   double m_proVfgEffectiveFactor = 0;

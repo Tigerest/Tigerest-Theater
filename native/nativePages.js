@@ -349,11 +349,13 @@
     // One page at a time, also for large music and home video libraries.
     // Never return file paths, media sources or an arbitrary request from QML.
     const wordOf = text => typeof text === 'string' ? text.trim() : '';
-    function browseQuery({id, type, kind, text, filter, state, order}) {
+    // direction: 'asc' or 'desc'; anything else is the order's own.
+    function browseQuery({id, type, kind, text, filter, state, order, direction}) {
         const term = wordOf(text), sort = Object.hasOwn(browseOrders, order) ? browseOrders[order] : '';
-        const query = {SortBy: sort ? sort + ',SortName' : 'SortName', SortOrder: sort ? 'Descending' : 'Ascending', Recursive: !!term};
+        const query = {SortBy: sort ? sort + ',SortName' : 'SortName', SortOrder: (direction === 'asc' || direction === 'desc' ? direction === 'desc' : sort) ? 'Descending' : 'Ascending', Recursive: !!term};
         // A playlist as its owner put it together. Jellyfin has no name for this order and gives it when none is asked for.
         if (order === 'list') {
+            query.SortOrder = 'Ascending';
             if (session.kind === 'jellyfin') { delete query.SortBy; delete query.SortOrder; }
             else query.SortBy = 'ListItemOrder';
         }

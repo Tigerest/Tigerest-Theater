@@ -1653,7 +1653,8 @@ function createProMode(player) {
         }
         if (vfg?.configured) {
             const stored = String(vfg.setting), storedFactor = String(Number(vfg.settingFactor) || 0);
-            if (String(vfg.mode) !== stored) {
+            // Off for a 4K film, or because the card did not keep up, is nobody's choice to save.
+            if (String(vfg.mode) !== stored && (vfg.mode >= 0 || vfgFactorChoice !== null)) {
                 list.push({key: 'vfg-mode', other: true, before: stored, now: String(vfg.mode),
                     def: {title: 'VFG 档位', kind: 'choice', choices: VFG_MODES, save: 'setting', setting: ['video', 'vfg'],
                         store: text => VFG_SETTING[Number(text) + 1]}});

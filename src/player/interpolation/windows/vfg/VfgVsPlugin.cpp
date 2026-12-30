@@ -32,7 +32,8 @@
 //     input frame itself, not its RGB copy, where Interpolate repeated a frame.
 //
 // Frame properties written: _DurationNum/_DurationDen, _TigerestVfgGenerated,
-// and from Interpolate also _TigerestVfgShotChange, _TigerestVfgTimeMs,
+// and from Interpolate also _TigerestVfgShotChange, _TigerestVfgTimeMs (how
+// long the frame kept the effect busy, which bounds the frames a second),
 // _TigerestVfgSceneDifference (with scenecut) and
 // _TigerestVfgUploads and _TigerestVfgRuns (source frames uploaded and effect
 // runs so far by this instance).
@@ -43,6 +44,7 @@
 #include <emmintrin.h>
 #include <algorithm>
 #include <climits>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -221,6 +223,9 @@ void unpackRgb10(const uint32_t* in, uint16_t* r, uint16_t* g, uint16_t* b, int 
 // One effect instance and one CUDA stream. Uploaded source frames stay on the
 // GPU, keyed by source frame number, so frames generated between the same pair
 // (and the frame shared by two consecutive pairs) are uploaded once.
+// The effect works on one frame at a time; taking a finished frame apart into
+// planes does not need it and runs outside the lock. At 3840x2160 that is a
+// third of the time a frame takes, and the next one starts meanwhile.
 class Session {
 public:
     struct Result { bool generated = false, shotChange = false; double ms = 0, difference = -1; int64_t uploads = 0, runs = 0; };
@@ -246,7 +251,10 @@ public:
                 api.check(api.ImageAlloc(&slot.staging, w, h, format, type, vfg::LayoutChunky, vfg::MemCpuPinned, 32), "allocate pinned image");
             }
             api.check(api.ImageAlloc(&gpuOut, w, h, format, type, vfg::LayoutChunky, vfg::MemGpu, 32), "allocate GPU image");
-            api.check(api.ImageAlloc(&stageOut, w, h, format, type, vfg::LayoutChunky, vfg::MemCpuPinned, 32), "allocate pinned image");
+            for (int i = 0; i < kOutputs; ++i) {
+                api.check(api.ImageAlloc(&outputs[i], w, h, format, type, vfg::LayoutChunky, vfg::MemCpuPinned, 32), "allocate pinned image");
+                idle.push_back(i);
+            }
             api.check(api.SetImage(effect, vfg::kOutput, &gpuOut), "set DstImage0");
             api.check(api.SetU32(effect, vfg::kFrameMultiplier, 0), "select timestep mode");
         } catch (...) {
@@ -264,7 +272,10 @@ public:
     // one (the API has no flag to read). `output` is then left untouched and the
     // caller repeats the first frame, as playback without interpolation would.
     Result generate(int64_t index, const VSFrame* first, const VSFrame* second, float timestep, int transfer, VSFrame* output, const VSAPI* vs) {
-        std::lock_guard<std::mutex> guard(lock);
+        std::unique_lock<std::mutex> guard(lock);
+        returned.wait(guard, [this] { return !idle.empty(); });
+        const Output finished(*this, guard);
+        const vfg::Image& stageOut = outputs[finished.index];
         const double started = nowMs();
         Result result;
         try {
@@ -288,11 +299,10 @@ public:
                 api.check(api.SetF32(effect, vfg::kTimestep, std::clamp(timestep, 0.001f, 0.999f)), "set Timestep");
                 api.check(api.Run(effect, 0), "NvVFX_Run");
                 ++runs;
-                api.check(api.ImageTransfer(&gpuOut, &stageOut, 1.f, stream, &scratch), "download");
+                api.check(api.ImageTransfer(&gpuOut, &outputs[finished.index], 1.f, stream, &scratch), "download");
                 if (api.CudaStreamSynchronize) api.check(api.CudaStreamSynchronize(stream), "synchronize");
                 result.shotChange = detectShots && (same(stageOut, slots[a].staging) || same(stageOut, slots[b].staging));
                 result.generated = !result.shotChange;
-                if (result.generated) unpack(stageOut, output, vs);
             }
         } catch (...) {
             pair = -1;
@@ -301,13 +311,32 @@ public:
         result.uploads = uploads;
         result.runs = runs;
         result.ms = nowMs() - started;
+        if (result.generated) {
+            guard.unlock();
+            unpack(stageOut, output, vs);
+        }
         return result;
     }
 
 private:
     static constexpr int kPackedRgb10 = 13;  // the 10-bit packed pixel format reported by "vfg_proto probe"
     static constexpr int kSlots = 3;         // the current pair and the frame before it
+    static constexpr int kOutputs = 4;       // finished frames being taken apart at the same time
     struct Slot { vfg::Image gpu, staging; int64_t key = -1; uint64_t used = 0; };
+    // Lends one image for a finished frame until its planes are written.
+    struct Output {
+        Session& session;
+        std::unique_lock<std::mutex>& guard;
+        int index;
+        Output(Session& from, std::unique_lock<std::mutex>& held) : session(from), guard(held), index(from.idle.back()) { from.idle.pop_back(); }
+        ~Output() {
+            if (!guard.owns_lock()) guard.lock();
+            session.idle.push_back(index);
+            session.returned.notify_one();
+        }
+        Output(const Output&) = delete;
+        Output& operator=(const Output&) = delete;
+    };
 
     int acquire(int64_t key, const VSFrame* frame, int keep, const VSAPI* vs) {
         for (int i = 0; i < kSlots; ++i)
@@ -397,7 +426,8 @@ private:
         effect = nullptr;
         if (api.ImageDealloc) {
             for (Slot& slot : slots) { api.ImageDealloc(&slot.gpu); api.ImageDealloc(&slot.staging); }
-            for (auto* image : {&gpuOut, &stageOut, &scratch}) api.ImageDealloc(image);
+            for (auto& image : outputs) api.ImageDealloc(&image);
+            for (auto* image : {&gpuOut, &scratch}) api.ImageDealloc(image);
         }
         if (stream) api.CudaStreamDestroy(stream);
         stream = nullptr;
@@ -406,6 +436,8 @@ private:
 
     vfg::Api api;
     std::mutex lock;
+    std::condition_variable returned;
+    std::vector<int> idle;
     unsigned w, h;
     bool tenBit, detectShots;
     double cut, distance = 0;
@@ -415,7 +447,7 @@ private:
     vfg::CudaStream stream = nullptr;
     vfg::Effect effect = nullptr;
     Slot slots[kSlots];
-    vfg::Image gpuOut, stageOut, scratch;
+    vfg::Image gpuOut, scratch, outputs[kOutputs];
     int64_t pair = -1, uploads = 0, runs = 0;
     int pairSlots[2] = {-1, -1};
     uint64_t clock = 0;
@@ -529,7 +561,7 @@ void VS_CC interpolateCreate(const VSMap* in, VSMap* out, void*, VSCore* core, c
         VSFilterDependency dependency{self->node, rpGeneral};
         // Source frames are requested in parallel; the effect itself runs one frame at a time.
         api->createVideoFilter(out, "TigerestVfgInterpolate", &self->info, interpolateFrame, interpolateFree,
-                               fmParallelRequests, &dependency, 1, self.get(), core);
+                               fmParallel, &dependency, 1, self.get(), core);
         // A rejected filter never calls interpolateFree.
         if (api->mapGetError(out)) { self->session.reset(); api->freeNode(self->node); return; }
         self.release();

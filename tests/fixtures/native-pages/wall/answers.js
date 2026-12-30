@@ -839,35 +839,42 @@ window.TigerestSearchData = {
     }
     const groupOf = premiere => premiere.length >= 10 ? quarterOf(premiere).label : premiere.slice(0, 4) || '时间不明';
 
+    // descending: the direction an order has by itself. The other one can be asked for (sort).
     const SORTS = [
         {value: 'recent', label: '最近更新', key: entry => entry.card.lastAdded, descending: true},
         {value: 'premiere', label: '开播时间', descending: true, grouped: true},
-        {value: 'rank', label: 'Bangumi 排名', key: entry => (entry.season?.rank || entry.card.rank) || 1e9, enriched: true},
+        {value: 'rank', label: 'Bangumi 排名', key: entry => entry.season?.rank || entry.card.rank, enriched: true},
         {value: 'score', label: '评分', descending: true},
         {value: 'collects', label: '收藏人数', key: entry => entry.card.collects, descending: true, enriched: true},
         {value: 'played', label: '最近观看', key: entry => entry.card.lastPlayed, descending: true},
         {value: 'added', label: '入库时间', key: entry => entry.card.created, descending: true},
         {value: 'name', label: '片名', key: entry => entry.card.sortName, text: true},
     ];
-    // Too few votes sorts below every counted score and above none at all.
-    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : 0.01;
+    const FEW = -1;                         // the key of a score with too few votes
+    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : FEW;
+    // The direction an order stands in: 'asc' or 'desc'. direction: '' for the order's own.
+    const directionOf = (value, direction) => direction === 'asc' || direction === 'desc' ? direction : SORTS.find(rule => rule.value === value)?.descending ? 'desc' : 'asc';
 
-    // Equal keys fall back to the sort name and then the id, so the order is
-    // the same everywhere. Only the order by name depends on the platform:
-    // it uses the platform's own Chinese collation.
-    function sort(list, value, {enriched = false, selection = {}} = {}) {
-        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0];
+    // direction: 'asc', 'desc', or '' for the order's own. It turns only what has
+    // a value: works without one (no rank, no score, no date, never watched) come
+    // last both ways, and before them those whose score has too few votes. Equal
+    // keys fall back to the sort name and then the id, ascending both ways, so
+    // the order is the same everywhere. Only the order by name depends on the
+    // platform: it uses the platform's own Chinese collation.
+    // tests/fixtures/anime-index/sort-directions.json has the cases every
+    // platform's port is checked against.
+    function sort(list, value, {enriched = false, selection = {}, direction = ''} = {}) {
+        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0], turn = directionOf(rule.value, direction) === 'desc' ? -1 : 1;
         const key = rule.value === 'premiere' ? entry => (entry.premiere = premiereOf(entry, selection)) : rule.value === 'score' ? entry => sortScore(entry, enriched) : rule.key;
-        const keyed = list.map(entry => [key(entry), entry]);
         const collator = rule.text && true ? {compare: (a, b) => a.localeCompare(b)} : null;
-        keyed.sort((a, b) => {
-            const order = collator ? collator.compare(a[0], b[0]) : text(a[0], b[0]);
-            return (rule.descending ? -order : order) || text(a[1].card.sortName, b[1].card.sortName) || text(a[1].card.id, b[1].card.id);
-        });
-        return keyed.map(pair => pair[1]);
+        // [0 with a value, 1 with too few votes, 2 without; the value; the entry]
+        const keyed = list.map(entry => { const own = key(entry); return [!own ? 2 : own === FEW ? 1 : 0, own, entry]; });
+        keyed.sort((a, b) => a[0] - b[0] || (a[0] ? 0 : turn * (collator ? collator.compare(a[1], b[1]) : text(a[1], b[1])))
+            || text(a[2].card.sortName, b[2].card.sortName) || text(a[2].card.id, b[2].card.id));
+        return keyed.map(one => one[2]);
     }
 
-    // The shortcuts above the wall, each with how many cards it leaves.
+    // The shortcuts above the wall, each with how many cards it leaves. An order one names stands in its own direction.
     function presets(index) {
         const list = [], today = index.clock.today, series = index.type === 'tvshows';
         if (series) {
@@ -1009,7 +1016,7 @@ window.TigerestSearchData = {
     // broadcast not long ago, over the weeks between two quarters too. A shelf of old works has no days to look at.
     const keepsUp = index => index.cards.some(card => card.airing || card.seasons.some(season => season.upcoming) || Boolean(card.lastAired) && daysBetween(index.clock.today, card.lastAired) <= KEEPS_UP);
 
-    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
+    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, directionOf, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
         clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS, instance: null};
 })();
 
@@ -1076,7 +1083,7 @@ window.TigerestSearchData = {
 //   {lib, rev, seq, reason, keep, order: [place in cards, ...],
 //    over: {place: {ribbon?, kind?, meta?, score?: [score, scoreKind], poster?, episodes?, warn?}},
 //    groups: [[first place in order, label, how many], ...], focus: id | '', scroll?, empty, textSeq,
-//    controls: {view: 'poster'|'list', sort, sorts: [[order, label], ...], text, tagMode,
+//    controls: {view: 'poster'|'list', sort, direction, sorts: [[order, label, own direction], ...], text, tagMode,
 //               rail: [[key, [[option, number], ...], [chosen option, ...]], ...],
 //               presets: [[key, number | null, lit, label], ...],
 //               chips: [['facet', key, value, label], ['group', key, label], ['text', label], ['suggest', key, value, label], ...],
@@ -1084,6 +1091,7 @@ window.TigerestSearchData = {
 //     reason        'open' first cards of a visit: the entrance. 'back': no motion, stand at scroll (null: at the focus).
 //                   'data': newer data, no motion. 'page': back from the schedule. 'facet', 'preset', 'text',
 //                   'sort', 'view': what was done ('facet' on the schedule too, which leads to the wall).
+//     direction     the one in force: 'asc' or 'desc'; '' for an order that has none (匹配度), also as own direction
 //     keep          stay where the wall is scrolled to ('data', 'page', 'view'); otherwise go to the top
 //     over          what a card says while it stands for one season. Holds until the next wall.view.
 //                   poster is a whole address where wall.works has addresses.
@@ -1141,7 +1149,10 @@ window.TigerestSearchData = {
 //                                 and the answer is {barren: true, text}: the text it still goes by.
 //   facet {key, value, mode}      'toggle' (default), 'add' (never removes), 'suggest' (and empties the text).
 //                                 On the schedule this goes back to the wall.
-//   clear {key} · clearText {} · reset {} · tagMode {mode} · sort {value} · view {value} · preset {key}
+//   clear {key} · clearText {} · reset {} · tagMode {mode} · view {value} · preset {key}
+//   sort {value, direction, turn} value: another order, which then stands in its own direction; left out, the order stays.
+//                                 direction: 'asc' or 'desc'. turn: the order in force is turned round (a press on the head
+//                                 of its column); with another value it is only chosen.
 //   random {}                     answers with wall.reveal and {id}
 //   focus {id}                    the card the strip is about; the pointer rests 280 ms first
 //   scheduleFocus {at, rev}       the same on the schedule (and within 8 px)
@@ -1254,7 +1265,8 @@ window.TigerestSearchData = {
             factsData(Object.assign({}, subject, {kind: 'series', tmdbRating: 0}), true), {tags: subject?.tags || [], canFilter: [], summary: subject?.summary || '', progress: said([[ABSENT, 0]]), main: null, detail: false, seasons: [], poster: null, missing: true});
     }
 
-    const listColumns = (sort, sorts) => LIST_COLUMNS.map(([key, label, name]) => ({key: key && sorts.some(rule => rule.value === key) ? key : '', label, name: name || '', on: Boolean(key) && sort === key}));
+    // on: '' or the direction in force, for the column that orders the list.
+    const listColumns = (sort, sorts, direction = '') => LIST_COLUMNS.map(([key, label, name]) => ({key: key && sorts.some(rule => rule.value === key) ? key : '', label, name: name || '', on: key && sort === key ? direction : ''}));
 
     // One line of the list view. view: what A.view says of the same entry.
     function lineData(entry, context, view) {
@@ -1297,7 +1309,7 @@ window.TigerestSearchData = {
     class WallModel {
         // services(): {router, manager, playback, original: {getRouteUrl, showItem}} as they are now, or null.
         constructor(services) {
-            Object.assign(this, {services, state: null, library: null, shelf: null, unsubscribe: null, current: null, shown: [], week: null, answer: null, peeked: null, overviews: new Map(), sortBeforeSearch: null, restore: null, menuFor: null});
+            Object.assign(this, {services, state: null, library: null, shelf: null, unsubscribe: null, current: null, shown: [], week: null, answer: null, peeked: null, overviews: new Map(), restore: null, menuFor: null});
         }
         get api() { return this.services()?.manager.currentApiClient?.() || null; }
         get store() { return A()?.instance || null; }
@@ -1322,7 +1334,7 @@ window.TigerestSearchData = {
             if (!shelf) return false;
             const saved = back ? kept.get(shelf.key) : null, chosen = prefs.get(shelf.key);
             kept.delete(shelf.key);
-            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false,
+            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', direction: this.aside(chosen.sort || 'recent', chosen.direction), selection: {}, text: '', mine: false, all: false,
                 tagMode: TAG_MODES.some(([value]) => value === chosen.tagMode) ? chosen.tagMode : 'one'};
             if (!saved) this.state.direct = this.state.page === 'schedule';
             this.restore = saved || null;
@@ -1414,9 +1426,13 @@ window.TigerestSearchData = {
             return out.slice(0, 4);
         }
 
+        // What is kept of a direction: '' for the order's own, else 'asc' or 'desc'. 匹配度 has none.
+        aside(sort, direction) { return sort !== 'match' && (direction === 'asc' || direction === 'desc') && direction !== A().directionOf(sort, '') ? direction : ''; }
+        // The direction in force: 'asc', 'desc', or '' for an order that has none.
+        direction(state = this.state) { return state.sort === 'match' ? '' : A().directionOf(state.sort, state.direction); }
         sortsFor(index) {
-            const list = A().SORTS.filter(rule => !rule.enriched || index.enriched).map(rule => ({value: rule.value, label: rule.value === 'premiere' && index.type !== 'tvshows' ? '上映时间' : rule.value === 'score' && !index.enriched ? '评分（TMDB）' : rule.label}));
-            if (this.state.text.trim()) list.unshift({value: 'match', label: '匹配度'});
+            const list = A().SORTS.filter(rule => !rule.enriched || index.enriched).map(rule => ({value: rule.value, own: A().directionOf(rule.value, ''), label: rule.value === 'premiere' && index.type !== 'tvshows' ? '上映时间' : rule.value === 'score' && !index.enriched ? '评分（TMDB）' : rule.label}));
+            if (this.state.text.trim()) list.unshift({value: 'match', own: '', label: '匹配度'});
             return list;
         }
 
@@ -1429,10 +1445,10 @@ window.TigerestSearchData = {
         // The wall as the state asks for it. shown is its works in order.
         compute() {
             const index = this.derive().index, state = this.state, sorts = this.sortsFor(index);
-            if (!sorts.some(rule => rule.value === state.sort)) state.sort = sorts[0].value === 'match' ? 'match' : 'recent';
+            if (!sorts.some(rule => rule.value === state.sort)) { state.sort = sorts[0].value === 'match' ? 'match' : 'recent'; state.direction = ''; }
             const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed, tagRule(this.tagMode()));
-            const list = this.shown = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection});
-            return {index, sorts, list, counts: result.counts, suggestions: this.suggestions(index), empty: index.cards.length ? '没有符合条件的作品。去掉一个条件试试。' : '这个片库里还没有作品。',
+            const list = this.shown = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection, direction: state.direction});
+            return {index, sorts, direction: this.direction(), list, counts: result.counts, suggestions: this.suggestions(index), empty: index.cards.length ? '没有符合条件的作品。去掉一个条件试试。' : '这个片库里还没有作品。',
                 context: {index, failed: Boolean(this.shelf?.failed), selection: state.selection, tagMode: this.tagMode(), text: state.text.trim(), total: list.length},
                 groupOf: state.sort === 'premiere' && state.view === 'poster' ? entry => A().groupOf(entry.premiere || '') : null,
                 presets: this.current.presets.map(preset => ({key: preset.key, label: preset.label, count: preset.count, random: Boolean(preset.random), on: this.lit(preset)}))};
@@ -1440,7 +1456,7 @@ window.TigerestSearchData = {
         // A shortcut is lit while the page shows just what it asks for.
         lit(preset) {
             const state = this.state, chosen = JSON.stringify(Object.entries(state.selection).filter(([, values]) => values.length).sort());
-            return !preset.random && !state.text.trim() && state.sort === preset.sort && JSON.stringify(Object.entries(preset.selection).sort()) === chosen;
+            return !preset.random && !state.text.trim() && state.sort === preset.sort && !state.direction && JSON.stringify(Object.entries(preset.selection).sort()) === chosen;
         }
 
         image(poster, width) {
@@ -1489,7 +1505,9 @@ window.TigerestSearchData = {
 
         // ---- what the user does ----
 
-        remember() { if (this.record) prefs.set(this.record, {sort: this.state.sort === 'match' ? this.sortBeforeSearch || 'recent' : this.state.sort, view: this.state.view, tagMode: this.tagMode()}); }
+        // The order that is the library's: while a search is ordered by how well it matches, the one from before it.
+        ordered() { const {sort, direction, before} = this.state; return sort === 'match' ? {sort: before?.sort || 'recent', direction: before?.direction || ''} : {sort, direction: direction || ''}; }
+        remember() { if (this.record) prefs.set(this.record, Object.assign(this.ordered(), {view: this.state.view, tagMode: this.tagMode()})); }
         tagMode() { return this.state?.tagMode || 'one'; }
         // From several tags back to one: the one chosen last stays.
         narrowTags(selection, mode) { if (mode === 'one' && selection.tag?.length > 1) selection.tag = selection.tag.slice(-1); }
@@ -1498,12 +1516,12 @@ window.TigerestSearchData = {
             const state = this.state, had = Boolean(state.text.trim());
             state.text = value;
             const has = Boolean(state.text.trim());
-            if (has && !had) { this.sortBeforeSearch = state.sort; state.sort = 'match'; }
-            if (!has && had && state.sort === 'match') state.sort = this.sortBeforeSearch || 'recent';
+            if (has && !had) { state.before = this.ordered(); state.sort = 'match'; state.direction = ''; }
+            if (!has && had) this.untyped(value);
         }
-        untyped() {
-            this.state.text = '';
-            if (this.state.sort === 'match') this.state.sort = this.sortBeforeSearch || 'recent';
+        untyped(left = '') {
+            this.state.text = left;
+            if (this.state.sort === 'match') Object.assign(this.state, this.ordered());
         }
 
         // A tag typed in the search or picked on a work's strip is added the same way:
@@ -1540,14 +1558,22 @@ window.TigerestSearchData = {
             else if (name === 'tagMode') { state.tagMode = args.mode; this.narrowTags(state.selection, args.mode); this.remember(); }
             else if (name === 'reset') { state.selection = {}; this.untyped(); }
             else if (name === 'clearText') this.untyped();
-            else if (name === 'sort') { state.sort = args.value; this.remember(); }
+            else if (name === 'sort') {
+                const value = args.value || state.sort, same = value === state.sort;
+                // Another order begins in its own direction.
+                const direction = args.direction || (!same ? '' : args.turn ? this.direction() === 'asc' ? 'desc' : 'asc' : state.direction);
+                state.sort = value;
+                state.direction = this.aside(value, direction);
+                this.remember();
+            }
             else if (name === 'view') { state.view = args.value; this.remember(); }
             else if (name === 'preset') {
                 const preset = this.current.presets.find(one => one.key === args.key);
                 if (!preset || preset.random) return '';
-                const on = this.lit(preset);
+                const on = this.lit(preset), chosen = prefs.get(this.record);
                 state.selection = on ? {} : copy(preset.selection);
-                state.sort = on ? (prefs.get(this.record).sort || 'recent') : preset.sort;
+                state.sort = on ? chosen.sort || 'recent' : preset.sort;
+                state.direction = on ? this.aside(state.sort, chosen.direction) : '';
                 state.text = '';
             } else return '';
             return 'view';
@@ -1692,9 +1718,10 @@ window.TigerestSearchData = {
                 owners.delete(this.id);
                 // A disabled or unavailable film index still leaves the native
                 // directory browser. No navigation into the server's pages.
-                this.hooks.browse?.({id: this.id, title: model.library?.name || '媒体库', kind: 'folder', type: model.library?.type || '', replace: true});
+                this.directory();
                 return;
             }
+            this.handed = false;
             const saved = model.restore;
             model.restore = null;
             Object.assign(this, {index: null, sent: 0, visit: saved ? 'back' : 'open', due: saved ? 'back' : 'open', stale: false, unheard: false, focus: saved?.focus || '', at: 0, top: saved?.native ? saved.scroll : null, typing: null, strip: '', picked: '', up: false, editor: null, images: this.hooks.template() || ''});
@@ -1704,6 +1731,8 @@ window.TigerestSearchData = {
             this.hooks.turned();
             model.learnName(() => this.status());
         }
+        // The native directory browser in this wall's place.
+        directory() { this.hooks.browse?.({id: this.id, title: this.model.library?.name || '媒体库', kind: 'folder', type: this.model.library?.type || '', replace: true}); }
         openData(back) {
             const {library, state} = this.model;
             return {server: this.model.api?.serverId?.() || '', type: library.type, name: library.name, page: state.page, direct: Boolean(state.direct), back, restore: back ? {focus: this.focus, scroll: this.top} : null,
@@ -1812,9 +1841,14 @@ window.TigerestSearchData = {
                 cards: this.rows, facets: index.facets.map(facet => [facet.key, facet.label, facet.columns || 2, facet.key === 'tag' ? '' : facet.note || '', facet.open ? 1 : 0, facet.shown || 0, facet.single ? 1 : 0,
                     facet.options.map(option => option.hint ? [option.value, option.label, option.hint] : [option.value, option.label])]),
                 columns: listColumns('', model.sortsFor(index)).map(one => [one.key, one.label, one.name]), tagModes: TAG_MODES}, this.images ? {} : {addresses: index.cards.map(card => model.image(A().posterOf(card, null), 300))}));
-            // The bridge takes no text without end. Said, or the page would stay empty.
+            // The bridge takes no text without end. Said, and since trying again would change nothing,
+            // the directory browser shows the library, once for each visit.
             this.refused = sent === false;
-            if (this.refused) this.status();
+            if (!this.refused) return;
+            this.status();
+            if (this.handed) return;
+            this.handed = true;
+            this.directory();
         }
 
         view(reason, made = this.model.compute()) {
@@ -1841,7 +1875,7 @@ window.TigerestSearchData = {
             const chips = chipsData(context, made.suggestions);
             this.seq = ++seqs;
             this.send('view', Object.assign({rev: this.rev, seq: this.seq, reason, keep, order: list.map(entry => this.places.get(entry.card.id)), over, groups, focus: this.focus, empty: list.length ? '' : made.empty, textSeq: this.typing,
-                controls: {view: state.view, sort: state.sort, sorts: made.sorts.map(rule => [rule.value, rule.label]), text: state.text, tagMode: model.tagMode(),
+                controls: {view: state.view, sort: state.sort, direction: made.direction, sorts: made.sorts.map(rule => [rule.value, rule.label, rule.own]), text: state.text, tagMode: model.tagMode(),
                     rail: railData(context, counts).map((group, at) => [group.key, group.options.map(option => [option.at, option.count]), (state.selection[group.key] || []).map(value => index.facets[at].index.get(value))]),
                     presets: made.presets.map(preset => [preset.key, preset.count === undefined ? null : preset.count, preset.on, preset.label]), chips: chips.chips, total: chips.total, active: chips.active, clear: chips.clear}}, back ? {scroll: this.top} : {}));
             this.tell(list[this.at] || null);
@@ -1937,7 +1971,9 @@ window.TigerestSearchData = {
                     if (at >= 0) { this.at = at; this.focus = model.shown[at].card.id; }
                     return {};
                 }
-                case 'retry': model.shelf.retry(); return {};
+                // Too large for the bridge: reading it again would change nothing. The directory browser may be
+                // gone by now, with many pages opened from it, and this button is the way back into it.
+                case 'retry': if (this.refused) this.directory(); else model.shelf.retry(); return {};
                 case 'back': return this.back() ? {handled: true} : this.hooks.call('back', {}, signal);
                 case 'host': return this.hooks.call('ui', {open: String(args.button || '')}, signal);
             }
@@ -1948,13 +1984,13 @@ window.TigerestSearchData = {
             const place = {scroll: this.top, native: true}, go = item => this.hooks.call('open', {to: 'item', id: item.Id, item, origin: state.page === 'schedule' ? 'schedule' : 'wall'}, signal);
             switch (name) {
                 case 'text': {
-                    const before = [state.text, state.sort, model.sortBeforeSearch, model.shown], value = String(args.value ?? '');
+                    const before = [state.text, state.sort, state.direction, state.before, model.shown], value = String(args.value ?? '');
                     this.typing = args.seq === undefined ? null : args.seq;
                     model.typed(value);
                     if (state.page !== 'wall') return draw('');
                     const made = model.compute();
                     // Letters a keyboard has not made a word of yet find nothing: what was found before them stays on show.
-                    if (args.open && value.trim() && !made.list.length) { [state.text, state.sort, model.sortBeforeSearch, model.shown] = before; return {seq: this.seq, barren: true, text: state.text}; }
+                    if (args.open && value.trim() && !made.list.length) { [state.text, state.sort, state.direction, state.before, model.shown] = before; return {seq: this.seq, barren: true, text: state.text}; }
                     return this.view('text', made);
                 }
                 case 'facet': return draw(model.act('facet', args), 'facet');

@@ -498,6 +498,11 @@ test('native library filtering and ordering stay scoped, with a separate global 
     assert.deepEqual([queries[2].Filters, queries[2].SortBy, queries[2].SortOrder], ['IsFolder', 'SortName', 'Ascending']);
     await browse({id: 'tigerest-favorites', kind: 'favorites', order: 'duration', state: 'played', text: '电影'});
     assert.deepEqual([queries[3].ParentId, queries[3].Filters, queries[3].IsPlayed, queries[3].SortBy], [undefined, 'IsFavorite', true, 'Runtime,SortName']);
+    // An order goes its own way until it is turned round; a direction that is none changes nothing.
+    for (const [order, direction, expected] of [['name', 'desc', 'Descending'], ['name', 'asc', 'Ascending'], ['added', 'asc', 'Ascending'], ['added', 'desc', 'Descending'], ['duration', '', 'Descending'], ['name', 'x', 'Ascending']]) {
+        await browse({id: 'folder', order, direction});
+        assert.equal(queries.at(-1).SortOrder, expected, order + ' ' + direction);
+    }
 });
 
 test('a playlist keeps its own order, and a song goes on with the next one of its list', async t => {
@@ -507,7 +512,7 @@ test('a playlist keeps its own order, and a song goes on with the next one of it
         let query, special = null;
         const all = Array.from({length: 600}, (_, n) => ({Id: long(n), Type: n % 10 ? 'Audio' : 'MusicVideo', MediaType: n % 10 ? 'Audio' : 'Video'}));
         s.api.getItems = async (user, args) => { query = args; return {Items: all.slice(args.StartIndex, args.StartIndex + args.Limit).map(row => row.Id === special ? {...row, SupportsResume: true} : row)}; };
-        const list = {id: 'list', type: 'Playlist', kind: 'folder', order: 'list'};
+        const list = {id: 'list', type: 'Playlist', kind: 'folder', order: 'list', direction: kind === 'emby' ? 'desc' : ''};      // which its own order has none of
         await s.ask('wall.browse', list);
         assert.deepEqual([query.SortBy, query.SortOrder, query.ParentId], kind === 'jellyfin' ? [undefined, undefined, 'list'] : ['ListItemOrder', 'Ascending', 'list']);
         assert.ok((await ask({...list, song: long(301), offset: 301})).ok);

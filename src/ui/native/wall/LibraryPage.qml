@@ -21,13 +21,23 @@ WallPage {
     property bool failed: false
     property string selected: ""
     property string term: ""
+    byPinyin: false
     property string order: "name"
+    property string aside: ""                      // the other direction than the order's own: "asc" or "desc"
     property string layoutMode: "poster"
     property var choices: ({})
     property var draft: ({})
     property string group: ""
     readonly property bool playlist: directory.type === "Playlist"
-    readonly property var sorts: (playlist ? [["list", "列表顺序"]] : []).concat([["name", "名称"], ["added", "添加时间"], ["played", "最近播放"], ["duration", "时长"]])
+    readonly property var sorts: (playlist ? [["list", "列表顺序", ""]] : []).concat([["name", "名称", "asc"], ["added", "添加时间", "desc"], ["played", "最近播放", "desc"], ["duration", "时长", "desc"]])
+    readonly property string own: { const one = sorts.find(one => one[0] === order); return one ? one[2] : "" }
+    function orderBy(value, to, turn) {
+        const same = !value || value === order, now = aside || own;
+        if (!same) { order = value; aside = "" }
+        const wish = to || (same && turn ? now === "asc" ? "desc" : "asc" : aside);
+        aside = own && wish !== own ? wish : "";
+        refresh("sort");
+    }
     readonly property var facets: [
         ["filter", "内容类型", 2, "", 0, 4, 1, [["video", "视频"], ["photo", "照片"], ["audio", "音频"], ["folder", "文件夹"]]],
         ["state", "观看状态", 2, "", 0, 3, 1, [["unplayed", "未看过"], ["played", "看过"], ["favorite", "已收藏"]]]
@@ -50,7 +60,7 @@ WallPage {
         detail = null; cut = strayed = false;
         term = row.text || "";
         choices = {};
-        if (playlist) order = "list"; else if (order === "list") order = "name";
+        if (playlist !== (order === "list")) { order = playlist ? "list" : "name"; aside = "" }
         selected = "";
         if (!["folder", "favorites", "item", "search"].includes(row.kind)) {
             status = {state: "file", name: row.title};
@@ -81,7 +91,7 @@ WallPage {
     // What the bridge is asked for: this directory as it is filtered and ordered now.
     function place(more) {
         return Object.assign({id: directory.id, kind: directory.kind, type: directory.type || "", text: term.trim(),
-            filter: choices.filter || "", state: choices.state || "", order: order}, more);
+            filter: choices.filter || "", state: choices.state || "", order: order, direction: aside || own}, more);
     }
     function prepared(item) {
         const row = Object.assign({}, item);
@@ -193,7 +203,7 @@ WallPage {
         }
         presets.push(["random", null, false, "随机挑选"]);
         if (term) chips.push(["text", term]);
-        const controls = {view: layoutMode, sort: order, sorts: sorts, text: term, rail: rail, presets: presets,
+        const controls = {view: layoutMode, sort: order, direction: aside || own, sorts: sorts, text: term, rail: rail, presets: presets,
             chips: chips, total: "共 " + text, active: chips.length, clear: !!chips.length};
         const empty = directory.kind === "search" && !term.trim() ? "输入名称搜索所有媒体库" : chips.length ? "没有符合条件的内容" : "这里还没有内容";
         status = {state: "cards", name: directory.title};
@@ -232,7 +242,7 @@ WallPage {
             Ui.openItem({id: row.id, type: row.type, title: row.title, picture: row.picture, from: from || undefined, origin: "detail"});
         } else if (row.kind === "folder") {
             parents = parents.concat([{directory: directory, rows: rows, selected: selected, next: next, total: total,
-                choices: choices, term: term, order: order, layout: layoutMode, y: scrollTop}]);
+                choices: choices, term: term, order: order, aside: aside, layout: layoutMode, y: scrollTop}]);
             load(row);
         } else if (row.kind === "video" || row.kind === "audio") playRow(row);
         else detail = row;
@@ -279,7 +289,7 @@ WallPage {
         parents = parents.slice(0, -1);
         reading = failed = cut = false;
         directory = last.directory; detail = null;
-        choices = last.choices; term = last.term; order = last.order; layoutMode = last.layout;
+        choices = last.choices; term = last.term; order = last.order; aside = last.aside; layoutMode = last.layout;
         rows = last.rows; total = last.total; next = last.next; selected = last.selected;
         byId = new Map();
         for (const row of rows) byId.set(row.id, row);
@@ -337,7 +347,7 @@ WallPage {
         else if (action === "retry") { if (next > 0) readMore("data"); else refresh("open") }
         else if (action === "view") { layoutMode = args.value; publishRows([], "view", 0) }
         else if (action === "text") { term = args.value; ++revision; debounce.restart() }
-        else if (action === "sort") { order = args.value; refresh("sort") }
+        else if (action === "sort") orderBy(args.value, args.direction, args.turn);
         else if (action === "clearText") { term = ""; refresh("text") }
         else if (action === "reset" || (action === "preset" && args.key === "all")) { choices = {}; term = ""; refresh("preset") }
         else if (action === "preset") { choices = toggle(choices, "filter", args.key); refresh("preset") }

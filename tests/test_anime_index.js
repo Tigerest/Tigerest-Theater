@@ -259,6 +259,31 @@ test('orders leave no two cards equal', () => {
     same(plain(A.SORTS.map(rule => rule.value)), ['recent', 'premiere', 'rank', 'score', 'collects', 'played', 'added', 'name']);
 });
 
+// What each platform's port is held to as well.
+test('every order in both directions', () => {
+    const table = require('./fixtures/anime-index/make.cjs'), all = JSON.parse(fs.readFileSync(table.FILE, 'utf8'));
+    assert.equal(fs.readFileSync(table.FILE, 'utf8').replace(/\r\n/g, '\n'), table.serialize(table.make()), 'a rule changed: run node tests/fixtures/anime-index/make.cjs and commit the file');
+    const indexes = all.indexes.map(one => A.build(A.assemble(all.libraries[one.library].view, all.libraries[one.library].lists), one.works ? all.works : null, A.clockAt(all.now, A.zoneTime(one.zone))));
+    for (const {index: at, selection, sorts} of all.queries) {
+        const index = indexes[at], list = A.query(index, selection).list, by = (value, direction) => A.sort(list.slice().reverse(), value, {enriched: index.enriched, selection, direction});
+        const value = {recent: 'lastAdded', played: 'lastPlayed', added: 'created', collects: 'collects', name: 'sortName'};
+        for (const [order, {own, asc, desc}] of Object.entries(sorts)) {
+            const said = entries => plain(entries.map(entry => order === 'premiere' ? [entry.card.id, entry.premiere, A.groupOf(entry.premiere)] : entry.card.id)), name = order + ' of index ' + at + ' ' + JSON.stringify(selection);
+            same(said(by(order, 'asc')), asc, name + ' ascending');
+            same(said(by(order, 'desc')), desc, name + ' descending');
+            same(said(by(order, '')), own === 'desc' ? desc : asc, name + ' in its own direction');
+            same(said(by(order, 'sideways')), own === 'desc' ? desc : asc, 'anything else is the order\'s own direction');
+            // The works without the value are the same ones, in the same places, both ways.
+            if (value[order]) { const without = by(order, 'asc').filter(entry => !entry.card[value[order]]).length; same(asc.slice(asc.length - without), desc.slice(desc.length - without), name); }
+        }
+    }
+    const films = all.queries[0].sorts;
+    same([films.score.asc.slice(-5), films.score.desc.slice(-5)], [['314', '315', '319', '316', '317'], ['314', '315', '319', '316', '317']], 'too few votes, whatever the score, then none at all');
+    same([films.premiere.asc.at(-1)[2], films.premiere.desc.at(-1)[2]], ['时间不明', '时间不明'], 'its heading stands last both ways');
+    same(A.SORTS.map(rule => A.directionOf(rule.value, '')), ['desc', 'desc', 'asc', 'desc', 'desc', 'desc', 'desc', 'asc']);
+    same([A.directionOf('rank', 'desc'), A.directionOf('recent', 'asc'), A.directionOf('recent', 'x')], ['desc', 'asc', 'desc']);
+});
+
 test('what a card says', () => {
     same(shown(anime, '星海旅团'), {title: '星海旅团', score: {text: '7.8', tmdb: false, top: false}, ribbon: '更新至 09 / 12', kind: 'airing', unwatched: 2, fresh: true, progress: 7 / 9,
         meta: '2026 秋 · 周三 22:00', tags: '奇幻 · 战斗', done: false, poster: {id: card(anime, '星海旅团').id, tag: 'tag' + card(anime, '星海旅团').id}});

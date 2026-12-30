@@ -572,35 +572,42 @@
     }
     const groupOf = premiere => premiere.length >= 10 ? quarterOf(premiere).label : premiere.slice(0, 4) || '时间不明';
 
+    // descending: the direction an order has by itself. The other one can be asked for (sort).
     const SORTS = [
         {value: 'recent', label: '最近更新', key: entry => entry.card.lastAdded, descending: true},
         {value: 'premiere', label: '开播时间', descending: true, grouped: true},
-        {value: 'rank', label: 'Bangumi 排名', key: entry => (entry.season?.rank || entry.card.rank) || 1e9, enriched: true},
+        {value: 'rank', label: 'Bangumi 排名', key: entry => entry.season?.rank || entry.card.rank, enriched: true},
         {value: 'score', label: '评分', descending: true},
         {value: 'collects', label: '收藏人数', key: entry => entry.card.collects, descending: true, enriched: true},
         {value: 'played', label: '最近观看', key: entry => entry.card.lastPlayed, descending: true},
         {value: 'added', label: '入库时间', key: entry => entry.card.created, descending: true},
         {value: 'name', label: '片名', key: entry => entry.card.sortName, text: true},
     ];
-    // Too few votes sorts below every counted score and above none at all.
-    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : 0.01;
+    const FEW = -1;                         // the key of a score with too few votes
+    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : FEW;
+    // The direction an order stands in: 'asc' or 'desc'. direction: '' for the order's own.
+    const directionOf = (value, direction) => direction === 'asc' || direction === 'desc' ? direction : SORTS.find(rule => rule.value === value)?.descending ? 'desc' : 'asc';
 
-    // Equal keys fall back to the sort name and then the id, so the order is
-    // the same everywhere. Only the order by name depends on the platform:
-    // it uses the platform's own Chinese collation.
-    function sort(list, value, {enriched = false, selection = {}} = {}) {
-        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0];
+    // direction: 'asc', 'desc', or '' for the order's own. It turns only what has
+    // a value: works without one (no rank, no score, no date, never watched) come
+    // last both ways, and before them those whose score has too few votes. Equal
+    // keys fall back to the sort name and then the id, ascending both ways, so
+    // the order is the same everywhere. Only the order by name depends on the
+    // platform: it uses the platform's own Chinese collation.
+    // tests/fixtures/anime-index/sort-directions.json has the cases every
+    // platform's port is checked against.
+    function sort(list, value, {enriched = false, selection = {}, direction = ''} = {}) {
+        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0], turn = directionOf(rule.value, direction) === 'desc' ? -1 : 1;
         const key = rule.value === 'premiere' ? entry => (entry.premiere = premiereOf(entry, selection)) : rule.value === 'score' ? entry => sortScore(entry, enriched) : rule.key;
-        const keyed = list.map(entry => [key(entry), entry]);
         const collator = rule.text && typeof Intl !== 'undefined' ? new Intl.Collator('zh-CN') : null;
-        keyed.sort((a, b) => {
-            const order = collator ? collator.compare(a[0], b[0]) : text(a[0], b[0]);
-            return (rule.descending ? -order : order) || text(a[1].card.sortName, b[1].card.sortName) || text(a[1].card.id, b[1].card.id);
-        });
-        return keyed.map(pair => pair[1]);
+        // [0 with a value, 1 with too few votes, 2 without; the value; the entry]
+        const keyed = list.map(entry => { const own = key(entry); return [!own ? 2 : own === FEW ? 1 : 0, own, entry]; });
+        keyed.sort((a, b) => a[0] - b[0] || (a[0] ? 0 : turn * (collator ? collator.compare(a[1], b[1]) : text(a[1], b[1])))
+            || text(a[2].card.sortName, b[2].card.sortName) || text(a[2].card.id, b[2].card.id));
+        return keyed.map(one => one[2]);
     }
 
-    // The shortcuts above the wall, each with how many cards it leaves.
+    // The shortcuts above the wall, each with how many cards it leaves. An order one names stands in its own direction.
     function presets(index) {
         const list = [], today = index.clock.today, series = index.type === 'tvshows';
         if (series) {
@@ -1289,7 +1296,7 @@
         }
     }
 
-    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
+    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, directionOf, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
         clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS, AnimeStore, instance: null};
     window._animeIndexPlugin = class extends AnimeStore {
         constructor(options) { super(options); window.TigerestAnimeIndex.instance = this; }

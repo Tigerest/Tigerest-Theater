@@ -44,13 +44,13 @@
         static mediaIdentity(item,series,scope){
             const work=item?.Type==='Movie'||item?.Type==='Series'?item:series;
             const tmdbId=String(work?.ProviderIds?.Tmdb||work?.ProviderIds?.tmdb||'');
-            if(!/^[1-9][0-9]{0,17}$/.test(tmdbId))throw new Error('缺少可靠的剧集或影片 TMDB 信息，暂不支持公共评论。');
+            if(!/^[1-9][0-9]{0,17}$/.test(tmdbId))throw new Error('这部作品缺少可靠的 TMDB 信息，暂时不能发表评论。');
             const mediaType=item.Type==='Movie'?'movie':'tv',body={mediaType,tmdbId,scope};
             if(scope==='episode'){
                 const order=item.DisplayOrder||series?.DisplayOrder;
                 if(item.Type!=='Episode'||!['aired','Aired'].includes(order)||item.IndexNumberEnd!=null&&item.IndexNumberEnd!==item.IndexNumber||
                     !Number.isInteger(item.ParentIndexNumber)||item.ParentIndexNumber<0||item.ParentIndexNumber>1000||!Number.isInteger(item.IndexNumber)||item.IndexNumber<1||item.IndexNumber>10000)
-                    throw new Error('此媒体的集序不明确，暂不支持公共单集评论。');
+                    throw new Error('这部剧的集序不明确，这一集没有单独的评论。请到「作品评论」发言。');
                 Object.assign(body,{season:item.ParentIndexNumber,episode:item.IndexNumber,order:'aired'});
             }else if(scope!=='work')throw new Error('评论范围无效。');
             return body;
