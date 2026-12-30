@@ -298,6 +298,7 @@ import AppleCore
         danmakuEpoch &+= 1
         if let session, !isLocalFixture(playback) {
             let host = TVDanmakuHost(session: session)
+            for (key, value) in settings.danmaku { try? host.setSetting("danmaku", key, value) }
             let repository = DanmakuRepository(host: host)
             danmaku = repository
             repository.autoMatch(playback.item, mediaURL: playback.url)

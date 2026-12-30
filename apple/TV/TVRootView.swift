@@ -36,6 +36,8 @@ struct TVRootView: View {
                 if model.isAuthenticated {
                     if let item = model.selectedItem {
                         TVDetailView(model: model, item: item) { detailScroll = $0 }
+                    } else if let page = model.currentPage, page.kind == .film {
+                        TVDetailView(model: model, item: page.item) { detailScroll = $0 }
                     } else if let page = model.currentPage, ["Series", "Season"].contains(page.item["Type"].string ?? "") {
                         TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore) { detailScroll = $0 }
                     } else if model.currentPage == nil {
@@ -94,7 +96,7 @@ struct TVRootView: View {
     private var detailWork: JSONValue? {
         guard model.isAuthenticated else { return nil }
         if let item = model.selectedItem { return item }
-        guard let page = model.currentPage, ["Series", "Season"].contains(page.item["Type"].string ?? "") else { return nil }
+        guard let page = model.currentPage, page.kind == .film || ["Series", "Season"].contains(page.item["Type"].string ?? "") else { return nil }
         return page.item
     }
 

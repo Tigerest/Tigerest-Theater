@@ -21,8 +21,8 @@ struct TVSeriesNext: Equatable {
 
 struct TVBrowsePage: Identifiable {
     /// library, folder (also a box set or a playlist) and favorites are walls; work is the page of a series or season;
-    /// search looks through the whole server (TVSearch).
-    enum Kind { case library, folder, favorites, work, search }
+    /// search looks through the whole server (TVSearch); film is the page of a film that lies under one like it.
+    enum Kind { case library, folder, favorites, work, search, film }
     let id = UUID()
     var kind = Kind.work
     var item: JSONValue
@@ -214,6 +214,7 @@ final class TVAppModel: ObservableObject {
         if !fixtureMode { savedServers = (try? store.loadState()) ?? ServerSessionHistory() }
         homeOrder = fixtureMode ? .resume : EmbyHomeOrder(rawValue: defaults.string(forKey: "tv.home.displayOrder") ?? "") ?? .resume
         homeSummary = EmbyHomeSummary(setting: fixtureMode ? nil : defaults.string(forKey: "tv.home.summaryEntry"))
+        serverNames = fixtureMode ? [:] : (defaults.dictionary(forKey: Self.namesKey) as? [String: String]) ?? [:]
         ownSort = fixtureMode ? .name : LibrarySort(rawValue: defaults.string(forKey: "tv.library.sort") ?? "") ?? .name
         if !fixtureMode { wallChoices = WallChoices(data: defaults.data(forKey: Self.wallChoicesKey)) }
         animeWall = fixtureMode || defaults.object(forKey: "tv.library.animeWall") as? Bool ?? true
@@ -352,6 +353,7 @@ final class TVAppModel: ObservableObject {
         let forgotten = savedServers.cached(key: key)
         do {
             try store.forget(key); savedServers = try store.loadState(); error = nil
+            renameServer(key, to: nil)
             if let forgotten, !fixtureMode {
                 LibraryTitles.remove(root: searchRoot, session: forgotten); keepSearches([], of: forgotten.storageIdentity)
                 AnimeIndexStore.remove(root: animeRoot, session: forgotten)
@@ -392,6 +394,8 @@ final class TVAppModel: ObservableObject {
                               mode: String, replacing: String?, name: String?) throws {
         // A failed/cancelled candidate never changes the active session or its history.
         try store.commit(candidate, mode: mode, replacing: replacing, name: name)
+        // The same entry at another address keeps the name the viewer gave it.
+        if let replacing, let name = serverNames[replacing], let key = ServerHistory.key(mode: mode, address: candidate.serverURL), key != replacing { renameServer(replacing, to: nil); renameServer(key, to: name) }
         cancelHome(); player.stop(); clearEpisodeContext()
         detailReturnItemID = nil; localEpisodeUserData = [:]
         forgetSessionAnswers()
@@ -763,7 +767,7 @@ final class TVAppModel: ObservableObject {
             pages[index].item = updated(pages[index].item)
             pages[index].items = pages[index].items.map(updated)
         }
-        search?.change(updated)
+        search?.change(updated); similar = similar.mapValues { $0.map(updated) }
         episodeQueue = episodeQueue.map(updated)
         episodeAdjacent = episodeAdjacent.map(updated)
         episodeSeasons = episodeSeasons.map(updated)
@@ -868,6 +872,41 @@ final class TVAppModel: ObservableObject {
         if !on { AnimeIndexStore.removeMetadata(root: animeRoot) }
     }
 
+    // MARK: 相似作品, 版本
+
+    /// By the work they are like, as far as they were read.
+    @Published private(set) var similar: [String: [JSONValue]] = [:]
+    func readSimilar(to item: JSONValue) async {
+        let id = TVMedia.id(item)
+        guard similar[id] == nil, ["Series", "Movie"].contains(item["Type"].string ?? "") else { return }
+        if fixtureActive { similar[id] = TVFixtures.children(of: .object(["Id": .string("fixture.movies")])).filter { TVMedia.id($0) != id }.prefix(6).map { $0 }; return }
+        guard let client, let works = try? await client.similar(to: id), self.client === client else { return }
+        similar[id] = works
+    }
+    /// The page of a film is no page of its own (`selectedItem`): it lies under the next one as one, to come back to.
+    func openSimilar(_ item: JSONValue) async {
+        if let film = selectedItem {
+            var page = TVBrowsePage(item: film); page.kind = .film
+            pages.append(page); selectedItem = nil; clearEpisodeContext(); detailReturnItemID = nil
+        }
+        await open(item)
+    }
+    /// The file to play of a work the server has several of, by the work; for as long as the app runs.
+    @Published private(set) var versions: [String: String] = [:]
+    func chooseVersion(_ source: String, of item: JSONValue) { versions[TVMedia.id(item)] = source }
+
+    // MARK: Names of servers
+
+    private static let namesKey = "tv.server.names"
+    @Published private(set) var serverNames = [String: String]()
+    func serverTitle(_ record: ServerHistory.Record) -> String { serverNames[record.key] ?? record.title }
+    /// Only on this Apple TV; nothing gives back the server's own name.
+    func renameServer(_ key: String, to name: String?) {
+        let name = String((name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        serverNames[key] = name.isEmpty ? nil : name
+        if !fixtureMode { defaults.set(serverNames, forKey: Self.namesKey) }
+    }
+
     // MARK: 搜索
 
     /// The page that looks through the whole server, while it is open or lies under another.
@@ -928,7 +967,7 @@ final class TVAppModel: ObservableObject {
     }
 
     /// The wall showing now, unless the anime wall stands in for it.
-    var currentWall: TVBrowsePage? { currentPage.flatMap { [.work, .search].contains($0.kind) || animeWalls[$0.id] != nil ? nil : $0 } }
+    var currentWall: TVBrowsePage? { currentPage.flatMap { [.work, .search, .film].contains($0.kind) || animeWalls[$0.id] != nil ? nil : $0 } }
     /// Another question for the wall. `focusFirst`: the focus goes to the first work of the answer; it stays where it is
     /// for a filter chosen in the rail.
     private func ask(_ query: LibraryQuery, focusFirst: Bool = false) async {
@@ -1377,7 +1416,7 @@ final class TVAppModel: ObservableObject {
                 object["UserData"] = .object(userData)
                 requestedItem = .object(object)
             }
-            let playback = try await client.playback(item: requestedItem)
+            let playback = try await client.playback(item: requestedItem, source: versions[TVMedia.id(item)])
             guard isCurrent(id) else { return }
             if let playbackGeneration, player.playbackGeneration != playbackGeneration { busy = false; return }
             handedToPlayer = true
@@ -1399,7 +1438,7 @@ final class TVAppModel: ObservableObject {
     private func loadPage(append: Bool, focusFirst: Bool = true) async {
         guard let page = currentPage, !append || page.hasMore else { return }
         // The anime wall reads its library itself, and says itself what goes wrong.
-        guard animeWalls[page.id] == nil, page.kind != .search else { busy = false; return }
+        guard animeWalls[page.id] == nil, page.kind != .search, page.kind != .film else { busy = false; return }
         let id = beginRequest(), changes = favoriteChanges
         retryAction = append ? .more : .page
         do {
@@ -1440,7 +1479,7 @@ final class TVAppModel: ObservableObject {
                     }
                     result = try await children
                 // It asks for itself (TVSearch).
-                case .search: result = []
+                case .search, .film: result = []
                 }
             } else {
                 busy = false
@@ -1778,8 +1817,11 @@ final class TVAppModel: ObservableObject {
         if item["Type"].string == "Episode" { localEpisodeUserData[id] = (updated(item)["UserData"], Date()) }
         episodeQueue = episodeQueue.map(updated)
         episodeAdjacent = episodeAdjacent.map(updated)
-        for index in pages.indices { pages[index].items = pages[index].items.map(updated) }
-        search?.change(updated)
+        for index in pages.indices {
+            pages[index].items = pages[index].items.map(updated)
+            if pages[index].kind == .film { pages[index].item = updated(pages[index].item) }
+        }
+        search?.change(updated); similar = similar.mapValues { $0.map(updated) }
         homeCache.removeAll()
         let workID = item["Type"].string == "Episode" ? item["SeriesId"].string ?? id : id
         if let index = homeCards.firstIndex(where: { $0.id == workID }) {
@@ -1929,7 +1971,12 @@ private enum TVFixtures {
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
         "ProductionYear": .number(2026), "RunTimeTicks": .number(6_600.0 * 10_000_000),
         "Overview": .string("隔离测试内容：检验遥控器焦点、影片详情和返回导航。此内容未连接真实媒体服务器。"),
-    ], uniquingKeysWith: { _, new in new }))
+    ].merging(long ? ["MediaSources": .array([version("影院版", width: 1920, height: 1080), version("导演剪辑版", width: 3840, height: 2160)])] : [:]) { $1 },
+        uniquingKeysWith: { _, new in new }))
+    private static func version(_ name: String, width: Double, height: Double) -> JSONValue {
+        .object(["Id": .string("fixture.source.\(Int(width))"), "Name": .string(name), "Container": .string("mkv"), "Bitrate": .number(width * 6_000), "Size": .number(width * 5_000_000),
+                 "MediaStreams": .array([.object(["Type": .string("Video"), "Codec": .string("hevc"), "Width": .number(width), "Height": .number(height)])])])
+    }
     private static func episodeName(_ number: Int, season: Int) -> String {
         switch season {
         case 1 where showcase && number == 2: "星海纪事 (2026) [tmdbid=100001] S01E02 第02集 - 群星之间 1080p WEB-DL.mkv"

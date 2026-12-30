@@ -24,6 +24,23 @@ import AppleCore
         try player.play(media, client: EmbyClient(session: session))
     }
 
+    func testEveryLookOfDanmakuThatCanBeChosenIsOneTheHostKeeps() throws {
+        let settings = TVPlaybackSettings(fixtureMode: true)
+        let defaults: [String: [String: JSONValue]] = ["danmaku": ["bold": .bool(true), "fontsize": .number(50), "outline": .number(1), "scrolltime": .number(15), "opacity": .number(0.7), "displayarea": .number(0.2)]]
+        XCTAssertEqual(settings.danmaku, defaults["danmaku"], "What was shown before the settings were there")
+        let policy = SettingsPolicy(defaults: defaults), section = try XCTUnwrap(TVPlaybackSettings.sections.first { $0.title == "弹幕" })
+        for definition in section.settings {
+            for choice in definition.choices {
+                settings.set(definition.key, choice.value)
+                let key = String(definition.key.dropFirst("danmaku.".count))
+                XCTAssertNoThrow(try policy.validate(section: "danmaku", key: key, value: settings.danmaku[key] ?? .null), definition.key + " " + choice.value)
+            }
+        }
+        XCTAssertEqual(settings.danmaku["bold"], .bool(true)); XCTAssertEqual(settings.danmaku["opacity"], .number(1))
+        settings.reset()
+        XCTAssertEqual(settings.danmaku, defaults["danmaku"])
+    }
+
     func testIntroWaitsForTheClockAndStopsAtEpisodeBoundaries() throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture", "--tv-fixture-intro"])
         try playFixture(player); defer { player.stop() }

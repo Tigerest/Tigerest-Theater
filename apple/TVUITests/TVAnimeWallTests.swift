@@ -199,7 +199,7 @@ final class TVAnimeWallTests: XCTestCase {
         let first = try firstCard("tv.anime.card.", in: app)
         try focus(first, in: app)
         XCUIRemote.shared.press(.select, forDuration: 1.2)
-        XCTAssertTrue(app.buttons["标为已看"].waitForExistence(timeout: 5) || app.buttons["标为未看"].exists || app.buttons["收藏"].exists, app.debugDescription)
+        XCTAssertTrue(line("收藏", in: app).waitForExistence(timeout: 5), app.debugDescription)
         keep("menu", of: app)
         try choose("收藏", in: app)
         expect("What came of it is said") { app.staticTexts["tv.notice"].exists && app.staticTexts["tv.notice"].label == "已收藏" }
@@ -316,7 +316,7 @@ final class TVAnimeWallTests: XCTestCase {
         let recording = try firstCard("tv.item.", in: app)
         try focus(recording, in: app)
         XCUIRemote.shared.press(.select, forDuration: 1.2)
-        XCTAssertTrue(app.buttons["打开作品"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(line("打开作品", in: app).waitForExistence(timeout: 5), app.debugDescription)
         keep("server-menu", of: app)
     }
 
@@ -478,9 +478,13 @@ final class TVAnimeWallTests: XCTestCase {
         XCUIRemote.shared.press(.select)
     }
 
-    /// A line of the list a long press opened; the rail behind it has names like it.
+    /// A line of the menu a long press opened: a cell, where the lists of the wall are buttons.
+    private func line(_ title: String, in app: XCUIApplication) -> XCUIElement { app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch }
     private func choose(_ title: String, in app: XCUIApplication) throws {
-        try focus(app.buttons.matching(NSPredicate(format: "label == %@ AND NOT identifier BEGINSWITH 'tv.'", title)).firstMatch, called: title, in: app)
+        let line = line(title, in: app)
+        XCTAssertTrue(line.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<12 where !line.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(line.hasFocus, app.debugDescription)
         XCUIRemote.shared.press(.select)
     }
     private func focus(_ identifier: String, in app: XCUIApplication) throws { try focus(app.buttons[identifier].firstMatch, called: identifier, in: app) }

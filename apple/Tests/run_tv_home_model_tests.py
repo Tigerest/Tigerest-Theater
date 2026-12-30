@@ -35,6 +35,7 @@ with tempfile.TemporaryDirectory(prefix="tv-home-model-package-") as directory:
     (tests / "TVHomeSummaryTests.swift").symlink_to(ROOT / "Tests/TVHomeSummaryTests.swift")
     (tests / "TVAnimeWallModelTests.swift").symlink_to(ROOT / "Tests/TVAnimeWallModelTests.swift")
     (tests / "TVAnimeIndexSourceTests.swift").symlink_to(ROOT / "Tests/TVAnimeIndexSourceTests.swift")
+    (tests / "TVWorkPagesTests.swift").symlink_to(ROOT / "Tests/TVWorkPagesTests.swift")
     (tests / "TVSearchTests.swift").symlink_to(ROOT / "Tests/TVSearchTests.swift")
     (tests / "TVReportTests.swift").symlink_to(ROOT / "Tests/TVReportTests.swift")
     (tests / "TVLibraryWallTests.swift").symlink_to(ROOT / "Tests/TVLibraryWallTests.swift")

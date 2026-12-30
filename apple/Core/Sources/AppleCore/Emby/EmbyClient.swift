@@ -405,7 +405,13 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         return result
     }
 
-    public func playback(item: JSONValue) async throws -> EmbyPlayback {
+    /// Works the server holds for like this one.
+    public func similar(to id: String, limit: Int = 12) async throws -> [JSONValue] {
+        try await itemPage("Items/\(Self.identifier(id))/Similar", query: ["UserId": session.userID, "Limit": "\(limit)", "Fields": Self.cardFields]).items.filter { $0["Id"].string != id }
+    }
+
+    /// `source`: the version the viewer chose, where the server has several.
+    public func playback(item: JSONValue, source wanted: String? = nil) async throws -> EmbyPlayback {
         let id = try Self.identifier(item["Id"].string)
         var resumeTicks = max(0, item["UserData"]["PlaybackPositionTicks"].number ?? 0)
         if !resumeTicks.isFinite || resumeTicks > Double(Int64.max) { resumeTicks = 0 }
@@ -426,14 +432,16 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
                 ("dvbsub", "Embed"), ("pgs", "Embed")
             ].map { .object(["Format": .string($0.0), "Method": .string($0.1)]) })
         ])
-        let info = try await request("Items/\(id)/PlaybackInfo", method: "POST", body: .object([
+        let info = try await request("Items/\(id)/PlaybackInfo", method: "POST", body: .object((wanted.map { ["MediaSourceId": .string($0)] } ?? [:]).merging([
             "UserId": .string(session.userID), "StartTimeTicks": .number(resumeTicks),
             "IsPlayback": .bool(true), "AutoOpenLiveStream": .bool(false),
             "EnableDirectPlay": .bool(true), "EnableDirectStream": .bool(true), "EnableTranscoding": .bool(false),
             "MaxStreamingBitrate": .number(200_000_000), "DeviceProfile": profile
-        ]))
-        guard info["ErrorCode"] == .null, let sources = info["MediaSources"].array,
+        ]) { $1 }))
+        guard info["ErrorCode"] == .null, let all = info["MediaSources"].array,
               let playSessionID = info["PlaySessionId"].string, !playSessionID.isEmpty else { throw EmbyClientError.noPlayableMedia }
+        // Never another file than the chosen one, unless that is gone.
+        let chosen = all.filter { $0["Id"].string == wanted }, sources = wanted == nil || chosen.isEmpty ? all : chosen
         for source in sources.prefix(32) where source["SupportsDirectPlay"].bool == true || source["SupportsDirectStream"].bool == true {
             guard source["RequiresOpening"].bool != true,
                   let sourceID = source["Id"].string, !sourceID.isEmpty else { continue }
