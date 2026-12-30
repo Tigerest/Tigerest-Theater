@@ -517,6 +517,7 @@ class inputPlugin {
             }
 
             api.input.hostInput.connect((actions) => {
+                if (window.TigerestStart?.takesInput()) return;
                 // The usage tour takes remote and gamepad keys while it is open.
                 if (window.TigerestTour?.active) actions = actions.filter(action => !window.TigerestTour.hostAction(action));
                 // A native page takes these itself (NativePages::hostActions).

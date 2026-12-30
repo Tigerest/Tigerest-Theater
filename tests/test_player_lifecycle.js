@@ -1352,6 +1352,8 @@ async function main() {
     assert.strictEqual(loading.showCount, ++shown, 'a player without that sign keeps the one of the page');
     await phone.stop(true);
     player.expectPlayback = coming => waits.push(coming);
+    player.startLeft = new Signal();
+    player.startBlackChanged = new Signal();
     const desktop = new Player(parts);
     const request = (state, by = desktop) => heard.playbackrequest({}, by, state);
     request({NowPlayingItem: {MediaType: 'Audio'}});
@@ -1384,6 +1386,84 @@ async function main() {
     assert.strictEqual(waits.filter(Boolean).length, 2, 'the video behind a page put a sign over it');
     assert.deepStrictEqual([loaded.at(-1)[2].videoWidth, loaded.at(-1)[2].background], [undefined, true], 'a transcode can be smaller than its source');
     await desktop.stop(true);
+
+    // The viewer goes back while only the server is being asked: the film does not begin when the answer comes, and to
+    // the page it is one that was stopped where it would have begun.
+    const told = [], leaving = new Player({...parts, events: {...parts.events, trigger: (who, name, info) => told.push([name, info?.[0]?.playNext])}});
+    const fullscreen = {...options, fullscreen: true, playerStartPositionTicks: 90000000, item: {...options.item, Id: '8'}};
+    const ask = id => request({NowPlayingItem: {Id: id, MediaType: 'Video'}}, leaving);
+    waits.length = 0;
+    ask('8');
+    let begun = loaded.length;
+    player.startLeft.emit();
+    await leaving.play(fullscreen);
+    await fireNextTimer();
+    assert.strictEqual(loaded.length, begun, 'a film the viewer had left began');
+    assert.deepStrictEqual(told.filter(one => one[0] === 'stopped'), [['stopped', false]]);
+    assert.deepStrictEqual(waits, [true]);
+    // The same one again is meant.
+    ask('8');
+    await leaving.play(fullscreen);
+    assert.strictEqual(loaded.length, ++begun);
+    await leaving.stop(false);
+    // From a page of the client it is black before the playback manager knows which film it is; what that says later is of no use to one who has left.
+    waits.length = 0;
+    const {TigerestStart} = context.window;
+    TigerestStart.click();
+    player.startLeft.emit();
+    ask('8');
+    assert.deepStrictEqual(waits, [true], 'black again for a film that was left');
+    await leaving.play(fullscreen);
+    await fireNextTimer();
+    assert.strictEqual(loaded.length, begun);
+    // Another film was asked for meanwhile: the answer about the first one says nothing, the second one plays.
+    ask('8');
+    player.startLeft.emit();
+    ask('9');
+    told.length = 0;
+    let word = false;
+    leaving.play(fullscreen).then(() => { word = true; });
+    await settle();
+    assert.deepStrictEqual([loaded.length, told.length, word], [begun, 0, false]);
+    await leaving.play({...fullscreen, item: {...options.item, Id: '9'}});
+    assert.strictEqual(loaded.length, ++begun);
+    await leaving.stop(false);
+    // Left at the moment the address goes to mpv.
+    ask('8');
+    const last = leaving.play(fullscreen), stops = nativeStops;
+    player.startLeft.emit();
+    await last;
+    assert.strictEqual(nativeStops, stops + 1);
+    begun = loaded.length;
+    await leaving.stop(false);
+    ask('8');
+    await leaving.play(fullscreen);
+    assert.strictEqual(loaded.length, begun + 1, 'the next film was taken for the one that was left');
+    await leaving.stop(true);
+
+    // A button of a remote is for the black, the one that ended it too; with the picture there the page has it again.
+    now = 1e9;
+    assert.strictEqual(TigerestStart.takesInput(), false);
+    player.startBlackChanged.emit(true, 350);
+    assert.strictEqual(TigerestStart.takesInput(), true);
+    player.startBlackChanged.emit(false, 200);
+    assert.strictEqual(TigerestStart.takesInput(), true, 'the page went back as well');
+    now += 400;
+    assert.strictEqual(TigerestStart.takesInput(), false);
+    player.startBlackChanged.emit(true, 350);
+    player.windowVisible.emit(true);
+    assert.strictEqual(TigerestStart.takesInput(), false, 'Back did nothing while the next episode began');
+    player.windowVisible.emit(false);
+    player.startBlackChanged.emit(false, 0);
+
+    // The question about a film that did not open is seen; taken for a transcode, the black is there until that one comes.
+    const again = new Player({...parts, confirm: async () => {}});
+    await again.play(fullscreen);
+    waits.length = 0;
+    player.error.emit('loading failed: HTTP error 500');
+    await settle();
+    assert.deepStrictEqual(waits, [false, true]);
+    await again.stop(true);
     delete player.expectPlayback;
 
     console.log('player lifecycle: all checks passed');

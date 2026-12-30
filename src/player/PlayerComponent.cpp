@@ -118,6 +118,8 @@ static constexpr uint64_t ProfileResetReply = 0x59000000;
 static constexpr uint64_t RtxReply = 0x5a000000;
 // Reads of the Apple-native interpolation filter's statistics (Mac).
 static constexpr uint64_t NativeStatsReply = 0x5b000000;
+// Pictures of the curtain (StartCurtain), kept until mpv has copied them.
+static constexpr uint64_t CurtainReply = 0x5c000000;
 // {ok: false, error}: a professional-mode request refused (defined below).
 static QVariantMap proRefusal(const QString& message);
 static bool isStreamAddReply(uint64_t reply)
@@ -184,6 +186,26 @@ PlayerComponent::PlayerComponent(QObject* parent)
 
   m_startSign = new StartSign(this);
   connect(m_startSign, &StartSign::changed, this, &PlayerComponent::showStartSign);
+  connect(m_startSign, &StartSign::runs, this, [this](bool running) { if (!running) endStart(); });
+  m_startCurtain = new StartCurtain(this);
+  connect(m_startCurtain, &StartCurtain::draw, this, [this](const QStringList& command, const QImage& picture) {
+    if (!m_mpv)
+      return;
+    const uint64_t reply = CurtainReply | (++m_curtainSerial & 0xffffff);
+    if (!picture.isNull())
+      m_curtainPictures.insert(reply, picture);
+    if (m_mpv->commandAsync(command, int(reply)) < 0)
+      m_curtainPictures.remove(reply);
+  });
+  m_startGuard.setSingleShot(true);
+  m_startGuard.setInterval(1500);
+  connect(&m_startGuard, &QTimer::timeout, m_startSign, &StartSign::end);
+  m_startLinger.setSingleShot(true);
+  m_startLinger.setInterval(300);
+  connect(&m_startLinger, &QTimer::timeout, this, [this] {
+    if (!m_startSign->running())
+      emit startBlackChanged(false, startMs(StartLeaveMs));
+  });
   m_startSignTurn.setInterval(110);
   connect(&m_startSignTurn, &QTimer::timeout, this, [this] { ++m_startSignTurns; drawStartSign(); });
 
@@ -536,6 +558,7 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "current-ao", MPV_FORMAT_STRING);
   mpv_observe_property(m_mpv->mpv(), 0, "video-dec-params", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "demuxer-cache-state", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "cache-speed", MPV_FORMAT_INT64);
   // Published by plugins/tigerest_pro.lua while professional mode is on.
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/stats", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/options", MPV_FORMAT_NODE);
@@ -1107,11 +1130,19 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   m_mediaFrameRate = metadata["frameRate"].toFloat(); // returns 0 on failure
   m_serverMediaInfo = metadata["media"].toMap();
+  QString mediaId = metadata["metadata"].toMap().value(QStringLiteral("Id")).toString();
+  if (mediaId.isEmpty())
+    mediaId = QUrl(url).adjusted(QUrl::RemoveQuery).toString();
+  // The same film in another quality, or as the server converts it: nothing begins anew.
+  const bool anotherStream = loadMode == QStringLiteral("replace") && m_inPlayback && m_pictureOut && m_voConfigured && mediaId == m_mediaId;
+  // One that comes after what plays is not the film yet: its own go with its entry (START_FILE).
+  const bool next = loadMode == QStringLiteral("replace") || !m_inPlayback;
+  if (next)
+    m_mediaId = mediaId;
 #ifdef Q_OS_WIN
-  m_mediaSize = QSize(metadata["videoWidth"].toInt(), metadata["videoHeight"].toInt());
-  m_mediaId = metadata["metadata"].toMap().value(QStringLiteral("Id")).toString();
-  if (m_mediaId.isEmpty())
-    m_mediaId = QUrl(url).adjusted(QUrl::RemoveQuery).toString();
+  const QSize mediaSize(metadata["videoWidth"].toInt(), metadata["videoHeight"].toInt());
+  if (next)
+    m_mediaSize = mediaSize;
 #endif
   readSubtitleFiles(m_serverMediaInfo.value(QStringLiteral("subtitleFiles")).toList());
 #ifdef Q_OS_WIN
@@ -1235,11 +1266,12 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   m_filmAsked = false;
   m_localPlayback = localPlayback;
   m_songPlays = metadata["type"] == "music";
-  if (!m_songPlays && !metadata["background"].toBool() && (loadMode == QStringLiteral("replace") || !m_inPlayback))
+  if (!m_songPlays && !metadata["background"].toBool() && next)
   {
     m_startSignLoaded = false;
-    m_startSignOverVideo = m_nativeVideoOutput && m_voConfigured;
-    m_startSign->enter(localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
+    beginStart(!anotherStream, localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
+    // Before the file: the first picture has to find it there.
+    closeCurtain();
   }
 
   const QVariant commandResult = m_mpv->command(command);
@@ -1275,7 +1307,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   }
   if(loaded.contains("playlist_entry_id"))
     m_windowsRecoveryLoads.insert(loaded["playlist_entry_id"].toLongLong(),
-        WindowsRecoveryLoad{command,m_mpv->getProperty("http-header-fields").toList(),selectedAudio,selectedSubtitle});
+        WindowsRecoveryLoad{command,m_mpv->getProperty("http-header-fields").toList(),selectedAudio,selectedSubtitle,{},{},false,mediaSize,mediaId});
   if(loadMode==QStringLiteral("append-play")&&m_inPlayback&&!m_windowsCurrentLoad.command.isEmpty()) {
     m_currentAudioStream=m_windowsCurrentLoad.audioStream;m_currentSubtitleStream=m_windowsCurrentLoad.subtitleStream;
     m_mpv->setProperty("http-header-fields",m_windowsCurrentLoad.httpHeaders);
@@ -1763,6 +1795,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         completeStreamAdd(event->reply_userdata, event->error);
       else if (event->reply_userdata == KeyframeSeekReply)
         m_keyframeSeek = event->error >= 0 ? KeyframeSeek::Sent : KeyframeSeek::None;
+      else if ((event->reply_userdata & ~uint64_t(0xffffff)) == CurtainReply)
+      {
+        m_curtainPictures.remove(event->reply_userdata);
+        if (event->error < 0)
+          qWarning() << "The black of the start was not drawn:" << mpv_error_string(event->error);
+      }
       break;
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
     case MPV_EVENT_SET_PROPERTY_REPLY:
@@ -1820,7 +1858,17 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_START_FILE:
     {
       m_stateUntold = true;
-      m_startSignLoaded = m_startSign->leavable();
+      m_pictureOut = false;
+      m_startGuard.stop();
+      // A film that was replaced before it had begun is still told of here.
+      m_startSignLoaded = m_startSign->loading();
+#ifdef Q_OS_WIN
+      if (m_windowsReplacementTargetEntryId >= 0 &&
+          static_cast<mpv_event_start_file*>(event->data)->playlist_entry_id != m_windowsReplacementTargetEntryId)
+        m_startSignLoaded = false;
+#endif
+      if (m_startSignLoaded)
+        m_startSign->forgetSpeed();
       m_startNotices.clear();
       m_startNoticeKept.clear();
       m_keyframeSeek = KeyframeSeek::None;
@@ -1869,6 +1917,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       if(!m_windowsCurrentLoad.command.isEmpty()) {
         m_currentAudioStream=m_windowsCurrentLoad.audioStream;m_currentSubtitleStream=m_windowsCurrentLoad.subtitleStream;
         m_mpv->setProperty("http-header-fields",m_windowsCurrentLoad.httpHeaders);
+        m_mediaSize=m_windowsCurrentLoad.mediaSize;m_mediaId=m_windowsCurrentLoad.mediaId;
       }
       m_windowsRifeReloaded=m_windowsCurrentLoad.recovery;
       if(m_windowsCurrentEntryId==m_windowsReplacementTargetEntryId)m_windowsReplacementTargetEntryId=-1;
@@ -1898,6 +1947,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       // file) follows an END_FILE that hid the window, and a VO kept across
       // the switch reports no vo-configured change to show it again.
       m_windowVisible = m_voConfigured;
+      m_startCurtain->setSeen(m_windowVisible);
       // An in-scene Render API target must be visible before VO reconfigure
       // can finish; native windows can wait for the actual VO readiness.
       emit windowVisible(!m_nativeVideoOutput || m_windowVisible);
@@ -1917,6 +1967,10 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         add.stale = true;
 #ifdef Q_OS_WIN
       if(recoverWindowsRifeError(*static_cast<mpv_event_end_file*>(event->data)))break;
+#endif
+      // Ending the wait for interpolation must not look like its first picture.
+      const bool hadPicture = std::exchange(m_pictureOut, m_pictureOut && m_replacementPending);
+#ifdef Q_OS_WIN
       if(m_windowsRifePlayback)m_windowsRifePlayback->endItem();
       m_rifeStartup.cancel();publishInterpolationPause();
       m_rifeResumePrime.cancel();
@@ -1948,6 +2002,14 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #endif
       m_inPlayback = false;
       m_startNotices.clear();
+      // The next one often follows at once, and the page would flash up between the two.
+      m_startDark = hadPicture && !m_songPlays;
+      if (m_startDark && endFile->reason == MPV_END_FILE_REASON_EOF)
+      {
+        emit startBlackChanged(true, 0);
+        m_startLinger.start();
+      }
+      m_startGuard.stop();
       // The next film may have been asked for while this one played, or while
       // a song did: then it is being told already, and goes on.
       if (!std::exchange(m_filmAsked, false))
@@ -1957,6 +2019,9 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         m_startSign->end();
         expectPlayback(true);
       }
+      m_startDark = m_startDark && m_startSign->running();
+      m_startCurtain->drop();
+      m_startCurtain->setSeen(false);
       m_endFileUnreported = true;
       m_audioOutputWarningTimer.stop();
       m_audioOutputWarningShown = false;
@@ -2100,6 +2165,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         {
           const QVariantMap size = mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)).toMap();
           m_osdWidth = size.value("w").toInt(); m_osdHeight = size.value("h").toInt();
+          placeCurtain();
         }
         else if (strcmp(prop->name, "user-data/tigerest/stage/rect") == 0 && prop->format == MPV_FORMAT_NODE)
         {
@@ -2173,6 +2239,11 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         m_playbackActive = !*static_cast<int*>(prop->data);
       }
+      else if (strcmp(prop->name, "cache-speed") == 0 && prop->format == MPV_FORMAT_INT64)
+      {
+        if (m_startSignLoaded && !m_localPlayback)
+          m_startSign->readSpeed(*static_cast<int64_t*>(prop->data));
+      }
       else if (strcmp(prop->name, "cache-buffering-state") == 0)
       {
         m_bufferingPercentage = prop->format == MPV_FORMAT_INT64 ? static_cast<int>(*static_cast<int64_t*>(prop->data)) : 100;
@@ -2184,6 +2255,9 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         {
           quint64 ms = static_cast<quint64>(qMax(pos * 1000.0, 0.0));
           emit positionUpdate(ms);
+          // The film goes on: whatever the player has not said, the black does not stay over it.
+          if (m_startSignLoaded && m_playbackActive && m_lastPositionUpdate > 0 && m_startSign->running() && !m_startGuard.isActive())
+            m_startGuard.start();
           m_lastPositionUpdate = pos;
         }
       }
@@ -2192,7 +2266,11 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         int state = prop->format == MPV_FORMAT_FLAG ? *static_cast<int*>(prop->data) : 0;
         m_voConfigured = state;
         m_windowVisible = state;
+        m_startCurtain->setSeen(m_inPlayback && m_windowVisible);
         emit windowVisible(m_inPlayback && (!m_nativeVideoOutput || m_windowVisible));
+        // The two are told in either order.
+        if (m_pictureOut)
+          pictureOut();
       }
       else if (strcmp(prop->name, "duration") == 0)
       {
@@ -2534,7 +2612,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           int pause = rateSwitched ? SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "refreshrate.delay").toInt() * 1000
                                    : HdrSwitchDelayMs;
           qInfo() << "waiting" << pause << "msec after display mode switch before loading";
-          if (m_startSign->leavable())
+          if (m_startSignLoaded)
             m_startSign->enter(StartSign::Stage::Display);
           QTimer::singleShot(pause, resume);
         }
@@ -2582,7 +2660,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           int pause = rateSwitched ? SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "refreshrate.delay").toInt() * 1000
                                    : HdrSwitchDelayMs;
           qInfo() << "waiting" << pause << "msec after display mode switch before loading";
-          if (m_startSign->leavable())
+          if (m_startSignLoaded)
             m_startSign->enter(StartSign::Stage::Display);
           QTimer::singleShot(pause, resume);
         }
@@ -2607,8 +2685,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #else
       m_nativeVideoReady = m_inPlayback;
 #endif
-      if (m_startSignLoaded)
-        m_startSign->end();
+      pictureOut();
 #if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
       tellStartNotices();   // elsewhere pollInterpolation() does, with what it finds of the picture
 #endif
@@ -2728,7 +2805,9 @@ void PlayerComponent::updateInterpolationPreparationOverlay()
 {
   if(!m_rifeAccess)return;
   const auto elapsed=m_rifeStartup.elapsed(m_rifeClock.elapsed());
-  const bool visible=m_inPlayback&&m_rifeStartup.waiting()&&elapsed>=350;
+  // The start of a film tells it on its black (showStartSign).
+  const bool visible=m_inPlayback&&m_rifeStartup.waiting()&&elapsed>=350&&!(m_startBlack&&m_startSign->running());
+  if(m_startBlack&&m_startSign->running())showStartSign();
   if(!visible&&!m_windowsPreparationOverlayVisible)return;
   const bool compiling=m_windowsRifePlayback&&m_windowsRifePlayback->preparingEngine();
   m_rifeAccess->interface().commandAsync(rife::preparationOverlay(visible,compiling,m_rifeStartup.waitingToPlay(),elapsed));
@@ -2755,6 +2834,7 @@ void PlayerComponent::publishInterpolationPause()
 #ifdef Q_OS_WIN
   updateInterpolationPreparationOverlay();
 #endif
+  if(!waiting&&m_pictureOut)pictureOut();
 }
 void PlayerComponent::finishInterpolationStartup()
 {
@@ -3302,10 +3382,10 @@ void PlayerComponent::expectPlayback(bool coming)
   // While a film plays, its end is not in sight yet. The theme song of a page
   // covers nothing.
   m_filmAsked = coming && m_inPlayback;
-  if (coming && (!m_inPlayback || m_songPlays) && m_startSign->stage() == StartSign::Stage::None)
+  if (coming && (!m_inPlayback || m_songPlays) && !m_startSign->running())
   {
-    m_startSignOverVideo = false;
-    m_startSign->enter(StartSign::Stage::Asked);
+    m_startSignLoaded = false;
+    beginStart(true, StartSign::Stage::Asked);
   }
   else if (!coming && m_startSign->stage() == StartSign::Stage::Asked)
     m_startSign->end();
@@ -3314,18 +3394,147 @@ void PlayerComponent::expectPlayback(bool coming)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 bool PlayerComponent::leaveStart()
 {
-  if (!m_startSign->leavable())
+  if (!m_startSign->running())
     return false;
   qInfo() << "The viewer left before the first picture";
-  stop();
+  if (m_startSign->loading())
+    stop();
+  else
+  {
+    m_startSign->end();
+    emit startLeft();
+  }
   return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::setStartLook(double unit, bool still)
+{
+  m_startStill = still;
+  m_startUnit = unit > 0 ? unit : 1;
+  placeCurtain();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+int PlayerComponent::startMs(int ms) const
+{
+  const bool still = m_startStill || StartCurtain::systemKeepsStill() ||
+      SettingsComponent::Get().value(QStringLiteral("appearance"), QStringLiteral("motion")).toString() == QLatin1String("off");
+  return still ? qMin(ms, StartStillMs) : ms;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::beginStart(bool black, StartSign::Stage stage)
+{
+  m_startDark = m_startDark || m_startLinger.isActive();
+  m_startLinger.stop();
+  m_startGuard.stop();
+  const bool began = !m_startSign->running();
+  if (black && (began || !m_startBlack))
+  {
+    m_startBlack = true;
+    m_startBlackSince.start();
+    if (m_startSignTurn.isActive() && m_mpv)
+      m_mpv->commandAsync(StartSign::overlay({}, {}, 0));
+    m_startSignTurn.stop();
+    emit startBlackChanged(true, startMs(StartCloseMs));
+  }
+  else if (began)
+    m_startBlack = false;
+  m_startSign->enter(stage);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// The page darkens from the click on; mpv's window goes on from there.
+void PlayerComponent::closeCurtain()
+{
+  if (!m_startBlack || !m_nativeVideoOutput)
+    return;
+  placeCurtain();
+  m_startCurtain->close(startMs(StartCloseMs), int(m_startBlackSince.elapsed()) + (m_startDark ? StartCloseMs : 0));
+  m_startDark = false;
+  showStartSign();
+}
+
+void PlayerComponent::placeCurtain()
+{
+  QSize size(m_osdWidth, m_osdHeight);
+#ifndef Q_OS_MAC
+  // mpv has no window yet; it will have the size of its place among the pages. On the Mac it is one of its own.
+  if (const auto* video = size.isEmpty() && m_window ? m_window->findChild<QQuickItem*>(QStringLiteral("video")) : nullptr)
+    size = (QSizeF(video->width(), video->height()) * m_window->effectiveDevicePixelRatio()).toSize();
+#endif
+  m_startCurtain->setPlace(size, m_startUnit);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::pictureOut()
+{
+  m_pictureOut = m_inPlayback;
+  if (!m_pictureOut || !m_startSignLoaded || !m_startSign->running())
+    return;
+#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+  // It stands still until interpolation is ready.
+  if (m_rifeStartup.waiting())
+    return showStartSign();
+#endif
+  if (m_nativeVideoOutput && !m_windowVisible)
+  {
+    // Its window comes next; a film without a picture has none.
+    m_startGuard.start();
+    return;
+  }
+  m_startSign->end();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// The start is over: the film is there, or the pages come back.
+void PlayerComponent::endStart()
+{
+  m_startGuard.stop();
+  m_startDark = false;
+  if (!std::exchange(m_startBlack, false))
+    return;
+  const bool film = m_pictureOut && m_inPlayback;
+  if (film)
+    m_startCurtain->open(startMs(StartOpenMs));
+  else
+    m_startCurtain->drop();
+  qInfo() << "The black of the start ends after" << m_startBlackSince.elapsed() << "ms," << (film ? "the film is there" : "without a film");
+  emit startBlackChanged(false, startMs(film ? StartOpenMs : StartLeaveMs));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::showStartSign()
 {
-  emit startSignChanged(m_startSign->title(), m_startSign->detail(), m_startSign->leavable());
-  if (m_startSignOverVideo && !m_startSign->title().isEmpty())
+  QString title = m_startSign->title(), detail = m_startSign->detail();
+#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+  // The file is there and stands at its first picture.
+  if (m_startBlack && !title.isEmpty() && m_startSignLoaded && m_pictureOut && m_rifeStartup.waiting())
+  {
+    title = QStringLiteral("正在准备补帧");
+    detail.clear();
+#ifdef Q_OS_WIN
+    const auto words = rife::preparationWords(m_windowsRifePlayback && m_windowsRifePlayback->preparingEngine(),
+                                              m_rifeStartup.elapsed(m_rifeClock.elapsed()));
+    title = words.title;
+    detail = words.progress;
+#endif
+    if (!m_rifeStartup.waitingToPlay())
+      detail += (detail.isEmpty() ? QString() : QStringLiteral(" · ")) + QStringLiteral("准备完成后保持暂停");
+  }
+#endif
+  if (m_startBlack || title.isEmpty())
+  {
+    m_startCurtain->setSign(title, detail);
+    if (title != m_startTitle || detail != m_startDetail)
+    {
+      m_startTitle = title;
+      m_startDetail = detail;
+      emit startSignChanged(title, detail);
+    }
+  }
+  if (!m_startBlack && !title.isEmpty())
     m_startSignTurn.start();
   drawStartSign();
 }
@@ -3341,8 +3550,7 @@ void PlayerComponent::drawStartSign()
   // That one covers the whole picture and says what it waits for.
   shown = shown && !m_rifeStartup.waiting();
 #endif
-  m_mpv->commandAsync(StartSign::overlay(shown ? m_startSign->title() : QString(), m_startSign->detail(),
-                                         m_startSign->leavable(), m_startSignTurns));
+  m_mpv->commandAsync(StartSign::overlay(shown ? m_startSign->title() : QString(), m_startSign->detail(), m_startSignTurns));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3350,6 +3558,14 @@ void PlayerComponent::stop()
 {
 #ifdef Q_OS_WIN
   if (m_shuttingDown) return;
+#endif
+  // The page may stop one film because it has asked for another.
+  if (m_startSign->loading())
+  {
+    m_pictureOut = false;
+    m_startSign->end();
+  }
+#ifdef Q_OS_WIN
   ++m_windowsPlaybackGeneration;m_windowsReplacementTargetEntryId=-1;
   m_replacementPending=false;m_windowsRecoveryLoads.clear();
   if(m_windowsRifePlayback)m_windowsRifePlayback->endItem();
@@ -3358,9 +3574,6 @@ void PlayerComponent::stop()
   m_rifeStartup.cancel();
   publishInterpolationPause();
 #endif
-  // The page may stop one film because it has asked for another.
-  if (m_startSign->leavable())
-    m_startSign->end();
 #ifdef Q_OS_MAC
   // An item that still waits for the last one's window has not begun: it ends
   // here, and the page hears of it as of any other stop.
@@ -3995,7 +4208,7 @@ void PlayerComponent::holdPreloadedHook(std::function<void()> resume)
     return;
   const bool sound = std::any_of(m_pendingStreamAdds.cbegin(), m_pendingStreamAdds.cend(),
                                  [](const PendingStreamAdd& add) { return !add.stale && add.target == MediaType::Audio; });
-  if (m_startSign->leavable())
+  if (m_startSignLoaded)
     m_startSign->enter(sound ? StartSign::Stage::Audio : StartSign::Stage::Subtitle);
   QTimer::singleShot(m_subtitleWaitMs, this, [this, hold] { startWithoutPendingStreams(hold, MediaType::Subtitle); });
   QTimer::singleShot(m_soundWaitMs, this, [this, hold] { startWithoutPendingStreams(hold, MediaType::Audio); });
@@ -4116,7 +4329,8 @@ void PlayerComponent::resumePreloadedHook()
     return;
   auto resume = std::move(m_preloadedResume);
   m_preloadedResume = nullptr;
-  if (m_startSign->leavable())
+  // Its film may have been replaced while the server was asked for a subtitle.
+  if (m_startSignLoaded)
     m_startSign->enter(StartSign::Stage::Reading);
 #ifdef Q_OS_WIN
   if(m_windowsRifeReloaded) {

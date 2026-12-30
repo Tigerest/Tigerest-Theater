@@ -6,10 +6,10 @@
 #include <QTimer>
 
 // What is said on screen between the click on a film and its first picture:
-// that it is being opened, after a few seconds what it waits for, and how to
-// leave. src/ui/LoadingSign.qml draws it over the pages. While mpv keeps its
-// window (another quality of the same film, the next one in the list) that
-// covers the pages, and overlay() draws it there.
+// that it is loading and how fast, after a few seconds what it waits for, and
+// how to leave. The start goes on in black: src/ui/LoadingSign.qml draws both
+// over the pages, StartCurtain the same in mpv's own window. Another quality of
+// the film that plays has no black; overlay() is its sign.
 class StartSign : public QObject
 {
   Q_OBJECT
@@ -17,7 +17,7 @@ public:
   enum class Stage
   {
     None,
-    Asked,          // the page asks the server about the film; nothing to stop yet
+    Asked,          // the page asks the server about the film; mpv has nothing yet
     Display,        // the screen changes its mode first
     Server,         // mpv has the address and opens the file
     LocalFile,
@@ -26,7 +26,7 @@ public:
     Reading,        // up to the first picture; interpolation that gets ready then has a notice of its own
   };
 
-  // A start as quick as this shows nothing.
+  // A start as quick as this says nothing.
   static constexpr int DelayMs = 400;
   static constexpr int DetailMs = 3000;
   // The page's word that a film comes, with nothing after it.
@@ -37,18 +37,26 @@ public:
   void enter(Stage stage);
   void end() { enter(Stage::None); }
   Stage stage() const { return m_stage; }
-  // Whether stopping the player ends the wait.
-  bool leavable() const { return m_stage > Stage::Asked; }
+  bool running() const { return m_stage != Stage::None; }
+  // Whether mpv has the film: stopping the player ends the wait then.
+  bool loading() const { return m_stage > Stage::Asked; }
 
-  // Empty while nothing is to be seen.
+  // mpv's cache-speed, in bytes a second, as often as it tells it.
+  void readSpeed(qint64 told);
+  // Another file: what it said until now is not about this one.
+  void forgetSpeed();
+
+  // Empty while nothing is to be said.
   QString title() const { return m_title; }
   QString detail() const { return m_detail; }
+  static QString speedText(qint64 bytesPerSecond);
 
   // As an osd-overlay command; `turn` moves the spinner on.
-  static QStringList overlay(const QString& title, const QString& detail, bool leavable, int turn);
+  static QStringList overlay(const QString& title, const QString& detail, int turn);
 
 Q_SIGNALS:
   void changed();
+  void runs(bool running);
 
 private:
   void update();
@@ -57,4 +65,8 @@ private:
   QElapsedTimer m_since;
   QTimer m_next;
   QString m_title, m_detail;
+  int m_speedReadings = 0;
+  qint64 m_speedLast = 0, m_speed = 0;
+  QString m_speedShown;
+  QElapsedTimer m_speedSince;
 };

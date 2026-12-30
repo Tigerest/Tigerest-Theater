@@ -609,16 +609,24 @@
         asks++;
         pending = {...played({...item, Id: id}, player), mediaType: item?.MediaType || 'Video'};
         send('playback', {phase: 'requested', ...pending, next: false});
+        return item;
     }
+    // On the desktop the screen goes black with the click (TigerestStart in mpvVideoPlayer.js). Emby says only after
+    // it has read what there is to play that it plays, and Jellyfin not at all.
+    const FILMS = ['Episode', 'Movie', 'Video', 'MusicVideo', 'Series', 'Season'];
     function gaveUp(asked) {
         if (!asked || pending !== asked) return;
         pending = null;
+        window.TigerestStart?.tell(false);
         const {requested, ...told} = asked;
         send('playback', {phase: 'cancelled', ...told, next: false});
     }
     function start(play, instead) {
         const asked = pending, ask = asks;
-        Promise.resolve().then(play).catch(error => {
+        Promise.resolve().then(play).then(() => {
+            // It answered, and still nothing plays: there was nothing to play.
+            setTimeout(() => { if (pending === asked && ask === asks) window.TigerestStart?.tell(false); }, 1500);
+        }, error => {
             warn('playback was not started', error);
             gaveUp(asked);
             // Emby says 'playbackcancelled' before every failure: only the error tells the two apart.
@@ -683,7 +691,8 @@
         if (Number.isInteger(audio)) options.audioStreamIndex = audio;
         if (Number.isInteger(subtitle)) options.subtitleStreamIndex = subtitle;
         if (shuffle) options.shuffle = true;
-        askedFor(wanted[at]);
+        const film = askedFor(wanted[at]);
+        if (!pending.remote && (!film || FILMS.includes(film.Type))) window.TigerestStart?.click();
         return start(() => services.playbackManager.play(options), instead);
     };
     methods.queue = async ({id, next}) => {

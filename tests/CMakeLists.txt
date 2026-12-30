@@ -252,6 +252,20 @@ target_compile_definitions(test_player_async_mpv PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_player_async_mpv COMMAND test_player_async_mpv)
 set_tests_properties(test_player_async_mpv PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(test_start_black test_start_black.cpp)
+qt_add_resources(test_start_black "test_start_black_resources"
+  PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
+  FILES "${CMAKE_SOURCE_DIR}/resources/mpv/mpv.default.conf"
+        "${CMAKE_SOURCE_DIR}/resources/mpv/input.conf"
+        "${CMAKE_SOURCE_DIR}/resources/mpvconf/options.json"
+        "${CMAKE_SOURCE_DIR}/resources/mpvconf/mpv-options.json"
+        "${CMAKE_SOURCE_DIR}/resources/settings/settings_description.json")
+target_link_libraries(test_start_black jmp_core Qt6::Test)
+target_include_directories(test_start_black PRIVATE ${TEST_INCLUDE_DIRS})
+target_compile_definitions(test_start_black PRIVATE ${TEST_COMPILE_DEFS} LOADING_SIGN_QML="${CMAKE_SOURCE_DIR}/src/ui/LoadingSign.qml")
+add_test(NAME test_start_black COMMAND test_start_black)
+set_tests_properties(test_start_black PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME test_macos_rife_runtime_pin COMMAND "${Python3_EXECUTABLE}" -B -X utf8
