@@ -69,7 +69,12 @@ final class TVAnimeWallTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         let opened = app.buttons["tv.anime.card.fixture.anime.13"]
         expect("Back returns to the card that was opened", timeout: 10) { opened.exists && opened.hasFocus }
-        expect("The order is kept") { app.staticTexts["2027 冬 · 1 部"].exists }
+        // The card is in the middle of the wall, so the first quarter may be above it.
+        expect("The order is kept") {
+            app.buttons["tv.anime.sort"].label.contains("开播时间")
+                && app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "20\\d\\d [春夏秋冬] · \\d+ 部")).firstMatch.exists
+        }
+        keep("quarters-after-back", of: app)
 
         // The schedule, and Back from it to the wall.
         try select("tv.anime.schedule", in: app)
@@ -243,6 +248,31 @@ final class TVAnimeWallTests: XCTestCase {
         keep("failed", of: app)
         XCUIRemote.shared.press(.select)
         expect("The works are there") { app.staticTexts["tv.anime.count"].label == "24 部" && !said.exists }
+    }
+
+    /// On both walls the row the focus comes to is to be seen whole, its names above the info bar, step by step and
+    /// after a fast way down.
+    func testTheRowWithTheFocusIsSeenWhole() throws {
+        var cut: [String] = []
+        for anime in [false, true] {
+            let app = launch(wall: anime, extra: anime ? [] : ["--tv-fixture-long-library"])
+            try select(anime ? "tv.library.fixture.series" : "tv.library.fixture.movies", in: app)
+            let card = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            expect("The focus is on a card", timeout: 10) { card.exists && (card.identifier.hasPrefix("tv.item.") || card.identifier.hasPrefix("tv.anime.card.")) }
+            let bar = app.descendants(matching: .any)["tv.anime.info"].firstMatch
+            let edge = app.buttons[anime ? "tv.anime.preset.updates" : "tv.wall.preset.recent"]
+            for presses in anime ? [1, 1, 1] : [1, 1, 1, 9] {
+                for _ in 0..<presses { XCUIRemote.shared.press(.down) }
+                // What the viewer sees at once: a wall that is put right only later would jump.
+                RunLoop.current.run(until: Date().addingTimeInterval(1.4))
+                let name = app.staticTexts["tv.anime.title." + (card.identifier.components(separatedBy: anime ? "tv.anime.card." : "tv.item.").last ?? "")]
+                if !edge.exists || card.frame.minY < edge.frame.maxY { cut.append("\(card.identifier) begins at \(card.frame.minY)") }
+                if name.exists ? name.frame.maxY > bar.frame.minY : card.frame.maxY > bar.frame.minY { cut.append("\(card.identifier) ends under the info bar") }
+            }
+            keep(anime ? "whole-anime" : "whole-library", of: app)
+            app.terminate()
+        }
+        XCTAssertEqual(cut, [])
     }
 
     /// The wall of a library the server lists: filters, orders, looks and shortcuts, and a library longer than one part.

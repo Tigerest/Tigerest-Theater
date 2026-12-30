@@ -68,8 +68,6 @@ struct TVLibraryWallView: View {
     @State private var expanded: Set<String> = [LibraryFilters.state, LibraryFilters.year, LibraryFilters.genre]
     /// The work the info bar is about: the last one the focus was on.
     @State private var pointed: String?
-    /// Cards whose head is above the edge of the wall.
-    @State private var cut: Set<String> = []
 
     private var groups: [TVAnimeFilterGroup] {
         (page.offers ?? LibraryOffers()).groups(page.query).map { group in
@@ -173,23 +171,9 @@ struct TVLibraryWallView: View {
                 if page.hasMore, !page.items.isEmpty { ProgressView().padding(.vertical, 24).opacity(app.busy ? 1 : 0).accessibilityHidden(true) }
             }
             .opacity(page.asking ? 0.45 : 1)
-            // The info bar lies over the foot of the wall; the focused row stays above it.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let item = page.items.first(where: { TVMedia.id($0) == pointed }) ?? page.items.first { TVAnimeInfoBar(card: card(item)).padding(.top, 8) }
-            }
+            .infoBar { if let item = page.items.first(where: { TVMedia.id($0) == pointed }) ?? page.items.first { TVAnimeInfoBar(card: card(item)) } }
             .onAppear { reveal(app.focusTarget, proxy) }
             .onChange(of: app.focusTarget) { _, target in reveal(target, proxy) }
-            // Works that arrive while the viewer goes down fast let the wall slip under the focus: once it rests, the
-            // card is brought in whole. One that is whole is not moved.
-            .task(id: focused) {
-                guard let target = focused, target.hasPrefix("tv.item.") else { return }
-                let id = String(target.dropFirst("tv.item.".count))
-                for wait in [350, 600] {
-                    try? await Task.sleep(for: .milliseconds(wait))
-                    guard !Task.isCancelled else { return }
-                    if cut.contains(id) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.4)) } }
-                }
-            }
         }
     }
     private func reveal(_ target: String?, _ proxy: ScrollViewProxy) {
@@ -243,10 +227,6 @@ struct TVLibraryWallView: View {
             .accessibilityIdentifier("tv.item." + card.id)
             .accessibilityLabel([card.title, card.line, card.status].filter { !$0.isEmpty }.joined(separator: "，"))
             .id(card.id)
-            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView(axis: .vertical)).minY < -2 } action: { above in
-                if above { cut.insert(card.id) } else { cut.remove(card.id) }
-            }
-            .onDisappear { cut.remove(card.id) }
             // Two rows of screens before the end the next works are asked for.
             .onAppear { if place >= page.items.count - 24 { Task { await app.loadMoreAhead() } } }
             .onPlayPauseCommand { Task { await app.playWork(card.item) } }
