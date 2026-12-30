@@ -10,6 +10,9 @@ Item
   // Whether Esc ends the wait.
   property bool leavable: false
   readonly property bool shown: title !== ""
+  // The zoom of the pages it lies over. On a large screen it is read from further away.
+  property real zoom: 1
+  readonly property real unit: Math.max(zoom, Math.min(1.6, height / 1080), 1)
   signal leave()
 
   // What is told stays readable while the card goes.
@@ -31,9 +34,9 @@ Item
   {
     id: card
     anchors.centerIn: parent
-    width: Math.min(parent.width - 32, Math.max(260, line.width + 56))
-    height: line.height + 44
-    radius: 16
+    width: Math.min(parent.width - 32, Math.max(260 * sign.unit, line.width + 56 * sign.unit))
+    height: line.height + 44 * sign.unit
+    radius: 16 * sign.unit
     color: "#f0121a26"
     border { width: 1; color: "#24ffffff" }
     opacity: sign.shown ? 1 : 0
@@ -44,13 +47,13 @@ Item
     {
       id: line
       anchors.centerIn: parent
-      spacing: 20
+      spacing: 20 * sign.unit
 
       Item
       {
         id: spinner
-        width: 34
-        height: 34
+        width: 34 * sign.unit
+        height: width
         anchors.verticalCenter: parent.verticalCenter
         Repeater
         {
@@ -59,11 +62,11 @@ Item
           {
             required property int index
             readonly property real angle: index * Math.PI / 4
-            width: 6
-            height: 6
-            radius: 3
-            x: 14 + 14 * Math.cos(angle)
-            y: 14 + 14 * Math.sin(angle)
+            width: 6 * sign.unit
+            height: width
+            radius: width / 2
+            x: 14 * sign.unit * (1 + Math.cos(angle))
+            y: 14 * sign.unit * (1 + Math.sin(angle))
             color: "#ffffff"
             opacity: 0.12 + 0.11 * index
           }
@@ -75,10 +78,10 @@ Item
       Column
       {
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 5
-        Text { text: sign.shownTitle; color: "#f4f1ea"; font { pixelSize: 19; weight: Font.Medium } }
-        Text { text: sign.shownDetail; visible: text !== ""; color: "#c2cbd8"; font.pixelSize: 15 }
-        Text { text: "按 Esc 或返回可以离开"; visible: sign.shownDetail !== "" && sign.leavable; color: "#8e98a8"; font.pixelSize: 13 }
+        spacing: 5 * sign.unit
+        Text { text: sign.shownTitle; color: "#f4f1ea"; font { pixelSize: 19 * sign.unit; weight: Font.Medium } }
+        Text { text: sign.shownDetail; visible: text !== ""; color: "#c2cbd8"; font.pixelSize: 15 * sign.unit }
+        Text { text: "按 Esc 或返回可以离开"; visible: sign.shownDetail !== "" && sign.leavable; color: "#8e98a8"; font.pixelSize: 13 * sign.unit }
       }
     }
   }

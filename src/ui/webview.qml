@@ -943,6 +943,7 @@ Window
   {
     id: loadingSign
     objectName: "loadingSign"
+    zoom: web.zoomFactor
     anchors.fill: parent
     anchors.topMargin: mainWindow.chromeHeight
     z: 250
