@@ -212,6 +212,12 @@ struct TVDetailView: View {
                         .disabled(model.busy).accessibilityIdentifier("tv.play").focused($focused, equals: "tv.play")
                         .accessibilityLabel((["播放"] + [TVDetailText.duration(details.runtimeSeconds)].compactMap { $0 }).joined(separator: " · "))
                 }
+            } else if model.pageReplay {
+                // Nothing is left to watch: from the beginning. It stands where 继续观看 waited, with its focus.
+                Button { Task { await model.playWork(item, resume: false) } } label: { primaryLabel("重播", detail: "从第一集开始") }
+                    .buttonStyle(TVPrimaryCapsuleStyle()).focusEffectDisabled()
+                    .disabled(model.busy).accessibilityIdentifier("tv.detail.replay").focused($focused, equals: "tv.detail.nextUp")
+                    .accessibilityLabel("重播，从第一集开始")
             } else if model.pageNextEpisode != nil || model.pageNextPending {
                 // A series page asks the server which episode; the button waits
                 // in place, so the focus can start on it.
@@ -262,6 +268,7 @@ struct TVDetailView: View {
             .environment(\.tvAccent, accent)
         }
         .confirmationDialog("更多", isPresented: $showingMore) {
+            if hasWork { Button("查看作品") { Task { await model.openWork(of: item) } } }
             if hasComments { Button("评论") { scrollRequest = "tv.comments.section"; commentsFocusRequest &+= 1 } }
             if overviewText != nil { Button("剧情简介") { focused = "tv.detail.overview.0" } }
             if !factRows.isEmpty { Button("作品信息") { focused = "tv.detail.fact." + factRows[0].id } }
@@ -299,6 +306,7 @@ struct TVDetailView: View {
             Task { await model.playWork(child) }
         } else if !TVMedia.isContainer(item) { Task { await model.play(item, resume: true) } }
         else if let next = model.pageNextEpisode { Task { await model.play(next.episode, resume: true) } }
+        else if model.pageReplay { Task { await model.playWork(item, resume: false) } }
     }
     /// What a long press on a season or an episode offers.
     @ViewBuilder private func menu(_ child: JSONValue, open: @escaping () -> Void) -> some View {
@@ -346,11 +354,13 @@ struct TVDetailView: View {
 
     /// The first button of the page: what 返回 from the player comes back to.
     private var playTarget: String? {
-        if TVMedia.isContainer(item) { return model.pageNextEpisode == nil ? nil : "tv.detail.nextUp" }
+        if TVMedia.isContainer(item) { return model.pageNextEpisode == nil && !model.pageReplay ? nil : "tv.detail.nextUp" }
         return TVMedia.resumeSeconds(model.selectedItem ?? item) > 0 ? "tv.resume" : "tv.play"
     }
 
-    private var hasMoreChoices: Bool { hasComments || overviewText != nil || !factRows.isEmpty || !people.isEmpty }
+    /// An episode or a season leads to its series.
+    private var hasWork: Bool { (type == "Episode" || type == "Season") && item["SeriesId"].string?.isEmpty == false }
+    private var hasMoreChoices: Bool { hasWork || hasComments || overviewText != nil || !factRows.isEmpty || !people.isEmpty }
 
     private func primaryLabel(_ title: String, detail: String?) -> some View {
         HStack(spacing: 16) {

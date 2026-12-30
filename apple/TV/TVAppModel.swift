@@ -710,6 +710,14 @@ final class TVAppModel: ObservableObject {
         }
     }
 
+    /// The page showing now is of a series or a season watched to its end: 重播 plays it from the beginning.
+    var pageReplay: Bool {
+        guard selectedItem == nil, let page = currentPage, page.kind == .work, page.readAt != nil, !page.items.isEmpty, ["Series", "Season"].contains(page.item["Type"].string ?? ""),
+              !pageNextPending, pageNextEpisode == nil else { return false }
+        if page.item["UserData"]["Played"].bool == true { return true }
+        return page.item["Type"].string == "Season" && !page.hasMore && page.items.contains(where: canPlayEpisode)
+    }
+
     /// 继续观看 on the series page showing now is waiting for the server.
     var pageNextPending: Bool {
         guard selectedItem == nil, let page = currentPage, Self.asksForNext(page) else { return false }
@@ -1004,6 +1012,15 @@ final class TVAppModel: ObservableObject {
         selectedItem = page.item; detailReturnItemID = page.openedFrom; detailUnread = page.readAt == nil ? TVMedia.id(page.item) : nil
         guard page.readAt != nil, page.item["Type"].string == "Episode" else { return }
         returnPageTask = Task { [weak self] in await self?.prepareEpisodeContext(page.item) }
+    }
+    /// The page of the series an episode or a season belongs to: the one that lies below, or a new one with the way back here.
+    func openWork(of item: JSONValue) async {
+        guard let id = item["SeriesId"].string, !id.isEmpty else { return }
+        if let below = pages.last(where: { $0.kind == .work && TVMedia.id($0.item) == id })?.id {
+            while selectedItem != nil || currentPage?.id != below, canGoBack { goBack() }
+            return
+        }
+        await openSimilar(.object(["Id": .string(id), "Type": .string("Series"), "Name": item["SeriesName"]]))
     }
     func openSimilar(_ item: JSONValue) async {
         layDetailUnder()
@@ -1538,7 +1555,22 @@ final class TVAppModel: ObservableObject {
         await play(item, resume: resume, finding: true)
     }
     /// The list was read a while ago: how far a film was watched, or which episode comes next, is the server's to say.
-    private func found(_ item: JSONValue) async throws -> JSONValue? {
+    /// `beginning`: one watched to its end is played from its first episode.
+    private func found(_ item: JSONValue, beginning: Bool = false) async throws -> JSONValue? {
+        if let next = try await nextOf(item) { return next }
+        guard beginning else { return nil }
+        var seasons = [item]
+        if item["Type"].string == "Series" {
+            seasons = fixtureActive ? TVFixtures.children(of: item) : try await client?.children(of: item) ?? []
+            seasons = seasons.filter { ($0["IndexNumber"].number ?? 0) > 0 } + seasons.filter { ($0["IndexNumber"].number ?? 0) <= 0 }
+        }
+        for season in seasons {
+            let episodes = fixtureActive ? TVFixtures.children(of: season) : try await client?.children(of: season, limit: 20) ?? []
+            if let first = episodes.first(where: canPlayEpisode) { return first }
+        }
+        return nil
+    }
+    private func nextOf(_ item: JSONValue) async throws -> JSONValue? {
         switch item["Type"].string {
         case "Series": return await nextChoice(of: item)?.episode
         case "Season":
@@ -1565,7 +1597,7 @@ final class TVAppModel: ObservableObject {
         var item = item
         if finding {
             do {
-                let what = try await found(item)
+                let what = try await found(item, beginning: !shouldResume)
                 guard isCurrent(id) else { return }
                 guard let what else {
                     // Nothing in it to play: its page says what there is.
@@ -1724,7 +1756,7 @@ final class TVAppModel: ObservableObject {
                 return
             }
             busy = false
-            if !append, page.kind == .work, pageNextEpisode != nil || pageNextPending {
+            if !append, page.kind == .work, pageNextEpisode != nil || pageNextPending || pageReplay {
                 // The page opens on its title and 继续观看, as the other clients do.
                 focusTarget = "tv.detail.nextUp"
             } else if focusFirst, let first = result.first(where: { TVMedia.id($0) == keeping }) ?? result.first {
