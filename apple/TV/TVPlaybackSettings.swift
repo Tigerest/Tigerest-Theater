@@ -58,7 +58,7 @@ struct TVSettingSection: Identifiable {
             TVSettingDefinition(key: "video.aspect", title: "画面比例", help: nil,
                                 choices: choices([("normal", "保持原始比例"), ("zoom", "缩放填充"), ("force_4_3", "强制 4:3"), ("force_16_9", "强制 16:9"), ("force_16_9_if_4_3", "仅将 4:3 强制为 16:9"), ("stretch", "拉伸填满"), ("noscaling", "不缩放")]), defaultValue: "normal"),
             TVSettingDefinition(key: "video.deinterlace", title: "视频去隔行", help: nil, choices: choices([("no", "关闭"), ("yes", "开启")]), defaultValue: "no"),
-            TVSettingDefinition(key: "mpv.toneMapping", title: "HDR 色调映射", help: "HDR 片源转成电视当前画面时使用的曲线。",
+            TVSettingDefinition(key: "mpv.toneMapping", title: "HDR 色调映射", help: "Apple TV 版不输出 HDR：HDR 和杜比视界片源都会转成普通画面，这里选转换用的曲线。",
                                 choices: choices([("", "自动（默认）"), ("bt.2446a", "BT.2446A（自然耐看）"), ("bt.2390", "BT.2390（高光保留）"), ("mobius", "莫比乌斯曲线"), ("reinhard", "莱因哈德曲线"), ("hable", "Hable 电影曲线"), ("clip", "直接裁切高光")]), defaultValue: ""),
     ])
     private static let cacheSection = TVSettingSection(title: "缓存", settings: [
