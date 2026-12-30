@@ -550,8 +550,14 @@
         return subject ? aboutHtml(data, image) + side : `<div class="tw-strip-main"><div class="tw-strip-title"><b>${esc(data.name)}</b></div></div>` + side;
     }
 
-    const listHead = (sort, sorts) => M().listColumns(sort, sorts).map(({key, label, name, on}) => key
-        ? `<button class="${name}${on ? ' on' : ''}" data-sort="${key}">${label}${on ? ' ↓' : ''}</button>` : `<span class="${name}">${label}</span>`).join('');
+    const ARROWS = {asc: ' ↑', desc: ' ↓'}, DIRECTIONS = [['asc', '升序'], ['desc', '降序']];
+    // A press on the column that orders the list turns the order round.
+    const listHead = (sort, sorts, direction) => M().listColumns(sort, sorts, direction).map(({key, label, name, on}) => key
+        ? `<button class="${name}${on ? ' on' : ''}" data-sort="${key}"${on ? ` title="改为${on === 'asc' ? '降序' : '升序'}"` : ''}>${label}${ARROWS[on] || ''}</button>` : `<span class="${name}">${label}</span>`).join('');
+    // The orders, and after them the direction. A list of the system marks only one line: the order. The
+    // direction in force has a mark of its own, and an arrow behind the order says it while the list is closed.
+    const sortOptions = (sort, sorts, direction) => sorts.map(rule => `<option value="${rule.value}"${rule.value === sort ? ' selected' : ''}>${esc(rule.label)}${rule.value === sort ? ARROWS[direction] || '' : ''}</option>`).join('')
+        + (direction ? `<optgroup label="顺序">${DIRECTIONS.map(([value, label]) => `<option value="${value}">${label}${value === direction ? ' ✓' : ''}</option>`).join('')}</optgroup>` : '');
 
     function scheduleHtml(model, image, mine_) {
         const WEEKDAYS = A().WEEKDAYS, off = M().daysOff(model, mine_), texts = M().weekTexts(model), [airing, mine] = texts.summary.map(partsHtml);
@@ -921,7 +927,7 @@
             this.root.addEventListener('contextmenu', event => this.contextmenu(event));
             this.root.addEventListener('keydown', event => this.keydown(event));
             this.root.addEventListener('input', event => { if (event.target.matches('.tw-search input')) this.typed(event.target.value); });
-            this.root.addEventListener('change', event => { if (event.target.matches('.tw-sort')) { this.model.act('sort', {value: event.target.value}); this.refresh(); } });
+            this.root.addEventListener('change', event => { if (event.target.matches('.tw-sort')) { const {value} = event.target; this.model.act('sort', DIRECTIONS.some(([way]) => way === value) ? {direction: value} : {value}); this.refresh(); } });
             // The schedule's strip follows the pointer only once it has come to rest on an
             // entry, as the wall's does on a card. On its way down to the strip's buttons the
             // pointer crosses other entries, slowly at times: the strip keeps what it showed.
@@ -1112,17 +1118,17 @@
             const {model, wall, state} = this;
             model.derive();
             if (!wall) return;
-            const {index, sorts, list, counts, suggestions, groupOf, empty, presets, context} = model.compute();
+            const {index, sorts, direction, list, counts, suggestions, groupOf, empty, presets, context} = model.compute();
             this.context = Object.assign(context, {posterWidth: 300, image: (poster, width) => this.image(poster, width)});
             this.find('.tw-rail').innerHTML = railHtml(context, counts);
             this.find('.tw-chips').innerHTML = chipsHtml(context, suggestions);
             this.filters?.sync();
             this.find('.tw-presets').innerHTML = presets.map(preset => `<button class="tw-preset${preset.on ? ' on' : ''}${preset.count === undefined ? ' bare' : ''}" data-preset="${preset.key}">${esc(preset.label)}${preset.count !== undefined ? `<em>${preset.count}</em>` : ''}</button>`).join('');
-            this.find('.tw-sort').innerHTML = sorts.map(rule => `<option value="${rule.value}"${rule.value === state.sort ? ' selected' : ''}>${esc(rule.label)}</option>`).join('');
+            this.find('.tw-sort').innerHTML = sortOptions(state.sort, sorts, direction);
             for (const button of this.root.querySelectorAll('[data-view]')) button.classList.toggle('on', button.dataset.view === state.view);
             const head = this.find('.tw-listhead');
             head.className = 'tw-listhead' + (state.view === 'list' ? ' on' : '');
-            head.innerHTML = state.view === 'list' ? listHead(state.sort, sorts) : '';
+            head.innerHTML = state.view === 'list' ? listHead(state.sort, sorts, direction) : '';
             const count = this.find('.tw-brand span');
             if (count) count.innerHTML = this.countHtml(index);
             const search = this.find('.tw-search input'), link = this.find('.tw-link[data-page="schedule"]');
@@ -1519,12 +1525,13 @@
                 return;
             }
             const what = set.clear ? model.act('clear', {key: set.clear}) : set.tagMode ? model.act('tagMode', {mode: set.tagMode}) : set.reset ? model.act('reset') : set.clearText ? model.act('clearText')
-                : set.sort ? model.act('sort', {value: set.sort}) : set.view ? model.act('view', {value: set.view}) : set.preset ? model.act('preset', {key: set.preset}) : '';
+                : set.sort ? model.act('sort', {value: set.sort, turn: true}) : set.view ? model.act('view', {value: set.view}) : set.preset ? model.act('preset', {key: set.preset}) : '';
             if (!what) return;
             if (set.reset || set.clearText || set.preset) this.find('.tw-search input').value = '';
             this.refresh();
-            // The rail is drawn again: from the keyboard or a remote the choice keeps the focus.
-            if (set.tagMode && !event.detail) this.find(`.tw-rail [data-tag-mode="${set.tagMode}"]`)?.focus({preventScroll: true});
+            // The rail and the head of the list are drawn again: from the keyboard or a remote the choice keeps the focus.
+            const again = event.detail ? '' : set.tagMode ? `.tw-rail [data-tag-mode="${set.tagMode}"]` : set.sort ? `.tw-listhead [data-sort="${set.sort}"]` : '';
+            if (again) this.find(again)?.focus({preventScroll: true});
         }
 
         keydown(event) {

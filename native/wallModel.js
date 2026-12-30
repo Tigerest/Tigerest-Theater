@@ -61,7 +61,7 @@
 //   {lib, rev, seq, reason, keep, order: [place in cards, ...],
 //    over: {place: {ribbon?, kind?, meta?, score?: [score, scoreKind], poster?, episodes?, warn?}},
 //    groups: [[first place in order, label, how many], ...], focus: id | '', scroll?, empty, textSeq,
-//    controls: {view: 'poster'|'list', sort, sorts: [[order, label], ...], text, tagMode,
+//    controls: {view: 'poster'|'list', sort, direction, sorts: [[order, label, own direction], ...], text, tagMode,
 //               rail: [[key, [[option, number], ...], [chosen option, ...]], ...],
 //               presets: [[key, number | null, lit, label], ...],
 //               chips: [['facet', key, value, label], ['group', key, label], ['text', label], ['suggest', key, value, label], ...],
@@ -69,6 +69,7 @@
 //     reason        'open' first cards of a visit: the entrance. 'back': no motion, stand at scroll (null: at the focus).
 //                   'data': newer data, no motion. 'page': back from the schedule. 'facet', 'preset', 'text',
 //                   'sort', 'view': what was done ('facet' on the schedule too, which leads to the wall).
+//     direction     the one in force: 'asc' or 'desc'; '' for an order that has none (匹配度), also as own direction
 //     keep          stay where the wall is scrolled to ('data', 'page', 'view'); otherwise go to the top
 //     over          what a card says while it stands for one season. Holds until the next wall.view.
 //                   poster is a whole address where wall.works has addresses.
@@ -126,7 +127,10 @@
 //                                 and the answer is {barren: true, text}: the text it still goes by.
 //   facet {key, value, mode}      'toggle' (default), 'add' (never removes), 'suggest' (and empties the text).
 //                                 On the schedule this goes back to the wall.
-//   clear {key} · clearText {} · reset {} · tagMode {mode} · sort {value} · view {value} · preset {key}
+//   clear {key} · clearText {} · reset {} · tagMode {mode} · view {value} · preset {key}
+//   sort {value, direction, turn} value: another order, which then stands in its own direction; left out, the order stays.
+//                                 direction: 'asc' or 'desc'. turn: the order in force is turned round (a press on the head
+//                                 of its column); with another value it is only chosen.
 //   random {}                     answers with wall.reveal and {id}
 //   focus {id}                    the card the strip is about; the pointer rests 280 ms first
 //   scheduleFocus {at, rev}       the same on the schedule (and within 8 px)
@@ -240,7 +244,8 @@
             factsData(Object.assign({}, subject, {kind: 'series', tmdbRating: 0}), true), {tags: subject?.tags || [], canFilter: [], summary: subject?.summary || '', progress: said([[ABSENT, 0]]), main: null, detail: false, seasons: [], poster: null, missing: true});
     }
 
-    const listColumns = (sort, sorts) => LIST_COLUMNS.map(([key, label, name]) => ({key: key && sorts.some(rule => rule.value === key) ? key : '', label, name: name || '', on: Boolean(key) && sort === key}));
+    // on: '' or the direction in force, for the column that orders the list.
+    const listColumns = (sort, sorts, direction = '') => LIST_COLUMNS.map(([key, label, name]) => ({key: key && sorts.some(rule => rule.value === key) ? key : '', label, name: name || '', on: key && sort === key ? direction : ''}));
 
     // One line of the list view. view: what A.view says of the same entry.
     function lineData(entry, context, view) {
@@ -283,7 +288,7 @@
     class WallModel {
         // services(): {router, manager, playback, original: {getRouteUrl, showItem}} as they are now, or null.
         constructor(services) {
-            Object.assign(this, {services, state: null, library: null, shelf: null, unsubscribe: null, current: null, shown: [], week: null, answer: null, peeked: null, overviews: new Map(), sortBeforeSearch: null, restore: null, menuFor: null});
+            Object.assign(this, {services, state: null, library: null, shelf: null, unsubscribe: null, current: null, shown: [], week: null, answer: null, peeked: null, overviews: new Map(), restore: null, menuFor: null});
         }
         get api() { return this.services()?.manager.currentApiClient?.() || null; }
         get store() { return A()?.instance || null; }
@@ -308,7 +313,7 @@
             if (!shelf) return false;
             const saved = back ? kept.get(shelf.key) : null, chosen = prefs.get(shelf.key);
             kept.delete(shelf.key);
-            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', selection: {}, text: '', mine: false, all: false,
+            this.state = saved?.state || {page: page === 'schedule' && library.type === 'tvshows' ? 'schedule' : 'wall', view: chosen.view === 'list' ? 'list' : 'poster', sort: chosen.sort || 'recent', direction: this.aside(chosen.sort || 'recent', chosen.direction), selection: {}, text: '', mine: false, all: false,
                 tagMode: TAG_MODES.some(([value]) => value === chosen.tagMode) ? chosen.tagMode : 'one'};
             if (!saved) this.state.direct = this.state.page === 'schedule';
             this.restore = saved || null;
@@ -400,9 +405,13 @@
             return out.slice(0, 4);
         }
 
+        // What is kept of a direction: '' for the order's own, else 'asc' or 'desc'. 匹配度 has none.
+        aside(sort, direction) { return sort !== 'match' && (direction === 'asc' || direction === 'desc') && direction !== A().directionOf(sort, '') ? direction : ''; }
+        // The direction in force: 'asc', 'desc', or '' for an order that has none.
+        direction(state = this.state) { return state.sort === 'match' ? '' : A().directionOf(state.sort, state.direction); }
         sortsFor(index) {
-            const list = A().SORTS.filter(rule => !rule.enriched || index.enriched).map(rule => ({value: rule.value, label: rule.value === 'premiere' && index.type !== 'tvshows' ? '上映时间' : rule.value === 'score' && !index.enriched ? '评分（TMDB）' : rule.label}));
-            if (this.state.text.trim()) list.unshift({value: 'match', label: '匹配度'});
+            const list = A().SORTS.filter(rule => !rule.enriched || index.enriched).map(rule => ({value: rule.value, own: A().directionOf(rule.value, ''), label: rule.value === 'premiere' && index.type !== 'tvshows' ? '上映时间' : rule.value === 'score' && !index.enriched ? '评分（TMDB）' : rule.label}));
+            if (this.state.text.trim()) list.unshift({value: 'match', own: '', label: '匹配度'});
             return list;
         }
 
@@ -415,10 +424,10 @@
         // The wall as the state asks for it. shown is its works in order.
         compute() {
             const index = this.derive().index, state = this.state, sorts = this.sortsFor(index);
-            if (!sorts.some(rule => rule.value === state.sort)) state.sort = sorts[0].value === 'match' ? 'match' : 'recent';
+            if (!sorts.some(rule => rule.value === state.sort)) { state.sort = sorts[0].value === 'match' ? 'match' : 'recent'; state.direction = ''; }
             const allowed = this.searchAllowed(), result = A().query(index, state.selection, allowed, tagRule(this.tagMode()));
-            const list = this.shown = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection});
-            return {index, sorts, list, counts: result.counts, suggestions: this.suggestions(index), empty: index.cards.length ? '没有符合条件的作品。去掉一个条件试试。' : '这个片库里还没有作品。',
+            const list = this.shown = state.sort === 'match' && allowed ? result.list.sort((a, b) => allowed.get(a.card.id) - allowed.get(b.card.id)) : A().sort(result.list, state.sort, {enriched: index.enriched, selection: state.selection, direction: state.direction});
+            return {index, sorts, direction: this.direction(), list, counts: result.counts, suggestions: this.suggestions(index), empty: index.cards.length ? '没有符合条件的作品。去掉一个条件试试。' : '这个片库里还没有作品。',
                 context: {index, failed: Boolean(this.shelf?.failed), selection: state.selection, tagMode: this.tagMode(), text: state.text.trim(), total: list.length},
                 groupOf: state.sort === 'premiere' && state.view === 'poster' ? entry => A().groupOf(entry.premiere || '') : null,
                 presets: this.current.presets.map(preset => ({key: preset.key, label: preset.label, count: preset.count, random: Boolean(preset.random), on: this.lit(preset)}))};
@@ -426,7 +435,7 @@
         // A shortcut is lit while the page shows just what it asks for.
         lit(preset) {
             const state = this.state, chosen = JSON.stringify(Object.entries(state.selection).filter(([, values]) => values.length).sort());
-            return !preset.random && !state.text.trim() && state.sort === preset.sort && JSON.stringify(Object.entries(preset.selection).sort()) === chosen;
+            return !preset.random && !state.text.trim() && state.sort === preset.sort && !state.direction && JSON.stringify(Object.entries(preset.selection).sort()) === chosen;
         }
 
         image(poster, width) {
@@ -475,7 +484,9 @@
 
         // ---- what the user does ----
 
-        remember() { if (this.record) prefs.set(this.record, {sort: this.state.sort === 'match' ? this.sortBeforeSearch || 'recent' : this.state.sort, view: this.state.view, tagMode: this.tagMode()}); }
+        // The order that is the library's: while a search is ordered by how well it matches, the one from before it.
+        ordered() { const {sort, direction, before} = this.state; return sort === 'match' ? {sort: before?.sort || 'recent', direction: before?.direction || ''} : {sort, direction: direction || ''}; }
+        remember() { if (this.record) prefs.set(this.record, Object.assign(this.ordered(), {view: this.state.view, tagMode: this.tagMode()})); }
         tagMode() { return this.state?.tagMode || 'one'; }
         // From several tags back to one: the one chosen last stays.
         narrowTags(selection, mode) { if (mode === 'one' && selection.tag?.length > 1) selection.tag = selection.tag.slice(-1); }
@@ -484,12 +495,12 @@
             const state = this.state, had = Boolean(state.text.trim());
             state.text = value;
             const has = Boolean(state.text.trim());
-            if (has && !had) { this.sortBeforeSearch = state.sort; state.sort = 'match'; }
-            if (!has && had && state.sort === 'match') state.sort = this.sortBeforeSearch || 'recent';
+            if (has && !had) { state.before = this.ordered(); state.sort = 'match'; state.direction = ''; }
+            if (!has && had) this.untyped(value);
         }
-        untyped() {
-            this.state.text = '';
-            if (this.state.sort === 'match') this.state.sort = this.sortBeforeSearch || 'recent';
+        untyped(left = '') {
+            this.state.text = left;
+            if (this.state.sort === 'match') Object.assign(this.state, this.ordered());
         }
 
         // A tag typed in the search or picked on a work's strip is added the same way:
@@ -526,14 +537,22 @@
             else if (name === 'tagMode') { state.tagMode = args.mode; this.narrowTags(state.selection, args.mode); this.remember(); }
             else if (name === 'reset') { state.selection = {}; this.untyped(); }
             else if (name === 'clearText') this.untyped();
-            else if (name === 'sort') { state.sort = args.value; this.remember(); }
+            else if (name === 'sort') {
+                const value = args.value || state.sort, same = value === state.sort;
+                // Another order begins in its own direction.
+                const direction = args.direction || (!same ? '' : args.turn ? this.direction() === 'asc' ? 'desc' : 'asc' : state.direction);
+                state.sort = value;
+                state.direction = this.aside(value, direction);
+                this.remember();
+            }
             else if (name === 'view') { state.view = args.value; this.remember(); }
             else if (name === 'preset') {
                 const preset = this.current.presets.find(one => one.key === args.key);
                 if (!preset || preset.random) return '';
-                const on = this.lit(preset);
+                const on = this.lit(preset), chosen = prefs.get(this.record);
                 state.selection = on ? {} : copy(preset.selection);
-                state.sort = on ? (prefs.get(this.record).sort || 'recent') : preset.sort;
+                state.sort = on ? chosen.sort || 'recent' : preset.sort;
+                state.direction = on ? this.aside(state.sort, chosen.direction) : '';
                 state.text = '';
             } else return '';
             return 'view';
@@ -827,7 +846,7 @@
             const chips = chipsData(context, made.suggestions);
             this.seq = ++seqs;
             this.send('view', Object.assign({rev: this.rev, seq: this.seq, reason, keep, order: list.map(entry => this.places.get(entry.card.id)), over, groups, focus: this.focus, empty: list.length ? '' : made.empty, textSeq: this.typing,
-                controls: {view: state.view, sort: state.sort, sorts: made.sorts.map(rule => [rule.value, rule.label]), text: state.text, tagMode: model.tagMode(),
+                controls: {view: state.view, sort: state.sort, direction: made.direction, sorts: made.sorts.map(rule => [rule.value, rule.label, rule.own]), text: state.text, tagMode: model.tagMode(),
                     rail: railData(context, counts).map((group, at) => [group.key, group.options.map(option => [option.at, option.count]), (state.selection[group.key] || []).map(value => index.facets[at].index.get(value))]),
                     presets: made.presets.map(preset => [preset.key, preset.count === undefined ? null : preset.count, preset.on, preset.label]), chips: chips.chips, total: chips.total, active: chips.active, clear: chips.clear}}, back ? {scroll: this.top} : {}));
             this.tell(list[this.at] || null);
@@ -934,13 +953,13 @@
             const place = {scroll: this.top, native: true}, go = item => this.hooks.call('open', {to: 'item', id: item.Id, item, origin: state.page === 'schedule' ? 'schedule' : 'wall'}, signal);
             switch (name) {
                 case 'text': {
-                    const before = [state.text, state.sort, model.sortBeforeSearch, model.shown], value = String(args.value ?? '');
+                    const before = [state.text, state.sort, state.direction, state.before, model.shown], value = String(args.value ?? '');
                     this.typing = args.seq === undefined ? null : args.seq;
                     model.typed(value);
                     if (state.page !== 'wall') return draw('');
                     const made = model.compute();
                     // Letters a keyboard has not made a word of yet find nothing: what was found before them stays on show.
-                    if (args.open && value.trim() && !made.list.length) { [state.text, state.sort, model.sortBeforeSearch, model.shown] = before; return {seq: this.seq, barren: true, text: state.text}; }
+                    if (args.open && value.trim() && !made.list.length) { [state.text, state.sort, state.direction, state.before, model.shown] = before; return {seq: this.seq, barren: true, text: state.text}; }
                     return this.view('text', made);
                 }
                 case 'facet': return draw(model.act('facet', args), 'facet');

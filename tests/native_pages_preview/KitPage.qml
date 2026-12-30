@@ -156,7 +156,7 @@ FocusScope {
         }
         Overlay { id: overlay; anchors.fill: parent; z: 10 }
     }
-    property var icons: ["next", "back", "down", "play", "search", "gear", "tune", "bars", "check", "close", "plus", "image", "refresh", "home", "library", "calendar", "heart", "heart-on", "star", "palette", "watch", "video", "audio", "subtitles", "chat", "keyboard", "person", "bell", "desktop", "plugin", "server", "out", "list", "update", "download", "folder", "group", "fullscreen", "windowed", "grid", "rows", "days", "return", "track-video", "track-audio", "track-subtitles", "sort", "tiles", "lines", "hidden", "seen", "dice", "info", "warning", "more"]
+    property var icons: ["next", "back", "down", "play", "search", "gear", "tune", "bars", "check", "close", "plus", "image", "refresh", "home", "library", "calendar", "heart", "heart-on", "star", "palette", "watch", "video", "audio", "subtitles", "chat", "keyboard", "person", "bell", "desktop", "plugin", "server", "out", "list", "update", "download", "folder", "group", "fullscreen", "windowed", "grid", "rows", "days", "return", "track-video", "track-audio", "track-subtitles", "sort", "sort-up", "tiles", "lines", "hidden", "seen", "dice", "info", "warning", "more"]
     function fill(change) {
         const from = turn * 11, all = [];
         for (let at = 0; at < 731; ++at) {

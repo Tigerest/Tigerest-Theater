@@ -105,7 +105,7 @@ test('typing searches at every key, by pinyin too, and offers filters', () => {
     const one = opened();
     one.call('sort', {value: 'score'});
     const pinyin = one.view('text', {value: 'dengta', seq: 7});
-    assert.deepEqual([one.ids(pinyin)[0], pinyin.textSeq, pinyin.reason, pinyin.controls.sort, pinyin.controls.sorts[0], pinyin.controls.text], ['4000', 7, 'text', 'match', ['match', '匹配度'], 'dengta']);
+    assert.deepEqual([one.ids(pinyin)[0], pinyin.textSeq, pinyin.reason, pinyin.controls.sort, pinyin.controls.sorts[0], pinyin.controls.text], ['4000', 7, 'text', 'match', ['match', '匹配度', ''], 'dengta']);
     assert.deepEqual(pinyin.controls.chips, [['text', '搜索：dengta']]);
     const tag = one.view('text', {value: '治愈', seq: 8});
     assert.deepEqual(tag.controls.chips.at(-1), ['suggest', 'tag', '治愈', '标签：治愈']);
@@ -171,9 +171,61 @@ test('orders, both looks, and what is remembered of them on the device', () => {
     assert.deepEqual(one.view('view', {value: 'list'}).groups, quarters.groups, 'the list has the same headings');
     one.call('tagMode', {mode: 'all'});
     one.call('text', {value: 'x', seq: 1});
-    assert.deepEqual(JSON.parse(one.storage['tigerest-wall-prefs']), {'sample|viewer|11': {sort: 'premiere', view: 'list', tagMode: 'all'}}, 'as the web page keeps them; the order of a search is not one of them');
+    assert.deepEqual(JSON.parse(one.storage['tigerest-wall-prefs']), {'sample|viewer|11': {sort: 'premiere', direction: '', view: 'list', tagMode: 'all'}}, 'as the web page keeps them; the order of a search is not one of them');
     const later = page(shows, {storage: one.storage}), controls = of(later.open(), 'view')[0].controls;
     assert.deepEqual([controls.sort, controls.view, controls.tagMode, controls.text], ['premiere', 'list', 'all', '']);
+});
+
+test('the direction of an order: turned round, its own again with another order, and kept with the library', () => {
+    const one = opened(), said = view => [view.controls.sort, view.controls.direction], sort = args => one.view('sort', args), kept = () => JSON.parse(one.storage['tigerest-wall-prefs'])['sample|viewer|11'];
+    assert.deepEqual(said(of(one.first, 'view')[0]), ['recent', 'desc']);
+    assert.deepEqual(of(one.first, 'view')[0].controls.sorts.map(([order, , own]) => [order, own]), [['recent', 'desc'], ['premiere', 'desc'], ['rank', 'asc'], ['score', 'desc'], ['collects', 'desc'], ['played', 'desc'], ['added', 'desc'], ['name', 'asc']]);
+    // 开播时间 from the first quarter on: the headings go the same way.
+    const newest = sort({value: 'premiere'}), oldest = sort({direction: 'asc'});
+    assert.deepEqual([said(newest), said(oldest)], [['premiere', 'desc'], ['premiere', 'asc']]);
+    const dated = view => view.groups.map(group => group[1]).filter(label => label !== '时间不明');
+    assert.deepEqual(dated(oldest), dated(newest).reverse());
+    assert.deepEqual(oldest.groups.map(group => group[0]), oldest.groups.map((group, at) => oldest.groups.slice(0, at).reduce((sum, before) => sum + before[2], 0)));
+    assert.deepEqual([kept().sort, kept().direction], ['premiere', 'asc']);
+    assert.deepEqual(said(sort({direction: 'desc'})), ['premiere', 'desc']);
+    assert.equal(kept().direction, '', 'its own direction is kept as none');
+    // A press on a head of the list: the order's own way first, then round, and round again.
+    assert.deepEqual([sort({value: 'name', turn: true}), sort({value: 'name', turn: true}), sort({value: 'name', turn: true})].map(said), [['name', 'asc'], ['name', 'desc'], ['name', 'asc']]);
+    sort({value: 'name', turn: true});
+    assert.deepEqual(said(sort({value: 'name'})), ['name', 'desc'], 'the order it has already, chosen again, changes nothing');
+    assert.deepEqual(said(sort({value: 'score'})), ['score', 'desc'], 'another order begins in its own direction');
+    const low = sort({direction: 'asc'});
+    // A search goes by how well it matches, which has no direction, and gives both back.
+    const found = one.view('text', {value: 'dengta', seq: 1});
+    assert.deepEqual([said(found), kept().sort, kept().direction], [['match', ''], 'score', 'asc']);
+    assert.deepEqual(said(sort({value: 'match', turn: true})), ['match', '']);
+    assert.deepEqual([kept().sort, kept().direction], ['score', 'asc'], 'a search\'s order is not the library\'s');
+    one.call('view', {value: 'list'});
+    const back = one.view('clearText', {});
+    assert.deepEqual([said(back), back.order], [['score', 'asc'], low.order]);
+    assert.equal(one.call('text', {value: 'qqq', seq: 2, open: true}).out.barren, true);
+    assert.deepEqual(said(one.view('view', {value: 'poster'})), ['score', 'asc'], 'letters that find nothing leave it as it is');
+    // The next visit begins with it.
+    const later = page(shows, {storage: one.storage});
+    assert.deepEqual(said(of(later.open(), 'view')[0]), ['score', 'asc']);
+    // What the storage says is only taken when it is a direction, and not the order's own.
+    for (const [direction, expected] of [['desc', ['score', 'desc']], ['up', ['score', 'desc']], [undefined, ['score', 'desc']]])
+        assert.deepEqual(said(of(page(shows, {storage: {'tigerest-wall-prefs': JSON.stringify({'sample|viewer|11': {sort: 'score', direction, view: 'poster', tagMode: 'one'}})}}).open(), 'view')[0]), expected);
+});
+
+test('a shortcut brings its own order and direction, and gives back the library\'s', () => {
+    const one = opened(), said = view => [view.controls.sort, view.controls.direction], lit = view => view.controls.presets.filter(preset => preset[2]).map(preset => preset[0]);
+    one.call('sort', {value: 'recent'});
+    one.call('sort', {direction: 'asc'});
+    const [key] = of(one.first, 'view')[0].controls.presets.find(([name]) => name === 'quarter');
+    const on = one.view('preset', {key});
+    assert.deepEqual([lit(on), said(on)], [[key], ['recent', 'desc']]);
+    assert.deepEqual(lit(one.view('sort', {direction: 'asc'})), [], 'turned round it is not what the shortcut asks for');
+    assert.deepEqual(lit(one.view('sort', {direction: 'desc'})), [key]);
+    one.call('sort', {direction: 'asc'});
+    one.call('preset', {key});
+    const off = one.view('preset', {key});
+    assert.deepEqual([lit(off), said(off), off.order.length], [[], ['recent', 'asc'], 60]);
 });
 
 test('shortcuts are lit while the wall shows what they ask for', () => {
