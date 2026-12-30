@@ -1,5 +1,6 @@
 #include "AddressWorld.h"
 
+#include <QDateTime>
 #include <QHostAddress>
 #include <QHostInfo>
 #include <QJsonDocument>
@@ -177,7 +178,9 @@ QString SystemAddressWorld::certificateFault(const QList<QSslError>& errors)
   for (const QSslError& error : errors)
   {
     if (error.error() == QSslError::HostNameMismatch) return QStringLiteral("other-name");
-    expired = expired || error.error() == QSslError::CertificateExpired || error.error() == QSslError::CertificateNotYetValid;
+    // macOS says only that it does not trust an expired one.
+    expired = expired || error.error() == QSslError::CertificateExpired || error.error() == QSslError::CertificateNotYetValid
+      || (!error.certificate().isNull() && error.certificate().expiryDate() < QDateTime::currentDateTimeUtc());
   }
   return errors.isEmpty() ? QStringLiteral("valid") : expired ? QStringLiteral("expired") : QStringLiteral("untrusted");
 }
