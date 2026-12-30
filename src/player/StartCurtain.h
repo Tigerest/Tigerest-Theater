@@ -51,6 +51,16 @@ public:
   void setSeen(bool seen);
   // Of the figure on it: 1, less for 简洁, 0 for a figure that stands still beside a spinner that turns.
   void setMovement(double movement);
+  // Of the film mpv shows, "pq" for example: it takes our pictures for ones of that film. Empty when it plays none;
+  // under the black its window still has the last picture then, so that counts when the black is gone.
+  // white: how many nits the pages' white has, for a PQ film.
+  void setTransfer(const QString& transfer, double white = 203);
+  // The first picture of a film is decoded, and will be shown in a moment. When it is of another kind than what the
+  // window shows, she and the words are gone before: for one picture they would glare.
+  void setComing(const QString& transfer);
+  // mpv's option image-subs-hdr-peak, whenever it changes. It is ours while something stands on a PQ film: mpv would
+  // darken our pictures with the film's highlights.
+  void setImagePeak(const QString& peak);
 
   // How far a movement is after `part` of its time; LoadingSign.qml has the same curve.
   static double course(double part);
@@ -85,6 +95,12 @@ private:
   double m_unit = 1;
   bool m_seen = false;
   double m_movement = 1;
+  void lendImagePeak(bool lend);
+
+  QString m_transfer, m_transferTold;
+  double m_white = 203;
+  bool m_changes = false;
+  QString m_peak, m_peakLent;
   double m_titleWidth = 0, m_titleHeight = 0;
   // Of m_figure, for m_figureSide pixels: both pictures of her pair.
   int m_figure = -1, m_figureSide = 0;

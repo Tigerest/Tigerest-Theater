@@ -602,6 +602,7 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "current-tracks/video/dolby-vision-profile", MPV_FORMAT_INT64);
   mpv_observe_property(m_mpv->mpv(), 0, "tone-mapping", MPV_FORMAT_STRING);
   mpv_observe_property(m_mpv->mpv(), 0, "osd-dimensions", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "image-subs-hdr-peak", MPV_FORMAT_STRING);
 #ifdef Q_OS_MAC
   // Where the video is while a page of uosc is open, for the notice of reportDynamicRange().
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/stage/rect", MPV_FORMAT_NODE);
@@ -2176,7 +2177,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #ifdef Q_OS_WIN
           if (source)
             updateRtx();
+          const bool made = m_rtxFilter.contains(QLatin1String("nvidia-true-hdr=yes"));
+#else
+          const bool made = false;
 #endif
+          if (source)
+            m_startCurtain->setComing(made ? QStringLiteral("pq") : m_rangeSource.value(QStringLiteral("gamma")).toString());
         }
 #ifdef Q_OS_WIN
         else if (strcmp(prop->name, "vf") == 0)
@@ -2197,6 +2203,25 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
             m_mpv->setPropertyAsync(QStringLiteral("tone-mapping"), QStringLiteral("clip"));
           }
 #endif
+        }
+        else if (strcmp(prop->name, "video-out-params") == 0)
+        {
+          const QString gamma = prop->format == MPV_FORMAT_NODE
+            ? mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)).toMap().value("gamma").toString() : QString();
+          double white = 203;
+#ifdef Q_OS_WIN
+          if (gamma == QLatin1String("pq") && gamma != m_startTransfer && m_window)
+            m_startWhite = WindowsHdr::forWindow(m_window->winId()).sdrWhite;
+          if (m_startWhite > 0)
+            white = m_startWhite;
+#endif
+          m_startTransfer = gamma;
+          m_startCurtain->setTransfer(gamma, white);
+        }
+        else if (strcmp(prop->name, "image-subs-hdr-peak") == 0)
+        {
+          if (prop->format == MPV_FORMAT_STRING)
+            m_startCurtain->setImagePeak(QString::fromUtf8(*static_cast<char**>(prop->data)));
         }
         else if (strcmp(prop->name, "osd-dimensions") == 0 && prop->format == MPV_FORMAT_NODE)
         {

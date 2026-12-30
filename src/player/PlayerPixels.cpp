@@ -15,9 +15,9 @@ double coded(double light) { return light <= 0.0031308 ? light * 12.92 : 1.055 *
 
 namespace
 {
-double pqCode(double light) // 0-1, 1 being 203 nits
+double pqCode(double light, double white = 203) // 0-1, 1 being so many nits
 {
-  const double k = std::pow(light * 203 / 10000, 0.1593017578125);
+  const double k = std::pow(light * white / 10000, 0.1593017578125);
   return std::pow((0.8359375 + 18.8515625 * k) / (1 + 18.6875 * k), 78.84375);
 }
 } // namespace
@@ -43,17 +43,24 @@ std::array<double, 3> fromPq(const std::array<double, 3>& codes)
 
 namespace
 {
-// BT.2020 PQ of a linear BT.709 colour whose white is 203 nits.
-struct Pq
+// Of BT.2100, for a screen of 1000 nits: white, at 203 nits, has 75 % there.
+double hlgCode(double light)
+{
+  const double scene = std::pow(light * 0.203, 1 / 1.2);
+  return scene <= 1 / 12.0 ? std::sqrt(3 * scene) : 0.17883277 * std::log(12 * scene - 0.28466892) + 0.55991073;
+}
+
+// The BT.2020 codes of a linear BT.709 colour.
+struct Wide
 {
   std::array<float, 256> light;
   std::vector<uchar> code; // by the light in 65536 steps
-  Pq() : code(65536)
+  template <typename Curve> explicit Wide(Curve curve) : code(65536)
   {
     for (int i = 0; i < 256; ++i)
       light[i] = float(linear(i / 255.0));
     for (int i = 0; i < 65536; ++i)
-      code[i] = uchar(std::lround(pqCode(i / 65535.0) * 255));
+      code[i] = uchar(std::lround(curve(i / 65535.0) * 255));
   }
   QRgb convert(QRgb pixel) const
   {
@@ -90,7 +97,7 @@ QImage cover(const QImage& image, int width, int height)
 // One tile into the strip. Format_RGB32 is in memory what mpv calls bgra, alpha 255.
 void draw(const QImage& tile, QByteArray& strip, int stride, int left, bool pq, double strength)
 {
-  static const Pq table;
+  static const Wide table([](double light) { return pqCode(light); });
   std::array<uchar, 256> level;
   for (int i = 0; i < 256; ++i)
     level[i] = uchar(i * strength);
@@ -104,6 +111,23 @@ void draw(const QImage& tile, QByteArray& strip, int stride, int left, bool pq, 
       to[x] = (pq ? table.convert(pixel) : pixel) | 0xff000000u;
     }
   }
+}
+
+QImage over(const QImage& picture, const QString& transfer, double white)
+{
+  const bool hlg = transfer == QLatin1String("hlg");
+  if (picture.isNull() || (!hlg && transfer != QLatin1String("pq")))
+    return picture;
+  const Wide table([&](double light) { return hlg ? hlgCode(light) : pqCode(light, white); });
+  QImage out = picture.convertToFormat(QImage::Format_ARGB32);
+  for (int y = 0; y < out.height(); ++y)
+  {
+    auto* line = reinterpret_cast<QRgb*>(out.scanLine(y));
+    for (int x = 0; x < out.width(); ++x)
+      if (const int alpha = qAlpha(line[x]))
+        line[x] = (table.convert(line[x]) & 0xffffffu) | uint(alpha) << 24;
+  }
+  return out.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 bool write(const QString& path, const QByteArray& bytes)

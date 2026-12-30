@@ -1,4 +1,5 @@
 #include "StartCurtain.h"
+#include "PlayerPixels.h"
 #include "WaitWords.h"
 #include "WaitingFigure.h"
 
@@ -142,9 +143,55 @@ void StartCurtain::setMovement(double movement)
   m_movement = movement;
 }
 
+// What mpv does with our pictures: it leaves them as they are, or reads them as PQ or HLG.
+static QString kind(const QString& transfer)
+{
+  return transfer == QLatin1String("pq") || transfer == QLatin1String("hlg") ? transfer : QString();
+}
+
+void StartCurtain::setTransfer(const QString& transfer, double white)
+{
+  m_transferTold = transfer;
+  if (transfer.isEmpty() && m_phase != Phase::Gone)
+    return;
+  if (std::exchange(m_changes, false))
+    m_signSince.start();
+  if (kind(transfer) == m_transfer && (white == m_white || m_transfer != QLatin1String("pq")))
+    return;
+  m_transfer = kind(transfer);
+  m_white = white;
+  m_wordsPicture = {};
+  m_figure = -1;
+  step();
+}
+
+void StartCurtain::setComing(const QString& transfer)
+{
+  if (transfer.isEmpty() || kind(transfer) == m_transfer || m_phase == Phase::Gone)
+    return;
+  m_changes = true;
+  step();
+}
+
+void StartCurtain::setImagePeak(const QString& peak)
+{
+  // Ours, or that of the player's own pages (TigerestStage.lua), which put it back themselves.
+  if (peak != m_peakLent && (m_peak.isEmpty() || peak != QLatin1String("sdr")))
+    m_peak = peak;
+}
+
+void StartCurtain::lendImagePeak(bool lend)
+{
+  const QString peak = lend ? QString::number(qRound(m_white)) : QString();
+  if (peak == m_peakLent || m_peak.isEmpty())
+    return;
+  m_peakLent = peak;
+  emit draw({QStringLiteral("set"), QStringLiteral("image-subs-hdr-peak"), lend ? peak : m_peak}, {});
+}
+
 double StartCurtain::signStrength() const
 {
-  if (m_said.title.isEmpty() || m_window.isEmpty())
+  if (m_said.title.isEmpty() || m_window.isEmpty() || m_changes)
     return 0;
   const double here = qMin(1.0, double(m_signSince.elapsed()) / SignMs);
   return m_phase == Phase::Opening ? qMax(0.0, here - double(m_since.elapsed()) / SignMs) : here;
@@ -162,6 +209,9 @@ void StartCurtain::step()
   {
     m_step.stop();
     m_said = {};
+    m_transfer = kind(m_transferTold);
+    m_changes = false;
+    lendImagePeak(false);
     m_wordsPicture = {};
     m_figure = -1;
     m_figurePictures = {};
@@ -171,6 +221,7 @@ void StartCurtain::step()
         remove(id);
     return;
   }
+  lendImagePeak(m_transfer == QLatin1String("pq"));
   drawBlack();
   drawWords();
   drawFigure();
@@ -241,7 +292,7 @@ void StartCurtain::drawWords()
         m_titleWidth = drawn.width(), m_titleHeight = y;
     }
     painter.end();
-    m_wordsPicture = m_wordsPicture.copy(0, 0, m_wordsPicture.width(), qMin(m_wordsPicture.height(), int(std::ceil(y))));
+    m_wordsPicture = PlayerPixels::over(m_wordsPicture.copy(0, 0, m_wordsPicture.width(), qMin(m_wordsPicture.height(), int(std::ceil(y)))), m_transfer, m_white);
   }
   m_words = strength;
   QImage picture = m_wordsPicture;
@@ -268,7 +319,7 @@ int StartCurtain::figureSide()
     m_figure = m_said.opening;
     m_figureSide = side;
     for (int i = 0; i < 2; ++i)
-      m_figurePictures[size_t(i)] = WaitingFigure::picture(m_figure, i == 1, side);
+      m_figurePictures[size_t(i)] = PlayerPixels::over(WaitingFigure::picture(m_figure, i == 1, side), m_transfer, m_white);
   }
   return m_figurePictures[0].isNull() || m_figurePictures[1].isNull() ? 0 : side;
 }
@@ -319,7 +370,9 @@ void StartCurtain::drawFigure()
     {
       painter.setRenderHint(QPainter::Antialiasing);
       painter.setPen(Qt::NoPen);
-      painter.setBrush(Qt::white);
+      QImage white(1, 1, QImage::Format_ARGB32_Premultiplied);
+      white.fill(Qt::white);
+      painter.setBrush(PlayerPixels::over(white, m_transfer, m_white).pixelColor(0, 0));
       painter.translate(middle);
       // The page's spinner turns by the same clock.
       painter.rotate(double(now % 900) / 900 * 360);

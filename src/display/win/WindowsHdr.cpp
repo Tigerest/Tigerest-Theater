@@ -77,6 +77,10 @@ WindowsHdr::Display describe(const DISPLAYCONFIG_PATH_INFO& path)
     display.bitsPerColor = int(color.bitsPerColorChannel);
     display.colorEncoding = encodingName(color.colorEncoding);
   }
+  auto white = request<DISPLAYCONFIG_SDR_WHITE_LEVEL>(DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
+                                                      path.targetInfo.adapterId, path.targetInfo.id);
+  if (display.enabled && DisplayConfigGetDeviceInfo(&white.header) == ERROR_SUCCESS)
+    display.sdrWhite = white.SDRWhiteLevel * 80 / 1000.0;
   return display;
 }
 

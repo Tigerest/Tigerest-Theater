@@ -817,6 +817,8 @@ private:
   bool m_startBlack = false;
   bool m_startDark = false;           // the film before it left the pages black
   bool m_startStill = false, m_startCalm = false;
+  QString m_startTransfer;
+  double m_startWhite = 0;
   double m_startUnit = 1;
   bool m_pictureOut = false;          // of the file that plays the first picture is there
   QElapsedTimer m_startBlackSince;
