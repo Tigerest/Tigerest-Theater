@@ -991,7 +991,13 @@ final class TVAppModel: ObservableObject {
 
     func play(_ item: JSONValue, resume shouldResume: Bool, playbackGeneration: UUID? = nil) async {
         let id = beginRequest()
-        defer { if requestID == id { busy = false } }
+        // Black falls now, not when the server has answered. Going back before
+        // that takes the request back.
+        let expected = player.expect { [weak self] in
+            guard let self, self.requestID == id else { return }
+            self.invalidateRequest()
+        }
+        defer { player.endExpecting(expected); if requestID == id { busy = false } }
         retryAction = .playback(item, shouldResume)
         if fixtureActive {
             do {
@@ -1008,6 +1014,11 @@ final class TVAppModel: ObservableObject {
                 }
                 guard let url, (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                     throw TVError.message("未找到本地测试视频，请检查隔离测试资源。")
+                }
+                // A server that takes its time, for the tests of the wait.
+                if let wait = Self.launchValue("--tv-fixture-wait").flatMap(Double.init) {
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard isCurrent(id) else { return }
                 }
                 let fixtureSession = EmbySession(serverURL: "http://127.0.0.1:9", userID: "tv-fixture",
                                                  accessToken: "tv-fixture", deviceID: "tv-fixture")

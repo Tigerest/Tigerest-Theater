@@ -43,7 +43,7 @@ def generate(fixture_media=None):
                        for path in sorted(web.rglob('*')) if path.is_file() and path.name != 'manifest.json'}}
     (web/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     files=[];sources=[]
-    shared=[ROOT/'App/Playback/MPVEngine.swift', ROOT/'App/ServerPresets.swift']
+    shared=[ROOT/'App/Playback/MPVEngine.swift', ROOT/'App/Playback/StartCurtainView.swift', ROOT/'App/ServerPresets.swift']
     shared += [ROOT/'App/Danmaku'/name for name in ['DanmakuHost.swift','DanmakuRepository.swift','DanmakuOverlay.swift']]
     # Keep Xcode's paths, sorting and object IDs identical on both build hosts.
     for path in sorted((ROOT/'TV').glob('*.swift'),key=lambda p:p.name) + shared:

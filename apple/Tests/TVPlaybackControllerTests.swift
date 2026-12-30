@@ -71,6 +71,130 @@ import AppleCore
         XCTAssertEqual(engine.commands.filter { $0.first == "seek" }, [["seek", "35.0", "absolute+exact"]])
     }
 
+    private func playEpisode(_ player: TVPlaybackController, from start: Double = 0) throws -> MPVEngine {
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        let media = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object(["Type": .string("Episode")]),
+                                 mediaSourceID: "source", playSessionID: "session", startSeconds: start)
+        try player.play(media, client: EmbyClient(session: session))
+        return try XCTUnwrap(player.engine)
+    }
+
+    func testAFilmStartsInBlackAndSaysAllTheWhileWhatIsWaitedFor() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"]), begin = ProcessInfo.processInfo.systemUptime
+        XCTAssertFalse(player.curtain.shown)
+        let id = player.expect {}
+        XCTAssertTrue(player.curtain.black, "Black falls before the server has answered")
+        XCTAssertFalse(player.active)
+        XCTAssertEqual(player.waiting?.text, "正在加载")
+        player.tick(now: begin + 5)
+        XCTAssertEqual(player.waiting?.note, "正在等服务器回应")
+        let engine = try playEpisode(player, from: 754)
+        player.endExpecting(id)
+        XCTAssertTrue(player.curtain.black, "The film has begun: what was expected has nothing to end any more")
+        engine.properties["cache-speed"] = .number(12_340_000)
+        player.tick(now: begin + 10); player.tick(now: begin + 11.2)
+        XCTAssertEqual(player.waiting, .init(text: "12.3 MB/s", note: "正在等服务器送来影片的开头"))
+        engine.properties["time-pos"] = .string("0"); engine.properties["track-list"] = .array([.object(["type": .string("video"), "id": .number(1)])])
+        engine.pendingEvents = [.loaded]; player.tick(now: begin + 12)
+        XCTAssertEqual(player.waiting?.note, "正在跳到上次看到的 12:34")
+        engine.properties["time-pos"] = .string("754"); player.tick(now: begin + 13)
+        XCTAssertEqual(player.waiting?.note, "影片已经打开，正在等服务器送来画面的数据", "Without data it is not the decoder")
+        engine.properties["demuxer-cache-duration"] = .number(8); player.tick(now: begin + 14)
+        XCTAssertEqual(player.waiting?.note, "影片已经打开，正在等第一个画面")
+        XCTAssertTrue(player.curtain.black)
+        engine.pendingEvents = [.restarted]; player.tick(now: begin + 15)
+        XCTAssertEqual(player.curtain.stage, .film)
+        XCTAssertNil(player.waiting)
+        player.stop()
+        XCTAssertEqual(player.curtain.stage, .leaving)
+    }
+
+    func testBlackNeverOutlivesTheStart() async throws {
+        // A clock that runs is as good as the player's word for the first picture.
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        var engine = try playEpisode(player)
+        engine.properties["track-list"] = .array([.object(["type": .string("video"), "id": .number(1)])])
+        engine.properties["time-pos"] = .string("0"); engine.pendingEvents = [.loaded]; player.tick(now: 100)
+        XCTAssertTrue(player.curtain.black)
+        engine.properties["time-pos"] = .string("0.2"); player.tick(now: 100.2)
+        XCTAssertEqual(player.curtain.stage, .film)
+        // Sound alone has no picture to wait for.
+        engine = try playEpisode(player)
+        XCTAssertTrue(player.curtain.black && player.curtain.film, "The next one falls over the one before")
+        engine.properties["track-list"] = .array([.object(["type": .string("audio"), "id": .number(1)])])
+        engine.properties["time-pos"] = .string("0"); engine.pendingEvents = [.loaded]; player.tick()
+        XCTAssertEqual(player.curtain.stage, .film)
+        // A film that fails, one the viewer leaves and an answer that is no film: the page comes back each time.
+        engine = try playEpisode(player); engine.pendingEvents = [.failed]; player.tick()
+        XCTAssertEqual(player.curtain.stage, .leaving); XCTAssertNotNil(player.error)
+        try await Task.sleep(for: .milliseconds(350)); XCTAssertFalse(player.curtain.shown)
+        var cancelled = 0
+        _ = player.expect { cancelled += 1 }; player.leave()
+        XCTAssertEqual(cancelled, 1); XCTAssertEqual(player.curtain.stage, .leaving)
+        let id = player.expect { cancelled += 1 }
+        XCTAssertTrue(player.curtain.black, "Asked for again while the page was coming back")
+        try await Task.sleep(for: .milliseconds(350)); XCTAssertTrue(player.curtain.black)
+        player.endExpecting(id); XCTAssertEqual(player.curtain.stage, .leaving); XCTAssertEqual(cancelled, 1)
+        try await Task.sleep(for: .milliseconds(350)); XCTAssertFalse(player.curtain.shown)
+        // The app goes to the background.
+        _ = player.expect { cancelled += 1 }; player.stop(); XCTAssertEqual(cancelled, 2)
+        try await Task.sleep(for: .milliseconds(350)); XCTAssertFalse(player.curtain.shown)
+    }
+
+    func testAnEpisodeTakenBackLetsTheOneBeforeGoOn() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let engine = try playEpisode(player); defer { player.stop() }
+        engine.properties["time-pos"] = .string("9"); engine.pendingEvents = [.loaded, .restarted]; player.tick()
+        XCTAssertEqual(player.curtain.stage, .film)
+        var cancelled = 0
+        _ = player.expect { cancelled += 1 }
+        XCTAssertEqual(engine.string("pause"), "yes"); XCTAssertTrue(player.curtain.black)
+        player.leave()
+        XCTAssertEqual(cancelled, 1); XCTAssertEqual(engine.string("pause"), "no")
+        XCTAssertTrue(player.active); XCTAssertEqual(player.curtain.stage, .film)
+        // One that had been paused stays so.
+        engine.properties["pause"] = .bool(true); player.tick()
+        let id = player.expect {}; engine.properties["pause"] = .string("yes"); player.endExpecting(id)
+        XCTAssertEqual(engine.string("pause"), "yes"); XCTAssertTrue(player.active)
+    }
+
+    func testWaitingInTheMiddleOfAFilmIsSaidWithoutBlack() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let engine = try playEpisode(player); defer { player.stop() }
+        engine.properties["time-pos"] = .string("9"); engine.pendingEvents = [.loaded, .restarted]; player.tick(now: 10)
+        engine.properties["paused-for-cache"] = .bool(true); engine.properties["cache-buffering-state"] = .number(30)
+        player.tick(now: 10.2); XCTAssertNil(player.waiting, "A moment is nothing to speak of")
+        player.tick(now: 10.8); XCTAssertEqual(player.waiting?.text, "正在缓冲… 30%")
+        player.tick(now: 15); XCTAssertEqual(player.waiting?.note, "影片的数据来得比播放慢")
+        engine.properties["paused-for-cache"] = .bool(false); engine.properties["time-pos"] = .string("9.2"); player.tick(now: 15.2)
+        XCTAssertNil(player.waiting)
+        // The picture stands still and the player says nothing of it.
+        player.tick(now: 16.8); player.tick(now: 17.4); XCTAssertEqual(player.waiting?.text, "正在缓冲…")
+        engine.properties["pause"] = .bool(true); player.tick(now: 17.6); XCTAssertNil(player.waiting)
+        engine.properties["pause"] = .bool(false); engine.properties["seeking"] = .bool(true)
+        player.tick(now: 18); player.tick(now: 18.6); XCTAssertEqual(player.waiting?.text, "正在跳转…")
+        XCTAssertEqual(player.curtain.stage, .film)
+    }
+
+    func testASlowOrFailedSubtitleFileIsSaidOverThePicture() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")
+        let subtitle = EmbySubtitleTrack(index: 5, externalURL: URL(string: "https://fixture.example/5.srt"), title: "外挂", isExternal: true)
+        let media = EmbyPlayback(url: URL(fileURLWithPath: "/tmp/fixture.mp4"), headers: [:], item: .object([:]), mediaSourceID: "source",
+                                 playSessionID: "session", startSeconds: 0, subtitleTracks: [subtitle], defaultSubtitleStreamIndex: 5)
+        try player.play(media, client: EmbyClient(session: session)); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine), begin = ProcessInfo.processInfo.systemUptime
+        engine.properties["time-pos"] = .string("1"); engine.pendingEvents = [.loaded, .restarted]; player.tick(now: begin)
+        XCTAssertEqual(player.curtain.stage, .film, "The film does not wait for it")
+        for (after, said) in [(0.2, nil), (1.0, nil), (2.4, "正在载入字幕…"), (9, "正在载入字幕…")] as [(Double, String?)] {
+            engine.properties["time-pos"] = .string(String(1 + after)); player.tick(now: begin + after)
+            XCTAssertEqual(player.message, said, "after \(after)")
+        }
+        // The controller's own clock ends the wait; here the server refuses.
+        engine.failCommands = ["sub-add"]; player.subtitles.select(nil); player.subtitles.select(player.subtitles.options.first)
+        player.subtitles.select(nil); player.tick(now: begin + 10); XCTAssertNil(player.message)
+    }
+
     /// Whoever leaves a video before the jump to where it was left has happened finds that place again.
     func testLeavingBeforeTheResumeSeekKeepsThePlace() throws {
         let session = EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")

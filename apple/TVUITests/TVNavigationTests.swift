@@ -253,6 +253,29 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(clockSeconds(resumeClock), positionBeforeExit)
     }
 
+    /// From pressing play the screen is black with a sign on it; the film comes out of it, and so does the page for who goes back.
+    func testAFilmStartsInBlackAndTheViewerCanAlwaysLeave() throws {
+        let app = launchFixture(media: true, wait: 6)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        let sign = app.descendants(matching: .any)["player.waiting"]
+        XCTAssertTrue(sign.waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertEqual(sign.label, "正在加载")
+        XCTAssertFalse(app.buttons["tv.player.pause"].exists, "Nothing but the sign stands on the black")
+        capture("start-black")
+        expect("After some seconds it says what it waits for", timeout: 6) { sign.label.contains("正在等服务器回应") }
+        capture("start-black-note")
+        XCUIRemote.shared.press(.menu)
+        expect("The page comes back") { !sign.exists && app.buttons["tv.play"].hasFocus }
+        capture("start-left")
+        try select("tv.play", in: app)
+        XCTAssertTrue(app.buttons["tv.player.pause"].waitForExistence(timeout: 15))
+        expect("The sign is gone with the first picture") { !sign.exists }
+        expect("The film runs", timeout: 10) { self.position(in: app) >= 1 }
+        capture("start-film")
+    }
+
     func testFixtureLogoutExposesBothServerChoices() throws {
         let app = launchFixture()
         try select("tv.logout", in: app)
@@ -456,14 +479,19 @@ final class TVNavigationTests: XCTestCase {
     }
     #endif
 
-    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false) -> XCUIApplication {
+    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false, wait: Int = 0) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--tv-fixture"] + (media ? ["--tv-fixture-media", "bundled"] : []) + (probe ? ["--tv-playback-probe"] : [])
         if intro { app.launchArguments.append("--tv-fixture-intro") }
+        if wait > 0 { app.launchArguments += ["--tv-fixture-wait", String(wait)] }
         app.launch()
         XCTAssertTrue(app.buttons["tv.library.fixture.movies"].waitForExistence(timeout: 15))
         return app
+    }
+
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
 
     /// Exercise the focus engine and remote, including scrolling to offscreen rows.
