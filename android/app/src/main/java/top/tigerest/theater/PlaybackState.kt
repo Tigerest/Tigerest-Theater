@@ -5,6 +5,8 @@ class PlaybackState {
     private var waitingForCache = false
     // A paused video has no buffering to show, but a jump asked for while paused still has its picture to come.
     private var waitingForSeek = false
+    /** A jump has not brought its picture yet, for longer than most take. */
+    val jumping: Boolean get() = active && waitingForSeek
     val loading: Boolean get() = active && (opening || waitingForSeek || waitingForCache && !paused)
     fun ready(generation: Long) { if (generation == this.generation && active) opening = false }
     fun buffering(generation: Long, waiting: Boolean) { if (generation == this.generation && active) waitingForCache = waiting }

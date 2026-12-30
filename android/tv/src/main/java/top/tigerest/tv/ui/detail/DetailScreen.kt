@@ -34,6 +34,8 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
     /** What a series or season goes on with. */
     private var next: NextEpisode.Choice? = null
     private var nextPending = false
+    /** OK was pressed before the episode was known. */
+    private var playWhenKnown = false
     /** The server has answered; before that the page has only what the list knew. */
     private var complete = false
     private var problem: String? = null
@@ -113,7 +115,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
     /** Makes this the page of [next]. */
     private fun show(next: JSONObject) {
         reading?.cancel(); quiet?.cancel(); similarJob?.cancel(); panel?.close(); panel = null; comments.removeAllViews(); comments.visible(false); talk.visible(false)
-        item = marks.settled(next); details = MediaDetails(item); this.next = null; nextPending = container; complete = false; problem = null; versionId = null; beforePlaying = null; playedHere.clear()
+        item = marks.settled(next); details = MediaDetails(item); this.next = null; nextPending = container; playWhenKnown = false; complete = false; problem = null; versionId = null; beforePlaying = null; playedHere.clear()
         similar.submit(emptyList()); similarPart.visible(false)
         bind(); load()
     }
@@ -278,6 +280,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         restart.text = if (follow != null) "从头播放本集" else "从头播放"
         if (text != null) main.text = text
         showButton(main, text != null); showButton(restart, again)
+        if (playWhenKnown && !nextPending) { playWhenKnown = false; if (view.isShown && main.isFocused && (next != null || episodes.items.isNotEmpty())) playMain() }
     }
     /** Shows or hides a button; one that goes hands the focus on. */
     private fun showButton(button: View, on: Boolean) {
@@ -319,16 +322,20 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
             follow != null -> play(follow, resume = true)
             !container -> play(item, resume = true)
             next != null -> play(next!!.episode, resume = true)
-            !nextPending -> replay()
+            nextPending -> { playWhenKnown = true; host.notice("正在读取看到哪一集，读到后自动播放") }
+            else -> replay()
         }
     }
     /** From the first episode on; of a series that is the first season's, wherever the rail is. */
+    private var replaying = false
     private fun replay() {
         val client = model.client.value ?: return
         val season = if (type == "Season") item else Seasons.first(episodes.seasons) ?: return
+        if (replaying) return
+        replaying = true; val sign = scope.launch { kotlinx.coroutines.delay(400); host.notice("正在打开第一集…") }
         scope.launch {
             val first = episodes.window?.takeIf { episodes.season == season.itemId && it.start == 0 }?.items?.firstOrNull()
-                ?: try { EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull() } catch (error: ServerException) { host.notice(error.message.orEmpty()); null }
+                ?: try { EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull() } catch (error: ServerException) { host.notice(error.message.orEmpty()); null } finally { sign.cancel(); replaying = false }
             if (first != null && view.isShown) play(first, resume = false)
         }
     }

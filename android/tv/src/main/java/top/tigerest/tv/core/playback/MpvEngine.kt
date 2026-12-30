@@ -37,7 +37,9 @@ class MpvEngine(private val player: PlaybackController, private val settings: Se
         MPVLib.setPropertyString("demuxer-max-bytes", "${cache.ahead}"); MPVLib.setPropertyString("demuxer-max-back-bytes", "${cache.behind}")
         ask("setAudioDelay", audioDelay)
     }
-    override fun stop(source: String) { if (player.state.active) player.dispatch("stop", JSONArray(), source) }
+    /** Before the player lets go of the film: what it can still say of it. */
+    var leaving: () -> Unit = {}
+    override fun stop(source: String) { leaving(); if (player.state.active) player.dispatch("stop", JSONArray(), source) }
     override fun pause(on: Boolean) { ask(if (on) "pause" else "play") }
     override fun seek(seconds: Double) { ask("seekTo", seconds * 1000) }
     override fun speed(rate: Double) { ask("setPlaybackRate", rate * 1000) }

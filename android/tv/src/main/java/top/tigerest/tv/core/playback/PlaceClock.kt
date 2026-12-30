@@ -46,6 +46,7 @@ class Watchdog {
             else -> null
         }
     }
+    fun still(now: Long) = now - changedAt
     /** A jump: what comes now is a new wait. */
     fun restart(now: Long) { changedAt = now; place = -1.0 }
     companion object {

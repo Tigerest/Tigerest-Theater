@@ -40,6 +40,8 @@ class CommunityClient(
 ) {
     // Without redirects: one would carry the sign-in to wherever the answer points.
     private val http = http.newBuilder().readTimeout(15, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+    /** For a megabyte of log over a slow line. */
+    private val slow by lazy { this.http.newBuilder().writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build() }
     private val serverId = session.serverId.orEmpty()
     private var caps = JSONObject()
     private var capsUntil = 0L
@@ -136,6 +138,15 @@ class CommunityClient(
     suspend fun block(authorId: String) { request("/me/blocks/${identifier(authorId)}", "PUT", channel = CommunityChannel.PUBLIC) }
     suspend fun unblock(authorId: String) { request("/me/blocks/${identifier(authorId)}", "DELETE", channel = CommunityChannel.PUBLIC) }
     suspend fun blocks(cursor: String? = null): JSONObject = request("/me/blocks" + pageQuery(cursor, 20), channel = CommunityChannel.PUBLIC)
+
+    // Reports of trouble. They go to the people who run the known server, with its own sign-in; the public accounts have none.
+
+    /** [body]: itemId, category, description, context and the clientRequestId that stays the same for every attempt. */
+    suspend fun report(body: JSONObject): JSONObject = request("/reports", "POST", body, channel = CommunityChannel.PRIVATE)
+    /** The diagnostics log for the viewer's own report; it can be there once only. */
+    suspend fun attachLog(reportId: String, log: JSONObject) { request("/reports/${identifier(reportId)}/diagnostics", "PUT", log, channel = CommunityChannel.PRIVATE) }
+    /** The viewer's own reports, the newest first, with what was answered. */
+    suspend fun ownReports(cursor: String? = null): JSONObject = request("/me/reports" + pageQuery(cursor, 20) + "&status=all", channel = CommunityChannel.PRIVATE)
 
     /** Deletes the comment identity only; the Emby account is untouched. */
     suspend fun deleteAccount(password: String?) {
@@ -247,14 +258,17 @@ class CommunityClient(
         val generation = epoch; val text = body?.toString().orEmpty()
         // The last gate before the network, the one the phone's page has as well: which paths there are, which headers may
         // go with them, and that the token of a server the service does not know is in none of them.
-        val shape = JSONObject().put("path", path).put("method", method).put("body", text)
+        // It knows no text as long as a log: that one has its own measure.
+        val log = known && method == "PUT" && path.endsWith("/diagnostics")
+        if (log && text.length > MAX_LOG) throw CommunityException("DIAGNOSTICS_TOO_LARGE", 413)
+        val shape = JSONObject().put("path", path).put("method", method).put("body", if (log) "" else text)
         if (!CommunityBridgePolicy.allowed(if (known) shape else shape.put("headers", JSONObject(headers)), trustedId)) throw CommunityException("INVALID_REQUEST")
         val request = Request.Builder().url((if (known) "$privateOrigin/community/v1" else "$publicOrigin/community/v2") + path).header("Accept", "application/json")
         for ((name, value) in clientHeaders + headers) request.header(name, value)
         request.method(method, if (method == "GET" || method == "DELETE") null else once(text))
         return try {
             withContext(Dispatchers.IO) {
-                http.newCall(request.build()).await().use { response ->
+                (if (log) slow else http).newCall(request.build()).await().use { response ->
                     val bytes = response.body?.byteStream()?.readAtMost(MAX_ANSWER + 1) ?: ByteArray(0)
                     if (response.isRedirect || bytes.size > MAX_ANSWER) throw CommunityException("NETWORK_UNAVAILABLE")
                     val value = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
@@ -272,6 +286,8 @@ class CommunityClient(
         const val MAX_TEXT = 2000
         private const val MAX_ANSWER = 2_097_152
         private const val MAX_TERMS = 262_144
+        /** The log has a megabyte at most; written as JSON it takes more. */
+        private const val MAX_LOG = 4_194_304
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val ID = Regex("[A-Za-z0-9_-]{1,128}")
         private val TMDB = Regex("[1-9][0-9]{0,17}")

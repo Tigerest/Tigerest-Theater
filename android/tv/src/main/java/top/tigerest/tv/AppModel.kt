@@ -62,7 +62,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Made at the first playback: mpv costs a tenth of a second and some twenty megabytes. */
     val player: PlaybackController by lazy { playerMade = true; PlaybackController(app, settings) }
     val danmaku: DanmakuRepository by lazy { danmakuMade = true; DanmakuRepository(app, settings).also { it.atHome = { serviceOrigin == SharedDanmakuMapping.LAN_ORIGIN } } }
-    private var playerMade = false
+    var playerMade = false; private set
     private var danmakuMade = false
 
     var servers: ServerHistory = ServerHistory.parse(secure.read(SERVERS)); private set
@@ -83,9 +83,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Test builds only: signs in to tests/tv_server.py, and sends the danmaku, the comments and the metadata there as well. */
     fun openFixture(address: String) {
         check(BuildConfig.FIXTURE && android.net.Uri.parse(address).host == "127.0.0.1")
-        fixture = address.trimEnd('/')
+        // …?server=<id>: the server is one the comments and the reports know.
+        val server = android.net.Uri.parse(address).getQueryParameter("server") ?: "fixture1"
+        fixture = address.substringBefore('?').trimEnd('/')
         settings.set("danmaku", "apiServer", fixture!!)
-        signIn(Session("$fixture/", "u1", "fixture-token", prefs.deviceId, "fixture1", userName = "河"), "custom", "测试影院")
+        signIn(Session("$fixture/", "u1", "fixture-token", prefs.deviceId, server, userName = "河"), "custom", "测试影院")
     }
 
     init {

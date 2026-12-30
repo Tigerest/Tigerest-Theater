@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 class PlayerPanels(
     private val panel: SidePanel, private val driver: PlayerDriver, private val engine: MpvEngine, private val server: PlaybackApi, private val settings: SettingsStore,
     private val danmaku: DanmakuRepository, private val display: DisplayMatch, private val scope: CoroutineScope, private val say: (String) -> Unit,
+    private val report: () -> PanelPage,
 ) {
     /** What the picture is and becomes, by the player's word; for 信息. */
     var range = ""
@@ -31,7 +32,7 @@ class PlayerPanels(
 
     fun page(control: Control): PanelPage? = when (control) {
         Control.EPISODES -> episodes(); Control.SUBTITLES -> subtitles(); Control.AUDIO -> audio(); Control.DANMAKU -> danmaku(); Control.SPEED -> speed()
-        Control.CHAPTERS -> chapters(); Control.PICTURE -> picture(); Control.INFO -> info(); Control.PLAY, Control.PREVIOUS, Control.NEXT -> null
+        Control.CHAPTERS -> chapters(); Control.PICTURE -> picture(); Control.INFO -> info(); Control.REPORT -> report(); Control.PLAY, Control.PREVIOUS, Control.NEXT -> null
     }
 
     // Settings with a list of values, as the settings page names them

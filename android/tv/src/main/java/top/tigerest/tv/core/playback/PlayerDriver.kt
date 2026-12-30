@@ -178,6 +178,8 @@ class PlayerDriver(
 
     // Controls
 
+    /** For how long the film has not moved although nobody paused it. */
+    fun still(now: Long): Long = if (film?.let { it.open && !it.paused } == true) watchdog.still(now) else 0
     val paused: Boolean get() = film?.paused ?: (stage as? Stage.Opening)?.play?.not() ?: true
     /** The server is asked, or the file is being opened. */
     val opening: Boolean get() = stage is Stage.Opening || film?.open == false

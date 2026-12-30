@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.StateListDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -28,8 +30,11 @@ class Row(
     /** LEFT and RIGHT change the value: the direction, and whether the key has been held for a while. */
     val step: ((Int, Boolean) -> Unit)? = null,
     val typed: ((String) -> Unit)? = null, val click: (() -> Unit)? = null,
+    /** For a FIELD: every change, so that nothing is lost of what was not confirmed on the keyboard. */
+    val edited: ((String) -> Unit)? = null,
 ) {
-    enum class Kind { LINE, HEAD, TEXT, BUSY, FIELD }
+    /** READ: a paragraph to read, which can have the focus so that a long text scrolls. */
+    enum class Kind { LINE, HEAD, TEXT, BUSY, FIELD, READ }
     fun looksLike(other: Row) = title == other.title && note == other.note && value == other.value && mark == other.mark && kind == other.kind && (step == null) == (other.step == null)
 }
 /** What a panel shows. [rows] is asked again at every refresh; [start] is the line that has the focus first. */
@@ -111,6 +116,10 @@ class SidePanel(context: Context, private val onClosed: () -> Unit) : FrameLayou
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) = object : RecyclerView.ViewHolder(when (Row.Kind.entries[type]) {
             Row.Kind.HEAD -> context.label(size = 13, color = Look.MUTED, bold = true).apply { setPadding(dp(12), dp(16), dp(12), dp(6)) }
             Row.Kind.TEXT -> context.label(size = 13, color = Look.MUTED, lines = 12).apply { setPadding(dp(12), dp(8), dp(12), dp(8)) }
+            Row.Kind.READ -> context.label(size = 14, lines = Int.MAX_VALUE).apply {
+                setPadding(dp(12), dp(9), dp(12), dp(9)); setLineSpacing(0f, 1.3f); isFocusable = true; defaultFocusHighlightEnabled = false; ellipsize = null
+                background = StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), round(Look.RAISED, dp(8).toFloat())); addState(intArrayOf(), round(Color.TRANSPARENT, 0f)) }
+            }
             Row.Kind.BUSY -> BusyRow(context)
             Row.Kind.FIELD -> context.field("", InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEARCH).apply {
                 background = StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), round(Look.GROUND, dp(8).toFloat(), dp(2), Look.accent)); addState(intArrayOf(), round(Look.RAISED, dp(8).toFloat())) }
@@ -125,7 +134,13 @@ class SidePanel(context: Context, private val onClosed: () -> Unit) : FrameLayou
                 is PanelRow -> view.show(row, { now()?.click?.invoke() }, { direction, held -> now()?.step?.invoke(direction, held) })
                 is BusyRow -> view.text.text = row.title
                 is EditText -> {
-                    view.hint = row.note; if (view.text.toString() != row.title) view.setText(row.title); view.setSelection(view.text.length)
+                    (view.tag as? TextWatcher)?.let(view::removeTextChangedListener)
+                    view.hint = row.note; if (view.text.toString() != row.title) { view.setText(row.title); view.setSelection(view.text.length) }
+                    view.tag = row.edited?.let { edited -> object : TextWatcher {
+                        override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(text: Editable) = edited(text.toString())
+                    }.also(view::addTextChangedListener) }
                     view.setOnEditorActionListener { _, _, event -> if (event == null || event.action == KeyEvent.ACTION_DOWN) {
                         hideKeyboard(); now()?.typed?.invoke(view.text.toString())
                         // On to the answers.
