@@ -289,7 +289,8 @@ FocusScope {
     }
     // What stands first in each order: ascending, descending.
     readonly property var ways: ({recent: ["旧的在前", "新的在前"], premiere: ["旧的在前", "新的在前"], rank: ["名次高的在前", "名次低的在前"], score: ["低的在前", "高的在前"], collects: ["少的在前", "多的在前"],
-        played: ["早的在前", "近的在前"], added: ["旧的在前", "新的在前"], duration: ["短的在前", "长的在前"], name: ["拼音 A 到 Z", "拼音 Z 到 A"]})
+        played: ["早的在前", "近的在前"], added: ["旧的在前", "新的在前"], duration: ["短的在前", "长的在前"], name: byPinyin ? ["拼音 A 到 Z", "拼音 Z 到 A"] : ["A 到 Z", "Z 到 A"]})
+    property bool byPinyin: true                    // the directory browser's names are ordered by the server, in a way of its own
     readonly property var directions: ({asc: "升序", desc: "降序"})
     readonly property string direction: controls.direction || ""         // in force; "" for an order that has none
     // The orders, and after them the direction. Another order begins in its own.

@@ -21,6 +21,7 @@ WallPage {
     property bool failed: false
     property string selected: ""
     property string term: ""
+    byPinyin: false
     property string order: "name"
     property string aside: ""                      // the other direction than the order's own: "asc" or "desc"
     property string layoutMode: "poster"
