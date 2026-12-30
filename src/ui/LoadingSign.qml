@@ -1,7 +1,7 @@
 import QtQuick
 
 // From the click on a film to its first picture: the page goes to black, and on the black a sign tells how far it is
-// (StartSign.h says what and when). mpv's own window covers all of this as soon as it is there and goes on from the same
+// (StartSign.h says what and when, WaitWords.h in which words). mpv's own window covers all of this as soon as it is there and goes on from the same
 // darkness, with the same sign in the same place: StartCurtain.cpp has these measures and the curve too.
 // Under a film the pages stay black, so that they are never seen between two films, and come out of it at its end.
 FocusScope
@@ -9,8 +9,9 @@ FocusScope
   id: sign
   property bool starting: false
   property bool covered: false
-  property string title: ""
-  property string detail: ""
+  // What is said now: {title, progress, detail, leave, opening}, or nothing. opening is the number of the line, for a
+  // picture that belongs to it.
+  property var said: ({})
   // The zoom of the pages it lies over. On a large screen it is read from further away.
   property real zoom: 1
   readonly property real unit: Math.max(zoom, Math.min(1.6, height / 1080), 1)
@@ -18,8 +19,9 @@ FocusScope
 
   // The start of a film, as PlayerComponent tells it.
   function start(black, ms) {
+    // First, so that it is there when it is given the keyboard.
+    ground.fade(black || covered ? 1 : 0, ms)
     starting = black
-    ground.fade(starting || covered ? 1 : 0, ms)
   }
   // Whether a film covers the pages whole.
   function cover(film, ms) {
@@ -28,18 +30,18 @@ FocusScope
   }
 
   // What is told stays readable while it goes.
-  property string shownTitle: ""
-  property string shownDetail: ""
-  function tell(title, detail) {
-    if (title !== "") {
-      shownTitle = title
-      shownDetail = detail
-    }
-    sign.title = title
-    sign.detail = detail
+  property var shown: ({})
+  function tell(said) {
+    if (said.title)
+      shown = said
+    sign.said = said
   }
 
   visible: ground.there
+  // To the ear the line is what it means.
+  Accessible.role: Accessible.StaticText
+  Accessible.name: "正在加载"
+  Accessible.description: said.detail || ""
 
   Rectangle
   {
@@ -93,7 +95,7 @@ FocusScope
   {
     id: words
     anchors.fill: parent
-    opacity: sign.starting && sign.title !== "" ? 1 : 0
+    opacity: sign.starting && sign.said.title ? 1 : 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: 150 } }
     onVisibleChanged: {
@@ -131,15 +133,28 @@ FocusScope
       RotationAnimator { id: turning; target: spinner; duration: 900; loops: Animation.Infinite }
     }
 
+    // A narrow window breaks a line, and cuts nothing. An empty one keeps its place: what is said later moves nothing.
+    component Line: Text
+    {
+      width: lines.width
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
+      Accessible.ignored: true
+    }
     Column
     {
+      id: lines
+      objectName: "startLines"
       anchors.horizontalCenter: parent.horizontalCenter
+      width: Math.min(parent.width, 420 * sign.unit)
       y: parent.height / 2 + 30 * sign.unit
-      Text { anchors.horizontalCenter: parent.horizontalCenter; text: sign.shownTitle; color: "#d8dce2"; font.pixelSize: 15 * sign.unit }
-      Item { width: 1; height: 12 * sign.unit }
-      Text { anchors.horizontalCenter: parent.horizontalCenter; text: sign.shownDetail; color: "#a8b0bc"; font.pixelSize: 14 * sign.unit }
+      Line { text: sign.shown.title || ""; color: "#d8dce2"; font.pixelSize: 15 * sign.unit }
       Item { width: 1; height: 5 * sign.unit }
-      Text { anchors.horizontalCenter: parent.horizontalCenter; visible: sign.shownDetail !== ""; text: "按 Esc 或返回可以离开"; color: "#7c8490"; font.pixelSize: 13 * sign.unit }
+      Line { text: sign.shown.progress || ""; color: "#7c8490"; font.pixelSize: 13 * sign.unit }
+      Item { width: 1; height: 10 * sign.unit }
+      Line { text: sign.shown.detail || ""; color: "#a8b0bc"; font.pixelSize: 14 * sign.unit }
+      Item { width: 1; height: 5 * sign.unit }
+      Line { text: sign.shown.detail && sign.shown.leave || ""; color: "#7c8490"; font.pixelSize: 13 * sign.unit }
     }
   }
 

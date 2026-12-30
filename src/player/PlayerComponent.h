@@ -409,7 +409,8 @@ Q_SIGNALS:
   void videoPlaybackActive(bool active);
   void windowVisible(bool visible);
   // What to say on the black over the pages until the first picture; an empty title for nothing.
-  void startSignChanged(const QString& title, const QString& detail);
+  // {title, progress, detail, leave, opening}, as StartWords; empty: nothing is said.
+  void startSignChanged(const QVariantMap& said);
   // The pages go to black within ms, or come out of it.
   void startBlackChanged(bool black, int ms);
   // The viewer went back before the page had an answer about the film it asked for.
@@ -572,6 +573,7 @@ private:
   QElapsedTimer m_rifeClock;
   bool m_rifeSuppressedSvp=false;
   void beginInterpolationItem();
+  bool playsNoPicture() const;
   void pollInterpolation();
 #endif
 #ifdef Q_OS_MAC
@@ -813,19 +815,22 @@ private:
   double m_startUnit = 1;
   bool m_pictureOut = false;          // of the file that plays the first picture is there
   QElapsedTimer m_startBlackSince;
-  QString m_startTitle, m_startDetail;
+  StartWords m_startWords;
   QTimer m_startGuard;                // the film plays, and nothing said that its picture is there
   QTimer m_startLinger;               // after a film that ran to its end: the next one may follow at once
   QHash<uint64_t, QImage> m_curtainPictures;
   uint32_t m_curtainSerial = 0;
   int startMs(int ms) const;
   void beginStart(bool black, StartSign::Stage stage);
+  // How far mpv is with the film whose start is still going on. It may have ended, or be about another one.
+  void startStage(StartSign::Stage stage);
   void closeCurtain();
   void placeCurtain();
   void pictureOut();
   void endStart();
   bool m_filmAsked = false;           // asked for while something else plays
-  bool m_songPlays = false;           // that is no film
+  QElapsedTimer m_filmAskedSince;
+  bool m_songPlays = false;           // that is no film: a song, or what moves behind a page
   bool m_localPlayback = false;
   QTimer m_startSignTurn;
   int m_startSignTurns = 0;
@@ -912,6 +917,12 @@ private:
   QString m_vfgStatsPath;
   void startConfiguredVfg();
   bool m_vfgStartPending = false;
+  // The film stands at its first picture for it: until it is sent to mpv, until mpv has taken it in, and until the
+  // picture has come through it (Awaited again: nothing more to wait for).
+  enum class VfgStart { None, Awaited, Sent, Taken };
+  VfgStart m_vfgStart = VfgStart::None;
+  qint64 m_vfgStartSince = -1;
+  void releaseVfgStart();
   // Why frame generation cannot run (files, RIFE runtime, GPU), empty if it can.
   QString vfgUnavailable() const;
   QString vfgComputeCapability() const;

@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QTimer>
 
+#include "StartSign.h"
+
 // The black of a film's start in mpv's own window, which covers the pages and
 // their black (src/ui/LoadingSign.qml) as soon as there is a picture: closed
 // before that window is seen, it opens with the first picture, and nothing of
@@ -39,8 +41,8 @@ public:
   bool gone() const { return m_phase == Phase::Gone; }
   double darkness() const;
 
-  // As over the pages. Empty: none.
-  void setSign(const QString& title, const QString& detail);
+  // As over the pages. Without a title: none.
+  void setSign(const StartWords& words);
   // Of the window, in its pixels; unit: how many of them the sign's own pixel has.
   void setPlace(const QSize& window, double unit);
   // Without a window the spinner turns for nobody.
@@ -70,7 +72,7 @@ private:
   int m_ms = 0, m_before = 0;
   QElapsedTimer m_since, m_signSince;
   QTimer m_step, m_guard;
-  QString m_title, m_detail;
+  StartWords m_said;
   QSize m_window;
   double m_unit = 1;
   bool m_seen = false;

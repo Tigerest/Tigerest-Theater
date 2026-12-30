@@ -29,6 +29,9 @@ private slots:
     Paths::setConfigDir(profile.path()); Paths::setCacheDir(profile.filePath("cache"));
     ProfileManager::Get().setActiveProfile(ProfileManager::createProfile("UOSC queue fixture"));
     QVERIFY(SettingsComponent::Get().componentInitialize());
+    // Loading an item stops key auto-repeat, which needs the component's timer. Once for all tests: a second call starts
+    // SDL's thread again, and on the Mac the first one then never ends.
+    QVERIFY(InputComponent::Get().componentInitialize());
     qputenv("TIGEREST_MPV_CONFIG_DIR",profile.path().toUtf8());
     QFile loader(profile.filePath("uosc.lua")); QVERIFY(loader.open(QIODevice::WriteOnly));
     loader.write(QStringLiteral("dofile([=[" SOURCE_ROOT "/resources/mpv/plugins/uosc.lua]=]); mp.set_property_native('user-data/tigerest-test/uosc-ready',true)\n").toUtf8());
@@ -127,7 +130,6 @@ private slots:
     // Leave this machine's display mode alone.
     SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "hdr.auto_switch", false);
     SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "refreshrate.auto_switch", false);
-    QVERIFY(InputComponent::Get().componentInitialize());
     QObject owner; auto* controller=new MpvController(&owner); controller->init();
     PlayerComponent player;
     const auto cleanup=qScopeGuard([&]{ mpv_set_wakeup_callback(controller->mpv(),nullptr,nullptr); mpv_terminate_destroy(controller->mpv()); });
@@ -186,8 +188,6 @@ private slots:
     // Leave this machine's display mode alone.
     SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "hdr.auto_switch", false);
     SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "refreshrate.auto_switch", false);
-    // Loading an item stops key auto-repeat, which needs the component's timer.
-    QVERIFY(InputComponent::Get().componentInitialize());
     QObject owner; auto* controller=new MpvController(&owner); controller->init();
     PlayerComponent player;
     const auto cleanup=qScopeGuard([&]{ mpv_set_wakeup_callback(controller->mpv(),nullptr,nullptr); mpv_terminate_destroy(controller->mpv()); });
