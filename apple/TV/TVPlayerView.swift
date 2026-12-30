@@ -90,6 +90,8 @@ struct TVPlayerView: View {
     @FocusState private var lineFocused: Bool
     /// The last press of left or right: the move SwiftUI makes of it is not a second one.
     @State private var pressedAt = Date.distantPast
+    /// The controls come up for a jump: the line has the focus as soon as it is there. Asked for before that, the focus goes to the first button.
+    @State private var toLine = false
     /// A key that began to seek, though the focus has moved since.
     @State private var seeking = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -103,7 +105,21 @@ struct TVPlayerView: View {
         guard !panelVisible, !player.advancing, !player.curtain.black, player.curtain.stage == .film, !controlsVisible || lineFocused else { return }
         pressedAt = Date(); seeking = true
         player.pressSeek(forward: forward)
+        showLine()
+    }
+    private func showLine() {
+        toLine = !controlsVisible
         reveal(); lineFocused = true
+    }
+    /// Controls that have just come up give the focus to their first button by themselves; the line is asked for until it has it.
+    private func holdLine() {
+        Task {
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard controlsVisible, !lineFocused else { return }
+                lineFocused = true
+            }
+        }
     }
     private var skipButton: some View {
         Button {
@@ -196,7 +212,7 @@ struct TVPlayerView: View {
                 // Nothing but the sign on the black. The remote still needs something to stand on, for its Back.
                 Button("正在打开视频") {}.buttonStyle(TVUnseenStyle()).focused($startFocused).accessibilityHidden(true)
             } else if controlsVisible {
-                controlBar.transition(.opacity)
+                controlBar.onAppear { if toLine { toLine = false; holdLine() } }.transition(.opacity)
             } else if player.introOffered {
                 HStack {
                     Spacer()
@@ -215,7 +231,7 @@ struct TVPlayerView: View {
             if sideways, !controlsVisible || lineFocused {
                 // A swipe; a press has been heard already (`key`).
                 if !seeking, Date().timeIntervalSince(pressedAt) > 0.4 { player.stepSeek(forward: direction == .right); pressedAt = .distantPast }
-                reveal(); lineFocused = true
+                showLine()
             } else if !controlsVisible { reveal(); focused = true } else { reveal() }
         }
         .onExitCommand {
