@@ -495,11 +495,14 @@ extension WebHostTests {
     /// Tests/fixtures/slow.html at /slowstart/.
     @MainActor func testASlowServerIsWaitedForUntilItsFileOpens() {
         let (app, status) = openSlowServer("很慢的服务器")
-        let picture = app.descendants(matching: .any)["playerVideo"]
+        let picture = app.descendants(matching: .any)["playerVideo"], sign = app.descendants(matching: .any)["player.waiting"]
         Thread.sleep(forTimeInterval: 45)
-        XCTAssertTrue(picture.exists, "45 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(sign.exists, "45 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(sign.label.contains("退出"), "要说怎么离开：" + sign.label)
         XCTAssertEqual(app.alerts.count, 0)
         keep(app, "慢服务器-等待中")
+        XCTAssertTrue(picture.waitForExistence(timeout: 80), "画面出来，黑场结束：" + app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
         // It opens after a minute and a half, plays its 12 seconds and leaves the player.
         XCTAssertTrue(picture.waitForNonExistence(timeout: 110), "打开以后要能播完：" + app.debugDescription)
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
@@ -514,14 +517,9 @@ extension WebHostTests {
         XCTAssertTrue(label.contains("原生出错「无法播放此媒体"), label)
     }
 
-    /// The page's timer ends this one, although the player was paused and played again meanwhile.
+    /// The page's timer ends this one.
     @MainActor func testThePageEndsTheWaitForAServerThatHardlySends() {
-        let label = waitForTheEnd("每秒一个字节的服务器") { app, picture in
-            for title in ["暂停", "播放"] {
-                if !app.buttons[title].exists { picture.tap() }
-                XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), app.debugDescription); app.buttons[title].tap()
-            }
-        }
+        let label = waitForTheEnd("每秒一个字节的服务器")
         XCTAssertTrue(label.contains("播放器启动超时") && label.contains("服务器没有传来视频数据"), label)
         XCTAssertFalse(label.contains("原生出错"), label)
     }
@@ -532,14 +530,15 @@ extension WebHostTests {
         var (app, status) = openSlowServer("看了一半，服务器很慢")
         Thread.sleep(forTimeInterval: 3)
         keep(app, "half-watched-waiting")
-        if !app.buttons["退出播放"].exists { app.descendants(matching: .any)["playerVideo"].tap() }
-        app.buttons["退出播放"].tap()
+        app.buttons["player.start.leave"].tap()
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["player.waiting"].waitForNonExistence(timeout: 2), app.debugDescription)
         print("Left before the picture: " + status.label)
         XCTAssertTrue(status.label.contains("停在6.0@"), status.label)
         XCTAssertFalse(status.label.contains("首报"), status.label)
         app.terminate()
         (app, status) = openSlowServer("看了一半，换清晰度")
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForNonExistence(timeout: 40), app.debugDescription)
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
         print("Another quality before the picture: " + status.label)
@@ -547,13 +546,13 @@ extension WebHostTests {
         XCTAssertTrue((5.5...7.5).contains(first ?? 0), status.label)
     }
 
-    @MainActor private func waitForTheEnd(_ button: String, meanwhile: (XCUIApplication, XCUIElement) -> Void = { _, _ in }) -> String {
+    @MainActor private func waitForTheEnd(_ button: String) -> String {
         let (app, status) = openSlowServer(button)
-        let picture = app.descendants(matching: .any)["playerVideo"]
-        meanwhile(app, picture)
+        let sign = app.descendants(matching: .any)["player.waiting"]
         Thread.sleep(forTimeInterval: 40)
-        XCTAssertTrue(picture.exists, "40 秒时还在等：" + app.debugDescription)
-        XCTAssertTrue(picture.waitForNonExistence(timeout: 90), "不能一直等")
+        XCTAssertTrue(sign.exists, "40 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 90), "不能一直等，黑场也不能留下")
+        XCTAssertFalse(app.descendants(matching: .any)["playerVideo"].exists, app.debugDescription)
         keep(app, button + "-结束后")
         if app.alerts.firstMatch.exists { app.alerts.firstMatch.buttons.firstMatch.tap() }
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
@@ -561,6 +560,47 @@ extension WebHostTests {
         XCTAssertTrue(status.label.contains("询问「"), "要告诉用户：" + status.label)
         XCTAssertFalse(status.label.contains("原生播放@"), status.label)
         return status.label
+    }
+
+    /// 3.5.1: a film starts in black. The viewer can leave while it is black, also while the page
+    /// has not even asked for the file yet, and black never stays: not for a film that the page
+    /// gives up, not after the app was behind another.
+    @MainActor func testAFilmStartsInBlackAndBlackNeverStays() {
+        let (app, status) = openSlowServer("看了一半，服务器很慢")
+        let sign = app.descendants(matching: .any)["player.waiting"], leave = app.buttons["player.start.leave"], picture = app.descendants(matching: .any)["playerVideo"]
+        func press(_ title: String) { let button = app.buttons[title]; for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }; button.tap() }
+        XCTAssertTrue(sign.waitForExistence(timeout: 3), app.debugDescription)
+        // (The tree of the tests lists what is hidden as well, the page under a film included.)
+        XCTAssertFalse(picture.isHittable || app.buttons["playbackTime"].isHittable || app.sliders.firstMatch.isHittable, "no player on the black: " + app.debugDescription)
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertTrue(sign.label.contains("正在等服务器送来影片的开头"), "after some seconds it says what it waits for: " + sign.label)
+        keep(app, "black-start")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").icons.firstMatch.waitForExistence(timeout: 10))
+        app.activate()
+        XCTAssertTrue(leave.waitForExistence(timeout: 5), app.debugDescription)
+        leave.tap()
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        // The page announces a film and says later that none comes.
+        press("说要播，三秒后作罢")
+        XCTAssertTrue(sign.waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 6), app.debugDescription)
+        // The viewer leaves before the page has the film's address: it is not played after all.
+        press("说要播，五秒后才播")
+        XCTAssertTrue(leave.waitForExistence(timeout: 2), app.debugDescription); leave.tap()
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        Thread.sleep(forTimeInterval: 7)
+        XCTAssertFalse(picture.exists || sign.exists, app.debugDescription)
+        print("Left before the address: " + status.label)
+        XCTAssertTrue(status.label.contains("stopped") && !status.label.contains("原生出错") && !status.label.contains("播放被拒"), status.label)
+        // And the next one plays.
+        press("很快的服务器")
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        keep(app, "out-of-black")
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 40), "it ends by itself, and nothing is left")
+        XCTAssertFalse(sign.exists, app.debugDescription)
     }
 
     /// 3.5.0: a film refused because of a phone call is asked about once at a time, and may be tried as often as the viewer likes.

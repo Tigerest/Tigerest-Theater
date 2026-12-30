@@ -53,6 +53,9 @@ import Testing
         // A film asked for while the player before it is leaving.
         curtain.leave(now: 101); curtain.fall(now: 101.1)
         #expect(curtain.black && !curtain.film)
+        // Or after that one has ended: no page in between.
+        curtain.look(now: 102, starting: false, alive: true); curtain.fall(now: 200, gone: true)
+        #expect(curtain.black && !curtain.film && curtain.move.from == 1)
     }
 
     @Test func speedIsToldAfterASecondAndOnceASecond() {

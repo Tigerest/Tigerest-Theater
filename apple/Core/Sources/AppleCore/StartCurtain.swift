@@ -32,11 +32,13 @@ public struct StartCurtain: Sendable, Equatable {
         self.stage = stage; since = now
         move = Move(from: from, to: to, seconds: seconds, turn: move.turn + 1)
     }
-    /// A film was asked for: over the page, or over the film before it.
-    public mutating func fall(now: Double) {
+    /// A film was asked for: over the page, or over the film before it. `gone`:
+    /// that one has ended already, and black takes its place at once; the page
+    /// must not show in between.
+    public mutating func fall(now: Double, gone: Bool = false) {
         guard stage != .black else { return }
-        film = stage == .film
-        turn(.black, to: 1, seconds: Self.closing, now: now)
+        film = stage == .film && !gone
+        turn(.black, from: gone ? 1 : nil, to: 1, seconds: Self.closing, now: now)
     }
     /// The player closes.
     public mutating func leave(now: Double) {

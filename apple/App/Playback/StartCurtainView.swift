@@ -43,6 +43,8 @@ struct DotSpinner: UIViewRepresentable {
         private let dots = CAReplicatorLayer(), dot = CALayer()
         private let still: Bool
         init(size: CGFloat, still: Bool) {
+            // The UI tests wait for every animation to end before each tap, and this one has no end.
+            let still = still || ProcessInfo.processInfo.arguments.contains("--ui-testing")
             self.still = still
             super.init(frame: CGRect(x: 0, y: 0, width: size, height: size))
             let count = 8, each = size * 0.17

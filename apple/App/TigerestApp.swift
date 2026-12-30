@@ -49,7 +49,7 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.2), value: model.passing)
         .overlay { PlayerPresentation(player: model.player) }
         .statusBarHidden(playbackActive)
-        .onReceive(model.player.$presented.removeDuplicates()) { playbackActive = $0 }
+        .onReceive(model.player.$presented.combineLatest(model.player.$curtain).map { $0 || $1.black }.removeDuplicates()) { playbackActive = $0 }
         .onAppear {
             model.start()
             #if DEBUG
@@ -127,9 +127,13 @@ struct PlayerPresentation: View {
     @ObservedObject var player: PlaybackController
     var body: some View {
         // Behind the settings window the player stays mounted: its surface and its place are kept.
-        if player.presented {
-            PlayerView(player: player).opacity(player.settingsShown ? 0 : 1)
-                .allowsHitTesting(!player.settingsShown).accessibilityHidden(player.settingsShown)
+        // Until the first picture the page lies under the black, or the film before.
+        let hidden = player.settingsShown || player.curtain.black && !player.curtain.film
+        ZStack {
+            if player.presented {
+                PlayerView(player: player).opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden || player.curtain.black)
+            }
+            if player.curtain.shown { StartCover(player: player) }
         }
     }
 }

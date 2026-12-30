@@ -86,24 +86,37 @@ struct SubtitleOffsetForm: View {
     }
 }
 
-/// What the player waits for, on a card: a bare spinner says nothing of a server that takes long.
-struct PlayerLoadingCard: View {
-    let opening: Bool, tint: Color
+/// Over the page and the player: a film starts in black, with nothing on it but
+/// what is waited for. The way back stands in its place in the corner once the
+/// wait is long enough to be explained, or as soon as the viewer touches the screen.
+struct StartCover: View {
+    @ObservedObject var player: PlaybackController
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var touched = false
     var body: some View {
-        VStack(spacing: 12) {
-            ProgressView().controlSize(.large).tint(tint)
-            Text(opening ? "正在加载视频…" : "正在缓冲…").font(.subheadline)
-        }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 18)
-            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16))
-            .accessibilityElement(children: .combine).accessibilityIdentifier("player.loading").allowsHitTesting(false)
+        let black = player.curtain.black
+        ZStack {
+            StartCurtainView(move: player.curtain.move, still: still)
+            if black { Color.clear.contentShape(Rectangle()).onTapGesture { touched = true }.accessibilityHidden(true) }
+            WaitingSign(words: black ? player.waiting : nil, black: true, still: still).allowsHitTesting(false)
+            if black {
+                Button { player.leaveStart() } label: { Image(systemName: "chevron.down").font(.title2).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).foregroundStyle(.white.opacity(0.86)).accessibilityLabel("退出播放").accessibilityIdentifier("player.start.leave")
+                    .opacity(touched || player.waiting?.note != nil ? 1 : 0.001)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 24).padding(.vertical, 20)
+                    .safeAreaPadding()
+            }
+        }
+        .ignoresSafeArea().allowsHitTesting(black)
+        .onChange(of: black) { _, _ in touched = false }
     }
 }
 
-/// The same beside the controls, where the buttons keep the middle.
+/// What a film in the middle waits for, beside the controls, where the buttons keep the middle.
 struct PlayerLoadingLine: View {
-    let opening: Bool, tint: Color
+    let words: PlaybackWait.Words, tint: Color
     var body: some View {
-        HStack(spacing: 8) { ProgressView().tint(tint); Text(opening ? "正在加载视频…" : "正在缓冲…").font(.subheadline).fixedSize() }
+        HStack(spacing: 8) { ProgressView().tint(tint); Text([words.text, words.note].compactMap { $0 }.joined(separator: " ")).font(.subheadline).monospacedDigit().fixedSize() }
             .padding(.horizontal, 14).frame(height: 32).background(.black.opacity(0.55), in: Capsule())
             .accessibilityElement(children: .combine).accessibilityIdentifier("player.loading").allowsHitTesting(false)
     }
