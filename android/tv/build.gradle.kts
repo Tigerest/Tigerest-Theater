@@ -15,7 +15,7 @@ val sharedKotlin = listOf("is/xyz/mpv/MPVLib.kt") + listOf(
     "BlackStart", "BoundedRead", "ClientIdentity", "CommunityBridgePolicy", "DanmakuClock", "DanmakuMatch", "DanmakuOverlay", "DanmakuParser",
     "DanmakuRepository", "DanmakuRequestGeneration", "DanmakuTimeline", "DanmakuUser", "DiagnosticsLog", "EpisodeQueue",
     "ExternalSubtitles", "IntroSkip", "MpvSurface", "PlaybackContract", "PlaybackController", "PlaybackState", "PlayerAccent",
-    "PrivateDanmakuConfiguration", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
+    "PrivateDanmakuConfiguration", "Repeats", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
     "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate",
 ).map { "top/tigerest/theater/$it.kt" }
 val phone = rootProject.layout.projectDirectory.dir("app/src/main")
