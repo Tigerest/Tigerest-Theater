@@ -323,6 +323,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         rotationHandler.removeCallbacks(showAwaited)
         if(name != null) rotationHandler.postDelayed(showAwaited,AWAIT_MS) else { card.hide(); loading(pageLoading) }
     }
+    /** What there is to say of the awaited server besides its name. */
+    fun awaitedServer(text: String?) { awaited?.let { card.tell(if(text == null) it else "$it\n$text") } }
     /** The page has lost its process. A video goes on without it; then, or at once, there is a new one. */
     fun pageGone() {
         repeatedLoss = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && pageLosses.again(android.os.SystemClock.elapsedRealtime())
