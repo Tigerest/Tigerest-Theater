@@ -115,5 +115,6 @@ class FaultReportTest {
         assertEquals("字幕错误", FaultKind.title("subtitle_error")); assertEquals("其他问题", FaultKind.title("something new"))
         val report = JSONObject("""{"status":"resolved","location":{"workTitle":"某剧","title":"开始","seasonNumber":2,"episodeNumber":3}}""")
         assertEquals("某剧 第 2 季 第 3 集", FaultReport.work(report)); assertEquals("已修复", FaultReport.state(report)); assertEquals("作品已不可访问", FaultReport.work(JSONObject()))
+        val general = report.with("description" to "（和具体作品无关）\n应用卡住或自己退出"); assertEquals("和具体作品无关" to "应用卡住或自己退出", FaultReport.work(general) to FaultReport.text(general))
     }
 }

@@ -167,7 +167,8 @@ class SettingsScreen(host: Host) : Screen(host) {
 
         fun diagnostics(context: Context): String {
             val now = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault()).format(Instant.now())
-            val log = DiagnosticsLog.app.collect().optString("logText").ifBlank { "最近 10 分钟没有播放记录。" }
+            // The lines about the device are above already, once.
+            val log = DiagnosticsLog.app.collect().optString("logText").lineSequence().filterNot { " - Device: " in it || it.isBlank() }.joinToString("\n").ifEmpty { "最近 10 分钟没有播放记录。" }
             return "时间：$now\n" + DeviceFacts.lines(context).joinToString("\n") + "\n\n—— 播放记录（时间为 UTC）——\n$log"
         }
     }

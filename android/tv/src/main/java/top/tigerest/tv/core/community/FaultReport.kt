@@ -55,7 +55,7 @@ class FaultReport(private val community: CommunityClient, subject: FaultSubject,
     init { scope.launch { logText = gathered()?.words("logText"); gathering = false; if (logText == null) withLog = false; changed() } }
     private suspend fun gathered() = try { snapshot.await() } catch (_: Exception) { coroutineContext.ensureActive(); null }
 
-    val description: String get() = listOf(if (general) "（和具体作品无关）" else "", text, more).filter { it.isNotBlank() }.joinToString("\n").trim()
+    val description: String get() = listOf(if (general) GENERAL else "", text, more).filter { it.isNotBlank() }.joinToString("\n").trim()
     val ready get() = stage == Stage.WRITING && kind != null && subject.item != null && description.codePointCount(0, description.length) >= 3
 
     fun choose(kind: FaultKind, text: String) { if (stage == Stage.SENT) return; this.kind = kind; this.text = text; problem = null; changed() }
@@ -131,8 +131,13 @@ class FaultReport(private val community: CommunityClient, subject: FaultSubject,
         const val UNAVAILABLE = "当前服务器不能直接上报。媒体的问题请告诉这个服务器的管理员；应用的问题请到 GitHub 的 Tigerest/Tigerest-Theater 提交 Issue，附上「设置 → 诊断与关于 → 诊断日志」的照片。"
         /** The state of one of the viewer's own reports, in words. */
         fun state(report: JSONObject) = if (report.text("status") == "resolved") "已修复" else "待处理"
+        /** At the head of a report that is about no work in particular. */
+        private const val GENERAL = "（和具体作品无关）"
+        /** What the viewer wrote, without that. */
+        fun text(report: JSONObject) = report.words("description").orEmpty().removePrefix(GENERAL).trim()
         /** 《名字》第 1 季 第 2 集, as far as it is known. */
         fun work(report: JSONObject): String {
+            if (report.text("description")?.startsWith(GENERAL) == true) return "和具体作品无关"
             val place = report.child("location") ?: return "作品已不可访问"
             val name = place.words("workTitle") ?: place.words("title") ?: "未命名作品"
             return listOfNotNull(name, place.whole("seasonNumber")?.let { "第 $it 季" }, place.whole("episodeNumber")?.let { "第 $it 集" }).joinToString(" ")

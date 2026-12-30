@@ -25,7 +25,9 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
     private val model = host.model
     private val community = Community.client(model)
     // Sent to its end, also when the viewer leaves the page the moment after.
-    private val report = community?.let { FaultReport(it, subject, model.scope.async(Dispatchers.Default) { DeviceFacts.snapshot(host.activity.applicationContext) }, BuildConfig.VERSION_NAME, BuildConfig.CLIENT_PLATFORM, model.scope).also { report -> report.changed = { panel.refresh() } } }
+    private val report = community?.let { FaultReport(it, subject, model.scope.async(Dispatchers.Default) { DeviceFacts.snapshot(host.activity.applicationContext) }, BuildConfig.VERSION_NAME, BuildConfig.CLIENT_PLATFORM, model.scope).also { report -> report.changed = ::changed } }
+    private var step: Any? = null
+    private fun changed() { val now = report?.run { stage to log }; if (now != step) { step = now; panel.restart() } else panel.refresh() }
     /** null while it is asked. */
     private var possible: Boolean? = if (community == null) false else null
     private var problem: String? = null
@@ -91,7 +93,7 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
     }
 
     /** What will be sent, before it is; the same page says afterwards what became of it. */
-    private fun check() = PanelPage("确认内容", start = { "send" }) {
+    private fun check() = PanelPage("确认内容", start = { when { report?.needsLogin == true -> "login"; report?.stage != FaultReport.Stage.SENT -> "send"; report.log == FaultReport.Log.FAILED -> "retry"; else -> "done" } }) {
         val report = report ?: return@PanelPage emptyList()
         when (report.stage) {
             FaultReport.Stage.SENDING -> listOf(Row("busy", "正在提交…", kind = Row.Kind.BUSY))
@@ -126,13 +128,15 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
     }
 
     /** At the top of the panel: the keyboard takes the lower half. */
-    private fun words() = PanelPage("补充说明", start = { "field" }) {
-        val report = report ?: return@PanelPage emptyList()
-        listOf(Row("field", report.more, "什么时候发生、怎样重现", kind = Row.Kind.FIELD, typed = { report.write(it) }, edited = { typed = it }),
-            Row("ok", "写好了") { typed?.let(report::write); typed = null; panel.pop() },
-            Row("clear", "不写了") { typed = null; report.write(""); panel.pop() })
+    private fun words(): PanelPage {
+        // What is typed is kept at once, also when the viewer leaves with BACK; the field itself is not written to while it is typed in.
+        val before = report?.more.orEmpty()
+        return PanelPage("补充说明", start = { "field" }) {
+            val report = report ?: return@PanelPage emptyList()
+            listOf(Row("field", before, "什么时候发生、怎样重现", kind = Row.Kind.FIELD, typed = report::write, edited = report::write),
+                Row("ok", "写好了") { panel.pop() }, Row("clear", "不写了") { report.write(""); panel.pop() })
+        }
     }
-    private var typed: String? = null
 
     private fun logPage(log: String): PanelPage {
         // The newest first: that is where the fault is.
@@ -179,7 +183,7 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
             load()
             return PanelPage("我的报错") {
                 buildList {
-                    items.forEach { report -> add(Row("r${report.text("id")}", FaultReport.work(report), listOfNotNull(FaultKind.title(report.text("category")), time(report.text("createdAt"))).joinToString(" · ") + "\n" + report.words("description").orEmpty(), FaultReport.state(report)) { panel.push(one(report)) }) }
+                    items.forEach { report -> add(Row("r${report.text("id")}", FaultReport.work(report), listOfNotNull(FaultKind.title(report.text("category")), time(report.text("createdAt"))).joinToString(" · ") + "\n" + FaultReport.text(report), FaultReport.state(report)) { panel.push(one(report)) }) }
                     problem?.let { add(Row("problem", it, kind = Row.Kind.READ)); if (it != FaultReport.UNAVAILABLE) add(Row("again", "重试") { load(); panel.refresh() }) }
                     if (loading) add(Row("busy", "正在读取…", kind = Row.Kind.BUSY))
                     else if (problem == null && next != null) add(Row("next", "更早的报错") { load(); panel.refresh() })
@@ -191,7 +195,7 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
             val resolution = report.words("resolution")
             listOfNotNull(
                 Row("head", FaultReport.work(report) + "\n" + listOfNotNull(FaultKind.title(report.text("category")), time(report.text("createdAt"))).joinToString(" · "), kind = Row.Kind.TEXT),
-                Row("mine", "我写的", kind = Row.Kind.HEAD), Row("description", report.words("description").orEmpty(), kind = Row.Kind.READ),
+                Row("mine", "我写的", kind = Row.Kind.HEAD), Row("description", FaultReport.text(report), kind = Row.Kind.READ),
                 Row("reply", "修复结果", kind = Row.Kind.HEAD),
                 Row("resolution", resolution ?: if (report.text("status") == "resolved") "已修复，管理员没有留下说明。" else "管理员还没有处理。", kind = Row.Kind.READ),
                 time(report.text("resolvedAt"))?.let { Row("when", "处理时间 $it", kind = Row.Kind.TEXT) },

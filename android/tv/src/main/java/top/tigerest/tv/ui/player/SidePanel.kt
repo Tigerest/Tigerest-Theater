@@ -29,9 +29,10 @@ class Row(
     val mark: Boolean? = null, val kind: Kind = Kind.LINE,
     /** LEFT and RIGHT change the value: the direction, and whether the key has been held for a while. */
     val step: ((Int, Boolean) -> Unit)? = null,
-    val typed: ((String) -> Unit)? = null, val click: (() -> Unit)? = null,
-    /** For a FIELD: every change, so that nothing is lost of what was not confirmed on the keyboard. */
-    val edited: ((String) -> Unit)? = null,
+    /** For a FIELD: what was confirmed on the keyboard, and every change, so that nothing is lost of what was not. */
+    val typed: ((String) -> Unit)? = null, val edited: ((String) -> Unit)? = null,
+    /** The last one: a line is written with what OK does behind it. */
+    val click: (() -> Unit)? = null,
 ) {
     /** READ: a paragraph to read, which can have the focus so that a long text scrolls. */
     enum class Kind { LINE, HEAD, TEXT, BUSY, FIELD, READ }
@@ -78,6 +79,8 @@ class SidePanel(context: Context, private val onClosed: () -> Unit) : FrameLayou
     /** Without a word to the owner: the page is replaced by something else or ends. */
     fun drop() { if (!open) return; hideKeyboard(); while (stack.isNotEmpty()) removeView(stack.removeLast().view); visible(false) }
     fun refresh() { stack.lastOrNull()?.let(::update) }
+    /** The page is about something else now: its [PanelPage.start] has the focus, wherever it was. */
+    fun restart() { stack.lastOrNull()?.placed = false; refresh() }
     private fun update(shown: Shown) {
         shown.rows.show(shown.page.rows()); shown.page.right()?.first.let { shown.hint.text = it; shown.hint.visible(it != null) }
         if (shown.placed) return

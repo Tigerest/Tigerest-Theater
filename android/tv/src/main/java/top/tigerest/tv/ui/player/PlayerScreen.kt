@@ -82,7 +82,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         busyText = context.label(size = 16, bold = true).apply { gravity = Gravity.CENTER }
         busyTitle = context.label(size = 14, color = 0xFFC9D0DC.toInt(), lines = 2).apply { gravity = Gravity.CENTER }
         busyNote = context.label(size = 13, color = Look.MUTED, lines = 3).apply { gravity = Gravity.CENTER; maxWidth = dp(360) }
-        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyTitle, busyNote)) addView(line, linear()) }
+        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(248); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyTitle, busyNote)) addView(line, linear()) }
         root = FrameLayout(context).apply { setBackgroundColor(0xFF000000.toInt()); isFocusable = true; clipChildren = false; addView(cover, frame()); addView(busy, frame(WRAP, WRAP, Gravity.CENTER)) }
         show(sign.look(now(), WaitSign.What.SERVER), request.item)
         if (model.playerMade) build()
@@ -106,7 +106,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
             // Below the cover and the sign, which are there already.
             addView(surface, 0, frame(gravity = Gravity.CENTER)); addView(lines, 1, frame()); addView(comments, 2, frame()); addView(bar, frame(MATCH, WRAP, Gravity.BOTTOM))
             addView(skip, frame(WRAP, WRAP, Gravity.END or Gravity.BOTTOM)); addView(card, frame(dp(NextCard.WIDTH), WRAP, Gravity.END or Gravity.BOTTOM))
-            addView(message, frame()); addView(panel, frame(dp(384), MATCH, Gravity.END)); addView(notice, frame(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(Look.EDGE_Y + 6) })
+            addView(message, frame()); addView(panel, frame(dp(PANEL), MATCH, Gravity.END)); addView(notice, frame(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(Look.EDGE_Y + 6) })
         }
     }
 
@@ -271,7 +271,12 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         gate.comments(danmaku.sources.filter { it.enabled }.flatMap { source -> source.comments.map { it.time + source.delay } }.toDoubleArray())
         overlay.rebuild(); comments.redraw(); drift(); panel.refresh()
     }
-    private fun say(text: String, ms: Long = 3000) { if (text.isBlank()) return; notice.text = text; notice.visible(true); root.removeCallbacks(hideNotice); root.postDelayed(hideNotice, ms) }
+    private fun say(text: String, ms: Long = 3000) {
+        if (text.isBlank()) return
+        // Over the picture, not over the panel beside it.
+        (notice.layoutParams as FrameLayout.LayoutParams).let { val aside = if (panel.open) context.dp(PANEL / 2) else 0; if (it.rightMargin != aside) { it.rightMargin = aside; notice.layoutParams = it } }
+        notice.maxWidth = root.width - (if (panel.open) context.dp(PANEL) else 0) - context.dp(40); notice.text = text; notice.visible(true); root.removeCallbacks(hideNotice); root.postDelayed(hideNotice, ms)
+    }
     private fun say(text: String) = say(text, 3000)
 
     private fun tick() {
@@ -364,5 +369,5 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     }
     private fun jump(to: Double) { driver.seek(to); touched(); line() }
 
-    private companion object { const val TICK_MS = 500L; const val BAR_MS = 4000L }
+    private companion object { const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
 }
