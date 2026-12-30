@@ -66,15 +66,32 @@ import AppleCore
         XCTAssertEqual(engine.string("sid"), "1")
         XCTAssertEqual(subtitles.selectedID, option.id)
     }
-    func testContradictingFFIndexDoesNotBlindlyUseOrdinal() throws {
+    func testPlaceInsideTheVideoDecidesWhateverTheServersNumbersCount() throws {
+        // A file beside the video is number 0 on the server, so each number inside is one higher than the file's own.
+        let engine = try MPVEngine(), subtitles = TVSubtitleController()
+        let beside = EmbySubtitleTrack(index: 0, externalURL: URL(string: "https://fixture.example/0.srt"), title: "外挂", isExternal: true)
+        let first = EmbySubtitleTrack(index: 3, embeddedIndex: 1, title: "简体", language: "chi", codec: "srt")
+        let second = EmbySubtitleTrack(index: 4, embeddedIndex: 2, title: "繁体", language: "chi", codec: "PGSSUB")
+        subtitles.begin(playback: playback([beside, first, second], defaultIndex: 3), engine: engine)
+        engine.properties["track-list"] = .array([track(1, ff: 2), track(2, ff: 3)])
+        subtitles.fileLoaded(); subtitles.update()
+        XCTAssertEqual(engine.string("sid"), "1", "Number 3 in the file is the other one")
+        XCTAssertEqual(subtitles.selectedID, "emby.3")
+        XCTAssertEqual(subtitles.options.map(\.mpvID), [nil, 1, 2])
+        XCTAssertFalse(engine.commands.contains { $0.first == "sub-add" })
+    }
+    func testAFileThatHoldsOtherTracksThanTheServerKnowsIsNotGuessedAt() throws {
         let engine = try MPVEngine(), subtitles = TVSubtitleController()
         let metadata = EmbySubtitleTrack(index: 7, embeddedIndex: 1, title: "中文", language: "zho", codec: "srt")
         subtitles.begin(playback: playback([metadata], defaultIndex: 7), engine: engine)
-        engine.properties["track-list"] = .array([track(1, ff: 8, lang: "eng")])
+        engine.properties["track-list"] = .array([track(1, ff: 8, lang: "eng"), track(2, ff: 9, lang: "eng")])
         subtitles.fileLoaded(); subtitles.update(now: ProcessInfo.processInfo.systemUptime + 31)
         XCTAssertEqual(engine.string("sid"), "no")
         XCTAssertNotNil(subtitles.error)
         XCTAssertFalse(engine.closed)
+        engine.properties["track-list"] = .array([track(1, ff: 6, lang: "eng"), track(2, ff: 7)])
+        subtitles.update(); subtitles.select(try XCTUnwrap(subtitles.options.first)); subtitles.update()
+        XCTAssertEqual(engine.string("sid"), "2")
     }
     func testNewMediaDiscardsOldSelectionAndPendingExternalLoad() throws {
         let engine = try MPVEngine(), next = try MPVEngine(), subtitles = TVSubtitleController()
@@ -115,21 +132,16 @@ import AppleCore
         subtitles.select(try XCTUnwrap(subtitles.options.first))
         XCTAssertEqual(engine.commands.filter { $0.first == "sub-add" }.count, 2, "A failed async load can be retried")
     }
-    func testOrdinalFallbackRequiresCompleteUnambiguousEvidence() throws {
+    func testTracksWithTheSameWordsAreToldApartByTheirPlace() throws {
         let engine = try MPVEngine(), subtitles = TVSubtitleController()
-        let chinese = EmbySubtitleTrack(index: 7, embeddedIndex: 1, title: "中文", language: "chi", codec: "srt")
-        let english = EmbySubtitleTrack(index: 8, embeddedIndex: 2, title: "English", language: "eng", codec: "srt")
-        subtitles.begin(playback: playback([chinese, english], defaultIndex: 7), engine: engine)
-        engine.properties["track-list"] = .array([track(1), track(2, lang: "eng")])
-        subtitles.fileLoaded(); subtitles.update()
-        XCTAssertEqual(subtitles.selectedID, "emby.7")
-        let ambiguous = EmbySubtitleTrack(index: 8, embeddedIndex: 2, title: "中文 2", language: "zho", codec: "srt")
-        subtitles.begin(playback: playback([chinese, ambiguous], defaultIndex: 7), engine: engine)
+        let first = EmbySubtitleTrack(index: 7, embeddedIndex: 1, title: "中文", language: "chi", codec: "srt")
+        let second = EmbySubtitleTrack(index: 8, embeddedIndex: 2, title: "中文 2", language: "zho", codec: "srt")
+        subtitles.begin(playback: playback([first, second], defaultIndex: 8), engine: engine)
         engine.properties["track-list"] = .array([track(1), track(2)])
-        subtitles.fileLoaded()
-        XCTAssertNil(subtitles.options.first?.mpvID)
-        XCTAssertEqual(engine.string("sid"), "no")
-        XCTAssertEqual(subtitles.options.filter { $0.id.hasPrefix("mpv.") }.count, 2, "Unmapped tracks remain manually selectable")
+        subtitles.fileLoaded(); subtitles.update()
+        XCTAssertEqual(engine.string("sid"), "2")
+        XCTAssertEqual(subtitles.selectedID, "emby.8")
+        XCTAssertFalse(subtitles.options.contains { $0.id.hasPrefix("mpv.") })
     }
     func testDelayIsBoundedAndResetsBetweenMedia() throws {
         let engine = try MPVEngine(), subtitles = TVSubtitleController()

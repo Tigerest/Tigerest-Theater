@@ -510,7 +510,7 @@ private func session() -> EmbySession {
         #expect(playback.defaultSubtitleStreamIndex == nil)
     }
 
-    @Test func extractedInternalSubtitleKeepsOrdinalAndDoesNotInventMissingDefault() async throws {
+    @Test func subtitleInsideTheVideoIsNeverFetchedAsAFileAndDoesNotInventMissingDefault() async throws {
         let transport = EmbyFixtureProtocol.install { _ in
             reply(#"{"PlaySessionId":"play1","MediaSources":[{"Id":"unplayable","DefaultSubtitleStreamIndex":99,"MediaStreams":[{"Type":"Subtitle","Index":99}]},{"Id":"source1","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Subtitle","Index":3,"Codec":"ass","IsDefault":true,"DeliveryMethod":"External","DeliveryUrl":"Videos/episode1/source1/Subtitles/3/Stream.ass"},{"Type":"Subtitle","Index":5,"Codec":"pgssub"}]}]}"#)
         }
@@ -521,7 +521,19 @@ private func session() -> EmbySession {
         #expect(playback.subtitleTracks.map(\.embeddedIndex) == [1, 2])
         #expect(playback.subtitleTracks.first?.isExternal == false)
         #expect(playback.subtitleTracks.first?.isDefault == true)
-        #expect(playback.subtitleTracks.first?.externalURL?.path == "/proxy/emby/Videos/episode1/source1/Subtitles/3/Stream.ass")
+        // The server would have to read the whole video to hand it out.
+        #expect(playback.subtitleTracks.first?.externalURL == nil)
+    }
+
+    @Test func filesBesideTheVideoDoNotCountWhereverTheServerListsThem() async throws {
+        let transport = EmbyFixtureProtocol.install { _ in
+            reply(#"{"PlaySessionId":"play1","MediaSources":[{"Id":"source1","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Subtitle","Index":0,"Codec":"srt","IsExternal":true,"DeliveryMethod":"External","DeliveryUrl":"/Videos/episode1/source1/Subtitles/0/Stream.srt"},{"Type":"Video","Index":1},{"Type":"Audio","Index":2},{"Type":"Subtitle","Index":5,"Codec":"PGSSUB"},{"Type":"Subtitle","Index":3,"Codec":"ass","DeliveryMethod":"External","DeliveryUrl":"/Videos/episode1/source1/Subtitles/3/Stream.ass"},{"Type":"Subtitle","Index":4,"Codec":"srt","DeliveryMethod":"Embed"}]}]}"#)
+        }
+        defer { transport.invalidateAndCancel() }
+        let playback = try await EmbyClient(session: session(), urlSession: transport).playback(item: mediaItem())
+        #expect(playback.subtitleTracks.map(\.index) == [0, 5, 3, 4])
+        #expect(playback.subtitleTracks.map(\.embeddedIndex) == [nil, 3, 1, 2])
+        #expect(playback.subtitleTracks.map { $0.externalURL != nil } == [true, false, false, false])
     }
 
     @Test func externalSubtitleCDNReceivesNoEmbyCredential() async throws {

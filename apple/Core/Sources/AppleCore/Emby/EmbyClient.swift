@@ -437,13 +437,19 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     }
 
     private func subtitleTracks(source: JSONValue, itemID: String) -> [EmbySubtitleTrack] {
-        var tracks: [EmbySubtitleTrack] = [], seen = Set<Int>(), embeddedOrdinal = 0
-        for stream in (source["MediaStreams"].array ?? []).prefix(512) where stream["Type"].string == "Subtitle" {
+        var tracks: [EmbySubtitleTrack] = [], seen = Set<Int>()
+        let streams = (source["MediaStreams"].array ?? []).prefix(512).filter { $0["Type"].string == "Subtitle" }
+        // Files beside the video do not count, wherever the server lists them.
+        let inside = streams.filter { $0["IsExternal"].bool != true }.compactMap { Self.subtitleIndex($0["Index"]) }
+        for stream in streams {
             let external = stream["IsExternal"].bool == true
-            if !external { embeddedOrdinal += 1 }
             guard let index = Self.subtitleIndex(stream["Index"]), seen.insert(index).inserted else { continue }
             var externalURL: URL?
-            if external || stream["DeliveryMethod"].string == "External" {
+            // Only a real file is fetched. The server says "External" of a text
+            // subtitle inside the video as well, because it could hand it out as
+            // a file; it would have to read the whole video for that first. The
+            // original file is played here, so the player finds it inside.
+            if external {
                 if let delivery = stream["DeliveryUrl"].string, !delivery.isEmpty {
                     // Never expose a filesystem path or unsafe server-supplied
                     // URL to MPV. Other valid tracks and video remain available.
@@ -458,12 +464,12 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
                         // https://dev.emby.media/doc/restapi/Subtitles.html
                         externalURL = try? Self.url(server.endpoint("Videos/\(itemID)/\(sourceID)/Subtitles/\(index)/Stream.srt"), query: [tokenParameter: session.accessToken])
                     }
-                    if external, externalURL == nil { continue }
+                    if externalURL == nil { continue }
                 }
             }
             let title = [stream["DisplayTitle"].string, stream["Title"].string, stream["Language"].string]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "字幕 \(index)"
-            tracks.append(.init(index: index, embeddedIndex: external ? nil : embeddedOrdinal, externalURL: externalURL,
+            tracks.append(.init(index: index, embeddedIndex: external ? nil : 1 + inside.filter { $0 < index }.count, externalURL: externalURL,
                                 title: title, language: stream["Language"].string, codec: stream["Codec"].string,
                                 isDefault: stream["IsDefault"].bool == true, isForced: stream["IsForced"].bool == true, isExternal: external))
         }

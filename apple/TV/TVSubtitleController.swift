@@ -156,28 +156,18 @@ struct TVSubtitleOption: Identifiable, Equatable {
         }
         if options != result { options = result }
     }
+    /// A subtitle inside the video is found by its place among those inside it,
+    /// as on every other client: the server's own numbers can count the files
+    /// beside the video as well. Only where the file holds more or fewer than the
+    /// server knows of does what both say about a track decide.
     private func embedded(_ item: EmbySubtitleTrack, tracks: [JSONValue]) -> JSONValue? {
-        guard !item.isExternal else { return nil }
-        let actual = tracks.filter { $0["external"].bool != true }
-        let indexed = actual.filter { Self.integer($0["ff-index"], minimum: 0) == item.index }
-        if indexed.count == 1, compatible(item, indexed[0]) { return indexed[0] }
-        // Never contradict a known FFmpeg index with an ordinal guess. When
-        // indexes are unavailable, require complete counts/order and unique
-        // language+codec evidence (or the sole embedded track).
-        let expected = metadata.filter { !$0.isExternal && $0.externalURL == nil }
-        guard actual.allSatisfy({ $0["ff-index"] == .null }), expected.count == actual.count,
-              let ordinal = item.embeddedIndex, ordinal > 0, ordinal <= actual.count else { return nil }
-        let ordered = actual.sorted { (Self.integer($0["id"]) ?? 0) < (Self.integer($1["id"]) ?? 0) }
-        guard ordered.enumerated().allSatisfy({ Self.integer($0.element["id"]) == $0.offset + 1 }),
-              Set(expected.compactMap(\.embeddedIndex)) == Set(1...actual.count) else { return nil }
-        let candidate = ordered[ordinal - 1]
-        guard compatible(item, candidate) else { return nil }
-        if actual.count == 1 { return candidate }
-        guard let language = item.language, let codec = item.codec,
-              Self.language(language) == Self.language(candidate["lang"].string ?? ""),
-              Self.codec(codec) == Self.codec(candidate["codec"].string ?? ""),
-              actual.filter({ compatible(item, $0) }).count == 1 else { return nil }
-        return candidate
+        guard !item.isExternal, let ordinal = item.embeddedIndex, ordinal > 0 else { return nil }
+        let actual = tracks.filter { $0["external"].bool != true }.sorted { (Self.integer($0["id"]) ?? 0) < (Self.integer($1["id"]) ?? 0) }
+        let place = ordinal <= actual.count ? actual[ordinal - 1] : nil
+        if metadata.filter({ !$0.isExternal }).count == actual.count { return place }
+        let numbered = actual.filter { Self.integer($0["ff-index"], minimum: 0) == item.index }
+        if numbered.count == 1, compatible(item, numbered[0]) { return numbered[0] }
+        return place.flatMap { compatible(item, $0) ? $0 : nil }
     }
     private func compatible(_ item: EmbySubtitleTrack, _ track: JSONValue) -> Bool {
         if let lhs = item.language, let rhs = track["lang"].string, !lhs.isEmpty, !rhs.isEmpty,
@@ -193,10 +183,10 @@ struct TVSubtitleOption: Identifiable, Equatable {
     }
     private static func language(_ value: String) -> String {
         let code = value.lowercased().replacingOccurrences(of: "_", with: "-").split(separator: "-").first.map(String.init) ?? ""
-        return ["chi": "zh", "zho": "zh", "cmn": "zh", "eng": "en", "jpn": "ja", "kor": "ko", "fra": "fr", "fre": "fr", "deu": "de", "ger": "de" ][code] ?? code
+        return ["chi": "zh", "cmn": "zh", "fre": "fr", "ger": "de"][code] ?? Locale.LanguageCode(code).identifier(.alpha2) ?? code
     }
     private static func codec(_ value: String) -> String {
         let code = value.lowercased()
-        return ["srt": "subrip", "ssa": "ass", "tx3g": "mov_text", "vtt": "webvtt", "pgs": "hdmv_pgs_subtitle", "dvdsub": "dvd_subtitle"][code] ?? code
+        return ["srt": "subrip", "ssa": "ass", "tx3g": "mov_text", "vtt": "webvtt", "pgs": "hdmv_pgs_subtitle", "pgssub": "hdmv_pgs_subtitle", "dvdsub": "dvd_subtitle", "dvbsub": "dvb_subtitle"][code] ?? code
     }
 }

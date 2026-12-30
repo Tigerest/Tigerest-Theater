@@ -16,7 +16,7 @@ private final class CommentFixture: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let task = Task {
+        let task = Task { @Sendable [self] in
             do {
                 let block = Self.lock.withLock { Self.handler! }; let (status, json) = try await block(request)
                 guard !Task.isCancelled else { return }
