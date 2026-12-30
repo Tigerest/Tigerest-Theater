@@ -5978,8 +5978,14 @@ QVariantMap PlayerComponent::proSetVfg(int mode, double requestedFactor)
     m_rife->bypassCurrentItem(QStringLiteral("external-filter"));
   if (m_proVfgMode >= 0)
     m_mpv->commandAsync(remove);
+  // A 4K frame spends most of its time being converted, which the processor
+  // does for several frames side by side: with two at a time an RTX 4090 made
+  // 15 new frames a second where 36 were due, with six 30 to 40.
+  const QVariantMap picture = m_mpv->getProperty("video-params").toMap();
+  const bool large = rife::largePicture(picture.value(QStringLiteral("w")).toInt(), picture.value(QStringLiteral("h")).toInt());
   const QString filter = QStringLiteral("@tigerest-vfg:vapoursynth=file=") + mpvQuoted(files.script) +
-      QStringLiteral(":buffered-frames=4:concurrent-frames=2:eof-aware=yes:user-data=") +
+      (large ? QStringLiteral(":buffered-frames=8:concurrent-frames=6") : QStringLiteral(":buffered-frames=4:concurrent-frames=2")) +
+      QStringLiteral(":eof-aware=yes:user-data=") +
       mpvQuoted(QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)));
   const uint64_t reply = ProReply | (++m_proRequestSerial & 0xffffff);
   m_proRequests.insert(reply, QStringLiteral("vfg"));

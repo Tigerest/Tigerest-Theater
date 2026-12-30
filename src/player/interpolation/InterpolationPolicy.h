@@ -14,6 +14,9 @@ struct SourceInfo {
 struct Eligibility {bool enabled;std::string reason;};
 struct SourceLimits {int width=1920,height=1080;double fps=30.001;};
 Eligibility qualify(const SourceInfo& source,SourceLimits limits={});
+// A 4K picture: interpolation costs so much there that hardly any graphics
+// card keeps up, so neither RIFE nor frame generation starts by itself.
+inline bool largePicture(int width,int height){return width>=3200||height>=1800;}
 Rational rationalFrameRate(double fps);
 double interpolationMultiplier(Rational source,int targetFps);
 inline bool validInterpolationMultiplier(double factor){
