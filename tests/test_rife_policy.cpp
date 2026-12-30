@@ -46,6 +46,7 @@ int main() {
     assert(!rife::rationalFrameRate(NAN).num);
     assert(rife::largePicture(3840,2160)&&rife::largePicture(3840,1600)&&rife::largePicture(3200,1340)&&rife::largePicture(2880,2160));
     assert(!rife::largePicture(1920,1080)&&!rife::largePicture(2560,1440)&&!rife::largePicture(0,0));
+    assert(!rife::largePicture(1080,1920)&&!rife::largePicture(1440,2560)&&rife::largePicture(2160,3840)&&rife::largePicture(1340,3200));
     // The picture against the sound: positions every 250 ms, as the player reads them.
     // Returns when the guard takes the filter out, in milliseconds, or -1.
     const auto lag=[](auto picture,auto sound,int seconds,double speed=1.){

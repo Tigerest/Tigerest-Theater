@@ -24,7 +24,8 @@
     const SERVER_PROBE_BYTES = 65536;
     const SERVER_PROBE_TIMEOUT_MS = 15000;
     const SERVER_PROBE_INTERVAL_MS = 20000;
-    const SLOW_NOTICE = '服务器传来的数据很慢，还在继续等视频打开';
+    // As every client says it (tests/fixtures/wait-words.json).
+    const SLOW_NOTICE = '影片送得很慢，请检查一下网络和服务器。可以再等等，或者按 Esc 就能开溜';
 
     // Asking for a transcode, a playlist or a live channel would start work on
     // the server, so only plain files are asked for.
@@ -152,6 +153,98 @@
         return start >= 0 && end > start ? {start: start / 1e7, end: end / 1e7} : null;
     }
 
+    // The start of a film on the desktop. From the click to the first picture the screen is black and says how far it
+    // is (PlayerComponent::expectPlayback), and the viewer can go back at every moment: also while only the page's
+    // playback manager knows of the film, which cannot be told to let it be. So it is remembered here until play() comes.
+    // The players of the phone and the iPad start in black as well and do all of it themselves: they have no expectPlayback.
+    const start = window.TigerestStart = (() => {
+        const DIALOG = '.dialogContainer,dialog,.MuiModal-root,[role="dialog"],[role="alertdialog"]';
+        let film = {}, left = null, heard = null, watch = null;
+        let black = false, over = -Infinity, shown = false, style = null;
+        // The episode that plays, or that has just run to its end: the one after it has a line of its own.
+        let last = null;
+        const place = item => item?.Type === 'Episode' && item.SeriesId && item.IndexNumber > 0
+            ? {series: item.SeriesId, season: Number(item.ParentIndexNumber) || 0, first: item.IndexNumber, last: item.IndexNumberEnd || item.IndexNumber, over: 0} : null;
+        function follows(item) {
+            const next = place(item);
+            return !!next && !!last && next.series === last.series && (!last.over || Date.now() - last.over < 15000) &&
+                (next.season === last.season ? next.first === last.last + 1 : next.season === last.season + 1 && next.first === 1);
+        }
+        // The page's own ring (Emby and Jellyfin have the same) would turn beside this one until the page is dark.
+        function hideRing(on) {
+            if (on && !style && document.head) {
+                style = document.createElement('style');
+                style.textContent = 'html.tigerest-starting .docspinner { visibility: hidden !important; }';
+                document.head.appendChild(style);
+            }
+            document.documentElement?.classList.toggle('tigerest-starting', on);
+        }
+        // From the beginning on: a local file starts without a word of the page, and its black takes the buttons too.
+        function listen() {
+            const player = window.api?.player;
+            if (typeof player?.expectPlayback !== 'function') return null;
+            if (heard === player) return player;
+            heard = player;
+            player.startLeft?.connect(unanswered => {
+                api.onLeft?.();
+                // Its address is on the way to mpv: as if it had been there a moment earlier.
+                if (film.begun) player.stop();
+                else left = film;
+                if (unanswered === true) window.TigerestLocalPlayer?.notify?.('服务器一直没有回应，请稍后再试');
+            });
+            player.startBlackChanged?.connect(on => { black = Boolean(on); if (!black) over = Date.now(); hideRing(black); });
+            player.windowVisible?.connect(visible => { shown = Boolean(visible); });
+            return player;
+        }
+        function tell(coming, item) {
+            const player = listen();
+            if (!player) return false;
+            watch?.disconnect();
+            watch = null;
+            // It came to nothing after the viewer had left it. What is played next is not that one.
+            if (!coming && left === film) { left = null; film = {}; }
+            hideRing(coming);
+            player.expectPlayback(coming, coming && follows(item));
+            // A question or an error of the page about the film has to be seen. Once mpv has it, this ends nothing.
+            if (coming && typeof MutationObserver === 'function' && document.body) {
+                watch = new MutationObserver(changes => {
+                    if (changes.some(change => [...change.addedNodes].some(node => node.matches?.(DIALOG)))) tell(false);
+                });
+                watch.observe(document.body, {childList: true});
+            }
+            return true;
+        }
+        const api = {
+            listen, tell,
+            // A remote's or gamepad's buttons are for the black then, which takes them itself (onHostInput in webview.qml).
+            // Back ends it, and the page may hear of that before it hears of the button.
+            takesInput: () => !shown && (black || Date.now() - over < 300),
+            // Pressed on a page of the client, which does not know yet what it leads to.
+            click() { film = {}; return tell(true); },
+            // The playback manager asks the server for this one now.
+            request(id, item) {
+                // It is what the viewer has turned away from already.
+                if (left && left === film && !film.id) { film.id = id; return; }
+                if (left?.id === id) left = null;
+                if (film.id || film.begun || left === film) film = {};
+                film.id = id;
+                tell(true, item);
+            },
+            // It is on its way to mpv, or has come to its end. The viewer who ended it starts anew.
+            plays(item) { last = place(item); },
+            ended(whole) { if (!whole) last = null; else if (last) last.over = Date.now(); },
+            // play() brings the film. Whether the viewer has left it: 'now', or 'before' when another was asked for since.
+            wasLeft(id) {
+                const gone = left && (left === film ? 'now' : left.id && left.id === id ? 'before' : '');
+                if (gone) left = null;
+                if (gone === 'now' || film.begun) film = {};
+                if (!gone) film.begun = true;
+                return gone;
+            }
+        };
+        return api;
+    })();
+
     class mpvVideoPlayer {
         constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager, requests }) {
             this.events = events;
@@ -174,10 +267,12 @@
                     // hear of it, and the sign would stay over the picture.
                     const item = state?.NowPlayingItem;
                     const elsewhere = !!player && player !== this && (player.isLocalPlayer === false || !!player.canPlayMediaType?.('Video'));
-                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) this.expectPlayback(true);
+                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) start.request(String(item.Id), item);
                 });
-                events.on(requests, 'playbackcancelled', () => this.expectPlayback(false));
+                events.on(requests, 'playbackcancelled', () => start.tell(false));
             }
+            start.onLeft = () => this.loading.hide();
+            start.listen();
 
             /**
              * @type {string}
@@ -306,6 +401,7 @@
              * @private
              */
             this.onEnded = () => {
+                start.ended(true);
                 // MPV has already ended the file. Emby's synchronous stopped
                 // handlers can call stop() again while this signal is being
                 // delivered, which deadlocks a native macOS VO teardown.
@@ -318,6 +414,7 @@
 
             this.onCanceled = () => {
                 console.log('[MPV Signal] canceled');
+                start.ended(false);
                 // CLOSE_WIN/Escape/q already issued stop inside mpv. Mark it
                 // before notifying Emby so its cleanup cannot send a second
                 // synchronous stop into the terminating native VO.
@@ -459,7 +556,7 @@
             };
             this.handleError = async (error) => {
                 window.TigerestWatch?.failed?.();
-                this.expectPlayback(false);
+                start.tell(false);
                 this.clearStartupTimer();
                 this.loading.hide();
                 this._sessionActive = false;
@@ -518,6 +615,7 @@
                 if (this._sessionId !== session || elsewhere()) return {over: true};
                 // The page asks for another stream of the same film now, as when the viewer takes another quality.
                 this._handedOver = true;
+                start.click();
                 // Both servers show a text for their own name of it only.
                 this.events.trigger(this, 'error', [{type: jellyfin ? 'MEDIA_DECODE_ERROR' : 'mediadecodeerror'}]);
             };
@@ -542,6 +640,11 @@
                 try { await previousStop; }
                 finally { if (this._nativeStopPromise === previousStop) this._nativeStopPromise = null; }
             }
+            // The last moment at which it can still be left out: from here on the address is on its way.
+            const left = options.fullscreen && start.wasLeft(String(options.item?.Id));
+            if (left === 'now') return this.declineLeft(options);
+            // The other film has the playback manager by now: a word about this one would be taken for one about that.
+            if (left) return new Promise(() => {});
             this.clearStartupTimer();
             this.loading.hide();
             this._started = false;
@@ -570,8 +673,9 @@
             window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
             // The desktop has a sign of its own for the time until the first picture; two would turn side by side.
-            if (options.fullscreen && !this.expectPlayback(true)) {
-                this.loading.show();
+            if (options.fullscreen) {
+                if (!start.tell(true, options.item)) this.loading.show();
+                start.plays(options.item);
             }
             window.TigerestFaultReports?.setPlayback({
                 itemId: options.item?.Id, serverId: options.item?.ServerId, mediaSourceId: options.mediaSource?.Id
@@ -594,16 +698,22 @@
         }
 
         /**
-         * Tells the desktop player that a film was asked for, or that it does
-         * not come: it says on screen how far the start is (StartSign.h). The
-         * phone and iPad players have a loading sign of their own.
+         * The viewer went back to the page while the server was being asked for
+         * this film. It does not begin then: for the page's playback manager it
+         * is stopped at the moment it starts, where it would have begun.
          * @private
          */
-        expectPlayback(coming) {
-            const player = window.api?.player;
-            if (typeof player?.expectPlayback !== 'function') return false;
-            player.expectPlayback(coming);
-            return true;
+        async declineLeft(options) {
+            console.log('[MPV] The viewer had left before the server answered');
+            this.loading.hide();
+            this._started = this._timeUpdated = this._handedOver = false;
+            this._sessionActive = true;
+            this._nativeStopRequested = true;
+            const session = ++this._sessionId;
+            this._currentPlayOptions = options;
+            this._currentSrc = options.url;
+            this._currentTime = (options.playerStartPositionTicks || 0) / 10000 || null;
+            setTimeout(() => { if (this._sessionId === session) this.onCanceled(); });
         }
 
         clearStartupTimer() {
@@ -636,10 +746,11 @@
                 // Another quality of what plays, or a file whose first picture is out:
                 // the page cannot be seen. Lasts until the next time the server is asked.
                 this._slowOsd = true;
-                player.showOsdText(`${SLOW_NOTICE}，按 Esc 不等了`, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
+                player.showOsdText(SLOW_NOTICE, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
                 return;
             }
-            if (this._slowNotice) return;
+            // On the desktop the page is black: what is awaited, how fast it comes and how to leave stands there already.
+            if (this._slowNotice || typeof player.expectPlayback === 'function') return;
             const notice = this._slowNotice = document.createElement('div');
             notice.className = 'tigerest-slow-start';
             notice.setAttribute('role', 'status');
@@ -649,7 +760,8 @@
                 'padding:10px 10px 10px 18px;border-radius:12px;background:#141d2bee;border:1px solid #3a4b62;' +
                 'color:#e9eff8;font-size:14px;line-height:1.5;box-shadow:0 12px 40px #0008';
             const text = document.createElement('span');
-            text.textContent = SLOW_NOTICE;
+            // The button beside it is the way out.
+            text.textContent = SLOW_NOTICE.split('。')[0];
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '不等了';

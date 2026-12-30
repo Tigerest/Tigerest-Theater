@@ -25,6 +25,9 @@ QImage decode(const QByteArray& bytes); // Format_RGB32, or null
 QImage cover(const QImage& image, int width, int height);
 // One tile into a strip `stride` pixels wide.
 void draw(const QImage& tile, QByteArray& strip, int stride, int left, bool pq, double strength);
+// A picture with transparent parts, for a video of this transfer ("pq", "hlg"; for any other as it is). With PQ its
+// white has so many nits.
+QImage over(const QImage& picture, const QString& transfer, double white = 203);
 bool write(const QString& path, const QByteArray& bytes);
 } // namespace PlayerPixels
 

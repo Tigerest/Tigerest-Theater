@@ -36,7 +36,7 @@ const markup = fs.readFileSync(path.join(__dirname, '../native/find-webclient.ht
 // `local` is a desktop client that plays local files (Windows, or the Mac with
 // `mac`); `startedWithFiles` is that client opened with a video file.
 function page({ saved = '', mode = '', known, lan = false, connect, switching = false, editAddress, finishSelection,
-    local = false, mac = false, startedWithFiles = false, problem } = {}) {
+    local = false, mac = false, startedWithFiles = false, problem, clock } = {}) {
     const elements = new Map();
     function element(id) {
         if (!elements.has(id)) elements.set(id, fakeElement());
@@ -44,10 +44,11 @@ function page({ saved = '', mode = '', known, lan = false, connect, switching = 
     }
     // Elements start hidden where the shipped page hides them.
     for (const [, id] of markup.matchAll(/<\w+ id="([^"]+)"[^>]*\bhidden>/g)) element(id).hidden = true;
-    const requests = [], opened = [];
+    const requests = [], opened = [], asked = [], heard = new Map();
     const settings = { main: { userWebClient: saved, serverConnectionMode: mode, ...(known === undefined ? {} : { knownServers: known }) } };
-    const check = async url => {
+    const check = async (url, automatic = false) => {
         requests.push(url);
+        asked.push(automatic);
         return connect ? connect(url) : `${url.replace(/\/+$/, '')}/web/index.html`;
     };
     check.abort = () => {};
@@ -61,9 +62,14 @@ function page({ saved = '', mode = '', known, lan = false, connect, switching = 
         tigerestOpenMpvSettings(section) { opened.push('settings:' + section); },
         ...(local ? { tigerestLocalPlayerAvailable: () => true, tigerestOpenLocalFiles() { opened.push('files'); } } : {}),
     };
+    const document = { getElementById: element, createElement: fakeElement, removeEventListener() {}, hidden: false,
+        addEventListener(event, listener) { heard.set(event, [...(heard.get(event) || []), listener]); } };
+    window.addEventListener = document.addEventListener;
+    // Whatever the page or its document listens to, as a touch or a key anywhere.
+    const happens = (event, detail = {}) => { for (const listener of heard.get(event) || []) listener({ preventDefault() {}, ...detail }); };
     const context = vm.createContext({
-        window, URL, console: { log() {}, error() {}, warn() {} },
-        document: { getElementById: element, createElement: fakeElement, addEventListener() {}, removeEventListener() {} },
+        window, URL, console: { log() {}, error() {}, warn() {} }, document,
+        ...(clock ? { Date: { now: () => clock.now }, setTimeout: clock.set, clearTimeout: clock.clear } : {}),
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/serverHistory.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/find-webclient.js'), 'utf8'), context);
@@ -74,9 +80,27 @@ function page({ saved = '', mode = '', known, lan = false, connect, switching = 
     }));
     // The one screen showing: usage-choice, local-choice, server-choice or connect-form.
     const screen = () => ['usage-choice', 'local-choice', 'server-choice', 'connect-form'].filter(id => !element(id).hidden).join();
-    return { element, elements, requests, opened, settings, window, context, cards, screen };
+    return { element, elements, requests, asked, opened, settings, window, document, context, cards, screen, happens };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+// A clock that only the test moves.
+function fakeClock() {
+    const timers = new Map();
+    let last = 0;
+    const clock = { now: 1_700_000_000_000, timers, set: (run, wait) => { timers.set(++last, { run, at: clock.now + wait }); return last; }, clear: id => timers.delete(id),
+        async pass(seconds) {
+            for (const until = clock.now + seconds * 1000; ;) {
+                const [id, next] = [...timers].sort((a, b) => a[1].at - b[1].at)[0] || [];
+                if (!next || next.at > until) { clock.now = until; return; }
+                timers.delete(id);
+                clock.now = Math.max(clock.now, next.at);
+                next.run();
+                await settle();
+            }
+        } };
+    return clock;
+}
 
 test('native selection owns saving and navigation; Back cannot split its commit', async () => {
     let finish, args;
@@ -622,4 +646,199 @@ test('back cancels an in-flight connection and a late result cannot navigate or 
     assert.equal(p.window.location, '');
     assert.equal(p.settings.main.userWebClient, '');
     assert.equal(p.element('server-choice').hidden, false);
+});
+
+// Repeats by themselves ----------------------------------------------------------------------------
+const AWAY = '连不上服务器。可能没有开机，或者网络断了。', AGAIN = '会自动再试。', TRYING = '服务器没有回应，正在再试…';
+const silent = (trouble = 'no-answer', text = '连接超时') => Object.assign(new Error(text), { trouble });
+
+test('the waits between the attempts are those of the other clients', () => {
+    const cases = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/address_cases.json'), 'utf8'));
+    const Schedule = vm.runInContext('Schedule', page().context);
+    assert.deepEqual([...Schedule.waits], cases.limits.retryAfterS.map(seconds => seconds * 1000));
+    assert.equal(Schedule.serverThere, cases.limits.serverThereS * 1000);
+    // The chooser is left once something got through, so it has no word for that.
+    const own = cases.schedules.filter(one => !one.steps.some(step => step[1] === 'through'));
+    assert.ok(own.length >= 6);
+    for (const one of own) {
+        const plan = new Schedule();
+        for (const [at, what, result] of one.steps) {
+            const [cause, unwatched] = what.split(' ');
+            if (cause === 'ended') plan.end(result, at * 1000);
+            else assert.equal(plan.start(cause, at * 1000, !unwatched), result, `${one.id} at ${at}`);
+        }
+    }
+});
+
+test('the server in use is asked again by itself until it is there', async () => {
+    const clock = fakeClock();
+    let there = false;
+    const p = page({ saved: 'https://a.example/', mode: 'custom', clock, connect: async url => { if (!there) throw silent(); return `${url}web/index.html`; } });
+    await settle();
+    const error = p.element('connection-error');
+    assert.equal(error.textContent, AWAY + AGAIN);
+    assert.equal(error.hidden, false);
+    await clock.pass(14);
+    assert.equal(p.requests.length, 1);
+    await clock.pass(2);
+    assert.deepEqual(p.asked, [false, true]);
+    assert.equal(error.textContent, AWAY + AGAIN);
+    assert.equal(p.element('address').disabled, false, 'the form is free all the time');
+    await clock.pass(12 * 3600);
+    assert.ok(p.requests.length < 160, `${p.requests.length} attempts in twelve hours`);
+    there = true;
+    await clock.pass(300);
+    assert.equal(p.window.location, 'https://a.example/web/index.html');
+    const count = p.requests.length;
+    await clock.pass(3600);
+    assert.equal(p.requests.length, count);
+});
+
+test('a touch or a key ends the repeats, and the words say so', async () => {
+    for (const act of [p => p.happens('pointerdown'), p => p.happens('keydown', { key: 'a' })]) {
+        const clock = fakeClock(), p = page({ saved: 'https://a.example/', mode: 'custom', clock, connect: async () => { throw silent(); } });
+        await settle();
+        p.happens('keydown', { key: 'Alt' });
+        await clock.pass(1);
+        assert.equal(p.element('connection-error').textContent, AWAY + AGAIN, 'another window is not another wish');
+        act(p);
+        assert.equal(p.element('connection-error').textContent, AWAY + AGAIN, 'nothing moves under the finger');
+        await clock.pass(1);
+        assert.equal(p.element('connection-error').textContent, AWAY);
+        await clock.pass(3600);
+        assert.equal(p.requests.length, 1);
+    }
+});
+
+test('a touch during a repeat: a late answer changes nothing', async () => {
+    const clock = fakeClock();
+    let answer;
+    const p = page({ saved: 'https://a.example/', mode: 'custom', clock,
+        connect: () => p?.requests.length > 1 ? new Promise(resolve => { answer = resolve; }) : Promise.reject(silent()) });
+    await settle();
+    await clock.pass(15);
+    assert.equal(p.element('connection-error').textContent, TRYING);
+    p.happens('pointerdown');
+    await clock.pass(1);
+    assert.equal(p.element('connection-error').textContent, AWAY);
+    answer('https://a.example/web/index.html');
+    await settle();
+    assert.equal(p.window.location, '');
+    assert.equal(p.settings.main.userWebClient, 'https://a.example/');
+});
+
+test('a saved card repeats in its place and is committed like any other', async () => {
+    const clock = fakeClock();
+    let there = false, args;
+    const p = page({ saved: 'https://a.example/', mode: 'custom', switching: true, clock, known: known(['https://a.example/'], ['https://b.example/']),
+        connect: async url => { if (!there) throw silent(); return `${url}web/index.html`; }, finishSelection: async (...values) => { args = values; return true; } });
+    await settle();
+    const card = () => p.cards().find(one => one.key === 'custom:https://b.example/');
+    await card().open.emit('click');
+    assert.equal(card().status.textContent, AWAY + AGAIN);
+    assert.equal(card().status.getAttribute('role'), 'alert');
+    const before = card().item;
+    await clock.pass(20);
+    assert.equal(p.requests.length, 2);
+    assert.equal(card().status.getAttribute('role'), 'status', 'a screen reader is not interrupted again and again');
+    assert.equal(card().item, before, 'the list is not drawn anew under the viewer');
+    assert.equal(card().open.disabled, false);
+    there = true;
+    await clock.pass(20);
+    assert.deepEqual(args.slice(0, 3), ['https://b.example/', 'custom', 'https://b.example/web/index.html']);
+    // Every other choice ends the repeats.
+    for (const leave of [q => q.cards()[0].button('编辑地址').emit('click'), q => q.element('choose-custom').emit('click'), q => q.element('server-back-button').emit('click')]) {
+        const time = fakeClock(), q = page({ saved: 'https://a.example/', mode: 'custom', switching: true, clock: time, connect: async () => { throw silent(); } });
+        await settle();
+        await q.cards()[0].open.emit('click');
+        await leave(q);
+        await time.pass(3600);
+        assert.equal(q.requests.length, 1);
+    }
+});
+
+test('what is said follows what was found', async () => {
+    const said = async (trouble, saved = 'https://a.example/', text) => {
+        const clock = fakeClock(), p = page({ saved, mode: saved ? 'custom' : '', clock, connect: async () => { throw silent(trouble, text); } });
+        await settle();
+        if (!saved) {
+            await p.element('choose-custom').emit('click');
+            p.element('address').value = 'nas.example:8096';
+            await p.element('connect-form').emit('submit');
+        }
+        await clock.pass(20);
+        return [p.element('connection-error').textContent, p.requests.length];
+    };
+    assert.deepEqual(await said('offline'), ['没有连上网络，连上以后会自动再试。', 2]);
+    assert.deepEqual(await said('no-answer', ''), ['连不上服务器。请检查地址和端口；也可能是服务器没有开机，或者网络断了。会自动再试。', 2], 'the address may be wrong as well');
+    assert.deepEqual(await said('stranger', undefined, '这个地址上现在是另一台服务器'), ['这个地址上现在是另一台服务器。请检查地址、端口及当前网络是否能访问该服务器。会自动再试。', 2]);
+    assert.deepEqual(await said('', undefined, '服务器返回 HTTP 403'), ['服务器返回 HTTP 403。请检查地址、端口及当前网络是否能访问该服务器。', 1], 'an answer is an answer');
+});
+
+test('nothing is asked while nobody looks; a network that is back is a reason to ask', async () => {
+    const clock = fakeClock(), p = page({ saved: 'https://a.example/', mode: 'custom', clock, connect: async () => { throw silent(); } });
+    await settle();
+    p.document.hidden = true;
+    await clock.pass(3600);
+    assert.equal(p.requests.length, 1);
+    p.document.hidden = false;
+    p.happens('visibilitychange');
+    await settle();
+    assert.equal(p.requests.length, 2);
+    p.happens('online');
+    await settle();
+    assert.equal(p.requests.length, 2, 'a Wi-Fi that comes and goes');
+    for (let i = 0; i < 6; ++i) await clock.pass(60);
+    const count = p.requests.length;
+    await clock.pass(16);
+    p.happens('online');
+    await settle();
+    assert.equal(p.requests.length, count + 1);
+});
+
+test('the dedicated server is looked for at home and outside each time', async () => {
+    const clock = fakeClock(), p = page({ lan: false, clock, connect: async () => { throw silent(); } });
+    await settle();
+    await p.element('choose-tigerest').emit('click');
+    await settle();
+    assert.equal(p.element('connection-error').textContent, AWAY + AGAIN);
+    p.window.api.system.isAddressOnLocalSubnet = () => true;
+    await clock.pass(16);
+    assert.deepEqual(p.requests, ['https://nas.tigerest.top:18445/', 'http://192.168.5.150:8095/', 'https://nas.tigerest.top:18445/']);
+});
+
+test('the phone hands over that nobody answered, and the chooser goes on asking', async () => {
+    for (const [mode, saved] of [['custom', 'https://a.example/'], ['tigerest', 'https://nas.tigerest.top:18445/']]) {
+        const clock = fakeClock(), p = page({ saved, mode, problem: AWAY, clock, connect: async () => { throw silent(); } });
+        await settle();
+        const line = () => mode === 'custom' ? p.cards()[0].status : p.element('choice-description');
+        assert.equal(line().textContent, AWAY + AGAIN);
+        assert.deepEqual(p.requests, []);
+        await clock.pass(16);
+        assert.equal(p.requests.length, 1);
+        assert.equal(line().textContent, AWAY + AGAIN);
+        if (mode === 'tigerest') assert.equal(line().children.at(-1).textContent, '重试', 'the button is still there');
+        p.happens('pointerdown');
+        await clock.pass(3600);
+        assert.equal(p.requests.length, 1);
+        assert.equal(line().textContent, AWAY);
+    }
+});
+
+test('the reason for a fault comes through the helper from every client', async () => {
+    const answer = async (...values) => {
+        const calls = [], handlers = [];
+        const window = { api: { system: { checkServerConnectivity: (...args) => { calls.push(args); setImmediate(() => handlers.forEach(handler => handler('https://a.example/', ...values))); },
+            serverConnectivityResult: { connect: handler => handlers.push(handler), disconnect() {} } } } };
+        vm.runInContext(fs.readFileSync(path.join(__dirname, '../native/connectivityHelper.js'), 'utf8'), vm.createContext({ window, AbortController, setTimeout, Error }));
+        const said = await window.jmpCheckServerConnectivity('https://a.example/').catch(failure => failure.trouble);
+        await window.jmpCheckServerConnectivity('https://a.example/', true).catch(() => {});
+        assert.deepEqual(calls, [['https://a.example/'], ['https://a.example/', true]]);
+        return said;
+    };
+    assert.equal(await answer(false, '', '连接超时', 'offline'), 'offline');
+    assert.equal(await answer(false, '', '连接超时', true), 'no-answer', 'the phone');
+    assert.equal(await answer(false, '', '连接超时', false), '');
+    assert.equal(await answer(false, '', '连接超时'), '', 'the iPad');
+    assert.equal(await answer(true, 'https://a.example/web/index.html', '', ''), 'https://a.example/web/index.html');
 });
