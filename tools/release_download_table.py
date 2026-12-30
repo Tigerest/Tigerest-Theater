@@ -12,7 +12,8 @@ iPad and Apple TV packages are. Earlier releases are read from the GitHub API
 ``inline`` (default) is for CHANGELOG.md. ``ref`` is for docs/releases/*.md, the GitHub
 release body: the table rows stay short and the links go in reference definitions that
 belong at the end of the notes, before the ``tigerest-mirrors`` marker. The in-app update
-window shows the body as plain text, so long URLs at the top would push the notes down.
+window of clients up to 3.5.0 shows the body as plain text, so long URLs at the top would
+push the notes down (from 3.5.1 on it lays the Markdown out).
 """
 
 import argparse

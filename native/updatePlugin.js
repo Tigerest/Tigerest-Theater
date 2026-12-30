@@ -31,6 +31,169 @@
         if (text != null) node.textContent = text;
         return node;
     }
+    // The release notes are Markdown (what GitHub shows on the release page). Every node is made here from text:
+    // HTML in the notes stays text, pictures are not loaded, and only web addresses become links.
+    const NOTES_LIMIT = 20000, DEEPEST = 8;
+    const LIST_ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/, FENCE = /^ {0,3}(`{3,}|~{3,})/, HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+    const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/, QUOTE = /^ {0,3}> ?/, DIVIDER = /^ *\|? *:?-+:? *(?:\| *:?-+:? *)*\|? *$/;
+    const REFERENCE = /^ {0,3}\[([^\[\]]+)\]:\s*<?([^\s<>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
+    const INLINE = new RegExp([
+        '\\\\([!-/:-@\\[-`{-~])',                                              // 1 an escaped sign
+        '(`+)(?!`)([\\s\\S]*?[^`])\\2(?!`)',                                    // 2-3 code
+        '!?\\[((?:[^\\[\\]\\\\]|\\\\.)+)\\](?:\\(\\s*<?([^\\s()<>]*(?:\\([^\\s()<>]*\\)[^\\s()<>]*)*)>?(?:\\s+"[^"]*")?\\s*\\)|\\[([^\\[\\]]*)\\])?', // 4-6 a link: label, address, reference
+        '(\\*\\*|__)(?=\\S)([\\s\\S]*?\\S)\\7(?![*_])',                     // 7-8 bold
+        '([*_])(?=[^\\s*_])([\\s\\S]*?[^\\s*_])\\9(?![*_])',                   // 9-10 italic
+        '~~(?=\\S)([\\s\\S]*?\\S)~~',                                      // 11 struck out
+        '<(https?://[^\\s<>]+)>',                                           // 12 an address in brackets
+        '(https?://[\\w\\-.~:/?#\\[\\]@!$&\'()*+,;=%]+)'                     // 13 a bare address
+    ].join('|'), 'g');
+    const webAddress = text => { try { const url = new URL(text); return /^https?:$/.test(url.protocol) ? url.href : ''; } catch { return ''; } };
+    const refName = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+    function writeInline(text, parent, refs, depth, linked) {
+        const plain = value => {
+            value.split('\n').forEach((part, index) => {
+                if (index) parent.appendChild(element('br'));
+                if (part) parent.appendChild(document.createTextNode(part));
+            });
+        };
+        const inside = (tag, value) => { const node = element(tag); writeInline(value, node, refs, depth + 1, linked); parent.appendChild(node); };
+        const link = (address, label) => {
+            const node = element('a'); node.href = address; node.target = '_blank'; node.rel = 'noopener noreferrer';
+            if (label == null) node.textContent = address; else writeInline(label, node, refs, depth + 1, true);
+            parent.appendChild(node);
+        };
+        if (depth > DEEPEST) { plain(text); return; }
+        let from = 0;
+        const pattern = new RegExp(INLINE.source, 'g');
+        for (let match; (match = pattern.exec(text));) {
+            const [whole, escaped, , code, label, target, reference, bold, strong, slant, soft, struck, bracketed, bare] = match;
+            let length = whole.length, write;
+            if (escaped != null) write = () => plain(escaped);
+            else if (code != null) write = () => parent.appendChild(element('code', code.replace(/^ (.*\S.*) $/s, '$1')));
+            else if (label != null) {
+                const known = target == null ? refs.get(refName(reference || label)) : target;
+                // A reference whose definition was cut off with the end of long notes keeps its label.
+                const cut = target == null && /^[A-Za-z][\w-]*$/.test(reference || '');
+                if (known == null && !cut) { pattern.lastIndex = match.index + (whole[0] === '!' ? 2 : 1); continue; }
+                const address = linked ? '' : webAddress(known || '');
+                write = () => address ? link(address, label) : writeInline(label, parent, refs, depth + 1, linked);
+            } else if (bold || slant) {
+                // snake_case is not emphasis.
+                const sign = (bold || slant)[0], next = text[match.index + length] || '';
+                if (sign === '_' && (/[\p{L}\p{N}_]/u.test(text[match.index - 1] || '') || /[\p{L}\p{N}]/u.test(next))) {
+                    pattern.lastIndex = match.index + (bold || slant).length; continue;
+                }
+                write = () => bold ? inside('strong', strong) : inside('em', soft);
+            } else if (struck != null) write = () => inside('del', struck);
+            else {
+                let address = bracketed || bare;
+                if (bare) {
+                    // The sentence's own signs are not part of the address.
+                    address = address.replace(/[.,;:!?'*_~]+$/, '');
+                    while (/[)\]]$/.test(address) && address.split(/[(\[]/).length < address.split(/[)\]]/).length) address = address.slice(0, -1).replace(/[.,;:!?'*_~]+$/, '');
+                    length = address.length;
+                }
+                const url = linked ? '' : webAddress(address);
+                write = () => url ? link(url, null) : plain(address);
+            }
+            plain(text.slice(from, match.index));
+            write();
+            from = pattern.lastIndex = match.index + length;
+        }
+        plain(text.slice(from));
+    }
+    function tableCells(line) {
+        const cells = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/);
+        return cells.map(cell => cell.trim().replace(/\\\|/g, '|'));
+    }
+    function writeTable(lines, parent, refs, depth) {
+        const [head, divider, ...rows] = lines.map(tableCells);
+        const table = element('table'), top = element('thead'), body = element('tbody');
+        const row = (cells, tag, into) => {
+            const line = element('tr');
+            head.forEach((unused, index) => {
+                const cell = element(tag), rule = divider[index] || '';
+                if (rule.endsWith(':')) cell.style.textAlign = rule.startsWith(':') ? 'center' : 'right';
+                writeInline(cells[index] || '', cell, refs, depth, false); line.appendChild(cell);
+            });
+            into.appendChild(line);
+        };
+        row(head, 'th', top); rows.forEach(cells => row(cells, 'td', body));
+        table.append(top, body);
+        const frame = element('div'); frame.className = 'tg-update-table'; frame.appendChild(table); parent.appendChild(frame);
+    }
+    function writeBlocks(lines, parent, refs, depth) {
+        const isTable = at => lines[at].includes('|') && lines[at + 1]?.includes('-') && lines[at + 1].includes('|') && DIVIDER.test(lines[at + 1]);
+        const starts = at => HEADING.test(lines[at]) || FENCE.test(lines[at]) || RULE.test(lines[at]) || QUOTE.test(lines[at]) || LIST_ITEM.test(lines[at]) || isTable(at);
+        for (let at = 0; at < lines.length;) {
+            const line = lines[at];
+            if (!line.trim()) { at++; continue; }
+            const heading = HEADING.exec(line), fence = FENCE.exec(line), item = LIST_ITEM.exec(line);
+            if (depth > DEEPEST) {
+                writeInline(lines.slice(at).join('\n'), parent.appendChild(element('p')), refs, depth, false); return;
+            } else if (heading) {
+                // Under the dialog's own heading, which is an h2.
+                writeInline(heading[2] || '', parent.appendChild(element('h' + Math.min(6, heading[1].length + 2))), refs, depth, false); at++;
+            } else if (fence) {
+                const code = [], closes = new RegExp('^ {0,3}' + fence[1][0] + '{' + fence[1].length + ',} *$');
+                for (at++; at < lines.length && !closes.test(lines[at]); at++) code.push(lines[at]);
+                at++; parent.appendChild(element('pre')).appendChild(element('code', code.join('\n')));
+            } else if (RULE.test(line)) {
+                parent.appendChild(element('hr')); at++;
+            } else if (QUOTE.test(line)) {
+                const inner = [];
+                for (; at < lines.length && lines[at].trim() && (QUOTE.test(lines[at]) || !starts(at)); at++) inner.push(lines[at].replace(QUOTE, ''));
+                writeBlocks(inner, parent.appendChild(element('blockquote')), refs, depth + 1);
+            } else if (item) {
+                const ordered = /\d/.test(item[2]), list = element(ordered ? 'ol' : 'ul'), base = item[1].length;
+                if (ordered && Number.parseInt(item[2], 10) !== 1) list.start = Number.parseInt(item[2], 10);
+                while (at < lines.length) {
+                    const next = LIST_ITEM.exec(lines[at]);
+                    if (!next || RULE.test(lines[at]) || /\d/.test(next[2]) !== ordered || next[1].length < base) break;
+                    const inner = [next[4]], indent = next[1].length + next[2].length + (next[3].length > 4 ? 1 : next[3].length || 1);
+                    for (at++; at < lines.length; at++) {
+                        const space = lines[at].search(/\S/);
+                        // What is indented under the item belongs to it, and so does a plain line right after its text.
+                        if (space < 0) { if (!(lines[at + 1]?.search(/\S/) > base)) break; inner.push(''); }
+                        else if (space > base || lines[at - 1].trim() && !starts(at)) inner.push(lines[at].slice(Math.min(space, indent)));
+                        else break;
+                    }
+                    writeBlocks(inner, list.appendChild(element('li')), refs, depth + 1);
+                    while (at < lines.length && !lines[at].trim()) at++;
+                }
+                parent.appendChild(list);
+            } else if (isTable(at)) {
+                const rows = [];
+                for (; at < lines.length && lines[at].includes('|') && lines[at].trim(); at++) rows.push(lines[at]);
+                writeTable(rows, parent, refs, depth);
+            } else {
+                const words = [];
+                do { words.push(lines[at].trim()); at++; } while (at < lines.length && lines[at].trim() && !starts(at));
+                writeInline(words.join('\n'), parent.appendChild(element('p')), refs, depth, false);
+            }
+        }
+    }
+    let writtenNotes = '';
+    function writeNotes(markdown) {
+        // State comes many times a second during a download; the place the user scrolled to stays.
+        if (markdown === writtenNotes) return;
+        writtenNotes = markdown;
+        const refs = new Map(), body = document.createDocumentFragment();
+        let fenced = false;
+        const lines = markdown.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/<!--[\s\S]*?(?:-->|$)/g, '').split('\n').filter(line => {
+            if (FENCE.test(line)) fenced = !fenced;
+            const definition = fenced ? null : REFERENCE.exec(line);
+            if (definition && !refs.has(refName(definition[1]))) refs.set(refName(definition[1]), definition[2]);
+            return !definition;
+        });
+        // Long notes end after a whole line, so no half a table row or link is left.
+        let room = NOTES_LIMIT;
+        const kept = lines.filter(line => (room -= line.length + 1) >= 0);
+        if (!kept.length && lines.length) kept.push(lines[0].slice(0, NOTES_LIMIT));
+        try { writeBlocks(kept, body, refs, 0); notes.replaceChildren(body); }
+        catch (error) { console.warn('[update] the release notes are shown as text', error); notes.textContent = markdown.slice(0, NOTES_LIMIT); }
+        notes.scrollTop = 0;
+    }
     function shut() {
         if (dialog && window.TigerestMotion) window.TigerestMotion.close(dialog, () => {});
         else dialog?.close();
@@ -65,7 +228,36 @@
           #tigerest-update-dialog .tg-update-links a:focus-visible { outline:2px solid var(--tgs-accent, #FFB638); outline-offset:2px; }
           #tigerest-update-dialog .tg-update-links svg { width:23px; height:23px; pointer-events:none; }
           #tigerest-update-dialog p { white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0; }
-          #tigerest-update-dialog pre { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; max-height:28vh; overflow:auto; color:#adb3bf; border-top:1px solid #ffffff15; padding-top:12px; }
+          #tigerest-update-dialog .tg-update-notes { box-sizing:border-box; margin:14px 0 0; padding:14px 6px 2px 0; max-height:min(40vh,460px); overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; color:#b9bfca; border-top:1px solid #ffffff15; font-size:14px; line-height:1.65; user-select:text; -webkit-user-select:text; }
+          #tigerest-update-dialog .tg-update-notes:focus-visible { outline:2px solid var(--tgs-accent, #FFB638); outline-offset:3px; border-radius:4px; }
+          #tigerest-update-dialog .tg-update-notes > :first-child { margin-top:0; }
+          #tigerest-update-dialog .tg-update-notes > :last-child { margin-bottom:0; }
+          #tigerest-update-dialog .tg-update-notes :is(h3,h4,h5,h6) { margin:20px 0 8px; padding:0; color:#eceef2; font-weight:650; line-height:1.4; }
+          #tigerest-update-dialog .tg-update-notes h3 { font-size:17px; }
+          #tigerest-update-dialog .tg-update-notes h4 { font-size:16px; }
+          #tigerest-update-dialog .tg-update-notes :is(h5,h6) { font-size:14px; }
+          #tigerest-update-dialog .tg-update-notes p { white-space:normal; margin:8px 0; }
+          #tigerest-update-dialog .tg-update-notes :is(ul,ol) { margin:8px 0; padding:0 0 0 20px; }
+          #tigerest-update-dialog .tg-update-notes ul { list-style:disc; }
+          #tigerest-update-dialog .tg-update-notes ol { list-style:decimal; }
+          #tigerest-update-dialog .tg-update-notes li { margin:5px 0; }
+          #tigerest-update-dialog .tg-update-notes li::marker { color:#7d8593; }
+          #tigerest-update-dialog .tg-update-notes li > :is(p,ul,ol) { margin:4px 0; }
+          #tigerest-update-dialog .tg-update-notes li > :first-child { margin-top:0; }
+          #tigerest-update-dialog .tg-update-notes strong { color:#eceef2; font-weight:650; }
+          #tigerest-update-dialog .tg-update-notes a { color:var(--tgs-accent, #FFB638); text-decoration:none; }
+          #tigerest-update-dialog .tg-update-notes a:hover { text-decoration:underline; }
+          #tigerest-update-dialog .tg-update-notes a:focus-visible { outline:2px solid var(--tgs-accent, #FFB638); outline-offset:2px; border-radius:3px; }
+          #tigerest-update-dialog .tg-update-notes code { padding:1px 5px; border-radius:5px; background:#ffffff14; color:#dfe3ea; font:.92em/1.5 Consolas,ui-monospace,monospace; }
+          #tigerest-update-dialog .tg-update-notes pre { margin:10px 0; padding:10px 12px; border-radius:9px; background:#0c0e13; overflow:auto; }
+          #tigerest-update-dialog .tg-update-notes pre code { padding:0; background:none; white-space:pre; overflow-wrap:normal; }
+          #tigerest-update-dialog .tg-update-notes blockquote { margin:10px 0; padding:1px 0 1px 12px; border-left:3px solid #ffffff2b; color:#9da4b1; }
+          #tigerest-update-dialog .tg-update-notes hr { height:1px; margin:16px 0; border:0; background:#ffffff1f; }
+          #tigerest-update-dialog .tg-update-table { margin:10px 0 14px; overflow-x:auto; border:1px solid #ffffff1c; border-radius:10px; }
+          #tigerest-update-dialog .tg-update-table table { width:100%; border-collapse:collapse; font-size:13px; line-height:1.5; }
+          #tigerest-update-dialog .tg-update-table :is(th,td) { min-width:62px; padding:7px 10px; border:0; border-top:1px solid #ffffff12; text-align:left; vertical-align:top; overflow-wrap:break-word; }
+          #tigerest-update-dialog .tg-update-table a { white-space:nowrap; }
+          #tigerest-update-dialog .tg-update-table th { border-top:0; background:#ffffff0b; color:#eceef2; font-weight:600; }
           #tigerest-update-dialog progress { width:100%; height:9px; accent-color:var(--tgs-accent, #FFB638); }
           #tigerest-update-dialog .tg-update-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
           #tigerest-update-dialog button { font:inherit; min-height:44px; padding:9px 16px; border-radius:9px; border:1px solid #48505d; background:#242a35; color:#ecedf2; cursor:pointer; }
@@ -159,7 +351,12 @@
         }
         heading.append(title,links);
         details = element('p'); details.setAttribute('role','status');
-        notes = element('pre');
+        notes = element('div'); notes.className = 'tg-update-notes'; notes.tabIndex = 0;
+        notes.setAttribute('role','region'); notes.setAttribute('aria-label','更新说明');
+        notes.addEventListener('click',event=>{
+            const link = event.target.closest?.('a[href]');
+            if (link && api?.system?.openExternalUrl) { event.preventDefault(); api.system.openExternalUrl(link.href); }
+        });
         progress = element('progress'); progress.max = 100; progress.setAttribute('aria-label','更新下载进度');
         actions = element('div'); actions.className = 'tg-update-actions';
         dialog.append(heading, details, progress, notes, actions); document.body.appendChild(dialog);
@@ -203,7 +400,7 @@
         // The build this client was made from, so a test package can be told apart.
         const build = typeof global.jmpInfo?.buildNumber === 'string' && global.jmpInfo.buildNumber ? `构建号 ${global.jmpInfo.buildNumber}` : '';
         details.textContent = [version,build,message,state.error].filter(Boolean).join('\n');
-        notes.textContent = String(state.notes || '').slice(0,20000);
+        writeNotes(String(state.notes || ''));
         notes.hidden = !notes.textContent || ['checking','current','downloading'].includes(status);
         progress.hidden = status !== 'downloading'; progress.value=percent;
         actions.replaceChildren();

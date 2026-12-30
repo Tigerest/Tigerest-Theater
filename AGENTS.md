@@ -28,8 +28,9 @@ notes. Generate it instead of typing it:
     python tools/release_download_table.py 2.9.5.3 --platforms windows,mac --style ref
 
 The CHANGELOG uses the default inline links. The release notes use `--style ref`:
-the in-app update window shows the body as plain text, so the link definitions go at
-the end, before the `tigerest-mirrors` marker. `--platforms` names what this version
+the in-app update window of clients up to 3.5.0 shows the body as plain text (from
+3.5.1 on it lays the Markdown out), so the link definitions go at the end, before the
+`tigerest-mirrors` marker. `--platforms` names what this version
 ships; the tool looks up the other platforms' packages on GitHub. When another
 platform's package joins the same release page later, regenerate both tables so its
 row points at this version.
