@@ -1,6 +1,8 @@
 #include "StartSign.h"
 #include "WaitWords.h"
+#include "WaitingFigure.h"
 
+#include <QDateTime>
 #include <QRandomGenerator>
 
 #include <cmath>
@@ -29,7 +31,7 @@ StartSign::StartSign(QObject* parent) : QObject(parent), m_opening(QRandomGenera
   connect(&m_next, &QTimer::timeout, this, &StartSign::update);
 }
 
-void StartSign::enter(Stage stage)
+void StartSign::enter(Stage stage, bool follows)
 {
   if (stage == m_stage)
     return;
@@ -38,7 +40,9 @@ void StartSign::enter(Stage stage)
   if (!ran)
   {
     m_since.start();
-    m_opening = int((m_opening + 1) % WaitWords::opening().size());
+    m_follows = follows;
+    if (!follows)
+      m_opening = int((m_opening + 1) % WaitWords::opening().size());
   }
   m_stage = stage;
   if (ran != running())
@@ -85,7 +89,11 @@ void StartSign::update()
   m_next.stop();
   const qint64 elapsed = running() ? m_since.elapsed() : 0;
   if (m_stage == Stage::Asked && elapsed >= AskedLimitMs)
-    return end();
+  {
+    end();
+    emit unanswered();
+    return;
+  }
   const bool shown = running() && elapsed >= DelayMs;
   qint64 due = !running() ? 0 : elapsed < DelayMs ? DelayMs - elapsed : elapsed < DetailMs ? DetailMs - elapsed
       : m_stage == Stage::Asked ? AskedLimitMs - elapsed : 0;
@@ -105,7 +113,12 @@ void StartSign::update()
     m_next.start(int(due));
   StartWords words;
   if (shown)
-    words = {m_opening, WaitWords::opening().at(m_opening), m_speedShown, elapsed >= DetailMs ? waitingFor(m_stage) : QString()};
+  {
+    if (m_words.title.isEmpty())
+      m_came = QDateTime::currentMSecsSinceEpoch();
+    words = {m_follows ? WaitingFigure::Run : m_opening, m_follows ? WaitWords::next() : WaitWords::opening().at(m_opening), m_speedShown,
+             elapsed >= DetailMs ? waitingFor(m_stage) : QString(), m_came};
+  }
   if (words == m_words)
     return;
   m_words = words;

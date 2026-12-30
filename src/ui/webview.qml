@@ -966,9 +966,11 @@ Window
     id: loadingSign
     objectName: "loadingSign"
     readonly property bool still: nativePages.prefs.motion === "off" || components.settings.value("appearance", "motion") === "off"
-    readonly property var look: [unit * Screen.devicePixelRatio, still]
-    onLookChanged: components.player.setStartLook(look[0], look[1])
-    Component.onCompleted: components.player.setStartLook(look[0], look[1])
+    readonly property bool calm: nativePages.prefs.motion === "calm" || components.settings.value("appearance", "motion") === "calm"
+    readonly property var look: [unit * Screen.devicePixelRatio, still, calm]
+    movement: still ? 0 : calm ? 0.5 : 1
+    onLookChanged: components.player.setStartLook(look[0], look[1], look[2])
+    Component.onCompleted: components.player.setStartLook(look[0], look[1], look[2])
     readonly property bool film: mainWindow.nativeVideoVisible && video.nativeGpuNext && mainWindow.useUoscPlaybackUi && !mainWindow.proLayout
     onFilmChanged: cover(film, mainWindow.nativeVideoVisible ? 0 : still ? 100 : 200)
     zoom: web.zoomFactor

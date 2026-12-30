@@ -20,6 +20,11 @@ inline const QStringList& opening()
   return lines;
 }
 
+// In the place of these when an episode follows the one before it.
+inline QString next() { return QStringLiteral("下一集马上端来，妹抖酱早有准备~"); }
+// Said on the page, when the wait has come to nothing.
+inline QString unanswered() { return QStringLiteral("服务器一直没有回应，请稍后再试"); }
+
 // What is waited for, after some seconds.
 inline QString asked() { return QStringLiteral("服务器还没有回应，妹抖酱再去敲敲门~"); }
 inline QString server() { return QStringLiteral("妹抖酱正在哄服务器交出影片~"); }

@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <array>
+
 #include "StartSign.h"
 
 // The black of a film's start in mpv's own window, which covers the pages and
@@ -45,8 +47,10 @@ public:
   void setSign(const StartWords& words);
   // Of the window, in its pixels; unit: how many of them the sign's own pixel has.
   void setPlace(const QSize& window, double unit);
-  // Without a window the spinner turns for nobody.
+  // Without a window she moves for nobody.
   void setSeen(bool seen);
+  // Of the figure on it: 1, less for 简洁, 0 for a figure that stands still beside a spinner that turns.
+  void setMovement(double movement);
 
   // How far a movement is after `part` of its time; LoadingSign.qml has the same curve.
   static double course(double part);
@@ -63,7 +67,11 @@ private:
   void step();
   void drawBlack();
   void drawWords();
-  void drawSpinner();
+  void drawFigure();
+  // The side of her picture, 0 when there is none: then the spinner has her place.
+  int figureSide();
+  // Where the lines begin.
+  double linesTop();
   void remove(int id);
   double signStrength() const;
 
@@ -76,6 +84,11 @@ private:
   QSize m_window;
   double m_unit = 1;
   bool m_seen = false;
+  double m_movement = 1;
+  double m_titleWidth = 0, m_titleHeight = 0;
+  // Of m_figure, for m_figureSide pixels: both pictures of her pair.
+  int m_figure = -1, m_figureSide = 0;
+  std::array<QImage, 2> m_figurePictures;
   // What mpv shows of each, or -1.
   int m_black = -1, m_words = -1, m_spinner = -1;
   QImage m_wordsPicture;

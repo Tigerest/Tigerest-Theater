@@ -188,6 +188,11 @@ PlayerComponent::PlayerComponent(QObject* parent)
   m_startSign = new StartSign(this);
   connect(m_startSign, &StartSign::changed, this, &PlayerComponent::showStartSign);
   connect(m_startSign, &StartSign::runs, this, [this](bool running) { if (!running) endStart(); });
+  connect(m_startSign, &StartSign::unanswered, this, [this] {
+    qWarning() << "The server gave no answer about the film";
+    // If it comes after all, nobody waits for it any more.
+    emit startLeft(true);
+  });
   m_startCurtain = new StartCurtain(this);
   connect(m_startCurtain, &StartCurtain::draw, this, [this](const QStringList& command, const QImage& picture) {
     if (!m_mpv)
@@ -2033,7 +2038,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         m_startSign->end();
         if (asked)
-          expectPlayback(true);
+          expectPlayback(true, m_filmFollows);
       }
       m_startDark = m_startDark && m_startSign->running();
       m_startCurtain->drop();
@@ -3464,8 +3469,9 @@ void PlayerComponent::notifyStreamingBitrateResult(qint64 bitrate, bool success,
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-void PlayerComponent::expectPlayback(bool coming)
+void PlayerComponent::expectPlayback(bool coming, bool follows)
 {
+  m_filmFollows = coming && follows;
   // While a film plays, its end is not in sight yet. The theme song of a page
   // covers nothing.
   m_filmAsked = coming && m_inPlayback;
@@ -3490,25 +3496,30 @@ bool PlayerComponent::leaveStart()
   else
   {
     m_startSign->end();
-    emit startLeft();
+    emit startLeft(false);
   }
   return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-void PlayerComponent::setStartLook(double unit, bool still)
+void PlayerComponent::setStartLook(double unit, bool still, bool calm)
 {
   m_startStill = still;
+  m_startCalm = calm;
   m_startUnit = unit > 0 ? unit : 1;
   placeCurtain();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::startStill() const
+{
+  return m_startStill || StartCurtain::systemKeepsStill() ||
+      SettingsComponent::Get().value(QStringLiteral("appearance"), QStringLiteral("motion")).toString() == QLatin1String("off");
+}
+
 int PlayerComponent::startMs(int ms) const
 {
-  const bool still = m_startStill || StartCurtain::systemKeepsStill() ||
-      SettingsComponent::Get().value(QStringLiteral("appearance"), QStringLiteral("motion")).toString() == QLatin1String("off");
-  return still ? qMin(ms, StartStillMs) : ms;
+  return startStill() ? qMin(ms, StartStillMs) : ms;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3529,7 +3540,7 @@ void PlayerComponent::beginStart(bool black, StartSign::Stage stage)
   }
   else if (began)
     m_startBlack = false;
-  m_startSign->enter(stage);
+  m_startSign->enter(stage, std::exchange(m_filmFollows, false));
 }
 
 void PlayerComponent::startStage(StartSign::Stage stage)
@@ -3558,6 +3569,7 @@ void PlayerComponent::placeCurtain()
   if (const auto* video = size.isEmpty() && m_window ? m_window->findChild<QQuickItem*>(QStringLiteral("video")) : nullptr)
     size = (QSizeF(video->width(), video->height()) * m_window->effectiveDevicePixelRatio()).toSize();
 #endif
+  m_startCurtain->setMovement(startStill() ? 0 : m_startCalm ? 0.5 : 1);
   m_startCurtain->setPlace(size, m_startUnit);
 }
 
@@ -3629,7 +3641,7 @@ void PlayerComponent::showStartSign()
       m_startWords = words;
       emit startSignChanged(words.title.isEmpty() ? QVariantMap()
                                                   : QVariantMap{{"title", words.title}, {"progress", words.progress}, {"detail", words.detail},
-                                                                {"leave", WaitWords::leavePage()}, {"opening", words.opening}});
+                                                                {"leave", WaitWords::leavePage()}, {"opening", words.opening}, {"since", words.since}});
     }
   }
   if (!m_startBlack && !words.title.isEmpty())

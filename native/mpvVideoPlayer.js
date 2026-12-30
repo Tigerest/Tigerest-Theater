@@ -161,6 +161,15 @@
         const DIALOG = '.dialogContainer,dialog,.MuiModal-root,[role="dialog"],[role="alertdialog"]';
         let film = {}, left = null, heard = null, watch = null;
         let black = false, over = -Infinity, shown = false, style = null;
+        // The episode that plays, or that has just run to its end: the one after it has a line of its own.
+        let last = null;
+        const place = item => item?.Type === 'Episode' && item.SeriesId && item.IndexNumber > 0
+            ? {series: item.SeriesId, season: Number(item.ParentIndexNumber) || 0, first: item.IndexNumber, last: item.IndexNumberEnd || item.IndexNumber, over: 0} : null;
+        function follows(item) {
+            const next = place(item);
+            return !!next && !!last && next.series === last.series && (!last.over || Date.now() - last.over < 15000) &&
+                (next.season === last.season ? next.first === last.last + 1 : next.season === last.season + 1 && next.first === 1);
+        }
         // The page's own ring (Emby and Jellyfin have the same) would turn beside this one until the page is dark.
         function hideRing(on) {
             if (on && !style && document.head) {
@@ -176,17 +185,18 @@
             if (typeof player?.expectPlayback !== 'function') return null;
             if (heard === player) return player;
             heard = player;
-            player.startLeft?.connect(() => {
+            player.startLeft?.connect(unanswered => {
                 api.onLeft?.();
                 // Its address is on the way to mpv: as if it had been there a moment earlier.
                 if (film.begun) player.stop();
                 else left = film;
+                if (unanswered === true) window.TigerestLocalPlayer?.notify?.('服务器一直没有回应，请稍后再试');
             });
             player.startBlackChanged?.connect(on => { black = Boolean(on); if (!black) over = Date.now(); hideRing(black); });
             player.windowVisible?.connect(visible => { shown = Boolean(visible); });
             return player;
         }
-        function tell(coming) {
+        function tell(coming, item) {
             const player = listen();
             if (!player) return false;
             watch?.disconnect();
@@ -194,7 +204,7 @@
             // It came to nothing after the viewer had left it. What is played next is not that one.
             if (!coming && left === film) { left = null; film = {}; }
             hideRing(coming);
-            player.expectPlayback(coming);
+            player.expectPlayback(coming, coming && follows(item));
             // A question or an error of the page about the film has to be seen. Once mpv has it, this ends nothing.
             if (coming && typeof MutationObserver === 'function' && document.body) {
                 watch = new MutationObserver(changes => {
@@ -212,14 +222,17 @@
             // Pressed on a page of the client, which does not know yet what it leads to.
             click() { film = {}; return tell(true); },
             // The playback manager asks the server for this one now.
-            request(id) {
+            request(id, item) {
                 // It is what the viewer has turned away from already.
                 if (left && left === film && !film.id) { film.id = id; return; }
                 if (left?.id === id) left = null;
                 if (film.id || film.begun || left === film) film = {};
                 film.id = id;
-                tell(true);
+                tell(true, item);
             },
+            // It is on its way to mpv, or has come to its end. The viewer who ended it starts anew.
+            plays(item) { last = place(item); },
+            ended(whole) { if (!whole) last = null; else if (last) last.over = Date.now(); },
             // play() brings the film. Whether the viewer has left it: 'now', or 'before' when another was asked for since.
             wasLeft(id) {
                 const gone = left && (left === film ? 'now' : left.id && left.id === id ? 'before' : '');
@@ -254,7 +267,7 @@
                     // hear of it, and the sign would stay over the picture.
                     const item = state?.NowPlayingItem;
                     const elsewhere = !!player && player !== this && (player.isLocalPlayer === false || !!player.canPlayMediaType?.('Video'));
-                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) start.request(String(item.Id));
+                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) start.request(String(item.Id), item);
                 });
                 events.on(requests, 'playbackcancelled', () => start.tell(false));
             }
@@ -388,6 +401,7 @@
              * @private
              */
             this.onEnded = () => {
+                start.ended(true);
                 // MPV has already ended the file. Emby's synchronous stopped
                 // handlers can call stop() again while this signal is being
                 // delivered, which deadlocks a native macOS VO teardown.
@@ -400,6 +414,7 @@
 
             this.onCanceled = () => {
                 console.log('[MPV Signal] canceled');
+                start.ended(false);
                 // CLOSE_WIN/Escape/q already issued stop inside mpv. Mark it
                 // before notifying Emby so its cleanup cannot send a second
                 // synchronous stop into the terminating native VO.
@@ -658,8 +673,9 @@
             window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
             // The desktop has a sign of its own for the time until the first picture; two would turn side by side.
-            if (options.fullscreen && !start.tell(true)) {
-                this.loading.show();
+            if (options.fullscreen) {
+                if (!start.tell(true, options.item)) this.loading.show();
+                start.plays(options.item);
             }
             window.TigerestFaultReports?.setPlayback({
                 itemId: options.item?.Id, serverId: options.item?.ServerId, mediaSourceId: options.mediaSource?.Id

@@ -260,6 +260,8 @@ qt_add_resources(test_start_black "test_start_black_resources"
         "${CMAKE_SOURCE_DIR}/resources/mpvconf/options.json"
         "${CMAKE_SOURCE_DIR}/resources/mpvconf/mpv-options.json"
         "${CMAKE_SOURCE_DIR}/resources/settings/settings_description.json")
+file(GLOB _wait_art CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/native/home-art/wait/*.png")
+qt_add_resources(test_start_black "test_start_black_art" PREFIX "/web-client/extension" BASE "${CMAKE_SOURCE_DIR}/native" FILES ${_wait_art})
 target_link_libraries(test_start_black jmp_core Qt6::Test)
 target_include_directories(test_start_black PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_start_black PRIVATE ${TEST_COMPILE_DEFS} LOADING_SIGN_QML="${CMAKE_SOURCE_DIR}/src/ui/LoadingSign.qml"

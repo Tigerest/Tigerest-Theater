@@ -36,6 +36,9 @@
         setTimeout(() => { if (motion) motion.close(toast, undefined, {to: ''}); else toast.remove(); }, 5000);
     }
 
+    // The start of a film that comes to nothing says it the same way (mpvVideoPlayer.js).
+    window.TigerestLocalPlayer = {notify};
+
     const itemPrefix = 'local-';
     const itemId = i => itemPrefix + i;
 
