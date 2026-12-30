@@ -330,7 +330,7 @@ import AppleCore
             }
         }
         if fixtureDanmaku, isLocalFixture(playback) {
-            let fixture = DanmakuRepository.fixture()
+            let fixture = DanmakuRepository.fixture(playback.item)
             danmaku = fixture.0; danmakuHost = fixture.1; dressDanmaku()
         }
         UIApplication.shared.isIdleTimerDisabled = true

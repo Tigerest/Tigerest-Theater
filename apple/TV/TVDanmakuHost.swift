@@ -76,7 +76,13 @@ import AppleCore
         return entries.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             && DanmakuProvider.parse(text, embyHost: nil).count == entries.count
     }
+    /// The invented service of a fixture film, by the path asked for; nothing leaves the device.
+    var answers: ((String) -> String?)?
     func data(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        if let answers {
+            guard let url = request.url, let body = answers(url.path), let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { throw URLError(.cannotConnectToHost) }
+            return (Data(body.utf8), response)
+        }
         let (bytes, response) = try await http.bytes(for: request)
         guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
               response.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
@@ -94,10 +100,16 @@ import AppleCore
 
 extension DanmakuRepository {
     /// Invented comments for a fixture film (--tv-fixture-danmaku): nothing is read, asked or kept.
-    static func fixture() -> (DanmakuRepository, TVDanmakuHost) {
+    static func fixture(_ item: JSONValue) -> (DanmakuRepository, TVDanmakuHost) {
         let host = TVDanmakuHost(session: EmbySession(serverURL: "http://127.0.0.1:9", userID: "tv-fixture", accessToken: "tv-fixture", deviceID: "tv-fixture"),
                                  storageRoot: URL.temporaryDirectory.appending(path: "tv-fixture-danmaku-" + UUID().uuidString))
         let repository = DanmakuRepository(host: host)
+        repository.item = item
+        host.answers = { path in
+            if path == "/api/v2/search/anime" { return #"{"animes":[{"bangumiId":"1","animeTitle":"示例作品","typeDescription":"TV 动画"}]}"# }
+            guard path == "/api/v2/bangumi/1" else { return nil }
+            return #"{"bangumi":{"episodes":["# + (1...230).map { #"{"episodeId":"\#($0 + 100)","episodeNumber":"\#($0)","episodeTitle":"第\#($0)话"}"# }.joined(separator: ",") + "]}}"
+        }
         let words = ["来了来了", "这一段的作画好细", "音乐一响就想起来了", "前方高能", "哈哈哈哈哈", "这里的分镜太会了"]
         repository.sources = [.init(id: "fixture", title: "示例弹幕", comments: (0..<240).map { DanmakuComment(time: Double($0) * 0.4, text: words[$0 % words.count], mode: 1, color: 0xFFFFFF) })]
         return (repository, host)

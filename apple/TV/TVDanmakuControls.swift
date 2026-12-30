@@ -18,10 +18,11 @@ struct TVDanmakuControls: View {
     @State private var share = false
     @State private var operation: Task<Void, Never>?
     @State private var operationID = UUID()
+    @FocusState private var episodeFocus: Int?
 
     var body: some View {
         NavigationStack {
-            List {
+            ScrollViewReader { rows in List {
                 Section("当前视频") {
                     Toggle("启用弹幕", isOn: Binding(get: { repository.enabled }, set: { enabled in
                         run { _ = try await repository.dispatch("setEnabled", [.bool(enabled)]) }
@@ -49,6 +50,7 @@ struct TVDanmakuControls: View {
                                 let result = try await repository.episodes(for: candidate)
                                 try Task.checkCancellation(); episodes = result
                                 if result.isEmpty { message = "此作品暂无可选择的集数。" }
+                                if let at = repository.playing(in: result) { stand(on: at, in: rows) }
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -70,7 +72,8 @@ struct TVDanmakuControls: View {
                             Button(episode["episodeTitle"].string ?? DanmakuMatch.scalar(episode["episodeId"])) {
                                 let selectedWork = work, shouldShare = share
                                 run { try await repository.select(episode, work: selectedWork, share: shouldShare) }
-                            }.disabled(busy).accessibilityIdentifier("tv.danmaku.episode.\(index)")
+                            }.disabled(busy).focused($episodeFocus, equals: index).id("episode.\(index)")
+                                .accessibilityIdentifier("tv.danmaku.episode.\(index)")
                         }
                     }
                 }
@@ -103,6 +106,7 @@ struct TVDanmakuControls: View {
                 if !message.isEmpty { Text(message).foregroundStyle(.yellow) }
                 Button("完成") { dismiss() }.accessibilityIdentifier("tv.danmaku.done")
             }
+            }
             .navigationTitle("弹幕")
             .background(Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea())
         }
@@ -123,6 +127,15 @@ struct TVDanmakuControls: View {
             if result.isEmpty { message = "未找到对应作品，请尝试其他名称。" }
         }
     }
+    /// The list opens at the episode that plays. Its row takes the focus only once it is made and nothing is being read any more.
+    private func stand(on index: Int, in rows: ScrollViewProxy) {
+        Task { @MainActor in
+            for _ in 0..<12 where episodeFocus != index {
+                try? await Task.sleep(for: .milliseconds(120))
+                rows.scrollTo("episode.\(index)", anchor: .center); episodeFocus = index
+            }
+        }
+    }
     private func updateSource(_ id: String, enabled: Bool? = nil, delta: Double = 0, reset: Bool = false) {
         guard let source = repository.sources.first(where: { $0.id == id }) else { return }
         do { try repository.setSource(id, enabled: enabled ?? source.enabled, delay: reset ? 0 : min(3600, max(-3600, source.delay + delta))) }
@@ -136,7 +149,7 @@ struct TVDanmakuControls: View {
             defer { if operationID == id { busy = false; operation = nil } }
             do { try await action() }
             catch is CancellationError {}
-            catch { if !Task.isCancelled { message = "弹幕操作失败，请检查网络、权限和所选集数。" } }
+            catch { if !Task.isCancelled { message = DanmakuRepository.words(error) } }
         }
     }
 }

@@ -502,6 +502,30 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertFalse(offer.exists)
     }
 
+    /// The list of a found work opens at the episode that plays, however far down it is.
+    func testTheDanmakuOfALongSeasonAreChosenAtTheEpisodeThatPlays() throws {
+        let app = launchFixture(media: true, danmaku: true, more: ["--tv-fixture-long-season"])
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        try select("tv.detail.nextUp", in: app)
+        expect("The episode runs", timeout: 20) { self.position(in: app) >= 2 }
+        let number = Int(app.staticTexts["tv.player.title"].label.firstMatch(of: /E(\d+)/)?.1 ?? "") ?? 0
+        XCTAssertTrue((150...230).contains(number), app.staticTexts["tv.player.title"].label)
+        XCUIRemote.shared.press(.down)
+        try select("tv.player.danmaku", in: app)
+        func row(_ id: String) -> XCUIElement { app.cells.containing(.button, identifier: id).firstMatch }
+        let search = row("tv.danmaku.search"), work = row("tv.danmaku.work.0"), episode = row("tv.danmaku.episode.\(number - 1)")
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<10 where !search.hasFocus { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(work.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<4 where !work.hasFocus { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
+        XCUIRemote.shared.press(.select)
+        expect("The row of the playing episode has the focus") { episode.exists && episode.hasFocus }
+        capture("弹幕选集停在正在播放的一集")
+    }
+
     func testTheLookOfDanmakuChangesOverTheRunningFilm() throws {
         let app = launchFixture(media: true, danmaku: true)
         try select("tv.library.fixture.movies", in: app)
