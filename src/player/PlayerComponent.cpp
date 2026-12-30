@@ -554,6 +554,9 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "playback-time", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv->mpv(), 0, "vo-configured", MPV_FORMAT_FLAG);
   mpv_observe_property(m_mpv->mpv(), 0, "duration", MPV_FORMAT_DOUBLE);
+  // For FilmEnd.
+  mpv_observe_property(m_mpv->mpv(), 0, "stream-pos", MPV_FORMAT_INT64);
+  mpv_observe_property(m_mpv->mpv(), 0, "file-size", MPV_FORMAT_INT64);
   mpv_observe_property(m_mpv->mpv(), 0, "audio-device-list", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "current-ao", MPV_FORMAT_STRING);
   mpv_observe_property(m_mpv->mpv(), 0, "video-dec-params", MPV_FORMAT_NODE);
@@ -1288,6 +1291,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   m_playbackError.clear();
   m_networkError.clear();
   m_loadedUrl = QUrl(url);
+  m_filmEnd.expect(m_loadedUrl, !m_songPlays && !metadata["background"].toBool());
 #ifdef Q_OS_MAC
   m_nativeFilmComing = metadata["type"] != "music";   // a theme song has no window
 #endif
@@ -1944,6 +1948,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_playbackCanceled = false;
       m_playbackError.clear();
       m_networkError.clear();
+      m_filmEnd.begin();
       m_lastPositionUpdate = 0.0;
       m_audioOutputWarningShown = false;
       // A file mpv switches to by itself (a uosc directory entry, a dropped
@@ -2006,8 +2011,9 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #endif
       m_inPlayback = false;
       m_startNotices.clear();
+      const QString cutShort = endFile->reason == MPV_END_FILE_REASON_EOF ? m_filmEnd.notice() : QString();
       // The next one often follows at once, and the page would flash up between the two.
-      m_startDark = hadPicture && !m_songPlays;
+      m_startDark = hadPicture && !m_songPlays && cutShort.isEmpty();
       if (m_startDark && endFile->reason == MPV_END_FILE_REASON_EOF)
       {
         emit startBlackChanged(true, 0);
@@ -2059,6 +2065,16 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           break;
         }
         case MPV_END_FILE_REASON_EOF:
+          // Not the end of the film: nothing follows, neither the page's next episode nor
+          // the next file of a list that mpv has itself, and a room stays where it is.
+          if (!cutShort.isEmpty())
+          {
+            qWarning().noquote() << m_filmEnd.report();
+            m_playbackCanceled = true;
+            m_mpv->commandAsync(QStringList{QStringLiteral("stop")});
+            emit endedEarly(cutShort);
+          }
+          break;
         case MPV_END_FILE_REASON_REDIRECT:
           break;
       }
@@ -2255,6 +2271,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       else if (strcmp(prop->name, "playback-time") == 0 && prop->format == MPV_FORMAT_DOUBLE)
       {
         double pos = *static_cast<double*>(prop->data);
+        m_filmEnd.setPlace(pos);
         if (fabs(pos - m_lastPositionUpdate) > 0.015)
         {
           quint64 ms = static_cast<quint64>(qMax(pos * 1000.0, 0.0));
@@ -2276,8 +2293,17 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         if (m_pictureOut)
           pictureOut();
       }
+      else if (strcmp(prop->name, "stream-pos") == 0)
+      {
+        m_filmEnd.setRead(prop->format == MPV_FORMAT_INT64 ? *static_cast<int64_t*>(prop->data) : -1);
+      }
+      else if (strcmp(prop->name, "file-size") == 0)
+      {
+        m_filmEnd.setSize(prop->format == MPV_FORMAT_INT64 ? *static_cast<int64_t*>(prop->data) : 0);
+      }
       else if (strcmp(prop->name, "duration") == 0)
       {
+        m_filmEnd.setLength(prop->format == MPV_FORMAT_DOUBLE ? *static_cast<double*>(prop->data) : 0);
         if (prop->format == MPV_FORMAT_DOUBLE)
           emit updateDuration(*static_cast<double*>(prop->data) * 1000.0);
       }
@@ -2388,6 +2414,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_LOG_MESSAGE:
     {
       auto *msg = static_cast<mpv_event_log_message*>(event->data);
+      m_filmEnd.hear(msg->prefix, msg->text);
       if (msg->log_level <= MPV_LOG_LEVEL_ERROR)
         if (const QString cause = ConnectionCheck::cause(msg->prefix, msg->text); !cause.isEmpty())
           m_networkError = cause;
@@ -2769,6 +2796,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       break;
 #endif
     case MPV_EVENT_SEEK:
+      m_filmEnd.jump();
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
       m_nativeVideoReady = false;
 #ifdef Q_OS_WIN

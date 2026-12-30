@@ -113,6 +113,13 @@ target_include_directories(test_connection_check PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_connection_check PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_connection_check COMMAND test_connection_check)
 
+# With the client's libmpv, a server of its own on the loopback, no window and no sound.
+add_executable(test_film_end test_film_end.cpp ../src/player/FilmEnd.cpp)
+target_include_directories(test_film_end PRIVATE ${CMAKE_SOURCE_DIR}/src ${MPV_INCLUDE_DIR})
+target_link_libraries(test_film_end PRIVATE Qt6::Core Qt6::Network Qt6::Test ${MPV_LIBRARY})
+add_test(NAME test_film_end COMMAND test_film_end)
+set_tests_properties(test_film_end PROPERTIES TIMEOUT 120)
+
 add_executable(test_windowmanager test_windowmanager.cpp)
 qt_add_resources(test_windowmanager "test_windowmanager_resources"
   PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"

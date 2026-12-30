@@ -129,6 +129,9 @@
                     finish();
                 }
             });
+            // Any film that broke off in the middle, a server's too. It ends as a stopped
+            // one, so nothing follows it here either.
+            player.endedEarly?.connect(notify);
             // A file mpv cannot open ends in an error, not a stop. mpv's own
             // message ("loading failed") says less than the file's name.
             player.error.connect(() => {
