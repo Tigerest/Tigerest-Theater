@@ -32,9 +32,14 @@
 #include <utility>
 
 #include <QtWebEngineCore/qtwebenginecoreglobal.h>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+#include <QWebEngineGlobalSettings>
+#endif
 
 #include "input/InputComponent.h"
 #include "SystemComponent.h"
+#include "AddressPage.h"
+#include "AddressWorld.h"
 #include "AppUpdater.h"
 #include "InstallerHandoff.h"
 #include "ReleaseFeed.h"
@@ -84,10 +89,36 @@ QMap<SystemComponent::PlatformArch, QString> g_platformArchNames = {
 };
 
 
+namespace
+{
+// The web engine keeps an address for up to a minute and has no call to forget it. Another way of
+// asking, and at once the old one again, empties its memory; requests that are running go on.
+void forgetPageAddresses()
+{
+#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  using namespace QWebEngineGlobalSettings;
+  setDnsMode({SecureDnsMode::SecureWithFallback, {QStringLiteral("https://127.0.0.1:9/q{?dns}")}});
+  setDnsMode({SecureDnsMode::SystemOnly, {}});
+#endif
+}
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 SystemComponent::SystemComponent(QObject* parent) : ComponentBase(parent), m_platformType(platformTypeUnknown), m_platformArch(platformArchUnknown), m_doLogMessages(false), m_scale(1), m_connectivityCheckReply(nullptr), m_resolveUrlReply(nullptr)
 {
   m_networkManager = new QNetworkAccessManager(this);
+  m_checkNetwork = new QNetworkAccessManager(this);
+  SystemAddressWorld::Setup world;
+  world.tls = [this] { return getSSLConfiguration(); };
+  world.userAgent = [this] { return getUserAgent().toLatin1(); };
+  world.renewPage = &forgetPageAddresses;
+  m_addressWatch = new AddressWatch(std::make_unique<SystemAddressWorld>(world), {}, this);
+  m_addressPage = new AddressPage(m_addressWatch, [this](const QUrl& page) {
+    // Only the server in use: nothing is known of another host, and nothing is to be repaired there.
+    const QUrl base(extractBaseUrl(page.toString())), used(SettingsComponent::Get().value(SETTINGS_SECTION_MAIN, "userWebClient").toString());
+    const bool same = !base.isEmpty() && base.host() == used.host() && base.scheme() == used.scheme() && base.port() == QUrl(extractBaseUrl(used.toString())).port();
+    return same ? addressQuestion(base) : AddressWatch::Question();
+  }, this);
   m_communityBridge = new CommunityBridge(this);
   connect(m_communityBridge, &CommunityBridge::response, this, &SystemComponent::communityResponse);
   m_watchdog = new MainThreadWatchdog(this);
@@ -803,6 +834,7 @@ void SystemComponent::resolveUrl(const QString& url, std::function<void(const QS
   raceAddressFamilies(request);
   request.setHeader(QNetworkRequest::UserAgentHeader, getUserAgent());
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
   request.setSslConfiguration(getSSLConfiguration());
 
   m_resolveUrlReply = m_networkManager->head(request);
@@ -840,41 +872,109 @@ void SystemComponent::resolveUrl(const QString& url, std::function<void(const QS
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-void SystemComponent::checkServerConnectivity(QString url)
+void SystemComponent::checkServerConnectivity(QString url, bool automatic)
 {
   cancelServerConnectivity();
   const QString base = extractBaseUrl(url);
   if (base.isEmpty()) {
-    emit serverConnectivityResult(url, false, QString(), tr("服务器地址无效，请使用 HTTP 或 HTTPS 地址"));
+    emit serverConnectivityResult(url, false, QString(), tr("服务器地址无效，请使用 HTTP 或 HTTPS 地址"), QString());
     return;
   }
-  checkServerBase(url, base, true, m_connectivityGeneration);
+  m_addressWatch->prepare(QUrl(base));
+  checkServerBase(std::make_shared<ServerCheck>(ServerCheck{url, m_connectivityGeneration, automatic}), base, true);
 }
 
-void SystemComponent::checkServerBase(const QString& url, const QString& base,
-                                      bool discoverPath, quint64 generation)
+AddressWatch::Question SystemComponent::addressQuestion(const QUrl& base) const
 {
+  auto& settings = SettingsComponent::Get();
+  AddressWatch::Question question;
+  question.base = base;
+  question.known = {AddressRules::storedId(settings.value(SETTINGS_SECTION_MAIN, "knownServers").toString(), base), settings.ignoreSSLErrors()};
+  return question;
+}
+
+// One round for this check. `done` hears what came of it, unless the check is over by then.
+void SystemComponent::lookForServer(const ServerCheckPtr& check, const QString& base, const QString& event, QObject* context,
+                                    std::function<void(AddressWatch::Answer::What)> done)
+{
+  auto question = addressQuestion(QUrl(base));
+  question.event = event;
+  question.cause = check->automatic ? AddressWatch::Cause::Timer : AddressWatch::Cause::Viewer;
+  question.asker = "check";
+  m_addressWatch->ask(question, context, [this, check, done](const AddressWatch::Answer& answer) {
+    if (check->generation != m_connectivityGeneration) return;
+    check->looked = true;
+    check->offline = answer.reason == QLatin1String("offline");
+    done(answer.what);
+  });
+}
+
+void SystemComponent::checkServerBase(const ServerCheckPtr& check, const QString& base, bool discoverPath)
+{
+  using What = AddressWatch::Answer::What;
   QNetworkRequest request(base + "/System/Info/Public");
   raceAddressFamilies(request);
   request.setHeader(QNetworkRequest::UserAgentHeader, getUserAgent());
   request.setRawHeader("Cache-Control", "no-cache");
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  // Who is there is only being asked. A cookie of the server is not for somebody who has its address now.
+  request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
   request.setSslConfiguration(getSSLConfiguration());
-  auto* reply = m_networkManager->get(request);
+  auto* reply = m_checkNetwork->get(request);
   m_connectivityCheckReply = reply;
-  setReplyTimeout(reply, CONNECTIVITY_REQUEST_TIMEOUT_MS);
+  auto* limit = new QTimer(reply);
+  limit->setSingleShot(true);
+  connect(limit, &QTimer::timeout, reply, [reply] { if (!reply->isFinished()) reply->abort(); });
+  limit->start(CONNECTIVITY_REQUEST_TIMEOUT_MS);
+  const auto faults = std::make_shared<QList<QSslError>>();
+  connect(reply, &QNetworkReply::sslErrors, reply, [faults](const QList<QSslError>& errors) { *faults = errors; });
   if (SettingsComponent::Get().ignoreSSLErrors()) {
     connect(reply, QOverload<const QList<QSslError>&>::of(&QNetworkReply::sslErrors),
             reply, QOverload<>::of(&QNetworkReply::ignoreSslErrors));
   }
-  connect(reply, &QNetworkReply::finished, this, [this, reply, url, base, discoverPath, generation]() {
+  // The server is there after all: once more, over new connections.
+  const auto again = [this, check, base, discoverPath] {
+    m_checkNetwork->clearConnectionCache();
+    checkServerBase(check, base, discoverPath);
+  };
+  if (!check->looked) {
+    // Perhaps nobody is at this address any more. The request goes on until another one has proved good.
+    const int slow = m_addressWatch->limits().slowAfterMs, longest = m_addressWatch->limits().roundMs;
+    QElapsedTimer clock;
+    clock.start();
+    QTimer::singleShot(slow, reply, [this, check, base, reply, limit, clock, longest, again] {
+      if (m_connectivityCheckReply != reply || reply->isFinished()) return;
+      limit->start(longest);
+      lookForServer(check, base, QStringLiteral("slow"), reply, [this, reply, limit, clock, longest, again](What what) {
+        if (m_connectivityCheckReply != reply) return;
+        if (what != What::Again) {
+          const int all = what == What::There ? longest : CONNECTIVITY_REQUEST_TIMEOUT_MS;
+          limit->start(int(qMax<qint64>(0, all - clock.elapsed())));
+          return;
+        }
+        m_connectivityCheckReply = nullptr;
+        reply->abort();
+        reply->deleteLater();
+        again();
+      });
+    });
+  }
+  connect(reply, &QNetworkReply::finished, this, [this, reply, check, base, discoverPath, faults, again]() {
     reply->deleteLater();
-    if (generation != m_connectivityGeneration || m_connectivityCheckReply != reply) return;
+    if (check->generation != m_connectivityGeneration || m_connectivityCheckReply != reply) return;
     m_connectivityCheckReply = nullptr;
+    const QString url = check->url;
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const bool networkOk = reply->error() == QNetworkReply::NoError;
     const auto doc = networkOk ? QJsonDocument::fromJson(reply->readAll()) : QJsonDocument();
-    if (doc.isObject() && !doc.object().value("Id").toString().isEmpty()) {
+    const auto fail = [this, check, url](const QString& error, const QString& event) {
+      const QString trouble = event.isEmpty() ? QString() : check->offline ? QStringLiteral("offline")
+                            : event == QLatin1String("stranger") || event.startsWith(QLatin1String("certificate")) ? QStringLiteral("stranger")
+                            : QStringLiteral("no-answer");
+      emit serverConnectivityResult(url, false, QString(), error, trouble);
+    };
+    const QString id = doc.object().value("Id").toString();
+    if (doc.isObject() && !id.isEmpty()) {
       // Keep the authority supplied by the user, including forwarded ports.
       // A successful API redirect can also reveal a reverse-proxy prefix.
       QUrl webUrl(base);
@@ -886,12 +986,28 @@ void SystemComponent::checkServerBase(const QString& url, const QString& base,
       } else {
         webUrl.setPath(webUrl.path() + "/web/index.html");
       }
-      emit serverConnectivityResult(url, true, webUrl.toString(QUrl::FullyEncoded), QString());
+      const auto accept = [this, url, base, webUrl] {
+        m_addressWatch->through(QUrl(base));
+        emit serverConnectivityResult(url, true, webUrl.toString(QUrl::FullyEncoded), QString(), QString());
+      };
+      // Without a certificate that says so, this may be another household's server at the old address.
+      const auto known = addressQuestion(QUrl(base)).known;
+      if (known.serverId.isEmpty() || AddressRules::sameId(id, known.serverId) || (base.startsWith(QLatin1String("https:")) && !known.anyCertificate)) {
+        accept();
+        return;
+      }
+      const auto decide = [check, accept, fail] {
+        // The viewer may have set the server up anew. By itself the client does not go to another one.
+        if (check->automatic) fail(tr("这个地址上现在是另一台服务器"), QStringLiteral("stranger"));
+        else accept();
+      };
+      if (check->looked) decide();
+      else lookForServer(check, base, QStringLiteral("stranger"), this, [again, decide](What what) { what == What::Again ? again() : decide(); });
       return;
     }
     QString error;
     if (reply->error() == QNetworkReply::OperationCanceledError)
-      error = tr("连接超时（5 秒）");
+      error = tr("连接超时");
     else if (status >= 400)
       error = tr("服务器返回 HTTP %1").arg(status);
     else if (!networkOk)
@@ -899,24 +1015,31 @@ void SystemComponent::checkServerBase(const QString& url, const QString& base,
     else
       error = tr("此地址未返回有效的 Emby 或 Jellyfin 服务器信息");
 
+    const QString event = SystemAddressWorld::eventOf(reply, *faults);
+    if (AddressRules::mayBeTheAddress(event)) {
+      if (check->looked) fail(error, event);
+      else lookForServer(check, base, event, this, [again, fail, error, event](What what) { what == What::Again ? again() : fail(error, event); });
+      return;
+    }
+
     // A root URL may redirect to an installation under /emby or /jellyfin.
     // Discover that path only after the exact API failed; never replace the
     // user's host/port with an internal authority advertised by a proxy.
     if (discoverPath && (status == 404 || networkOk)) {
-      resolveUrl(url, [this, url, base, generation, error](const QString& resolved) {
-        if (generation != m_connectivityGeneration) return;
+      resolveUrl(url, [this, check, base, fail, error](const QString& resolved) {
+        if (check->generation != m_connectivityGeneration) return;
         QUrl candidate(base);
         const QString resolvedBase = extractBaseUrl(resolved);
         if (!resolvedBase.isEmpty()) candidate.setPath(QUrl(resolvedBase).path());
         const QString nextBase = extractBaseUrl(candidate.toString());
         if (!nextBase.isEmpty() && nextBase != base)
-          checkServerBase(url, nextBase, false, generation);
+          checkServerBase(check, nextBase, false);
         else
-          emit serverConnectivityResult(url, false, QString(), error);
+          fail(error, QString());
       }, CONNECTIVITY_REQUEST_TIMEOUT_MS);
       return;
     }
-    emit serverConnectivityResult(url, false, QString(), error);
+    fail(error, QString());
   });
 }
 

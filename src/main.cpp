@@ -23,6 +23,7 @@
 #include "shared/Names.h"
 #include "system/MainThreadWatchdog.h"
 #include "system/SystemComponent.h"
+#include "system/AddressPage.h"
 #include "system/LocalMedia.h"
 #include "Paths.h"
 #include "core/ProfileManager.h"
@@ -654,6 +655,7 @@ int main(int argc, char *argv[])
     Globals::SetContextProperty("components", &ComponentManager::Get().getQmlPropertyMap());
     // QML only: the web channel never sees it (see SettingsComponent::setValue).
     Globals::SetContextProperty("hostSettings", new HostSettings(engine));
+    Globals::SetContextProperty("addressPage", SystemComponent::Get().addressPage());
     auto* nativePages = NativePages::Get().host();
     Globals::SetContextProperty("nativePages", nativePages);
 #ifdef TIGEREST_NATIVE_PAGES

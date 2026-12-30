@@ -35,6 +35,7 @@ class SystemLoad;
 #include "QtHelper.h"
 #include "MpvConfDocument.h"
 #include "PlaybackShortcuts.h"
+#include "FilmEnd.h"
 #include "StartSign.h"
 #include "StartCurtain.h"
 
@@ -400,6 +401,8 @@ Q_SIGNALS:
   void paused();                  // paused (covers all sub-states)
   void finished();                // playback finished successfully
   void canceled();                // playback was stopped (by user/via API)
+  // Told before canceled() of a film that broke off in the middle: the words for the viewer.
+  void endedEarly(const QString& notice);
   void error(const QString& msg); // playback stopped due to external error
   // To be phased out. Raised on finished() and canceled().
   void stopped();                 // playback finished successfully, or was stopped with stop()
@@ -744,6 +747,7 @@ private:
   QString m_playbackError;
   // The last connection error of the file being opened, and where it was to come from (ConnectionCheck.h).
   QString m_networkError;
+  FilmEnd m_filmEnd;
   QElapsedTimer m_viewerTold;
   QUrl m_loadedUrl;
   int m_bufferingPercentage;
