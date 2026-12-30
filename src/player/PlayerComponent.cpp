@@ -3688,7 +3688,11 @@ void PlayerComponent::drawStartSign()
   // That one covers the whole picture and says what it waits for.
   shown = shown && !m_rifeStartup.waiting();
 #endif
-  m_mpv->commandAsync(StartSign::overlay(shown ? m_startSign->words() : StartWords(), m_startSignTurns));
+  StartWords said = shown ? m_startSign->words() : StartWords();
+  // The card has no room for more, and the page has a word of its own when this takes long.
+  if (!said.detail.isEmpty())
+    said.detail = StartSign::waitingFor(m_startSign->stage());
+  m_mpv->commandAsync(StartSign::overlay(said, m_startSignTurns));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

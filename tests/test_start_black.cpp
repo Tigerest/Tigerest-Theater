@@ -180,6 +180,12 @@ private slots:
       QVERIFY2(!soon[QLatin1String(key)].toString().isEmpty() && StartSign::waitingFor(stage) == soon[QLatin1String(key)].toString(), key);
     QVERIFY(StartSign::waitingFor(Stage::None).isEmpty());
     QCOMPARE(WaitWords::next(), all["moving"].toObject()["next"].toString());
+    const auto slow = [&](const char* key) { return all["long"].toObject()[QLatin1String(key)].toString().remove(QStringLiteral("，或者{leave}")); };
+    QCOMPARE(StartSign::waitingLong(Stage::Asked, true), slow("server"));
+    QCOMPARE(StartSign::waitingLong(Stage::Server, true), slow("file"));
+    QCOMPARE(StartSign::waitingLong(Stage::Reading, false), slow("picture"));
+    QCOMPARE(StartSign::waitingLong(Stage::Reading, true), slow("pictureDry"));
+    QVERIFY(StartSign::waitingLong(Stage::LocalFile, true).isEmpty());
     // One line from the click to the picture, and the next one at the next start.
     StartSign sign;
     int before = -1;

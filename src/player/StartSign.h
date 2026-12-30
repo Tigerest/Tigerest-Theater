@@ -42,6 +42,8 @@ public:
   // A start as quick as this says nothing.
   static constexpr int DelayMs = 400;
   static constexpr int DetailMs = 3000;
+  // Of one stage. From then on it says what may be wrong.
+  static constexpr int LongMs = 15000;
   // The page's word that a film comes, with nothing after it.
   static constexpr int AskedLimitMs = 75000;
 
@@ -63,6 +65,8 @@ public:
   // Its line is the same from the click to the picture, and the next one at the next start.
   const StartWords& words() const { return m_words; }
   static QString waitingFor(Stage stage);
+  // Empty for a stage that has nothing more to say. dry: no data comes.
+  static QString waitingLong(Stage stage, bool dry);
   static QString speedText(qint64 bytesPerSecond);
 
   // As an osd-overlay command; `turn` moves the spinner on.
@@ -78,7 +82,7 @@ private:
   void update();
 
   Stage m_stage = Stage::None;
-  QElapsedTimer m_since;
+  QElapsedTimer m_since, m_stageSince;
   QTimer m_next;
   int m_opening;
   bool m_follows = false;
