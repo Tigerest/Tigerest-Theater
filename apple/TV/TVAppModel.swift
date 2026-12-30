@@ -1068,7 +1068,7 @@ final class TVAppModel: ObservableObject {
         var page = newPage(.object(["Id": .string("tigerest-search"), "Name": .string("搜索"), "Type": .string("Search")]))
         page.kind = .search
         if fixtureActive {
-            search = TVSearch(recent: ["星海"], keep: { _ in }) { term, types, start, limit in
+            search = TVSearch(recent: ["星海", "号航线"], keep: { _ in }) { term, types, start, limit in
                 try? await Task.sleep(for: .milliseconds(150))
                 let found = TVFixtures.everything.filter { types.split(separator: ",").contains(Substring($0["Type"].string ?? "")) && TVMedia.title($0).localizedCaseInsensitiveContains(term) }
                 return EmbyItemPage(items: Array(found.dropFirst(start).prefix(limit)), totalRecordCount: found.count)
@@ -2359,7 +2359,9 @@ private enum TVFixtures {
         if TVMedia.id(library) == "fixture.movies" { return [EmbyHomeCard(item: movie)] }
         var series = EmbyHomeCard(item: container(id: "fixture.show", name: "星海纪事", type: "Series"), latestEpisode: episode(2), resumeItem: episode(1))
         series.watchState = .init(unwatched: true, played: 0, total: 2)
-        return TVMedia.id(library) == "tigerest-favorites" ? [series, EmbyHomeCard(item: movie)] : [series]
+        if TVMedia.id(library) == "tigerest-favorites" { return [series, EmbyHomeCard(item: movie)] }
+        // With the anime wall also a work that stands far down on it.
+        return ProcessInfo.processInfo.arguments.contains("--tv-anime-wall") ? [series, EmbyHomeCard(item: container(id: "fixture.anime.13", name: "风铃与夏", type: "Series"))] : [series]
     }
     private static func container(id: String, name: String, type: String) -> JSONValue {
         var item = metadata
