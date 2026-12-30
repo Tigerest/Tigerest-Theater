@@ -1,5 +1,7 @@
 #include "StartCurtain.h"
+#include "PlayerPixels.h"
 #include "WaitWords.h"
+#include "WaitingFigure.h"
 
 #include <QDateTime>
 #include <QGuiApplication>
@@ -18,7 +20,7 @@
 namespace
 {
 // Above every number that the player's own pages use (page_lines.lua).
-constexpr int BlackId = 61, WordsId = 62, SpinnerId = 63;
+constexpr int BlackId = 61, WordsId = 62, FigureId = 63;
 constexpr int GuardMs = 600;
 constexpr double Pi = 3.14159265358979;
 
@@ -140,9 +142,60 @@ void StartCurtain::setSeen(bool seen)
   step();
 }
 
+void StartCurtain::setMovement(double movement)
+{
+  m_movement = movement;
+}
+
+// What mpv does with our pictures: it leaves them as they are, or reads them as PQ or HLG.
+static QString kind(const QString& transfer)
+{
+  return transfer == QLatin1String("pq") || transfer == QLatin1String("hlg") ? transfer : QString();
+}
+
+void StartCurtain::setTransfer(const QString& transfer, double white)
+{
+  m_transferTold = transfer;
+  if (transfer.isEmpty() && m_phase != Phase::Gone)
+    return;
+  if (std::exchange(m_changes, false))
+    m_signSince.start();
+  if (kind(transfer) == m_transfer && (white == m_white || m_transfer != QLatin1String("pq")))
+    return;
+  m_transfer = kind(transfer);
+  m_white = white;
+  m_wordsPicture = {};
+  m_figure = -1;
+  step();
+}
+
+void StartCurtain::setComing(const QString& transfer)
+{
+  if (transfer.isEmpty() || kind(transfer) == m_transfer || m_phase == Phase::Gone)
+    return;
+  m_changes = true;
+  step();
+}
+
+void StartCurtain::setImagePeak(const QString& peak)
+{
+  // Ours, or that of the player's own pages (TigerestStage.lua), which put it back themselves.
+  if (peak != m_peakLent && (m_peak.isEmpty() || peak != QLatin1String("sdr")))
+    m_peak = peak;
+}
+
+void StartCurtain::lendImagePeak(bool lend)
+{
+  const QString peak = lend ? QString::number(qRound(m_white)) : QString();
+  if (peak == m_peakLent || m_peak.isEmpty())
+    return;
+  m_peakLent = peak;
+  emit draw({QStringLiteral("set"), QStringLiteral("image-subs-hdr-peak"), lend ? peak : m_peak}, {});
+}
+
 double StartCurtain::signStrength() const
 {
-  if (m_said.title.isEmpty() || m_window.isEmpty())
+  if (m_said.title.isEmpty() || m_window.isEmpty() || m_changes)
     return 0;
   const double here = qMin(1.0, double(m_signSince.elapsed()) / SignMs);
   return m_phase == Phase::Opening ? qMax(0.0, here - double(m_since.elapsed()) / SignMs) : here;
@@ -160,16 +213,22 @@ void StartCurtain::step()
   {
     m_step.stop();
     m_said = {};
+    m_transfer = kind(m_transferTold);
+    m_changes = false;
+    lendImagePeak(false);
     m_wordsPicture = {};
+    m_figure = -1;
+    m_figurePictures = {};
     // The sign first: it would be seen on the picture.
-    for (const auto [id, shown] : {std::pair{SpinnerId, &m_spinner}, std::pair{WordsId, &m_words}, std::pair{BlackId, &m_black}})
+    for (const auto [id, shown] : {std::pair{FigureId, &m_spinner}, std::pair{WordsId, &m_words}, std::pair{BlackId, &m_black}})
       if (std::exchange(*shown, -1) >= 0)
         remove(id);
     return;
   }
+  lendImagePeak(m_transfer == QLatin1String("pq"));
   drawBlack();
   drawWords();
-  drawSpinner();
+  drawFigure();
   const double sign = signStrength();
   const int interval = moves || (sign > 0 && sign < 1 && m_seen) ? 8 : m_said.title.isEmpty() ? 0 : m_seen ? 30 : 110;
   if (!interval)
@@ -226,13 +285,18 @@ void StartCurtain::drawWords()
       painter.setFont(font);
       painter.setPen(line.colour);
       y += line.gap * m_unit;
-      // A narrow window breaks it, and cuts nothing.
+      // A narrow window breaks it, and cuts nothing. Its height is that of LoadingSign.qml, whatever the font.
+      const QFontMetricsF metrics(font);
+      const double height = std::ceil(line.size * 1.4) * m_unit;
       QRectF drawn;
-      painter.drawText(QRectF(0, y, m_wordsPicture.width(), m_wordsPicture.height() - y), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, line.text, &drawn);
-      y += qMax(QFontMetricsF(font).height(), drawn.height());
+      painter.drawText(QRectF(0, y + (height - metrics.height()) / 2, m_wordsPicture.width(), m_wordsPicture.height()),
+                       Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, line.text, &drawn);
+      y += height * qMax(1, qRound(drawn.height() / metrics.height()));
+      if (&line == &lines.constFirst())
+        m_titleWidth = drawn.width(), m_titleHeight = y;
     }
     painter.end();
-    m_wordsPicture = m_wordsPicture.copy(0, 0, m_wordsPicture.width(), qMin(m_wordsPicture.height(), int(std::ceil(y))));
+    m_wordsPicture = PlayerPixels::over(m_wordsPicture.copy(0, 0, m_wordsPicture.width(), qMin(m_wordsPicture.height(), int(std::ceil(y)))), m_transfer, m_white);
   }
   m_words = strength;
   QImage picture = m_wordsPicture;
@@ -245,38 +309,85 @@ void StartCurtain::drawWords()
     painter.drawImage(0, 0, m_wordsPicture);
   }
   emit draw({QStringLiteral("overlay-add"), QString::number(WordsId), QString::number((m_window.width() - picture.width()) / 2),
-             QString::number(m_window.height() / 2 + qRound(30 * m_unit)), address(picture.constBits()), QStringLiteral("0"), QStringLiteral("bgra"),
+             QString::number(qRound(linesTop())), address(picture.constBits()), QStringLiteral("0"), QStringLiteral("bgra"),
              QString::number(picture.width()), QString::number(picture.height()), QString::number(picture.bytesPerLine())}, picture);
 }
 
-void StartCurtain::drawSpinner()
+int StartCurtain::figureSide()
+{
+  const int side = qRound(WaitingFigure::side(m_window, m_unit));
+  if (m_said.title.isEmpty() || m_window.isEmpty())
+    return 0;
+  if (m_figure != m_said.opening || m_figureSide != side)
+  {
+    m_figure = m_said.opening;
+    m_figureSide = side;
+    for (int i = 0; i < 2; ++i)
+      m_figurePictures[size_t(i)] = PlayerPixels::over(WaitingFigure::picture(m_figure, i == 1, side), m_transfer, m_white);
+  }
+  return m_figurePictures[0].isNull() || m_figurePictures[1].isNull() ? 0 : side;
+}
+
+double StartCurtain::linesTop()
+{
+  const int side = figureSide();
+  return m_window.height() / 2.0 + (side ? side * WaitingFigure::FeetBelow + WaitingFigure::LinesBelow * m_unit : 30 * m_unit);
+}
+
+void StartCurtain::drawFigure()
 {
   const double strength = signStrength();
   if (strength <= 0)
   {
     if (std::exchange(m_spinner, -1) >= 0)
-      remove(SpinnerId);
+      remove(FigureId);
     return;
   }
   m_spinner = 1;
-  const int side = qMax(8, qRound(40 * m_unit));
-  QImage picture(side, side, QImage::Format_ARGB32_Premultiplied);
+  const int side = figureSide();
+  const bool still = side && m_movement <= 0;
+  // Something has to turn beside her when she stands still, small and before the line.
+  const double ring = still ? 0.45 * m_unit : m_unit;
+  QRectF place;
+  if (side)
+    // As far as she reaches when she is widest and highest.
+    place = QRectF(m_window.width() / 2.0 - 0.6 * side, m_window.height() / 2.0 + side * (WaitingFigure::FeetBelow - 1.08), 1.2 * side, 1.12 * side);
+  const QPointF middle = still ? QPointF((m_window.width() - m_titleWidth) / 2 - 18 * m_unit, linesTop() + m_titleHeight / 2)
+                               : QPointF(m_window.width() / 2.0, m_window.height() / 2.0);
+  if (!side || still)
+    place = place.united(QRectF(middle, QSizeF()).adjusted(-20 * ring, -20 * ring, 20 * ring, 20 * ring));
+  const QRect area = place.toAlignedRect();
+  QImage picture(qMax(8, area.width()), qMax(8, area.height()), QImage::Format_ARGB32_Premultiplied);
   picture.fill(Qt::transparent);
   {
     QPainter painter(&picture);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(Qt::white);
-    painter.translate(side / 2.0, side / 2.0);
-    // The page's spinner turns by the same clock.
-    painter.rotate(double(QDateTime::currentMSecsSinceEpoch() % 900) / 900 * 360);
-    for (int i = 0; i < 8; ++i)
+    painter.translate(-area.topLeft());
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (side)
     {
-      painter.setOpacity(strength * (0.12 + 0.11 * i));
-      painter.drawEllipse(QPointF(14 * m_unit * std::cos(i * Pi / 4), 14 * m_unit * std::sin(i * Pi / 4)), 3 * m_unit, 3 * m_unit);
+      const WaitingFigure::Pose pose = WaitingFigure::pose(double(now - m_said.since), m_said.opening, m_movement);
+      painter.setOpacity(strength);
+      WaitingFigure::paint(painter, m_figurePictures[pose.second ? 1 : 0], QPointF(m_window.width() / 2.0, m_window.height() / 2.0 + side * WaitingFigure::FeetBelow),
+                           side, pose);
+    }
+    if (!side || still)
+    {
+      painter.setRenderHint(QPainter::Antialiasing);
+      painter.setPen(Qt::NoPen);
+      QImage white(1, 1, QImage::Format_ARGB32_Premultiplied);
+      white.fill(Qt::white);
+      painter.setBrush(PlayerPixels::over(white, m_transfer, m_white).pixelColor(0, 0));
+      painter.translate(middle);
+      // The page's spinner turns by the same clock.
+      painter.rotate(double(now % 900) / 900 * 360);
+      for (int i = 0; i < 8; ++i)
+      {
+        painter.setOpacity(strength * (0.12 + 0.11 * i));
+        painter.drawEllipse(QPointF(14 * ring * std::cos(i * Pi / 4), 14 * ring * std::sin(i * Pi / 4)), 3 * ring, 3 * ring);
+      }
     }
   }
-  emit draw({QStringLiteral("overlay-add"), QString::number(SpinnerId), QString::number((m_window.width() - side) / 2),
-             QString::number((m_window.height() - side) / 2), address(picture.constBits()), QStringLiteral("0"), QStringLiteral("bgra"),
-             QString::number(side), QString::number(side), QString::number(picture.bytesPerLine())}, picture);
+  emit draw({QStringLiteral("overlay-add"), QString::number(FigureId), QString::number(area.x()), QString::number(area.y()),
+             address(picture.constBits()), QStringLiteral("0"), QStringLiteral("bgra"),
+             QString::number(picture.width()), QString::number(picture.height()), QString::number(picture.bytesPerLine())}, picture);
 }

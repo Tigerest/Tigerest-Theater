@@ -113,6 +113,30 @@ target_include_directories(test_connection_check PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_connection_check PRIVATE ${TEST_COMPILE_DEFS})
 add_test(NAME test_connection_check COMMAND test_connection_check)
 
+# With the client's libmpv, a server of its own on the loopback, no window and no sound.
+add_executable(test_film_end test_film_end.cpp ../src/player/FilmEnd.cpp)
+target_include_directories(test_film_end PRIVATE ${CMAKE_SOURCE_DIR}/src ${MPV_INCLUDE_DIR})
+target_link_libraries(test_film_end PRIVATE Qt6::Core Qt6::Network Qt6::Test ${MPV_LIBRARY})
+add_test(NAME test_film_end COMMAND test_film_end)
+set_tests_properties(test_film_end PROPERTIES TIMEOUT 120)
+
+# Where the server is: the rules with a network in memory, and the proof with servers on the loopback that write down
+# every byte they are sent.
+set(ADDRESS_SOURCES ../src/system/AddressRules.cpp ../src/system/AddressWatch.cpp ../src/system/AddressWatch.h
+  ../src/system/AddressWorld.cpp ../src/system/AddressPage.cpp ../src/system/AddressPage.h)
+foreach(address_test test_address_watch test_address_world)
+  add_executable(${address_test} ${address_test}.cpp ${ADDRESS_SOURCES})
+  target_include_directories(${address_test} PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_compile_definitions(${address_test} PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+  target_link_libraries(${address_test} PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+  if(APPLE)
+    # As test_connection_check: a refused connection counts as one.
+    target_link_libraries(${address_test} PRIVATE tigerest_connect)
+  endif()
+  add_test(NAME ${address_test} COMMAND ${address_test})
+  set_tests_properties(${address_test} PROPERTIES TIMEOUT 120)
+endforeach()
+
 add_executable(test_windowmanager test_windowmanager.cpp)
 qt_add_resources(test_windowmanager "test_windowmanager_resources"
   PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
@@ -260,6 +284,8 @@ qt_add_resources(test_start_black "test_start_black_resources"
         "${CMAKE_SOURCE_DIR}/resources/mpvconf/options.json"
         "${CMAKE_SOURCE_DIR}/resources/mpvconf/mpv-options.json"
         "${CMAKE_SOURCE_DIR}/resources/settings/settings_description.json")
+file(GLOB _wait_art CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/native/home-art/wait/*.png")
+qt_add_resources(test_start_black "test_start_black_art" PREFIX "/web-client/extension" BASE "${CMAKE_SOURCE_DIR}/native" FILES ${_wait_art})
 target_link_libraries(test_start_black jmp_core Qt6::Test)
 target_include_directories(test_start_black PRIVATE ${TEST_INCLUDE_DIRS})
 target_compile_definitions(test_start_black PRIVATE ${TEST_COMPILE_DEFS} LOADING_SIGN_QML="${CMAKE_SOURCE_DIR}/src/ui/LoadingSign.qml"

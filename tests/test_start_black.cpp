@@ -2,6 +2,7 @@
 #include <QAccessible>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJSValue>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTcpServer>
@@ -20,6 +21,7 @@
 #include "input/InputComponent.h"
 #include "player/PlayerComponent.h"
 #include "player/WaitWords.h"
+#include "player/WaitingFigure.h"
 #ifdef Q_OS_WIN
 #include "player/interpolation/windows/RifePreparationOverlay.h"
 #endif
@@ -173,10 +175,18 @@ private slots:
     QCOMPARE(rife::preparationWords(false, 1000).title, WaitWords::engine());
 #endif
     using Stage = StartSign::Stage;
-    for (const auto& [stage, key] : {std::pair{Stage::Asked, "asked"}, {Stage::Display, "display"}, {Stage::Server, "server"}, {Stage::LocalFile, "reading"},
-                                     {Stage::Reading, "reading"}, {Stage::Subtitle, "subtitle"}, {Stage::Audio, "audio"}})
+    const QList<std::pair<Stage, const char*>> stages{{Stage::Asked, "asked"}, {Stage::Display, "display"}, {Stage::Server, "server"}, {Stage::LocalFile, "reading"},
+                                                      {Stage::Reading, "reading"}, {Stage::Subtitle, "subtitle"}, {Stage::Audio, "audio"}};
+    for (const auto& [stage, key] : stages)
       QVERIFY2(!soon[QLatin1String(key)].toString().isEmpty() && StartSign::waitingFor(stage) == soon[QLatin1String(key)].toString(), key);
     QVERIFY(StartSign::waitingFor(Stage::None).isEmpty());
+    QCOMPARE(WaitWords::next(), all["moving"].toObject()["next"].toString());
+    const auto slow = [&](const char* key) { return all["long"].toObject()[QLatin1String(key)].toString().remove(QStringLiteral("，或者{leave}")); };
+    QCOMPARE(StartSign::waitingLong(Stage::Asked, true), slow("server"));
+    QCOMPARE(StartSign::waitingLong(Stage::Server, true), slow("file"));
+    QCOMPARE(StartSign::waitingLong(Stage::Reading, false), slow("picture"));
+    QCOMPARE(StartSign::waitingLong(Stage::Reading, true), slow("pictureDry"));
+    QVERIFY(StartSign::waitingLong(Stage::LocalFile, true).isEmpty());
     // One line from the click to the picture, and the next one at the next start.
     StartSign sign;
     int before = -1;
@@ -192,6 +202,69 @@ private slots:
       QCOMPARE(sign.words(), first);
       before = first.opening;
       sign.end();
+    }
+    // The next episode has its own line and she who runs with it, and takes no turn of the others.
+    sign.enter(Stage::Asked, true);
+    QTRY_VERIFY_WITH_TIMEOUT(!sign.words().title.isEmpty(), 1000);
+    QCOMPARE(sign.words().title, WaitWords::next());
+    QCOMPARE(WaitingFigure::name(sign.words().opening), QStringLiteral("run"));
+    sign.end();
+    sign.enter(Stage::Asked);
+    QTRY_VERIFY_WITH_TIMEOUT(!sign.words().title.isEmpty(), 1000);
+    QCOMPARE(sign.words().opening, (before + 1) % int(WaitWords::opening().size()));
+  }
+
+  // The numbers of both windows are the same, and she never stands still while somebody waits.
+  void theFigure()
+  {
+    QCOMPARE(int(WaitWords::opening().size()), 6);
+    for (int i = 0; i < 6; ++i)
+      for (const bool second : {false, true})
+      {
+        const QImage picture = WaitingFigure::picture(i, second, 300);
+        QVERIFY2(picture.size() == QSize(300, 300), qPrintable(WaitingFigure::source(i, second)));
+        QCOMPARE(picture.pixelColor(0, 0).alpha(), 0);
+      }
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(LOADING_SIGN_QML)));
+    std::unique_ptr<QObject> sign(component.create());
+    QVERIFY2(sign, qPrintable(component.errorString()));
+    auto* figure = sign->findChild<QQuickItem*>("startFigure");
+    QVERIFY(figure);
+    QObject* parent = figure->parentItem();
+    for (const int which : {0, WaitingFigure::Run})
+      for (const double movement : {1.0, 0.5, 0.0})
+      {
+        sign->setProperty("movement", movement);
+        QMetaObject::invokeMethod(sign.get(), "tell", Q_ARG(QVariant, QVariantMap({{"title", "x"}, {"opening", which}})));
+        WaitingFigure::Pose before;
+        int same = 0, changes = 0;
+        for (int ms = 0; ms < 6400; ms += 33)
+        {
+          const WaitingFigure::Pose here = WaitingFigure::pose(ms, which, movement);
+          QVariant answer;
+          QVERIFY(QMetaObject::invokeMethod(figure, "at", Q_RETURN_ARG(QVariant, answer), Q_ARG(QVariant, ms)));
+          const QVariantMap there = answer.value<QJSValue>().toVariant().toMap();
+          for (const auto& [name, value] : {std::pair{"width", here.width}, {"height", here.height}, {"lean", here.lean}})
+            QVERIFY2(std::abs(there[QLatin1String(name)].toDouble() - value) < 1e-9, name);
+          QCOMPARE(there["second"].toBool(), here.second);
+          QVERIFY(std::abs(here.width - 1) < 0.14 && std::abs(here.height - 1) < 0.18 && std::abs(here.lean) < 0.02);
+          same += ms && here.width == before.width && here.lean == before.lean;
+          changes += ms && here.second != before.second;
+          before = here;
+        }
+        QCOMPARE(same > 0, movement == 0);
+        QCOMPARE(changes, movement == 0 ? 0 : which == WaitingFigure::Run ? 15 : 8);
+      }
+    // As large in one window as in the other.
+    for (const QSizeF& place : {QSizeF(1920, 1080), QSizeF(1280, 720), QSizeF(640, 300), QSizeF(300, 900), QSizeF(3840, 2160)})
+    {
+      parent->setProperty("width", place.width());
+      sign->setProperty("width", place.width());
+      sign->setProperty("height", place.height());
+      const double unit = sign->property("unit").toDouble(), side = WaitingFigure::side(place, unit);
+      QVERIFY2(std::abs(figure->property("side").toDouble() - side) < 0.01, qPrintable(QString::number(side)));
+      QVERIFY(side <= 0.4 * place.height() && side <= 0.6 * place.width());
     }
   }
 
@@ -272,6 +345,78 @@ private slots:
     QVERIFY(shown.nothing() && curtain.gone());
   }
 
+  // mpv takes a picture over an HDR film for one of that film: she would glare, in other colours.
+  void theFigureOverAnHdrFilm()
+  {
+    StartCurtain curtain;
+    QHash<QString, QImage> pictures;
+    QStringList peaks;
+    connect(&curtain, &StartCurtain::draw, this, [&](const QStringList& command, const QImage& picture) {
+      if (command.first() == QLatin1String("overlay-add") && !picture.isNull())
+        pictures.insert(command.at(1), picture.copy());
+      else if (command.first() == QLatin1String("overlay-remove"))
+        pictures.remove(command.at(1));
+      else if (command.first() == QLatin1String("set"))
+        peaks << command.at(2);
+    });
+    // Her apron, the brightest there is, and the words.
+    const auto brightest = [](const QImage& picture) {
+      int most = 0;
+      for (int y = 0; y < picture.height(); ++y)
+        for (int x = 0; x < picture.width(); ++x)
+          most = qMax(most, qGreen(picture.pixel(x, y)));
+      return most;
+    };
+    curtain.setPlace(QSize(1920, 1080), 1.5);
+    curtain.setSeen(true);
+    const auto show = [&](const QString& transfer) {
+      curtain.close(0);
+      curtain.setSign({0, WaitWords::opening().first(), {}, {}});
+      curtain.setTransfer(transfer);
+      QTest::qWait(StartCurtain::SignMs + 60);
+      return std::pair{brightest(pictures.value(QStringLiteral("63"))), brightest(pictures.value(QStringLiteral("62")))};
+    };
+    curtain.setImagePeak(QStringLiteral("1000"));
+    const auto [bare, words] = show({});
+    QVERIFY(bare > 240 && words > 200);
+    // The codes that PQ and HLG have for white at 203 nits.
+    for (const auto& [transfer, white] : {std::pair{QStringLiteral("pq"), 148}, std::pair{QStringLiteral("hlg"), 191}})
+    {
+      peaks.clear();
+      const auto [figure, line] = show(transfer);
+      QVERIFY2(figure <= white && figure > white - 12, qPrintable(QString::number(figure)));
+      QVERIFY2(line <= white && line > white - 30, qPrintable(QString::number(line)));
+      QCOMPARE(peaks, white == 148 ? QStringList{QStringLiteral("203")} : QStringList());
+      // The film is over, and its last picture is still in the window.
+      const auto [last, lastLine] = show({});
+      QVERIFY2(last <= white && last > white - 12 && lastLine == line, qPrintable(QString::number(last)));
+      // The next one has other colours: nothing stands there while they change, and then she is back in them.
+      curtain.setComing(QStringLiteral("bt.1886"));
+      QVERIFY(!pictures.contains(QStringLiteral("63")) && !pictures.contains(QStringLiteral("62")));
+      QTest::qWait(60);
+      QVERIFY(pictures.isEmpty());
+      // Her two pictures are not equally bright.
+      const int back = show(QStringLiteral("bt.1886")).first;
+      QVERIFY2(qAbs(back - bare) < 12, qPrintable(QString::number(back)));
+      curtain.setComing(QStringLiteral("srgb"));
+      QVERIFY(pictures.contains(QStringLiteral("63")));
+      curtain.drop();
+      QCOMPARE(peaks, white == 148 ? QStringList({QStringLiteral("203"), QStringLiteral("1000")}) : QStringList());
+    }
+    // As bright as in the pages, on a screen whose white has 416 nits.
+    curtain.setImagePeak(QStringLiteral("sdr"));
+    curtain.setTransfer(QStringLiteral("pq"), 416);
+    peaks.clear();
+    curtain.close(0);
+    curtain.setSign({0, WaitWords::opening().first(), {}, {}});
+    QTest::qWait(StartCurtain::SignMs + 60);
+    const int figure = brightest(pictures.value(QStringLiteral("63")));
+    QVERIFY2(figure > 155 && figure < 169, qPrintable(QString::number(figure)));
+    curtain.setImagePeak(QStringLiteral("416"));
+    curtain.drop();
+    QCOMPARE(peaks, QStringList({QStringLiteral("416"), QStringLiteral("1000")}));
+  }
+
   // Over the pages. A window that nobody sees draws nothing, and the animation of the render thread never ends there.
   void thePages()
   {
@@ -316,6 +461,21 @@ private slots:
     QVariantMap said{{"title", WaitWords::opening().first()}, {"progress", ""}, {"detail", ""}, {"leave", WaitWords::leavePage()}, {"opening", 0}};
     tell(said);
     QTRY_COMPARE_WITH_TIMEOUT(black->opacity(), 1.0, 700);
+    // She stands where the spinner was. When she is to stand still, a small one turns beside the line; without her
+    // picture it is there as it ever was.
+    auto* figure = sign->findChild<QQuickItem*>("startFigure");
+    auto* spinner = sign->findChild<QQuickItem*>("startSpinner");
+    QTRY_VERIFY_WITH_TIMEOUT(figure->isVisible() && !spinner->isVisible(), 1000);
+    const QVariant first = figure->property("pose");
+    QTRY_VERIFY_WITH_TIMEOUT(figure->property("pose").value<QJSValue>().property("width").toNumber() != first.value<QJSValue>().property("width").toNumber(), 500);
+    sign->setProperty("movement", 0);
+    QVERIFY(figure->isVisible() && spinner->isVisible() && spinner->scale() < 0.5 && spinner->x() < 600);
+    const QString art = sign->property("art").toString();
+    sign->setProperty("art", "qrc:/nowhere/");
+    QTRY_VERIFY_WITH_TIMEOUT(!figure->isVisible() && spinner->isVisible() && spinner->scale() == 1, 1000);
+    sign->setProperty("art", art);
+    sign->setProperty("movement", 1);
+    QTRY_VERIFY_WITH_TIMEOUT(figure->isVisible() && !spinner->isVisible(), 1000);
     // The speed and what is waited for come into places that were kept for them.
     const auto lines = sign->findChild<QQuickItem*>("startLines")->childItems();
     const auto places = [&] { QList<QPointF> all; for (const auto* item : lines) all << item->position(); return all; };
@@ -485,7 +645,8 @@ private slots:
     QVERIFY(mpv.over());
     QVERIFY(mpv.load(file(), named("7")));
     QVERIFY(mpv.load(file(), named("8")));
-    QCOMPARE(mpv.player.m_mediaId, QStringLiteral("8"));
+    // On the Mac a film waits until the window of the last one is gone.
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_mediaId, QStringLiteral("8"), 3000);
     QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
   }
 
