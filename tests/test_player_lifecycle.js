@@ -1347,21 +1347,30 @@ async function main() {
         assert.strictEqual(target, manager); heard[name] = handler; }}};
     let shown = loading.showCount;
     const phone = new Player(parts);
-    heard.playbackrequest({}, {isLocalPlayer: true}, {NowPlayingItem: {MediaType: 'Video'}});
+    heard.playbackrequest({}, phone, {NowPlayingItem: {Id: '8', MediaType: 'Video'}});
     await phone.play({...options, fullscreen: true});
     assert.strictEqual(loading.showCount, ++shown, 'a player without that sign keeps the one of the page');
     await phone.stop(true);
     player.expectPlayback = coming => waits.push(coming);
     const desktop = new Player(parts);
-    const request = (state, by = {isLocalPlayer: true}) => heard.playbackrequest({}, by, state);
+    const request = (state, by = desktop) => heard.playbackrequest({}, by, state);
     request({NowPlayingItem: {MediaType: 'Audio'}});
-    request({NowPlayingItem: {MediaType: 'Video'}, IsBackgroundPlayback: true});
-    request({NowPlayingItem: {MediaType: 'Video'}}, {isLocalPlayer: false});
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}, IsBackgroundPlayback: true});
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, {isLocalPlayer: false});
+    // Trailers of the web play in the page, with a player of its own: nothing would ever end the sign over them.
+    const tube = {isLocalPlayer: true, canPlayMediaType: () => true};
+    request({NowPlayingItem: {MediaType: 'Video', Type: 'Trailer', Url: 'https://example.com/watch?v=1'}}, tube);
+    request({NowPlayingItem: {MediaType: 'Video', Type: 'Trailer', Url: 'https://example.com/watch?v=1'}}, null);
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, tube);
     request({});
     request(undefined);
-    assert.deepStrictEqual(waits, [], 'music, a video behind a page and another device are not waited for here');
-    request({NowPlayingItem: {MediaType: 'Video'}});
-    heard.playbackcancelled();
+    assert.deepStrictEqual(waits, [], 'music, a video behind a page, another device and another player are not waited for here');
+    // The player that was there before can be named, or none yet.
+    for (const by of [desktop, null, {isLocalPlayer: true, canPlayMediaType: type => type === 'Audio'}]) {
+        request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, by);
+        heard.playbackcancelled();
+    }
+    assert.deepStrictEqual(waits.splice(2), [true, false, true, false]);
     assert.deepStrictEqual(waits, [true, false]);
     const streams = [{Type: 'Audio'}, {Type: 'Video', Width: 3840, Height: 1608}];
     await desktop.play({...options, playMethod: 'DirectPlay', mediaSource: {...options.mediaSource, MediaStreams: streams}});
