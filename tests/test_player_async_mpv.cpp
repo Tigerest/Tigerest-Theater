@@ -481,6 +481,9 @@ private slots:
         const QVariant answer = mpv.controller->command(StartSign::overlay(title, detail, true, 3));
         QVERIFY2(answer.metaType() != QMetaType::fromType<ErrorReturn>(), qPrintable(title + detail));
       }
+    // Over a film the mouse's Back is mpv's and does nothing: it is not named.
+    const QString drawn = StartSign::overlay(QStringLiteral("正在打开视频…"), QStringLiteral("正在读取视频数据"), true, 3).at(3);
+    QVERIFY(drawn.contains(QStringLiteral("按 Esc 可以离开")));
   }
 
   // Neither RIFE nor frame generation begins by itself on a 4K picture; its
@@ -590,6 +593,62 @@ private slots:
 #else
     QSKIP("NVIDIA frame generation is for Windows");
 #endif
+  }
+
+  // A seek is over between two looks of the timer. In a film without sound the
+  // clock then says that the picture is as far behind as the seek went back.
+  void aQuickSeekIsNoLag()
+  {
+#ifdef Q_OS_WIN
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    mpv.player.m_proVfgMode = 2;
+    for (int i = 0; i < 2; ++i)
+    {
+      QTest::qWait(6600);
+      mpv.controller->command(QStringList{"seek", "0", "absolute+exact"});
+      QTest::qWait(1700);
+      QCOMPARE(mpv.player.m_proVfgMode, 2);
+    }
+    mpv.player.m_proVfgMode = -1;
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
+#endif
+  }
+
+  // The theme song of a page covers nothing: the film that is asked for
+  // meanwhile is told of like any other, in one piece until its picture.
+  void theStartIsToldWhileASongPlays()
+  {
+    const QString song = profile.filePath("song.wav");
+    {
+      QFile file(song);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      const QByteArray samples(16000 * 10, char(0));
+      QDataStream out(&file);
+      out.setByteOrder(QDataStream::LittleEndian);
+      out.writeRawData("RIFF", 4); out << quint32(36 + samples.size());
+      out.writeRawData("WAVEfmt ", 8); out << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16000) << quint16(2) << quint16(16);
+      out.writeRawData("data", 4); out << quint32(samples.size());
+      out.writeRawData(samples.constData(), int(samples.size()));
+    }
+    Mpv mpv;
+    QStringList titles;
+    connect(&mpv.player, &PlayerComponent::startSignChanged, this, [&](const QString& title) { titles.append(title); });
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(song).toString(), {{"autoplay", true}}, {{"type", "music"}}, 1, -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::None);
+    mpv.player.expectPlayback(true);
+    QTRY_COMPARE_WITH_TIMEOUT(titles, QStringList{QStringLiteral("正在打开视频…")}, 1000);
+    // The page ends the song once it knows what to play.
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QTest::qWait(600);
+    QCOMPARE(int(titles.size()), 1);
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_COMPARE_WITH_TIMEOUT(titles.last(), QString(), 3000);
+    QCOMPARE(int(titles.size()), 2);
   }
 
   // A load that fails at once can put START_FILE and END_FILE in one event

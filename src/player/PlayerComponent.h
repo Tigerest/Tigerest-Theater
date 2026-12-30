@@ -792,7 +792,8 @@ private:
   StartSign* m_startSign = nullptr;
   bool m_startSignLoaded = false;     // mpv has begun with the file it is about
   bool m_startSignOverVideo = false;  // mpv's window was there before, and covers the pages
-  bool m_filmAsked = false;           // asked for while another one plays
+  bool m_filmAsked = false;           // asked for while something else plays
+  bool m_songPlays = false;           // that is no film
   bool m_localPlayback = false;
   QTimer m_startSignTurn;
   int m_startSignTurns = 0;

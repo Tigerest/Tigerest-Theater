@@ -1234,7 +1234,8 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   m_filmAsked = false;
   m_localPlayback = localPlayback;
-  if (metadata["type"] != "music" && !metadata["background"].toBool() && (loadMode == QStringLiteral("replace") || !m_inPlayback))
+  m_songPlays = metadata["type"] == "music";
+  if (!m_songPlays && !metadata["background"].toBool() && (loadMode == QStringLiteral("replace") || !m_inPlayback))
   {
     m_startSignLoaded = false;
     m_startSignOverVideo = m_nativeVideoOutput && m_voConfigured;
@@ -1947,10 +1948,15 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #endif
       m_inPlayback = false;
       m_startNotices.clear();
-      // The next film may have been asked for while this one played.
-      m_startSign->end();
-      if (std::exchange(m_filmAsked, false))
+      // The next film may have been asked for while this one played, or while
+      // a song did: then it is being told already, and goes on.
+      if (!std::exchange(m_filmAsked, false))
+        m_startSign->end();
+      else if (m_startSign->stage() != StartSign::Stage::Asked)
+      {
+        m_startSign->end();
         expectPlayback(true);
+      }
       m_endFileUnreported = true;
       m_audioOutputWarningTimer.stop();
       m_audioOutputWarningShown = false;
@@ -2657,6 +2663,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
       m_nativeVideoReady = false;
 #ifdef Q_OS_WIN
+      // Its positions before and after a seek say nothing of the picture's speed, and a quick one is over before the timer looks.
+      m_vfgLag.reset();
       if(m_windowsRifePlayback)m_windowsRifePlayback->onSeek();
 #else
       if(m_rife)m_rife->onSeek();
@@ -3291,9 +3299,10 @@ void PlayerComponent::notifyStreamingBitrateResult(qint64 bitrate, bool success,
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::expectPlayback(bool coming)
 {
-  // While a film plays, its end is not in sight yet.
+  // While a film plays, its end is not in sight yet. The theme song of a page
+  // covers nothing.
   m_filmAsked = coming && m_inPlayback;
-  if (coming && !m_inPlayback && m_startSign->stage() == StartSign::Stage::None)
+  if (coming && (!m_inPlayback || m_songPlays) && m_startSign->stage() == StartSign::Stage::None)
   {
     m_startSignOverVideo = false;
     m_startSign->enter(StartSign::Stage::Asked);
@@ -3358,6 +3367,7 @@ void PlayerComponent::stop()
   if (!m_deferredMediaLoads.isEmpty())
   {
     m_deferredMediaLoads.clear();
+    m_startSign->end();
     if (!m_inPlayback)
     {
       QTimer::singleShot(0, this, [this] {

@@ -170,7 +170,11 @@
             // Emby's playback manager, for these two alone: it asks the server about a film before it calls play().
             if (requests) {
                 events.on(requests, 'playbackrequest', (event, player, state) => {
-                    if (state?.NowPlayingItem?.MediaType === 'Video' && !state.IsBackgroundPlayback && player?.isLocalPlayer !== false) this.expectPlayback(true);
+                    // A trailer of the web has no number: it plays in the page, with the page's own player. Nothing here would
+                    // hear of it, and the sign would stay over the picture.
+                    const item = state?.NowPlayingItem;
+                    const elsewhere = !!player && player !== this && (player.isLocalPlayer === false || !!player.canPlayMediaType?.('Video'));
+                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) this.expectPlayback(true);
                 });
                 events.on(requests, 'playbackcancelled', () => this.expectPlayback(false));
             }
