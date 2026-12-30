@@ -175,7 +175,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             video.addOnLayoutChangeListener { _,left,top,right,bottom,wasLeft,wasTop,wasRight,wasBottom ->
                 if((right-left != wasRight-wasLeft || bottom-top != wasBottom-wasTop) && range.visibility == View.VISIBLE) range.post { placeRange(0) }
             }
-            sign = StartSign(this,signText(14f,Color.WHITE),signText(13f,0xFFA9B1BF.toInt()).apply { maxWidth = dp(320) },dp(34),dp(12)).apply { colour(accent()) }
+            sign = StartSign(this,signText(14f,Color.WHITE),signText(12f,0xFFA9B1BF.toInt()),signText(13f,0xFFA9B1BF.toInt()),dp(34),dp(12)).apply { colour(accent()) }
             // Above all that belongs to the picture, below the controls: the way back stays at hand.
             curtain = StartCurtain(this,sign).apply { isClickable = true }; video.addView(curtain,FrameLayout.LayoutParams(-1,-1))
             curtain.covered = { if(playerShown) coverPage() }
@@ -309,7 +309,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         .put("fullscreen",fullscreen).put("pane",bounds(currentPane)).put("safeContent",bounds(safeContent)).put("videoBounds",bounds(Pane(video.left,video.top,video.right,video.bottom))).put("controls",controls.diagnostics(video.left,video.top))
         .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown).put("hint",smallParams?.hint?.let { bounds(Pane(it.left,it.top,it.right,it.bottom)) } ?: JSONObject.NULL))
         .put("requestedOrientation",requestedOrientation).put("displayRotation",display?.rotation ?: 0).put("automaticRotation",Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0)
-    fun loading(active: Boolean) { if(active) { asked.cancelled(); startSign() }; pageLoading = active; if(::progress.isInitialized) progress.visibility = if(active && card.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
+    fun loading(active: Boolean) { if(active) { asked.pageLost(); startSign() }; pageLoading = active; if(::progress.isInitialized) progress.visibility = if(active && card.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
     private fun accent() = PlayerAccent.of(runCatching { model.settings.string("appearance","accent") }.getOrNull())
     private val showAwaited = Runnable {
         card.show("正在连接",awaited ?: return@Runnable,accent(),webHost::retry,webHost::chooseServer)
@@ -328,7 +328,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     /** The page has lost its process. A video goes on without it; then, or at once, there is a new one. */
     fun pageGone() {
         repeatedLoss = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && pageLosses.again(android.os.SystemClock.elapsedRealtime())
-        loading(false); asked.cancelled(); startSign()
+        loading(false); asked.pageLost(); startSign()
         if(videoPlaying && !playerShown) restorePlayerView()
         renewPage()
     }
@@ -377,7 +377,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun setDanmaku(enabled: Boolean) { model.settings.set("mpv","enableDanmaku",enabled); overlay.rebuild() }
     fun canReloadPage() = !model.player.state.active && !small && !isFinishing && !isDestroyed
     private fun dp(value: Int) = (value*resources.displayMetrics.density).toInt()
-    private fun signText(size: Float,colour: Int) = TextView(this).apply { setTextColor(colour); textSize = size; fontFeatureSettings = "tnum" }
+    private fun signText(size: Float,colour: Int) = TextView(this).apply { setTextColor(colour); textSize = size; fontFeatureSettings = "tnum"; maxWidth = dp(320) }
 
     // The start of a film. 播放 is pressed on the page, which then asks the server about the film and loads it. From the
     // press on the page goes dark, the player comes when all is black, and the first picture comes out of it.
@@ -402,9 +402,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         val wait = coming || opening || small && playerShown && !film
         if(!onScreen) curtain.cut()
         else if(wait) {
-            val note = startNotes.note(time,if(coming || !film) StartWords.Step.SERVER else if(model.player.fileOpen) StartWords.Step.PICTURE else StartWords.Step.FILE)
+            val note = startNotes.note(time,if(coming || !film) StartWords.Step.SERVER else if(model.player.fileOpen) StartWords.Step.PICTURE else StartWords.Step.FILE,model.player::dry)
             if(!curtain.waiting) { pageSize = root.width to root.height; controls.darken(); if(!small) windowBars(false) }
-            curtain.dark((if(opening && !coming) model.player.loadSpeed() else null) ?: "正在加载",if(small) null else note)
+            curtain.dark(if(opening && !coming) model.player.loadSpeed() else null,if(small) null else note)
             rotationHandler.postDelayed(lookAgain,LOOK_MS)
         }
         // The film is loaded this moment, and the player is about to be shown.

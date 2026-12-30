@@ -3,6 +3,7 @@ package top.tigerest.tv.ui.report
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import top.tigerest.theater.BuildConfig
@@ -30,14 +31,19 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
     private var checking: PanelPage? = null
     private fun snapshot() = model.scope.async(Dispatchers.Default) { DeviceFacts.snapshot(host.activity.applicationContext) }
     private fun follow(report: FaultReport) {
-        var step: Any? = null; var told: FaultReport.Stage? = null
+        var step: Any? = null; var told: FaultReport.Stage? = null; var said: String? = null
+        fun say() { report.outcome?.takeIf { it != said }?.let { said = it; host.notice(it) } }
         report.changed = {
             val now = report.stage to report.log; val turned = now != step; step = now
-            if (report === this.report && checking != null && panel.top === checking) { told = report.stage; if (turned) panel.restart() else panel.refresh() }
-            else {
+            if (report === this.report && checking != null && panel.top === checking) {
+                told = report.stage; said = null
+                if (turned) panel.restart() else panel.refresh()
+                // An answer that came the very moment the viewer left was not read.
+                if (turned) model.scope.launch { delay(READ_MS); if (!panel.holds(checking)) { told = null; say() } }
+            } else {
                 panel.refresh()
                 // The viewer is somewhere else by now. That it was sent is said once, here or on its page.
-                if (turned && !(told == FaultReport.Stage.SENT && report.problem == null)) report.outcome?.let(host::notice)
+                if (turned && !(told == FaultReport.Stage.SENT && report.problem == null)) say()
             }
         }
     }
@@ -161,6 +167,7 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
 
     companion object {
         const val TITLE = "上报问题"
+        private const val READ_MS = 1000L
         /** What the service takes a report about. */
         private val WORKS = setOf("Movie", "Series", "Episode")
         /** Begun or watched to the end, the last one first. */

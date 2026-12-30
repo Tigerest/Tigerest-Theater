@@ -45,7 +45,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     private val turn = button("竖屏") { activity.turnPlayback() }
     private val smallWindow = button("小窗") { activity.enterSmallWindow() }.apply { contentDescription = "小窗播放"; visibility = if(activity.smallWindowSupported) View.VISIBLE else View.GONE }
     private val loadingLabel = TextView(activity).apply {
-        setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
+        setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER; maxWidth = dp(280)
     }
     private val spinner = ProgressBar(activity).apply {
         isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(accent)
@@ -160,7 +160,8 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         val shown = player.isVideo() && player.state.loading && !activity.starting
         loadingIndicator.visibility = if(shown) View.VISIBLE else View.GONE
         if(shown) {
-            val label = if(player.state.opening) "正在加载视频…" else "正在缓冲…"
+            // Another quality of the same film is opened without the black.
+            val label = if(player.state.opening && !player.fileOpen) WaitWords.SERVER else if(player.state.jumping) WaitWords.JUMPING else WaitWords.buffering()
             loadingLabel.text = label; loadingIndicator.contentDescription = label
         }
     }

@@ -14,6 +14,8 @@ class PlaybackState {
     fun ready(generation: Long): Boolean { if (generation != this.generation || !active || jumpToCome) return false; opening = false; return true }
     /** The file is open and was asked to jump to where it was left; and that jump has begun, or was refused. */
     fun startJump(generation: Long, toCome: Boolean) { if (generation == this.generation && active) jumpToCome = toCome }
+    /** That jump has not begun for so long that the stream must have refused it: then what it shows is the picture. One that has begun brings its own, however late. */
+    fun startRefused(): Boolean { if (!jumpToCome) return false; jumpToCome = false; return ready(generation) }
     fun buffering(generation: Long, waiting: Boolean) { if (generation == this.generation && active) waitingForCache = waiting }
     /** A jump has shown no picture for a while (see PlaybackController.setSeeking), or its picture is there. */
     fun seeking(generation: Long, waiting: Boolean) { if (generation == this.generation && active) waitingForSeek = waiting }

@@ -25,6 +25,12 @@ class AskedFilmTest {
     @Test fun anotherFilmPressedAfterOneWasGivenUpIsWanted() {
         film.asked(0); film.decline(1000); film.asked(2000); assertTrue(film.waiting(2000)); film.sessionBegins(); film.asked(2500); assertTrue(film.loaded(2600))
     }
+    @Test fun aPageThatIsLostInMidFilmTakesItsSessionAlong() {
+        film.asked(0); film.sessionBegins(); film.loaded(100)
+        // The page died or was opened anew: it never says that the session is over.
+        film.pageLost(); film.asked(10_000); film.decline(11_000); assertFalse("the first film of the new page, given up", film.waiting(11_000))
+        film.asked(12_000); assertTrue("another one was pressed", film.waiting(12_000)); assertTrue(film.loaded(13_000))
+    }
     @Test fun givenUpIsForgottenAfterAWhile() {
         film.asked(0); film.decline(1000); assertTrue(film.loaded(1000 + AskedFilm.LIMIT_MS))
     }
@@ -46,10 +52,16 @@ class StartWordsTest {
 
     @Test fun aQuickStartSaysNothing() { for (now in 0L..3900L step 100) assertNull(words.note(now, StartWords.Step.SERVER)); assertNull(words.note(4000, null)) }
     @Test fun aSlowOneSaysWhatIsWaitedForAndHowToLeave() {
-        words.note(0, StartWords.Step.SERVER); assertEquals(StartWords.Step.SERVER.soon, words.note(4000, StartWords.Step.SERVER))
+        words.note(0, StartWords.Step.SERVER); assertEquals(StartWords.Step.SERVER.soon(), words.note(4000, StartWords.Step.SERVER))
         // The steps are one wait: the next one speaks at once.
-        assertEquals(StartWords.Step.FILE.soon, words.note(6000, StartWords.Step.FILE)); assertEquals(StartWords.Step.FILE.soon, words.note(20_900, StartWords.Step.FILE))
-        assertEquals(StartWords.Step.FILE.long, words.note(21_000, StartWords.Step.FILE)); assertEquals(StartWords.Step.PICTURE.soon, words.note(22_000, StartWords.Step.PICTURE))
+        assertEquals(StartWords.Step.FILE.soon(), words.note(6000, StartWords.Step.FILE)); assertEquals(StartWords.Step.FILE.soon(), words.note(20_900, StartWords.Step.FILE))
+        assertEquals(StartWords.Step.FILE.long(), words.note(21_000, StartWords.Step.FILE)); assertEquals(StartWords.Step.PICTURE.soon(), words.note(22_000, StartWords.Step.PICTURE))
+    }
+    @Test fun thePhoneIsBlamedForAMissingPictureOnlyWhenTheDataAreThere() {
+        val picture = StartWords.Step.PICTURE; var asked = 0; var empty = true; val dry = { asked++; empty }
+        words.note(0, StartWords.Step.FILE, dry); words.note(1000, picture, dry); assertEquals("the player is not asked before it is said", 0, asked)
+        assertEquals(picture.soon(dry = true), words.note(4000, picture, dry)); assertEquals(picture.long(dry = true), words.note(16_000, picture, dry))
+        empty = false; assertEquals(picture.long(dry = false), words.note(16_500, picture, dry)); assertEquals(3, asked)
     }
     @Test fun anotherFilmIsANewWait() { words.note(0, StartWords.Step.SERVER); words.note(9000, StartWords.Step.SERVER); words.note(9100, null); assertNull(words.note(9200, StartWords.Step.SERVER)) }
 }

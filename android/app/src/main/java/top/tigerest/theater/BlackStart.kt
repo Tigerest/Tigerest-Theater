@@ -44,8 +44,8 @@ class BlackStart(private val moves: () -> Boolean = { true }) {
     }
     /** No film is waited for, and none is there: it was stopped or failed, the viewer went back or to another page. */
     fun over(now: Long): Move? = if (stage == Stage.CLEAR || stage == Stage.GAVE_UP) null else begin(Stage.GAVE_UP, now, 0f, LEAVE_MS, 0f, SIGN_MS)
-    /** A page comes out of the dark another one left behind. */
-    fun leftAt(darkness: Float, now: Long): Move? { cut(); if (darkness <= 0) return null; move = Move(darkness, 0, 0f, 0); return begin(Stage.GAVE_UP, now, 0f, LEAVE_MS, 0f, 0) }
+    /** A page comes out of the dark another one left behind. One that left none changes nothing: what may still be fading here goes on. */
+    fun leftAt(darkness: Float, now: Long): Move? { if (darkness <= 0) return null; cut(); move = Move(darkness, 0, 0f, 0); return begin(Stage.GAVE_UP, now, 0f, LEAVE_MS, 0f, 0) }
     /** Nobody sees it: the app is in the background. */
     fun cut(): Move? = if (stage == Stage.CLEAR) null else { stage = Stage.CLEAR; full = false; move = GONE; GONE }
 

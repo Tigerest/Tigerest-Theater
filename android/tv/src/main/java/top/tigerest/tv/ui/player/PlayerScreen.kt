@@ -95,11 +95,13 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun now() = SystemClock.elapsedRealtime()
 
     override fun create(): View {
-        val sign = StartSign(context, context.label(size = 14), context.label(size = 13, color = Look.MUTED, lines = 3).apply { maxWidth = dp(360) }, context.dp(34), context.dp(12)).apply { colour(Look.accent) }
+        // As wide as a line may be; a longer one breaks in two.
+        fun text(size: Int, colour: Int, lines: Int) = context.label(size = size, color = colour, lines = lines).apply { maxWidth = dp(400) }
+        val sign = StartSign(context, text(14, Look.TEXT, 2), text(12, Look.MUTED, 1), text(13, Look.MUTED, 5), context.dp(34), context.dp(12)).apply { colour(Look.accent) }
         curtain = StartCurtain(context, sign).also { it.covered = ::covered }
-        busyText = context.label(size = 16, bold = true).apply { gravity = Gravity.CENTER }
+        busyText = context.label(size = 16, bold = true, lines = 2).apply { gravity = Gravity.CENTER; maxWidth = dp(400) }
         busyNote = context.label(size = 13, color = Look.MUTED, lines = 3).apply { gravity = Gravity.CENTER; maxWidth = dp(360) }
-        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(248); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyNote)) addView(line, linear()); visible(false) }
+        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(320); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyNote)) addView(line, linear()); visible(false) }
         root = FrameLayout(context).apply { isFocusable = true; clipChildren = false; keepScreenOn = true; addView(curtain, frame()); addView(busy, frame(WRAP, WRAP, Gravity.CENTER)) }
         if (model.playerMade) { build(); surface.open = false }
         return root
@@ -153,7 +155,8 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     override fun background(on: Boolean) { asleep = on; if (on) { gesture.cancel(); curtain.cut(); driver.away() } else resume() }
     override fun closed() {
         gone = true; driver.leave(); if (!ready) return
-        silence(); danmaku.clear(); display.follow(0.0)
+        // A report on its way is not answered on a page nobody sees: what became of it is said where the viewer is now.
+        panel.drop(); silence(); danmaku.clear(); display.follow(0.0)
         root.removeCallbacks(seekCheck); root.removeCallbacks(hideNotice); context.window.setSoftInputMode(softInput)
     }
     private fun listen() {
@@ -281,7 +284,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         show(words.takeIf { !opening })
         val dark = curtain.waiting
         if (opening) {
-            curtain.dark(film?.let { player.loadSpeed() } ?: words!!.text, words?.note)
+            curtain.dark(film?.let { player.loadSpeed() }, words?.note)
             // The player lets go of the last picture at once: there is little left of it to fade.
             if (!dark && pictured) curtain.hurry(LAST_PICTURE_MS)
             pictured = false
@@ -329,7 +332,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun hideBar() { barOn = false; layout() }
 
     override fun key(event: KeyEvent): Boolean {
-        if (!ready || below) return true
+        if (!ready || below) return event.keyCode !in LOUDNESS
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) { gesture.release(now()); return eaten.remove(code) }
         if (event.action != KeyEvent.ACTION_DOWN) return false
@@ -407,5 +410,5 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     }
     private fun jump(to: Double) { driver.seek(to); touched(); line() }
 
-    private companion object { const val LAST_PICTURE_MS = 100L; const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
+    private companion object { val LOUDNESS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE); const val LAST_PICTURE_MS = 100L; const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
 }
