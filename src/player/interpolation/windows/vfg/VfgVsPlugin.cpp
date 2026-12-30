@@ -559,7 +559,8 @@ void VS_CC interpolateCreate(const VSMap* in, VSMap* out, void*, VSCore* core, c
         self->info.fpsDen = self->timing->outDen;
         self->info.numFrames = self->timing->outputFrames;
         VSFilterDependency dependency{self->node, rpGeneral};
-        // Source frames are requested in parallel; the effect itself runs one frame at a time.
+        // Several frames are under way at once: their source frames are asked for side by side, and so are finished
+        // ones taken apart. The effect itself and the way to the graphics card are behind Session's lock.
         api->createVideoFilter(out, "TigerestVfgInterpolate", &self->info, interpolateFrame, interpolateFree,
                                fmParallel, &dependency, 1, self.get(), core);
         // A rejected filter never calls interpolateFree.
