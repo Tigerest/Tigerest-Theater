@@ -501,8 +501,9 @@ extension WebHostTests {
         XCTAssertTrue(sign.label.contains("退出"), "要说怎么离开：" + sign.label)
         XCTAssertEqual(app.alerts.count, 0)
         keep(app, "慢服务器-等待中")
-        XCTAssertTrue(picture.waitForExistence(timeout: 80), "画面出来，黑场结束：" + app.debugDescription)
-        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        // (The tree lists the picture under the black as well.)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 80), "画面出来，黑场结束：" + app.debugDescription)
+        XCTAssertTrue(picture.exists, app.debugDescription)
         // It opens after a minute and a half, plays its 12 seconds and leaves the player.
         XCTAssertTrue(picture.waitForNonExistence(timeout: 110), "打开以后要能播完：" + app.debugDescription)
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
