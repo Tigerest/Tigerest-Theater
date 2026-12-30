@@ -967,10 +967,16 @@ def test_nvidia_video_features() -> None:
             "tone mapping is not held at clip while RTX Video HDR converts")
     settings = json.loads(read("resources/settings/settings_description.json"))
     video = {item["value"]: item for item in next(item for item in settings if item.get("section") == "video")["values"]}
-    for key in ("vfg", "vfgFactor", "rtxVsr", "rtxHdr"):
+    for key in ("vfg", "vfgFactor", "rtxVsr", "rtxHdr", "aiRife4k"):
         require(key in video and video[key].get("platforms") == "windows", f"video.{key} is not a Windows setting")
     require(video["rtxVsr"]["default"] is False and video["rtxHdr"]["default"] is False and video["vfg"]["default"] == "off",
             "NVIDIA video features must default to off")
+    # Interpolating 4K is asked for by hand (3.5.1): RIFE has a switch, frame
+    # generation is opened during playback, outside professional mode too.
+    require(video["aiRife4k"]["default"] is False, "RIFE takes 4K films without being asked")
+    for menu in ("resources/mpv/plugins/profile_menu.lua", "resources/mpv/plugins/uosc/elements/TigerestPages.lua"):
+        require("tigerest-vfg" in read(menu) and "user-data/tigerest/vfg" in read(menu), f"{menu} has no frame generation")
+    require('"tigerest-vfg"' in player and '"user-data/tigerest/vfg"' in player, "the player does not answer the menus' frame generation")
     panel = read("native/proMode.js")
     require("player.proRtxState()" in panel and "player.proSetRtx(" in panel and "{custom: 'rtx'}" in panel and
             "setting: ['video', item.setting]" in panel,

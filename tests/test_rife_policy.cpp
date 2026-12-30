@@ -44,6 +44,41 @@ int main() {
     assert(rife::rationalFrameRate(23.976023976).num==24000);
     assert(rife::rationalFrameRate(29.97002997).den==1001);
     assert(!rife::rationalFrameRate(NAN).num);
+    assert(rife::largePicture(3840,2160)&&rife::largePicture(3840,1600)&&rife::largePicture(3200,1340)&&rife::largePicture(2880,2160));
+    assert(!rife::largePicture(1920,1080)&&!rife::largePicture(2560,1440)&&!rife::largePicture(0,0));
+    // The picture against the sound: positions every 250 ms, as the player reads them.
+    // Returns when the guard takes the filter out, in milliseconds, or -1.
+    const auto lag=[](auto picture,auto sound,int seconds,double speed=1.){
+        rife::LagGuard guard;
+        for(int64_t now=0;now<=seconds*1000;now+=250)if(guard.update(now,picture(now/1000.),sound(now/1000.),speed))return int(now);
+        return -1;
+    };
+    const auto clock=[](double t){return t;};
+    const auto silent=[](double){return double(NAN);};
+    assert(lag(clock,clock,600)==-1);
+    // As measured at 4K: a quarter of the speed, and two thirds after the repair.
+    {const int at=lag([](double t){return t*.25;},clock,60);assert(at>6000&&at<=8000);}
+    {const int at=lag([](double t){return t*.66;},clock,60);assert(at>6000&&at<=11000);}
+    // Slightly too slow is seen later; a picture 0.3 s behind for good is not.
+    {const int at=lag([](double t){return t*.95;},clock,60);assert(at>10000&&at<=16000);}
+    assert(lag([](double t){return t<1?t*.7:t-.3;},clock,600)==-1);
+    // The graph takes 1.5 s to start and catches up within three more.
+    assert(lag([](double t){return t<1.5?0.:std::min(t,(t-1.5)*1.6);},clock,600)==-1);
+    // A long catch-up at the end of the warm-up is let finish.
+    assert(lag([](double t){return t<3?0.:std::min(t,(t-3)*1.25);},clock,600)==-1);
+    // One stall in the middle.
+    assert(lag([](double t){return t<20?t:t<21.8?20.:std::min(t,20+(t-21.8)*3);},clock,600)==-1);
+    // The viewer moved the sound: that is no lag, nor is it when the picture then falls behind.
+    assert(lag(clock,[](double t){return t+3;},600)==-1&&lag(clock,[](double t){return t-3;},600)==-1);
+    assert(lag([](double t){return t*.5;},[](double t){return t-3;},60)>0);
+    // The sound starved and stopped as well: the picture is still far behind.
+    assert(lag([](double t){return t*.25;},[](double t){return std::min(t,8.);},60)>0);
+    // Without sound, by the clock; at double speed twice as much is due.
+    assert(lag(clock,silent,600)==-1&&lag([](double t){return t*2;},silent,600,2.)==-1);
+    assert(lag([](double t){return t*.5;},silent,60)>0&&lag(clock,silent,60,2.)>0);
+    assert(lag([](double t){return t<20?t:t-1;},silent,600)==-1);
+    // A pause or a seek begins anew.
+    {rife::LagGuard guard;int fired=0;for(int64_t now=0;now<60000;now+=250){if(now%5000==0)guard.reset();fired+=guard.update(now,now/4000.,now/1000.);}assert(!fired);}
     rife::PerformanceGuard guard;
     // Thirty calls warm up; two uninterrupted slow windows are required.
     assert(!guard.update(0,30,30,50,0,30,false));

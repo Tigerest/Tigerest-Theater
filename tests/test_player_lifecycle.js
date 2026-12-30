@@ -1341,9 +1341,48 @@ async function main() {
     instance.destroy();
     assert.deepStrictEqual([player.audioStreamRequested.handlers.size, player.subtitleStreamRequested.handlers.size], [0, 0], 'a menu of the next player asks once');
 
+    // The desktop's own sign for the time until the first picture: from the request to the server on, and gone when nothing comes of it.
+    const manager = {}, waits = [], heard = {};
+    const parts = {...failureParts, requests: manager, events: {trigger() {}, on(target, name, handler) {
+        assert.strictEqual(target, manager); heard[name] = handler; }}};
+    let shown = loading.showCount;
+    const phone = new Player(parts);
+    heard.playbackrequest({}, {isLocalPlayer: true}, {NowPlayingItem: {MediaType: 'Video'}});
+    await phone.play({...options, fullscreen: true});
+    assert.strictEqual(loading.showCount, ++shown, 'a player without that sign keeps the one of the page');
+    await phone.stop(true);
+    player.expectPlayback = coming => waits.push(coming);
+    const desktop = new Player(parts);
+    const request = (state, by = {isLocalPlayer: true}) => heard.playbackrequest({}, by, state);
+    request({NowPlayingItem: {MediaType: 'Audio'}});
+    request({NowPlayingItem: {MediaType: 'Video'}, IsBackgroundPlayback: true});
+    request({NowPlayingItem: {MediaType: 'Video'}}, {isLocalPlayer: false});
+    request({});
+    request(undefined);
+    assert.deepStrictEqual(waits, [], 'music, a video behind a page and another device are not waited for here');
+    request({NowPlayingItem: {MediaType: 'Video'}});
+    heard.playbackcancelled();
+    assert.deepStrictEqual(waits, [true, false]);
+    const streams = [{Type: 'Audio'}, {Type: 'Video', Width: 3840, Height: 1608}];
+    await desktop.play({...options, playMethod: 'DirectPlay', mediaSource: {...options.mediaSource, MediaStreams: streams}});
+    assert.deepStrictEqual(waits, [true, false, true]);
+    assert.strictEqual(loading.showCount, shown, 'two signs turned side by side');
+    assert.deepStrictEqual([loaded.at(-1)[2].videoWidth, loaded.at(-1)[2].videoHeight, loaded.at(-1)[2].background], [3840, 1608, undefined]);
+    player.error.emit('loading failed: HTTP error 404');
+    await settle();
+    assert.strictEqual(waits.at(-1), false, 'the sign stayed beside the question about the failure');
+    await desktop.play({...options, fullscreen: false, playMethod: 'Transcode', mediaSource: {...options.mediaSource, MediaStreams: streams}});
+    assert.strictEqual(waits.filter(Boolean).length, 2, 'the video behind a page put a sign over it');
+    assert.deepStrictEqual([loaded.at(-1)[2].videoWidth, loaded.at(-1)[2].background], [undefined, true], 'a transcode can be smaller than its source');
+    await desktop.stop(true);
+    delete player.expectPlayback;
+
     console.log('player lifecycle: all checks passed');
+    process.exitCode = 0;
 }
 
+// A promise that never comes ends Node without a word: that is not a pass.
+process.exitCode = 1;
 main().catch(error => {
     console.error(error);
     process.exitCode = 1;

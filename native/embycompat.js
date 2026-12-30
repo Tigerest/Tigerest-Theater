@@ -326,8 +326,8 @@
         })) defineModule(`settings/${page}.js`, settingsViewDependencies, createSettingsView(section));
 
         defineModule('tigerest/mpv-video.js', [
-            'events', 'loading', 'appRouter', 'globalize', 'apphost', 'appSettings', 'confirm', 'connectionManager'
-        ], function (events, loading, appRouter, globalize, appHost, appSettings, confirm, connectionManager) {
+            'events', 'loading', 'appRouter', 'globalize', 'apphost', 'appSettings', 'confirm', 'connectionManager', 'playbackManager'
+        ], function (events, loading, appRouter, globalize, appHost, appSettings, confirm, connectionManager, playbackManager) {
             const NativeVideoPlayer = window._mpvVideoPlayer;
             const router = moduleValue(appRouter);
             return class TigerestMpvVideoPlayer extends NativeVideoPlayer {
@@ -341,6 +341,7 @@
                         appSettings: moduleValue(appSettings),
                         confirm: moduleValue(confirm),
                         connectionManager: moduleValue(connectionManager),
+                        requests: moduleValue(playbackManager),
                         // Jellyfin Desktop historically injected dashboard's
                         // setBackdropTransparency().  Current Emby exposes the
                         // equivalent compositor hook on appRouter instead.

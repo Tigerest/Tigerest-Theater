@@ -177,10 +177,14 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ui/webview.qml
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ui/WindowChrome.qml
   PROPERTIES QT_RESOURCE_ALIAS WindowChrome.qml
 )
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ui/LoadingSign.qml
+  PROPERTIES QT_RESOURCE_ALIAS LoadingSign.qml
+)
 qt_add_qml_module(${MAIN_TARGET}
   URI Konvergo
   VERSION 1.0
   QML_FILES ${CMAKE_CURRENT_SOURCE_DIR}/ui/webview.qml ${CMAKE_CURRENT_SOURCE_DIR}/ui/WindowChrome.qml
+            ${CMAKE_CURRENT_SOURCE_DIR}/ui/LoadingSign.qml
   NO_RESOURCE_TARGET_PATH
 )
 # Byte code only: what Qt 6.9.3 compiles can stand still for ever in the garbage collector (ui/native/CMakeLists.txt).

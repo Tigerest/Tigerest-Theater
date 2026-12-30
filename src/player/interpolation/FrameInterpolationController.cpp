@@ -19,6 +19,7 @@ QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="dolby-vision")return QStringLiteral("杜比视界视频保持原帧播放");
     if(reason=="system-config")return QStringLiteral("AI 补帧需要使用内置播放配置");
     if(reason=="external-filter")return QStringLiteral("已有外部补帧滤镜，保持当前播放配置");
+    if(reason=="large-picture")return QStringLiteral("4K 视频保持原帧播放，「设置 → 视频」里可以打开 4K 补帧");
     if(reason=="unsupported-size")return backend==Backend::TensorRT?QStringLiteral("当前分辨率保持原帧播放（最高 4K）"):QStringLiteral("当前分辨率保持原帧播放（最高 1080p）");
     if(reason=="unsupported-fps")return backend==Backend::TensorRT?QStringLiteral("当前帧率保持原帧播放（最高 60 fps）"):QStringLiteral("当前帧率保持原帧播放（最高 30 fps）");
     if(reason=="engine-preparing")return QStringLiteral("正在准备补帧引擎，完成后自动播放");
@@ -296,7 +297,8 @@ void FrameInterpolationController::beginItem(bool enabled,bool systemConfig){
 }
 void FrameInterpolationController::disable(const QString& why,bool bypass){
     ++serial;detach();reason=why;current=bypass?State::Bypassed:State::DisabledForCurrentItem;
-    if(!notified){mpv.command({"show-text",message(why,paths.backend),"4000"});notified=true;}
+    // The player says that one itself, once for each film.
+    if(!notified&&why!="large-picture"){mpv.command({"show-text",message(why,paths.backend),"4000"});notified=true;}
 }
 void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
     // The item is loading: mpv has run the removal queued before its on_load hook returned.

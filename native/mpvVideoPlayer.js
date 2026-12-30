@@ -153,7 +153,7 @@
     }
 
     class mpvVideoPlayer {
-        constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager }) {
+        constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager, requests }) {
             this.events = events;
             // Passed by Jellyfin's plugin manager only.
             this.playbackManager = playbackManager;
@@ -166,6 +166,14 @@
             this.appSettings = appSettings;
 
             this.setTransparency = dashboard.default.setBackdropTransparency.bind(dashboard);
+
+            // Emby's playback manager, for these two alone: it asks the server about a film before it calls play().
+            if (requests) {
+                events.on(requests, 'playbackrequest', (event, player, state) => {
+                    if (state?.NowPlayingItem?.MediaType === 'Video' && !state.IsBackgroundPlayback && player?.isLocalPlayer !== false) this.expectPlayback(true);
+                });
+                events.on(requests, 'playbackcancelled', () => this.expectPlayback(false));
+            }
 
             /**
              * @type {string}
@@ -447,6 +455,7 @@
             };
             this.handleError = async (error) => {
                 window.TigerestWatch?.failed?.();
+                this.expectPlayback(false);
                 this.clearStartupTimer();
                 this.loading.hide();
                 this._sessionActive = false;
@@ -556,7 +565,8 @@
 
             window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
-            if (options.fullscreen) {
+            // The desktop has a sign of its own for the time until the first picture; two would turn side by side.
+            if (options.fullscreen && !this.expectPlayback(true)) {
                 this.loading.show();
             }
             window.TigerestFaultReports?.setPlayback({
@@ -577,6 +587,19 @@
                 if (answer?.over) return answer.answered ? undefined : new Promise(() => {});
                 throw error;
             }
+        }
+
+        /**
+         * Tells the desktop player that a film was asked for, or that it does
+         * not come: it says on screen how far the start is (StartSign.h). The
+         * phone and iPad players have a loading sign of their own.
+         * @private
+         */
+        expectPlayback(coming) {
+            const player = window.api?.player;
+            if (typeof player?.expectPlayback !== 'function') return false;
+            player.expectPlayback(coming);
+            return true;
         }
 
         clearStartupTimer() {
@@ -858,6 +881,18 @@
         }
 
         /**
+         * How large the picture is that arrives; nothing for a transcode, which
+         * can be smaller. A 4K film is not interpolated by itself.
+         * @private
+         */
+        tryGetVideoSize(options) {
+            const source = options.mediaSource;
+            if (!source || options.playMethod === 'Transcode' || source.TranscodingUrl || options.url?.includes('/master.m3u8')) return {};
+            const {Width: videoWidth, Height: videoHeight} = (source.MediaStreams || []).find(stream => stream.Type === 'Video') || {};
+            return videoWidth > 0 && videoHeight > 0 ? {videoWidth, videoHeight} : {};
+        }
+
+        /**
          * @private
          */
         getStreamByIndex(mediaStreams, jellyIndex) {
@@ -941,6 +976,9 @@
                     streamdata.frameRate = fps;
                 }
                 streamdata.dynamicRange = this.tryGetDynamicRange(options);
+                Object.assign(streamdata, this.tryGetVideoSize(options));
+                // The video behind a page that is read (theme videos): nobody waits for it.
+                if (options.fullscreen === false) streamdata.background = true;
 
                 const player = window.api.player;
 

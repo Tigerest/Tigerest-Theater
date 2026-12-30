@@ -181,9 +181,16 @@ Window
     return !!stage && typeof stage[name] === "function" && stage[name](argument) === true
   }
 
+  // A film that was asked for and has no picture yet: the way back ends the wait instead of leaving the page.
+  function leaveStart() {
+    return loadingSign.shown && loadingSign.leavable && !nativeVideoVisible && components.player.leaveStart()
+  }
+
   // The one way back from a native page, for Esc, Backspace, Alt+Left and the Back of a mouse, keyboard
   // or remote: something open in it, then Emby's router. A web page has the view's history, as ever.
   function goBack() {
+    if (leaveStart())
+      return
     if (!nativePageActive)
       webBack()
     else if (!askStage("handleBack"))
@@ -375,6 +382,13 @@ Window
     onTriggered: web.zoomFactor = 1.0
   }
 
+  Action
+  {
+    enabled: loadingSign.shown && loadingSign.leavable && !mainWindow.nativeVideoVisible
+    shortcut: "Escape"
+    onTriggered: mainWindow.leaveStart()
+  }
+
   // What the web page does for these keys while it has the keyboard.
   // On the Mac the standard key is Cmd+Left too, which goes to the start of the line in a field.
   Action { enabled: mainWindow.nativePageActive; shortcut: Qt.platform.os === "osx" ? "Ctrl+[" : StandardKey.Back; onTriggered: mainWindow.goBack() }
@@ -473,6 +487,10 @@ Window
   Connections
   {
     target: components.player
+    function onStartSignChanged(title, detail, leavable)
+    {
+      loadingSign.tell(title, detail, leavable)
+    }
     function onWindowVisible(visible)
     {
       // It is said more than once for one playback: the focus stays where it went the first time.
@@ -918,6 +936,17 @@ Window
       acceptedButtons: Qt.NoButton
       cursorShape: pointer.enabled && pointer.rests ? Qt.BlankCursor : undefined
     }
+  }
+
+  // Under a native video it is not seen; there mpv draws it, if its window stays (PlayerComponent::drawStartSign).
+  LoadingSign
+  {
+    id: loadingSign
+    objectName: "loadingSign"
+    anchors.fill: parent
+    anchors.topMargin: mainWindow.chromeHeight
+    z: 250
+    onLeft: mainWindow.leaveStart()
   }
 
   Rectangle
