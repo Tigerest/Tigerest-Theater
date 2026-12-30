@@ -95,11 +95,13 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun now() = SystemClock.elapsedRealtime()
 
     override fun create(): View {
-        val sign = StartSign(context, context.label(size = 14), context.label(size = 13, color = Look.MUTED, lines = 3).apply { maxWidth = dp(360) }, context.dp(34), context.dp(12)).apply { colour(Look.accent) }
+        // As wide as a line may be; a longer one breaks in two.
+        fun text(size: Int, colour: Int, lines: Int) = context.label(size = size, color = colour, lines = lines).apply { maxWidth = dp(400) }
+        val sign = StartSign(context, text(14, Look.TEXT, 2), text(12, Look.MUTED, 1), text(13, Look.MUTED, 5), context.dp(34), context.dp(12)).apply { colour(Look.accent) }
         curtain = StartCurtain(context, sign).also { it.covered = ::covered }
-        busyText = context.label(size = 16, bold = true).apply { gravity = Gravity.CENTER }
+        busyText = context.label(size = 16, bold = true, lines = 2).apply { gravity = Gravity.CENTER; maxWidth = dp(400) }
         busyNote = context.label(size = 13, color = Look.MUTED, lines = 3).apply { gravity = Gravity.CENTER; maxWidth = dp(360) }
-        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(248); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyNote)) addView(line, linear()); visible(false) }
+        busy = context.column(12) { gravity = Gravity.CENTER_HORIZONTAL; background = round(0xB0080A0E.toInt(), dp(14).toFloat()); minimumWidth = dp(320); setPadding(dp(26), dp(20), dp(26), dp(18)); addView(context.spinner(40), linear(dp(40), dp(40))); for (line in listOf(busyText, busyNote)) addView(line, linear()); visible(false) }
         root = FrameLayout(context).apply { isFocusable = true; clipChildren = false; keepScreenOn = true; addView(curtain, frame()); addView(busy, frame(WRAP, WRAP, Gravity.CENTER)) }
         if (model.playerMade) { build(); surface.open = false }
         return root
@@ -282,7 +284,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         show(words.takeIf { !opening })
         val dark = curtain.waiting
         if (opening) {
-            curtain.dark(film?.let { player.loadSpeed() } ?: words!!.text, words?.note)
+            curtain.dark(film?.let { player.loadSpeed() }, words?.note)
             // The player lets go of the last picture at once: there is little left of it to fade.
             if (!dark && pictured) curtain.hurry(LAST_PICTURE_MS)
             pictured = false

@@ -47,23 +47,28 @@ class AskedFilm {
     }
 }
 
-/** What the phone says below the dots when a start takes long: what is waited for, and the way out. */
+/** What the phone says below the opening line when a start takes long: what is waited for, and the way out. */
 class StartWords {
-    enum class Step(val soon: String, val long: String) {
+    enum class Step {
         /** The server is asked for the film. */
-        SERVER("正在等服务器回应，不想等可以返回", "服务器很久没有回应。可以再等等，或者返回后重试"),
+        SERVER,
         /** The player reads the beginning of the file. */
-        FILE("正在等服务器送来影片的开头，不想等可以返回", "影片的数据来得很慢，请检查网络和服务器。可以再等等，或者返回"),
+        FILE,
         /** The file is open. */
-        PICTURE("影片已经打开，正在等第一个画面，不想等可以返回", "第一个画面还没有出来，可能是数据来得慢，也可能是这台设备解码这个视频很吃力"),
+        PICTURE;
+        /** [dry]: next to nothing of the film is here, so that it cannot be the decoder. */
+        fun soon(dry: Boolean = false) = PHONE.below(when (this) { SERVER -> WaitWords.ASKED; FILE -> WaitWords.SERVER; PICTURE -> if (dry) WaitWords.PICTURE_DRY else WaitWords.PICTURE })
+        fun long(dry: Boolean = false) = when (this) { SERVER -> WaitWords.longServer(PHONE); FILE -> WaitWords.longFile(PHONE); PICTURE -> if (dry) WaitWords.LONG_PICTURE_DRY else WaitWords.LONG_PICTURE }
     }
     private var step: Step? = null
     private var since = 0L; private var stepSince = 0L
-    /** Null while it is too early to say anything, and for a film that is not waited for. */
-    fun note(now: Long, step: Step?): String? {
+    /** Null while it is too early to say anything, and for a film that is not waited for. [dry] is asked only when it is said: the player answers slowly while it opens the decoder. */
+    fun note(now: Long, step: Step?, dry: () -> Boolean = { false }): String? {
         if (this.step == null) since = now
         if (this.step != step) { this.step = step; stepSince = now }
-        return if (step == null || now - since < SOON_MS) null else if (now - stepSince >= LONG_MS) step.long else step.soon
+        if (step == null || now - since < SOON_MS) return null
+        val empty = step == Step.PICTURE && dry()
+        return if (now - stepSince >= LONG_MS) step.long(empty) else step.soon(empty)
     }
-    companion object { const val SOON_MS = 4000L; const val LONG_MS = 15_000L }
+    companion object { const val SOON_MS = 4000L; const val LONG_MS = 15_000L; private val PHONE = WaitWords.Way.PHONE }
 }

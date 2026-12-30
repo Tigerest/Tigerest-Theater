@@ -16,7 +16,7 @@ val sharedKotlin = listOf("is/xyz/mpv/MPVLib.kt") + listOf(
     "DanmakuRepository", "DanmakuRequestGeneration", "DanmakuTimeline", "DanmakuUser", "DiagnosticsLog", "EpisodeQueue",
     "ExternalSubtitles", "IntroSkip", "MpvSurface", "PlaybackContract", "PlaybackController", "PlaybackState", "PlayerAccent",
     "PrivateDanmakuConfiguration", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
-    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate",
+    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate", "WaitWords",
 ).map { "top/tigerest/theater/$it.kt" }
 val phone = rootProject.layout.projectDirectory.dir("app/src/main")
 val sharedSources = tasks.register<Sync>("syncSharedKotlin") {

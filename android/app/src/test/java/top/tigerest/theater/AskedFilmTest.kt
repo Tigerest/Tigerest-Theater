@@ -52,10 +52,16 @@ class StartWordsTest {
 
     @Test fun aQuickStartSaysNothing() { for (now in 0L..3900L step 100) assertNull(words.note(now, StartWords.Step.SERVER)); assertNull(words.note(4000, null)) }
     @Test fun aSlowOneSaysWhatIsWaitedForAndHowToLeave() {
-        words.note(0, StartWords.Step.SERVER); assertEquals(StartWords.Step.SERVER.soon, words.note(4000, StartWords.Step.SERVER))
+        words.note(0, StartWords.Step.SERVER); assertEquals(StartWords.Step.SERVER.soon(), words.note(4000, StartWords.Step.SERVER))
         // The steps are one wait: the next one speaks at once.
-        assertEquals(StartWords.Step.FILE.soon, words.note(6000, StartWords.Step.FILE)); assertEquals(StartWords.Step.FILE.soon, words.note(20_900, StartWords.Step.FILE))
-        assertEquals(StartWords.Step.FILE.long, words.note(21_000, StartWords.Step.FILE)); assertEquals(StartWords.Step.PICTURE.soon, words.note(22_000, StartWords.Step.PICTURE))
+        assertEquals(StartWords.Step.FILE.soon(), words.note(6000, StartWords.Step.FILE)); assertEquals(StartWords.Step.FILE.soon(), words.note(20_900, StartWords.Step.FILE))
+        assertEquals(StartWords.Step.FILE.long(), words.note(21_000, StartWords.Step.FILE)); assertEquals(StartWords.Step.PICTURE.soon(), words.note(22_000, StartWords.Step.PICTURE))
+    }
+    @Test fun thePhoneIsBlamedForAMissingPictureOnlyWhenTheDataAreThere() {
+        val picture = StartWords.Step.PICTURE; var asked = 0; var empty = true; val dry = { asked++; empty }
+        words.note(0, StartWords.Step.FILE, dry); words.note(1000, picture, dry); assertEquals("the player is not asked before it is said", 0, asked)
+        assertEquals(picture.soon(dry = true), words.note(4000, picture, dry)); assertEquals(picture.long(dry = true), words.note(16_000, picture, dry))
+        empty = false; assertEquals(picture.long(dry = false), words.note(16_500, picture, dry)); assertEquals(3, asked)
     }
     @Test fun anotherFilmIsANewWait() { words.note(0, StartWords.Step.SERVER); words.note(9000, StartWords.Step.SERVER); words.note(9100, null); assertNull(words.note(9200, StartWords.Step.SERVER)) }
 }

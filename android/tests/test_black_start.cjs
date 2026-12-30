@@ -2,6 +2,8 @@
 // SCENES=quick,slow,... picks some; RECORD=<folder> keeps a recording of each. Needs test-artifacts/playback-fixture.mp4 (LENGTH: its seconds).
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const {run,delay,adb,serial}=require('./cdp.cjs');
+// The words all clients share: a line for the start, the same one to the end, and below it what is waited for.
+const words=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../tests/fixtures/wait-words.json'),'utf8')),opened=d=>words.opening.indexOf(d.controls.loadingLabel.split('\n')[0]),says=(d,key)=>d.controls.loadingLabel.includes(words.soon[key]+'\n'+words.leave.replace('{leave}',words.leaveWays.phone));
 const media=path.resolve(__dirname,'../test-artifacts/playback-fixture.mp4'),LENGTH=Number(process.env.LENGTH||60),only=process.env.SCENES?.split(','),record=process.env.RECORD;
 const page='background:linear-gradient(160deg,#5b8def,#f2a65a 60%,#e94f64);height:200vh;margin:0;padding:48px 24px;color:#fff;font:600 28px sans-serif';
 require('./media_fixture.cjs')(async({c,url})=>{
@@ -24,13 +26,16 @@ require('./media_fixture.cjs')(async({c,url})=>{
   return true;})()`);
  const press=(file,options={})=>c.evaluate(`(press(${JSON.stringify(file)},${JSON.stringify(options)}),true)`);
  const leave=async()=>{if((await info()).videoVisible)back();await until(away,'the page is back');await delay(500);};
+ // The line of a start that is given up at once; the next start has the one after it.
+ const sayings=async()=>{await c.evaluate(`api.player.expectPlayback(true)`);const d=await until(d=>d.start.darkness===1,'dark');await c.evaluate(`api.player.expectPlayback(false)`);await until(away,'the page is back',1500);return opened(d);};
  const scenes={
   async quick(){await press('film.mp4');await until(d=>d.start.waiting,'dark at the press',2000);await until(plays,'the picture comes');await delay(700);},
   // The place it was left at is the first picture, not the beginning of the file.
   async place(){await press('film.mp4',{at:9});const d=await until(plays,'the picture comes');assert.ok((await c.evaluate('api.player.getPosition()'))>=8900);await delay(700);},
-  async slow(){await press('film.mp4',{wait:6000});await delay(1200);let d=await info();assert.deepEqual([d.start.waiting,d.start.darkness,d.videoVisible,d.controls.loadingLabel],[true,1,false,'正在加载']);
-   await until(d=>/正在等服务器回应/.test(d.controls.loadingLabel),'says what it waits for',5000);await until(plays,'the picture comes');await delay(700);},
-  async never(){await press('never.mp4');await until(d=>d.active&&/影片的开头/.test(d.controls.loadingLabel),'says what it waits for');back();await until(away,'the page is back',2000);await delay(400);},
+  async slow(){const before=await sayings();await press('film.mp4',{wait:6000});await delay(1200);let d=await info();const line=opened(d);assert.deepEqual([d.start.waiting,d.start.darkness,d.videoVisible,d.controls.loadingLabel],[true,1,false,words.opening[line]]);
+   assert.equal(line,(before+1)%words.opening.length,'the next line of the list');
+   d=await until(d=>says(d,'asked'),'says what it waits for',5000);assert.equal(opened(d),line,'and keeps its line');await until(plays,'the picture comes');await delay(700);},
+  async never(){await press('never.mp4');await until(d=>d.active&&says(d,'server'),'says what it waits for');back();await until(away,'the page is back',2000);await delay(400);},
   // Given up while the server was asked: the film does not open when the answer comes.
   async back(){await press('film.mp4',{wait:2500});await delay(1000);assert.equal((await info()).start.darkness,1);back();await until(away,'the page is back',1500);
    for(let i=0;i<30;i++){const d=await info();assert.ok(!d.videoVisible&&!d.start.waiting,'nothing opens any more');await delay(100);}assert.equal((await info()).active,false);

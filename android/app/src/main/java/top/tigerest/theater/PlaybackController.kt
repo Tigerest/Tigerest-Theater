@@ -116,6 +116,8 @@ class PlaybackController(private val context: Context, private val settings: Set
     var finished = false; private set
     /** The file is open; what is waited for now is its first picture. */
     val fileOpen get() = state.active && loadedGeneration == state.generation
+    /** Less than a second of the film is in memory. */
+    fun dry() = (MPVLib.getPropertyDouble("demuxer-cache-duration") ?: 0.0) < 1
     /** The first picture is there, or the first sound of a film without one. */
     var opened: () -> Unit = {}
     private var videoAspect = 0.0
@@ -296,9 +298,9 @@ class PlaybackController(private val context: Context, private val settings: Set
     // The next seconds of a file that is not here yet, in words. Most are here sooner than the first of them.
     private fun subtitleTakesTime(request: ExternalSubtitles.Request) {
         if (destroyed || !state.active || request.generation != state.generation) return
-        if (!request.told) { request.told = true; notice("正在载入字幕…",SUBTITLE_SLOW_MS); main.postDelayed(subtitleWait,SUBTITLE_SLOW_MS); return }
+        if (!request.told) { request.told = true; notice(WaitWords.SUBTITLE,SUBTITLE_SLOW_MS); main.postDelayed(subtitleWait,SUBTITLE_SLOW_MS); return }
         DiagnosticsLog.app.record("info","External subtitle still loading after ${request.waited(SystemClock.elapsedRealtime())}")
-        notice("服务器还在准备这个字幕，准备好后自动显示",6000)
+        notice(WaitWords.SUBTITLE+"\n服务器还在准备，准备好后自动显示",6000)
     }
     // The state an item starts in, for the page.
     private fun announceStart(generation: Long) {
