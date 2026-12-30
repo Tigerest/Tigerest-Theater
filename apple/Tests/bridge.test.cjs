@@ -85,3 +85,39 @@ test('a Jellyfin view change keeps the bridge, and leaving the page still closes
  await assert.rejects(api.system.hello(),/页面已关闭/);
  assert.equal(pagehideListeners(),0,'the page lifecycle listener is released');
 });
+
+// The page's player (native/mpvVideoPlayer.js) and this bridge together: PlaybackController tells only that the viewer
+// went back, and the page keeps the film from beginning, whatever it hears about it afterwards.
+test('a film left on the black is not played when the page hears of it only then',async()=>{
+ const sent=[],asks={},told=[],noop=()=>{},settle=()=>new Promise(done=>setTimeout(done,5));
+ const node=()=>({style:{},classList:{add:noop,remove:noop},setAttribute:noop,remove:noop,append:noop});
+ const document={body:{...node(),insertBefore(child){child.parentNode=this;},removeChild:noop},createElement:node,querySelector:()=>null,addEventListener:noop,removeEventListener:noop};
+ const window={document,__tigerestBootstrap:{},addEventListener:noop,removeEventListener:noop,location:{origin:'https://fixture.invalid'},
+  webkit:{messageHandlers:{tigerestNative:{postMessage:text=>{const request=JSON.parse(text);sent.push(request);setTimeout(()=>window.__tigerestReceive({id:request.id,result:true}));}}}}};
+ const context=vm.createContext({window,document,jmpInfo:{userAgent:'test'},console:{...console,log:noop,debug:noop},setTimeout,clearTimeout,URL,fetch:async()=>{throw Error('offline')},AbortController});
+ vm.runInContext(fs.readFileSync('apple/Resources/ipadBridge.js','utf8'),context);
+ window.api=window.tigerestIPadApi;
+ vm.runInContext(fs.readFileSync('native/mpvVideoPlayer.js','utf8'),context);
+ const Player=window._mpvVideoPlayer, player=new Player({requests:{},events:{on:(from,name,then)=>{asks[name]=then;},trigger:(who,name)=>told.push(name)},
+  loading:{show:noop,hide:noop},appRouter:{showVideoOsd:noop},globalize:{translate:text=>text},appHost:{},appSettings:{get:()=>null,set:noop},
+  dashboard:{default:{setBackdropTransparency:noop}},confirm:async()=>{throw Error('declined');}});
+ const film=id=>({url:'https://fixture.invalid/'+id+'.mp4',fullscreen:true,playMethod:'DirectPlay',item:{Id:id,Name:id,Type:'Movie',MediaType:'Video'},mediaSource:{Id:id,MediaStreams:[]}});
+ const ask=id=>asks.playbackrequest(null,player,{NowPlayingItem:{Id:id,MediaType:'Video'}});
+ const left=()=>window.__tigerestReceive({component:'player',signal:'startLeft',args:[]}), calls=name=>sent.filter(request=>request.method===name);
+ // Pressed on a native page, left before Emby has said a word; only then it announces the film and plays it.
+ window.TigerestStart.click();assert.equal(calls('expectPlayback').length,1);
+ left();ask('8');
+ assert.equal(calls('expectPlayback').length,1,'black again for a film that was left');
+ await player.play(film('8'));await settle();
+ assert.equal(calls('load').length,0,'the film began by itself');assert.deepEqual(told.filter(name=>name==='stopped'),['stopped']);
+ // Announced by Emby's own page and left then.
+ ask('8');left();await player.play(film('8'));await settle();assert.equal(calls('load').length,0);
+ // The same film and another one are meant when they are asked for again.
+ ask('8');await player.play(film('8'));assert.equal(calls('load').length,1);
+ window.__tigerestReceive({component:'player',signal:'canceled',args:[]});window.__tigerestReceive({component:'player',signal:'stopped',args:[]});await settle();
+ // Left when its address is on the way already: stopped as any film.
+ ask('9');const playing=player.play(film('9'));await new Promise(done=>setImmediate(done));const stops=calls('stop').length;left();await playing;
+ assert.deepEqual([calls('load').length,calls('stop').length],[2,stops+1]);
+ assert.ok(sent.indexOf(calls('stop').at(-1))>sent.indexOf(calls('load').at(-1)),'the stop has to come after the film it is for');
+ player.clearStartupTimer();
+});

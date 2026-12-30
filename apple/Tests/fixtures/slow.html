@@ -10,21 +10,25 @@
 <button style="font:inherit;padding:20px" onclick="start('slow',6);setTimeout(again,3000)">看了一半，换清晰度</button>
 <!-- What the page says before it has the film's address, and what comes of it (3.5.1). -->
 <button style="font:inherit;padding:20px" onclick="start('quick')">很快的服务器</button>
-<button style="font:inherit;padding:20px" onclick="announce(()=>plugin.expectPlayback(false),3000)">说要播，三秒后作罢</button>
-<button style="font:inherit;padding:20px" onclick="announce(()=>start('quick'),5000)">说要播，五秒后才播</button>
+<button style="font:inherit;padding:20px" onclick="announce(false,3000)">说要播，三秒后作罢</button>
+<button style="font:inherit;padding:20px" onclick="announce(true,5000)">说要播，五秒后才播</button>
+<button style="font:inherit;padding:20px" onclick="pressed(5000)">在原生页面点播放，五秒后才播</button>
+<button style="font:inherit;padding:20px" onclick="episodes()">有下一集，要等三秒</button>
+<button style="font:inherit;padding:20px" onclick="start('late')">跳转要等六秒的服务器</button>
 <!-- TIGEREST_TEST_CALLS says which times the sound is asked for during a phone call (3.5.0). -->
 <button style="font:inherit;padding:20px" onclick="agrees=2;start('quick')">通话中打开，重试两次</button>
 <button style="font:inherit;padding:20px" onclick="start('quick')">通话中打开，不重试</button>
 <button style="font:inherit;padding:20px" onclick="start('quick');setTimeout(room,4000);setTimeout(room,12000)">通话中，房间在问</button>
 <script>
-const status=document.querySelector('#status'),events=[];let from=0,plugin,reported=false,agrees=0;
+const status=document.querySelector('#status'),events=[];let from=0,plugin,reported=false,agrees=0;const asks={};
 const note=text=>{if(from)events.push(text+'@'+Math.round((performance.now()-from)/1000));status.textContent=(from?'慢服务器记录 · ':'慢服务器夹具就绪')+events.join(' · ')};
 (async()=>{try{
  const api=await window.apiPromise;
  await api.settings.setValue('mpv','enableDanmaku',false);
  const noop=()=>{};
  plugin=new window._mpvVideoPlayer({
-  events:{trigger:(player,name,args)=>{
+  // Emby's playback manager says so before it asks the server for a film, and when nothing comes of it.
+  requests:{},events:{on:(from,name,then)=>{asks[name]=then},trigger:(player,name,args)=>{
    // What the web client reads when the player says these: the place it keeps for the video, and where Jellyfin looks for an intro.
    if(name==='stopped')note('停在'+(plugin.currentTime()/1000).toFixed(1));
    if(name==='timeupdate'&&!reported){reported=true;note('首报'+(plugin.currentTime()/1000).toFixed(1))}
@@ -37,9 +41,17 @@ const note=text=>{if(from)events.push(text+'@'+Math.round((performance.now()-fro
 }catch(e){status.textContent='慢服务器夹具失败 '+e.message}})();
 // As native/watchTogether.js asks for the room.
 async function room(){const player=window.api.player;await player.pause();note('房间得到'+await player.play('room'))}
-function announce(then,wait){plugin.expectPlayback(true);setTimeout(then,wait)}
+function announce(comes,wait){
+ asks.playbackrequest(null,null,{NowPlayingItem:{Id:'quick',MediaType:'Video'}});
+ setTimeout(()=>comes?start('quick'):asks.playbackcancelled(),wait)}
+// As native/nativePages.js: black comes with the press, before Emby has read what there is to play.
+function pressed(wait){window.TigerestStart.click();setTimeout(()=>announce(true,wait-3000),3000)}
 // As the web client gets another quality: the same film from where the player says it is.
 function again(){play('quick',plugin.currentTime()/1000)}
+// The web clients stop one episode first, tell the server, and only then ask it for the next.
+async function episodes(){
+ const {player,input}=window.api;await player.setWebPlaylist([1,2].map(n=>({PlaylistItemId:'e'+n,Name:'第 '+n+' 集',IndexNumber:n})),'e1');
+ input.playlistItemRequested.connect(async()=>{await plugin.stop(false);setTimeout(()=>announce(true,500),3000)});start('quick')}
 function start(kind,at=0){events.length=0;from=performance.now();reported=false;play(kind,at)}
 function play(kind,at){
  plugin.play({url:location.origin+'/slowstart/'+kind+'.mp4',fullscreen:true,playMethod:'DirectPlay',playerStartPositionTicks:at*1e7,item:{Id:kind,Name:kind,Type:'Movie',MediaType:'Video'},

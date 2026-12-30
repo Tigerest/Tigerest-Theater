@@ -595,6 +595,12 @@ extension WebHostTests {
         XCTAssertFalse(picture.exists || sign.exists, app.debugDescription)
         print("Left before the address: " + status.label)
         XCTAssertTrue(status.label.contains("stopped") && !status.label.contains("原生出错") && !status.label.contains("播放被拒"), status.label)
+        // Pressed on a native page and left before the server's page has said a word: what it says later neither
+        // brings the black back nor plays the film.
+        press("在原生页面点播放，五秒后才播")
+        XCTAssertTrue(leave.waitForExistence(timeout: 2), app.debugDescription); leave.tap()
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        for _ in 0..<14 { Thread.sleep(forTimeInterval: 0.5); XCTAssertFalse(picture.exists || sign.exists, "it came by itself: " + app.debugDescription) }
         // And the next one plays.
         press("很快的服务器")
         XCTAssertTrue(picture.waitForExistence(timeout: 10), app.debugDescription)
@@ -602,6 +608,54 @@ extension WebHostTests {
         keep(app, "out-of-black")
         XCTAssertTrue(picture.waitForNonExistence(timeout: 40), "it ends by itself, and nothing is left")
         XCTAssertFalse(sign.exists, app.debugDescription)
+    }
+
+    /// 3.5.1: from one episode to the next the screen is black, also while the page has not asked for the next one yet.
+    @MainActor func testTheNextEpisodeComesOutOfBlackAndNotOutOfThePage() {
+        let (app, _) = openSlowServer("有下一集，要等三秒")
+        let sign = app.descendants(matching: .any)["player.waiting"], next = app.buttons["下一集"], leave = app.buttons["player.start.leave"]
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 10), app.debugDescription)
+        if !next.isHittable { app.descendants(matching: .any)["playerVideo"].tap() }
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.debugDescription); next.tap()
+        XCTAssertTrue(sign.waitForExistence(timeout: 2), "black takes the first one's place: " + app.debugDescription)
+        Thread.sleep(forTimeInterval: 1.5)
+        // (The tree lists the page under the black as well: what is seen decides.)
+        XCTAssertTrue(sign.exists && leave.exists, app.debugDescription)
+        XCTAssertLessThan(brightest(app, app.buttons["很慢的服务器"].frame), 0.1, "the page shows between two episodes")
+        keep(app, "between-two-episodes")
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].exists, app.debugDescription)
+        // The viewer leaves: no black for an episode that was chosen before.
+        if !app.buttons["退出播放"].isHittable { app.descendants(matching: .any)["playerVideo"].tap() }
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForNonExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(sign.waitForExistence(timeout: 2), app.debugDescription)
+    }
+
+    /// 3.5.1: a jump made in a pause says what it waits for, as one while the film runs.
+    @MainActor func testAJumpInAPauseSaysThatItIsWaitedFor() {
+        let (app, _) = openSlowServer("跳转要等六秒的服务器")
+        let sign = app.descendants(matching: .any)["player.loading"], picture = app.descendants(matching: .any)["playerVideo"]
+        XCTAssertTrue(app.descendants(matching: .any)["player.waiting"].waitForNonExistence(timeout: 10), app.debugDescription)
+        if !app.buttons["暂停"].isHittable { picture.tap() }
+        app.buttons["暂停"].tap()
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 3), app.debugDescription)
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8)
+        XCTAssertTrue(sign.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(sign.label.contains("正在跳转"), sign.label)
+        keep(app, "jump-in-a-pause")
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["播放"].exists, "it is still paused: " + app.debugDescription)
+    }
+
+    /// How bright the brightest point in this part of the screen is, from 0 to 1.
+    @MainActor private func brightest(_ app: XCUIApplication, _ frame: CGRect) -> Double {
+        guard let image = app.screenshot().image.cgImage, app.frame.width > 0 else { return 1 }
+        let scale = CGFloat(image.width) / app.frame.width
+        guard let part = image.cropping(to: frame.applying(CGAffineTransform(scaleX: scale, y: scale))) else { return 1 }
+        let width = 40, height = 20; var pixels = [UInt8](repeating: 255, count: width * height)
+        pixels.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)?.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height)) }
+        return Double(pixels.max() ?? 255) / 255
     }
 
     /// 3.5.0: a film refused because of a phone call is asked about once at a time, and may be tried as often as the viewer likes.
