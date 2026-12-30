@@ -164,8 +164,8 @@ class LibraryWall(
             try {
                 var start = if (query.search.isEmpty()) at / LibraryWorks.PAGE * LibraryWorks.PAGE else 0
                 var (cards, total) = part(query, start)
-                // The library has become shorter than the place.
-                if (cards.isEmpty() && start > 0) { start = total?.let { maxOf(0, it - 1) / LibraryWorks.PAGE * LibraryWorks.PAGE } ?: 0; part(query, start).let { cards = it.first; total = it.second } }
+                // The library has become shorter than the place, or the server does not say how long it is: then the list grows from its beginning.
+                if (start > 0 && (cards.isEmpty() || total == null)) { start = total?.let { maxOf(0, it - 1) / LibraryWorks.PAGE * LibraryWorks.PAGE } ?: 0; part(query, start).let { cards = it.first; total = it.second } }
                 val fresh = LibraryWorks(query, total); fresh.put(start, cards, total, at)
                 // What takes the place of works on the screen has all of theirs: no card turns blank for a moment.
                 while (quiet) { val next = fresh.missing(at, emptySet()) ?: break; part(query, next).let { fresh.put(next, it.first, it.second, at) } }
@@ -176,7 +176,7 @@ class LibraryWall(
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
                 busies.value = false; settled = true
                 // Looking again for changes found the server away: what is shown stays.
-                if (!quiet || answers.value == null) { answers.value = null; loads.value = Load.Failed(words(error)) }
+                if (!quiet || answers.value == null) { answers.value = null; loads.value = Load.Failed(words(error)) } else fill() // The viewer may have gone on meanwhile.
             }
             late?.let { moved -> late = null; revisit(true, moved) }
         }

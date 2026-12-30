@@ -128,4 +128,14 @@ class LibraryWallTest {
         // The same while the page is read for the first time.
         val early = wall(slow).wall; early.toggle("state.unseen"); settle(100); server.items = server.items.map { if (it.itemId == "v1") video(1, true) else it }; early.revisit(true); settle(20_000); assertEquals(-1, early.works.value!!.indexOf("v1"))
     }
+    @Test fun `a look for changes that fails leaves no holes`() = runTest {
+        val server = library(1456); val wall = wall(server).wall; settle(); wall.toggle("state.unseen"); settle()
+        // The viewer goes on while it runs.
+        server.failing = true; wall.revisit(true); settle(50); wall.near(600); settle(100); server.failing = false; assertNull(wall.works.value!![600]); settle(10_000); assertEquals("v667", wall.works.value!![600]?.id)
+    }
+    @Test fun `a server that does not count its works loses none of them`() = runTest {
+        val server = library(200); val shy = object : LibrarySource by server { override suspend fun read(query: LibraryQuery, years: List<Int>, start: Int, limit: Int) = server.read(query, years, start, limit).copy(total = null) }
+        val wall = wall(shy, sort = LibrarySort.NAME).wall; settle(); for (at in listOf(40, 90, 140)) { wall.near(at); settle() }; val here = wall.works.value!![140]!!.id
+        settle(6 * 60_000L); wall.revisit(false); settle(3000); wall.works.value!!.let { assertEquals("v0", it[0]?.id); assertEquals(140, it.indexOf(here)) }
+    }
 }
