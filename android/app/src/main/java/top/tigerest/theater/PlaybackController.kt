@@ -75,7 +75,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     // Most jumps have their picture sooner; "loading" is for the others.
     private val slowSeek = Runnable { state.seeking(state.generation,true) }
     // A stream may refuse the jump to the place it was left at, and nothing says so: then what it shows is the picture.
-    private val startRefused = Runnable { state.startJump(state.generation,false); if(state.ready(state.generation)) opened() }
+    private val startRefused = Runnable { if(state.startRefused()) opened() }
     // How fast the film comes. Kept as mpv tells it: asking mpv while it opens the decoder holds up the drawing of the page.
     private val loadSpeed = LoadSpeed()
     /** "3.2 MB/s" for the sign before the first picture; null while nothing sure is known. */
