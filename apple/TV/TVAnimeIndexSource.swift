@@ -49,6 +49,15 @@ import Foundation
             }
         }
     }
+    func retry() {
+        guard let shelf else { return }
+        load = .loading
+        reading?.cancel(); reading = Task { await shelf.refresh(force: true) }
+    }
+    func marked() {
+        guard let shelf else { return }
+        Task { try? await Task.sleep(for: .seconds(1)); await shelf.refresh(force: true) }
+    }
     /// The page is gone, the user signed out, or the wall was switched off.
     func stop() {
         following?.cancel(); reading?.cancel(); turning?.cancel()
@@ -158,6 +167,12 @@ import Foundation
         return known.contains(wanted) ? wanted : known[0] == "match" ? "match" : "recent"
     }
 
+    /// The way asked for, as long as it is about the order in force.
+    private func direction(_ query: TVAnimeQuery, _ order: String) -> SortDirection { order == (query.sort ?? "recent") ? query.direction : .own }
+    func kept(_ direction: SortDirection, sort: String) -> SortDirection {
+        direction.kept(descending: AnimeIndex.direction(of: sort) == .descending)
+    }
+
     func arrange(_ query: TVAnimeQuery) -> TVAnimeArrangement {
         guard let index else { return TVAnimeArrangement() }
         let selection = selection(query.filters, index, tags: query.tagMode), allowed = found(query.search, index), order = order(query, index)
@@ -166,7 +181,7 @@ import Foundation
         if order == "match", let allowed {
             list = result.list.sorted { (allowed[index.cards[$0.card].id] ?? .max) < (allowed[index.cards[$1.card].id] ?? .max) }
         } else {
-            list = index.sorted(result.list, by: order, selection: selection)
+            list = index.sorted(result.list, by: order, selection: selection, direction: direction(query, order))
         }
 
         var out = TVAnimeArrangement(total: index.cards.count)
@@ -191,10 +206,11 @@ import Foundation
         }
         let chosen = selection.mapValues(Set.init)
         out.presets = presets(index).map { preset in
-            let same = !preset.random && query.search.isEmpty && order == preset.sort && (preset.selection ?? [:]).mapValues(Set.init) == chosen
+            let same = !preset.random && query.search.isEmpty && order == preset.sort && kept(direction(query, order), sort: order) == .own && (preset.selection ?? [:]).mapValues(Set.init) == chosen
             return TVAnimeOption(id: preset.key, title: preset.label, count: preset.count, selected: same)
         }
         out.sorts = sorts(index, searching: !query.search.isEmpty).map { TVAnimeOption(id: $0.id, title: $0.title, selected: $0.id == order) }
+        if AnimeIndex.sorts.contains(where: { $0.value == order }) { out.way = AnimeIndex.direction(of: order, direction(query, order)) }
         for facet in index.facets {
             for value in selection[facet.key] ?? [] {
                 guard let option = facet.position(of: value).map({ facet.options[$0] }) else { continue }
@@ -227,7 +243,8 @@ import Foundation
     }
 
     private func item(_ card: AnimeCard) -> JSONValue {
-        var item: [String: JSONValue] = ["Id": .string(card.id), "Name": .string(card.name), "Type": .string(card.kind == .movie ? "Movie" : "Series"), "IsFolder": .bool(card.kind == .series)]
+        var item: [String: JSONValue] = ["Id": .string(card.id), "Name": .string(card.name), "Type": .string(card.kind == .movie ? "Movie" : "Series"), "IsFolder": .bool(card.kind == .series),
+                                         "UserData": .object(["Played": .bool(card.my.contains("done")), "IsFavorite": .bool(card.fav)])]
         if !card.img.isEmpty { item["ImageTags"] = .object(["Primary": .string(card.img)]) }
         if !card.backdrop.isEmpty { item["BackdropImageTags"] = .array([.string(card.backdrop)]) }
         if card.year != 0 { item["ProductionYear"] = .number(card.year) }

@@ -71,6 +71,8 @@ struct TVAnimeCard: Identifiable, Equatable {
     var poster: URL?
     /// The colour of the placeholder while there is no poster, 0 to 1 around the wheel.
     var hue: Double = 0.6
+    /// The picture has another shape than the card: it is shown in full instead of cut to fit.
+    var whole = false
 
     // The marks on the poster.
     var score: String?
@@ -127,6 +129,8 @@ struct TVAnimeQuery: Equatable {
     var preset: String?
     /// nil is the library's own order: 最近更新.
     var sort: String?
+    /// The way the order runs; `.own` is the order's own.
+    var direction = SortDirection.own
     var search = ""
 }
 
@@ -138,6 +142,8 @@ struct TVAnimeArrangement: Equatable {
     var groups: [TVAnimeFilterGroup] = []
     var presets: [TVAnimeOption] = []
     var sorts: [TVAnimeOption] = []
+    /// The way the order runs; nil for 匹配度, which has only the one.
+    var way: SortDirection?
     /// The conditions in force, in the order they are listed above the cards.
     var chosen: [TVAnimeOption] = []
 }
@@ -202,7 +208,7 @@ struct TVAnimeSchedulePage: Equatable {
 /// Whether the source has a library to answer from yet.
 enum TVAnimeWallLoad: Equatable {
     case ready, loading
-    /// The library could not be read; the page then shows the plain poster wall.
+    /// The library could not be read: the wall says so and offers to try again.
     case failed(String)
 }
 
@@ -229,6 +235,8 @@ struct TVAnimeFocusRequest: Equatable {
     var searchHint: String { get }
     /// The order a search starts in (by how well a title matches), where the source has one.
     var searchSort: String? { get }
+    /// What is kept of a way chosen for an order: nothing where it is the order's own.
+    func kept(_ direction: SortDirection, sort: String) -> SortDirection
     /// The query a preset turns a query into; nil where a preset is a list of its own (`TVAnimeQuery.preset`).
     func applying(preset id: String, to query: TVAnimeQuery) -> TVAnimeQuery?
     /// What the schedule needs from elsewhere, asked for when it opens.
@@ -237,16 +245,23 @@ struct TVAnimeFocusRequest: Equatable {
     func nextItem(for cardID: String) async -> JSONValue?
     /// The wall is on screen again.
     func revisit()
+    /// Read the library again after it could not be read.
+    func retry()
+    /// A card's work was marked as watched or as a favorite: the wall shows it as soon as the server says so.
+    func marked()
 }
 extension TVAnimeWallSource {
     var load: TVAnimeWallLoad { .ready }
     var note: String? { nil }
     var searchHint: String { "搜索片名、原名" }
     var searchSort: String? { nil }
+    func kept(_ direction: SortDirection, sort: String) -> SortDirection { direction }
     func applying(preset id: String, to query: TVAnimeQuery) -> TVAnimeQuery? { nil }
     func prepareSchedule() async {}
     func nextItem(for cardID: String) async -> JSONValue? { nil }
     func revisit() {}
+    func retry() {}
+    func marked() {}
 }
 
 /// One library's wall: what is chosen, what is shown, and which card the info bar is about.
@@ -275,21 +290,23 @@ extension TVAnimeWallSource {
     @Published private(set) var scheduleSelectedID: String?
     @Published private(set) var load = TVAnimeWallLoad.ready
     @Published private(set) var note: String?
-    /// The library could not be read and there is nothing to show: the page goes back to the plain poster wall.
-    var failed: (() -> Void)?
-    /// The order chosen before a search put its own in its place.
-    private var sortBeforeSearch: String?
+    /// The order chosen before a search put its own in its place, and the way it ran.
+    private var sortBeforeSearch: String?, directionBeforeSearch = SortDirection.own
     /// The tags chosen, in the order they were: from several back to one, the last stays.
     private var tagsChosen: [String] = []
-    /// Told of another 选法, for the next wall of the same library.
-    var tagModeChanged: ((TVAnimeTagMode) -> Void)?
+    /// Told what to keep of the choices, for the next wall of the same library: the order, its way, and the tags' 选法.
+    var kept: ((WallChoice) -> Void)?
     private let pick: (Int) -> Int
 
-    /// `tagMode`: the 选法 the library's wall had last. `pick`: chooses among so many cards, for 随机一部.
-    init(source: any TVAnimeWallSource, tagMode: TVAnimeTagMode = .one, pick: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
+    /// `choice`: what the library's wall had last. `pick`: chooses among so many cards, for 随机一部.
+    init(source: any TVAnimeWallSource, choice: WallChoice = WallChoice(), pick: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
         self.source = source
         self.pick = pick
-        query.tagMode = tagMode
+        choices = choice
+        query.tagMode = TVAnimeTagMode(rawValue: choice.tags) ?? .one
+        if !choice.sort.isEmpty { query.sort = choice.sort }
+        query.direction = choice.way
+        layout = Layout(rawValue: choice.look) ?? .posters
         arrangement = source.arrange(query)
         load = source.load; note = source.note
         // The first groups are open; the long ones open when asked.
@@ -305,7 +322,13 @@ extension TVAnimeWallSource {
         rearrange()
         if first { expanded = Set(arrangement.groups.prefix(3).map(\.id)) }
         if screen == .schedule { reschedule() }
-        if case .failed = load { failed?() }
+    }
+    func retry() { guard case .failed = load else { return }; load = .loading; source.retry() }
+    private var choices: WallChoice
+    private func keep(_ change: (inout WallChoice) -> Void) {
+        let before = choices
+        change(&choices)
+        if choices != before { kept?(choices) }
     }
 
     var cards: [TVAnimeCard] { arrangement.sections.flatMap(\.cards) }
@@ -315,6 +338,8 @@ extension TVAnimeWallSource {
         cards.count == arrangement.total ? "\(arrangement.total) 部" : "\(cards.count) / \(arrangement.total) 部"
     }
     var sortTitle: String { arrangement.sorts.first(where: \.selected)?.title ?? "" }
+    /// 「评分 ↓」 on the button.
+    var sortText: String { sortTitle + (arrangement.way.map { " " + $0.arrow } ?? "") }
     var scheduleEntries: [TVAnimeScheduleEntry] { schedulePage.days.flatMap(\.entries) + schedulePage.ended + schedulePage.upcoming }
     var scheduleSelected: TVAnimeScheduleEntry? { scheduleEntries.first { $0.id == scheduleSelectedID } }
 
@@ -349,7 +374,7 @@ extension TVAnimeWallSource {
         guard query.tagMode != mode else { return }
         query.tagMode = mode
         narrowTags()
-        tagModeChanged?(mode)
+        keep { $0.tags = mode == .one ? "" : mode.rawValue }
         rearrange()
     }
     private func narrowTags() {
@@ -378,12 +403,26 @@ extension TVAnimeWallSource {
             selectedID = card.id; requestFocus(card.id)
             return
         }
-        if let applied = source.applying(preset: id, to: query) { query = applied; narrowTags() } else { query.preset = query.preset == id ? nil : id }
+        if var applied = source.applying(preset: id, to: query) {
+            // Let go of, a preset gives back the order that is kept.
+            if applied.sort == nil { applied.sort = choices.sort.isEmpty ? nil : choices.sort; applied.direction = choices.way }
+            query = applied; narrowTags()
+        } else { query.preset = query.preset == id ? nil : id }
         rearrange()
     }
+    /// Another order begins in its own way.
     func setSort(_ id: String) {
         guard arrangement.sorts.first(where: \.selected)?.id != id else { return }
-        query.sort = id
+        order(id, .own)
+    }
+    /// 升序 or 降序. Only what has a value turns round: works without one stay last (AnimeIndex.sorted).
+    func setDirection(_ direction: SortDirection) {
+        guard let way = arrangement.way, way != direction, let sort = arrangement.sorts.first(where: \.selected)?.id else { return }
+        order(sort, source.kept(direction, sort: sort))
+    }
+    private func order(_ sort: String, _ direction: SortDirection) {
+        query.sort = sort; query.direction = direction
+        if sort != source.searchSort { keep { $0.sort = sort; $0.direction = direction.rawValue } }
         rearrange()
     }
     func search(_ text: String) {
@@ -395,12 +434,14 @@ extension TVAnimeWallSource {
     /// A search begins in the order of the matches and gives the earlier order back when it ends.
     private func setSearchText(_ text: String) {
         if let match = source.searchSort {
-            if query.search.isEmpty, !text.isEmpty, query.sort != match { sortBeforeSearch = query.sort; query.sort = match }
-            else if text.isEmpty, query.sort == match { query.sort = sortBeforeSearch }
+            if query.search.isEmpty, !text.isEmpty, query.sort != match {
+                sortBeforeSearch = query.sort; directionBeforeSearch = query.direction
+                query.sort = match; query.direction = .own
+            } else if text.isEmpty, query.sort == match { query.sort = sortBeforeSearch; query.direction = directionBeforeSearch }
         }
         query.search = text
     }
-    func setLayout(_ layout: Layout) { self.layout = layout }
+    func setLayout(_ layout: Layout) { self.layout = layout; keep { $0.look = layout == .posters ? "" : layout.rawValue } }
     func toggleGroup(_ id: String) {
         if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
     }

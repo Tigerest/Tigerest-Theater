@@ -6,8 +6,6 @@ struct TVRootView: View {
     @Environment(\.tvAccent) private var accent
     @FocusState private var focused: String?
     @State private var showQuality = false
-    @State private var choosingSort = false
-    @State private var searchText = ""
     /// The player or its 播放提示 is on screen (the usage tour waits for the home page).
     var playing = false
     @StateObject private var tourStore = TVTourStore()
@@ -17,7 +15,6 @@ struct TVRootView: View {
     @State private var homeActivity = 0
     /// How far the detail page showing now has scrolled; its picture follows.
     @State private var detailScroll: CGFloat = 0
-    private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: 32, alignment: .top)]
 
     var body: some View {
         let exitContext = model.navigationContext
@@ -45,8 +42,10 @@ struct TVRootView: View {
                         TVHomeView(model: model) { dialogOpen in homeDialog = dialogOpen; homeActivity += 1 }
                     } else if let wall = model.currentAnimeWall {
                         TVAnimeWallView(app: model, wall: wall)
-                    } else {
-                        browsing
+                    } else if model.currentPage?.kind == .search, let search = model.search {
+                        TVSearchView(app: model, search: search)
+                    } else if let page = model.currentWall {
+                        TVLibraryWallView(app: model, page: page).id(page.id)
                     }
                 } else {
                     TVLoginView(model: model)
@@ -55,6 +54,7 @@ struct TVRootView: View {
             .padding(.horizontal, 64)
             .padding(.vertical, 32)
         }
+        .overlay(alignment: .bottom) { TVNotice(text: model.notice) }
         .preferredColorScheme(.dark)
         .modifier(TVExitHandler(enabled: !showQuality && !model.showServerPicker && (model.canGoBack || (!model.isAuthenticated && model.serverMode != nil))) {
             model.handleExit(from: exitContext)
@@ -150,6 +150,10 @@ struct TVRootView: View {
                 ProgressView().accessibilityLabel("正在加载")
             }
             if model.isAuthenticated {
+                if model.search == nil {
+                    Button { Task { await model.openSearch() } } label: { Label("搜索", systemImage: "magnifyingglass") }
+                        .accessibilityIdentifier("tv.search").focused($focused, equals: "tv.search")
+                }
                 Button { model.openServerSettings() } label: { Label("服务器", systemImage: "server.rack") }
                     .accessibilityIdentifier("tv.servers").focused($focused, equals: "tv.servers")
                     .tvTourTarget("tv.servers")
@@ -187,98 +191,6 @@ struct TVRootView: View {
         .padding(24)
         .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
         .accessibilityIdentifier("tv.error")
-    }
-
-    private var browsing: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 44) {
-                    if let page = model.currentPage {
-                        Text(page.title).font(.largeTitle.bold())
-                        if model.currentPageIsLibrary { libraryTools(page) }
-                        if page.items.isEmpty, !model.busy, model.error == nil {
-                            if page.search.isEmpty { emptyState("这里还没有媒体", symbol: "film") }
-                            else { emptyState("没有找到「\(page.search)」", symbol: "magnifyingglass") }
-                        }
-                        itemGrid(page.items)
-                        if page.hasMore {
-                            Button("加载更多") { Task { await model.loadMore() } }
-                                .disabled(model.busy)
-                                .accessibilityIdentifier("tv.loadMore")
-                                .focused($focused, equals: "tv.loadMore")
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 24)
-            }
-            .onAppear { revealBrowseTarget(model.focusTarget, using: proxy) }
-            .onChange(of: model.focusTarget) { _, target in revealBrowseTarget(target, using: proxy) }
-        }
-        .accessibilityIdentifier("tv.browse")
-    }
-
-    /// Sort and search for a library's poster wall.
-    private func libraryTools(_ page: TVBrowsePage) -> some View {
-        HStack(spacing: 28) {
-            Button { choosingSort = true } label: {
-                Label("排序：" + model.librarySort.title, systemImage: "arrow.up.arrow.down")
-            }
-            .disabled(model.busy)
-            .accessibilityIdentifier("tv.library.sort")
-            .focused($focused, equals: "tv.library.sort")
-            TextField("搜索这个媒体库", text: $searchText)
-                .frame(width: 560)
-                .onSubmit { Task { await model.searchLibrary(searchText) } }
-                .accessibilityIdentifier("tv.library.search")
-                .focused($focused, equals: "tv.library.search")
-            if !page.search.isEmpty {
-                Button("清除搜索") { searchText = ""; Task { await model.searchLibrary("") } }
-                    .disabled(model.busy)
-                    .accessibilityIdentifier("tv.library.clearSearch")
-            }
-            Spacer()
-        }
-        .font(.system(size: 24, weight: .semibold))
-        .focusSection()
-        .onAppear { searchText = page.search }
-        .onChange(of: page.id) { _, _ in searchText = page.search }
-        .confirmationDialog("排序", isPresented: $choosingSort) {
-            ForEach(EmbyLibrarySort.allCases, id: \.rawValue) { sort in
-                Button((sort == model.librarySort ? "✓ " : "") + sort.title) { Task { await model.setLibrarySort(sort) } }
-            }
-        }
-    }
-
-    private func revealBrowseTarget(_ target: String?, using proxy: ScrollViewProxy) {
-        guard let target, target.hasPrefix("tv.item.") else { return }
-        proxy.scrollTo(String(target.dropFirst("tv.item.".count)), anchor: .center)
-        focused = target
-    }
-
-    private func itemGrid(_ items: [JSONValue]) -> some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                Button { Task { await model.open(item) } } label: {
-                    TVMediaCard(item: item, imageURL: model.client?.homeArtworkURL(for: item, purpose: .poster), artworkAspectRatio: 2.0 / 3.0)
-                }
-                .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item.\(TVMedia.id(item))" ? accent.color : .clear, lineWidth: 3))
-                .scaleEffect(focused == "tv.item.\(TVMedia.id(item))" ? 1.025 : 1)
-                .accessibilityLabel([TVMedia.title(item), TVMedia.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
-                .accessibilityIdentifier("tv.item.\(TVMedia.id(item))")
-                .focused($focused, equals: "tv.item.\(TVMedia.id(item))")
-                .id(TVMedia.id(item))
-            }
-        }
-    }
-
-    private func emptyState(_ title: String, symbol: String) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: symbol).font(.system(size: 65)).foregroundStyle(.secondary)
-            Text(title).font(.title3).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, minHeight: 300)
     }
 }
 
@@ -456,11 +368,17 @@ struct TVWatchProgress: View {
 struct TVArtwork: View {
     let url: URL?
     let symbol: String
+    /// All of the picture, on itself out of focus, where its shape is not the frame's.
+    var whole = false
     var body: some View {
         GeometryReader { geometry in
             AsyncImage(url: url) { phase in
                 if let image = phase.image {
-                    image.resizable().scaledToFill()
+                    if whole {
+                        image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                            .blur(radius: 24, opaque: true).overlay(.black.opacity(0.45))
+                            .overlay { image.resizable().scaledToFit() }
+                    } else { image.resizable().scaledToFill() }
                 } else {
                     ZStack {
                         LinearGradient(colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.06, green: 0.12, blue: 0.22)],

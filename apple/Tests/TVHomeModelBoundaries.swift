@@ -20,6 +20,8 @@ import Foundation
     /// The viewer goes back before the film has come.
     func leave() { let cancel = takeBack; expecting = nil; takeBack = nil; cancel?() }
     func stop() { playbackGeneration = UUID(); active = false; leave() }
+    var log: (_ level: String, _ line: String) -> Void = { _, _ in }
+    func noteState() { if active { log("info", "Running: fixture") } }
     func play(_ playback: EmbyPlayback, client: EmbyClient, session: EmbySession? = nil) throws {
         playbackGeneration = UUID(); expecting = nil; takeBack = nil
         if failNextPlayback { failNextPlayback = false; active = false; throw NSError(domain: "fixture-player", code: 1) }

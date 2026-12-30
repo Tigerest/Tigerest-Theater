@@ -151,7 +151,7 @@ final class TVAnimeWallTests: XCTestCase {
         keep("films", of: app)
     }
 
-    /// 新海报墙 off: the library opens the plain poster wall. 获取番剧资料 off:
+    /// 新海报墙 off: the library opens as the server lists it. 获取番剧资料 off:
     /// the wall shows what Emby alone can tell.
     func testTheTwoSettingsChangeWhatALibraryOpens() throws {
         let app = launch()
@@ -172,7 +172,7 @@ final class TVAnimeWallTests: XCTestCase {
         try select("tv.setting.library.animeWall", in: app)
         expect("新海报墙 is off") { wall.value as? String == "关" }
         XCUIRemote.shared.press(.menu)
-        expect("The plain poster wall takes its place") { !app.staticTexts["tv.anime.count"].exists && app.buttons["tv.library.sort"].exists }
+        expect("The wall the server lists takes its place") { !app.staticTexts["tv.anime.count"].exists && app.buttons["tv.library.sort"].exists }
         XCTAssertTrue(app.buttons["tv.item.fixture.show"].exists)
     }
 
@@ -182,6 +182,158 @@ final class TVAnimeWallTests: XCTestCase {
         try select("tv.library.fixture.series", in: app)
         XCTAssertTrue(app.buttons["tv.library.sort"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts["tv.anime.count"].exists)
+    }
+
+    /// The orders run both ways, a mark can be set from a card, and another library opens from its name.
+    func testTheWallTurnsRoundMarksAndChangesLibrary() throws {
+        let app = launch()
+        try select("tv.library.fixture.series", in: app)
+        let sort = app.buttons["tv.anime.sort"]
+        XCTAssertTrue(sort.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(sort.label.hasSuffix("↓"), sort.label)
+        try select("tv.anime.sort", in: app)
+        keep("directions", of: app)
+        try select("升序 ↑", in: app)
+        expect("The order runs the other way") { sort.label.hasSuffix("↑") }
+
+        let first = try firstCard("tv.anime.card.", in: app)
+        try focus(first, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        XCTAssertTrue(app.buttons["标为已看"].waitForExistence(timeout: 5) || app.buttons["标为未看"].exists || app.buttons["收藏"].exists, app.debugDescription)
+        keep("menu", of: app)
+        try choose("收藏", in: app)
+        expect("What came of it is said") { app.staticTexts["tv.notice"].exists && app.staticTexts["tv.notice"].label == "已收藏" }
+
+        try select("tv.wall.library", in: app)
+        try select("电影", in: app)
+        expect("The film library takes its place", timeout: 10) { app.staticTexts["tv.anime.count"].exists && app.staticTexts["tv.anime.count"].label == "8 部" }
+        XCUIRemote.shared.press(.menu)
+        expect("Back is the home, not the other library") { app.buttons["tv.home.hero"].exists }
+    }
+
+    /// 搜索 looks through the whole server: rows by kind, one press down from one to the next, and Back to the card it left.
+    func testASearchOfTheWholeServer() throws {
+        let app = launch(wall: false, extra: ["--tv-fixture-long-library", "--tv-fixture-art", try art().path])
+        try select("tv.search", in: app)
+        let earlier = app.buttons["tv.search.recent.0"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5), app.debugDescription)
+        keep("search-before", of: app)
+        try select("tv.search.recent.0", in: app)
+        let series = app.buttons["tv.item.fixture.show"]
+        expect("The first result has the focus", timeout: 10) { series.exists && series.hasFocus }
+        XCTAssertTrue(app.staticTexts["tv.search.kind.剧集"].exists && app.staticTexts["tv.search.kind.电影"].exists)
+        keep("search-found", of: app)
+        XCUIRemote.shared.press(.down)
+        expect("One press down is the next kind") { app.buttons["tv.item.fixture.movie"].hasFocus }
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["tv.play"].waitForExistence(timeout: 8), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        expect("Back is the card", timeout: 8) { app.buttons["tv.item.fixture.movie"].exists && app.buttons["tv.item.fixture.movie"].hasFocus }
+        XCUIRemote.shared.press(.menu)
+        expect("Back again is the home, on the way in") { app.buttons["tv.home.hero"].exists && app.buttons["tv.search"].hasFocus }
+    }
+
+    /// A library that cannot be read says so in its place and is read when asked again.
+    func testALibraryThatCannotBeReadOffersToTryAgain() throws {
+        let app = launch(extra: ["--tv-fixture-wall-fails", "1"])
+        try select("tv.library.fixture.series", in: app)
+        let said = app.staticTexts["tv.anime.failed"]
+        XCTAssertTrue(said.waitForExistence(timeout: 10), app.debugDescription)
+        keep("failed", of: app)
+        try select("tv.anime.failed.action", in: app)
+        expect("The works are there") { app.staticTexts["tv.anime.count"].label == "24 部" && !said.exists }
+    }
+
+    /// The wall of a library the server lists: filters, orders, looks and shortcuts, and a library longer than one part.
+    func testTheWallTheServerListsAnswersTheRemote() throws {
+        let app = launch(wall: false, extra: ["--tv-fixture-long-library", "--tv-fixture-art", try art().path])
+        try select("tv.library.fixture.movies", in: app)
+        let count = app.staticTexts["tv.wall.count"], first = app.buttons["tv.item.fixture.film.001"]
+        XCTAssertTrue(count.waitForExistence(timeout: 10), app.debugDescription)
+        expect("The number of works is told") { count.label == "201 部" }
+        expect("The first card takes the focus") { first.exists && first.hasFocus }
+        let info = app.descendants(matching: .any)["tv.anime.info"]
+        expect("The info bar is about it") { info.exists && info.label.contains("第 1 部影片") }
+        keep("server-wall", of: app)
+
+        // Further down, the rest has arrived without a button to press for it.
+        XCTAssertFalse(app.buttons["加载更多"].exists)
+        for _ in 0..<18 { XCUIRemote.shared.press(.down) }
+        expect("The focus is past the first part", timeout: 10) {
+            let focused = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            return focused.exists && (Int(focused.identifier.suffix(3)) ?? 0) > 90
+        }
+        // The wall has come to rest: the whole card with the focus is to be seen.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        keep("server-wall-deep", of: app)
+        let deep = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.identifier
+        // A work opens and Back returns to its card.
+        XCUIRemote.shared.press(.select)
+        expect("The work opens") { !count.exists }
+        XCUIRemote.shared.press(.menu)
+        expect("Back returns to the card", timeout: 10) { app.buttons[deep].exists && app.buttons[deep].hasFocus }
+        XCUIRemote.shared.press(.menu)
+        expect("Back again is the home") { app.buttons["tv.home.hero"].exists }
+
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.wall.filter.state.done", in: app)
+        expect("Only what was watched") { count.label == "40 / 201 部" }
+        XCTAssertTrue(app.buttons["tv.wall.filter.state.done"].hasFocus, "The focus stays in the rail")
+        XCTAssertTrue(app.buttons["tv.wall.chosen.state.done"].exists)
+        keep("server-filtered", of: app)
+        try select("tv.wall.clear", in: app)
+        expect("All of them again") { count.label == "201 部" }
+
+        let sort = app.buttons["tv.library.sort"]
+        try select("tv.library.sort", in: app)
+        keep("server-sorts", of: app)
+        try select("评分", in: app)
+        expect("The highest scores first") { sort.label.contains("评分 ↓") }
+        try select("tv.library.sort", in: app)
+        try select("升序 ↑", in: app)
+        expect("The other way round") { sort.label.contains("评分 ↑") }
+
+        try select("tv.library.look", in: app)
+        try select("列表", in: app)
+        expect("The list is shown") { app.buttons["tv.library.look"].label.contains("列表") }
+        keep("server-list", of: app)
+        try select("tv.library.look", in: app)
+        try select("宽图", in: app)
+        expect("Wide pictures are shown") { app.buttons["tv.library.look"].label.contains("宽图") }
+        keep("server-wide", of: app)
+        try select("tv.library.look", in: app)
+        try select("海报", in: app)
+
+        try select("tv.wall.preset.unseen", in: app)
+        expect("A shortcut filters and sorts") { sort.label.contains("最近添加 ↓") && app.buttons["tv.wall.chosen.state.unseen"].exists }
+        try select("tv.wall.preset.unseen", in: app)
+        expect("Pressed again the kept order is back") { sort.label.contains("评分 ↑") && count.label == "201 部" }
+
+        try select("tv.wall.library", in: app)
+        try select("录像", in: app)
+        expect("Recordings have wide cards of their own accord", timeout: 10) { count.label == "7 项" && app.buttons["tv.library.look"].label.contains("宽图") }
+        keep("server-recordings", of: app)
+        let recording = try firstCard("tv.item.", in: app)
+        try focus(recording, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        XCTAssertTrue(app.buttons["打开作品"].waitForExistence(timeout: 5), app.debugDescription)
+        keep("server-menu", of: app)
+    }
+
+    private func firstCard(_ prefix: String, in app: XCUIApplication) throws -> String {
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        return card.identifier
+    }
+    /// Posters of two colours for the long library.
+    private func art() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tv-wall-art", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for number in 1...201 {
+            let colours = [UIColor(hue: CGFloat(number % 17) / 17, saturation: 0.6, brightness: 0.5, alpha: 1), UIColor(hue: CGFloat(number % 11) / 11, saturation: 0.7, brightness: 0.2, alpha: 1)]
+            try Self.poster(colours).write(to: folder.appendingPathComponent(String(format: "fixture.film.%03d.poster.jpg", number)))
+        }
+        return folder
     }
 
     /// The home's last entry: Continue Watching, which opens no page, until the viewer chooses the favorites.
@@ -326,14 +478,22 @@ final class TVAnimeWallTests: XCTestCase {
         XCUIRemote.shared.press(.select)
     }
 
+    /// A line of the list a long press opened; the rail behind it has names like it.
+    private func choose(_ title: String, in app: XCUIApplication) throws {
+        try focus(app.buttons.matching(NSPredicate(format: "label == %@ AND NOT identifier BEGINSWITH 'tv.'", title)).firstMatch, called: title, in: app)
+        XCUIRemote.shared.press(.select)
+    }
+    private func focus(_ identifier: String, in app: XCUIApplication) throws { try focus(app.buttons[identifier].firstMatch, called: identifier, in: app) }
     /// Walks the focus to a button with the arrows, as a viewer would.
-    private func focus(_ identifier: String, in app: XCUIApplication) throws {
-        let target = app.buttons[identifier].firstMatch
+    private func focus(_ target: XCUIElement, called identifier: String, in app: XCUIApplication) throws {
         XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing button: \(identifier). UI: \(app.debugDescription)")
         var wanted: XCUIRemote.Button?, stuck = 0, previous = ""
         for _ in 0..<60 {
             if target.hasFocus { return }
-            let current = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            // The search field lies on the way from the rail to the name of the library. The tree does not say that a
+            // field has the focus; where no button has it, the field does.
+            let button = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            let current = button.exists ? button : app.textFields.firstMatch
             guard current.exists else { XCUIRemote.shared.press(.down); continue }
             let targetFrame = target.frame, currentFrame = current.frame
             let vertical = targetFrame.midY - currentFrame.midY, horizontal = targetFrame.midX - currentFrame.midX

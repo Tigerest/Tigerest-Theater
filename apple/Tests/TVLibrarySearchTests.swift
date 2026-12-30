@@ -10,16 +10,20 @@ import XCTest
         let script = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("../../native/librarySearchData.js").standardizedFileURL
         return try! SearchTables(script: String(contentsOf: script, encoding: .utf8))
     }()
-    private var root = URL(fileURLWithPath: NSTemporaryDirectory())
+    private var root = URL(fileURLWithPath: NSTemporaryDirectory()), suite = ""
+    /// 新海报墙 is off: the anime wall has a search of its own on the device.
+    private func choices() -> UserDefaults { let defaults = UserDefaults(suiteName: suite)!; defaults.set(false, forKey: "tv.library.animeWall"); return defaults }
 
     override func setUp() async throws {
         _ = URLProtocol.registerClass(SearchFixtureProtocol.self)
         SearchFixtureProtocol.reset()
         root = FileManager.default.temporaryDirectory.appendingPathComponent("tv-library-search-" + UUID().uuidString)
+        suite = root.lastPathComponent
     }
     override func tearDown() async throws {
         URLProtocol.unregisterClass(SearchFixtureProtocol.self)
         try? FileManager.default.removeItem(at: root)
+        UserDefaults.standard.removePersistentDomain(forName: suite)
     }
     private func session(kind: MediaServerKind? = .emby) -> EmbySession {
         EmbySession(serverURL: "https://search-fixture.invalid", userID: "user", accessToken: "fixture", deviceID: "fixture", serverID: "fixture", serverKind: kind)
@@ -34,7 +38,7 @@ import XCTest
     private func shown(_ model: TVAppModel) -> [String] { model.currentPage?.items.map(TVMedia.id) ?? [] }
 
     func testALibrarySearchFindsTitlesByAnyPartEitherScriptPinyinAndSound() async throws {
-        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session()), searchTables: Self.tables, searchRoot: root)
+        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session()), searchTables: Self.tables, searchRoot: root, defaults: choices())
         await model.start()
         let file = LibraryTitles.file(root: root, session: session())
         // The list is read in the background a moment after the home screen.
@@ -49,17 +53,17 @@ import XCTest
         XCTAssertEqual(shown(model), ["1", "4", "17"])
         // Emby's own search finds none of these: the middle of a title, initials, the other script, a like sound.
         for (term, expected) in [("巨人", ["1"]), ("jjdjr", ["1"]), ("長安", ["4"]), ("changan", ["4"]), ("鲁鲁修", ["17"]), ("没有这部", [])] {
-            await model.searchLibrary(term)
+            await model.searchWall(term)
             XCTAssertEqual(shown(model), expected, term)
             XCTAssertNil(model.error)
         }
-        await model.searchLibrary("")
+        await model.searchWall("")
         XCTAssertEqual(shown(model), ["1", "4", "17"])
         model.goBack()
 
         let movies = try XCTUnwrap(model.libraries.first { TVMedia.id($0) == "movies" })
         await model.open(movies)
-        await model.searchLibrary("巨人")
+        await model.searchWall("巨人")
         // The whole title before the title that holds it; the series belongs to the other library.
         XCTAssertEqual(shown(model), ["9", "2"])
         XCTAssertFalse(model.currentPage?.hasMore ?? true)
@@ -73,14 +77,14 @@ import XCTest
     func testAServerNotKnownToBeEmbyIsSearchedAsBefore() async throws {
         for kind in [MediaServerKind.jellyfin, nil] {
             SearchFixtureProtocol.reset()
-            let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session(kind: kind)), searchTables: Self.tables, searchRoot: root)
+            let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session(kind: kind)), searchTables: Self.tables, searchRoot: root, defaults: choices())
             await model.start()
             try await eventually { !model.libraries.isEmpty }
             try await Task.sleep(for: .milliseconds(1800))
             await model.open(try XCTUnwrap(model.libraries.first { TVMedia.id($0) == "tv" }))
-            await model.searchLibrary("巨人")
+            await model.searchWall("巨人")
             XCTAssertEqual(shown(model), [], "the server matches a title from its start only")
-            await model.searchLibrary("进击")
+            await model.searchWall("进击")
             XCTAssertEqual(shown(model), ["1"])
             XCTAssertFalse(SearchFixtureProtocol.requests().contains { $0["Fields"] == "OriginalTitle" || $0["Ids"] != nil })
             XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
@@ -88,11 +92,11 @@ import XCTest
     }
 
     func testWithoutTheTablesTheServerIsSearchedAsBefore() async throws {
-        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session()), searchTables: nil, searchRoot: root)
+        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session()), searchTables: nil, searchRoot: root, defaults: choices())
         await model.start()
         try await eventually { !model.libraries.isEmpty }
         await model.open(try XCTUnwrap(model.libraries.first { TVMedia.id($0) == "tv" }))
-        await model.searchLibrary("jjdjr")
+        await model.searchWall("jjdjr")
         XCTAssertEqual(shown(model), [])
         XCTAssertFalse(SearchFixtureProtocol.requests().contains { $0["Fields"] == "OriginalTitle" })
     }

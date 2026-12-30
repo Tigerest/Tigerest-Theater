@@ -288,28 +288,9 @@ private func session() -> EmbySession {
                 return reply(#"{"Items":[{"Id":"work"}],"TotalRecordCount":161}"#)
             }
             let client = try EmbyClient(session: session(), urlSession: transport)
-            let result = try await client.libraryItems(in: JSONValue(any: ["Id": "library", "CollectionType": collection]), startIndex: 160, limit: 10_000)
+            let result = try await client.wall(JSONValue(any: ["Id": "library", "CollectionType": collection]), LibraryQuery(), start: 160, limit: 10_000)
             #expect(result.items.first?["Id"].string == "work")
             #expect(result.totalRecordCount == 161)
-            transport.invalidateAndCancel()
-        }
-    }
-
-    @Test func libraryItemsSortAndSearchThePosterWall() async throws {
-        let expected: [EmbyLibrarySort: (String, String)] = [
-            .name: ("SortName", "Ascending"), .recent: ("DateCreated,SortName", "Descending"),
-            .release: ("PremiereDate,ProductionYear,SortName", "Descending"), .rating: ("CommunityRating,SortName", "Descending")]
-        for (sort, (sortBy, order)) in expected {
-            let transport = EmbyFixtureProtocol.install { request in
-                let values = query(request.url!)
-                #expect(values["SortBy"] == sortBy)
-                #expect(values["SortOrder"] == order)
-                #expect(values["SearchTerm"] == (sort == .rating ? "进击的巨人" : nil))
-                return reply(#"{"Items":[],"TotalRecordCount":0}"#)
-            }
-            let client = try EmbyClient(session: session(), urlSession: transport)
-            _ = try await client.libraryItems(in: JSONValue(any: ["Id": "library", "CollectionType": "tvshows"]), sort: sort,
-                                              search: sort == .rating ? "  进击的巨人 \n" : "   ")
             transport.invalidateAndCancel()
         }
     }
@@ -352,7 +333,7 @@ private func session() -> EmbySession {
         let titles = LibraryTitles(api: client, tables: try SearchTables(script: String(contentsOf: script, encoding: .utf8)), file: nil)
         let library = try JSONValue(any: ["Id": "library", "CollectionType": "tvshows"])
         func search(_ term: String, with list: LibraryTitles?) async throws -> [String] {
-            try await client.libraryItems(in: library, search: term, titles: list).items.map { $0["Id"].string ?? "" }
+            try await client.wall(library, LibraryQuery(search: term), start: 0, limit: 80, titles: list).items.map { $0["Id"].string ?? "" }
         }
         // Until the list has been read, the server's answer is all there is.
         #expect(try await search("巨人", with: titles) == ["9"])
@@ -713,7 +694,8 @@ extension EmbyClientTests {
                 for name in ["SeriesId", "SeasonId", "DisplayOrder", "PremiereDate", "CommunityRating", "UserDataLastPlayedDate", "PresentationUniqueKey"] {
                     #expect(!fields.contains(name))
                 }
-                #expect(fields.contains("MediaStreams"))
+                // A wall asks for what its cards show, everything else for the streams too.
+                #expect(fields.contains(values["ImageTypeLimit"] == nil ? "MediaStreams" : "Genres"))
             }
             #expect(!(values["IncludeItemTypes"] ?? "").contains("Game"))
             switch request.url?.path {
@@ -728,7 +710,7 @@ extension EmbyClientTests {
         let client = try EmbyClient(session: jellyfinSession(), urlSession: transport)
         _ = try await client.libraries()
         _ = try await client.resumeItems()
-        _ = try await client.libraryItems(in: JSONValue(any: ["Id": "library", "CollectionType": "games"]))
+        _ = try await client.wall(JSONValue(any: ["Id": "library", "CollectionType": "games"]), LibraryQuery(), start: 0, limit: 80)
         _ = try await client.children(of: JSONValue(any: ["Id": "folder", "Type": "Folder"]))
         #expect(try await client.item(id: "movie1")["Id"].string == "movie1")
         let image = try #require(client.imageURL(itemID: "movie1", type: "Primary", tag: "tag"))

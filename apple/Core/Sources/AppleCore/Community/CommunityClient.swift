@@ -174,6 +174,17 @@ public actor CommunityClient {
     public func blocks(cursor: String? = nil) async throws -> JSONValue {
         try await request("/me/blocks" + Self.pageQuery(cursor, limit: 20), channel: .publicCommunity)
     }
+    /// A fault report to the people who run the known server. It is private, tied to a work and to the media server's own
+    /// sign-in: the public comment accounts cannot make one.
+    public func report(_ body: JSONValue) async throws -> JSONValue { try await request("/reports", method: "POST", body: body, channel: .privateServer) }
+    /// The diagnostics log for the viewer's own report; it can be there once only.
+    public func attachLog(reportID: String, log: JSONValue) async throws {
+        _ = try await request("/reports/\(Self.identifier(reportID))/diagnostics", method: "PUT", body: log, channel: .privateServer)
+    }
+    /// The viewer's own reports, the newest first, with what was answered.
+    public func ownReports(cursor: String? = nil) async throws -> JSONValue {
+        try await request("/me/reports" + Self.pageQuery(cursor, limit: 20) + "&status=all", channel: .privateServer)
+    }
     /// Deletes the comment identity only; the Emby account is untouched.
     public func deleteAccount(password: String? = nil) async throws {
         let generation = epoch
@@ -320,13 +331,16 @@ public actor CommunityClient {
               headers.values.allSatisfy({ !$0.contains("\r") && !$0.contains("\n") }) else { throw CommunityError("INVALID_REQUEST") }
         let origin = privateAPI ? TigerestService.origin(forEmby: emby.serverURL) : TigerestService.remoteOrigin
         guard let url = URL(string: origin + "/community/\(privateAPI ? "v1" : "v2")" + path) else { throw CommunityError("INVALID_REQUEST") }
-        var request = URLRequest(url: url); request.httpMethod = method; request.timeoutInterval = 15
+        // The diagnostics log is a megabyte at most, and more as JSON: it has a measure and a time of its own.
+        let log = privateAPI && method == "PUT" && path.hasSuffix("/diagnostics")
+        var request = URLRequest(url: url); request.httpMethod = method; request.timeoutInterval = log ? 60 : 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         for (name, value) in clientHeaders.merging(headers, uniquingKeysWith: { $1 }) { request.setValue(value, forHTTPHeaderField: name) }
         if let body { request.httpBody = try JSONEncoder().encode(body); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        guard (request.httpBody?.count ?? 0) <= 16384 else { throw CommunityError("INVALID_REQUEST") }
+        if log, (request.httpBody?.count ?? 0) > 4_194_304 { throw CommunityError("DIAGNOSTICS_TOO_LARGE", status: 413) }
+        guard log || (request.httpBody?.count ?? 0) <= 16384 else { throw CommunityError("INVALID_REQUEST") }
         let config = configuration.copy() as! URLSessionConfiguration
-        config.httpCookieStorage = nil; config.urlCredentialStorage = nil; config.timeoutIntervalForResource = 35
+        config.httpCookieStorage = nil; config.urlCredentialStorage = nil; config.timeoutIntervalForResource = log ? 120 : 35
         let http = URLSession(configuration: config, delegate: CommentNoRedirect(), delegateQueue: nil)
         defer { http.invalidateAndCancel() }
         do {

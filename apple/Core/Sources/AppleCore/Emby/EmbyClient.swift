@@ -211,37 +211,82 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         return try await itemPage(route.path, query: route.query)
     }
 
-    /// A library opens as a work catalogue, independent of its disk-folder layout.
-    /// Series and seasons still use children(of:) for their ordered navigation.
-    ///
-    /// With `titles`, a search also finds what the list of titles kept on the
-    /// device matches: any part of a title, either script, pinyin and sound.
-    public func libraryItems(in library: JSONValue, startIndex: Int = 0, limit: Int = 80, sort: EmbyLibrarySort = .name,
-                             search: String = "", titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
-        let id = try Self.identifier(library["Id"].string)
-        let types: String
+    /// Works of the whole server by name. `titles`: the list of titles on the device, which finds what the server does not.
+    public func search(_ term: String, types: String, start: Int = 0, limit: Int, titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
+        let query = ["SearchTerm": term, "Recursive": "true", "IncludeItemTypes": types, "StartIndex": "\(max(0, start))", "Limit": "\(max(1, limit))", "SortBy": "SortName", "SortOrder": "Ascending",
+                     "EnableTotalRecordCount": "true", "EnableUserData": "true", "EnableImages": "true", "Fields": Self.cardFields]
+        if let page = await titles?.items(query: query) { return page }
+        return try await items(query: query)
+    }
+
+    /// What a card of a wall shows; the page of a work asks for the rest.
+    private static let cardFields = "Overview,PrimaryImageAspectRatio,SeriesId,SeasonId,ProviderIds,DisplayOrder,DateCreated,PremiereDate,ProductionYear,CommunityRating,UserDataLastPlayedDate,Genres"
+    private static func types(of library: JSONValue) -> String {
         switch library["CollectionType"].string {
-        case "tvshows": types = "Series"
-        case "movies": types = "Movie"
-        case "music": types = "MusicAlbum"
-        case "books": types = "Book,AudioBook"
-        case "audiobooks": types = "MusicAlbum,AudioBook"
-        case "musicvideos": types = "MusicVideo"
-        case "games": types = "Game"
-        case "playlists": types = "Playlist"
-        case "photos": types = "Photo,PhotoAlbum"
-        default: types = "Series,Movie,Video"
+        case "tvshows": "Series"
+        case "movies": "Movie"
+        case "music": "MusicAlbum"
+        case "books": "Book,AudioBook"
+        case "audiobooks": "MusicAlbum,AudioBook"
+        case "musicvideos": "MusicVideo"
+        case "games": "Game"
+        case "playlists": "Playlist"
+        case "boxsets": "BoxSet"
+        case "photos": "Photo,PhotoAlbum"
+        default: "Series,Movie,Video"
         }
-        var query = [
-            "ParentId": id, "Recursive": "true", "IncludeItemTypes": types,
-            "StartIndex": String(max(0, startIndex)), "Limit": String(min(100, max(1, limit))),
-            "SortBy": sort.sortBy, "SortOrder": sort.sortOrder, "EnableTotalRecordCount": "true",
-            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
-        ]
-        let term = String(search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+    }
+    /// What a library is asked for with the viewer's choices. `folder`: what a folder, a box set or a playlist itself
+    /// holds. `years`: those the library has, for a filter that stands for several of them.
+    /// A library opens as a work catalogue, independent of its disk-folder layout; series and seasons keep
+    /// children(of:) for their ordered navigation.
+    static func wallQuery(_ library: JSONValue, _ asked: LibraryQuery, folder: Bool, years: [Int], start: Int, limit: Int) throws -> [String: String] {
+        var query = ["ParentId": try identifier(library["Id"].string), "Recursive": folder ? "false" : "true", "StartIndex": String(max(0, start)), "Limit": String(min(100, max(0, limit))),
+                     // One direction for all the fields: works without the value, and equal ones, stand where the server puts them.
+                     "SortBy": asked.sort.sortBy, "SortOrder": asked.way == .descending ? "Descending" : "Ascending", "EnableTotalRecordCount": "true",
+                     "Fields": cardFields, "EnableUserData": "true", "EnableImages": "true", "EnableImageTypes": "Primary,Backdrop,Thumb", "ImageTypeLimit": "1"]
+        if !folder { query["IncludeItemTypes"] = types(of: library) }
+        query.merge(LibraryFilters.parameters(asked.filters, years: years)) { $1 }
+        let term = String(asked.search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         if !term.isEmpty { query["SearchTerm"] = term }
+        return query
+    }
+    /// A part of a library's wall. With `titles` a search also finds what the list of titles kept on the device
+    /// matches: any part of a title, either script, pinyin and sound.
+    public func wall(_ library: JSONValue, _ asked: LibraryQuery, folder: Bool = false, years: [Int] = [], start: Int, limit: Int, titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
+        let query = try Self.wallQuery(library, asked, folder: folder, years: years, start: start, limit: limit)
         if let titles, query["SearchTerm"] != nil, let page = await titles.items(query: query) { return page }
         return try await items(query: query)
+    }
+    /// What a library has to filter by: the server's own lists of genres and years, and how many works are watched, begun
+    /// or marked. What cannot be read is left out, or offered without its number. A `folder` of nothing but folders has
+    /// none: their years lie further down, and choosing one would only empty the page.
+    public func offers(_ library: JSONValue, folder: Bool = false) async throws -> LibraryOffers {
+        func count(_ state: LibraryFilters.State?) async -> Int? {
+            guard let query = try? Self.wallQuery(library, LibraryQuery(filters: Set([state?.rawValue].compactMap { $0 })), folder: folder, years: [], start: 0, limit: 0) else { return nil }
+            return try? await items(query: query).totalRecordCount
+        }
+        let id = try Self.identifier(library["Id"].string)
+        if folder {
+            var query = try Self.wallQuery(library, LibraryQuery(), folder: true, years: [], start: 0, limit: 0)
+            query["IncludeItemTypes"] = "Series,Season,Episode,Movie,Video,MusicVideo"
+            if let page = try? await items(query: query), page.totalRecordCount == 0 { return LibraryOffers(nothing: true) }
+        }
+        func names(_ route: String) async -> [String]? {
+            var query = ["UserId": session.userID, "ParentId": id, "Recursive": folder ? "false" : "true", "SortBy": "SortName", "SortOrder": "Ascending", "Limit": "200", "EnableImages": "false"]
+            if !folder { query["IncludeItemTypes"] = Self.types(of: library) }
+            guard let list = try? await list(route, query: query, limit: 200) else { return nil }
+            var seen = Set<String>()
+            return list.compactMap { $0["Name"].string }.filter { !$0.isEmpty && seen.insert($0).inserted }
+        }
+        async let total = count(nil), unseen = count(.unseen), part = count(.part), done = count(.done), favorite = count(.favorite)
+        async let years = names("Years"), genres = names("Genres")
+        var counts: [LibraryFilters.State: Int] = [:]
+        counts[.unseen] = await unseen; counts[.part] = await part; counts[.done] = await done; counts[.favorite] = await favorite
+        let year = await years, genre = await genres
+        try Task.checkCancellation()
+        return LibraryOffers(total: await total, counts: counts, years: (year ?? []).compactMap { Int($0) }, genres: genre ?? [],
+                             unread: Set([year == nil ? LibraryFilters.year : nil, genre == nil ? LibraryFilters.genre : nil].compactMap { $0 }))
     }
 
     /// One page of the bare list of titles the search is built from. Unlike

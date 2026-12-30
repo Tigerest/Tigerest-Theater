@@ -276,6 +276,34 @@ final class TVNavigationTests: XCTestCase {
         capture("start-film")
     }
 
+    /// Left and right without the controls: a press is ten seconds, a held key goes on, and the film follows once it has rested.
+    func testAHeldKeyMovesThroughTheFilm() throws {
+        let app = launchFixture(media: true)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        XCTAssertTrue(app.buttons["tv.player.pause"].waitForExistence(timeout: 20))
+        expect("The film runs", timeout: 15) { self.position(in: app) >= 1 }
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["tv.player.reveal"].waitForExistence(timeout: 5), app.debugDescription)
+        XCUIRemote.shared.press(.right)
+        let line = app.buttons["tv.player.timeline"]
+        expect("The line of the film has the focus") { line.exists && line.hasFocus }
+        expect("One press is ten seconds and not two of them", timeout: 5) { (10...20).contains(self.position(in: app)) }
+        capture("seek-line")
+        XCUIRemote.shared.press(.left, forDuration: 2.5)
+        expect("Held it goes back to the beginning, and the film goes on from there", timeout: 6) { (0...4).contains(self.position(in: app)) }
+        let place = position(in: app)
+        expect("It plays", timeout: 8) { self.position(in: app) > place }
+        // Back takes the jump back before the film has made it.
+        XCUIRemote.shared.press(.right); XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(line.waitForExistence(timeout: 3) || app.buttons["tv.player.reveal"].exists, "The film is not left")
+        // Down from the line are the buttons.
+        try select("tv.player.forward", in: app)
+        XCTAssertTrue(app.buttons["tv.player.pause"].exists)
+        capture("seek-buttons")
+    }
+
     func testFixtureLogoutExposesBothServerChoices() throws {
         let app = launchFixture()
         try select("tv.logout", in: app)
