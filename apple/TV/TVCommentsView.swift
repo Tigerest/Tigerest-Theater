@@ -177,9 +177,9 @@ actor TVCommentTokenStore: CommunityTokenStore {
             if let found { old = found }
         }
     }
-    func more() { guard nextCursor != nil else { return }; run { try await self.load($0, reset: false) } }
+    func more() { guard nextCursor != nil, !busy else { return }; run { try await self.load($0, reset: false) } }
     func moreReplies(_ comment: JSONValue) {
-        guard let cursor = comment["repliesNextCursor"].string, let rootID = comment["id"].string else { return }
+        guard !busy, let cursor = comment["repliesNextCursor"].string, let rootID = comment["id"].string else { return }
         run { id in
             let page = try await self.community.replies(rootID: rootID, itemID: self.item["Id"].string ?? "", channel: self.channel, cursor: cursor)
             guard self.current(id), let index = self.comments.firstIndex(where: { $0["id"].string == rootID }), var fields = self.comments[index].object else { return }
@@ -278,14 +278,26 @@ actor TVCommentTokenStore: CommunityTokenStore {
     func login(username: String, password: String) {
         run { id in try await self.community.login(username: username, password: password); try await self.load(id, reset: true) }
     }
+    /// Only for an account with a password of its own: one that comes with the media server would be signed in again at once.
+    var canLogOut: Bool { me["account"]["authKind"].string == "password" }
+    func logOut() {
+        run { id in
+            await self.community.logout()
+            guard self.current(id) else { return }
+            self.me = .null; self.comments = []; self.nextCursor = nil; self.topic = .null; self.hasLoadedComments = false; self.draft = ""; self.reply = nil
+            self.loginRequired = true; self.status = "已退出评论账号。"
+        }
+    }
     func close() { started = false; generation = UUID(); job?.cancel(); job = nil; looking?.cancel(); looking = nil; busy = false }
     private func current(_ id: UUID) -> Bool { generation == id && !Task.isCancelled }
     private func merge(_ items: [JSONValue], reset: Bool) {
         let prior = reset ? [] : comments, ids = Set(prior.compactMap { $0["id"].string })
         comments = prior + items.filter { !ids.contains($0["id"].string ?? "") }
     }
+    private static let loading = "正在加载…"
     private func run(_ work: @escaping @MainActor (UUID) async throws -> Void) {
-        job?.cancel(); let id = UUID(); generation = id; busy = true; status = "正在加载…"
+        let before = status == Self.loading ? "" : status
+        job?.cancel(); let id = UUID(); generation = id; busy = true; status = Self.loading
         job = Task { [weak self] in
             guard let self else { return }
             do { try await work(id) }
@@ -296,7 +308,8 @@ actor TVCommentTokenStore: CommunityTokenStore {
                     loginRequired = ["LOGIN_REQUIRED", "AUTH_REQUIRED", "AUTH_INVALID", "DELETION_UNKNOWN"].contains(code)
                 }
             }
-            if current(id) { busy = false; lookAtOld() }
+            // What had nothing to say, such as more replies, leaves what was said before.
+            if current(id) { busy = false; if status == Self.loading { status = before }; lookAtOld() }
         }
     }
 }
@@ -308,6 +321,7 @@ struct TVCommentsView: View {
     private let focusRequest: Int
     @FocusState private var focused: String?
     @State private var username = ""
+    @State private var loggingOut = false
     @State private var password = ""
     @State private var deleting: JSONValue?
     @State private var flagging: JSONValue?
@@ -392,7 +406,8 @@ struct TVCommentsView: View {
                             row(comment)
                             ForEach(comment["replies"].array ?? [], id: \.commentID) { reply in row(reply).padding(.leading, 50) }
                             if comment["repliesNextCursor"].string != nil {
-                                Button("更多回复") { model.moreReplies(comment) }.disabled(model.busy)
+                                // Not disabled while it reads: that would take the focus away from it.
+                                Button("更多回复") { model.moreReplies(comment) }
                                     .accessibilityIdentifier("tv.comments.moreReplies." + comment.commentID)
                             }
                         }
@@ -400,7 +415,7 @@ struct TVCommentsView: View {
                         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                     }
                     if model.nextCursor != nil {
-                        Button("下一页评论") { model.more() }.disabled(model.busy)
+                        Button("下一页评论") { model.more() }
                             .accessibilityIdentifier("tv.comments.more")
                     }
                 }.id("tv.comments.list")
@@ -426,6 +441,10 @@ struct TVCommentsView: View {
             Button("取消", role: .cancel) { blocking = nil }
             Button("屏蔽", role: .destructive) { if let blocking { model.block(blocking) }; blocking = nil }
         } message: { Text("屏蔽后你将看不到 TA 的评论、回复和回复通知，对方不会收到提示。") }
+        .alert("退出评论账号？", isPresented: $loggingOut) {
+            Button("取消", role: .cancel) {}
+            Button("退出", role: .destructive) { model.logOut() }
+        } message: { Text("只退出这台 Apple TV 上的评论账号，媒体服务器不受影响。再次发言需要重新登录。") }
         .sheet(isPresented: $showingTerms) {
             ScrollView { Text(model.termsText).font(.body).padding(60).frame(maxWidth: .infinity, alignment: .leading).focusable() }
         }
@@ -438,6 +457,9 @@ struct TVCommentsView: View {
         HStack(spacing: 26) {
             if model.moderation["blocks"].bool == true {
                 Button("已屏蔽的用户") { model.loadBlocked(); showingBlocked = true }.accessibilityIdentifier("tv.comments.blocked")
+            }
+            if model.canLogOut {
+                Button("退出评论账号") { loggingOut = true }.accessibilityIdentifier("tv.comments.logout")
             }
             if model.canDeleteAccount {
                 Button("注销评论账号") { deletionPassword = ""; showingDeletion = true }.accessibilityIdentifier("tv.comments.deleteAccount")
@@ -526,7 +548,7 @@ struct TVCommentsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(comment["author"]["name"].string ?? (comment["state"].string == "blocked_by_viewer" ? "已屏蔽的用户" : "已注销用户")).font(.headline)
-                Text(comment["createdAt"].string?.prefix(16).replacingOccurrences(of: "T", with: " ") ?? "")
+                Text(TVReport.time(comment["createdAt"]) ?? "")
                     .font(.caption).foregroundStyle(.secondary)
             }
             TVCommentBody(text: Self.text(comment))

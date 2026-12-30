@@ -146,13 +146,32 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         self.urlSession = urlSession
     }
 
-    public static func publicInfo(server: String, urlSession: URLSession = .shared) async throws -> String {
-        try await serverInfo(server: server, urlSession: urlSession).name
+    public static func publicInfo(server: String, urlSession: URLSession = .shared, timeout: TimeInterval = 30) async throws -> String {
+        try await serverInfo(server: server, urlSession: urlSession, timeout: timeout).name
     }
 
-    public static func serverInfo(server: String, urlSession: URLSession = .shared) async throws -> EmbyServerInfo {
+    public static func serverInfo(server: String, urlSession: URLSession = .shared, timeout: TimeInterval = 30) async throws -> EmbyServerInfo {
         let address = try ServerAddress(server)
-        let json = try await send(url: address.endpoint("System/Info/Public"), urlSession: urlSession)
+        return try serverInfo(await send(url: address.endpoint(ServerCheck.who), urlSession: urlSession, timeout: timeout))
+    }
+
+    /// The server a typed address leads to: the one there, or the https one the same host sends plain http to (`ServerCheck`).
+    /// Nothing but this public question goes out before the address is settled: no name, no password, no token.
+    public static func locate(server: String, urlSession: URLSession = .shared) async throws -> (address: String, info: EmbyServerInfo) {
+        var address = try ServerAddress(server), followed = false
+        while true {
+            let asked = address.endpoint(ServerCheck.who)
+            let (body, response) = try await fetch(url: asked, urlSession: urlSession, anyStatus: true)
+            if (300..<400).contains(response.statusCode) {
+                guard !followed else { throw ServerCheck.Problem("这个地址会转到别处，请填写服务器自己的地址") }
+                address = try ServerCheck.secured(asked: asked, location: response.value(forHTTPHeaderField: "Location")); followed = true
+                continue
+            }
+            try ServerCheck.identify(status: response.statusCode, body: body)
+            return (address.baseURL.absoluteString, try serverInfo(JSONDecoder().decode(JSONValue.self, from: body)))
+        }
+    }
+    private static func serverInfo(_ json: JSONValue) throws -> EmbyServerInfo {
         guard let name = json["ServerName"].string, !name.isEmpty else { throw EmbyClientError.invalidResponse }
         let version = json["Version"].string
         return EmbyServerInfo(name: name, id: try? identifier(json["Id"].string),
@@ -602,6 +621,20 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         ], limit: Self.nextEpisodeCandidates)
         return next.first(where: usable)
     }
+    /// The same for one season, for a list too long to be read whole: the
+    /// series' next episode where it lies in this season, else the first one
+    /// here that was not watched to its end.
+    public func nextEpisode(season: JSONValue) async throws -> JSONValue? {
+        let id = try Self.identifier(season["Id"].string)
+        if let series = season["SeriesId"].string, let next = try? await nextEpisode(seriesID: series), next["SeasonId"].string == id { return next }
+        try Task.checkCancellation()
+        let route = userRoute(emby: "Items", jellyfin: "Items", query: [
+            "ParentId": id, "Recursive": "true", "IncludeItemTypes": "Episode", "IsPlayed": "false", "Limit": "100",
+            "SortBy": "ParentIndexNumber,IndexNumber,SortName", "SortOrder": "Ascending",
+            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
+        ])
+        return EmbyNextEpisode.pick(try await list(route.path, query: route.query, limit: 100))?.episode
+    }
     /// How many answers 继续观看 looks through before giving up on a server's list.
     static let nextEpisodeCandidates = 5
 
@@ -662,8 +695,8 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func send(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                              token: String? = nil, kind: MediaServerKind = .emby, urlSession: URLSession,
-                             allowEmpty: Bool = false) async throws -> JSONValue {
-        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession).0
+                             allowEmpty: Bool = false, timeout: TimeInterval = 30) async throws -> JSONValue {
+        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession, timeout: timeout).0
         if data.isEmpty && allowEmpty { return .null }
         do { return try JSONDecoder().decode(JSONValue.self, from: data) }
         catch { throw EmbyClientError.invalidResponse }
@@ -671,8 +704,8 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func fetch(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                               token: String? = nil, kind: MediaServerKind = .emby,
-                              urlSession: URLSession) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+                              urlSession: URLSession, anyStatus: Bool = false, timeout: TimeInterval = 30) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -693,8 +726,10 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         let (bytes, response) = try await urlSession.bytes(for: request, delegate: EmbyNoRedirectDelegate())
         defer { bytes.task.cancel() }
         guard let response = response as? HTTPURLResponse else { throw EmbyClientError.invalidResponse }
-        if response.statusCode == 401 || response.statusCode == 403 { throw EmbyClientError.unauthorized }
-        guard (200...299).contains(response.statusCode) else { throw EmbyClientError.httpStatus(response.statusCode) }
+        if !anyStatus {
+            if response.statusCode == 401 || response.statusCode == 403 { throw EmbyClientError.unauthorized }
+            guard (200...299).contains(response.statusCode) else { throw EmbyClientError.httpStatus(response.statusCode) }
+        }
         guard response.expectedContentLength <= maxResponseBytes else { throw EmbyClientError.responseTooLarge }
         var data = Data()
         for try await byte in bytes {

@@ -41,6 +41,9 @@ public struct AnimeWeek: Sendable {
     /// Finished this quarter, and not yet started (with the day they start).
     public var finished: [String] = []
     public var later: [String] = []
+    /// The library's own of those two lists, at the same places; nil for a show it does not have.
+    public var finishedAt: [AnimeEntry?] = []
+    public var laterAt: [AnimeEntry?] = []
     public var totals = Totals()
     public var enriched: Bool
     public var quarter: String
@@ -107,11 +110,11 @@ extension AnimeIndex {
                 if place == nil, let first = dated.first, let last = dated.last {
                     let listed = shown(card != nil, isMine)
                     if AnimeText.before(last.airdate, week.days[0].day) {
-                        if listed { week.finished.append(title) }
+                        if listed { week.finished.append(title); week.finishedAt.append(found.map { AnimeEntry(card: $0.card, season: $0.season) }) }
                         continue
                     }
                     if AnimeText.before(week.days[6].day, first.airdate) {
-                        if listed { week.later.append(title + " " + AnimeText.replacingFirst(AnimeText.slice(first.airdate, 5), "-", "/")) }
+                        if listed { week.later.append(title + " " + AnimeText.replacingFirst(AnimeText.slice(first.airdate, 5), "-", "/")); week.laterAt.append(found.map { AnimeEntry(card: $0.card, season: $0.season) }) }
                         continue
                     }
                 }

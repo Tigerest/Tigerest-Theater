@@ -26,7 +26,7 @@ struct TVMorePanel: View {
                 Text("画面、声音、字幕或弹幕不对时，在这里告诉服务器的管理员。影片会先停住。").font(.callout).foregroundStyle(.secondary)
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
                     Text("画面比例").font(.title2.bold())
-                    Text("仅对本次播放生效").foregroundStyle(.secondary)
+                    Text(TVPlaybackPanel.holds).foregroundStyle(.secondary)
                 }.padding(.top, 20)
                 let shapes = TVPlaybackSettings.all.first { $0.key == "video.aspect" }?.choices ?? []
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), alignment: .leading, spacing: 20) {
@@ -61,12 +61,13 @@ struct TVMorePanel: View {
     }
 }
 
-/// Choices affect the current file. A new episode starts with the user's
-/// playback settings and its own track list.
+/// Choices hold while the episodes of a series follow each other. A film chosen
+/// anew starts with the playback settings and its own track list.
 struct TVPlaybackPanel: View {
     @ObservedObject var player: TVPlaybackController
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedRate: Double?
+    static let holds = "连着看下一集时沿用，退出播放后恢复"
 
     var body: some View {
         ZStack {
@@ -74,7 +75,7 @@ struct TVPlaybackPanel: View {
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
                     Text("音轨与倍速").font(.largeTitle.bold())
-                    Text("仅对本次播放生效").foregroundStyle(.secondary)
+                    Text(TVPlaybackPanel.holds).foregroundStyle(.secondary)
                     Spacer()
                     Button("完成") { dismiss() }.accessibilityIdentifier("tv.options.done")
                 }

@@ -81,6 +81,27 @@ import AppleCore
         catch is CancellationError {}
         XCTAssertTrue(repo.sources.isEmpty)
     }
+    /// The list of a found work opens at the episode that plays, and a failure says whose it is.
+    func testThePlayingEpisodeIsFoundAndFailuresAreToldApart() async throws {
+        let host = try fixture(), repo = DanmakuRepository(host: host)
+        try host.setSetting("mpv", "enableDanmaku", .bool(false))
+        repo.autoMatch(.object(["Id": .string("e"), "Type": .string("Episode"), "SeriesName": .string("作品"), "Name": .string("第 24 集"), "IndexNumber": .number(24), "ParentIndexNumber": .number(1)]))
+        func episode(_ id: Int, _ number: JSONValue, _ title: String) -> JSONValue { .object(["episodeId": .number(Double(id)), "episodeNumber": number, "episodeTitle": .string(title)]) }
+        var all = (1...30).map { episode($0, .string(String($0)), "第\($0)话") }
+        XCTAssertEqual(repo.playing(in: all), 23)
+        all.removeFirst(3)
+        XCTAssertEqual(repo.playing(in: all), 20)
+        XCTAssertNil(repo.playing(in: Array(all.prefix(5)))); XCTAssertNil(repo.playing(in: []))
+        host.fault = URLError(.notConnectedToInternet)
+        do { _ = try await repo.search("作品"); XCTFail("It has to fail") } catch { XCTAssertEqual(DanmakuRepository.words(error), "连不上弹幕服务，请检查网络后再试。") }
+        host.fault = nil; host.statusCode = 500
+        do { _ = try await repo.search("作品"); XCTFail("It has to fail") } catch { XCTAssertEqual(DanmakuRepository.words(error), "弹幕操作失败，请检查网络、权限和所选集数。") }
+        host.statusCode = 429
+        for _ in 0..<2 {
+            do { _ = try await repo.search("作品"); XCTFail("It has to fail") } catch { XCTAssertEqual(DanmakuRepository.words(error), "弹幕服务现在太忙，请过一会儿再试。") }
+        }
+        XCTAssertEqual(host.paths.filter { $0 == "/api/v2/search/anime" }.count, 3, "A busy service is not asked again before its time")
+    }
     func testTVPreferencesAndCachesAreIsolatedByServerAndUser() throws {
         let root = try fixture().directory
         func session(_ server: String, _ user: String) -> EmbySession {
@@ -124,6 +145,7 @@ import AppleCore
     var paths: [String] = []
     var authenticatedPaths: [String] = []
     var statusCode = 200
+    var fault: URLError?
     /// What a request that names the comment account is answered with, and whom each request named.
     var refusal: (status: Int, body: String)?, accounts: [String?] = []
     private var enabled = true
@@ -134,6 +156,7 @@ import AppleCore
     func emit(_ event: String, _ args: [JSONValue]) {}
     func data(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
         let path = request.url!.path; paths.append(path)
+        if let fault { throw fault }
         let account = request.value(forHTTPHeaderField: "X-Tigerest-User-Token"); accounts.append(account)
         if account != nil, let refusal { return (Data(refusal.body.utf8), HTTPURLResponse(url: request.url!, statusCode: refusal.status, httpVersion: nil, headerFields: nil)!) }
         let body: String

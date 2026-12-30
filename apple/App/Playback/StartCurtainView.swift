@@ -38,13 +38,12 @@ struct StartCurtainView: UIViewRepresentable {
 /// A small ring of dots, turned by the render server as well.
 struct DotSpinner: UIViewRepresentable {
     let size: CGFloat
-    let still: Bool
     final class Ring: UIView {
         private let dots = CAReplicatorLayer(), dot = CALayer()
         private let still: Bool
-        init(size: CGFloat, still: Bool) {
+        init(size: CGFloat) {
             // The UI tests wait for every animation to end before each tap, and this one has no end.
-            let still = still || ProcessInfo.processInfo.arguments.contains("--ui-testing")
+            let still = ProcessInfo.processInfo.arguments.contains("--ui-testing")
             self.still = still
             super.init(frame: CGRect(x: 0, y: 0, width: size, height: size))
             let count = 8, each = size * 0.17
@@ -67,35 +66,96 @@ struct DotSpinner: UIViewRepresentable {
             dot.add(turn, forKey: "turn")
         }
     }
-    func makeUIView(context: Context) -> Ring { Ring(size: size, still: still) }
+    func makeUIView(context: Context) -> Ring { Ring(size: size) }
     func updateUIView(_ view: Ring, context: Context) {}
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Ring, context: Context) -> CGSize? { CGSize(width: size, height: size) }
 }
 
-/// What is waited for: on the black nothing but the ring and its lines, over a
-/// picture the same on a shade. It goes faster than the black does.
+/// The little 妹抖酱 in the place of the ring. She is drawn on the main thread, by the time gone by: were the app to
+/// hang, she would stand still with it.
+struct WaitingFigureView: View {
+    struct Pictures { let first: UIImage, second: UIImage }
+    let name: String, pictures: Pictures, height: CGFloat, still: Bool
+    /// From here on she moves; the fade that takes her away does not stop her.
+    @State private var came = Date()
+    var body: some View {
+        if still { figure(.init()) } else {
+            TimelineView(.animation) { time in figure(WaitingFigure.pose(at: time.date.timeIntervalSince(came), name: name)) }
+        }
+    }
+    private func figure(_ pose: WaitingFigure.Pose) -> some View {
+        // Everything turns about the feet.
+        let x = height / 2, y = height * WaitingFigure.feet
+        return Image(uiImage: pose.second ? pictures.second : pictures.first).resizable().interpolation(.high).frame(width: height, height: height)
+            .transformEffect(CGAffineTransform(a: pose.width, b: 0, c: -pose.lean, d: pose.height, tx: x - pose.width * x + pose.lean * y, ty: y - pose.height * y))
+    }
+
+    @MainActor private static var kept: (name: String, pictures: Pictures)?
+    /// nil: one of the two cannot be read, and the ring stays.
+    @MainActor static func pictures(_ name: String) -> Pictures? {
+        if let kept, kept.name == name { return kept.pictures }
+        func read(_ part: String) -> UIImage? {
+            let folder = ["Web/home-art/wait", "home-art/wait"].lazy.compactMap { Bundle.main.url(forResource: name + part, withExtension: "png", subdirectory: $0) }.first
+            return folder.flatMap { UIImage(contentsOfFile: $0.path) }.map { $0.preparingForDisplay() ?? $0 }
+        }
+        guard let first = read("-a"), let second = read("-b") else { return nil }
+        let pictures = Pictures(first: first, second: second)
+        kept = (name, pictures)
+        return pictures
+    }
+    /// About a quarter of the picture; on a phone lying down less, so that her lines still have their place.
+    @MainActor static func height(in room: CGFloat) -> CGFloat {
+        #if os(tvOS)
+        return 280
+        #else
+        return room < 500 ? min(130, room * 0.32) : min(UIDevice.current.userInterfaceIdiom == .pad ? 220 : 180, room * 0.3)
+        #endif
+    }
+}
+
+/// What is waited for: on the black 妹抖酱 and her lines, over a picture the ring
+/// and the same on a shade. It goes faster than the black does.
 struct WaitingSign: View {
     let words: PlaybackWait.Words?
     let black: Bool, still: Bool
     #if os(tvOS)
-    private static let ring: CGFloat = 54, line = Font.system(size: 26), small = Font.system(size: 24), width: CGFloat = 900
+    private static let ring: CGFloat = 54, line = Font.system(size: 28), small = Font.system(size: 24), dim = Font.system(size: 21), width: CGFloat = 900
     #else
-    private static let ring: CGFloat = 30, line = Font.system(size: 15), small = Font.system(size: 14), width: CGFloat = 320
+    private static let ring: CGFloat = 30, line = Font.system(size: 16), small = Font.system(size: 14), dim = Font.system(size: 12), width: CGFloat = 320
     #endif
     var body: some View {
+        GeometryReader { room in
+            sign(room.size.height).frame(width: room.size.width, height: room.size.height)
+        }
+    }
+    @ViewBuilder private func top(_ words: PlaybackWait.Words, _ room: CGFloat) -> some View {
+        let name = WaitingFigure.name(turn: words.turn)
+        if black, let pictures = WaitingFigureView.pictures(name) {
+            WaitingFigureView(name: name, pictures: pictures, height: WaitingFigureView.height(in: room), still: still)
+            // Standing still she says nothing of the wait: something has to turn.
+            if still { DotSpinner(size: Self.ring * 0.6) }
+        } else { DotSpinner(size: Self.ring) }
+    }
+    private func sign(_ room: CGFloat) -> some View {
         ZStack {
             if let words {
                 VStack(spacing: Self.ring * 0.4) {
-                    DotSpinner(size: Self.ring, still: still)
-                    Text(words.text).font(Self.line).monospacedDigit().foregroundStyle(.white.opacity(0.86))
-                    if let note = words.note {
-                        Text(note).font(Self.small).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center).frame(maxWidth: Self.width)
+                    top(words, room)
+                    VStack(spacing: Self.ring * 0.16) {
+                        Text(words.text).font(Self.line).monospacedDigit().foregroundStyle(.white.opacity(0.86)).multilineTextAlignment(.center)
+                        // On the black each line has its place from the start: nothing moves when it comes.
+                        if black || words.speed != nil { Text(words.speed ?? " ").font(Self.dim).monospacedDigit().foregroundStyle(.white.opacity(0.45)) }
+                    }
+                    if black || words.note != nil {
+                        Text(words.note ?? " ").font(Self.small).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center)
+                            .lineLimit(2, reservesSpace: black)
                     }
                 }
+                .frame(maxWidth: Self.width).fixedSize(horizontal: !black, vertical: true)
                 .padding(Self.ring * 0.7)
                 .background(.black.opacity(black ? 0 : 0.6), in: RoundedRectangle(cornerRadius: Self.ring * 0.4))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([words.text, words.note].compactMap { $0 }.joined(separator: "，"))
+                .accessibilityLabel(words.spoken)
                 .accessibilityIdentifier("player.waiting")
                 .transition(.opacity)
             }

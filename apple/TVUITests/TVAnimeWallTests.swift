@@ -238,6 +238,47 @@ final class TVAnimeWallTests: XCTestCase {
         expect("Back again is the home, on the way in") { app.buttons["tv.home.hero"].exists && app.buttons["tv.search"].hasFocus }
     }
 
+    /// Far to the right in a row of results: Back is that card, though the row is made anew from its beginning.
+    func testAResultFarToTheRightHasTheFocusAgain() throws {
+        let app = launch(wall: false, extra: ["--tv-fixture-long-library"])
+        try select("tv.search", in: app)
+        try select("tv.search.recent.1", in: app)
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tv.item.")), held = cards.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        expect("The first result has the focus", timeout: 10) { held.exists }
+        let first = held.identifier
+        for _ in 0..<13 { XCUIRemote.shared.press(.right); Thread.sleep(forTimeInterval: 0.2) }
+        expect("Far to the right") { held.exists && held.identifier != first }
+        let left = held.identifier
+        for round in 1...2 {
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(app.buttons["tv.play"].waitForExistence(timeout: 8), app.debugDescription)
+            XCUIRemote.shared.press(.menu)
+            expect("Back is the card, round \(round)", timeout: 8) { app.buttons[left].exists && app.buttons[left].hasFocus }
+        }
+        keep("search-far-right", of: app)
+    }
+
+    /// A work of an anime library opened on the home leads back to its card on the wall, each time, and not to 返回.
+    func testAHomeWorkLeadsBackToItsCardOnTheWall() throws {
+        let app = launch()
+        try focus("tv.library.fixture.series", in: app)
+        try focus("tv.home.hero", in: app)
+        XCUIRemote.shared.press(.down)
+        try select("tv.item.fixture.anime.13", in: app)
+        let card = app.buttons["tv.anime.card.fixture.anime.13"], count = app.staticTexts["tv.anime.count"]
+        for round in 1...2 {
+            expect("Its page is open, round \(round)", timeout: 8) { app.buttons["tv.detail.favorite"].exists && !count.exists }
+            XCUIRemote.shared.press(.menu)
+            expect("Back is its card on the wall, round \(round)", timeout: 10) { card.exists && card.hasFocus }
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(card.hasFocus, "And it stays there")
+            if round == 1 { XCUIRemote.shared.press(.select) }
+        }
+        keep("home-work-back", of: app)
+        XCUIRemote.shared.press(.menu)
+        expect("Then the home") { app.buttons["tv.home.hero"].exists }
+    }
+
     /// A library that cannot be read says so in its place and is read when asked again.
     func testALibraryThatCannotBeReadOffersToTryAgain() throws {
         let app = launch(extra: ["--tv-fixture-wall-fails", "1"])

@@ -26,7 +26,7 @@ struct TVAnimeScheduleView: View {
                             ForEach(page.days) { day in column(day).focusSection() }
                         }
                     } else if page.ended.isEmpty && page.upcoming.isEmpty {
-                        Text("这个季度没有可列出的作品").font(.title3).foregroundStyle(.secondary)
+                        Text(empty(page)).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity, minHeight: 280)
                             .accessibilityIdentifier("tv.anime.schedule.empty")
                     }
@@ -132,6 +132,7 @@ struct TVAnimeScheduleView: View {
                 Rectangle().fill(focused == "tv.anime.slot." + entry.id ? TVAccent.ink : accent.color).frame(width: 3).padding(.vertical, 8)
             }
         }
+        .onPlayPauseCommand { play(entry) }
         .focused($focused, equals: "tv.anime.slot." + entry.id)
         .accessibilityIdentifier("tv.anime.slot." + entry.id)
         // The bar is the only mark of 在追: the reader says it too.
@@ -155,6 +156,7 @@ struct TVAnimeScheduleView: View {
                                 Text(entry.card.title).lineLimit(1)
                             }
                         }
+                            .onPlayPauseCommand { play(entry) }
                             .buttonStyle(TVAnimePillStyle(selected: entry.following)).focusEffectDisabled()
                             .focused($focused, equals: "tv.anime.slot." + entry.id)
                             .accessibilityIdentifier("tv.anime.slot." + entry.id)
@@ -182,9 +184,20 @@ struct TVAnimeScheduleView: View {
     private func note(_ entry: TVAnimeScheduleEntry) -> String {
         ([entry.time, entry.episode].compactMap { $0 } + [status(entry.state)]).joined(separator: " · ")
     }
-    /// A work in the library opens; one that is not only shows its info bar.
+    /// Why there is nothing, and what brings it back.
+    private func empty(_ page: TVAnimeSchedulePage) -> String {
+        if wall.scheduleQuery.following { return "这一周没有在追的作品\n关掉「只看我在追的」可以看到其他作品" }
+        if page.canShowEverything, !wall.scheduleQuery.everything { return "片库里没有这个季度的作品\n打开「展示全部当季新番」可以看到其他作品" }
+        return "这个季度没有可列出的作品"
+    }
+    /// A work in the library opens; of one that is not it is said so.
     private func open(_ entry: TVAnimeScheduleEntry) {
-        guard entry.card.item != .null else { return }
+        guard entry.card.item != .null else { return absent(entry) }
         Task { await app.open(entry.card.item) }
     }
+    private func play(_ entry: TVAnimeScheduleEntry) {
+        guard entry.card.item != .null else { return absent(entry) }
+        Task { await app.playWork(await wall.source.nextItem(for: TVMedia.id(entry.card.item)) ?? entry.card.item) }
+    }
+    private func absent(_ entry: TVAnimeScheduleEntry) { app.say("片库里没有《\(entry.card.title)》") }
 }

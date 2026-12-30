@@ -18,7 +18,8 @@ private final class FakeEmby: AnimeLibraryAPI, @unchecked Sendable {
     private let clock: TestClock
     /// A server that ignores MinDateLastSaved, or MinDateLastSavedForUser.
     var ignoresChanges = false, ignoresUserChanges = false
-    var failing = false
+    /// failingEpisodes: the works are listed, the long list of every episode breaks off.
+    var failing = false, failingEpisodes = false
     init(_ clock: TestClock) { self.clock = clock }
 
     var queries: [[String: String]] { lock.withLock { sent } }
@@ -61,7 +62,7 @@ private final class FakeEmby: AnimeLibraryAPI, @unchecked Sendable {
     func entries<Entry: Decodable & Sendable>(_ type: Entry.Type, query: [String: String]) async throws -> EmbyEntryPage<Entry> {
         let (found, total): ([[String: Any]], Int?) = try lock.withLock {
             sent.append(query)
-            if failing { throw EmbyClientError.invalidResponse }
+            if failing || failingEpisodes && query["IncludeItemTypes"] == "Episode" && query["MinPremiereDate"] == nil { throw EmbyClientError.invalidResponse }
             var list = items.values.sorted { ($0["Id"] as! String) < ($1["Id"] as! String) }
             if let ids = query["Ids"] {
                 let wanted = Set(ids.split(separator: ",").map(String.init))
@@ -348,6 +349,8 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         await shelf.start()
         let failed = try #require(await wait(shelf) { !$0.error.isEmpty })
         #expect(failed.index == nil && !failed.busy && world.record() == nil)
+        // In words, never the name the code has for it.
+        #expect(!failed.error.contains("httpStatus") && !failed.error.contains("unauthorized") && !failed.error.contains("invalidResponse"))
     }
 
     // Once the server answers again, the next look at the wall reads the library from the start,
@@ -362,6 +365,24 @@ private func wait(_ shelf: AnimeShelf, _ passes: @escaping @Sendable (AnimeShelf
         #expect(await shelf.refresh() == true)
         let read = try #require(await wait(shelf) { $0.index?.complete == true })
         #expect(read.error.isEmpty && read.index?.cards.count == 2 && world.record() != nil)
+    }
+
+    // The works were read and the episodes were not: it says so until they are, whatever builds the index again meanwhile.
+    @Test func aReadingThatBrokeOffPartWayIsSaidUntilItIsWhole() async throws {
+        let world = World(), shelf = world.shelf()
+        defer { try? FileManager.default.removeItem(at: world.root) }
+        world.emby.failingEpisodes = true
+        await shelf.start()
+        let part = try #require(await wait(shelf) { !$0.error.isEmpty })
+        #expect(part.index?.complete == false && !part.busy)
+        world.clock.advance(86400)
+        #expect(await shelf.turned() == true)
+        let turned = try #require(await wait(shelf) { $0.index?.complete == false })
+        #expect(!turned.error.isEmpty)
+        world.emby.failingEpisodes = false
+        #expect(await shelf.refresh() == true)
+        let read = try #require(await wait(shelf) { $0.index?.complete == true })
+        #expect(read.error.isEmpty)
     }
 
     @Test func theEpisodeToPlayIsTheCopyNotWatchedYet() async throws {

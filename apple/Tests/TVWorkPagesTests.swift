@@ -18,12 +18,14 @@ import XCTest
         XCTAssertEqual(model.selectedItem.map(TVMedia.id), "other")
         XCTAssertEqual(model.pages.last?.kind, .film); XCTAssertNil(model.currentWall)
         model.goBack()
-        XCTAssertNil(model.selectedItem)
-        XCTAssertEqual(model.currentPage.map { TVMedia.id($0.item) }, TVMedia.id(film))
+        XCTAssertEqual(model.selectedItem.map(TVMedia.id), TVMedia.id(film))
+        XCTAssertEqual(model.currentPage?.kind, .library)
         XCTAssertEqual(model.focusTarget, "tv.item.other")
-        // What is marked on it shows on it, though it is no page of its own now.
+        // What is marked while it lies under the other shows on it.
+        await model.openSimilar(item("other"))
         await model.mark(film, favorite: true)
-        XCTAssertEqual(model.currentPage?.item["UserData"]["IsFavorite"].bool, true)
+        model.goBack()
+        XCTAssertEqual(model.selectedItem?["UserData"]["IsFavorite"].bool, true)
         model.goBack()
         XCTAssertEqual(model.currentPage?.kind, .library)
         XCTAssertEqual(model.focusTarget, "tv.item." + TVMedia.id(film))

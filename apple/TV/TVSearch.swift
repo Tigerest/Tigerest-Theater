@@ -27,6 +27,8 @@ import Foundation
     @Published private(set) var recent: [String]
     /// The focus goes to the first result once there is one: the viewer has finished typing.
     @Published private(set) var wantsResults = false
+    /// The list of titles on the device is still being read: pinyin and the middle of a title find nothing yet.
+    @Published private(set) var preparing: Bool
     /// The work the focus was on last, to return to.
     var pointed: String?
 
@@ -36,22 +38,40 @@ import Foundation
     private typealias Place = ReferenceWritableKeyPath<TVSearch, Source>
     private var searching: Task<Void, Never>?
     private var generation = UUID()
+    /// The text a search is waiting or under way for, and whether what was found for `term` is all there, the episodes too.
+    private var sought: String?, whole = true
 
-    init(recent: [String], keep: @escaping ([String]) -> Void, read: @escaping Read) { self.recent = recent; self.keep = keep; self.read = read }
+    init(recent: [String], preparing: Bool = false, keep: @escaping ([String]) -> Void, read: @escaping Read) { self.recent = recent; self.preparing = preparing; self.keep = keep; self.read = read }
+    /// The list is there: what was looked for without it is looked for once more, and what that adds joins the rows.
+    func titlesCame() {
+        guard preparing else { return }
+        preparing = false
+        if !term.isEmpty, sought == nil, problem == nil { let id = generation; Task { await self.complete(id) } }
+    }
+    private func complete(_ id: UUID) async {
+        guard let page = try? await read(term, works.types, 0, works.limit), generation == id else { return }
+        add(page.items)
+    }
 
     private static func clean(_ text: String) -> String { String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100)) }
     private func typed() {
         let next = Self.clean(text)
-        guard next != term || problem != nil else { return }
+        guard next != term || problem != nil else { return stay() }
         wantsResults = false
         start(next, after: .milliseconds(350))
+    }
+    /// The field says again what the rows are about: a search under way for another text is not to replace them.
+    private func stay() {
+        guard let sought, sought != term else { return }
+        guard whole else { return start(term, after: .zero) }
+        searching?.cancel(); self.sought = nil; generation = UUID(); asking = false
     }
     /// 完成 on the keyboard.
     func submit() {
         let next = Self.clean(text)
         guard !next.isEmpty else { return }
         remember(next); wantsResults = true
-        if next != term || problem != nil { start(next, after: .zero) }
+        if next != term || problem != nil { start(next, after: .zero) } else { stay() }
     }
     func again() { start(Self.clean(text), after: .zero) }
     /// One of the searches before.
@@ -61,7 +81,8 @@ import Foundation
     private func start(_ next: String, after delay: Duration) {
         searching?.cancel(); generation = UUID()
         let id = generation
-        guard !next.isEmpty else { term = ""; rows = []; asking = false; problem = nil; pointed = nil; return }
+        sought = next.isEmpty ? nil : next
+        guard !next.isEmpty else { whole = true; term = ""; rows = []; asking = false; problem = nil; pointed = nil; return }
         searching = Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled else { return }
@@ -70,24 +91,26 @@ import Foundation
     }
     private func search(_ next: String, _ id: UUID) async {
         asking = true; problem = nil
-        works.received = 0; works.more = false; episodes.received = 0; episodes.more = false
+        let early = preparing
         let read = read, works = works, episodes = episodes
         // The episodes are the smaller help: without them the works show all the same, and slow ones come after.
         let late = Task { try? await read(next, episodes.types, 0, episodes.limit) }
         do {
             let found = try await read(next, works.types, 0, works.limit)
             guard generation == id else { late.cancel(); return }
-            term = next; rows = []; pointed = nil
+            term = next; rows = []; pointed = nil; whole = false
+            self.works.received = 0; self.works.more = false; self.episodes.received = 0; self.episodes.more = false
             took(found, \.works); add(found.items)
             let more = await late.value
             guard generation == id else { return }
             if let more { took(more, \.episodes); add(more.items) }
+            if early, !preparing { await complete(id); guard generation == id else { return } }
         } catch {
             late.cancel()
             guard generation == id else { return }
             term = next; rows = []; problem = error.localizedDescription
         }
-        asking = false
+        asking = false; whole = true; sought = nil
     }
     private func took(_ page: EmbyItemPage, _ place: Place) {
         self[keyPath: place].received += page.items.count

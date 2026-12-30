@@ -7,6 +7,7 @@ import Foundation
     var onStopReported: ((JSONValue, EmbyClient) -> Void)?
     var onAutoNext: (@MainActor (UUID) async -> Void)?
     var successorAsked: (() -> Bool)?
+    var hasSuccessor: (() -> Bool)?
     var autoNext = true
     private(set) var playbackGeneration = UUID()
     private(set) var played: [EmbyPlayback] = []

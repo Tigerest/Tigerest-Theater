@@ -120,9 +120,20 @@ struct StartCover: View {
 struct PlayerLoadingLine: View {
     let words: PlaybackWait.Words, tint: Color
     var body: some View {
-        HStack(spacing: 8) { ProgressView().tint(tint); Text([words.text, words.note].compactMap { $0 }.joined(separator: " ")).font(.subheadline).monospacedDigit().fixedSize() }
-            .padding(.horizontal, 14).frame(height: 32).background(.black.opacity(0.55), in: Capsule())
-            .accessibilityElement(children: .combine).accessibilityIdentifier("player.loading").allowsHitTesting(false)
+        HStack(spacing: 8) {
+            ProgressView().tint(tint)
+            // Two lines: together they are wider than a phone held upright.
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(words.text).font(.subheadline).monospacedDigit()
+                    if let speed = words.speed { Text(speed).font(.footnote).monospacedDigit().foregroundStyle(.white.opacity(0.55)) }
+                }
+                if let note = words.note { Text(note).font(.footnote).foregroundStyle(.white.opacity(0.7)) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+            .padding(.horizontal, 14).padding(.vertical, 7).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 17))
+            .accessibilityElement(children: .ignore).accessibilityLabel(words.spoken).accessibilityIdentifier("player.loading").allowsHitTesting(false)
     }
 }
 

@@ -170,31 +170,34 @@ struct TVAnimeWallView: View {
 
     private func cardButton(_ card: TVAnimeCard, @ViewBuilder label: () -> some View) -> some View {
         Button { open(card) } label: { label() }
+            .onPlayPauseCommand { play(card) }
             .focused($focused, equals: "tv.anime.card." + card.id)
             .accessibilityIdentifier("tv.anime.card." + card.id)
             .accessibilityLabel([card.title, card.ribbon, card.status].filter { !$0.isEmpty }.joined(separator: "，"))
             .id(card.id)
             // What the info bar names is offered here: the focus cannot leave the cards for the bar.
             .contextMenu {
-                if let next = card.next { Button(next) { open(card, next: true) } }
+                if let next = card.next { Button(next) { play(card) } }
                 TVWorkMarks(item: card.item, app: app, confirming: $confirming)
                 ForEach(card.links) { group in
                     // An entry that is no filter (a genre the library has no group for) is only shown.
                     ForEach(group.links.filter { !$0.id.isEmpty }) { link in
-                        Button("只看" + group.title + "：" + link.title) { wall.toggle(filter: link.id) }
+                        Button((wall.query.filters.contains(link.id) ? "不再只看" : "只看") + group.title + "：" + link.title) { wall.toggle(filter: link.id) }
                     }
                 }
             }
     }
 
-    /// next: the episode 「继续看」 names rather than the work, where the library can tell which.
-    private func open(_ card: TVAnimeCard, next: Bool = false) {
+    private func open(_ card: TVAnimeCard) {
         guard card.item != .null else { return }
         wall.opening(card.id)
-        Task {
-            let episode = next ? await wall.source.nextItem(for: card.id) : nil
-            await app.open(episode ?? card.item)
-        }
+        Task { await app.open(card.item) }
+    }
+    /// The film, or the episode 「继续看」 names, where the library can tell which; else the server does.
+    private func play(_ card: TVAnimeCard) {
+        guard card.item != .null else { return }
+        wall.opening(card.id)
+        Task { await app.playWork(await wall.source.nextItem(for: card.id) ?? card.item) }
     }
 }
 

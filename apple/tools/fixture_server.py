@@ -89,7 +89,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 for n in range(200):self.wfile.write(b'\0');self.wfile.flush();time.sleep(1)
             except (BrokenPipeError,ConnectionResetError):pass
             return
-        elif self.path.startswith(('/slowstart/slow.mp4','/slowstart/quick.mp4')):
+        elif self.path.startswith(('/slowstart/slow.mp4','/slowstart/quick.mp4','/slowstart/late.mp4')):
             data=args.media.read_bytes();mime='video/mp4'
         elif self.path.startswith('/settings/System/Info/Public'):
             data=json.dumps({'Id':'settings-fixture','Version':PAGE_VERSION}).encode();mime='application/json'
@@ -186,10 +186,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path.startswith('/slowstart/slow.mp4') and start==0 and end!=65535:
                 for n in range(95):self.wfile.write(data[n*8:n*8+8]);self.wfile.flush();time.sleep(1)
                 start=95*8
+            if self.path.startswith('/slowstart/late.mp4') and end!=65535:
+                # The first half comes at once and the rest at a sixth of the film's pace (it is 12 seconds long). The
+                # player asks for the start, for the table of contents at the end and for the film; a jump asks once more,
+                # and is answered after six seconds. (The film has one key frame: each jump reads it from the start.)
+                part=len(data)//2;step=max(1,len(data)//(12*6*10))
+                if start==0:Server.late=0
+                elif start>=len(data)-100000:Server.late=1
+                elif Server.late<2:
+                    Server.late=2
+                    if start<part:self.wfile.write(data[start:part]);self.wfile.flush();start=part
+                    while start+step<=end:self.wfile.write(data[start:start+step]);self.wfile.flush();start+=step;time.sleep(.1)
+                else:time.sleep(6)
             self.wfile.write(data[start:end+1])
         except (BrokenPipeError,ConnectionResetError):pass
     def log_message(self,*args):pass
 class Server(http.server.ThreadingHTTPServer):
+    late=0
     # HTTPServer.server_bind looks the host's name up (socket.getfqdn) before it
     # listens. On a Mac whose DNS is slow that took 35 s for 127.0.0.1, and the
     # first test of a run met no server: it waited at 正在连接… and failed.

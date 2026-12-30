@@ -49,6 +49,8 @@ private struct TVSeekKeys: UIViewRepresentable {
 private struct TVTimelineStyle: ButtonStyle {
     let share: Double
     let colour: Color
+    /// Shares of the line where a chapter, the opening or the ending begins.
+    var marks: [Double] = []
     @Environment(\.isFocused) private var focused
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { room in
@@ -56,6 +58,9 @@ private struct TVTimelineStyle: ButtonStyle {
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.24)).frame(height: height)
                 Capsule().fill(colour).frame(width: max(height, room.size.width * share), height: height)
+                ForEach(marks, id: \.self) { mark in
+                    Rectangle().fill(.black.opacity(0.7)).frame(width: 4, height: height).offset(x: room.size.width * mark - 2)
+                }
                 if focused { Circle().fill(.white).frame(width: 30, height: 30).offset(x: min(room.size.width - 30, max(0, room.size.width * share - 15))) }
             }
             .frame(maxHeight: .infinity)
@@ -67,6 +72,42 @@ private struct TVTimelineStyle: ButtonStyle {
 /// Something for the remote to stand on that draws nothing, not even its focus.
 private struct TVUnseenStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(0.001) }
+}
+
+/// Dark of its own on any picture; with the focus it has the theme colour around it.
+private struct TVNextCardStyle: ButtonStyle {
+    let colour: Color
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.padding(20)
+            .background(Color(red: 0.05, green: 0.06, blue: 0.08).opacity(0.94), in: RoundedRectangle(cornerRadius: 24))
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(focused ? colour : .white.opacity(0.14), lineWidth: focused ? 5 : 1) }
+            .scaleEffect(focused ? 1.03 : 1).animation(.easeOut(duration: 0.16), value: focused)
+    }
+}
+
+/// 下一集 near the end of an episode: one press plays it, Back sends it away.
+private struct TVNextCard: View {
+    let episode: JSONValue
+    let artwork: URL?
+    let seconds: Int?
+    let play: () -> Void
+    @Environment(\.tvAccent) private var accent
+    var body: some View {
+        Button(action: play) {
+            HStack(spacing: 24) {
+                TVArtwork(url: artwork, symbol: "play.tv").frame(width: 240, height: 135).clipped().clipShape(RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(seconds.map { "\($0) 秒后播放下一集" } ?? "下一集").font(.callout.bold()).foregroundStyle(accent.color).monospacedDigit()
+                    Text([TVMedia.episodeLabel(episode), TVMedia.title(episode)].compactMap { $0 }.joined(separator: " · ")).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    Text("确定键播放，返回键关闭").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }.frame(width: 680, alignment: .leading)
+        }
+        .buttonStyle(TVNextCardStyle(colour: accent.color)).focusEffectDisabled()
+        .accessibilityLabel("播放下一集，" + TVMedia.title(episode)).accessibilityIdentifier("tv.player.offer")
+    }
 }
 
 struct TVPlayerView: View {
@@ -82,27 +123,51 @@ struct TVPlayerView: View {
     @State private var showingMore = false
     /// 上报问题 was chosen in 更多, which closes first.
     @State private var reporting = false
+    /// 弹幕样子 was chosen in 弹幕, which closes first; then it lies over the film.
+    @State private var dressing = false
+    @State private var showingLook = false
     @State private var panelDismissedAt = Date.distantPast
     @FocusState private var focused: Bool
     @FocusState private var optionsFocused: Bool
     @FocusState private var introFocused: Bool
+    @FocusState private var offerFocused: Bool
     @FocusState private var startFocused: Bool
     @FocusState private var lineFocused: Bool
     /// The last press of left or right: the move SwiftUI makes of it is not a second one.
     @State private var pressedAt = Date.distantPast
+    /// The controls come up for a jump: the line has the focus as soon as it is there. Asked for before that, the focus goes to the first button.
+    @State private var toLine = false
     /// A key that began to seek, though the focus has moved since.
     @State private var seeking = false
     @Environment(\.accessibilityReduceMotion) private var still
-    private func reveal() { controlsVisible = true; interaction += 1 }
+    /// Nothing but the sign belongs on the black; the controls come after the first picture by themselves.
+    private func reveal() { guard player.curtain.stage == .film else { return }; controlsVisible = true; interaction += 1 }
+    private func closePanels() {
+        showingOptions = false; showingMore = false; showingDanmaku = false; showingEpisodes = false; showingSubtitles = false; showingLook = false; dressing = false
+    }
     private func leaveReport() { model.closeReport(); player.release() }
-    private var panelVisible: Bool { showingSubtitles || showingDanmaku || showingEpisodes || showingOptions || showingMore || reporting || model.report != nil }
+    private var panelVisible: Bool { showingSubtitles || showingDanmaku || showingEpisodes || showingOptions || showingMore || showingLook || dressing || reporting || model.report != nil }
     /// Left or right of the remote seeks unless the focus stands among the buttons.
     private func key(_ forward: Bool, _ down: Bool) {
         guard down else { if seeking { seeking = false; player.releaseSeek() }; return }
         guard !panelVisible, !player.advancing, !player.curtain.black, player.curtain.stage == .film, !controlsVisible || lineFocused else { return }
         pressedAt = Date(); seeking = true
         player.pressSeek(forward: forward)
+        showLine()
+    }
+    private func showLine() {
+        toLine = !controlsVisible
         reveal(); lineFocused = true
+    }
+    /// Controls that have just come up give the focus to their first button by themselves; the line is asked for until it has it.
+    private func holdLine() {
+        Task {
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard controlsVisible, !lineFocused else { return }
+                lineFocused = true
+            }
+        }
     }
     private var skipButton: some View {
         Button {
@@ -113,6 +178,10 @@ struct TVPlayerView: View {
         }
         .accessibilityIdentifier("tv.player.skipIntro")
         .focused($introFocused)
+    }
+    private func nextCard(_ card: NextOffer.Card, _ episode: JSONValue) -> some View {
+        TVNextCard(episode: episode, artwork: model.artworkURL(for: episode, purpose: .cover), seconds: card.seconds) { Task { await model.playNextEpisode() } }
+            .disabled(model.busy).focused($offerFocused)
     }
     private func time(_ value: Double) -> String {
         let s = value.isFinite ? Int(min(1_000_000_000, max(0, value))) : 0; return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
@@ -154,7 +223,7 @@ struct TVPlayerView: View {
             if let error = model.episodeError { Text(error).font(.callout).foregroundStyle(.yellow) }
             // The theme colour, as on iPhone and iPad; the controls stay white.
             Button { if player.seekTarget != nil { player.finishSeek() } else { player.togglePause() }; reveal() } label: { Color.clear }
-                .buttonStyle(TVTimelineStyle(share: min(1, max(0, (player.seekTarget ?? player.position) / max(player.duration, 1))), colour: accent.color)).focusEffectDisabled()
+                .buttonStyle(TVTimelineStyle(share: min(1, max(0, (player.seekTarget ?? player.position) / max(player.duration, 1))), colour: accent.color, marks: player.marks.map { $0 / player.duration })).focusEffectDisabled()
                 .focused($lineFocused).accessibilityLabel("播放进度，左右键快退快进").accessibilityIdentifier("tv.player.timeline")
             HStack(spacing: 24) {
                 Button { player.stepSeek(forward: false); reveal() } label: { Label("后退 10 秒", systemImage: "gobackward.10") }.accessibilityIdentifier("tv.player.back")
@@ -181,7 +250,7 @@ struct TVPlayerView: View {
                 DanmakuOverlay(repository: repository, player: player).ignoresSafeArea().allowsHitTesting(false)
             }
             StartCurtainView(move: player.curtain.move, still: still).ignoresSafeArea().allowsHitTesting(false)
-            WaitingSign(words: player.waiting, black: player.curtain.black, still: still)
+            WaitingSign(words: player.waiting, black: player.waiting?.starts == true, still: still)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
             if let message = player.message, !player.curtain.black {
                 Text(message).font(.callout).multilineTextAlignment(.center).lineLimit(3)
@@ -194,8 +263,20 @@ struct TVPlayerView: View {
             } else if player.curtain.stage != .film {
                 // Nothing but the sign on the black. The remote still needs something to stand on, for its Back.
                 Button("正在打开视频") {}.buttonStyle(TVUnseenStyle()).focused($startFocused).accessibilityHidden(true)
+            } else if showingLook {
+                HStack { Spacer(); TVDanmakuLook(player: player, settings: player.settings) }.padding(50)
             } else if controlsVisible {
-                controlBar.transition(.opacity)
+                VStack(alignment: .trailing, spacing: 24) {
+                    // Above the controls it waits to be gone to: nobody who seeks loses the focus to it.
+                    if let card = player.offer, let next = model.nextEpisode { nextCard(card, next).padding(.trailing, 50).focusSection() }
+                    controlBar.onAppear { if toLine { toLine = false; holdLine() } }
+                }.transition(.opacity)
+            } else if let card = player.offer, let next = model.nextEpisode {
+                HStack {
+                    Spacer()
+                    nextCard(card, next).onAppear { offerFocused = true }
+                }
+                .padding(50)
             } else if player.introOffered {
                 HStack {
                     Spacer()
@@ -214,10 +295,11 @@ struct TVPlayerView: View {
             if sideways, !controlsVisible || lineFocused {
                 // A swipe; a press has been heard already (`key`).
                 if !seeking, Date().timeIntervalSince(pressedAt) > 0.4 { player.stepSeek(forward: direction == .right); pressedAt = .distantPast }
-                reveal(); lineFocused = true
+                showLine()
             } else if !controlsVisible { reveal(); focused = true } else { reveal() }
         }
         .onExitCommand {
+            if showingLook { showingLook = false; panelDismissedAt = Date(); reveal(); focused = true; return }
             // A Menu event that dismissed a presented panel must not also
             // leave playback if SwiftUI forwards it during that transition.
             guard !panelVisible, Date().timeIntervalSince(panelDismissedAt) > 0.5 else { return }
@@ -225,6 +307,7 @@ struct TVPlayerView: View {
             // Back first takes a jump back that has not been made, then hides the controls; only a bare video leaves.
             if player.seekTarget != nil { seeking = false; player.cancelSeek(); return }
             if controlsVisible { controlsVisible = false; return }
+            if player.offer != nil { player.declineOffer(); return }
             player.stop()
         }
         // Pausing (remote, route loss or a room) shows the controls; they stay
@@ -232,13 +315,13 @@ struct TVPlayerView: View {
         .onChange(of: player.paused) { _, paused in if paused { reveal() } }
         .onChange(of: player.advancing) { _, advancing in
             if advancing {
-                showingOptions = false; showingMore = false; showingDanmaku = false; showingEpisodes = false; showingSubtitles = false
+                closePanels()
             } else if player.active { reveal(); focused = true }
         }
         .onChange(of: player.curtain.stage) { _, stage in
             // A panel over the film before would stay over the black.
             if stage == .black {
-                showingOptions = false; showingMore = false; showingDanmaku = false; showingEpisodes = false; showingSubtitles = false
+                closePanels()
                 controlsVisible = false; startFocused = true
             }
         }
@@ -246,6 +329,9 @@ struct TVPlayerView: View {
         .onChange(of: optionsFocused) { _, active in if active { reveal() } }
         .onChange(of: player.introOffered) { _, offered in
             if !offered && introFocused && controlsVisible && !panelVisible { focused = true }
+        }
+        .onChange(of: player.offer == nil) { _, gone in
+            if gone && offerFocused && controlsVisible && !panelVisible { focused = true }
         }
         // A new playback notice (settings, interpolation) shows with the controls.
         .onChange(of: player.notice) { _, notice in if notice != nil { reveal() } }
@@ -278,11 +364,15 @@ struct TVPlayerView: View {
         .fullScreenCover(isPresented: Binding(get: { model.report != nil && player.curtain.stage == .film }, set: { if !$0, player.curtain.stage == .film { leaveReport() } }), onDismiss: {
             panelDismissedAt = Date(); reveal(); focused = true
         }) { if let report = model.report { TVReportView(flow: report) { leaveReport() } } }
-        .fullScreenCover(isPresented: $showingDanmaku, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
-            if let repository = player.danmaku { TVDanmakuControls(repository: repository) }
+        .fullScreenCover(isPresented: $showingDanmaku, onDismiss: {
+            panelDismissedAt = Date()
+            guard dressing, player.active, !player.curtain.black else { dressing = false; reveal(); focused = true; return }
+            dressing = false; controlsVisible = false; showingLook = true
+        }) {
+            if let repository = player.danmaku { TVDanmakuControls(repository: repository) { dressing = true; showingDanmaku = false } }
         }
         .fullScreenCover(isPresented: $showingSubtitles, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
-            TVSubtitleControls(subtitles: player.subtitles)
+            TVSubtitleControls(player: player, subtitles: player.subtitles, settings: player.settings)
         }
         .fullScreenCover(isPresented: $showingEpisodes, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
             TVEpisodeControls(model: model)

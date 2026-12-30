@@ -105,6 +105,7 @@ final class TVDetailPageTests: XCTestCase {
         let app = launch(media: true)
         try focus("tv.library.fixture.series", in: app)
         try focus("tv.home.hero", in: app)
+        attach(app, "首页-看到哪一集")
         XCUIRemote.shared.press(.select, forDuration: 1.2)
         XCTAssertTrue(line("继续观看", in: app).waitForExistence(timeout: 5) && line("查看作品", in: app).exists, app.debugDescription)
         attach(app, "首页长按作品")
@@ -223,8 +224,30 @@ final class TVDetailPageTests: XCTestCase {
             expect("And every episode in it") {
                 ["tv.item.fixture.episode.1", "tv.item.fixture.episode.2"].allSatisfy { app.buttons[$0].label.contains("已看完") != watched }
             }
-            if !watched { XCTAssertFalse(app.buttons["tv.detail.nextUp"].exists, "Nothing is left to continue in the season") }
+            XCTAssertEqual(app.buttons["tv.detail.nextUp"].exists, watched, "Watched to its end, nothing is left to continue in the season")
+            XCTAssertEqual(app.buttons["tv.detail.replay"].exists, !watched, "It can be seen again")
+            if !watched { attach(app, "整季看完-重播") }
         }
+    }
+
+    /// 查看作品 on the page of an episode: here the series' page that lies below, and not a second one.
+    func testAnEpisodeLeadsToItsSeries() throws {
+        let app = launch()
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        try select("tv.item.fixture.episode.1", in: app)
+        try select("tv.detail.more", in: app)
+        let work = app.sheets.buttons["查看作品"].firstMatch
+        XCTAssertTrue(work.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "更多-查看作品")
+        for _ in 0..<6 where !work.hasFocus { XCUIRemote.shared.press(.up) }
+        XCTAssertTrue(work.hasFocus)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["tv.item.fixture.season"].waitForExistence(timeout: 5), app.debugDescription)
+        expect("The season it was reached from has the focus") { app.buttons["tv.item.fixture.season"].hasFocus }
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["tv.item.fixture.show"].waitForExistence(timeout: 5), "One way back, not two")
     }
 
     func testThemeColourOnTheDetailPage() throws {
