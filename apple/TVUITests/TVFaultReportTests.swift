@@ -80,8 +80,13 @@ final class TVFaultReportTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCUIRemote.shared.press(.menu); XCUIRemote.shared.press(.menu)
         let pause = app.buttons["tv.player.pause"]
+        keep("report-left")
         expect("The film is there again and runs", timeout: 10) { pause.exists && pause.label.contains("暂停") }
-        expect("What became of the report is said over the film", timeout: 8) { app.staticTexts["tv.notice"].exists && app.staticTexts["tv.notice"].label == "报错已提交。" }
+        expect("What became of the report is said over the film", timeout: 8) {
+            // The page under the film says it as well.
+            let notice = app.staticTexts["tv.notice"].firstMatch
+            return notice.exists && notice.label == "报错已提交。"
+        }
         keep("report-told-over-film")
     }
 

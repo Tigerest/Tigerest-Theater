@@ -94,6 +94,7 @@ struct TVPlayerView: View {
     @State private var seeking = false
     @Environment(\.accessibilityReduceMotion) private var still
     private func reveal() { controlsVisible = true; interaction += 1 }
+    private func leaveReport() { model.closeReport(); player.release() }
     private var panelVisible: Bool { showingSubtitles || showingDanmaku || showingEpisodes || showingOptions || showingMore || reporting || model.report != nil }
     /// Left or right of the remote seeks unless the focus stands among the buttons.
     private func key(_ forward: Bool, _ down: Bool) {
@@ -273,9 +274,10 @@ struct TVPlayerView: View {
             player.hold(); model.openReport(player.subject); reporting = false
         }) { TVMorePanel(player: player) { reporting = true; showingMore = false } }
         // Over the film while that is there; when it ends meanwhile the page goes on outside (TVRootContainer).
-        .fullScreenCover(isPresented: Binding(get: { model.report != nil && player.curtain.stage == .film }, set: { _ in }), onDismiss: {
+        // Back pressed while the page changes over reaches nobody in it, and the system takes the page away by itself.
+        .fullScreenCover(isPresented: Binding(get: { model.report != nil && player.curtain.stage == .film }, set: { if !$0, player.curtain.stage == .film { leaveReport() } }), onDismiss: {
             panelDismissedAt = Date(); reveal(); focused = true
-        }) { if let report = model.report { TVReportView(flow: report) { model.closeReport(); player.release() } } }
+        }) { if let report = model.report { TVReportView(flow: report) { leaveReport() } } }
         .fullScreenCover(isPresented: $showingDanmaku, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
             if let repository = player.danmaku { TVDanmakuControls(repository: repository) }
         }

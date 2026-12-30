@@ -28,7 +28,7 @@ private struct TVRootContainer: View {
                 } else { Button("明白") { player.dismissError() } }
             } message: { Text(player.error ?? "") }
             // A report whose film has ended, or that begins after it: never over a player that is gone.
-            .fullScreenCover(isPresented: Binding(get: { model.report != nil && !player.curtain.shown }, set: { _ in })) {
+            .fullScreenCover(isPresented: Binding(get: { model.report != nil && !player.curtain.shown }, set: { if !$0, !player.curtain.shown { model.closeReport() } })) {
                 if let report = model.report { TVReportView(flow: report) { model.closeReport() }.environment(\.tvAccent, TVAccent(model.accent)) }
             }
             .onChange(of: scenePhase) { _, phase in if phase == .background { model.suspend(); player.stop() } }

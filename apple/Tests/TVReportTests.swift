@@ -42,8 +42,31 @@ import XCTest
         XCTAssertEqual(flow.page, .check, "The same page says what became of it")
         let count = await service.sent.count
         XCTAssertEqual(count, 1)
-        flow.close()
+        flow.reading = 0; flow.close()
         XCTAssertEqual(said, [], "It was said on its page")
+    }
+
+    func testWhatCameOnlyJustBeforeLeavingIsSaidOnceMore() async throws {
+        let service = Service()
+        func sent(down: Bool = false, _ until: (TVReport) -> Bool) async throws -> TVReport {
+            said = []
+            let flow = flow(service, FaultSubject(item: film)); flow.reading = 60
+            try await eventually { flow.possible == true }
+            await service.set(down: down)
+            flow.choose(.playback, "画面卡顿、掉帧"); flow.send()
+            try await eventually { until(flow) }
+            return flow
+        }
+        let left = try await sent { $0.report?.log == .sent }
+        left.close(); left.close()
+        XCTAssertEqual(said, ["报错已提交。"])
+        let back = try await sent { $0.report?.log == .sent }
+        XCTAssertTrue(back.back()); back.close()
+        XCTAssertEqual(said, ["报错已提交。"])
+        let failed = try await sent(down: true) { $0.report?.problem != nil }
+        try await Task.sleep(for: .milliseconds(20))
+        failed.close()
+        XCTAssertEqual(said, ["刚才的报错没有提交成功，请从「上报问题」再报一次。"])
     }
 
     func testWhoeverLeavesIsToldWhatBecameOfIt() async throws {

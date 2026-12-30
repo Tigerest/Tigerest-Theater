@@ -59,6 +59,8 @@ final class TVDetailPageTests: XCTestCase {
     func testVersionsWorksLikeItAndTheMenusOfALongPress() throws {
         let app = launch(extra: ["--tv-fixture-long-library"])
         try select("tv.library.fixture.movies", in: app)
+        // By name it is the last of 201.
+        try select("tv.wall.preset.recent", in: app)
         try select("tv.item.fixture.movie", in: app)
         try select("tv.detail.version", in: app)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '✓ 影院版'")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
@@ -114,6 +116,7 @@ final class TVDetailPageTests: XCTestCase {
         expect("Back is the home", timeout: 8) { app.buttons["tv.home.hero"].exists && !app.buttons["tv.player.pause"].exists }
 
         // The entry that gathers works can be changed over where it stands.
+        for _ in 0..<4 where !app.buttons["tv.library.fixture.series"].hasFocus { XCUIRemote.shared.press(.left) }
         try focus("tv.library.tigerest-continue", in: app)
         XCUIRemote.shared.press(.select, forDuration: 1.2)
         let favorites = line("显示收藏", in: app)
@@ -360,7 +363,9 @@ final class TVDetailPageTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing button: \(identifier)")
         for _ in 0..<30 {
             if target.hasFocus { return }
-            guard let current = app.buttons.allElementsBoundByIndex.first(where: { $0.hasFocus }) else {
+            // Where no button has the focus the search field of a wall does.
+            let current = app.buttons.allElementsBoundByIndex.first(where: { $0.hasFocus }) ?? app.textFields.firstMatch
+            guard current.exists else {
                 XCUIRemote.shared.press(.down)
                 continue
             }

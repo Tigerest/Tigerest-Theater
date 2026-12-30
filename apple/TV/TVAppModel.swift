@@ -1971,7 +1971,7 @@ private enum TVFixtures {
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
         "ProductionYear": .number(2026), "RunTimeTicks": .number(6_600.0 * 10_000_000),
         "Overview": .string("隔离测试内容：检验遥控器焦点、影片详情和返回导航。此内容未连接真实媒体服务器。"),
-    ].merging(long ? ["MediaSources": .array([version("影院版", width: 1920, height: 1080), version("导演剪辑版", width: 3840, height: 2160)])] : [:]) { $1 },
+    ].merging(long ? ["DateCreated": .string("2026-12-30T00:00:00Z"), "MediaSources": .array([version("影院版", width: 1920, height: 1080), version("导演剪辑版", width: 3840, height: 2160)])] : [:]) { $1 },
         uniquingKeysWith: { _, new in new }))
     private static func version(_ name: String, width: Double, height: Double) -> JSONValue {
         .object(["Id": .string("fixture.source.\(Int(width))"), "Name": .string(name), "Container": .string("mkv"), "Bitrate": .number(width * 6_000), "Size": .number(width * 5_000_000),

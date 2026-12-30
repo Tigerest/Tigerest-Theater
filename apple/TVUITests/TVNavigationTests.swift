@@ -553,8 +553,9 @@ final class TVNavigationTests: XCTestCase {
             if target.hasFocus {
                 return
             }
-            let current = app.buttons.allElementsBoundByIndex.first { $0.hasFocus }
-            guard let current else {
+            // Where no button has the focus the search field of a wall does.
+            let current = app.buttons.allElementsBoundByIndex.first { $0.hasFocus } ?? app.textFields.firstMatch
+            guard current.exists else {
                 XCUIRemote.shared.press(.down)
                 continue
             }

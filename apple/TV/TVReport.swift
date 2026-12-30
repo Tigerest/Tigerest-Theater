@@ -34,6 +34,9 @@ import Foundation
     private var closed = false
     /// Its own page has shown that the report went out.
     private var seen = false
+    /// Since when that page shows what became of it. Whoever leaves within `reading` seconds has not read it.
+    private var shownAt: Date?
+    var reading: TimeInterval = 1
     private var watching: AnyCancellable?
     private var asking: Task<Void, Never>?
     var page: Page { pages.last ?? .kinds }
@@ -48,7 +51,7 @@ import Foundation
         if page == .works { readRecent() }
     }
     private func follow(_ next: FaultReport) {
-        report = next; seen = false
+        report = next; seen = false; shownAt = nil
         // Published says so before the change: looked at once it is made.
         watching = next.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }
         // Holds on to this until it is settled: the viewer who has left the page by then is told all the same.
@@ -56,12 +59,17 @@ import Foundation
             guard let next else { return }
             let here = report === next
             // That it was sent is said once, here or on its page.
-            if !(here && visible), !(here && seen && next.problem == nil) { say(outcome) }
+            if here && visible { if shownAt == nil || next.problem != nil { shownAt = Date() } } else if !(here && seen && next.problem == nil) { say(outcome) }
             if closed || !here { next.settled = nil }
         }
     }
     private var visible: Bool { !closed && page == .check }
-    private func look() { if visible, report?.stage == .sent { seen = true }; objectWillChange.send() }
+    private func look() { if visible, report?.stage == .sent { seen = true; if shownAt == nil { shownAt = Date() } }; objectWillChange.send() }
+    /// Its page goes away. What came only just before is said once more, or once it is known altogether.
+    private func turnAway() {
+        guard visible, let shownAt, Date().timeIntervalSince(shownAt) < reading else { return }
+        if let outcome = report?.outcome { say(outcome) } else { seen = false }
+    }
 
     func ask() {
         guard let service else { possible = false; return }
@@ -84,10 +92,10 @@ import Foundation
 
     func open(_ page: Page) { if self.page != page { pages.append(page) } }
     /// Back by one page; false on the first one, which is left altogether.
-    func back() -> Bool { guard pages.count > 1 else { return false }; pages.removeLast(); return true }
+    func back() -> Bool { guard pages.count > 1 else { return false }; turnAway(); pages.removeLast(); return true }
     /// The page is left; what is on its way goes on to its end.
     func close() {
-        closed = true
+        turnAway(); closed = true
         // Nothing is on its way: nobody has to be told any more.
         if let report, report.stage == .writing || report.outcome != nil { report.settled = nil }
     }
@@ -105,7 +113,7 @@ import Foundation
     func chooseOwn() { writing?.choose(.other, ""); open(.check); open(.words) }
     func send() {
         guard let report else { return }
-        if report.ready { report.send() } else { open(.words) }
+        if report.ready { seen = false; shownAt = nil; report.send() } else { open(.words) }
     }
 
     func readOwn() {

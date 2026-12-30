@@ -132,7 +132,7 @@ struct TVQualitySettings: View {
         .fullScreenCover(item: $choosing) { definition in TVSettingChoices(definition: definition, settings: settings).environment(\.tvAccent, accent) }
         .fullScreenCover(isPresented: $choosingAccent) { TVAccentChoices(model: model) }
         .fullScreenCover(isPresented: $showingLog) { TVLogView { model.logSnapshot()["logText"].string ?? "现在没有可用的日志。" } }
-        .fullScreenCover(item: $report) { flow in TVReportView(flow: flow) { flow.close(); report = nil }.environment(\.tvAccent, accent) }
+        .fullScreenCover(item: Binding(get: { report }, set: { next in if next == nil { report?.close() }; report = next })) { flow in TVReportView(flow: flow) { flow.close(); report = nil }.environment(\.tvAccent, accent) }
         .overlay(alignment: .bottom) { TVNotice(text: model.notice) }
         .environment(\.tvAccent, accent)
     }

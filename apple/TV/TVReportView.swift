@@ -46,9 +46,9 @@ struct TVReportView: View {
     private func settle() {
         let target: String
         switch flow.page {
-        case .works: target = flow.recentProblem != nil ? "reload" : "general"
+        case .works: target = flow.recentProblem != nil ? "reload" : flow.recent == nil ? "busy" : "general"
         case .kinds: target = FaultKind.playback.rawValue + "0"
-        case .check: target = flow.report?.needsLogin == true || flow.report?.stage != .sent ? "send" : flow.report?.log == .failed ? "retry" : "done"
+        case .check: target = flow.report?.stage == .sending ? "busy" : flow.report?.needsLogin == true || flow.report?.stage != .sent ? "send" : flow.report?.log == .failed ? "retry" : "done"
         case .words: target = "field"
         case .log: target = "log0"
         case .own: target = flow.own.isEmpty ? (flow.ownProblem == nil ? "leave" : "again") : "own0"
@@ -94,7 +94,7 @@ struct TVReportView: View {
                 }
                 text("别的作品：播放它，按下遥控器显示播放控制，选「更多」里的「上报问题」。", quiet: true)
             } else { text("媒体库里还没有作品，暂时不能上报。"); button("general", "返回", action: back) }
-        } else { busy("正在读取最近看过的作品…") }
+        } else { waiting("正在读取最近看过的作品…") }
     }
 
     @ViewBuilder private var kinds: some View {
@@ -110,7 +110,7 @@ struct TVReportView: View {
     @ViewBuilder private var check: some View {
         if let report = flow.report {
             switch report.stage {
-            case .sending: busy("正在提交…")
+            case .sending: waiting("正在提交…")
             case .sent: sent(report)
             case .writing:
                 head("将发送给服务器的管理员")
@@ -184,6 +184,8 @@ struct TVReportView: View {
         Text(text).foregroundStyle(warning ? AnyShapeStyle(.yellow) : quiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14)
     }
     private func busy(_ text: String) -> some View { HStack(spacing: 18) { ProgressView(); Text(text).foregroundStyle(.secondary) }.padding(.horizontal, 14) }
+    /// All there is on the page: the focus stays on it, for Back reaches a page only through what has the focus in it.
+    private func waiting(_ text: String) -> some View { busy(text).focusable().focused($focused, equals: "busy") }
     private func button(_ id: String, _ title: String, note: String? = nil, value: String? = nil, mark: Bool? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 20) {
