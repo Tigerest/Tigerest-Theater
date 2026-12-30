@@ -27,7 +27,7 @@ class StartSign(context: Context, private val line: TextView, private val note: 
         orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
         addView(dots, LayoutParams(size, size)); addView(words, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         for (view in listOf(line, note)) { view.gravity = Gravity.CENTER; words.addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = gap }) }
-        note.visibility = GONE
+        note.visibility = GONE; note.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
     override fun hasOverlappingRendering() = false
     /** The dots and the line stay where they are when the note comes below them. */
@@ -39,6 +39,7 @@ class StartSign(context: Context, private val line: TextView, private val note: 
         if (note.text.toString() != more.orEmpty()) note.text = more.orEmpty()
         val shown = if (more.isNullOrEmpty()) GONE else VISIBLE; if (note.visibility != shown) note.visibility = shown
     }
+    fun words() = listOf(line, note).filter { it.visibility == VISIBLE && it.text.isNotEmpty() }.joinToString("\n") { it.text }
     /** Comes with the black, the dots by themselves; without [moves] they stand still. */
     fun appear(moves: Boolean) {
         animate().cancel(); alpha = 1f; visibility = VISIBLE; ring.reset(); words.animate().cancel()

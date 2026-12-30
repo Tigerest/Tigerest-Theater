@@ -54,7 +54,13 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
         if(onUi) activity.runOnUiThread(operation) else executor.execute(operation)
     }
     private fun call(component: String, method: String, args: JSONArray, fromAssets: Boolean): Any? = when(component) {
-        "player" -> player.dispatch(method,args)
+        "player" -> when {
+            method == "expectPlayback" -> { activity.expectPlayback(args.getBoolean(0)); true }
+            // Whoever has gone back while the server was asked does not want the film any more. The page hears of it as of any stop.
+            method == "load" && PlaybackContract.isVideo(args.optJSONObject(2)?.optString("type","video") ?: "video") && !activity.filmLoads() ->
+                player.dispatch(method,args.apply { optJSONObject(1)?.put("autoplay",false) }).also { player.dispatch("stop",JSONArray(),"viewer, before the film was there") }
+            else -> player.dispatch(method,args)
+        }
         "settings" -> when(method) {
             "setValue" -> settings.setFromPage(args.getString(0),args.getString(1),args.get(2),fromAssets)
             "resetToDefault" -> settings.reset(args.getString(0))
@@ -100,8 +106,8 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
         "window" -> when(method) {
             "isFullScreen" -> activity.fullscreen
             "setFullScreen" -> { activity.runOnUiThread { activity.setFullscreen(args.getBoolean(0)) }; true }
-            "requestPlaybackFullScreen" -> { activity.runOnUiThread { activity.setFullscreen(true) }; true }
-            "beginPlaybackSession", "endPlaybackSession" -> { activity.runOnUiThread { if(method == "beginPlaybackSession") activity.beginPlaybackSession() else activity.endPlaybackSession() }; true }
+            "requestPlaybackFullScreen" -> { activity.runOnUiThread { activity.requestFullscreen() }; true }
+            "beginPlaybackSession", "endPlaybackSession" -> { activity.runOnUiThread { if(method == "beginPlaybackSession") activity.beginPlaybackSession() else activity.pageEndsSession() }; true }
             "setCursorVisibility" -> true // Android keeps a pointer visible when a pointer device is present.
             else -> throw IllegalArgumentException("窗口操作无效")
         }

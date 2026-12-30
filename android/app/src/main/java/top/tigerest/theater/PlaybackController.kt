@@ -75,7 +75,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     // Most jumps have their picture sooner; "loading" is for the others.
     private val slowSeek = Runnable { state.seeking(state.generation,true) }
     // A stream may refuse the jump to the place it was left at, and nothing says so: then what it shows is the picture.
-    private val startRefused = Runnable { state.startJump(state.generation,false); state.ready(state.generation) }
+    private val startRefused = Runnable { state.startJump(state.generation,false); if(state.ready(state.generation)) opened() }
     // How fast the film comes. Kept as mpv tells it: asking mpv while it opens the decoder holds up the drawing of the page.
     private val loadSpeed = LoadSpeed()
     /** "3.2 MB/s" for the sign before the first picture; null while nothing sure is known. */
@@ -112,6 +112,12 @@ class PlaybackController(private val context: Context, private val settings: Set
     var smallWindowChanged: () -> Unit = {}
     /** The last video stopped before its end: the page plays nothing after it. */
     var endedEarly = false; private set
+    /** The last one was played to its end, and nothing has come after it yet. */
+    var finished = false; private set
+    /** The file is open; what is waited for now is its first picture. */
+    val fileOpen get() = state.active && loadedGeneration == state.generation
+    /** The first picture is there, or the first sound of a film without one. */
+    var opened: () -> Unit = {}
     private var videoAspect = 0.0
     private var aspectOverride = ""
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -346,7 +352,7 @@ class PlaybackController(private val context: Context, private val settings: Set
                 video = PlaybackContract.isVideo(metadata.optString("type","video"))
                 val hdr = video && metadata.optString("dynamicRange") == "hdr" && settings.string("video","hardwareDecoding") != "disabled" && displayHdr()
                 if (hdr != hdrOutput) setOutput(hdr)
-                rangeReported = false; endedEarly = false; loadSpeed.begin(SystemClock.elapsedRealtime()); main.removeCallbacks(startRefused)
+                rangeReported = false; endedEarly = false; finished = false; loadSpeed.begin(SystemClock.elapsedRealtime()); main.removeCallbacks(startRefused)
                 main.post { subtitleText("") }
                 DiagnosticsLog.app.record("info","Player output ${videoOutput()}")
                 DiagnosticsLog.app.record("info","Player load requested video=$video")
@@ -370,7 +376,7 @@ class PlaybackController(private val context: Context, private val settings: Set
                 if(!surfaceGate.load(generation,url,video)) MPVLib.command(arrayOf("stop"))
                 return true
             }
-            "stop" -> { if(state.active) recordEnd("info","stop requested by $source"); endTemporarySpeed(); resetItem(); surfaceGate.cancel(); val generation = state.generation; val active = state.end(generation); MPVLib.command(arrayOf("stop")); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false; main.post { if(!state.active && generation == state.generation) visible(false) }; emit("windowVisible",false); if(active){emit("canceled");emit("stopped")}; updateMediaSession(); return true }
+            "stop" -> { finished = false; if(state.active) recordEnd("info","stop requested by $source"); endTemporarySpeed(); resetItem(); surfaceGate.cancel(); val generation = state.generation; val active = state.end(generation); MPVLib.command(arrayOf("stop")); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false; main.post { if(!state.active && generation == state.generation) visible(false) }; emit("windowVisible",false); if(active){emit("canceled");emit("stopped")}; updateMediaSession(); return true }
             "pause" -> { endTemporarySpeed();pauseIntent++;sound.settled();setPaused(true) }
             "play" -> if(!state.active || takeSound()) { noSoundSaid = false; sound.settled(); setPaused(false) } else {
                 // "room": 一起看 asks, and asks again for as long as a call lasts. That is said once.
@@ -484,7 +490,7 @@ class PlaybackController(private val context: Context, private val settings: Set
         val cutShort = PlaybackContract.cutShortNotice(video,positionSeconds(),if(durationMs > 0) durationMs/1000.0 else null)
         endTemporarySpeed(); resetItem()
         MPVLib.command(arrayOf("stop")); sound.settled(); audioManager.abandonAudioFocusRequest(focus); mediaSession.isActive = false
-        endedEarly = cutShort != null
+        endedEarly = cutShort != null; finished = cutShort == null
         visible(false); emit("windowVisible",false)
         // After "finished" the page plays the next episode. A video cut short ends as one its viewer closed: the page
         // reports the place it stopped at, and nothing follows.
@@ -505,7 +511,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             MPVLib.MpvEvent.MPV_EVENT_START_FILE -> setSeeking(false)
             MPVLib.MpvEvent.MPV_EVENT_SEEK -> if(generation == state.generation && state.active) { state.startJump(generation,false); setSeeking(true) }
             MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                if(!state.ready(generation) && generation == state.generation && state.active) { main.removeCallbacks(startRefused); main.postDelayed(startRefused,START_REFUSED_MS) }
+                if(state.ready(generation)) opened() else if(generation == state.generation && state.active) { main.removeCallbacks(startRefused); main.postDelayed(startRefused,START_REFUSED_MS) }
                 setSeeking(false)
                 if(generation == state.generation && state.active) { applyAspect(); main.removeCallbacks(introSeekTimeout); introDecision { introSkip.restarted(loadedPosition()) } }
             }
