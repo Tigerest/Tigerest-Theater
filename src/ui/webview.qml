@@ -946,7 +946,7 @@ Window
     anchors.fill: parent
     anchors.topMargin: mainWindow.chromeHeight
     z: 250
-    onLeft: mainWindow.leaveStart()
+    onLeave: mainWindow.leaveStart()
   }
 
   Rectangle

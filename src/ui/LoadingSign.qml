@@ -10,7 +10,7 @@ Item
   // Whether Esc ends the wait.
   property bool leavable: false
   readonly property bool shown: title !== ""
-  signal left()
+  signal leave()
 
   // What is told stays readable while the card goes.
   property string shownTitle: ""
@@ -88,6 +88,6 @@ Item
     anchors.fill: parent
     enabled: sign.leavable && sign.shown
     acceptedButtons: Qt.BackButton
-    onClicked: sign.left()
+    onClicked: sign.leave()
   }
 }
