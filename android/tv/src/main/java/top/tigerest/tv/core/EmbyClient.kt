@@ -15,6 +15,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
+import top.tigerest.theater.trustingNoSilence
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -282,7 +284,7 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
         private val TEXT_SUBTITLES = setOf("srt", "subrip", "ass", "ssa", "smi", "sami", "vtt", "webvtt", "mov_text", "text")
         /** One pool of connections for the whole app. No redirects: one would carry our headers to wherever the answer points. */
         val shared: OkHttpClient by lazy {
-            OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+            OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).trustingNoSilence()
                 // Five at a time and in line would make a page wait behind the long lists that are read for the search and the wall.
                 .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 }).build()
         }
@@ -361,8 +363,10 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
                         }
                     }
                 }
-            } catch (error: SSLException) { throw ServerException("没有建立安全连接，服务器的证书可能无效", cause = error) }
-            catch (error: IOException) { coroutineContext.ensureActive(); throw ServerException("无法连接服务器，请检查地址和网络后重试", cause = error) }
+            } catch (error: IOException) {
+                coroutineContext.ensureActive()
+                throw ServerException(if (error is SSLException && !Repeats.unanswered(error)) "没有建立安全连接，服务器的证书可能无效" else Repeats.NO_ANSWER, cause = error)
+            }
         }
         /** Cancelling the coroutine cancels the request. */
         suspend fun Call.await(): Response = suspendCancellableCoroutine { waiting ->

@@ -1,5 +1,6 @@
 package top.tigerest.theater
 
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -10,6 +11,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class ServerCheckTest {
     private fun <T> serve(vararg responses: MockResponse,use: (MockWebServer,String) -> T): T = MockWebServer().use { server ->
@@ -57,5 +59,42 @@ class ServerCheckTest {
         serve(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) { _,address -> assertTrue("a slow server is there",ServerCheck.reaches(address,2000)) }
         assertTrue("and is not waited for",System.nanoTime()-began < 5_000_000_000)
         serve(MockResponse().setResponseCode(500)) { _,address -> assertTrue(ServerCheck.reaches(address,2000)); assertTrue(ServerCheck.reaches(address.replace("http:","https:"),2000)) }
+    }
+    @Test fun askedAgainOnlyWhereNobodyAnswered() {
+        fun problem(work: () -> Unit) = assertThrows(IllegalArgumentException::class.java) { work() }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)); server.enqueue(MockResponse().setBody("{\"Id\":\"a\"}")); server.start()
+            val address = "http://127.0.0.1:${server.port}/"; val began = System.nanoTime()
+            assertEquals(address,ServerCheck.find(address)); assertEquals(2,server.requestCount); assertTrue("three seconds after the first",System.nanoTime()-began in 2_900_000_000..5_000_000_000)
+        }
+        serve(MockResponse().setResponseCode(502),MockResponse().setBody("{\"Id\":\"a\"}")) { server,address -> assertFalse(Repeats.unanswered(problem { ServerCheck.find(address) })); assertEquals(1,server.requestCount) }
+        MockWebServer().use { server ->
+            repeat(2) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }; server.start()
+            assertTrue(Repeats.unanswered(problem { ServerCheck.find("http://127.0.0.1:${server.port}/") { false } })); assertEquals("nobody waits any more",1,server.requestCount)
+        }
+    }
+    /** Gone without a word: the connection of the last question looks as good as ever. */
+    @Test fun aKeptConnectionIsNoAnswer() {
+        ServerSocket(0,50,InetAddress.getByName("127.0.0.1")).use { socket ->
+            val guests = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+            thread(isDaemon = true) { runCatching { while(true) socket.accept().let { guest -> guests += guest; thread(isDaemon = true) { runCatching {
+                val input = guest.getInputStream().bufferedReader()
+                while(input.readLine() != null) { while(!input.readLine().isNullOrEmpty()) { }; guest.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{\"Id\":\"a\"}".toByteArray()) }
+            } } } } }
+            val address = "http://127.0.0.1:${socket.localPort}/"
+            assertEquals(address,ServerCheck.address(address)); ServerCheck.address(address); assertEquals("one connection, kept",1,guests.size)
+            socket.close(); assertFalse("the kept one is not taken for the server",ServerCheck.reaches(address,1000)); assertFalse(runBlocking { ServerCheck.answers(address,1000) })
+            guests.forEach { it.close() }
+        }
+    }
+    @Test fun anyWordFromTheServerIsAnAnswer() = runBlocking {
+        for(code in listOf(200,302,404,502)) serve(MockResponse().setResponseCode(code)) { server,address -> assertTrue("$code",runBlocking { ServerCheck.answers(address,2000) }); assertEquals("/emby/System/Info/Public",server.takeRequest().path) }
+        // Whoever talks in the clear where the connection should be secured, and whoever hangs up there: a tunnel without its server.
+        for(speaks in listOf(true,false)) ServerSocket(0,50,InetAddress.getByName("127.0.0.1")).use { socket ->
+            thread(isDaemon = true) { runCatching { while(true) socket.accept().use { guest -> guest.getInputStream().read(ByteArray(4096)); if(speaks) guest.getOutputStream().write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n".toByteArray()) } } }
+            assertEquals(speaks,ServerCheck.answers("https://127.0.0.1:${socket.localPort}/",2000))
+        }
+        serve(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) { _,address -> val began = System.nanoTime(); assertFalse("silence is none",runBlocking { ServerCheck.answers(address,500) }); assertTrue(System.nanoTime()-began < 2_000_000_000) }
+        assertTrue(ServerCheck.online("http://127.0.0.1:8096/")); assertTrue(ServerCheck.online("http://localhost/"))
     }
 }
