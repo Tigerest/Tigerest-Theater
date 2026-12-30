@@ -75,7 +75,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     // Most jumps have their picture sooner; "loading" is for the others.
     private val slowSeek = Runnable { state.seeking(state.generation,true) }
     // A stream may refuse the jump to the place it was left at, and nothing says so: then what it shows is the picture.
-    private val startRefused = Runnable { if(state.startRefused()) opened() }
+    private val startRefused = Runnable { if(state.startRefused()) started() }
     // How fast the film comes. Kept as mpv tells it: asking mpv while it opens the decoder holds up the drawing of the page.
     private val loadSpeed = LoadSpeed()
     /** "3.2 MB/s" for the sign before the first picture; null while nothing sure is known. */
@@ -120,6 +120,14 @@ class PlaybackController(private val context: Context, private val settings: Set
     fun dry() = (MPVLib.getPropertyDouble("demuxer-cache-duration") ?: 0.0) < 1
     /** The first picture is there, or the first sound of a film without one. */
     var opened: () -> Unit = {}
+    /** The film last looked at for its picture. */
+    private var lookedAt = 0L
+    private fun started() {
+        opened()
+        if(!video || lookedAt == state.generation) return
+        lookedAt = state.generation
+        PlaybackContract.noPictureNotice(tracks())?.let { DiagnosticsLog.app.record("warning","No picture: $it"); notice(it,8000) }
+    }
     private var videoAspect = 0.0
     private var aspectOverride = ""
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -513,7 +521,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             MPVLib.MpvEvent.MPV_EVENT_START_FILE -> setSeeking(false)
             MPVLib.MpvEvent.MPV_EVENT_SEEK -> if(generation == state.generation && state.active) { state.startJump(generation,false); setSeeking(true) }
             MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                if(state.ready(generation)) opened() else if(generation == state.generation && state.active) { main.removeCallbacks(startRefused); main.postDelayed(startRefused,START_REFUSED_MS) }
+                if(state.ready(generation)) started() else if(generation == state.generation && state.active) { main.removeCallbacks(startRefused); main.postDelayed(startRefused,START_REFUSED_MS) }
                 setSeeking(false)
                 if(generation == state.generation && state.active) { applyAspect(); main.removeCallbacks(introSeekTimeout); introDecision { introSkip.restarted(loadedPosition()) } }
             }

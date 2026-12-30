@@ -103,6 +103,17 @@ class PlaybackContractTest {
    PlaybackContract.cutShortNotice(true,812.0,null),PlaybackContract.cutShortNotice(true,812.0,0.0),PlaybackContract.cutShortNotice(false,10.0,240.0),
    PlaybackContract.cutShortNotice(true,null,1420.0),PlaybackContract.cutShortNotice(true,Double.NaN,1420.0))) assertNull(quiet)
  }
+ @Test fun aFilmWithoutAPictureSaysSo() {
+  fun tracks(vararg list: String) = JSONArray(list.map { JSONObject(it) })
+  val sound = "{type:'audio',id:1,selected:true}"
+  assertNull(PlaybackContract.noPictureNotice(tracks("{type:'video',id:1,selected:true}",sound)))
+  assertEquals("这个视频只有声音，没有画面",PlaybackContract.noPictureNotice(tracks(sound,"{type:'sub',id:1}")))
+  // mpv lets go of a track its decoder cannot open. A cover is no picture of the film, but one that is shown is not black.
+  assertEquals("这台设备放不出这个视频的画面，现在只有声音",PlaybackContract.noPictureNotice(tracks("{type:'video',id:1,selected:false}",sound)))
+  assertEquals("这个视频只有声音，没有画面",PlaybackContract.noPictureNotice(tracks("{type:'video',id:1,albumart:true,selected:false}",sound)))
+  assertNull(PlaybackContract.noPictureNotice(tracks("{type:'video',id:1,albumart:true,selected:true}",sound)))
+  assertNull("mpv did not answer",PlaybackContract.noPictureNotice(JSONArray()))
+ }
  @Test fun aHeadsetMayPlayPauseAndToggle() {
   // A key that sends only one of these is dropped by the system when the session does not list it.
   for(action in listOf(SystemPlayback.ACTION_PLAY,SystemPlayback.ACTION_PAUSE,SystemPlayback.ACTION_PLAY_PAUSE,SystemPlayback.ACTION_SEEK_TO,SystemPlayback.ACTION_STOP))

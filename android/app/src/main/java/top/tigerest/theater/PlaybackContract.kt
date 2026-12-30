@@ -126,6 +126,16 @@ object PlaybackContract {
         return "视频提前结束了，还剩约 ${Math.round(left/60).coerceAtLeast(1)} 分钟。可能是网络或服务器中断，重新打开可以接着看"
     }
     private const val CUT_SHORT_SECONDS = 60.0
+    /** What to say of a film that runs without a picture, whose screen is black from here on; null when it has one. [tracks]: mpv's track-list. */
+    fun noPictureNotice(tracks: JSONArray): String? {
+        if(tracks.length() == 0) return null
+        val pictures = (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it) }.filter { it.optString("type") == "video" }
+        return when {
+            pictures.any { it.optBoolean("selected") } -> null
+            pictures.any { !it.optBoolean("albumart") } -> "这台设备放不出这个视频的画面，现在只有声音"
+            else -> "这个视频只有声音，没有画面"
+        }
+    }
     /** What headsets, cars and watches may send. A key that only pauses or only plays needs its own action beside the toggle. */
     const val SESSION_ACTIONS = android.media.session.PlaybackState.ACTION_PLAY or android.media.session.PlaybackState.ACTION_PAUSE or
         android.media.session.PlaybackState.ACTION_PLAY_PAUSE or android.media.session.PlaybackState.ACTION_SEEK_TO or android.media.session.PlaybackState.ACTION_STOP
