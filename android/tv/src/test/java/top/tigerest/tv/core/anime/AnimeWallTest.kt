@@ -227,6 +227,14 @@ class AnimeWallTest {
         val kept = wall(); after(kept) { show(index()) }; after(kept) { show(null, "服务器没有回答") }; assertEquals(AnimeWallLoad.Ready, kept.load.value); assertEquals(3, kept.arrangement.value.cards.size)
     }
 
+    @Test fun `a server that does not answer is left to the page, and asked by nobody else`() = runTest {
+        val world = TestWorld(this); val shelf = world.shelf(); world.emby.gone = true
+        val wall = AnimeWall("番剧", AnimeLibraryKind.SERIES, WallChoice(), backgroundScope, { shelf }, { null }, AnimeArranger.PLAIN, { _, _ -> null }, compute = world.lane)
+        shelf.start(); runCurrent(); assertEquals(AnimeWallLoad.Failed("连不上服务器", unanswered = true), wall.load.value); val missed = world.emby.missed
+        advanceTimeBy(600_000); runCurrent(); assertEquals(missed, world.emby.missed)
+        world.emby.gone = false; wall.retry(); runCurrent(); assertEquals(AnimeWallLoad.Ready, wall.load.value); world.root.deleteRecursively()
+    }
+
     /** The page over a real shelf, and an invented server. */
     @Test fun `the wall follows the shelf, and what is watched here is looked for`() = runTest {
         val world = TestWorld(this); val watched = MutableSharedFlow<Unit>(extraBufferCapacity = 4); var shelf = world.shelf(); world.emby.failing = { true }

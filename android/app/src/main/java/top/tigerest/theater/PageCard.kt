@@ -48,5 +48,7 @@ class PageCard(context: Context): LinearLayout(context) {
         // Keys do not find their way out of a page that is not there.
         if(!isInTouchMode) retry.requestFocus()
     }
+    /** Other words, and nothing else changes. */
+    fun tell(text: String) { detail.text = text }
     fun hide() { animate().cancel(); visibility = View.GONE }
 }

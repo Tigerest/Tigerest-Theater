@@ -30,7 +30,8 @@ public:
                              "seeking","paused-for-cache","frame-drop-count",
                              "decoder-frame-drop-count","playback-time","audio-pts","duration",
                              "avsync","display-fps","mistimed-frame-count",
-                             "video-out-params","current-vo","hwdec-current"})
+                             "video-out-params","current-vo","hwdec-current",
+                             "vid","current-tracks/video/albumart"})
             observed.remove(QString::fromLatin1(key));
     }
     void completeTaggedSet(int id,int error){

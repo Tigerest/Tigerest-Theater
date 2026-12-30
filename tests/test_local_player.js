@@ -1,12 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 // Runs localPlayer.js against stub Qt objects and records what reached the player.
 class Signal{constructor(){this.handlers=[];}connect(f){this.handlers.push(f);}disconnect(f){this.handlers=this.handlers.filter(h=>h!==f);}emit(...a){this.handlers.slice().forEach(h=>h(...a));}}
-async function start(request){
+async function start(request,without={}){
  const calls=[];
- const player={finished:new Signal(),stopped:new Signal(),error:new Signal(),
+ const player={finished:new Signal(),stopped:new Signal(),error:new Signal(),endedEarly:new Signal(),
   load:url=>calls.push(['load',url]),setVideoOnlyMode:value=>calls.push(['videoOnly',value]),stop(){},
   setWebPlaylist:(items,current)=>calls.push(['list',items.map(item=>item.Name),current]),
   notifyQueueChange:(next,previous)=>calls.push(['queue',next,previous])};
+ Object.assign(player,without);
  const api={player,input:{hostInput:new Signal()},window:{beginPlaybackSession:()=>calls.push(['begin']),endPlaybackSession:()=>calls.push(['end'])},
   system:{isWindows:true,chooseLocalFiles(){},localFilesRequested:new Signal(),takeLocalFiles:async()=>{const taken=request;request={};return taken;}}};
  const window={api,apiPromise:Promise.resolve(api),setTimeout,console,document:{querySelector:()=>null,getElementById:()=>null}};
@@ -47,4 +48,19 @@ test('a single offline file still has a one-entry list',async()=>{
  await window.tigerestPlayLocalMedia([{url:'file:///D:/dl/a.mkv',title:'离线'}]);
  await settle();
  assert.deepEqual(calls(),[['begin'],['videoOnly',true],['list',['离线'],'local-0'],['queue',false,false],['load','file:///D:/dl/a.mkv']]);
+});
+test('a file that broke off is told of, and nothing follows it',async()=>{
+ const {api,window,calls}=await start({items:episodes,start:0});
+ calls();
+ const shown=[];
+ Object.assign(window.document,{createElement:()=>({style:{},setAttribute(){},remove(){}}),body:{appendChild:node=>shown.push(node.textContent)}});
+ window.setTimeout=()=>0;
+ // PlayerComponent tells the words first, then canceled() and stopped() without finished().
+ api.player.endedEarly.emit('视频提前结束了，还剩约 9 分钟。');api.player.stopped.emit();
+ assert.deepEqual(shown,['视频提前结束了，还剩约 9 分钟。']);
+ assert.deepEqual(calls(),[['list',[],''],['queue',false,false],['videoOnly',false],['end']]);
+});
+test('an older player without that signal plays as before',async()=>{
+ const {calls}=await start({items:episodes,start:0},{endedEarly:undefined});
+ assert.deepEqual(calls().at(-1),['load',episodes[0].url]);
 });

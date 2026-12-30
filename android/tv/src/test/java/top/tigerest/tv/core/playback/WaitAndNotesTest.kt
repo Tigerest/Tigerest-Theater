@@ -4,17 +4,36 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import top.tigerest.theater.ReportLogSanitizer
+import top.tigerest.theater.WaitWords
 import top.tigerest.tv.core.playback.WaitSign.What
+import java.io.File
 
 class WaitSignTest {
     private val sign = WaitSign()
+    /** The words all clients share, with the television's way out. */
+    private val table = JSONObject(File("../../tests/fixtures/wait-words.json").readText())
+    private fun of(group: String, key: String) = table.getJSONObject(group).getString(key).replace("{leave}", table.getJSONObject("longLeaveWays").getString("television"))
+    private fun soon(key: String) = of("soon", key) + "\n" + table.getString("leave").replace("{leave}", table.getJSONObject("leaveWays").getString("television"))
+    private fun note(what: What, waited: Long, place: String? = null, dry: Boolean = false) = WaitSign().run { look(0, what); look(waited, what, place, dry = { dry })!!.note }
+
+    @Test fun `every text is the shared one`() {
+        assertEquals(table.getJSONArray("opening").let { list -> List(list.length()) { list.getString(it) } }, WaitWords.OPENING); assertEquals(table.getString("openingLabel"), WaitWords.OPENING_LABEL)
+        assertEquals(soon("asked"), note(What.SERVER, 4000)); assertEquals(soon("server"), note(What.FILE, 4000)); assertEquals(soon("placeUnknown"), note(What.PLACE, 4000)); assertEquals(soon("place").replace("{place}", "1:02:03"), note(What.PLACE, 4000, "1:02:03"))
+        assertEquals(soon("picture"), note(What.PICTURE, 4000)); assertEquals(soon("pictureDry"), note(What.PICTURE, 4000, dry = true))
+        assertEquals("in mid-film the picture is still there, and nothing is said of leaving", of("soon", "jump"), note(What.JUMP, 4000)); assertEquals(of("soon", "data"), note(What.DATA, 4000)); assertNull(note(What.NEXT, 4000))
+        assertEquals(of("long", "server"), note(What.SERVER, 15_000)); assertEquals(of("long", "file"), note(What.FILE, 15_000)); assertEquals(of("long", "place"), note(What.PLACE, 15_000)); assertEquals(of("long", "place"), note(What.JUMP, 15_000))
+        assertEquals(of("long", "picture"), note(What.PICTURE, 15_000)); assertEquals(of("long", "pictureDry"), note(What.PICTURE, 15_000, dry = true)); assertEquals(of("long", "data"), note(What.DATA, 15_000)); assertNull(note(What.NEXT, 15_000))
+        fun text(what: What, percent: Int? = null) = WaitSign().run { look(0, what); look(400, what, percent = percent)!!.text }
+        assertEquals(of("moving", "jump"), text(What.JUMP)); assertEquals(of("moving", "data"), text(What.DATA)); assertEquals(of("moving", "dataPercent").replace("{percent}", "35"), text(What.DATA, 35)); assertEquals(of("moving", "next"), text(What.NEXT)); assertEquals(of("moving", "subtitleLoading"), WaitWords.SUBTITLE)
+        for (what in What.entries.filter { it.first }) assertNull("the line of the start is there", text(what))
+    }
     @Test fun `opening a film is one wait, said at once and in more words later`() {
-        assertEquals(WaitSign.Words("正在打开视频…", null), sign.look(1000, What.SERVER))
+        assertEquals(WaitSign.Words(null, null), sign.look(1000, What.SERVER))
         assertEquals(null, sign.look(4900, What.FILE)!!.note)
         // Four seconds after OK, whatever it waits for by then.
-        assertEquals("正在等服务器送来影片的开头", sign.look(5000, What.FILE)!!.note)
-        assertEquals("正在跳到上次看到的 12:34", sign.look(6000, What.PLACE, "12:34")!!.note)
-        assertEquals("影片已经打开，正在等第一个画面", sign.look(7000, What.PICTURE)!!.note)
+        assertEquals(soon("server"), sign.look(5000, What.FILE)!!.note)
+        assertEquals(soon("place").replace("{place}", "12:34"), sign.look(6000, What.PLACE, "12:34")!!.note)
+        assertEquals(soon("picture"), sign.look(7000, What.PICTURE)!!.note)
         assertTrue(sign.look(22_000, What.PICTURE)!!.note!!.contains("解码"))
         assertNull(sign.look(22_500, null))
         assertEquals(listOf("server" to 3900L, "file" to 1100L, "place" to 1000L, "picture" to 15_500L), sign.steps)
@@ -22,9 +41,9 @@ class WaitSignTest {
         sign.look(30_000, What.FILE); assertNull(sign.look(31_000, What.FILE)!!.note); sign.look(31_500, null); assertEquals(listOf("file" to 1500L), sign.steps)
     }
     @Test fun `the box is blamed for a missing picture only when the data are there`() {
-        sign.look(0, What.FILE); sign.look(1000, What.PICTURE, dry = true)
-        assertEquals("影片已经打开，正在等服务器送来画面的数据", sign.look(5000, What.PICTURE, dry = true)!!.note)
-        assertEquals("画面的数据来得很慢，请检查网络和服务器", sign.look(16_000, What.PICTURE, dry = true)!!.note)
+        sign.look(0, What.FILE); sign.look(1000, What.PICTURE, dry = { true })
+        assertEquals(soon("pictureDry"), sign.look(5000, What.PICTURE, dry = { true })!!.note)
+        assertEquals(of("long", "pictureDry"), sign.look(16_000, What.PICTURE, dry = { true })!!.note)
         assertTrue(sign.look(16_500, What.PICTURE)!!.note!!.contains("解码"))
         assertEquals(listOf("file" to 1000L, "picture" to 16_000L), sign.steps(17_000)); assertEquals(listOf("file" to 1000L), sign.steps)
     }
@@ -33,8 +52,14 @@ class WaitSignTest {
     }
     @Test fun `a short stop shows nothing, a longer one how far the data are`() {
         assertNull(sign.look(0, What.DATA)); assertNull(sign.look(399, What.DATA))
-        assertEquals("正在缓冲… 35%", sign.look(400, What.DATA, percent = 35)!!.text); assertEquals("正在缓冲…", sign.look(500, What.DATA, percent = 100)!!.text); assertEquals("正在缓冲…", sign.look(500, What.DATA)!!.text)
-        assertNull(sign.look(600, null)); assertNull(sign.look(700, What.JUMP)); assertEquals("正在跳转…", sign.look(1200, What.JUMP)!!.text)
+        assertEquals(WaitWords.buffering(35), sign.look(400, What.DATA, percent = 35)!!.text); for (all in listOf(0, 100, null)) assertEquals(WaitWords.buffering(), sign.look(500, What.DATA, percent = all)!!.text)
+        assertNull(sign.look(600, null)); assertNull(sign.look(700, What.JUMP)); assertEquals(WaitWords.JUMPING, sign.look(1200, What.JUMP)!!.text)
+    }
+    @Test fun `data that stop with the first picture have their moment too`() {
+        sign.look(0, What.FILE); sign.look(5000, What.PICTURE)
+        assertNull("the opening was another wait", sign.look(6000, What.DATA)); assertNull(sign.look(6399, What.DATA)); assertEquals(WaitSign.Words(WaitWords.buffering(), null), sign.look(6400, What.DATA))
+        // From there on it is one wait again, and the next film another.
+        assertNotNull(sign.look(6500, What.JUMP)); assertNull(sign.look(6600, What.SERVER)!!.note)
     }
 }
 

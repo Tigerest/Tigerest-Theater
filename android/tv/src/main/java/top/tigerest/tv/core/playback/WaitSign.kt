@@ -1,23 +1,27 @@
 package top.tigerest.tv.core.playback
 
+import top.tigerest.theater.WaitWords
+import top.tigerest.theater.WaitWords.Way.TELEVISION
+
 /**
  * What the viewer reads while no picture is there, or none that moves: at first only that it is on its way, after some
  * seconds what it waits for, and at last what to do about it. A wait for data or for a jump that is over in a moment
- * shows nothing.
+ * shows nothing. The words themselves are in [WaitWords].
  */
 class WaitSign {
-    enum class What(val text: String, val first: Boolean = false) {
+    enum class What(/** On the way to the first picture: the black has a line of its own. */ val first: Boolean = false) {
         /** The server is asked for the file. */
-        SERVER("正在打开视频…", true),
+        SERVER(true),
         /** The player reads the beginning of the file. */
-        FILE("正在打开视频…", true),
+        FILE(true),
         /** The file is open and goes to where it was left. */
-        PLACE("正在打开视频…", true),
+        PLACE(true),
         /** Everything is there but the first picture. */
-        PICTURE("正在打开视频…", true),
-        JUMP("正在跳转…"), DATA("正在缓冲…"), NEXT("正在准备下一集…"),
+        PICTURE(true),
+        JUMP, DATA, NEXT,
     }
-    data class Words(val text: String, val note: String?)
+    /** [text] is null as long as the line of the start is there. */
+    data class Words(val text: String?, val note: String?)
 
     private var what: What? = null
     /** Since when there is something to wait for at all, and since when for this. */
@@ -28,35 +32,36 @@ class WaitSign {
     /** The same with the step it is still at. */
     fun steps(now: Long) = steps + listOfNotNull(what?.takeIf { it.first }?.let { it.name.lowercase() to now - stepSince })
 
-    /** [place]: where the film goes to, in words. [percent]: how much of the data it needs is there. [dry]: next to nothing is, so that it cannot be the decoder. */
-    fun look(now: Long, what: What?, place: String? = null, percent: Int? = null, dry: Boolean = false): Words? {
+    /** [place]: where the film goes to, in words. [percent]: how much of the data it needs is there. [dry]: next to nothing is, so that it cannot be the decoder; asked only when it is said, for the player answers slowly while it opens the decoder. */
+    fun look(now: Long, what: What?, place: String? = null, percent: Int? = null, dry: () -> Boolean = { false }): Words? {
         val before = this.what; this.what = what
         if (before != null && before.first && before != what) took[before] = (took[before] ?: 0) + now - stepSince
         if (what?.first == true && before?.first != true) took.clear()
         if (what == null) return null
-        // The steps of opening a film are one wait; whatever comes later is a new one.
-        if (before == null || what.first && !before.first) since = now
+        // The steps of opening a film are one wait; whatever comes before or after them is another one.
+        if (before == null || what.first != before.first) since = now
         if (before != what) stepSince = now
         val waited = now - since
         if (!what.first && waited < MOMENT_MS) return null
         val note = when { now - stepSince >= LONG_MS -> long(what, dry); waited >= SOON_MS -> soon(what, place, dry); else -> null }
-        return Words(if (what == What.DATA && percent != null && percent in 1..99) "${what.text} $percent%" else what.text, note)
+        val text = when (what) { What.JUMP -> WaitWords.JUMPING; What.DATA -> WaitWords.buffering(percent?.takeIf { it in 1..99 }); What.NEXT -> WaitWords.NEXT; else -> null }
+        return Words(text, note)
     }
-    private fun soon(what: What, place: String?, dry: Boolean) = when (what) {
-        What.SERVER -> "正在等服务器回应"
-        What.FILE -> "正在等服务器送来影片的开头"
-        What.PLACE -> if (place == null) "正在跳到上次看到的地方" else "正在跳到上次看到的 $place"
-        What.PICTURE -> if (dry) "影片已经打开，正在等服务器送来画面的数据" else "影片已经打开，正在等第一个画面"
-        What.JUMP -> "正在等这个位置的数据"
-        What.DATA -> "影片的数据来得比播放慢"
+    private fun soon(what: What, place: String?, dry: () -> Boolean) = when (what) {
+        What.SERVER -> TELEVISION.below(WaitWords.ASKED)
+        What.FILE -> TELEVISION.below(WaitWords.SERVER)
+        What.PLACE -> TELEVISION.below(WaitWords.place(place))
+        What.PICTURE -> TELEVISION.below(if (dry()) WaitWords.PICTURE_DRY else WaitWords.PICTURE)
+        What.JUMP -> WaitWords.JUMP
+        What.DATA -> WaitWords.DATA
         What.NEXT -> null
     }
-    private fun long(what: What, dry: Boolean) = when (what) {
-        What.SERVER -> "服务器很久没有回应。可以再等等，或者按返回键退出"
-        What.FILE -> "影片的数据来得很慢，请检查网络和服务器。可以再等等，或者按返回键退出"
-        What.PLACE, What.JUMP -> "这个位置的数据来得很慢，请检查网络和服务器"
-        What.PICTURE -> if (dry) "画面的数据来得很慢，请检查网络和服务器" else "第一个画面还没有出来，这台设备解码这个视频可能很吃力"
-        What.DATA -> "数据来得很慢，请检查网络和服务器"
+    private fun long(what: What, dry: () -> Boolean) = when (what) {
+        What.SERVER -> WaitWords.longServer(TELEVISION)
+        What.FILE -> WaitWords.longFile(TELEVISION)
+        What.PLACE, What.JUMP -> WaitWords.LONG_PLACE
+        What.PICTURE -> if (dry()) WaitWords.LONG_PICTURE_DRY else WaitWords.LONG_PICTURE
+        What.DATA -> WaitWords.LONG_DATA
         What.NEXT -> null
     }
     companion object {

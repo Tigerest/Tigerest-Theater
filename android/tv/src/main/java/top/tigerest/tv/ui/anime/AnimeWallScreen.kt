@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import top.tigerest.tv.core.SortDirection
 import top.tigerest.tv.core.anime.AnimeArrangement
 import top.tigerest.tv.core.anime.AnimeOption
@@ -35,6 +36,9 @@ internal class AnimeWallScreen(host: Host, private val library: JSONObject) : Wa
     /** The card the focus is on, or comes back to. */
     private var id: String? = null
 
+    /** The library again by itself while there is only word that the server does not answer. */
+    private val repeats: Repeats = repeats({ instead.tell(it) }) { wall.retry() }
+
     override fun create(): View {
         if (opened == null) return View(context)
         return super.create().also { tools(false); follow() }
@@ -45,8 +49,9 @@ internal class AnimeWallScreen(host: Host, private val library: JSONObject) : Wa
 
     private fun follow() {
         scope.launch { wall.load.collect { load ->
-            if (load is AnimeWallLoad.Loading) instead(true) { wait("正在读取片库…") }
-            else if (load is AnimeWallLoad.Failed) instead(true) { say(load.message, "重试" to { wall.retry() }) }
+            if (load is AnimeWallLoad.Loading) { repeats.stop(); instead(true) { wait("正在读取片库…") } }
+            else if (load is AnimeWallLoad.Failed) { instead(true) { say(load.message, "重试" to { repeats.viewer(); wall.retry() }) }; repeats.failed(load.unanswered) }
+            else repeats.through()
         } }
         scope.launch { wall.arrangement.collect(::arranged) }
         scope.launch { wall.note.collect { counted() } }
@@ -93,8 +98,8 @@ internal class AnimeWallScreen(host: Host, private val library: JSONObject) : Wa
     override fun shown(first: Boolean) {
         // Switched off in the settings meanwhile, or a library that has no such wall.
         if (opened == null || !model.prefs.animeWall) { host.replace(LibraryScreen(host, library)); return }
-        super.shown(first); if (!first) wall.revisit()
+        super.shown(first); if (!first) wall.revisit(); repeats.watch(true)
     }
-    override fun hidden() { if (opened != null) super.hidden() }
-    override fun background(on: Boolean) { if (!on && opened != null) wall.revisit() }
+    override fun hidden() { if (opened != null) super.hidden(); repeats.watch(false) }
+    override fun background(on: Boolean) { if (!on && opened != null) wall.revisit(); repeats.watch(!on) }
 }

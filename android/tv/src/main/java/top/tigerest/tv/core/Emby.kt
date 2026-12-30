@@ -1,6 +1,7 @@
 package top.tigerest.tv.core
 
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import java.net.URI
 
 /** The media server API a session talks to. Jellyfin forked from Emby, keeps most routes, but authenticates and names some queries differently. */
@@ -78,6 +79,8 @@ enum class PlaybackEvent { START, PROGRESS, STOP }
 open class ServerException(message: String, val status: Int = 0, cause: Throwable? = null) : Exception(message, cause) {
     /** The sign-in is no longer good. */
     val signedOut get() = status == 401 || status == 403
+    /** Nobody answered: asking again may help, and [Repeats] does so where the failure is all there is to see. */
+    val unanswered get() = Repeats.unanswered(cause)
 }
 
 internal object EmbyRules {

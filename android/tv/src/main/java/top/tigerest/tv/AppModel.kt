@@ -20,6 +20,7 @@ import top.tigerest.theater.BuildConfig
 import top.tigerest.theater.DanmakuRepository
 import top.tigerest.theater.DiagnosticsLog
 import top.tigerest.theater.PlaybackController
+import top.tigerest.theater.Schedule
 import top.tigerest.theater.SettingsStore
 import top.tigerest.theater.SharedDanmakuMapping
 import top.tigerest.tv.core.EmbyClient
@@ -77,6 +78,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val search = top.tigerest.tv.core.search.SearchKeeper(app, scope, client) { servers }
     private val userDataChanges = MutableSharedFlow<UserDataChange>(extraBufferCapacity = 64)
     val userData: SharedFlow<UserDataChange> = userDataChanges
+
+    private val schedules = HashMap<String, Schedule>()
+    /** When the server at [address] may be asked again by itself, for every page that finds it away. */
+    fun schedule(address: String) = schedules.getOrPut(address) { Schedule() }
 
     /** A test build started on a made-up server (MainActivity.fixture): nothing of it may reach the real services. */
     var fixture: String? = null; private set

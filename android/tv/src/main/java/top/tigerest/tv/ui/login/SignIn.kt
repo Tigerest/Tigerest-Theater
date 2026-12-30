@@ -3,6 +3,7 @@ package top.tigerest.tv.ui.login
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import top.tigerest.theater.Repeats
 import top.tigerest.theater.ServerAddress
 import top.tigerest.theater.ServerCheck
 import top.tigerest.tv.core.EmbyClient
@@ -12,8 +13,8 @@ import top.tigerest.tv.core.ServerRecord
 import top.tigerest.tv.core.Session
 import kotlin.coroutines.coroutineContext
 
-/** Why there is no sign-in, in words for the viewer, and the field of the form it is about. */
-class SignInProblem(message: String, val field: Field, cause: Throwable? = null) : Exception(message, cause) {
+/** Why there is no sign-in, in words for the viewer, and the field of the form it is about. [unanswered]: a mere question got no answer, which may be asked again; never set once a password was sent. */
+class SignInProblem(message: String, val field: Field, cause: Throwable? = null, val unanswered: Boolean = false) : Exception(message, cause) {
     enum class Field { NONE, ADDRESS, USER, PASSWORD }
 }
 /** The kept sign-in of a server is no longer good: its password is needed. */
@@ -30,11 +31,16 @@ class SignIn(private val deviceId: String, private val dedicated: () -> String =
     suspend fun find(mode: String, input: String): Found {
         val field = if (mode == ServerRecord.DEDICATED) SignInProblem.Field.NONE else SignInProblem.Field.ADDRESS
         try {
-            val address = withContext(Dispatchers.IO) { ServerCheck.address(if (mode == ServerRecord.DEDICATED) dedicated() else input) }
+            val address = withContext(Dispatchers.IO) { ServerCheck.address(where(mode, input)) }
             return Found(address, EmbyClient.info(address))
-        } catch (error: IllegalArgumentException) { coroutineContext.ensureActive(); throw SignInProblem(error.message ?: "服务器地址格式错误", field, error) }
-        catch (error: ServerException) { throw SignInProblem(error.message!!, field, error) }
+        } catch (error: IllegalArgumentException) {
+            coroutineContext.ensureActive(); val away = Repeats.unanswered(error)
+            throw SignInProblem(if (away) Repeats.NO_ANSWER else error.message ?: "服务器地址格式错误", field, error, away)
+        } catch (error: ServerException) { throw SignInProblem(error.message!!, field, error, error.unanswered) }
     }
+    private fun where(mode: String, input: String) = if (mode == ServerRecord.DEDICATED) dedicated() else input
+    /** Whether anybody is there by now: a question without a user, a password or a key. */
+    suspend fun answers(mode: String, input: String, milliseconds: Long) = ServerCheck.answers(withContext(Dispatchers.IO) { where(mode, input) }, milliseconds)
 
     suspend fun signIn(mode: String, address: String, user: String, password: String): Pair<Session, ServerInfo> {
         if (mode != ServerRecord.DEDICATED) checked(address)
@@ -54,7 +60,7 @@ class SignIn(private val deviceId: String, private val dedicated: () -> String =
         val again = session.copy(address = found.address, serverId = found.info.id ?: session.serverId, kind = found.info.kind, version = found.info.version)
         try { EmbyClient(again).libraries() } catch (error: ServerException) {
             if (error.signedOut) throw PasswordNeeded("登录已失效，请重新输入密码")
-            throw SignInProblem(error.message!!, SignInProblem.Field.NONE, error)
+            throw SignInProblem(error.message!!, SignInProblem.Field.NONE, error, error.unanswered)
         }
         return again to found.info
     }

@@ -44,16 +44,18 @@ interface PlaybackApi {
  *
  * At any moment there is at most one [film]. Another episode, BACK or another app ends it first, at once and with its
  * place reported, and only then the next one is asked for: no sound of one film runs under the name of another, and an
- * answer that comes too late finds nobody. All calls come from one thread; [reporting] outlives the page.
+ * answer that comes too late finds nobody. All calls come from one thread; [reporting] outlives the page. The player is
+ * made for the first film that can be loaded, not sooner: a slow box needs a second for it.
  */
 class PlayerDriver(
-    private val engine: Engine, private val server: PlaybackApi, private val scope: CoroutineScope, private val reporting: CoroutineScope,
+    player: Lazy<Engine>, private val server: PlaybackApi, private val scope: CoroutineScope, private val reporting: CoroutineScope,
     private val now: () -> Long, private val automatic: () -> Boolean,
     /** An item's user data after it was played: first by this device's reckoning, then the server's answer. */
     private val userData: (JSONObject, JSONObject) -> Unit,
     /** Something the screen shows is different. */
     private val changed: () -> Unit,
 ) {
+    private val engine by player
     sealed interface Stage {
         /** The server is asked for the file. */
         class Opening(val start: Double?, var play: Boolean, val sourceId: String?) : Stage
@@ -87,6 +89,8 @@ class PlayerDriver(
     val shelf = Shelf()
     private val offer = NextOffer()
     var offered = NextOffer.NOTHING; private set
+    /** What is there or on its way is the episode after the last one. */
+    var follows = false; private set
     /** One line for the viewer, once. */
     var say: (String) -> Unit = {}
     private val watchdog = Watchdog()
@@ -99,8 +103,8 @@ class PlayerDriver(
     // Which film
 
     /** Ends what plays and opens [next]: from [start] in seconds, or from where it was left (null). */
-    fun open(next: JSONObject, start: Double? = null, play: Boolean = true, sourceId: String? = null) {
-        end("next")
+    fun open(next: JSONObject, start: Double? = null, play: Boolean = true, sourceId: String? = null, follows: Boolean = false) {
+        end("next"); this.follows = follows
         item = withPlace(next); offer.reset(); offered = NextOffer.NOTHING
         stage = Stage.Opening(start, play, sourceId)
         shelf.prepare(item)
@@ -171,8 +175,8 @@ class PlayerDriver(
     fun neighbour(offset: Int): JSONObject? = Season.neighbour(shelf.row(item), item.itemId, offset)?.let(::withPlace)
     /** Another episode by the viewer's hand: from where it was left. */
     fun choose(episode: JSONObject) { if (episode.itemId != item.itemId) open(episode) else if (stage is Stage.Failed) retry() }
-    fun step(offset: Int): Boolean { val next = neighbour(offset) ?: return false; open(next); return true }
-    fun takeOffer() { val next = neighbour(1) ?: return; open(next, 0.0.takeIf { withPlace(next).played }) }
+    fun step(offset: Int): Boolean { val next = neighbour(offset) ?: return false; open(next, follows = offset == 1); return true }
+    fun takeOffer() { val next = neighbour(1) ?: return; open(next, 0.0.takeIf { withPlace(next).played }, follows = true) }
     fun refuseOffer() { offer.dismiss(); offered = NextOffer.NOTHING; if (stage == Stage.Over) finishVisit() else changed() }
     private fun finishVisit() { leave(); changed() }
 

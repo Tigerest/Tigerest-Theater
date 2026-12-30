@@ -581,6 +581,8 @@ async function main() {
     preparationInstance.connectionManager = instance.connectionManager;
     let load = await openSlowly(sends([40000, 40000]));
     assert.strictEqual(load.stopped(), 0, 'a load whose data still arrives was stopped at the deadline');
+    const words = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/wait-words.json'), 'utf8'));
+    const slowNotice = words.long.file.replace('{leave}', words.leaveWays.desktopVideo);
     assert.strictEqual(requests.length, 1);
     assert.strictEqual(requests[0].url, 'http://127.0.0.1/video.mkv?api_key=lifecycle-token',
         'the server must be asked for the same file the player opens');
@@ -588,7 +590,7 @@ async function main() {
     assert.ok(requests[0].signal.aborted, 'the rest of the answer was left running beside the player');
     assert.deepStrictEqual([...timerDelays.values()], [20000], 'the server is not asked again');
     assert.strictEqual(body.notices.length, 1, 'the longer wait is not shown');
-    assert.strictEqual(body.notices[0].children[0].textContent, '服务器传来的数据很慢，还在继续等视频打开');
+    assert.strictEqual(body.notices[0].children[0].textContent, slowNotice.split('。')[0]);
     await fireNextTimer();
     await settle();
     assert.strictEqual(requests.length, 2);
@@ -673,7 +675,7 @@ async function main() {
     player.windowVisible.emit(true);
     load = await openSlowly(sends([65536]));
     assert.strictEqual(body.notices.length, 0, 'a notice under the video was shown');
-    assert.deepStrictEqual(osd, [['服务器传来的数据很慢，还在继续等视频打开，按 Esc 不等了', 35000]]);
+    assert.deepStrictEqual(osd, [[slowNotice, 35000]]);
     await fireNextTimer();
     await settle();
     assert.strictEqual(osd.length, 2, 'the text runs out while the wait goes on');
@@ -1351,8 +1353,12 @@ async function main() {
     await phone.play({...options, fullscreen: true});
     assert.strictEqual(loading.showCount, ++shown, 'a player without that sign keeps the one of the page');
     await phone.stop(true);
-    player.expectPlayback = coming => waits.push(coming);
+    const follow = [];
+    player.expectPlayback = (coming, follows) => { waits.push(coming); follow.push(follows); };
+    player.startLeft = new Signal();
+    player.startBlackChanged = new Signal();
     const desktop = new Player(parts);
+    assert.deepStrictEqual([player.startBlackChanged.handlers.size, waits.length], [1, 0], 'a local file begins without a word of the page, and Back went to the page beneath its black');
     const request = (state, by = desktop) => heard.playbackrequest({}, by, state);
     request({NowPlayingItem: {MediaType: 'Audio'}});
     request({NowPlayingItem: {Id: '8', MediaType: 'Video'}, IsBackgroundPlayback: true});
@@ -1384,6 +1390,151 @@ async function main() {
     assert.strictEqual(waits.filter(Boolean).length, 2, 'the video behind a page put a sign over it');
     assert.deepStrictEqual([loaded.at(-1)[2].videoWidth, loaded.at(-1)[2].background], [undefined, true], 'a transcode can be smaller than its source');
     await desktop.stop(true);
+
+    // The viewer goes back while only the server is being asked: the film does not begin when the answer comes, and to
+    // the page it is one that was stopped where it would have begun.
+    const told = [], leaving = new Player({...parts, events: {...parts.events, trigger: (who, name, info) => told.push([name, info?.[0]?.playNext])}});
+    const fullscreen = {...options, fullscreen: true, playerStartPositionTicks: 90000000, item: {...options.item, Id: '8'}};
+    const ask = id => request({NowPlayingItem: {Id: id, MediaType: 'Video'}}, leaving);
+    waits.length = 0;
+    ask('8');
+    let begun = loaded.length;
+    player.startLeft.emit();
+    await leaving.play(fullscreen);
+    await fireNextTimer();
+    assert.strictEqual(loaded.length, begun, 'a film the viewer had left began');
+    assert.deepStrictEqual(told.filter(one => one[0] === 'stopped'), [['stopped', false]]);
+    assert.deepStrictEqual(waits, [true]);
+    // The same one again is meant.
+    ask('8');
+    await leaving.play(fullscreen);
+    assert.strictEqual(loaded.length, ++begun);
+    await leaving.stop(false);
+    // From a page of the client it is black before the playback manager knows which film it is; what that says later is of no use to one who has left.
+    waits.length = 0;
+    const {TigerestStart} = context.window;
+    TigerestStart.click();
+    player.startLeft.emit();
+    ask('8');
+    assert.deepStrictEqual(waits, [true], 'black again for a film that was left');
+    await leaving.play(fullscreen);
+    await fireNextTimer();
+    assert.strictEqual(loaded.length, begun);
+    // Another film was asked for meanwhile: the answer about the first one says nothing, the second one plays.
+    ask('8');
+    player.startLeft.emit();
+    ask('9');
+    told.length = 0;
+    let word = false;
+    leaving.play(fullscreen).then(() => { word = true; });
+    await settle();
+    assert.deepStrictEqual([loaded.length, told.length, word], [begun, 0, false]);
+    await leaving.play({...fullscreen, item: {...options.item, Id: '9'}});
+    assert.strictEqual(loaded.length, ++begun);
+    await leaving.stop(false);
+    // Left when the address is on its way to mpv: that one is stopped there.
+    ask('8');
+    await leaving.play(fullscreen);
+    const stops = nativeStops;
+    player.startLeft.emit();
+    assert.strictEqual(nativeStops, stops + 1);
+    begun = loaded.length;
+    await leaving.stop(false);
+    ask('8');
+    await leaving.play(fullscreen);
+    assert.strictEqual(loaded.length, begun + 1, 'the next film was taken for the one that was left');
+    await leaving.stop(false);
+    // Left while the film before is still being closed (it takes long on the Mac): there is nothing to stop yet, and nothing begins later.
+    ask('8');
+    let closed;
+    leaving._nativeStopPromise = new Promise(resolve => { closed = resolve; });
+    begun = loaded.length;
+    told.length = 0;
+    const held = leaving.play(fullscreen), stopped = nativeStops;
+    await settle();
+    player.startLeft.emit();
+    closed();
+    await held;
+    await fireNextTimer();
+    assert.deepStrictEqual([loaded.length, nativeStops, told.filter(one => one[0] === 'stopped').length], [begun, stopped, 1], 'a film that was left while the one before closed began');
+    // What the viewer left came to nothing, and the page said so. Jellyfin's own page starts the next one without a word before play().
+    TigerestStart.click();
+    player.startLeft.emit();
+    TigerestStart.tell(false);
+    await leaving.play({...fullscreen, item: {...options.item, Id: '9'}});
+    assert.strictEqual(loaded.length, begun + 1, 'a film was declined for one that never came');
+    await leaving.stop(true);
+
+    // The episode after the one that plays or has just run to its end has a line of its own; any other film does not.
+    const part = (id, season, index, more) => ({Id: id, MediaType: 'Video', Type: 'Episode', SeriesId: 's1', ParentIndexNumber: season, IndexNumber: index, ...more});
+    const series = new Player({...parts, events: {...parts.events, trigger() {}}});
+    const asks = item => { follow.length = 0; request({NowPlayingItem: item}, series); return follow.at(-1); };
+    const runs = item => series.play({...fullscreen, item: {...options.item, ...item}});
+    now = 5e9;
+    assert.strictEqual(asks(part('e1', 1, 1)), false, 'the first one follows none');
+    await runs(part('e1', 1, 1, {IndexNumberEnd: 2}));
+    assert.deepStrictEqual([asks(part('e2', 1, 2)), asks(part('e3', 1, 3)), asks(part('e4', 1, 4)), asks(part('x3', 1, 3, {SeriesId: 's2'})),
+        asks({Id: '8', MediaType: 'Video', Type: 'Movie'}), asks(part('f1', 2, 1)), asks(part('f2', 2, 2))], [false, true, false, false, false, true, false]);
+    player.finished.emit();
+    now += 14000;
+    assert.strictEqual(asks(part('e3', 1, 3)), true);
+    now += 2000;
+    assert.strictEqual(asks(part('e3', 1, 3)), false, 'long after the end the viewer has chosen it');
+    await runs(part('e3', 1, 3));
+    player.canceled.emit();
+    assert.strictEqual(asks(part('e4', 1, 4)), false, 'the viewer had left the one before');
+    TigerestStart.tell(false);
+    await series.stop(true);
+
+    // A server that never answers: the page says so, and the film does not begin when the answer comes after all.
+    const notices = [];
+    context.window.TigerestLocalPlayer = {notify: text => notices.push(text)};
+    const silent = new Player(parts);
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, silent);
+    player.startLeft.emit(false);
+    assert.deepStrictEqual(notices, []);
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, silent);
+    player.startLeft.emit(true);
+    assert.deepStrictEqual(notices, ['服务器一直没有回应，请稍后再试']);
+    begun = loaded.length;
+    await silent.play(fullscreen);
+    await fireNextTimer();
+    assert.strictEqual(loaded.length, begun, 'a film began that nobody waited for any more');
+    await silent.stop(true);
+
+    // A button of a remote is for the black, the one that ended it too; with the picture there the page has it again.
+    now = 1e9;
+    assert.strictEqual(TigerestStart.takesInput(), false);
+    // The page's own ring is hidden with the click, before the player has said anything, and comes back with the page.
+    const root = new Set(), head = [];
+    Object.assign(context.document, {head: {appendChild: node => head.push(node)}, documentElement: {classList: {toggle: (name, on) => on ? root.add(name) : root.delete(name)}}});
+    TigerestStart.click();
+    TigerestStart.click();
+    assert.deepStrictEqual([[...root], head.length], [['tigerest-starting'], 1]);
+    assert.match(head[0].textContent, /\.tigerest-starting \.docspinner/);
+    player.startBlackChanged.emit(false, 200);
+    assert.strictEqual(root.size, 0);
+    now += 1000;
+    player.startBlackChanged.emit(true, 350);
+    assert.strictEqual(TigerestStart.takesInput(), true);
+    player.startBlackChanged.emit(false, 200);
+    assert.strictEqual(TigerestStart.takesInput(), true, 'the page went back as well');
+    now += 400;
+    assert.strictEqual(TigerestStart.takesInput(), false);
+    player.startBlackChanged.emit(true, 350);
+    player.windowVisible.emit(true);
+    assert.strictEqual(TigerestStart.takesInput(), false, 'Back did nothing while the next episode began');
+    player.windowVisible.emit(false);
+    player.startBlackChanged.emit(false, 0);
+
+    // The question about a film that did not open is seen; taken for a transcode, the black is there until that one comes.
+    const again = new Player({...parts, confirm: async () => {}});
+    await again.play(fullscreen);
+    waits.length = 0;
+    player.error.emit('loading failed: HTTP error 500');
+    await settle();
+    assert.deepStrictEqual(waits, [false, true]);
+    await again.stop(true);
     delete player.expectPlayback;
 
     console.log('player lifecycle: all checks passed');

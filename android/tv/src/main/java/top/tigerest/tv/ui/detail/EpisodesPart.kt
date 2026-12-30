@@ -30,6 +30,10 @@ internal class EpisodesPart(private val context: Context, private val model: App
         /** Another list, or other marks in it. */
         fun episodesChanged()
         fun say(text: String)
+        /** 重试 was pressed here. */
+        fun retrying()
+        /** The episodes did not come. */
+        fun episodesFailed(error: ServerException)
     }
     var seasons: List<JSONObject> = emptyList(); private set
     var window: EpisodeWindow? = null; private set
@@ -50,7 +54,7 @@ internal class EpisodesPart(private val context: Context, private val model: App
     val rail = context.rail(EpisodeCard.height(cardWidth, context), 14, above = 16).apply { this.adapter = this@EpisodesPart.adapter }
     private val wait = context.spinner()
     private val words = context.label(size = 14, color = Look.MUTED, lines = 2)
-    private val retry = TvButton(context, "重试") { words.text = "正在重新载入…"; again() }
+    private val retry = TvButton(context, "重试") { on.retrying(); reload() }
     /** Stands where the episodes will be, so that nothing below moves when they come. */
     val message = context.row(16) { setPadding(context.dp(Look.EDGE_X), 0, context.dp(Look.EDGE_X), 0); addView(words, linear(WRAP, WRAP)); addView(retry); visible(false) }
     val body = FrameLayout(context).apply {
@@ -78,6 +82,12 @@ internal class EpisodesPart(private val context: Context, private val model: App
     fun tell(text: String, retry: (() -> Unit)?) {
         settle(); rail.visible(false); words.text = text; this.retry.visible(retry != null); again = retry ?: {}; message.visible(true); view.visible(true)
     }
+    private fun failed(error: ServerException, retry: () -> Unit) { tell(error.message.orEmpty(), retry); on.episodesFailed(error) }
+    /** Nothing but a failure stands here, and 重试. */
+    val failing get() = message.visibility == View.VISIBLE && retry.visibility == View.VISIBLE
+    /** Other words for the failure. */
+    fun retell(text: String) { if (failing) words.text = text }
+    fun reload() { words.text = "正在重新载入…"; again() }
     fun focusRetry() = retry.visibility == View.VISIBLE && retry.requestFocus()
 
     fun showSeasons(list: List<JSONObject> = seasons) {
@@ -94,7 +104,7 @@ internal class EpisodesPart(private val context: Context, private val model: App
         reading?.cancel(); growing?.cancel(); this.season = season; window = null; showSeasons(); load()
         reading = scope.launch {
             try { put(EpisodeWindow.around(wanted) { start -> page(client, series, season, start) }); select(wanted) }
-            catch (error: ServerException) { tell(error.message.orEmpty()) { open(client, season, wanted, current) } }
+            catch (error: ServerException) { failed(error) { open(client, season, wanted, current) } }
         }
     }
     suspend fun ready() { reading?.join() }
@@ -152,7 +162,7 @@ internal class EpisodesPart(private val context: Context, private val model: App
         load()
         reading = scope.launch {
             try { val page = page(client, series, season, start); rail.selectedPosition = 0; put(EpisodeWindow.of(start, page)) }
-            catch (error: ServerException) { tell(error.message.orEmpty()) { jump(start) } }
+            catch (error: ServerException) { failed(error) { jump(start) } }
         }
     }
 

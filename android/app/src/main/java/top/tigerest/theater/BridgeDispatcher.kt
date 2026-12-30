@@ -14,7 +14,7 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
     private var proxy: JavaScriptReplyProxy? = null
     @Volatile private var epoch = 0L
     private var leaving = false
-    private var connection = 0L
+    @Volatile private var connection = 0L
     private val community=CommunityBridge(activity,{id,result->emit("system","communityResponse",JSONArray().put(id).put(result))},{headers,legacyEligible->activity.danmaku.setMappingSession(headers,legacyEligible)})
     init { DiagnosticsLog.app.setScope("") }
     fun pageStarted() { leaving = false; epoch++; proxy = null; community.clear(); activity.danmaku.setUser("",0); DiagnosticsLog.app.setScope("") }
@@ -54,7 +54,14 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
         if(onUi) activity.runOnUiThread(operation) else executor.execute(operation)
     }
     private fun call(component: String, method: String, args: JSONArray, fromAssets: Boolean): Any? = when(component) {
-        "player" -> player.dispatch(method,args)
+        "player" -> when {
+            method == "expectPlayback" -> { activity.expectPlayback(args.getBoolean(0),args.optBoolean(1)); true }
+            // Whoever has gone back while the server was asked does not want the film any more. The page hears of it as of any stop.
+            // A video behind a page is not that film.
+            method == "load" && PlaybackContract.isVideo(args.optJSONObject(2)?.optString("type","video") ?: "video") && args.optJSONObject(2)?.optBoolean("background") != true && !activity.filmLoads() ->
+                player.dispatch(method,args.apply { optJSONObject(1)?.put("autoplay",false) }).also { player.dispatch("stop",JSONArray(),"viewer, before the film was there") }
+            else -> player.dispatch(method,args)
+        }
         "settings" -> when(method) {
             "setValue" -> settings.setFromPage(args.getString(0),args.getString(1),args.get(2),fromAssets)
             "resetToDefault" -> settings.reset(args.getString(0))
@@ -86,9 +93,13 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
             "isAddressOnLocalSubnet" -> ServerCheck.atHome()
             "checkServerConnectivity" -> { val address = args.getString(0); val token = ++connection; val generation = epoch
                 network.execute {
-                    var success = false; var web = ""; var error = "无法连接 Emby 或 Jellyfin 服务器"
-                    runCatching { web = ServerCheck.address(address)+"web/index.html"; success = true }.onFailure { if(it is IllegalArgumentException) error = it.message ?: error }
-                    activity.runOnUiThread { if(token == connection && generation == epoch) emit("system","serverConnectivityResult",JSONArray().put(address).put(success).put(web).put(error)) }
+                    // trouble: nobody has answered, so the chooser may ask again by itself. The same words as on the desktop.
+                    var success = false; var web = ""; var error = "无法连接 Emby 或 Jellyfin 服务器"; var trouble = ""
+                    runCatching { web = ServerCheck.find(address) { token == connection && generation == epoch }+"web/index.html"; success = true }.onFailure {
+                        if(it is IllegalArgumentException) error = it.message ?: error
+                        if(Repeats.unanswered(it)) trouble = if(ServerCheck.online(address)) "no-answer" else "offline"
+                    }
+                    activity.runOnUiThread { if(token == connection && generation == epoch) emit("system","serverConnectivityResult",JSONArray().put(address).put(success).put(web).put(error).put(trouble)) }
                 }; true
             }
             "cancelServerConnectivity" -> { connection++; true }
@@ -100,8 +111,8 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
         "window" -> when(method) {
             "isFullScreen" -> activity.fullscreen
             "setFullScreen" -> { activity.runOnUiThread { activity.setFullscreen(args.getBoolean(0)) }; true }
-            "requestPlaybackFullScreen" -> { activity.runOnUiThread { activity.setFullscreen(true) }; true }
-            "beginPlaybackSession", "endPlaybackSession" -> { activity.runOnUiThread { if(method == "beginPlaybackSession") activity.beginPlaybackSession() else activity.endPlaybackSession() }; true }
+            "requestPlaybackFullScreen" -> { activity.runOnUiThread { activity.requestFullscreen() }; true }
+            "beginPlaybackSession", "endPlaybackSession" -> { activity.runOnUiThread { if(method == "beginPlaybackSession") activity.beginPlaybackSession() else activity.pageEndsSession() }; true }
             "setCursorVisibility" -> true // Android keeps a pointer visible when a pointer device is present.
             else -> throw IllegalArgumentException("窗口操作无效")
         }

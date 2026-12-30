@@ -161,6 +161,8 @@ Window
 
   // The ring round a work is there again if the keyboard had put it there.
   function giveFocus() {
+    if (startWaits)
+      return loadingSign.forceActiveFocus()
     if (!nativePageActive)
       return web.forceActiveFocus()
     nativeStage.forceActiveFocus()
@@ -182,8 +184,16 @@ Window
   }
 
   // A film that was asked for and has no picture yet: the way back ends the wait instead of leaving the page.
+  readonly property bool startWaits: loadingSign.starting && !nativeVideoVisible
   function leaveStart() {
-    return loadingSign.shown && loadingSign.leavable && !nativeVideoVisible && components.player.leaveStart()
+    return startWaits && components.player.leaveStart()
+  }
+  // The keys and clicks of that time are not for the page, which is not seen.
+  onStartWaitsChanged: {
+    if (startWaits)
+      loadingSign.forceActiveFocus()
+    else if (!nativeVideoVisible)
+      giveFocus()
   }
 
   // The one way back from a native page, for Esc, Backspace, Alt+Left and the Back of a mouse, keyboard
@@ -384,21 +394,21 @@ Window
 
   Action
   {
-    enabled: loadingSign.shown && loadingSign.leavable && !mainWindow.nativeVideoVisible
+    enabled: mainWindow.startWaits
     shortcut: "Escape"
     onTriggered: mainWindow.leaveStart()
   }
 
   // What the web page does for these keys while it has the keyboard.
   // On the Mac the standard key is Cmd+Left too, which goes to the start of the line in a field.
-  Action { enabled: mainWindow.nativePageActive; shortcut: Qt.platform.os === "osx" ? "Ctrl+[" : StandardKey.Back; onTriggered: mainWindow.goBack() }
-  Action { enabled: mainWindow.nativePageActive; shortcut: StandardKey.Forward; onTriggered: mainWindow.goForward() }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+,"; onTriggered: nativePages.call("ui", {open: "settings"}) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+O"; onTriggered: nativePages.call("ui", {open: "localFiles"}) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "F5"; onTriggered: mainWindow.reloadWebClient() }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+="; onTriggered: mainWindow.zoomPage(0.1) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl++"; onTriggered: mainWindow.zoomPage(0.1) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+-"; onTriggered: mainWindow.zoomPage(-0.1) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: Qt.platform.os === "osx" ? "Ctrl+[" : StandardKey.Back; onTriggered: mainWindow.goBack() }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: StandardKey.Forward; onTriggered: mainWindow.goForward() }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+,"; onTriggered: nativePages.call("ui", {open: "settings"}) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+O"; onTriggered: nativePages.call("ui", {open: "localFiles"}) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "F5"; onTriggered: mainWindow.reloadWebClient() }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+="; onTriggered: mainWindow.zoomPage(0.1) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl++"; onTriggered: mainWindow.zoomPage(0.1) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+-"; onTriggered: mainWindow.zoomPage(-0.1) }
 
   WebChannel
   {
@@ -471,6 +481,11 @@ Window
     // One receiver at a time: native/inputPlugin.js leaves these actions alone while a native page is active.
     function onHostInput(actions)
     {
+      if (mainWindow.startWaits) {
+        if (actions.includes("back") || actions.includes("stop"))
+          mainWindow.leaveStart()
+        return
+      }
       if (!mainWindow.nativePageActive)
         return
       for (const action of actions) {
@@ -487,9 +502,13 @@ Window
   Connections
   {
     target: components.player
-    function onStartSignChanged(title, detail, leavable)
+    function onStartSignChanged(said)
     {
-      loadingSign.tell(title, detail, leavable)
+      loadingSign.tell(said)
+    }
+    function onStartBlackChanged(black, ms)
+    {
+      loadingSign.start(black, ms)
     }
     function onWindowVisible(visible)
     {
@@ -694,6 +713,10 @@ Window
         errorLabel.alone = errorLabel.alone || nativePages.covering || mainWindow.startupCoverVisible;
         web.processEnded = false;
         nativePages.pageLeaving();
+        // Who asked the server for a film is gone.
+        components.player.expectPlayback(false);
+        // The server just chosen has been asked already, and goes back to the chooser when its page fails.
+        addressPage.started(web.serverSelection ? "" : loadingInfo.url);
         console.log("WebEngineLoadRequest starting: " + loadingInfo.url);
       }
       else if (loadingInfo.status == WebEngineView.LoadSucceededStatus)
@@ -703,6 +726,7 @@ Window
       else if (loadingInfo.status == WebEngineView.LoadStoppedStatus)
       {
         errorLabel.alone = false
+        addressPage.left();
         nativePages.pageStayed();
       }
       else if (loadingInfo.status == WebEngineView.LoadFailedStatus)
@@ -712,11 +736,15 @@ Window
         if (loadingInfo.errorCode === 0) {
           if (web.processEnded)
             return;
+          addressPage.left();
           unsureLoad.asked = 0
           unsureLoad.start()
         }
-        else
+        else {
+          if (!web.serverSelection)
+            addressPage.failed(loadingInfo.url, loadingInfo.errorCode);
           web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]");
+        }
       }
     }
 
@@ -731,6 +759,7 @@ Window
         web.serverSelection = null;
         web.history.clear();
       }
+      addressPage.loaded();
       console.log("WebEngineLoadRequest success: " + address);
       // Let the first composed web frame replace the startup cover instead
       // of briefly exposing Emby's blue loading canvas.
@@ -749,8 +778,8 @@ Window
       }
       mainWindow.startupCoverVisible = false
       errorLabel.visible = true
-      errorLabel.text = "无法加载 Emby 网页客户端。<br>" +
-                        "请先尝试<a href='reload'>重新加载</a>。<br><br>错误详情：<pre>" +
+      errorLabel.crashed = false
+      errorLabel.rest = "<br><br>错误详情：<pre>" +
                         details + "</pre><br><br>" +
                         "Provide the <a target='_blank' href='file://"+ components.system.logFilePath + "'>logfile</a> as well."
     }
@@ -763,7 +792,9 @@ Window
         return;
       console.warn("The web page's process ended, status " + terminationStatus + ", exit code " + exitCode);
       nativePages.pageLeaving();
+      components.player.expectPlayback(false);
       unsureLoad.stop();
+      addressPage.left();
       processEnded = true;
       const again = Date.now() - lastProcessEnd < 60000;
       lastProcessEnd = Date.now();
@@ -777,7 +808,7 @@ Window
       }
       mainWindow.startupCoverVisible = false
       errorLabel.alone = true
-      errorLabel.text = "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+      errorLabel.crashed = true
       errorLabel.visible = true
     }
 
@@ -938,11 +969,19 @@ Window
     }
   }
 
-  // Under a native video it is not seen; there mpv draws it, if its window stays (PlayerComponent::drawStartSign).
+  // Over the pages and a video that is drawn among them. The window's own bar stays, as it does with a film in the window.
   LoadingSign
   {
     id: loadingSign
     objectName: "loadingSign"
+    readonly property bool still: nativePages.prefs.motion === "off" || components.settings.value("appearance", "motion") === "off"
+    readonly property bool calm: nativePages.prefs.motion === "calm" || components.settings.value("appearance", "motion") === "calm"
+    readonly property var look: [unit * Screen.devicePixelRatio, still, calm]
+    movement: still ? 0 : calm ? 0.5 : 1
+    onLookChanged: components.player.setStartLook(look[0], look[1], look[2])
+    Component.onCompleted: components.player.setStartLook(look[0], look[1], look[2])
+    readonly property bool film: mainWindow.nativeVideoVisible && video.nativeGpuNext && mainWindow.useUoscPlaybackUi && !mainWindow.proLayout
+    onFilmChanged: cover(film, mainWindow.nativeVideoVisible ? 0 : still ? 100 : 200)
     zoom: web.zoomFactor
     anchors.fill: parent
     anchors.topMargin: mainWindow.chromeHeight
@@ -1010,16 +1049,43 @@ Window
     }
   }
 
+  Binding
+  {
+    // While somebody has only the error to look at, the client asks for the server again by itself. A page that is
+    // still there keeps what was typed into it.
+    target: addressPage
+    property: "watched"
+    value: errorLabel.visible && errorLabel.alone && !errorLabel.crashed && !mainWindow.nativeVideoVisible &&
+           mainWindow.visible && mainWindow.visibility !== Window.Minimized
+  }
+
+  Connections
+  {
+    target: addressPage
+    function onLoadAgain(page)
+    {
+      // After a failure the document before it is still there, and reload() would take that one.
+      if (web.url.toString().split("#")[0] === page.toString().split("#")[0])
+        web.reload();
+      else
+        web.url = page;
+    }
+  }
+
   Text
   {
     id: errorLabel
     // Behind a page that is still there; above everything when there is none.
     property bool alone: false
+    property bool crashed: false
+    property string rest: ""
     z: alone ? 155 : 5
     anchors.centerIn: parent
     color: "#999999"
     linkColor: "#a85dc3"
-    text: "Generic error"
+    text: crashed ? "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+        : (addressPage.text ? addressPage.text + "<br>也可以现在就<a href='reload'>重新加载</a>。"
+                            : "无法加载 Emby 网页客户端。<br>请先尝试<a href='reload'>重新加载</a>。") + rest
     font.pixelSize: 32
     font.bold: true
     visible: false

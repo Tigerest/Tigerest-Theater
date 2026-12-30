@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import top.tigerest.tv.UserDataChange
 import top.tigerest.tv.core.EmbyClient
 import top.tigerest.tv.core.HomeData
@@ -85,6 +86,8 @@ internal abstract class ListedScreen(host: Host, library: JSONObject?, private v
     private val pointed = MutableStateFlow<LibraryCard?>(null)
     /** An answer lets itself be waited for; something was marked, or came in or went, since the works were read. */
     private var waiting = false; private var marked = false; private var moved = false
+    /** The works again by themselves while there is only word that the server does not answer. */
+    private val repeats: Repeats = repeats({ instead.tell(it) }) { wall.retry() }
 
     override fun create(): View = super.create().also { search.hint = "搜索片名"; tools(); follow() }
     override fun list(width: Int, gap: Int): RecyclerView.Adapter<*> = LibraryCells(ink, LibrarySort.RATING in wall.sorts, width, gap, model.images, column, ::address, ::focused, ::open, ::offer).also { cards = it }
@@ -92,8 +95,9 @@ internal abstract class ListedScreen(host: Host, library: JSONObject?, private v
 
     private fun follow() {
         scope.launch { wall.load.collect { load ->
-            if (load is LibraryWall.Load.Loading) instead(true) { wait("正在读取…") }
-            else if (load is LibraryWall.Load.Failed) { works = null; instead(true) { val again = "重试" to { wall.retry() }; if (wall.query.value.filters.isEmpty()) say(load.message, again) else say(load.message, again, "清除筛选" to { wall.clear() }) }; tools() }
+            if (load is LibraryWall.Load.Loading) { repeats.stop(); instead(true) { wait("正在读取…") } }
+            else if (load is LibraryWall.Load.Failed) { works = null; instead(true) { val again = "重试" to { repeats.viewer(); wall.retry() }; if (wall.query.value.filters.isEmpty()) say(load.message, again) else say(load.message, again, "清除筛选" to { wall.clear() }) }; tools(); repeats.failed(load.unanswered) }
+            else repeats.through()
         } }
         scope.launch { wall.works.collect { if (it != null) arranged(it) } }
         scope.launch { wall.changed.collect { places -> cards.changed(places); counted(); if (place in places) arrived() } }
@@ -153,9 +157,9 @@ internal abstract class ListedScreen(host: Host, library: JSONObject?, private v
         val options = actions.offers(work.item) + only; host.choose(work.title, options.map { it.first }) { options[it].second() }
     }
 
-    override fun shown(first: Boolean) { super.shown(first); marks.shown(true); wall.active(true); if (!first) revisit() }
-    override fun hidden() { super.hidden(); marks.shown(false); wall.active(false) }
-    override fun background(on: Boolean) { if (!on) revisit() }
+    override fun shown(first: Boolean) { super.shown(first); marks.shown(true); wall.active(true); if (!first) revisit(); repeats.watch(true) }
+    override fun hidden() { super.hidden(); marks.shown(false); wall.active(false); repeats.watch(false) }
+    override fun background(on: Boolean) { wall.active(!on); if (!on) revisit(); repeats.watch(!on) }
     /** Back from a search shows the library again. */
     override fun back(): Boolean { if (wall.query.value.search.isEmpty()) return false; search.text.clear(); wall.search(""); return true }
 

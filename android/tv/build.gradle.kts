@@ -12,17 +12,21 @@ val gitRevision = runCatching {
 
 /** Files of the phone app that need neither its web page nor Qt, taken as they are. */
 val sharedKotlin = listOf("is/xyz/mpv/MPVLib.kt") + listOf(
-    "BoundedRead", "ClientIdentity", "CommunityBridgePolicy", "DanmakuClock", "DanmakuMatch", "DanmakuOverlay", "DanmakuParser",
+    "BlackStart", "BoundedRead", "ClientIdentity", "CommunityBridgePolicy", "DanmakuClock", "DanmakuMatch", "DanmakuOverlay", "DanmakuParser",
     "DanmakuRepository", "DanmakuRequestGeneration", "DanmakuTimeline", "DanmakuUser", "DiagnosticsLog", "EpisodeQueue",
     "ExternalSubtitles", "IntroSkip", "MpvSurface", "PlaybackContract", "PlaybackController", "PlaybackState", "PlayerAccent",
-    "PrivateDanmakuConfiguration", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
-    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate",
+    "PrivateDanmakuConfiguration", "Repeats", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
+    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate", "WaitFigure", "WaitWords",
 ).map { "top/tigerest/theater/$it.kt" }
 val phone = rootProject.layout.projectDirectory.dir("app/src/main")
 val sharedSources = tasks.register<Sync>("syncSharedKotlin") {
     from(phone.dir("java")) { include(sharedKotlin) }
     into(layout.buildDirectory.dir("shared/java"))
     doLast { sharedKotlin.forEach { check(destinationDir.resolve(it).isFile) { "Shared file is gone: $it" } } }
+}
+val sharedPictures = tasks.register<Sync>("syncSharedPictures") {
+    from(phone.dir("res")) { include("drawable/start_*.xml", "raw/wait_*.webp") }
+    into(layout.buildDirectory.dir("shared/res"))
 }
 val sharedAssets = tasks.register<Sync>("syncSharedAssets") {
     from(rootProject.file("../resources/settings/settings_description.json")) { into("shared") }
@@ -67,6 +71,7 @@ android {
     buildFeatures { buildConfig = true }
     sourceSets.getByName("main") {
         java.srcDir(layout.buildDirectory.dir("shared/java"))
+        res.srcDir(layout.buildDirectory.dir("shared/res"))
         assets.srcDir(layout.buildDirectory.dir("shared/assets"))
         assets.srcDir(layout.buildDirectory.dir("shared/runtime/assets"))
         jniLibs.srcDir(layout.buildDirectory.dir("shared/runtime/libs"))
@@ -79,7 +84,7 @@ android {
         disable += listOf("SetTextI18n", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "HardcodedText")
     }
 }
-tasks.named("preBuild") { dependsOn(sharedSources, sharedAssets, runtime) }
+tasks.named("preBuild") { dependsOn(sharedSources, sharedPictures, sharedAssets, runtime) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")

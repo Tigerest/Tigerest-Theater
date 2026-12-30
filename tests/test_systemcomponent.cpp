@@ -25,6 +25,8 @@ private slots:
   void testConnectivityUsesEnteredAddressBeforeWebRedirects();
   void testConnectivityUsesEnteredAddressBeforeWebRedirects_data();
   void testConnectivityReportsHttpStatus();
+  void testConnectivitySaysWhetherAskingAgainMayHelp();
+  void testConnectivityStaysWithTheServerItKnows();
   void testJsLogKeepsChineseText();
   void testOnlyWebAddressesOpenOutside();
   void testPagesCannotChooseTheServer();
@@ -302,6 +304,68 @@ void TestSystemComponent::testConnectivityReportsHttpStatus()
   QVERIFY(!results.first().at(1).toBool());
   QVERIFY(results.first().size() >= 4);
   QVERIFY(results.first().at(3).toString().contains("403"));
+  // An answer, though not a good one: asking again would not change it.
+  QCOMPARE(results.first().at(4).toString(), QString());
+}
+
+void TestSystemComponent::testConnectivitySaysWhetherAskingAgainMayHelp()
+{
+  auto& system = SystemComponent::Get();
+  QSignalSpy results(&system, &SystemComponent::serverConnectivityResult);
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  const QString address = QString("http://127.0.0.1:%1").arg(server.serverPort());
+  // Takes the connection and says nothing: what a program does that hangs.
+  system.checkServerConnectivity(address);
+  QTRY_COMPARE_WITH_TIMEOUT(results.count(), 1, 20000);
+  QVERIFY(!results.first().at(1).toBool());
+  QCOMPARE(results.first().at(4).toString(), QStringLiteral("no-answer"));
+  server.close();
+  system.checkServerConnectivity(address, true);
+  QTRY_COMPARE_WITH_TIMEOUT(results.count(), 2, 20000);
+  QVERIFY(!results.last().at(1).toBool());
+  QCOMPARE(results.last().at(4).toString(), QStringLiteral("no-answer"));
+}
+
+// The address may belong to another household by now. By itself the client does not go there; the viewer may, who
+// perhaps has set the server up anew. And a cookie of the one is not shown to the other.
+void TestSystemComponent::testConnectivityStaysWithTheServerItKnows()
+{
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  QByteArray id = "server-1";
+  QList<QByteArray> heard;
+  connect(&server, &QTcpServer::newConnection, &server, [&]() {
+    auto* socket = server.nextPendingConnection();
+    connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+      heard << socket->readAll().toLower();
+      const QByteArray body = "{\"Id\":\"" + id + "\"}";
+      socket->write("HTTP/1.1 200 OK\r\nSet-Cookie: session=secret; Path=/\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+      socket->disconnectFromHost();
+    });
+  });
+  const QString address = QString("http://127.0.0.1:%1").arg(server.serverPort());
+  auto& settings = SettingsComponent::Get();
+  const QVariant before = settings.value(SETTINGS_SECTION_MAIN, "knownServers");
+  const auto restore = qScopeGuard([&] { settings.setHostValue(SETTINGS_SECTION_MAIN, "knownServers", before); });
+  settings.setHostValue(SETTINGS_SECTION_MAIN, "knownServers", QString::fromUtf8(QJsonDocument(QJsonObject{{"version", 1},
+    {"servers", QJsonArray{QJsonObject{{"mode", "custom"}, {"address", address + "/"}, {"serverId", "server-1"}}}}}).toJson(QJsonDocument::Compact)));
+  auto& system = SystemComponent::Get();
+  QSignalSpy results(&system, &SystemComponent::serverConnectivityResult);
+  const auto check = [&](bool automatic) {
+    results.clear();
+    system.checkServerConnectivity(address, automatic);
+    return QTest::qWaitFor([&] { return results.count() == 1; }, 20000) ? results.first() : QList<QVariant>(5);
+  };
+  QVERIFY(check(true).at(1).toBool());
+  id = "server-2";
+  const auto alone = check(true);
+  QVERIFY(!alone.at(1).toBool());
+  QCOMPARE(alone.at(4).toString(), QStringLiteral("stranger"));
+  QVERIFY(check(false).at(1).toBool());
+  QVERIFY(heard.size() >= 3);
+  for (const QByteArray& request : heard) QVERIFY2(!request.contains("cookie"), request.constData());
 }
 
 // A page's link opens in the browser only when it is a web address: by its scheme

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -13,10 +14,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -28,7 +34,7 @@ class PageView(context: Context): WebView(context) {
 
 @SuppressLint("SetJavaScriptEnabled")
 class WebHost(private val activity: MainActivity, val view: PageView, private val settings: SettingsStore, private val bridge: BridgeDispatcher) {
-    companion object { const val ASSET_ORIGIN = "https://appassets.androidplatform.net"; const val ONBOARDING = "$ASSET_ORIGIN/assets/shared/find-webclient.html"; private const val CHOOSE = "choose"; private const val CONNECT_MS = 7000L }
+    companion object { const val ASSET_ORIGIN = "https://appassets.androidplatform.net"; const val ONBOARDING = "$ASSET_ORIGIN/assets/shared/find-webclient.html"; private const val CHOOSE = "choose" }
     private val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/",WebViewAssetLoader.AssetsPathHandler(activity)).build()
     private var script: ScriptHandler? = null
     private var configured = ""
@@ -103,7 +109,7 @@ class WebHost(private val activity: MainActivity, val view: PageView, private va
             }
             override fun onReceivedError(view: WebView,request: WebResourceRequest,error: android.webkit.WebResourceError) { if(request.isForMainFrame) {
                 DiagnosticsLog.app.record("error","WebView main document load failed code=${error.errorCode}")
-                if (!recover(request.url.toString(),"没有连上服务器，请检查网络，或看看服务器是不是开着。")) { rollbackSelection(errorPage = true); activity.webError("网页加载失败（${error.errorCode}），请检查连接后重试") }
+                if (!recover(request.url.toString(),noAnswer(request.url.toString()))) { rollbackSelection(errorPage = true); activity.webError("网页加载失败（${error.errorCode}），请检查连接后重试") }
             } }
             override fun onReceivedHttpError(view: WebView,request: WebResourceRequest,response: WebResourceResponse) {
                 if(request.isForMainFrame && !recover(request.url.toString(),"服务器打不开网页（${response.statusCode}），请稍后重试或检查地址。")) { rollbackSelection(); activity.webError("网页加载失败（HTTP ${response.statusCode}），请检查地址后重试") }
@@ -188,23 +194,42 @@ class WebHost(private val activity: MainActivity, val view: PageView, private va
         view.loadUrl(url)
     }
 
+    /** Asks the server whose page is awaited a second time: its name may lead elsewhere three seconds later. What comes of it in the end the chooser says, which has its own repeats. */
+    private val plan = Schedule()
+    private val repeats: Repeats = Repeats(activity.lifecycleScope,{ plan },{ limit -> ServerCheck.answers(address(asked),limit) },::answered,::said,
+        { withContext(Dispatchers.IO) { ServerCheck.online(address(asked)) } },SystemClock::elapsedRealtime,{ DiagnosticsLog.app.record("info",it) })
+    /** The page awaited, and whether it is still to come although the server answers. */
+    private var asked = ""; private var hangs = false
+    private fun address(url: String) = url.substringBefore('?').substringBefore('#')
+    private fun said(what: Repeats.Say) {
+        if(what == Repeats.Say.ASKING) activity.awaitedServer(what.text)
+        else if(hangs) activity.awaitedServer(null)
+        else if(!recover(asked,noAnswer(asked))) rollbackSelection()
+    }
+    /** The WebView goes to where the server was for a minute after it has moved. If the page is not there by then, 重试 presses itself, once. */
+    private fun answered() { if(hangs) retry() else { hangs = true; repeats.failed() } }
+    private fun noAnswer(url: String) = if(ServerCheck.online(address(url))) Repeats.NO_ANSWER else "没有连上网络。"
+    init {
+        activity.lifecycle.addObserver(LifecycleEventObserver { _,event ->
+            if(event == Lifecycle.Event.ON_STOP) repeats.watch(false)
+            // What was broken off when the app went is begun again.
+            if(event == Lifecycle.Event.ON_START) { val again = repeats.needed; if(again) repeats.viewer(); repeats.watch(true); if(again) repeats.failed() }
+        })
+    }
     private fun await(url: String) {
-        val mine = expect()
+        val mine = expect(); val began = SystemClock.elapsedRealtime(); asked = url
         // An address where nobody answers keeps the WebView waiting for minutes. Once somebody does, the page has its time.
-        // What fails at once the WebView finds out itself, a moment later: it goes first, its error page would come in between.
-        thread { if(!ServerCheck.reaches(url.substringBefore('?').substringBefore('#'),CONNECT_MS)) activity.runOnUiThread { view.postDelayed({
-            if(mine == turn) {
-                DiagnosticsLog.app.record("error","Server does not answer")
-                if(!recover(url,"没有连上服务器，请检查网络，或看看服务器是不是开着。")) rollbackSelection()
-            }
-        },1000) } }
+        // What fails at once the WebView finds out itself, and goes to the chooser with it.
+        thread { if(!ServerCheck.reaches(address(url),Schedule.ASK_AGAIN_MS)) activity.runOnUiThread { view.postDelayed({
+            if(mine == turn) { DiagnosticsLog.app.record("error","Server does not answer"); repeats.failed(asked = true) }
+        },maxOf(0,began+Schedule.ASK_AGAIN_MS-SystemClock.elapsedRealtime())) } }
     }
     private fun expect(): Int {
-        awaiting = true
+        awaiting = true; hangs = false; repeats.viewer()
         activity.awaitServer(ServerAddress.name(settings.string("main","userWebClient"),settings.string("main","serverConnectionMode"),settings.string("main","knownServers")))
         return ++turn
     }
-    private fun arrived() { if(awaiting) { awaiting = false; turn++; activity.awaitServer(null) } }
+    private fun arrived() { if(awaiting) { awaiting = false; turn++; repeats.stop(); activity.awaitServer(null) } }
 
     // The server in use can go away between launches, and while the client runs. Its address is kept
     // for another try, but nobody is left on Chromium's own error page, which has no way on: the
@@ -341,7 +366,7 @@ class WebHost(private val activity: MainActivity, val view: PageView, private va
         if (reload) applySettings()
         else if (quickEnabled) { script?.remove(); inject(setOf(ASSET_ORIGIN, configured)) }
     }
-    fun close() { recovering = false; turn++; script?.remove(); view.destroy() }
+    fun close() { recovering = false; turn++; repeats.stop(); script?.remove(); view.destroy() }
 }
 
 /** Tells a page that was lost by chance from one that is lost again as soon as it is there. */

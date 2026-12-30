@@ -91,6 +91,12 @@ class LibraryWallTest {
         // Another question that fails says so, and the filter can be let go of.
         server.failing = true; wall.toggle("state.done"); settle(); assertEquals(LibraryWall.Load.Failed("连不上服务器"), wall.load.value); server.failing = false; wall.clear(); settle(); assertEquals("300 项", wall.countText())
     }
+    @Test fun `a server that does not answer is told from one that refuses`() = runTest {
+        var error: ServerException? = ServerException("没有回应", cause = java.net.SocketTimeoutException()); val server = library(10)
+        val wall = wall(object : LibrarySource by server { override suspend fun read(query: LibraryQuery, years: List<Int>, start: Int, limit: Int): ItemPage { error?.let { throw it }; return server.read(query, years, start, limit) } }).wall
+        settle(); assertEquals(LibraryWall.Load.Failed("没有回应", unanswered = true), wall.load.value)
+        error = ServerException("服务器请求失败（HTTP 502），请重试", 502); wall.retry(); settle(); assertEquals(LibraryWall.Load.Failed(error!!.message!!, unanswered = false), wall.load.value); error = null; wall.retry(); settle(); assertEquals(LibraryWall.Load.Ready, wall.load.value)
+    }
     @Test fun `a mark shows at once and moves the work when the list is about marks`() = runTest {
         val server = library(300); val made = wall(server); val wall = made.wall; settle(); wall.near(100); settle(); val works = wall.works.value!!; made.places.clear()
         fun mark(at: Int) { server.items = server.items.map { if (it.itemId == "v$at") video(at, true) else it }; wall.update(video(at, true)) }
