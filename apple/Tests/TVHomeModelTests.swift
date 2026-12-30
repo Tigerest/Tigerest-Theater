@@ -305,7 +305,7 @@ private final class HomeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static func failWall(at offset: Int?) { lock.withLock { failedWallOffset = offset } }
     static func series() -> JSONValue { .object(["Id": .string("show"), "Name": .string("Show"), "Type": .string("Series")]) }
     static func movie(_ id: String) -> JSONValue {
-        .object(["Id": .string(id), "Name": .string(id), "Type": .string("Movie"), "DateCreated": .string("2026-01-01T00:00:00Z"),
+        .object(["Id": .string(id), "Name": .string(id), "SortName": .string(String(id.prefix { !$0.isNumber }) + String(format: "%03d", Int(id.drop { !$0.isNumber }) ?? 0)), "Type": .string("Movie"), "DateCreated": .string("2026-01-01T00:00:00Z"),
                  "RunTimeTicks": .number(1_000_000_000), "UserData": .object(["PlaybackPositionTicks": .number(0), "PlayedPercentage": .number(0), "Played": .bool(false)])])
     }
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "home-fixture.invalid" }

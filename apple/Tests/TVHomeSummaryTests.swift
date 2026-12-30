@@ -199,27 +199,27 @@ import XCTest
         XCTAssertEqual(empty.countText, "0 部")
         XCTAssertNotNil(empty.source.scheduleTitle)
 
-        // Turned off, the page is the plain poster wall again and nothing is kept.
+        // Turned off, the page is one the server lists, read now, and nothing is kept.
+        XCTAssertNil(model.currentPage?.readAt)
         model.setAnimeWall(false)
         XCTAssertNil(model.currentAnimeWall)
-        XCTAssertNotNil(model.currentPage)
+        try await eventually { model.currentWall?.readAt != nil }
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
 
-    func testALibraryThatCannotBeReadForAWallStaysThePlainPosterWall() async throws {
+    func testALibraryThatCannotBeReadKeepsItsWallWhichAsksAgain() async throws {
         let model = try await model(choices())
         SummaryFixtureProtocol.breakWall(true)
         defer { SummaryFixtureProtocol.breakWall(false) }
         await model.open(try library(model, "films"))
-        try await eventually { model.currentAnimeWall == nil && model.currentPage?.items.count == 2 }
-        XCTAssertEqual(model.currentPage?.items.map(TVMedia.id), ["film-a", "film-b"], "the page had loaded its own posters")
-        XCTAssertTrue(model.animeWalls.isEmpty)
-        // Opened again it is tried again.
-        SummaryFixtureProtocol.breakWall(false)
-        model.goBack()
-        await model.open(try library(model, "films"))
         let wall = try XCTUnwrap(model.currentAnimeWall)
-        try await eventually { wall.cards.count == 2 }
+        try await eventually { if case .failed = wall.load { true } else { false } }
+        XCTAssertNil(model.error, "the wall says it itself")
+        XCTAssertTrue(wall.cards.isEmpty)
+        SummaryFixtureProtocol.breakWall(false)
+        wall.retry()
+        try await eventually { wall.load == .ready && wall.cards.count == 2 }
+        XCTAssertTrue(model.currentAnimeWall === wall)
     }
 
     func testWhileTheSettingIsOffALibraryHasNoWallAndNothingIsRead() async throws {

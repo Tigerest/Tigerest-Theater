@@ -13,18 +13,26 @@ import Foundation
     /// With 获取番剧资料 off the wall has Emby's data alone (design, section 10).
     let backend: Bool
     var changed: (() -> Void)?
+    /// So many readings of the library fail before one succeeds.
+    private var failures: Int
+    var load: TVAnimeWallLoad { failures > 0 ? .failed("服务器没有回答") : .ready }
+    func retry() { failures -= 1; Task { changed?() } }
     private let works: [Work]
     private let absent: [Work]
 
     /// `item`: what every card opens, the fixture having one series and one film.
     /// `poster`: a picture for a card from --tv-fixture-art, by the card's id.
     /// `showcase` (--tv-fixture-showcase): the first row as hard as cards come.
-    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue, poster: @MainActor (String) -> URL? = { _ in nil }, showcase: Bool = false) {
-        libraryName = name; self.kind = kind; self.backend = backend
+    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue, poster: @MainActor (String) -> URL? = { _ in nil }, showcase: Bool = false, fails: Int = 0) {
+        libraryName = name; self.kind = kind; self.backend = backend; failures = fails
         let all = kind == .series ? Self.series : Self.films
         works = all.map { work in
             var work = work
             work.card.item = item
+            // Marks as a server keeps them, for the menu of a card.
+            if var object = item.object, item["UserData"] == .null {
+                object["UserData"] = .object(["Played": .bool(work.card.finished), "IsFavorite": .bool(false)]); work.card.item = .object(object)
+            }
             if !backend { work = Self.embyOnly(work) }
             if showcase { work = Self.crowded(work) }
             work.card.poster = poster(work.card.id)
@@ -84,6 +92,7 @@ import Foundation
     }
 
     func arrange(_ query: TVAnimeQuery) -> TVAnimeArrangement {
+        guard failures <= 0 else { return TVAnimeArrangement() }
         // Choosing a second score drops the first.
         var filters = query.filters
         for group in Self.single {
@@ -115,7 +124,8 @@ import Foundation
         result.chosen = result.groups.flatMap { $0.options.filter(\.selected) }
             + (query.search.isEmpty ? [] : [TVAnimeOption(id: TVAnimeWallModel.searchCondition, title: "搜索：" + query.search, selected: true)])
 
-        let sorted = shown.sorted { Self.before($0, $1, order) }
+        let sorted = shown.sorted { Self.before($0, $1, order, up: way(order, query) == .ascending) }
+        result.way = way(order, query)
         if order == "premiere" {
             // By first broadcast the wall is in quarters, each under its name.
             var names: [String] = [], cards: [String: [TVAnimeCard]] = [:]
@@ -130,11 +140,14 @@ import Foundation
         return result
     }
 
-    private static func before(_ a: Work, _ b: Work, _ order: String) -> Bool {
+    private static func own(_ order: String) -> SortDirection { ["name", "rank"].contains(order) ? .ascending : .descending }
+    private func way(_ order: String, _ query: TVAnimeQuery) -> SortDirection { query.direction.inForce(descending: Self.own(order) == .descending) }
+    func kept(_ direction: SortDirection, sort: String) -> SortDirection { direction.kept(descending: Self.own(sort) == .descending) }
+    private static func before(_ a: Work, _ b: Work, _ order: String, up: Bool) -> Bool {
         func key(_ work: Work) -> Double {
             switch order {
             case "premiere": work.premiere
-            case "rank": -work.rank
+            case "rank": work.rank
             case "score": work.score
             case "collected": work.collected
             case "played": work.played
@@ -142,8 +155,8 @@ import Foundation
             default: work.updated
             }
         }
-        if order == "name" { return a.card.title.localizedStandardCompare(b.card.title) == .orderedAscending }
-        return key(a) == key(b) ? a.card.id < b.card.id : key(a) > key(b)
+        if order == "name" { return a.card.title.localizedStandardCompare(b.card.title) == (up ? .orderedAscending : .orderedDescending) }
+        return key(a) == key(b) ? a.card.id < b.card.id : (key(a) < key(b)) == up
     }
 
     // MARK: The schedule

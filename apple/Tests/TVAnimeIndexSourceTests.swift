@@ -244,8 +244,8 @@ import XCTest
 
     func testTagsGoOneAtATimeUnlessSeveralAreAskedFor() throws {
         let source = source(), wall = TVAnimeWallModel(source: source)
-        var told: [TVAnimeTagMode] = []
-        wall.tagModeChanged = { told.append($0) }
+        var told: [String] = []
+        wall.kept = { told.append($0.tags) }
         source.show(Self.index(works: Self.tagged()))
         func tags() throws -> TVAnimeFilterGroup { try XCTUnwrap(wall.arrangement.groups.first { $0.id == "tag" }) }
         func count(_ tag: String) throws -> Int? { try tags().options.first { $0.id == "tag." + tag }?.count }
@@ -290,12 +290,12 @@ import XCTest
         XCTAssertEqual(wall.query.filters, ["tag.冒险", "tag.日常"])
         wall.setTagMode(.one)
         XCTAssertEqual(wall.query.filters, ["tag.日常"])
-        XCTAssertEqual(told, [.all, .any, .one, .all, .one])
+        XCTAssertEqual(told, ["all", "any", "", "all", ""])
 
         // Clearing keeps the 选法; the library's next wall starts with the one it had.
         wall.setTagMode(.any); wall.clearFilters()
         XCTAssertEqual(wall.query.tagMode, .any)
-        let next = TVAnimeWallModel(source: source, tagMode: .any)
+        let next = TVAnimeWallModel(source: source, choice: WallChoice(tags: "any"))
         XCTAssertEqual(next.query.tagMode, .any)
         XCTAssertEqual(next.arrangement.groups.first { $0.id == "tag" }?.modes.filter(\.selected).map(\.id), ["any"])
         next.toggle(filter: "tag.科幻"); next.toggle(filter: "tag.治愈")
@@ -353,22 +353,66 @@ import XCTest
         XCTAssertEqual(wall.schedulePage.quarters.map(\.id), ["2027-01"])
     }
 
-    func testALibraryThatCannotBeReadGivesThePageBack() {
+    func testALibraryThatCannotBeReadSaysSoAndIsAskedAgain() {
         let source = source(), wall = TVAnimeWallModel(source: source)
-        var failed = 0
-        wall.failed = { failed += 1 }
         source.show(nil, error: "服务器没有回答")
         XCTAssertEqual(wall.load, .failed("服务器没有回答"))
-        XCTAssertEqual(failed, 1)
-
+        XCTAssertTrue(wall.cards.isEmpty)
+        wall.retry()
+        XCTAssertEqual(wall.load, .loading)
+        source.show(Self.index())
+        XCTAssertEqual(wall.load, .ready)
+        XCTAssertEqual(wall.cards.count, 3)
         // A failed look for news leaves what was read on the wall.
-        let other = self.source(), kept = TVAnimeWallModel(source: other)
-        kept.failed = { failed += 1 }
-        other.show(Self.index())
-        other.show(nil, error: "服务器没有回答")
-        XCTAssertEqual(kept.load, .ready)
-        XCTAssertEqual(kept.cards.count, 3)
-        XCTAssertEqual(failed, 1)
+        source.show(nil, error: "服务器没有回答")
+        XCTAssertEqual(wall.load, .ready)
+        XCTAssertEqual(wall.cards.count, 3)
+    }
+
+    func testAnOrderTurnsRoundAndIsKept() throws {
+        let source = source(), wall = TVAnimeWallModel(source: source), index = Self.index(works: Self.works())
+        var kept: [WallChoice] = []
+        wall.kept = { kept.append($0) }
+        source.show(index)
+        func expected(_ sort: String, _ way: SortDirection) -> [String] {
+            index.sorted(index.query([:], allowed: nil).list, by: sort, selection: [:], direction: way).map { index.cards[$0.card].id }
+        }
+        XCTAssertEqual(wall.arrangement.way, .descending)
+        for sort in ["score", "rank", "name", "premiere", "added"] {
+            wall.setSort(sort)
+            let own = AnimeIndex.direction(of: sort), other: SortDirection = own == .ascending ? .descending : .ascending
+            XCTAssertEqual(wall.arrangement.way, own, sort)
+            XCTAssertEqual(wall.cards.map(\.id), expected(sort, .own), sort)
+            wall.setDirection(other)
+            XCTAssertEqual(wall.arrangement.way, other, sort)
+            XCTAssertEqual(wall.cards.map(\.id), expected(sort, other), sort)
+            XCTAssertTrue(wall.sortText.hasSuffix(" " + other.arrow))
+            XCTAssertEqual(kept.last, WallChoice(sort: sort, direction: other))
+        }
+        // Back to the order's own way there is nothing to keep of it, and another order begins in its own.
+        wall.setDirection(.descending)
+        XCTAssertEqual(kept.last, WallChoice(sort: "added"))
+        wall.setDirection(.ascending); wall.setSort("score")
+        XCTAssertEqual(wall.arrangement.way, .descending)
+
+        // A search stands by how well it matches, which has one way; the order comes back turned as it was.
+        wall.setDirection(.ascending); wall.search("a")
+        XCTAssertNil(wall.arrangement.way)
+        XCTAssertEqual(wall.sortText, "匹配度")
+        wall.setDirection(.ascending)
+        XCTAssertEqual(wall.query.direction, .own)
+        wall.search("")
+        XCTAssertEqual(wall.query.sort, "score"); XCTAssertEqual(wall.arrangement.way, .ascending)
+
+        // The next wall of the library begins as this one was left.
+        let next = TVAnimeWallModel(source: source, choice: try XCTUnwrap(kept.last))
+        XCTAssertEqual(next.cards.map(\.id), wall.cards.map(\.id))
+        // A preset asks for an order in its own way: turned round it is the viewer's own again. Let go of, the kept order is back.
+        guard let preset = next.arrangement.presets.first(where: { $0.id == "added" }) else { return XCTFail("no preset") }
+        next.choose(preset: preset.id)
+        XCTAssertEqual(next.arrangement.presets.first { $0.id == preset.id }?.selected, true)
+        next.choose(preset: preset.id)
+        XCTAssertEqual(next.query.sort, "score"); XCTAssertEqual(next.query.direction, .ascending)
     }
 }
 

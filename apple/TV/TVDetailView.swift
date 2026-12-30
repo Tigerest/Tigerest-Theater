@@ -17,6 +17,9 @@ struct TVDetailView: View {
     @State private var showAllPeople = false
     @State private var showingMore = false
     @State private var confirmingPlayed = false
+    @State private var choosingVersion = false
+    /// A season or episode whose marks are asked about.
+    @State private var confirming: JSONValue?
     /// A part of the page 更多 asked to show.
     @State private var scrollRequest: String?
     @ObservedObject private var titleFont = TVTitleFont.shared
@@ -28,7 +31,7 @@ struct TVDetailView: View {
     private var waiting: Bool { model.userDataPending.contains(TVMedia.id(item)) }
     private var hasComments: Bool { model.client != nil && model.session != nil && ["Movie", "Series", "Season", "Episode"].contains(type) }
     /// The actions at the top: focusing one scrolls the page back to its title.
-    private static let actionTargets: Set<String> = ["tv.resume", "tv.play", "tv.detail.nextUp", "tv.detail.favorite", "tv.detail.played", "tv.detail.more"]
+    private static let actionTargets: Set<String> = ["tv.resume", "tv.play", "tv.detail.nextUp", "tv.detail.favorite", "tv.detail.played", "tv.detail.version", "tv.detail.more"]
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -42,6 +45,7 @@ struct TVDetailView: View {
                     }
                     about
                     if !people.isEmpty { credits }
+                    if let works = model.similar[TVMedia.id(item)], !works.isEmpty { similar(works) }
                     if !details.media.isEmpty {
                         informationSection("媒体信息", identifier: "tv.detail.media") {
                             ForEach(Array(details.media.enumerated()), id: \.offset) { index, value in
@@ -59,6 +63,10 @@ struct TVDetailView: View {
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in onScroll(offset) }
             .accessibilityIdentifier(children == nil ? "tv.detail" : "tv.browse")
+            .task(id: TVMedia.id(item)) { await model.readSimilar(to: item) }
+            .modifier(TVPlayedQuestion(item: $confirming, app: model))
+            // The play key plays the episode the focus is on, else what the first button plays.
+            .onPlayPauseCommand { playFocused() }
             .onAppear { focused = model.focusTarget; titleFont.request() }
             .onChange(of: model.focusTarget) { _, target in focused = target }
             .onChange(of: focused) { _, target in
@@ -227,6 +235,14 @@ struct TVDetailView: View {
                 .buttonStyle(TVRoundButtonStyle(on: played, waiting: waiting)).focusEffectDisabled()
                 .accessibilityIdentifier("tv.detail.played").accessibilityLabel(played ? "已看完" : "标为已看")
                 .focused($focused, equals: "tv.detail.played")
+            if details.versions.count > 1 {
+                Button { choosingVersion = true } label: { Image(systemName: "square.stack") }
+                    .buttonStyle(TVRoundButtonStyle(on: model.versions[TVMedia.id(item)] != nil)).focusEffectDisabled()
+                    .accessibilityIdentifier("tv.detail.version").accessibilityLabel("版本：" + (version?.name ?? "")).focused($focused, equals: "tv.detail.version")
+                    .fullScreenCover(isPresented: $choosingVersion, onDismiss: { settleFocus(on: "tv.detail.version") }) {
+                        TVVersionChoices(versions: details.versions, chosen: version?.id) { [item] in model.chooseVersion($0, of: item) }.environment(\.tvAccent, accent)
+                    }
+            }
             if hasMoreChoices {
                 Button { showingMore = true } label: { Image(systemName: "ellipsis") }
                     .buttonStyle(TVRoundButtonStyle()).focusEffectDisabled()
@@ -271,6 +287,51 @@ struct TVDetailView: View {
         }
     }
 
+    private var version: EmbyMediaVersion? { details.versions.first { $0.id == model.versions[TVMedia.id(item)] } ?? details.versions.first }
+
+    private func playFocused() {
+        guard !model.busy, let focused else { return }
+        if focused.hasPrefix("tv.item.") {
+            let id = String(focused.dropFirst("tv.item.".count)), shown = (children ?? []) + model.episodeQueue + (model.similar[TVMedia.id(item)] ?? [])
+            guard let child = shown.first(where: { TVMedia.id($0) == id }) else { return }
+            Task { await model.playWork(child) }
+        } else if !TVMedia.isContainer(item) { Task { await model.play(item, resume: true) } }
+        else if let next = model.pageNextEpisode { Task { await model.play(next.episode, resume: true) } }
+    }
+    /// What a long press on a season or an episode offers.
+    @ViewBuilder private func menu(_ child: JSONValue, open: @escaping () -> Void) -> some View {
+        if TVWorkMarks.films.contains(child["Type"].string ?? "") {
+            let begun = TVMedia.resumeSeconds(child) > 0
+            Button(begun ? "继续观看 · " + TVMedia.time(TVMedia.resumeSeconds(child)) : "播放") { Task { await model.playWork(child) } }
+            if begun { Button("从头播放") { Task { await model.playWork(child, resume: false) } } }
+        }
+        Button(child["Type"].string == "Season" ? "打开这一季" : "打开这一集", action: open)
+        TVWorkMarks(item: child, app: model, confirming: $confirming)
+    }
+
+    private func similar(_ works: [JSONValue]) -> some View {
+        informationSection("相似作品", identifier: "tv.detail.similar") {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 26) {
+                    ForEach(works, id: \.selfID) { work in
+                        let card = TVLibraryCards.card(work, sort: .name, wide: false) { model.wallImage($0, of: work, wide: false) }
+                        Button { Task { await model.openSimilar(work) } } label: { TVAnimeCardLabel(card: card).frame(width: 220) }
+                            .buttonStyle(.borderless)
+                            // Focus comes back to it as to any other card.
+                            .focused($focused, equals: "tv.item." + card.id).accessibilityIdentifier("tv.item." + card.id)
+                            .accessibilityLabel([card.title, card.line, card.status].filter { !$0.isEmpty }.joined(separator: "，"))
+                            .contextMenu {
+                                Button("打开") { Task { await model.openSimilar(work) } }
+                                TVWorkMarks(item: work, app: model, confirming: $confirming)
+                            }
+                    }
+                }
+                .padding(.horizontal, 22).padding(.vertical, 20)
+            }
+            .scrollClipDisabled().focusSection()
+        }
+    }
+
     /// The first button of the page: what 返回 from the player comes back to.
     private var playTarget: String? {
         if TVMedia.isContainer(item) { return model.pageNextEpisode == nil ? nil : "tv.detail.nextUp" }
@@ -298,6 +359,7 @@ struct TVDetailView: View {
             case "tv.play" where TVMedia.resumeSeconds(item) > 0: "从头播放"
             case "tv.detail.favorite": favorite ? "已收藏，按下取消收藏" : "收藏"
             case "tv.detail.played": played ? (TVMedia.isContainer(item) ? "已全部看完，按下标为未看" : "已看完，按下标为未看") : "标为已看"
+            case "tv.detail.version": version.map { "版本：" + $0.name + ($0.note.isEmpty ? "" : "　" + $0.note) }
             case "tv.detail.more": "评论、剧情简介、作品信息与演职员"
             default: nil
             }
@@ -408,6 +470,7 @@ struct TVDetailView: View {
                 .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
                 .focused($focused, equals: target)
                 .accessibilityIdentifier(target)
+                .contextMenu { menu(child) { Task { await model.open(child) } } }
             }
         }.padding(12).focusSection()
     }
@@ -432,6 +495,7 @@ struct TVDetailView: View {
                 .accessibilityIdentifier(target)
                 .accessibilityLabel([TVMedia.episodeLabel(child), TVMedia.title(child), TVEpisodeCard.progress(child)].compactMap { $0 }.joined(separator: "，"))
                 .accessibilityValue(current ? "当前集" : "")
+                .contextMenu { menu(child) { if !current { Task { if replacingDetail { await model.openEpisode(child) } else { await model.open(child) } } } } }
             }
         }.padding(12).focusSection()
     }

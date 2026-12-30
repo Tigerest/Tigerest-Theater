@@ -54,6 +54,80 @@ final class TVDetailPageTests: XCTestCase {
         expect("Back again lands on the season") { season.hasFocus }
     }
 
+    /// A film the server has two files of; works like it, one of which opens on top and leads back; and what a long
+    /// press on a season and on an episode offers.
+    func testVersionsWorksLikeItAndTheMenusOfALongPress() throws {
+        let app = launch(extra: ["--tv-fixture-long-library"])
+        try select("tv.library.fixture.movies", in: app)
+        // By name it is the last of 201.
+        try select("tv.wall.preset.recent", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.detail.version", in: app)
+        XCTAssertTrue(app.buttons["tv.version.0"].waitForExistence(timeout: 5), app.debugDescription)
+        expect("The remote stands on the one that would play") { app.buttons["tv.version.0"].hasFocus && app.buttons["tv.version.0"].value as? String == "已选" }
+        attach(app, "版本")
+        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.select)
+        expect("The other file is the one to play") { app.buttons["tv.detail.version"].label == "版本：导演剪辑版" && app.staticTexts["tv.detail.hint"].label.contains("3840×2160") }
+
+        let like = "tv.item.fixture.film.002"
+        try select(like, in: app)
+        expect("The page of the other film") { app.staticTexts["tv.detail.title"].label == "第 2 号航线" }
+        attach(app, "相似作品打开的页面")
+        XCUIRemote.shared.press(.menu)
+        expect("Back is the first film, on the card it left from") { app.buttons[like].exists && app.buttons[like].hasFocus }
+        attach(app, "相似作品")
+        XCUIRemote.shared.press(.menu)
+        expect("And then the library") { app.buttons["tv.item.fixture.movie"].exists && app.staticTexts["tv.wall.count"].exists }
+        XCUIRemote.shared.press(.menu)
+
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try focus("tv.item.fixture.season.2", in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        XCTAssertTrue(line("打开这一季", in: app).waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "长按一季")
+        XCUIRemote.shared.press(.menu)
+        try select("tv.item.fixture.season.2", in: app)
+        let episode = app.buttons["tv.item.fixture.episode.s2.2"]
+        try focus("tv.item.fixture.episode.s2.2", in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        let mark = line("标为已看", in: app)
+        XCTAssertTrue(mark.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "长按一集")
+        for _ in 0..<6 where !mark.hasFocus { XCUIRemote.shared.press(.down) }
+        XCUIRemote.shared.press(.select)
+        expect("The episode is marked where it stands") { episode.exists && episode.label.contains("已看完") }
+    }
+
+    /// On the home the play key plays the work the focus is on, and a long press says what else there is.
+    func testThePlayKeyAndTheMenuOfTheHome() throws {
+        let app = launch(media: true)
+        try focus("tv.library.fixture.series", in: app)
+        try focus("tv.home.hero", in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        XCTAssertTrue(line("继续观看", in: app).waitForExistence(timeout: 5) && line("查看作品", in: app).exists, app.debugDescription)
+        attach(app, "首页长按作品")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["tv.home.hero"].waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.buttons["tv.player.pause"].waitForExistence(timeout: 20), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        if app.buttons["tv.player.reveal"].waitForExistence(timeout: 2) { XCUIRemote.shared.press(.menu) }
+        expect("Back is the home", timeout: 8) { app.buttons["tv.home.hero"].exists && !app.buttons["tv.player.pause"].exists }
+
+        // The entry that gathers works can be changed over where it stands.
+        for _ in 0..<4 where !app.buttons["tv.library.fixture.series"].hasFocus { XCUIRemote.shared.press(.left) }
+        try focus("tv.library.tigerest-continue", in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        let favorites = line("显示收藏", in: app)
+        XCTAssertTrue(favorites.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "首页长按汇总栏目")
+        for _ in 0..<4 where !favorites.hasFocus { XCUIRemote.shared.press(.down) }
+        XCUIRemote.shared.press(.select)
+        expect("The favorites take its place") { app.buttons["tv.library.tigerest-favorites"].exists && !app.buttons["tv.library.tigerest-continue"].exists }
+    }
+
     func testSpecialsAndLongTitles() throws {
         let app = launch()
         try select("tv.library.fixture.series", in: app)
@@ -252,10 +326,12 @@ final class TVDetailPageTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func launch(accent: String? = nil, pictures: Bool = true, media: Bool = false) -> XCUIApplication {
+    private func line(_ title: String, in app: XCUIApplication) -> XCUIElement { app.cells.containing(NSPredicate(format: "label == %@", title)).firstMatch }
+
+    private func launch(accent: String? = nil, pictures: Bool = true, media: Bool = false, extra: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        var arguments = ["--tv-fixture", "--tv-fixture-showcase"] + (media ? ["--tv-fixture-media", "bundled"] : [])
+        var arguments = ["--tv-fixture", "--tv-fixture-showcase"] + (media ? ["--tv-fixture-media", "bundled"] : []) + extra
         if pictures, let art = ProcessInfo.processInfo.environment["TV_FIXTURE_ART"], art.hasPrefix("/") { arguments += ["--tv-fixture-art", art] }
         if let accent { arguments += ["--tv-fixture-accent", accent] }
         app.launchArguments = arguments
@@ -288,7 +364,9 @@ final class TVDetailPageTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing button: \(identifier)")
         for _ in 0..<30 {
             if target.hasFocus { return }
-            guard let current = app.buttons.allElementsBoundByIndex.first(where: { $0.hasFocus }) else {
+            // Where no button has the focus the search field of a wall does.
+            let current = app.buttons.allElementsBoundByIndex.first(where: { $0.hasFocus }) ?? app.textFields.firstMatch
+            guard current.exists else {
                 XCUIRemote.shared.press(.down)
                 continue
             }

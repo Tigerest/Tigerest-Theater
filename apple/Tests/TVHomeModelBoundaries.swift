@@ -12,9 +12,18 @@ import Foundation
     private(set) var played: [EmbyPlayback] = []
     private(set) var active = false
     var failNextPlayback = false
-    func stop() { playbackGeneration = UUID(); active = false }
+    /// What the model expects of the player while the server is asked, and what came of it.
+    private(set) var expecting: UUID?
+    private var takeBack: (() -> Void)?
+    func expect(cancel: @escaping () -> Void) -> UUID { let id = UUID(); expecting = id; takeBack = cancel; return id }
+    func endExpecting(_ id: UUID) { if expecting == id { expecting = nil; takeBack = nil } }
+    /// The viewer goes back before the film has come.
+    func leave() { let cancel = takeBack; expecting = nil; takeBack = nil; cancel?() }
+    func stop() { playbackGeneration = UUID(); active = false; leave() }
+    var log: (_ level: String, _ line: String) -> Void = { _, _ in }
+    func noteState() { if active { log("info", "Running: fixture") } }
     func play(_ playback: EmbyPlayback, client: EmbyClient, session: EmbySession? = nil) throws {
-        playbackGeneration = UUID()
+        playbackGeneration = UUID(); expecting = nil; takeBack = nil
         if failNextPlayback { failNextPlayback = false; active = false; throw NSError(domain: "fixture-player", code: 1) }
         active = true; played.append(playback)
     }

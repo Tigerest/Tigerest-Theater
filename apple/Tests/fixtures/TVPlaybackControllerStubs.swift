@@ -78,5 +78,5 @@ struct TVQualityPreset {
  func paths() throws -> [String] { light ? ["/app/shaders/ravu_lite_ar_r3.glsl"] : Self.shaderPaths }
 }
 @MainActor protocol DanmakuPlaybackState: AnyObject {}
-@MainActor final class TVDanmakuHost { var mappingHeaders: [String: String] = [:]; init(session: EmbySession) {} }
+@MainActor final class TVDanmakuHost { private(set) var kept: [String: JSONValue] = [:]; func setSetting(_ section: String, _ key: String, _ value: JSONValue) throws { kept[section + "." + key] = value }; var mappingHeaders: [String: String] = [:]; init(session: EmbySession) {} }
 @MainActor final class DanmakuRepository: ObservableObject { private(set) var matched: JSONValue?; init(host: TVDanmakuHost) {}; func autoMatch(_ item: JSONValue, mediaURL: URL) { matched = item }; func clear() {} }

@@ -20,23 +20,59 @@ struct TVSeriesNext: Equatable {
 }
 
 struct TVBrowsePage: Identifiable {
+    /// library, folder (also a box set or a playlist) and favorites are walls; work is the page of a series or season;
+    /// search looks through the whole server (TVSearch); film is the page of a film that lies under one like it.
+    enum Kind { case library, folder, favorites, work, search, film }
     let id = UUID()
+    var kind = Kind.work
     var item: JSONValue
     var items: [JSONValue] = []
+    /// How many the server has sent: a work that comes twice, the library having grown meanwhile, shows once.
+    var received = 0
     var hasMore = false
+    /// Every favorite; `items` are those the query leaves, a page at a time.
     var favoriteWorks: [JSONValue]?
-    /// A favorite changed on the server since this 我的收藏 page was read: it
-    /// is read again when it shows next.
-    var favoritesStale = false
+    /// A mark changed on the server since this page was read, which may bring
+    /// works in or take them out: it is read again when it shows next.
+    var stale = false
     var pendingFocusItemID: String?
-    /// Poster-wall search inside a library; empty shows the whole library.
-    var search = ""
+    /// What a wall is asked for, and the number of works the server has of it.
+    var query = LibraryQuery()
+    var total: Int?
+    /// The items shown answer the question before; the new answer is on its way.
+    var asking = false
+    /// What there is to filter by, nil until it was read, and whether a mark has changed its numbers.
+    var offers: LibraryOffers?
+    var offersStale = false
+    /// How the works are drawn: as the viewer chose, or as their pictures are.
+    var look: LibraryLook?
+    var fitting = LibraryLook.posters
+    var readAt: Date?
+    var shownLook: LibraryLook { look ?? fitting }
+    var search: String { query.search }
+    var sorts: [LibrarySort] { kind == .favorites ? LibrarySort.allCases.filter { $0 != .length } : LibrarySort.of(item) }
     var title: String { TVMedia.title(item) }
+    private var unit: String { kind == .favorites || ["tvshows", "movies"].contains(item["CollectionType"].string ?? "") ? "部" : "项" }
+    /// 「36 / 1456 部」 once anything is chosen, 「1456 部」 before; of a search what was found so far.
+    var countText: String {
+        guard readAt != nil else { return "" }
+        let count = total ?? items.count, all = offers?.total
+        if !query.search.isEmpty { return hasMore ? "找到 \(max(count, items.count)) \(unit)以上" : "找到 \(items.count) \(unit)" }
+        guard !query.filters.isEmpty, let all, all >= count else { return "\(count) \(unit)" }
+        return "\(count) / \(all) \(unit)"
+    }
+    var presets: [LibraryPreset] { LibraryPreset.of(offers ?? LibraryOffers(), sorts: sorts, size: total ?? items.count) }
 }
 
 @MainActor
 final class TVAppModel: ObservableObject {
-    @Published private(set) var session: EmbySession?
+    @Published private(set) var session: EmbySession? { didSet { diagnostics.setScope(session?.storageIdentity ?? "") } }
+    /// What happened in the last ten minutes, for a fault report; it goes with the signed-in user.
+    let diagnostics = DiagnosticsLog(client: "Apple TV")
+    var deviceFacts: () -> [String] = { [] }
+    /// 上报问题 over a film, or after one that broke off. The settings show theirs themselves.
+    @Published private(set) var report: TVReport?
+    private var reportFixture: TVReportFixture?
     @Published private(set) var client: EmbyClient?
     @Published private(set) var libraries: [JSONValue] = []
     @Published private(set) var resume: [JSONValue] = []
@@ -48,7 +84,6 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var homeOrder: EmbyHomeOrder
     /// The home's last entry: the works watched in part, or the favorites.
     @Published private(set) var homeSummary: EmbyHomeSummary
-    @Published private(set) var librarySort: EmbyLibrarySort
     /// 新海报墙: the anime wall stands in for the plain poster wall of an anime library.
     @Published private(set) var animeWall: Bool
     /// 获取番剧资料: the anime wall may ask the backend about the works of the library.
@@ -66,7 +101,7 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var connectingServerKey: String?
     private var editingServerKey: String?
     @Published private(set) var pages: [TVBrowsePage] = [] { didSet { followAnimeWalls() } }
-    /// The anime wall of each open library page that has one; the others are the plain poster wall.
+    /// The anime wall of each open library page that has one; the others are walls the server lists.
     @Published private(set) var animeWalls: [UUID: TVAnimeWallModel] = [:]
     @Published private(set) var selectedItem: JSONValue?
     @Published private(set) var focusTarget: String?
@@ -86,6 +121,17 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var userDataPending: Set<String> = []
     /// Why the last favorite or watched change did not happen.
     @Published private(set) var userDataError: String?
+    /// Said for a moment over whatever shows: what came of a mark or a report.
+    @Published private(set) var notice: String?
+    private var noticeTask: Task<Void, Never>?
+    /// The work each wall's focus was on last. Not published: it changes with every step of the remote.
+    private var pointed: [UUID: String] = [:]
+    /// What was chosen for each library's wall, kept on this Apple TV.
+    private var wallChoices = WallChoices()
+    /// The order of a library nothing was chosen for: the one choice of earlier versions for all of them.
+    private let ownSort: LibrarySort
+    /// Chooses among so many works, for 随机一部.
+    var pick: (Int) -> Int = { Int.random(in: 0..<$0) }
 
     let player = TVPlaybackController()
     let fixtureMode: Bool
@@ -140,21 +186,16 @@ final class TVAppModel: ObservableObject {
     private let animeRoot: URL
     /// In the fixture the anime wall is drawn on invented works, and only
     /// when started with --tv-anime-wall: the other fixture tests are of the
-    /// plain poster wall.
+    /// walls the server lists.
     private let animeWallPreview: Bool
     /// What the backend answered for the signed-in user, shared by that user's walls.
     private var animeBackend: (scope: String, backend: AnimeBackend)?
-    /// Pages whose library could not be read for a wall: they stay the plain poster wall.
-    private var animeWallFailed: Set<UUID> = []
-    /// The tags' 选法 each library's wall had last (server, user, library), for as long as the app runs:
-    /// the other clients remember it with the library, Apple TV keeps no preferences of the wall.
-    private var animeTagModes: [String: TVAnimeTagMode] = [:]
     /// The character tables every client matches titles with.
     nonisolated static let bundledSearchTables = Bundle.main.resourceURL
         .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
 
     private enum RetryAction {
-        case home, page, more, detail(JSONValue), playback(JSONValue, Bool)
+        case home, page, more, detail(JSONValue), playback(JSONValue, Bool), work(JSONValue, Bool)
     }
 
     init(fixtureMode: Bool = ProcessInfo.processInfo.arguments.contains("--tv-fixture"),
@@ -173,7 +214,9 @@ final class TVAppModel: ObservableObject {
         if !fixtureMode { savedServers = (try? store.loadState()) ?? ServerSessionHistory() }
         homeOrder = fixtureMode ? .resume : EmbyHomeOrder(rawValue: defaults.string(forKey: "tv.home.displayOrder") ?? "") ?? .resume
         homeSummary = EmbyHomeSummary(setting: fixtureMode ? nil : defaults.string(forKey: "tv.home.summaryEntry"))
-        librarySort = fixtureMode ? .name : EmbyLibrarySort(rawValue: defaults.string(forKey: "tv.library.sort") ?? "") ?? .name
+        serverNames = fixtureMode ? [:] : (defaults.dictionary(forKey: Self.namesKey) as? [String: String]) ?? [:]
+        ownSort = fixtureMode ? .name : LibrarySort(rawValue: defaults.string(forKey: "tv.library.sort") ?? "") ?? .name
+        if !fixtureMode { wallChoices = WallChoices(data: defaults.data(forKey: Self.wallChoicesKey)) }
         animeWall = fixtureMode || defaults.object(forKey: "tv.library.animeWall") as? Bool ?? true
         animeMetadata = fixtureMode || defaults.object(forKey: "tv.library.animeMetadata") as? Bool ?? true
         // A fixture run starts from the default or from --tv-fixture-accent, and keeps nothing.
@@ -181,6 +224,7 @@ final class TVAppModel: ObservableObject {
         player.onStopped = { [weak self] item, position, duration in
             self?.updateProgress(item: item, position: position, duration: duration)
         }
+        player.log = { [weak self] in self?.diagnostics.record($0, $1) }
         player.successorAsked = { [weak self] in self?.busy == true }
         player.onAutoNext = { [weak self] generation in
             guard let self else { return }
@@ -197,6 +241,7 @@ final class TVAppModel: ObservableObject {
             guard let self, self.client === client else { return }
             self.pendingStopReports = max(0, self.pendingStopReports - 1)
             self.refreshDirtyHome()
+            self.refreshShownWall()
         }
     }
 
@@ -217,6 +262,7 @@ final class TVAppModel: ObservableObject {
         started = true
         if fixtureMode {
             fixtureActive = true
+            diagnostics.setScope("fixture")
             await refresh()
             return
         }
@@ -307,9 +353,13 @@ final class TVAppModel: ObservableObject {
         let forgotten = savedServers.cached(key: key)
         do {
             try store.forget(key); savedServers = try store.loadState(); error = nil
+            renameServer(key, to: nil)
             if let forgotten, !fixtureMode {
-                LibraryTitles.remove(root: searchRoot, session: forgotten)
+                LibraryTitles.remove(root: searchRoot, session: forgotten); keepSearches([], of: forgotten.storageIdentity)
                 AnimeIndexStore.remove(root: animeRoot, session: forgotten)
+                // Another user of the same server keeps the choices.
+                wallChoices.retain(savedServers.records.compactMap { savedServers.cached(key: $0.key)?.serverURL } + [session?.serverURL].compactMap { $0 })
+                defaults.set(wallChoices.data, forKey: Self.wallChoicesKey)
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -344,10 +394,12 @@ final class TVAppModel: ObservableObject {
                               mode: String, replacing: String?, name: String?) throws {
         // A failed/cancelled candidate never changes the active session or its history.
         try store.commit(candidate, mode: mode, replacing: replacing, name: name)
+        // The same entry at another address keeps the name the viewer gave it.
+        if let replacing, let name = serverNames[replacing], let key = ServerHistory.key(mode: mode, address: candidate.serverURL), key != replacing { renameServer(replacing, to: nil); renameServer(key, to: name) }
         cancelHome(); player.stop(); clearEpisodeContext()
         detailReturnItemID = nil; localEpisodeUserData = [:]
         forgetSessionAnswers()
-        pages = []; selectedItem = nil; resume = []; homeCards = []; homeLibraryID = nil; homeCardID = nil
+        pages = []; search = nil; selectedItem = nil; resume = []; homeCards = []; homeLibraryID = nil; homeCardID = nil
         homeCache = [:]; homeError = nil; homeDirty = false; pendingStopReports = 0
         session = candidate; client = candidateClient; serverURL = candidate.serverURL
         savedServers = try store.loadState()
@@ -402,7 +454,7 @@ final class TVAppModel: ObservableObject {
             resume = []
             homeCards = []; homeLibraryID = nil; homeCardID = nil; homeCache = [:]; homeError = nil
             homeDirty = false; pendingStopReports = 0
-            pages = []
+            pages = []; search = nil
             selectedItem = nil
             serverMode = nil
             serverURL = ""
@@ -410,6 +462,7 @@ final class TVAppModel: ObservableObject {
             focusTarget = nil
             // Signing out removes the user's list of titles and anime index from the device.
             if let signedOut, !fixtureMode { AnimeIndexStore.remove(root: animeRoot, session: signedOut) }
+            if let signedOut { keepSearches([], of: signedOut.storageIdentity) }
             if let list { await list.close(remove: true) }
             else if let signedOut, !fixtureMode { LibraryTitles.remove(root: searchRoot, session: signedOut) }
         } catch {
@@ -570,6 +623,27 @@ final class TVAppModel: ObservableObject {
         return seriesNextLoading == TVMedia.id(page.item)
     }
 
+    /// What 继续观看 plays of a series; `seasons` where they are already known.
+    private func nextChoice(of series: JSONValue, seasons: [JSONValue]? = nil) async -> EmbyNextEpisode.Choice? {
+        let seriesID = TVMedia.id(series)
+        if fixtureActive {
+            let episodes = TVFixtures.children(of: series).filter { ($0["IndexNumber"].number ?? 0) > 0 }.flatMap { TVFixtures.children(of: $0) }
+            return EmbyNextEpisode.pick(episodes.map(withLocalEpisodeProgress), playable: EmbyNextEpisode.isFixturePlayable)
+        }
+        guard let client else { return nil }
+        if let episode = try? await client.nextEpisode(seriesID: seriesID) {
+            let first = episode["ParentIndexNumber"].number == 1 && episode["IndexNumber"].number == 1
+            return .init(episode: episode, started: !first || TVMedia.resumeSeconds(episode) > 0)
+        }
+        // Nothing watched yet: the first episode of the first season. Of a series watched to its end the page names none.
+        guard seasons == nil || series["UserData"]["Played"].bool != true else { return nil }
+        var known = seasons ?? []
+        if seasons == nil { known = (try? await client.children(of: series)) ?? [] }
+        guard let season = known.first(where: { ($0["IndexNumber"].number ?? 0) > 0 }) ?? known.first,
+              let episodes = try? await client.episodes(seriesID: seriesID, seasonID: TVMedia.id(season), limit: 5) else { return nil }
+        return EmbyNextEpisode.pick(episodes.items)
+    }
+
     /// Asks again what 继续观看 plays on the series page showing now. The old
     /// target is dropped at once: the button waits in place and plays nothing
     /// until the new answer. Without one the button is left out; the seasons stay.
@@ -583,21 +657,7 @@ final class TVAppModel: ObservableObject {
         seriesNextLoading = seriesID
         seriesNextTask = Task { [weak self] in
             guard let self else { return }
-            var choice: EmbyNextEpisode.Choice?
-            if self.fixtureActive {
-                let episodes = TVFixtures.children(of: page.item).filter { ($0["IndexNumber"].number ?? 0) > 0 }.flatMap { TVFixtures.children(of: $0) }
-                choice = EmbyNextEpisode.pick(episodes.map(self.withLocalEpisodeProgress), playable: EmbyNextEpisode.isFixturePlayable)
-            } else if let client = self.client {
-                if let episode = try? await client.nextEpisode(seriesID: seriesID) {
-                    let first = episode["ParentIndexNumber"].number == 1 && episode["IndexNumber"].number == 1
-                    choice = .init(episode: episode, started: !first || TVMedia.resumeSeconds(episode) > 0)
-                } else if page.item["UserData"]["Played"].bool != true,
-                          let season = page.items.first(where: { ($0["IndexNumber"].number ?? 0) > 0 }) ?? page.items.first,
-                          let episodes = try? await client.episodes(seriesID: seriesID, seasonID: TVMedia.id(season), limit: 5) {
-                    // Nothing watched yet: the first episode of the first season.
-                    choice = EmbyNextEpisode.pick(episodes.items)
-                }
-            }
+            let choice = await self.nextChoice(of: page.item, seasons: page.items)
             guard !Task.isCancelled, self.seriesNextRequest == request, self.sessionGeneration == generation else { return }
             self.seriesNextLoading = nil
             guard self.selectedItem == nil, self.currentPage?.id == page.id else { return }
@@ -644,10 +704,11 @@ final class TVAppModel: ObservableObject {
             // belong there through a favorite episode.
             if favorite != nil {
                 favoriteChanges += 1
-                for index in pages.indices where pages[index].item["kind"].string == "favorites" { pages[index].favoritesStale = true; pages[index].favoriteWorks = nil }
+                for index in pages.indices where pages[index].kind == .favorites { pages[index].stale = true; pages[index].favoriteWorks = nil }
             }
+            markedWalls()
             // The answer may come after Back: what shows by then is read again now.
-            refreshShownFavorites()
+            refreshShownWall()
             if pages.isEmpty, selectedItem == nil { refreshDirtyHome() }
         }
         if let favorite { answer["IsFavorite"] = .bool(favorite) }
@@ -706,6 +767,7 @@ final class TVAppModel: ObservableObject {
             pages[index].item = updated(pages[index].item)
             pages[index].items = pages[index].items.map(updated)
         }
+        search?.change(updated); similar = similar.mapValues { $0.map(updated) }
         episodeQueue = episodeQueue.map(updated)
         episodeAdjacent = episodeAdjacent.map(updated)
         episodeSeasons = episodeSeasons.map(updated)
@@ -729,32 +791,29 @@ final class TVAppModel: ObservableObject {
 
     /// A wall for each open page of a series or film library while 新海报墙 is on;
     /// a wall goes with its page, and all of them when the setting is turned off.
+    /// A library that cannot be read keeps its wall, which says so and offers to try again.
     private func followAnimeWalls(rebuild: Bool = false) {
         guard animeWallPreview || !animeWalls.isEmpty || animeIndex != nil else { return }
         var walls = rebuild ? [:] : animeWalls.filter { id, _ in pages.contains { $0.id == id } }
         // A wall that goes stops reading its library.
         for (id, wall) in animeWalls where walls[id] == nil { (wall.source as? TVAnimeIndexSource)?.stop() }
-        animeWallFailed = rebuild ? [] : animeWallFailed.filter { id in pages.contains { $0.id == id } }
         if animeWall {
-            for page in pages where walls[page.id] == nil && !animeWallFailed.contains(page.id) && EmbyHomeData.summary(page.item) == nil
-                && libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
+            for page in pages where walls[page.id] == nil && page.kind == .library {
                 guard let kind = AnimeLibraryKind(collectionType: page.item["CollectionType"].string) else { continue }
-                let library = (session.map { $0.serverURL + "|" + $0.userID } ?? "") + "|" + TVMedia.id(page.item)
+                let source: any TVAnimeWallSource
                 if fixtureActive {
                     guard animeWallPreview else { continue }
                     let opens = kind == .series ? TVFixtures.children(of: page.item).first : TVFixtures.movie
-                    let wall = TVAnimeWallModel(source: TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null,
-                                                                           poster: { [weak self] in self?.fixturePicture($0, "poster") }, showcase: TVFixtures.showcase),
-                                                tagMode: animeTagModes[library] ?? .one)
-                    wall.tagModeChanged = { [weak self] in self?.animeTagModes[library] = $0 }
-                    walls[page.id] = wall
-                } else if let source = animeSource(for: page, kind) {
-                    let wall = TVAnimeWallModel(source: source, tagMode: animeTagModes[library] ?? .one), id = page.id
-                    wall.failed = { [weak self] in self?.dropAnimeWall(id) }
-                    wall.tagModeChanged = { [weak self] in self?.animeTagModes[library] = $0 }
-                    walls[id] = wall
-                    source.start()
-                }
+                    source = TVAnimeWallFixture(name: page.title, kind: kind, backend: animeMetadata, item: opens ?? .null,
+                                                poster: { [weak self] in self?.fixturePicture($0, "poster") }, showcase: TVFixtures.showcase,
+                                                fails: Self.launchValue("--tv-fixture-wall-fails").flatMap(Int.init) ?? 0)
+                } else if let index = animeSource(for: page, kind) { source = index } else { continue }
+                let key = wallKey("anime", page.item), wall = TVAnimeWallModel(source: source, choice: wallChoices[key])
+                wall.kept = { [weak self] in self?.keepWallChoice($0, for: key) }
+                // Back from a work opened on the home page leads to its card.
+                if let work = page.pendingFocusItemID { wall.opening(work) }
+                walls[page.id] = wall
+                (source as? TVAnimeIndexSource)?.start()
             }
         }
         if rebuild || Set(walls.keys) != Set(animeWalls.keys) { animeWalls = walls }
@@ -777,14 +836,6 @@ final class TVAppModel: ObservableObject {
         }
     }
 
-    /// The library could not be read for a wall: its page shows the plain poster wall it already loaded.
-    private func dropAnimeWall(_ id: UUID) {
-        guard let wall = animeWalls[id] else { return }
-        (wall.source as? TVAnimeIndexSource)?.stop()
-        animeWallFailed.insert(id)
-        animeWalls[id] = nil
-    }
-
     /// The index of the signed-in user, for the anime wall to read and fill.
     /// None while 新海报墙 is off, and none for a server that is not Emby:
     /// the wall is built on what Emby's own requests answer.
@@ -795,13 +846,15 @@ final class TVAppModel: ObservableObject {
     /// Whether the anime wall may send the library's TMDB ids to the backend.
     var animeBackendAllowed: Bool { animeWall && animeMetadata }
 
-    /// 新海报墙. Off, the libraries open the plain poster wall and the device
+    /// 新海报墙. Off, the libraries open as the server lists them and the device
     /// keeps no anime index, of this user or of any other.
     func setAnimeWall(_ on: Bool) {
         guard animeWall != on else { return }
         animeWall = on
         if !on { animeBackend = nil }
         followAnimeWalls(rebuild: true)
+        // The page open becomes a wall the server lists.
+        if !on, currentWall.map({ $0.readAt == nil }) == true { Task { await loadPage(append: false) } }
         guard !fixtureMode else { return }
         defaults.set(on, forKey: "tv.library.animeWall")
         if !on { AnimeIndexStore.removeAll(root: animeRoot) }
@@ -819,33 +872,267 @@ final class TVAppModel: ObservableObject {
         if !on { AnimeIndexStore.removeMetadata(root: animeRoot) }
     }
 
-    /// The current page is a library's poster wall, which can be sorted and searched.
-    var currentPageIsLibrary: Bool {
-        guard let page = currentPage else { return false }
-        return libraries.contains { TVMedia.id($0) == TVMedia.id(page.item) }
+    // MARK: 相似作品, 版本
+
+    /// By the work they are like, as far as they were read.
+    @Published private(set) var similar: [String: [JSONValue]] = [:]
+    func readSimilar(to item: JSONValue) async {
+        let id = TVMedia.id(item)
+        guard similar[id] == nil, ["Series", "Movie"].contains(item["Type"].string ?? "") else { return }
+        if fixtureActive { similar[id] = TVFixtures.children(of: .object(["Id": .string("fixture.movies")])).filter { TVMedia.id($0) != id }.prefix(6).map { $0 }; return }
+        guard let client, let works = try? await client.similar(to: id), self.client === client else { return }
+        similar[id] = works
+    }
+    /// The page of a film is no page of its own (`selectedItem`): it lies under the next one as one, to come back to.
+    func openSimilar(_ item: JSONValue) async {
+        if let film = selectedItem {
+            var page = TVBrowsePage(item: film); page.kind = .film
+            pages.append(page); selectedItem = nil; clearEpisodeContext(); detailReturnItemID = nil
+        }
+        await open(item)
+    }
+    /// The file to play of a work the server has several of, by the work; for as long as the app runs.
+    @Published private(set) var versions: [String: String] = [:]
+    func chooseVersion(_ source: String, of item: JSONValue) { versions[TVMedia.id(item)] = source }
+
+    // MARK: Names of servers
+
+    private static let namesKey = "tv.server.names"
+    @Published private(set) var serverNames = [String: String]()
+    func serverTitle(_ record: ServerHistory.Record) -> String { serverNames[record.key] ?? record.title }
+    /// Only on this Apple TV; nothing gives back the server's own name.
+    func renameServer(_ key: String, to name: String?) {
+        let name = String((name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        serverNames[key] = name.isEmpty ? nil : name
+        if !fixtureMode { defaults.set(serverNames, forKey: Self.namesKey) }
     }
 
-    func setLibrarySort(_ sort: EmbyLibrarySort) async {
-        guard librarySort != sort else { return }
-        librarySort = sort
-        if !fixtureMode { defaults.set(sort.rawValue, forKey: "tv.library.sort") }
-        await reloadLibraryPage()
+    // MARK: 搜索
+
+    /// The page that looks through the whole server, while it is open or lies under another.
+    @Published private(set) var search: TVSearch?
+    private static let recentKey = "tv.search.recent"
+    private var recentSearches: [String: [String]] { (defaults.dictionary(forKey: Self.recentKey) as? [String: [String]]) ?? [:] }
+    private func keepSearches(_ terms: [String], of scope: String) {
+        guard !fixtureMode, !scope.isEmpty else { return }
+        var all = recentSearches; all[scope] = terms.isEmpty ? nil : terms
+        defaults.set(all, forKey: Self.recentKey)
+    }
+    func openSearch() async {
+        guard isAuthenticated, search == nil else { return }
+        let scope = session?.storageIdentity ?? "", client = client, titles = titles
+        var page = newPage(.object(["Id": .string("tigerest-search"), "Name": .string("搜索"), "Type": .string("Search")]))
+        page.kind = .search
+        if fixtureActive {
+            search = TVSearch(recent: ["星海"], keep: { _ in }) { term, types, start, limit in
+                try? await Task.sleep(for: .milliseconds(150))
+                let found = TVFixtures.everything.filter { types.split(separator: ",").contains(Substring($0["Type"].string ?? "")) && TVMedia.title($0).localizedCaseInsensitiveContains(term) }
+                return EmbyItemPage(items: Array(found.dropFirst(start).prefix(limit)), totalRecordCount: found.count)
+            }
+        } else if let client {
+            search = TVSearch(recent: recentSearches[scope] ?? [], keep: { [weak self] in self?.keepSearches($0, of: scope) }) { term, types, start, limit in
+                try await client.search(term, types: types, start: start, limit: limit, titles: titles)
+            }
+        } else { return }
+        await show(page)
+        focusTarget = "tv.search.field"
     }
 
-    func searchLibrary(_ text: String) async {
-        guard currentPageIsLibrary else { return }
-        let term = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
-        guard term != pages[pages.count - 1].search else { return }
-        pages[pages.count - 1].search = term
-        await reloadLibraryPage()
+    // MARK: The walls the server lists
+
+    private static let wallChoicesKey = "tv.wall.choices"
+    /// `wall`: a library has other orders on the anime wall, and a folder may be the library itself.
+    private func wallKey(_ wall: String, _ item: JSONValue) -> String { WallChoices.key(server: session?.serverURL ?? "", wall: wall, library: TVMedia.id(item)) }
+    private func keepWallChoice(_ choice: WallChoice, for key: String) {
+        wallChoices[key] = choice
+        if !fixtureMode { defaults.set(wallChoices.data, forKey: Self.wallChoicesKey) }
+    }
+    private func wallKey(_ page: TVBrowsePage) -> String { wallKey(page.kind == .library ? "list" : "folder", page.item) }
+
+    /// A page for the item, with what was chosen for its wall before.
+    private func newPage(_ item: JSONValue, asFolder: Bool = false, focusing pending: String? = nil) -> TVBrowsePage {
+        var page = TVBrowsePage(item: item, pendingFocusItemID: pending)
+        page.kind = item["kind"].string == "favorites" ? .favorites : ["Series", "Season"].contains(item["Type"].string ?? "") ? .work
+            : !asFolder && libraries.contains { TVMedia.id($0) == TVMedia.id(item) } ? .library : .folder
+        guard page.kind != .work else { return page }
+        page.look = LibraryLook(rawValue: wallChoices[wallKey(page)].look)
+        page.query = keptOrder(of: page)
+        return page
+    }
+    /// The order kept for the wall, else its own: the latest favorites first, what a folder holds by name.
+    private func keptOrder(of page: TVBrowsePage) -> LibraryQuery {
+        let kept = wallChoices[wallKey(page)]
+        if let sort = LibrarySort(rawValue: kept.sort), page.sorts.contains(sort) { return LibraryQuery(sort: sort, direction: kept.way.kept(descending: sort.descending)) }
+        return LibraryQuery(sort: page.kind == .favorites ? .recent : page.kind == .library && page.sorts.contains(ownSort) ? ownSort : .name)
     }
 
-    private func reloadLibraryPage() async {
-        guard currentPageIsLibrary else { return }
+    /// The wall showing now, unless the anime wall stands in for it.
+    var currentWall: TVBrowsePage? { currentPage.flatMap { [.work, .search, .film].contains($0.kind) || animeWalls[$0.id] != nil ? nil : $0 } }
+    /// Another question for the wall. `focusFirst`: the focus goes to the first work of the answer; it stays where it is
+    /// for a filter chosen in the rail.
+    private func ask(_ query: LibraryQuery, focusFirst: Bool = false) async {
+        guard let page = currentWall, page.query != query || error != nil else { return }
         invalidateRequest()
         let index = pages.count - 1
-        pages[index].items = []; pages[index].hasMore = false; pages[index].pendingFocusItemID = nil
-        await loadPage(append: false)
+        pages[index].query = query; pages[index].asking = true; pages[index].pendingFocusItemID = nil
+        await loadPage(append: false, focusFirst: focusFirst)
+    }
+    private func order(_ sort: LibrarySort, _ direction: SortDirection) async {
+        guard let page = currentWall else { return }
+        var choice = wallChoices[wallKey(page)]
+        choice.sort = sort.rawValue; choice.direction = direction.rawValue
+        keepWallChoice(choice, for: wallKey(page))
+        var query = page.query
+        query.sort = sort; query.direction = direction
+        await ask(query)
+    }
+    /// Another order begins in its own way.
+    func setWallSort(_ sort: LibrarySort) async { if currentWall?.query.sort != sort { await order(sort, .own) } }
+    func setWallDirection(_ direction: SortDirection) async {
+        guard let query = currentWall?.query, query.way != direction else { return }
+        await order(query.sort, direction.kept(descending: query.sort.descending))
+    }
+    func setWallLook(_ look: LibraryLook) {
+        guard let page = currentWall else { return }
+        pages[pages.count - 1].look = look
+        var choice = wallChoices[wallKey(page)]; choice.look = look.rawValue
+        keepWallChoice(choice, for: wallKey(page))
+    }
+    func toggleWallFilter(_ id: String, focusFirst: Bool = false) async { if let page = currentWall { await ask(page.query.toggled(id), focusFirst: focusFirst) } }
+    /// The cross on one of the conditions listed above the cards.
+    func removeWallCondition(_ id: String) async {
+        if id == TVAnimeWallModel.searchCondition { await searchWall("") } else if currentWall?.query.filters.contains(id) == true { await toggleWallFilter(id) }
+    }
+    func clearWallConditions() async {
+        guard var query = currentWall?.query else { return }
+        query.filters = []; query.search = ""
+        await ask(query)
+    }
+    /// The works a search finds stand by how well they match: a search has no order to choose.
+    func searchWall(_ text: String) async {
+        guard var query = currentWall?.query else { return }
+        query.search = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        await ask(query, focusFirst: true)
+    }
+    /// A shortcut is chosen by a press and dropped by the next, which gives back the order kept for the library.
+    func chooseWallPreset(_ id: String) async {
+        guard let page = currentWall, let preset = page.presets.first(where: { $0.id == id }) else { return }
+        guard id == LibraryPreset.random else { return await ask(preset.isOn(page.query) ? keptOrder(of: page) : LibraryQuery(sort: preset.sort, filters: preset.filters)) }
+        // Most of a long library is not on the device: the work picked opens, wherever it stands.
+        let count = page.total ?? page.items.count
+        guard count > 0 else { return }
+        let place = min(max(0, pick(count)), count - 1)
+        if place < page.items.count { return await open(page.items[place]) }
+        guard let client else { return }
+        let request = beginRequest()
+        defer { if requestID == request { busy = false } }
+        do {
+            let found = try await client.wall(page.item, page.query, folder: page.kind == .folder, years: page.offers?.years ?? [], start: place, limit: 1, titles: titles)
+            guard isCurrent(request), pages.last?.id == page.id, let item = found.items.first else { return }
+            await open(item)
+        } catch { fail(error, request: request) }
+    }
+    /// 按文件夹打开: recordings lie in folders of their own as often as not.
+    var wallOpensAsFolders: Bool {
+        guard let page = currentWall, page.kind == .library else { return false }
+        return ["", "homevideos", "mixed", "musicvideos"].contains(page.item["CollectionType"].string ?? "")
+    }
+    func openWallFolders() async {
+        guard wallOpensAsFolders, let page = currentWall else { return }
+        await show(newPage(page.item, asFolder: true))
+    }
+    /// The libraries of films and series, to change over to from a wall.
+    var wallLibraries: [JSONValue] {
+        libraries.filter { EmbyHomeData.summary($0) == nil && !["music", "books", "photos", "livetv", "playlists", "audiobooks", "games"].contains($0["CollectionType"].string ?? "") }
+    }
+    func switchLibrary(_ id: String) async {
+        guard selectedItem == nil, let page = currentPage, page.kind != .work, TVMedia.id(page.item) != id || page.kind == .folder, let library = wallLibraries.first(where: { TVMedia.id($0) == id }) else { return }
+        pages.removeLast()
+        await open(library)
+    }
+    func wallImage(_ picture: LibraryArt.Picture, of item: JSONValue, wide: Bool) -> URL? {
+        if fixtureActive { return fixturePicture(TVMedia.id(item), wide ? "cover" : "poster") }
+        return client?.imageURL(itemID: picture.itemID, type: picture.type, index: picture.type == "Backdrop" ? 0 : nil, tag: picture.tag, maxWidth: wide ? 640 : 400)
+    }
+    /// The focus is on this work.
+    func point(at id: String, on page: UUID) { pointed[page] = id }
+    func pointedID(on page: UUID) -> String? { pointed[page] }
+
+    /// What the wall can be filtered by, read beside its works.
+    private func readOffers(_ id: UUID) {
+        guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
+        let page = pages[index]
+        pages[index].offersStale = false
+        if page.kind == .favorites || fixtureActive {
+            guard var offers = (page.kind == .favorites ? page.favoriteWorks : TVFixtures.children(of: page.item)).map(LibraryLocal.offers) else { return }
+            // Everything here is a favorite, by itself or through an episode of its own.
+            if page.kind == .favorites { offers.counts[.favorite] = 0 }
+            pages[index].offers = offers
+            return
+        }
+        guard let client else { return }
+        Task { [weak self] in
+            guard let fresh = try? await client.offers(page.item, folder: page.kind == .folder), let self, self.client === client,
+                  let index = self.pages.firstIndex(where: { $0.id == id }) else { return }
+            self.pages[index].offers = fresh.over(self.pages[index].offers)
+        }
+    }
+
+    /// Something was watched or marked: the numbers of the walls are others now, and a wall sorted or filtered by marks holds other works.
+    private func markedWalls() {
+        for index in pages.indices where [.library, .folder].contains(pages[index].kind) {
+            pages[index].offersStale = true
+            if LibraryFilters.marks(pages[index].query) { pages[index].stale = true }
+        }
+    }
+
+    // MARK: 上报问题
+
+    func logSnapshot() -> JSONValue {
+        player.noteState()
+        for line in deviceFacts() { diagnostics.record("info", "Device: " + line) }
+        return diagnostics.collect()
+    }
+    func makeReport(_ subject: FaultSubject = FaultSubject(), own: Bool = false) -> TVReport {
+        var service: (any FaultService)?, library: (any TVReportLibrary)?
+        if fixtureActive {
+            let fixture = reportFixture ?? TVReportFixture(items: [TVFixtures.episode(1), TVFixtures.movie], failures: Self.launchValue("--tv-fixture-report-fails").flatMap(Int.init) ?? 0)
+            reportFixture = fixture; service = fixture; library = fixture
+        } else if let session, let client { service = CommunityClient(emby: session, clientHeaders: TVClient.headers); library = client }
+        return TVReport(service: service, client: library, subject: subject, own: own, version: AppVersion.current, platform: "tvOS",
+                        snapshot: { [weak self] in await self?.logSnapshot() }, say: { [weak self] in self?.say($0) })
+    }
+    func openReport(_ subject: FaultSubject) {
+        report = makeReport(subject)
+        // A fixture's film is over while the page is open, as one the server breaks off.
+        if fixtureActive, let seconds = Self.launchValue("--tv-fixture-report-outlives-film").flatMap(Double.init) {
+            Task { try? await Task.sleep(for: .seconds(seconds)); player.stop() }
+        }
+    }
+    func closeReport() { report?.close(); report = nil }
+    /// 重试 after a film broke off: from where that was, which the server may not have been told yet.
+    func playAgain(_ what: FaultSubject) async {
+        guard let item = what.item else { return }
+        var fields = item.object ?? [:], data = item["UserData"].object ?? [:]
+        data["PlaybackPositionTicks"] = .number(((what.position ?? 0) * 10_000_000).rounded())
+        fields["UserData"] = .object(data)
+        await play(.object(fields), resume: true)
+    }
+
+    func say(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.notice = nil }
+        }
+    }
+    /// A mark set on a wall's card: there is no page of the work to show what came of it.
+    func mark(_ item: JSONValue, played: Bool? = nil, favorite: Bool? = nil) async {
+        await changeUserData(item, played: played, favorite: favorite)
+        if let userDataError { say(userDataError); return }
+        say(played.map { $0 ? "已标为已看" : "已标为未看" } ?? (favorite == true ? "已收藏" : "已取消收藏"))
+        currentAnimeWall?.source.marked()
     }
 
     private func cancelHome() {
@@ -868,13 +1155,15 @@ final class TVAppModel: ObservableObject {
         guard pages.isEmpty, selectedItem == nil else { return }
         // Continue Watching has no page of its own; Back returns to the home row.
         if let library = selectedHomeLibrary, EmbyHomeData.summary(library) != .continue {
-            pages.append(TVBrowsePage(item: library, pendingFocusItemID: TVMedia.id(item)))
+            pages.append(newPage(library, focusing: TVMedia.id(item)))
         }
         await open(item)
     }
 
     func handleExit(from context: String) {
         guard navigationContext == context else { return }
+        // Back from a search shows the library again.
+        if selectedItem == nil, let wall = currentWall, !wall.search.isEmpty { Task { await searchWall("") }; return }
         if canGoBack { goBack() } else if !isAuthenticated, serverMode != nil { resetServerSelection() }
     }
 
@@ -887,30 +1176,31 @@ final class TVAppModel: ObservableObject {
            page.items.contains(where: { TVMedia.id($0) == TVMedia.id(item) }) {
             pages[pages.count - 1].pendingFocusItemID = nil
         }
-        if TVMedia.isContainer(item) || item["kind"].string == "favorites" {
-            invalidateRequest()
-            selectedItem = nil
-            clearEpisodeContext(); detailReturnItemID = nil
-            // The next page's target may repeat this one's: let it arrive as a change.
-            focusTarget = nil
-            pages.append(TVBrowsePage(item: item))
-            await loadPage(append: false)
-        } else {
-            await loadDetail(item)
-        }
+        if TVMedia.isContainer(item) || item["kind"].string == "favorites" { await show(newPage(item)) } else { await loadDetail(item) }
+    }
+    private func show(_ page: TVBrowsePage) async {
+        invalidateRequest()
+        selectedItem = nil
+        clearEpisodeContext(); detailReturnItemID = nil
+        // The next page's target may repeat this one's: let it arrive as a change.
+        focusTarget = nil
+        pages.append(page)
+        await loadPage(append: false)
     }
 
     func goBack() {
         invalidateRequest()
         error = nil
         if let selectedItem {
-            focusTarget = "tv.item.\(detailReturnItemID ?? TVMedia.id(selectedItem))"
+            focusTarget = "tv.item." + shownID(detailReturnItemID ?? TVMedia.id(selectedItem))
             self.selectedItem = nil
             clearEpisodeContext(); detailReturnItemID = nil
         } else if let page = pages.popLast() {
+            if page.kind == .search { search = nil }
             // The favorites page returns to the summary entry, whichever it is by now.
             let id = TVMedia.id(EmbyHomeData.summary(page.item) == nil ? page.item : homeSummary.library)
-            focusTarget = pages.isEmpty && libraries.contains(where: { TVMedia.id($0) == id }) ? "tv.library.\(id)" : "tv.item.\(id)"
+            focusTarget = page.kind == .search ? "tv.search" : pages.isEmpty && libraries.contains(where: { TVMedia.id($0) == id }) ? "tv.library.\(id)" : "tv.item." + shownID(id)
+            pointed[page.id] = nil
         }
         if selectedItem == nil, let page = currentPage, page.pendingFocusItemID != nil {
             let generation = beginRequest()
@@ -921,7 +1211,7 @@ final class TVAppModel: ObservableObject {
                 await self.loadPage(append: !page.items.isEmpty)
             }
         }
-        refreshShownFavorites()
+        refreshShownWall()
         userDataError = nil
         loadSeriesNext()
         if pages.isEmpty, selectedItem == nil {
@@ -930,32 +1220,62 @@ final class TVAppModel: ObservableObject {
         }
     }
 
-    /// 我的收藏, when it is the page showing and a favorite changed since it was read.
-    private func refreshShownFavorites() {
-        guard selectedItem == nil, let page = currentPage, page.favoritesStale, page.pendingFocusItemID == nil else { return }
-        // (The page stays due until a reading of it is shown: one cut short, by a
-        // card opened while it was out, is begun again on the next return.)
-        let target = focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
-        let position = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } }
-        returnPageTask = Task { [weak self] in await self?.refreshFavorites(keeping: target, near: position) }
+    /// The work to go back to on the page showing: one opened by 随机一部 may not be among those read, and the focus then
+    /// returns to where it was.
+    private func shownID(_ id: String) -> String {
+        guard let page = currentWall, !page.items.contains(where: { TVMedia.id($0) == id }), let last = pointed[page.id],
+              page.items.contains(where: { TVMedia.id($0) == last }) else { return id }
+        return last
     }
 
-    /// 我的收藏 read again after a favorite changed: as many works as were showing,
-    /// the focus kept on the work it returned to, else on the one now in its place.
-    private func refreshFavorites(keeping target: String?, near position: Int?) async {
-        guard let page = currentPage, page.item["kind"].string == "favorites", let client, !fixtureActive else { return }
+    /// The wall showing, when a mark changed what it holds since it was read, or that was a while ago.
+    private func refreshShownWall() {
+        guard selectedItem == nil, let page = currentWall, page.pendingFocusItemID == nil, page.readAt != nil, !fixtureActive else { return }
+        // What was watched counts once the server has been told.
+        guard page.kind == .favorites || pendingStopReports == 0 else { return }
+        let old = page.kind != .favorites && Date().timeIntervalSince(page.readAt ?? .now) > 300
+        guard page.stale || old else {
+            if page.offersStale { readOffers(page.id) }
+            return
+        }
+        // (The page stays due until a reading of it is shown: one cut short, by a
+        // card opened while it was out, is begun again on the next return.)
+        let target = pointed[page.id] ?? focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
+        let position = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } }
+        returnPageTask = Task { [weak self] in await self?.refreshWall(keeping: target, near: position) }
+    }
+
+    /// Reads a wall again: as many works as were showing, the focus kept on the
+    /// work it was on, else on the one now in its place.
+    private func refreshWall(keeping target: String?, near position: Int?) async {
+        guard let page = currentWall, let client, !fixtureActive else { return }
         let id = beginRequest(), changes = favoriteChanges
         retryAction = .page
         do {
-            let all = try await EmbyHomeData(api: client).ordered(library: page.item, order: .recent, limit: .max).map(\.item)
+            var shown: [JSONValue] = [], received = 0, total: Int?, all: [JSONValue]?
+            if page.kind == .favorites {
+                let works = try await favorites(client), chosen = LibraryLocal.select(works, page.query)
+                all = works; total = chosen.count
+                shown = Array(chosen.prefix(max(batchSize, page.items.count))); received = shown.count
+            } else {
+                repeat {
+                    let part = try await client.wall(page.item, page.query, folder: page.kind == .folder, years: page.offers?.years ?? [], start: received, limit: 100, titles: titles)
+                    guard isCurrent(id) else { return }
+                    received += part.items.count; total = part.totalRecordCount
+                    shown = Self.joined(shown, part.items)
+                    if part.items.isEmpty { break }
+                } while received < page.received && total.map { received < $0 } != false
+            }
             guard isCurrent(id), pages.last?.id == page.id, selectedItem == nil else { return }
-            let index = pages.count - 1, shown = Array(all.prefix(max(batchSize, page.items.count)))
+            let index = pages.count - 1
             // A change answered while this was out may not be in it: still due, and its next page reads whole.
-            let settled = changes == favoriteChanges
-            pages[index].favoritesStale = !settled
+            let settled = page.kind != .favorites || changes == favoriteChanges
+            pages[index].stale = !settled
             pages[index].favoriteWorks = settled ? all : nil
-            pages[index].items = shown
-            pages[index].hasMore = shown.count < all.count
+            pages[index].items = shown; pages[index].received = received; pages[index].total = total
+            pages[index].hasMore = received > 0 && total.map { received < $0 } == true
+            pages[index].readAt = Date(); pages[index].asking = false
+            readOffers(page.id)
             busy = false
             if let target, shown.contains(where: { TVMedia.id($0) == target }) { focusTarget = "tv.item." + target }
             else if !shown.isEmpty { focusTarget = "tv.item." + TVMedia.id(shown[min(position ?? 0, shown.count - 1)]) }
@@ -964,11 +1284,28 @@ final class TVAppModel: ObservableObject {
             fail(error, request: id)
         }
     }
+    /// Every favorite, episodes under their series as on the home page. The day a work came in is that of its newest episode.
+    private func favorites(_ client: EmbyClient) async throws -> [JSONValue] {
+        try await EmbyHomeData(api: client).ordered(library: EmbyHomeData.favorites, order: .recent, limit: .max).map { card in
+            guard !card.addedAt.isEmpty, var item = card.item.object else { return card.item }
+            item["DateCreated"] = .string(card.addedAt)
+            return .object(item)
+        }
+    }
+    private static func joined(_ old: [JSONValue], _ new: [JSONValue]) -> [JSONValue] {
+        var known = Set(old.map(TVMedia.id))
+        return old + new.filter { known.insert(TVMedia.id($0)).inserted }
+    }
 
     /// Back to the home page from any page under it (the usage tour starts there).
     func goHome() { while canGoBack { goBack() } }
 
     func loadMore() async { await loadPage(append: true) }
+    /// The viewer comes near the end of what was read: the rest arrives without the focus moving.
+    func loadMoreAhead() async {
+        guard !busy, error == nil, currentWall?.hasMore == true, currentWall?.asking == false else { return }
+        await loadPage(append: true, focusFirst: false)
+    }
 
     /// A response that arrives after backgrounding must not open a new player.
     func suspend() {
@@ -986,13 +1323,51 @@ final class TVAppModel: ObservableObject {
         case .more: await loadPage(append: true)
         case .detail(let item): await loadDetail(item)
         case .playback(let item, let resume): await play(item, resume: resume)
+        case .work(let item, let resume): await playWork(item, resume: resume)
         }
     }
 
-    func play(_ item: JSONValue, resume shouldResume: Bool, playbackGeneration: UUID? = nil) async {
+    /// What a play key pressed on a work plays: a film from where it was left, of a series the next episode.
+    /// Anything else opens.
+    func playWork(_ item: JSONValue, resume: Bool = true) async {
+        guard ["Movie", "Video", "MusicVideo", "Episode", "Series", "Season"].contains(item["Type"].string ?? "") else { return await open(item) }
+        await play(item, resume: resume, finding: true)
+    }
+    /// The list was read a while ago: how far a film was watched, or which episode comes next, is the server's to say.
+    private func found(_ item: JSONValue) async throws -> JSONValue? {
+        switch item["Type"].string {
+        case "Series": return await nextChoice(of: item)?.episode
+        case "Season":
+            let episodes = fixtureActive ? TVFixtures.children(of: item).map(withLocalEpisodeProgress) : try await client?.children(of: item, limit: 100) ?? []
+            return EmbyNextEpisode.pick(episodes, playable: fixtureActive ? EmbyNextEpisode.isFixturePlayable : EmbyNextEpisode.isPlayable)?.episode
+        default: return fixtureActive ? item : try await client?.item(id: TVMedia.id(item))
+        }
+    }
+
+    /// `finding`: the item is what a card shows; what of it is played is asked first, on the black.
+    func play(_ item: JSONValue, resume shouldResume: Bool, playbackGeneration: UUID? = nil, finding: Bool = false) async {
         let id = beginRequest()
-        defer { if requestID == id { busy = false } }
-        retryAction = .playback(item, shouldResume)
+        // Black falls now, not when the server has answered. Going back before
+        // that takes the request back.
+        let expected = player.expect { [weak self] in
+            guard let self, self.requestID == id else { return }
+            self.invalidateRequest()
+        }
+        defer { player.endExpecting(expected); if requestID == id { busy = false } }
+        retryAction = finding ? .work(item, shouldResume) : .playback(item, shouldResume)
+        var item = item
+        if finding {
+            do {
+                let what = try await found(item)
+                guard isCurrent(id) else { return }
+                guard let what else {
+                    // Nothing in it to play: its page says what there is.
+                    player.endExpecting(expected); busy = false
+                    return await open(item)
+                }
+                item = what
+            } catch { return fail(error, request: id) }
+        }
         if fixtureActive {
             do {
                 let arguments = ProcessInfo.processInfo.arguments
@@ -1008,6 +1383,11 @@ final class TVAppModel: ObservableObject {
                 }
                 guard let url, (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                     throw TVError.message("未找到本地测试视频，请检查隔离测试资源。")
+                }
+                // A server that takes its time, for the tests of the wait.
+                if let wait = Self.launchValue("--tv-fixture-wait").flatMap(Double.init) {
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard isCurrent(id) else { return }
                 }
                 let fixtureSession = EmbySession(serverURL: "http://127.0.0.1:9", userID: "tv-fixture",
                                                  accessToken: "tv-fixture", deviceID: "tv-fixture")
@@ -1036,7 +1416,7 @@ final class TVAppModel: ObservableObject {
                 object["UserData"] = .object(userData)
                 requestedItem = .object(object)
             }
-            let playback = try await client.playback(item: requestedItem)
+            let playback = try await client.playback(item: requestedItem, source: versions[TVMedia.id(item)])
             guard isCurrent(id) else { return }
             if let playbackGeneration, player.playbackGeneration != playbackGeneration { busy = false; return }
             handedToPlayer = true
@@ -1054,44 +1434,52 @@ final class TVAppModel: ObservableObject {
         }
     }
 
-    private func loadPage(append: Bool) async {
+    /// `focusFirst`: the focus goes to the first of the works that arrive.
+    private func loadPage(append: Bool, focusFirst: Bool = true) async {
         guard let page = currentPage, !append || page.hasMore else { return }
+        // The anime wall reads its library itself, and says itself what goes wrong.
+        guard animeWalls[page.id] == nil, page.kind != .search, page.kind != .film else { busy = false; return }
         let id = beginRequest(), changes = favoriteChanges
         retryAction = append ? .more : .page
         do {
             let result: [JSONValue]
-            var totalCount: Int?, whole = false
+            var total: Int?, whole = false
             var favoriteWorks = page.favoriteWorks
+            let start = append ? page.received : 0
             if fixtureActive {
-                result = TVFixtures.children(of: page.item)
+                let all = TVFixtures.children(of: page.item), chosen = page.kind == .work ? all : LibraryLocal.select(all, page.query)
+                total = chosen.count
+                result = page.kind == .work ? all : Array(chosen.dropFirst(start).prefix(batchSize))
             } else if let client {
-                if page.item["kind"].string == "favorites" {
+                switch page.kind {
+                case .favorites:
                     // Keep episode favorites collapsed to their parent work, as
                     // on home, but expose a bounded page of posters at a time.
                     let all: [JSONValue]
-                    if append, let favoriteWorks { all = favoriteWorks }
-                    else { all = try await EmbyHomeData(api: client).ordered(library: page.item, order: .recent, limit: .max).map(\.item) }
+                    if let favoriteWorks, append || !page.stale, page.readAt != nil { all = favoriteWorks } else { all = try await favorites(client) }
                     favoriteWorks = all
-                    totalCount = all.count
+                    let chosen = LibraryLocal.select(all, page.query)
+                    total = chosen.count
                     if append, page.favoriteWorks == nil {
                         // The favorites changed since the works shown were read: those are
                         // replaced with the new reading, never joined to it at an old count.
                         whole = true
-                        result = Array(all.prefix(page.items.count + batchSize))
+                        result = Array(chosen.prefix(page.items.count + batchSize))
                     } else {
-                        result = Array(all.dropFirst(append ? page.items.count : 0).prefix(batchSize))
+                        result = Array(chosen.dropFirst(start).prefix(batchSize))
                     }
-                } else if libraries.contains(where: { TVMedia.id($0) == TVMedia.id(page.item) }) {
-                    let works = try await client.libraryItems(in: page.item, startIndex: append ? page.items.count : 0, limit: batchSize,
-                                                              sort: librarySort, search: page.search, titles: titles)
+                case .library, .folder:
+                    let works = try await client.wall(page.item, page.query, folder: page.kind == .folder, years: page.offers?.years ?? [], start: start, limit: batchSize, titles: titles)
                     result = works.items
-                    totalCount = works.totalRecordCount
-                } else {
-                    async let children = client.children(of: page.item, startIndex: append ? page.items.count : 0, limit: batchSize)
-                    if !append, ["Series", "Season"].contains(page.item["Type"].string ?? ""), let detail = try? await client.item(id: TVMedia.id(page.item)), isCurrent(id), pages.last?.id == page.id {
+                    total = works.totalRecordCount
+                case .work:
+                    async let children = client.children(of: page.item, startIndex: start, limit: batchSize)
+                    if !append, let detail = try? await client.item(id: TVMedia.id(page.item)), isCurrent(id), pages.last?.id == page.id {
                         pages[pages.count - 1].item = detail
                     }
                     result = try await children
+                // It asks for itself (TVSearch).
+                case .search, .film: result = []
                 }
             } else {
                 busy = false
@@ -1099,13 +1487,21 @@ final class TVAppModel: ObservableObject {
             }
             guard isCurrent(id), pages.last?.id == page.id else { return }
             let index = pages.count - 1
-            pages[index].items = append && !whole ? page.items + result : result
+            pages[index].items = append && !whole ? page.kind == .work ? page.items + result : Self.joined(page.items, result) : result
+            pages[index].received = append && !whole ? page.received + result.count : result.count
             // A favorite change answered while this was out may not be in it.
             let settled = changes == favoriteChanges
             pages[index].favoriteWorks = settled ? favoriteWorks : nil
-            if whole, settled { pages[index].favoritesStale = false }
+            if settled, page.kind != .work, whole || !append { pages[index].stale = false }
             if !append { loadSeriesNext() }
-            pages[index].hasMore = !fixtureActive && !result.isEmpty && (totalCount.map { pages[index].items.count < $0 } ?? (result.count == batchSize))
+            pages[index].hasMore = !result.isEmpty && (total.map { pages[index].received < $0 } ?? (!fixtureActive && result.count == batchSize))
+            pages[index].total = total; pages[index].asking = false
+            if page.kind != .work {
+                // The first works show what shape the pictures of the library have.
+                if page.readAt == nil { pages[index].fitting = LibraryLook.fitting(page.item, result) }
+                if !append { pages[index].readAt = Date() }
+                if page.offers == nil || page.offersStale { readOffers(page.id) }
+            }
             if let target = page.pendingFocusItemID {
                 if pages[index].items.contains(where: { TVMedia.id($0) == target }) {
                     pages[index].pendingFocusItemID = nil
@@ -1121,12 +1517,20 @@ final class TVAppModel: ObservableObject {
                 return
             }
             busy = false
-            if !append, ["Series", "Season"].contains(page.item["Type"].string ?? ""), pageNextEpisode != nil || pageNextPending {
+            if !append, page.kind == .work, pageNextEpisode != nil || pageNextPending {
                 // The page opens on its title and 继续观看, as the other clients do.
                 focusTarget = "tv.detail.nextUp"
-            } else if let first = result.first { focusTarget = "tv.item.\(TVMedia.id(first))" }
+            } else if focusFirst, let first = result.first {
+                let target = "tv.item.\(TVMedia.id(first))"
+                // The same work may lead the new answer too.
+                if focusTarget == target, page.asking { focusTarget = nil }
+                focusTarget = target
+            }
         } catch {
-            fail(error, request: id)
+            guard isCurrent(id) else { return }
+            // What shows answers another question than the one that failed.
+            if page.asking, pages.last?.id == page.id { pages[pages.count - 1].items = []; pages[pages.count - 1].received = 0; pages[pages.count - 1].hasMore = false }
+            if focusFirst { fail(error, request: id) } else { busy = false; self.error = error.localizedDescription }
         }
     }
 
@@ -1408,11 +1812,16 @@ final class TVAppModel: ObservableObject {
             object["UserData"] = .object(userData)
             return .object(object)
         }
+        markedWalls()
         if let selectedItem { self.selectedItem = updated(selectedItem) }
         if item["Type"].string == "Episode" { localEpisodeUserData[id] = (updated(item)["UserData"], Date()) }
         episodeQueue = episodeQueue.map(updated)
         episodeAdjacent = episodeAdjacent.map(updated)
-        for index in pages.indices { pages[index].items = pages[index].items.map(updated) }
+        for index in pages.indices {
+            pages[index].items = pages[index].items.map(updated)
+            if pages[index].kind == .film { pages[index].item = updated(pages[index].item) }
+        }
+        search?.change(updated); similar = similar.mapValues { $0.map(updated) }
         homeCache.removeAll()
         let workID = item["Type"].string == "Episode" ? item["SeriesId"].string ?? id : id
         if let index = homeCards.firstIndex(where: { $0.id == workID }) {
@@ -1450,6 +1859,8 @@ final class TVAppModel: ObservableObject {
         guard isCurrent(id) else { return }
         busy = false
         self.error = error.localizedDescription
+        let cause = error as NSError
+        diagnostics.record("warning", "Request failed: \(cause.domain) \(cause.code)")
         if isAuthenticated { focusTarget = "tv.retry" }
     }
 }
@@ -1529,7 +1940,28 @@ private enum TVFixtures {
     static let libraries: [JSONValue] = [
         .object(["Id": .string("fixture.movies"), "Name": .string("电影"), "Type": .string("CollectionFolder"), "CollectionType": .string("movies")]),
         .object(["Id": .string("fixture.series"), "Name": .string("剧集"), "Type": .string("CollectionFolder"), "CollectionType": .string("tvshows")]),
-    ]
+    ] + (long ? [.object(["Id": .string("fixture.recordings"), "Name": .string("录像"), "Type": .string("CollectionFolder"), "CollectionType": .string("homevideos")])] : [])
+    /// --tv-fixture-long-library: 200 invented films, enough to be read in parts, and a library of recordings.
+    static let long = ProcessInfo.processInfo.arguments.contains("--tv-fixture-long-library")
+    private static let films: [JSONValue] = (1...200).map { number in
+        let genres = ["剧情", "动作", "科幻", "喜剧", "悬疑"], done = number % 5 == 0, begun = number % 7 == 3
+        var fields: [String: JSONValue] = [
+            "Id": .string(String(format: "fixture.film.%03d", number)), "Name": .string("第 \(number) 号航线"), "SortName": .string(String(format: "%03d", number)), "Type": .string("Movie"),
+            "ProductionYear": .number(Double(2026 - number % 30)), "PremiereDate": .string("\(2026 - number % 30)-0\(1 + number % 9)-1\(number % 10)T00:00:00Z"),
+            "DateCreated": .string(String(format: "2026-%02d-%02dT00:00:00Z", 1 + number % 12, 1 + number % 28)), "RunTimeTicks": .number(Double(4_800 + number * 30) * 10_000_000),
+            "Genres": .array([.string(genres[number % 5]), .string(genres[(number + 2) % 5])]), "Overview": .string("隔离测试的第 \(number) 部影片，用来检查分批读取、筛选和排序。"),
+            "ImageTags": .object(["Primary": .string("fixture")]), "PrimaryImageAspectRatio": .number(0.667),
+            "UserData": .object(["Played": .bool(done), "IsFavorite": .bool(number % 40 == 1), "PlaybackPositionTicks": .number(begun && !done ? 18_000_000_000 : 0),
+                                 "PlayedPercentage": .number(begun && !done ? 35 : 0)])]
+        // Some have no score: they stand last whichever way the scores run.
+        if number % 9 != 0 { fields["CommunityRating"] = .number(5 + Double(number % 45) / 10) }
+        return .object(fields)
+    }
+    private static let recordings: [JSONValue] = (1...7).map { number in
+        .object(["Id": .string("fixture.recording.\(number)"), "Name": .string("海边 \(number)"), "Type": .string("Video"), "DateCreated": .string("2026-08-0\(number)T00:00:00Z"),
+                 "RunTimeTicks": .number(Double(number * 47) * 10_000_000), "PrimaryImageAspectRatio": .number(1.78), "ImageTags": .object(["Primary": .string("fixture")]),
+                 "UserData": .object(["Played": .bool(false), "IsFavorite": .bool(false)])])
+    }
     /// --tv-fixture-showcase adds what the detail pages must also lay out:
     /// a specials season, a long title and a long description, and episodes
     /// the server calls by their file names, with a title in it and without;
@@ -1539,7 +1971,12 @@ private enum TVFixtures {
         "Id": .string("fixture.movie"), "Name": .string("星海远航"), "Type": .string("Movie"),
         "ProductionYear": .number(2026), "RunTimeTicks": .number(6_600.0 * 10_000_000),
         "Overview": .string("隔离测试内容：检验遥控器焦点、影片详情和返回导航。此内容未连接真实媒体服务器。"),
-    ], uniquingKeysWith: { _, new in new }))
+    ].merging(long ? ["DateCreated": .string("2026-12-30T00:00:00Z"), "MediaSources": .array([version("影院版", width: 1920, height: 1080), version("导演剪辑版", width: 3840, height: 2160)])] : [:]) { $1 },
+        uniquingKeysWith: { _, new in new }))
+    private static func version(_ name: String, width: Double, height: Double) -> JSONValue {
+        .object(["Id": .string("fixture.source.\(Int(width))"), "Name": .string(name), "Container": .string("mkv"), "Bitrate": .number(width * 6_000), "Size": .number(width * 5_000_000),
+                 "MediaStreams": .array([.object(["Type": .string("Video"), "Codec": .string("hevc"), "Width": .number(width), "Height": .number(height)])])])
+    }
     private static func episodeName(_ number: Int, season: Int) -> String {
         switch season {
         case 1 where showcase && number == 2: "星海纪事 (2026) [tmdbid=100001] S01E02 第02集 - 群星之间 1080p WEB-DL.mkv"
@@ -1565,9 +2002,14 @@ private enum TVFixtures {
         ], uniquingKeysWith: { _, new in new })
         return .object(fields)
     }
+    /// What a search looks through.
+    static var everything: [JSONValue] {
+        libraries.flatMap(children) + [container(id: "fixture.set", name: "星海合集", type: "BoxSet")] + ["fixture.season", "fixture.season.2"].flatMap { children(of: .object(["Id": .string($0)])) }
+    }
     static func children(of item: JSONValue) -> [JSONValue] {
         switch TVMedia.id(item) {
-        case "fixture.movies": [movie]
+        case "fixture.movies": long ? [movie] + films : [movie]
+        case "fixture.recordings": recordings
         case "fixture.series": [container(id: "fixture.show", name: "星海纪事", type: "Series")]
         case "fixture.show": (showcase ? [season(0)] : []) + [season(1), season(2)]
         case "fixture.season": [episode(1), episode(2)]

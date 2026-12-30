@@ -31,13 +31,15 @@ struct TVServerPickerView: View {
 struct TVServerListView: View {
     @ObservedObject var model: TVAppModel
     @State private var removal: ServerHistory.Record?
+    @State private var naming: ServerHistory.Record?
+    @State private var name = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             if !model.rememberedServers.isEmpty { Text("已连接的服务器").font(.title2) }
             ForEach(model.rememberedServers) { record in
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text(record.title).font(.headline)
+                        Text(model.serverTitle(record)).font(.headline)
                         if record.key == model.currentServerKey { Text("当前").font(.callout).foregroundStyle(.orange) }
                     }
                     Text([record.kind?.capitalized, record.address].compactMap { $0 }.joined(separator: " · "))
@@ -54,6 +56,7 @@ struct TVServerListView: View {
                         if record.mode == "custom" {
                             Button("编辑地址") { model.editServer(record) }.accessibilityIdentifier("tv.server.edit." + record.key)
                         }
+                        Button("改名") { name = model.serverTitle(record); naming = record }.accessibilityIdentifier("tv.server.rename." + record.key)
                         if record.key != model.currentServerKey {
                             Button("移除", role: .destructive) { removal = record }.accessibilityIdentifier("tv.server.remove." + record.key)
                         }
@@ -62,6 +65,12 @@ struct TVServerListView: View {
                     .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
             }
         }
+        .alert("服务器名称", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { record in
+            TextField("名称", text: $name)
+            Button("保存") { model.renameServer(record.key, to: name) }
+            if model.serverNames[record.key] != nil { Button("恢复原来的名称") { model.renameServer(record.key, to: nil) } }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("只在这台 Apple TV 上显示。") }
         .confirmationDialog("移除服务器记录？", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), titleVisibility: .visible, presenting: removal) { record in
             Button("确认移除", role: .destructive) { model.forgetServer(record.key); removal = nil }
             Button("取消", role: .cancel) { removal = nil }

@@ -3367,6 +3367,7 @@ void PlayerComponent::stop()
   if (!m_deferredMediaLoads.isEmpty())
   {
     m_deferredMediaLoads.clear();
+    m_startSign->end();
     if (!m_inPlayback)
     {
       QTimer::singleShot(0, this, [this] {

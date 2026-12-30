@@ -25,6 +25,21 @@ import AppleCore
     @Published private(set) var duration = 0.0
     @Published private(set) var title = ""
     @Published var error: String?
+    /// The black a film starts from; the player is on the screen for as long as it is `shown`.
+    @Published private(set) var curtain = StartCurtain()
+    /// What is waited for, in words. While a film starts there is always something.
+    @Published private(set) var waiting: PlaybackWait.Words?
+    /// A message over the picture, for some seconds.
+    @Published private(set) var message: String?
+    private var messageUntil = 0.0
+    private var wait = PlaybackWait(), speed = TransferSpeed()
+    /// The film asked for while the server is still asked about it, and how to take that back.
+    private struct Expected { let id: UUID; let cancel: () -> Void; let resumes: Bool }
+    private var expected: Expected?
+    /// The first picture of this film has been on the screen.
+    private var pictured = false
+    private var movedAt = 0.0, movedTo = 0.0
+    private var subtitleAskedAt: Double?, subtitleError: String?
     var engine: MPVEngine?
     @Published private(set) var danmaku: DanmakuRepository?
     @Published private(set) var qualityPreset = "native"
@@ -32,6 +47,21 @@ import AppleCore
     private(set) var effectiveQualityPreset = "native"
     private var frameStability = TVFrameStability()
     private(set) var danmakuEpoch: UInt64 = 0
+    /// Where the diagnostics keep what the player tells, and what the picture goes to.
+    var log: (_ level: String, _ line: String) -> Void = { _, _ in }
+    var screen: () -> String = { "" }
+    private lazy var notes = PlaybackNotes(read: { [weak self] in self?.engine?.string($0) }, write: { [weak self] in self?.log($0, $1) })
+    /// The film that broke off by itself, for 重试 and 上报问题 beside the reason.
+    @Published private(set) var failed: FaultSubject?
+    /// The picture's shape for this film, 画面比例.
+    @Published private(set) var aspect = "normal"
+    /// Where the remote's left and right have got to; the film jumps there once they have rested.
+    @Published private(set) var seekTarget: Double?
+    private var gesture = SeekGesture()
+    private var keys: Task<Void, Never>?
+    private var keyDown = false
+    /// Paused while the viewer writes a report about it; it goes on by itself afterwards.
+    private var held = false
     @Published private(set) var rate = 1.0
     @Published private(set) var audioTracks: [TVAudioTrack] = []
     @Published private(set) var audioDelayMS = 0
@@ -92,11 +122,124 @@ import AppleCore
         engine.reopenSoundOutput()
     }
 
+    private var clock: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// Play was pressed: black falls at once, and the server is asked meanwhile.
+    /// `cancel` runs when the viewer leaves before it has answered. An episode
+    /// asked for from the player holds the one before it, which goes on if
+    /// nothing comes of it.
+    func expect(cancel: @escaping () -> Void) -> UUID {
+        let id = UUID(), resumes = expected?.resumes ?? (active && !advancing && !paused)
+        if active, !advancing, resumes { try? engine?.set("pause", "yes") }
+        expected = Expected(id: id, cancel: cancel, resumes: resumes)
+        error = nil; failed = nil
+        fallToBlack()
+        return id
+    }
+    /// The answer has come and is no film, or nobody waits for it any more. Nothing when the film has begun.
+    func endExpecting(_ id: UUID) {
+        guard expected?.id == id else { return }
+        forgetExpected()
+    }
+    private func forgetExpected() {
+        guard let gone = expected else { return }
+        expected = nil
+        guard active else { timer?.invalidate(); timer = nil; leaveScreen(); return }
+        if !advancing, gone.resumes { try? engine?.set("pause", "no") }
+        look(now: clock)
+    }
+    /// The player comes and goes without the system's transition: the black is the transition.
+    private func turnCurtain(_ change: (inout StartCurtain) -> Void) {
+        var next = curtain; change(&next)
+        guard next != curtain else { return }
+        var instantly = Transaction(); instantly.disablesAnimations = true
+        withTransaction(instantly) { curtain = next }
+    }
+    private func fallToBlack() {
+        leaving?.cancel(); leaving = nil
+        turnCurtain { $0.fall(now: clock) }
+        message = nil; subtitleAskedAt = nil
+        look(now: clock)
+        run()
+    }
+    private func run() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+    private var leaving: Task<Void, Never>?
+    /// The page comes back out of the black, and then the player is gone.
+    private func leaveScreen() {
+        turnCurtain { $0.leave(now: clock) }
+        waiting = nil; message = nil
+        // This wait is over: the clock that would say so may have stopped, and the next start begins a wait of its own.
+        _ = wait.look(now: clock, at: nil)
+        guard curtain.shown, leaving == nil else { return }
+        leaving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(StartCurtain.leaving))
+            guard !Task.isCancelled, let self else { return }
+            self.leaving = nil
+            // Whatever the clocks say of these 200 ms.
+            self.turnCurtain { $0.look(now: .greatestFiniteMagnitude, starting: false, alive: false) }
+        }
+    }
+
+    func say(_ text: String, seconds: Double = 5) { message = text; messageUntil = clock + seconds }
+
+    /// What keeps the picture from the screen, or from going on.
+    private func step(now: Double) -> PlaybackWait.Step? {
+        if expected != nil { return .server }
+        if advancing { return .next }
+        guard active, let engine else { return nil }
+        if !loaded { return .file }
+        if waitingForResume { return .place }
+        if !pictured { return .picture }
+        if paused { return nil }
+        if engine.flag("seeking") { return .jump }
+        return engine.flag("paused-for-cache") || now - movedAt >= PlaybackWait.still ? .data : nil
+    }
+    private func look(now: Double) {
+        let step = step(now: now), starting = step?.opens == true || step == .next
+        turnCurtain { $0.look(now: now, starting: starting, alive: active || expected != nil) }
+        if !curtain.shown { timer?.invalidate(); timer = nil }
+        let start = playback?.startSeconds ?? 0
+        var ahead: Double?, percent: Int?
+        if step == .picture { ahead = engine.map { max(0, $0.number("demuxer-cache-duration")) } }
+        if step == .data, engine?.flag("paused-for-cache") == true { percent = engine.flatMap { Int(exactly: $0.number("cache-buffering-state").rounded()) } }
+        let coming = step?.opens == true ? speed.look(now: now, bytesPerSecond: engine?.number("cache-speed")) : nil
+        let words = wait.look(now: now, at: curtain.stage == .leaving ? nil : step, place: start >= 1 ? Self.placeText(start) : nil,
+                              percent: percent, dry: ahead.map { $0 < PlaybackWait.dry } ?? false, speed: coming)
+        if waiting != words { waiting = words }
+        if message != nil, now >= messageUntil { message = nil }
+    }
+    static func placeText(_ seconds: Double) -> String {
+        let s = Int(min(1_000_000_000, max(0, seconds)))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+    /// A subtitle in a file of its own never holds up the film; that it is slow or does not come is said over the picture.
+    private func tellOfSubtitles(now: Double) {
+        if subtitles.isLoading {
+            let since = subtitleAskedAt ?? now
+            subtitleAskedAt = since
+            if now - since >= 2, message == nil || message == Self.subtitleComing { message = Self.subtitleComing; messageUntil = now + 1 }
+        } else {
+            subtitleAskedAt = nil
+            if message == Self.subtitleComing { message = nil }
+        }
+        if subtitleError != subtitles.error {
+            subtitleError = subtitles.error
+            if let subtitleError { say(subtitleError) }
+        }
+    }
+    private static let subtitleComing = "正在载入字幕…"
+
     func play(_ playback: EmbyPlayback, client: EmbyClient, session: EmbySession? = nil) throws {
-        // A successful episode replacement keeps the existing full-screen
-        // presentation. Failure still dismisses it once the old engine is gone.
-        stop(preservingPresentation: active)
-        defer { if engine == nil { active = false } }
+        // The film that was expected is here; one that ran before ends now. The
+        // player stays on the screen in between, unless this one fails.
+        expected = nil
+        stop(preservingPresentation: true)
+        defer { if engine == nil { active = false; timer?.invalidate(); timer = nil; leaveScreen() } }
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playback, mode: .moviePlayback)
         // Without this every route reports two channels and mpv downmixes 5.1/7.1;
@@ -142,7 +285,11 @@ import AppleCore
         generation = UUID(); loaded = false; reporting = false; reportTask = nil
         lastProbe = 0; nativeNoticeShown = ""; nativePolledAt = 0
         frameStability = TVFrameStability()
-        position = 0; duration = 0; paused = false; buffering = true; error = nil
+        position = 0; duration = 0; paused = false; buffering = true; error = nil; failed = nil; held = false
+        aspect = settings.value("video.aspect")
+        let source = playback.item["MediaSources"].array?.first { $0["Id"].string == playback.mediaSourceID } ?? .null
+        notes.file(source, subtitle: playback.defaultSubtitleStreamIndex.map { $0 < 0 ? "none" : "stream \($0)" } ?? "the player's choice", screen: screen())
+        pictured = false; movedAt = 0; movedTo = 0; speed = TransferSpeed(); subtitleError = nil
         let season = playback.item["ParentIndexNumber"].number, episode = playback.item["IndexNumber"].number
         let label = season.map { $0.isFinite && (0...9999).contains($0) } == true && episode.map { $0.isFinite && (0...9999).contains($0) } == true ? String(format: "S%02dE%02d · ", Int(season!), Int(episode!)) : ""
         title = label + (EmbyHomeData.displayName(playback.item) ?? "正在播放")
@@ -151,6 +298,7 @@ import AppleCore
         danmakuEpoch &+= 1
         if let session, !isLocalFixture(playback) {
             let host = TVDanmakuHost(session: session)
+            for (key, value) in settings.danmaku { try? host.setSetting("danmaku", key, value) }
             let repository = DanmakuRepository(host: host)
             danmaku = repository
             repository.autoMatch(playback.item, mediaURL: playback.url)
@@ -161,11 +309,11 @@ import AppleCore
             }
         }
         UIApplication.shared.isIdleTimerDisabled = true
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
+        fallToBlack()
     }
     func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
+        // Last, whichever way this ends: black never outlives what it waits for.
+        defer { look(now: now) }
         guard let engine, active, !advancing else { return }
         var restarted = false, restoringPosition = false
         for event in engine.events() {
@@ -186,7 +334,7 @@ import AppleCore
                 }
                 sendReport(.start)
             case .ended: reachedEnd(); return
-            case .failed: stop(); error = "无法播放此媒体，请检查服务器连接后重试。"; return
+            case .failed: breakOff("无法播放此媒体，请检查服务器连接后重试。"); return
             case .restarted: restarted = true; watchdog = PlaybackWatchdog(); danmakuEpoch &+= 1; frameStability.interrupt()
             }
         }
@@ -196,14 +344,24 @@ import AppleCore
             if restarted || clock >= (playback?.startSeconds ?? 0) - 0.5 || now - resumeAskedAt > 5 { waitingForResume = false }
             if !waitingForResume { position = clock }
         }
+        if let clock, loaded, !waitingForResume {
+            let ran = clock != movedTo && movedAt > 0
+            if ran || movedAt == 0 || engine.flag("pause") || engine.flag("seeking") { movedAt = now; movedTo = clock }
+            // The player says so when the first picture is there; a clock that
+            // runs says the same. A file without a picture has none to wait for.
+            if !pictured, restarted && !restoringPosition || ran || !Self.hasPicture(engine) { pictured = true; movedAt = now; notes.picture(now: now, steps: wait.steps(now: now), screen: screen()) }
+        }
         if let value = Double(engine.string("duration")), value.isFinite, value > 0 { duration = safeTime(value) }
         paused = engine.flag("pause"); buffering = !loaded || engine.flag("paused-for-cache")
         if loaded && engine.flag("eof-reached") { reachedEnd(); return }
         if loaded {
             let tracks = engine.json("track-list").array ?? []
             subtitles.update(tracks: tracks)
+            if !curtain.black { tellOfSubtitles(now: now) }
             refreshAudio(tracks, now: now)
             pollNativeInterpolation(engine, now: now)
+            notes.tick(now: now, paused: paused)
+            notes.waiting(now: now, !paused && engine.flag("paused-for-cache"), place: position)
             let playingTime = waitingForResume || engine.flag("seeking") || engine.string("seekable") == "no" ? nil : clock
             let target = restarted ? intro.restarted(playingTime) : intro.decide(playingTime)
             if introOffered != intro.button { introOffered = intro.button }
@@ -221,11 +379,15 @@ import AppleCore
         if loaded, now - lastAudioTrace >= 5 { lastAudioTrace = now; writeAudioTrace(engine) }
         #endif
         // As on iPhone: the 30 seconds begin once the file is open.
-        if !loaded, !paused, now >= openingUntil { stop(); error = "视频一直没有打开，请检查网络和服务器后重试。"; return }
+        if !loaded, !paused, now >= openingUntil { breakOff("视频一直没有打开，请检查网络和服务器后重试。"); return }
         if watchdog.stalled(position: position, now: now, paused: paused, opening: !loaded) {
-            stop(); error = "播放长时间没有进展，请检查网络后重试。"; return
+            breakOff("播放长时间没有进展，请检查网络后重试。"); return
         }
         if loaded && now - lastReport >= 10 { sendReport(.progress) }
+    }
+    private static func hasPicture(_ engine: MPVEngine) -> Bool {
+        guard let tracks = engine.json("track-list").array, !tracks.isEmpty else { return true }
+        return tracks.contains { $0["type"].string == "video" }
     }
     /// Once a second: why the native filter keeps the video's frames, told once per item.
     private func pollNativeInterpolation(_ engine: MPVEngine, now: Double) {
@@ -253,6 +415,34 @@ import AppleCore
         guard let engine else { return }
         do { try engine.set("pause", paused ? "no" : "yes"); paused.toggle(); sendReport(.progress) }
         catch { self.error = "暂停状态未能切换" }
+    }
+    /// Left or right goes down. While it stays down the steps repeat, and grow.
+    func pressSeek(forward: Bool) {
+        guard active, loaded, engine != nil, curtain.stage == .film, !advancing else { return }
+        keyDown = true
+        seekTarget = gesture.press(forward: forward, from: position, duration: duration, now: clock)
+        keys?.cancel()
+        keys = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(SeekGesture.every))
+                guard !Task.isCancelled, let self, self.followKey(forward: forward, now: self.clock) else { return }
+            }
+        }
+    }
+    func releaseSeek() { keyDown = false; gesture.release(now: clock) }
+    /// A press that has no length: a swipe, or a button of the control bar.
+    func stepSeek(forward: Bool) { pressSeek(forward: forward); releaseSeek() }
+    func cancelSeek() { keys?.cancel(); keys = nil; keyDown = false; gesture.cancel(); if seekTarget != nil { seekTarget = nil } }
+    /// Goes to the place at once.
+    func finishSeek() { guard let target = seekTarget else { return }; cancelSeek(); seek(to: target) }
+    /// False once there is nothing more to follow.
+    func followKey(forward: Bool, now: Double) -> Bool {
+        guard active, loaded, seekTarget != nil else { cancelSeek(); return false }
+        if keyDown { seekTarget = gesture.press(forward: forward, repeats: true, from: position, duration: duration, now: now); return true }
+        guard let target = gesture.due(now: now) else { return true }
+        seekTarget = nil; keys = nil
+        seek(to: target)
+        return false
     }
     func seek(by seconds: Double) {
         guard seconds.isFinite else { return }
@@ -384,15 +574,15 @@ import AppleCore
         let whole = engine.map { PlaybackContract.readToTheEnd(position: Double($0.string("stream-pos")), size: Double($0.string("file-size"))) } == true
         let left = duration > 0 && !whole ? duration - position : 0
         guard left <= 10 else {
-            stop()
-            if left > 60 { error = "视频提前结束了，可能是网络或服务器中断，重新打开可以接着看。" }
+            if left > 60 { breakOff("视频提前结束了，可能是网络或服务器中断，重新打开可以接着看。") } else { stop() }
             return
         }
         // An episode the viewer has just asked for is waited for, too, when none follows by itself.
         guard loaded, playback?.item["Type"].string == "Episode",
               autoNext || successorAsked?() == true, let onAutoNext else { stop(); return }
-        timer?.invalidate(); timer = nil
         advancing = true
+        // The next episode is a start like any other.
+        fallToBlack()
         let id = generation
         advanceTask = Task { [weak self] in
             guard self?.generation == id, !Task.isCancelled else { return }
@@ -405,8 +595,60 @@ import AppleCore
     func stop() {
         stop(preservingPresentation: false)
     }
+    /// The film ends though nobody asked for it.
+    private func breakOff(_ reason: String) {
+        let what = subject
+        log("error", "Playback broke off: " + (loaded ? "at \(Int(position)) s" : "before the file was open"))
+        stop()
+        error = reason; failed = what
+    }
+    /// What a report made now is about.
+    var subject: FaultSubject {
+        guard let playback else { return FaultSubject() }
+        // Before the jump to where it was left has happened, that is the place.
+        return FaultSubject(item: playback.item, position: loaded && !waitingForResume ? position : playback.startSeconds, sourceID: playback.mediaSourceID,
+                            subtitle: subtitles.selectedID.map { $0.hasPrefix("emby.") ? Int($0.dropFirst("emby.".count)) : nil } ?? -1)
+    }
+    /// Everything as it is now, for the log of a report.
+    func noteState() { if active, loaded { notes.state(screen: screen()) } }
+    func hold() { if active, loaded, !paused { togglePause(); held = paused } }
+    func release() { if held, active, paused { togglePause() }; held = false }
+    func dismissError() { error = nil; failed = nil }
+    /// 画面比例 for this film; the next one opens with the one set in the settings.
+    func selectAspect(_ mode: String) {
+        guard loaded, let engine else { return }
+        do { try settings.applyAspect(to: engine, mode: mode); aspect = mode; mediaError = nil } catch { mediaError = "未能切换画面比例。" }
+    }
+    /// 播放信息: what plays, in words, as it is at the moment.
+    var facts: [(title: String, text: String)] {
+        guard let engine, let playback else { return [] }
+        func text(_ property: String) -> String? { let value = engine.string(property); return value.isEmpty ? nil : value }
+        func number(_ property: String) -> Double? { text(property).flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 && $0 < 1e12 ? $0 : nil } }
+        func whole(_ property: String) -> Int? { number(property).map { Int($0) } }
+        func joined(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: " · ") }
+        let source = playback.item["MediaSources"].array?.first { $0["Id"].string == playback.mediaSourceID } ?? .null
+        let decoder = text("hwdec-current").flatMap { $0 == "no" ? nil : $0 }, range = ["pq": "HDR（PQ）", "hlg": "HDR（HLG）"][text("video-params/gamma") ?? ""] ?? "SDR"
+        let picture = whole("video-params/w").map { "\($0) × \(whole("video-params/h") ?? 0)" }
+        let rows: [(String, String)] = [
+            ("画面", joined(picture, number("container-fps").map { String(format: "%.5g 帧/秒", $0) }, text("video-format")?.uppercased())),
+            ("动态范围", picture == nil ? "" : range), ("解码", picture == nil ? "" : decoder.map { "硬件解码（\($0)）" } ?? "软件解码"),
+            ("丢帧", "显示 \(whole("frame-drop-count") ?? 0) · 解码 \(whole("decoder-frame-drop-count") ?? 0)"),
+            ("声音", joined(text("audio-codec-name")?.uppercased(), whole("audio-params/channel-count").map { "\($0) 声道" }, whole("audio-params/samplerate").map { "\($0) Hz" })),
+            ("声音输出", joined(whole("audio-out-params/channel-count").map { "\($0) 声道" }, whole("audio-out-params/samplerate").map { "\($0) Hz" })),
+            ("缓冲", "\(whole("demuxer-cache-duration") ?? 0) 秒"), ("画质", qualityMessage), ("电视输出", screen()),
+            ("文件", joined(source["Container"].string?.uppercased(), source["Bitrate"].number.flatMap { $0 > 0 ? String(format: "%.1f Mbps", $0 / 1e6) : nil })),
+        ]
+        return rows.filter { !$0.1.isEmpty }.map { (title: $0.0, text: $0.1) }
+    }
+    /// The remote's Back while a film is on its way: an episode that has not
+    /// begun is taken back, and the one before it goes on; else the player closes.
+    func leave() {
+        guard let expected, active, !advancing else { stop(); return }
+        expected.cancel(); forgetExpected()
+    }
     private func stop(preservingPresentation: Bool) {
         let wasActive = active
+        if !preservingPresentation, let gone = expected { expected = nil; gone.cancel() }
         // A successful handoff runs inside advanceTask. It still has to load
         // the new episode's neighbours after replacing this engine.
         if !preservingPresentation { advanceTask?.cancel() }
@@ -420,7 +662,10 @@ import AppleCore
         // Before the jump to where a video was left has happened the clock still stands at the beginning.
         if let engine, let final = Double(engine.string("time-pos")), final.isFinite, final >= 0,
            !resuming || final >= (playback?.startSeconds ?? 0) - 0.5 { position = safeTime(final) }
+        cancelSeek()
+        notes.end(steps: wait.steps(now: clock))
         timer?.invalidate(); timer = nil; engine?.close(); engine = nil
+        messageUntil = 0; subtitleAskedAt = nil
         if wasActive, loaded, let playback, let client, !isLocalFixture(playback) {
             let prior = reportTask, position = position, paused = paused, rate = rate
             Task { [weak self] in
@@ -433,7 +678,7 @@ import AppleCore
         generation = UUID(); reportTask = nil; reporting = false
         playback = nil; client = nil; loaded = false; buffering = false; notice = nil
         rate = 1
-        if !preservingPresentation { active = false }
+        if !preservingPresentation { active = false; leaveScreen() }
         UIApplication.shared.isIdleTimerDisabled = false
         if wasActive { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }

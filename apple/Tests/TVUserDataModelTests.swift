@@ -486,7 +486,9 @@ private final class UserDataServer: URLProtocol, @unchecked Sendable {
     static func movie(_ id: String, percent: Double? = nil, favorite: Bool = true) -> JSONValue {
         var data: [String: JSONValue] = ["Played": .bool(false), "IsFavorite": .bool(favorite), "PlaybackPositionTicks": .number(0)]
         if let percent { data["PlayedPercentage"] = .number(percent); data["PlaybackPositionTicks"] = .number(percent / 100 * 10_000_000_000) }
-        return .object(["Id": .string(id), "Name": .string(id), "Type": .string("Movie"), "RunTimeTicks": .number(10_000_000_000),
+        // By its number: "m10" comes after "m2".
+        let sortName = String(id.prefix { !$0.isNumber }) + String(format: "%03d", Int(id.drop { !$0.isNumber }) ?? 0)
+        return .object(["Id": .string(id), "Name": .string(id), "SortName": .string(sortName), "Type": .string("Movie"), "RunTimeTicks": .number(10_000_000_000),
                         "DateCreated": .string("2026-01-01T00:00:00Z"), "UserData": .object(data)])
     }
     static func series(_ id: String, favorite: Bool = false) -> JSONValue {

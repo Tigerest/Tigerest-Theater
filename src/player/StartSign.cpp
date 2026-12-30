@@ -96,8 +96,9 @@ QStringList StartSign::overlay(const QString& title, const QString& detail, bool
   if (more)
   {
     ass += line(330, 24, "F7F2F0", title) + line(362, 19, "D8CBC2", detail);
+    // The mouse is mpv's here, and its Back does nothing over a film.
     if (leavable)
-      ass += line(391, 17, "A8998E", QStringLiteral("按 Esc 或返回可以离开"));
+      ass += line(391, 17, "A8998E", QStringLiteral("按 Esc 可以离开"));
   }
   else
     ass += line(360, 24, "F7F2F0", title);

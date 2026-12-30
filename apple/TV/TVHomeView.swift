@@ -12,6 +12,7 @@ struct TVHomeView: View {
     var onActivity: (_ dialogOpen: Bool) -> Void = { _ in }
     @FocusState private var focused: String?
     @State private var choosingOrder = false
+    @State private var confirming: JSONValue?
     @Environment(\.tvAccent) private var accent
 
     var body: some View {
@@ -43,6 +44,7 @@ struct TVHomeView: View {
             if target.hasPrefix("tv.library.") { model.previewLibrary(String(target.dropFirst("tv.library.".count))) }
             if target.hasPrefix("tv.item.") { model.selectHomeCard(String(target.dropFirst("tv.item.".count))) }
         }
+        .modifier(TVPlayedQuestion(item: $confirming, app: model))
         .confirmationDialog("首页排序", isPresented: $choosingOrder) {
             ForEach(EmbyHomeOrder.allCases, id: \.rawValue) { order in
                 Button(order.title) { model.setHomeOrder(order) }
@@ -72,6 +74,12 @@ struct TVHomeView: View {
                         .focused($focused, equals: "tv.library." + id)
                         .accessibilityIdentifier("tv.library." + id)
                         .accessibilityLabel(TVMedia.title(library))
+                        .contextMenu {
+                            // The last entry is one of two; which one can be changed where it stands.
+                            if let summary = EmbyHomeData.summary(library) {
+                                ForEach(EmbyHomeSummary.allCases, id: \.rawValue) { one in Button((one == summary ? "✓ " : "") + "显示" + TVMedia.title(one.library)) { model.setHomeSummary(one) } }
+                            } else { Button("打开") { Task { await model.open(library) } } }
+                        }
                         .overlay {
                             RoundedRectangle(cornerRadius: 10)
                                 .stroke(focused == "tv.library." + id ? accent.color : .clear, lineWidth: 3)
@@ -111,6 +119,14 @@ struct TVHomeView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? accent.color.opacity(0.5) : .white.opacity(0.05), lineWidth: 1))
     }
 
+    /// What a long press on a work of the home offers; the play key does the first of it.
+    @ViewBuilder private func menu(_ card: EmbyHomeCard) -> some View {
+        Button(playTitle(card)) { Task { await model.playWork(card.resumeItem ?? card.item) } }
+        Button("查看作品") { Task { await model.openHomeWork(card.item) } }
+        TVWorkMarks(item: card.item, app: model, confirming: $confirming)
+    }
+    private func playTitle(_ card: EmbyHomeCard) -> String { card.resumeItem != nil || TVMedia.resumeSeconds(card.item) > 0 ? "继续观看" : card.item["Type"].string == "Series" ? "播放下一集" : "播放" }
+
     private var hero: some View {
         ZStack {
             if let card = model.selectedHomeCard {
@@ -126,12 +142,14 @@ struct TVHomeView: View {
                                     Text(TVMedia.title(card.item))
                                         .font(.system(size: min(62, geometry.size.width * 0.055), weight: .bold)).lineLimit(2)
                                     Text(subtitle(card)).font(.system(size: 17)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
-                                    Label("查看作品", systemImage: "arrow.up.right")
-                                        .font(.system(size: 17, weight: .semibold))
-                                        .padding(.horizontal, 20).padding(.vertical, 12)
-                                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
-                                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.white.opacity(0.25)))
-                                        .padding(.top, 6)
+                                    HStack(spacing: 20) {
+                                        Label("查看作品", systemImage: "arrow.up.right")
+                                            .padding(.horizontal, 20).padding(.vertical, 12)
+                                            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.white.opacity(0.25)))
+                                        Label("按播放键" + playTitle(card), systemImage: "playpause.fill").foregroundStyle(.white.opacity(0.7))
+                                    }
+                                    .font(.system(size: 17, weight: .semibold)).padding(.top, 6)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if let overview = card.item["Overview"].string, !overview.isEmpty {
@@ -154,6 +172,8 @@ struct TVHomeView: View {
                 .focused($focused, equals: "tv.home.hero")
                 .accessibilityIdentifier("tv.home.hero")
                 .accessibilityLabel("查看作品：" + TVMedia.title(card.item))
+                .onPlayPauseCommand { Task { await model.playWork(card.resumeItem ?? card.item) } }
+                .contextMenu { menu(card) }
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused == "tv.home.hero" ? accent.color : .clear, lineWidth: 3))
                 .tvTourTarget("tv.home.hero")
             } else {
@@ -220,6 +240,8 @@ struct TVHomeView: View {
                         ForEach(model.homeCards) { card in
                             Button { Task { await model.openHomeWork(card.item) } } label: { poster(card) }
                                 .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
+                                .onPlayPauseCommand { Task { await model.playWork(card.resumeItem ?? card.item) } }
+                                .contextMenu { menu(card) }
                                 .focused($focused, equals: "tv.item." + card.id)
                                 .accessibilityIdentifier("tv.item." + card.id)
                                 .accessibilityLabel([TVMedia.title(card.item), card.watchState.description].compactMap { $0 }.joined(separator: "，"))

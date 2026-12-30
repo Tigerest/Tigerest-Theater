@@ -8,24 +8,6 @@ public enum EmbyHomeOrder: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Order of a library's poster wall. Emby and Jellyfin accept the same sort
-/// fields; ties fall back to the name.
-public enum EmbyLibrarySort: String, CaseIterable, Codable, Sendable {
-    case name, recent, release, rating
-    public var title: String {
-        switch self { case .name: "名称"; case .recent: "最近添加"; case .release: "发行时间"; case .rating: "评分" }
-    }
-    var sortBy: String {
-        switch self {
-        case .name: "SortName"
-        case .recent: "DateCreated,SortName"
-        case .release: "PremiereDate,ProductionYear,SortName"
-        case .rating: "CommunityRating,SortName"
-        }
-    }
-    var sortOrder: String { self == .name ? "Ascending" : "Descending" }
-}
-
 /// The home's last entry gathers works from every library: the ones watched
 /// in part, or the favorites, as the viewer chose (the other clients'
 /// home.summaryEntry).
@@ -468,7 +450,7 @@ public struct EmbyHomeData: Sendable {
             return left == right ? lhs.offset < rhs.offset : left > right
         }.map(\.element)
     }
-    private static func stamp(_ text: String?) -> TimeInterval {
+    static func stamp(_ text: String?) -> TimeInterval {
         guard let text, !text.isEmpty else { return 0 }
         let formatter = ISO8601DateFormatter()
         if let date = formatter.date(from: text) { return date.timeIntervalSince1970 }
