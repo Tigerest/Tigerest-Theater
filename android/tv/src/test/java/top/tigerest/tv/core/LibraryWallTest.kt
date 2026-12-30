@@ -138,4 +138,11 @@ class LibraryWallTest {
         val wall = wall(shy, sort = LibrarySort.NAME).wall; settle(); for (at in listOf(40, 90, 140)) { wall.near(at); settle() }; val here = wall.works.value!![140]!!.id
         settle(6 * 60_000L); wall.revisit(false); settle(3000); wall.works.value!!.let { assertEquals("v0", it[0]?.id); assertEquals(140, it.indexOf(here)) }
     }
+    @Test fun `what there is to filter by stays when it cannot be asked again`() = runTest {
+        val server = library(100); var away = false
+        val flaky = object : LibrarySource by server { override suspend fun offers() = if (away) LibraryOffers.UNKNOWN.copy(unread = setOf(LibraryFilters.YEAR, LibraryFilters.GENRE)) else server.offers().copy(years = listOf(2024), genres = listOf("杂谈")) }
+        val wall = wall(flaky).wall; settle(); fun groups() = wall.offers.value!!.groups(wall.query.value).map { it.id }
+        assertEquals(listOf("state", "year", "genre"), groups())
+        away = true; wall.revisit(true); settle(); assertEquals(listOf("state", "year", "genre"), groups()); assertEquals(100, wall.offers.value!!.total); assertEquals(90, wall.offers.value!!.states[LibraryFilters.State.UNSEEN])
+    }
 }

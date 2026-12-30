@@ -88,10 +88,11 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
         fun names(route: String) = async {
             val query = mutableMapOf("UserId" to session.userId, "ParentId" to EmbyRules.id(library.text("Id")), "Recursive" to "${!folder}", "SortBy" to "SortName", "SortOrder" to "Ascending", "Limit" to "200", "EnableImages" to "false")
             if (!folder) query["IncludeItemTypes"] = typesOf(library)
-            quietly { list(route, query, 200).map { it.itemName }.filter { it.isNotEmpty() }.distinct() }.orEmpty()
+            quietly { list(route, query, 200).map { it.itemName }.filter { it.isNotEmpty() }.distinct() }
         }
         val total = counted(null); val states = LibraryFilters.State.entries.associateWith(::counted); val years = names("Years"); val genres = names("Genres")
-        LibraryOffers(total.await(), states.mapValues { it.value.await() }, years.await().mapNotNull { it.toIntOrNull() }, genres.await())
+        val year = years.await(); val genre = genres.await()
+        LibraryOffers(total.await(), states.mapValues { it.value.await() }, year.orEmpty().mapNotNull { it.toIntOrNull() }, genre.orEmpty(), setOfNotNull(LibraryFilters.YEAR.takeIf { year == null }, LibraryFilters.GENRE.takeIf { genre == null }))
     }
 
     /** The whole server's works by name: the search page. */

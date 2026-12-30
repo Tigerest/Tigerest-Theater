@@ -82,7 +82,7 @@ class LibraryTest {
             // The counts carry no works, and the lists are of what the wall shows.
             asked.forEach { url -> if (url.pathSegments.last() == "Items") assertEquals("0", url.queryParameter("Limit")) else assertEquals("u1", url.queryParameter("UserId")); assertEquals(listOf("5", "true", "Series,Movie,Video"), listOf("ParentId", "Recursive", "IncludeItemTypes").map(url::queryParameter)) }
             // What cannot be read is left out, and the rest is there.
-            failing = "Genres"; client.libraryOffers(recordings).let { assertEquals(emptyList<String>(), it.genres); assertEquals(2, it.years.size) }; failing = "IsPlayed"; assertEquals(listOf(1400, 0, null, 0), client.libraryOffers(recordings).states.values.toList()); failing = ""
+            failing = "Genres"; client.libraryOffers(recordings).let { assertEquals(emptyList<String>(), it.genres); assertEquals(2, it.years.size); assertEquals(setOf(LibraryFilters.GENRE), it.unread) }; failing = "IsPlayed"; assertEquals(listOf(1400, 0, null, 0), client.libraryOffers(recordings).states.values.toList()); failing = ""
             // A folder's lists are of what lies in it; one of nothing but folders has nothing to filter by.
             asked.clear(); assertEquals(2, client.libraryOffers(recordings, folder = true).years.size); assertTrue(asked.all { it.queryParameter("Recursive") == "false" }); folders = true; assertTrue(client.libraryOffers(recordings, folder = true).groups(LibraryQuery()).isEmpty())
         }

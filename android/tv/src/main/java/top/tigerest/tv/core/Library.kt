@@ -82,7 +82,10 @@ object LibraryFilters {
 }
 
 /** What a library has to filter by. A number that could not be read is null, and its choice is offered all the same. */
-data class LibraryOffers(val total: Int?, val states: Map<LibraryFilters.State, Int?>, val years: List<Int> = emptyList(), val genres: List<String> = emptyList()) {
+data class LibraryOffers(val total: Int?, val states: Map<LibraryFilters.State, Int?>, val years: List<Int> = emptyList(), val genres: List<String> = emptyList(), /** The lists that could not be read, by their groups. */ val unread: Set<String> = emptySet()) {
+    /** What could not be read this time stays as it was [before]. */
+    fun over(before: LibraryOffers?) = if (before == null) this else LibraryOffers(total ?: before.total, states.mapValues { (state, count) -> count ?: before.states[state] },
+        if (LibraryFilters.YEAR in unread) before.years else years, if (LibraryFilters.GENRE in unread) before.genres else genres)
     /** The groups of the rail; what no work has is left out, unless it is chosen. */
     fun groups(query: LibraryQuery): List<AnimeFilterGroup> {
         fun options(all: List<Triple<String, String, Int?>>) = all.map { (id, title, count) -> AnimeOption(id, title, count.takeIf { query.search.isEmpty() && (query.filters - id).isEmpty() }, id in query.filters) }

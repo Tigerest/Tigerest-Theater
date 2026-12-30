@@ -203,7 +203,7 @@ class LibraryWall(
         if (failures++ == 0) troubles.tryEmit(words(error))
         if (waiting == null) waiting = scope.launch { delay(minOf(30_000L, 3000L shl minOf(failures - 1, 4))); waiting = null; fill() }
     }
-    private fun readOffers() { asking?.cancel(); asking = scope.launch { try { offered.value = source.offers() } catch (error: CancellationException) { throw error } catch (_: Exception) { if (offered.value == null) offered.value = LibraryOffers.UNKNOWN } } }
+    private fun readOffers() { asking?.cancel(); asking = scope.launch { try { offered.value = source.offers().over(offered.value) } catch (error: CancellationException) { throw error } catch (_: Exception) { if (offered.value == null) offered.value = LibraryOffers.UNKNOWN } } }
 
     /** The focus is on this place. */
     fun near(at: Int) { place = at; fill() }
