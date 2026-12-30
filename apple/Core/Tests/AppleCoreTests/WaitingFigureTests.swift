@@ -36,7 +36,7 @@ struct WaitingFigureTests {
         }
     }
 
-    @Test func thePictureChangesWhereSheIsWidest() {
+    @Test func thePictureChangesWhereSheIsWidestAndHighest() {
         func changes(_ name: String) -> [Double] {
             var result: [Double] = [], last = WaitingFigure.pose(at: 0, name: name).second
             #expect(!last, "She comes with the first picture")
@@ -46,8 +46,8 @@ struct WaitingFigureTests {
             }
             return result
         }
-        #expect(changes("bbq") == [0.4, 2.0, 3.6])
-        #expect(changes("run") == [0.4, 1.2, 2.0, 2.8, 3.6, 4.4])
+        #expect(changes("bbq") == [0.4, 1.2, 2.0, 2.8, 3.6, 4.4])
+        #expect(changes("run") == [0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8])
         #expect(near(WaitingFigure.pose(at: 0.4, name: "bbq").width, 1.03)); #expect(near(WaitingFigure.pose(at: 0.4, name: "bbq").height, 0.97))
         #expect(near(WaitingFigure.pose(at: 1.2, name: "bbq").height, 1.03)); #expect(near(WaitingFigure.pose(at: 0.8, name: "bbq").lean, 0.018))
     }

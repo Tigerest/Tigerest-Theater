@@ -33,8 +33,9 @@ public enum WaitingFigure {
             let p = t / plop, rest = (1 - p) * cos(1.5 * .pi * p)
             pose.width *= 1 + 0.10 * rest; pose.height *= 1 - 0.14 * rest
         }
-        // The pictures change where she is widest, so that the squash hides it. The one who runs takes two steps a breath.
-        let each = name == "run" ? breath / 2 : breath
+        // The pictures change where she is widest and where she is highest, so that the squash hides it. The one who
+        // runs takes a step between them too.
+        let each = name == "run" ? breath / 4 : breath / 2
         pose.second = Int(((t - breath / 4) / each).rounded(.down)) % 2 == 0
         return pose
     }
