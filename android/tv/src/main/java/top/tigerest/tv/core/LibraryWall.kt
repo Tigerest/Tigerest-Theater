@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.random.Random
@@ -24,8 +26,8 @@ interface LibrarySource {
     /** At most [limit] works from [start] on. [years]: those the library has. */
     suspend fun read(query: LibraryQuery, years: List<Int>, start: Int, limit: Int): ItemPage
     suspend fun offers(): LibraryOffers
-    /** Another copy of a work, for a source that keeps them. */
-    fun update(item: JSONObject) {}
+    /** Another copy of a work, for a source that keeps them. Answers it as the list says it. */
+    fun update(item: JSONObject): JSONObject = item
     /** What was read before is out of date. */
     fun renew() {}
 }
@@ -48,7 +50,9 @@ class LocalLibrary(override val unit: String, private val compute: CoroutineDisp
     private var known: List<JSONObject>? = null; private var answered: LibraryQuery? = null; private var answer: List<JSONObject> = emptyList()
     override val sorts = LibrarySort.entries - LibrarySort.LENGTH
     override val searchable = true
-    private suspend fun items() = known ?: all().also { known = it }
+    private val reading = Mutex()
+    /** The works and their filters are asked for side by side: one reading serves both. */
+    private suspend fun items() = reading.withLock { known ?: all().also { known = it } }
     override suspend fun read(query: LibraryQuery, years: List<Int>, start: Int, limit: Int): ItemPage {
         val items = items()
         if (answered != query) { answer = withContext(compute) { LibraryLocal.select(items, query) }; answered = query }
@@ -56,7 +60,11 @@ class LocalLibrary(override val unit: String, private val compute: CoroutineDisp
     }
     /** 收藏 is no filter here: everything is, itself or by an episode of its own. */
     override suspend fun offers() = items().let { withContext(compute) { LibraryLocal.offers(it) } }.let { it.copy(states = it.states + (LibraryFilters.State.FAVORITE to 0)) }
-    override fun update(item: JSONObject) { known = known?.map { if (it.itemId == item.itemId) item else it }; answered = null }
+    /** The day it came in stays that of the list: for a series that is its newest episode's, of which its own record says nothing. */
+    override fun update(item: JSONObject): JSONObject {
+        val before = known?.firstOrNull { it.itemId == item.itemId } ?: return item; val day = before.text("DateCreated"); val copy = if (day.isNullOrEmpty()) item else item.with("DateCreated" to day)
+        known = known?.map { if (it === before) copy else it }; answered = null; return copy
+    }
     override fun renew() { known = null; answered = null }
 }
 
@@ -221,7 +229,7 @@ class LibraryWall(
         readOffers()
     }
     /** Another copy of a work: its marks changed. */
-    fun update(item: JSONObject) { source.update(item); val works = answers.value ?: return; for (at in works.update(LibraryCard(item, works.query.sort))) changes.tryEmit(at..at) }
+    fun update(item: JSONObject) { val copy = source.update(item); val works = answers.value ?: return; for (at in works.update(LibraryCard(copy, works.query.sort))) changes.tryEmit(at..at) }
 
     // Choosing
 

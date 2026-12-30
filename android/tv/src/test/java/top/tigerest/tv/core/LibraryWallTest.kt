@@ -145,4 +145,15 @@ class LibraryWallTest {
         assertEquals(listOf("state", "year", "genre"), groups())
         away = true; wall.revisit(true); settle(); assertEquals(listOf("state", "year", "genre"), groups()); assertEquals(100, wall.offers.value!!.total); assertEquals(90, wall.offers.value!!.states[LibraryFilters.State.UNSEEN])
     }
+    @Test fun `the favourites are read once for the works and their filters`() = runTest {
+        var reads = 0; val source = LocalLibrary("部", StandardTestDispatcher(testScheduler)) { reads++; delay(500); List(60) { video(it) } }; val wall = wall(source, sort = LibrarySort.RECENT).wall; settle(3000); assertEquals(1, reads)
+        wall.revisit(true, moved = true); settle(3000); assertEquals(2, reads)
+    }
+    @Test fun `a favourite keeps the day of its newest episode`() = runTest {
+        // The list says when the newest episode came in; the server's own record of the series says when the series did.
+        val old = json("Id" to "old", "Type" to "Series", "Name" to "旧剧新季", "DateCreated" to "2020-01-01T00:00:00Z", "UserData" to json("Played" to false, "UnplayedItemCount" to 2, "IsFavorite" to true))
+        val source = LocalLibrary("部", StandardTestDispatcher(testScheduler)) { listOf(old.with("DateCreated" to "2026-05-01T00:00:00Z"), video(1)) }; val wall = wall(source, sort = LibrarySort.RECENT).wall; settle(); assertEquals("2026-05-01 入库", wall.works.value!![0]?.face(false)?.line)
+        wall.update(old.with("UserData" to json("Played" to true, "IsFavorite" to true))); assertEquals("2026-05-01 入库", wall.works.value!![0]?.face(false)?.line); assertEquals("看完", wall.works.value!![0]?.status)
+        wall.toggle("state.unseen"); settle(); wall.toggle("state.unseen"); settle(); assertEquals("old", wall.works.value!![0]?.id)
+    }
 }
