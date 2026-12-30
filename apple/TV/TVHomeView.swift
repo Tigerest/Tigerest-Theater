@@ -181,6 +181,7 @@ struct TVHomeView: View {
                     if model.homeLoading { ProgressView(); Text("正在载入作品…") }
                     else if let error = model.homeError {
                         Text(error).lineLimit(3)
+                        if TVAppModel.signInExpired(error) { TVSignInAgain(model: model) }
                         Button("重试") { if let id = model.homeLibraryID { model.previewLibrary(id, refresh: true) } }
                             .focused($focused, equals: "tv.home.retry").accessibilityIdentifier("tv.home.retry")
                     } else {

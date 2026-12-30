@@ -31,6 +31,7 @@ struct TVQualitySettings: View {
     @ObservedObject private var settings: TVPlaybackSettings
     @State private var choosing: TVSettingDefinition?
     @State private var choosingAccent = false
+    @State private var resetting = false
     @State private var showingLog = false
     @State private var report: TVReport?
     @Environment(\.dismiss) private var dismiss
@@ -78,7 +79,7 @@ struct TVQualitySettings: View {
                     }
                 }
                 Text("这些设置在下次打开视频时生效，只保存在这台 Apple TV 上。").foregroundStyle(.secondary).padding(.top, 24)
-                Button("恢复默认播放设置") { settings.reset() }
+                Button("恢复默认播放设置") { resetting = true }
                     .disabled(settings.isDefault).accessibilityIdentifier("tv.settings.reset")
                 Text("外观").font(.title2.bold()).padding(.top, 24)
                 Button { choosingAccent = true } label: {
@@ -131,6 +132,10 @@ struct TVQualitySettings: View {
         .tint(accent.color).onExitCommand { dismiss() }
         .fullScreenCover(item: $choosing) { definition in TVSettingChoices(definition: definition, settings: settings).environment(\.tvAccent, accent) }
         .fullScreenCover(isPresented: $choosingAccent) { TVAccentChoices(model: model) }
+        .fullScreenCover(isPresented: $resetting) {
+            TVPlayedConfirm(title: "恢复默认播放设置？", message: "补帧、剧集、视频、缓存、音频、字幕和弹幕的设置都回到默认。画质、外观、首页和媒体库的选择不变。",
+                            action: "恢复默认", destructive: true) { settings.reset() }
+        }
         .fullScreenCover(isPresented: $showingLog) { TVLogView { model.logSnapshot()["logText"].string ?? "现在没有可用的日志。" } }
         .fullScreenCover(item: Binding(get: { report }, set: { next in if next == nil { report?.close() }; report = next })) { flow in TVReportView(flow: flow) { flow.close(); report = nil }.environment(\.tvAccent, accent) }
         .overlay(alignment: .bottom) { TVNotice(text: model.notice) }

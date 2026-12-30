@@ -103,6 +103,11 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var savedServers = ServerSessionHistory()
     @Published private(set) var connectingServerKey: String?
     private var editingServerKey: String?
+    /// What the sign-in form is to be corrected in: the focus goes there.
+    @Published private(set) var loginFault: TVLoginFault?
+    /// The server that answers at the typed address, before anything is sent to it.
+    @Published private(set) var foundServer: String?
+    private var finding: Task<Void, Never>?
     @Published private(set) var pages: [TVBrowsePage] = [] { didSet { followAnimeWalls() } }
     /// The anime wall of each open library page that has one; the others are walls the server lists.
     @Published private(set) var animeWalls: [UUID: TVAnimeWallModel] = [:]
@@ -287,7 +292,7 @@ final class TVAppModel: ObservableObject {
         invalidateRequest()
         serverMode = mode
         editingServerKey = nil; connectingServerKey = nil
-        error = nil
+        error = nil; loginFault = nil; forgetFound()
         if mode == .dedicated {
             let presets = ServerPresets.bundled
             serverURL = ServerPresets.onLocalSubnet(presets.localIP) ? presets.local : presets.remote
@@ -300,8 +305,36 @@ final class TVAppModel: ObservableObject {
         invalidateRequest()
         serverMode = nil
         editingServerKey = nil; connectingServerKey = nil
-        error = nil
+        error = nil; loginFault = nil; forgetFound()
         serverURL = ""
+    }
+    private func forgetFound() { finding?.cancel(); finding = nil; foundServer = nil }
+
+    /// Where a typed address leads (`EmbyClient.locate`), and in words what is wrong with it.
+    private func located(_ typed: String) async throws -> (address: String, info: EmbyServerInfo) {
+        let value = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { throw TVError.message("请输入服务器地址。") }
+        guard let canonical = ServerHistory.canonicalAddress(value.contains("://") ? value : "http://" + value) else { throw CoreError.invalidAddress }
+        do { return try await EmbyClient.locate(server: canonical) }
+        catch let error where error is URLError || error is ServerCheck.Problem { throw TVError.message(ServerCheck.words(error)) }
+    }
+    /// The address was typed: which server is there is said at once, before the password is typed with the remote.
+    func findServer() {
+        forgetFound()
+        let typed = serverURL
+        guard serverMode == .selfHosted, !busy, !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        error = nil; loginFault = nil
+        finding = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let found = try await self.located(typed)
+                guard !Task.isCancelled, self.serverURL == typed else { return }
+                self.foundServer = "已找到 " + found.info.name + " · " + ([found.info.kind.rawValue.capitalized, found.info.version].compactMap { $0 }.joined(separator: " "))
+            } catch {
+                guard !Task.isCancelled, self.serverURL == typed, !self.busy else { return }
+                self.error = error.localizedDescription; self.loginFault = TVLoginFault(.server)
+            }
+        }
     }
 
     func login(username: String, password: String) async {
@@ -310,11 +343,14 @@ final class TVAppModel: ObservableObject {
             return
         }
         guard serverMode != nil, !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            error = "请输入用户名。"
+            error = "请输入用户名。"; loginFault = TVLoginFault(.username)
             return
         }
-        let mode = serverMode!, submittedURL = serverURL, replacing = editingServerKey
+        let mode = serverMode!, submittedURL = serverURL
+        var replacing = editingServerKey
+        forgetFound(); loginFault = nil
         let id = beginRequest()
+        var fault = TVLoginFault.Field.server
         do {
             let server: String
             // The public info says whether a self-hosted server is Emby or Jellyfin.
@@ -323,16 +359,21 @@ final class TVAppModel: ObservableObject {
                 server = try await dedicatedServer()
                 info = try await EmbyClient.serverInfo(server: server)
             } else {
-                let value = submittedURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !value.isEmpty else { throw TVError.message("请输入服务器地址。") }
-                guard let canonical = ServerHistory.canonicalAddress(value.contains("://") ? value : "http://" + value) else { throw CoreError.invalidAddress }
-                server = canonical
-                info = try await EmbyClient.serverInfo(server: server)
+                let found = try await located(submittedURL)
+                server = found.address; info = found.info
+                // Sent on from http to https of its host, a server stands in the list once, under its name.
+                let typed = submittedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                if replacing == nil, let asked = ServerHistory.key(mode: "custom", address: typed.contains("://") ? typed : "http://" + typed),
+                   asked != ServerHistory.key(mode: "custom", address: server), rememberedServers.contains(where: { $0.key == asked }) { replacing = asked }
             }
             guard isCurrent(id) else { return }
+            fault = .password
             let deviceID = try store.deviceID()
-            let saved = try await EmbyClient.login(server: server, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+            let saved: EmbySession
+            do {
+                saved = try await EmbyClient.login(server: server, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
                                                    password: password, deviceID: deviceID, serverInfo: info)
+            } catch EmbyClientError.unauthorized { throw TVError.message("用户名或密码不对") }
             guard isCurrent(id) else { return }
             let authenticatedClient = try EmbyClient(session: saved)
             let loadedLibraries = try await authenticatedClient.libraries()
@@ -340,7 +381,9 @@ final class TVAppModel: ObservableObject {
             try commitServer(saved, client: authenticatedClient, libraries: loadedLibraries,
                              mode: mode == .dedicated ? "tigerest" : "custom", replacing: replacing, name: info?.name)
         } catch {
+            guard isCurrent(id) else { return }
             fail(error, request: id)
+            loginFault = TVLoginFault(mode == .dedicated && fault == .server ? .username : fault)
         }
     }
 
@@ -349,6 +392,18 @@ final class TVAppModel: ObservableObject {
     func openServerSettings() {
         invalidateRequest(); cancelHome(); resetServerSelection(); showServerPicker = true
     }
+    /// The server does not know this sign-in any more (or refuses it this once). What is said then is the same everywhere.
+    nonisolated static func signInExpired(_ words: String?) -> Bool { words != nil && words == EmbyClientError.unauthorized.errorDescription }
+    /// The form of the server that is open, with its address. The sign-in there is stays until the new one has been accepted.
+    func signInAgain() {
+        guard let session else { return }
+        let record = rememberedServers.first { $0.key == currentServerKey }
+        openServerSettings()
+        selectServer(record?.mode == "tigerest" ? .dedicated : .selfHosted)
+        if serverMode == .selfHosted { serverURL = record?.address ?? session.serverURL }
+    }
+    /// Its sign-in was given up, or never kept: connecting leads to the form.
+    func needsSignIn(_ record: ServerHistory.Record) -> Bool { savedServers.cached(key: record.key) == nil }
     func closeServerSettings() { resetServerSelection(); showServerPicker = false; refreshShownWall() }
     func editServer(_ record: ServerHistory.Record) {
         selectServer(.selfHosted); serverURL = record.address; editingServerKey = record.key
@@ -372,8 +427,10 @@ final class TVAppModel: ObservableObject {
         invalidateRequest(); serverMode = nil; editingServerKey = nil; connectingServerKey = record.key
         let id = beginRequest()
         do {
-            let address = record.mode == "tigerest" ? try await dedicatedServer() : record.address
-            let info = try await EmbyClient.serverInfo(server: address)
+            let address: String, info: EmbyServerInfo
+            if record.mode == "tigerest" {
+                address = try await dedicatedServer(); info = try await EmbyClient.serverInfo(server: address)
+            } else { (address, info) = try await located(record.address) }
             guard isCurrent(id) else { return }
             guard let previous = savedServers.cached(key: record.key),
                   previous.serverID == nil || info.id == nil || previous.serverID == info.id else {
@@ -385,7 +442,9 @@ final class TVAppModel: ObservableObject {
             let candidateClient = try EmbyClient(session: candidate)
             let loadedLibraries = try await candidateClient.libraries()
             guard isCurrent(id) else { return }
-            try commitServer(candidate, client: candidateClient, libraries: loadedLibraries, mode: record.mode, replacing: nil, name: info.name)
+            try commitServer(candidate, client: candidateClient, libraries: loadedLibraries, mode: record.mode,
+                             // It has moved to https of its host meanwhile: the same entry, at its new address.
+                             replacing: ServerHistory.key(mode: record.mode, address: address) == record.key ? nil : record.key, name: info.name)
         } catch {
             guard isCurrent(id) else { return }
             busy = false; self.error = error.localizedDescription
@@ -1928,6 +1987,14 @@ final class TVAppModel: ObservableObject {
         diagnostics.record("warning", "Request failed: \(cause.domain) \(cause.code)")
         if isAuthenticated { focusTarget = "tv.retry" }
     }
+}
+
+/// A new one with every fault: the same field twice in a row is told twice.
+struct TVLoginFault: Equatable {
+    enum Field: String { case server, username, password }
+    let field: Field
+    private let id = UUID()
+    init(_ field: Field) { self.field = field }
 }
 
 private enum TVError: LocalizedError {

@@ -15,7 +15,7 @@ final class TVNavigationTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: bundle); app.launch()
         if app.buttons["tv.logout"].waitForExistence(timeout: 3) {
-            try select("tv.logout", in: app)
+            try signOut(app)
         }
         try select("tv.mode.selfHosted", in: app)
         func enter(_ element: XCUIElement, value: String) throws {
@@ -80,7 +80,7 @@ final class TVNavigationTests: XCTestCase {
         expect("Remote resumes real server playback", timeout: 10) { self.position(in: app) >= sought + 2 }
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["tv.resume"].waitForExistence(timeout: 10))
-        try select("tv.logout", in: app)
+        try signOut(app)
         XCTAssertTrue(app.buttons["tv.mode.selfHosted"].waitForExistence(timeout: 5))
     }
 
@@ -93,7 +93,7 @@ final class TVNavigationTests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: bundle); app.launch()
-        if app.buttons["tv.logout"].waitForExistence(timeout: 3) { try select("tv.logout", in: app) }
+        if app.buttons["tv.logout"].waitForExistence(timeout: 3) { try signOut(app) }
         func enter(_ field: XCUIElement, _ value: String) throws {
             XCTAssertTrue(field.waitForExistence(timeout: 10))
             for _ in 0..<16 {
@@ -306,7 +306,7 @@ final class TVNavigationTests: XCTestCase {
 
     func testFixtureLogoutExposesBothServerChoices() throws {
         let app = launchFixture()
-        try select("tv.logout", in: app)
+        try signOut(app)
         try select("tv.mode.dedicated", in: app)
         XCTAssertTrue(app.textFields["tv.login.username"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.secureTextFields["tv.login.password"].exists)
@@ -523,6 +523,15 @@ final class TVNavigationTests: XCTestCase {
     }
 
     /// Exercise the focus engine and remote, including scrolling to offscreen rows.
+    /// It is asked first, with 取消 under the focus.
+    private func signOut(_ app: XCUIApplication) throws {
+        try select("tv.logout", in: app)
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        expect("The way back has the focus") { cancel.hasFocus }
+        XCUIRemote.shared.press(.down); XCUIRemote.shared.press(.select)
+    }
+
     private func select(_ identifier: String, in app: XCUIApplication) throws {
         try focus(identifier, in: app)
         XCUIRemote.shared.press(.select)

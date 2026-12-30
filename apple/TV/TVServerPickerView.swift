@@ -44,6 +44,7 @@ struct TVServerListView: View {
                     }
                     Text([record.kind?.capitalized, record.address].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    if model.needsSignIn(record) { Text("需要重新登录").font(.caption).foregroundStyle(.orange) }
                     if model.connectingServerKey == record.key {
                         if model.busy { ProgressView("正在连接…") }
                         if let error = model.error { Text(error).font(.callout).foregroundStyle(.orange) }

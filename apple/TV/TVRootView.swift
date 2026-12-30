@@ -12,6 +12,7 @@ struct TVRootView: View {
     @State private var tour: TVTour?
     @State private var tourFrames: [String: CGRect] = [:]
     @State private var homeDialog = false
+    @State private var leavingAccount = false
     @State private var homeActivity = 0
     /// How far the detail page showing now has scrolled; its picture follows.
     @State private var detailScroll: CGFloat = 0
@@ -72,6 +73,10 @@ struct TVRootView: View {
                     .presentationBackground(.clear)
             }
         }
+        .fullScreenCover(isPresented: $leavingAccount) {
+            TVPlayedConfirm(title: "退出登录？", message: "这台电视会忘掉这个服务器的登录，下次要重新输入密码。最近的搜索和存下的片名一并删除。",
+                            action: "退出登录", destructive: true) { Task { await model.logout() } }
+        }
         .onPreferenceChange(TVTourFrames.self) { tourFrames = $0 }
         .onChange(of: model.focusTarget) { _, target in focused = target }
         // The usage tour starts on the home page once its works are loaded and
@@ -115,7 +120,7 @@ struct TVRootView: View {
     /// The home page is showing and nothing covers it.
     private var onHome: Bool {
         model.isAuthenticated && model.currentPage == nil && model.selectedItem == nil
-            && !playing && !showQuality && !model.showServerPicker && !homeDialog
+            && !playing && !showQuality && !model.showServerPicker && !homeDialog && !leavingAccount
     }
     private var homeIdle: Bool {
         onHome && !model.libraries.isEmpty && !model.homeLoading && !model.busy && model.error == nil && model.homeError == nil
@@ -170,7 +175,7 @@ struct TVRootView: View {
                             .focused($focused, equals: "tv.refresh")
                             .tvTourTarget("tv.refresh")
                     }
-                    Button { Task { await model.logout() } } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
+                    Button { leavingAccount = true } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
                         .accessibilityIdentifier("tv.logout")
                         .focused($focused, equals: "tv.logout")
                         .tvTourTarget("tv.logout")
@@ -187,6 +192,8 @@ struct TVRootView: View {
             Text(message).font(.callout).lineLimit(3)
             Spacer(minLength: 16)
             if model.isAuthenticated {
+                // Trying again is refused again: the way out stands first.
+                if TVAppModel.signInExpired(message) { TVSignInAgain(model: model) }
                 Button("重试") { Task { await model.retry() } }
                     .disabled(model.busy)
                     .accessibilityIdentifier("tv.retry")
@@ -199,10 +206,17 @@ struct TVRootView: View {
     }
 }
 
+/// The way out of a sign-in the server does not know any more.
+struct TVSignInAgain: View {
+    @ObservedObject var model: TVAppModel
+    var body: some View { Button("重新登录") { model.signInAgain() }.accessibilityIdentifier("tv.signInAgain") }
+}
+
 struct TVLoginView: View {
     @ObservedObject var model: TVAppModel
     @State private var username = ""
     @State private var password = ""
+    @State private var showsPassword = false
     @FocusState private var focused: String?
 
     var body: some View {
@@ -223,20 +237,29 @@ struct TVLoginView: View {
                         TextField("服务器地址（含 http:// 或 https://）", text: $model.serverURL)
                             .accessibilityIdentifier("tv.login.server")
                             .focused($focused, equals: "server")
+                            .onSubmit { model.findServer() }
+                        if let found = model.foundServer {
+                            Label(found, systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                                .accessibilityIdentifier("tv.login.found")
+                        }
                     }
                     TextField("用户名", text: $username)
                         .textContentType(.username)
                         .accessibilityIdentifier("tv.login.username")
                         .focused($focused, equals: "username")
-                    SecureField("密码", text: $password)
+                    Group {
+                        if showsPassword { TextField("密码", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                        else { SecureField("密码", text: $password) }
+                    }
                         .textContentType(.password)
                         .accessibilityIdentifier("tv.login.password")
                         .focused($focused, equals: "password")
+                    Button { showsPassword.toggle() } label: { Label("显示密码", systemImage: showsPassword ? "checkmark.square.fill" : "square").font(.callout) }
+                        .accessibilityIdentifier("tv.login.showPassword").accessibilityValue(showsPassword ? "开" : "关")
                     HStack(spacing: 24) {
                         Button("登录") {
-                            let submittedPassword = password
-                            password = ""
-                            Task { await model.login(username: username, password: submittedPassword) }
+                            // Kept for another try; the form is gone once the server has accepted it.
+                            Task { await model.login(username: username, password: password) }
                         }
                         .disabled(model.busy)
                         .accessibilityIdentifier("tv.login.submit")
@@ -263,12 +286,13 @@ struct TVLoginView: View {
         }
         .padding(.horizontal, 30)
         .frame(maxHeight: .infinity)
-        .onAppear { focused = model.serverMode == nil ? "dedicated" : model.serverMode == .selfHosted ? "server" : "username" }
-        .onChange(of: model.serverMode) { _, mode in
-            password = ""
-            focused = mode == nil ? "dedicated" : mode == .selfHosted ? "server" : "username"
-        }
+        .onAppear { focused = first }
+        .onChange(of: model.serverMode) { _, _ in password = ""; showsPassword = false; focused = first }
+        .onChange(of: model.loginFault) { _, fault in if let fault { focused = fault.field.rawValue } }
     }
+
+    /// What is still missing: the address, unless it is known.
+    private var first: String { model.serverMode == nil ? "dedicated" : model.serverMode == .selfHosted && model.serverURL.isEmpty ? "server" : "username" }
 
     private func modeButton(_ title: String, subtitle: String, symbol: String, mode: TVServerMode) -> some View {
         Button { model.selectServer(mode) } label: {

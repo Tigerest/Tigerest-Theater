@@ -152,7 +152,26 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     public static func serverInfo(server: String, urlSession: URLSession = .shared) async throws -> EmbyServerInfo {
         let address = try ServerAddress(server)
-        let json = try await send(url: address.endpoint("System/Info/Public"), urlSession: urlSession)
+        return try serverInfo(await send(url: address.endpoint(ServerCheck.who), urlSession: urlSession))
+    }
+
+    /// The server a typed address leads to: the one there, or the https one the same host sends plain http to (`ServerCheck`).
+    /// Nothing but this public question goes out before the address is settled: no name, no password, no token.
+    public static func locate(server: String, urlSession: URLSession = .shared) async throws -> (address: String, info: EmbyServerInfo) {
+        var address = try ServerAddress(server), followed = false
+        while true {
+            let asked = address.endpoint(ServerCheck.who)
+            let (body, response) = try await fetch(url: asked, urlSession: urlSession, anyStatus: true)
+            if (300..<400).contains(response.statusCode) {
+                guard !followed else { throw ServerCheck.Problem("这个地址会转到别处，请填写服务器自己的地址") }
+                address = try ServerCheck.secured(asked: asked, location: response.value(forHTTPHeaderField: "Location")); followed = true
+                continue
+            }
+            try ServerCheck.identify(status: response.statusCode, body: body)
+            return (address.baseURL.absoluteString, try serverInfo(JSONDecoder().decode(JSONValue.self, from: body)))
+        }
+    }
+    private static func serverInfo(_ json: JSONValue) throws -> EmbyServerInfo {
         guard let name = json["ServerName"].string, !name.isEmpty else { throw EmbyClientError.invalidResponse }
         let version = json["Version"].string
         return EmbyServerInfo(name: name, id: try? identifier(json["Id"].string),
@@ -671,7 +690,7 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func fetch(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                               token: String? = nil, kind: MediaServerKind = .emby,
-                              urlSession: URLSession) async throws -> (Data, HTTPURLResponse) {
+                              urlSession: URLSession, anyStatus: Bool = false) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
@@ -693,8 +712,10 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         let (bytes, response) = try await urlSession.bytes(for: request, delegate: EmbyNoRedirectDelegate())
         defer { bytes.task.cancel() }
         guard let response = response as? HTTPURLResponse else { throw EmbyClientError.invalidResponse }
-        if response.statusCode == 401 || response.statusCode == 403 { throw EmbyClientError.unauthorized }
-        guard (200...299).contains(response.statusCode) else { throw EmbyClientError.httpStatus(response.statusCode) }
+        if !anyStatus {
+            if response.statusCode == 401 || response.statusCode == 403 { throw EmbyClientError.unauthorized }
+            guard (200...299).contains(response.statusCode) else { throw EmbyClientError.httpStatus(response.statusCode) }
+        }
         guard response.expectedContentLength <= maxResponseBytes else { throw EmbyClientError.responseTooLarge }
         var data = Data()
         for try await byte in bytes {
