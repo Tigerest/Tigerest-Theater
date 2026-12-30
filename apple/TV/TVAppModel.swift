@@ -1309,10 +1309,14 @@ final class TVAppModel: ObservableObject {
 
     /// A response that arrives after backgrounding must not open a new player.
     func suspend() {
-        if busy, case .playback = retryAction {
+        guard busy else { return }
+        // `work`: started from a card, where the server is first asked which episode it is.
+        switch retryAction {
+        case .playback, .work:
             invalidateRequest()
             error = "播放准备已暂停，请重试。"
             focusTarget = "tv.retry"
+        default: break
         }
     }
 

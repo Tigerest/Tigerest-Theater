@@ -93,7 +93,8 @@ struct TVPlayerView: View {
     /// A key that began to seek, though the focus has moved since.
     @State private var seeking = false
     @Environment(\.accessibilityReduceMotion) private var still
-    private func reveal() { controlsVisible = true; interaction += 1 }
+    /// Nothing but the sign belongs on the black; the controls come after the first picture by themselves.
+    private func reveal() { guard player.curtain.stage == .film else { return }; controlsVisible = true; interaction += 1 }
     private func leaveReport() { model.closeReport(); player.release() }
     private var panelVisible: Bool { showingSubtitles || showingDanmaku || showingEpisodes || showingOptions || showingMore || reporting || model.report != nil }
     /// Left or right of the remote seeks unless the focus stands among the buttons.

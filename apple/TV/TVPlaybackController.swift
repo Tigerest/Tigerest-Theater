@@ -57,6 +57,12 @@ import AppleCore
     @Published private(set) var aspect = "normal"
     /// Where the remote's left and right have got to; the film jumps there once they have rested.
     @Published private(set) var seekTarget: Double?
+    /// The film was told to go there. Until its clock says so the line stands at the new place already.
+    private var goingTo: (place: Double, since: Double)?
+    /// The film has run out under a key that goes back: it is not over before the key has been let go.
+    private var ranOut = false, pausedBefore = false
+    /// A resume place the stream refuses: the clock runs on from the beginning, and this counts how often it did.
+    private var ranFromStart = 0
     private var gesture = SeekGesture()
     private var keys: Task<Void, Never>?
     private var keyDown = false
@@ -131,7 +137,7 @@ import AppleCore
     func expect(cancel: @escaping () -> Void) -> UUID {
         let id = UUID(), resumes = expected?.resumes ?? (active && !advancing && !paused)
         if active, !advancing, resumes { try? engine?.set("pause", "yes") }
-        expected = Expected(id: id, cancel: cancel, resumes: resumes)
+        expected = Expected(id: id, cancel: cancel, resumes: resumes); speed = TransferSpeed()
         error = nil; failed = nil
         fallToBlack()
         return id
@@ -195,8 +201,9 @@ import AppleCore
         if !loaded { return .file }
         if waitingForResume { return .place }
         if !pictured { return .picture }
-        if paused { return nil }
+        // A jump is waited for in a pause as well.
         if engine.flag("seeking") { return .jump }
+        if paused { return nil }
         return engine.flag("paused-for-cache") || now - movedAt >= PlaybackWait.still ? .data : nil
     }
     private func look(now: Double) {
@@ -207,7 +214,8 @@ import AppleCore
         var ahead: Double?, percent: Int?
         if step == .picture { ahead = engine.map { max(0, $0.number("demuxer-cache-duration")) } }
         if step == .data, engine?.flag("paused-for-cache") == true { percent = engine.flatMap { Int(exactly: $0.number("cache-buffering-state").rounded()) } }
-        let coming = step?.opens == true ? speed.look(now: now, bytesPerSecond: engine?.number("cache-speed")) : nil
+        // While only the server is asked, whatever still comes belongs to the film before.
+        let coming = step?.opens == true && step != .server ? speed.look(now: now, bytesPerSecond: engine?.number("cache-speed")) : nil
         let words = wait.look(now: now, at: curtain.stage == .leaving ? nil : step, place: start >= 1 ? Self.placeText(start) : nil,
                               percent: percent, dry: ahead.map { $0 < PlaybackWait.dry } ?? false, speed: coming)
         if waiting != words { waiting = words }
@@ -285,6 +293,7 @@ import AppleCore
         generation = UUID(); loaded = false; reporting = false; reportTask = nil
         lastProbe = 0; nativeNoticeShown = ""; nativePolledAt = 0
         frameStability = TVFrameStability()
+        goingTo = nil; ranOut = false; ranFromStart = 0
         position = 0; duration = 0; paused = false; buffering = true; error = nil; failed = nil; held = false
         aspect = settings.value("video.aspect")
         let source = playback.item["MediaSources"].array?.first { $0["Id"].string == playback.mediaSourceID } ?? .null
@@ -339,21 +348,31 @@ import AppleCore
             }
         }
         let clock = Double(engine.string("time-pos")).flatMap { $0.isFinite && $0 >= 0 ? safeTime($0) : nil }
+        let seeking = engine.flag("seeking")
+        // The word that comes with the file itself is not from the jump to the old place.
+        let arrived = restarted && !restoringPosition && !seeking
         if let clock, !restoringPosition {
             // MPV never answers a seek the stream refuses, so the wait has an end.
-            if restarted || clock >= (playback?.startSeconds ?? 0) - 0.5 || now - resumeAskedAt > 5 { waitingForResume = false }
-            if !waitingForResume { position = clock }
+            if waitingForResume, !seeking, clock != movedTo { ranFromStart += 1; movedTo = clock }
+            if arrived || clock >= (playback?.startSeconds ?? 0) - 0.5 || ranFromStart > 2 || now - resumeAskedAt > 5 { waitingForResume = false }
+            if let going = goingTo, arrived || abs(clock - going.place) < 1 || !seeking && now - going.since > 1 { goingTo = nil }
+            if !waitingForResume, goingTo == nil { position = clock }
         }
         if let clock, loaded, !waitingForResume {
             let ran = clock != movedTo && movedAt > 0
-            if ran || movedAt == 0 || engine.flag("pause") || engine.flag("seeking") { movedAt = now; movedTo = clock }
+            if ran || movedAt == 0 || engine.flag("pause") || seeking { movedAt = now; movedTo = clock }
             // The player says so when the first picture is there; a clock that
             // runs says the same. A file without a picture has none to wait for.
-            if !pictured, restarted && !restoringPosition || ran || !Self.hasPicture(engine) { pictured = true; movedAt = now; notes.picture(now: now, steps: wait.steps(now: now), screen: screen()) }
+            if !pictured, arrived || ran || !Self.hasPicture(engine) { pictured = true; movedAt = now; notes.picture(now: now, steps: wait.steps(now: now), screen: screen()) }
         }
         if let value = Double(engine.string("duration")), value.isFinite, value > 0 { duration = safeTime(value) }
-        paused = engine.flag("pause"); buffering = !loaded || engine.flag("paused-for-cache")
-        if loaded && engine.flag("eof-reached") { reachedEnd(); return }
+        // Run out under a key that goes back, or before the jump back has begun: the film waits for that, and has stopped by itself.
+        let atEnd = loaded && engine.flag("eof-reached")
+        let turnsBack = atEnd && (seekTarget ?? goingTo?.place).map { duration > 0 && $0 < duration - 1 } == true
+        if turnsBack, !ranOut { pausedBefore = paused }
+        ranOut = turnsBack
+        paused = turnsBack ? pausedBefore : engine.flag("pause"); buffering = !loaded || engine.flag("paused-for-cache")
+        if atEnd, !turnsBack { reachedEnd(); return }
         if loaded {
             let tracks = engine.json("track-list").array ?? []
             subtitles.update(tracks: tracks)
@@ -451,7 +470,11 @@ import AppleCore
     }
     private func seek(to target: Double) {
         guard let engine else { return }
-        do { try engine.command(["seek", String(target), "absolute+exact"]); watchdog = PlaybackWatchdog(); danmakuEpoch &+= 1; frameStability.interrupt() }
+        do {
+            try engine.command(["seek", String(target), "absolute+exact"]); watchdog = PlaybackWatchdog(); danmakuEpoch &+= 1; frameStability.interrupt()
+            position = safeTime(target); goingTo = (position, clock)
+            if ranOut, !pausedBefore { try engine.set("pause", "no") }
+        }
         catch { self.error = "未能跳转播放位置" }
     }
 
@@ -656,7 +679,7 @@ import AppleCore
         subtitles.reset()
         introTask?.cancel(); introTask = nil
         let resuming = waitingForResume
-        intro.clear(); introOffered = false; waitingForResume = false
+        intro.clear(); introOffered = false; waitingForResume = false; goingTo = nil; ranOut = false
         pendingAudioID = nil; audioTracks = []; audioSnapshot = []; chapters = []; audioDelayMS = 0; mediaError = nil
         mappingTask?.cancel(); mappingTask = nil; danmaku?.clear(); danmaku = nil; danmakuEpoch &+= 1
         // Before the jump to where a video was left has happened the clock still stands at the beginning.

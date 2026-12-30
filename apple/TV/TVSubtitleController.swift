@@ -31,7 +31,7 @@ struct TVSubtitleOption: Identifiable, Equatable {
     private var metadata: [EmbySubtitleTrack] = []
     private var initialIndex: Int?
     private var requestedURLs: Set<URL> = []
-    private struct Pending { let id: String; let deadline: TimeInterval; var appliedSID: Int? }
+    private struct Pending { let id: String; let deadline: TimeInterval; var appliedSID: Int?; var missingSince: TimeInterval? }
     private var pending: Pending?
     var status: String {
         if isLoading { return "正在载入字幕…" }
@@ -126,6 +126,10 @@ struct TVSubtitleOption: Identifiable, Equatable {
                 try engine.command(["sub-add", url.absoluteString, "auto", option.title, option.language ?? ""])
                 requestedURLs.insert(url)
             } catch { fail("外挂字幕加载失败，请检查连接后重试。") }
+        } else if option.externalURL == nil {
+            // The file is open, and holds no such track. Some streams tell of one only after they have begun.
+            guard let since = pending.missingSince else { pending.missingSince = now; self.pending = pending; return }
+            if now - since >= 1.5 { fail("视频文件里没有找到这个字幕，可以选择其他字幕。") }
         }
     }
     private func fail(_ message: String) {

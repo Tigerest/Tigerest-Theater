@@ -226,6 +226,55 @@ import AppleCore
         XCTAssertFalse(player.followKey(forward: true, now: now + 60))
     }
 
+    func testTheLineStandsAtTheNewPlaceBeforeTheFilmHasGoneThere() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let engine = try playEpisode(player); defer { player.stop() }
+        engine.properties["duration"] = .string("7200"); engine.properties["time-pos"] = .string("100"); engine.pendingEvents = [.loaded, .restarted]
+        player.tick(); player.tick()
+        player.stepSeek(forward: true); player.finishSeek()
+        XCTAssertEqual(player.position, 110)
+        // The player has not looked at the command yet.
+        player.tick(); XCTAssertEqual(player.position, 110)
+        player.stepSeek(forward: true); XCTAssertEqual(player.seekTarget, 120, "counted from where the film goes to"); player.finishSeek()
+        engine.properties["seeking"] = .bool(true); engine.properties["time-pos"] = .string("120"); player.tick(); XCTAssertEqual(player.position, 120)
+        engine.properties["seeking"] = .bool(false); engine.pendingEvents = [.restarted]; engine.properties["time-pos"] = .string("121"); player.tick(); XCTAssertEqual(player.position, 121)
+        // The same after a key that was held, and for a jump the stream refuses.
+        player.pressSeek(forward: false); player.releaseSeek()
+        let later = ProcessInfo.processInfo.systemUptime + 30
+        XCTAssertFalse(player.followKey(forward: false, now: later)); XCTAssertEqual(player.position, 111)
+        player.tick(); XCTAssertEqual(player.position, 111)
+        engine.properties["time-pos"] = .string("122"); player.tick(now: later); XCTAssertEqual(player.position, 122)
+    }
+
+    func testAFilmThatRunsOutUnderAKeyThatGoesBackIsNotOver() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let engine = try playEpisode(player); defer { player.stop() }
+        engine.properties["duration"] = .string("1000"); engine.properties["time-pos"] = .string("998"); engine.pendingEvents = [.loaded, .restarted]
+        player.tick(); player.tick()
+        player.pressSeek(forward: false)
+        // As keep-open leaves it.
+        engine.properties["eof-reached"] = .bool(true); engine.properties["pause"] = .bool(true); engine.properties["time-pos"] = .string("1000")
+        player.tick(); XCTAssertTrue(player.active); XCTAssertFalse(player.paused, "The viewer has not paused it")
+        player.releaseSeek(); player.finishSeek()
+        XCTAssertEqual(engine.commands.last, ["seek", "988.0", "absolute+exact"]); XCTAssertEqual(engine.string("pause"), "no")
+        player.tick(); XCTAssertTrue(player.active, "The jump has not begun yet")
+        engine.properties["eof-reached"] = .bool(false); engine.properties["pause"] = .bool(false); engine.properties["time-pos"] = .string("988"); engine.pendingEvents = [.restarted]
+        player.tick(); XCTAssertTrue(player.active); XCTAssertEqual(player.position, 988)
+        // Taken back, it is over as ever.
+        player.pressSeek(forward: false); engine.properties["eof-reached"] = .bool(true); engine.properties["time-pos"] = .string("1000")
+        player.tick(); XCTAssertTrue(player.active); player.cancelSeek(); player.tick(); XCTAssertFalse(player.active)
+    }
+
+    func testTheFilesOwnBeginningIsNotTheFirstPictureOfAFilmThatGoesOn() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let engine = try playEpisode(player, from: 754); defer { player.stop() }
+        engine.properties["time-pos"] = .string("0"); engine.pendingEvents = [.loaded]; player.tick(now: 10)
+        engine.properties["seeking"] = .bool(true); engine.pendingEvents = [.restarted]; player.tick(now: 10.2)
+        XCTAssertTrue(player.curtain.black, "It would open on the picture of the beginning")
+        engine.properties["seeking"] = .bool(false); engine.properties["time-pos"] = .string("754"); engine.pendingEvents = [.restarted]; player.tick(now: 10.8)
+        XCTAssertEqual(player.curtain.stage, .film)
+    }
+
     func testTheNextStartWaitsAnew() async throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         let first = player.expect {}, begin = ProcessInfo.processInfo.systemUptime
@@ -273,6 +322,20 @@ import AppleCore
         engine.properties["pause"] = .bool(false); engine.properties["seeking"] = .bool(true)
         player.tick(now: 18); player.tick(now: 18.6); XCTAssertEqual(player.waiting?.text, "正在跳转…")
         XCTAssertEqual(player.curtain.stage, .film)
+        // A jump in a pause is one as well.
+        engine.properties["seeking"] = .bool(false); engine.properties["time-pos"] = .string("20"); player.tick(now: 19)
+        engine.properties["pause"] = .bool(true); player.tick(now: 19.2); XCTAssertNil(player.waiting)
+        engine.properties["seeking"] = .bool(true); player.tick(now: 20); player.tick(now: 20.6); XCTAssertEqual(player.waiting?.text, "正在跳转…")
+    }
+
+    func testWhatStillComesOfOneFilmIsNotTheSpeedOfTheNext() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        let engine = try playEpisode(player); defer { player.stop() }
+        engine.properties["cache-speed"] = .number(12_300_000)
+        engine.properties["time-pos"] = .string("9"); engine.pendingEvents = [.loaded, .restarted]; player.tick()
+        let next = player.expect {}, begin = ProcessInfo.processInfo.systemUptime
+        for seconds in [0.2, 1.4, 2.8] { player.tick(now: begin + seconds); XCTAssertEqual(player.waiting?.text, "正在加载") }
+        player.endExpecting(next)
     }
 
     func testASlowOrFailedSubtitleFileIsSaidOverThePicture() throws {
@@ -347,7 +410,9 @@ import AppleCore
         engine.pendingEvents = [.loaded, .restarted]; player.tick(now: 0)
         for second in 1...40 {
             engine.properties["time-pos"] = .string(String(second)); player.tick(now: Double(second))
-            XCTAssertEqual(player.position, second <= 5 ? 100 : Double(second), "second \(second)")
+            // The clock that runs on from the beginning shows it: no film is heard for long under the black.
+            XCTAssertEqual(player.position, second <= 2 ? 100 : Double(second), "second \(second)")
+            if second == 4 { XCTAssertEqual(player.curtain.stage, .film) }
         }
         XCTAssertTrue(player.active)
         XCTAssertNil(player.error)
