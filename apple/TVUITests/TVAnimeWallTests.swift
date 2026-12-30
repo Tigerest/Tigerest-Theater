@@ -239,8 +239,9 @@ final class TVAnimeWallTests: XCTestCase {
         try select("tv.library.fixture.series", in: app)
         let said = app.staticTexts["tv.anime.failed"]
         XCTAssertTrue(said.waitForExistence(timeout: 10), app.debugDescription)
+        expect("The remote is where something can be done") { app.buttons["tv.anime.failed.action"].hasFocus }
         keep("failed", of: app)
-        try select("tv.anime.failed.action", in: app)
+        XCUIRemote.shared.press(.select)
         expect("The works are there") { app.staticTexts["tv.anime.count"].label == "24 部" && !said.exists }
     }
 

@@ -108,7 +108,7 @@ struct TVAnimeWallView: View {
                     .frame(maxWidth: .infinity, minHeight: 320)
                     .accessibilityIdentifier("tv.anime.loading")
                 } else if wall.cards.isEmpty, case .failed(let message) = wall.load {
-                    TVWallMessage(text: "片库读取失败：" + message, symbol: "exclamationmark.triangle", id: "tv.anime.failed", action: "重试", focused: $focused) { wall.retry() }
+                    TVWallMessage(text: "片库读取失败：" + message, symbol: "exclamationmark.triangle", id: "tv.anime.failed", action: "重试", alone: true, focused: $focused) { wall.retry() }
                 } else if wall.cards.isEmpty {
                     if wall.arrangement.total == 0 { TVWallMessage(text: "这个片库里还没有作品。", id: "tv.anime.empty", focused: $focused) }
                     else { TVWallMessage(text: "没有符合这些条件的作品", id: "tv.anime.empty", action: "清除筛选", focused: $focused) { wall.clearFilters(); searchText = "" } }

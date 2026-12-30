@@ -63,7 +63,8 @@ final class TVDetailPageTests: XCTestCase {
         try select("tv.wall.preset.recent", in: app)
         try select("tv.item.fixture.movie", in: app)
         try select("tv.detail.version", in: app)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '✓ 影院版'")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["tv.version.0"].waitForExistence(timeout: 5), app.debugDescription)
+        expect("The remote stands on the one that would play") { app.buttons["tv.version.0"].hasFocus && app.buttons["tv.version.0"].value as? String == "已选" }
         attach(app, "版本")
         XCUIRemote.shared.press(.down)
         XCUIRemote.shared.press(.select)

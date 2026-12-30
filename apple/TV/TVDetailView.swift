@@ -239,10 +239,8 @@ struct TVDetailView: View {
                 Button { choosingVersion = true } label: { Image(systemName: "square.stack") }
                     .buttonStyle(TVRoundButtonStyle(on: model.versions[TVMedia.id(item)] != nil)).focusEffectDisabled()
                     .accessibilityIdentifier("tv.detail.version").accessibilityLabel("版本：" + (version?.name ?? "")).focused($focused, equals: "tv.detail.version")
-                    .confirmationDialog("版本", isPresented: $choosingVersion, titleVisibility: .visible) {
-                        ForEach(details.versions) { one in
-                            Button((one.id == version?.id ? "✓ " : "") + one.name + (one.note.isEmpty ? "" : "　" + one.note)) { model.chooseVersion(one.id, of: item) }
-                        }
+                    .fullScreenCover(isPresented: $choosingVersion, onDismiss: { settleFocus(on: "tv.detail.version") }) {
+                        TVVersionChoices(versions: details.versions, chosen: version?.id) { [item] in model.chooseVersion($0, of: item) }.environment(\.tvAccent, accent)
                     }
             }
             if hasMoreChoices {

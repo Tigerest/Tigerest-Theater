@@ -143,39 +143,44 @@ struct TVRootView: View {
                 }
             }
             Spacer()
-            if model.fixtureMode {
-                Label("隔离测试", systemImage: "testtube.2")
-                    .font(.callout).foregroundStyle(.orange)
-                    .accessibilityIdentifier("tv.fixture").accessibilityValue("引导 " + tourStore.progress)
-            }
-            if model.busy {
-                ProgressView().accessibilityLabel("正在加载")
-            }
-            if model.isAuthenticated {
-                if model.search == nil {
-                    Button { Task { await model.openSearch() } } label: { Label("搜索", systemImage: "magnifyingglass") }
-                        .accessibilityIdentifier("tv.search").focused($focused, equals: "tv.search")
+            // Never narrower than their words: a long name beside them gives way.
+            HStack(spacing: 24) {
+                if model.fixtureMode {
+                    Label("隔离测试", systemImage: "testtube.2")
+                        .font(.callout).foregroundStyle(.orange)
+                        .accessibilityIdentifier("tv.fixture").accessibilityValue("引导 " + tourStore.progress)
                 }
-                Button { model.openServerSettings() } label: { Label("服务器", systemImage: "server.rack") }
-                    .accessibilityIdentifier("tv.servers").focused($focused, equals: "tv.servers")
-                    .tvTourTarget("tv.servers")
-                Button { showQuality = true } label: { Label("播放设置", systemImage: "slider.horizontal.3") }
-                    .accessibilityIdentifier("tv.quality")
-                    .focused($focused, equals: "tv.quality")
-                    .tvTourTarget("tv.quality")
-                if !model.canGoBack {
-                    Button { Task { await model.refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                        .disabled(model.busy)
-                        .accessibilityIdentifier("tv.refresh")
-                        .focused($focused, equals: "tv.refresh")
-                        .tvTourTarget("tv.refresh")
+                if model.busy {
+                    ProgressView().accessibilityLabel("正在加载")
                 }
-                Button { Task { await model.logout() } } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
-                    .accessibilityIdentifier("tv.logout")
-                    .focused($focused, equals: "tv.logout")
-                    .tvTourTarget("tv.logout")
+                if model.isAuthenticated {
+                    if model.search == nil {
+                        Button { Task { await model.openSearch() } } label: { Label("搜索", systemImage: "magnifyingglass") }
+                            .accessibilityIdentifier("tv.search").focused($focused, equals: "tv.search")
+                    }
+                    Button { model.openServerSettings() } label: { Label("服务器", systemImage: "server.rack") }
+                        .accessibilityIdentifier("tv.servers").focused($focused, equals: "tv.servers")
+                        .tvTourTarget("tv.servers")
+                    Button { showQuality = true } label: { Label("播放设置", systemImage: "slider.horizontal.3") }
+                        .accessibilityIdentifier("tv.quality")
+                        .focused($focused, equals: "tv.quality")
+                        .tvTourTarget("tv.quality")
+                    if !model.canGoBack {
+                        Button { Task { await model.refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
+                            .disabled(model.busy)
+                            .accessibilityIdentifier("tv.refresh")
+                            .focused($focused, equals: "tv.refresh")
+                            .tvTourTarget("tv.refresh")
+                    }
+                    Button { Task { await model.logout() } } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
+                        .accessibilityIdentifier("tv.logout")
+                        .focused($focused, equals: "tv.logout")
+                        .tvTourTarget("tv.logout")
+                }
             }
+            .fixedSize()
         }
+        .lineLimit(1)
     }
 
     private func errorBanner(_ message: String) -> some View {

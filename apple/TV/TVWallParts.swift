@@ -183,6 +183,8 @@ struct TVWallMessage: View {
     var symbol = "sparkle.magnifyingglass"
     let id: String
     var action: String?
+    /// There is nothing else on the page: the remote goes to what can be done at once.
+    var alone = false
     let focused: FocusState<String?>.Binding
     var perform: () -> Void = {}
     var body: some View {
@@ -195,6 +197,7 @@ struct TVWallMessage: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 320)
+        .task { if alone { await Task.yield(); focused.wrappedValue = id + ".action" } }
     }
 }
 
