@@ -11,6 +11,8 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include "utils/osx/OSXUtils.h"
 #endif
 
 namespace
@@ -48,6 +50,8 @@ bool StartCurtain::systemKeepsStill()
 #ifdef Q_OS_WIN
   BOOL moves = TRUE;
   return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0) && !moves;
+#elif defined(Q_OS_MACOS)
+  return OSXUtils::ReducesMotion();
 #else
   return false;   // the pages know it (PlayerComponent::setStartLook)
 #endif

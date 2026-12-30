@@ -91,6 +91,11 @@ void OSXUtils::SetCursorVisible(bool visible)
     [NSCursor hide];
 }
 
+bool OSXUtils::ReducesMotion()
+{
+  return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
+
 /////////////////////////////////////////////////////////////////////////////////////////
 bool OSXUtils::ScreenSupportsEDR(const QScreen* screen)
 {
