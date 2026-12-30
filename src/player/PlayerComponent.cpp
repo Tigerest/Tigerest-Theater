@@ -2210,7 +2210,11 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         {
           const QString gamma = prop->format == MPV_FORMAT_NODE
             ? mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)).toMap().value("gamma").toString() : QString();
+#ifdef Q_OS_MACOS
+          double white = 150; // macOS shows PQ of so many nits as bright as the white of the pages (measured on a MacBook's own screen)
+#else
           double white = 203;
+#endif
 #ifdef Q_OS_WIN
           if (gamma == QLatin1String("pq") && gamma != m_startTransfer && m_window)
             m_startWhite = WindowsHdr::forWindow(m_window->winId()).sdrWhite;
