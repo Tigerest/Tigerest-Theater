@@ -49,6 +49,8 @@ private struct TVSeekKeys: UIViewRepresentable {
 private struct TVTimelineStyle: ButtonStyle {
     let share: Double
     let colour: Color
+    /// Shares of the line where a chapter, the opening or the ending begins.
+    var marks: [Double] = []
     @Environment(\.isFocused) private var focused
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { room in
@@ -56,6 +58,9 @@ private struct TVTimelineStyle: ButtonStyle {
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.24)).frame(height: height)
                 Capsule().fill(colour).frame(width: max(height, room.size.width * share), height: height)
+                ForEach(marks, id: \.self) { mark in
+                    Rectangle().fill(.black.opacity(0.7)).frame(width: 4, height: height).offset(x: room.size.width * mark - 2)
+                }
                 if focused { Circle().fill(.white).frame(width: 30, height: 30).offset(x: min(room.size.width - 30, max(0, room.size.width * share - 15))) }
             }
             .frame(maxHeight: .infinity)
@@ -218,7 +223,7 @@ struct TVPlayerView: View {
             if let error = model.episodeError { Text(error).font(.callout).foregroundStyle(.yellow) }
             // The theme colour, as on iPhone and iPad; the controls stay white.
             Button { if player.seekTarget != nil { player.finishSeek() } else { player.togglePause() }; reveal() } label: { Color.clear }
-                .buttonStyle(TVTimelineStyle(share: min(1, max(0, (player.seekTarget ?? player.position) / max(player.duration, 1))), colour: accent.color)).focusEffectDisabled()
+                .buttonStyle(TVTimelineStyle(share: min(1, max(0, (player.seekTarget ?? player.position) / max(player.duration, 1))), colour: accent.color, marks: player.marks.map { $0 / player.duration })).focusEffectDisabled()
                 .focused($lineFocused).accessibilityLabel("播放进度，左右键快退快进").accessibilityIdentifier("tv.player.timeline")
             HStack(spacing: 24) {
                 Button { player.stepSeek(forward: false); reveal() } label: { Label("后退 10 秒", systemImage: "gobackward.10") }.accessibilityIdentifier("tv.player.back")

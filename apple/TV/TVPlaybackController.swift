@@ -341,6 +341,14 @@ import AppleCore
     func setDanmakuLook(_ key: String, _ value: String) { settings.set(key, value); dressDanmaku() }
     /// Kept, and seen in the film that plays.
     func setSubtitleSize(_ value: String) { settings.set("subtitles.size", value); try? engine?.set("sub-scale", settings.subtitleScale) }
+    /// Places worth finding on the line of the film: its chapters, the opening and the ending.
+    var marks: [Double] {
+        guard duration > 0 else { return [] }
+        var kept: [Double] = []
+        for place in (chapters.map(\.start) + (intro.span.map { [$0.lowerBound, $0.upperBound] } ?? []) + [credits].compactMap { $0 }).sorted()
+        where place > duration * 0.005 && place < duration * 0.995 && place - (kept.last ?? -.infinity) > duration * 0.004 { kept.append(place) }
+        return kept
+    }
     func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
         // Last, whichever way this ends: black never outlives what it waits for.
         defer { look(now: now) }

@@ -613,6 +613,7 @@ import AppleCore
         // The server's mark for the credits goes first, and a new film knows nothing of the refusal.
         try open(chapters: [.object(["MarkerType": .string("CreditsStart"), "StartPositionTicks": .number(13_300_000_000)])])
         at(1335); XCTAssertEqual(player.offer, .init(seconds: 105))
+        XCTAssertEqual(player.marks, [1330])
         player.engine!.properties["time-pos"] = .string("1440"); player.engine!.properties["eof-reached"] = .bool(true); player.tick()
         XCTAssertTrue(player.advancing); XCTAssertNil(player.offer)
         for _ in 0..<100 where player.advancing { await Task.yield() }
@@ -686,6 +687,7 @@ import AppleCore
         XCTAssertEqual(player.chapters.count, 2)
         let rows = TVAudioTrack.read([.object(["type": .string("audio"), "id": .number(1)])], generation: player.playbackGeneration).map(\.row) + player.chapters.map(\.row)
         XCTAssertEqual(Set(rows).count, rows.count, "tracks and chapters stand in one list")
+        XCTAssertEqual(player.marks, [21.75], "The line shows where a chapter begins, and nothing at its own beginning")
         XCTAssertEqual(player.rate, 1.5)
         XCTAssertEqual(player.audioDelayMS, 150)
         let chapter = try XCTUnwrap(player.chapters.last)

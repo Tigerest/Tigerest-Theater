@@ -347,6 +347,7 @@ final class TVNavigationTests: XCTestCase {
         expect("The first chapter is playing", timeout: 15) { self.position(in: app) >= 1 }
         XCUIRemote.shared.press(.playPause)
         expect("Pause keeps controls open") { app.buttons["tv.player.pause"].label.contains("播放") }
+        capture("进度条-章节刻度")
         try select("tv.player.options", in: app)
         try select("tv.options.rate.125", in: app)
         expect("MPV reports the selected speed") { (app.buttons["tv.options.rate.125"].value as? String) == "已选择" }
