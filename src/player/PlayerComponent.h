@@ -35,6 +35,7 @@ class SystemLoad;
 #include "QtHelper.h"
 #include "MpvConfDocument.h"
 #include "PlaybackShortcuts.h"
+#include "FilmEnd.h"
 #include "StartSign.h"
 #include "StartCurtain.h"
 
@@ -190,14 +191,15 @@ public:
   void addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku);
   // The page asks the server about a film that the viewer chose, or that comes to nothing. From here
   // to its first picture the screen is black and tells how far it is (startBlackChanged, startSignChanged).
-  Q_INVOKABLE void expectPlayback(bool coming);
+  // follows: it is the episode after the one that plays or has just ended.
+  Q_INVOKABLE void expectPlayback(bool coming, bool follows = false);
   // Esc and the ways back in that time: ends the start as a stop in the player does. A film the page
   // has only asked for cannot be stopped: startLeft tells the page not to begin with it.
   // False when there is nothing to end.
   Q_INVOKABLE bool leaveStart();
   // How large the pages draw the sign of a start, in pixels of the screen for one of its own, and
-  // that nothing is to move: the system's own switch, as the page knows it.
-  Q_INVOKABLE void setStartLook(double unit, bool still);
+  // that nothing is to move: the system's own switch, as the page knows it. calm: less of it.
+  Q_INVOKABLE void setStartLook(double unit, bool still, bool calm = false);
   // Whether the plugin was loaded, once, at the start.
   bool danmakuLoaded() const { return m_shortcutFeatures.danmaku; }
 
@@ -399,6 +401,8 @@ Q_SIGNALS:
   void paused();                  // paused (covers all sub-states)
   void finished();                // playback finished successfully
   void canceled();                // playback was stopped (by user/via API)
+  // Told before canceled() of a film that broke off in the middle: the words for the viewer.
+  void endedEarly(const QString& notice);
   void error(const QString& msg); // playback stopped due to external error
   // To be phased out. Raised on finished() and canceled().
   void stopped();                 // playback finished successfully, or was stopped with stop()
@@ -413,8 +417,8 @@ Q_SIGNALS:
   void startSignChanged(const QVariantMap& said);
   // The pages go to black within ms, or come out of it.
   void startBlackChanged(bool black, int ms);
-  // The viewer went back before the page had an answer about the film it asked for.
-  void startLeft();
+  // The viewer went back before the page had an answer about the film it asked for, or there was none for too long.
+  void startLeft(bool unanswered);
   // Raised by the bundled UOSC quality menu. JavaScript deliberately performs
   // the switch through Emby Web so position, track choices and session survive.
   void streamingBitrateRequested(qint64 bitrate);
@@ -743,6 +747,7 @@ private:
   QString m_playbackError;
   // The last connection error of the file being opened, and where it was to come from (ConnectionCheck.h).
   QString m_networkError;
+  FilmEnd m_filmEnd;
   QElapsedTimer m_viewerTold;
   QUrl m_loadedUrl;
   int m_bufferingPercentage;
@@ -811,7 +816,7 @@ private:
   bool m_startSignLoaded = false;     // mpv has begun with the file it is about
   bool m_startBlack = false;
   bool m_startDark = false;           // the film before it left the pages black
-  bool m_startStill = false;
+  bool m_startStill = false, m_startCalm = false;
   double m_startUnit = 1;
   bool m_pictureOut = false;          // of the file that plays the first picture is there
   QElapsedTimer m_startBlackSince;
@@ -820,6 +825,7 @@ private:
   QTimer m_startLinger;               // after a film that ran to its end: the next one may follow at once
   QHash<uint64_t, QImage> m_curtainPictures;
   uint32_t m_curtainSerial = 0;
+  bool startStill() const;
   int startMs(int ms) const;
   void beginStart(bool black, StartSign::Stage stage);
   // How far mpv is with the film whose start is still going on. It may have ended, or be about another one.
@@ -829,6 +835,7 @@ private:
   void pictureOut();
   void endStart();
   bool m_filmAsked = false;           // asked for while something else plays
+  bool m_filmFollows = false;         // it is the episode after that
   QElapsedTimer m_filmAskedSince;
   bool m_songPlays = false;           // that is no film: a song, or what moves behind a page
   bool m_localPlayback = false;

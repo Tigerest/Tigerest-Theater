@@ -1,7 +1,8 @@
 window.jmpCheckServerConnectivity = (() => {
     let activeController = null;
 
-    const checkFunc = async function(url) {
+    // automatic: the chooser asks again by itself, see SystemComponent::checkServerConnectivity.
+    const checkFunc = async function(url, automatic = false) {
         // Abort any in-progress check
         if (activeController) {
             activeController.abort();
@@ -30,7 +31,8 @@ window.jmpCheckServerConnectivity = (() => {
                 reject(new Error('Connection cancelled'));
             });
 
-            let handler = (resultUrl, success, resolvedUrl, errorMessage) => {
+            // trouble: why asking again later may help. The phone only says whether nobody answered; the iPad says nothing.
+            let handler = (resultUrl, success, resolvedUrl, errorMessage, trouble) => {
                 if (resultUrl === url && !controller.signal.aborted) {
                     window.api.system.serverConnectivityResult.disconnect(handler);
                     handler = null;
@@ -40,13 +42,13 @@ window.jmpCheckServerConnectivity = (() => {
                     if (success) {
                         resolve(resolvedUrl);
                     } else {
-                        reject(new Error(errorMessage || '无法连接服务器'));
+                        reject(Object.assign(new Error(errorMessage || '无法连接服务器'), {trouble: trouble === true ? 'no-answer' : trouble || ''}));
                     }
                 }
             };
 
             window.api.system.serverConnectivityResult.connect(handler);
-            window.api.system.checkServerConnectivity(url);
+            window.api.system.checkServerConnectivity(url, ...(automatic ? [true] : []));
         });
     };
 

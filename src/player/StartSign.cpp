@@ -1,6 +1,8 @@
 #include "StartSign.h"
 #include "WaitWords.h"
+#include "WaitingFigure.h"
 
+#include <QDateTime>
 #include <QRandomGenerator>
 
 #include <cmath>
@@ -22,6 +24,17 @@ QString StartSign::waitingFor(Stage stage)
   return {};
 }
 
+QString StartSign::waitingLong(Stage stage, bool dry)
+{
+  switch (stage)
+  {
+    case Stage::Asked: return WaitWords::longServer();
+    case Stage::Server: return WaitWords::longFile();
+    case Stage::Reading: return dry ? WaitWords::longPictureDry() : WaitWords::longPicture();
+    default: return {};
+  }
+}
+
 // Who opens the client for one film only does not read the same line every time.
 StartSign::StartSign(QObject* parent) : QObject(parent), m_opening(QRandomGenerator::global()->bounded(int(WaitWords::opening().size())))
 {
@@ -29,7 +42,7 @@ StartSign::StartSign(QObject* parent) : QObject(parent), m_opening(QRandomGenera
   connect(&m_next, &QTimer::timeout, this, &StartSign::update);
 }
 
-void StartSign::enter(Stage stage)
+void StartSign::enter(Stage stage, bool follows)
 {
   if (stage == m_stage)
     return;
@@ -38,9 +51,12 @@ void StartSign::enter(Stage stage)
   if (!ran)
   {
     m_since.start();
-    m_opening = int((m_opening + 1) % WaitWords::opening().size());
+    m_follows = follows;
+    if (!follows)
+      m_opening = int((m_opening + 1) % WaitWords::opening().size());
   }
   m_stage = stage;
+  m_stageSince.start();
   if (ran != running())
     forgetSpeed();
   // First, so that what is said can go together with the black it stands on.
@@ -85,10 +101,17 @@ void StartSign::update()
   m_next.stop();
   const qint64 elapsed = running() ? m_since.elapsed() : 0;
   if (m_stage == Stage::Asked && elapsed >= AskedLimitMs)
-    return end();
+  {
+    end();
+    emit unanswered();
+    return;
+  }
   const bool shown = running() && elapsed >= DelayMs;
   qint64 due = !running() ? 0 : elapsed < DelayMs ? DelayMs - elapsed : elapsed < DetailMs ? DetailMs - elapsed
       : m_stage == Stage::Asked ? AskedLimitMs - elapsed : 0;
+  const qint64 here = running() ? m_stageSince.elapsed() : 0;
+  if (running() && here < LongMs)
+    due = due ? qMin(due, LongMs - here) : LongMs - here;
   if (const QString speed = speedText(m_speed); speed != m_speedShown)
   {
     // A number that changes more often cannot be read.
@@ -105,7 +128,15 @@ void StartSign::update()
     m_next.start(int(due));
   StartWords words;
   if (shown)
-    words = {m_opening, WaitWords::opening().at(m_opening), m_speedShown, elapsed >= DetailMs ? waitingFor(m_stage) : QString()};
+  {
+    if (m_words.title.isEmpty())
+      m_came = QDateTime::currentMSecsSinceEpoch();
+    words = {m_follows ? WaitingFigure::Run : m_opening, m_follows ? WaitWords::next() : WaitWords::opening().at(m_opening), m_speedShown,
+             elapsed >= DetailMs ? waitingFor(m_stage) : QString(), m_came};
+    // A file of this computer comes from no server.
+    if (const QString more = here >= LongMs ? waitingLong(m_stage, m_speedReadings > 0 && m_speedShown.isEmpty()) : QString(); !more.isEmpty())
+      words.detail = more;
+  }
   if (words == m_words)
     return;
   m_words = words;

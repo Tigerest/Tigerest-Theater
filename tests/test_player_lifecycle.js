@@ -1353,7 +1353,8 @@ async function main() {
     await phone.play({...options, fullscreen: true});
     assert.strictEqual(loading.showCount, ++shown, 'a player without that sign keeps the one of the page');
     await phone.stop(true);
-    player.expectPlayback = coming => waits.push(coming);
+    const follow = [];
+    player.expectPlayback = (coming, follows) => { waits.push(coming); follow.push(follows); };
     player.startLeft = new Signal();
     player.startBlackChanged = new Signal();
     const desktop = new Player(parts);
@@ -1463,6 +1464,43 @@ async function main() {
     await leaving.play({...fullscreen, item: {...options.item, Id: '9'}});
     assert.strictEqual(loaded.length, begun + 1, 'a film was declined for one that never came');
     await leaving.stop(true);
+
+    // The episode after the one that plays or has just run to its end has a line of its own; any other film does not.
+    const part = (id, season, index, more) => ({Id: id, MediaType: 'Video', Type: 'Episode', SeriesId: 's1', ParentIndexNumber: season, IndexNumber: index, ...more});
+    const series = new Player({...parts, events: {...parts.events, trigger() {}}});
+    const asks = item => { follow.length = 0; request({NowPlayingItem: item}, series); return follow.at(-1); };
+    const runs = item => series.play({...fullscreen, item: {...options.item, ...item}});
+    now = 5e9;
+    assert.strictEqual(asks(part('e1', 1, 1)), false, 'the first one follows none');
+    await runs(part('e1', 1, 1, {IndexNumberEnd: 2}));
+    assert.deepStrictEqual([asks(part('e2', 1, 2)), asks(part('e3', 1, 3)), asks(part('e4', 1, 4)), asks(part('x3', 1, 3, {SeriesId: 's2'})),
+        asks({Id: '8', MediaType: 'Video', Type: 'Movie'}), asks(part('f1', 2, 1)), asks(part('f2', 2, 2))], [false, true, false, false, false, true, false]);
+    player.finished.emit();
+    now += 14000;
+    assert.strictEqual(asks(part('e3', 1, 3)), true);
+    now += 2000;
+    assert.strictEqual(asks(part('e3', 1, 3)), false, 'long after the end the viewer has chosen it');
+    await runs(part('e3', 1, 3));
+    player.canceled.emit();
+    assert.strictEqual(asks(part('e4', 1, 4)), false, 'the viewer had left the one before');
+    TigerestStart.tell(false);
+    await series.stop(true);
+
+    // A server that never answers: the page says so, and the film does not begin when the answer comes after all.
+    const notices = [];
+    context.window.TigerestLocalPlayer = {notify: text => notices.push(text)};
+    const silent = new Player(parts);
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, silent);
+    player.startLeft.emit(false);
+    assert.deepStrictEqual(notices, []);
+    request({NowPlayingItem: {Id: '8', MediaType: 'Video'}}, silent);
+    player.startLeft.emit(true);
+    assert.deepStrictEqual(notices, ['服务器一直没有回应，请稍后再试']);
+    begun = loaded.length;
+    await silent.play(fullscreen);
+    await fireNextTimer();
+    assert.strictEqual(loaded.length, begun, 'a film began that nobody waited for any more');
+    await silent.stop(true);
 
     // A button of a remote is for the black, the one that ended it too; with the picture there the page has it again.
     now = 1e9;

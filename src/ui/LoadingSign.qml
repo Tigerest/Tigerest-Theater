@@ -9,12 +9,16 @@ FocusScope
   id: sign
   property bool starting: false
   property bool covered: false
-  // What is said now: {title, progress, detail, leave, opening}, or nothing. opening is the number of the line, for a
-  // picture that belongs to it.
+  // What is said now: {title, progress, detail, leave, opening, since}, or nothing. opening is the number of her
+  // pictures, since the time when she came.
   property var said: ({})
   // The zoom of the pages it lies over. On a large screen it is read from further away.
   property real zoom: 1
   readonly property real unit: Math.max(zoom, Math.min(1.6, height / 1080), 1)
+  // Of the figure: 1, less for 简洁, 0 for a figure that stands still beside a spinner that turns.
+  property real movement: 1
+  // Where her pictures are.
+  property string art: "qrc:/web-client/extension/home-art/wait/"
   signal leave()
 
   // The start of a film, as PlayerComponent tells it.
@@ -98,21 +102,79 @@ FocusScope
     opacity: sign.starting && sign.said.title ? 1 : 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: 150 } }
-    onVisibleChanged: {
+    onVisibleChanged: turn()
+    function turn() {
       turning.stop()
-      if (visible) {
+      if (visible && spinner.visible) {
         turning.from = Date.now() % 900 / 900 * 360
         turning.to = turning.from + 360
         turning.start()
       }
     }
 
+    // 妹抖酱, as WaitingFigure.h describes her: she wobbles for as long as the client waits, and the pictures change
+    // over. By this thread's clock and hand: if the client hangs, she stands still.
+    Item
+    {
+      id: figure
+      objectName: "startFigure"
+      readonly property var names: ["bbq", "oven", "carry", "curtain", "run", "popcorn"]
+      readonly property int which: Math.max(0, Math.min(names.length - 1, sign.shown.opening ?? 0))
+      readonly property string source: sign.shown.title ? sign.art + names[which] : ""
+      readonly property bool there: first.status === Image.Ready && other.status === Image.Ready
+      readonly property bool missing: first.status === Image.Error || other.status === Image.Error
+      readonly property real side: Math.min(Math.max(130 * sign.unit, Math.min(280 * sign.unit, 0.28 * parent.height)), 0.4 * parent.height, 0.6 * parent.width)
+      readonly property real feet: 0.975
+      property var pose: at(-1)
+      function at(ms) {
+        const pose = {width: 1, height: 1, lean: 0, second: false}, movement = sign.movement
+        if (!(movement > 0) || !(ms >= 0))
+          return pose
+        const turn = 2 * Math.PI * ms / 1600
+        pose.width = 1 + 0.030 * movement * Math.sin(turn)
+        pose.height = 1 - 0.030 * movement * Math.sin(turn)
+        pose.lean = 0.018 * movement * Math.sin(turn - Math.PI / 2)
+        if (ms < 320) {
+          const part = ms / 320, rest = (1 - part) * Math.cos(1.5 * Math.PI * part) * movement
+          pose.width *= 1 + 0.10 * rest
+          pose.height *= 1 - 0.14 * rest
+        }
+        pose.second = (Math.floor((ms - 400) / (which === 4 ? 400 : 800)) & 1) === 0
+        return pose
+      }
+      visible: there
+      width: side
+      height: side
+      x: (parent.width - side) / 2
+      y: parent.height / 2 + side * (0.25 - feet)
+      transform: Matrix4x4 {
+        readonly property real w: figure.pose.width
+        readonly property real h: figure.pose.height
+        readonly property real lean: figure.pose.lean * figure.pose.height
+        readonly property real cx: figure.side / 2
+        readonly property real fy: figure.side * figure.feet
+        matrix: Qt.matrix4x4(w, -lean, 0, cx * (1 - w) + lean * fy,  0, h, 0, fy * (1 - h),  0, 0, 1, 0,  0, 0, 0, 1)
+      }
+      component Drawing: Image { anchors.fill: parent; asynchronous: true; mipmap: true }
+      Drawing { id: first; source: figure.source ? figure.source + "-a.png" : ""; visible: !figure.pose.second }
+      Drawing { id: other; source: figure.source ? figure.source + "-b.png" : ""; visible: figure.pose.second }
+      FrameAnimation { running: words.visible && figure.there && sign.movement > 0; onTriggered: figure.pose = figure.at(Date.now() - (sign.shown.since ?? 0)) }
+      Connections { target: sign; function onMovementChanged() { figure.pose = figure.at(-1) } }
+    }
+
+    // In her place when she cannot be shown; beside the line, and small, when she is to stand still.
     Item
     {
       id: spinner
+      objectName: "startSpinner"
+      readonly property bool beside: figure.there && !(sign.movement > 0)
+      visible: figure.missing || beside
+      onVisibleChanged: words.turn()
       width: 34 * sign.unit
       height: width
-      anchors.centerIn: parent
+      scale: beside ? 0.45 : 1
+      x: (beside ? (parent.width - title.contentWidth) / 2 - 18 * sign.unit : parent.width / 2) - width / 2
+      y: (beside ? lines.y + title.height / 2 : parent.height / 2) - height / 2
       Repeater
       {
         model: 8
@@ -139,6 +201,9 @@ FocusScope
       width: lines.width
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
+      // 中文 comes from another font, whose lines may be higher than the empty one.
+      lineHeightMode: Text.FixedHeight
+      lineHeight: Math.ceil(font.pixelSize * 1.4)
       Accessible.ignored: true
     }
     Column
@@ -147,8 +212,8 @@ FocusScope
       objectName: "startLines"
       anchors.horizontalCenter: parent.horizontalCenter
       width: Math.min(parent.width, 420 * sign.unit)
-      y: parent.height / 2 + 30 * sign.unit
-      Line { text: sign.shown.title || ""; color: "#d8dce2"; font.pixelSize: 15 * sign.unit }
+      y: parent.height / 2 + (figure.missing ? 30 * sign.unit : figure.side * 0.25 + 10 * sign.unit)
+      Line { id: title; text: sign.shown.title || ""; color: "#d8dce2"; font.pixelSize: 15 * sign.unit }
       Item { width: 1; height: 5 * sign.unit }
       Line { text: sign.shown.progress || ""; color: "#7c8490"; font.pixelSize: 13 * sign.unit }
       Item { width: 1; height: 10 * sign.unit }
