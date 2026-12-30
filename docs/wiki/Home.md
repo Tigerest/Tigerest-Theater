@@ -25,7 +25,7 @@
 | [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE) | Windows 扩展、NVIDIA VFG、Mac 与 iPad 内置补帧、目标帧率、性能检查 |
 | [下载与离线媒体](https://github.com/Tigerest/Tigerest-Theater/wiki/Downloads) | 下载任务、离线播放、数据保留与权限 |
 | [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV) | 电视端登录、遥控器操作、音轨与倍速、跳过片头、字幕、弹幕、评论与画质 |
-| [Android TV（测试版）](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV) | 安装、功能范围、遥控器按键、登录、播放和设置、反馈问题 |
+| [Android TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV) | 安装、功能范围、遥控器按键、登录、播放和设置、反馈问题 |
 | [故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting) | 按现象定位问题、日志目录、提交有效反馈 |
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |

@@ -2,10 +2,10 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 // The television edition: its own app beside the phone's. No web page and no Qt; the player, the danmaku and the
 // settings are the phone app's own files (sharedKotlin below), everything on screen is made for a remote.
 val appVersion = "3.5.0"
-/** Counts the beta packages of one version: 3.5.0-beta1 is 30500_01. */
-val beta = 1
+/** Above every beta package of the same version (3.5.0-beta1 was 30500_01): the television installs it over them. */
+val stable = 99
 val versionParts = appVersion.split('.').map(String::toInt)
-check(versionParts.size == 3 && versionParts.drop(1).all { it in 0..99 } && beta in 1..99) { "Invalid app version $appVersion" }
+check(versionParts.size == 3 && versionParts.drop(1).all { it in 0..99 }) { "Invalid app version $appVersion" }
 val gitRevision = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short=8", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
 }.getOrDefault("").takeIf { it.matches(Regex("[0-9a-f]+")) } ?: ""
@@ -45,8 +45,8 @@ android {
         applicationId = "top.tigerest.theater.tv"
         minSdk = 28
         targetSdk = 36
-        versionCode = (versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]) * 100 + beta
-        versionName = "$appVersion-beta$beta"
+        versionCode = (versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]) * 100 + stable
+        versionName = appVersion
         buildConfigField("String", "GIT_REVISION", "\"$gitRevision\"")
         buildConfigField("String", "CLIENT_PLATFORM", "\"Android TV\"")
         // May be started on the made-up server of android/tests (AppModel.openFixture).

@@ -69,8 +69,8 @@ class SettingsScreen(host: Host) : Screen(host) {
             switch("获取番剧资料", "向大河后端发送片库里作品的 TMDB 编号和季号，取回中文标签、评分、制作和播出时间；不发送账号和观看记录。关掉后只用媒体服务器的数据。", prefs::animeMetadata) { prefs.animeMetadata = it },
         )),
         Section("诊断与关于", listOf(
-            Line("版本", "大河影院 TV 测试版", { BuildConfig.VERSION_NAME + if (BuildConfig.GIT_REVISION.isEmpty()) "" else "（${BuildConfig.GIT_REVISION}）" }) { host.open(TextScreen(host, "测试版说明") { BETA }) },
-            Line("测试版说明", "哪些地方还没有试过，遇到问题怎样反馈。") { host.open(TextScreen(host, "测试版说明") { BETA }) },
+            Line("版本", "大河影院 TV", { BuildConfig.VERSION_NAME + if (BuildConfig.GIT_REVISION.isEmpty()) "" else "（${BuildConfig.GIT_REVISION}）" }) { host.open(TextScreen(host, "关于电视版") { ABOUT }) },
+            Line("关于电视版", "暂时没有的功能，遇到问题怎样反馈。") { host.open(TextScreen(host, "关于电视版") { ABOUT }) },
             Line("诊断日志", "这台电视的解码能力和最近 10 分钟的播放记录，不含服务器地址和账号。只显示在屏幕上；上报问题时才会附带，发送前可以取消。") { host.open(TextScreen(host, "诊断日志", fixed = true) { diagnostics(context) }) },
             Line("上报问题", "播放、字幕、弹幕或应用出了问题，在这里告诉管理员。描述可以直接选，会附上脱敏的诊断日志。") { host.open(ReportScreen(host, own = false)) },
             Line("我的报错", "这个账号提交过的报错，以及管理员的处理结果。") { host.open(ReportScreen(host, own = true)) },
@@ -151,14 +151,12 @@ class SettingsScreen(host: Host) : Screen(host) {
 
     private companion object {
         const val TOP = 68
-        val BETA = """
-            这是大河影院的电视版，目前是测试版。
+        val ABOUT = """
+            这是大河影院的电视版，用遥控器操作，和手机上的 Android 版不是同一个应用。
 
-            已经试过的：在 Android 9 和 Android 14 的电视模拟器上，以及少数电视盒子上浏览和播放。
+            电视和盒子的芯片差别很大：硬件解码、HDR、环绕声和遥控器上的特殊按键，不同机器可能不一样，我们试过的机器还不多。
 
-            还没有全部试过的：不同芯片的硬件解码、HDR 输出、环绕声和遥控器的特殊按键，在别的电视和盒子上都可能不一样。
-
-            没有的功能：把杜比或 DTS 音轨原样交给功放、画面增强滤镜、补帧。
+            暂时没有的功能：把杜比或 DTS 音轨原样交给功放、画面增强滤镜、补帧。
 
             遇到问题时：播放中按下键打开菜单，选最后的「上报问题」；播放失败的页面和「设置 → 诊断与关于」里也有。描述可以直接选，不用打字。
 

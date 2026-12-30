@@ -3,7 +3,7 @@ param(
     [switch]$Tv,
     [string]$DependencyDirectory = 'D:\CodexDeps\TigerestTheater\android',
     [string]$SigningDirectory = 'D:\CodexDeps\TigerestTheater\android\signing',
-    [string]$Output = (Join-Path $PSScriptRoot ('..\dist\TigerestTheater-' + (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -Raw).Trim() + $(if($Tv){'-androidtv-beta.apk'}else{'-android.apk'})))
+    [string]$Output = (Join-Path $PSScriptRoot ('..\dist\TigerestTheater-' + (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -Raw).Trim() + $(if($Tv){'-androidtv.apk'}else{'-android.apk'})))
 )
 $ErrorActionPreference = 'Stop'
 $java = Get-ChildItem -LiteralPath (Join-Path $DependencyDirectory 'java') -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin\java.exe') } | Select-Object -First 1

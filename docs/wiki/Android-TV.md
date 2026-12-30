@@ -1,14 +1,14 @@
-# Android TV（测试版）
+# Android TV
 
 Android TV 版是单独做的电视应用，用遥控器操作，和手机上的 Android 版不是同一个安装包，两个可以装在同一台设备上。它连接 Emby 或 Jellyfin 服务器，页面全部由客户端自己画，不需要系统里有浏览器组件。
 
-**它目前是测试版：** 开发时用的是电脑上的 Android 模拟器和测试服务器，真实的电视和盒子只试过极少数几台。硬件解码、HDR、环绕声、刷新率切换和流畅度，不同机器可能不一样。遇到问题请按[反馈问题](#反馈问题)里的办法告诉我们。
+**试过的机器还不多：** 开发时用的是电脑上的 Android 模拟器和测试服务器，真实的电视和盒子只用过少数几台（3.5.0 是测试版，3.5.1 起是正式版）。硬件解码、HDR、环绕声、刷新率切换和流畅度，不同机器可能不一样。遇到问题请按[反馈问题](#反馈问题)里的办法告诉我们。
 
 ## 安装
 
 - **系统：** Android 9 或更高的 Android TV、Google TV，以及基于 Android 9 以上系统的电视和盒子。处理器 32 位（armeabi-v7a）和 64 位（arm64-v8a）都可以。
-- **安装包：** 从[发行页](https://github.com/Tigerest/Tigerest-Theater/releases/latest)下载 `TigerestTheater-版本-androidtv-beta.apk`，放进 U 盘用文件管理器打开，或用 `adb install` 安装。第一次要在系统设置里允许文件管理器安装未知来源的应用。
-- **更新：** 没有应用内更新检查，请到发行页看新版本，直接覆盖安装，登录和设置都会保留。
+- **安装包：** 从[发行页](https://github.com/Tigerest/Tigerest-Theater/releases/latest)下载 `TigerestTheater-版本-androidtv.apk`，放进 U 盘用文件管理器打开，或用 `adb install` 安装。第一次要在系统设置里允许文件管理器安装未知来源的应用。
+- **更新：** 没有应用内更新检查，请到发行页看新版本，直接覆盖安装，登录和设置都会保留，从测试版升级也一样。
 
 ## 功能范围
 
