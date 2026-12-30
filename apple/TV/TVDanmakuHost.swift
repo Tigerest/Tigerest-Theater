@@ -92,6 +92,18 @@ import AppleCore
     func emit(_ event: String, _ args: [JSONValue]) {}
 }
 
+extension DanmakuRepository {
+    /// Invented comments for a fixture film (--tv-fixture-danmaku): nothing is read, asked or kept.
+    static func fixture() -> (DanmakuRepository, TVDanmakuHost) {
+        let host = TVDanmakuHost(session: EmbySession(serverURL: "http://127.0.0.1:9", userID: "tv-fixture", accessToken: "tv-fixture", deviceID: "tv-fixture"),
+                                 storageRoot: URL.temporaryDirectory.appending(path: "tv-fixture-danmaku-" + UUID().uuidString))
+        let repository = DanmakuRepository(host: host)
+        let words = ["来了来了", "这一段的作画好细", "音乐一响就想起来了", "前方高能", "哈哈哈哈哈", "这里的分镜太会了"]
+        repository.sources = [.init(id: "fixture", title: "示例弹幕", comments: (0..<240).map { DanmakuComment(time: Double($0) * 0.4, text: words[$0 % words.count], mode: 1, color: 0xFFFFFF) })]
+        return (repository, host)
+    }
+}
+
 private final class TVDanmakuNoRedirect: NSObject, URLSessionTaskDelegate {
     static func make() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral

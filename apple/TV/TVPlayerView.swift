@@ -118,6 +118,9 @@ struct TVPlayerView: View {
     @State private var showingMore = false
     /// 上报问题 was chosen in 更多, which closes first.
     @State private var reporting = false
+    /// 弹幕样子 was chosen in 弹幕, which closes first; then it lies over the film.
+    @State private var dressing = false
+    @State private var showingLook = false
     @State private var panelDismissedAt = Date.distantPast
     @FocusState private var focused: Bool
     @FocusState private var optionsFocused: Bool
@@ -134,8 +137,11 @@ struct TVPlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     /// Nothing but the sign belongs on the black; the controls come after the first picture by themselves.
     private func reveal() { guard player.curtain.stage == .film else { return }; controlsVisible = true; interaction += 1 }
+    private func closePanels() {
+        showingOptions = false; showingMore = false; showingDanmaku = false; showingEpisodes = false; showingSubtitles = false; showingLook = false; dressing = false
+    }
     private func leaveReport() { model.closeReport(); player.release() }
-    private var panelVisible: Bool { showingSubtitles || showingDanmaku || showingEpisodes || showingOptions || showingMore || reporting || model.report != nil }
+    private var panelVisible: Bool { showingSubtitles || showingDanmaku || showingEpisodes || showingOptions || showingMore || showingLook || dressing || reporting || model.report != nil }
     /// Left or right of the remote seeks unless the focus stands among the buttons.
     private func key(_ forward: Bool, _ down: Bool) {
         guard down else { if seeking { seeking = false; player.releaseSeek() }; return }
@@ -252,6 +258,8 @@ struct TVPlayerView: View {
             } else if player.curtain.stage != .film {
                 // Nothing but the sign on the black. The remote still needs something to stand on, for its Back.
                 Button("正在打开视频") {}.buttonStyle(TVUnseenStyle()).focused($startFocused).accessibilityHidden(true)
+            } else if showingLook {
+                HStack { Spacer(); TVDanmakuLook(player: player, settings: player.settings) }.padding(50)
             } else if controlsVisible {
                 VStack(alignment: .trailing, spacing: 24) {
                     // Above the controls it waits to be gone to: nobody who seeks loses the focus to it.
@@ -286,6 +294,7 @@ struct TVPlayerView: View {
             } else if !controlsVisible { reveal(); focused = true } else { reveal() }
         }
         .onExitCommand {
+            if showingLook { showingLook = false; panelDismissedAt = Date(); reveal(); focused = true; return }
             // A Menu event that dismissed a presented panel must not also
             // leave playback if SwiftUI forwards it during that transition.
             guard !panelVisible, Date().timeIntervalSince(panelDismissedAt) > 0.5 else { return }
@@ -301,13 +310,13 @@ struct TVPlayerView: View {
         .onChange(of: player.paused) { _, paused in if paused { reveal() } }
         .onChange(of: player.advancing) { _, advancing in
             if advancing {
-                showingOptions = false; showingMore = false; showingDanmaku = false; showingEpisodes = false; showingSubtitles = false
+                closePanels()
             } else if player.active { reveal(); focused = true }
         }
         .onChange(of: player.curtain.stage) { _, stage in
             // A panel over the film before would stay over the black.
             if stage == .black {
-                showingOptions = false; showingMore = false; showingDanmaku = false; showingEpisodes = false; showingSubtitles = false
+                closePanels()
                 controlsVisible = false; startFocused = true
             }
         }
@@ -350,8 +359,12 @@ struct TVPlayerView: View {
         .fullScreenCover(isPresented: Binding(get: { model.report != nil && player.curtain.stage == .film }, set: { if !$0, player.curtain.stage == .film { leaveReport() } }), onDismiss: {
             panelDismissedAt = Date(); reveal(); focused = true
         }) { if let report = model.report { TVReportView(flow: report) { leaveReport() } } }
-        .fullScreenCover(isPresented: $showingDanmaku, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
-            if let repository = player.danmaku { TVDanmakuControls(repository: repository) }
+        .fullScreenCover(isPresented: $showingDanmaku, onDismiss: {
+            panelDismissedAt = Date()
+            guard dressing, player.active, !player.curtain.black else { dressing = false; reveal(); focused = true; return }
+            dressing = false; controlsVisible = false; showingLook = true
+        }) {
+            if let repository = player.danmaku { TVDanmakuControls(repository: repository) { dressing = true; showingDanmaku = false } }
         }
         .fullScreenCover(isPresented: $showingSubtitles, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
             TVSubtitleControls(subtitles: player.subtitles)

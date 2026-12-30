@@ -5,6 +5,8 @@ import AppleCore
 /// controls differ. Shared correction requires a deliberate opt-in each visit.
 struct TVDanmakuControls: View {
     @ObservedObject var repository: DanmakuRepository
+    /// 弹幕样子, over the film: this panel closes for it.
+    let look: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var keyword = ""
     @State private var sourceURL = ""
@@ -27,6 +29,11 @@ struct TVDanmakuControls: View {
                     Button("重新自动匹配") { repository.refresh() }
                         .disabled(busy || !repository.enabled).accessibilityIdentifier("tv.danmaku.refresh")
                     if !repository.status.isEmpty { Text(repository.status).foregroundStyle(.secondary) }
+                }
+                Section("样子") {
+                    Button("调整范围、字号、不透明度和速度") { look() }
+                        .disabled(!repository.enabled).accessibilityIdentifier("tv.danmaku.look")
+                    Text("回到画面上调，改了马上看到。").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("手动搜索与选集") {
                     TextField("搜索作品", text: $keyword).onSubmit(search)
@@ -131,5 +138,43 @@ struct TVDanmakuControls: View {
             catch is CancellationError {}
             catch { if !Task.isCancelled { message = "弹幕操作失败，请检查网络、权限和所选集数。" } }
         }
+    }
+}
+
+/// How the comments look, over the running film: left and right change a row, and the picture shows it at once.
+struct TVDanmakuLook: View {
+    let player: TVPlaybackController
+    @ObservedObject var settings: TVPlaybackSettings
+    @FocusState private var focused: String?
+    @Environment(\.tvAccent) private var accent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("弹幕样子").font(.headline).padding(.leading, 8)
+            ForEach(TVPlaybackSettings.danmakuLook) { row in
+                // The key goes to the next choice, and from the last to the first; left and right stop at the ends.
+                Button { change(row, by: 1, wraps: true) } label: {
+                    HStack(spacing: 18) {
+                        Text(row.title)
+                        Spacer(minLength: 20)
+                        Image(systemName: "chevron.left").opacity(settings.beside(row, by: -1) == nil ? 0.2 : 1)
+                        Text(settings.title(row)).monospacedDigit().frame(width: 230)
+                        Image(systemName: "chevron.right").opacity(settings.beside(row, by: 1) == nil ? 0.2 : 1)
+                    }.font(.callout).frame(maxWidth: .infinity)
+                }
+                .focused($focused, equals: row.key)
+                .onMoveCommand { direction in
+                    if direction == .left { change(row, by: -1) } else if direction == .right { change(row, by: 1) }
+                }
+                .accessibilityIdentifier("tv.danmaku.look." + row.key).accessibilityValue(settings.title(row))
+            }
+            Text("左右键调整，返回键关闭。会记住，以后的影片也这样显示。").font(.caption).foregroundStyle(.secondary).padding(.leading, 8)
+        }
+        .padding(36).frame(width: 860)
+        .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 28))
+        .onAppear { focused = TVPlaybackSettings.danmakuLook.first?.key }
+    }
+    private func change(_ row: TVSettingDefinition, by step: Int, wraps: Bool = false) {
+        if let choice = settings.beside(row, by: step, wraps: wraps) { player.setDanmakuLook(row.key, choice.value) }
     }
 }

@@ -47,6 +47,7 @@ import AppleCore
     private var subtitleAskedAt: Double?, subtitleError: String?
     var engine: MPVEngine?
     @Published private(set) var danmaku: DanmakuRepository?
+    private var danmakuHost: TVDanmakuHost?
     @Published private(set) var qualityPreset = "native"
     @Published private(set) var qualityMessage = ""
     private(set) var effectiveQualityPreset = "native"
@@ -86,7 +87,7 @@ import AppleCore
     private var audioDeadline = 0.0
     private var intro = IntroSkip()
     private var introTask: Task<Void, Never>?
-    private let fixtureIntro: Bool
+    private let fixtureIntro: Bool, fixtureDanmaku: Bool
     private var waitingForResume = false, resumeAskedAt = 0.0
     private var routeObserver: NSObjectProtocol?
     private var mappingTask: Task<Void, Never>?
@@ -111,6 +112,7 @@ import AppleCore
         probeEnabled = arguments.contains("--tv-playback-probe")
         fixtureMode = arguments.contains("--tv-fixture")
         fixtureIntro = arguments.contains("--tv-fixture-intro")
+        fixtureDanmaku = arguments.contains("--tv-fixture-danmaku")
         settings = TVPlaybackSettings(fixtureMode: fixtureMode)
         if !fixtureMode {
             let saved = UserDefaults.standard.string(forKey: "tv.qualityPreset") ?? "native"
@@ -317,7 +319,7 @@ import AppleCore
         danmakuEpoch &+= 1
         if let session, !isLocalFixture(playback) {
             let host = TVDanmakuHost(session: session)
-            for (key, value) in settings.danmaku { try? host.setSetting("danmaku", key, value) }
+            danmakuHost = host; dressDanmaku()
             let repository = DanmakuRepository(host: host)
             danmaku = repository
             repository.autoMatch(playback.item, mediaURL: playback.url)
@@ -327,9 +329,16 @@ import AppleCore
                 host?.mappingHeaders = headers ?? [:]
             }
         }
+        if fixtureDanmaku, isLocalFixture(playback) {
+            let fixture = DanmakuRepository.fixture()
+            danmaku = fixture.0; danmakuHost = fixture.1; dressDanmaku()
+        }
         UIApplication.shared.isIdleTimerDisabled = true
         fallToBlack()
     }
+    /// How the comments look, from the settings; the overlay draws its next frame by it.
+    private func dressDanmaku() { for (key, value) in settings.danmaku { try? danmakuHost?.setSetting("danmaku", key, value) } }
+    func setDanmakuLook(_ key: String, _ value: String) { settings.set(key, value); dressDanmaku() }
     func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
         // Last, whichever way this ends: black never outlives what it waits for.
         defer { look(now: now) }
@@ -713,7 +722,7 @@ import AppleCore
         intro.clear(); introOffered = false; waitingForResume = false; goingTo = nil; ranOut = false
         offer = nil
         pendingAudioID = nil; audioTracks = []; audioSnapshot = []; chapters = []; audioDelayMS = 0; mediaError = nil
-        mappingTask?.cancel(); mappingTask = nil; danmaku?.clear(); danmaku = nil; danmakuEpoch &+= 1
+        mappingTask?.cancel(); mappingTask = nil; danmaku?.clear(); danmaku = nil; danmakuHost = nil; danmakuEpoch &+= 1
         // Before the jump to where a video was left has happened the clock still stands at the beginning.
         if let engine, let final = Double(engine.string("time-pos")), final.isFinite, final >= 0,
            !resuming || final >= (playback?.startSeconds ?? 0) - 0.5 { position = safeTime(final) }

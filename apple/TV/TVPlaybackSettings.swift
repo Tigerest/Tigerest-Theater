@@ -96,9 +96,17 @@ struct TVSettingSection: Identifiable {
                             help: "一集播完后，从头播放同一季的下一集。按返回退出、播放失败或没有下一集时停止。只影响这台 Apple TV。",
                             choices: choices([("no", "关闭"), ("yes", "开启")]), defaultValue: "no")
     ])
+    /// What can be changed over the running film.
+    static var danmakuLook: [TVSettingDefinition] { ["danmaku.displayarea", "danmaku.fontsize", "danmaku.opacity", "danmaku.scrolltime"].compactMap { key in all.first { $0.key == key } } }
+    /// The choice beside the one set; `wraps`: after the last comes the first.
+    func beside(_ definition: TVSettingDefinition, by step: Int, wraps: Bool = false) -> TVSettingChoice? {
+        guard let at = definition.choices.firstIndex(where: { $0.value == value(definition.key) }) else { return definition.choices.first }
+        if definition.choices.indices.contains(at + step) { return definition.choices[at + step] }
+        return wraps ? definition.choices.first : nil
+    }
     /// How danmaku look. Whether they are shown is asked in the player, and kept there for each account.
     private static let danmakuSection = TVSettingSection(title: "弹幕", settings: [
-            TVSettingDefinition(key: "danmaku.fontsize", title: "弹幕字号", help: "是否显示弹幕在播放时的「弹幕」里开关，会记住。",
+            TVSettingDefinition(key: "danmaku.fontsize", title: "弹幕字号", help: "是否显示弹幕在播放时的「弹幕」里开关，会记住。字号、速度、不透明度和显示范围也可以在那里边看边调。",
                                 choices: choices([("30", "30（小）"), ("40", "40"), ("50", "50（默认）"), ("60", "60"), ("70", "70"), ("80", "80（大）")]), defaultValue: "50"),
             TVSettingDefinition(key: "danmaku.scrolltime", title: "弹幕速度", help: "一条弹幕从右边滚到左边用的时间，越短越快。",
                                 choices: choices([("5", "5 秒（很快）"), ("8", "8 秒"), ("10", "10 秒"), ("12", "12 秒"), ("15", "15 秒（默认）"), ("20", "20 秒"), ("25", "25 秒"), ("30", "30 秒（很慢）")]), defaultValue: "15"),
