@@ -57,6 +57,7 @@
  {"wait": 300},
  {"shot": "menu-newest"},
  {"eval": "Ui.openMenu.items.map(one => one.id + (one.checked ? '*' : '') + (one.divider ? '|' : '')).join(' ')", "is": "recent premiere* rank score collects played added name| asc desc*"},
+ {"key": "Up"}, {"wait": 60}, {"eval": "Ui.openMenu.items[Ui.openMenu.at].id", "is": "desc"}, {"key": "Down"}, {"wait": 60}, {"eval": "Ui.openMenu.items[Ui.openMenu.at].id", "is": "recent"},
  {"click": "menu-asc"},
  {"until": "page.controls.sort + page.controls.direction", "is": "premiereasc", "in": "posters"},
  {"until": "area.contentY", "is": 0, "in": "posters"},
