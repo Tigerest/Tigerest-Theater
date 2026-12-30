@@ -28,7 +28,7 @@ public:
     void clearMedia(){
         for(const auto& key:{"video-params","video-frame-info","container-fps",
                              "seeking","paused-for-cache","frame-drop-count",
-                             "decoder-frame-drop-count","playback-time","duration",
+                             "decoder-frame-drop-count","playback-time","audio-pts","duration",
                              "avsync","display-fps","mistimed-frame-count",
                              "video-out-params","current-vo","hwdec-current"})
             observed.remove(QString::fromLatin1(key));

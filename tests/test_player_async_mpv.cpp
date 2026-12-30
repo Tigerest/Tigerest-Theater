@@ -17,6 +17,7 @@
 #include "player/MpvConfigManager.h"
 #ifdef Q_OS_WIN
 #include "player/interpolation/FrameInterpolationController.h"
+#include "player/interpolation/MpvPollAccess.h"
 #endif
 #include "system/LocalMedia.h"
 
@@ -550,6 +551,44 @@ private slots:
     QCOMPARE(count(), 2);
 #else
     QSKIP("the Mac's filters take no picture above 1080p");
+#endif
+  }
+
+  // A picture that falls behind the sound loses its frame generation and goes
+  // on. The filter here is a stand-in; so is the sound that runs ahead.
+  void slowFrameGenerationIsTakenOut()
+  {
+#ifdef Q_OS_WIN
+    QStringList messages;
+    g_messages = &messages;
+    g_previousHandler = qInstallMessageHandler(captureMessage);
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(g_previousHandler); g_messages = nullptr; });
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    mpv.controller->command(QStringList{"vf", "add", "@tigerest-vfg:format"});
+    const auto filters = [&] { return mpv.controller->getProperty("vf").toList().size(); };
+    QCOMPARE(filters(), 1);
+    mpv.player.m_proVfgMode = 2;
+    mpv.player.m_proVfgEffectiveFactor = 2.5;
+    double rate = 1;
+    QTimer sound;
+    connect(&sound, &QTimer::timeout, this, [&] {
+      const double picture = mpv.player.m_rifeAccess->value("playback-time").toDouble();
+      mpv.player.m_rifeAccess->observe("audio-pts", picture * rate);
+    });
+    sound.start(20);
+    // In step: nothing happens, for as long as it takes to look.
+    QTest::qWait(7000);
+    QCOMPARE(mpv.player.m_proVfgMode, 2);
+    rate = 1.5;
+    QTRY_COMPARE_WITH_TIMEOUT(mpv.player.m_proVfgMode, -1, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(filters(), 0, 1000);
+    QCOMPARE(mpv.controller->getProperty("user-data/tigerest/vfg").toMap().value("mode").toInt(), -1);
+    QVERIFY(messages.join('\n').contains("Frame generation does not keep up"));
+    QVERIFY(mpv.player.m_inPlayback);
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
 #endif
   }
 
