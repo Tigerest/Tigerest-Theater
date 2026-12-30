@@ -25,9 +25,11 @@ class WaitSign {
     private val took = LinkedHashMap<What, Long>()
     /** How long the steps of the last opening took, for the diagnostics. */
     val steps: List<Pair<String, Long>> get() = took.map { it.key.name.lowercase() to it.value }
+    /** The same with the step it is still at. */
+    fun steps(now: Long) = steps + listOfNotNull(what?.takeIf { it.first }?.let { it.name.lowercase() to now - stepSince })
 
-    /** [place]: where the film goes to, in words. [percent]: how much of the data it needs is there. */
-    fun look(now: Long, what: What?, place: String? = null, percent: Int? = null): Words? {
+    /** [place]: where the film goes to, in words. [percent]: how much of the data it needs is there. [dry]: next to nothing is, so that it cannot be the decoder. */
+    fun look(now: Long, what: What?, place: String? = null, percent: Int? = null, dry: Boolean = false): Words? {
         val before = this.what; this.what = what
         if (before != null && before.first && before != what) took[before] = (took[before] ?: 0) + now - stepSince
         if (what?.first == true && before?.first != true) took.clear()
@@ -37,23 +39,23 @@ class WaitSign {
         if (before != what) stepSince = now
         val waited = now - since
         if (!what.first && waited < MOMENT_MS) return null
-        val note = when { now - stepSince >= LONG_MS -> long(what); waited >= SOON_MS -> soon(what, place); else -> null }
+        val note = when { now - stepSince >= LONG_MS -> long(what, dry); waited >= SOON_MS -> soon(what, place, dry); else -> null }
         return Words(if (what == What.DATA && percent != null && percent in 1..99) "${what.text} $percent%" else what.text, note)
     }
-    private fun soon(what: What, place: String?) = when (what) {
+    private fun soon(what: What, place: String?, dry: Boolean) = when (what) {
         What.SERVER -> "正在等服务器回应"
         What.FILE -> "正在等服务器送来影片的开头"
         What.PLACE -> if (place == null) "正在跳到上次看到的地方" else "正在跳到上次看到的 $place"
-        What.PICTURE -> "影片已经打开，正在等第一个画面"
+        What.PICTURE -> if (dry) "影片已经打开，正在等服务器送来画面的数据" else "影片已经打开，正在等第一个画面"
         What.JUMP -> "正在等这个位置的数据"
         What.DATA -> "影片的数据来得比播放慢"
         What.NEXT -> null
     }
-    private fun long(what: What) = when (what) {
+    private fun long(what: What, dry: Boolean) = when (what) {
         What.SERVER -> "服务器很久没有回应。可以再等等，或者按返回键退出"
         What.FILE -> "影片的数据来得很慢，请检查网络和服务器。可以再等等，或者按返回键退出"
         What.PLACE, What.JUMP -> "这个位置的数据来得很慢，请检查网络和服务器"
-        What.PICTURE -> "第一个画面还没有出来，这台设备解码这个视频可能很吃力"
+        What.PICTURE -> if (dry) "画面的数据来得很慢，请检查网络和服务器" else "第一个画面还没有出来，这台设备解码这个视频可能很吃力"
         What.DATA -> "数据来得很慢，请检查网络和服务器"
         What.NEXT -> null
     }
@@ -61,5 +63,7 @@ class WaitSign {
         const val MOMENT_MS = 400L; const val SOON_MS = 4000L; const val LONG_MS = 15_000L
         /** A film that should run and has not moved for so long waits for something, whether the player says so or not. */
         const val STILL_MS = 1500L
+        /** Less than so many seconds of the film in memory is next to nothing. */
+        const val DRY_SECONDS = 1.0
     }
 }

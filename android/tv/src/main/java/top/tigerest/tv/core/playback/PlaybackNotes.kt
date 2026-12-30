@@ -15,7 +15,7 @@ import kotlin.math.abs
  * name. [read] asks mpv for a property, [write] keeps a line in the diagnostics.
  */
 class PlaybackNotes(private val read: (String) -> String?, private val write: (level: String, line: String) -> Unit) {
-    private var decoder: String? = null
+    private var decoder: String? = null; /** A film was asked for and has not ended. */ private var open = false
     private var pictureAt = 0L; private var nextAt = 0L
     private var lost = 0; private var undecoded = 0
     private var lookAt = 0L; /** How it ran at the last look: once the player has let go of a film it can say nothing of it. */ private var last = ""
@@ -28,7 +28,7 @@ class PlaybackNotes(private val read: (String) -> String?, private val write: (l
 
     /** A film was asked for and the server named its file. [answered]: how long that took. */
     fun file(source: JSONObject, subtitle: String, hdrScreen: Boolean, tenBit: Boolean, answered: Long) {
-        pictureAt = 0; nextAt = 0; lost = 0; undecoded = 0; waits = 0; waited = 0; waitSince = 0; decoder = null; last = ""
+        pictureAt = 0; nextAt = 0; lost = 0; undecoded = 0; waits = 0; waited = 0; waitSince = 0; decoder = null; last = ""; open = true
         val streams = source.objects("MediaStreams")
         val video = streams.firstOrNull { it.words("Type") == "Video" }; val sound = streams.filter { it.words("Type") == "Audio" }; val texts = streams.filter { it.words("Type") == "Subtitle" }
         write("info", "File: " + line(source.words("Container"), source.number("Bitrate")?.takeIf { it > 0 }?.let { "%.1f Mbps".format(Locale.ROOT, it / 1e6) }, source.number("Size")?.takeIf { it > 0 }?.let { "%.1f GB".format(Locale.ROOT, it / 1e9) }, "answered after $answered ms"))
@@ -73,9 +73,15 @@ class PlaybackNotes(private val read: (String) -> String?, private val write: (l
         if (on) { waitSince = now; waits++; write("info", "Buffering at ${place.toInt()} s, ${decimal("demuxer-cache-duration", 1) ?: "0"} s in memory") }
         else { val took = now - waitSince; waitSince = 0; waited += took; write("info", "Buffering ended after $took ms") }
     }
-    /** The film ends, by whatever reason, while the player still has it. */
-    fun end() {
-        if (pictureAt == 0L) return
+    /** The film ends, by whatever reason, while the player still has it. One that never came to a picture tells what it was waiting for by its [steps]. */
+    fun end(steps: List<Pair<String, Long>> = emptyList()) {
+        if (!open) return
+        open = false
+        if (pictureAt == 0L) {
+            val seen = text("video-format") != null
+            write("warning", "No picture after ${steps.sumOf { it.second }} ms (${steps.joinToString { "${it.first} ${it.second}" }}): " + line(if (seen) "decoder ${decoderName()}, output ${text("current-vo") ?: "none"}" else "nothing decoded", "${decimal("demuxer-cache-duration", 1) ?: "0"} s in memory", int("cache-speed")?.let { "${it / 1024} KB/s" }))
+            return
+        }
         pictureAt = 0; if (text("frame-drop-count") != null) last = running()
         if (last.isNotEmpty()) write("info", "At the end: decoder ${if (decoder == "no") "software" else decoder}, $last")
     }

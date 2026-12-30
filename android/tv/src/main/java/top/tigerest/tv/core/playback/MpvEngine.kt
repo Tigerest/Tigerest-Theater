@@ -69,6 +69,8 @@ class MpvEngine(private val player: PlaybackController, private val settings: Se
     fun tracks(): JSONArray = player.tracks()
     /** How far the film is in memory, in seconds from its beginning. */
     val buffered: Double get() = MPVLib.getPropertyDouble("demuxer-cache-time") ?: 0.0
+    /** Seconds of the film in memory from here on; [buffered] still tells of the place before a jump until the first data of the new one come. */
+    val ahead: Double get() = MPVLib.getPropertyDouble("demuxer-cache-duration") ?: 0.0
     val fileChapters: JSONArray get() = runCatching { JSONArray(MPVLib.getPropertyString("chapter-list") ?: "[]") }.getOrDefault(JSONArray())
     val fps: Double get() = MPVLib.getPropertyDouble("container-fps") ?: 0.0
     fun text(property: String): String? = MPVLib.getPropertyString(property)?.takeIf { it.isNotBlank() }

@@ -121,7 +121,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun begin() {
         ready = true
         softInput = context.window.attributes.softInputMode; context.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        model.images.trim(); listen(); engine.leaving = notes::end
+        model.images.trim(); listen(); engine.leaving = { notes.end(sign.steps(now())) }
         driver.say = ::say; driver.open(request.item, if (request.resume) null else 0.0, sourceId = request.sourceId)
         scope.launch { while (true) { delay(TICK_MS); if (onTop && !asleep) tick() } }
         if (!onTop || asleep) driver.away()
@@ -252,7 +252,8 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     /** From OK to the first picture there is always the sign; later it appears when something takes longer than a moment. */
     private fun waiting() {
         val time = now(); val what = waitsFor(); val film = driver.film; val opening = what?.first == true
-        val words = sign.look(time, what, film?.let { it.playback.startSeconds.takeIf { at -> at >= 1 }?.let(ItemText::clock) }, if (what == WaitSign.What.DATA) engine.whole("cache-buffering-state") else null)
+        val words = sign.look(time, what, film?.let { it.playback.startSeconds.takeIf { at -> at >= 1 }?.let(ItemText::clock) }, if (what == WaitSign.What.DATA) engine.whole("cache-buffering-state") else null,
+            what == WaitSign.What.PICTURE && engine.ahead < WaitSign.DRY_SECONDS)
         if (film != null && !opening) notes.picture(time, sign.steps, display.mode)
         notes.waiting(time, what == WaitSign.What.DATA && words != null, film?.clock?.place ?: 0.0)
         cover.visible(opening); show(words, driver.item.takeIf { opening && bar.visibility != View.VISIBLE })

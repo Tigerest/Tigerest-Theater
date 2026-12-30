@@ -21,6 +21,13 @@ class WaitSignTest {
         // The next film begins at nothing.
         sign.look(30_000, What.FILE); assertNull(sign.look(31_000, What.FILE)!!.note); sign.look(31_500, null); assertEquals(listOf("file" to 1500L), sign.steps)
     }
+    @Test fun `the box is blamed for a missing picture only when the data are there`() {
+        sign.look(0, What.FILE); sign.look(1000, What.PICTURE, dry = true)
+        assertEquals("影片已经打开，正在等服务器送来画面的数据", sign.look(5000, What.PICTURE, dry = true)!!.note)
+        assertEquals("画面的数据来得很慢，请检查网络和服务器", sign.look(16_000, What.PICTURE, dry = true)!!.note)
+        assertTrue(sign.look(16_500, What.PICTURE)!!.note!!.contains("解码"))
+        assertEquals(listOf("file" to 1000L, "picture" to 16_000L), sign.steps(17_000)); assertEquals(listOf("file" to 1000L), sign.steps)
+    }
     @Test fun `every step says after a while that BACK leaves or what to look at`() {
         for (what in What.entries.filter { it != What.NEXT }) { val sign = WaitSign(); sign.look(0, what); val note = sign.look(20_000, what)!!.note; assertTrue("$what $note", note != null && Regex("请检查|返回键|吃力").containsMatchIn(note)) }
     }
@@ -65,5 +72,12 @@ class PlaybackNotesTest {
         notes.end(); notes.end()
         assertEquals(1, lines.size); assertTrue(lines[0].second, "decoder mediacodec, lost 7 shown" in lines[0].second && "stood still 1 times, 4 s" in lines[0].second)
     }
-    @Test fun `without a picture there is no end`() { notes.file(source, "none", false, false, 1); lines.clear(); notes.waiting(5, true, 0.0); notes.tick(99_999, false); notes.end(); assertTrue(lines.isEmpty()) }
+    @Test fun `a film without a picture tells what it waited for and whether the data were there`() {
+        notes.end(); assertTrue(lines.isEmpty())
+        notes.file(source, "none", false, false, 1); lines.clear(); notes.waiting(5, true, 0.0); notes.tick(99_999, false); assertTrue(lines.isEmpty())
+        properties["cache-speed"] = "2048000"; notes.end(listOf("server" to 400L, "picture" to 30_000L)); notes.end()
+        assertEquals("warning" to "No picture after 30400 ms (server 400, picture 30000): decoder mediacodec, output gpu, 12.5 s in memory, 2000 KB/s", lines.single())
+        assertEquals(lines.single().second, ReportLogSanitizer.sanitize(lines.single().second))
+        properties.clear(); notes.file(source, "none", false, false, 1); lines.clear(); notes.end(listOf("file" to 9000L)); assertEquals("No picture after 9000 ms (file 9000): nothing decoded, 0 s in memory", lines.single().second)
+    }
 }
