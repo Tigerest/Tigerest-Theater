@@ -173,8 +173,9 @@ private slots:
     QCOMPARE(rife::preparationWords(false, 1000).title, WaitWords::engine());
 #endif
     using Stage = StartSign::Stage;
-    for (const auto& [stage, key] : {std::pair{Stage::Asked, "asked"}, {Stage::Display, "display"}, {Stage::Server, "server"}, {Stage::LocalFile, "reading"},
-                                     {Stage::Reading, "reading"}, {Stage::Subtitle, "subtitle"}, {Stage::Audio, "audio"}})
+    const QList<std::pair<Stage, const char*>> stages{{Stage::Asked, "asked"}, {Stage::Display, "display"}, {Stage::Server, "server"}, {Stage::LocalFile, "reading"},
+                                                      {Stage::Reading, "reading"}, {Stage::Subtitle, "subtitle"}, {Stage::Audio, "audio"}};
+    for (const auto& [stage, key] : stages)
       QVERIFY2(!soon[QLatin1String(key)].toString().isEmpty() && StartSign::waitingFor(stage) == soon[QLatin1String(key)].toString(), key);
     QVERIFY(StartSign::waitingFor(Stage::None).isEmpty());
     // One line from the click to the picture, and the next one at the next start.
