@@ -2,17 +2,15 @@ package top.tigerest.tv.ui.anime
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import top.tigerest.tv.core.anime.AnimeArrangement
 import top.tigerest.tv.core.anime.AnimeFilterGroup
 import top.tigerest.tv.core.anime.AnimeOption
-import top.tigerest.tv.core.anime.AnimeQuery
 import top.tigerest.tv.core.anime.AnimeTagMode
 
 /** The lines of the wall's filter rail. */
 class RailItemTest {
     private val status = AnimeFilterGroup("my", "我的状态", false, listOf(AnimeOption("my.following", "在追", 8), AnimeOption("my.onhold", "搁置", 2, selected = true)))
     private val tags = AnimeFilterGroup("tag", "标签", true, listOf(AnimeOption("tag.恋爱", "恋爱", 13)), modes = AnimeTagMode.entries.map { AnimeOption(it.id, it.title, selected = it == AnimeTagMode.ONE) })
-    private fun rail(vararg open: String) = RailItem.of(AnimeArrangement(null, AnimeQuery(), emptyList(), listOf(status, tags), emptyList(), emptyList(), emptyList()), open.toSet())
+    private fun rail(vararg open: String) = RailItem.of(listOf(status, tags), open.toSet())
 
     @Test fun aClosedGroupIsItsHeadingAndSaysWhatIsChosenInIt() =
         assertEquals(listOf(RailItem.Group("my", "我的状态", 1, false), RailItem.Group("tag", "标签", 0, false)), rail())

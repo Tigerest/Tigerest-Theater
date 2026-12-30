@@ -29,6 +29,7 @@ import top.tigerest.tv.core.LibrarySort
 import top.tigerest.tv.core.ServerHistory
 import top.tigerest.tv.core.ServerRecord
 import top.tigerest.tv.core.Session
+import top.tigerest.tv.core.WallChoices
 import top.tigerest.tv.core.search.TitleIndex
 import top.tigerest.tv.core.with
 import top.tigerest.tv.ui.comments.Community
@@ -39,7 +40,10 @@ class TvPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("tv", Context.MODE_PRIVATE)
     var homeOrder: HomeOrder get() = HomeOrder.of(prefs.getString("homeOrder", null)); set(value) = prefs.edit().putString("homeOrder", value.id).apply()
     var homeSummary: HomeSummary get() = HomeSummary.of(prefs.getString("homeSummary", null)); set(value) = prefs.edit().putString("homeSummary", value.id).apply()
-    var librarySort: LibrarySort get() = LibrarySort.of(prefs.getString("librarySort", null)); set(value) = prefs.edit().putString("librarySort", value.id).apply()
+    /** The one order 3.5.0 kept for all libraries: a library without a choice of its own begins with it. */
+    val librarySort: LibrarySort get() = LibrarySort.of(prefs.getString("librarySort", null)) ?: LibrarySort.NAME
+    /** The order, its direction and the view of each library's wall. */
+    val walls = WallChoices({ prefs.getString("walls", null) }) { prefs.edit().putString("walls", it).apply() }
     /** 新海报墙: the anime wall stands in for the plain poster wall of an anime library. */
     var animeWall: Boolean get() = prefs.getBoolean("animeWall", true); set(value) = prefs.edit().putBoolean("animeWall", value).apply()
     /** 获取番剧资料: the anime wall may ask the backend about the works of the library. */
@@ -120,7 +124,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Takes a server off the list, with all that was kept of it. */
     fun forget(record: ServerRecord) {
         servers.session(record.key)?.let { Community.forget(this, it) }
-        setServers(servers.forgotten(record.key)); images.forget(); scope.launch { search.tidy() }; anime.tidy()
+        setServers(servers.forgotten(record.key)); prefs.walls.retain(servers.records.map { it.address }); images.forget(); scope.launch { search.tidy() }; anime.tidy()
     }
     fun stopPlayer() { if (playerMade && player.state.active) player.dispatch("stop", org.json.JSONArray(), "sign-out") }
 

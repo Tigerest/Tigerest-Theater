@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.tigerest.tv.core.WallChoice
 import top.tigerest.tv.core.text
 import java.time.Instant
 import java.time.ZoneId
@@ -56,8 +57,8 @@ class AnimeWallTest {
     private val tagged = listOf(listOf("1", "900", "科幻", "冒险"), listOf("2", "901", "日常", "冒险"), listOf("3", "902", "日常", "治愈")).let { all ->
         AnimeWorks(all.associate { it[0] to listOf(AnimeSeasonMatch(1, it[1])) }, subjects = all.associate { it[1] to AnimeSubject(nameCn = "名 ${it[1]}", tags = it.drop(2), score = 7.5) }) }
 
-    private fun TestScope.wall(tagMode: AnimeTagMode = AnimeTagMode.ONE, backend: AnimeBackend? = null, told: (AnimeTagMode) -> Unit = {}, pick: (Int) -> Int = { 0 }) = AnimeWall("番剧", AnimeLibraryKind.SERIES, tagMode, backgroundScope, { null }, { backend }, AnimeArranger.PLAIN,
-        { poster, width -> "https://emby.example/Items/${poster.itemId}/Images/Primary?tag=${poster.tag}&w=$width" }, tagModeChanged = told, compute = StandardTestDispatcher(testScheduler), pick = pick)
+    private fun TestScope.wall(kept: WallChoice = WallChoice(), backend: AnimeBackend? = null, told: (WallChoice) -> Unit = {}, pick: (Int) -> Int = { 0 }) = AnimeWall("番剧", AnimeLibraryKind.SERIES, kept, backgroundScope, { null }, { backend }, AnimeArranger.PLAIN,
+        { poster, width -> "https://emby.example/Items/${poster.itemId}/Images/Primary?tag=${poster.tag}&w=$width" }, keep = told, compute = StandardTestDispatcher(testScheduler), pick = pick)
     /** The wall after [change], when its answer is there. */
     private fun TestScope.after(wall: AnimeWall, change: AnimeWall.() -> Unit): AnimeArrangement { wall.change(); runCurrent(); return wall.arrangement.value }
     private val AnimeArrangement.ids get() = cards.map { it.id }
@@ -125,6 +126,25 @@ class AnimeWallTest {
         by.arrange(AnimeQuery()).let { assertEquals("片名、拼音、别名", it.searchHint); assertTrue(asked.isEmpty()) }
         assertEquals(listOf("c", "a"), by.arrange(AnimeQuery(search = "xh", sort = "match")).ids.also { by.arrange(AnimeQuery(search = "x")) }); assertEquals(listOf(5), asked.map { it.size })
     }
+    @Test fun `an order runs its own way until it is turned, and is kept for the library`() = runTest {
+        val told = ArrayList<WallChoice>(); val wall = wall(told = { told += it }); var shown = after(wall) { show(index()) }
+        assertEquals("desc", shown.way); shown = after(wall) { setSort("name") }; assertEquals("asc", shown.way); val names = shown.ids
+        shown = after(wall) { setDirection("desc") }; assertEquals("desc", shown.way); assertEquals(names.reversed(), shown.ids); assertEquals("片名", shown.sortTitle)
+        // The way it runs by itself needs no word; another order begins in its own.
+        after(wall) { setDirection("asc") }; assertEquals("", wall.query.value.direction); after(wall) { setDirection("desc") }; shown = after(wall) { setSort("premiere") }; assertEquals(listOf("a", "c", "b"), shown.ids); assertEquals("desc", shown.way)
+        shown = after(wall) { setDirection("asc") }; assertEquals(listOf("b", "c", "a"), shown.ids); assertEquals(listOf("2024 冬 · 1 部", "2025 秋 · 1 部", "2026 秋 · 1 部"), shown.sections.map { it.title })
+        after(wall) { setLayout(AnimeWallLayout.LIST) }; assertEquals(WallChoice("premiere", "asc", "list"), told.last()); val times = told.size
+        // A shortcut stands in its order's own way and is not kept; pressed again it brings back what is.
+        shown = after(wall) { choose("following") }; assertEquals("desc", shown.way); assertEquals(listOf("following"), shown.presets.on())
+        shown = after(wall) { setDirection("asc") }; assertEquals(emptyList<String>(), shown.presets.on()); after(wall) { setSort("premiere"); setDirection("asc"); choose("following") }; shown = after(wall) { choose("following") }
+        assertEquals(AnimeQuery(sort = "premiere", direction = "asc"), wall.query.value); assertEquals("asc", shown.way); assertTrue(told.size > times)
+        // How well a title matches has no other way round, and the search gives order and direction back.
+        val before = told.size; shown = after(wall) { search("KAZE") }; assertEquals("匹配度", shown.sortTitle); assertNull(shown.way); after(wall) { setDirection("asc") }; assertEquals("", wall.query.value.direction)
+        shown = after(wall) { search("") }; assertEquals(AnimeQuery(sort = "premiere", direction = "asc"), wall.query.value); assertEquals("asc", shown.way); assertEquals(before, told.size)
+        // The next wall of the library begins as this one was left; an order it does not have falls back, without the direction.
+        val next = wall(told.last()); shown = after(next) { show(index()) }; assertEquals(listOf("b", "c", "a"), shown.ids); assertEquals(AnimeWallLayout.LIST, next.layout.value)
+        shown = after(wall(WallChoice("rank", "desc"))) { show(index()) }; assertEquals("最近更新", shown.sortTitle); assertEquals("desc", shown.way)
+    }
     @Test fun `by first broadcast the wall is in quarters`() = runTest {
         val wall = wall(); var shown = after(wall) { show(index()) }; assertEquals(listOf<String?>(null), shown.sections.map { it.title })
         shown = after(wall) { setSort("premiere") }; assertEquals(listOf("2026 秋 · 1 部", "2025 秋 · 1 部", "2024 冬 · 1 部"), shown.sections.map { it.title }); assertEquals(listOf("a", "c", "b"), shown.ids); assertEquals(listOf(0, 1, 2, -1), listOf("a", "c", "b", "x").map(shown::indexOf))
@@ -138,7 +158,7 @@ class AnimeWallTest {
         shown = after(wall) { toggle("tag.科幻") }; assertEquals(listOf("a"), shown.ids)
     }
     @Test fun `tags go one at a time unless several are asked for`() = runTest {
-        val told = ArrayList<AnimeTagMode>(); val wall = wall(told = { told += it }); var shown = after(wall) { show(index(tagged)) }
+        val told = ArrayList<AnimeTagMode>(); val wall = wall(told = { told += AnimeTagMode.entries.first { mode -> mode.id == it.tags } }); var shown = after(wall) { show(index(tagged)) }
         fun tags() = shown.groups.first { it.id == "tag" }
         fun count(tag: String) = tags().options.first { it.id == "tag.$tag" }.count
         fun chosen() = wall.query.value.filters
@@ -159,7 +179,7 @@ class AnimeWallTest {
         after(wall) { setTagMode(AnimeTagMode.ONE) }; assertEquals(setOf("tag.日常"), chosen()); assertEquals(listOf(AnimeTagMode.ALL, AnimeTagMode.ANY, AnimeTagMode.ONE, AnimeTagMode.ALL, AnimeTagMode.ONE), told)
         // Clearing keeps the 选法; the library's next wall starts with the one it had.
         after(wall) { setTagMode(AnimeTagMode.ANY); clearFilters() }; assertEquals(AnimeQuery(tagMode = AnimeTagMode.ANY), wall.query.value)
-        val next = wall(AnimeTagMode.ANY); after(next) { show(index(tagged)) }; shown = after(next) { toggle("tag.科幻"); toggle("tag.治愈") }; assertEquals(setOf("a", "c"), shown.ids.toSet()); assertEquals(listOf("any"), tags().modes.on())
+        val next = wall(WallChoice(tags = "any")); after(next) { show(index(tagged)) }; shown = after(next) { toggle("tag.科幻"); toggle("tag.治愈") }; assertEquals(setOf("a", "c"), shown.ids.toSet()); assertEquals(listOf("any"), tags().modes.on())
     }
     @Test fun `the info bar stays on its card and a random one is picked among those shown`() = runTest {
         val asked = ArrayList<Int>(); val wall = wall(pick = { asked += it; it - 1 }); var shown = after(wall) { show(index()) }; val second = shown.cards[1]
@@ -180,7 +200,7 @@ class AnimeWallTest {
         after(wall) { show(index(works)) }; page = wall.schedule.value!!; assertEquals("片库里正在放送 1 部 · 我在追 1 部", page.summary); assertEquals(entry.id, wall.scheduleSelected.value?.id)
         after(wall) { closeSchedule(); show(index()) }; assertNull(wall.schedule.value)
         // A film library has none.
-        val films = AnimeWall("电影", AnimeLibraryKind.MOVIES, AnimeTagMode.ONE, backgroundScope, { null }, { null }, AnimeArranger.PLAIN, { _, _ -> null }, compute = StandardTestDispatcher(testScheduler))
+        val films = AnimeWall("电影", AnimeLibraryKind.MOVIES, WallChoice(), backgroundScope, { null }, { null }, AnimeArranger.PLAIN, { _, _ -> null }, compute = StandardTestDispatcher(testScheduler))
         val index = AnimeIndex(AnimeLibrary.of("m", "电影", "movies", AnimeLists(movies = listOf(AnimeRows().movie(json("Id" to "f", "Name" to "风之城", "RunTimeTicks" to 60_000_000_000, "ProductionYear" to 2020, "Genres" to listOf("动画"), "UserData" to json("Played" to false)))))), null, AnimeClock(now, zone))
         val shown = after(films) { show(index); openSchedule() }; assertNull(films.schedule.value); assertNull(shown.scheduleTitle); assertEquals(listOf("unseen", "added", "random"), shown.presets.map { it.id })
         shown.cards[0].let { assertEquals(listOf("100 分", "没看", "还没看", "2020 · 100 分钟"), listOf(it.columns.episodes, it.columns.status, it.info.watched, it.face.line)); assertEquals(listOf("类型"), it.info.links.map { line -> line.title }); assertEquals("Movie", it.item.text("Type")) }
@@ -210,7 +230,7 @@ class AnimeWallTest {
     /** The page over a real shelf, and an invented server. */
     @Test fun `the wall follows the shelf, and what is watched here is looked for`() = runTest {
         val world = TestWorld(this); val watched = MutableSharedFlow<Unit>(extraBufferCapacity = 4); var shelf = world.shelf(); world.emby.failing = { true }
-        val wall = AnimeWall("番剧", AnimeLibraryKind.SERIES, AnimeTagMode.ONE, backgroundScope, { shelf }, { null }, AnimeArranger.PLAIN, { _, _ -> null }, watched, compute = world.lane)
+        val wall = AnimeWall("番剧", AnimeLibraryKind.SERIES, WallChoice(), backgroundScope, { shelf }, { null }, AnimeArranger.PLAIN, { _, _ -> null }, watched, compute = world.lane)
         shelf.start(); runCurrent(); assertEquals(AnimeWallLoad.Failed("连不上服务器"), wall.load.value)
         world.emby.failing = { false }; wall.retry(); assertEquals(AnimeWallLoad.Loading, wall.load.value); runCurrent(); assertEquals(AnimeWallLoad.Ready, wall.load.value)
         fun card() = wall.arrangement.value.card("s1")

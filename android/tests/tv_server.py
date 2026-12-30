@@ -1,6 +1,6 @@
 """A made-up Emby server for the television client's tests, on loopback only.
 
-python tv_server.py --port 18900 --media <file.mkv> [--series 60] [--browse 10000] [--slow 0]
+python tv_server.py --port 18900 --media <file.mkv> [--series 60] [--browse 10000] [--recordings 1456] [--slow 0]
 The user is 河 with the password 1234 (also called he: adb types no Chinese). Reach it from an emulator with: adb reverse tcp:18900 tcp:18900
 GET /_log answers what was asked since the last /_log?clear=1; GET /_set?slow=2&fail=PlaybackInfo changes its behaviour; token=other ends the sign-ins.
 It also answers as a dandanplay service (/api/v2/...), for the setting danmaku.apiServer. Nothing here is a real work.
@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 parser = argparse.ArgumentParser(); parser.add_argument('--port', type=int, default=18900); parser.add_argument('--media', type=pathlib.Path, required=True)
 parser.add_argument('--many', type=pathlib.Path, help='the file of the film with nine subtitles, see fault_case')
 parser.add_argument('--browse', type=int, default=0, help='adds a library of this many films and one of folders')
+parser.add_argument('--recordings', type=int, default=0, help='adds a library of this many recordings: wide pictures, some of another shape, some without')
 parser.add_argument('--series', type=int, default=60); parser.add_argument('--slow', type=float, default=0); args = parser.parse_args()
 TICKS = 10_000_000
 LENGTH = 90 * TICKS
@@ -55,6 +56,14 @@ if args.browse:  # For the walls: a long library, and folders in folders with th
     # Something of every kind under one word that a test can type.
     folder('f1', 'f6', 'LIVE 合集', Type='BoxSet'); add('f6', video({'Id': 'l0', 'Type': 'Movie', 'Name': 'LIVE 剧场版', 'SortName': 'l0', 'ProductionYear': 2024, 'ImageTags': {'Primary': 'a'}})); add('f6', video({'Id': 'l1', 'Type': 'Video', 'Name': 'LIVE 片花', 'SortName': 'l1', 'ImageTags': {'Primary': 'a'}}))
     for n in range(90): add('f6', video({'Id': f'le{n}', 'Type': 'Episode', 'Name': f'LIVE 第{n + 1}夜', 'SortName': f'le{n:03d}', 'IndexNumber': n + 1, 'ParentIndexNumber': 1, 'SeriesId': 'a1', 'SeriesName': items['a1']['Name'], 'ImageTags': {'Primary': 'a'}}))
+if args.recordings:  # Home videos of every shape; GET /_set?bare=1 takes all their pictures away, as on a server that makes none. A folder of each year lies beside them.
+    VIEWS += [{'Id': 'lib6', 'Name': '直播回放', 'Type': 'CollectionFolder', 'CollectionType': 'homevideos'}]; TALKS = ['深夜闲聊', '唱歌会', '新年特别节目', '一起看星星', '联机合作通关', '生日会', '杂谈与来信', '做菜直播']
+    for year in range(2020, 2027): add('lib6', {'Id': f'ry{year}', 'Type': 'Folder', 'IsFolder': True, 'Name': f'{year} 年', 'SortName': f'{year}', 'DateCreated': date((2026 - year) * 365 + 1)})
+    for n in range(args.recordings):
+        day = TODAY - datetime.timedelta(days=n * 1.5); shape = 'none' if n % 7 == 3 else 'tall' if n % 23 == 5 else 'thumb' if n % 29 == 6 else 'wide'; seconds = 1800 + n * 7919 % 14000; name = f'{day:%Y%m%d} {TALKS[n % 8]}' + ('（含收益关闭后的加场与观众来信朗读完整版）' if n % 11 == 0 else '')
+        add(f'ry{day.year}' if day.year >= 2020 else 'ry2020', {**video({'Id': f'r{n}'}), 'Type': 'Video', 'Name': name, 'SortName': name, 'DateCreated': day.strftime('%Y-%m-%dT%H:%M:%S.0000000Z'), 'RunTimeTicks': seconds * TICKS, **({'ProductionYear': day.year, 'PremiereDate': day.strftime('%Y-%m-%dT00:00:00.0000000Z')} if n % 5 else {}), 'Genres': [['杂谈'], ['歌回', '音乐'], ['游戏']][n % 3] if n % 4 else [],
+            'ImageTags': {'none': {}, 'thumb': {'Thumb': 'a'}}.get(shape, {'Primary': 'a'}), 'BackdropImageTags': [], **({'PrimaryImageAspectRatio': .67 if shape == 'tall' else 1.7777} if shape in ('tall', 'wide') else {}),
+            'UserData': {'Played': n % 6 == 1, 'PlaybackPositionTicks': seconds * TICKS // 3 if n % 40 == 2 else 0, 'IsFavorite': n % 50 == 4, **({'LastPlayedDate': date(n / 9)} if n % 6 == 1 or n % 40 == 2 else {})}})
 def watch(id, played, part=0, days=0): items[id]['UserData'].update(Played=played, PlaybackPositionTicks=int(LENGTH * part), LastPlayedDate=date(days))
 for e in range(1, 5): watch(f'a1s1e{e}', True, 0, 6 - e)
 watch('a1s1e5', False, .4, 1); watch('a4s1e2', False, .7, 2); watch('m3', False, .3, 3); watch('m1', True, 0, 9)
@@ -78,7 +87,9 @@ def full(item):
     return item
 def brief(item, fields):
     item = full(item); drop = {'MediaSources', 'Chapters', 'People', 'Overview', 'Genres', 'Studios'} - set(fields.split(','))
+    if state.get('bare') == '1' and item['Id'][0] == 'r': item = dict(item, ImageTags={})
     return {k: v for k, v in item.items() if k not in drop}
+FILTERS = {'IsUnplayed': lambda x: not full(x)['UserData']['Played'], 'IsPlayed': lambda x: full(x)['UserData']['Played'], 'IsResumable': lambda x: x['UserData']['PlaybackPositionTicks'] > 0, 'IsFavorite': lambda x: x['UserData']['IsFavorite']}
 def select(q):
     get = lambda name, other='': q.get(name, other)
     if get('Ids'): pool = [items[x] for x in get('Ids').split(',') if x in items]
@@ -89,7 +100,10 @@ def select(q):
     if get('MinDateLastSaved'): pool = [x for x in pool if x.get('DateLastSaved', x.get('DateCreated', '')) >= get('MinDateLastSaved')]
     if get('IsPlayed'): pool = [x for x in pool if full(x)['UserData']['Played'] == (get('IsPlayed') == 'true')]
     if get('SearchTerm'): pool = [x for x in pool if x['Name'].startswith(get('SearchTerm'))]  # As Emby: from the start of the name.
-    keys = {'SortName': lambda x: x.get('SortName', x['Name']), 'DateCreated': lambda x: x.get('DateCreated', ''), 'PremiereDate': lambda x: x.get('PremiereDate', ''), 'CommunityRating': lambda x: x.get('CommunityRating', 0), 'DatePlayed': lambda x: x['UserData'].get('LastPlayedDate', '')}
+    for name in filter(None, get('Filters').split(',')): pool = [x for x in pool if FILTERS[name](x)]
+    if get('Years'): pool = [x for x in pool if str(x.get('ProductionYear')) in get('Years').split(',')]
+    if get('Genres'): pool = [x for x in pool if set(x.get('Genres', [])) & set(get('Genres').split('|'))]
+    keys = {'SortName': lambda x: x.get('SortName', x['Name']), 'DateCreated': lambda x: x.get('DateCreated', ''), 'PremiereDate': lambda x: x.get('PremiereDate', ''), 'CommunityRating': lambda x: x.get('CommunityRating', 0), 'DatePlayed': lambda x: x['UserData'].get('LastPlayedDate', ''), 'Runtime': lambda x: x.get('RunTimeTicks', 0)}
     sort = get('SortBy').split(',')[0]
     if sort in keys: pool = sorted(pool, key=keys[sort], reverse=get('SortOrder') == 'Descending')
     return pool
@@ -102,7 +116,7 @@ def picture(id, kind, width):
     key = (id, kind, width)
     if key in pictures: return pictures[key]
     hue = int(hashlib.md5(id.encode()).hexdigest()[:4], 16) % 360; w = min(width, 1280 if kind == 'Backdrop' else 480)
-    h = int(w * (9 / 16 if kind in ('Backdrop', 'Thumb') or items.get(id, {}).get('Type') == 'Episode' else 1.5)) if kind != 'Logo' else w // 3
+    h = int(w * (9 / 16 if kind in ('Backdrop', 'Thumb') or items.get(id, {}).get('Type') == 'Episode' else 1 / items.get(id, {}).get('PrimaryImageAspectRatio', 1 / 1.5))) if kind != 'Logo' else w // 3
     image = Image.new('RGBA' if kind == 'Logo' else 'RGB', (w, h), (0, 0, 0, 0) if kind == 'Logo' else None); draw = ImageDraw.Draw(image)
     if kind != 'Logo':
         top, bottom = (Image.new('HSV', (1, 1), (int((hue + d) % 360 * 255 / 360), 150, v)).convert('RGB').getpixel((0, 0)) for d, v in ((0, 190), (50, 60)))
@@ -409,6 +423,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     for x in [target, *(items[i] for i in below(target['Id']))]: x['UserData'].update(Played=on, PlaybackPositionTicks=0)
                 return self.send(full(target)['UserData'])
+        if path in ('Genres', 'Years'):
+            pool = select({k: v for k, v in q.items() if k != 'SortBy'}); names = {g for x in pool for g in x.get('Genres', [])} if path == 'Genres' else {str(x['ProductionYear']) for x in pool if x.get('ProductionYear')}
+            return self.send(page([{'Id': 'g' + n, 'Type': path[:-1], 'Name': n, 'UserData': {}} for n in sorted(names)], q))
         if parts[0] == 'Shows' and parts[1] == 'NextUp':
             eps = [items[x] for x in below(q['SeriesId']) if items[x]['Type'] == 'Episode']; last = max((i for i, e in enumerate(eps) if e['UserData']['Played']), default=None)
             return self.send(page([] if last is None else eps[last + 1:last + 2], q))

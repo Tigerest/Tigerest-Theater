@@ -60,7 +60,7 @@ internal class AnimeScheduleScreen(host: Host, private val wall: AnimeWall) : Sc
             addView(info, linear(MATCH, dp(InfoBar.HEIGHT)).apply { setMargins(dp(Look.EDGE_X), dp(6), dp(Look.EDGE_X), 0) })
         }
         parts = Parts(context).apply {
-            addView(bar, frame(MATCH, dp(34)).apply { setMargins(dp(Look.EDGE_X), dp(Look.EDGE_Y), dp(Look.EDGE_X), 0) }); addView(body, frame().apply { setMargins(0, dp(62), 0, dp(Look.EDGE_Y)) })
+            addBar(bar); addView(body, frame().apply { setMargins(0, dp(62), 0, dp(Look.EDGE_Y)) })
             beyond = ::beyond; entry = ::content
         }
         title.text = wall.arrangement.value.scheduleTitle; info.show(null as AnimeScheduleEntry?)
