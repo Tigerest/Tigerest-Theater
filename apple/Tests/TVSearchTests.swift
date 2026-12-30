@@ -61,6 +61,30 @@ import XCTest
         XCTAssertEqual(kept, ["new", "old"])
     }
 
+    func testTheTextThatIsInTheFieldAgainKeepsItsRows() async throws {
+        let server = Server(), search = make(server)
+        await server.give("a", [item("a", "Movie")]); await server.give("ab", [item("ab", "Movie")]); await server.give(episodes: [item("e", "Episode")])
+        search.text = "a"; search.submit()
+        try await until { search.rows.count == 2 && !search.asking }
+        await server.hold("ab", true)
+        search.text = "ab"
+        try await until { await server.asks.contains { $0.term == "ab" } }
+        search.text = "a"
+        XCTAssertFalse(search.asking)
+        await server.hold("ab", false)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(search.term, "a")
+        XCTAssertEqual(search.rows.first?.items.first?["Id"].string, "a")
+        // What was not all there yet is asked for again.
+        await server.holdEpisodes(true); await server.give("c", [item("c", "Movie")])
+        search.text = "c"; search.submit()
+        try await until { search.term == "c" && search.asking }
+        search.text = "cd"; search.text = "c"; search.submit()
+        await server.holdEpisodes(false)
+        try await until { search.rows.map(\.kind) == [.movie, .episode] && !search.asking }
+        XCTAssertEqual(search.term, "c")
+    }
+
     func testSlowEpisodesComeAfterTheWorksAndAFailureCanBeTriedAgain() async throws {
         let server = Server(), search = make(server)
         await server.give("a", [item("f", "Movie")]); await server.give(episodes: [item("e", "Episode")]); await server.holdEpisodes(true)
