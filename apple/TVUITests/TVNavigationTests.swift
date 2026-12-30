@@ -264,7 +264,7 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertEqual(sign.label, "正在加载")
         XCTAssertFalse(app.buttons["tv.player.pause"].exists, "Nothing but the sign stands on the black")
         capture("start-black")
-        expect("After some seconds it says what it waits for", timeout: 6) { sign.label.contains("正在等服务器回应") }
+        expect("After some seconds it says what it waits for", timeout: 6) { sign.label.contains("服务器还没有回应") }
         capture("start-black-note")
         XCUIRemote.shared.press(.menu)
         expect("The page comes back") { !sign.exists && app.buttons["tv.play"].hasFocus }

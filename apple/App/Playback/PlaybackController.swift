@@ -76,7 +76,7 @@ import AppleCore
     @Published private(set) var curtain = StartCurtain()
     /// What is waited for, in words. While a film starts there is always something.
     @Published private(set) var waiting: PlaybackWait.Words?
-    private var wait = PlaybackWait(leave: "点左上角的按钮退出"), speed = TransferSpeed()
+    private var wait = PlaybackWait(leave: .phone), speed = TransferSpeed()
     private var waitTimer: Timer?
     /// The page asks the server about a film: it says so before it calls `load`. Or it does not know of one yet
     /// (`announced` is false): the episode before has ended, and another was chosen or follows by itself.

@@ -236,8 +236,8 @@ struct PlayerView: View {
                             Button { player.adjacent(1) } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("下一集")
                                 .disabled(player.adjacentID(1) == nil)
                         }.font(.title2)
-                            .overlay(alignment: .bottom) {
-                                if let waiting { PlayerLoadingLine(words: waiting, tint: Color(accentHex: player.accent.accent)).offset(y: 40) }
+                            .overlay(alignment: .top) {
+                                if let waiting { PlayerLoadingLine(words: waiting, tint: Color(accentHex: player.accent.accent)).offset(y: 52) }
                             }
                         Spacer()
                         Slider(value: Binding(get: { seeking ? scrub : player.duration > 0 ? player.position : 0 }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })

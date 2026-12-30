@@ -78,24 +78,30 @@ struct WaitingSign: View {
     let words: PlaybackWait.Words?
     let black: Bool, still: Bool
     #if os(tvOS)
-    private static let ring: CGFloat = 54, line = Font.system(size: 26), small = Font.system(size: 24), width: CGFloat = 900
+    private static let ring: CGFloat = 54, line = Font.system(size: 28), small = Font.system(size: 24), dim = Font.system(size: 21), width: CGFloat = 900
     #else
-    private static let ring: CGFloat = 30, line = Font.system(size: 15), small = Font.system(size: 14), width: CGFloat = 320
+    private static let ring: CGFloat = 30, line = Font.system(size: 16), small = Font.system(size: 14), dim = Font.system(size: 12), width: CGFloat = 320
     #endif
     var body: some View {
         ZStack {
             if let words {
                 VStack(spacing: Self.ring * 0.4) {
                     DotSpinner(size: Self.ring, still: still)
-                    Text(words.text).font(Self.line).monospacedDigit().foregroundStyle(.white.opacity(0.86))
-                    if let note = words.note {
-                        Text(note).font(Self.small).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center).frame(maxWidth: Self.width)
+                    VStack(spacing: Self.ring * 0.16) {
+                        Text(words.text).font(Self.line).monospacedDigit().foregroundStyle(.white.opacity(0.86)).multilineTextAlignment(.center)
+                        // On the black each line has its place from the start: nothing moves when it comes.
+                        if black || words.speed != nil { Text(words.speed ?? " ").font(Self.dim).monospacedDigit().foregroundStyle(.white.opacity(0.45)) }
+                    }
+                    if black || words.note != nil {
+                        Text(words.note ?? " ").font(Self.small).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center)
+                            .lineLimit(2, reservesSpace: black)
                     }
                 }
+                .frame(maxWidth: Self.width).fixedSize(horizontal: !black, vertical: true)
                 .padding(Self.ring * 0.7)
                 .background(.black.opacity(black ? 0 : 0.6), in: RoundedRectangle(cornerRadius: Self.ring * 0.4))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([words.text, words.note].compactMap { $0 }.joined(separator: "，"))
+                .accessibilityLabel(words.spoken)
                 .accessibilityIdentifier("player.waiting")
                 .transition(.opacity)
             }

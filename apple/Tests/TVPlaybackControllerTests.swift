@@ -102,22 +102,23 @@ import AppleCore
         let id = player.expect {}
         XCTAssertTrue(player.curtain.black, "Black falls before the server has answered")
         XCTAssertFalse(player.active)
-        XCTAssertEqual(player.waiting?.text, "正在加载")
+        let line = player.waiting?.text
+        XCTAssertEqual(player.waiting?.label, "正在加载")
         player.tick(now: begin + 5)
-        XCTAssertEqual(player.waiting?.note, "正在等服务器回应")
+        XCTAssertEqual(player.waiting?.note, "服务器还没有回应，妹抖酱再去敲敲门~")
         let engine = try playEpisode(player, from: 754)
         player.endExpecting(id)
         XCTAssertTrue(player.curtain.black, "The film has begun: what was expected has nothing to end any more")
         engine.properties["cache-speed"] = .number(12_340_000)
         player.tick(now: begin + 10); player.tick(now: begin + 11.2)
-        XCTAssertEqual(player.waiting, .init(text: "12.3 MB/s", note: "正在等服务器送来影片的开头"))
+        XCTAssertEqual(player.waiting, .init(text: line ?? "", label: "正在加载", speed: "12.3 MB/s", note: "影片来啦，让妹抖酱先帮你瞅一眼~", turn: 0), "The line stays, the speed has its own")
         engine.properties["time-pos"] = .string("0"); engine.properties["track-list"] = .array([.object(["type": .string("video"), "id": .number(1)])])
         engine.pendingEvents = [.loaded]; player.tick(now: begin + 12)
-        XCTAssertEqual(player.waiting?.note, "正在跳到上次看到的 12:34")
+        XCTAssertEqual(player.waiting?.note, "正在翻回 12:34，妹抖酱偷偷夹了书签~")
         engine.properties["time-pos"] = .string("754"); player.tick(now: begin + 13)
-        XCTAssertEqual(player.waiting?.note, "影片已经打开，正在等服务器送来画面的数据", "Without data it is not the decoder")
+        XCTAssertEqual(player.waiting?.note, "影片打开了，画面还在路上，妹抖酱去接~", "Without data it is not the decoder")
         engine.properties["demuxer-cache-duration"] = .number(8); player.tick(now: begin + 14)
-        XCTAssertEqual(player.waiting?.note, "影片已经打开，正在等第一个画面")
+        XCTAssertEqual(player.waiting?.note, "影片打开了，妹抖酱先偷看第一眼~")
         XCTAssertTrue(player.curtain.black)
         engine.pendingEvents = [.restarted]; player.tick(now: begin + 15)
         XCTAssertEqual(player.curtain.stage, .film)
@@ -278,10 +279,11 @@ import AppleCore
     func testTheNextStartWaitsAnew() async throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         let first = player.expect {}, begin = ProcessInfo.processInfo.systemUptime
+        let line = player.waiting?.text
         player.endExpecting(first)
         try await Task.sleep(for: .milliseconds(600))
         let second = player.expect {}
-        XCTAssertEqual(player.waiting, .init(text: "正在加载"))
+        XCTAssertEqual(player.waiting?.label, "正在加载"); XCTAssertNotEqual(player.waiting?.text, line, "Every start has the next line")
         player.tick(now: begin + 4.2)
         XCTAssertNil(player.waiting?.note, "This one has waited for less than four seconds")
         player.tick(now: begin + 5)
@@ -312,20 +314,20 @@ import AppleCore
         engine.properties["time-pos"] = .string("9"); engine.pendingEvents = [.loaded, .restarted]; player.tick(now: 10)
         engine.properties["paused-for-cache"] = .bool(true); engine.properties["cache-buffering-state"] = .number(30)
         player.tick(now: 10.2); XCTAssertNil(player.waiting, "A moment is nothing to speak of")
-        player.tick(now: 10.8); XCTAssertEqual(player.waiting?.text, "正在缓冲… 30%")
-        player.tick(now: 15); XCTAssertEqual(player.waiting?.note, "影片的数据来得比播放慢")
+        player.tick(now: 10.8); XCTAssertEqual(player.waiting?.text, "正在缓冲 30%，妹抖酱在想办法~")
+        player.tick(now: 15); XCTAssertEqual(player.waiting?.note, "影片送得有点慢，妹抖酱在后面悄悄推~")
         engine.properties["paused-for-cache"] = .bool(false); engine.properties["time-pos"] = .string("9.2"); player.tick(now: 15.2)
         XCTAssertNil(player.waiting)
         // The picture stands still and the player says nothing of it.
-        player.tick(now: 16.8); player.tick(now: 17.4); XCTAssertEqual(player.waiting?.text, "正在缓冲…")
+        player.tick(now: 16.8); player.tick(now: 17.4); XCTAssertEqual(player.waiting?.text, "正在缓冲，妹抖酱在想办法~")
         engine.properties["pause"] = .bool(true); player.tick(now: 17.6); XCTAssertNil(player.waiting)
         engine.properties["pause"] = .bool(false); engine.properties["seeking"] = .bool(true)
-        player.tick(now: 18); player.tick(now: 18.6); XCTAssertEqual(player.waiting?.text, "正在跳转…")
+        player.tick(now: 18); player.tick(now: 18.6); XCTAssertEqual(player.waiting?.text, "正在跳过去，抓稳啦~")
         XCTAssertEqual(player.curtain.stage, .film)
         // A jump in a pause is one as well.
         engine.properties["seeking"] = .bool(false); engine.properties["time-pos"] = .string("20"); player.tick(now: 19)
         engine.properties["pause"] = .bool(true); player.tick(now: 19.2); XCTAssertNil(player.waiting)
-        engine.properties["seeking"] = .bool(true); player.tick(now: 20); player.tick(now: 20.6); XCTAssertEqual(player.waiting?.text, "正在跳转…")
+        engine.properties["seeking"] = .bool(true); player.tick(now: 20); player.tick(now: 20.6); XCTAssertEqual(player.waiting?.text, "正在跳过去，抓稳啦~")
     }
 
     func testWhatStillComesOfOneFilmIsNotTheSpeedOfTheNext() throws {
@@ -334,7 +336,7 @@ import AppleCore
         engine.properties["cache-speed"] = .number(12_300_000)
         engine.properties["time-pos"] = .string("9"); engine.pendingEvents = [.loaded, .restarted]; player.tick()
         let next = player.expect {}, begin = ProcessInfo.processInfo.systemUptime
-        for seconds in [0.2, 1.4, 2.8] { player.tick(now: begin + seconds); XCTAssertEqual(player.waiting?.text, "正在加载") }
+        for seconds in [0.2, 1.4, 2.8] { player.tick(now: begin + seconds); XCTAssertEqual(player.waiting?.label, "正在加载"); XCTAssertNil(player.waiting?.speed) }
         player.endExpecting(next)
     }
 
@@ -348,7 +350,7 @@ import AppleCore
         let engine = try XCTUnwrap(player.engine), begin = ProcessInfo.processInfo.systemUptime
         engine.properties["time-pos"] = .string("1"); engine.pendingEvents = [.loaded, .restarted]; player.tick(now: begin)
         XCTAssertEqual(player.curtain.stage, .film, "The film does not wait for it")
-        for (after, said) in [(0.2, nil), (1.0, nil), (2.4, "正在载入字幕…"), (9, "正在载入字幕…")] as [(Double, String?)] {
+        for (after, said) in [(0.2, nil), (1.0, nil), (2.4, "妹抖酱正在翻找字幕~"), (9, "妹抖酱正在翻找字幕~")] as [(Double, String?)] {
             engine.properties["time-pos"] = .string(String(1 + after)); player.tick(now: begin + after)
             XCTAssertEqual(player.message, said, "after \(after)")
         }

@@ -1,0 +1,56 @@
+{
+  "about": "What the player says while it waits, on every client: 妹抖酱's voice after the owner's own examples (2026-12-31): cute, with a small sly idea of her own, never bratty: she does not tease, hurry, scold or look down on the viewer. He is 你, never 主人. Each client's own test compares its texts with this file. {place} is a time such as 12:34, {percent} a number, {leave} the client's own way out.",
+  "opening": [
+    "妹抖酱正在全力烧烤~",
+    "影片马上出炉，妹抖酱先闻一下~",
+    "妹抖酱去搬影片啦，稍等一小下~",
+    "妹抖酱准备拉幕啦，偷偷数到三~",
+    "妹抖酱端着影片一路小跑~",
+    "妹抖酱偷尝了一颗爆米花，马上开演~"
+  ],
+  "openingLabel": "正在加载",
+  "soon": {
+    "asked": "服务器还没有回应，妹抖酱再去敲敲门~",
+    "server": "妹抖酱正在哄服务器交出影片~",
+    "reading": "影片来啦，让妹抖酱先帮你瞅一眼~",
+    "place": "正在翻回 {place}，妹抖酱偷偷夹了书签~",
+    "placeUnknown": "正在翻回上次的地方，妹抖酱偷偷夹了书签~",
+    "picture": "影片打开了，妹抖酱先偷看第一眼~",
+    "pictureDry": "影片打开了，画面还在路上，妹抖酱去接~",
+    "subtitle": "妹抖酱正在摆字幕，摆得整整齐齐~",
+    "audio": "妹抖酱正在试音，先偷听一小段~",
+    "display": "妹抖酱正在给显示器换挡，黑一下别担心~",
+    "jump": "妹抖酱正在翻这一段，保证不剧透~",
+    "data": "影片送得有点慢，妹抖酱在后面悄悄推~"
+  },
+  "leave": "等不及的话，{leave}",
+  "leaveWays": {
+    "desktop": "按 Esc 或返回就能开溜",
+    "desktopVideo": "按 Esc 就能开溜",
+    "television": "按返回键就能开溜",
+    "phone": "返回就能开溜"
+  },
+  "moving": {
+    "jump": "正在跳过去，抓稳啦~",
+    "data": "正在缓冲，妹抖酱在想办法~",
+    "dataPercent": "正在缓冲 {percent}%，妹抖酱在想办法~",
+    "next": "下一集马上端来，妹抖酱早有准备~",
+    "subtitleLoading": "妹抖酱正在翻找字幕~"
+  },
+  "long": {
+    "server": "服务器很久没有回应，妹抖酱也没辙了。可以再等等，或者{leave}",
+    "file": "影片送得很慢，请检查一下网络和服务器。可以再等等，或者{leave}",
+    "place": "这个位置的数据来得很慢，请检查一下网络和服务器",
+    "picture": "第一个画面还没有出来，这台设备解码这部影片可能很吃力",
+    "pictureDry": "画面的数据来得很慢，请检查一下网络和服务器",
+    "data": "数据来得很慢，请检查一下网络和服务器"
+  },
+  "longLeaveWays": {
+    "television": "按返回键退出",
+    "phone": "返回后重试"
+  },
+  "interpolation": {
+    "compiling": "妹抖酱正在给补帧引擎生火~",
+    "loading": "妹抖酱正在把补帧引擎推出来~"
+  }
+}

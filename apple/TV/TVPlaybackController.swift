@@ -240,7 +240,7 @@ import AppleCore
             if let subtitleError { say(subtitleError) }
         }
     }
-    private static let subtitleComing = "正在载入字幕…"
+    private static let subtitleComing = PlaybackWait.subtitleLoading
 
     func play(_ playback: EmbyPlayback, client: EmbyClient, session: EmbySession? = nil) throws {
         // The film that was expected is here; one that ran before ends now. The
