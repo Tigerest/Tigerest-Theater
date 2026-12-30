@@ -2657,6 +2657,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
       m_nativeVideoReady = false;
 #ifdef Q_OS_WIN
+      // Its positions before and after a seek say nothing of the picture's speed, and a quick one is over before the timer looks.
+      m_vfgLag.reset();
       if(m_windowsRifePlayback)m_windowsRifePlayback->onSeek();
 #else
       if(m_rife)m_rife->onSeek();

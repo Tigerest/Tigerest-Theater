@@ -138,10 +138,10 @@ public:
     // Positions in seconds; audio is NaN where there is none.
     // True once the picture was clearly behind for some time and did not catch up.
     bool update(int64_t now,double position,double audio,double speed=1.){
-        if(!std::isfinite(position)||!(speed>0)||(start>=0&&(now<start||std::isfinite(audio)!=heard)))reset();
+        if(!std::isfinite(position)||!(speed>0)||(start>=0&&(now<start||std::isfinite(audio)!=heard||speed!=rate)))reset();
         if(!std::isfinite(position)||!(speed>0))return false;
         if(start<0){
-            start=windowStart=now;windowPosition=position;heard=std::isfinite(audio);
+            start=windowStart=now;windowPosition=position;heard=std::isfinite(audio);rate=speed;
             // Files exist whose two streams are apart.
             least=heard?audio-position:0;
         }
@@ -170,7 +170,7 @@ private:
         return false;
     }
     int64_t start=-1,windowStart=-1,behindSince=-1,farSince=-1;
-    double least=0,behind=0,windowPosition=0,windowBehind=0,behindFirst=0,farFirst=0;
+    double least=0,behind=0,windowPosition=0,windowBehind=0,behindFirst=0,farFirst=0,rate=1;
     bool heard=false;
 };
 struct GuardParameters {

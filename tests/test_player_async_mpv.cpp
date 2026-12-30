@@ -592,6 +592,28 @@ private slots:
 #endif
   }
 
+  // A seek is over between two looks of the timer. In a film without sound the
+  // clock then says that the picture is as far behind as the seek went back.
+  void aQuickSeekIsNoLag()
+  {
+#ifdef Q_OS_WIN
+    Mpv mpv;
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    mpv.player.m_proVfgMode = 2;
+    for (int i = 0; i < 2; ++i)
+    {
+      QTest::qWait(6600);
+      mpv.controller->command(QStringList{"seek", "0", "absolute+exact"});
+      QTest::qWait(1700);
+      QCOMPARE(mpv.player.m_proVfgMode, 2);
+    }
+    mpv.player.m_proVfgMode = -1;
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
+#endif
+  }
+
   // A load that fails at once can put START_FILE and END_FILE in one event
   // batch, so the state goes from error to error. Report: a cached DNS failure
   // 1 ms after the start; the retry sat on the spinner until the startup

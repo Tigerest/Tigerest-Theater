@@ -77,6 +77,15 @@ int main() {
     assert(lag(clock,silent,600)==-1&&lag([](double t){return t*2;},silent,600,2.)==-1);
     assert(lag([](double t){return t*.5;},silent,60)>0&&lag(clock,silent,60,2.)>0);
     assert(lag([](double t){return t<20?t:t-1;},silent,600)==-1);
+    // The speed is changed, with and without sound: what was due before that is not measured with the new one.
+    for(const bool sound:{false,true})for(int64_t at=20000;at<21500;at+=250){
+        rife::LagGuard guard;double position=0;
+        for(int64_t now=0;now<60000;now+=250){
+            const double speed=now>at?4.:1.;
+            position+=now?.25*speed:0;
+            assert(!guard.update(now,position,sound?position:double(NAN),speed));
+        }
+    }
     // A pause or a seek begins anew.
     {rife::LagGuard guard;int fired=0;for(int64_t now=0;now<60000;now+=250){if(now%5000==0)guard.reset();fired+=guard.update(now,now/4000.,now/1000.);}assert(!fired);}
     rife::PerformanceGuard guard;
