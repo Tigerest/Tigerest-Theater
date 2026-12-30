@@ -16,6 +16,28 @@ class PlaybackLoadingTest {
         assertFalse(state.loading)
     }
 
+    @Test fun theBeginningOfAFilmThatGoesOnElsewhereIsNotItsFirstPicture() {
+        val state = PlaybackState()
+        val generation = state.begin("video")
+        state.startJump(generation, true)
+        assertFalse("the picture of the file's beginning", state.ready(generation)); assertTrue(state.opening)
+        state.startJump(generation, false)
+        assertTrue(state.ready(generation)); assertFalse(state.opening)
+        // Another film starts without what the last one left.
+        state.startJump(generation, true); val next = state.begin("next")
+        assertFalse(state.ready(generation)); assertTrue(state.opening); assertTrue(state.ready(next)); assertFalse(state.opening)
+    }
+
+    @Test fun aRefusedJumpEndsTheWaitAndASlowOneDoesNot() {
+        val state = PlaybackState(); var generation = state.begin("a stream that cannot jump"); state.startJump(generation, true); state.ready(generation)
+        assertTrue("nothing has begun for a while", state.startRefused()); assertFalse(state.opening); assertFalse("only once", state.startRefused())
+        generation = state.begin("a slow server"); state.startJump(generation, true); assertFalse(state.ready(generation))
+        // The jump has begun after all; its picture is still on the way when the time is up.
+        state.startJump(generation, false); assertFalse("the picture of the beginning is still not the one", state.startRefused()); assertTrue(state.opening)
+        assertTrue(state.ready(generation)); assertFalse(state.opening)
+        state.startJump(generation, true); state.end(generation); assertFalse("it was stopped meanwhile", state.startRefused())
+    }
+
     @Test fun realBufferingShowsAfterReadyButUserPauseHidesIt() {
         val state = PlaybackState()
         val generation = state.begin("video")
@@ -55,21 +77,6 @@ class PlaybackLoadingTest {
         state.buffering(generation, true)
         state.ready(generation)
         assertFalse(state.loading)
-    }
-
-    @Test fun aVideoWaitingForItsSubtitleShowsLoadingUntilTheHoldEnds() {
-        val state = PlaybackState()
-        val generation = state.begin("video")
-        state.ready(generation); state.hold(generation, true)
-        assertTrue(state.held); assertTrue(state.loading)
-        state.update(generation, 0.0, true, 1.0)
-        assertTrue("paused by the hold, not by the viewer", state.loading)
-        state.hold(generation - 1, false); assertTrue("another item's hold ends nothing", state.held)
-        state.hold(generation, false); assertFalse(state.loading)
-        state.hold(generation, true)
-        val next = state.begin("next"); assertFalse("a new item starts without a hold", state.held)
-        state.ready(next); assertFalse(state.loading)
-        state.hold(next, true); assertTrue(state.end(next)); assertFalse(state.held)
     }
 
     @Test fun replacingVideoRejectsOldReadinessAndCacheEvents() {

@@ -112,5 +112,3 @@ fun Context.workGrid(columns: Int, gap: Number = 18): VerticalGridView = Vertica
     setPadding(dp(Look.EDGE_X), dp(14), dp(Look.EDGE_X), dp(Look.EDGE_Y)); (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false; itemAnimator = null
     windowAlignment = VerticalGridView.WINDOW_ALIGN_BOTH_EDGE; windowAlignmentOffsetPercent = 45f
 }
-/** The width in pixels of a card when [columns] fill the page. */
-fun Context.gridCardWidth(columns: Int, gap: Number = 18, outer: Int = resources.displayMetrics.widthPixels - 2 * dp(Look.EDGE_X)): Int = (outer - (columns - 1) * dp(gap)) / columns

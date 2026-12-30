@@ -37,7 +37,7 @@
 
 ## 等待小人（wait/）
 
-2026-12-31 加入，3.5.1 起用。按下播放后画面变黑，第一帧出来以前，妹抖酱站在正中间忙活，替掉原来的转圈。六个动作各两张（a、b），共 12 张，448 × 448，透明底，脚底都在画布从上往下 97.5% 处，左右居中。顺序和 `tests/fixtures/wait-words.json` 里 `opening` 的六句话一一对应。
+2026-12-31 加入，3.5.1 起用。按下播放后画面变黑，第一帧出来以前，妹抖酱站在正中间忙活，替掉原来的转圈。六个动作各两张（a、b），共 12 张，448 × 448，透明底，脚底都在画布从上往下 97.5% 处，左右居中。顺序和 `tests/fixtures/wait-words.json` 里 `opening` 的六句话一一对应。Android 手机和 Android TV 用的是由这 12 张做成的六个动图（`android/app/src/main/res/raw/wait_*.webp`）；这里的图改了，要重新运行 `python android/tools/wait_figures.py`。
 
 | 动作 | 画的是什么（a、b） |
 | --- | --- |

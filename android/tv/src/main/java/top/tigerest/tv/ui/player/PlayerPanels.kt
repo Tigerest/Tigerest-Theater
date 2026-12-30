@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 class PlayerPanels(
     private val panel: SidePanel, private val driver: PlayerDriver, private val engine: MpvEngine, private val server: PlaybackApi, private val settings: SettingsStore,
     private val danmaku: DanmakuRepository, private val display: DisplayMatch, private val scope: CoroutineScope, private val say: (String) -> Unit,
+    private val report: () -> PanelPage,
 ) {
     /** What the picture is and becomes, by the player's word; for 信息. */
     var range = ""
@@ -31,7 +32,7 @@ class PlayerPanels(
 
     fun page(control: Control): PanelPage? = when (control) {
         Control.EPISODES -> episodes(); Control.SUBTITLES -> subtitles(); Control.AUDIO -> audio(); Control.DANMAKU -> danmaku(); Control.SPEED -> speed()
-        Control.CHAPTERS -> chapters(); Control.PICTURE -> picture(); Control.INFO -> info(); Control.PLAY, Control.PREVIOUS, Control.NEXT -> null
+        Control.CHAPTERS -> chapters(); Control.PICTURE -> picture(); Control.INFO -> info(); Control.REPORT -> report(); Control.PLAY, Control.PREVIOUS, Control.NEXT -> null
     }
 
     // Settings with a list of values, as the settings page names them
@@ -51,10 +52,10 @@ class PlayerPanels(
 
     private fun subtitles() = PanelPage("字幕") {
         val film = film ?: return@PanelPage waiting
-        val now = engine.stream(true) ?: -1; val tracks = film.playback.subtitles; val file = if (tracks.isEmpty()) Tracks.ofFile(engine.tracks(), "sub") else emptyList()
+        val tracks = film.playback.subtitles; val loading = if (engine.subtitleLoading) engine.stream(true) else null; val shown = if (tracks.isEmpty() || loading != null) -1 else engine.subtitleShown; val file = if (tracks.isEmpty()) Tracks.ofFile(engine.tracks(), "sub") else emptyList()
         buildList {
-            if (tracks.isNotEmpty() || file.isNotEmpty()) add(Row("off", "关闭字幕", mark = if (tracks.isEmpty()) file.none { it.selected } else now < 0) { if (tracks.isEmpty()) engine.fileTrack("sub", 0) else driver.subtitle(null); panel.refresh() })
-            tracks.forEach { track -> add(Row("s${track.index}", track.title, Tracks.note(track), mark = track.index == now) { driver.subtitle(track); panel.refresh() }) }
+            if (tracks.isNotEmpty() || file.isNotEmpty()) add(Row("off", "关闭字幕", mark = if (tracks.isEmpty()) file.none { it.selected } else shown < 0 && loading == null) { if (tracks.isEmpty()) engine.fileTrack("sub", 0) else driver.subtitle(null); panel.refresh() })
+            tracks.forEach { track -> add(Row("s${track.index}", track.title, if (track.index == loading) "正在载入字幕…" else Tracks.note(track), mark = track.index == shown) { driver.subtitle(track); panel.refresh() }) }
             file.forEach { track -> add(Row("f${track.id}", track.title, track.note.ifEmpty { null }, mark = track.selected) { engine.fileTrack("sub", track.id); panel.refresh() }) }
             if (isEmpty()) add(Row("none", "此视频未发现可用字幕。", kind = Row.Kind.TEXT))
             add(Row("adjust", "调整", kind = Row.Kind.HEAD))

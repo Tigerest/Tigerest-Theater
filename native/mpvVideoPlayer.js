@@ -156,7 +156,8 @@
     // The start of a film on the desktop. From the click to the first picture the screen is black and says how far it
     // is (PlayerComponent::expectPlayback), and the viewer can go back at every moment: also while only the page's
     // playback manager knows of the film, which cannot be told to let it be. So it is remembered here until play() comes.
-    // The players of the phone and the iPad start in black as well and do all of it themselves: they have no expectPlayback.
+    // The players of the phone and the iPad start in black as well and do most of it themselves: the phone's only hears
+    // that a film comes, and the iPad's not even that (it has no expectPlayback).
     const start = window.TigerestStart = (() => {
         const DIALOG = '.dialogContainer,dialog,.MuiModal-root,[role="dialog"],[role="alertdialog"]';
         let film = {}, left = null, heard = null, watch = null;
@@ -203,7 +204,8 @@
             watch = null;
             // It came to nothing after the viewer had left it. What is played next is not that one.
             if (!coming && left === film) { left = null; film = {}; }
-            hideRing(coming);
+            // Only the desktop says when its black is over.
+            hideRing(coming && !!player.startBlackChanged);
             player.expectPlayback(coming, coming && follows(item));
             // A question or an error of the page about the film has to be seen. Once mpv has it, this ends nothing.
             if (coming && typeof MutationObserver === 'function' && document.body) {

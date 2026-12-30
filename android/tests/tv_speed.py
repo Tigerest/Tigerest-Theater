@@ -1,7 +1,7 @@
 """How much processor time a page of the television client costs, and what that means for four Cortex-A53.
 
 python tv_speed.py <serial> <server url> [--ratio 16]
-Needs the "measure" build (gradle :tv:assembleMeasure) and tests/tv_server.py. An emulator on a fast PC cannot show how
+Needs the "measure" build (gradle :tv:assembleMeasure) and tests/tv_server.py --recordings 1456. An emulator on a fast PC cannot show how
 fluent a slow box is: slowed down as a whole it only stutters in its own rhythm. So this counts what does not depend on
 that: the milliseconds the main thread works for each frame, times --ratio (one core of this PC against one A53 at about
 1.5 GHz: some 16 in public integer benchmarks). The drawing thread is reported too, but the emulator hands its commands to
@@ -45,6 +45,10 @@ def main():
     run(tv, 'home, along the rail', ['RIGHT'] * 14 + ['LEFT'] * 14, args.ratio)
     tv.start(args.url); time.sleep(4); tv.keys('OK', '6s')
     run(tv, 'the anime wall, down and up', ['DOWN'] * 14 + ['UP'] * 12, args.ratio)
+    # A library the server sorts and hands out a part at a time, while the key is held: wide pictures, then lines.
+    tv.start(args.url); time.sleep(4)
+    while '直播回放' not in tv.focused(): tv.keys('DOWN', '.5s')
+    tv.keys('OK', '5s'); run(tv, 'recordings, down and up', ['DOWN'] * 14 + ['UP'] * 12, args.ratio); run(tv, 'recordings, far down', ['DOWN'] * 40, args.ratio)
     tv.start(args.url); time.sleep(4); tv.keys('RIGHT', '.6s', 'OK', '5s')
     run(tv, 'a series, its page', ['DOWN'] + ['RIGHT'] * 8 + ['DOWN'] * 3 + ['UP'] * 4, args.ratio)
     # With the danmaku of the made-up server, some five a second: the drawing goes on by itself.

@@ -23,6 +23,7 @@ import android.os.Process
 import android.provider.Settings
 import android.util.Rational
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -59,6 +60,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     private lateinit var subtitles: SubtitleOverlay
     private lateinit var range: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var curtain: StartCurtain
+    private lateinit var sign: StartSign
     private lateinit var card: PageCard
     private var pageLoading = false
     private var awaited: String? = null
@@ -80,8 +83,25 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     private val rotationHandler = android.os.Handler(android.os.Looper.getMainLooper())
     // A theme song can start right after a video: music leaves the screen to the system.
     private val videoPlaying get() = model.player.state.active && model.player.isVideo()
-    private val showSurface = Runnable { surface.visibility = View.VISIBLE }
-    private val releaseOrientation = Runnable { if(!videoPlaying) { model.orientation.end(); syncSystemRotation() } }
+    private val asked = AskedFilm()
+    private val startNotes = StartWords()
+    /** The player is on the screen, or comes out of the black. Not so while only the black of a film that was asked for lies over the page. */
+    private var playerShown = false
+    /** It is the page that lies below the black, and not the picture. */
+    private var overPage = true
+    /** The film whose picture was there last: in another quality it goes on without the black. */
+    private var pictured = ""
+    private var pageSize = 0 to 0
+    private var loadedAt = 0L
+    /** Somebody can see the app, if only as a small window. */
+    private var onScreen = false
+    /** All is dark, or on the way there: a film was asked for and has no picture yet. */
+    val starting get() = ::curtain.isInitialized && curtain.waiting
+    private val lookAgain = Runnable { startSign() }
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+    private var turning = false
+    private val showSurface = Runnable { turning = false; surface.visibility = View.VISIBLE }
+    private val releaseOrientation = Runnable { if(!videoPlaying && !curtain.waiting) { model.orientation.end(); syncSystemRotation() } }
     val smallWindowSupported by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
     /** The player is a small window, from the moment the system starts shrinking it. */
     private var small = false
@@ -89,7 +109,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     private var smallParams: SmallParams? = null
     private val releaseSurface = Runnable { if(!small) surface.frozen = null }
     // The last episode ended, or the next one did not come: the small window closes instead of showing the page.
-    private val closeSmallWindow = Runnable { if(small && !videoPlaying) { video.visibility = View.GONE; moveTaskToBack(true) } }
+    private val closeSmallWindow = Runnable { if(small && !videoPlaying) { playerShown = false; overPage = true; curtain.cut(); arrangePlayer(); moveTaskToBack(true) } }
     private val smallWindowActions = object: BroadcastReceiver() { override fun onReceive(context: Context,intent: Intent) {
         if(videoPlaying) when(intent.action) {
             SMALL_BACK -> controls.skip(-10000)
@@ -117,12 +137,12 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         window.isNavigationBarContrastEnforced = false
         try {
             if(BuildConfig.DEBUG && intent.hasExtra("updateFixture")) updates.debugFixture(intent.getStringExtra("updateFixture")!!)
-            root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }; setContentView(root)
+            root = object: FrameLayout(this) { override fun dispatchKeyEvent(event: KeyEvent) = keyInTheDark(event) || super.dispatchKeyEvent(event) }.apply { setBackgroundColor(Color.BLACK) }; setContentView(root)
             val web = PageView(this); root.addView(web,FrameLayout.LayoutParams(-1,-1))
             quickPages = QuickPages(this, root)
             card = PageCard(this); root.addView(card,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
             video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
-            surface = MpvSurface(this,model.player); video.addView(surface,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+            surface = MpvSurface(this,model.player); surface.visibility = View.GONE; video.addView(surface,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
             overlay = DanmakuOverlay(this,model.settings,model.player,danmaku); video.addView(overlay,FrameLayout.LayoutParams(-1,-1))
             subtitles = SubtitleOverlay(this,model.settings); video.addView(subtitles,FrameLayout.LayoutParams(-1,-1))
             model.player.subtitleText = { text -> subtitles.text = text }
@@ -155,6 +175,11 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             video.addOnLayoutChangeListener { _,left,top,right,bottom,wasLeft,wasTop,wasRight,wasBottom ->
                 if((right-left != wasRight-wasLeft || bottom-top != wasBottom-wasTop) && range.visibility == View.VISIBLE) range.post { placeRange(0) }
             }
+            sign = StartSign(this,signText(14f,Color.WHITE),signText(12f,0xFFA9B1BF.toInt()),signText(13f,0xFFA9B1BF.toInt()),dp(34),dp(12)).apply { colour(accent()) }
+            // Above all that belongs to the picture, below the controls: the way back stays at hand.
+            curtain = StartCurtain(this,sign).apply { isClickable = true }; video.addView(curtain,FrameLayout.LayoutParams(-1,-1))
+            curtain.covered = { if(playerShown) coverPage() }
+            curtain.cleared = { arrangePlayer(); updateWindowMetrics(); if(onScreen && playerShown && videoPlaying) controls.filmStarted() }
             controls = VideoControls(this,model.player,danmaku); controls.applyAccent(runCatching { model.settings.string("appearance","accent") }.getOrNull()); video.addView(controls,FrameLayout.LayoutParams(-1,-1))
             controls.messagesMoved = { if(range.visibility == View.VISIBLE) placeRange((range.layoutParams as FrameLayout.LayoutParams).topMargin) }
             root.addView(video,FrameLayout.LayoutParams(-1,-1))
@@ -166,6 +191,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             updates.engine.changed = updateListener!!
             setFullscreen(false)
             model.player.signal = { name,args -> bridge.emit("player",name,args) }
+            model.player.opened = ::startSign
             model.player.message = { text -> notify(text) }
             model.player.notice = { text,ms -> controls.showNotice(text,ms) }
             model.player.introSkipChanged = { controls.refreshIntroSkip() }
@@ -173,15 +199,16 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             model.player.smallWindowChanged = { updateSmallWindow(); updateScreenAwake() }
             model.player.visible = { shown ->
                 rotationHandler.removeCallbacks(closeSmallWindow)
-                if(shown) { rotationHandler.removeCallbacks(releaseOrientation); model.orientation.begin(); syncSystemRotation(); awaitTurn() }
-                else if(!videoPlaying) releaseOrientationSoon()
+                if(!videoPlaying) { asked.stopped(now()); if(!small && model.player.finished && controls.hasNextEpisode() && !asked.waiting(now())) asked.next(now(),AskedFilm.NEXT_MS) }
+                // Between two episodes the screen stays dark.
+                val next = !shown && !videoPlaying && !small && asked.waiting(now())
                 // A small window stays black until the next episode; the page behind it is no use at that size.
                 val waiting = !shown && small && !videoPlaying
                 if(waiting) rotationHandler.postDelayed(closeSmallWindow,if(controls.hasNextEpisode() && !model.player.endedEarly) NEXT_IN_SMALL_WINDOW_MS else NEXT_VIDEO_MS)
-                quickPages.playback(shown || waiting || videoPlaying)
-                video.visibility = if(shown || waiting) View.VISIBLE else View.GONE
-                setPlaybackScreenAwake(shown); setFullscreen(shown); updateSmallWindow()
-                if(shown) controls.showControls()
+                playerShown = shown || waiting
+                if(shown) showFilm() else { if(!videoPlaying && !small && !next) pageReturns(); startSign() }
+                setPlaybackScreenAwake(shown || next); setFullscreen(shown || next); updateSmallWindow()
+                if(shown && !starting) controls.showControls()
                 if(shown && !controls.teaching || !model.player.state.active) uncoverVideo()
                 if(!shown) { controls.playbackHidden(); range.removeCallbacks(hideRange); range.visibility = View.GONE }
                 if(!shown && !model.player.state.active) { webHost.applySettings(); danmaku.clear(); beforePlaybackFullscreen = null; controls.unlockTouch() }
@@ -190,17 +217,22 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                 val episode = if(item.has("IndexNumber")) "S${item.optInt("ParentIndexNumber",1)} E${item.optInt("IndexNumber")}" else ""
                 controls.setTitle(listOf(item.optString("SeriesName"),episode,item.optString("Name")).filter { it.isNotBlank() }.joinToString(" · "))
                 // Menus opened for the previous item (its subtitles, its danmaku sources) do not apply to this one.
-                controls.closeMenus(); controls.showControls(); danmaku.autoMatch(item)
+                controls.closeMenus(); danmaku.autoMatch(item)
                 controls.playbackStarted()
             }
             model.settings.changed = { section,values -> bridge.emit("settings","sectionValueUpdate",JSONArray().put(section).put(values)); runOnUiThread {
                 // The accent only recolours the controls: no player, subtitle or danmaku work for a colour (set or reset).
-                if(section == "appearance") { controls.applyAccent(runCatching { model.settings.string("appearance","accent") }.getOrNull()); return@runOnUiThread }
+                if(section == "appearance") { controls.applyAccent(runCatching { model.settings.string("appearance","accent") }.getOrNull()); sign.colour(accent()); return@runOnUiThread }
                 model.player.applySettings(); updateSmallWindow(); overlay.rebuild(); subtitles.invalidate(); if(section == "main") webHost.applySettings(); if(section == "mpv") { danmaku.settingsChanged(model.player.state.active); controls.danmakuChanged() } } }
             danmaku.changed = { runOnUiThread { overlay.rebuild(); controls.danmakuChanged(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
             danmaku.status = { text -> runOnUiThread { controls.danmakuChanged(); if(!controls.showDanmakuStatus(text) && model.player.state.active) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
             root.setOnApplyWindowInsetsListener { _,insets -> currentInsets = insets; updateWindowMetrics(); insets }
-            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics(); thawSurface(); if(!small) updateSmallWindow() }
+            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ ->
+                updateWindowMetrics(); thawSurface(); if(!small) updateSmallWindow()
+                // The screen has turned, and the player's views were just told their new size: made any sooner the surface
+                // would have the old one, and the output would be built twice.
+                if(turning && turned() && root.width > root.height == landscape) { rotationHandler.removeCallbacks(showSurface); rotationHandler.post(showSurface) }
+            }
             lifecycleScope.launch { WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
                 val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull { it.isSeparating }
                 hinge = if(fold == null) JSONObject() else JSONObject().put("left",fold.bounds.left).put("top",fold.bounds.top).put("right",fold.bounds.right).put("bottom",fold.bounds.bottom)
@@ -208,8 +240,10 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             } }
             getSystemService(DisplayManager::class.java).registerDisplayListener(this,android.os.Handler(mainLooper))
             onBackPressedDispatcher.addCallback(this,object: OnBackPressedCallback(true) { override fun handleOnBackPressed() {
-                if(video.visibility == View.VISIBLE && playbackTouchLocked) { controls.showUnlock(); return }
-                if(video.visibility == View.VISIBLE) leavePlayer("system back")
+                // The film was only asked for: the page it was asked from comes back.
+                if(starting && !playerShown) { asked.decline(now()); startSign(); releaseOrientationNow(); return }
+                if(playerShown && playbackTouchLocked) { controls.showUnlock(); return }
+                if(playerShown) leavePlayer("system back")
                 else if(videoPlaying) {
                     // Also cancel a pending settings mount or reset before another player visit.
                     web.evaluateJavascript("window.tigerestClosePlayerSettings?.()",null)
@@ -226,8 +260,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             else if(savedInstanceState != null) { webHost.restore(savedInstanceState) }
             else webHost.openSaved()
             if(model.player.state.active && model.player.isVideo()) {
-                quickPages.playback(true)
-                video.visibility = View.VISIBLE; setPlaybackScreenAwake(true); setFullscreen(true)
+                playerShown = true; if(!model.player.state.opening) pictured = model.player.currentItem().optString("Id")
+                showSurface.run(); coverPage(); setPlaybackScreenAwake(true); setFullscreen(true)
                 val item = model.player.currentItem()
                 val episode = if(item.has("IndexNumber")) "S${item.optInt("ParentIndexNumber",1)} E${item.optInt("IndexNumber")}" else ""
                 controls.setTitle(listOf(item.optString("SeriesName"),episode,item.optString("Name")).filter { it.isNotBlank() }.joinToString(" · "))
@@ -247,13 +281,13 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onUserInteraction() {
         super.onUserInteraction()
         val now = android.os.SystemClock.elapsedRealtime()
-        if(!::bridge.isInitialized || !::video.isInitialized || !model.player.state.active || video.visibility != View.VISIBLE || now-pageToldOfInput < 60000) return
+        if(!::bridge.isInitialized || !::video.isInitialized || !model.player.state.active || !playerShown || now-pageToldOfInput < 60000) return
         pageToldOfInput = now
         input("unknown")
     }
     private var pageToldOfInput = -60000L
     fun input(action: String) { bridge.emit("input","hostInput",JSONArray().put(JSONArray().put(action))) }
-    fun selectPlaylistItem(id: String) { bridge.emit("input","playlistItemRequested",JSONArray().put(id)) }
+    fun selectPlaylistItem(id: String) { asked.next(now(),AskedFilm.CHOSEN_MS,replaces = true,follows = id == controls.nextEpisode()); startSign(); bridge.emit("input","playlistItemRequested",JSONArray().put(id)) }
     fun bitrate(value: Long) { bridge.emit("player","streamingBitrateRequested",JSONArray().put(value)) }
     /**
      * A sound track of the server's list: its number there, and mpv's for it in the file. The page switches it, so
@@ -268,14 +302,14 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     }
     fun subtitle(index: Int) { bridge.emit("player","subtitleStreamRequested",JSONArray().put(index)) }
     private fun bounds(value: Pane) = JSONObject().put("left",value.left).put("top",value.top).put("right",value.right).put("bottom",value.bottom)
-    fun diagnostics(): JSONObject = JSONObject().put("platform","Android").put("version",android.os.Build.VERSION.RELEASE).put("sdk",android.os.Build.VERSION.SDK_INT).put("width",root.width).put("height",root.height).put("density",resources.displayMetrics.density).put("paused",model.player.state.paused).put("active",model.player.state.active).put("videoVisible",video.visibility == View.VISIBLE).put("controlsVisible",controls.controlsVisible()).put("danmakuFrames",overlay.drawnFrames).put("refreshRate",display?.refreshRate ?: 60f)
+    fun diagnostics(): JSONObject = JSONObject().put("platform","Android").put("version",android.os.Build.VERSION.RELEASE).put("sdk",android.os.Build.VERSION.SDK_INT).put("width",root.width).put("height",root.height).put("density",resources.displayMetrics.density).put("paused",model.player.state.paused).put("active",model.player.state.active).put("videoVisible",playerShown).put("start",JSONObject().put("waiting",starting).put("darkness",curtain.darkness.toDouble()).put("overPage",overPage)).put("controlsVisible",controls.controlsVisible()).put("danmakuFrames",overlay.drawnFrames).put("refreshRate",display?.refreshRate ?: 60f)
         .put("danmakuMotionFrames",overlay.motionFrames).put("danmakuPosition",overlay.renderedPosition)
         .put("windowBrightness",controls.windowBrightness()).put("effectiveBrightness",controls.effectiveBrightness()).put("mediaVolume",controls.mediaVolume())
         .put("nativePagesVisible", quickPages.visible).put("nativePagesDrawn", quickPages.drawn).put("nativePagesPaced", FramePacer.used)
         .put("fullscreen",fullscreen).put("pane",bounds(currentPane)).put("safeContent",bounds(safeContent)).put("videoBounds",bounds(Pane(video.left,video.top,video.right,video.bottom))).put("controls",controls.diagnostics(video.left,video.top))
         .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown).put("hint",smallParams?.hint?.let { bounds(Pane(it.left,it.top,it.right,it.bottom)) } ?: JSONObject.NULL))
         .put("requestedOrientation",requestedOrientation).put("displayRotation",display?.rotation ?: 0).put("automaticRotation",Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0)
-    fun loading(active: Boolean) { pageLoading = active; if(::progress.isInitialized) progress.visibility = if(active && card.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
+    fun loading(active: Boolean) { if(active) { asked.pageLost(); startSign() }; pageLoading = active; if(::progress.isInitialized) progress.visibility = if(active && card.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
     private fun accent() = PlayerAccent.of(runCatching { model.settings.string("appearance","accent") }.getOrNull())
     private val showAwaited = Runnable {
         card.show("正在连接",awaited ?: return@Runnable,accent(),webHost::retry,webHost::chooseServer)
@@ -289,11 +323,13 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         rotationHandler.removeCallbacks(showAwaited)
         if(name != null) rotationHandler.postDelayed(showAwaited,AWAIT_MS) else { card.hide(); loading(pageLoading) }
     }
+    /** What there is to say of the awaited server besides its name. */
+    fun awaitedServer(text: String?) { awaited?.let { card.tell(if(text == null) it else "$it\n$text") } }
     /** The page has lost its process. A video goes on without it; then, or at once, there is a new one. */
     fun pageGone() {
         repeatedLoss = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && pageLosses.again(android.os.SystemClock.elapsedRealtime())
-        loading(false)
-        if(videoPlaying && video.visibility != View.VISIBLE) restorePlayerView()
+        loading(false); asked.pageLost(); startSign()
+        if(videoPlaying && !playerShown) restorePlayerView()
         renewPage()
     }
     private var repeatedLoss = false
@@ -340,9 +376,72 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun danmakuEnabled() = model.settings.bool("mpv","enableDanmaku")
     fun setDanmaku(enabled: Boolean) { model.settings.set("mpv","enableDanmaku",enabled); overlay.rebuild() }
     fun canReloadPage() = !model.player.state.active && !small && !isFinishing && !isDestroyed
+    private fun dp(value: Int) = (value*resources.displayMetrics.density).toInt()
+    private fun signText(size: Float,colour: Int) = TextView(this).apply { setTextColor(colour); textSize = size; fontFeatureSettings = "tnum"; maxWidth = dp(320) }
+
+    // The start of a film. 播放 is pressed on the page, which then asks the server about the film and loads it. From the
+    // press on the page goes dark, the player comes when all is black, and the first picture comes out of it.
+
+    /** What stands on the black, for the diagnostics. */
+    fun startWords() = if(starting) sign.words() else ""
+    /** The page's word: a film comes, or does not come after all. [follows]: it is the episode after the last one. */
+    fun expectPlayback(coming: Boolean,follows: Boolean) {
+        if(coming) { if(!videoPlaying) pictured = ""; asked.asked(now(),follows) } else asked.cancelled()
+        startSign()
+    }
+    /** The page loads a film. False when the viewer has gone back meanwhile. */
+    fun filmLoads(): Boolean { loadedAt = now(); return asked.loaded(loadedAt) }
+    /** Dark for as long as a film is waited for, whatever became of it; called whenever something may have changed, and twice a second in the dark. */
+    private fun startSign() {
+        if(!::controls.isInitialized) return
+        rotationHandler.removeCallbacks(lookAgain)
+        val time = now(); val state = model.player.state; val film = videoPlaying; val id = if(film) model.player.currentItem().optString("Id") else ""
+        if(film && !state.opening) pictured = id
+        if(!film && asked.unanswered(time)) notify(WaitWords.UNANSWERED)
+        val coming = asked.waiting(time) && (!film || asked.replaces)
+        val opening = film && playerShown && state.opening && (id.isEmpty() || id != pictured)
+        val wait = coming || opening || small && playerShown && !film
+        if(!onScreen) curtain.cut()
+        else if(wait) {
+            val note = startNotes.note(time,if(coming || !film) StartWords.Step.SERVER else if(model.player.fileOpen) StartWords.Step.PICTURE else StartWords.Step.FILE,model.player::dry)
+            if(!curtain.waiting) { pageSize = root.width to root.height; controls.darken(); if(!small) windowBars(false) }
+            curtain.dark(if(opening && !coming) model.player.loadSpeed() else null,if(small) null else note,asked.follows)
+            rotationHandler.postDelayed(lookAgain,LOOK_MS)
+        }
+        // The film is loaded this moment, and the player is about to be shown.
+        else if(film && !playerShown && curtain.waiting && time-loadedAt < LOOK_MS) rotationHandler.postDelayed(lookAgain,LOOK_MS)
+        else if(film && !playerShown) curtain.cut()
+        else if(film) { startNotes.note(time,null); curtain.picture() }
+        else { startNotes.note(time,null); if(curtain.waiting && !playerShown) pageReturns(); curtain.over() }
+        arrangePlayer()
+    }
+    /** What of the player is to be seen, and whether the page below it is. */
+    private fun arrangePlayer() {
+        val picture = playerShown || curtain.on && !overPage
+        video.setBackgroundColor(if(overPage) Color.TRANSPARENT else Color.BLACK); surface.open = !overPage
+        video.visibility = if(playerShown || curtain.on) View.VISIBLE else View.GONE
+        if(!picture) surface.visibility = View.GONE
+        subtitles.visibility = if(picture) View.VISIBLE else View.GONE; overlay.visibility = if(picture && !small) View.VISIBLE else View.GONE
+        controls.visibility = if(playerShown && !small) View.VISIBLE else View.GONE
+        quickPages.playback(!overPage && (picture || videoPlaying))
+    }
+    /** A film is loaded. Its surface is made at once, for the load waits for it; a screen that has to turn does so in the dark. */
+    private fun showFilm() {
+        rotationHandler.removeCallbacks(releaseOrientation); model.orientation.begin()
+        startSign()
+        if(!overPage || !curtain.waiting || curtain.full) coverPage()
+        else if(isInMultiWindowMode || turned()) showSurface.run()
+        else curtain.hurry(TURN_DARK_MS)
+    }
+    /** The page is not to be seen any more. */
+    private fun coverPage() {
+        overPage = false
+        syncSystemRotation(); awaitTurn(); arrangePlayer(); if(root.width > 0) updateWindowMetrics()
+    }
+    /** No film is there, and none is waited for. */
+    private fun pageReturns() { overPage = true; setPlaybackScreenAwake(false); setFullscreen(false); releaseOrientationSoon() }
     private fun restorePlayerView() {
-        quickPages.playback(true)
-        video.visibility = View.VISIBLE
+        playerShown = true; startSign(); coverPage()
         setPlaybackScreenAwake(true)
         setFullscreen(true)
         controls.showControls()
@@ -373,13 +472,13 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     fun showWebSettings(section: String = "video") {
         if(webHost.gone) { notify("页面意外关闭了，播完后会重新打开，现在打不开设置"); return }
         coverVideo()
-        video.visibility = View.GONE
+        playerShown = false; curtain.cut(); arrangePlayer()
         controls.playbackHidden()
         setFullscreen(false)
         // The web session handles Done, asynchronous mount failures and refreshes.
         // If the page isn't ready to accept a session, keep playback accessible.
         webHost.view.evaluateJavascript("Boolean(window.tigerestOpenPlayerSettings?.(${JSONObject.quote(section)}))") { accepted ->
-            if(accepted != "true" && videoPlaying && video.visibility != View.VISIBLE) restorePlayerView()
+            if(accepted != "true" && videoPlaying && !playerShown) restorePlayerView()
         }
     }
     private var playerOnScreen = false
@@ -400,21 +499,25 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             if(waiting == "true") rotationHandler.postDelayed(this,ScreenAwake.PAUSED_MS) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     } }
-    fun beginPlaybackSession() { if(beforePlaybackFullscreen == null) beforePlaybackFullscreen = false; setPlaybackScreenAwake(true); setFullscreen(true) }
-    fun endPlaybackSession() { beforePlaybackFullscreen?.let { setFullscreen(it) }; beforePlaybackFullscreen = null; setPlaybackScreenAwake(false); if(::controls.isInitialized) controls.unlockTouch() }
+    fun requestFullscreen() { if(!asked.givenUp(now())) setFullscreen(true) }
+    fun beginPlaybackSession() { asked.sessionBegins(); if(asked.givenUp(now())) return; if(beforePlaybackFullscreen == null) beforePlaybackFullscreen = false; setPlaybackScreenAwake(true); setFullscreen(true) }
+    fun pageEndsSession() { asked.sessionEnds(); endPlaybackSession() }
+    private fun endPlaybackSession() { beforePlaybackFullscreen?.let { if(!starting) setFullscreen(it) }; beforePlaybackFullscreen = null; setPlaybackScreenAwake(starting); if(::controls.isInitialized) controls.unlockTouch() }
     /** The viewer leaves the player: the screen turns back at once. */
     fun leavePlayer(source: String) {
+        asked.decline(now()); pictured = ""
         model.player.dispatch("stop",JSONArray(),source); endPlaybackSession()
-        rotationHandler.removeCallbacks(releaseOrientation); releaseOrientation.run()
+        releaseOrientationNow()
     }
+    private fun releaseOrientationNow() { rotationHandler.removeCallbacks(releaseOrientation); if(!videoPlaying) { model.orientation.end(); syncSystemRotation() } }
     // Between two episodes the page stops one and then asks the server for the next: the screen waits for it instead of turning twice.
     private fun releaseOrientationSoon() { rotationHandler.removeCallbacks(releaseOrientation); rotationHandler.postDelayed(releaseOrientation,NEXT_VIDEO_MS) }
     // The surface, and with it the load (VideoSurfaceGate), waits until the screen has turned: a surface that changes its size
     // right after the start would rebuild the output and the decoder.
     private fun awaitTurn() {
         rotationHandler.removeCallbacks(showSurface)
-        if(video.visibility == View.VISIBLE || isInMultiWindowMode || turned()) { showSurface.run(); return }
-        surface.visibility = View.GONE; rotationHandler.postDelayed(showSurface,TURN_MS)
+        if(surface.visibility == View.VISIBLE || isInMultiWindowMode || turned()) { showSurface.run(); return }
+        turning = true; rotationHandler.postDelayed(showSurface,TURN_MS)
     }
     private fun turned() = model.orientation.requested(resources.configuration.smallestScreenWidthDp)?.let { (it == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) == landscape } ?: true
     val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -436,14 +539,14 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             surface.frozen = if(hdr) null else surface.frozen?.let { if(picture == null) it else it.copy(picture = picture) }
         }
         // The picture on the full screen: the system shrinks exactly this, and grows back into it.
-        val hint = if(small) smallParams?.hint else if(picture == null || video.visibility != View.VISIBLE) null else {
+        val hint = if(small) smallParams?.hint else if(picture == null || !playerShown) null else {
             val width = if(hdr) surface.width else picture.width; val height = if(hdr) surface.height else picture.height
             val left = video.left+surface.left+(surface.width-width)/2; val top = video.top+surface.top+(surface.height-height)/2
             Rect(left,top,left+width,top+height)
         }
         // Until the next episode has a picture the window keeps its shape.
         val shape = picture?.let(SmallWindow::aspect) ?: smallParams?.aspect ?: PlaybackContract.Size(16,9)
-        val next = SmallParams(shape,hint,playing && video.visibility == View.VISIBLE && model.settings.bool("video","autoPictureInPicture"),!playing)
+        val next = SmallParams(shape,hint,playing && playerShown && model.settings.bool("video","autoPictureInPicture"),!playing)
         if(next != smallParams) { smallParams = next; setPictureInPictureParams(smallWindowParams(next)) }
     }
     private fun smallWindowParams(value: SmallParams): PictureInPictureParams {
@@ -458,7 +561,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         rotationHandler.removeCallbacks(releaseSurface)
         val size = PlaybackContract.Size(surface.holder.surfaceFrame.width(),surface.holder.surfaceFrame.height())
         if(size.width > 0 && surface.aspect <= 0) surface.frozen = SmallWindow.Frozen(size,model.player.picture() ?: size)
-        controls.cancelGesture(); controls.playbackHidden(); controls.closeMenus(); for(view in listOf(controls,overlay,range)) view.visibility = View.GONE
+        controls.cancelGesture(); controls.playbackHidden(); controls.closeMenus(); range.visibility = View.GONE; startSign()
         updateScreenAwake()
         updateWindowMetrics()
     }
@@ -467,9 +570,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         small = false
         DiagnosticsLog.app.record("info","Small window ended")
         rotationHandler.removeCallbacks(closeSmallWindow)
-        if(!videoPlaying) { video.visibility = View.GONE; quickPages.playback(false); webHost.applySettings() }
-        controls.visibility = View.VISIBLE; overlay.visibility = View.VISIBLE
-        setPlaybackScreenAwake(videoPlaying); if(videoPlaying) controls.showControls()
+        if(!videoPlaying) { playerShown = false; if(!asked.waiting(now())) pageReturns(); webHost.applySettings() }
+        startSign()
+        setPlaybackScreenAwake(videoPlaying || starting); if(videoPlaying && !starting) controls.showControls()
         // thawSurface() comes first unless the player returns in another size.
         rotationHandler.postDelayed(releaseSurface,TURN_MS); windowChanged()
     }
@@ -502,11 +605,14 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         fullscreen = enabled
         // The default rotation animation shows an SDR screenshot, which drops the panel out of HDR for a moment.
         window.attributes = window.attributes.apply { rotationAnimation = if(enabled) WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS else WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE }
-        window.insetsController?.let { controller -> controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; if(enabled) controller.hide(WindowInsets.Type.systemBars()) else controller.show(WindowInsets.Type.systemBars()) }
+        windowBars(!enabled)
         if(::bridge.isInitialized) bridge.emit("window","fullScreenSwitched",JSONArray().put(enabled))
     }
+    private fun windowBars(shown: Boolean) { window.insetsController?.let { controller -> controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; if(shown) controller.show(WindowInsets.Type.systemBars()) else controller.hide(WindowInsets.Type.systemBars()) } }
     fun updateWindowMetrics() {
         if(!::webHost.isInitialized) return
+        // The system's bars go with the page: it keeps its places while it can be seen, and has them again when no film comes.
+        if(overPage && starting && pageSize == root.width to root.height) return
         model.player.subtitleLayout(root.height > root.width,small); subtitles.scale = if(small) SmallWindow.SUBTITLE_SCALE else 1.0
         // The page keeps its size behind a small window: it would lay itself out again for nothing.
         if(small) { val old = video.layoutParams as FrameLayout.LayoutParams; if(old.width != -1 || old.height != -1 || old.leftMargin != 0 || old.topMargin != 0) video.layoutParams = FrameLayout.LayoutParams(-1,-1); return }
@@ -541,7 +647,6 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if(small) updateWindowMetrics() else windowChanged() }
     private fun windowChanged() {
         syncSystemRotation()
-        if(::surface.isInitialized && surface.visibility != View.VISIBLE && turned()) { rotationHandler.removeCallbacks(showSurface); showSurface.run() }
         root.requestApplyInsets(); updateWindowMetrics(); if(::overlay.isInitialized) overlay.rebuild(); if(::controls.isInitialized) controls.refreshMetrics()
     }
     override fun onDisplayAdded(displayId: Int) { updateWindowMetrics() }
@@ -549,7 +654,14 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onDisplayChanged(displayId: Int) { syncSystemRotation(); updateWindowMetrics() }
     override fun onResume() { super.onResume(); syncSystemRotation(); DiagnosticsLog.app.record("info","Activity resumed"); updates.resumed(this); if(::webHost.isInitialized) renewPage() }
     override fun onPause() { DiagnosticsLog.app.record("info","Activity paused"); if(::controls.isInitialized) controls.cancelGesture(); updates.paused(this); super.onPause() }
-    override fun onStop() { super.onStop(); DiagnosticsLog.app.record("info","Activity stopped"); if(::webHost.isInitialized) { controls.playbackHidden();if(!isChangingConfigurations) model.player.background() } }
+    // The page still has the focus while it goes dark: no key is meant for it any more.
+    private fun keyInTheDark(event: KeyEvent): Boolean {
+        if(!starting || playerShown || event.isSystem && event.keyCode != KeyEvent.KEYCODE_MENU) return false
+        if(event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onBackPressedDispatcher.onBackPressed()
+        return true
+    }
+    override fun onStart() { super.onStart(); onScreen = true; startSign() }
+    override fun onStop() { super.onStop(); onScreen = false; startSign(); DiagnosticsLog.app.record("info","Activity stopped"); if(::webHost.isInitialized) { controls.playbackHidden();if(!isChangingConfigurations) model.player.background() } }
     override fun onSaveInstanceState(outState: Bundle) { if(::webHost.isInitialized) webHost.save(outState); super.onSaveInstanceState(outState) }
     override fun onDestroy() { rotationHandler.removeCallbacksAndMessages(null); serverAddressDialog?.dismiss(); contentResolver.unregisterContentObserver(rotationObserver); unregisterReceiver(smallWindowActions); if(updates.engine.changed === updateListener) updates.engine.changed = {}; updates.paused(this); getSystemService(DisplayManager::class.java).unregisterDisplayListener(this); webFileCallback?.onReceiveValue(null); if(::quickPages.isInitialized) quickPages.close(); if(::bridge.isInitialized) bridge.close(); if(::webHost.isInitialized) webHost.close(); super.onDestroy()
         // Qt cannot end and start again in one process. The end it has just asked for runs at the next start and
@@ -559,6 +671,8 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     }
     private companion object {
         const val NEXT_VIDEO_MS = 3000L; const val TURN_MS = 1000L; const val AWAIT_MS = 1000L
+        /** How long the page has to go dark when the screen is about to turn. */
+        const val TURN_DARK_MS = 100L; const val LOOK_MS = 500L
         val pageLosses = PageLosses()
         /** How long a small window waits for the next episode of the queue: a slow server can take its time. */
         const val NEXT_IN_SMALL_WINDOW_MS = 15000L

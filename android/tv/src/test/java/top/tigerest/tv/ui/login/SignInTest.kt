@@ -5,17 +5,19 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import top.tigerest.theater.Repeats
 import top.tigerest.tv.core.ServerRecord
 import top.tigerest.tv.core.Session
 
 class SignInTest {
     private val server = MockWebServer(); private val paths = mutableListOf<String>(); private val keys = mutableListOf<String?>()
-    private var serverId = "s1"; private var good = "tok"; private var broken = false
+    private var serverId = "s1"; private var good = "tok"; private var broken = false; private var cut = false
     private val address get() = server.url("/").toString()
     private val signIn = SignIn("dev-1") { address }
 
@@ -25,6 +27,7 @@ class SignInTest {
                 val path = request.requestUrl!!.encodedPath; synchronized(paths) { paths += path; keys += request.getHeader("X-Emby-Token") }
                 return when {
                     path.endsWith("/System/Info/Public") -> MockResponse().setBody("""{"ServerName":"测试影院","Id":"$serverId","Version":"4.9.1.80"}""")
+                    path.endsWith("/Users/AuthenticateByName") && cut -> MockResponse().setBody("{".repeat(100_000)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
                     path.endsWith("/Users/AuthenticateByName") -> if (JSONObject(request.body.readUtf8()).getString("Pw") == "1234") MockResponse().setBody("""{"User":{"Id":"u1","Name":"河"},"AccessToken":"tok","ServerId":"s1"}""") else MockResponse().setResponseCode(401)
                     path.endsWith("/Users/u1/Views") -> if (broken) MockResponse().setResponseCode(500) else if (request.getHeader("X-Emby-Token") == good) MockResponse().setBody("""{"Items":[]}""") else MockResponse().setResponseCode(401)
                     else -> MockResponse().setResponseCode(404)
@@ -63,6 +66,17 @@ class SignInTest {
         broken = true; assertEquals(SignInProblem.Field.NONE, problem { signIn.resume(record, kept()) }.field)
         broken = false; good = "other"
         assertThrows(PasswordNeeded::class.java) { kotlinx.coroutines.runBlocking { signIn.resume(record, kept()) } }
+    }
+    @Test fun `only a question that got no answer may be asked again`() = runTest {
+        val gone = MockWebServer().run { start(); url("/").toString().also { shutdown() } }
+        for (away in listOf(problem { signIn.find(ServerRecord.CUSTOM, gone) }, problem { signIn.signIn(ServerRecord.CUSTOM, gone, "河", "1234") }, problem { signIn.resume(record.copy(address = gone), kept()) })) { assertTrue(away.unanswered); assertEquals(Repeats.NO_ANSWER, away.message) }
+        assertFalse(signIn.answers(ServerRecord.CUSTOM, gone, 2000)); assertTrue(paths.isEmpty())
+        // The password is on its way: whatever comes of that, it is not sent again.
+        cut = true; val sent = problem { signIn.signIn(ServerRecord.CUSTOM, address, "河", "1234") }; assertFalse(sent.unanswered); assertEquals(1, paths.count { it.endsWith("AuthenticateByName") }); cut = false
+        // Somebody speaks.
+        broken = true; assertFalse(problem { signIn.resume(record, kept()) }.unanswered); assertFalse(problem { signIn.signIn(ServerRecord.CUSTOM, address, "河", "wrong") }.unanswered)
+        MockWebServer().use { proxy -> proxy.enqueue(MockResponse().setResponseCode(502)); proxy.start(); assertFalse(problem { signIn.find(ServerRecord.CUSTOM, proxy.url("/").toString()) }.unanswered) }
+        assertTrue(signIn.answers(ServerRecord.CUSTOM, address, 2000)); assertTrue(signIn.answers(ServerRecord.DEDICATED, "", 2000)); assertNull("without a key", keys.last())
     }
     @Test fun `another server at the address never sees the key`() = runTest {
         serverId = "s2"

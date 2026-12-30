@@ -147,7 +147,7 @@ internal class AnimeShelf(
     private val now: () -> Long = System::currentTimeMillis, private val zone: () -> ZoneId = ZoneId::systemDefault, private val lane: CoroutineDispatcher = animeLane(),
 ) {
     class View(val id: String, val name: String, /** Emby's collection type: 'tvshows' or 'movies'. */ val type: String)
-    class Snapshot(/** null until the first lists are in. */ val index: AnimeIndex? = null, /** Reading all of it, the first time or again. */ val busy: Boolean = false, /** Why the library was not read, in words for the viewer. */ val error: String? = null)
+    class Snapshot(/** null until the first lists are in. */ val index: AnimeIndex? = null, /** Reading all of it, the first time or again. */ val busy: Boolean = false, /** Why the library was not read, in words for the viewer. */ val error: String? = null, /** The server did not answer. */ val unanswered: Boolean = false)
 
     private class Rows(
         val series: HashMap<String, AnimeWorkRow> = HashMap(), val seasons: HashMap<String, AnimeSeasonRow> = HashMap(), val episodes: HashMap<String, AnimeEpisodeRow> = HashMap(), val movies: HashMap<String, AnimeWorkRow> = HashMap(),
@@ -172,14 +172,14 @@ internal class AnimeShelf(
     private var started = false; private var refreshing = false; private var askedMeanwhile = false
     @Volatile private var stopped = false
     private var index: AnimeIndex? = null; private var hidden: Map<String, String> = emptyMap()
-    private var busy = false; private var error: String? = null
+    private var busy = false; private var error: String? = null; private var unanswered = false
     private var learning: Job? = null; private var again: Job? = null
     private val told = MutableStateFlow(Snapshot())
     /** The index as it is now, and again every time it is built. */
     val state: StateFlow<Snapshot> = told.asStateFlow()
 
     private val ms get() = now().toDouble()
-    private fun tell() { if (!stopped) told.value = Snapshot(index, busy, error) }
+    private fun tell() { if (!stopped) told.value = Snapshot(index, busy, error, error != null && unanswered) }
     /** Runs in the shelf's own scope, so that leaving the page does not cut a reading short. */
     private suspend fun <T> here(otherwise: T, work: suspend () -> T): T {
         if (stopped) return otherwise
@@ -194,7 +194,7 @@ internal class AnimeShelf(
     private fun fail(error: Exception) {
         busy = false
         if (error is CancellationException) throw error
-        this.error = (error as? ServerException)?.message ?: "没有读到这个媒体库"
+        this.error = (error as? ServerException)?.message ?: "没有读到这个媒体库"; unanswered = (error as? ServerException)?.unanswered == true
         tell()
     }
 

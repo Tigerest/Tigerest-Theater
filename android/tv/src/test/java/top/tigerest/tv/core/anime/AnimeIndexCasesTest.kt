@@ -183,6 +183,45 @@ class AnimeIndexCasesTest {
         check(problems, checked); assertEquals(748, checked)
     }
 
+    /**
+     * The rule every client keeps: works without the value last both ways, before them scores with too few votes, equal ones by
+     * sort name and id, both ways alike.
+     */
+    @Test fun `both ways of an order`() {
+        // [id, sort name, TMDB's score, added, last watched, score, votes, rank]; no score at all where the backend does not know the film.
+        val films = listOf(listOf("1", "Alpha", 7.0, "2026-03-01", "2026-05-01", 8.4, 900, 40), listOf("2", "Bravo", 9.1, "2026-01-01", null, 6.1, 80, 900), listOf("3", "Charlie", null, "2026-02-01", "2026-01-02", 9.9, 3, 0),
+            listOf("4", "Delta", 5.0, null, null, null, 0, 0), listOf("50", "Same", 7.0, "2026-03-01", "2026-05-01", 8.4, 900, 40), listOf("6", "Same", 7.0, "2026-03-01", "2026-05-01", 8.4, 900, 40), listOf("7", "Echo", null, "2026-02-01", null, 0.0, 0, 0), listOf("8", "Foxtrot", 1.0, "2025-02-01", null, 2.0, 49, 0))
+        fun day(value: Any?) = value?.let { "${it}T10:00:00.0000000Z" }
+        val rows = films.map { AnimeRows().movie(obj("Id" to it[0], "Name" to it[1], "SortName" to it[1], "CommunityRating" to it[2], "DateCreated" to day(it[3]), "ProviderIds" to obj("Tmdb" to "t${it[0]}"), "UserData" to obj("Played" to (it[4] != null), "LastPlayedDate" to day(it[4])))) }
+        val known = films.filter { it[5] != null }; val works = AnimeWorks(movie = known.associate { "t${it[0]}" to AnimeMovieMatch("s${it[0]}", "manual") }, subjects = known.associate { "s${it[0]}" to AnimeSubject(score = it[5] as Double, votes = it[6] as Int, rank = it[7] as Int) })
+        val library = AnimeLibrary.of("m", "电影", "movies", AnimeLists(movies = rows)); val index = AnimeIndex(library, works, clock("Asia/Shanghai")); val alone = AnimeIndex(library, null, clock("Asia/Shanghai"))
+        fun ids(of: AnimeIndex, by: String, way: String) = of.sorted(of.query().list, by, direction = way).map { of.card(it).id }
+        fun both(of: AnimeIndex, by: String, up: String, down: String, own: String) { assertEquals("$by up", up.split(' '), ids(of, by, "asc")); assertEquals("$by down", down.split(' '), ids(of, by, "desc")); assertEquals("$by by itself", (if (own == "asc") up else down).split(' '), ids(of, by, "")) }
+        both(index, "rank", "1 50 6 2 3 4 7 8", "2 1 50 6 3 4 7 8", "asc")
+        both(index, "score", "2 1 50 6 3 8 4 7", "1 50 6 2 3 8 4 7", "desc")
+        both(alone, "score", "8 4 1 50 6 2 3 7", "2 1 50 6 4 8 3 7", "desc")
+        both(index, "played", "3 1 50 6 2 4 7 8", "1 50 6 3 2 4 7 8", "desc")
+        both(index, "added", "8 2 3 7 1 50 6 4", "1 50 6 3 7 2 8 4", "desc")
+        both(index, "name", "1 2 3 4 7 8 50 6", "50 6 8 7 4 3 2 1", "asc")
+    }
+
+    /** The table all clients share (tests/fixtures/anime-index); it is written by the scripts' own tests and may not be there yet. */
+    @Test fun `both ways of every order as the scripts give them`() {
+        val file = java.io.File("../../tests/fixtures/anime-index/sort-directions.json"); org.junit.Assume.assumeTrue("no table of directions here", file.exists())
+        // The table may call its works m310 and t410. TMDB's own ids are digits, and the client's reading of the backend takes no others.
+        val root = JSONObject(file.readText().replace(Regex("\"[mt](\\d+)\""), "\"$1\"")); val problems = ArrayList<String>(); var checked = 0
+        val libraries = root.objects("libraries").map { one -> one.child("view")!!.let { AnimeLibrary.of(it.text("id")!!, it.text("name")!!, it.text("type")!!, lists(one.child("lists")!!)) } }; val works = AnimeMetadataClient.works(root.child("works")!!)
+        val indexes = root.objects("indexes").map { AnimeIndex(libraries[it.whole("library")!!], if (it.flag("works") == true) works else null, AnimeClock(root.number("now")!!, ZoneId.of(it.text("zone")!!))) }
+        root.objects("queries").forEachIndexed { at, one ->
+            val index = indexes[one.whole("index")!!]; val chosen = selection(one); val list = index.query(chosen).list; val sorts = one.child("sorts")!!
+            for (rule in sorts.fields()) for (way in listOf("asc", "desc", "")) {
+                checked++; val expected = sorts.child(rule)!!.let { it.opt(way.ifEmpty { it.text("own")!! }) }
+                difference(expected, index.sorted(list, rule, chosen, way).map { if (rule == "premiere") listOf(index.card(it).id, it.premiere, AnimeIndex.group(it.premiere)) else index.card(it).id }, "queries[$at] ${one.child("selection")} by $rule '$way'")?.let { problems += it }
+            }
+        }
+        check(problems, checked)
+    }
+
     @Test fun `what a card shows`() {
         val problems = ArrayList<String>(); var checked = 0
         root.objects("queries").forEachIndexed { at, one ->

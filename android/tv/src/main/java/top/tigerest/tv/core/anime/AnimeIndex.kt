@@ -1,5 +1,6 @@
 package top.tigerest.tv.core.anime
 
+import top.tigerest.tv.core.SortDirection
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs
@@ -21,13 +22,13 @@ internal class AnimeFacet(
 /** A card that passed a query, and the season that made it pass when a season-level group is in use. Both are places: [card] in the index's cards, [season] in that card's seasons, -1 for none. */
 internal class AnimeEntry(val card: Int, val season: Int = -1, /** The day it started airing: set by the order by start. */ val premiere: String = "")
 
-internal class AnimeSort(val value: String, val label: String, val descending: Boolean = false, /** Only with the backend's data. */ val enriched: Boolean = false)
+internal class AnimeSort(val value: String, val label: String, /** The way it runs by itself. */ val descending: Boolean = false, /** Only with the backend's data. */ val enriched: Boolean = false)
 
 /** A shortcut above the wall. */
 internal class AnimePreset(val key: String, val label: String, val selection: Map<String, List<String>>? = null, val sort: String? = null, /** How many cards it leaves. */ val count: Int? = null) { val random get() = selection == null }
 
 /** Whose picture a card shows: an item of the media server and the picture's tag, or a cover the backend named. */
-data class AnimePoster(val itemId: String, val tag: String, val cover: String? = null)
+data class AnimePoster(val itemId: String, val tag: String, val cover: String? = null, /** Which of the item's pictures it is. */ val type: String = "Primary")
 
 /** The texts and marks of a card. */
 internal class AnimeCardView(val title: String, val poster: AnimePoster?) {
@@ -214,26 +215,30 @@ internal class AnimeIndex(library: AnimeLibrary, works: AnimeWorks?, val clock: 
     }
     private fun ranks(order: List<Int>) = IntArray(order.size).also { ranks -> order.forEachIndexed { place, at -> ranks[at] = place } }
 
-    fun sorted(list: List<AnimeEntry>, by: String, selection: Map<String, List<String>> = emptyMap()): List<AnimeEntry> {
-        val rule = SORTS.firstOrNull { it.value == by } ?: SORTS[0]
-        class Keyed(val entry: AnimeEntry, val text: String, val number: Double)
-        fun text(entry: AnimeEntry, key: String) = Keyed(entry, key, 0.0)
-        fun number(entry: AnimeEntry, key: Double) = Keyed(entry, "", key)
+    /**
+     * [direction] ([SortDirection]) turns only what has a value: works without one come last both ways, and before them those
+     * whose score has too few votes. Equal ones follow their sort name and then their id, ascending both ways.
+     */
+    fun sorted(list: List<AnimeEntry>, by: String, selection: Map<String, List<String>> = emptyMap(), direction: String = SortDirection.OWN): List<AnimeEntry> {
+        val rule = SORTS.firstOrNull { it.value == by } ?: SORTS[0]; val turn = if (SortDirection.inForce(direction, rule.descending) == SortDirection.DOWN) -1 else 1
+        /** [group]: 0 with a value, 1 with too few votes, 2 without. */
+        class Keyed(val entry: AnimeEntry, val group: Int, val text: String, val number: Double)
+        fun text(entry: AnimeEntry, key: String) = Keyed(entry, if (key.isEmpty()) 2 else 0, key, 0.0)
+        fun number(entry: AnimeEntry, key: Double) = Keyed(entry, if (key == 0.0) 2 else 0, "", key)
         val keyed = list.map { entry ->
             val card = card(entry); val season = season(entry)
             when (rule.value) {
                 "premiere" -> premiere(entry, selection).let { text(AnimeEntry(entry.card, entry.season, it), it) }
-                "rank" -> number(entry, ((season?.rank ?: 0).takeIf { it != 0 } ?: card.rank).let { if (it != 0) it.toDouble() else 1e9 })
-                // Too few votes sorts below every counted score and above none at all.
-                "score" -> number(entry, if (!enriched) card.row.rating else if (card.score == 0.0) 0.0 else if (card.votes >= VOTES) (season?.score ?: 0.0).takeIf { it != 0.0 } ?: card.score else 0.01)
+                "rank" -> number(entry, ((season?.rank ?: 0).takeIf { it != 0 } ?: card.rank).toDouble())
+                "score" -> if (enriched && card.score != 0.0 && card.votes < VOTES) Keyed(entry, 1, "", 0.0) else number(entry, if (!enriched) card.row.rating else (season?.score ?: 0.0).takeIf { it != 0.0 && card.score != 0.0 } ?: card.score)
                 "collects" -> number(entry, card.collects.toDouble())
                 "played" -> text(entry, card.lastPlayed)
                 "added" -> text(entry, card.row.created)
-                "name" -> number(entry, names[entry.card].toDouble())
+                "name" -> Keyed(entry, if (card.sortName.isEmpty()) 2 else 0, "", names[entry.card].toDouble())
                 else -> text(entry, card.lastAdded)
             }
         }
-        val order = Comparator<Keyed> { a, b -> val key = a.number.compareTo(b.number).let { if (it != 0) it else a.text.compareTo(b.text) }; if (rule.descending) -key else key }
+        val order = Comparator<Keyed> { a, b -> if (a.group != b.group) a.group - b.group else if (a.group != 0) 0 else turn * a.number.compareTo(b.number).let { if (it != 0) it else a.text.compareTo(b.text) } }
         return keyed.sortedWith(order.thenComparingInt { places[it.entry.card] }).map { it.entry }
     }
 
