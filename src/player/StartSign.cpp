@@ -71,8 +71,16 @@ QStringList StartSign::overlay(const QString& title, const QString& detail, bool
     return QStringLiteral("{\\an7\\pos(%1,%2)\\bord0\\shad0\\1c&H261A12&\\1a&H%5&\\p1}m 0 0 l %3 0 %3 %4 0 %4{\\p0}\n")
         .arg(x).arg(y).arg(w).arg(h).arg(QLatin1String(alpha));
   };
-  const auto line = [](int y, int size, const char* colour, const QString& text) {
-    return QStringLiteral("{\\an4\\pos(520,%1)\\bord0\\shad0\\fs%2\\1c&H%3&}").arg(y).arg(size).arg(QLatin1String(colour)) + text + QLatin1Char('\n');
+  // Named, or its letters come from two fonts: the default one has no Chinese.
+#if defined(Q_OS_WIN)
+  const QString font = QStringLiteral("Microsoft YaHei UI");
+#elif defined(Q_OS_MAC)
+  const QString font = QStringLiteral("PingFang SC");
+#else
+  const QString font = QStringLiteral("Noto Sans CJK SC");
+#endif
+  const auto line = [&](int y, int size, const char* colour, const QString& text) {
+    return QStringLiteral("{\\an4\\pos(520,%1)\\bord0\\shad0\\fn%2\\fs%3\\1c&H%4&}").arg(y).arg(font).arg(size).arg(QLatin1String(colour)) + text + QLatin1Char('\n');
   };
   const bool more = !detail.isEmpty();
   QString ass = box(420, more ? 296 : 316, 440, more ? 128 : 88, "1A");
