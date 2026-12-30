@@ -152,6 +152,10 @@ import AppleCore
         XCTAssertEqual(subtitles.delay, 0.5)
         subtitles.adjustDelay(by: .infinity)
         XCTAssertEqual(subtitles.delay, 0.5)
+        for _ in 0..<5 { subtitles.adjustDelay(by: -0.1) }
+        XCTAssertEqual(subtitles.delay, 0, "Tenths do not leave a rest behind")
+        subtitles.adjustDelay(by: 0.1)
+        XCTAssertEqual(engine.string("sub-delay"), "0.1")
         subtitles.adjustDelay(by: 100)
         XCTAssertEqual(subtitles.delay, 60)
         subtitles.adjustDelay(by: -200)

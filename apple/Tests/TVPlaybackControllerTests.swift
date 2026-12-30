@@ -658,6 +658,19 @@ import AppleCore
         XCTAssertNil(player.mediaError)
     }
 
+    func testTheSizeOfSubtitlesIsSeenAtOnceAndKept() throws {
+        let player = TVPlaybackController(arguments: ["--tv-fixture"])
+        try playFixture(player); defer { player.stop() }
+        let engine = try XCTUnwrap(player.engine)
+        engine.pendingEvents = [.loaded]; player.tick()
+        XCTAssertEqual(engine.string("sub-scale"), "1.15")
+        player.setSubtitleSize("60")
+        XCTAssertEqual(Double(engine.string("sub-scale")) ?? 0, 60 / 32 * 1.15, accuracy: 0.0001)
+        player.setSubtitleSize("999")
+        XCTAssertEqual(player.settings.value("subtitles.size"), "60", "Only one of the sizes on offer")
+        try playFixture(player)
+        XCTAssertEqual(Double(try XCTUnwrap(player.engine).string("sub-scale")) ?? 0, 60 / 32 * 1.15, accuracy: 0.0001, "The next film too")
+    }
     func testRateDelayAndChaptersApplyOnlyToOneVideo() throws {
         let player = TVPlaybackController(arguments: ["--tv-fixture"])
         player.settings.set("video.audio_delay.normal", "150")

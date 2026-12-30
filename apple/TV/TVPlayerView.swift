@@ -367,7 +367,7 @@ struct TVPlayerView: View {
             if let repository = player.danmaku { TVDanmakuControls(repository: repository) { dressing = true; showingDanmaku = false } }
         }
         .fullScreenCover(isPresented: $showingSubtitles, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
-            TVSubtitleControls(subtitles: player.subtitles)
+            TVSubtitleControls(player: player, subtitles: player.subtitles, settings: player.settings)
         }
         .fullScreenCover(isPresented: $showingEpisodes, onDismiss: { panelDismissedAt = Date(); reveal(); focused = true }) {
             TVEpisodeControls(model: model)

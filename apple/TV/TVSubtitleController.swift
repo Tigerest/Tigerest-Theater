@@ -121,7 +121,8 @@ struct TVSubtitleWish: Equatable {
     }
     func adjustDelay(by change: Double) {
         guard let engine, change.isFinite else { return }
-        let target = min(60, max(-60, delay + change))
+        // Ten steps of a tenth are one second and not a little less.
+        let target = min(60, max(-60, ((delay + change) * 10).rounded() / 10))
         do {
             try engine.set("sub-delay", String(target))
             guard let actual = Double(engine.string("sub-delay")), actual.isFinite else { throw CoreError.invalidSetting }

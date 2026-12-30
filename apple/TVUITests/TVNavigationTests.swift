@@ -382,6 +382,12 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertTrue(track.waitForExistence(timeout: 8), "MPV must expose the real embedded subtitle even without Emby metadata")
         try select("tv.subtitles.track.1", in: app)
         expect("The actual MPV subtitle track is selected") { (track.value as? String) == "已选择" }
+        // The time in tenths, and the size, which the picture below shows at once.
+        try select("tv.subtitles.later", in: app)
+        expect("A tenth of a second later") { app.staticTexts["tv.subtitles.delay"].label.contains("+0.1") }
+        try select("tv.subtitles.size.60", in: app)
+        expect("The size is chosen") { (app.buttons["tv.subtitles.size.60"].value as? String) == "已选择" }
+        capture("字幕面板-时间和字号")
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["tv.player.subtitles"].waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.playPause)

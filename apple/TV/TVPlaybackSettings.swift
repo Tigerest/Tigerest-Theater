@@ -104,6 +104,9 @@ struct TVSettingSection: Identifiable {
         if definition.choices.indices.contains(at + step) { return definition.choices[at + step] }
         return wraps ? definition.choices.first : nil
     }
+    static var subtitleSize: TVSettingDefinition? { all.first { $0.key == "subtitles.size" } }
+    /// Plain-text subtitles are a little larger than mpv's own size, for the distance to a television.
+    var subtitleScale: String { String((Double(value("subtitles.size")) ?? 32) / 32 * 1.15) }
     /// How danmaku look. Whether they are shown is asked in the player, and kept there for each account.
     private static let danmakuSection = TVSettingSection(title: "弹幕", settings: [
             TVSettingDefinition(key: "danmaku.fontsize", title: "弹幕字号", help: "是否显示弹幕在播放时的「弹幕」里开关，会记住。字号、速度、不透明度和显示范围也可以在那里边看边调。",
@@ -183,7 +186,7 @@ struct TVSettingSection: Identifiable {
         set("audio-normalize-downmix", value("audio.normalize"))
         set("audio-delay", String((Double(value("video.audio_delay.normal")) ?? 0) / 1000))
         // 1.15: plain text a little larger than mpv's size for viewing distance.
-        set("sub-scale", String((Double(value("subtitles.size")) ?? 32) / 32 * 1.15))
+        set("sub-scale", subtitleScale)
         set("sub-color", value("subtitles.color").isEmpty ? nil : value("subtitles.color"))
         let border = Int(value("subtitles.border_size")) ?? -1
         set("sub-border-size", border >= 0 ? String(border) : nil)

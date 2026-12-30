@@ -339,6 +339,8 @@ import AppleCore
     /// How the comments look, from the settings; the overlay draws its next frame by it.
     private func dressDanmaku() { for (key, value) in settings.danmaku { try? danmakuHost?.setSetting("danmaku", key, value) } }
     func setDanmakuLook(_ key: String, _ value: String) { settings.set(key, value); dressDanmaku() }
+    /// Kept, and seen in the film that plays.
+    func setSubtitleSize(_ value: String) { settings.set("subtitles.size", value); try? engine?.set("sub-scale", settings.subtitleScale) }
     func tick(now: Double = ProcessInfo.processInfo.systemUptime) {
         // Last, whichever way this ends: black never outlives what it waits for.
         defer { look(now: now) }

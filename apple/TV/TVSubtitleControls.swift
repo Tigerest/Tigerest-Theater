@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct TVSubtitleControls: View {
+    let player: TVPlaybackController
     @ObservedObject var subtitles: TVSubtitleController
+    @ObservedObject var settings: TVPlaybackSettings
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -47,10 +49,25 @@ struct TVSubtitleControls: View {
                                 .accessibilityIdentifier("tv.subtitles.delay")
                             HStack(spacing: 24) {
                                 Button("提前 0.5 秒") { subtitles.adjustDelay(by: -0.5) }.disabled(subtitles.delay <= -60)
+                                Button("提前 0.1 秒") { subtitles.adjustDelay(by: -0.1) }.disabled(subtitles.delay <= -60).accessibilityIdentifier("tv.subtitles.earlier")
+                                Button("延后 0.1 秒") { subtitles.adjustDelay(by: 0.1) }.disabled(subtitles.delay >= 60).accessibilityIdentifier("tv.subtitles.later")
                                 Button("延后 0.5 秒") { subtitles.adjustDelay(by: 0.5) }.disabled(subtitles.delay >= 60)
                                 Button("重置时间") { subtitles.adjustDelay(by: -subtitles.delay) }.disabled(subtitles.delay == 0)
                             }.disabled(!subtitles.isReady)
-                        }.padding(.top, 20)
+                        }.padding(.top, 20).focusSection()
+                        if let size = TVPlaybackSettings.subtitleSize {
+                            VStack(alignment: .leading, spacing: 20) {
+                                Text("字幕字号")
+                                HStack(spacing: 24) {
+                                    ForEach(size.choices, id: \.value) { choice in
+                                        let chosen = settings.value(size.key) == choice.value
+                                        Button { player.setSubtitleSize(choice.value) } label: { Label(choice.title, systemImage: chosen ? "checkmark.circle.fill" : "circle") }
+                                            .accessibilityIdentifier("tv.subtitles.size." + choice.value).accessibilityValue(chosen ? "已选择" : "未选择")
+                                    }
+                                }
+                                Text("会记住，以后的影片也这样显示。ASS 字幕保留脚本里的大小。").font(.caption).foregroundStyle(.secondary)
+                            }.padding(.top, 20).focusSection()
+                        }
                     }.padding(12)
                 }
             }.padding(60)
